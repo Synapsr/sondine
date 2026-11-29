@@ -28,7 +28,6 @@ import {
 } from "@sondine/ui/components/dialog";
 import { Field, FieldLabel } from "@sondine/ui/components/field";
 import { Input } from "@sondine/ui/components/input";
-import { Switch, SwitchLabel } from "@sondine/ui/components/switch";
 import { Tabs, TabsList, TabsPanel, TabsTab } from "@sondine/ui/components/tabs";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
@@ -37,6 +36,7 @@ import { errorMessage, orpc } from "../../core/orpc";
 import { dayOf } from "../../lib/day";
 import { dayClock, dayTitle } from "../../lib/labels";
 import { m } from "../../paraglide/messages.js";
+import { SettingsSwitchRow } from "./settings-rows";
 
 // Settings ▸ Agents (ADR 011): whether agents may read Sondine (off until the
 // user agrees to what that means), the agents connected with their own key,
@@ -490,23 +490,17 @@ export function AgentsSection() {
 
   return (
     <div className="flex max-w-[40rem] flex-col gap-m">
-      <div className="flex flex-col gap-xs">
-        <SwitchLabel>
-          <Switch
-            checked={enabled ?? false}
-            disabled={enabled === undefined || setEnabled.isPending}
-            onCheckedChange={(checked) =>
-              checked ? setConfirming(true) : setEnabled.mutate({ enabled: false })
-            }
-          />
-          {m.agents_access()}
-        </SwitchLabel>
-        {enabled === undefined ? null : (
-          <p className="text-body-s text-cte-text-muted">
-            {enabled ? m.agents_access_on() : m.agents_access_off()}
-          </p>
-        )}
-      </div>
+      <SettingsSwitchRow
+        label={m.agents_access()}
+        description={
+          enabled === undefined ? undefined : enabled ? m.agents_access_on() : m.agents_access_off()
+        }
+        checked={enabled}
+        disabled={setEnabled.isPending}
+        onCheckedChange={(checked) =>
+          checked ? setConfirming(true) : setEnabled.mutate({ enabled: false })
+        }
+      />
 
       {/* Agents and their reads stay listed with access off, so a key can still be revoked. */}
       {data === undefined || (!enabled && data.agents.length === 0) ? null : (
@@ -546,7 +540,9 @@ export function AgentsSection() {
             <p className="text-body-s text-cte-text-muted">{m.agents_no_relay()}</p>
           ) : (
             <section className="flex flex-col gap-xs">
-              <h3 className="font-body font-medium">{m.agents_connect_title()}</h3>
+              <h3 className="font-body font-medium text-body-s text-cte-text-muted">
+                {m.agents_connect_title()}
+              </h3>
               <ul className="flex flex-col">
                 {data.apps
                   .filter((app) => app.agentId === null)
