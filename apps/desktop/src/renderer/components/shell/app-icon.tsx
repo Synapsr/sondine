@@ -73,10 +73,19 @@ export function AppIcons({
  * owner's colors, embedded in the app: no favicon is fetched. Nothing for a
  * site without one.
  */
-export function PageMark({ page, className }: { page: EpisodeWebPage | null; className?: string }) {
+export function PageMark({
+  page,
+  tile = false,
+  className,
+}: {
+  page: EpisodeWebPage | null;
+  /** On a white app-icon tile, beside the apps' own icons. */
+  tile?: boolean;
+  className?: string;
+}) {
   const brand = siteMark(page);
   if (brand === null) return null;
-  return <BrandMark brand={brand} className={cn("size-s shrink-0", className)} />;
+  return <BrandMark brand={brand} tile={tile} className={cn("size-s shrink-0", className)} />;
 }
 
 /**

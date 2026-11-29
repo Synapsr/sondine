@@ -65,4 +65,12 @@ describe("brand marks (ADR 009)", () => {
     expect(renderToStaticMarkup(<BrandMark brand="twitch" />)).toContain("fill-brand-inside");
     expect(renderToStaticMarkup(<BrandMark brand="vimeo" />)).not.toContain("fill-brand-inside");
   });
+
+  it("draw a site as an app icon in its owner's color, the glyph in white", () => {
+    const youtube = renderToStaticMarkup(<BrandMark brand="youtube" tile />);
+    expect(youtube).toContain("<rect");
+    expect(youtube).toContain("text-brand-youtube");
+    expect(youtube).toContain("fill-brand-inside");
+    expect(renderToStaticMarkup(<BrandMark brand="vimeo" tile />)).toContain("text-brand-inside");
+  });
 });

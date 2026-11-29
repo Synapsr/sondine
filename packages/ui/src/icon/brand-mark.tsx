@@ -26,7 +26,21 @@ const inside: Partial<Record<Brand, string>> = {
 
 const glyph = { youtube: YoutubeIcon, vimeo: VimeoIcon, twitch: TwitchIcon } as const;
 
-export function BrandMark({ brand, className }: { brand: Brand; className?: string }) {
+/**
+ * `tile`: an app icon of the site, the size of a Mac app icon's body in its
+ * box (about 82 %, Apple's grid), in the owner's color with the glyph in
+ * white (YouTube's play triangle alone), so a site sits beside the apps' own
+ * icons (Discord, FaceTime) at the same weight.
+ */
+export function BrandMark({
+  brand,
+  tile = false,
+  className,
+}: {
+  brand: Brand;
+  tile?: boolean;
+  className?: string;
+}) {
   const Glyph = glyph[brand];
   const fill = inside[brand];
   return (
@@ -40,8 +54,27 @@ export function BrandMark({ brand, className }: { brand: Brand; className?: stri
       aria-hidden
       className={cn(color[brand], className)}
     >
-      {fill === undefined ? null : <path d={fill} className="fill-brand-inside" />}
-      <Glyph size={32} />
+      {tile ? (
+        <>
+          <rect x="2.9" y="2.9" width="26.2" height="26.2" rx="5.9" fill="currentColor" />
+          {brand === "youtube" && fill !== undefined ? (
+            <path
+              d={fill}
+              transform="translate(-4.6 -4.8) scale(1.3)"
+              className="fill-brand-inside"
+            />
+          ) : (
+            <g transform="translate(7.2 7.2) scale(0.55)" className="text-brand-inside">
+              <Glyph size={32} />
+            </g>
+          )}
+        </>
+      ) : (
+        <>
+          {fill === undefined ? null : <path d={fill} className="fill-brand-inside" />}
+          <Glyph size={32} />
+        </>
+      )}
     </svg>
   );
 }
