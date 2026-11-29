@@ -1026,7 +1026,8 @@ function start(): void {
       log.warn("login-item.refused", { reason: verdict.reason });
       return false;
     }
-    if (typeof open === "boolean") {
+    // The flow lab never changes the Mac's login items: it is a development app.
+    if (typeof open === "boolean" && flowLabRoot === undefined) {
       app.setLoginItemSettings({ openAtLogin: open });
       log.info("login-item.set", { open: open ? 1 : 0 });
     }

@@ -1,13 +1,15 @@
-import { Switch, SwitchLabel } from "@sondine/ui/components/switch";
+import { Switch } from "@sondine/ui/components/switch";
 import { useEffect, useState } from "react";
 import { m } from "../../paraglide/messages.js";
+import { SettingsRow } from "./settings-rows";
 
 /**
  * « Ouvrir Sondine à l'ouverture de session »: a macOS login item, so
- * listening starts with the session. macOS keeps the setting; main reads and
+ * listening starts with the session. On once the first run ends (Téo,
+ * 2026-11-29, welcome-screen.tsx). macOS keeps the setting; main reads and
  * writes it.
  */
-export function LoginItemSwitch() {
+export function LoginItemRow() {
   const [open, setOpen] = useState<boolean | null>(null);
   const [failed, setFailed] = useState(false);
   useEffect(() => {
@@ -25,9 +27,20 @@ export function LoginItemSwitch() {
     };
   }, []);
   return (
-    <div className="flex max-w-[40rem] flex-col gap-xs">
-      <SwitchLabel>
+    <SettingsRow
+      label={m.settings_login_item()}
+      description={
+        failed ? (
+          <span role="alert" className="text-error">
+            {m.error_generic()}
+          </span>
+        ) : (
+          m.settings_login_item_hint()
+        )
+      }
+      control={
         <Switch
+          aria-label={m.settings_login_item()}
           checked={open ?? false}
           disabled={open === null}
           onCheckedChange={(checked) => {
@@ -45,14 +58,7 @@ export function LoginItemSwitch() {
               });
           }}
         />
-        {m.settings_login_item()}
-      </SwitchLabel>
-      <p className="text-body-s text-cte-text-muted">{m.settings_login_item_hint()}</p>
-      {failed ? (
-        <p role="alert" className="text-body-s text-error">
-          {m.error_generic()}
-        </p>
-      ) : null}
-    </div>
+      }
+    />
   );
 }

@@ -507,6 +507,9 @@ function StartStep({ onBack }: { onBack: () => void }) {
     orpc.onboarding.complete.mutationOptions({
       onSuccess: (result) => {
         queryClient.setQueryData(orpc.onboarding.get.queryKey(), result.onboarding);
+        // Sondine opens at login from now on, as an always-on app does (Téo, 2026-11-29);
+        // Settings ▸ Général turns it off. A development build leaves the Mac's login items alone.
+        if (!import.meta.env.DEV) void window.sondine.loginItem(true).catch(() => undefined);
         // The first run grows and fades toward the user, Today rising behind it (styles.css).
         void navigate({ to: "/", viewTransition: { types: ["welcome-done"] } });
       },

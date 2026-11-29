@@ -8,11 +8,12 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@sondine/ui/components/dialog";
-import { Switch, SwitchLabel } from "@sondine/ui/components/switch";
+import { Switch } from "@sondine/ui/components/switch";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { errorMessage, orpc } from "../../core/orpc";
 import { m } from "../../paraglide/messages.js";
 import { AnswerText } from "../chat/answer-text";
+import { SettingsRow } from "../settings/settings-rows";
 import { asksForUpdates, updateView } from "./update-view";
 
 // Updates (ADR 045): the question, asked once (the first run, or the sidebar),
@@ -124,7 +125,12 @@ function WhatsNew({ version }: { version: string }) {
 }
 
 /** Settings ▸ Général ▸ Mises à jour. */
-export function UpdatesSection() {
+/**
+ * Settings ▸ Général: « Mettre à jour automatiquement » (ADR 045) and the
+ * version, as two rows (settings-rows.tsx): what happens in one line, the
+ * state and « Vérifier maintenant » on the version's row.
+ */
+export function UpdatesRows() {
   const updates = useUpdates();
   const set = useMutation(orpc.updates.setAutomatic.mutationOptions());
   const check = useMutation(orpc.updates.check.mutationOptions());
@@ -132,60 +138,63 @@ export function UpdatesSection() {
   const view = updates === undefined ? null : updateView(updates);
   const error = set.error ?? check.error ?? install.error;
   return (
-    <div className="flex max-w-[40rem] flex-col gap-xs">
-      <SwitchLabel>
-        <Switch
-          checked={updates?.automatic === true}
-          disabled={updates === undefined || set.isPending}
-          onCheckedChange={(checked) => set.mutate({ automatic: checked })}
-        />
-        {m.settings_updates()}
-      </SwitchLabel>
-      <p className="text-body-s text-cte-text-muted">
-        {m.update_what()}
-        {updates?.automatic === null && updates.searches ? ` ${m.update_search_only()}` : null}
-      </p>
+    <>
+      <SettingsRow
+        label={m.settings_updates()}
+        description={
+          view?.blocked ??
+          (updates?.automatic === null && updates.searches
+            ? m.update_search_only()
+            : m.update_what())
+        }
+        control={
+          <Switch
+            aria-label={m.settings_updates()}
+            checked={updates?.automatic === true}
+            disabled={updates === undefined || set.isPending}
+            onCheckedChange={(checked) => set.mutate({ automatic: checked })}
+          />
+        }
+      />
       {updates === undefined || view === null ? null : (
-        <>
-          {view.blocked === null ? null : <p className="text-body-s">{view.blocked}</p>}
-          <div className="flex flex-wrap items-center gap-s">
-            <span className="text-body-s">{view.state}</span>
-            {updates.available === null ? null : (
-              // Main opens the release page in the default browser, never in Sondine.
-              <a
-                href={updates.available.url}
-                target="_blank"
-                rel="noreferrer"
-                className="corner-xs font-body font-medium text-body-s underline underline-offset-4 focus-ring"
+        <SettingsRow
+          label={view.state}
+          description={
+            view.problem !== null || error !== null ? (
+              <span role="alert" className="text-error">
+                {view.problem ?? (error === null ? null : errorMessage(error))}
+              </span>
+            ) : undefined
+          }
+          control={
+            <div className="flex items-center gap-xs">
+              {updates.available === null ? null : (
+                // Main opens the release page in the default browser, never in Sondine.
+                <a
+                  href={updates.available.url}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="corner-xs font-body font-medium text-body-s underline underline-offset-4 focus-ring"
+                >
+                  {m.settings_updates_download()}
+                </a>
+              )}
+              {view.installable ? (
+                <Button isPending={install.isPending} onClick={() => install.mutate({})}>
+                  {m.update_install()}
+                </Button>
+              ) : null}
+              <Button
+                variant="secondary"
+                isPending={updates.phase === "checking" || check.isPending}
+                onClick={() => check.mutate({})}
               >
-                {m.settings_updates_download()}
-              </a>
-            )}
-            {view.installable ? (
-              <Button isPending={install.isPending} onClick={() => install.mutate({})}>
-                {m.update_install()}
+                {m.settings_updates_check()}
               </Button>
-            ) : null}
-            <Button
-              variant="outline"
-              isPending={updates.phase === "checking" || check.isPending}
-              onClick={() => check.mutate({})}
-            >
-              {m.settings_updates_check()}
-            </Button>
-          </div>
-          {view.problem === null ? null : (
-            <p role="alert" className="text-body-s text-error">
-              {view.problem}
-            </p>
-          )}
-        </>
+            </div>
+          }
+        />
       )}
-      {error === null ? null : (
-        <p role="alert" className="text-body-s text-error">
-          {errorMessage(error)}
-        </p>
-      )}
-    </div>
+    </>
   );
 }

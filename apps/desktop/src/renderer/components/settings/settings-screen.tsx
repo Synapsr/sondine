@@ -40,14 +40,15 @@ import { DictationSection } from "./dictation-section";
 import { DictationVoiceSwitch } from "./dictation-voice-switch";
 import { JournalSection } from "./journal-section";
 import { LiveTextSection } from "./live-text-section";
-import { LoginItemSwitch } from "./login-item-switch";
+import { LoginItemRow } from "./login-item-row";
+import { SettingsGroup, SettingsRow } from "./settings-rows";
 import { NotchSwitch } from "./notch-switch";
 import { PhoneSection } from "./phone-section";
 import { PrivacySection } from "./privacy-section";
 import { RecognitionSwitch } from "./recognition-switch";
 import { StatisticsSection } from "./statistics-section";
 import { VocabularySection } from "./vocabulary-section";
-import { UpdatesSection } from "../updates/updates";
+import { UpdatesRows } from "../updates/updates";
 
 // Settings (`/settings`, ADR 037; Téo, 2026-11-19: rows, not tabs): the main
 // sections as rows in a few groups, each with its icon and, where it says
@@ -95,18 +96,14 @@ const PAGES: Record<SettingsPage, Page> = {
     title: () => m.settings_tab_general(),
     content: () => (
       <>
-        <Part title={m.language_label()}>
-          <LanguageSwitch />
-        </Part>
-        <Part title={m.theme_label()}>
-          <ThemeSwitch />
-        </Part>
-        <Part title={m.settings_startup_title()}>
-          <LoginItemSwitch />
-        </Part>
-        <Part title={m.settings_updates_title()}>
-          <UpdatesSection />
-        </Part>
+        <SettingsGroup>
+          <SettingsRow label={m.language_label()} control={<LanguageSwitch />} />
+          <SettingsRow label={m.theme_label()} control={<ThemeSwitch />} />
+          <LoginItemRow />
+        </SettingsGroup>
+        <SettingsGroup title={m.settings_updates_title()}>
+          <UpdatesRows />
+        </SettingsGroup>
       </>
     ),
   },
