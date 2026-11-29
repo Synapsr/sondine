@@ -119,7 +119,7 @@ export function PersonPhotoButton({ person, tint }: { person: PersonRef; tint: V
         <span
           aria-hidden
           className={cn(
-            "absolute inset-zero flex items-center justify-center corner-full bg-black/40 text-white",
+            "absolute inset-zero flex items-center justify-center corner-full bg-neutral-10-translucent text-neutral-1",
             "opacity-0 transition-opacity duration-motion ease-motion motion-reduce:transition-none",
             "group-hover:opacity-100 group-focus-visible:opacity-100",
             (over || photo.pending) && "opacity-100",
