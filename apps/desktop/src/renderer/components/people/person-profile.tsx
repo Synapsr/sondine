@@ -109,7 +109,9 @@ export function PersonPhotoButton({ person, tint }: { person: PersonRef; tint: V
           event.preventDefault();
           void photo.set(dropped);
         }}
-        className="group relative shrink-0 corner-full focus-ring"
+        // Flex, not inline: an inline avatar sits on the text's baseline and the
+        // button grows below it, so the veil would not cover it exactly.
+        className="group relative flex shrink-0 corner-full focus-ring"
       >
         <PersonAvatar
           personId={person.id}
