@@ -170,14 +170,13 @@ export function UpdatesRows() {
             <div className="flex items-center gap-xs">
               {updates.available === null ? null : (
                 // Main opens the release page in the default browser, never in Sondine.
-                <a
-                  href={updates.available.url}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="corner-xs font-body font-medium text-body-s underline underline-offset-4 focus-ring"
+                <Button
+                  variant="secondary"
+                  nativeButton={false}
+                  render={<a href={updates.available.url} target="_blank" rel="noreferrer" />}
                 >
                   {m.settings_updates_download()}
-                </a>
+                </Button>
               )}
               {view.installable ? (
                 <Button isPending={install.isPending} onClick={() => install.mutate({})}>
