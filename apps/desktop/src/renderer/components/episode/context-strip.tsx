@@ -3,6 +3,7 @@ import { cn } from "@sondine/ui";
 import { Button } from "@sondine/ui/components/button";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "@sondine/ui/components/tooltip";
 import { Input } from "@sondine/ui/components/input";
+import { Kbd } from "@sondine/ui/components/kbd";
 import { Popover, PopoverPopup, PopoverTrigger } from "@sondine/ui/components/popover";
 import { useToastManager } from "@sondine/ui/components/toast";
 import {
@@ -12,6 +13,7 @@ import {
   LinkIcon,
   PenIcon,
   PinIcon,
+  PlusIcon,
   WaveformIcon,
   XIcon,
 } from "@sondine/ui/icon";
@@ -30,6 +32,7 @@ import { formatBytes } from "../../lib/bytes";
 import { m } from "../../paraglide/messages.js";
 import { getLocale } from "../../paraglide/runtime.js";
 import { importFailure } from "../imports/import-actions";
+import { popoverFieldClassName, popoverRowClassName } from "../shell/popover-parts";
 
 // What the user adds to a conversation (ADR 024): a « Contexte » strip under
 // the header (images as thumbnails, links, notes, files), ⌘V and drops
@@ -150,8 +153,9 @@ export function useContextPaste(adding: ReturnType<typeof useContextAdd>, episod
 }
 
 /**
- * One field for a note or a link, and « Choisir des fichiers… »; pinned to
- * a sentence when `segmentId` is given.
+ * One field for a note or a link, then quiet rows as in the tag popover:
+ * « Ajouter ↵ » once something is typed, « Choisir des fichiers… »; pinned
+ * to a sentence when `segmentId` is given.
  */
 export function ContextAddPopover({
   episodeId,
@@ -208,8 +212,8 @@ export function ContextAddPopover({
         </TooltipTrigger>
         <TooltipPopup>{label}</TooltipPopup>
       </Tooltip>
-      <PopoverPopup align="end" className="w-[22rem] gap-s">
-        <form className="flex flex-col gap-s" onSubmit={submit}>
+      <PopoverPopup align="end" className="w-[18rem] gap-xs p-xs">
+        <form className="flex flex-col gap-xs" onSubmit={submit}>
           <textarea
             // oxlint-disable-next-line jsx-a11y/no-autofocus -- the button asked for this field.
             autoFocus
@@ -221,29 +225,44 @@ export function ContextAddPopover({
             onChange={(event) => setText(event.target.value)}
             onKeyDown={onKeyDown}
             className={cn(
-              "field-sizing-content min-h-[calc(var(--line-s)*2)] max-h-[16rem] focus-ring",
-              "corner-s px-xs py-xxs",
-              "text-body-s",
-              "resize-none bg-neutral-2 text-cte-text",
+              popoverFieldClassName,
+              "field-sizing-content min-h-[calc(var(--line-s)*2+var(--space-xs)*2)] max-h-[16rem] resize-none",
             )}
           />
-          <div className="flex items-center justify-between gap-s">
-            <Button
-              variant="ghost"
-              disabled={adding.pending}
-              onClick={() => {
-                setOpen(false);
-                adding.pick.mutate(target);
-              }}
-            >
-              {m.context_pick()}
-            </Button>
-            <Button type="submit" isPending={adding.add.isPending} disabled={text.trim() === ""}>
-              {m.context_add_submit()}
-            </Button>
-          </div>
+          <ul className="flex flex-col">
+            {text.trim() === "" ? null : (
+              <li>
+                <button
+                  type="submit"
+                  disabled={adding.add.isPending}
+                  className={popoverRowClassName}
+                >
+                  <PlusIcon />
+                  <span className="min-w-0 flex-1 truncate">{m.context_add_submit()}</span>
+                  <Kbd>↵</Kbd>
+                </button>
+              </li>
+            )}
+            <li>
+              <button
+                type="button"
+                disabled={adding.pending}
+                className={popoverRowClassName}
+                onClick={() => {
+                  setOpen(false);
+                  adding.pick.mutate(target);
+                }}
+              >
+                <FileIcon />
+                <span className="min-w-0 flex-1 truncate">{m.context_pick()}</span>
+              </button>
+            </li>
+          </ul>
           {segmentId === undefined ? (
-            <p className="text-body-xs text-cte-text-muted">{m.context_shortcut_hint()}</p>
+            // The same from any app, without opening Sondine (ADR 024).
+            <p className="px-xs pb-xxs text-body-xs text-cte-text-muted">
+              <Kbd>⌃⌥⌘V</Kbd> {m.context_shortcut_hint()}
+            </p>
           ) : null}
         </form>
       </PopoverPopup>

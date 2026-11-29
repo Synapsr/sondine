@@ -946,7 +946,7 @@
   "context_transcribe": "Transcrire",
   "context_transcribing": "Importation…",
   "context_transcript": "Transcription",
-  "context_shortcut_hint": "Depuis n’importe quelle app, ⌃⌥⌘V ajoute le presse-papiers à la conversation en cours.",
+  "context_shortcut_hint": "depuis n’importe quelle app, ajoute le presse-papiers à la conversation en cours",
   "context_edit": "Modifier {name}",
   "context_note": "la note",
   "context_pinned_at": "Épinglé à la phrase de {time}",
