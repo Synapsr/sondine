@@ -191,9 +191,8 @@ const PAGES: Record<SettingsPage, Page> = {
     content: () => (
       <>
         <AgentsSection />
-        <Part title={m.settings_chat_title()}>
-          <ChatSection />
-        </Part>
+        {/* Its row says what it is: no title above it. */}
+        <ChatSection />
       </>
     ),
   },

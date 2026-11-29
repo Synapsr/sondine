@@ -1049,7 +1049,6 @@
   "chat_failure_crashed": "The agent stopped. Your next message starts it again.",
   "chat_failure_refused_tool": "The agent offered a tool that is not Sondine’s, so Sondine stopped it.",
   "chat_failure_protocol": "Sondine could not read the agent’s answer.",
-  "settings_chat_title": "Chat with an agent",
   "chat_access": "Chat with an agent in Sondine",
   "chat_access_off": "Nothing of Sondine goes to an AI provider.",
   "chat_access_on": "Your messages and what the agent reads go to Anthropic.",
