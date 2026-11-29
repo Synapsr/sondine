@@ -1,4 +1,5 @@
 import { transaction, type Database } from "./database";
+import { mergePersonProfiles } from "./person-profiles";
 import { int, intOrNull, str, type Row } from "./rows";
 import { voicedSegments } from "./voice-speech";
 
@@ -703,6 +704,7 @@ export function mergePeople(
       other.id,
     );
     settleRefusals(db, person.id, input.nowMs);
+    mergePersonProfiles(db, person.id, other.id, input.nowMs);
     db.statement("DELETE FROM people WHERE id = ?").run(other.id);
     return { ok: true, value: { ...person, isSelf } };
   });

@@ -40,19 +40,22 @@ const TINTS = [
 
 /**
  * A voice's highlighter, the same wherever it shows (its avatar, its name in
- * the transcript): a person's by their id, an unnamed voice's by its number;
- * none for the user's own voice and the voices not told apart.
+ * the transcript): a person's the one the user chose (`chosen`, 1 to 6, ADR
+ * 050) or else by their id, an unnamed voice's by its number; none for the
+ * user's own voice and the voices not told apart.
  */
-export function voiceTint(voice: Voice): VoiceTint | null {
-  const key =
-    voice.kind === "person" ? voice.personId : voice.kind === "other" ? voice.number : null;
-  return key === null ? null : tintOf(key);
+export function voiceTint(voice: Voice, chosen: number | null = null): VoiceTint | null {
+  if (voice.kind === "person") return personTint(voice.personId, chosen);
+  return voice.kind === "other" ? tintOf(voice.number) : null;
 }
 
 /** A person's highlighter, as `voiceTint` gives it to their voice (People, an avatar). */
-export function personTint(personId: number): VoiceTint {
-  return tintOf(personId);
+export function personTint(personId: number, chosen: number | null = null): VoiceTint {
+  return (chosen === null ? undefined : TINTS[chosen - 1]) ?? tintOf(personId);
 }
+
+/** The highlighters a person may wear, in order: `tint` 1 to 6 (ADR 050). */
+export const PERSON_TINTS = TINTS;
 
 export type VoiceTint = (typeof TINTS)[number];
 

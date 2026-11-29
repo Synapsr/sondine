@@ -28,9 +28,12 @@ import { m } from "../../paraglide/messages.js";
 import { cardClassName } from "../journal/journal-block";
 import { ConversationRow } from "../today/today-rows";
 import { VoiceReadSection } from "../voice-read/voice-read-panel";
+import { PersonAvatar, usePersonTint } from "./person-looks";
+import { PersonProfile } from "./person-profile";
 import { screenClassName, titleClassName } from "../shell/screen";
 
-// A person (`/people/$personId`): the conversations their name reaches, and
+// A person (`/people/$personId`): their profile (a photo, a colour, the
+// user's words on them, ADR 050), the conversations their name reaches, and
 // those where Sondine only recognized their voice (marked, ADR 030), newest
 // first, in a card as on Today. The « ⋯ » renames, merges someone into them
 // (two names for one person, ADR 025; ⌘Z undoes it) and deletes them (their
@@ -53,7 +56,15 @@ export function PersonScreen() {
       )}
       {person.data === undefined ? null : (
         <>
-          <PersonHeader personId={id} name={person.data.summary.person.name} />
+          <PersonHeader
+            personId={id}
+            name={person.data.summary.person.name}
+            self={person.data.summary.person.self}
+          />
+          <PersonProfile
+            person={person.data.summary.person}
+            description={person.data.summary.description}
+          />
           {person.data.summary.person.self ? <VoiceReadSection /> : null}
           {person.data.episodes.length === 0 ? (
             <p className="text-cte-text-muted">{m.people_heard_none()}</p>
@@ -79,7 +90,8 @@ export function PersonScreen() {
   );
 }
 
-function PersonHeader({ personId, name }: { personId: number; name: string }) {
+function PersonHeader({ personId, name, self }: { personId: number; name: string; self: boolean }) {
+  const tint = usePersonTint(personId);
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const [editing, setEditing] = useState(false);
@@ -145,7 +157,13 @@ function PersonHeader({ personId, name }: { personId: number; name: string }) {
           </Button>
         </form>
       ) : (
-        <div className="flex items-center gap-xs">
+        <div className="flex items-center gap-s">
+          <PersonAvatar
+            personId={personId}
+            name={name}
+            tint={self ? null : tint}
+            className="size-[3rem] text-body"
+          />
           <h1 className={cn(titleClassName, "min-w-0 flex-1 truncate")}>{name}</h1>
           <Menu>
             <MenuTrigger

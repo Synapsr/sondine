@@ -447,6 +447,9 @@ function fakeServices(overrides: Partial<ApiServices> = {}) {
         calls.push({ method: "people.get", input });
         throw new ServiceFailure("not-found", `No person ${input.personId}.`);
       },
+      looks: async () => ({ looks: [] }),
+      setProfile: async (input) => ({ id: input.personId, name: "Marie", self: false }),
+      setPhoto: async (input) => ({ id: input.personId, name: "Marie", self: false }),
       rename: async (input) => {
         calls.push({ method: "people.rename", input });
         return { id: input.personId, name: input.name, self: false };
@@ -1088,10 +1091,13 @@ describe("contract metadata", () => {
       "people.doubts",
       "people.get",
       "people.list",
+      "people.looks",
       "people.merge",
       "people.recognition",
       "people.rename",
       "people.setDictationLearning",
+      "people.setPhoto",
+      "people.setProfile",
       "people.setRecognition",
       "people.unnamed",
       "permissions.request",

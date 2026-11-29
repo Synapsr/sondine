@@ -13,12 +13,12 @@ import { formatDuration, voiceName } from "../../lib/labels";
 import {
   episodeVoices,
   voiceGroups,
-  voiceTint,
   type EpisodeVoice,
   type Voice,
   type VoiceGroup,
 } from "../../lib/voices";
 import { m } from "../../paraglide/messages.js";
+import { PersonAvatar, useVoiceTint } from "../people/person-looks";
 import { usePlayer } from "../player/player-provider";
 import { passagesOf } from "./voice-changes";
 import {
@@ -125,7 +125,7 @@ export function VoiceBadges({ detail }: { detail: EpisodeDetail }) {
   );
 }
 
-/** A person's initial in a circle, in their highlighter; « ? » for a voice nobody is known as. */
+/** A person's photo or initial in a circle, in their highlighter; « ? » for a voice nobody is known as. */
 function VoiceAvatar({
   name,
   voice,
@@ -135,18 +135,14 @@ function VoiceAvatar({
   voice: Voice;
   className?: string;
 }) {
+  const tint = useVoiceTint(voice);
   return (
-    <span
-      aria-hidden
-      className={cn(
-        "inline-flex size-[1.75rem] shrink-0 items-center justify-center corner-full",
-        voiceTint(voice)?.fill ?? "bg-neutral-3",
-        "font-body font-medium text-body-xs text-cte-text",
-        className,
-      )}
-    >
-      {name === null ? "?" : name.trim().charAt(0).toUpperCase()}
-    </span>
+    <PersonAvatar
+      personId={voice.kind === "person" ? voice.personId : null}
+      name={name}
+      tint={tint}
+      {...(className === undefined ? {} : { className })}
+    />
   );
 }
 

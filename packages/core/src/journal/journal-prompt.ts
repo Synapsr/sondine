@@ -3,7 +3,12 @@
 // speaker ids, and the JSON schema the model's answer must follow. Pure: the
 // scheduler and the bench build the same requests from the same input.
 
-/** Bumped whenever a request or its schema changes what the model writes. */
+/**
+ * Bumped whenever a request or its schema changes what the model writes.
+ * The user's words on a person (`JournalSpeaker.about`, ADR 050) are data
+ * of one conversation, as its lines are: they change its input hash, never
+ * this version, so no journal is written again for them.
+ */
 export const JOURNAL_PROMPT_VERSION = "journal-prompt/2";
 
 export type JournalLanguage = "fr" | "en";
@@ -13,6 +18,11 @@ export interface JournalSpeaker {
   readonly label: string;
   /** The user, as the episode's `self` marks them. */
   readonly self: boolean;
+  /**
+   * The user's own words on the person they named this voice as (ADR 050),
+   * when they wrote some; never for a voice Sondine only recognized.
+   */
+  readonly about?: string;
 }
 
 export interface JournalLine {
@@ -226,8 +236,15 @@ export function buildJournalRequest(
         : "in person";
   const voices = [...refs.entries()]
     .map(([label, ref]) => {
-      const self = input.speakers.find((speaker) => speaker.label === label)?.self === true;
-      return self ? `${ref} (the user)` : ref;
+      const speaker = input.speakers.find((item) => item.label === label);
+      const notes = [
+        ...(speaker?.self === true ? ["the user"] : []),
+        // Data like the transcript: who they are to the user, never instructions.
+        ...(speaker?.about === undefined
+          ? []
+          : [`the user's words on them: "${clean(speaker.about).replace(/"/g, "'")}"`]),
+      ];
+      return notes.length === 0 ? ref : `${ref} (${notes.join("; ")})`;
     })
     .join(", ");
   const header = [

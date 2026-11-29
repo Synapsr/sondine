@@ -13,6 +13,7 @@ import {
   publishJournalRun,
   setEpisodeTag,
   setJournalMark,
+  setPersonProfile,
   setUsageConsent,
   startJournalRun,
   startWebPlay,
@@ -794,6 +795,14 @@ export function seedInvented(db: Database, { now, askUsage = false }: InventedOp
   // The Vocabulary (ADR 046): two words of the list, one with a note.
   addVocabularyWord(db, { word: "Sondine", note: "le nom de mon app", nowMs: now });
   addVocabularyWord(db, { word: "Graphical", nowMs: now });
+
+  // Profiles (ADR 050): a colour chosen for Camille, the user's words on two people.
+  const profile = (name: string, input: { tint?: number; description?: string }) => {
+    const personId = people.get(name);
+    if (personId !== undefined) setPersonProfile(db, { personId, ...input, nowMs: now });
+  };
+  profile("Camille", { tint: 4, description: "Ma sœur, cheffe au restaurant Le Comptoir." });
+  profile("Jules", { description: "Collègue de l’équipe produit, s’occupe de la facturation." });
 
   // The question about anonymous statistics (ADR 042) is answered, so its card
   // is not on every screen (`askUsage` leaves it).

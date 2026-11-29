@@ -35,6 +35,38 @@ export const people = sqliteTable(
 );
 
 /**
+ * A person's profile (ADR 050): what the user said of them, all optional.
+ * One row at most per person, gone with them. Written only by the user.
+ */
+export const personProfiles = sqliteTable(
+  "person_profiles",
+  {
+    personId: integer("person_id")
+      .primaryKey()
+      .references(() => people.id, { onDelete: "cascade" }),
+    /** One of the six voice highlighters, 1 to 6; null: the one their id gives. */
+    tint: integer("tint"),
+    /** The user's own words on them; agents and the journal read it as data. */
+    description: text("description"),
+    /** A small square photo (192 px), never the original file. */
+    photo: blob("photo", { mode: "buffer" }),
+    photoType: text("photo_type"),
+    updatedAtMs: integer("updated_at_ms").notNull(),
+  },
+  (t) => [
+    check("person_profiles_tint_check", sql`${t.tint} is null or ${t.tint} between 1 and 6`),
+    check(
+      "person_profiles_description_check",
+      sql`${t.description} is null or length(trim(${t.description})) between 1 and 500`,
+    ),
+    check(
+      "person_profiles_photo_check",
+      sql`(${t.photo} is null and ${t.photoType} is null) or (${t.photoType} in ('image/webp', 'image/jpeg', 'image/png') and length(${t.photo}) between 1 and 65536)`,
+    ),
+  ],
+);
+
+/**
  * A voice's embedding in one transcript (architecture §8): biometric data,
  * derived from the voice's exclusive speech and kept only with its run and
  * episode (both cascade). A person's voice is the embeddings of the voices

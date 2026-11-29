@@ -2,6 +2,8 @@ import { createHash } from "node:crypto";
 import type { JournalInput, JournalLine, JournalSpeaker } from "@sondine/core";
 import type { Database } from "./database";
 import { loadEpisodeApps, loadRunSpeakers, loadSelfSpeakers } from "./episode-sources";
+import { resolveSpeakers } from "./people";
+import { personDescriptions } from "./person-profiles";
 import { int, intOrNull, oneOfValues, str, strOrNull } from "./rows";
 import { journalExcludedSpans } from "./same-moment";
 import { episodeContexts } from "./schema/enums";
@@ -80,9 +82,20 @@ export function loadJournalSource(
         );
   const self = loadSelfSpeakers(db, [episodeId]).get(episodeId)?.label ?? null;
   const heard = new Set(lines.map((line) => line.speakerLabel));
+  // The user's words on whom they named a voice as (ADR 050).
+  const named = resolveSpeakers(db, runId);
+  const descriptions = personDescriptions(db);
   const speakers: JournalSpeaker[] = loadRunSpeakers(db, runId)
     .filter((speaker) => heard.has(speaker.label))
-    .map((speaker) => ({ label: speaker.label, self: speaker.label === self }));
+    .map((speaker) => {
+      const personId = named.get(speaker.label)?.id;
+      const about = personId === undefined ? undefined : descriptions.get(personId);
+      return {
+        label: speaker.label,
+        self: speaker.label === self,
+        ...(about === undefined ? {} : { about }),
+      };
+    });
   const app =
     context === "call"
       ? (loadEpisodeApps(

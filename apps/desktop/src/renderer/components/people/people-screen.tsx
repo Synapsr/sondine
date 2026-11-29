@@ -1,5 +1,4 @@
 import type { DoubtedName, PersonRef, PersonSummary } from "@sondine/api";
-import { cn } from "@sondine/ui";
 import { Button } from "@sondine/ui/components/button";
 import { Toggle } from "@sondine/ui/components/toggle";
 import { ChevronRightIcon, PlayIcon } from "@sondine/ui/icon";
@@ -9,7 +8,7 @@ import { Link } from "@tanstack/react-router";
 import { errorMessage, orpc } from "../../core/orpc";
 import { dayOf } from "../../lib/day";
 import { clock, confidenceLabel, contextLabel, dayTitle, formatDuration } from "../../lib/labels";
-import { personTint, voiceOf } from "../../lib/voices";
+import { voiceOf } from "../../lib/voices";
 import { m } from "../../paraglide/messages.js";
 import { useVoiceActions, VoiceName } from "../episode/voice-name";
 import { cardClassName, headingClassName } from "../journal/journal-block";
@@ -17,6 +16,7 @@ import { usePlayer } from "../player/player-provider";
 import { rowDivider } from "../today/today-rows";
 import { EpisodeAppIcon } from "../shell/app-icon";
 import { screenClassName, titleClassName } from "../shell/screen";
+import { PersonAvatar, usePersonTint } from "./person-looks";
 
 // People (`/people`): everyone the user named, newest heard first, with how
 // many conversations their name reaches, grouped as Settings are: the user,
@@ -65,6 +65,7 @@ const groupClassName = "flex flex-col corner-m bg-cte-canvas p-xxs ring-[1px] ri
 
 function PersonRow({ summary }: { summary: PersonSummary }) {
   const { person, episodeCount, lastHeardMs, recognizedCount } = summary;
+  const tint = usePersonTint(person.id);
   const today = dayOf(Date.now());
   return (
     <li>
@@ -73,15 +74,12 @@ function PersonRow({ summary }: { summary: PersonSummary }) {
         params={{ personId: String(person.id) }}
         className="flex items-center gap-s corner-s p-s control-hover:bg-neutral-2 focus-ring"
       >
-        <span
-          aria-hidden
-          className={cn(
-            "flex size-[2rem] shrink-0 items-center justify-center corner-full font-medium text-cte-text",
-            person.self ? "bg-neutral-3" : personTint(person.id).fill,
-          )}
-        >
-          {person.name.slice(0, 1).toLocaleUpperCase()}
-        </span>
+        <PersonAvatar
+          personId={person.id}
+          name={person.name}
+          tint={person.self ? null : tint}
+          className="size-[2rem] text-body-s"
+        />
         <span className="min-w-0 flex-1 truncate font-body font-medium">{person.name}</span>
         <span className="truncate text-body-s text-cte-text-muted">
           {[

@@ -1807,5 +1807,17 @@
   "cloud_reference_copied": "Copiée",
   "cloud_reference_detail": "Donnez-la pour toute demande sur votre place, un effacement par exemple. Elle ne permet pas de l’utiliser.",
   "compute_trial_privacy": "Ce que le serveur garde",
-  "compute_beta_invite_open": "J’ai un lien d’invitation"
+  "compute_beta_invite_open": "J’ai un lien d’invitation",
+  "undo_profile": "Modification du profil annulée",
+  "redo_profile": "Modification du profil rétablie",
+  "person_photo": "Photo",
+  "person_photo_pick": "Choisir…",
+  "person_photo_remove": "Retirer",
+  "person_photo_unreadable": "Cette image ne peut pas être lue.",
+  "person_color": "Couleur",
+  "person_color_option": "Couleur {number}",
+  "person_description": "Qui c’est",
+  "person_description_hint": "Le journal et vos agents le lisent.",
+  "person_description_placeholder": "Ma sœur, une collègue de l’équipe produit…",
+  "person_description_placeholder_self": "Votre métier, vos projets, ce que le journal doit savoir…"
 }

@@ -417,6 +417,22 @@ export {
   type SpeakerChange,
 } from "./people";
 export {
+  MAX_DESCRIPTION_CHARS,
+  MAX_PHOTO_BYTES,
+  PERSON_TINTS,
+  personDescriptions,
+  personLooks,
+  personProfile,
+  photoTypeOf,
+  setPersonPhoto,
+  setPersonProfile,
+  type PersonLook,
+  type PersonPhoto,
+  type PersonProfile,
+  type PhotoSet,
+  type PhotoType,
+} from "./person-profiles";
+export {
   anyoneToRecognize,
   decideVoice,
   doubtedNames,

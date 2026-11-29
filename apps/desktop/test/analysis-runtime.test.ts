@@ -474,8 +474,19 @@ describe("transcription pipeline in the core runtime", () => {
     const hits = await services.search.query({ text: "sondine", limit: 20, offset: 0 });
     expect(hits.episodes[0]?.hits[0]?.person).toEqual(person);
     expect((await services.people.list()).people).toEqual([
-      { person, episodeCount: 1, lastHeardMs: after.episode.startedAtMs, recognizedCount: 0 },
+      {
+        person,
+        episodeCount: 1,
+        lastHeardMs: after.episode.startedAtMs,
+        recognizedCount: 0,
+        description: null,
+      },
     ]);
+    // The user's words on them (ADR 050) reach what agents read.
+    await services.people.setProfile({ personId: person.id, description: "Ma voisine" });
+    expect(
+      (await services.people.get({ personId: person.id, limit: 200 })).summary.description,
+    ).toBe("Ma voisine");
     expect(
       (await services.people.get({ personId: person.id, limit: 200 })).episodes.map((e) => e.id),
     ).toEqual([episodeId]);
