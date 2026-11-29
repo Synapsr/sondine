@@ -348,6 +348,7 @@ function CalendarButton({ day }: { day: string | undefined }) {
             variant="ghost"
             size="icon"
             aria-label={label}
+            nativeButton={false}
             render={
               <Link
                 to="/calendar"
