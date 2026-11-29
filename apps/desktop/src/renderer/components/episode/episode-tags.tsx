@@ -11,6 +11,7 @@ import { Link } from "@tanstack/react-router";
 import { useState, type FormEvent } from "react";
 import { errorMessage, orpc } from "../../core/orpc";
 import { m } from "../../paraglide/messages.js";
+import { popoverFieldClassName, popoverRowClassName } from "../shell/popover-parts";
 
 // An episode's tags (ADR 039): free words the user gives a whole recording,
 // to find it again. The header's tag button opens the tags, most recent
@@ -42,11 +43,6 @@ export function EpisodeTagChips({ tags }: { tags: readonly string[] }) {
     </ul>
   );
 }
-
-const rowClassName = cn(
-  "flex w-full items-center gap-xs corner-xs p-xs text-start focus-ring",
-  "control-hover:bg-neutral-3",
-);
 
 /** The header's tag button: the tags to tick, and a field for a new one. */
 export function TagPopover({ episodeId, tags }: { episodeId: number; tags: readonly string[] }) {
@@ -108,7 +104,7 @@ export function TagPopover({ episodeId, tags }: { episodeId: number; tags: reado
             value={text}
             maxLength={200}
             onChange={(event) => setText(event.target.value)}
-            className="w-full corner-xs bg-neutral-2 p-xs text-body-s text-cte-text focus-ring"
+            className={popoverFieldClassName}
           />
         </form>
         <ul className="flex max-h-[16rem] flex-col overflow-y-auto">
@@ -118,7 +114,7 @@ export function TagPopover({ episodeId, tags }: { episodeId: number; tags: reado
                 type="button"
                 aria-pressed={has(tag.name)}
                 onClick={() => toggle(tag.name)}
-                className={rowClassName}
+                className={popoverRowClassName}
               >
                 <span className="min-w-0 flex-1 truncate">{tag.name}</span>
                 {onReturn === tag.name ? <Kbd>↵</Kbd> : null}
@@ -134,7 +130,7 @@ export function TagPopover({ episodeId, tags }: { episodeId: number; tags: reado
                   set.mutate({ episodeId, name: typed, on: true });
                   setText("");
                 }}
-                className={cn(rowClassName, "text-cte-text-muted")}
+                className={popoverRowClassName}
               >
                 <PlusIcon />
                 <span className="min-w-0 flex-1 truncate">{m.tags_create({ name: typed })}</span>

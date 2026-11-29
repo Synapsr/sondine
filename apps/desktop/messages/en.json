@@ -955,7 +955,7 @@
   "context_transcribe": "Transcribe",
   "context_transcribing": "Importing…",
   "context_transcript": "Transcript",
-  "context_shortcut_hint": "From any app, ⌃⌥⌘V adds the clipboard to the conversation going on.",
+  "context_shortcut_hint": "from any app, adds the clipboard to the conversation going on",
   "context_edit": "Edit {name}",
   "context_note": "the note",
   "context_pinned_at": "Pinned to the sentence at {time}",
