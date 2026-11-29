@@ -140,6 +140,7 @@ export function ComputeSection() {
   return (
     <div className="flex max-w-[40rem] flex-col gap-s">
       <RadioGroup<ComputeDestination>
+        className="w-full"
         aria-label={m.compute_title()}
         value={destination}
         disabled={choose.isPending || disconnect.isPending || leave.isPending}

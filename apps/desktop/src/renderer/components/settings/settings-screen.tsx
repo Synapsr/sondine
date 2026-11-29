@@ -1,4 +1,4 @@
-import { useTheme } from "@sondine/ui";
+import { cn, useTheme } from "@sondine/ui";
 import {
   BookOpenIcon,
   ChatIcon,
@@ -368,7 +368,16 @@ export function SettingsPageScreen() {
   return (
     <div className={screenClassName}>
       <h1 className={titleClassName}>{section.title()}</h1>
-      <div className="flex flex-col gap-xl">{section.content()}</div>
+      {/* One column for every page (Téo, 2026-11-29): rows, cards and models end on one edge;
+          the statistics' charts keep the screen's width. */}
+      <div
+        className={cn(
+          "flex w-full flex-col gap-xl",
+          page === "statistics" ? null : "max-w-[40rem]",
+        )}
+      >
+        {section.content()}
+      </div>
     </div>
   );
 }
