@@ -99,7 +99,6 @@ describe("MenuItem", () => {
       "text-neutral-10",
       "whitespace-nowrap",
       "not-data-disabled:data-highlighted:bg-neutral-3",
-      "not-data-disabled:data-checked:bg-neutral-3",
       "not-data-disabled:data-popup-open:bg-neutral-3",
       "data-disabled:text-neutral-6",
       "group-has-[[data-slot=menu-item-icon]]/menu:grid-cols-[1em_minmax(0,1fr)_auto]",

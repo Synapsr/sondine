@@ -43,10 +43,9 @@ const menuItemVariants = cva(
     "group-has-[[data-slot=menu-item-icon]]/menu:grid-cols-[1em_minmax(0,1fr)_auto]",
     "cursor-default corner-s p-xs whitespace-nowrap outline-none select-none",
     "font-body font-regular text-body-s",
-    // Highlighted, checked (the spec's selected state) and a submenu trigger
-    // with an open child share one fill; disabled wins over all of them.
+    // Highlighted and a submenu trigger with an open child share one fill; a
+    // checked row has only its check (a fill read as a highlight); disabled wins.
     "not-data-disabled:data-highlighted:bg-neutral-3",
-    "not-data-disabled:data-checked:bg-neutral-3",
     "not-data-disabled:data-popup-open:bg-neutral-3",
     "data-disabled:text-neutral-6",
     "**:data-[slot=icon]:pointer-events-none **:data-[slot=icon]:shrink-0",
