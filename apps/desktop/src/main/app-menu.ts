@@ -9,6 +9,8 @@ import type { TrayLocale } from "./tray-state";
 
 export interface ApplicationMenuOptions {
   edit(command: EditCommand): void;
+  /** Opens the window on the settings (⌘,, where every Mac app keeps them). */
+  settings(): void;
   /** Adds the View menu: reload and the inspector. */
   readonly development: boolean;
 }
@@ -27,7 +29,7 @@ const developmentViewMenu: MenuItemConstructorOptions = {
 
 export function applicationMenu(
   locale: TrayLocale,
-  { edit, development }: ApplicationMenuOptions,
+  { edit, settings, development }: ApplicationMenuOptions,
 ): MenuItemConstructorOptions[] {
   const options = { locale };
   return [
@@ -35,6 +37,12 @@ export function applicationMenu(
       label: m.app_name({}, options),
       submenu: [
         { role: "about", label: m.menu_about({}, options) },
+        { type: "separator" },
+        {
+          label: m.menu_settings({}, options),
+          accelerator: "CommandOrControl+,",
+          click: settings,
+        },
         { type: "separator" },
         { role: "hide", label: m.menu_hide({}, options) },
         { role: "hideOthers", label: m.menu_hide_others({}, options) },

@@ -231,6 +231,7 @@ function start(): void {
     Menu.buildFromTemplate(
       applicationMenu(trayLocale(app.getLocale()), {
         edit: sendEdit,
+        settings: () => openWindow("/settings"),
         development: !app.isPackaged,
       }),
     ),

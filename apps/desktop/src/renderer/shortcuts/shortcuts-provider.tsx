@@ -4,6 +4,7 @@ import { isEditorInteraction } from "../graphical/interaction-boundary";
 import {
   createShortcutStorage,
   displayBinding,
+  normalizeBinding,
   rebind,
   resetBinding,
   resolveBindings,
@@ -94,5 +95,15 @@ export function useShortcut(
 export function useShortcutLabel(id: ShortcutId): string | null {
   const { bindings, platform } = useShortcuts();
   const binding = bindings[id];
+  return binding === null ? null : displayBinding(binding, platform);
+}
+
+/**
+ * The settings' shortcut as shown: ⌘, in Sondine's menu (main/app-menu.ts),
+ * where every Mac app keeps it, so it is not rebound here.
+ */
+export function useSettingsShortcutLabel(): string | null {
+  const { platform } = useShortcuts();
+  const binding = normalizeBinding("Mod+,", platform);
   return binding === null ? null : displayBinding(binding, platform);
 }
