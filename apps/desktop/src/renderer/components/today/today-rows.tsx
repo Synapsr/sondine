@@ -136,18 +136,16 @@ export function ConversationRow({
     ...(voices === null ? [] : context === null ? [] : [context]),
     ...(kept === null ? [] : [kept]),
   ].join(" · ");
-  // Waiting is the normal state: only what differs gets a badge.
+  // Waiting is the normal state: only what differs gets a word, in grey after the title
+  // (colors and a column of its own broke the rows' rhythm).
   const badge =
     episode.state === "open"
-      ? { variant: "warning" as const, label: m.episode_state_open() }
+      ? m.episode_state_open()
       : episode.live && episode.analysisState !== "running"
-        ? { variant: "neutral" as const, label: m.today_live_text() }
+        ? m.today_live_text()
         : // A failure says what it was beside « Transcrire » (RequestState).
           episode.analysisState === "running" || episode.analysisState === "stale"
-          ? {
-              variant: analysisBadge[episode.analysisState].variant,
-              label: analysisBadge[episode.analysisState].label(),
-            }
+          ? analysisBadge[episode.analysisState].label()
           : null;
   return (
     <li className={`flex items-center gap-s p-s ${rowDivider}`}>
@@ -161,6 +159,7 @@ export function ConversationRow({
         <span className="flex min-w-0 flex-1 flex-col">
           <span className="flex min-w-0 items-center gap-xs">
             <span className="truncate font-medium">{title}</span>
+            {badge === null ? null : <Badge className="shrink-0">{badge}</Badge>}
             {/* The tile shows the first app; the others follow the title. */}
             <AppIcons apps={episode.apps.slice(1)} />
             {detail === "" ? null : (
@@ -192,7 +191,6 @@ export function ConversationRow({
         </span>
       </Link>
       <span className="flex shrink-0 items-center gap-xs">
-        {badge === null ? null : <Badge variant={badge.variant}>{badge.label}</Badge>}
         <TranscribeButton episode={episode} compact />
         <PlayButton episodeId={episode.id} label={time} variant="ghost" />
       </span>
