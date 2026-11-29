@@ -1,10 +1,9 @@
 import { cn } from "@sondine/ui";
 import { useId, type ReactNode } from "react";
-import { rowDivider } from "../today/today-rows";
 
 // A settings page's parts (Téo, 2026-11-29: less text, the patterns of the
-// Mac's own settings, and no cards): rows on the page itself, a thin line
-// between them. A row says what it is in a few words, one muted line at
+// Mac's own settings, no cards and no dividers): rows on the page itself,
+// apart by their own spacing. A row says what it is in a few words, one muted line at
 // most, and holds its control at its end; what explains more stays out.
 
 /** Rows that go together, with a quiet title above them when the page has several. */
@@ -54,7 +53,7 @@ export function SettingsRow({
   className?: string;
 }) {
   return (
-    <li className={cn("flex flex-col gap-s py-s", rowDivider, className)}>
+    <li className={cn("flex flex-col gap-s py-s", className)}>
       <div className="flex flex-wrap items-center gap-x-m gap-y-xs">
         <div className="flex min-w-[12rem] flex-1 flex-col">
           <span className="font-medium">{label}</span>
