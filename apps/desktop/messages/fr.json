@@ -1253,7 +1253,7 @@
   ],
   "settings_journal_title": "Journal du jour",
   "settings_journal": "Journal du jour",
-  "settings_journal_detail": "Ce qui s’est passé et qui s’est engagé à quoi, écrit Mac au repos et sur secteur.",
+  "settings_journal_detail": "Ce qui s’est passé et qui s’est engagé à quoi, écrit quand le Mac est au repos, sur secteur.",
   "journal_rewrite_day": "Réécrire ce jour",
   "journal_claude_paused": "Claude n’a pas répondu (connexion, compte ou limites) : le journal réessaie dans quelques minutes.",
   "journal_claude_paused_link": "Voir les Réglages",

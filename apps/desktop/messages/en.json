@@ -1262,7 +1262,7 @@
   ],
   "settings_journal_title": "Daily journal",
   "settings_journal": "Daily journal",
-  "settings_journal_detail": "What happened and who committed to what, written while the Mac rests on power.",
+  "settings_journal_detail": "What happened and who committed to what, written when the Mac is idle, on power.",
   "journal_rewrite_day": "Write this day again",
   "journal_claude_paused": "Claude did not answer (connection, account or limits): the journal tries again in a few minutes.",
   "journal_claude_paused_link": "See Settings",
