@@ -1,7 +1,7 @@
-import { Switch, SwitchLabel } from "@sondine/ui/components/switch";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { errorMessage, orpc } from "../../core/orpc";
+import { orpc } from "../../core/orpc";
 import { m } from "../../paraglide/messages.js";
+import { SettingsSwitchRow } from "./settings-rows";
 
 /**
  * « Apprendre ma voix depuis mes dictées » (ADR 030): off by default, and
@@ -27,25 +27,19 @@ export function DictationVoiceSwitch() {
   const on = learning.data?.on;
   const error = learning.error ?? set.error;
   return (
-    <div className="flex max-w-[40rem] flex-col gap-xs">
-      <SwitchLabel>
-        <Switch
-          checked={on ?? false}
-          disabled={on === undefined || recognition.data?.on !== true || set.isPending}
-          onCheckedChange={(checked) => set.mutate({ on: checked })}
-        />
-        {m.settings_voice_dictations()}
-      </SwitchLabel>
-      {on === undefined ? null : (
-        <p className="text-body-s text-cte-text-muted">
-          {on ? m.settings_voice_dictations_on() : m.settings_voice_dictations_off()}
-        </p>
-      )}
-      {error === null ? null : (
-        <p role="alert" className="text-body-s text-error">
-          {errorMessage(error)}
-        </p>
-      )}
-    </div>
+    <SettingsSwitchRow
+      label={m.settings_voice_dictations()}
+      description={
+        on === undefined
+          ? undefined
+          : on
+            ? m.settings_voice_dictations_on()
+            : m.settings_voice_dictations_off()
+      }
+      checked={on}
+      disabled={recognition.data?.on !== true || set.isPending}
+      onCheckedChange={(checked) => set.mutate({ on: checked })}
+      error={error}
+    />
   );
 }
