@@ -1,6 +1,7 @@
 import { tagKey, tagName } from "@sondine/core/tags";
 import { cn } from "@sondine/ui";
 import { Button } from "@sondine/ui/components/button";
+import { Separator } from "@sondine/ui/components/separator";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "@sondine/ui/components/tooltip";
 import { Kbd } from "@sondine/ui/components/kbd";
 import { Popover, PopoverPopup, PopoverTrigger } from "@sondine/ui/components/popover";
@@ -107,6 +108,9 @@ export function TagPopover({ episodeId, tags }: { episodeId: number; tags: reado
             className={popoverFieldClassName}
           />
         </form>
+        {shown.length === 0 && (typed === null || exact !== undefined) ? null : (
+          <Separator decorative />
+        )}
         <ul className="flex max-h-[16rem] flex-col overflow-y-auto">
           {shown.map((tag) => (
             <li key={tag.id}>

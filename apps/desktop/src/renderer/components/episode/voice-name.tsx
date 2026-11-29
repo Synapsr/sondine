@@ -523,6 +523,7 @@ export function VoiceEditor({
           onChange={(event) => setText(event.target.value)}
           className={popoverFieldClassName}
         />
+        <Separator decorative />
         {matches.length === 0 && query === "" ? null : (
           <ul aria-label={m.voice_people()} className="flex flex-col gap-xxs">
             {matches.map(({ person: candidate, lastHeardMs }) => (

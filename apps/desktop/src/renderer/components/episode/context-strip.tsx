@@ -1,6 +1,7 @@
 import type { ContextAddResult, ContextItem, ContextRefusal } from "@sondine/api";
 import { cn } from "@sondine/ui";
 import { Button } from "@sondine/ui/components/button";
+import { Separator } from "@sondine/ui/components/separator";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "@sondine/ui/components/tooltip";
 import { Input } from "@sondine/ui/components/input";
 import { Kbd } from "@sondine/ui/components/kbd";
@@ -229,6 +230,7 @@ export function ContextAddPopover({
               "field-sizing-content min-h-[calc(var(--line-s)*2+var(--space-xs)*2)] max-h-[16rem] resize-none",
             )}
           />
+          <Separator decorative />
           <ul className="flex flex-col">
             {text.trim() === "" ? null : (
               <li>
