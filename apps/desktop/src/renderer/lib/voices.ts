@@ -27,6 +27,27 @@ export type Voice =
   | { readonly kind: "track"; readonly track: "microphone" | "computer" };
 
 const SELF: Voice = { kind: "self" };
+
+/** The voices' highlighters (tokens.css), as whole class names so Tailwind finds them. */
+const TINTS = [
+  { fill: "bg-voice-1", hover: "control-hover:bg-voice-1" },
+  { fill: "bg-voice-2", hover: "control-hover:bg-voice-2" },
+  { fill: "bg-voice-3", hover: "control-hover:bg-voice-3" },
+  { fill: "bg-voice-4", hover: "control-hover:bg-voice-4" },
+  { fill: "bg-voice-5", hover: "control-hover:bg-voice-5" },
+  { fill: "bg-voice-6", hover: "control-hover:bg-voice-6" },
+] as const;
+
+/**
+ * A voice's highlighter, the same wherever it shows (its avatar, its name in
+ * the transcript): a person's by their id, an unnamed voice's by its number;
+ * none for the user's own voice and the voices not told apart.
+ */
+export function voiceTint(voice: Voice): (typeof TINTS)[number] | null {
+  const key =
+    voice.kind === "person" ? voice.personId : voice.kind === "other" ? voice.number : null;
+  return key === null ? null : (TINTS[Math.abs(key) % TINTS.length] ?? null);
+}
 const UNKNOWN: Voice = { kind: "unknown" };
 
 /** A voice's number once the user's voice is taken out of the count. */

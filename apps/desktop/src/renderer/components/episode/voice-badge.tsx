@@ -10,7 +10,14 @@ import { ChevronRightIcon, MergeIcon, PenIcon, PlayIcon } from "@sondine/ui/icon
 import { useMemo, useState } from "react";
 import { cn } from "@sondine/ui";
 import { formatDuration, voiceName } from "../../lib/labels";
-import { episodeVoices, voiceGroups, type EpisodeVoice, type VoiceGroup } from "../../lib/voices";
+import {
+  episodeVoices,
+  voiceGroups,
+  voiceTint,
+  type EpisodeVoice,
+  type Voice,
+  type VoiceGroup,
+} from "../../lib/voices";
 import { m } from "../../paraglide/messages.js";
 import { usePlayer } from "../player/player-provider";
 import { passagesOf } from "./voice-changes";
@@ -23,10 +30,10 @@ import {
   VoiceHeading,
   VoiceLabel,
   voicePopupClassName,
-  voiceRowClassName,
   type VoiceActions,
   type VoiceTarget,
 } from "./voice-name";
+import { popoverRowClassName } from "../shell/popover-parts";
 
 // The episode's voices in its header, grouped (Téo, 2026-11-29): one avatar
 // per person, four at most, then « +2 ». Hovering or clicking them lists each
@@ -81,6 +88,7 @@ export function VoiceBadges({ detail }: { detail: EpisodeDetail }) {
           <VoiceAvatar
             key={each.key}
             name={groupName(each, detail)}
+            voice={each.voice}
             className="-ms-xxs ring-[2px] ring-cte-canvas first:ms-zero"
           />
         ))}
@@ -90,7 +98,7 @@ export function VoiceBadges({ detail }: { detail: EpisodeDetail }) {
           </span>
         ) : null}
       </PopoverTrigger>
-      <PopoverPopup align="start" className={cn(voicePopupClassName, "w-[17rem]")}>
+      <PopoverPopup align="start" className={voicePopupClassName}>
         {group === undefined ? (
           <ul aria-label={m.episode_voices()} className="flex flex-col gap-xxs">
             {groups.map((each) => (
@@ -117,13 +125,22 @@ export function VoiceBadges({ detail }: { detail: EpisodeDetail }) {
   );
 }
 
-/** A person's initial in a circle; « ? » for a voice nobody is known as. */
-function VoiceAvatar({ name, className }: { name: string | null; className?: string }) {
+/** A person's initial in a circle, in their highlighter; « ? » for a voice nobody is known as. */
+function VoiceAvatar({
+  name,
+  voice,
+  className,
+}: {
+  name: string | null;
+  voice: Voice;
+  className?: string;
+}) {
   return (
     <span
       aria-hidden
       className={cn(
-        "inline-flex size-[1.75rem] shrink-0 items-center justify-center corner-full bg-neutral-3",
+        "inline-flex size-[1.75rem] shrink-0 items-center justify-center corner-full",
+        voiceTint(voice)?.fill ?? "bg-neutral-3",
         "font-body font-medium text-body-xs text-cte-text",
         className,
       )}
@@ -200,8 +217,8 @@ function VoiceRow({
   if (shown === undefined) return null;
   return (
     <li className="flex items-center gap-xxs">
-      <button type="button" className={cn(voiceRowClassName, "min-w-0 flex-1")} onClick={onPick}>
-        <VoiceAvatar name={groupName(group, detail)} />
+      <button type="button" className={cn(popoverRowClassName, "min-w-0 flex-1")} onClick={onPick}>
+        <VoiceAvatar name={groupName(group, detail)} voice={group.voice} />
         <span className="min-w-0 flex-1 truncate font-medium">
           <VoiceLabel
             voice={shown}
@@ -333,13 +350,13 @@ function BadgeView({
           segments={detail.segments}
           labels={group.entries.map((entry) => entry.label)}
         />
-        <Separator decorative className="my-xxs" />
+        <Separator decorative />
         <ul aria-label={m.voice_group_voices()} className="flex flex-col gap-xxs">
           {group.entries.map((entry) => (
             <li key={entry.label} className="flex flex-col">
               <button
                 type="button"
-                className={voiceRowClassName}
+                className={popoverRowClassName}
                 onClick={() => onView({ kind: "voice", label: entry.label })}
               >
                 <span className="min-w-0 flex-1 truncate text-start">
@@ -422,7 +439,7 @@ function BadgeView({
           {naming && person !== null ? (
             <button
               type="button"
-              className={voiceRowClassName}
+              className={popoverRowClassName}
               onClick={() => onView({ kind: "edit", label: single.label, back: here })}
             >
               <PenIcon />
@@ -432,7 +449,7 @@ function BadgeView({
           {candidates.length > 0 ? (
             <button
               type="button"
-              className={voiceRowClassName}
+              className={popoverRowClassName}
               onClick={() => onView({ kind: "merge", label: single.label, back: here })}
             >
               <MergeIcon />
@@ -499,7 +516,7 @@ function Listen({
   return (
     <button
       type="button"
-      className={voiceRowClassName}
+      className={popoverRowClassName}
       onClick={() => void player.play(episodeId, first.startMs)}
     >
       <PlayIcon />
@@ -544,7 +561,7 @@ function MergeList({
           <li key={candidate.label} className="flex flex-col">
             <button
               type="button"
-              className={voiceRowClassName}
+              className={popoverRowClassName}
               onClick={() => onMerge(candidate.label)}
             >
               <span className="min-w-0 flex-1 truncate text-start">

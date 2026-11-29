@@ -6,7 +6,8 @@
  * variables, light at :root and dark under [data-theme="dark"]). Change them
  * in the Graphical editor or graphical/themes/graphical.json, never here.
  * This file keeps only what Sondine adds: the mode each scope is in, which
- * the dark: variant reads, and the colors of the sites' marks.
+ * the dark: variant reads, the colors of the sites' marks, and one
+ * highlighter per voice.
  */
 
 @layer theme {
@@ -35,5 +36,19 @@
     --brand-twitch: #9146ff;
     /* What the mark draws inside: YouTube's play triangle, Twitch's bubble. */
     --brand-inside: #ffffff;
+  }
+
+  /*
+   * One highlighter per voice (Téo, 2026-11-29): a person's avatar and their
+   * name under the pointer in a transcript, so who speaks reads at a glance.
+   * Soft in light, deep in dark, behind the theme's text in both.
+   */
+  :root {
+    --voice-1: light-dark(#fdeaa0, #5a4a14);
+    --voice-2: light-dark(#c9f0d6, #1e4a33);
+    --voice-3: light-dark(#cfe3fb, #1f3b5c);
+    --voice-4: light-dark(#f9d3e6, #5a2340);
+    --voice-5: light-dark(#e0d9fb, #3a2f60);
+    --voice-6: light-dark(#fddcbf, #5a3518);
   }
 }

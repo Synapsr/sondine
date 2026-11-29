@@ -1,7 +1,6 @@
 import type { EpisodeDetail, PeopleDoubtsOutput, PersonRef, VoiceMatch } from "@sondine/api";
 import { cn } from "@sondine/ui";
 import { Button } from "@sondine/ui/components/button";
-import { Input } from "@sondine/ui/components/input";
 import {
   Popover,
   PopoverDescription,
@@ -11,16 +10,24 @@ import {
 } from "@sondine/ui/components/popover";
 import { useToastManager } from "@sondine/ui/components/toast";
 import { Separator } from "@sondine/ui/components/separator";
-import { CheckIcon, ChevronLeftIcon, ChevronRightIcon, PlusIcon } from "@sondine/ui/icon";
+import {
+  ArrowRightIcon,
+  CheckIcon,
+  ChevronLeftIcon,
+  PlusIcon,
+  UserIcon,
+  XIcon,
+} from "@sondine/ui/icon";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useRef, useState, type FormEvent, type ReactNode } from "react";
 import { errorMessage, orpc } from "../../core/orpc";
 import { dayOf } from "../../lib/day";
 import { confidenceLabel, dayTitle, voiceName } from "../../lib/labels";
-import type { EpisodeVoice } from "../../lib/voices";
+import { voiceTint, type EpisodeVoice, type Voice } from "../../lib/voices";
 import { m } from "../../paraglide/messages.js";
 import { mergedIn, namedIn, refusedIn, unnamedIn } from "./voice-changes";
+import { popoverFieldClassName, popoverRowClassName } from "../shell/popover-parts";
 
 // « Qui est-ce ? »: a voice of the transcript named by the user, from their
 // people or a new name, or as themselves. The name is anchored to this
@@ -191,33 +198,24 @@ export function useVoiceActions(onStart: () => void = () => {}) {
 
 export type VoiceActions = ReturnType<typeof useVoiceActions>;
 
-/** The name of a voice as a control: underlined, small in the transcript's narrow column. */
-export const voiceTriggerClassName = (compact: boolean) =>
+/**
+ * The name of a voice as a control, small in the transcript's narrow column.
+ * No dotted underline (Téo, 2026-11-29): under the pointer it takes its
+ * voice's highlighter, like a marker on the page.
+ */
+export const voiceTriggerClassName = (voice: Voice, compact: boolean) =>
   cn(
-    // No dotted underline (Téo, 2026-11-29): a light fill under the pointer says it opens.
-    "-mx-xxs self-start corner-xs px-xxs font-body font-medium text-start focus-ring",
-    "transition-[background-color] duration-motion ease-motion motion-reduce:transition-none control-hover:bg-neutral-3",
+    "-mx-xs self-start corner-xs px-xs py-xxs font-body font-medium text-start focus-ring",
+    "transition-[background-color] duration-motion ease-motion motion-reduce:transition-none",
+    voiceTint(voice)?.hover ?? "control-hover:bg-neutral-3",
     compact && "text-body-xs",
   );
-
-/**
- * One choice in a voice's popover, a quiet row like a menu's (Téo,
- * 2026-11-29: the popovers had buttons everywhere). Its inset hangs outside,
- * so its text lines up with the popover's.
- */
-export const voiceRowClassName = cn(
-  "flex items-center gap-xs corner-xs p-xs text-start",
-  "font-body font-regular text-body-s text-cte-text",
-  "transition-[background-color] duration-motion ease-motion motion-reduce:transition-none",
-  "control-hover:bg-neutral-2 focus-ring",
-  "**:data-[slot=icon]:shrink-0 **:data-[slot=icon]:text-cte-text-muted",
-);
 
 /**
  * A voice popover's padding, the same all around, as a menu's: its rows' own
  * inset makes the text's (Téo, 2026-11-29: the padding was not uniform).
  */
-export const voicePopupClassName = "gap-xxs p-xxs";
+export const voicePopupClassName = "w-max min-w-[14rem] max-w-[20rem] gap-xxs p-xxs";
 
 /** A voice popover's title, with « ‹ » before it where there is a step back. */
 export function VoiceHeading({
@@ -227,17 +225,24 @@ export function VoiceHeading({
   onBack?: (() => void) | undefined;
   children: ReactNode;
 }) {
+  // With a step back, the whole title is the way back: a row as wide as the others.
+  if (onBack !== undefined) {
+    return (
+      <button
+        type="button"
+        aria-label={m.welcome_back()}
+        className={cn(popoverRowClassName, "font-medium")}
+        onClick={onBack}
+      >
+        <ChevronLeftIcon />
+        <span className="flex min-w-0 flex-1 items-baseline gap-xs">{children}</span>
+      </button>
+    );
+  }
   return (
-    <div
-      className={cn("flex items-center gap-xxs pt-xxs", onBack === undefined ? "px-xs" : "pe-xs")}
-    >
-      {onBack === undefined ? null : (
-        <Button variant="ghost" size="icon-s" aria-label={m.welcome_back()} onClick={onBack}>
-          <ChevronLeftIcon />
-        </Button>
-      )}
-      <PopoverTitle className="flex min-w-0 flex-1 items-baseline gap-xs">{children}</PopoverTitle>
-    </div>
+    <PopoverTitle className="flex min-w-0 items-baseline gap-xs px-xs pt-xs">
+      {children}
+    </PopoverTitle>
   );
 }
 
@@ -293,7 +298,11 @@ export function VoiceNameStandIn({
   const guess = guessOf(person, recognized, suggestion);
   return (
     <span className="inline-flex items-baseline gap-xxs">
-      <button type="button" aria-haspopup="dialog" className={voiceTriggerClassName(compact)}>
+      <button
+        type="button"
+        aria-haspopup="dialog"
+        className={voiceTriggerClassName(entry.voice, compact)}
+      >
         <VoiceLabel
           voice={entry}
           guess={guess}
@@ -351,7 +360,7 @@ export function VoiceName({
         <PopoverTrigger
           openOnHover={guess !== null}
           closeDelay={150}
-          render={<button type="button" className={voiceTriggerClassName(compact)} />}
+          render={<button type="button" className={voiceTriggerClassName(entry.voice, compact)} />}
         >
           <VoiceLabel
             voice={entry}
@@ -362,7 +371,7 @@ export function VoiceName({
         <PopoverPopup
           align="start"
           aria-label={asked === null ? undefined : m.voice_is_it({ name: asked.person.name })}
-          className={cn(voicePopupClassName, asked === null ? "w-[17rem]" : "w-auto")}
+          className={voicePopupClassName}
         >
           {asked === null ? (
             <VoiceEditor
@@ -502,14 +511,17 @@ export function VoiceEditor({
       {guessedSelf ? (
         <PopoverDescription className="px-xs">{m.voice_self_hint()}</PopoverDescription>
       ) : null}
-      <form onSubmit={submit} className="flex flex-col gap-xxs">
-        <Input
+      <form onSubmit={submit} className="flex w-[16rem] max-w-full flex-col gap-xxs">
+        <input
+          // oxlint-disable-next-line jsx-a11y/no-autofocus -- the voice asked for its name.
           autoFocus
+          data-edit-scope
           aria-label={m.voice_name_label()}
           placeholder={titled ? m.voice_name_placeholder() : m.voice_who()}
           maxLength={80}
           value={text}
-          onValueChange={(value) => setText(value)}
+          onChange={(event) => setText(event.target.value)}
+          className={popoverFieldClassName}
         />
         {matches.length === 0 && query === "" ? null : (
           <ul aria-label={m.voice_people()} className="flex flex-col gap-xxs">
@@ -517,7 +529,7 @@ export function VoiceEditor({
               <li key={candidate.id} className="flex flex-col">
                 <button
                   type="button"
-                  className={voiceRowClassName}
+                  className={popoverRowClassName}
                   onClick={() => void actions.name(target, { kind: "existing", person: candidate })}
                 >
                   <span className="min-w-0 flex-1 truncate font-medium">{candidate.name}</span>
@@ -538,7 +550,7 @@ export function VoiceEditor({
               <li className="flex flex-col">
                 <button
                   type="button"
-                  className={voiceRowClassName}
+                  className={popoverRowClassName}
                   onClick={() => void actions.name(target, { kind: "new", name: text })}
                 >
                   <PlusIcon />
@@ -551,14 +563,15 @@ export function VoiceEditor({
           </ul>
         )}
       </form>
-      <Separator decorative className="my-xxs" />
+      <Separator decorative />
       <div className="flex flex-col gap-xxs">
         {person?.self === true ? null : (
           <button
             type="button"
-            className={voiceRowClassName}
+            className={popoverRowClassName}
             onClick={() => void actions.name(target, { kind: "self" })}
           >
+            <UserIcon />
             <span className="min-w-0 flex-1">{m.voice_is_me()}</span>
             {selfConfidence === undefined ? null : (
               <span className="text-body-xs tabular-nums text-cte-text-muted">
@@ -570,9 +583,10 @@ export function VoiceEditor({
         {person === null ? null : (
           <button
             type="button"
-            className={voiceRowClassName}
+            className={popoverRowClassName}
             onClick={() => void actions.unname(target)}
           >
+            <XIcon />
             {m.voice_unname()}
           </button>
         )}
@@ -580,13 +594,13 @@ export function VoiceEditor({
           <Link
             to="/people/$personId"
             params={{ personId: String(person.id) }}
-            className={voiceRowClassName}
+            className={popoverRowClassName}
             onClick={onLeave}
           >
+            <ArrowRightIcon />
             <span className="min-w-0 flex-1 truncate">
               {m.voice_see_person({ name: person.name })}
             </span>
-            <ChevronRightIcon />
           </Link>
         ) : null}
       </div>
