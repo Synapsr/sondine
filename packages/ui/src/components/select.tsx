@@ -111,7 +111,7 @@ const popupClassName = cn(
   "w-(--anchor-width) max-w-(--available-width) max-h-[calc(var(--available-height)-var(--space-xxs))]",
   "data-[side=bottom]:mt-xxs data-[side=top]:mb-xxs data-[side=left]:mr-xxs data-[side=right]:ml-xxs",
   "data-[side=inline-start]:me-xxs data-[side=inline-end]:ms-xxs",
-  "corner-m bg-neutral-1 p-xxs text-neutral-10 dark:bg-neutral-2",
+  "corner-s bg-neutral-1 p-xxs text-neutral-10 dark:bg-neutral-2",
   "ring-[1px] ring-neutral-4 shadow-none",
   "origin-(--transform-origin) transition-[opacity,scale] duration-motion ease-motion",
   "data-starting-style:opacity-0 data-ending-style:opacity-0",
@@ -176,7 +176,7 @@ export function SelectPopup({
 // the keyboard or pointer highlight stays distinct from the selected value.
 const itemClassName = cn(
   "flex w-full cursor-default items-center justify-between gap-xs outline-none select-none",
-  "corner-s px-xs py-xxs text-neutral-10",
+  "corner-xs px-xs py-xxs text-neutral-10",
   "font-body font-regular text-body-s",
   "not-data-disabled:data-highlighted:bg-neutral-3",
   "data-disabled:text-neutral-6",

@@ -91,7 +91,7 @@ function DisabledLink<Payload>({
 const popupClassName = cn(
   "flex w-[300px] flex-col gap-xs overflow-y-auto",
   "max-h-[var(--available-height,calc(100dvh-var(--space-xl)))] max-w-[min(var(--available-width,100vw),calc(100vw-var(--space-xl)),420px)]",
-  "corner-m bg-neutral-1 p-m text-neutral-10 shadow-none ring-[1px] ring-neutral-4 dark:bg-neutral-2",
+  "corner-s bg-neutral-1 p-m text-neutral-10 shadow-none ring-[1px] ring-neutral-4 dark:bg-neutral-2",
   "font-body font-regular text-body-s",
   "origin-(--transform-origin) transition-[opacity,scale] duration-motion ease-motion",
   "data-starting-style:opacity-0 data-ending-style:opacity-0",

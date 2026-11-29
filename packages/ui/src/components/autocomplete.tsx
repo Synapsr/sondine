@@ -108,7 +108,7 @@ const popupClassName = cn(
   "max-h-[calc(var(--available-height)-var(--space-xxs))]",
   "data-[side=bottom]:mt-xxs data-[side=top]:mb-xxs data-[side=left]:mr-xxs data-[side=right]:ml-xxs",
   "data-[side=inline-start]:me-xxs data-[side=inline-end]:ms-xxs",
-  "corner-m bg-neutral-1 p-xxs text-neutral-10 dark:bg-neutral-2",
+  "corner-s bg-neutral-1 p-xxs text-neutral-10 dark:bg-neutral-2",
   "ring-[1px] ring-neutral-4 shadow-none",
   "origin-(--transform-origin) transition-[opacity,scale] duration-motion ease-motion",
   "data-starting-style:opacity-0 data-ending-style:opacity-0",
