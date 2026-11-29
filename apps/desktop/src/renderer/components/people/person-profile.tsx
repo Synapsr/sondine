@@ -78,6 +78,7 @@ const PHOTO_ACCEPT = "image/jpeg,image/png,image/webp,image/gif";
  */
 export function PersonPhotoButton({ person, tint }: { person: PersonRef; tint: VoiceTint | null }) {
   const photo = usePersonPhoto(person.id);
+  const hasPhoto = usePersonLooks().get(person.id)?.photo != null;
   const file = useRef<HTMLInputElement>(null);
   const [over, setOver] = useState(false);
   const imageIn = (event: DragEvent) =>
@@ -119,13 +120,22 @@ export function PersonPhotoButton({ person, tint }: { person: PersonRef; tint: V
         <span
           aria-hidden
           className={cn(
-            "absolute inset-zero flex items-center justify-center corner-full bg-neutral-10-translucent text-neutral-1",
+            "absolute inset-zero flex items-center justify-center corner-full",
+            // Over a photo, a veil in the page's text colour; over an initial,
+            // the avatar's own colour, so the icon takes its place.
+            hasPhoto
+              ? "bg-[color-mix(in_srgb,var(--neutral-10)_55%,transparent)] text-neutral-1"
+              : cn(tint?.fill ?? "bg-neutral-3", "text-cte-text"),
             "opacity-0 transition-opacity duration-motion ease-motion motion-reduce:transition-none",
             "group-hover:opacity-100 group-focus-visible:opacity-100",
             (over || photo.pending) && "opacity-100",
           )}
         >
-          {photo.pending ? <LoaderIcon className="animate-spin" /> : <ImageIcon />}
+          {photo.pending ? (
+            <LoaderIcon className="size-[1.25rem] animate-spin" />
+          ) : (
+            <ImageIcon className="size-[1.25rem]" />
+          )}
         </span>
       </button>
       <input
