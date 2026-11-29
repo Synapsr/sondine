@@ -224,6 +224,66 @@ const PAGES: Record<SettingsPage, Page> = {
   },
 };
 
+/** What ⌘K matches for each page, in both languages, besides its title (Téo, 2026-11-29). */
+const KEYWORDS: Record<SettingsPage, readonly string[]> = {
+  general: [
+    "language",
+    "langue",
+    "theme",
+    "thème",
+    "dark",
+    "sombre",
+    "login",
+    "connexion",
+    "update",
+    "mise à jour",
+    "version",
+  ],
+  transcription: [
+    "model",
+    "modèle",
+    "cloud",
+    "server",
+    "serveur",
+    "machine",
+    "download",
+    "télécharger",
+  ],
+  vocabulary: ["word", "mot", "spelling", "orthographe", "import"],
+  journal: ["journal", "commitments", "engagements", "claude", "summary", "résumé"],
+  listening: ["call", "appel", "notification", "live", "direct", "text", "texte"],
+  privacy: [
+    "privacy",
+    "confidentialité",
+    "zone",
+    "delete",
+    "supprimer",
+    "statistics",
+    "statistiques",
+    "dictation",
+    "dictée",
+    "browser",
+    "navigateur",
+    "extension",
+  ],
+  voices: ["voice", "voix", "recognition", "reconnaissance", "notch", "encoche", "read", "lecture"],
+  phone: ["iphone", "phone", "téléphone", "pair", "appairer", "tailscale"],
+  agents: ["agent", "mcp", "claude", "chat", "discussion", "key", "clé"],
+  statistics: ["statistics", "statistiques", "usage", "time", "temps"],
+  data: ["backup", "sauvegarde", "restore", "restaurer", "export"],
+  advanced: ["status", "état", "advanced", "avancé", "helper", "permissions", "diagnostic"],
+};
+
+/** Every page of Settings, for the command palette: its title, icon and words. */
+export function settingsPagesForPalette() {
+  return GROUPS.flat().map((id) => ({
+    id,
+    title: PAGES[id].title(),
+    icon: PAGES[id].icon,
+    keywords: KEYWORDS[id],
+  }));
+}
+
 const GROUPS: readonly (readonly SettingsPage[])[] = [
   ["general", "transcription", "vocabulary", "journal"],
   ["listening", "privacy", "voices"],
