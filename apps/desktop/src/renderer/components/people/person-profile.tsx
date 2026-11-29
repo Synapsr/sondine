@@ -1,19 +1,19 @@
 import type { PersonRef } from "@sondine/api";
 import { cn } from "@sondine/ui";
-import { Button } from "@sondine/ui/components/button";
 import { useToastManager } from "@sondine/ui/components/toast";
-import { CheckIcon } from "@sondine/ui/icon";
+import { CheckIcon, ImageIcon, LoaderIcon } from "@sondine/ui/icon";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useRef, useState } from "react";
+import { useRef, useState, type DragEvent } from "react";
 import { errorMessage, orpc } from "../../core/orpc";
-import { PERSON_TINTS, personTint } from "../../lib/voices";
+import { PERSON_TINTS, personTint, type VoiceTint } from "../../lib/voices";
 import { m } from "../../paraglide/messages.js";
 import { SettingsGroup, SettingsRow } from "../settings/settings-rows";
-import { usePersonLooks } from "./person-looks";
+import { PersonAvatar, usePersonLooks } from "./person-looks";
 
-// A person's profile (ADR 050), on their page as Settings' rows: a photo, a
-// colour among the six highlighters, and the user's words on them, which the
-// journal and their agents read. Only the user writes it; ⌘Z takes a change back.
+// A person's profile (ADR 050) on their page: the photo is their avatar at its
+// head (a click or an image dropped on it), the colour among the six
+// highlighters and the user's words on them (which the journal and their
+// agents read) are Settings' rows. Only the user writes it; ⌘Z takes a change back.
 
 /** The photo's side, in pixels: small enough for the database, sharp at 2× in a 4rem avatar. */
 const PHOTO_SIDE = 192;
@@ -49,6 +49,101 @@ async function smallPhoto(file: File): Promise<string> {
   throw new Error("too large");
 }
 
+/** Sets or takes away a person's photo; an image that cannot be read says so. */
+export function usePersonPhoto(personId: number) {
+  const queryClient = useQueryClient();
+  const toasts = useToastManager();
+  const setPhoto = useMutation(
+    orpc.people.setPhoto.mutationOptions({
+      onSuccess: () => queryClient.invalidateQueries({ queryKey: orpc.people.key() }),
+      onError: (error) => toasts.add({ title: errorMessage(error) }),
+    }),
+  );
+  return {
+    pending: setPhoto.isPending,
+    set: (file: File) =>
+      smallPhoto(file).then(
+        (photo) => setPhoto.mutate({ personId, photo }),
+        () => toasts.add({ title: m.person_photo_unreadable() }),
+      ),
+    remove: () => setPhoto.mutate({ personId, photo: null }),
+  };
+}
+
+const PHOTO_ACCEPT = "image/jpeg,image/png,image/webp,image/gif";
+
+/**
+ * The person's avatar at the head of their page, as Contacts has it: a click
+ * picks a photo, an image dropped on it becomes the photo.
+ */
+export function PersonPhotoButton({ person, tint }: { person: PersonRef; tint: VoiceTint | null }) {
+  const photo = usePersonPhoto(person.id);
+  const file = useRef<HTMLInputElement>(null);
+  const [over, setOver] = useState(false);
+  const imageIn = (event: DragEvent) =>
+    [...event.dataTransfer.items].some(
+      (item) => item.kind === "file" && item.type.startsWith("image/"),
+    );
+  return (
+    <>
+      <button
+        type="button"
+        aria-label={m.person_photo_pick_for({ name: person.name })}
+        title={m.person_photo_hint()}
+        disabled={photo.pending}
+        onClick={() => file.current?.click()}
+        onDragOver={(event) => {
+          if (!imageIn(event)) return;
+          event.preventDefault();
+          event.dataTransfer.dropEffect = "copy";
+          setOver(true);
+        }}
+        onDragLeave={() => setOver(false)}
+        onDrop={(event) => {
+          setOver(false);
+          const dropped = [...event.dataTransfer.files].find((each) =>
+            each.type.startsWith("image/"),
+          );
+          if (dropped === undefined) return;
+          event.preventDefault();
+          void photo.set(dropped);
+        }}
+        className="group relative shrink-0 corner-full focus-ring"
+      >
+        <PersonAvatar
+          personId={person.id}
+          name={person.name}
+          tint={tint}
+          className="size-[3.5rem] text-body-l"
+        />
+        <span
+          aria-hidden
+          className={cn(
+            "absolute inset-zero flex items-center justify-center corner-full bg-black/40 text-white",
+            "opacity-0 transition-opacity duration-motion ease-motion motion-reduce:transition-none",
+            "group-hover:opacity-100 group-focus-visible:opacity-100",
+            (over || photo.pending) && "opacity-100",
+          )}
+        >
+          {photo.pending ? <LoaderIcon className="animate-spin" /> : <ImageIcon />}
+        </span>
+      </button>
+      <input
+        ref={file}
+        type="file"
+        accept={PHOTO_ACCEPT}
+        className="hidden"
+        onChange={(event) => {
+          const chosen = event.currentTarget.files?.[0];
+          event.currentTarget.value = "";
+          if (chosen !== undefined) void photo.set(chosen);
+        }}
+      />
+    </>
+  );
+}
+
+/** Their colour and the user's words on them, as Settings' rows. */
 export function PersonProfile({
   person,
   description,
@@ -58,60 +153,18 @@ export function PersonProfile({
 }) {
   const queryClient = useQueryClient();
   const toasts = useToastManager();
-  const looks = usePersonLooks();
-  const look = looks.get(person.id);
-  const file = useRef<HTMLInputElement>(null);
-  const refresh = () => queryClient.invalidateQueries({ queryKey: orpc.people.key() });
-  const onError = (error: unknown) => toasts.add({ title: errorMessage(error) });
+  const look = usePersonLooks().get(person.id);
   const setProfile = useMutation(
-    orpc.people.setProfile.mutationOptions({ onSuccess: refresh, onError }),
-  );
-  const setPhoto = useMutation(
-    orpc.people.setPhoto.mutationOptions({ onSuccess: refresh, onError }),
+    orpc.people.setProfile.mutationOptions({
+      onSuccess: () => queryClient.invalidateQueries({ queryKey: orpc.people.key() }),
+      onError: (error) => toasts.add({ title: errorMessage(error) }),
+    }),
   );
   const current = personTint(person.id, look?.tint ?? null);
   return (
     // One column, as Settings' pages.
     <div className="max-w-[40rem]">
       <SettingsGroup>
-        <SettingsRow
-          label={m.person_photo()}
-          control={
-            <span className="flex items-center gap-xs">
-              {look?.photo == null ? null : (
-                <Button
-                  variant="ghost"
-                  disabled={setPhoto.isPending}
-                  onClick={() => setPhoto.mutate({ personId: person.id, photo: null })}
-                >
-                  {m.person_photo_remove()}
-                </Button>
-              )}
-              <Button
-                variant="secondary"
-                isPending={setPhoto.isPending}
-                onClick={() => file.current?.click()}
-              >
-                {m.person_photo_pick()}
-              </Button>
-              <input
-                ref={file}
-                type="file"
-                accept="image/jpeg,image/png,image/webp,image/gif"
-                className="hidden"
-                onChange={(event) => {
-                  const chosen = event.currentTarget.files?.[0];
-                  event.currentTarget.value = "";
-                  if (chosen === undefined) return;
-                  smallPhoto(chosen).then(
-                    (photo) => setPhoto.mutate({ personId: person.id, photo }),
-                    () => toasts.add({ title: m.person_photo_unreadable() }),
-                  );
-                }}
-              />
-            </span>
-          }
-        />
         {/* The user's own voice wears no highlighter: no colour to pick. */}
         {person.self ? null : (
           <SettingsRow
