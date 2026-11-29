@@ -22,7 +22,6 @@ import {
   SearchIcon,
   SettingsIcon,
   StopIcon,
-  WaveformIcon,
   SlidersIcon,
 } from "@sondine/ui/icon";
 import { useMutation, useQuery } from "@tanstack/react-query";
@@ -30,6 +29,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { useState, type ReactNode } from "react";
 import { orpc } from "../../core/orpc";
 import { m } from "../../paraglide/messages.js";
+import { settingsPagesForPalette } from "../settings/settings-screen";
 import { SHORTCUT_ACTIONS } from "../../shortcuts/registry";
 import { useShortcutLabel } from "../../shortcuts/shortcuts-provider";
 import { endLabel, useEndEpisode } from "../episode/end-episode";
@@ -191,13 +191,14 @@ export function CommandMenu({
       icon: <SettingsIcon />,
       run: () => void navigate({ to: "/settings" }),
     },
-    {
-      value: "nav.status",
-      label: m.settings_tab_advanced(),
-      keywords: ["status", "état", "advanced", "avancé", "helper", "permissions"],
-      icon: <WaveformIcon />,
-      run: () => void navigate({ to: "/settings/$page", params: { page: "advanced" } }),
-    },
+    // Each page of Settings, found by its name or its words (Téo, 2026-11-29).
+    ...settingsPagesForPalette().map((page): Command => ({
+      value: `settings.${page.id}`,
+      label: `${m.nav_settings()} › ${page.title}`,
+      keywords: page.keywords,
+      icon: page.icon,
+      run: () => void navigate({ to: "/settings/$page", params: { page: page.id } }),
+    })),
     ...(import.meta.env.DEV
       ? [
           {
