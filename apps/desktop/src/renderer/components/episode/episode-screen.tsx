@@ -143,7 +143,7 @@ function EpisodeView({ episodeId }: { episodeId: number }) {
   }
   return (
     <div
-      className={`mx-auto flex w-full max-w-[56rem] flex-col gap-l corner-m ${dragging ? "outline-2 outline-dashed outline-color-1 outline-offset-8" : ""}`}
+      className={`mx-auto flex w-full max-w-[56rem] flex-col gap-l corner-m min-[68rem]:max-w-[76rem] ${dragging ? "outline-2 outline-dashed outline-color-1 outline-offset-8" : ""}`}
       onDragOver={(event) => {
         if (!carriesContext(event)) return;
         event.preventDefault();
@@ -168,57 +168,81 @@ function EpisodeView({ episodeId }: { episodeId: number }) {
           <ContextAddPopover episodeId={episodeId} adding={adding} trigger={<PaperclipIcon />} />
         }
       />
-      <EpisodeJournal episodeId={episodeId} day={dayOf(detail.data.episode.startedAtMs)} />
-      <ContextStrip
-        items={detail.data.context}
-        pinnedAt={(item) => {
-          const sentence = detail.data.segments.find((segment) => segment.id === item.segmentId);
-          return formatOffset((sentence?.startMs ?? item.atMs) - detail.data.episode.startedAtMs);
-        }}
-        onShowSentence={showSentence}
-      />
-      <Transcript
-        detail={detail.data}
-        adding={adding}
-        onDropped={() => setDragging(false)}
-        q={search.q}
-        results={{ q: search.q, ...filtersOf(search) }}
-        initialWallMs={startAt.current}
-        onCloseSearch={() =>
-          void navigate({ search: (previous) => ({ ...previous, q: undefined }), replace: true })
-        }
-        onEpisodeDeleted={() => {
-          const day = dayOf(detail.data.episode.startedAtMs);
-          void navigate({
-            to: "/",
-            search: relativeDay(day, dayOf(Date.now())) === "today" ? {} : { day },
-          });
-        }}
-      />
-      <Saying
-        episodeId={episodeId}
-        open={detail.data.episode.state === "open"}
-        live={status.data?.live}
-      />
+      <WithJournal episodeId={episodeId} day={dayOf(detail.data.episode.startedAtMs)}>
+        <ContextStrip
+          items={detail.data.context}
+          pinnedAt={(item) => {
+            const sentence = detail.data.segments.find((segment) => segment.id === item.segmentId);
+            return formatOffset((sentence?.startMs ?? item.atMs) - detail.data.episode.startedAtMs);
+          }}
+          onShowSentence={showSentence}
+        />
+        <Transcript
+          detail={detail.data}
+          adding={adding}
+          onDropped={() => setDragging(false)}
+          q={search.q}
+          results={{ q: search.q, ...filtersOf(search) }}
+          initialWallMs={startAt.current}
+          onCloseSearch={() =>
+            void navigate({ search: (previous) => ({ ...previous, q: undefined }), replace: true })
+          }
+          onEpisodeDeleted={() => {
+            const day = dayOf(detail.data.episode.startedAtMs);
+            void navigate({
+              to: "/",
+              search: relativeDay(day, dayOf(Date.now())) === "today" ? {} : { day },
+            });
+          }}
+        />
+        <Saying
+          episodeId={episodeId}
+          open={detail.data.episode.state === "open"}
+          live={status.data?.live}
+        />
+      </WithJournal>
     </div>
   );
 }
 
 /**
- * The day's journal lines that cite this conversation, first (ADR 037): read
- * from what the journal already wrote, never generated here.
+ * The day's journal lines that cite this conversation (ADR 037): read from
+ * what the journal already wrote, never generated here. Above the transcript
+ * in a narrow window; beside it in a wide one, where there is room (Téo,
+ * 2026-11-29), held in view while the transcript scrolls.
  */
-function EpisodeJournal({ episodeId, day }: { episodeId: number; day: string }) {
+function WithJournal({
+  episodeId,
+  day,
+  children,
+}: {
+  episodeId: number;
+  day: string;
+  children: ReactNode;
+}) {
   const journal = useQuery(orpc.journal.day.queryOptions({ input: { day } }));
   const conversation = journal.data?.conversations.find((item) => item.episodeId === episodeId);
-  if (journal.data?.state.enabled !== true || conversation === undefined) return null;
+  if (journal.data?.state.enabled !== true || conversation === undefined) {
+    return <div className="flex min-w-0 flex-col gap-l">{children}</div>;
+  }
   return (
-    <section aria-labelledby="episode-journal" className={cardClassName}>
-      <h2 id="episode-journal" className={headingClassName}>
-        {m.journal_title()}
-      </h2>
-      <ConversationLines conversation={conversation} />
-    </section>
+    <div className="grid grid-cols-1 items-start gap-l min-[68rem]:grid-cols-[minmax(0,1fr)_20rem] min-[68rem]:gap-xl">
+      <section
+        aria-labelledby="episode-journal"
+        className={cn(
+          cardClassName,
+          "min-[68rem]:sticky min-[68rem]:top-zero min-[68rem]:col-start-2 min-[68rem]:row-start-1",
+        )}
+      >
+        <h2 id="episode-journal" className={headingClassName}>
+          {m.journal_title()}
+        </h2>
+        <ConversationLines conversation={conversation} />
+      </section>
+      <div className="flex min-w-0 flex-col gap-l min-[68rem]:col-start-1 min-[68rem]:row-start-1">
+        {children}
+      </div>
+    </div>
   );
 }
 

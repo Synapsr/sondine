@@ -712,9 +712,13 @@ function useDeletePassage(episodeId: number, onDone: () => void, onEpisodeDelete
   );
 }
 
-/** A segment's paperclip and « ⋯ », shown while the pointer is over it or one has focus. */
+/**
+ * A segment's paperclip and « ⋯ », shown while the pointer is over it or one
+ * has focus: the size of the sentence's first line (Téo, 2026-11-29: they read
+ * too small), inside the row's fill.
+ */
 const segmentAction =
-  "mt-xxs shrink-0 text-cte-text-muted opacity-0 group-hover/segment:opacity-100 focus-visible:opacity-100";
+  "shrink-0 p-xs text-cte-text-muted opacity-0 group-hover/segment:opacity-100 focus-visible:opacity-100";
 
 /** « Séparer ici »: the episode ends before the segment, a new one starts with it. */
 function useSplit() {
@@ -786,11 +790,11 @@ function SegmentButton({
       onKeyDown={onKeyDown}
       className={cn(
         // Its text selects like text (a button's would not), for copying and choosing.
-        "-mx-xs min-w-0 flex-1 corner-s text-left select-text",
+        // The fill under the pointer is the row's, so it holds the sentence's buttons too.
+        "min-w-0 flex-1 corner-s text-left select-text",
         "font-body font-regular text-body-m text-cte-text",
         "transition-[background-color] duration-motion ease-motion motion-reduce:transition-none",
-        "focus-ring control-hover:bg-neutral-3",
-        playing && "bg-neutral-3 control-hover:bg-neutral-3",
+        "focus-ring",
         chosen &&
           "bg-error-transparent line-through decoration-error control-hover:bg-error-transparent",
       )}
@@ -981,7 +985,7 @@ const TurnRow = memo(function TurnRow({
   return (
     <li
       ref={row}
-      className="grid grid-cols-[6rem_minmax(0,1fr)] gap-m"
+      className="grid grid-cols-[5rem_minmax(0,1fr)] gap-s"
       onPointerEnter={armed ? undefined : () => setArmed(true)}
       onFocusCapture={
         armed
@@ -995,7 +999,8 @@ const TurnRow = memo(function TurnRow({
             }
       }
     >
-      <div className="flex flex-col items-start pt-xs">
+      {/* The name's own padding lines it up with the sentence's first line. */}
+      <div className="flex flex-col items-start pt-xxs">
         <TurnVoice
           voice={turn.voice}
           speaker={speaker}
@@ -1089,7 +1094,12 @@ const SegmentRow = memo(function SegmentRow({
 }) {
   return (
     <div
-      className="group/segment flex items-start gap-xxs"
+      className={cn(
+        "group/segment -mx-xs flex items-start gap-xxs corner-s",
+        "transition-[background-color] duration-motion ease-motion motion-reduce:transition-none",
+        "hover:bg-neutral-3",
+        playing && "bg-neutral-3",
+      )}
       onDragOver={(event) => {
         if (!carriesContext(event)) return;
         event.preventDefault();
@@ -1118,7 +1128,7 @@ const SegmentRow = memo(function SegmentRow({
           size="icon-s"
           aria-label={m.context_marker()}
           title={marks.map(contextName).join(", ")}
-          className="mt-xxs shrink-0 text-cte-text-muted"
+          className="shrink-0 p-xs text-cte-text-muted"
           onClick={() => showContextItem(marks[0]?.id)}
         >
           <PinIcon />
