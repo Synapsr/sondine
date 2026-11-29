@@ -51,7 +51,9 @@ export function PlayerBar() {
       <section
         data-slot="player"
         aria-label={m.player_label()}
-        className="flex w-full max-w-[48rem] items-center gap-m corner-l bg-cte-surface px-m py-xs shadow-m ring-[1px] ring-neutral-4"
+        // A pill whose round ends hold the round buttons at the same distance all around
+        // (Téo, 2026-11-29: the play button did not follow the bar's corner).
+        className="flex w-full max-w-[48rem] items-center gap-m corner-full bg-cte-surface p-xs shadow-m ring-[1px] ring-neutral-4"
       >
         {snapshot.status === "error" ? (
           <p role="alert" className="flex-1 text-error">
@@ -63,6 +65,7 @@ export function PlayerBar() {
         <Button
           variant="ghost"
           size="icon"
+          className="corner-full"
           aria-label={m.player_close()}
           onClick={() => player.stop()}
         >

@@ -5,7 +5,7 @@ import { Badge } from "@sondine/ui/components/badge";
 import { Button } from "@sondine/ui/components/button";
 import { Progress } from "@sondine/ui/components/progress";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "@sondine/ui/components/tooltip";
-import { ExternalLinkIcon, PaperclipIcon } from "@sondine/ui/icon";
+import { ArrowUpIcon, PaperclipIcon } from "@sondine/ui/icon";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { getRouteApi, Link, useNavigate } from "@tanstack/react-router";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
@@ -265,23 +265,23 @@ function Saying({
 }
 
 /**
- * « YouTube · Le titre »: the page an episode's media came from (ADR 023),
- * opened in the default browser by main, never in the window.
+ * The page an episode's media came from (ADR 023), after its site in the
+ * line under the title: its title and a small arrow, opened in the default
+ * browser by main, never in the window.
  */
 function PageLink({ episodeId, page }: { episodeId: number; page: EpisodeWebPage }) {
   const label = pageLabel(page);
   const open = useMutation(orpc.episodes.openPage.mutationOptions());
   return (
-    <span className="flex flex-col items-start gap-xxs">
+    <span className="flex min-w-0 flex-col items-start gap-xxs">
       <button
         type="button"
-        className="flex min-w-0 max-w-full items-center gap-xxs corner-xs text-start underline underline-offset-4 focus-ring"
+        className="flex min-w-0 max-w-full items-center gap-xxs corner-xs text-start text-cte-text underline decoration-neutral-5 underline-offset-4 focus-ring control-hover:decoration-cte-text"
         aria-label={m.episode_page_open({ page: label })}
         onClick={() => open.mutate({ episodeId })}
       >
-        <PageMark page={page} />
-        <span className="truncate">{label}</span>
-        <ExternalLinkIcon className="text-cte-text-muted" />
+        <span className="truncate">{page.title === "" ? page.name : page.title}</span>
+        <ArrowUpIcon className="shrink-0 rotate-45 text-cte-text-muted" />
       </button>
       {open.error === null ? null : (
         <span role="alert" className="text-body-xs text-error">
@@ -349,14 +349,19 @@ function Header({
       <div className="flex flex-wrap items-start gap-x-xs gap-y-s">
         <div className="me-auto flex min-w-[16rem] flex-1 flex-col gap-xs">
           <h1 className={cn(titleClassName, "tabular-nums")}>{title}</h1>
-          <p className="flex items-center gap-xs text-cte-text-muted">
-            {/* A site's mark leads the page's line below, not this one; the app's icon at the line's height. */}
+          {/* One line: the app's icon or the site's mark, then what it was, then the page's title (Téo, 2026-11-29). */}
+          <div className="flex flex-wrap items-center gap-x-xs gap-y-xxs text-cte-text-muted">
             {siteMark(episode.page) === null ? (
               <EpisodeAppIcon episode={episode} className="size-m" />
-            ) : null}
-            {meta.join(" · ")}
-          </p>
-          {episode.page === null ? null : <PageLink episodeId={episode.id} page={episode.page} />}
+            ) : (
+              <PageMark page={episode.page} className="size-m" />
+            )}
+            <span>
+              {meta.join(" · ")}
+              {episode.page === null ? null : " ·"}
+            </span>
+            {episode.page === null ? null : <PageLink episodeId={episode.id} page={episode.page} />}
+          </div>
           <SameMomentLines episodeId={episode.id} moments={detail.sameMoments} />
           <PrivacyLine privacy={detail.privacy} />
         </div>
