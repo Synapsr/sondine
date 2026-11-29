@@ -17,7 +17,7 @@ import { SettingsRow } from "../settings/settings-rows";
 import { asksForUpdates, updateView } from "./update-view";
 
 // Updates (ADR 045): the question, asked once (the first run, or the sidebar),
-// with two equal buttons; the switch in Settings with what is going on; and
+// with « Oui » the primary button (ADR 045 amended); the switch in Settings with what is going on; and
 // the note once Sondine was updated.
 
 declare const RELEASE_NOTES: string | undefined;
@@ -29,7 +29,10 @@ export function useUpdates() {
   return useQuery(orpc.status.watch.experimental_liveOptions({ retry: true })).data?.updates;
 }
 
-/** The two answers, the same size and weight. */
+/**
+ * The two answers: « Oui » the primary one, « Non » just as near (Téo,
+ * 2026-11-29, ADR 045 amended): nothing is downloaded without that yes.
+ */
 export function UpdateAnswers({
   onAnswered,
   className,
@@ -46,7 +49,7 @@ export function UpdateAnswers({
         <Button variant="secondary" disabled={set.isPending} onClick={() => answer(false)}>
           {m.update_no()}
         </Button>
-        <Button variant="secondary" disabled={set.isPending} onClick={() => answer(true)}>
+        <Button disabled={set.isPending} onClick={() => answer(true)}>
           {m.update_yes()}
         </Button>
       </div>
