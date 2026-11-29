@@ -13,7 +13,7 @@ L'audio des conversations terminées : la parole, jusqu'à 1,5 s avant et 0,8 s 
 ## Ce qui ne part pas vers le serveur
 
 - Aucun texte, ni votre journal du jour (qui part chez Anthropic si vous avez choisi Claude pour l'écrire ou le relire), ni vos dictées, ni le texte en direct.
-- Les empreintes de voix, les noms donnés aux voix, vos personnes, votre base, vos notes et fichiers.
+- Les empreintes de voix, les noms donnés aux voix, vos personnes et leurs profils, votre base, vos notes et fichiers.
 - Ce que vous avez supprimé avant l'envoi.
 - Les enregistrements d'une zone privée qui ne garde pas de texte (« Rien », « Audio uniquement »), même avec « Transcrire maintenant ». Une zone « Texte uniquement » est transcrite, donc envoyée.
 

@@ -42,6 +42,14 @@ A merge keeps the profile of the person who stays and fills an empty field
 from the person merged away; undoing a merge or a deletion (ADR 025) brings
 both profiles back as they were.
 
+What leaves the Mac (`docs/network.md`): the description only, to an agent
+over MCP, to the discussion with an agent (ADR 027, whose tools are the same
+reads), and to Claude when it writes the journal (« écrit »); « relu » sends
+only the sentences around a commitment, never a description. The photo and
+the colour leave for nowhere: `people.looks` has no MCP tool, `list_people`
+and `get_person` carry neither, and the journal's request names neither.
+The consent texts of these three say so.
+
 The new procedures (`people.looks`, `people.setProfile`, `people.setPhoto`)
 are the window's only. The statistics never count them (`never`, ADR 042):
 counting them would be a field the user never said yes to.

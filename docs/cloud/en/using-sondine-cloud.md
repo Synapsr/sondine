@@ -13,7 +13,7 @@ The audio of finished conversations: the speech, up to 1.5 s before and 0.8 s af
 ## What does not go to the server
 
 - Any text, your daily journal (which goes to Anthropic if you chose Claude to write or check it), your dictations, and live text.
-- Voice profiles, the names you gave voices, your people, your database, notes and files.
+- Voice profiles, the names you gave voices, your people and their profiles, your database, notes and files.
 - Anything you deleted before it was sent.
 - Recordings in a private zone that keeps no text ("Nothing", "Audio only"), even with "Transcribe now". A "Text only" zone is transcribed, so it is sent.
 
