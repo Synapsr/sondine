@@ -1,5 +1,131 @@
 # Changelog
 
+## 0.12.0 — 2026-11-29
+
+A profile for each person, a new welcome, Settings in fewer words and found with ⌘K, and a calmer window throughout.
+
+### New
+
+#### A photo, a color and a few words for each person
+
+A person's page now has a profile: a photo (click their picture or drop an image on it, as in Contacts), one of six colors for their name and voice everywhere, and a few words on who they are. The daily journal and your agents read those words, so « Camille » can be « my sister, chef at Le Comptoir ». The photo, made small, and the color never leave your Mac; the words go only where an agent or Claude reads Sondine, and the texts that say what they read now name them. ⌘Z takes a change back.
+
+#### Settings open with ⌘,
+
+Like in any Mac app, ⌘, opens the settings, from the Sondine menu or the sidebar where the shortcut now shows.
+
+#### Find a setting with ⌘K
+
+The command palette now lists every page of Settings and finds it by name or by what it holds: « language », « backup », « iPhone »…
+
+### Improved
+
+#### A welcome when you first open Sondine
+
+The first launch now opens on Sondine's logo and colors, with a word of welcome. Click anywhere to begin; on a Force Touch trackpad, you feel it.
+
+#### A barer welcome
+
+The welcome's screens show only their question: no more progress bar above them. On the first, « Restore a backup… » moves to the top corner, in light text, and the card you chose is marked in grey, not black. Moving between steps no longer jumps up or down, and the next step comes in from the side you go toward. Granting a permission no longer moves the text below it.
+
+#### A clearer choice of where to transcribe
+
+On a Mac without enough memory for the model, an « i » beside « This Mac » says why, and that an update will offer a lighter model once one runs well. Sondine Cloud is now a card of its own, on the moving sky, with its 60 free minutes and its price; its page says in three short lines what leaves and who could read it, with « I have an invite link » beside the trial's button. The planned-cloud sign-up is gone from the first run. « Your machine » says the same in three short lines, with a link to the guide for setting up that machine. The Cloud's gauge is now called « Founder price », inside its card, and an invite link is entered in a dialog.
+
+#### Reading your voice, clearer
+
+In the first run, « Learn my voice » is a card with your first name and whether Sondine knows your voice; « Recognize me » opens the read in a wide dialog, which closes by itself once your voice is learned, a check on the card saying so. While you read, the progress shows as a percentage, with bars that follow your voice, and nothing on the page moves when it starts. Once done, a card on the moving sky says Sondine knows your voice.
+
+#### A shorter last step of the welcome
+
+« Ready to listen » says it in one line and three short ones beside their icons: what Sondine hears, how to pause it, and when it transcribes. Below, only what is missing, if anything. On « This Mac », where the model comes from, the free space and its license fit in one line, and nothing moves once the download starts.
+
+#### What the anonymous statistics are for, and what they send, in plain words
+
+The question now says why it matters: Sondine is open source, made by one person, and the statistics show what gets in the way. « See what is sent » now lists what a report holds in a few simple lines, and what it never holds. The exact report is still there, one click below. « Yes » now has the same look as the way forward on the other steps.
+
+#### Updates: « Yes » comes first
+
+When Sondine asks about updating itself, « Yes » is the main button. Nothing is downloaded until you say it.
+
+#### The first run gives way to Today
+
+On « Start listening », the first run grows and fades away, and Today appears behind it.
+
+#### A lighter Today header
+
+Today's header keeps the day's title, with its arrows, « ⋯ » and one button to the calendar beside it in place of « Day, Week, Month ». Screens leave a little less room around them, and the small calendar's arrows are larger. Showing media and dictations is now in « ⋯ ».
+
+#### A quieter « Ongoing »
+
+In the day's list, « Ongoing » and the other states sit in grey after the title, no longer in color at the end of the row.
+
+#### YouTube, Vimeo and Twitch as app icons
+
+In the day's list, a video from YouTube, Vimeo or Twitch shows its site at the size of Discord's or FaceTime's icon: YouTube's own mark, Vimeo and Twitch as app icons.
+
+#### A tighter transcript
+
+A conversation's names sit level with their sentences, closer to them. Under the pointer, a sentence's light fill holds its buttons too, larger, each with its own fill when pointed at. A video's page sits in the line under the title, after its site, with a small arrow. The player's round buttons follow its round ends. In a wide window, the conversation's journal stays beside the transcript.
+
+#### The voices of a conversation, grouped
+
+Under a conversation's title, the people who spoke are a small group of avatars: hover them for each one's speaking time, click one to listen, rename or merge. « Who is this? » offers three names at most, the people of this conversation first, and its other choices read as a quiet list. Each person has a soft color of their own, on their avatar and on their name under the pointer in the transcript, where names are no longer underlined with dots.
+
+#### More room at the top
+
+A conversation, a person and a settings page no longer repeat a back link above their title: the window's back arrow does it. A conversation's app icon is larger.
+
+#### Icon buttons say what they do
+
+The paperclip, the tag and « ⋯ » of a conversation, and the day's « ⋯ », name their action under the pointer: the paperclip adds a note, a link or a file. In the tag field, ↵ marks the row Return adds.
+
+#### Adding a note, a link or a file, simpler
+
+The paperclip's popover is a field and two quiet rows, like the tag one: « Add ↵ » once something is typed, and « Choose files… ». Its field, the tag one and « Who is this? » have no box: their text lines up with the rows below, past a thin line.
+
+#### People laid out like Settings
+
+People shows you, then the others, in the same grouped list as Settings, each with their color.
+
+#### Settings in fewer words
+
+Settings' pages are short rows, each with one line at most: the Daily journal, Listening and Voices first. The journal shows Claude first, as recommended; this Mac stays the default until you choose.
+
+#### Settings ▸ General, in a few rows
+
+General is now a short list of rows on the page, as in the Mac's own settings: language, appearance, opening at login and updates, each with one line at most. Sondine now opens at login once the first run is done; you can turn it off there.
+
+#### Vocabulary as chips, with an import
+
+Settings ▸ Vocabulary takes one word or several at once, shows them as chips you change with a click or remove with ×, and imports a text file, one word a line. Settings ▸ Transcription shows its places as in the first run, the Cloud on its sky.
+
+#### Turn on the agent from its panel
+
+When chatting with an agent is off, « Ask » says what it does and turns it on in one click, after the same word on what leaves your Mac as in Settings. The listening menu's rows no longer start with an empty space.
+
+#### Calmer waits
+
+While Sondine starts, the window shows its mark instead of a grey line, and if it takes too long it says so, with Reload and Report the problem. A screen or a section that loads shows a quiet spinner, only when the wait lasts.
+
+#### A real page when something breaks
+
+When a screen breaks, Sondine says so on a calm page: the listening goes on and nothing recorded is lost. « Reload » brings the window back, and « Report the problem… » opens the diagnostic with what broke at its head, to send from your own mail or copy.
+
+#### Lighter menus and popovers
+
+Menus, lists and popovers are a little rounder, in step with their items, with a thin border in place of their shadow. A checked choice shows only its check, without a grey background.
+
+#### Corners that follow the window's
+
+The screen and the agent panel round their corners in step with the window's, instead of rounder than the window itself.
+
+### Fixed
+
+#### The day's title shows whole in a narrower window
+
+In a window around 1,000 points wide, « Today » was cut short beside the filter and the zoom. The controls now move under the title until there is room for both.
+
 ## 0.11.0 — 2026-11-28
 
 Back up all of Sondine in one file, and transcribe in the Sondine Cloud: 60 free minutes, then a plan paid in your browser.
