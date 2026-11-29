@@ -13,6 +13,7 @@ import { MicrophoneIcon, PauseIcon, PlayIcon, ShieldIcon, VolumeIcon } from "@so
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useEffect, type ReactNode } from "react";
 import { errorMessage, orpc } from "../../core/orpc";
+import { Loading } from "../shell/loading-screen";
 import { m } from "../../paraglide/messages.js";
 import { getLocale } from "../../paraglide/runtime.js";
 import { pauseEndLabel } from "../../../shared/timed-pause";
@@ -40,10 +41,12 @@ export function StatusPanel() {
   }, [connection]);
 
   if (status.data === undefined) {
-    return (
-      <p className="text-cte-text-muted">
-        {status.isError ? errorMessage(status.error) : m.core_connecting()}
+    return status.isError ? (
+      <p role="alert" className="text-error">
+        {errorMessage(status.error)}
       </p>
+    ) : (
+      <Loading />
     );
   }
   const current = status.data;

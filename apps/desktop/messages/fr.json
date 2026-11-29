@@ -74,6 +74,7 @@
   "helper_process_stopped": "Arrêté",
   "helper_restarts": "Redémarrages : {count}",
   "helper_last_health": "Dernier bilan de santé à {time}",
+  "core_slow": "Sondine met plus de temps que d’habitude à démarrer.",
   "core_connecting": "Connexion à Sondine…",
   "error_generic": "Un problème est survenu. Réessayez.",
   "error_helper_unavailable": "L’assistant de capture n’est pas encore connecté.",

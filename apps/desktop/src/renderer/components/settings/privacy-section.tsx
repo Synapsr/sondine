@@ -49,6 +49,7 @@ import {
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState, type FormEvent, type ReactNode } from "react";
 import { errorMessage, orpc } from "../../core/orpc";
+import { Loading } from "../shell/loading-screen";
 import { m } from "../../paraglide/messages.js";
 import { getLocale } from "../../paraglide/runtime.js";
 import { AppIcon } from "../shell/app-icon";
@@ -278,10 +279,12 @@ export function PrivacySection() {
     setDuration.error;
 
   if (data === undefined) {
-    return (
-      <p className={status.isError ? "text-body-s text-error" : "text-body-s text-cte-text-muted"}>
-        {status.isError ? errorMessage(status.error) : m.loading()}
+    return status.isError ? (
+      <p role="alert" className="text-body-s text-error">
+        {errorMessage(status.error)}
       </p>
+    ) : (
+      <Loading />
     );
   }
 

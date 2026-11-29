@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { errorMessage, orpc } from "../../core/orpc";
 import { dayClock } from "../../lib/labels";
 import { olderVersion } from "../../lib/version";
+import { Loading } from "../shell/loading-screen";
 import { m } from "../../paraglide/messages.js";
 import { SettingsSwitchRow } from "./settings-rows";
 import { AppIcon } from "../shell/app-icon";
@@ -71,11 +72,13 @@ export function BrowserSection() {
       />
 
       {data === undefined ? (
-        <p
-          className={status.isError ? "text-body-s text-error" : "text-body-s text-cte-text-muted"}
-        >
-          {status.isError ? errorMessage(status.error) : m.loading()}
-        </p>
+        status.isError ? (
+          <p role="alert" className="text-body-s text-error">
+            {errorMessage(status.error)}
+          </p>
+        ) : (
+          <Loading />
+        )
       ) : !data.enabled ? null : (
         <>
           <div className="flex flex-col gap-xs">

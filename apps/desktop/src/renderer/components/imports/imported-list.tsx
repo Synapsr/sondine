@@ -9,6 +9,7 @@ import { useEffect } from "react";
 import { errorMessage, orpc } from "../../core/orpc";
 import { dayOf } from "../../lib/day";
 import { analysisBadge, clock, dayTitle, episodeLength, formatDuration } from "../../lib/labels";
+import { Loading } from "../shell/loading-screen";
 import { m } from "../../paraglide/messages.js";
 import { waitReasonText } from "../../../shared/queue-line";
 import { PlayButton } from "../player/play-button";
@@ -79,9 +80,13 @@ export function ImportedList() {
         </Button>
       </div>
       {list.data === undefined ? (
-        <p className={list.isError ? "text-error" : "text-cte-text-muted"}>
-          {list.isError ? errorMessage(list.error) : m.loading()}
-        </p>
+        list.isError ? (
+          <p role="alert" className="text-error">
+            {errorMessage(list.error)}
+          </p>
+        ) : (
+          <Loading />
+        )
       ) : imported.length === 0 ? (
         <p className="text-cte-text-muted">{m.imports_empty()}</p>
       ) : (
