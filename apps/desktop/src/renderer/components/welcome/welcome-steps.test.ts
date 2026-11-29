@@ -2,6 +2,8 @@ import type { PermissionState } from "@sondine/api";
 import { describe, expect, it } from "vitest";
 import {
   firstPick,
+  firstRunRedirect,
+  openingStep,
   modelStepContinues,
   nextStep,
   permissionOffer,
@@ -74,5 +76,26 @@ describe("first run", () => {
     expect(serverAction("own", "device", false)).toBe("connect");
     expect(serverAction("own", "beta", true)).toBe("use");
     expect(serverAction("own", "own", true)).toBe("continue");
+  });
+});
+
+describe("the first run seen again (ADR 037 amended)", () => {
+  const go = (completed: boolean, path: string, again = false, development = false) =>
+    firstRunRedirect({ completed, path, again, development });
+
+  it("leads to the first run until it is done, and away from it after", () => {
+    expect(go(false, "/")).toBe("/welcome");
+    expect(go(false, "/welcome")).toBeNull();
+    expect(go(false, "/design-system", false, true)).toBeNull();
+    expect(go(true, "/welcome")).toBe("/");
+    expect(go(true, "/settings/general")).toBeNull();
+  });
+
+  it("opens again from Settings once done, at its first step", () => {
+    expect(go(true, "/welcome", true)).toBeNull();
+    // Not done yet, `again` changes nothing: the saved step is where it was left.
+    expect(go(false, "/welcome", true)).toBeNull();
+    expect(openingStep(true, "start")).toBe("welcome");
+    expect(openingStep(false, "model")).toBe("model");
   });
 });

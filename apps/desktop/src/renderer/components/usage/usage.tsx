@@ -1,6 +1,7 @@
 import { USAGE_EXAMPLE, type UsageReport } from "@sondine/protocol";
 import { cn } from "@sondine/ui";
 import { Button } from "@sondine/ui/components/button";
+import { CheckIcon } from "@sondine/ui/icon";
 import {
   Collapsible,
   CollapsiblePanel,
@@ -113,21 +114,38 @@ function Report({ report }: { report: UsageReport }) {
 /** The two answers, the same size; yes is the primary one, as on the other steps. */
 export function UsageAnswers({
   onAnswered,
+  current = null,
   className,
 }: {
   onAnswered?: () => void;
+  /** The answer in force, checked (the first run seen again): giving it again changes nothing. */
+  current?: "yes" | "no" | null;
   className?: string;
 }) {
   const share = useShareUsage();
-  const answer = (yes: boolean) =>
-    share.mutate({ share: yes }, onAnswered === undefined ? {} : { onSuccess: onAnswered });
+  const answer = (yes: boolean) => {
+    if (current === (yes ? "yes" : "no")) onAnswered?.();
+    else share.mutate({ share: yes }, onAnswered === undefined ? {} : { onSuccess: onAnswered });
+  };
   return (
     <>
       <div className={cn("grid grid-cols-2 gap-xs", className)}>
-        <Button variant="secondary" disabled={share.isPending} onClick={() => answer(false)}>
+        <Button
+          variant="secondary"
+          aria-pressed={current === null ? undefined : current === "no"}
+          disabled={share.isPending}
+          onClick={() => answer(false)}
+        >
+          {current === "no" ? <CheckIcon aria-hidden /> : null}
           {m.usage_no()}
         </Button>
-        <Button variant="primary" disabled={share.isPending} onClick={() => answer(true)}>
+        <Button
+          variant="primary"
+          aria-pressed={current === null ? undefined : current === "yes"}
+          disabled={share.isPending}
+          onClick={() => answer(true)}
+        >
+          {current === "yes" ? <CheckIcon aria-hidden /> : null}
           {m.usage_yes()}
         </Button>
       </div>

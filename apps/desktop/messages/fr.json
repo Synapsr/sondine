@@ -1819,5 +1819,14 @@
   "person_description_placeholder": "Ma sœur, une collègue de l’équipe produit…",
   "person_description_placeholder_self": "Votre métier, vos projets, ce que le journal doit savoir…",
   "person_photo_pick_for": "Choisir une photo pour {name}",
-  "person_photo_hint": "Cliquez ou déposez une image"
+  "person_photo_hint": "Cliquez ou déposez une image",
+  "settings_welcome_title": "Accueil",
+  "settings_welcome_again": "Revoir l’accueil",
+  "settings_welcome_again_hint": "Les étapes du premier lancement, avec vos choix actuels. Rien n’est effacé et l’écoute reste comme elle est.",
+  "settings_welcome_again_open": "Revoir",
+  "welcome_again_close": "Fermer",
+  "welcome_again_done_title": "C’est tout",
+  "welcome_again_done": "Terminer",
+  "welcome_again_listening": "Sondine écoute toujours, rien n’a changé de ce côté.",
+  "welcome_again_paused": "L’écoute reste en pause : reprenez-la depuis la barre des menus quand vous voulez."
 }

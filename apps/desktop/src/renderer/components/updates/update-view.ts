@@ -84,6 +84,9 @@ function stateText(updates: UpdatesStatus): string {
   }
 }
 
-/** The one question (ADR 045): not answered yet, where a yes would do something. */
-export const asksForUpdates = (updates: UpdatesStatus | undefined): boolean =>
-  updates !== undefined && updates.automatic === null && updates.blocked === null;
+/**
+ * The one question (ADR 045): not answered yet, where a yes would do
+ * something; in the first run seen again (`again`), answered or not.
+ */
+export const asksForUpdates = (updates: UpdatesStatus | undefined, again = false): boolean =>
+  updates !== undefined && (again || updates.automatic === null) && updates.blocked === null;

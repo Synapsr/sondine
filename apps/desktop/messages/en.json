@@ -1828,5 +1828,14 @@
   "person_description_placeholder": "My sister, a colleague on the product team…",
   "person_description_placeholder_self": "Your work, your projects, what the journal should know…",
   "person_photo_pick_for": "Choose a photo for {name}",
-  "person_photo_hint": "Click or drop an image"
+  "person_photo_hint": "Click or drop an image",
+  "settings_welcome_title": "Welcome",
+  "settings_welcome_again": "See the welcome again",
+  "settings_welcome_again_hint": "The first launch’s steps, with your current choices. Nothing is erased and listening stays as it is.",
+  "settings_welcome_again_open": "See again",
+  "welcome_again_close": "Close",
+  "welcome_again_done_title": "That’s all",
+  "welcome_again_done": "Done",
+  "welcome_again_listening": "Sondine is still listening; nothing changed there.",
+  "welcome_again_paused": "Listening stays paused: resume it from the menu bar whenever you like."
 }

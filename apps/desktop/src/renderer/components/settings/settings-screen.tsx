@@ -1,4 +1,5 @@
 import { cn, useTheme } from "@sondine/ui";
+import { Button } from "@sondine/ui/components/button";
 import {
   BookOpenIcon,
   ChatIcon,
@@ -54,7 +55,7 @@ import { UpdatesRows } from "../updates/updates";
 // sections as rows in a few groups, each with its icon and, where it says
 // something, its current state; a row opens the section's own page
 // (`/settings/$page`), with the way back. « Général »: language,
-// appearance, opening at login, updates. « Transcription »: where it runs
+// appearance, opening at login, updates, the first run seen again. « Transcription »: where it runs
 // (ADR 040), the Cloud's plan once this Mac has a place (ADR 047) and this
 // Mac's model (as in the first run). « Vocabulaire »: the
 // words Sondine writes the user's way (ADR 046). « Journal du jour » (ADR 028). « Écoute »: call offers
@@ -103,6 +104,22 @@ const PAGES: Record<SettingsPage, Page> = {
         </SettingsGroup>
         <SettingsGroup title={m.settings_updates_title()}>
           <UpdatesRows />
+        </SettingsGroup>
+        {/* The first run, seen again (ADR 037 amended): nothing reset, listening left as it is. */}
+        <SettingsGroup title={m.settings_welcome_title()}>
+          <SettingsRow
+            label={m.settings_welcome_again()}
+            description={m.settings_welcome_again_hint()}
+            control={
+              <Button
+                variant="secondary"
+                render={<Link to="/welcome" search={{ again: true }} />}
+                nativeButton={false}
+              >
+                {m.settings_welcome_again_open()}
+              </Button>
+            }
+          />
         </SettingsGroup>
       </>
     ),
@@ -237,6 +254,10 @@ const KEYWORDS: Record<SettingsPage, readonly string[]> = {
     "update",
     "mise à jour",
     "version",
+    "welcome",
+    "accueil",
+    "onboarding",
+    "bienvenue",
   ],
   transcription: [
     "model",

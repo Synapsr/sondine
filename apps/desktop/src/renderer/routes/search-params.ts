@@ -117,3 +117,9 @@ export type SettingsSearch = z.output<typeof SettingsSearch>;
 export function pageOfTab(tab: z.output<typeof SettingsTab>): SettingsPage {
   return tab === "devices" ? "phone" : tab;
 }
+
+/** The first run (`/welcome`); `again`: seen again from Settings once done, changing only what the user confirms. */
+export const WelcomeSearch = z.object({
+  again: lenient(z.boolean()),
+});
+export type WelcomeSearch = z.output<typeof WelcomeSearch>;
