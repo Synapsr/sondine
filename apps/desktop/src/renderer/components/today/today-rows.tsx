@@ -30,6 +30,7 @@ import {
   peopleThere,
   voicesLabel,
 } from "../../lib/labels";
+import { Loading } from "../shell/loading-screen";
 import { m } from "../../paraglide/messages.js";
 import { getLocale } from "../../paraglide/runtime.js";
 import { TranscribeButton } from "../episode/transcribe-button";
@@ -305,10 +306,12 @@ export function EpisodeList({
     true,
   );
   if (pages.data === undefined) {
-    return (
-      <p className={pages.isError ? "text-error" : "text-cte-text-muted"}>
-        {pages.isError ? errorMessage(pages.error) : m.loading()}
+    return pages.isError ? (
+      <p role="alert" className="text-error">
+        {errorMessage(pages.error)}
       </p>
+    ) : (
+      <Loading />
     );
   }
   const episodes = pages.data.pages.flatMap((page) => page.episodes);

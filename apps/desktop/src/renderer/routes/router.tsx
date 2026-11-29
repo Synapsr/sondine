@@ -8,7 +8,7 @@ import {
   redirect,
 } from "@tanstack/react-router";
 import { orpc, queryClient } from "../core/orpc";
-import { m } from "../paraglide/messages.js";
+import { WindowLoading } from "../components/shell/loading-screen";
 import { ErrorScreen } from "../components/shell/error-screen";
 import { ChatRedirect } from "../components/chat/chat-redirect";
 import { EpisodeScreen } from "../components/episode/episode-screen";
@@ -39,10 +39,6 @@ import {
 // route leads to it (architecture §11); an install that captured before the
 // first run existed is marked done by core and never sees it.
 
-function Connecting() {
-  return <p className="p-xl text-cte-text-muted">{m.core_connecting()}</p>;
-}
-
 /** A screen that broke: the error page, which reloads the window (error-screen.tsx). */
 function RouteError({ error }: { error: unknown }) {
   return <ErrorScreen error={error} onRetry={() => window.location.reload()} />;
@@ -67,7 +63,7 @@ const rootRoute = createRootRoute({
       <Outlet />
     </PlayerProvider>
   ),
-  pendingComponent: Connecting,
+  pendingComponent: WindowLoading,
   errorComponent: RouteError,
 });
 

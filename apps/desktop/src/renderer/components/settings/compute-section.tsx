@@ -22,6 +22,7 @@ import { useState, type ElementType, type ReactNode } from "react";
 import { CLOUD_WAITLIST_URL } from "../../../shared/cloud";
 import { useWaveFull, WaveGauge } from "./cloud-section";
 import { errorMessage, orpc } from "../../core/orpc";
+import { Loading } from "../shell/loading-screen";
 import { m } from "../../paraglide/messages.js";
 import { SkySurface } from "../welcome/sky-surface";
 
@@ -129,10 +130,12 @@ export function ComputeSection() {
   const leave = useMutation(orpc.compute.leaveBeta.mutationOptions({ onSuccess: store }));
   const status = compute.data;
   if (status === undefined) {
-    return (
-      <p className={compute.isError ? "text-error" : "text-cte-text-muted"}>
-        {compute.isError ? errorMessage(compute.error) : m.loading()}
+    return compute.isError ? (
+      <p role="alert" className="text-error">
+        {errorMessage(compute.error)}
       </p>
+    ) : (
+      <Loading />
     );
   }
   const { destination, own, beta } = status;

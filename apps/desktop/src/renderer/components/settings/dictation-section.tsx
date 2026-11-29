@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { errorMessage, orpc } from "../../core/orpc";
 import { dayOf } from "../../lib/day";
 import { clock, dayTitle } from "../../lib/labels";
+import { Loading } from "../shell/loading-screen";
 import { m } from "../../paraglide/messages.js";
 import { SettingsSwitchRow } from "./settings-rows";
 import { AppIcon } from "../shell/app-icon";
@@ -40,9 +41,13 @@ export function DictationSection() {
     <div className="flex max-w-[40rem] flex-col gap-s">
       <p className="text-body-s text-cte-text-muted">{m.settings_dictation_detail()}</p>
       {apps.data === undefined ? (
-        <p className={apps.isError ? "text-body-s text-error" : "text-body-s text-cte-text-muted"}>
-          {apps.isError ? errorMessage(apps.error) : m.loading()}
-        </p>
+        apps.isError ? (
+          <p role="alert" className="text-body-s text-error">
+            {errorMessage(apps.error)}
+          </p>
+        ) : (
+          <Loading />
+        )
       ) : apps.data.apps.length === 0 ? (
         <p className="text-body-s text-cte-text-muted">{m.settings_dictation_none()}</p>
       ) : (

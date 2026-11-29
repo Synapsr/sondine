@@ -27,6 +27,7 @@ import { filtersOf, type EpisodeSearch } from "../../routes/search-params";
 import { behindRunning, waitingForOf, waitReasonText } from "../../../shared/queue-line";
 import { requestView } from "../../lib/request-view";
 import { failureText, waitingText } from "./request-state";
+import { Loading } from "../shell/loading-screen";
 import { m } from "../../paraglide/messages.js";
 import { PlayButton } from "../player/play-button";
 import { useEpisodePlayState, usePlayer, usePlayerState } from "../player/player-provider";
@@ -126,7 +127,7 @@ function EpisodeView({ episodeId }: { episodeId: number }) {
   }, [finished]);
 
   if (detail.data === undefined) {
-    if (!detail.isError) return <p className="text-cte-text-muted">{m.loading()}</p>;
+    if (!detail.isError) return <Loading className="py-xxl" />;
     const gone = detail.error instanceof ORPCError && detail.error.code === "NOT_FOUND";
     return (
       <div className="mx-auto flex w-full max-w-[56rem] flex-col items-start gap-m">

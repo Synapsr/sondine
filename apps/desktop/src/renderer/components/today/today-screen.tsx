@@ -7,6 +7,7 @@ import { getRouteApi, Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
 import { errorMessage, orpc } from "../../core/orpc";
 import { addDays, dayOf } from "../../lib/day";
+import { Loading } from "../shell/loading-screen";
 import { m } from "../../paraglide/messages.js";
 import { waitReasonText } from "../../../shared/queue-line";
 import { DayCommitments } from "../journal/journal-block";
@@ -187,12 +188,13 @@ export function DayView({
         }
       />
       {day.data === undefined || !display.settled ? (
-        <p
-          className={day.isError ? "text-error" : "text-cte-text-muted"}
-          role={day.isError ? "alert" : undefined}
-        >
-          {day.isError ? errorMessage(day.error) : m.loading()}
-        </p>
+        day.isError ? (
+          <p role="alert" className="text-error">
+            {errorMessage(day.error)}
+          </p>
+        ) : (
+          <Loading />
+        )
       ) : (
         <div
           className={
@@ -220,7 +222,7 @@ export function DayView({
             />
           </section>
           {current === undefined ? (
-            <p className="text-cte-text-muted">{m.loading()}</p>
+            <Loading />
           ) : (
             <Timeline
               day={current}

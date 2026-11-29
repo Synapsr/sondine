@@ -11,6 +11,7 @@ import { CircleCheckIcon, DownloadIcon, FolderIcon, WarningIcon } from "@sondine
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { errorMessage, orpc } from "../../core/orpc";
 import { formatBytes } from "../../lib/bytes";
+import { Loading } from "../shell/loading-screen";
 import { m } from "../../paraglide/messages.js";
 import { getLocale } from "../../paraglide/runtime.js";
 import { modelView, type ModelAction } from "./model-view";
@@ -61,10 +62,12 @@ export function ModelPanel({
 }) {
   const models = useModels();
   if (models.data === undefined) {
-    return (
-      <p className={models.isError ? "text-error" : "text-cte-text-muted"}>
-        {models.isError ? errorMessage(models.error) : m.loading()}
+    return models.isError ? (
+      <p role="alert" className="text-error">
+        {errorMessage(models.error)}
       </p>
+    ) : (
+      <Loading />
     );
   }
   const status = models.data;

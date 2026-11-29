@@ -23,6 +23,7 @@ import { createPortal } from "react-dom";
 import { CLOUD_PRIVACY_URL, COMPUTE_GUIDE_URL } from "../../../shared/cloud";
 import { errorMessage } from "../../core/orpc";
 import { useLocale } from "../../i18n/locale";
+import { Loading } from "../shell/loading-screen";
 import { m } from "../../paraglide/messages.js";
 import { ModelPanel, useModels } from "../models/model-panel";
 import { memoryAsked, modelsBusy, modelsReady, modelsTooBig } from "../models/model-view";
@@ -62,9 +63,13 @@ export function TranscriptionStep({ onBack, onNext }: { onBack: () => void; onNe
   if (status === undefined) {
     return (
       <Step title={m.welcome_where_title()} onBack={onBack} next={null}>
-        <p className={compute.isError ? "text-error" : "text-cte-text-muted"}>
-          {compute.isError ? errorMessage(compute.error) : m.loading()}
-        </p>
+        {compute.isError ? (
+          <p role="alert" className="text-error">
+            {errorMessage(compute.error)}
+          </p>
+        ) : (
+          <Loading />
+        )}
       </Step>
     );
   }

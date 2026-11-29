@@ -74,6 +74,7 @@
   "helper_process_stopped": "Stopped",
   "helper_restarts": "Restarts: {count}",
   "helper_last_health": "Last health report at {time}",
+  "core_slow": "Sondine is taking longer than usual to start.",
   "core_connecting": "Connecting to Sondine…",
   "error_generic": "Something went wrong. Try again.",
   "error_helper_unavailable": "The capture helper is not connected yet.",

@@ -7,6 +7,7 @@ import type { ReactNode } from "react";
 import { errorMessage, orpc } from "../../core/orpc";
 import { dayOf } from "../../lib/day";
 import { formatDuration } from "../../lib/labels";
+import { Loading } from "../shell/loading-screen";
 import { m } from "../../paraglide/messages.js";
 import { getLocale } from "../../paraglide/runtime.js";
 import { cardClassName, headingClassName } from "../journal/journal-block";
@@ -30,13 +31,12 @@ const contextText: Record<EpisodeContext, () => string> = {
 export function StatisticsSection() {
   const stats = useQuery(orpc.statistics.get.queryOptions());
   if (stats.data === undefined) {
-    return (
-      <p
-        role={stats.isError ? "alert" : undefined}
-        className={stats.isError ? "text-error" : "text-cte-text-muted"}
-      >
-        {stats.isError ? errorMessage(stats.error) : m.loading()}
+    return stats.isError ? (
+      <p role="alert" className="text-error">
+        {errorMessage(stats.error)}
       </p>
+    ) : (
+      <Loading />
     );
   }
   return <StatisticsView stats={stats.data} />;

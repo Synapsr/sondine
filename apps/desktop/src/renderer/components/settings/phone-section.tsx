@@ -22,6 +22,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { errorMessage, orpc } from "../../core/orpc";
 import { dayClock } from "../../lib/labels";
+import { Loading } from "../shell/loading-screen";
 import { m } from "../../paraglide/messages.js";
 import { SettingsSwitchRow } from "./settings-rows";
 
@@ -255,9 +256,7 @@ function PairingDialog({
                   className="w-[16rem]"
                 />
               ) : (
-                <div className="flex aspect-square w-[16rem] items-center justify-center text-body-s text-cte-text-muted">
-                  {m.loading()}
-                </div>
+                <Loading className="aspect-square w-[16rem]" />
               )}
               {pairing === null ? null : (
                 <p className="text-body-s text-cte-text-muted tabular-nums">
@@ -350,11 +349,13 @@ export function PhoneSection() {
       </SettingsSwitchRow>
 
       {data === undefined ? (
-        <p
-          className={status.isError ? "text-body-s text-error" : "text-body-s text-cte-text-muted"}
-        >
-          {status.isError ? errorMessage(status.error) : m.loading()}
-        </p>
+        status.isError ? (
+          <p role="alert" className="text-body-s text-error">
+            {errorMessage(status.error)}
+          </p>
+        ) : (
+          <Loading />
+        )
       ) : !data.available ? null : (
         <>
           {/* Phones stay listed with sync off, so one can still be revoked. */}
