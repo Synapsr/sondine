@@ -43,11 +43,20 @@ const TINTS = [
  * the transcript): a person's by their id, an unnamed voice's by its number;
  * none for the user's own voice and the voices not told apart.
  */
-export function voiceTint(voice: Voice): (typeof TINTS)[number] | null {
+export function voiceTint(voice: Voice): VoiceTint | null {
   const key =
     voice.kind === "person" ? voice.personId : voice.kind === "other" ? voice.number : null;
-  return key === null ? null : (TINTS[Math.abs(key) % TINTS.length] ?? null);
+  return key === null ? null : tintOf(key);
 }
+
+/** A person's highlighter, as `voiceTint` gives it to their voice (People, an avatar). */
+export function personTint(personId: number): VoiceTint {
+  return tintOf(personId);
+}
+
+export type VoiceTint = (typeof TINTS)[number];
+
+const tintOf = (key: number): VoiceTint => TINTS[Math.abs(key) % TINTS.length] ?? TINTS[0];
 const UNKNOWN: Voice = { kind: "unknown" };
 
 /** A voice's number once the user's voice is taken out of the count. */

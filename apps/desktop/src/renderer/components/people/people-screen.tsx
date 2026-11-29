@@ -1,15 +1,15 @@
 import type { DoubtedName, PersonRef, PersonSummary } from "@sondine/api";
-import { Badge } from "@sondine/ui/components/badge";
+import { cn } from "@sondine/ui";
 import { Button } from "@sondine/ui/components/button";
 import { Toggle } from "@sondine/ui/components/toggle";
-import { PlayIcon } from "@sondine/ui/icon";
+import { ChevronRightIcon, PlayIcon } from "@sondine/ui/icon";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { errorMessage, orpc } from "../../core/orpc";
 import { dayOf } from "../../lib/day";
 import { clock, confidenceLabel, contextLabel, dayTitle, formatDuration } from "../../lib/labels";
-import { voiceOf } from "../../lib/voices";
+import { personTint, voiceOf } from "../../lib/voices";
 import { m } from "../../paraglide/messages.js";
 import { useVoiceActions, VoiceName } from "../episode/voice-name";
 import { cardClassName, headingClassName } from "../journal/journal-block";
@@ -19,7 +19,8 @@ import { EpisodeAppIcon } from "../shell/app-icon";
 import { screenClassName, titleClassName } from "../shell/screen";
 
 // People (`/people`): everyone the user named, newest heard first, with how
-// many conversations their name reaches, in a card. The unnamed voices of the
+// many conversations their name reaches, grouped as Settings are: the user,
+// then the others, each in their highlighter. The unnamed voices of the
 // last 30 days to name (with Sondine's suggestion when it has one) wait behind
 // the « Voix sans nom (n) » chip (ADR 037). « À vérifier » shows above them
 // only when a voice the user named sounds like someone else (ADR 030).
@@ -39,36 +40,52 @@ export function PeopleScreen() {
       {people.data === undefined ? null : people.data.people.length === 0 ? (
         <p className="max-w-[40rem] text-cte-text-muted">{m.people_empty()}</p>
       ) : (
-        <ul aria-label={m.nav_people()} className={`${cardClassName} gap-zero p-zero`}>
-          {people.data.people.map((summary) => (
-            <PersonRow key={summary.person.id} summary={summary} />
-          ))}
-        </ul>
+        // Grouped as Settings are (Téo, 2026-11-29): you, then the others.
+        <nav aria-label={m.nav_people()} className="flex flex-col gap-m">
+          {[
+            people.data.people.filter((summary) => summary.person.self),
+            people.data.people.filter((summary) => !summary.person.self),
+          ]
+            .filter((group) => group.length > 0)
+            .map((group) => (
+              <ul key={group[0]?.person.id} className={groupClassName}>
+                {group.map((summary) => (
+                  <PersonRow key={summary.person.id} summary={summary} />
+                ))}
+              </ul>
+            ))}
+        </nav>
       )}
     </div>
   );
 }
 
+/** A group of rows, as in Settings: one card, the rows inside its padding. */
+const groupClassName = "flex flex-col corner-m bg-cte-canvas p-xxs ring-[1px] ring-neutral-4";
+
 function PersonRow({ summary }: { summary: PersonSummary }) {
   const { person, episodeCount, lastHeardMs, recognizedCount } = summary;
   const today = dayOf(Date.now());
   return (
-    <li className={rowDivider}>
+    <li>
       <Link
         to="/people/$personId"
         params={{ personId: String(person.id) }}
-        className="flex items-center gap-s corner-s p-s focus-ring"
+        className="flex items-center gap-s corner-s p-s control-hover:bg-neutral-2 focus-ring"
       >
         <span
           aria-hidden
-          className="flex size-[2.25rem] shrink-0 items-center justify-center corner-full bg-neutral-3 font-medium text-cte-text-muted"
+          className={cn(
+            "flex size-[2rem] shrink-0 items-center justify-center corner-full font-medium text-cte-text",
+            person.self ? "bg-neutral-3" : personTint(person.id).fill,
+          )}
         >
           {person.name.slice(0, 1).toLocaleUpperCase()}
         </span>
         <span className="min-w-0 flex-1 truncate font-body font-medium">{person.name}</span>
-        {person.self ? <Badge variant="neutral">{m.voice_self()}</Badge> : null}
-        <span className="shrink-0 text-body-s text-cte-text-muted">
+        <span className="truncate text-body-s text-cte-text-muted">
           {[
+            ...(person.self ? [m.voice_self()] : []),
             ...(episodeCount === 0 && recognizedCount === 0 ? [m.people_heard_none()] : []),
             ...(episodeCount === 0
               ? []
@@ -82,6 +99,7 @@ function PersonRow({ summary }: { summary: PersonSummary }) {
             ...(recognizedCount === 0 ? [] : [m.people_recognized({ count: recognizedCount })]),
           ].join(" · ")}
         </span>
+        <ChevronRightIcon aria-hidden className="shrink-0 text-cte-text-muted" />
       </Link>
     </li>
   );
