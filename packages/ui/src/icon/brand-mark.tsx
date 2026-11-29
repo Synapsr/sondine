@@ -29,8 +29,9 @@ const glyph = { youtube: YoutubeIcon, vimeo: VimeoIcon, twitch: TwitchIcon } as 
 /**
  * `tile`: an app icon of the site, the size of a Mac app icon's body in its
  * box (about 82 %, Apple's grid), in the owner's color with the glyph in
- * white (YouTube's play triangle alone), so a site sits beside the apps' own
- * icons (Discord, FaceTime) at the same weight.
+ * white; YouTube keeps its own wide mark at that width (Téo, 2026-11-29: it is
+ * not square). A site then sits beside the apps' own icons (Discord,
+ * FaceTime) at the same weight.
  */
 export function BrandMark({
   brand,
@@ -55,20 +56,20 @@ export function BrandMark({
       className={cn(color[brand], className)}
     >
       {tile ? (
-        <>
-          <rect x="2.9" y="2.9" width="26.2" height="26.2" rx="5.9" fill="currentColor" />
-          {brand === "youtube" && fill !== undefined ? (
-            <path
-              d={fill}
-              transform="translate(-4.6 -4.8) scale(1.3)"
-              className="fill-brand-inside"
-            />
-          ) : (
+        brand === "youtube" ? (
+          // YouTube's mark is already its app's shape, a wide rounded rectangle: as wide as an icon's body.
+          <g transform="translate(2.9 2.9) scale(0.82)">
+            {fill === undefined ? null : <path d={fill} className="fill-brand-inside" />}
+            <Glyph size={32} />
+          </g>
+        ) : (
+          <>
+            <rect x="2.9" y="2.9" width="26.2" height="26.2" rx="5.9" fill="currentColor" />
             <g transform="translate(7.2 7.2) scale(0.55)" className="text-brand-inside">
               <Glyph size={32} />
             </g>
-          )}
-        </>
+          </>
+        )
       ) : (
         <>
           {fill === undefined ? null : <path d={fill} className="fill-brand-inside" />}

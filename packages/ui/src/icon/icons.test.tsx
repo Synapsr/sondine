@@ -66,11 +66,14 @@ describe("brand marks (ADR 009)", () => {
     expect(renderToStaticMarkup(<BrandMark brand="vimeo" />)).not.toContain("fill-brand-inside");
   });
 
-  it("draw a site as an app icon in its owner's color, the glyph in white", () => {
+  it("draw a site as an app icon in its owner's color, the glyph in white, YouTube as its mark", () => {
+    const twitch = renderToStaticMarkup(<BrandMark brand="twitch" tile />);
+    expect(twitch).toContain("<rect");
+    expect(twitch).toContain("text-brand-twitch");
+    expect(twitch).toContain("text-brand-inside");
+    // YouTube keeps its own wide mark, at the width of an icon's body.
     const youtube = renderToStaticMarkup(<BrandMark brand="youtube" tile />);
-    expect(youtube).toContain("<rect");
-    expect(youtube).toContain("text-brand-youtube");
-    expect(youtube).toContain("fill-brand-inside");
-    expect(renderToStaticMarkup(<BrandMark brand="vimeo" tile />)).toContain("text-brand-inside");
+    expect(youtube).not.toContain("<rect");
+    expect(youtube).toContain("scale(0.82)");
   });
 });
