@@ -1,5 +1,4 @@
 import type { EpisodeDetail, EpisodeSpeaker, VoiceMatch } from "@sondine/api";
-import { Button } from "@sondine/ui/components/button";
 import {
   Popover,
   PopoverDescription,
@@ -7,10 +6,11 @@ import {
   PopoverTitle,
   PopoverTrigger,
 } from "@sondine/ui/components/popover";
-import { ChevronLeftIcon, ChevronRightIcon, PlayIcon } from "@sondine/ui/icon";
+import { Separator } from "@sondine/ui/components/separator";
+import { ChevronLeftIcon, ChevronRightIcon, MergeIcon, PenIcon, PlayIcon } from "@sondine/ui/icon";
 import { useMemo, useState } from "react";
-import { clock, formatDuration, voiceName } from "../../lib/labels";
-import { formatOffset } from "../../lib/time";
+import { cn } from "@sondine/ui";
+import { formatDuration, voiceName } from "../../lib/labels";
 import { episodeVoices, voiceGroups, type EpisodeVoice, type VoiceGroup } from "../../lib/voices";
 import { m } from "../../paraglide/messages.js";
 import { usePlayer } from "../player/player-provider";
@@ -22,19 +22,21 @@ import {
   useVoiceActions,
   VoiceEditor,
   VoiceLabel,
+  voiceRowClassName,
   type VoiceActions,
   type VoiceTarget,
 } from "./voice-name";
 
-// The episode's voices in its header, one badge per person (ADR 038): two
-// voices diarization numbered apart for « Marie » are one badge with their
-// time added, and they stay visible in its popover. A click on a badge shows
-// where the voice speaks: « Écouter » plays its first passage, each passage
-// plays from its time, and that is where it is named, its guess answered, or
-// (an unnamed voice) merged with another the user hears is the same person.
-// A guess keeps its ✓ beside the badge, one click (ADR 037).
+// The episode's voices in its header, grouped (Téo, 2026-11-29): one avatar
+// per person, four at most, then « +2 ». Hovering or clicking them lists each
+// person with their speaking time; two voices diarization numbered apart for
+// « Marie » are one person with their time added (ADR 038), and they stay
+// visible in her view. A person's view: « Écouter » plays their first
+// passage, and that is where they are named, their guess answered, or (an
+// unnamed voice) merged with another the user hears is the same person. A
+// guess keeps its ✓ beside its row, one click (ADR 037).
 
-/** What the popover shows: the badge, one of its voices, naming one, or merging one. */
+/** What a person's view shows: the person, one of their voices, naming one, or merging one. */
 type View =
   | { readonly kind: "main" }
   | { readonly kind: "voice"; readonly label: string }
@@ -43,30 +45,106 @@ type View =
 
 const MAIN: View = { kind: "main" };
 
+/** Avatars side by side before « +N ». */
+const STACK = 4;
+
 export function VoiceBadges({ detail }: { detail: EpisodeDetail }) {
   const groups = useMemo(() => voiceGroups(episodeVoices(detail.speakers)), [detail.speakers]);
+  const [open, setOpen] = useState(false);
+  const [picked, setPicked] = useState<string | null>(null);
   if (groups.length === 0) return null;
+  const group = picked === null ? undefined : groups.find((each) => each.key === picked);
+  const close = () => {
+    setOpen(false);
+    setPicked(null);
+  };
   return (
-    <ul aria-label={m.episode_voices()} className="flex flex-wrap items-center gap-xs">
-      {groups.map((group) => (
-        <VoiceBadge
-          // A new transcript is a new voice, even under the same label.
-          key={`${detail.analysis?.runId ?? 0}:${group.key}`}
-          group={group}
-          detail={detail}
-        />
-      ))}
-    </ul>
+    <Popover
+      open={open}
+      onOpenChange={(next, details) => {
+        // Hovering opened the list; once in a person's view, only a click or Escape closes.
+        if (!next && picked !== null && details.reason === "trigger-hover") return;
+        setOpen(next);
+        if (!next) setPicked(null);
+      }}
+    >
+      <PopoverTrigger
+        openOnHover
+        closeDelay={150}
+        aria-label={m.episode_voices()}
+        render={
+          <button type="button" className="flex items-center self-start corner-full focus-ring" />
+        }
+      >
+        {groups.slice(0, STACK).map((each) => (
+          <VoiceAvatar
+            key={each.key}
+            name={groupName(each, detail)}
+            className="-ms-xxs ring-[2px] ring-cte-canvas first:ms-zero"
+          />
+        ))}
+        {groups.length > STACK ? (
+          <span className="ms-xs text-body-xs tabular-nums text-cte-text-muted">
+            +{groups.length - STACK}
+          </span>
+        ) : null}
+      </PopoverTrigger>
+      <PopoverPopup align="start" className="w-[20rem] gap-s">
+        {group === undefined ? (
+          <ul aria-label={m.episode_voices()} className="flex flex-col">
+            {groups.map((each) => (
+              <VoiceRow
+                // A new transcript is a new voice, even under the same label.
+                key={`${detail.analysis?.runId ?? 0}:${each.key}`}
+                group={each}
+                detail={detail}
+                onPick={() => setPicked(each.key)}
+              />
+            ))}
+          </ul>
+        ) : (
+          <PersonView
+            key={`${detail.analysis?.runId ?? 0}:${group.key}`}
+            group={group}
+            detail={detail}
+            onList={() => setPicked(null)}
+            onLeave={close}
+          />
+        )}
+      </PopoverPopup>
+    </Popover>
   );
 }
 
-function VoiceBadge({ group, detail }: { group: VoiceGroup; detail: EpisodeDetail }) {
-  const [open, setOpen] = useState(false);
-  const [view, setView] = useState<View>(MAIN);
-  const actions = useVoiceActions(() => {
-    setOpen(false);
-    setView(MAIN);
-  });
+/** A person's initial in a circle; « ? » for a voice nobody is known as. */
+function VoiceAvatar({ name, className }: { name: string | null; className?: string }) {
+  return (
+    <span
+      aria-hidden
+      className={cn(
+        "inline-flex size-[1.75rem] shrink-0 items-center justify-center corner-full bg-neutral-3",
+        "font-body font-medium text-body-xs text-cte-text",
+        className,
+      )}
+    >
+      {name === null ? "?" : name.trim().charAt(0).toUpperCase()}
+    </span>
+  );
+}
+
+/** The name an avatar shows: the person's, or the guess's; null for an unknown voice. */
+function groupName(group: VoiceGroup, detail: EpisodeDetail): string | null {
+  const { voice } = group;
+  if (voice.kind === "self" || voice.kind === "person") return voiceName(voice);
+  const speaker = detail.speakers.find((each) => each.label === group.entries[0]?.label);
+  const guess =
+    speaker === undefined ? null : guessOf(speaker.person, speaker.recognized, speaker.suggestion);
+  return guess?.person.name ?? null;
+}
+
+/** What a person's row and view read of their voices, and how to name them. */
+function usePersonVoices(group: VoiceGroup, detail: EpisodeDetail, onDone: () => void) {
+  const actions = useVoiceActions(onDone);
   const runId = detail.analysis?.runId ?? null;
   const naming = runId !== null && detail.recognized;
   const speakerOf = (label: string) => detail.speakers.find((speaker) => speaker.label === label);
@@ -85,7 +163,6 @@ function VoiceBadge({ group, detail }: { group: VoiceGroup; detail: EpisodeDetai
     const guess = guessFor(entry.label);
     return guess === null ? [] : [{ entry, guess }];
   });
-  if (shown === undefined) return null;
   const target = (label: string): VoiceTarget | null =>
     runId === null ? null : { episodeId: detail.episode.id, runId, label };
   const confirmAll = () => {
@@ -94,64 +171,86 @@ function VoiceBadge({ group, detail }: { group: VoiceGroup; detail: EpisodeDetai
       if (at !== null) void actions.name(at, { kind: "existing", person: guess.person });
     }
   };
-  const close = () => {
-    setOpen(false);
-    setView(MAIN);
+  return {
+    actions,
+    naming,
+    speakerOf,
+    guessFor,
+    isRecognition,
+    shown,
+    guesses,
+    target,
+    confirmAll,
   };
+}
 
+/** One person in the list: their name and time, their guess's ✓; a click opens their view. */
+function VoiceRow({
+  group,
+  detail,
+  onPick,
+}: {
+  group: VoiceGroup;
+  detail: EpisodeDetail;
+  onPick: () => void;
+}) {
+  const voices = usePersonVoices(group, detail, () => {});
+  const { shown, guesses } = voices;
+  if (shown === undefined) return null;
   return (
-    <li className="flex items-baseline gap-xxs corner-full px-s py-xxs ring-[1px] ring-neutral-4">
-      <Popover
-        open={open}
-        onOpenChange={(next, details) => {
-          // Hovering opened it on a guess; once the user went further, only a click or Escape closes.
-          if (!next && view !== MAIN && details.reason === "trigger-hover") return;
-          setOpen(next);
-          if (!next) setView(MAIN);
-        }}
-      >
-        <PopoverTrigger
-          openOnHover={guesses.length > 0}
-          closeDelay={150}
-          render={
-            <button
-              type="button"
-              className="flex items-baseline gap-xxs corner-xs font-body font-medium text-start focus-ring"
-            />
-          }
-        >
-          <span className="underline decoration-dotted underline-offset-4">
-            <VoiceLabel
-              voice={shown}
-              guess={guessFor(shown.label)}
-              recognized={isRecognition(shown.label)}
-            />
-          </span>
-          <span className="text-body-xs font-regular text-cte-text-muted">
-            {formatDuration(group.voicedMs)}
-          </span>
-        </PopoverTrigger>
-        <PopoverPopup align="start" className="w-[20rem] gap-s">
-          <BadgeView
-            view={view}
-            group={group}
-            shown={shown}
-            detail={detail}
-            naming={naming}
-            guessFor={guessFor}
-            isRecognition={isRecognition}
-            speakerOf={speakerOf}
-            target={target}
-            actions={actions}
-            onView={setView}
-            onLeave={close}
+    <li className="flex items-center gap-xxs">
+      <button type="button" className={cn(voiceRowClassName, "min-w-0 flex-1")} onClick={onPick}>
+        <VoiceAvatar name={groupName(group, detail)} />
+        <span className="min-w-0 flex-1 truncate font-medium">
+          <VoiceLabel
+            voice={shown}
+            guess={voices.guessFor(shown.label)}
+            recognized={voices.isRecognition(shown.label)}
           />
-        </PopoverPopup>
-      </Popover>
+        </span>
+        <span className="text-body-xs tabular-nums text-cte-text-muted">
+          {formatDuration(group.voicedMs)}
+        </span>
+        <ChevronRightIcon />
+      </button>
       {guesses[0] === undefined ? null : (
-        <ConfirmButton name={guesses[0].guess.person.name} onConfirm={confirmAll} />
+        <ConfirmButton name={guesses[0].guess.person.name} onConfirm={voices.confirmAll} />
       )}
     </li>
+  );
+}
+
+/** One person's view in the popover, back to the list in one click. */
+function PersonView({
+  group,
+  detail,
+  onList,
+  onLeave,
+}: {
+  group: VoiceGroup;
+  detail: EpisodeDetail;
+  onList: () => void;
+  onLeave: () => void;
+}) {
+  const [view, setView] = useState<View>(MAIN);
+  const voices = usePersonVoices(group, detail, onLeave);
+  if (voices.shown === undefined) return null;
+  return (
+    <BadgeView
+      view={view}
+      group={group}
+      shown={voices.shown}
+      detail={detail}
+      naming={voices.naming}
+      guessFor={voices.guessFor}
+      isRecognition={voices.isRecognition}
+      speakerOf={voices.speakerOf}
+      target={voices.target}
+      actions={voices.actions}
+      onView={setView}
+      onList={onList}
+      onLeave={onLeave}
+    />
   );
 }
 
@@ -167,6 +266,7 @@ function BadgeView({
   target,
   actions,
   onView,
+  onList,
   onLeave,
 }: {
   view: View;
@@ -180,6 +280,8 @@ function BadgeView({
   target: (label: string) => VoiceTarget | null;
   actions: VoiceActions;
   onView: (view: View) => void;
+  /** Back to the list of people. */
+  onList: () => void;
   onLeave: () => void;
 }) {
   const entryOf = (label: string) => group.entries.find((entry) => entry.label === label);
@@ -217,6 +319,7 @@ function BadgeView({
     // A person with several voices: each listed, opened in a second step.
     return (
       <>
+        <BackButton onBack={onList} />
         <BadgeTitle
           voice={shown}
           guess={guessFor(shown.label)}
@@ -225,17 +328,16 @@ function BadgeView({
         />
         <Listen
           episodeId={detail.episode.id}
-          episodeStart={detail.episode.startedAtMs}
           segments={detail.segments}
           labels={group.entries.map((entry) => entry.label)}
-          listed={false}
         />
+        <Separator decorative />
         <ul aria-label={m.voice_group_voices()} className="flex flex-col">
           {group.entries.map((entry) => (
-            <li key={entry.label}>
-              <Button
-                variant="ghost"
-                className="w-full justify-start"
+            <li key={entry.label} className="flex flex-col">
+              <button
+                type="button"
+                className={voiceRowClassName}
                 onClick={() => onView({ kind: "voice", label: entry.label })}
               >
                 <span className="min-w-0 flex-1 truncate text-start">
@@ -254,8 +356,8 @@ function BadgeView({
                 <span className="text-body-xs tabular-nums text-cte-text-muted">
                   {formatDuration(entry.voicedMs)}
                 </span>
-                <ChevronRightIcon className="text-cte-text-muted" />
-              </Button>
+                <ChevronRightIcon />
+              </button>
             </li>
           ))}
         </ul>
@@ -270,7 +372,7 @@ function BadgeView({
   const here: View = view.kind === "voice" ? view : MAIN;
   return (
     <>
-      {view.kind === "voice" ? <BackButton onBack={() => onView(MAIN)} /> : null}
+      <BackButton onBack={view.kind === "voice" ? () => onView(MAIN) : onList} />
       <BadgeTitle
         voice={single}
         guess={guess}
@@ -287,47 +389,56 @@ function BadgeView({
           onEdit={() => onView({ kind: "edit", label: single.label, back: here })}
         />
       ) : null}
-      <Listen
-        episodeId={detail.episode.id}
-        episodeStart={detail.episode.startedAtMs}
-        segments={detail.segments}
-        labels={[single.label]}
-      />
       {!naming && single.voice.kind === "self" ? (
         <PopoverDescription>{m.voice_self_hint()}</PopoverDescription>
       ) : null}
       {naming && at !== null && guess === null && person === null ? (
         // An unknown voice: hear it, then say who it is, here.
-        <VoiceEditor
-          entry={single}
-          target={at}
-          person={null}
-          recognized={false}
-          actions={actions}
-          onLeave={onLeave}
-          titled={false}
-        />
-      ) : null}
-      {(naming && person !== null) || candidates.length > 0 ? (
-        <div className="flex flex-wrap items-center gap-xs">
+        <>
+          <Listen
+            episodeId={detail.episode.id}
+            segments={detail.segments}
+            labels={[single.label]}
+          />
+          <VoiceEditor
+            entry={single}
+            target={at}
+            person={null}
+            recognized={false}
+            actions={actions}
+            onLeave={onLeave}
+            titled={false}
+          />
+        </>
+      ) : (
+        <div className="flex flex-col">
+          <Listen
+            episodeId={detail.episode.id}
+            segments={detail.segments}
+            labels={[single.label]}
+          />
           {naming && person !== null ? (
-            <Button
-              variant="secondary"
+            <button
+              type="button"
+              className={voiceRowClassName}
               onClick={() => onView({ kind: "edit", label: single.label, back: here })}
             >
-              {m.voice_edit()}
-            </Button>
+              <PenIcon />
+              {m.voice_rename()}
+            </button>
           ) : null}
           {candidates.length > 0 ? (
-            <Button
-              variant="ghost"
+            <button
+              type="button"
+              className={voiceRowClassName}
               onClick={() => onView({ kind: "merge", label: single.label, back: here })}
             >
+              <MergeIcon />
               {m.voice_merge()}
-            </Button>
+            </button>
           ) : null}
         </div>
-      ) : null}
+      )}
     </>
   );
 }
@@ -367,31 +478,26 @@ function BadgeTitle({
 
 function BackButton({ onBack }: { onBack: () => void }) {
   return (
-    <Button variant="ghost" className="-ms-s self-start" onClick={onBack}>
+    <button
+      type="button"
+      className={cn(voiceRowClassName, "self-start text-cte-text-muted")}
+      onClick={onBack}
+    >
       <ChevronLeftIcon />
       {m.welcome_back()}
-    </Button>
+    </button>
   );
 }
 
-/**
- * « Écouter » plays the first passage now; each passage, by its time, plays
- * from there. The transcript follows what plays.
- */
+/** « Écouter »: the voice's first passage plays now; the transcript follows what plays. */
 function Listen({
   episodeId,
-  episodeStart,
   segments,
   labels,
-  listed = true,
 }: {
   episodeId: number;
   segments: EpisodeDetail["segments"];
   labels: readonly string[];
-  /** Each passage by its time; a person's several voices list theirs one voice at a time. */
-  listed?: boolean;
-  /** Passages read as the transcript's times: into the recording. */
-  episodeStart: number;
 }) {
   const player = usePlayer();
   const key = labels.join("\n");
@@ -399,38 +505,15 @@ function Listen({
   const passages = useMemo(() => passagesOf(segments, new Set(labels)), [segments, key]);
   const first = passages[0];
   if (first === undefined) return null;
-  const start = episodeStart;
   return (
-    <div className="flex flex-col gap-xs">
-      <Button
-        variant="secondary"
-        className="self-start"
-        onClick={() => void player.play(episodeId, first.startMs)}
-      >
-        <PlayIcon />
-        {m.voice_listen()}
-      </Button>
-      {!listed || passages.length < 2 ? null : (
-        <ul
-          aria-label={m.voice_passages()}
-          className="flex max-h-[7.5rem] flex-wrap gap-xxs overflow-y-auto"
-        >
-          {passages.map((passage) => (
-            <li key={passage.index}>
-              <button
-                type="button"
-                title={clock(passage.startMs)}
-                aria-label={m.voice_passage_play({ time: formatOffset(passage.startMs - start) })}
-                onClick={() => void player.play(episodeId, passage.startMs)}
-                className="corner-xs bg-neutral-2 px-xs py-xxs font-data text-body-xs tabular-nums transition-[background-color] duration-motion ease-motion control-hover:bg-neutral-3 focus-ring motion-reduce:transition-none"
-              >
-                {formatOffset(passage.startMs - start)}
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
-    </div>
+    <button
+      type="button"
+      className={voiceRowClassName}
+      onClick={() => void player.play(episodeId, first.startMs)}
+    >
+      <PlayIcon />
+      {m.voice_listen()}
+    </button>
   );
 }
 
@@ -465,10 +548,10 @@ function MergeList({
       </PopoverDescription>
       <ul aria-label={m.voice_merge()} className="flex flex-col">
         {candidates.map((candidate) => (
-          <li key={candidate.label}>
-            <Button
-              variant="ghost"
-              className="w-full justify-start"
+          <li key={candidate.label} className="flex flex-col">
+            <button
+              type="button"
+              className={voiceRowClassName}
               onClick={() => onMerge(candidate.label)}
             >
               <span className="min-w-0 flex-1 truncate text-start">
@@ -481,7 +564,7 @@ function MergeList({
               <span className="text-body-xs tabular-nums text-cte-text-muted">
                 {formatDuration(candidate.voicedMs)}
               </span>
-            </Button>
+            </button>
           </li>
         ))}
       </ul>

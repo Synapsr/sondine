@@ -10,7 +10,8 @@ import {
   PopoverTrigger,
 } from "@sondine/ui/components/popover";
 import { useToastManager } from "@sondine/ui/components/toast";
-import { CheckIcon } from "@sondine/ui/icon";
+import { Separator } from "@sondine/ui/components/separator";
+import { CheckIcon, ChevronRightIcon, PlusIcon } from "@sondine/ui/icon";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useRef, useState, type FormEvent } from "react";
@@ -38,8 +39,8 @@ import { mergedIn, namedIn, refusedIn, unnamedIn } from "./voice-changes";
 /** Ids for people named but not created yet, shown until core answers: never a real id. */
 let unsaved = 0;
 
-/** People offered under the field. */
-const SUGGESTIONS = 5;
+/** People offered under the field (Téo, 2026-11-29: five read as a wall). */
+const SUGGESTIONS = 3;
 
 const fold = (text: string) =>
   text.normalize("NFD").replace(/\p{M}/gu, "").toLocaleLowerCase().trim();
@@ -196,6 +197,19 @@ export const voiceTriggerClassName = (compact: boolean) =>
     "self-start corner-xs font-body font-medium text-start underline decoration-dotted underline-offset-4 focus-ring",
     compact && "text-body-xs",
   );
+
+/**
+ * One choice in a voice's popover, a quiet row like a menu's (Téo,
+ * 2026-11-29: the popovers had buttons everywhere). Its inset hangs outside,
+ * so its text lines up with the popover's.
+ */
+export const voiceRowClassName = cn(
+  "-mx-xs flex items-center gap-xs corner-s px-xs py-xxs text-start",
+  "font-body font-regular text-body-s text-cte-text",
+  "transition-[background-color] duration-motion ease-motion motion-reduce:transition-none",
+  "control-hover:bg-neutral-3 focus-ring",
+  "**:data-[slot=icon]:shrink-0 **:data-[slot=icon]:text-cte-text-muted",
+);
 
 /** « Marie », « Marie ? », or « Marie* » once recognized. */
 export function VoiceLabel({
@@ -404,6 +418,15 @@ export function VoiceEditor({
   const people = useQuery(orpc.people.list.queryOptions());
   // How much the voice sounds like each person (ADR 030), shown beside each name.
   const likeness = useQuery(orpc.speakers.likeness.queryOptions({ input: target }));
+  // Who else speaks in this episode comes first: the likeliest names here.
+  const episode = useQuery(
+    orpc.episodes.get.queryOptions({ input: { episodeId: target.episodeId } }),
+  );
+  const here = new Set(
+    (episode.data?.speakers ?? []).flatMap((speaker) =>
+      speaker.person === null ? [] : [speaker.person.id],
+    ),
+  );
   const confidenceOf = new Map(
     (likeness.data?.people ?? []).map((like) => [like.person.id, like.confidence]),
   );
@@ -411,9 +434,11 @@ export function VoiceEditor({
   const query = fold(text);
   const others = (people.data?.people ?? [])
     .filter((summary) => !summary.person.self && summary.person.id !== person?.id)
-    // The likeliest first, the most recently heard among equals.
+    // The likeliest first, then the people of this episode, the most recently heard among equals.
     .toSorted(
-      (a, b) => (confidenceOf.get(b.person.id) ?? 0) - (confidenceOf.get(a.person.id) ?? 0),
+      (a, b) =>
+        (confidenceOf.get(b.person.id) ?? 0) - (confidenceOf.get(a.person.id) ?? 0) ||
+        Number(here.has(b.person.id)) - Number(here.has(a.person.id)),
     );
   const matches = (
     query === "" ? others : others.filter((summary) => fold(summary.person.name).includes(query))
@@ -434,6 +459,7 @@ export function VoiceEditor({
   };
   const today = dayOf(Date.now());
   const guessedSelf = entry.voice.kind === "self" && person === null && !recognized;
+  const canSeePerson = person !== null && !person.self && person.id > 0;
 
   return (
     <>
@@ -451,13 +477,13 @@ export function VoiceEditor({
         {matches.length === 0 && query === "" ? null : (
           <ul aria-label={m.voice_people()} className="flex flex-col">
             {matches.map(({ person: candidate, lastHeardMs }) => (
-              <li key={candidate.id}>
-                <Button
-                  variant="ghost"
-                  className="w-full justify-start"
+              <li key={candidate.id} className="flex flex-col">
+                <button
+                  type="button"
+                  className={voiceRowClassName}
                   onClick={() => void actions.name(target, { kind: "existing", person: candidate })}
                 >
-                  <span className="min-w-0 flex-1 truncate text-start">{candidate.name}</span>
+                  <span className="min-w-0 flex-1 truncate font-medium">{candidate.name}</span>
                   {confidenceOf.has(candidate.id) ? (
                     <span className="text-body-xs tabular-nums text-cte-text-muted">
                       {confidenceLabel(confidenceOf.get(candidate.id) ?? 0)}
@@ -468,52 +494,65 @@ export function VoiceEditor({
                       {dayTitle(dayOf(lastHeardMs), today)}
                     </span>
                   )}
-                </Button>
+                </button>
               </li>
             ))}
             {query === "" ? null : (
-              <li>
-                <Button
-                  variant="ghost"
-                  className="w-full justify-start"
+              <li className="flex flex-col">
+                <button
+                  type="button"
+                  className={voiceRowClassName}
                   onClick={() => void actions.name(target, { kind: "new", name: text })}
                 >
+                  <PlusIcon />
                   {exact.length === 0
                     ? m.voice_add({ name: text.trim() })
                     : m.voice_add_another({ name: text.trim() })}
-                </Button>
+                </button>
               </li>
             )}
           </ul>
         )}
       </form>
-      <div className="flex flex-wrap items-center gap-xs">
+      <Separator decorative />
+      <div className="flex flex-col">
         {person?.self === true ? null : (
-          <Button variant="secondary" onClick={() => void actions.name(target, { kind: "self" })}>
-            {m.voice_is_me()}
+          <button
+            type="button"
+            className={voiceRowClassName}
+            onClick={() => void actions.name(target, { kind: "self" })}
+          >
+            <span className="min-w-0 flex-1">{m.voice_is_me()}</span>
             {selfConfidence === undefined ? null : (
-              <span className="tabular-nums text-cte-text-muted">
+              <span className="text-body-xs tabular-nums text-cte-text-muted">
                 {confidenceLabel(selfConfidence)}
               </span>
             )}
-          </Button>
+          </button>
         )}
         {person === null ? null : (
-          <Button variant="ghost" onClick={() => void actions.unname(target)}>
+          <button
+            type="button"
+            className={voiceRowClassName}
+            onClick={() => void actions.unname(target)}
+          >
             {m.voice_unname()}
-          </Button>
+          </button>
         )}
+        {canSeePerson ? (
+          <Link
+            to="/people/$personId"
+            params={{ personId: String(person.id) }}
+            className={voiceRowClassName}
+            onClick={onLeave}
+          >
+            <span className="min-w-0 flex-1 truncate">
+              {m.voice_see_person({ name: person.name })}
+            </span>
+            <ChevronRightIcon />
+          </Link>
+        ) : null}
       </div>
-      {person === null || person.self || person.id <= 0 ? null : (
-        <Link
-          to="/people/$personId"
-          params={{ personId: String(person.id) }}
-          className="self-start corner-xs text-body-s text-cte-text-muted underline underline-offset-4 focus-ring"
-          onClick={onLeave}
-        >
-          {m.voice_see_person({ name: person.name })}
-        </Link>
-      )}
     </>
   );
 }
