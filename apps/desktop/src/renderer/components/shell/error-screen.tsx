@@ -18,11 +18,12 @@ import { DiagnosticDialog } from "../settings/diagnostic-section";
 
 /** What broke, as the diagnostic says it: the message, then where it was thrown. */
 export function problemText(error: unknown): string {
-  const message = errorMessage(error);
-  const stack = error instanceof Error ? error.stack : undefined;
-  return stack === undefined || stack.includes(message)
-    ? (stack ?? message)
-    : `${message}\n${stack}`;
+  // A thrown Error says itself, with where; anything else as the window words errors.
+  if (error instanceof Error)
+    return error.stack?.includes(error.message)
+      ? error.stack
+      : `${error.message}\n${error.stack ?? ""}`.trim();
+  return errorMessage(error);
 }
 
 export function ErrorScreen({ error, onRetry }: { error: unknown; onRetry: () => void }) {
@@ -48,7 +49,7 @@ export function ErrorScreen({ error, onRetry }: { error: unknown; onRetry: () =>
           <Button onClick={onRetry}>{m.error_page_reload()}</Button>
         </div>
         <Collapsible className="w-full">
-          <CollapsibleTrigger className="mx-auto text-body-s text-cte-text-muted">
+          <CollapsibleTrigger className="mx-auto w-fit gap-xxs text-body-s text-cte-text-muted">
             {m.error_page_details()}
           </CollapsibleTrigger>
           <CollapsiblePanel>
