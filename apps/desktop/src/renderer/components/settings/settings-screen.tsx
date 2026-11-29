@@ -86,7 +86,7 @@ function CloudPlan() {
 /** This Mac's model, only while it transcribes: elsewhere it has nothing to download. */
 function LocalModel() {
   const compute = useCompute();
-  return compute.data?.destination === "device" ? <ModelPanel /> : null;
+  return compute.data?.destination === "device" ? <ModelPanel compact /> : null;
 }
 
 const PAGES: Record<SettingsPage, Page> = {
@@ -238,7 +238,8 @@ function Part({ title, children }: { title: string; children: ReactNode }) {
   const id = useId();
   return (
     <section aria-labelledby={id} className="flex flex-col gap-s">
-      <h2 id={id} className="font-body font-medium text-body-m">
+      {/* Quiet, as a settings group's title (settings-rows.tsx). */}
+      <h2 id={id} className="font-body font-medium text-body-s text-cte-text-muted">
         {title}
       </h2>
       {children}

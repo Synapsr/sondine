@@ -12,6 +12,7 @@ import {
   AlertDialogPopup,
   AlertDialogTitle,
 } from "@sondine/ui/components/alert-dialog";
+import { Badge } from "@sondine/ui/components/badge";
 import { Button } from "@sondine/ui/components/button";
 import { Field, FieldLabel } from "@sondine/ui/components/field";
 import { Input } from "@sondine/ui/components/input";
@@ -22,6 +23,7 @@ import { CLOUD_WAITLIST_URL } from "../../../shared/cloud";
 import { useWaveFull, WaveGauge } from "./cloud-section";
 import { errorMessage, orpc } from "../../core/orpc";
 import { m } from "../../paraglide/messages.js";
+import { SkySurface } from "../welcome/sky-surface";
 
 // Where transcription runs (ADR 040): this Mac, a machine of the user's, or
 // the beta in one click. Each server asks first, saying what leaves and who
@@ -98,6 +100,26 @@ export function destinationOption(
   );
 }
 
+/**
+ * Sondine Cloud, a card apart from the other places: the site's moving sky
+ * under its terms (Téo, 2026-11-28), in the first run and in Settings alike.
+ */
+export function CloudOption() {
+  return (
+    <RadioLabel className="sondine-cloud relative items-start overflow-hidden corner-m p-m shadow-s inset-ring-[1px] inset-ring-neutral-4-transparent has-data-checked:inset-ring-neutral-10">
+      <SkySurface className="sondine-cloud-sky absolute inset-zero" />
+      <Radio value="beta" className="relative mt-xxs" />
+      <span className="relative flex min-w-0 flex-1 flex-col gap-xxs">
+        <span className="flex items-center justify-between gap-s">
+          <span className="font-display font-heavy text-body-m">{m.compute_beta()}</span>
+          <Badge>{m.welcome_cloud_free()}</Badge>
+        </span>
+        <span className="text-body-s">{m.welcome_cloud_detail()}</span>
+      </span>
+    </RadioLabel>
+  );
+}
+
 export function ComputeSection() {
   const store = useStoreStatus();
   const compute = useCompute();
@@ -135,9 +157,7 @@ export function ComputeSection() {
             ? m.compute_own_detail()
             : m.compute_own_connected({ name: own.name, host: own.host }),
         )}
-        {beta.available || beta.joined
-          ? destinationOption("beta", m.compute_beta(), m.compute_beta_detail())
-          : null}
+        {beta.available || beta.joined ? <CloudOption /> : null}
       </RadioGroup>
       {own === null ? null : (
         <Button

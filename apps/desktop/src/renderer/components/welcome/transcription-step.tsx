@@ -1,6 +1,5 @@
 import type { ComputeDestination, ComputeStatus } from "@sondine/api";
 import { Button } from "@sondine/ui/components/button";
-import { Badge } from "@sondine/ui/components/badge";
 import {
   Dialog,
   DialogClose,
@@ -10,7 +9,7 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@sondine/ui/components/dialog";
-import { Radio, RadioGroup, RadioLabel } from "@sondine/ui/components/radio-group";
+import { RadioGroup } from "@sondine/ui/components/radio-group";
 import {
   ExternalLinkIcon,
   EyeOffIcon,
@@ -31,6 +30,7 @@ import { setSmallMac, useSmallMac } from "../models/small-mac";
 import { useWaveFull, WaveGauge } from "../settings/cloud-section";
 import {
   BetaInviteField,
+  CloudOption,
   destinationOption,
   OwnLinkForm,
   useChoose,
@@ -370,26 +370,6 @@ function DeviceWhy({ needed, memory }: { needed: number; memory: number }) {
         </DialogFooter>
       </DialogPopup>
     </Dialog>
-  );
-}
-
-/**
- * Sondine Cloud, a card apart from the other places: the site's moving sky
- * under its terms (Téo, 2026-11-28).
- */
-function CloudOption() {
-  return (
-    <RadioLabel className="sondine-cloud relative items-start overflow-hidden corner-m p-m shadow-s inset-ring-[1px] inset-ring-neutral-4-transparent has-data-checked:inset-ring-neutral-10">
-      <SkySurface className="sondine-cloud-sky absolute inset-zero" />
-      <Radio value="beta" className="relative mt-xxs" />
-      <span className="relative flex min-w-0 flex-1 flex-col gap-xxs">
-        <span className="flex items-center justify-between gap-s">
-          <span className="font-display font-heavy text-body-m">{m.compute_beta()}</span>
-          <Badge>{m.welcome_cloud_free()}</Badge>
-        </span>
-        <span className="text-body-s">{m.welcome_cloud_detail()}</span>
-      </span>
-    </RadioLabel>
   );
 }
 
