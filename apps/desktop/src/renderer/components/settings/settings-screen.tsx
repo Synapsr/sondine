@@ -171,10 +171,10 @@ const PAGES: Record<SettingsPage, Page> = {
       <>
         <SettingsGroup>
           <RecognitionSwitch />
+          <VoiceReadSection />
           <DictationVoiceSwitch />
           <NotchSwitch />
         </SettingsGroup>
-        <VoiceReadSection />
       </>
     ),
   },

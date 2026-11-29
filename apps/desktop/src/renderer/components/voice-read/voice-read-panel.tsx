@@ -7,6 +7,7 @@ import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tansta
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { errorMessage, orpc } from "../../core/orpc";
 import { m } from "../../paraglide/messages.js";
+import { SettingsRow } from "../settings/settings-rows";
 import { getLocale } from "../../paraglide/runtime.js";
 import { SkySurface } from "../welcome/sky-surface";
 import { QUIET_LEVEL, trackRead, voiceReadView, type ReadTrack } from "./voice-read-view";
@@ -385,29 +386,27 @@ export function VoiceReadSection() {
   const shown = open || running;
   const read = data.read;
   return (
-    <div className="flex max-w-[40rem] flex-col gap-s">
-      <span className="font-body font-medium">{m.voice_read_title()}</span>
-      {!data.recognition ? (
-        <p className="text-body-s text-cte-text-muted">{m.voice_read_recognition_off()}</p>
-      ) : shown ? (
-        <VoiceReadPanel onDone={() => setOpen(false)} doneLabel={m.voice_read_close()} />
-      ) : (
-        <>
-          <p className="text-body-s text-cte-text-muted">
-            {read === null
-              ? m.voice_read_none()
-              : m.voice_read_kept({
-                  date: new Intl.DateTimeFormat(getLocale(), { dateStyle: "long" }).format(
-                    read.readAtMs,
-                  ),
-                  seconds: String(Math.round(read.speechMs / 1000)),
-                })}{" "}
-            {m.voice_read_privacy()}
-          </p>
+    <SettingsRow
+      label={m.voice_read_title()}
+      description={
+        forget.error !== null ? (
+          <span role="alert" className="text-error">
+            {errorMessage(forget.error)}
+          </span>
+        ) : !data.recognition ? (
+          m.voice_read_recognition_off()
+        ) : read === null ? (
+          m.voice_read_none()
+        ) : (
+          m.voice_read_kept({
+            date: new Intl.DateTimeFormat(getLocale(), { dateStyle: "long" }).format(read.readAtMs),
+            seconds: String(Math.round(read.speechMs / 1000)),
+          })
+        )
+      }
+      control={
+        !data.recognition || shown ? undefined : (
           <div className="flex items-center gap-xs">
-            <Button variant="secondary" disabled={!data.available} onClick={() => setOpen(true)}>
-              {read === null ? m.voice_read_open() : m.voice_read_again()}
-            </Button>
             {read === null ? null : (
               <Button
                 variant="ghost"
@@ -417,14 +416,16 @@ export function VoiceReadSection() {
                 {m.voice_read_forget()}
               </Button>
             )}
+            <Button variant="secondary" disabled={!data.available} onClick={() => setOpen(true)}>
+              {read === null ? m.voice_read_open() : m.voice_read_again()}
+            </Button>
           </div>
-          {forget.error === null ? null : (
-            <p role="alert" className="text-body-s text-error">
-              {errorMessage(forget.error)}
-            </p>
-          )}
-        </>
-      )}
-    </div>
+        )
+      }
+    >
+      {data.recognition && shown ? (
+        <VoiceReadPanel onDone={() => setOpen(false)} doneLabel={m.voice_read_close()} />
+      ) : null}
+    </SettingsRow>
   );
 }

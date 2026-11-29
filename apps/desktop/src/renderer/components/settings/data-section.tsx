@@ -13,6 +13,7 @@ import { errorMessage, orpc } from "../../core/orpc";
 import { useLocale } from "../../i18n/locale";
 import { formatBytes } from "../../lib/bytes";
 import { m } from "../../paraglide/messages.js";
+import { SettingsGroup, SettingsRow } from "./settings-rows";
 import { ExportDialog, RestoreDialog, useBackupStatus } from "../backup/backup-dialogs";
 
 // Settings ▸ Données (ADR 048): what Sondine keeps on this Mac, a whole
@@ -39,43 +40,50 @@ export function DataSection() {
 
   return (
     <div className="flex flex-col gap-l">
-      {estimate === undefined ? null : (
-        <p className="text-body-s text-cte-text-muted">
-          {m.backup_sizes({
-            database: formatBytes(estimate.databaseBytes, locale),
-            audio: formatBytes(estimate.audioBytes, locale),
-            context: formatBytes(estimate.contextBytes, locale),
-          })}
-        </p>
-      )}
-      <section className="flex flex-col gap-s">
-        <h2 className="font-body font-medium text-body-m">{m.backup_export_title()}</h2>
-        <p className="text-body-s text-cte-text-muted">{m.backup_export_intro()}</p>
-        <Button variant="secondary" className="self-start" onClick={() => setExporting(true)}>
-          {m.backup_export_open()}
-        </Button>
-      </section>
-      <section className="flex flex-col gap-s">
-        <h2 className="font-body font-medium text-body-m">{m.backup_restore_title()}</h2>
-        <p className="text-body-s text-cte-text-muted">{m.backup_restore_intro()}</p>
-        <Button variant="secondary" className="self-start" onClick={() => setRestoring(true)}>
-          {m.backup_restore_open_dialog()}
-        </Button>
-      </section>
-      {previous === null ? null : (
-        <section className="flex flex-col gap-s">
-          <h2 className="font-body font-medium text-body-m">{m.backup_previous_title()}</h2>
-          <p className="text-body-s text-cte-text-muted">
-            {m.backup_previous_detail({
+      <SettingsGroup
+        footer={
+          estimate === undefined
+            ? undefined
+            : m.backup_sizes({
+                database: formatBytes(estimate.databaseBytes, locale),
+                audio: formatBytes(estimate.audioBytes, locale),
+                context: formatBytes(estimate.contextBytes, locale),
+              })
+        }
+      >
+        <SettingsRow
+          label={m.backup_export_title()}
+          description={m.backup_export_intro()}
+          control={
+            <Button variant="secondary" onClick={() => setExporting(true)}>
+              {m.backup_export_open()}
+            </Button>
+          }
+        />
+        <SettingsRow
+          label={m.backup_restore_title()}
+          description={m.backup_restore_intro()}
+          control={
+            <Button variant="secondary" onClick={() => setRestoring(true)}>
+              {m.backup_restore_open_dialog()}
+            </Button>
+          }
+        />
+        {previous === null ? null : (
+          <SettingsRow
+            label={m.backup_previous_title()}
+            description={m.backup_previous_detail({
               date: date.format(previous.restoredAtMs),
               size: formatBytes(previous.bytes, locale),
             })}
-          </p>
-          <Button variant="secondary" className="self-start" onClick={() => setDeleting(true)}>
-            {m.backup_previous_delete()}
-          </Button>
-        </section>
-      )}
+            control={
+              <Button variant="secondary" onClick={() => setDeleting(true)}>
+                {m.backup_previous_delete()}
+              </Button>
+            }
+          />
+        )}
+      </SettingsGroup>
       <ExportDialog open={exporting} onClose={() => setExporting(false)} />
       <RestoreDialog open={restoring} replaces onClose={() => setRestoring(false)} />
       <AlertDialog open={deleting} onOpenChange={setDeleting}>
