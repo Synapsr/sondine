@@ -21,6 +21,27 @@ export function nextStep(step: OnboardingStep): OnboardingStep | null {
   return WELCOME_STEPS[stepIndex(step) + 1] ?? null;
 }
 
+/**
+ * Where the window goes on its way to `path`: the first run until it is
+ * done (pages of development builds aside), and away from it once done,
+ * unless Settings asked to see it again (`again`).
+ */
+export function firstRunRedirect(input: {
+  readonly completed: boolean;
+  readonly path: string;
+  readonly again: boolean;
+  readonly development: boolean;
+}): "/welcome" | "/" | null {
+  const welcome = input.path === "/welcome";
+  if (!input.completed) return welcome || input.development ? null : "/welcome";
+  return welcome && !input.again ? "/" : null;
+}
+
+/** The step the first run opens at: the saved one, or the first when seen again. */
+export function openingStep(again: boolean, saved: OnboardingStep): OnboardingStep {
+  return again ? "welcome" : saved;
+}
+
 export function previousStep(step: OnboardingStep): OnboardingStep | null {
   const index = stepIndex(step);
   return index > 0 ? (WELCOME_STEPS[index - 1] ?? null) : null;

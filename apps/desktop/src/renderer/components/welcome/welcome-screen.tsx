@@ -18,15 +18,15 @@ import {
   WaveformIcon,
 } from "@sondine/ui/icon";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useNavigate } from "@tanstack/react-router";
-import { useState, type ReactNode } from "react";
+import { useNavigate, useSearch } from "@tanstack/react-router";
+import { useEffect, useState, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import { errorMessage, orpc } from "../../core/orpc";
 import { m } from "../../paraglide/messages.js";
 import { useModels } from "../models/model-panel";
 import { asksForUpdates } from "../updates/update-view";
 import { UpdateAnswers, useUpdates } from "../updates/updates";
-import { SentReports, UsageAnswers } from "../usage/usage";
+import { SentReports, UsageAnswers, useUsage } from "../usage/usage";
 import { Dialog, DialogPopup, DialogTitle } from "@sondine/ui/components/dialog";
 import { Input } from "@sondine/ui/components/input";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "@sondine/ui/components/tooltip";
@@ -38,7 +38,14 @@ import { StartBody } from "./start-step-body";
 import { Step } from "./step";
 import { TranscriptionStep } from "./transcription-step";
 import { WelcomeIntro } from "./welcome-intro";
-import { nextStep, permissionOffer, previousStep, startNotes, stepIndex } from "./welcome-steps";
+import {
+  nextStep,
+  openingStep,
+  permissionOffer,
+  previousStep,
+  startNotes,
+  stepIndex,
+} from "./welcome-steps";
 
 // The first run (`/welcome`, ADR 037), shown until it is completed: what the
 // user wants to find again, whether to share anonymous statistics (ADR 042),
@@ -51,6 +58,15 @@ import { nextStep, permissionOffer, previousStep, startNotes, stepIndex } from "
 // memory (ADR 034). Each step's parts rise in one after the other; going to
 // another step, the one left slides away blurred (Téo, 2026-11-19). Before
 // anything is chosen, the opening comes first (welcome-intro.tsx).
+//
+// Seen again from Settings (`/welcome?again=true`, ADR 037 amended,
+// Téo, 2026-11-29): the same steps from the opening, each showing what is in
+// force; a choice changes only when the user confirms it, as the first time.
+// Nothing is reset or counted again (`complete` is never called), listening is
+// left as it is, and « Fermer » (or Escape) goes back to Settings at any step.
+
+/** Back to where the first run was asked for again. */
+const SETTINGS_PAGE = { to: "/settings/$page", params: { page: "general" } } as const;
 
 export function WelcomeScreen() {
   const onboarding = useQuery(orpc.onboarding.get.queryOptions());
@@ -62,7 +78,26 @@ export function WelcomeScreen() {
   const [moved, setMoved] = useState<"forward" | "back" | null>(null);
   const [restoring, setRestoring] = useState(false);
   const [opened, setOpened] = useState(false);
-  const shown = step ?? onboarding.data?.step ?? "welcome";
+  const navigate = useNavigate();
+  const again = useSearch({ from: "/welcome" }).again === true;
+  const replay = again && onboarding.data?.completed === true;
+  // Seen again, it starts over at the first step; the saved one is « start ».
+  const shown = step ?? openingStep(replay, onboarding.data?.step ?? "welcome");
+  const close = () => void navigate(SETTINGS_PAGE);
+  useEffect(() => {
+    if (!replay) return;
+    const onKey = (event: KeyboardEvent) => {
+      // A dialog open (the voice read, a model) takes its own Escape.
+      if (
+        event.key === "Escape" &&
+        !event.defaultPrevented &&
+        document.querySelector("[role=dialog]") === null
+      )
+        void navigate(SETTINGS_PAGE);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [replay, navigate]);
   const go = (next: OnboardingStep | null, goal?: OnboardingGoal) => {
     if (next === null) return;
     const direction = stepIndex(next) > stepIndex(shown) ? "forward" : "back";
@@ -80,6 +115,8 @@ export function WelcomeScreen() {
         types: [direction === "forward" ? "step-forward" : "step-back"],
       });
     }
+    // Seen again, only a goal picked is kept: the first run is done, its step stays.
+    if (replay && goal === undefined) return;
     advance.mutate(
       { step: next, ...(goal === undefined ? {} : { goal }) },
       { onSuccess: (status) => queryClient.setQueryData(orpc.onboarding.get.queryKey(), status) },
@@ -91,8 +128,7 @@ export function WelcomeScreen() {
   if (
     !opened &&
     step === null &&
-    onboarding.data?.step === "welcome" &&
-    onboarding.data.goal === null
+    (replay || (onboarding.data?.step === "welcome" && onboarding.data.goal === null))
   )
     return <WelcomeIntro onDone={() => setOpened(true)} />;
 
@@ -105,7 +141,16 @@ export function WelcomeScreen() {
       />
       {/* A Mac reinstalled, or a new one (ADR 048): everything back from one file,
           offered lightly in the corner of the first step, on the traffic lights' line (Téo, 2026-11-28). */}
-      {shown === "welcome" ? (
+      {replay ? (
+        // Seen again: left at any step, what was confirmed stays.
+        <Button
+          variant="ghost"
+          className="absolute end-xxs top-xxs text-body-s text-cte-text-muted [-webkit-app-region:no-drag]"
+          onClick={close}
+        >
+          {m.welcome_again_close()}
+        </Button>
+      ) : shown === "welcome" ? (
         <Button
           variant="ghost"
           className="absolute end-xxs top-xxs text-body-s text-cte-text-muted [-webkit-app-region:no-drag]"
@@ -135,6 +180,7 @@ export function WelcomeScreen() {
           ) : null}
           {shown === "statistics" ? (
             <StatisticsStep
+              replay={replay}
               onBack={() => go(previousStep(shown))}
               onNext={() => go(nextStep(shown))}
             />
@@ -154,7 +200,13 @@ export function WelcomeScreen() {
               onNext={() => go(nextStep(shown))}
             />
           ) : null}
-          {shown === "start" ? <StartStep onBack={() => go(previousStep(shown))} /> : null}
+          {shown === "start" ? (
+            replay ? (
+              <AgainDoneStep onBack={() => go(previousStep(shown))} onDone={close} />
+            ) : (
+              <StartStep onBack={() => go(previousStep(shown))} />
+            )
+          ) : null}
         </div>
       </div>
     </div>
@@ -242,10 +294,21 @@ function GoalStep({
 /**
  * What may leave this Mac by itself, each asked once: anonymous statistics
  * (ADR 042), then updates (ADR 045), where this app can install them. Either
- * answer moves on.
+ * answer moves on. Seen again, both show the answer in force, and the updates
+ * are asked wherever a yes would do something, answered or not.
  */
-function StatisticsStep({ onBack, onNext }: { onBack: () => void; onNext: () => void }) {
+function StatisticsStep({
+  replay,
+  onBack,
+  onNext,
+}: {
+  replay: boolean;
+  onBack: () => void;
+  onNext: () => void;
+}) {
   const updates = useUpdates();
+  const usage = useUsage();
+  const asksUpdates = asksForUpdates(updates, replay);
   const [statisticsAnswered, setStatisticsAnswered] = useState(false);
   if (statisticsAnswered) {
     return (
@@ -258,7 +321,11 @@ function StatisticsStep({ onBack, onNext }: { onBack: () => void; onNext: () => 
           <Button variant="ghost" className="-ms-s" onClick={() => setStatisticsAnswered(false)}>
             {m.welcome_back()}
           </Button>
-          <UpdateAnswers className="ms-auto min-w-[14rem]" onAnswered={onNext} />
+          <UpdateAnswers
+            className="ms-auto min-w-[14rem]"
+            current={replay ? (updates?.automatic ?? null) : null}
+            onAnswered={onNext}
+          />
         </div>
       </section>
     );
@@ -276,7 +343,8 @@ function StatisticsStep({ onBack, onNext }: { onBack: () => void; onNext: () => 
         </Button>
         <UsageAnswers
           className="ms-auto min-w-[14rem]"
-          onAnswered={() => (asksForUpdates(updates) ? setStatisticsAnswered(true) : onNext())}
+          current={replay ? (usage.data?.answer ?? null) : null}
+          onAnswered={() => (asksUpdates ? setStatisticsAnswered(true) : onNext())}
         />
       </div>
     </section>
@@ -533,7 +601,10 @@ function StartStep({ onBack }: { onBack: () => void }) {
         </Button>
       }
     >
-      <StartBody listening={listening} notes={notes} />
+      <StartBody
+        lead={listening ? m.welcome_already_listening() : m.welcome_start_lead()}
+        notes={notes}
+      />
       {complete.error === null ? null : (
         <p role="alert" className="text-error">
           {errorMessage(complete.error)}
@@ -547,4 +618,32 @@ function StartStep({ onBack }: { onBack: () => void }) {
 function isListening(status: Status | undefined): boolean {
   const effective = status?.listening.effective;
   return effective === "listening" || effective === "partial";
+}
+
+/**
+ * The last step, seen again: listening is left as it is (never resumed nor
+ * paused here), the login item too; only what is still missing is said, and
+ * « Terminer » goes back to Settings.
+ */
+function AgainDoneStep({ onBack, onDone }: { onBack: () => void; onDone: () => void }) {
+  const status = useQuery(orpc.status.watch.experimental_liveOptions({ retry: true }));
+  const models = useModels();
+  const compute = useCompute();
+  const remote = compute.data !== undefined && compute.data.destination !== "device";
+  const notes = startNotes(
+    status.data?.permissions ?? null,
+    remote || (models.data !== undefined && modelsReady(models.data)),
+  );
+  return (
+    <Step
+      title={m.welcome_again_done_title()}
+      onBack={onBack}
+      next={<Button onClick={onDone}>{m.welcome_again_done()}</Button>}
+    >
+      <StartBody
+        lead={isListening(status.data) ? m.welcome_again_listening() : m.welcome_again_paused()}
+        notes={notes}
+      />
+    </Step>
+  );
 }

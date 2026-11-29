@@ -449,6 +449,26 @@ export const LAB_JOURNEYS: readonly LabJourney[] = [
     ],
   },
   {
+    id: "settings",
+    title: "Réglages",
+    steps: [
+      {
+        id: "welcome-again",
+        title: "Revoir l’accueil",
+        path: "/settings/general",
+        data: "invented",
+        note: "La ligne « Revoir l’accueil », en bas de Général.",
+      },
+      {
+        id: "welcome-again-open",
+        title: "L’accueil revu",
+        path: "/welcome?again=true",
+        data: "invented",
+        note: "Chaque étape montre le choix en vigueur ; « Fermer » ou Échap ramène aux Réglages, « Terminer » ne touche pas à l’écoute.",
+      },
+    ],
+  },
+  {
     id: "phone",
     title: "iPhone",
     steps: [

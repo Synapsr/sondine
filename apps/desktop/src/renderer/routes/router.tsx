@@ -23,6 +23,7 @@ import { SettingsPageScreen, SettingsScreen } from "../components/settings/setti
 import { AppShell } from "../components/shell/app-shell";
 import { TodayScreen } from "../components/today/today-screen";
 import { WelcomeScreen } from "../components/welcome/welcome-screen";
+import { firstRunRedirect } from "../components/welcome/welcome-steps";
 import {
   CalendarSearch,
   ChatSearch,
@@ -33,6 +34,7 @@ import {
   SettingsPage,
   SettingsSearch,
   TodaySearch,
+  WelcomeSearch,
 } from "./search-params";
 
 // Code-based route tree. The window loads one HTML file, so routes live in
@@ -58,10 +60,13 @@ const rootRoute = createRootRoute({
       ...orpc.onboarding.get.queryOptions(),
       retry: 3,
     });
-    const welcome = location.pathname === "/welcome";
-    if (!onboarding.completed && !welcome && !DEVELOPMENT_PATHS.has(location.pathname))
-      throw redirect({ to: "/welcome" });
-    if (onboarding.completed && welcome) throw redirect({ to: "/" });
+    const to = firstRunRedirect({
+      completed: onboarding.completed,
+      path: location.pathname,
+      again: WelcomeSearch.parse(location.search).again === true,
+      development: DEVELOPMENT_PATHS.has(location.pathname),
+    });
+    if (to !== null) throw redirect({ to });
   },
   component: () => (
     <PlayerProvider>
@@ -75,6 +80,7 @@ const rootRoute = createRootRoute({
 const welcomeRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/welcome",
+  validateSearch: WelcomeSearch,
   component: WelcomeScreen,
 });
 

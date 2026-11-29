@@ -2,7 +2,8 @@
 
 Status: Accepted — 2026-11-19 (proposed 2026-11-18; Téo validated the plan,
 `docs/ux-redesign.md`, and its direction); amended 2026-11-20 (the dock
-goes: search and « Demander » live in the sidebar)
+goes: search and « Demander » live in the sidebar); amended 2026-11-29 (the
+first run can be seen again from Settings)
 
 ## Context
 
@@ -259,6 +260,23 @@ Sondine's own text outside the exemptions:
   service. Building the cloud or calling it available needs its own
   decision amending ADR 002, `AGENTS.md`'s first priority and
   `docs/product-vision.md`.
+
+- **Seen again** (amended 2026-11-29, Téo: « refaire l'onboarding depuis
+  les settings »). Settings ▸ Général ▸ « Revoir l'accueil » opens the same
+  steps (`/welcome?again=true`), from the opening, on a first run already
+  done. Nothing is reset: data, voices, people and permissions stay. Each
+  step shows what is in force (the goal, the statistics and updates
+  answers checked, a permission granted as done, the place to transcribe,
+  the voice known), and a choice changes only when the user confirms it, as
+  the first time; giving the answer in force again writes nothing. The
+  updates question shows wherever a yes would do something, answered or
+  not. The last step never touches listening nor the login item: it says
+  where listening stands and « Terminer » goes back to Settings, as
+  « Fermer » or Escape does at any step. The saved step stays « start »,
+  `onboarding.complete` is never called again, and no procedure or
+  statistic is added: the report's `onboarding` and its one completion are
+  the first run's alone (ADR 042). Restoring a backup stays in Settings ▸
+  Données, not in the corner of the first step.
 
 ### Visual direction
 

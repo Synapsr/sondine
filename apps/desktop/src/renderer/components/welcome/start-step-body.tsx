@@ -15,10 +15,11 @@ const POINTS: readonly { readonly Icon: ComponentType<IconProps>; readonly text:
   ];
 
 export function StartBody({
-  listening,
+  lead,
   notes,
 }: {
-  readonly listening: boolean;
+  /** The one line: what listening does, or where it stands. */
+  readonly lead: string;
   readonly notes: StartNotes;
 }) {
   const missing = [
@@ -28,9 +29,7 @@ export function StartBody({
   ].filter((line) => line !== null);
   return (
     <>
-      <p className="text-body-m">
-        {listening ? m.welcome_already_listening() : m.welcome_start_lead()}
-      </p>
+      <p className="text-body-m">{lead}</p>
       <ul className="flex flex-col gap-m text-body-s">
         {POINTS.map(({ Icon, text }) => (
           <li key={text()} className="flex items-center gap-s">

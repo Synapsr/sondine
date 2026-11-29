@@ -1,5 +1,6 @@
 import { cn } from "@sondine/ui";
 import { Button } from "@sondine/ui/components/button";
+import { CheckIcon } from "@sondine/ui/icon";
 import {
   Dialog,
   DialogClose,
@@ -35,21 +36,37 @@ export function useUpdates() {
  */
 export function UpdateAnswers({
   onAnswered,
+  current = null,
   className,
 }: {
   onAnswered?: () => void;
+  /** The answer in force, checked (the first run seen again): giving it again changes nothing. */
+  current?: boolean | null;
   className?: string;
 }) {
   const set = useMutation(orpc.updates.setAutomatic.mutationOptions());
-  const answer = (automatic: boolean) =>
-    set.mutate({ automatic }, onAnswered === undefined ? {} : { onSuccess: onAnswered });
+  const answer = (automatic: boolean) => {
+    if (current === automatic) onAnswered?.();
+    else set.mutate({ automatic }, onAnswered === undefined ? {} : { onSuccess: onAnswered });
+  };
   return (
     <>
       <div className={cn("grid grid-cols-2 gap-xs", className)}>
-        <Button variant="secondary" disabled={set.isPending} onClick={() => answer(false)}>
+        <Button
+          variant="secondary"
+          aria-pressed={current === null ? undefined : !current}
+          disabled={set.isPending}
+          onClick={() => answer(false)}
+        >
+          {current === false ? <CheckIcon aria-hidden /> : null}
           {m.update_no()}
         </Button>
-        <Button disabled={set.isPending} onClick={() => answer(true)}>
+        <Button
+          aria-pressed={current === null ? undefined : current}
+          disabled={set.isPending}
+          onClick={() => answer(true)}
+        >
+          {current === true ? <CheckIcon aria-hidden /> : null}
           {m.update_yes()}
         </Button>
       </div>
