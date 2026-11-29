@@ -19,7 +19,7 @@ import { orpc } from "../../core/orpc";
 import { useMediaQuery } from "../../lib/media-query";
 import { m } from "../../paraglide/messages.js";
 import { useJournalLanguage } from "../journal/journal-language";
-import { useShortcutLabel } from "../../shortcuts/shortcuts-provider";
+import { useSettingsShortcutLabel, useShortcutLabel } from "../../shortcuts/shortcuts-provider";
 import { useAgentPanel } from "../chat/agent-panel-state";
 import { SidebarUpdateNote, SidebarUpdateQuestion } from "../updates/updates";
 import { SidebarQuestion, useUsage } from "../usage/usage";
@@ -29,7 +29,7 @@ import { SidebarNow } from "./sidebar-now";
 // Calendar (a week or a month), Commitments, Search (⌘K, imported files
 // under its « Importé » filter), « Demander » (⌘J), which opens and closes
 // the agent panel and stays lit while it is open, People, what is being
-// said now, then Settings. Listening is in the top bar (ADR 037). In a
+// said now, then Settings (⌘,). Listening is in the top bar (ADR 037). In a
 // narrow window it folds to a rail of icons, with the labels as tooltips.
 
 /** Below this window width the sidebar is a rail (the window's minimum is 720 px). */
@@ -161,6 +161,7 @@ export function AppSidebar() {
   const journal = useQuery(orpc.journal.day.queryOptions({ input: {} }));
   useJournalLanguage(journal.data);
   const searchShortcut = useShortcutLabel("search.open");
+  const settingsShortcut = useSettingsShortcutLabel();
   return (
     <aside
       className={cn(
@@ -198,6 +199,7 @@ export function AppSidebar() {
             to="/settings"
             icon={<SettingsIcon />}
             label={m.nav_settings()}
+            shortcut={settingsShortcut}
             compact={compact}
           />
           {import.meta.env.DEV ? (
