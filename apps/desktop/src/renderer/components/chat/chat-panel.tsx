@@ -41,6 +41,7 @@ import { m } from "../../paraglide/messages.js";
 import { useAgentPanel } from "./agent-panel-state";
 import { AnswerText } from "./answer-text";
 import { initialChoice, ModelPicker } from "./model-picker";
+import { ChatConfirmDialog } from "../settings/chat-section";
 
 // The agent panel (ADR 027, ADR 037): Téo asks, an agent of his own
 // subscription answers from what Sondine recorded, reading it through
@@ -442,15 +443,7 @@ export function ChatPanel() {
         </p>
       )}
       {status.data === undefined ? null : !enabled ? (
-        <div className="flex flex-col items-start gap-s">
-          <p className="text-cte-text-muted">{m.chat_off()}</p>
-          <Button
-            variant="secondary"
-            render={<Link to="/settings/$page" params={{ page: "agents" }} />}
-          >
-            {m.chat_open_settings()}
-          </Button>
-        </div>
+        <ChatOff />
       ) : provider === null ? (
         <p className="flex items-center gap-xxs text-cte-text-muted">
           <LoaderIcon className="animate-spin motion-reduce:animate-none" />
@@ -577,5 +570,39 @@ function FocusChip({ discussion }: { discussion: ChatDiscussion | null }) {
         )}
       </MenuPopup>
     </Menu>
+  );
+}
+
+/**
+ * The panel while the discussion is off (Téo, 2026-11-29: a sentence and
+ * « Ouvrir les réglages » read as an error): what it is, and one button that
+ * turns it on here, after the same word on what leaves the Mac as Settings.
+ */
+function ChatOff() {
+  const [confirming, setConfirming] = useState(false);
+  return (
+    <div className="flex flex-1 flex-col items-center justify-center gap-m px-m pb-xl text-center">
+      <span
+        aria-hidden
+        className="flex size-[3rem] items-center justify-center corner-full bg-neutral-3 text-cte-text-muted"
+      >
+        <SparkleIcon />
+      </span>
+      <div className="flex flex-col gap-xs">
+        <h2 className="font-body font-medium text-body-m">{m.chat_off_title()}</h2>
+        <p className="text-body-s text-cte-text-muted">{m.chat_off_description()}</p>
+      </div>
+      <div className="flex flex-col items-center gap-xxs">
+        <Button onClick={() => setConfirming(true)}>{m.chat_off_turn_on()}</Button>
+        <Button
+          variant="ghost"
+          render={<Link to="/settings/$page" params={{ page: "agents" }} />}
+          nativeButton={false}
+        >
+          {m.chat_open_settings()}
+        </Button>
+      </div>
+      <ChatConfirmDialog open={confirming} onOpenChange={setConfirming} />
+    </div>
   );
 }

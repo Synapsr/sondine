@@ -10,7 +10,7 @@ import {
   MenuTrigger,
 } from "@sondine/ui/components/menu";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "@sondine/ui/components/tooltip";
-import { ChevronDownIcon, PauseIcon, PlayIcon, WaveformIcon } from "@sondine/ui/icon";
+import { ChevronDownIcon, PauseIcon, PlayIcon } from "@sondine/ui/icon";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
@@ -201,8 +201,8 @@ function Control({ status }: { status: Status }) {
                 {errorMessage(error)}
               </p>
             )}
+            {/* No icon: one would push every row of the menu right (Téo, 2026-11-29). */}
             <MenuItem
-              icon={<WaveformIcon />}
               onClick={() => void navigate({ to: "/settings/$page", params: { page: "advanced" } })}
               label={queueLineText(queue)}
             >

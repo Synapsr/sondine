@@ -48,21 +48,63 @@ export function problemLine(provider: ChatProvider): string | null {
   }
 }
 
-export function ChatSection() {
+/** Turning the discussion on or off; on keeps what core answers, off forgets every discussion. */
+function useSetChatEnabled(onDone: () => void = () => {}) {
   const queryClient = useQueryClient();
-  const status = useQuery(orpc.chat.status.queryOptions());
-  const [confirming, setConfirming] = useState(false);
-  const store = (next: ChatStatus) => queryClient.setQueryData(orpc.chat.status.queryKey(), next);
-  const setEnabled = useMutation(
+  return useMutation(
     orpc.chat.setEnabled.mutationOptions({
       onSuccess: (next) => {
-        store(next);
-        setConfirming(false);
+        queryClient.setQueryData(orpc.chat.status.queryKey(), next);
+        onDone();
         // Off forgets every discussion: the window forgets them too.
         if (!next.enabled) queryClient.removeQueries({ queryKey: orpc.chat.watch.key() });
       },
     }),
   );
+}
+
+/**
+ * What leaves the Mac, said before the discussion turns on (ADR 027): from
+ * Settings and from the agent panel's empty state alike.
+ */
+export function ChatConfirmDialog({
+  open,
+  onOpenChange,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+}) {
+  const setEnabled = useSetChatEnabled(() => onOpenChange(false));
+  return (
+    <AlertDialog open={open} onOpenChange={onOpenChange}>
+      <AlertDialogPopup>
+        <AlertDialogTitle>{m.chat_confirm_title()}</AlertDialogTitle>
+        <AlertDialogDescription>{m.chat_confirm_description()}</AlertDialogDescription>
+        {setEnabled.error === null ? null : (
+          <p role="alert" className="text-body-s text-error">
+            {errorMessage(setEnabled.error)}
+          </p>
+        )}
+        <AlertDialogFooter>
+          <AlertDialogClose>{m.cancel()}</AlertDialogClose>
+          <Button
+            isPending={setEnabled.isPending}
+            onClick={() => setEnabled.mutate({ enabled: true })}
+          >
+            {m.chat_confirm()}
+          </Button>
+        </AlertDialogFooter>
+      </AlertDialogPopup>
+    </AlertDialog>
+  );
+}
+
+export function ChatSection() {
+  const queryClient = useQueryClient();
+  const status = useQuery(orpc.chat.status.queryOptions());
+  const [confirming, setConfirming] = useState(false);
+  const store = (next: ChatStatus) => queryClient.setQueryData(orpc.chat.status.queryKey(), next);
+  const setEnabled = useSetChatEnabled();
   const refresh = useMutation({
     mutationFn: () => orpc.chat.status.call({ refresh: true }),
     onSuccess: store,
@@ -114,21 +156,7 @@ export function ChatSection() {
           {errorMessage(error)}
         </p>
       )}
-      <AlertDialog open={confirming} onOpenChange={setConfirming}>
-        <AlertDialogPopup>
-          <AlertDialogTitle>{m.chat_confirm_title()}</AlertDialogTitle>
-          <AlertDialogDescription>{m.chat_confirm_description()}</AlertDialogDescription>
-          <AlertDialogFooter>
-            <AlertDialogClose>{m.cancel()}</AlertDialogClose>
-            <Button
-              isPending={setEnabled.isPending}
-              onClick={() => setEnabled.mutate({ enabled: true })}
-            >
-              {m.chat_confirm()}
-            </Button>
-          </AlertDialogFooter>
-        </AlertDialogPopup>
-      </AlertDialog>
+      <ChatConfirmDialog open={confirming} onOpenChange={setConfirming} />
     </div>
   );
 }
