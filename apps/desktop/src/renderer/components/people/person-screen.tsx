@@ -17,9 +17,9 @@ import {
   DialogTitle,
 } from "@sondine/ui/components/dialog";
 import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "@sondine/ui/components/menu";
-import { ChevronLeftIcon, EllipsisIcon } from "@sondine/ui/icon";
+import { EllipsisIcon } from "@sondine/ui/icon";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link, useNavigate, useParams } from "@tanstack/react-router";
+import { useNavigate, useParams } from "@tanstack/react-router";
 import { useState, type FormEvent } from "react";
 import { errorMessage, orpc } from "../../core/orpc";
 import { dayOf } from "../../lib/day";
@@ -28,7 +28,7 @@ import { m } from "../../paraglide/messages.js";
 import { cardClassName } from "../journal/journal-block";
 import { ConversationRow } from "../today/today-rows";
 import { VoiceReadSection } from "../voice-read/voice-read-panel";
-import { backLinkClassName, screenClassName, titleClassName } from "../shell/screen";
+import { screenClassName, titleClassName } from "../shell/screen";
 
 // A person (`/people/$personId`): the conversations their name reaches, and
 // those where Sondine only recognized their voice (marked, ADR 030), newest
@@ -46,10 +46,6 @@ export function PersonScreen() {
   const person = useQuery(orpc.people.get.queryOptions({ input: { personId: id } }));
   return (
     <div className={screenClassName}>
-      <Link to="/people" className={backLinkClassName}>
-        <ChevronLeftIcon />
-        {m.nav_people()}
-      </Link>
       {person.error === null ? null : (
         <p role="alert" className="text-error">
           {errorMessage(person.error)}

@@ -2,7 +2,6 @@ import { useTheme } from "@sondine/ui";
 import {
   BookOpenIcon,
   ChatIcon,
-  ChevronLeftIcon,
   ChevronRightIcon,
   ChipIcon,
   ClockIcon,
@@ -24,7 +23,7 @@ import type { SettingsPage } from "../../routes/search-params";
 import { m } from "../../paraglide/messages.js";
 import { ModelPanel } from "../models/model-panel";
 import { LanguageSwitch, languageNames } from "../shell/language-switch";
-import { backLinkClassName, screenClassName, titleClassName } from "../shell/screen";
+import { screenClassName, titleClassName } from "../shell/screen";
 import { ThemeSwitch, themeNames } from "../shell/theme-switch";
 import { StatusPanel } from "../status/status-screen";
 import { UsageSection } from "../usage/usage";
@@ -312,10 +311,6 @@ export function SettingsPageScreen() {
   const section = PAGES[page];
   return (
     <div className={screenClassName}>
-      <Link to="/settings" className={backLinkClassName}>
-        <ChevronLeftIcon />
-        {m.nav_settings()}
-      </Link>
       <h1 className={titleClassName}>{section.title()}</h1>
       <div className="flex flex-col gap-xl">{section.content()}</div>
     </div>
