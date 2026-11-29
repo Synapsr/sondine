@@ -420,7 +420,7 @@ export function ChatPanel() {
   return (
     <aside
       aria-label={m.nav_ask()}
-      className="mb-xs me-xs flex w-[24rem] shrink-0 flex-col gap-m corner-l bg-cte-canvas p-m ring-[1px] ring-neutral-4"
+      className="mb-xs me-xs flex w-[24rem] shrink-0 flex-col gap-m corner-xs bg-cte-canvas p-m ring-[1px] ring-neutral-4"
     >
       <div className="flex items-center gap-xxs">
         <FocusChip discussion={discussion} />

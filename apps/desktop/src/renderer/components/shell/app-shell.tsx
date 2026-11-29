@@ -52,14 +52,15 @@ function ShellLayout() {
   useShortcut("agent.open", agent.toggle);
 
   return (
-    // The window's ground is the sidebar's; the screen sits on it in a rounded card (ADR 037).
+    // The window's ground is the sidebar's; the screen sits on it in a rounded card (ADR 037),
+    // concentric with the window: its corner (about 17 pt) less the 8 pt between them.
     // The top band (window buttons, back and forward, listening) is the title bar.
     <div className="relative flex h-dvh flex-col bg-neutral-2 text-cte-text" {...drop.handlers}>
       <RestoredNote />
       <WindowBar />
       <div className="flex min-h-0 flex-1">
         <AppSidebar />
-        <div className="relative mb-xs me-xs flex min-w-0 flex-1 flex-col overflow-hidden corner-l bg-cte-canvas ring-[1px] ring-neutral-4">
+        <div className="relative mb-xs me-xs flex min-w-0 flex-1 flex-col overflow-hidden corner-xs bg-cte-canvas ring-[1px] ring-neutral-4">
           <ListeningBanner />
           {/* Hints laid over the screen, at its edges (the calendar's swipe). */}
           <div
