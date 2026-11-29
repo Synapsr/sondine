@@ -55,4 +55,4 @@ and link the replacement.
 | [047](047-cloud-billing.md)                 | Payer le Cloud Sondine depuis l'app                              | Accepted |
 | [048](048-backup-and-restore.md)            | A whole backup in one file, and its restore                      | Accepted |
 | [049](049-flow-lab.md)                      | The flow lab: every journey's steps, in development only         | Accepted |
-| [050](050-people-profiles.md)               | A person's profile: a photo, a colour, a few words              | Accepted |
+| [050](050-people-profiles.md)               | A person's profile: a photo, a colour, a few words               | Accepted |
