@@ -23,6 +23,7 @@ import { useEffect, useRef, useState } from "react";
 import { errorMessage, orpc } from "../../core/orpc";
 import { dayClock } from "../../lib/labels";
 import { m } from "../../paraglide/messages.js";
+import { SettingsSwitchRow } from "./settings-rows";
 
 // Settings ▸ Téléphone (ADR 008): whether paired iPhones sync with this Mac
 // (off: the relay is stopped and nothing listens), the phones with their
@@ -324,24 +325,21 @@ export function PhoneSection() {
 
   return (
     <div className="flex max-w-[40rem] flex-col gap-m">
-      <div className="flex flex-col gap-xs">
-        <SwitchLabel>
-          <Switch
-            checked={data?.enabled ?? false}
-            disabled={data === undefined || !data.available || setEnabled.isPending}
-            onCheckedChange={(checked) => setEnabled.mutate({ enabled: checked })}
-          />
-          {m.settings_phone_switch()}
-        </SwitchLabel>
-        {data === undefined ? null : (
-          <p className="text-body-s text-cte-text-muted">
-            {!data.available
+      <SettingsSwitchRow
+        label={m.settings_phone_switch()}
+        description={
+          data === undefined
+            ? undefined
+            : !data.available
               ? m.settings_phone_unavailable()
               : data.enabled
                 ? m.settings_phone_on()
-                : m.settings_phone_off()}
-          </p>
-        )}
+                : m.settings_phone_off()
+        }
+        checked={data === undefined ? undefined : data.enabled}
+        disabled={!(data?.available ?? false) || setEnabled.isPending}
+        onCheckedChange={(checked) => setEnabled.mutate({ enabled: checked })}
+      >
         {data?.enabled && relay?.phase === "failed" ? (
           <p role="alert" className="text-body-s text-error">
             {relay.problem === null
@@ -349,7 +347,7 @@ export function PhoneSection() {
               : m.settings_phone_relay_failed({ problem: relay.problem })}
           </p>
         ) : null}
-      </div>
+      </SettingsSwitchRow>
 
       {data === undefined ? (
         <p

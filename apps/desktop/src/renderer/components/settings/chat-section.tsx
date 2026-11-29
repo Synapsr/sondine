@@ -8,11 +8,11 @@ import {
   AlertDialogTitle,
 } from "@sondine/ui/components/alert-dialog";
 import { Button } from "@sondine/ui/components/button";
-import { Switch, SwitchLabel } from "@sondine/ui/components/switch";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { errorMessage, orpc } from "../../core/orpc";
 import { m } from "../../paraglide/messages.js";
+import { SettingsSwitchRow } from "./settings-rows";
 
 // Settings ▸ Discussion avec un agent (ADR 027): off until Téo agrees to
 // what leaves the Mac, then who is signed in to Claude Code, from which
@@ -115,23 +115,17 @@ export function ChatSection() {
 
   return (
     <div className="flex max-w-[40rem] flex-col gap-m">
-      <div className="flex flex-col gap-xs">
-        <SwitchLabel>
-          <Switch
-            checked={enabled ?? false}
-            disabled={enabled === undefined || setEnabled.isPending}
-            onCheckedChange={(checked) =>
-              checked ? setConfirming(true) : setEnabled.mutate({ enabled: false })
-            }
-          />
-          {m.chat_access()}
-        </SwitchLabel>
-        {enabled === undefined ? null : (
-          <p className="text-body-s text-cte-text-muted">
-            {enabled ? m.chat_access_on() : m.chat_access_off()}
-          </p>
-        )}
-      </div>
+      <SettingsSwitchRow
+        label={m.chat_access()}
+        description={
+          enabled === undefined ? undefined : enabled ? m.chat_access_on() : m.chat_access_off()
+        }
+        checked={enabled}
+        disabled={setEnabled.isPending}
+        onCheckedChange={(checked) =>
+          checked ? setConfirming(true) : setEnabled.mutate({ enabled: false })
+        }
+      />
       {enabled !== true || provider === null ? null : (
         <div className="flex flex-col gap-xxs text-body-s">
           {accountLine(provider) === null ? null : <p>{accountLine(provider)}</p>}
