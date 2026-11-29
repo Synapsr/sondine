@@ -2,8 +2,10 @@ import type { EpisodeSummary } from "@sondine/api";
 import { cn } from "@sondine/ui";
 import { Link } from "@tanstack/react-router";
 import { unconfirmed } from "../../lib/labels";
+import { personTint } from "../../lib/voices";
 import { m } from "../../paraglide/messages.js";
 import { headingClassName } from "../journal/journal-block";
+import { PersonAvatar, usePersonLooks } from "../people/person-looks";
 import { dayPeople } from "./day-people-view";
 
 // Whom the user spoke with that day, beside Today's thread (Téo, 2026-11-19):
@@ -21,6 +23,8 @@ export function DayPeople({
   className?: string;
 }) {
   const people = dayPeople(conversations).slice(0, SHOWN);
+  // Their photo, or their initial in their colour (ADR 050).
+  const looks = usePersonLooks();
   if (people.length === 0) return null;
   return (
     <section aria-labelledby="day-people" className={cn("flex-col gap-xs", className)}>
@@ -35,12 +39,11 @@ export function DayPeople({
               params={{ personId: String(person.id) }}
               className="flex items-center gap-xs corner-s px-xs py-xxs control-hover:bg-neutral-3 focus-ring"
             >
-              <span
-                aria-hidden
-                className="flex size-[1.75rem] shrink-0 items-center justify-center corner-full bg-neutral-3 text-body-xs font-medium text-cte-text-muted"
-              >
-                {person.name.trim().charAt(0).toUpperCase()}
-              </span>
+              <PersonAvatar
+                personId={person.id}
+                name={person.name}
+                tint={personTint(person.id, looks.get(person.id)?.tint ?? null)}
+              />
               <span className="min-w-0 flex-1 truncate">
                 {named ? person.name : unconfirmed(person.name)}
               </span>

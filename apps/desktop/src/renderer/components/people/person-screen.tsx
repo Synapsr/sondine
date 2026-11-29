@@ -28,8 +28,9 @@ import { m } from "../../paraglide/messages.js";
 import { cardClassName } from "../journal/journal-block";
 import { ConversationRow } from "../today/today-rows";
 import { VoiceReadSection } from "../voice-read/voice-read-panel";
-import { PersonAvatar, usePersonTint } from "./person-looks";
-import { PersonProfile } from "./person-profile";
+import { personTint } from "../../lib/voices";
+import { PersonAvatar, usePersonLooks, usePersonTint } from "./person-looks";
+import { PersonPhotoButton, PersonProfile, usePersonPhoto } from "./person-profile";
 import { screenClassName, titleClassName } from "../shell/screen";
 
 // A person (`/people/$personId`): their profile (a photo, a colour, the
@@ -92,6 +93,8 @@ export function PersonScreen() {
 
 function PersonHeader({ personId, name, self }: { personId: number; name: string; self: boolean }) {
   const tint = usePersonTint(personId);
+  const photo = usePersonPhoto(personId);
+  const hasPhoto = usePersonLooks().get(personId)?.photo != null;
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const [editing, setEditing] = useState(false);
@@ -158,12 +161,7 @@ function PersonHeader({ personId, name, self }: { personId: number; name: string
         </form>
       ) : (
         <div className="flex items-center gap-s">
-          <PersonAvatar
-            personId={personId}
-            name={name}
-            tint={self ? null : tint}
-            className="size-[3rem] text-body"
-          />
+          <PersonPhotoButton person={{ id: personId, name, self }} tint={self ? null : tint} />
           <h1 className={cn(titleClassName, "min-w-0 flex-1 truncate")}>{name}</h1>
           <Menu>
             <MenuTrigger
@@ -189,6 +187,9 @@ function PersonHeader({ personId, name, self }: { personId: number; name: string
                 {m.people_rename()}
               </MenuItem>
               <MenuItem onClick={() => setMerging(true)}>{m.people_merge()}</MenuItem>
+              {hasPhoto ? (
+                <MenuItem onClick={photo.remove}>{m.person_photo_remove()}</MenuItem>
+              ) : null}
               <MenuSeparator />
               <MenuItem variant="danger" onClick={() => setConfirming(true)}>
                 {m.people_delete()}
@@ -261,6 +262,7 @@ function MergePerson({
       },
     }),
   );
+  const looks = usePersonLooks();
   const query = fold(text);
   const others = (people.data?.people ?? []).filter(
     (summary) =>
@@ -303,6 +305,14 @@ function MergePerson({
                   disabled={merge.isPending}
                   onClick={() => merge.mutate({ personId, otherId: person.id })}
                 >
+                  <PersonAvatar
+                    personId={person.id}
+                    name={person.name}
+                    tint={
+                      person.self ? null : personTint(person.id, looks.get(person.id)?.tint ?? null)
+                    }
+                    className="size-[1.5rem]"
+                  />
                   <span className="min-w-0 flex-1 truncate text-start">{person.name}</span>
                   {person.self ? (
                     <span className="text-body-xs text-cte-text-muted">{m.voice_self()}</span>

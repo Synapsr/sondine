@@ -1819,14 +1819,14 @@
   "compute_beta_invite_open": "I have an invite link",
   "undo_profile": "Profile change undone",
   "redo_profile": "Profile change redone",
-  "person_photo": "Photo",
-  "person_photo_pick": "Choose…",
-  "person_photo_remove": "Remove",
+  "person_photo_remove": "Remove photo",
   "person_photo_unreadable": "This image can’t be read.",
   "person_color": "Color",
   "person_color_option": "Color {number}",
   "person_description": "Who they are",
   "person_description_hint": "The journal and your agents read it.",
   "person_description_placeholder": "My sister, a colleague on the product team…",
-  "person_description_placeholder_self": "Your work, your projects, what the journal should know…"
+  "person_description_placeholder_self": "Your work, your projects, what the journal should know…",
+  "person_photo_pick_for": "Choose a photo for {name}",
+  "person_photo_hint": "Click or drop an image"
 }

@@ -16,7 +16,8 @@ an agent who « Marie » was: a colleague, a sister, the plumber.
 
 A person the user named has a **profile**: three optional fields in
 `person_profiles`, one row per person that goes with them (cascade), written
-only by the user from the person's page:
+only by the user from the person's page (the photo by a click on their
+avatar or an image dropped on it, as in Contacts; the rest as Settings' rows):
 
 - **A photo**: a square picked from a file on the Mac, made small in the
   window (192 × 192 pixels, WebP, at most 64 KiB) before it reaches core. It
