@@ -91,7 +91,7 @@ describe("MenuItem", () => {
     expect(root).toContain('data-slot="menu-item"');
     expect(root).toContain('data-variant="default"');
     for (const token of [
-      "corner-s",
+      "corner-xs",
       "p-xs",
       "gap-xs",
       "font-regular",

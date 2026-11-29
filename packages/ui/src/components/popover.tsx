@@ -17,7 +17,7 @@ const popupClassName = cn(
   "flex flex-col gap-xs overflow-y-auto",
   "w-[300px] max-w-[min(var(--available-width),calc(100vw-var(--space-xl)),420px)]",
   "max-h-[var(--available-height,calc(100dvh-var(--space-xl)))]",
-  "corner-m bg-[color:light-dark(var(--neutral-1),var(--neutral-2))] p-m text-neutral-10",
+  "corner-s bg-[color:light-dark(var(--neutral-1),var(--neutral-2))] p-m text-neutral-10",
   "font-body font-regular text-body-s",
   "ring-[1px] ring-neutral-4 shadow-none outline-none",
   "origin-(--transform-origin) transition-[opacity,scale] duration-motion ease-motion",

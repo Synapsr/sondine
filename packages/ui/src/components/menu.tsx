@@ -17,7 +17,7 @@ const menuPopupClassName = cn(
   "max-h-[var(--available-height,360px)] overflow-y-auto overscroll-contain",
   // Neutral 1 in light, Neutral 2 in dark, from the nearest theme scope. Rounder than its
   // items by its padding (concentric), with a local 1px edge and no elevation (popover.tsx).
-  "corner-m bg-[light-dark(var(--neutral-1),var(--neutral-2))] p-xxs text-neutral-10",
+  "corner-s bg-[light-dark(var(--neutral-1),var(--neutral-2))] p-xxs text-neutral-10",
   "font-body font-regular text-body-s",
   "ring-[1px] ring-neutral-4 shadow-none",
   "origin-(--transform-origin) transition-[opacity,scale] duration-motion ease-motion",
@@ -41,7 +41,7 @@ const menuItemVariants = cva(
     // a check sits at the row's end, not in that column (Téo, 2026-11-19).
     "relative grid grid-cols-[minmax(0,1fr)_auto] items-center gap-xs",
     "group-has-[[data-slot=menu-item-icon]]/menu:grid-cols-[1em_minmax(0,1fr)_auto]",
-    "cursor-default corner-s p-xs whitespace-nowrap outline-none select-none",
+    "cursor-default corner-xs p-xs whitespace-nowrap outline-none select-none",
     "font-body font-regular text-body-s",
     // Highlighted and a submenu trigger with an open child share one fill; a
     // checked row has only its check (a fill read as a highlight); disabled wins.

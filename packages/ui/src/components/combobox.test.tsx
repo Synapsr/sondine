@@ -160,7 +160,7 @@ describe("Combobox", () => {
     expect(hasAttribute(disabled, "data-disabled")).toBe(true);
     for (const token of [
       "p-xs",
-      "corner-s",
+      "corner-xs",
       "not-data-disabled:data-highlighted:bg-neutral-3",
       "data-disabled:text-neutral-6",
     ]) {
