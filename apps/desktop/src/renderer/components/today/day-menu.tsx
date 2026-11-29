@@ -2,6 +2,7 @@ import type { EpisodeDetail, EpisodeSummary, TimelineLane } from "@sondine/api";
 import { Button } from "@sondine/ui/components/button";
 import {
   Menu,
+  MenuCheckboxItem,
   MenuItem,
   MenuPopup,
   MenuSeparator,
@@ -25,7 +26,8 @@ import { useImport } from "../imports/import-actions";
 // written, « Réécrire le journal », by whoever writes the journal now (Téo,
 // 2026-11-10: to compare a day written by this Mac and by Claude). And
 // « Importer un audio… » (import-actions.tsx). What goes wrong shows in a
-// toast, so the header's controls never move.
+// toast, so the header's controls never move. Between them, the filter: the
+// media and dictations shown beside the conversations (today-screen.tsx).
 
 const LANES: readonly TimelineLane[] = ["conversations", "moments"];
 /** Transcripts read at once. */
@@ -67,7 +69,18 @@ async function readAll(queryClient: QueryClient, ids: readonly number[]) {
   return details;
 }
 
-export function DayMenu({ day }: { day: string }) {
+/** The day's filter: which kinds beside the conversations show (today-screen.tsx). */
+export interface DayKinds {
+  readonly media: boolean;
+  readonly dictations: boolean;
+  readonly mediaCount: number | undefined;
+  readonly dictationCount: number | undefined;
+  /** A video or music is being recorded now. */
+  readonly mediaOngoing: boolean;
+  pick(patch: { media: boolean } | { dictations: boolean }): void;
+}
+
+export function DayMenu({ day, kinds }: { day: string; kinds: DayKinds }) {
   const queryClient = useQueryClient();
   const toasts = useToastManager();
   const status = useQuery(orpc.status.watch.experimental_liveOptions({ retry: true }));
@@ -139,6 +152,16 @@ export function DayMenu({ day }: { day: string }) {
         }
       >
         <EllipsisIcon />
+        {/* Left out, a video or music being recorded now still says so. */}
+        {kinds.mediaOngoing && !kinds.media ? (
+          <>
+            <span
+              aria-hidden
+              className="absolute top-xxs right-xxs size-xs corner-full bg-cte-text-muted"
+            />
+            <span className="sr-only">{m.today_media_ongoing()}</span>
+          </>
+        ) : null}
       </MenuTrigger>
       <MenuPopup align="end">
         <MenuItem onClick={() => take.mutate({ format: "md", destination: "clipboard" })}>
@@ -158,6 +181,21 @@ export function DayMenu({ day }: { day: string }) {
         <MenuItem onClick={() => take.mutate({ format: "md", destination: "share" })}>
           {m.day_share()}
         </MenuItem>
+        <MenuSeparator />
+        <MenuCheckboxItem
+          checked={kinds.media}
+          onCheckedChange={(checked) => kinds.pick({ media: checked })}
+          detail={kinds.mediaCount}
+        >
+          {m.today_show_media()}
+        </MenuCheckboxItem>
+        <MenuCheckboxItem
+          checked={kinds.dictations}
+          onCheckedChange={(checked) => kinds.pick({ dictations: checked })}
+          detail={kinds.dictationCount}
+        >
+          {m.today_show_dictations()}
+        </MenuCheckboxItem>
         <MenuSeparator />
         <MenuItem disabled={imports.pending} onClick={imports.pick}>
           {m.imports_add()}

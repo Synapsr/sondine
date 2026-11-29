@@ -483,9 +483,9 @@
   "theme_system": "Comme le Mac",
   "today_empty": "Rien n’a encore été entendu aujourd’hui.",
   "today_empty_day": "Rien n’a été entendu ce jour-là.",
-  "today_media": "Médias",
+  "today_show_media": "Afficher les médias",
+  "today_show_dictations": "Afficher les dictées",
   "today_media_ongoing": "un média s’enregistre",
-  "today_dictations": "Dictées",
   "today_moments": [
     {
       "declarations": ["input count", "local countPlural = count: plural"],
@@ -1410,7 +1410,6 @@
   "listening_control_menu": "Options d’écoute",
   "nav_ask": "Demander",
   "shortcut_agent": "Demander à l’agent",
-  "today_filter_conversations": "Conversations",
   "today_part_morning_today": "Ce matin",
   "today_part_afternoon_today": "Cet après-midi",
   "today_part_evening_today": "Ce soir",
