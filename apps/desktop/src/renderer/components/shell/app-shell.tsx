@@ -67,7 +67,7 @@ function ShellLayout() {
             id={SCREEN_OVERLAY_ID}
             className="pointer-events-none absolute inset-0 z-20 overflow-hidden"
           />
-          <main id="main" className="min-h-0 flex-1 overflow-y-auto p-xl">
+          <main id="main" className="min-h-0 flex-1 overflow-y-auto p-l">
             <Outlet />
           </main>
           {/* Below the screen, not over it: the end of a screen never hides under the player. */}
