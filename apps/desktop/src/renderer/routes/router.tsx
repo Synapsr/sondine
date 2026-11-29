@@ -9,6 +9,7 @@ import {
 } from "@tanstack/react-router";
 import { orpc, queryClient } from "../core/orpc";
 import { WindowLoading } from "../components/shell/loading-screen";
+import { LAB_STATES } from "./lab-states";
 import { ErrorScreen } from "../components/shell/error-screen";
 import { ChatRedirect } from "../components/chat/chat-redirect";
 import { EpisodeScreen } from "../components/episode/episode-screen";
@@ -45,7 +46,11 @@ function RouteError({ error }: { error: unknown }) {
 }
 
 /** Pages of development builds, shown before the first run is done too. */
-const DEVELOPMENT_PATHS = new Set(["/design-system", "/notch-lab"]);
+const DEVELOPMENT_PATHS = new Set([
+  "/design-system",
+  "/notch-lab",
+  ...LAB_STATES.map((state) => `/lab-state/${state}`),
+]);
 
 const rootRoute = createRootRoute({
   beforeLoad: async ({ location }) => {
@@ -214,9 +219,37 @@ const notchLabRoute = createRoute({
     : () => null,
 });
 
+// Development only, as above: the flow lab's waits and errors (ADR 049), the
+// real components. Under the root, so the window's own pages show as the
+// window shows them; a section waiting sits in the shell (`labPendingRoute`).
+const labStateRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/lab-state/$state",
+  beforeLoad: ({ params }) => {
+    if (!import.meta.env.DEV || !LAB_STATES.some((state) => state === params.state))
+      throw redirect({ to: "/" });
+  },
+  component: import.meta.env.DEV
+    ? lazyRouteComponent(() => import("./lab-state-route"), "LabStateRoute")
+    : () => null,
+  errorComponent: RouteError,
+});
+
+const labPendingRoute = createRoute({
+  getParentRoute: () => shellRoute,
+  path: "/lab-state/pending",
+  beforeLoad: () => {
+    if (!import.meta.env.DEV) throw redirect({ to: "/" });
+  },
+  component: import.meta.env.DEV
+    ? lazyRouteComponent(() => import("./lab-state-route"), "LabPendingRoute")
+    : () => null,
+});
+
 export const router = createRouter({
   routeTree: rootRoute.addChildren([
     welcomeRoute,
+    labStateRoute,
     shellRoute.addChildren([
       todayRoute,
       journalRoute,
@@ -233,6 +266,7 @@ export const router = createRouter({
       statusRoute,
       designSystemRoute,
       notchLabRoute,
+      labPendingRoute,
     ]),
   ]),
   history: createHashHistory(),
