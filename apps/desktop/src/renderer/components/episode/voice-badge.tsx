@@ -3,11 +3,10 @@ import {
   Popover,
   PopoverDescription,
   PopoverPopup,
-  PopoverTitle,
   PopoverTrigger,
 } from "@sondine/ui/components/popover";
 import { Separator } from "@sondine/ui/components/separator";
-import { ChevronLeftIcon, ChevronRightIcon, MergeIcon, PenIcon, PlayIcon } from "@sondine/ui/icon";
+import { ChevronRightIcon, MergeIcon, PenIcon, PlayIcon } from "@sondine/ui/icon";
 import { useMemo, useState } from "react";
 import { cn } from "@sondine/ui";
 import { formatDuration, voiceName } from "../../lib/labels";
@@ -21,7 +20,9 @@ import {
   guessOf,
   useVoiceActions,
   VoiceEditor,
+  VoiceHeading,
   VoiceLabel,
+  voicePopupClassName,
   voiceRowClassName,
   type VoiceActions,
   type VoiceTarget,
@@ -89,9 +90,9 @@ export function VoiceBadges({ detail }: { detail: EpisodeDetail }) {
           </span>
         ) : null}
       </PopoverTrigger>
-      <PopoverPopup align="start" className="w-[20rem] gap-s">
+      <PopoverPopup align="start" className={cn(voicePopupClassName, "w-[17rem]")}>
         {group === undefined ? (
-          <ul aria-label={m.episode_voices()} className="flex flex-col">
+          <ul aria-label={m.episode_voices()} className="flex flex-col gap-xxs">
             {groups.map((each) => (
               <VoiceRow
                 // A new transcript is a new voice, even under the same label.
@@ -291,7 +292,6 @@ function BadgeView({
     if (entry === undefined || at === null) return null;
     return (
       <>
-        <BackButton onBack={() => onView(view.back)} />
         {view.kind === "edit" ? (
           <VoiceEditor
             entry={entry}
@@ -300,6 +300,7 @@ function BadgeView({
             recognized={speakerOf(view.label)?.recognized != null}
             actions={actions}
             onLeave={onLeave}
+            onBack={() => onView(view.back)}
           />
         ) : (
           <MergeList
@@ -308,6 +309,7 @@ function BadgeView({
             guessFor={guessFor}
             isRecognition={isRecognition}
             onMerge={(other) => void actions.merge(at, other)}
+            onBack={() => onView(view.back)}
           />
         )}
       </>
@@ -319,20 +321,20 @@ function BadgeView({
     // A person with several voices: each listed, opened in a second step.
     return (
       <>
-        <BackButton onBack={onList} />
         <BadgeTitle
           voice={shown}
           guess={guessFor(shown.label)}
           recognized={isRecognition(shown.label)}
           voicedMs={group.voicedMs}
+          onBack={onList}
         />
         <Listen
           episodeId={detail.episode.id}
           segments={detail.segments}
           labels={group.entries.map((entry) => entry.label)}
         />
-        <Separator decorative />
-        <ul aria-label={m.voice_group_voices()} className="flex flex-col">
+        <Separator decorative className="my-xxs" />
+        <ul aria-label={m.voice_group_voices()} className="flex flex-col gap-xxs">
           {group.entries.map((entry) => (
             <li key={entry.label} className="flex flex-col">
               <button
@@ -372,8 +374,8 @@ function BadgeView({
   const here: View = view.kind === "voice" ? view : MAIN;
   return (
     <>
-      <BackButton onBack={view.kind === "voice" ? () => onView(MAIN) : onList} />
       <BadgeTitle
+        onBack={view.kind === "voice" ? () => onView(MAIN) : onList}
         voice={single}
         guess={guess}
         recognized={isRecognition(single.label)}
@@ -390,7 +392,7 @@ function BadgeView({
         />
       ) : null}
       {!naming && single.voice.kind === "self" ? (
-        <PopoverDescription>{m.voice_self_hint()}</PopoverDescription>
+        <PopoverDescription className="px-xs">{m.voice_self_hint()}</PopoverDescription>
       ) : null}
       {naming && at !== null && guess === null && person === null ? (
         // An unknown voice: hear it, then say who it is, here.
@@ -411,7 +413,7 @@ function BadgeView({
           />
         </>
       ) : (
-        <div className="flex flex-col">
+        <div className="flex flex-col gap-xxs">
           <Listen
             episodeId={detail.episode.id}
             segments={detail.segments}
@@ -456,6 +458,7 @@ function BadgeTitle({
   recognized,
   voicedMs,
   number = null,
+  onBack,
 }: {
   voice: EpisodeVoice;
   guess: VoiceMatch | null;
@@ -463,29 +466,17 @@ function BadgeTitle({
   voicedMs: number;
   /** « Voix 2 », when the badge holds several voices. */
   number?: string | null;
+  onBack: () => void;
 }) {
   return (
-    <PopoverTitle className="flex items-baseline gap-xs">
+    <VoiceHeading onBack={onBack}>
       <span className="min-w-0 truncate">
         {number ?? <VoiceLabel voice={voice} guess={guess} recognized={recognized} />}
       </span>
       <span className="text-body-xs font-regular text-cte-text-muted">
         {formatDuration(voicedMs)}
       </span>
-    </PopoverTitle>
-  );
-}
-
-function BackButton({ onBack }: { onBack: () => void }) {
-  return (
-    <button
-      type="button"
-      className={cn(voiceRowClassName, "self-start text-cte-text-muted")}
-      onClick={onBack}
-    >
-      <ChevronLeftIcon />
-      {m.welcome_back()}
-    </button>
+    </VoiceHeading>
   );
 }
 
@@ -533,20 +524,22 @@ function MergeList({
   guessFor,
   isRecognition,
   onMerge,
+  onBack,
 }: {
   entry: EpisodeVoice;
   candidates: readonly EpisodeVoice[];
   guessFor: (label: string) => VoiceMatch | null;
   isRecognition: (label: string) => boolean;
   onMerge: (other: string) => void;
+  onBack: () => void;
 }) {
   return (
     <>
-      <PopoverTitle>{m.voice_merge()}</PopoverTitle>
-      <PopoverDescription>
+      <VoiceHeading onBack={onBack}>{m.voice_merge()}</VoiceHeading>
+      <PopoverDescription className="px-xs">
         {m.voice_merge_hint({ name: voiceName(entry.voice) })}
       </PopoverDescription>
-      <ul aria-label={m.voice_merge()} className="flex flex-col">
+      <ul aria-label={m.voice_merge()} className="flex flex-col gap-xxs">
         {candidates.map((candidate) => (
           <li key={candidate.label} className="flex flex-col">
             <button
