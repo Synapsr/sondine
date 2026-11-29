@@ -1040,7 +1040,6 @@
   "chat_failure_crashed": "L’agent s’est arrêté. Votre prochain message le relance.",
   "chat_failure_refused_tool": "L’agent a proposé un outil qui n’est pas celui de Sondine : Sondine l’a arrêté.",
   "chat_failure_protocol": "Sondine n’a pas compris la réponse de l’agent.",
-  "settings_chat_title": "Discussion avec un agent",
   "chat_access": "Discuter avec un agent dans Sondine",
   "chat_access_off": "Rien de Sondine ne part chez un fournisseur d’IA.",
   "chat_access_on": "Vos messages et ce que l’agent lit partent chez Anthropic.",
