@@ -1,4 +1,3 @@
-import { Button } from "@sondine/ui/components/button";
 import {
   createHashHistory,
   createRootRoute,
@@ -7,10 +6,10 @@ import {
   lazyRouteComponent,
   Outlet,
   redirect,
-  useRouter,
 } from "@tanstack/react-router";
-import { errorMessage, orpc, queryClient } from "../core/orpc";
+import { orpc, queryClient } from "../core/orpc";
 import { m } from "../paraglide/messages.js";
+import { ErrorScreen } from "../components/shell/error-screen";
 import { ChatRedirect } from "../components/chat/chat-redirect";
 import { EpisodeScreen } from "../components/episode/episode-screen";
 import { CommitmentsScreen } from "../components/journal/commitments-screen";
@@ -44,18 +43,9 @@ function Connecting() {
   return <p className="p-xl text-cte-text-muted">{m.core_connecting()}</p>;
 }
 
+/** A screen that broke: the error page, which reloads the window (error-screen.tsx). */
 function RouteError({ error }: { error: unknown }) {
-  const router = useRouter();
-  return (
-    <div className="flex flex-col items-start gap-s p-xl">
-      <p role="alert" className="text-error">
-        {errorMessage(error)}
-      </p>
-      <Button variant="secondary" onClick={() => void router.invalidate()}>
-        {m.retry()}
-      </Button>
-    </div>
-  );
+  return <ErrorScreen error={error} onRetry={() => window.location.reload()} />;
 }
 
 /** Pages of development builds, shown before the first run is done too. */

@@ -9,7 +9,7 @@ import {
 } from "@sondine/ui/components/dialog";
 import { cn } from "@sondine/ui";
 import { useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { CONTACT_EMAIL, contactMail, ISSUES_PAGE } from "../../../shared/contact";
 import { errorMessage, orpc } from "../../core/orpc";
 import { m } from "../../paraglide/messages.js";
@@ -26,18 +26,40 @@ const boxClassName = cn(
 export function DiagnosticSection() {
   const [open, setOpen] = useState(false);
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
+    <DiagnosticDialog open={open} onOpenChange={setOpen}>
       <DialogTrigger variant="secondary" className="self-start">
         {m.diagnostic_send()}
       </DialogTrigger>
+    </DiagnosticDialog>
+  );
+}
+
+/**
+ * The diagnostic, from Settings or from the error page (error-screen.tsx),
+ * which gives what broke: it leads the text, on screen like the rest.
+ */
+export function DiagnosticDialog({
+  open,
+  onOpenChange,
+  problem = null,
+  children,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  problem?: string | null;
+  children?: ReactNode;
+}) {
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      {children}
       <DialogPopup className="w-[min(36rem,calc(100vw-var(--space-xl)))]">
-        {open ? <Diagnostic /> : null}
+        {open ? <Diagnostic problem={problem} /> : null}
       </DialogPopup>
     </Dialog>
   );
 }
 
-function Diagnostic() {
+function Diagnostic({ problem }: { problem: string | null }) {
   // Read once when the dialog opens: what is on screen is what leaves.
   const report = useQuery({
     ...orpc.diagnostics.report.queryOptions(),
@@ -46,7 +68,11 @@ function Diagnostic() {
   });
   const [note, setNote] = useState("");
   const [copied, setCopied] = useState(false);
-  const text = report.data?.text ?? "";
+  // Without core (what broke may be that), the problem alone still goes.
+  const text = [problem, report.data?.text]
+    .filter((part) => part != null && part !== "")
+    .join("\n\n");
+  const ready = report.data !== undefined || (report.isError && problem !== null);
   const body = note.trim() === "" ? text : `${note.trim()}\n\n${text}`;
   return (
     <>
@@ -69,9 +95,16 @@ function Diagnostic() {
           {report.data === undefined ? m.loading() : text}
         </pre>
       ) : (
-        <p role="alert" className="text-error">
-          {errorMessage(report.error)}
-        </p>
+        <>
+          {problem === null ? null : (
+            <pre className="max-h-[40vh] overflow-y-auto corner-s bg-neutral-2 p-s font-data text-body-xs whitespace-pre-wrap select-text">
+              {problem}
+            </pre>
+          )}
+          <p role="alert" className="text-body-s text-error">
+            {errorMessage(report.error)}
+          </p>
+        </>
       )}
       <p className="text-body-s text-cte-text-muted">
         <a
@@ -86,13 +119,13 @@ function Diagnostic() {
       <DialogFooter>
         <Button
           variant="secondary"
-          disabled={report.data === undefined}
+          disabled={!ready}
           onClick={() => void navigator.clipboard.writeText(body).then(() => setCopied(true))}
         >
           {copied ? m.agents_copied() : m.agents_copy()}
         </Button>
         <Button
-          disabled={report.data === undefined}
+          disabled={!ready}
           nativeButton={false}
           render={
             <a href={contactMail(m.diagnostic_subject(), body)} target="_blank" rel="noreferrer" />
