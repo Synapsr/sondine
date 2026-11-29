@@ -15,7 +15,9 @@ open a disk image and replace the app at each version.
 - One setting, « Mettre Sondine à jour automatiquement »: with a yes Sondine
   asks, downloads, checks and installs. Without it, it does nothing alone:
   « Vérifier maintenant » and the link to the release's page stay.
-- Asked once, with two equal answers: after the statistics in the first run
+- Asked once, with two answers side by side (amended 2026-11-29, Téo: « on
+  doit avoir les updates automatiques »: « Oui » is the primary button, « Non »
+  stays next to it at the same size; still nothing without the yes): after the statistics in the first run
   (the same step, so the steps the anonymous report names do not change), or
   in the sidebar for an install that had no such run.
 - Someone who turned the earlier check on said yes to the check alone: it goes
