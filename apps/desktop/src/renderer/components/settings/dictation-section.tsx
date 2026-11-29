@@ -1,10 +1,11 @@
 import { Button } from "@sondine/ui/components/button";
-import { Switch, SwitchLabel } from "@sondine/ui/components/switch";
+import { Switch } from "@sondine/ui/components/switch";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { errorMessage, orpc } from "../../core/orpc";
 import { dayOf } from "../../lib/day";
 import { clock, dayTitle } from "../../lib/labels";
 import { m } from "../../paraglide/messages.js";
+import { SettingsSwitchRow } from "./settings-rows";
 import { AppIcon } from "../shell/app-icon";
 
 // « Dictées » (ADR 020): every app seen listening to the microphone outside a
@@ -70,18 +71,15 @@ export function DictationSection() {
                 }
               />
               {app.text === null || !app.dictation ? null : (
-                <div className="flex w-full flex-col gap-xxs">
-                  <SwitchLabel>
-                    <Switch
-                      checked={app.text}
-                      disabled={setText.isPending}
-                      onCheckedChange={(on) => setText.mutate({ bundleId: app.bundleId, on })}
-                    />
-                    {m.settings_dictation_text({ app: app.name })}
-                  </SwitchLabel>
-                  <p className="text-body-xs text-cte-text-muted">
-                    {m.settings_dictation_text_detail({ app: app.name })}
-                  </p>
+                // Under its app, as a row of its own, indented to the app's name.
+                <div className="w-full ps-l">
+                  <SettingsSwitchRow
+                    label={m.settings_dictation_text({ app: app.name })}
+                    description={m.settings_dictation_text_detail({ app: app.name })}
+                    checked={app.text}
+                    disabled={setText.isPending}
+                    onCheckedChange={(on) => setText.mutate({ bundleId: app.bundleId, on })}
+                  />
                 </div>
               )}
             </li>
