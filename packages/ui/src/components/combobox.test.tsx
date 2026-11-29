@@ -162,7 +162,6 @@ describe("Combobox", () => {
       "p-xs",
       "corner-s",
       "not-data-disabled:data-highlighted:bg-neutral-3",
-      "not-data-disabled:not-data-highlighted:data-selected:bg-neutral-2",
       "data-disabled:text-neutral-6",
     ]) {
       expect(rest).toContain(token);

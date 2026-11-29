@@ -232,7 +232,6 @@ const itemClassName = cn(
   "corner-s p-xs text-neutral-10",
   "font-body font-regular text-body-s",
   "not-data-disabled:data-highlighted:bg-neutral-3",
-  "not-data-disabled:not-data-highlighted:data-selected:bg-neutral-2",
   "data-disabled:text-neutral-6",
   "**:data-[slot=icon]:pointer-events-none **:data-[slot=icon]:shrink-0",
 );
