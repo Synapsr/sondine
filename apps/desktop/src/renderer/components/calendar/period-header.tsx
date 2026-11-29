@@ -18,7 +18,6 @@ import type { PeriodHeading } from "./period-heading";
 
 export function PeriodHeader({
   heading,
-  filter,
   zoom,
   atToday,
   onToday,
@@ -27,8 +26,6 @@ export function PeriodHeader({
   menu,
 }: {
   heading: PeriodHeading;
-  /** Day only: the filter menu, first, so its label's width moves nothing after it. */
-  filter?: ReactNode;
   zoom: ReactNode;
   atToday: boolean;
   onToday: () => void;
@@ -50,7 +47,6 @@ export function PeriodHeader({
         </div>
         {/* The buttons' own inset hangs outside, so their labels and icons line up with the text. */}
         <div data-slot="period-controls" className="-mx-s flex shrink-0 items-center gap-xxs">
-          {filter}
           <span className="flex-1" />
           {zoom}
           <Button

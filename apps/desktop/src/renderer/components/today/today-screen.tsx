@@ -1,9 +1,9 @@
 import type { AnalysisStatus, EpisodeSummary, EpisodesDayOutput } from "@sondine/api";
 import { Button } from "@sondine/ui/components/button";
-import { Menu, MenuCheckboxItem, MenuPopup, MenuTrigger } from "@sondine/ui/components/menu";
-import { ChevronDownIcon } from "@sondine/ui/icon";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "@sondine/ui/components/tooltip";
+import { CalendarIcon } from "@sondine/ui/icon";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
-import { getRouteApi, useNavigate } from "@tanstack/react-router";
+import { getRouteApi, Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
 import { errorMessage, orpc } from "../../core/orpc";
 import { addDays, dayOf } from "../../lib/day";
@@ -33,14 +33,16 @@ import type { TodaySearch } from "../../routes/search-params";
 // reload only when the day changes; traces are counted on one line. Beside
 // it, in a wide window: a month to go to any day, the commitments, and whom
 // the user spoke with; in a narrow one, the commitments above the thread.
-// What is being said now is in the sidebar (sidebar-now.tsx); a dot on the
-// filter says a video or music is being recorded now, since that leaves
-// media out. The filter's choice is kept by core, one for Today and the
-// calendar's day (Téo, 2026-11-20): media on and dictations by the first
-// run's goal until the user picks; a `media` or `dictations` in the link
-// shows that link's choice until the menu changes it. The header keeps one
-// shape from day to day (period-header.tsx). The « ⋯ » takes the day's
-// transcripts out (day-menu.tsx).
+// What is being said now is in the sidebar (sidebar-now.tsx). The « ⋯ »
+// takes the day's transcripts out and holds the filter (day-menu.tsx; Téo,
+// 2026-11-29: a menu in the header was one control too many), with a dot
+// while a video or music is being recorded and media are left out. The
+// filter's choice is kept by core, one for Today and the calendar's day
+// (Téo, 2026-11-20): media on and dictations by the first run's goal until
+// the user picks; a `media` or `dictations` in the link shows that link's
+// choice until the menu changes it. The header keeps one shape from day to
+// day (period-header.tsx); on Today, one button opens the calendar where the
+// day, week and month switch sits.
 // The same day is the calendar's day zoom (DayView): a two-finger swipe goes
 // to the day before or after, a pinch out or ⌘− to its week.
 
@@ -155,40 +157,13 @@ export function DayView({
       {swipe.hint}
       <PeriodHeader
         heading={dayHeading(shown, today)}
-        filter={
-          <Menu>
-            <MenuTrigger variant="ghost">
-              {[
-                ...(showMedia ? [m.today_media()] : []),
-                ...(showDictations ? [m.today_dictations()] : []),
-              ].join(", ") || m.today_filter_conversations()}
-              {mediaOngoing ? (
-                <>
-                  <span aria-hidden className="size-xs shrink-0 corner-full bg-warning" />
-                  <span className="sr-only">{m.today_media_ongoing()}</span>
-                </>
-              ) : null}
-              <ChevronDownIcon />
-            </MenuTrigger>
-            <MenuPopup align="start">
-              <MenuCheckboxItem
-                checked={showMedia}
-                onCheckedChange={(checked) => pick({ media: checked })}
-                detail={current?.media.total}
-              >
-                {m.today_media()}
-              </MenuCheckboxItem>
-              <MenuCheckboxItem
-                checked={showDictations}
-                onCheckedChange={(checked) => pick({ dictations: checked })}
-                detail={current?.dictations.total}
-              >
-                {m.today_dictations()}
-              </MenuCheckboxItem>
-            </MenuPopup>
-          </Menu>
+        zoom={
+          place === "today" ? (
+            <CalendarButton day={search.day} />
+          ) : (
+            <ZoomSwitch zoom="day" day={search.day} place={place} />
+          )
         }
-        zoom={<ZoomSwitch zoom="day" day={search.day} place={place} />}
         atToday={shown === today}
         onToday={() => goTo(today)}
         previous={{ label: m.today_previous_day(), onClick: () => goTo(addDays(shown, -1)) }}
@@ -197,7 +172,19 @@ export function DayView({
           onClick: () => goTo(addDays(shown, 1)),
           disabled: shown >= today,
         }}
-        menu={<DayMenu day={shown} />}
+        menu={
+          <DayMenu
+            day={shown}
+            kinds={{
+              media: showMedia,
+              dictations: showDictations,
+              mediaCount: current?.media.total,
+              dictationCount: current?.dictations.total,
+              mediaOngoing,
+              pick,
+            }}
+          />
+        }
       />
       {day.data === undefined || !display.settled ? (
         <p
@@ -348,4 +335,32 @@ function partTitle(part: DayPart, isToday: boolean): string {
     case "evening":
       return isToday ? m.today_part_evening_today() : m.today_part_evening();
   }
+}
+
+/** Today's way to the calendar: its week, around the day shown. */
+function CalendarButton({ day }: { day: string | undefined }) {
+  const label = m.nav_calendar();
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <Button
+            variant="ghost"
+            size="icon"
+            aria-label={label}
+            render={
+              <Link
+                to="/calendar"
+                search={{ zoom: "week", ...(day === undefined ? {} : { day }) }}
+                viewTransition={zoomTransition("day", "week")}
+              />
+            }
+          />
+        }
+      >
+        <CalendarIcon />
+      </TooltipTrigger>
+      <TooltipPopup>{label}</TooltipPopup>
+    </Tooltip>
+  );
 }
