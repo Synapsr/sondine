@@ -1,5 +1,7 @@
 import { cn } from "@sondine/ui";
+import { Switch } from "@sondine/ui/components/switch";
 import { useId, type ReactNode } from "react";
+import { errorMessage } from "../../core/orpc";
 
 // A settings page's parts (Téo, 2026-11-29: less text, the patterns of the
 // Mac's own settings, no cards and no dividers): rows on the page itself,
@@ -28,7 +30,7 @@ export function SettingsGroup({
           {title}
         </h2>
       )}
-      <ul className="flex flex-col">{children}</ul>
+      <div className="flex flex-col">{children}</div>
       {footer === undefined ? null : (
         <div className="text-body-xs text-cte-text-muted">{footer}</div>
       )}
@@ -48,12 +50,12 @@ export function SettingsRow({
   description?: ReactNode;
   /** The switch, the choice or the button, at the row's end. */
   control?: ReactNode;
-  /** What shows under the row, inside the card (a list, a field). */
+  /** What shows under the row (a list, a field, a model). */
   children?: ReactNode;
   className?: string;
 }) {
   return (
-    <li className={cn("flex flex-col gap-s py-s", className)}>
+    <div className={cn("flex flex-col gap-s py-s", className)}>
       <div className="flex flex-wrap items-center gap-x-m gap-y-xs">
         <div className="flex min-w-[12rem] flex-1 flex-col">
           <span className="font-medium">{label}</span>
@@ -64,6 +66,53 @@ export function SettingsRow({
         {control === undefined ? null : <div className="flex shrink-0 items-center">{control}</div>}
       </div>
       {children}
-    </li>
+    </div>
+  );
+}
+
+/**
+ * A switch's row: its name, one muted line (or what went wrong, in its
+ * place), the switch at the end. `checked` is undefined until it is known.
+ */
+export function SettingsSwitchRow({
+  label,
+  description,
+  checked,
+  disabled = false,
+  onCheckedChange,
+  error = null,
+  children,
+}: {
+  label: string;
+  description?: ReactNode;
+  checked: boolean | undefined;
+  disabled?: boolean;
+  onCheckedChange: (checked: boolean) => void;
+  error?: unknown;
+  children?: ReactNode;
+}) {
+  return (
+    <SettingsRow
+      label={label}
+      description={
+        error === null || error === undefined ? (
+          description
+        ) : (
+          <span role="alert" className="text-error">
+            {errorMessage(error)}
+          </span>
+        )
+      }
+      control={
+        <Switch
+          aria-label={label}
+          checked={checked ?? false}
+          disabled={checked === undefined || disabled}
+          onCheckedChange={onCheckedChange}
+        />
+      }
+    >
+      {children}
+    </SettingsRow>
   );
 }

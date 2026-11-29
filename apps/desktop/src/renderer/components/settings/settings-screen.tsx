@@ -138,14 +138,10 @@ const PAGES: Record<SettingsPage, Page> = {
     icon: <MicrophoneIcon />,
     title: () => m.settings_listening_title(),
     content: () => (
-      <>
-        <Part title={m.settings_listening_calls()}>
-          <CallOffersSection />
-        </Part>
-        <Part title={m.settings_live_title()}>
-          <LiveTextSection />
-        </Part>
-      </>
+      <SettingsGroup>
+        <CallOffersSection />
+        <LiveTextSection />
+      </SettingsGroup>
     ),
   },
   privacy: {
@@ -173,10 +169,12 @@ const PAGES: Record<SettingsPage, Page> = {
     title: () => m.settings_voices_title(),
     content: () => (
       <>
-        <RecognitionSwitch />
+        <SettingsGroup>
+          <RecognitionSwitch />
+          <DictationVoiceSwitch />
+          <NotchSwitch />
+        </SettingsGroup>
         <VoiceReadSection />
-        <DictationVoiceSwitch />
-        <NotchSwitch />
       </>
     ),
   },

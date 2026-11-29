@@ -1,10 +1,10 @@
 import { Button } from "@sondine/ui/components/button";
-import { Switch, SwitchLabel } from "@sondine/ui/components/switch";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import type { NotificationPermission } from "../../../shared/bridge";
-import { errorMessage, orpc } from "../../core/orpc";
+import { orpc } from "../../core/orpc";
 import { m } from "../../paraglide/messages.js";
+import { SettingsSwitchRow } from "./settings-rows";
 import { AppIcon } from "../shell/app-icon";
 
 // « Écoute » (ADR 036): whether a call is said when it starts, with its switch
@@ -25,29 +25,25 @@ export function CallOffersSection() {
   const muted = settings.data?.mutedApps ?? [];
   const permission = useNotificationPermission();
   return (
-    <div className="flex max-w-[40rem] flex-col gap-s">
-      <div className="flex flex-col gap-xs">
-        <SwitchLabel>
-          <Switch
-            checked={on ?? false}
-            disabled={on === undefined || setEnabled.isPending}
-            onCheckedChange={(checked) => setEnabled.mutate({ enabled: checked })}
-          />
-          {m.settings_call_offers()}
-        </SwitchLabel>
-        <p className="text-body-s text-cte-text-muted">{m.settings_call_offers_detail()}</p>
-        {on === true ? <PermissionNote permission={permission} /> : null}
-      </div>
+    <SettingsSwitchRow
+      label={m.settings_call_offers()}
+      description={m.settings_call_offers_detail()}
+      checked={on}
+      disabled={setEnabled.isPending}
+      onCheckedChange={(checked) => setEnabled.mutate({ enabled: checked })}
+      error={error}
+    >
+      {on === true ? <PermissionNote permission={permission} /> : null}
       {muted.length === 0 ? null : (
-        <div className="flex flex-col gap-xs">
+        <div className="flex flex-col gap-xxs">
           <p className="text-body-s text-cte-text-muted">{m.settings_call_offers_muted()}</p>
           <ul className="flex flex-col">
             {muted.map((app) => (
-              <li key={app.bundleId} className="flex items-center gap-s py-xs">
+              <li key={app.bundleId} className="flex items-center gap-s py-xxs">
                 <AppIcon app={{ bundleId: app.bundleId }} name={app.name} />
                 <span className="min-w-0 flex-1 truncate">{app.name}</span>
                 <Button
-                  variant="ghost"
+                  variant="secondary"
                   disabled={allow.isPending}
                   aria-label={m.settings_call_offers_allow_app({ app: app.name })}
                   onClick={() => allow.mutate({ bundleId: app.bundleId })}
@@ -59,12 +55,7 @@ export function CallOffersSection() {
           </ul>
         </div>
       )}
-      {error === null ? null : (
-        <p role="alert" className="text-body-s text-error">
-          {errorMessage(error)}
-        </p>
-      )}
-    </div>
+    </SettingsSwitchRow>
   );
 }
 

@@ -7,15 +7,17 @@ import {
   AlertDialogPopup,
   AlertDialogTitle,
 } from "@sondine/ui/components/alert-dialog";
+import { Badge } from "@sondine/ui/components/badge";
 import { Button } from "@sondine/ui/components/button";
 import { Radio, RadioGroup, RadioLabel } from "@sondine/ui/components/radio-group";
-import { Switch, SwitchLabel } from "@sondine/ui/components/switch";
+import { Switch } from "@sondine/ui/components/switch";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { errorMessage, orpc } from "../../core/orpc";
 import { m } from "../../paraglide/messages.js";
 import { ModelPanel } from "../models/model-panel";
 import { accountLine, problemLine } from "./chat-section";
+import { SettingsGroup, SettingsRow } from "./settings-rows";
 
 // « Journal du jour » (ADR 028): the switch, what it does and where it runs;
 // who writes it, this Mac, this Mac read again by the user's Claude, or
@@ -23,7 +25,9 @@ import { accountLine, problemLine } from "./chat-section";
 // agreed to what leaves; and the Mac's model, downloaded only when the user
 // starts it.
 
-const WRITERS: readonly JournalWriter[] = ["device", "device-checked", "claude"];
+// Claude first, as recommended (Téo, 2026-11-29: it writes better); « Ce Mac »
+// stays the default (ADR 028): nothing leaves until the user picks Claude.
+const WRITERS: readonly JournalWriter[] = ["claude", "device-checked", "device"];
 
 const writerLabel = (writer: JournalWriter) =>
   writer === "device"
@@ -59,26 +63,34 @@ export function JournalSection() {
   const choose = (next: JournalWriter) =>
     next === "device" ? set.mutate({ writer: next }) : setConfirming(next);
   return (
-    <div className="flex max-w-[40rem] flex-col gap-s">
-      <div className="flex flex-col gap-xs">
-        <SwitchLabel>
-          <Switch
-            checked={on ?? false}
-            disabled={on === undefined || set.isPending}
-            onCheckedChange={(checked) => set.mutate({ enabled: checked })}
-          />
-          {m.settings_journal()}
-        </SwitchLabel>
-        <p className="text-body-s text-cte-text-muted">{m.settings_journal_detail()}</p>
-        {set.error === null ? null : (
-          <p role="alert" className="text-body-s text-error">
-            {errorMessage(set.error)}
-          </p>
-        )}
-      </div>
+    <div className="flex max-w-[40rem] flex-col gap-l">
+      <SettingsGroup>
+        <SettingsRow
+          label={m.settings_journal()}
+          description={
+            set.error === null ? (
+              m.settings_journal_detail()
+            ) : (
+              <span role="alert" className="text-error">
+                {errorMessage(set.error)}
+              </span>
+            )
+          }
+          control={
+            <Switch
+              aria-label={m.settings_journal()}
+              checked={on ?? false}
+              disabled={on === undefined || set.isPending}
+              onCheckedChange={(checked) => set.mutate({ enabled: checked })}
+            />
+          }
+        />
+      </SettingsGroup>
       {on !== true || writer === undefined ? null : (
         <div className="flex flex-col gap-xs">
-          <p className="font-body font-medium text-body-s">{m.settings_journal_writer()}</p>
+          <p className="font-body font-medium text-body-s text-cte-text-muted">
+            {m.settings_journal_writer()}
+          </p>
           <RadioGroup<JournalWriter>
             aria-label={m.settings_journal_writer()}
             value={writer}
@@ -91,7 +103,10 @@ export function JournalSection() {
               <RadioLabel key={option} className="items-start">
                 <Radio value={option} className="mt-xxs" />
                 <span className="flex flex-col">
-                  <span>{writerLabel(option)}</span>
+                  <span className="flex items-center gap-xs">
+                    {writerLabel(option)}
+                    {option === "claude" ? <Badge>{m.settings_journal_recommended()}</Badge> : null}
+                  </span>
                   <span className="text-body-s text-cte-text-muted">{writerDetail(option)}</span>
                 </span>
               </RadioLabel>
@@ -125,7 +140,7 @@ export function JournalSection() {
           )}
         </div>
       )}
-      {on === true && writer !== "claude" ? <ModelPanel role="journal" /> : null}
+      {on === true && writer !== "claude" ? <ModelPanel role="journal" compact /> : null}
       <AlertDialog
         open={confirming !== null}
         onOpenChange={(open) => {

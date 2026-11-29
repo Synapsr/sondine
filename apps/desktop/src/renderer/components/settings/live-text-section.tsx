@@ -1,8 +1,8 @@
 import type { LiveState } from "@sondine/api";
-import { Switch, SwitchLabel } from "@sondine/ui/components/switch";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { errorMessage, orpc } from "../../core/orpc";
+import { orpc } from "../../core/orpc";
 import { m } from "../../paraglide/messages.js";
+import { SettingsSwitchRow } from "./settings-rows";
 import { ModelPanel } from "../models/model-panel";
 
 // « Texte en direct » (architecture §10): the switch, what it does, why it
@@ -23,25 +23,15 @@ export function LiveTextSection() {
   const on = live?.enabled;
   const rest = on === true && live !== undefined ? restText[live.state] : undefined;
   return (
-    <div className="flex max-w-[40rem] flex-col gap-s">
-      <div className="flex flex-col gap-xs">
-        <SwitchLabel>
-          <Switch
-            checked={on ?? false}
-            disabled={on === undefined || set.isPending}
-            onCheckedChange={(checked) => set.mutate({ enabled: checked })}
-          />
-          {m.settings_live()}
-        </SwitchLabel>
-        <p className="text-body-s text-cte-text-muted">{m.settings_live_detail()}</p>
-        {rest === undefined ? null : <p className="text-body-s text-cte-text-muted">{rest()}</p>}
-        {set.error === null ? null : (
-          <p role="alert" className="text-body-s text-error">
-            {errorMessage(set.error)}
-          </p>
-        )}
-      </div>
-      {on === true ? <ModelPanel role="live" /> : null}
-    </div>
+    <SettingsSwitchRow
+      label={m.settings_live()}
+      description={rest === undefined ? m.settings_live_detail() : rest()}
+      checked={on}
+      disabled={set.isPending}
+      onCheckedChange={(checked) => set.mutate({ enabled: checked })}
+      error={set.error}
+    >
+      {on === true ? <ModelPanel role="live" compact /> : null}
+    </SettingsSwitchRow>
   );
 }
