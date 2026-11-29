@@ -193,6 +193,9 @@ vi.mock("@sondine/ui/components/button", () => ({
     ),
 }));
 
+// The Cloud's card draws its sky with WebGL, which a test document has not.
+vi.mock("../welcome/sky-surface", () => ({ SkySurface: () => null }));
+
 vi.mock("@sondine/ui/components/meter", () => {
   const plain = ({ children }: { children?: ReactNode | (() => ReactNode) }) =>
     typeof children === "function" ? children() : children;
