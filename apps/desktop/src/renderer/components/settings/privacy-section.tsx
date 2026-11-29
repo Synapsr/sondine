@@ -300,7 +300,9 @@ export function PrivacySection() {
 
       <Collapsible>
         <div className="flex flex-col gap-xxs">
-          <h3 className="font-body font-medium">{m.settings_privacy_default()}</h3>
+          <h3 className="font-body font-medium text-body-s text-cte-text-muted">
+            {m.settings_privacy_default()}
+          </h3>
           <CollapsibleTrigger className="py-zero text-cte-text-muted">
             {min === max
               ? m.settings_privacy_default_same({ days: min })
@@ -330,7 +332,9 @@ export function PrivacySection() {
       </Collapsible>
 
       <div className="flex flex-col gap-xxs">
-        <h3 className="font-body font-medium">{m.settings_privacy_zones()}</h3>
+        <h3 className="font-body font-medium text-body-s text-cte-text-muted">
+          {m.settings_privacy_zones()}
+        </h3>
         <ul className="flex flex-col">
           {data.zones.map((zone) => (
             <ZoneRow
@@ -616,14 +620,14 @@ function ZoneRow({
         <ZoneIcon zone={zone} />
         {sites === null ? (
           <span className="flex min-w-0 flex-1 flex-col">
-            <span className="truncate">{title}</span>
+            <span className="truncate font-medium">{title}</span>
             {detail}
           </span>
         ) : (
           <Collapsible className="min-w-0 flex-1">
             <CollapsibleTrigger className="py-zero font-regular">
               <span className="flex min-w-0 flex-col">
-                <span className="truncate">{title}</span>
+                <span className="truncate font-medium">{title}</span>
                 {detail}
               </span>
             </CollapsibleTrigger>

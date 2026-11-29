@@ -15,10 +15,10 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@sondine/ui/components/dialog";
-import { Switch, SwitchLabel } from "@sondine/ui/components/switch";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { errorMessage, orpc } from "../../core/orpc";
 import { m } from "../../paraglide/messages.js";
+import { SettingsSwitchRow } from "../settings/settings-rows";
 
 // The anonymous statistics (ADR 042): the question, asked once (the first
 // run, or the sidebar on an install that had none), with two answers, yes
@@ -163,25 +163,19 @@ export function UsageSection() {
   const share = useShareUsage();
   const error = usage.error ?? share.error;
   return (
-    <div className="flex max-w-[40rem] flex-col gap-xs">
-      <SwitchLabel>
-        <Switch
-          checked={usage.data?.answer === "yes"}
-          disabled={usage.data === undefined || share.isPending}
-          onCheckedChange={(checked) => share.mutate({ share: checked })}
-        />
-        {m.usage_share()}
-      </SwitchLabel>
-      <p className="text-body-s text-cte-text-muted">
-        {m.usage_what()}
-        {usage.data?.sends === false ? ` ${m.usage_not_this_build()}` : null}
-      </p>
+    <SettingsSwitchRow
+      label={m.usage_share()}
+      description={
+        usage.data?.sends === false
+          ? `${m.usage_settings_line()} ${m.usage_not_this_build()}`
+          : m.usage_settings_line()
+      }
+      checked={usage.data === undefined ? undefined : usage.data.answer === "yes"}
+      disabled={share.isPending}
+      onCheckedChange={(checked) => share.mutate({ share: checked })}
+      error={error}
+    >
       <SentReports className="self-start" />
-      {error === null ? null : (
-        <p role="alert" className="text-body-s text-error">
-          {errorMessage(error)}
-        </p>
-      )}
-    </div>
+    </SettingsSwitchRow>
   );
 }
