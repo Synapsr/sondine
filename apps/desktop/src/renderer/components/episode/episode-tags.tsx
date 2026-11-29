@@ -1,6 +1,8 @@
 import { tagKey, tagName } from "@sondine/core/tags";
 import { cn } from "@sondine/ui";
 import { Button } from "@sondine/ui/components/button";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "@sondine/ui/components/tooltip";
+import { Kbd } from "@sondine/ui/components/kbd";
 import { Popover, PopoverPopup, PopoverTrigger } from "@sondine/ui/components/popover";
 import { useToastManager } from "@sondine/ui/components/toast";
 import { CheckIcon, PlusIcon, TagIcon } from "@sondine/ui/icon";
@@ -42,7 +44,7 @@ export function EpisodeTagChips({ tags }: { tags: readonly string[] }) {
 }
 
 const rowClassName = cn(
-  "flex w-full items-center gap-xs corner-s px-xs py-xxs text-start focus-ring",
+  "flex w-full items-center gap-xs corner-xs p-xs text-start focus-ring",
   "control-hover:bg-neutral-3",
 );
 
@@ -69,6 +71,9 @@ export function TagPopover({ episodeId, tags }: { episodeId: number; tags: reado
   const exact = all.find((tag) => tagKey(tag.name) === wanted);
   const has = (name: string) => tags.some((tag) => tagKey(tag) === tagKey(name));
   const toggle = (name: string) => set.mutate({ episodeId, name, on: !has(name) });
+  // The row Return acts on shows ↵ (Téo, 2026-11-29: nothing said Return adds the tag).
+  const onReturn =
+    typed === null ? null : exact === undefined ? typed : has(exact.name) ? null : exact.name;
   // Return ticks the tag with that name, else creates it: the last row says which.
   const submit = (event: FormEvent) => {
     event.preventDefault();
@@ -80,9 +85,18 @@ export function TagPopover({ episodeId, tags }: { episodeId: number; tags: reado
   };
   return (
     <Popover onOpenChange={(open) => (open ? null : setText(""))}>
-      <PopoverTrigger render={<Button variant="ghost" size="icon" aria-label={m.tags_add()} />}>
-        <TagIcon />
-      </PopoverTrigger>
+      <Tooltip>
+        <TooltipTrigger
+          render={
+            <PopoverTrigger
+              render={<Button variant="ghost" size="icon" aria-label={m.tags_add()} />}
+            />
+          }
+        >
+          <TagIcon />
+        </TooltipTrigger>
+        <TooltipPopup>{m.tags_add()}</TooltipPopup>
+      </Tooltip>
       <PopoverPopup align="end" className="w-[18rem] gap-xs p-xs">
         <form onSubmit={submit}>
           <input
@@ -94,7 +108,7 @@ export function TagPopover({ episodeId, tags }: { episodeId: number; tags: reado
             value={text}
             maxLength={200}
             onChange={(event) => setText(event.target.value)}
-            className="w-full corner-s bg-neutral-2 px-xs py-xxs text-body-s text-cte-text focus-ring"
+            className="w-full corner-xs bg-neutral-2 p-xs text-body-s text-cte-text focus-ring"
           />
         </form>
         <ul className="flex max-h-[16rem] flex-col overflow-y-auto">
@@ -107,6 +121,7 @@ export function TagPopover({ episodeId, tags }: { episodeId: number; tags: reado
                 className={rowClassName}
               >
                 <span className="min-w-0 flex-1 truncate">{tag.name}</span>
+                {onReturn === tag.name ? <Kbd>↵</Kbd> : null}
                 {has(tag.name) ? <CheckIcon className="text-cte-text" /> : null}
               </button>
             </li>
@@ -123,6 +138,7 @@ export function TagPopover({ episodeId, tags }: { episodeId: number; tags: reado
               >
                 <PlusIcon />
                 <span className="min-w-0 flex-1 truncate">{m.tags_create({ name: typed })}</span>
+                <Kbd>↵</Kbd>
               </button>
             </li>
           )}
