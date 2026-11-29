@@ -718,7 +718,7 @@ function useDeletePassage(episodeId: number, onDone: () => void, onEpisodeDelete
  * too small), inside the row's fill.
  */
 const segmentAction =
-  "shrink-0 p-xs text-cte-text-muted opacity-0 group-hover/segment:opacity-100 focus-visible:opacity-100";
+  "shrink-0 p-xs text-cte-text-muted opacity-0 group-hover/segment:opacity-100 focus-visible:opacity-100 control-hover:bg-neutral-4";
 
 /** « Séparer ici »: the episode ends before the segment, a new one starts with it. */
 function useSplit() {
@@ -1097,7 +1097,8 @@ const SegmentRow = memo(function SegmentRow({
       className={cn(
         "group/segment -mx-xs flex items-start gap-xxs corner-s",
         "transition-[background-color] duration-motion ease-motion motion-reduce:transition-none",
-        "hover:bg-neutral-3",
+        // Lighter than the buttons' own fill, so a button under the pointer still shows it.
+        "hover:bg-neutral-2",
         playing && "bg-neutral-3",
       )}
       onDragOver={(event) => {
@@ -1128,7 +1129,7 @@ const SegmentRow = memo(function SegmentRow({
           size="icon-s"
           aria-label={m.context_marker()}
           title={marks.map(contextName).join(", ")}
-          className="shrink-0 p-xs text-cte-text-muted"
+          className="shrink-0 p-xs text-cte-text-muted control-hover:bg-neutral-4"
           onClick={() => showContextItem(marks[0]?.id)}
         >
           <PinIcon />
