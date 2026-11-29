@@ -92,6 +92,7 @@ export function JournalSection() {
             {m.settings_journal_writer()}
           </p>
           <RadioGroup<JournalWriter>
+            className="w-full"
             aria-label={m.settings_journal_writer()}
             value={writer}
             disabled={set.isPending}
