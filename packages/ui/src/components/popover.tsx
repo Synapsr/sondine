@@ -7,8 +7,9 @@ import { Button, type ButtonProps } from "./button";
 
 // Sondine Popover (gui/components/sondine/popover.md). The trigger, action and
 // close parts reference Button (outline, primary, ghost), so they render it.
-// The surface edge is a ring at the theme's border width (0 in this theme),
-// composed with the m elevation; it has no bevel overlay. The surface names
+// Like every floating surface (menu, select, combobox, autocomplete, preview
+// card), its edge is a local 1px neutral-4 line with no elevation: minimal, as
+// the app's screen card; it has no bevel overlay. The surface names
 // neutral-1 in light and neutral-2 in dark; light-dark() resolves it from the
 // nearest theme scope's color-scheme (see dialog.tsx).
 
@@ -18,7 +19,7 @@ const popupClassName = cn(
   "max-h-[var(--available-height,calc(100dvh-var(--space-xl)))]",
   "corner-m bg-[color:light-dark(var(--neutral-1),var(--neutral-2))] p-m text-neutral-10",
   "font-body font-regular text-body-s",
-  "ring-s ring-neutral-4-transparent shadow-m outline-none",
+  "ring-[1px] ring-neutral-4 shadow-none outline-none",
   "origin-(--transform-origin) transition-[opacity,scale] duration-motion ease-motion",
   "data-starting-style:opacity-0 data-ending-style:opacity-0",
   "motion-safe:data-starting-style:scale-(--motion-popup-scale) motion-safe:data-ending-style:scale-(--motion-popup-scale)",

@@ -142,8 +142,8 @@ const popupClassName = cn(
   "max-h-[min(22.5rem,calc(var(--available-height)-var(--space-xxs)))]",
   "data-[side=bottom]:mt-xxs data-[side=top]:mb-xxs data-[side=left]:mr-xxs data-[side=right]:ml-xxs",
   "data-[side=inline-start]:me-xxs data-[side=inline-end]:ms-xxs",
-  "corner-s bg-neutral-1 p-xxs text-neutral-10 dark:bg-neutral-2",
-  "ring-s ring-neutral-4-transparent shadow-m",
+  "corner-m bg-neutral-1 p-xxs text-neutral-10 dark:bg-neutral-2",
+  "ring-[1px] ring-neutral-4 shadow-none",
   "origin-(--transform-origin) transition-[opacity,scale] duration-motion ease-motion",
   "data-starting-style:opacity-0 data-ending-style:opacity-0",
   "motion-safe:data-starting-style:scale-(--motion-popup-scale) motion-safe:data-ending-style:scale-(--motion-popup-scale)",
@@ -229,7 +229,7 @@ export function ComboboxEmpty({ className, ...props }: ComboboxEmptyProps) {
 // Option precedence: disabled, then highlighted, then selected, then rest.
 const itemClassName = cn(
   "flex w-full cursor-default items-center outline-none select-none",
-  "corner-xs p-xs text-neutral-10",
+  "corner-s p-xs text-neutral-10",
   "font-body font-regular text-body-s",
   "not-data-disabled:data-highlighted:bg-neutral-3",
   "not-data-disabled:not-data-highlighted:data-selected:bg-neutral-2",

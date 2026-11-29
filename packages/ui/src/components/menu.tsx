@@ -15,10 +15,11 @@ const menuPopupClassName = cn(
   "group/menu relative flex flex-col outline-none",
   "max-w-[min(var(--available-width),calc(100vw_-_var(--space-xl)),420px)]",
   "max-h-[var(--available-height,360px)] overflow-y-auto overscroll-contain",
-  // Neutral 1 in light, Neutral 2 in dark, from the nearest theme scope.
-  "corner-xs bg-[light-dark(var(--neutral-1),var(--neutral-2))] p-xxs text-neutral-10",
+  // Neutral 1 in light, Neutral 2 in dark, from the nearest theme scope. Rounder than its
+  // items by its padding (concentric), with a local 1px edge and no elevation (popover.tsx).
+  "corner-m bg-[light-dark(var(--neutral-1),var(--neutral-2))] p-xxs text-neutral-10",
   "font-body font-regular text-body-s",
-  "ring-s ring-neutral-4-transparent shadow-m",
+  "ring-[1px] ring-neutral-4 shadow-none",
   "origin-(--transform-origin) transition-[opacity,scale] duration-motion ease-motion",
   "data-starting-style:scale-(--motion-popup-scale) data-starting-style:opacity-0",
   "data-ending-style:scale-(--motion-popup-scale) data-ending-style:opacity-0",
@@ -40,7 +41,7 @@ const menuItemVariants = cva(
     // a check sits at the row's end, not in that column (Téo, 2026-11-19).
     "relative grid grid-cols-[minmax(0,1fr)_auto] items-center gap-xs",
     "group-has-[[data-slot=menu-item-icon]]/menu:grid-cols-[1em_minmax(0,1fr)_auto]",
-    "cursor-default corner-xs p-xs whitespace-nowrap outline-none select-none",
+    "cursor-default corner-s p-xs whitespace-nowrap outline-none select-none",
     "font-body font-regular text-body-s",
     // Highlighted, checked (the spec's selected state) and a submenu trigger
     // with an open child share one fill; disabled wins over all of them.
