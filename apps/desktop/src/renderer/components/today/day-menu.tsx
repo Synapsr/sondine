@@ -1,5 +1,6 @@
 import type { EpisodeDetail, EpisodeSummary, TimelineLane } from "@sondine/api";
 import { Button } from "@sondine/ui/components/button";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "@sondine/ui/components/tooltip";
 import {
   Menu,
   MenuCheckboxItem,
@@ -141,28 +142,35 @@ export function DayMenu({ day, kinds }: { day: string; kinds: DayKinds }) {
   });
   return (
     <Menu>
-      <MenuTrigger
-        render={
-          <Button
-            variant="ghost"
-            size="icon"
-            aria-label={m.day_more()}
-            isPending={take.isPending}
-          />
-        }
-      >
-        <EllipsisIcon />
-        {/* Left out, a video or music being recorded now still says so. */}
-        {kinds.mediaOngoing && !kinds.media ? (
-          <>
-            <span
-              aria-hidden
-              className="absolute top-xxs right-xxs size-xs corner-full bg-cte-text-muted"
+      <Tooltip>
+        <TooltipTrigger
+          render={
+            <MenuTrigger
+              render={
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  aria-label={m.day_more()}
+                  isPending={take.isPending}
+                />
+              }
             />
-            <span className="sr-only">{m.today_media_ongoing()}</span>
-          </>
-        ) : null}
-      </MenuTrigger>
+          }
+        >
+          <EllipsisIcon />
+          {/* Left out, a video or music being recorded now still says so. */}
+          {kinds.mediaOngoing && !kinds.media ? (
+            <>
+              <span
+                aria-hidden
+                className="absolute top-xxs right-xxs size-xs corner-full bg-cte-text-muted"
+              />
+              <span className="sr-only">{m.today_media_ongoing()}</span>
+            </>
+          ) : null}
+        </TooltipTrigger>
+        <TooltipPopup>{m.day_more()}</TooltipPopup>
+      </Tooltip>
       <MenuPopup align="end">
         <MenuItem onClick={() => take.mutate({ format: "md", destination: "clipboard" })}>
           {m.day_copy()}

@@ -8,6 +8,7 @@ import {
   AlertDialogTitle,
 } from "@sondine/ui/components/alert-dialog";
 import { Button } from "@sondine/ui/components/button";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "@sondine/ui/components/tooltip";
 import {
   Menu,
   MenuCheckboxItem,
@@ -223,20 +224,27 @@ export function EpisodeMenu({
         </MenuPopup>
       </Menu>
       <Menu>
-        <MenuTrigger
-          render={
-            <Button
-              variant="ghost"
-              size="icon"
-              aria-label={m.episode_more()}
-              // Its inset hangs outside: the icon lines up with the content's edge.
-              className="-me-s"
-              isPending={retranscribe.isPending || merge.isPending}
-            />
-          }
-        >
-          <EllipsisIcon />
-        </MenuTrigger>
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <MenuTrigger
+                render={
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    aria-label={m.episode_more()}
+                    // Its inset hangs outside: the icon lines up with the content's edge.
+                    className="-me-s"
+                    isPending={retranscribe.isPending || merge.isPending}
+                  />
+                }
+              />
+            }
+          >
+            <EllipsisIcon />
+          </TooltipTrigger>
+          <TooltipPopup>{m.episode_more()}</TooltipPopup>
+        </Tooltip>
         <MenuPopup align="end">
           {keptAudio === null ? null : (
             <MenuCheckboxItem

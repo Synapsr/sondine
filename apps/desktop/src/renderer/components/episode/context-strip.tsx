@@ -1,6 +1,7 @@
 import type { ContextAddResult, ContextItem, ContextRefusal } from "@sondine/api";
 import { cn } from "@sondine/ui";
 import { Button } from "@sondine/ui/components/button";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "@sondine/ui/components/tooltip";
 import { Input } from "@sondine/ui/components/input";
 import { Popover, PopoverPopup, PopoverTrigger } from "@sondine/ui/components/popover";
 import { useToastManager } from "@sondine/ui/components/toast";
@@ -190,20 +191,23 @@ export function ContextAddPopover({
     if (event.nativeEvent.isComposing) return;
     if (event.key === "Enter" && !event.shiftKey) submit();
   };
+  const label = segmentId === undefined ? m.context_add() : m.context_add_here();
   return (
     <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger
-        render={
-          <Button
-            variant="ghost"
-            size={size}
-            className={className}
-            aria-label={segmentId === undefined ? m.context_add() : m.context_add_here()}
-          />
-        }
-      >
-        {trigger}
-      </PopoverTrigger>
+      <Tooltip>
+        <TooltipTrigger
+          render={
+            <PopoverTrigger
+              render={
+                <Button variant="ghost" size={size} className={className} aria-label={label} />
+              }
+            />
+          }
+        >
+          {trigger}
+        </TooltipTrigger>
+        <TooltipPopup>{label}</TooltipPopup>
+      </Tooltip>
       <PopoverPopup align="end" className="w-[22rem] gap-s">
         <form className="flex flex-col gap-s" onSubmit={submit}>
           <textarea
