@@ -10,9 +10,5 @@ export const screenClassName = "mx-auto flex w-full max-w-[56rem] flex-col gap-l
  */
 export const titleClassName = "font-display font-heavy text-display-m";
 
-/** « ‹ Aujourd'hui », « ‹ Personnes »: where a screen was opened from. */
-export const backLinkClassName =
-  "flex w-fit items-center gap-xxs corner-xs font-body font-medium text-body-s text-cte-text-muted focus-ring control-hover:text-cte-text";
-
 /** The layer over the screen's card, for hints at its edges. */
 export const SCREEN_OVERLAY_ID = "screen-overlay";

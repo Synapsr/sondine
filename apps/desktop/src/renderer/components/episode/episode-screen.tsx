@@ -5,7 +5,7 @@ import { Badge } from "@sondine/ui/components/badge";
 import { Button } from "@sondine/ui/components/button";
 import { Progress } from "@sondine/ui/components/progress";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "@sondine/ui/components/tooltip";
-import { ChevronLeftIcon, ExternalLinkIcon, PaperclipIcon } from "@sondine/ui/icon";
+import { ExternalLinkIcon, PaperclipIcon } from "@sondine/ui/icon";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { getRouteApi, Link, useNavigate } from "@tanstack/react-router";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
@@ -15,7 +15,6 @@ import {
   analysisBadge,
   contextLabel,
   keptLabel,
-  dayTitle,
   episodeLength,
   formatDuration,
   longDate,
@@ -52,7 +51,7 @@ import { TranscribeButton } from "./transcribe-button";
 import { EpisodeAppIcon, PageMark } from "../shell/app-icon";
 import { siteMark } from "../../lib/site-mark";
 import { cardClassName, ConversationLines, headingClassName } from "../journal/journal-block";
-import { backLinkClassName, titleClassName } from "../shell/screen";
+import { titleClassName } from "../shell/screen";
 
 // The Conversation view (`/episode/$id`): when and how long, the context and
 // apps, the voices with their speaking time, the transcription state and the
@@ -131,7 +130,6 @@ function EpisodeView({ episodeId }: { episodeId: number }) {
     const gone = detail.error instanceof ORPCError && detail.error.code === "NOT_FOUND";
     return (
       <div className="mx-auto flex w-full max-w-[56rem] flex-col items-start gap-m">
-        <BackLink episodeDay={dayOf(Date.now())} search={{}} />
         <p className="text-error" role="alert">
           {gone ? m.error_not_found() : errorMessage(detail.error)}
         </p>
@@ -270,29 +268,6 @@ function PageLink({ episodeId, page }: { episodeId: number; page: EpisodeWebPage
   );
 }
 
-function BackLink({ episodeDay, search }: { episodeDay: string; search: EpisodeSearch }) {
-  const today = dayOf(Date.now());
-  const className = backLinkClassName;
-  if (search.q !== undefined) {
-    return (
-      <Link to="/search" search={{ q: search.q, ...filtersOf(search) }} className={className}>
-        <ChevronLeftIcon />
-        {m.nav_search()}
-      </Link>
-    );
-  }
-  return (
-    <Link
-      to="/"
-      search={relativeDay(episodeDay, today) === "today" ? {} : { day: episodeDay }}
-      className={className}
-    >
-      <ChevronLeftIcon />
-      {dayTitle(episodeDay, today)}
-    </Link>
-  );
-}
-
 /** Scrolls the transcript to a sentence and focuses it: where a pinned item belongs. */
 function showSentence(segmentId: number) {
   const button = document.querySelector<HTMLElement>(`[data-segment-id="${segmentId}"]`);
@@ -346,14 +321,15 @@ function Header({
   const running = status?.analysis.running;
   return (
     <header className="flex flex-col gap-s">
-      <BackLink episodeDay={episodeDay} search={search} />
       {/* The title keeps its width; in a narrow window the actions wrap under it. */}
       <div className="flex flex-wrap items-start gap-x-xs gap-y-s">
         <div className="me-auto flex min-w-[16rem] flex-1 flex-col gap-xs">
           <h1 className={cn(titleClassName, "tabular-nums")}>{title}</h1>
-          <p className="flex items-center gap-xxs text-cte-text-muted">
-            {/* A site's mark leads the page's line below, not this one. */}
-            {siteMark(episode.page) === null ? <EpisodeAppIcon episode={episode} /> : null}
+          <p className="flex items-center gap-xs text-cte-text-muted">
+            {/* A site's mark leads the page's line below, not this one; the app's icon at the line's height. */}
+            {siteMark(episode.page) === null ? (
+              <EpisodeAppIcon episode={episode} className="size-m" />
+            ) : null}
             {meta.join(" · ")}
           </p>
           {episode.page === null ? null : <PageLink episodeId={episode.id} page={episode.page} />}
