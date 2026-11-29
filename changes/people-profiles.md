@@ -1,5 +1,5 @@
 ---
-type: added
+type: new
 ---
 
 ## A photo, a color and a few words for each person

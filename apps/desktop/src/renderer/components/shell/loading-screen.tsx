@@ -25,9 +25,14 @@ function useElapsed(ms: number): boolean {
 }
 
 /** The whole window, while the window waits for core (the router's pending state). */
-export function WindowLoading() {
+export function WindowLoading({
+  slowAfterMs = SLOW_AFTER_MS,
+}: {
+  /** The flow lab shows the slow start at once (`0`). */
+  slowAfterMs?: number;
+}) {
   const shown = useElapsed(SHOW_AFTER_MS);
-  const slow = useElapsed(SLOW_AFTER_MS);
+  const slow = useElapsed(slowAfterMs);
   const [reporting, setReporting] = useState(false);
   return (
     <main

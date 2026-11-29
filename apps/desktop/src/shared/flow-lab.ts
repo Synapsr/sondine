@@ -490,6 +490,43 @@ export const LAB_JOURNEYS: readonly LabJourney[] = [
       },
     ],
   },
+  {
+    // What the window shows while it waits or when a screen breaks, which a
+    // working lab never shows by itself: the real components, on a
+    // development page (routes/lab-state-route.tsx).
+    id: "waiting",
+    title: "Attentes et erreurs",
+    steps: [
+      {
+        id: "starting",
+        title: "Démarrage",
+        path: "/lab-state/starting",
+        data: "invented",
+        note: "La fenêtre attend core : rien 300 ms, puis la marque. Après 10 s, le démarrage lent.",
+      },
+      {
+        id: "slow",
+        title: "Démarrage lent (10 s)",
+        path: "/lab-state/slow",
+        data: "invented",
+        note: "Core ne répond pas depuis 10 s : Recharger, Signaler le problème…",
+      },
+      {
+        id: "error",
+        title: "Page d’erreur",
+        path: "/lab-state/error",
+        data: "invented",
+        note: "Un écran a planté (une erreur inventée). Détails, Signaler le problème…",
+      },
+      {
+        id: "pending",
+        title: "Section en attente",
+        path: "/lab-state/pending",
+        data: "invented",
+        note: "Une page de Réglages dont la section attend sa réponse : le spinner discret.",
+      },
+    ],
+  },
 ];
 
 /** Where the HUD is: a journey's step, and what the user changed of its situation. */
