@@ -1,11 +1,11 @@
 import type { BrowserState, BrowserStatus } from "@sondine/api";
 import { Button } from "@sondine/ui/components/button";
-import { Switch, SwitchLabel } from "@sondine/ui/components/switch";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { errorMessage, orpc } from "../../core/orpc";
 import { dayClock } from "../../lib/labels";
 import { olderVersion } from "../../lib/version";
 import { m } from "../../paraglide/messages.js";
+import { SettingsSwitchRow } from "./settings-rows";
 import { AppIcon } from "../shell/app-icon";
 
 // « Navigateurs » (ADR 023): whether Sondine's browser extension may say
@@ -58,21 +58,17 @@ export function BrowserSection() {
   const error = setEnabled.error ?? show.error;
   return (
     <div className="flex max-w-[40rem] flex-col gap-m">
-      <div className="flex flex-col gap-xs">
-        <SwitchLabel>
-          <Switch
-            checked={data?.enabled ?? false}
-            disabled={data === undefined || !data.available || setEnabled.isPending}
-            onCheckedChange={(checked) => setEnabled.mutate({ enabled: checked })}
-          />
-          {m.settings_browser_switch()}
-        </SwitchLabel>
-        <p className="text-body-s text-cte-text-muted">
-          {data !== undefined && !data.available
+      <SettingsSwitchRow
+        label={m.settings_browser_switch()}
+        description={
+          data !== undefined && !data.available
             ? m.settings_browser_unavailable()
-            : m.settings_browser_detail()}
-        </p>
-      </div>
+            : m.settings_browser_detail()
+        }
+        checked={data === undefined ? undefined : data.enabled}
+        disabled={!(data?.available ?? false) || setEnabled.isPending}
+        onCheckedChange={(checked) => setEnabled.mutate({ enabled: checked })}
+      />
 
       {data === undefined ? (
         <p

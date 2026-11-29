@@ -151,9 +151,9 @@ const PAGES: Record<SettingsPage, Page> = {
     content: () => (
       <>
         <PrivacySection />
-        <Part title={m.usage_title()}>
+        <SettingsGroup>
           <UsageSection />
-        </Part>
+        </SettingsGroup>
         <Part title={m.settings_dictation_title()}>
           <DictationSection />
         </Part>
