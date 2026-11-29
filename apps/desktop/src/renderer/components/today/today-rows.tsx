@@ -93,11 +93,11 @@ export function KindTile({
       className={cn(
         "relative flex shrink-0 items-center justify-center text-cte-text-muted",
         tileSize[size],
-        (marked || app === undefined) && "bg-neutral-3",
+        !marked && app === undefined && "bg-neutral-3",
       )}
     >
       {marked ? (
-        <PageMark page={episode.page} className="size-[60%]" />
+        <PageMark page={episode.page} tile className="size-full" />
       ) : app === undefined ? (
         tileIcon[episode.context ?? "none"]
       ) : (
