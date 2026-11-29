@@ -76,7 +76,7 @@ export function DayCalendar({
         <div className="-me-xxs flex items-center">
           <Button
             variant="ghost"
-            size="icon-s"
+            size="icon"
             aria-label={m.calendar_previous_month()}
             onClick={() => setPicked(shiftMonth(month, -1))}
           >
@@ -84,7 +84,7 @@ export function DayCalendar({
           </Button>
           <Button
             variant="ghost"
-            size="icon-s"
+            size="icon"
             aria-label={m.calendar_next_month()}
             disabled={month >= monthOf(today)}
             onClick={() => setPicked(shiftMonth(month, 1))}

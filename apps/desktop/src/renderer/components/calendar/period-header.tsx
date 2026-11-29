@@ -11,8 +11,9 @@ import type { PeriodHeading } from "./period-heading";
 // controls and the column beside the thread). Always a title and a line
 // under it; the controls keep their places: « Aujourd'hui » holds its slot
 // while hidden, and so does the « ⋯ » where a period has none. The header's
-// own width, never its words, puts the controls beside the title or under
-// it, so each layout stays still from one period to the next. Beside them
+// own width, never its words, puts the controls beside the title (level with
+// it, Téo 2026-11-29) or under it, so each layout stays still from one period
+// to the next. « Aujourd'hui » comes first, so the zoom sits by the arrows. Beside them
 // from 48rem: the day's controls (about 36rem) and its longest title
 // (« Aujourd'hui », « Septembre ») fit there whole.
 
@@ -36,7 +37,7 @@ export function PeriodHeader({
 }) {
   return (
     <header data-slot="period-header" className="@container">
-      <div className="flex flex-col gap-m @min-[48rem]:flex-row @min-[48rem]:items-end">
+      <div className="flex flex-col gap-m @min-[48rem]:flex-row @min-[48rem]:items-start">
         <div className="flex min-w-0 flex-1 flex-col gap-xs">
           <h1 data-slot="period-title" className={cn(titleClassName, "truncate")}>
             {heading.title}
@@ -48,7 +49,6 @@ export function PeriodHeader({
         {/* The buttons' own inset hangs outside, so their labels and icons line up with the text. */}
         <div data-slot="period-controls" className="-mx-s flex shrink-0 items-center gap-xxs">
           <span className="flex-1" />
-          {zoom}
           <Button
             variant="ghost"
             className={atToday ? "invisible" : undefined}
@@ -58,6 +58,7 @@ export function PeriodHeader({
           >
             {m.day_today()}
           </Button>
+          {zoom}
           <Button
             variant="ghost"
             size="icon"
