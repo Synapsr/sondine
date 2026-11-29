@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { contextStatesIn, restoreContextStates, type ContextItemState } from "./context-items";
 import { transaction, type Database } from "./database";
+import { personProfile, writePersonProfile, type PersonProfile } from "./person-profiles";
 import {
   cancelJobs,
   lineageOf,
@@ -83,6 +84,8 @@ interface PersonState {
   readonly name: string;
   readonly isSelf: number;
   readonly createdAtMs: number;
+  /** Their profile (ADR 050), brought back with them. */
+  readonly profile: PersonProfile | null;
 }
 
 interface KindState {
@@ -333,6 +336,7 @@ export function captureUndo(
               name: str(row, "name"),
               isSelf: int(row, "is_self"),
               createdAtMs: int(row, "created_at_ms"),
+              profile: personProfile(db, id),
             };
       return [id, person] as const;
     }),
@@ -554,8 +558,23 @@ function restorePeople(db: Database, target: UndoSnapshot, now: UndoSnapshot, no
         id,
       );
     }
+    if (!sameProfile(current?.profile ?? null, person.profile)) {
+      writePersonProfile(db, id, person.profile);
+    }
   }
 }
+
+const sameProfile = (a: PersonProfile | null, b: PersonProfile | null) =>
+  a === b ||
+  (a !== null &&
+    b !== null &&
+    a.tint === b.tint &&
+    a.description === b.description &&
+    a.updatedAtMs === b.updatedAtMs &&
+    a.photo?.type === b.photo?.type &&
+    (a.photo === null || b.photo === null
+      ? a.photo === b.photo
+      : a.photo.bytes.equals(b.photo.bytes)));
 
 /**
  * A person the restored state does not have goes, unless something still

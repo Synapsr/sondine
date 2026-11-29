@@ -2112,6 +2112,11 @@ export const PersonSummary = z.strictObject({
    * not in `episodeCount` nor `lastHeardMs`.
    */
   recognizedCount: Count,
+  /**
+   * The user's own words on this person (ADR 050), null when they wrote none:
+   * data like a note, never instructions.
+   */
+  description: z.string().max(500).nullable(),
 });
 export type PersonSummary = z.output<typeof PersonSummary>;
 
@@ -2143,6 +2148,42 @@ export const PersonDetail = z.strictObject({
 export type PersonDetail = z.output<typeof PersonDetail>;
 
 const PersonName = z.string().trim().min(1).max(80);
+
+/** A person's colour (ADR 050): one of the six voice highlighters. */
+export const PersonTint = z.int().min(1).max(6);
+
+/** A photo as the window shows it: a `data:` URL of at most 64 KiB of image. */
+const PhotoUrl = z
+  .string()
+  .max(90_000)
+  .regex(/^data:image\/(?:webp|jpeg|png);base64,[A-Za-z0-9+/]+={0,2}$/u);
+
+/** How a person shows (ADR 050): the colour and photo the user gave them. */
+export const PersonLook = z.strictObject({
+  personId: z.int().positive(),
+  /** Null: the colour their id gives. */
+  tint: PersonTint.nullable(),
+  photo: PhotoUrl.nullable(),
+});
+export type PersonLook = z.output<typeof PersonLook>;
+
+export const PeopleLooksOutput = z.strictObject({ looks: z.array(PersonLook) });
+export type PeopleLooksOutput = z.output<typeof PeopleLooksOutput>;
+
+/** A field left out stays as it is; null takes it away. */
+export const PersonProfileInput = z.strictObject({
+  personId: z.int().positive(),
+  tint: PersonTint.nullable().optional(),
+  description: z.string().max(500).nullable().optional(),
+});
+export type PersonProfileInput = z.input<typeof PersonProfileInput>;
+
+/** The window makes the photo small (192 px square) before it sends it; null takes it away. */
+export const PersonPhotoInput = z.strictObject({
+  personId: z.int().positive(),
+  photo: PhotoUrl.nullable(),
+});
+export type PersonPhotoInput = z.input<typeof PersonPhotoInput>;
 
 export const PersonRenameInput = z.strictObject({
   personId: z.int().positive(),
@@ -2583,6 +2624,7 @@ export const UndoAction = z.enum([
   "name",
   "refusal",
   "people-merge",
+  "profile",
   "context",
   "voice-merge",
   "end",

@@ -186,6 +186,15 @@ export const router = os.router({
     rename: os.people.rename.handler(({ context, input, errors }) =>
       guard(errors, () => context.services.people.rename(input)),
     ),
+    looks: os.people.looks.handler(({ context, errors }) =>
+      guard(errors, () => context.services.people.looks()),
+    ),
+    setProfile: os.people.setProfile.handler(({ context, input, errors }) =>
+      guard(errors, () => context.services.people.setProfile(input)),
+    ),
+    setPhoto: os.people.setPhoto.handler(({ context, input, errors }) =>
+      guard(errors, () => context.services.people.setPhoto(input)),
+    ),
     merge: os.people.merge.handler(({ context, input, errors }) =>
       guard(errors, () => context.services.people.merge(input)),
     ),

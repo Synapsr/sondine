@@ -23,6 +23,7 @@ export type UndoAction =
   | "name"
   | "refusal"
   | "people-merge"
+  | "profile"
   | "context"
   | "voice-merge"
   | "end";

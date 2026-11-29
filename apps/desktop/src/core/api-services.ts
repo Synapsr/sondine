@@ -60,6 +60,10 @@ import {
   listeningApps,
   listEpisodes,
   listPeople,
+  personDescriptions,
+  personLooks,
+  setPersonPhoto,
+  setPersonProfile,
   knownVoices,
   loadEpisodeApps,
   loadEpisodeMarks,
@@ -467,14 +471,22 @@ function recognizedEpisodes(db: CoreDatabase, evidence: VoiceEvidence): Map<numb
   return out;
 }
 
-function personSummary(entry: PersonEpisodes, recognized: readonly number[] = []): PersonSummary {
+function personSummary(
+  entry: PersonEpisodes,
+  recognized: readonly number[] = [],
+  descriptions: ReadonlyMap<number, string> = new Map(),
+): PersonSummary {
   return {
     person: { id: entry.person.id, name: entry.person.name, self: entry.person.isSelf },
     episodeCount: entry.episodeIds.length,
     lastHeardMs: entry.lastHeardMs,
     recognizedCount: recognized.length,
+    description: descriptions.get(entry.person.id) ?? null,
   };
 }
+
+/** A photo's bytes from the window's `data:` URL (the schema checked its shape). */
+const photoBytes = (url: string) => Buffer.from(url.slice(url.indexOf(",") + 1), "base64");
 
 /** « Qui est-ce ? » lists the last 30 days' unnamed voices that spoke 10 s or more. */
 const UNNAMED_WINDOW_MS = 30 * 86_400_000;
@@ -1960,9 +1972,10 @@ export const apiLayer = Layer.effect(
             Effect.sync(() => {
               const evidence = voiceEvidence(db);
               const recognized = recognizedEpisodes(db, evidence);
+              const descriptions = personDescriptions(db);
               return {
                 people: listPeople(db, evidence.runs()).map((entry) =>
-                  personSummary(entry, recognized.get(entry.person.id)),
+                  personSummary(entry, recognized.get(entry.person.id), descriptions),
                 ),
               };
             }),
@@ -1983,7 +1996,7 @@ export const apiLayer = Layer.effect(
                 .toSorted((a, b) => b.startedAtMs - a.startedAtMs || b.id - a.id)
                 .slice(0, input.limit);
               return Effect.succeed({
-                summary: personSummary(entry, recognized),
+                summary: personSummary(entry, recognized, personDescriptions(db)),
                 episodes: episodeSummaries(db, ordered, Date.now(), evidence),
               });
             }),
@@ -2002,6 +2015,62 @@ export const apiLayer = Layer.effect(
                 calls.refresh();
               }
               const person = renamed ? personRef(getPerson(db, input.personId) ?? undefined) : null;
+              return person === null
+                ? Effect.fail(personNotFound(input.personId))
+                : Effect.succeed(person);
+            }),
+          ),
+        looks: () =>
+          call(
+            "people.looks",
+            Effect.sync(() => ({
+              looks: personLooks(db).map((look) => ({
+                personId: look.personId,
+                tint: look.tint,
+                photo:
+                  look.photo === null
+                    ? null
+                    : `data:${look.photo.type};base64,${look.photo.bytes.toString("base64")}`,
+              })),
+            })),
+          ),
+        setProfile: (input) =>
+          call(
+            "people.setProfile",
+            Effect.suspend(() => {
+              const set = history.track(
+                "profile",
+                episodeScope("assertions", [], [input.personId]),
+                () => setPersonProfile(db, { ...input, nowMs: Date.now() }),
+              );
+              // Agents read the words (ADR 050).
+              if (set && input.description !== undefined) access.contentChanged();
+              const person = set ? personRef(getPerson(db, input.personId) ?? undefined) : null;
+              return person === null
+                ? Effect.fail(personNotFound(input.personId))
+                : Effect.succeed(person);
+            }),
+          ),
+        setPhoto: (input) =>
+          call(
+            "people.setPhoto",
+            Effect.suspend(() => {
+              const set = history.track(
+                "profile",
+                episodeScope("assertions", [], [input.personId]),
+                () =>
+                  setPersonPhoto(db, {
+                    personId: input.personId,
+                    bytes: input.photo === null ? null : photoBytes(input.photo),
+                    nowMs: Date.now(),
+                  }),
+              );
+              if (!set.ok && set.reason === "refused") {
+                return Effect.fail(
+                  new ServiceFailure("invalid-input", "Only a small JPEG, PNG or WebP image."),
+                );
+              }
+              const person = set.ok ? personRef(getPerson(db, input.personId) ?? undefined) : null;
               return person === null
                 ? Effect.fail(personNotFound(input.personId))
                 : Effect.succeed(person);

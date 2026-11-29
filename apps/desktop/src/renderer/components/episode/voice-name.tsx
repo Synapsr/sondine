@@ -24,7 +24,8 @@ import { useRef, useState, type FormEvent, type ReactNode } from "react";
 import { errorMessage, orpc } from "../../core/orpc";
 import { dayOf } from "../../lib/day";
 import { confidenceLabel, dayTitle, voiceName } from "../../lib/labels";
-import { voiceTint, type EpisodeVoice, type Voice } from "../../lib/voices";
+import type { EpisodeVoice, VoiceTint } from "../../lib/voices";
+import { useVoiceTint } from "../people/person-looks";
 import { m } from "../../paraglide/messages.js";
 import { mergedIn, namedIn, refusedIn, unnamedIn } from "./voice-changes";
 import { popoverFieldClassName, popoverRowClassName } from "../shell/popover-parts";
@@ -203,11 +204,11 @@ export type VoiceActions = ReturnType<typeof useVoiceActions>;
  * No dotted underline (Téo, 2026-11-29): under the pointer it takes its
  * voice's highlighter, like a marker on the page.
  */
-export const voiceTriggerClassName = (voice: Voice, compact: boolean) =>
+export const voiceTriggerClassName = (tint: VoiceTint | null, compact: boolean) =>
   cn(
     "-mx-xs self-start corner-xs px-xs py-xxs font-body font-medium text-start focus-ring",
     "transition-[background-color] duration-motion ease-motion motion-reduce:transition-none",
-    voiceTint(voice)?.hover ?? "control-hover:bg-neutral-3",
+    tint?.hover ?? "control-hover:bg-neutral-3",
     compact && "text-body-xs",
   );
 
@@ -296,13 +297,10 @@ export function VoiceNameStandIn({
   compact?: boolean;
 }) {
   const guess = guessOf(person, recognized, suggestion);
+  const tint = useVoiceTint(entry.voice);
   return (
     <span className="inline-flex items-baseline gap-xxs">
-      <button
-        type="button"
-        aria-haspopup="dialog"
-        className={voiceTriggerClassName(entry.voice, compact)}
-      >
+      <button type="button" aria-haspopup="dialog" className={voiceTriggerClassName(tint, compact)}>
         <VoiceLabel
           voice={entry}
           guess={guess}
@@ -345,6 +343,7 @@ export function VoiceName({
   const guess = guessOf(person, recognized, suggestion);
   // Only a guess asks first; « Modifier » turns the question into the editor.
   const asked = editing ? null : guess;
+  const tint = useVoiceTint(entry.voice);
 
   return (
     <span className="inline-flex items-baseline gap-xxs">
@@ -360,7 +359,7 @@ export function VoiceName({
         <PopoverTrigger
           openOnHover={guess !== null}
           closeDelay={150}
-          render={<button type="button" className={voiceTriggerClassName(entry.voice, compact)} />}
+          render={<button type="button" className={voiceTriggerClassName(tint, compact)} />}
         >
           <VoiceLabel
             voice={entry}

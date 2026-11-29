@@ -146,6 +146,9 @@ import type {
   PersonMergeInput,
   PersonRef,
   PersonRenameInput,
+  PeopleLooksOutput,
+  PersonPhotoInput,
+  PersonProfileInput,
   PlayerStateInput,
   PlayerStateResult,
   PrivacyAddZoneInput,
@@ -303,6 +306,9 @@ export interface ApiServices {
     list(): Promise<PeopleListOutput>;
     get(input: z.output<typeof PersonGetInput>): Promise<PersonDetail>;
     rename(input: z.output<typeof PersonRenameInput>): Promise<PersonRef>;
+    looks(): Promise<PeopleLooksOutput>;
+    setProfile(input: z.output<typeof PersonProfileInput>): Promise<PersonRef>;
+    setPhoto(input: z.output<typeof PersonPhotoInput>): Promise<PersonRef>;
     merge(input: z.output<typeof PersonMergeInput>): Promise<PersonRef>;
     /** Deletes the person and every name given to their voices (ADR 012). */
     delete(input: z.output<typeof PersonInput>): Promise<PersonDeleteResult>;
