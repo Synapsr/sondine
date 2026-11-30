@@ -1397,6 +1397,7 @@
   "call_island_open": "Ouvrir",
   "call_island_mute": "Ne plus prévenir pour {app}",
   "call_island_hide_people": "Masquer les personnes pour cet appel",
+  "call_island_consent": "Prévenez votre interlocuteur",
   "call_ended_title": "Appel {app} terminé",
   "call_ended_recorded": "{duration} enregistrées",
   "call_ended_listening": "Sondine écoute à nouveau",

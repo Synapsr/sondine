@@ -29,6 +29,7 @@ const APPS: readonly { readonly value: LabSettings["app"]; readonly label: strin
   { value: "discord", label: "Discord" },
   { value: "zoom", label: "Zoom" },
   { value: "facetime", label: "FaceTime" },
+  { value: "iphone", label: "iPhone" },
   { value: "long", label: "Nom long, sans icône" },
 ];
 

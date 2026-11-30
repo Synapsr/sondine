@@ -1,3 +1,4 @@
+import { callAppGroup } from "./call-apps";
 import { transaction, type Database } from "./database";
 import { upsertApp, ImportConflictError, type ImportStatus } from "./capture-import";
 import { endingSql } from "./episode-ends";
@@ -406,13 +407,17 @@ export function callRecording(
           WHERE er.episode_id = e.id) AS last_ms
        FROM episodes e LEFT JOIN apps a ON a.id = e.primary_app_id
        WHERE e.started_at_ms >= ? AND e.context = 'call'
-         AND (a.bundle_id = ? OR a.bundle_id IS NULL)
+         AND (a.bundle_id IN (SELECT value FROM json_each(?)) OR a.bundle_id IS NULL)
          AND EXISTS (SELECT 1 FROM episode_regions er
                      JOIN speech_regions r ON r.id = er.speech_region_id
                      WHERE er.episode_id = e.id AND coalesce(r.wall_end_ms, r.wall_start_ms) >= ?)
        ORDER BY e.started_at_ms DESC, e.id DESC LIMIT 1`,
     )
-    .get(input.sinceMs - OPEN_EPISODE_REACH_MS, input.bundleId, input.sinceMs);
+    .get(
+      input.sinceMs - OPEN_EPISODE_REACH_MS,
+      JSON.stringify(callAppGroup(input.bundleId)),
+      input.sinceMs,
+    );
   if (row === undefined) return null;
   return {
     episodeId: int(row, "id"),
@@ -447,6 +452,8 @@ export function farSideRegions(
   db: Database,
   input: { readonly episodeId: number; readonly bundleId: string; readonly sinceWallMs: number },
 ): FarRegion[] {
+  // An Apple call's id may be one of its processes, its sound another's.
+  const group = JSON.stringify(callAppGroup(input.bundleId));
   return db
     .statement(
       `SELECT r.track_run_id, t.sample_rate, r.sample_start, r.sample_end, er.slice_sample_start,
@@ -457,12 +464,12 @@ export function farSideRegions(
        LEFT JOIN apps a ON a.id = t.app_id
        LEFT JOIN apps aa ON aa.id = r.attributed_app_id
        WHERE er.episode_id = ?
-         AND ((t.source_kind = 'app' AND a.bundle_id = ?)
-           OR (t.source_kind = 'system' AND aa.bundle_id = ?))
+         AND ((t.source_kind = 'app' AND a.bundle_id IN (SELECT value FROM json_each(?)))
+           OR (t.source_kind = 'system' AND aa.bundle_id IN (SELECT value FROM json_each(?))))
          AND coalesce(r.wall_end_ms, r.wall_start_ms) >= ?
        ORDER BY r.wall_start_ms, r.id`,
     )
-    .all(input.episodeId, input.bundleId, input.bundleId, input.sinceWallMs)
+    .all(input.episodeId, group, group, input.sinceWallMs)
     .map((row) => ({
       trackRunId: int(row, "track_run_id"),
       sampleRate: int(row, "sample_rate"),

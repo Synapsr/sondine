@@ -1,8 +1,11 @@
 # Appels téléphoniques : exploration
 
-Statut : exploration, 2026-11-30. Rien n'est décidé ici, sauf le petit
-correctif de la piste A (l'app Téléphone du Mac est une app d'appel). Une
-décision prise à partir de ce document aura son ADR.
+Statut : exploration, 2026-11-30. Ce qui en a été décidé le même jour est
+dans l'ADR 036, amendement du 2026-11-30 : l'app Téléphone du Mac est une
+app d'appel, les appels d'Apple sont dits « Appel iPhone » ou « Appel
+FaceTime », un seul appel pour tous leurs processus, et l'îlot rappelle
+« Prévenez votre interlocuteur ». Le reste n'est pas décidé ; une décision
+prise à partir de ce document aura son ADR.
 
 ## La question
 
@@ -17,19 +20,16 @@ pistes locales.
 
 ## Recommandation
 
-1. **Piste A d'abord : elle marche probablement déjà.** Un appel de l'iPhone
+1. **Piste A : c'est la voie, et elle est en place.** Un appel de l'iPhone
    pris sur le Mac (app Téléphone, `com.apple.mobilephone`, ou FaceTime)
-   passe par les démons d'appel que Sondine connaît (`avconferenced`,
+   passe par des processus d'appel que Sondine connaît (`avconferenced`,
    `callservicesd`) : le micro du Mac et le son de ces processus sont captés
-   comme pour un appel FaceTime. Le correctif de cette branche ajoute l'app
-   Téléphone aux apps d'appel. Le reste ne se règle qu'avec le journal d'un
+   comme pour un appel FaceTime. Le reste ne se règle qu'avec le journal d'un
    vrai appel (liste ci-dessous).
-2. **Piste B ensuite, en deux temps.** Aujourd'hui déjà, sans code : l'audio
-   d'un appel enregistré par iOS sort de Notes en `.m4a` (« Enregistrer
-   l'audio dans Fichiers ») et Sondine sur le Mac l'importe comme un
-   enregistrement importé (ADR 021). Le parcours propre (« Importer un appel »
-   sur l'iPhone, puis la synchro) coûte environ une semaine ; il vaut la peine
-   si Téo s'en sert.
+2. **Piste B : pas pour Téo.** L'enregistrement d'appel d'iOS n'est pas
+   disponible en France ni dans l'Union européenne, et il se lance à la main,
+   appel par appel. Elle ne vaudrait que pour un utilisateur hors de l'UE ;
+   rien n'est à construire maintenant.
 3. **Le clavier à la Granola reste pour plus tard,** en option payante du
    Cloud. Son vrai obstacle en France n'est pas le code mais la présentation
    du numéro (authentification des numéros, ARCEP) et le statut d'opérateur.
@@ -41,44 +41,49 @@ pistes locales.
 - **Les appels sont reconnus par processus, pas par app affichée.**
   `CallPolicy.source` prend un processus dont l'entrée tourne : une app de
   `AttributionPolicy.callApps`, un démon d'appel de la table de
-  `ProcessResolver.daemons` (`avconferenced` → « FaceTime call »,
-  `callservicesd` → « iPhone call relay »), ou un navigateur qui joue du son.
-  `com.apple.FaceTime` est dans la liste, mais l'app FaceTime elle-même ne
-  tient en général pas le micro : c'est `avconferenced`.
+  `ProcessResolver.daemons` (`avconferenced`, `callservicesd`), ou un
+  navigateur qui joue du son. L'app FaceTime elle-même ne tient en général
+  pas le micro : c'est `avconferenced`.
 - **L'app Téléphone de macOS 27** : `/System/Applications/Phone.app`,
   identifiant `com.apple.mobilephone` (lu sur ce Mac, macOS 27.2.1). Elle
-  n'était dans aucune liste. Si elle tient le micro elle-même, Sondine la
-  prenait pour une app qui écoute (`ListenPolicy`, `.app`), que core peut
-  classer comme dictée, et ne proposait pas l'appel. **Correctif de cette
-  branche** : elle rejoint `callApps`, avec un test du moteur (appel, jamais
-  écoute).
-- **Le son des deux côtés.** La voix de Téo : le micro que Sondine ouvre
-  lui-même (le micro intégré, ou celui épinglé), indépendant de celui de
-  l'appel. La voix de l'autre : la sortie du démon, prise par la prise
-  globale `system:other` ou par la prise de son app (ADR 026 : les démons
+  n'était dans aucune liste : si elle tenait le micro elle-même, Sondine la
+  prenait pour une app qui écoute (`ListenPolicy`), que core peut classer
+  comme dictée. Elle est maintenant une app d'appel.
+- **Le son des deux côtés.** La voix de l'utilisateur : le micro que Sondine
+  ouvre lui-même (le micro intégré, ou celui épinglé), indépendant de celui
+  de l'appel. La voix de l'autre : la sortie du démon, prise par la prise
+  globale `system:other` ou par la piste de son app (ADR 026 : les démons
   d'appel ont leur piste, seuls les sons système n'en ont pas). C'est le
   même chemin qu'un appel FaceTime, déjà en service.
-- **L'îlot** reçoit un `call.seen` dont le nom est celui du démon :
-  « Appel FaceTime call » ou « Appel iPhone call relay », en anglais, sans
-  icône (aucune app derrière l'identifiant du démon). Avec l'app Téléphone
-  tenant le micro, ce serait « Appel Téléphone » avec son icône.
+- **Le nom.** Avant, l'îlot disait le nom du démon (« Appel FaceTime call »,
+  « Appel iPhone call relay »), sans icône. Core dit maintenant « Appel
+  iPhone » pour `callservicesd` et l'app Téléphone, « Appel FaceTime » pour
+  `avconferenced` et l'app FaceTime, avec l'icône de l'app Téléphone ou de
+  FaceTime ; une conversation fait de même (`packages/db/src/call-apps.ts`).
+- **Un seul appel.** L'aide fond les processus d'appel d'Apple en un appel
+  (`CallPolicy.merged`) : il garde le processus avec lequel il a commencé
+  tant qu'un de ces processus tient une entrée, et commence avec un
+  processus de l'iPhone quand il y en a un. Core cherche l'enregistrement et
+  la voix de l'autre côté dans tous ces processus (`callAppGroup`), puisque
+  l'appel et son son peuvent venir de deux processus différents.
 
 ### Risques
 
-- **Deux appels pour un.** `CallTracker` compte un appel par identifiant :
-  si `avconferenced` et `callservicesd` tiennent tous deux une entrée, l'îlot
-  voit deux appels (deux offres, deux fins). À vérifier sur un vrai appel ;
-  le remède serait de fondre les démons d'appel en un seul appel.
+- **« Appel FaceTime » pour un appel de l'iPhone**, si `avconferenced` prend
+  l'entrée avant `callservicesd` ou l'app Téléphone, ou si ceux-ci n'en
+  prennent jamais. Seul un vrai appel le dira.
+- **Un appel FaceTime et un appel de l'iPhone en même temps** ne font qu'un
+  appel. C'est rare ; c'est le prix du regroupement.
 - **Un casque Bluetooth.** Sondine n'ouvre jamais un micro Bluetooth
-  lui-même : avec des AirPods, la voix de Téo n'arrive que par ce que le
-  micro du Mac entend de la pièce. C'est déjà vrai pour FaceTime.
+  lui-même : avec des AirPods, la voix de l'utilisateur n'arrive que par ce
+  que le micro du Mac entend de la pièce. C'est déjà vrai pour FaceTime.
 - **Juridique.** Rien n'annonce l'enregistrement à l'autre personne, à la
   différence de l'enregistrement d'iOS. En France, enregistrer des paroles
   privées sans le consentement de leur auteur est puni (code pénal,
   art. 226-1) ; le consentement n'est présumé que si l'enregistrement se fait
-  « au vu et au su » de la personne. C'est déjà la règle de l'ADR 012 : le
-  consentement est à l'utilisateur. Une idée à trancher : l'îlot rappelle
-  « Prévenez votre interlocuteur » au début d'un appel téléphonique.
+  « au vu et au su » de la personne. Le consentement est à l'utilisateur
+  (ADR 012) ; l'îlot le lui rappelle pendant tout appel que Sondine peut
+  enregistrer (ADR 036).
 
 ### À vérifier pendant un vrai appel (jamais demandé à Téo)
 
@@ -86,92 +91,51 @@ Le journal de l'aide (`call`, `call.seen`, `listen`, résolution des
 processus) d'un appel passé puis d'un appel reçu sur le Mac suffit :
 
 1. Quels processus tiennent l'entrée et la sortie : `avconferenced`,
-   `callservicesd`, `Phone`, plusieurs ?
-2. Un seul appel ou deux dans l'îlot ; un `listen` parasite ou non.
+   `callservicesd`, `Phone`, plusieurs ; dans quel ordre.
+2. Un seul appel dans l'îlot, nommé « Appel iPhone », avec l'icône de l'app
+   Téléphone ; aucun `listen` parasite.
 3. Le niveau de la voix distante sur sa piste et l'écho sur le micro
-   (haut-parleurs du Mac), puis la qualité de la transcription.
-4. Un appel repris sur l'iPhone en cours de route (la sortie du démon
-   s'arrête : fin d'appel au bout de 10 s ?).
+   (haut-parleurs du Mac), puis la qualité de la transcription ; les voix
+   de l'autre côté suggérées (ADR 025).
+4. Un appel repris sur l'iPhone en cours de route : la fin de l'appel au
+   bout de 10 s.
 5. Le même avec FaceTime audio, et avec des AirPods.
-
-Si (1) montre que seul un démon parle, l'étape suivante est de nommer l'appel
-« Téléphone » avec l'icône de l'app quand l'app Téléphone est ouverte, et de
-fondre les deux démons en un appel.
 
 ## Piste B : l'enregistrement d'appel d'iOS
 
 ### Ce qu'iOS donne
 
-- Depuis iOS 18.1, l'app Téléphone enregistre un appel ; tous les
+- **Pas en France ni dans l'UE.** L'enregistrement d'appel d'iOS 18.1 et
+  suivants n'y est pas proposé : le bouton n'apparaît pas sur un iPhone
+  réglé pour la France. iGeneration le constatait en mai 2025, MacObserver
+  le dit encore pour iOS 27, des fils de la communauté Apple aussi. Ils
+  citent la page de disponibilité des fonctions d'Apple, qui range l'UE
+  parmi les régions où il « n'est pas disponible pour le moment » ; cette
+  page n'a pas été lue directement ici, et Apple ne donne pas de raison.
+- **Appel par appel.** Là où il existe, il faut toucher le bouton
+  d'enregistrement à chaque appel ; aucun réglage n'enregistre tout. Tous les
   participants entendent une annonce. L'audio et la transcription vont dans
   Notes, dossier « Enregistrements d'appels ».
 - **L'audio sort** par le menu « … » de l'enregistrement : « Enregistrer
   l'audio dans Fichiers », en `.m4a`, ou par la feuille de partage. Des
   rapports d'utilisateurs (Apple Community, 2024-2025) disent que l'export
   échoue parfois sur des appels longs (45 à 60 min).
-- Inconnu sans fichier réel : le codec et la fréquence (AAC probable), mono
-  ou stéréo (les deux voix mêlées ou séparées), une date de début dans les
-  métadonnées, le nom du fichier.
 
-### Ce qui marche aujourd'hui
+### Si un jour elle sert (hors de l'UE)
 
-Exporter vers Fichiers, envoyer au Mac (AirDrop, iCloud Drive), puis
-glisser le fichier dans Sondine : c'est un enregistrement importé
-(ADR 021), transcrit localement, rangé dans « Importés », à l'heure du
-fichier.
-
-### Le parcours propre
-
-1. **Notes** : « … » ▸ « Enregistrer l'audio dans Fichiers », ou
-   « Partager » ▸ Sondine (étape 2).
-2. **Sondine iPhone, « Importer un appel »** (Accueil) : sélecteur de
-   fichiers audio, puis une feuille « Appel du 30 nov., 14:32 · 12 min »
-   avec la date modifiable (préremplie par les métadonnées, sinon la date du
-   fichier) et « Ajouter ». Le fichier est décodé et réécrit par l'écrivain
-   existant (`AssetPartWriter`, `native/Sources/SondinePhone`), en 16 kHz
-   mono avec l'en-tête Sondine : il devient un enregistrement du téléphone
-   comme un autre, que la synchro envoie (`phone-inbox`, puis
-   `apps/desktop/src/core/imports/import-audio.ts`), et que le téléphone
-   efface une fois le Mac servi. Un rappel dit que l'original reste dans
-   Notes.
-3. **Extension de partage** (deuxième temps) : « Sondine » dans la feuille
-   de partage de Notes. Elle copie le fichier dans un conteneur de groupe
-   d'apps et ouvre l'app, qui le convertit : une extension a trop peu de
-   mémoire pour une heure d'audio.
-4. **Sur le Mac** : une conversation de contexte `call`, marquée
-   « Appel iPhone », avec Today, le journal, les engagements et les voix
-   (suggestions seulement, canal `phone`, ADR 030).
-
-### Ce qui existe, ce qui manque
-
-| Existe                                                  | Manque                                                                                                 |
-| ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
-| Écrivain `.m4a` fragmenté avec en-tête                  | Lecture d'un fichier choisi (`AVAssetReader`), rééchantillonnage, bouton et feuille d'import           |
-| File d'envoi, reprise, SHA-256, `phone_recordings`      | Rien                                                                                                   |
-| Import d'un fichier à en-tête, « heure incertaine »     | En-tête v2 avec l'origine (`"origin": "call-recording"`), fixtures des deux côtés                      |
-| Épisode `in_person` d'un enregistrement du téléphone    | Contexte `call` et sa marque pour cette origine (les règles de l'ADR 032 lisent déjà le type de piste) |
-| Groupe de trousseau partagé avec l'extension de widgets | Groupe d'apps, cible d'extension de partage                                                            |
-
-**Effort** : import dans l'app et en-tête v2, 3 à 4 jours avec les tests
-(Swift, TypeScript, fixtures, traductions, note `changes/`) ; extension de
-partage, 1 à 2 jours de plus ; `pnpm test:ios` et un passage TestFlight.
-
-### Risques
-
-- Juridique : faible, l'annonce d'iOS prévient tous les participants. Le
-  contenu reste celui d'un tiers : mêmes règles de conservation (ADR 015).
-- L'export de Notes peut échouer sur un long appel : rien à y faire côté
-  Sondine.
-- Une conversion d'une heure sur l'iPhone : quelques dizaines de secondes,
-  à mesurer ; elle doit survivre à la mise en arrière-plan.
-
-### À vérifier avec un vrai enregistrement d'appel
-
-1. Le format exact exporté (`afinfo`), mono ou stéréo, et si chaque côté a
-   son canal (ce qui donnerait « Moi » sans deviner).
-2. La date de début dans les métadonnées.
-3. L'export d'un appel de plus de 45 min.
-4. La qualité de la transcription locale face à celle de Notes.
+- **Sans code** : exporter vers Fichiers, envoyer au Mac, glisser le fichier
+  dans Sondine : un enregistrement importé (ADR 021), transcrit localement.
+- **Le parcours propre** : « Importer un appel » dans Sondine iPhone
+  (sélecteur de fichiers, date modifiable), le fichier décodé puis réécrit
+  par l'écrivain existant (`AssetPartWriter`) avec l'en-tête Sondine, envoyé
+  par la synchro (`phone-inbox`, puis `import-audio.ts`). Il manque la
+  lecture d'un fichier choisi, un en-tête v2 qui dise l'origine
+  (`"origin": "call-recording"`) avec ses fixtures, un contexte `call` sur le
+  Mac, et plus tard une extension de partage (groupe d'apps, nouvelle
+  cible). Environ 3 à 4 jours, plus 1 à 2 pour l'extension.
+- **À vérifier avec un vrai fichier** : le format exact (`afinfo`), mono ou
+  stéréo (un canal par côté donnerait « Moi » sans deviner), une date de
+  début dans les métadonnées, l'export d'un appel de plus de 45 min.
 
 ## Pour mémoire : un clavier d'appel à la Granola
 
@@ -179,11 +143,11 @@ Rien n'est construit. Ce que demanderait une option payante du Cloud :
 
 - **Prestataire** de téléphonie avec SDK iOS (CallKit, PushKit pour les
   appels) et numéros en France : Twilio, Vonage, Telnyx… L'audio passe par
-  lui. Il pourrait rester transcrit sur l'iPhone, puisque l'app tient
-  alors la session audio : le prestataire transporte, n'enregistre rien.
+  lui. Il pourrait rester transcrit sur l'iPhone, puisque l'app tient alors
+  la session audio : le prestataire transporte, n'enregistre rien.
 - **Serveur** : jetons d'accès du prestataire, vérification du numéro de
-  l'utilisateur, facturation à la minute (ADR 047). Coût : quelques
-  centimes la minute vers un mobile français, à chiffrer, plus le serveur.
+  l'utilisateur, facturation à la minute (ADR 047). Coût : quelques centimes
+  la minute vers un mobile français, à chiffrer, plus le serveur.
 - **Présentation du numéro** : depuis 2024 les opérateurs français
   authentifient les numéros présentés (mécanisme de l'ARCEP). Présenter le
   numéro mobile de l'utilisateur depuis un tiers risque d'être bloqué ou
@@ -202,6 +166,10 @@ Rien n'est construit. Ce que demanderait une option payante du Cloud :
 ## Sources
 
 - [Granola, Phone calls](https://docs.granola.ai/help-center/ios/phone-calls)
+- [iGeneration, « iOS 18 n'a toujours pas l'enregistrement et la transcription des appels en Europe », mai 2025](https://www.igen.fr/ios/2025/05/ios-18-na-toujours-pas-lenregistrement-et-la-transcription-des-appels-en-europe-149981)
+- [MacObserver, « iOS 27 call recording is still unavailable in the EU, Russia and Turkey »](https://www.macobserver.com/?p=494118)
+- [Apple Community, « Call recording is not available on my iPhone 14 Pro Max after iOS 18.1 update »](https://discussions.apple.com/thread/255822455)
+- [Apple Community, « European Union Call Recording Solution? »](https://discussions.apple.com/thread/255982097)
 - [Apple, enregistrer un appel sur iPhone](https://support.apple.com/guide/iphone/iph831c37815/ios)
 - [Apple Community, export des enregistrements d'appel depuis Notes](https://discussions.apple.com/thread/255912772)
 - [Engadget, How to record a phone call on an iPhone](https://www.engadget.com/mobile/smartphones/how-to-record-a-phone-call-on-an-iphone-120058707.html)

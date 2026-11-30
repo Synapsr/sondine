@@ -130,6 +130,7 @@ export {
   type StoredCall,
   type StoredListen,
 } from "./calls";
+export { callAppGroup, shownCallApp } from "./call-apps";
 export {
   closeRecoveredTrackRun,
   dropTruncatedChunks,

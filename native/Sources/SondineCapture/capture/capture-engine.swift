@@ -444,8 +444,9 @@ public final class CaptureEngine: @unchecked Sendable {
         }
         let reporting = !(paused.microphone && paused.systemAudio)
         let scope = reporting ? candidates : []
-        let sources = reporting ? seen : []
-        let inCall = Set(sources.map(\.bundleId))
+        let sources = reporting ? CallPolicy.merged(seen, active: calls.active.keys) : []
+        // Every process of a call, Apple's merged ones included, is never also a listener.
+        let inCall = reporting ? Set(seen.map(\.bundleId) + sources.map(\.bundleId)) : []
         let listeners: [ListenTracker.Source] = scope.compactMap { process in
             guard let source = ListenPolicy.source(of: process), !inCall.contains(source.bundleId), WireText.isBundleId(source.bundleId) else { return nil }
             return ListenTracker.Source(bundleId: source.bundleId, via: source.via)
@@ -461,7 +462,7 @@ public final class CaptureEngine: @unchecked Sendable {
         // Asleep or in another user's session, nothing is observed: the calls seen stay as they
         // were until the Mac is back, so a call does not end only because nobody looked.
         if (!asleep && sessionActive) || stopped {
-            for event in seenCalls.update(sources: seen, at: at, newId: { UUID().uuidString.lowercased() }) {
+            for event in seenCalls.update(sources: CallPolicy.merged(seen, active: seenCalls.active.keys), at: at, newId: { UUID().uuidString.lowercased() }) {
                 emit(.callSeen(seenEvent(event)))
             }
         }

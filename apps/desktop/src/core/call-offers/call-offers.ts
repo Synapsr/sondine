@@ -10,6 +10,7 @@ import {
   callOffersEnabled,
   callRecording,
   mutedCallApps,
+  shownCallApp,
   muteCallApp,
   ongoingCall,
   setCallOffersEnabled,
@@ -158,7 +159,10 @@ export const callOffersLayer = (options: CallOffersOptions = {}) =>
           forCall: intent.forCall !== null,
           calls: seen,
           holds: yield* Ref.get(holds),
-          mutedBundleIds: new Set(mutedCallApps(db).map((app) => app.bundleId)),
+          // A FaceTime call muted before it was named so (`com.apple.avconferenced`) stays muted.
+          mutedBundleIds: new Set(
+            mutedCallApps(db).map((app) => shownCallApp(app.bundleId)?.bundleId ?? app.bundleId),
+          ),
           declinedCallIds: yield* Ref.get(declined),
         };
         // Nothing is said before the snapshot has said the holds as well as the calls.
@@ -226,12 +230,15 @@ export const callOffersLayer = (options: CallOffersOptions = {}) =>
               yield* Ref.update(calls, (map) => {
                 const next = new Map(map);
                 if (event.state === "active") {
+                  // Apple's call processes are said as the app the user knows.
+                  const shown = shownCallApp(event.bundleId);
+                  const bundleId = shown?.bundleId ?? event.bundleId;
                   const call = joinCall(
                     map.values(),
                     {
                       callId: event.callId,
-                      bundleId: event.bundleId,
-                      name: event.name,
+                      bundleId,
+                      name: shown?.name ?? event.name,
                       sinceMs: startedMs(event.at, clock),
                       endedMs: null,
                     },
@@ -239,8 +246,7 @@ export const callOffersLayer = (options: CallOffersOptions = {}) =>
                     endGraceMs,
                   );
                   // One entry per app, under the helper's latest id.
-                  for (const [id, other] of map)
-                    if (other.bundleId === event.bundleId) next.delete(id);
+                  for (const [id, other] of map) if (other.bundleId === bundleId) next.delete(id);
                   next.set(event.callId, call);
                 } else {
                   const call = map.get(event.callId);

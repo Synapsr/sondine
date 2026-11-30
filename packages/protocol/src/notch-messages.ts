@@ -110,6 +110,8 @@ const NotchCall = named(
     episode: z.strictObject({ episodeId: RowId, open: Label, end: Label }).nullable(),
     /** « Ne plus prévenir pour Discord ». */
     mute: Label,
+    /** « Prévenez votre interlocuteur », while Sondine may record the call; null otherwise. */
+    consent: Label.nullable(),
   }),
 );
 
