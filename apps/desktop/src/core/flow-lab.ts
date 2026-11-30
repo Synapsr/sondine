@@ -55,7 +55,7 @@ export function labCoreOptions(lab: LabCoreSettings, appVersion: string): CoreLa
       fetch: loopbackFetch,
       ask: async () => {
         if (lab.offline) return { ok: false, problem: "network" };
-        const version = lab.update ?? appVersion;
+        const version = lab.update ? nextPatch(appVersion) : appVersion;
         return {
           ok: true,
           feed: {
@@ -69,9 +69,15 @@ export function labCoreOptions(lab: LabCoreSettings, appVersion: string): CoreLa
       },
       // A step that names a version: Settings shows « Mettre à jour et redémarrer »,
       // and its click plays the download and stops where Sondine would restart.
-      ...(lab.update === null ? {} : { rehearsal: labUpdate }),
+      ...(lab.update ? { rehearsal: labUpdate } : {}),
     },
   };
+}
+
+/** The version after `version`: 0.13.0 → 0.13.1. */
+export function nextPatch(version: string): string {
+  const [major = "0", minor = "0", patch = "0"] = version.split(".");
+  return `${major}.${minor}.${Number(patch) + 1}`;
 }
 
 const LAB_DOWNLOAD_STEPS = 24;

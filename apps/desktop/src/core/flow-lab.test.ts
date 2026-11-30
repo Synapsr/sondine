@@ -5,7 +5,7 @@ import { claudeLocator, labCoreOptions, labSettings, loopbackFetch } from "./flo
 const lab = {
   cloud: { endpoint: "http://127.0.0.1:8790", key: "server-key" },
   offline: false,
-  update: "0.12.1",
+  update: true,
   agent: { executable: "/lab/bin/claude", mode: "signed-out" },
 } as const;
 
@@ -30,9 +30,14 @@ describe("the flow lab in core", () => {
     await expect(loopbackFetch("https://huggingface.co/x")).rejects.toThrow();
   });
 
-  it("finds the lab's update, and none offline", async () => {
-    const answer = await labCoreOptions(lab, "0.11.0").updates?.ask?.(new AbortController().signal);
-    expect(answer).toMatchObject({ ok: true, feed: { version: "0.12.1" } });
+  it("finds the version after the app's, whatever it is, and none offline", async () => {
+    const answer = await labCoreOptions(lab, "0.13.0").updates?.ask?.(new AbortController().signal);
+    expect(answer).toMatchObject({ ok: true, feed: { version: "0.13.1" } });
+    const none = await labCoreOptions({ ...lab, update: false }, "0.13.0").updates?.ask?.(
+      new AbortController().signal,
+    );
+    expect(none).toMatchObject({ ok: true, feed: { version: "0.13.0" } });
+    expect(labCoreOptions({ ...lab, update: false }, "0.13.0").updates?.rehearsal).toBeUndefined();
     const offline = await labCoreOptions({ ...lab, offline: true }, "0.11.0").updates?.ask?.(
       new AbortController().signal,
     );

@@ -314,7 +314,7 @@ function coreSettings(deps: FlowLabDeps, situation: LabSituation): LabCoreSettin
   return {
     cloud: deps.cloud,
     offline: situation.network === "offline",
-    update: "0.12.1",
+    update: true,
     agent: {
       executable: situation.agent === "missing" ? null : deps.paths.claude,
       mode: situation.agent === "signed-out" ? "signed-out" : "normal",

@@ -130,7 +130,7 @@ const env = {
   SONDINE_FLOW_LAB: JSON.stringify({
     cloud: { endpoint, key },
     offline: false,
-    update: null,
+    update: false,
     agent: { executable: claude, mode: "normal" },
   }),
   SONDINE_DEV_CLOUD: `${endpoint} ${key}`,

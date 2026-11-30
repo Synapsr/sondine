@@ -9,11 +9,11 @@ export const LabCoreSettings = z.strictObject({
   cloud: z.strictObject({ endpoint: z.url(), key: z.string().min(1) }).nullable(),
   /** Nothing answers: the Cloud, the updates and the downloads fail as without a network. */
   offline: z.boolean(),
-  /** The version the update check finds; null finds none. */
-  update: z
-    .string()
-    .regex(/^\d{1,4}\.\d{1,4}\.\d{1,4}$/u)
-    .nullable(),
+  /**
+   * The update check finds the version after this app's (its next patch),
+   * so the step shows one whatever the app's version; false finds none.
+   */
+  update: z.boolean(),
   /** The fake `claude` (packages/engines/test/fake-claude.ts), or none installed. */
   agent: z.strictObject({
     executable: z.string().min(1).nullable(),
