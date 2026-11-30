@@ -259,6 +259,27 @@ struct CaptureEngineTests {
         #expect(active == Set(calls().filter { $0.state == .ended }.map(\.callId)))
     }
 
+    /// The Mac's Phone app, on an iPhone call through Continuity: a call, never a dictation.
+    @Test func theMacsPhoneAppUsingTheMicrophoneIsACall() throws {
+        let phoneApp = AppBundle(bundleId: "com.apple.mobilephone", name: "Phone")
+        let harness = try EngineHarness(introspection: FixtureIntrospection(rows: [7_100: .init(app: phoneApp)]))
+        let calls = { harness.recorder.all.compactMap { event -> CallEvent? in if case .call(let call) = event { call } else { nil } } }
+        let listens = { harness.recorder.all.compactMap { event -> ListenEvent? in if case .listen(let listen) = event { listen } else { nil } } }
+        harness.start()
+        let phone = harness.hal.addProcess(pid: 7_100, bundleID: "com.apple.mobilephone")
+        harness.settle()
+
+        harness.hal.setProcessIO(phone, input: true, output: true, inputDevices: [Self.mic], outputDevices: ["BuiltInSpeakerDevice"])
+        harness.settle()
+        let started = try #require(calls().last)
+        #expect(started.state == .active && started.bundleId == "com.apple.mobilephone" && started.via == .callApp)
+        #expect(listens().isEmpty)
+
+        harness.hal.setProcessIO(phone, input: false, output: false)
+        harness.settle()
+        #expect(calls().last?.state == .ended && calls().last?.callId == started.callId)
+    }
+
     @Test func aBrowserIsACallOnlyWhileItAlsoPlaysSound() throws {
         let helium = AppBundle(bundleId: "net.imput.helium", name: "Helium")
         let harness = try EngineHarness(introspection: FixtureIntrospection(rows: [7_101: .init(app: helium), 7_102: .init(app: helium)]))
