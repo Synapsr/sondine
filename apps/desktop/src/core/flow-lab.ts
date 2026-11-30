@@ -3,6 +3,7 @@ import { LabCoreSettings } from "../shared/flow-lab";
 import type { CoreConfigShape } from "./config";
 import { log } from "./log";
 import type { CoreLayerOptions } from "./runtime";
+import type { UpdateRehearsal } from "./updates/updates-layer";
 
 // Development only: the flow lab (ADR 049, scripts/dev-lab.mjs). When main
 // runs as the lab, it hands core `SONDINE_FLOW_LAB`, what the step on screen
@@ -66,9 +67,29 @@ export function labCoreOptions(lab: LabCoreSettings, appVersion: string): CoreLa
           },
         };
       },
+      // A step that names a version: Settings shows « Mettre à jour et redémarrer »,
+      // and its click plays the download and stops where Sondine would restart.
+      ...(lab.update === null ? {} : { rehearsal: labUpdate }),
     },
   };
 }
+
+const LAB_DOWNLOAD_STEPS = 24;
+const LAB_STEP_MS = 250;
+
+/** The lab's update: a download played on a timer, then an install that only says so. */
+const labUpdate: UpdateRehearsal = {
+  prepare: async (_feed, onProgress, signal) => {
+    for (let step = 0; step <= LAB_DOWNLOAD_STEPS; step += 1) {
+      if (signal.aborted) throw signal.reason;
+      onProgress("downloading", step / LAB_DOWNLOAD_STEPS);
+      await new Promise((resolve) => setTimeout(resolve, LAB_STEP_MS));
+    }
+    onProgress("verifying", null);
+    await new Promise((resolve) => setTimeout(resolve, 4 * LAB_STEP_MS));
+  },
+  install: (feed) => log.info("flow-lab.update-installed", { version: feed.version }),
+};
 
 /**
  * The `claude` chat and the journal start: the real one outside the lab; in

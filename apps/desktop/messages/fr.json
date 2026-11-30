@@ -755,7 +755,6 @@
   "settings_updates_version": "Version {version}.",
   "settings_updates_current": "Version {version}, à jour (vérifié à {time}).",
   "settings_updates_available": "Sondine {version} est disponible.",
-  "settings_updates_download": "Voir la version",
   "settings_updates_check": "Vérifier maintenant",
   "people_unnamed_hint": "Des voix des 30 derniers jours, sans nom. Cliquez sur une voix pour dire qui c’est.",
   "people_doubts": "À vérifier",
@@ -1720,7 +1719,6 @@
   "update_wait_sync": "Sondine {version} est prête. Elle s’installera quand l’iPhone aura fini.",
   "update_wait_task": "Sondine {version} est prête. Elle s’installera quand Sondine aura fini ce qu’elle fait.",
   "update_wait_in_use": "Sondine {version} est prête. Elle s’installera quand le Mac sera inactif depuis quelques minutes.",
-  "update_install": "Redémarrer et mettre à jour",
   "update_problem_network": "GitHub n’a pas répondu. Vérifiez la connexion.",
   "update_problem_refused": "GitHub refuse de répondre pour l’instant. Réessayez plus tard.",
   "update_problem_bad_response": "GitHub a donné une réponse que Sondine ne sait pas lire.",
@@ -1828,5 +1826,8 @@
   "welcome_again_done_title": "C’est tout",
   "welcome_again_done": "Terminer",
   "welcome_again_listening": "Sondine écoute toujours, rien n’a changé de ce côté.",
-  "welcome_again_paused": "L’écoute reste en pause : reprenez-la depuis la barre des menus quand vous voulez."
+  "welcome_again_paused": "L’écoute reste en pause : reprenez-la depuis la barre des menus quand vous voulez.",
+  "update_now": "Mettre à jour et redémarrer",
+  "update_whats_new": "Nouveautés",
+  "update_preparing": "Préparation de Sondine {version}…"
 }

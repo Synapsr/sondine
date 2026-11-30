@@ -327,7 +327,7 @@ describe("download and install", () => {
     expect(installs).toEqual(["0.8.0"]);
   });
 
-  it("the button does nothing before an update is ready", () => {
+  it("the button does nothing before a version is found", () => {
     const updates = manager();
     expect(updates.install()).toMatchObject({ requested: false, phase: "idle" });
   });
@@ -572,5 +572,74 @@ describe("closing", () => {
     expect(last().available).toBeNull();
     manager();
     expect(last().checkedAtMs).toBeNull();
+  });
+});
+
+describe("« Mettre à jour et redémarrer » (ADR 045 amended)", () => {
+  it("is a yes for the version found, without the switch's", async () => {
+    const updates = manager();
+    updates.setAutomatic(false);
+    await updates.check();
+    await updates.look();
+    expect(downloads).toEqual([]);
+    expect(updates.install().requested).toBe(true);
+    await updates.look();
+    expect(downloads).toEqual(["0.8.0"]);
+    expect(installs).toEqual(["0.8.0"]);
+    // The switch's answer stays the user's.
+    expect(last().automatic).toBe(false);
+  });
+
+  it("waits for what would be cut, never for an idle Mac", async () => {
+    waits = ["conversation", "in-use"];
+    const updates = manager();
+    await updates.check();
+    updates.install();
+    await updates.look();
+    expect(last()).toMatchObject({ phase: "ready", waitingFor: ["conversation"] });
+    expect(installs).toEqual([]);
+    waits = ["in-use"];
+    await updates.look();
+    expect(installs).toEqual(["0.8.0"]);
+  });
+
+  it("downloads over a metered network once asked, never offline", async () => {
+    network = "metered";
+    const updates = manager();
+    updates.setAutomatic(true);
+    await updates.check();
+    await updates.look();
+    expect(downloads).toEqual([]);
+    network = "offline";
+    updates.install();
+    await updates.look();
+    expect(downloads).toEqual([]);
+    network = "metered";
+    await updates.look();
+    expect(installs).toEqual(["0.8.0"]);
+  });
+
+  it("does nothing where this app cannot replace itself", async () => {
+    const updates = manager({ blocked: "move" });
+    await updates.check();
+    expect(updates.install()).toMatchObject({ requested: false, phase: "idle" });
+    await updates.look();
+    expect(downloads).toEqual([]);
+  });
+
+  it("shows the button again when the download fails", async () => {
+    prepare = async () => {
+      throw new UpdateFailure("network", false, "cut");
+    };
+    const updates = manager();
+    await updates.check();
+    updates.install();
+    await updates.look();
+    expect(last()).toMatchObject({ phase: "idle", requested: false, problem: "network" });
+    expect(installs).toEqual([]);
+    // Without a new click, nothing is tried again.
+    prepare = async () => undefined;
+    await updates.look();
+    expect(downloads).toEqual(["0.8.0"]);
   });
 });

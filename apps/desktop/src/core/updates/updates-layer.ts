@@ -21,7 +21,12 @@ import { CoreState } from "../status/core-state";
 import { UsageStatistics } from "../usage/usage-layer";
 import { VoiceRead } from "../voices/voice-read";
 import { latestRelease, UPDATE_USER_AGENT, updatePolicy, type ReleaseAnswer } from "./update-check";
-import { UpdateFailure, UpdateManager, type NetworkKind } from "./update-manager";
+import {
+  UpdateFailure,
+  UpdateManager,
+  type NetworkKind,
+  type UpdateManagerDeps,
+} from "./update-manager";
 import {
   macosAtLeast,
   removeTree,
@@ -72,6 +77,17 @@ export interface UpdatesOptions {
   readonly run?: RunTool;
   readonly now?: () => number;
   readonly firstLookMs?: number;
+  /**
+   * The flow lab's update (core/flow-lab.ts): this app counts as one that can
+   * replace itself, the download is played on a timer and the install only
+   * says it would start. Nothing reaches the network, the disk or main.
+   */
+  readonly rehearsal?: UpdateRehearsal;
+}
+
+export interface UpdateRehearsal {
+  readonly prepare: UpdateManagerDeps["prepare"];
+  readonly install: (feed: UpdateFeed) => void;
 }
 
 const downloadProblem = (error: unknown): unknown => {
@@ -192,58 +208,66 @@ export const updatesLayer = (options: UpdatesOptions = {}) =>
         }
       };
 
+      const { rehearsal } = options;
       const manager = new UpdateManager({
         db,
         current: config.appVersion,
-        blocked: config.updates.blocked,
+        blocked: rehearsal === undefined ? config.updates.blocked : null,
         ask: options.ask ?? ((signal) => latestRelease(fetch, { signal, testFeed })),
-        network,
-        prepare: async (feed, onProgress, signal) => {
-          if (!macosAtLeast(config.macosVersion, feed.minimumMacos)) {
-            throw new UpdateFailure("macos", true, feed.minimumMacos);
-          }
-          try {
-            const dir = dirOf(feed);
-            await mkdir(root, { recursive: true, mode: 0o700 });
-            const { sizeBytes, sha256 } = feed.archive;
-            const archive = await downloadFile({
-              dir,
-              file: {
-                artifactId: updateArchiveName(feed.version),
-                version: feed.version,
-                url: updateArchiveUrl(feed.version, testFeed),
-                sizeBytes,
-                sha256,
-              },
-              policy: updatePolicy(testFeed),
-              ...(options.fetch === undefined ? {} : { fetch: options.fetch }),
-              userAgent: UPDATE_USER_AGENT,
-              headroomBytes: HEADROOM_BYTES + sizeBytes * UNPACKED_RATIO,
-              syncEveryBytes: SYNC_EVERY_BYTES,
-              signal,
-              onProgress: (progress) => {
-                if (progress.phase === "download") {
-                  onProgress("downloading", progress.bytes / progress.totalBytes);
-                } else onProgress("verifying", null);
-              },
-            });
-            await unpackWithRoom(archive.path, dir, feed, signal);
-            // The app is ready: its archive has no more use.
-            await rm(archive.path, { force: true });
-          } catch (error) {
-            throw downloadProblem(error);
-          }
-        },
-        prepared: (feed) =>
-          stat(appOf(feed)).then(
-            (found) => found.isDirectory(),
-            () => false,
-          ),
-        recheck: (feed) =>
-          verifyUpdateApp(appOf(feed), expected(feed), run).catch((error: unknown) => {
-            throw downloadProblem(error);
+        network: rehearsal === undefined ? network : () => Promise.resolve("free"),
+        prepare:
+          rehearsal?.prepare ??
+          (async (feed, onProgress, signal) => {
+            if (!macosAtLeast(config.macosVersion, feed.minimumMacos)) {
+              throw new UpdateFailure("macos", true, feed.minimumMacos);
+            }
+            try {
+              const dir = dirOf(feed);
+              await mkdir(root, { recursive: true, mode: 0o700 });
+              const { sizeBytes, sha256 } = feed.archive;
+              const archive = await downloadFile({
+                dir,
+                file: {
+                  artifactId: updateArchiveName(feed.version),
+                  version: feed.version,
+                  url: updateArchiveUrl(feed.version, testFeed),
+                  sizeBytes,
+                  sha256,
+                },
+                policy: updatePolicy(testFeed),
+                ...(options.fetch === undefined ? {} : { fetch: options.fetch }),
+                userAgent: UPDATE_USER_AGENT,
+                headroomBytes: HEADROOM_BYTES + sizeBytes * UNPACKED_RATIO,
+                syncEveryBytes: SYNC_EVERY_BYTES,
+                signal,
+                onProgress: (progress) => {
+                  if (progress.phase === "download") {
+                    onProgress("downloading", progress.bytes / progress.totalBytes);
+                  } else onProgress("verifying", null);
+                },
+              });
+              await unpackWithRoom(archive.path, dir, feed, signal);
+              // The app is ready: its archive has no more use.
+              await rm(archive.path, { force: true });
+            } catch (error) {
+              throw downloadProblem(error);
+            }
           }),
+        prepared: (feed) =>
+          rehearsal === undefined
+            ? stat(appOf(feed)).then(
+                (found) => found.isDirectory(),
+                () => false,
+              )
+            : Promise.resolve(false),
+        recheck: (feed) =>
+          rehearsal === undefined
+            ? verifyUpdateApp(appOf(feed), expected(feed), run).catch((error: unknown) => {
+                throw downloadProblem(error);
+              })
+            : Promise.resolve(),
         prune: async (keep) => {
+          if (rehearsal !== undefined) return;
           const names = await readdir(root).catch((): string[] => []);
           for (const name of names) {
             if (keep !== null && name === keyOf(keep)) continue;
@@ -254,7 +278,9 @@ export const updatesLayer = (options: UpdatesOptions = {}) =>
         },
         waitingFor,
         install: (feed) =>
-          main.post({ type: "install-update", version: feed.version, app: appOf(feed) }),
+          rehearsal === undefined
+            ? main.post({ type: "install-update", version: feed.version, app: appOf(feed) })
+            : rehearsal.install(feed),
         onStatus: (updates) =>
           state.publish((status, nowMs) => ({ ...status, updates, updatedAtMs: nowMs })),
         onFailed: (problem) => usage.error(usageError("update", problem)),
