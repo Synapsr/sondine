@@ -31,6 +31,10 @@ memory through its bridge.
   gesture (iOS), no floating button in the apps. Gleap gets what the person
   writes, attaches or answers, their e-mail when they type it, and what any
   connection carries (IP address, user agent), with its anonymous session.
+- **No page views on iOS.** The iOS SDK 19.5.1 reports the title of the
+  screen on top (or its class), for a `NATIVE` application only, and has no
+  switch for it: the app declares another type (`setApplicationType`), which
+  with device data and capture off changes nothing else.
 - **Replays.** They are a dashboard switch the SDKs follow. On the web the
   page is blocked for them (`blockSelector: "body"`), so a replay or a
   screenshot is blank. On iOS the replay helper, public in the pinned SDK,
@@ -55,6 +59,11 @@ memory through its bridge.
   Gleap cannot be reached. The site follows Gleap's `latest`, as Téo chose.
 - **No identity.** No `identify`, no JWT: Sondine has no account. The form
   asks for an e-mail when the person wants an answer.
+- **Region.** The project is in Gleap's EU region: its settings come from
+  `api.gleap.io` (as from `api.eu.gleap.ai`) and the US API answers « Project
+  not found » (2026-11-30). Gleap hosts that region in Frankfurt
+  (DigitalOcean); its providers for AI, mail and monitoring may process
+  data elsewhere, under its DPA. Texts say that much, no more.
 - The project's identifier (`1lnajivp0AIKrtEpxzL2b5uyUe5qX3VP`) is a client
   key and is committed.
 
