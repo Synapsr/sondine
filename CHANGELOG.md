@@ -1,5 +1,41 @@
 # Changelog
 
+## 0.14.0 — 2026-11-30
+
+Calls of your iPhone and FaceTime by their name, a reminder to tell the other person, and an iPhone that shows people as the Mac does.
+
+### New
+
+#### A reminder to tell the other person
+
+While Sondine may record a call, the notch says « Prévenez votre interlocuteur » under the call when it opens: in France and elsewhere, the people on the call must know they are recorded.
+
+### Improved
+
+#### « Appel iPhone » and « Appel FaceTime »
+
+A call of your iPhone taken on the Mac now reads « Appel iPhone » in the notch, its notifications and its conversation, with the Phone app's icon; a FaceTime call reads « Appel FaceTime » with FaceTime's. Before, Sondine showed the name of a system process (« FaceTime call », « iPhone call relay ») with no icon, and one iPhone call could show as two.
+
+#### Calls from the Mac's Phone app
+
+A call of your iPhone placed or taken in the Mac's Phone app is now taken as a call, like FaceTime: it becomes one conversation, and the notch offers to listen to it or not, instead of the Phone app passing for an app that only listens.
+
+#### The iPhone shows people as the Mac does
+
+On the iPhone, each voice of a conversation now wears the same color and number as on the Mac. A person's photo appears beside their name, and the people who spoke sit as a small group of avatars under the title. A voice Sondine only recognized reads « Marie* », as on the Mac. Videos heard on YouTube, Vimeo or Twitch show that site's logo. A recording's state sits in grey after its name, and titles are drawn a little tighter, as on the site.
+
+The photos and colors you give people now go to the iPhones paired with your Mac, by the same encrypted sync, and nowhere else. The iPhone keeps photos in memory only, never in a file. Update Sondine on the Mac and on the iPhone to see them.
+
+#### A barer welcome on the iPhone
+
+As on the Mac, the iPhone's first launch has no progress bar above its steps any more, and its first screen opens on Sondine's logo.
+
+### Fixed
+
+#### A full disk no longer reads as a damaged update
+
+When the Mac's disk filled up while Sondine prepared an update, Settings said the update was damaged. It now says the disk is full, and Sondine tries the same update again once there is room, instead of setting it aside.
+
 ## 0.13.1 — 2026-11-30
 
 Update and restart in one click, and ⌘, opens Settings again.
