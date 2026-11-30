@@ -285,11 +285,15 @@ struct RecordingRow: View {
         let glance = model.glances[recording.id]
         let state = RecordingWords.state(recording, sync: model.syncStatus)
         let transcribed = glance != nil && recording.sync.mac == .ready
+        let problem = recording.sync.conflict || recording.sync.refused != nil
         ThreadRow(
             time: Notices.clock(recording.startedAtMs),
             title: recording.name ?? glance?.voices ?? String(localized: "Recording"),
-            detail: transcribed ? (glance?.summary ?? state) : state,
-            detailIsProblem: recording.sync.conflict || recording.sync.refused != nil
+            // Where it stands sits in grey after the title, only while it differs from done (as the
+            // Mac's day list); what went wrong stays under it, in red.
+            state: recording.sync.mac == .ready || problem ? nil : state,
+            detail: problem ? state : transcribed ? glance?.summary : nil,
+            detailIsProblem: problem
         ) {
             KindTile(symbol: "waveform")
                 .symbolEffect(.variableColor.iterative, isActive: busy)

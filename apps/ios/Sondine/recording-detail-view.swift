@@ -106,7 +106,7 @@ struct RecordingDetailView: View {
             VStack(alignment: .leading, spacing: 0) {
                 TextField(recording.title, text: $name, axis: .vertical)
                     .font(Theme.Text.xl)
-                    .tracking(-0.64)
+                    .tracking(Theme.Tracking.xl)
                     .foregroundStyle(Theme.text)
                     .focused($naming)
                     .submitLabel(.done)
@@ -123,6 +123,10 @@ struct RecordingDetailView: View {
                     .font(Theme.Text.s)
                     .foregroundStyle(Theme.muted)
                     .padding(.top, Theme.Space.xxs)
+                if let result {
+                    VoiceGroup(looks: VoiceLook.group(result.result.speakers))
+                        .padding(.top, Theme.Space.s)
+                }
                 // Tags and « C'est moi » go to the Mac: shown once one is paired (ADR 039).
                 if model.isPaired {
                     RecordingTags(recording: recording)
@@ -147,10 +151,11 @@ struct RecordingDetailView: View {
                     SectionHeading("Transcript")
                         .padding(.top, Theme.Space.xl)
                         .padding(.bottom, Theme.Space.xxs)
-                    ForEach(result.result.sentences) { sentence in
+                    ForEach(Array(result.result.sentences.enumerated()), id: \.element.id) { index, sentence in
                         SentenceView(
-                            speaker: VoiceWords.speaker(sentence.speaker.flatMap { ordinal in result.result.speakers.first { $0.ordinal == ordinal } }),
-                            startMs: sentence.startMs, text: sentence.text)
+                            voice: SentenceView.voice(of: sentence, in: result.result.speakers),
+                            startMs: sentence.startMs, text: sentence.text,
+                            startsTurn: SentenceView.startsTurn(index, result.result.sentences))
                         .padding(.horizontal, -Theme.Space.xs)
                         .id(Self.anchor(sentence.id))
                         .contentShape(.rect)
@@ -349,23 +354,29 @@ private struct PlayerBar: View {
     }
 }
 
-/// How the transcript and the journal call a voice: the user's name, a guess
-/// as a question (it is answered on the Mac), the user, or its number.
+/// How the transcript and the journal call a voice, as the Mac does: the
+/// user's name, a guess marked until it is confirmed (« Marie* », ADR 030),
+/// the user, or its number (the Mac's, the user's voice left out of the count).
 enum VoiceWords {
     static func speaker(_ speaker: PhoneSpeaker?) -> String {
         guard let speaker else { return String(localized: "Someone") }
-        return words(name: speaker.name, guess: speaker.guess, isSelf: speaker.isSelf, ordinal: speaker.ordinal)
+        return words(
+            name: speaker.name, guess: speaker.guess, isSelf: speaker.isSelf,
+            number: (speaker.number ?? nil) ?? speaker.ordinal)
     }
 
     static func line(_ voice: PhoneLineVoice) -> String {
-        words(name: voice.name, guess: voice.guess, isSelf: voice.isSelf, ordinal: voice.ordinal)
+        words(name: voice.name, guess: voice.guess, isSelf: voice.isSelf, number: voice.ordinal)
     }
 
-    private static func words(name: String?, guess: String?, isSelf: Bool, ordinal: Int?) -> String {
+    /// « Marie* »: whom Sondine takes a voice for, until the user confirms it.
+    static func unconfirmed(_ name: String) -> String { String(localized: "\(name)*") }
+
+    private static func words(name: String?, guess: String?, isSelf: Bool, number: Int?) -> String {
         if isSelf { return String(localized: "Me") }
         if let name { return name }
-        if let guess { return String(localized: "\(guess)?") }
-        if let ordinal, ordinal > 0 { return String(localized: "Voice \(ordinal)") }
+        if let guess { return unconfirmed(guess) }
+        if let number, number > 0 { return String(localized: "Voice \(number)") }
         return String(localized: "Someone")
     }
 

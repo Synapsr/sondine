@@ -40,7 +40,7 @@ private struct PairedMacView: View {
                                 .overlay(Circle().strokeBorder(Theme.canvas, lineWidth: 3))
                                 .offset(x: 4, y: 4)
                         }
-                    Text(mac.name).font(Theme.Text.l).foregroundStyle(Theme.text)
+                    Text(mac.name).font(Theme.Text.l).tracking(Theme.Tracking.l).foregroundStyle(Theme.text)
                     Text(reachability)
                         .font(Theme.Text.s)
                         .foregroundStyle(Theme.muted)
@@ -195,7 +195,7 @@ private struct PairingView: View {
                 Button("Cancel") { step = .start }
                     .buttonStyle(SecondaryButtonStyle())
             case let .waiting(invite):
-                Text("Check that the Mac shows the same digits").font(Theme.Text.l)
+                Text("Check that the Mac shows the same digits").font(Theme.Text.l).tracking(Theme.Tracking.l)
                 Text(spaced(model.pairingDigits(invite)))
                     .font(Theme.Text.clock)
                     .frame(maxWidth: .infinity)
@@ -250,7 +250,7 @@ private struct PairingView: View {
     private func page(symbol: String, title: LocalizedStringKey, text: LocalizedStringKey) -> some View {
         VStack(spacing: Theme.Space.m) {
             KindTile(symbol: symbol, size: 64)
-            Text(title).font(Theme.Text.l).foregroundStyle(Theme.text)
+            Text(title).font(Theme.Text.l).tracking(Theme.Tracking.l).foregroundStyle(Theme.text)
             Text(text).font(Theme.Text.m).foregroundStyle(Theme.muted)
         }
         .multilineTextAlignment(.center)

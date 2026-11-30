@@ -28,7 +28,7 @@ struct RecordingInProgressView: View {
                     .padding(.top, Theme.Space.xl)
                 interrupted(state)
             case .idle:
-                Text("Stopped").font(Theme.Text.l).foregroundStyle(Theme.muted)
+                Text("Stopped").font(Theme.Text.l).tracking(Theme.Tracking.l).foregroundStyle(Theme.muted)
             }
             Spacer()
             controls
@@ -71,7 +71,7 @@ struct RecordingInProgressView: View {
     private func clock(_ ms: Int64, live: Bool) -> some View {
         Text(Duration.milliseconds(ms).formatted(.time(pattern: .hourMinuteSecond)))
             .font(Theme.Text.clock)
-            .tracking(-1.3)
+            .tracking(Theme.Tracking.clock)
             .foregroundStyle(live ? Theme.text : Theme.muted)
             .contentTransition(.numericText(countsDown: false))
             .animation(Theme.Motion.small, value: ms / 1000)

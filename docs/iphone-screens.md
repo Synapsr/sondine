@@ -64,9 +64,11 @@ left:
   holds « Partager… » (the share sheet: AirDrop, Fichiers),
   « Ajouter une note… », « Renommer » and « Supprimer… ». Playback, with
   its progress, from the phone's own file while it still has it.
-- M5.3, once « Transcrit »: the transcript by sentences with the voices as
-  the Mac names them (« Marie ? » stays a question: it is answered on the
-  Mac); the journal lines and commitments that cite it, each opening its
+- M5.3, once « Transcrit »: the transcript by turns, each with its voice
+  as the Mac shows it (sync version 3, ADR 050): its avatar (the person's
+  photo, else their initial on their colour), its name or « Voix 2 », and
+  « Marie* » for a voice Sondine only recognized, answered on the Mac; the
+  people who spoke as avatars under the title; the journal lines and commitments that cite it, each opening its
   sentence; « Ajouter une note »; playback streamed from the Mac, and
   « Le Mac n'est pas joignable » instead when it is not.
 - « Supprimer… » asks once and says where it deletes. Before pairing
@@ -97,8 +99,10 @@ left:
 
 ### 6. Chercher (M5.4)
 
-- A field; results as on the Mac: the sentence, who said it, the day, the
-  kind of conversation, a phone mark on phone recordings.
+- A field; results as on the Mac: the sentence, who said it (their
+  avatar), the day, the kind of conversation, a phone mark on phone
+  recordings, a site's mark (YouTube, Vimeo, Twitch) on what was heard
+  there.
 - A result opens the conversation's text at that sentence. Read only.
 - Without the Mac: « Le Mac n'est pas joignable. La recherche lit sa
   mémoire en direct. »

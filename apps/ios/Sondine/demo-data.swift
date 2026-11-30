@@ -1,5 +1,6 @@
 #if DEBUG
 import Foundation
+import UIKit
 import SondinePhone
 
 // The demonstration (`-SondineDemo`, debug builds only): invented recordings
@@ -106,14 +107,44 @@ enum DemoData {
 
     // The invented conversations
 
-    private static var me: [String: Any] { ["ordinal": 1, "name": "Téo", "guess": NSNull(), "self": true] }
+    private static var me: [String: Any] {
+        ["ordinal": 1, "name": "Téo", "guess": NSNull(), "self": true, "number": NSNull(), "tint": NSNull(), "photo": NSNull()]
+    }
 
+    /// The colours the invented people wear (ADR 050), and Marie's invented photo.
+    private static let tints = ["Marie": 4, "Lucas": 2, "Camille": 3, "Paul": 5, "Julie": 1, "Hugo": 6, "Sarah": 3]
+    static let photoKey = "d3e0a1b2c3d4e5f60718293a4b5c6d7e"
+
+    /// A voice as a version 3 Mac says it: the user's is ordinal 1, so the others count from 1 after it.
     private static func speaker(_ ordinal: Int, name: String? = nil, guess: String? = nil) -> [String: Any] {
-        ["ordinal": ordinal, "name": name ?? NSNull(), "guess": guess ?? NSNull(), "self": false]
+        let number = ordinal - 1
+        let person = name ?? guess
+        return [
+            "ordinal": ordinal, "name": name ?? NSNull(), "guess": guess ?? NSNull(), "self": false, "number": number,
+            "tint": person.flatMap { tints[$0] } ?? (number % 6 + 1),
+            "photo": person == "Marie" ? photoKey : NSNull(),
+        ]
+    }
+
+    /// Marie's photo: an invented picture, soft shapes and no face.
+    private static func photoAnswer(_ key: String) -> [String: Any] {
+        guard key == photoKey else { return ["status": "gone"] }
+        let size = CGSize(width: 192, height: 192)
+        let image = UIGraphicsImageRenderer(size: size).image { context in
+            UIColor(red: 0.98, green: 0.83, blue: 0.90, alpha: 1).setFill()
+            context.fill(CGRect(origin: .zero, size: size))
+            UIColor(red: 0.91, green: 0.54, blue: 0.23, alpha: 1).setFill()
+            context.cgContext.fillEllipse(in: CGRect(x: 56, y: 30, width: 80, height: 80))
+            UIColor(red: 0.15, green: 0.59, blue: 0.75, alpha: 1).setFill()
+            context.cgContext.fillEllipse(in: CGRect(x: 20, y: 118, width: 152, height: 130))
+        }
+        guard let png = image.pngData() else { return ["status": "gone"] }
+        return ["status": "photo", "type": "image/png", "data": png.base64EncodedString()]
     }
 
     private static func voice(_ ref: String, _ speaker: [String: Any]) -> [String: Any] {
-        var voice = speaker
+        // A journal line's voice says no colour, number or photo: only who it is.
+        var voice = speaker.filter { ["ordinal", "name", "guess", "self"].contains($0.key) }
         voice["ref"] = ref
         return voice
     }
@@ -262,6 +293,8 @@ enum DemoData {
             answer = ["status": "commitments", "today": memoryDay(.now), "commitments": openCommitments, "nextBeforeMs": nowMs - 90 * day]
         case PhoneSync.MemoryRoute.conversation:
             answer = conversationAnswer(request["episodeId"] as? Int ?? 0)
+        case PhoneSync.Route.photo:
+            answer = photoAnswer(request["key"] as? String ?? "")
         default:
             answer = searchAnswer(request["text"] as? String ?? "")
         }
@@ -283,6 +316,8 @@ enum DemoData {
         let journal: [String]
         var phone: UUID?
         var phoneName: String?
+        /// The site's mark the Mac shows (ADR 009).
+        var site: String?
     }
 
     private static var macEpisodes: [MacEpisode] {
@@ -302,6 +337,11 @@ enum DemoData {
                 firstWords: "On partage l'écran ?",
                 lines: [(2, "On partage l'écran ?"), (3, "Je vois la maquette, c'est beaucoup plus calme."), (1, "Oui, on a retiré presque tout le texte.")],
                 journal: ["Hugo et Sarah valident la maquette, beaucoup plus calme."]),
+            MacEpisode(
+                id: 24, startMs: at(0, 13, 30), minutes: 14, context: "media", people: [], guesses: [], apps: ["Safari"],
+                firstWords: "Aujourd'hui, on plante des tomates en pot.",
+                lines: [(2, "Aujourd'hui, on plante des tomates en pot."), (2, "Il faut un pot d'au moins vingt litres.")],
+                journal: ["Une vidéo sur les tomates en pot : un pot de vingt litres au moins."], site: "youtube"),
         ]
     }
 
@@ -309,7 +349,7 @@ enum DemoData {
         [
             "episodeId": episode.id, "startedAtMs": episode.startMs, "endedAtMs": episode.startMs + Int64(episode.minutes) * 60_000,
             "context": episode.context, "size": "conversation", "firstWords": episode.firstWords, "people": episode.people,
-            "guesses": episode.guesses, "apps": episode.apps,
+            "guesses": episode.guesses, "apps": episode.apps, "site": episode.site ?? NSNull(),
             "phone": episode.phone.map { ["name": episode.phoneName ?? NSNull(), "recordingId": $0.uuidString.lowercased()] as [String: Any] } ?? NSNull(),
         ]
     }

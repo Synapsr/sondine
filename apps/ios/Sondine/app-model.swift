@@ -56,6 +56,8 @@ final class AppModel: RecordingGestureHandling {
     private var syncLoop: Task<Void, Never>?
     /// Live reads of the Mac's memory: search, a day, its journal, commitments, a conversation.
     let memory: MacMemory
+    /// People's photos the Mac gave, in memory only (ADR 050).
+    let photos = PhotoCache()
     /// Moves when the app comes to the front or leaves it: memory screens drop what they read, and read again.
     private(set) var memorySession = 0
     /// In front: memory screens may read.

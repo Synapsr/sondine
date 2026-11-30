@@ -15,10 +15,12 @@ struct RecordingLiveActivity: Widget {
                 DynamicIslandExpandedRegion(.leading) {
                     RecordingMark(interrupted: context.state.interruptedAt != nil)
                         .font(Theme.Text.l)
+                        .tracking(Theme.Tracking.l)
                 }
                 DynamicIslandExpandedRegion(.trailing) {
                     Elapsed(state: context.state)
                         .font(Theme.Text.l)
+                        .tracking(Theme.Tracking.l)
                         .frame(maxWidth: 120, alignment: .trailing)
                 }
                 DynamicIslandExpandedRegion(.bottom) {
@@ -55,6 +57,7 @@ private struct LockScreenRecording: View {
                 .font(Theme.Text.s.weight(.semibold))
                 Elapsed(state: state)
                     .font(Theme.Text.xl)
+                    .tracking(Theme.Tracking.xl)
                 Status(state: state, isStale: isStale)
             }
             Spacer(minLength: 0)

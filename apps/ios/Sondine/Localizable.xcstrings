@@ -49,18 +49,19 @@
         }
       }
     },
-    "%@?": {
+    "%@*": {
+      "comment": "A voice Sondine takes for someone, until the user confirms it on the Mac (ADR 030).",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "%@?"
+            "value": "%@*"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "%@ ?"
+            "value": "%@*"
           }
         }
       }

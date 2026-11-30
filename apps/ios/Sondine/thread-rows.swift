@@ -49,11 +49,13 @@ struct KindTile: View {
     }
 }
 
-/// A conversation's row: the hour, a tile, a title, and one line under it
-/// (its journal line, or where it stands); something short at the end.
+/// A conversation's row: the hour, a tile, a title with where it stands in
+/// grey after it (as the Mac's day list, 1dba6c9), and one line under it
+/// (its journal line, or what went wrong); something short at the end.
 struct ThreadRow<Tile: View, Trailing: View>: View {
     let time: String
     let title: String
+    var state: String? = nil
     let detail: String?
     var detailIsProblem = false
     @ViewBuilder let tile: Tile
@@ -68,10 +70,20 @@ struct ThreadRow<Tile: View, Trailing: View>: View {
                 .padding(.top, 7)
             tile
             VStack(alignment: .leading, spacing: 2) {
-                Text(title)
-                    .font(Theme.Text.title)
-                    .foregroundStyle(Theme.text)
-                    .lineLimit(1)
+                HStack(alignment: .firstTextBaseline, spacing: Theme.Space.xs) {
+                    Text(title)
+                        .font(Theme.Text.title)
+                        .foregroundStyle(Theme.text)
+                        .lineLimit(1)
+                        // The title keeps its room; the state gives way first.
+                        .layoutPriority(1)
+                    if let state {
+                        Text(state)
+                            .font(Theme.Text.s)
+                            .foregroundStyle(Theme.muted)
+                            .lineLimit(1)
+                    }
+                }
                 if let detail {
                     Text(detail)
                         .font(Theme.Text.s)
@@ -174,18 +186,25 @@ struct ProblemText: View {
     }
 }
 
-/// A transcript's sentence: who and when, small, then what was said.
+/// A transcript's sentence: at the start of a turn, who (their avatar and
+/// name, as the Mac's) and when, small; then what was said. The sentences
+/// that follow in the same voice show only their words, as the Mac's turns.
 struct SentenceView: View {
-    let speaker: String
+    let voice: VoiceLook
     let startMs: Int64
     let text: String
+    var startsTurn = true
     var marked = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Space.xxs) {
-            HStack(spacing: Theme.Space.xs) {
-                Text(speaker).font(Theme.Text.heading).foregroundStyle(Theme.text)
-                Text(Notices.clock(startMs)).font(Theme.Text.xs.monospacedDigit()).foregroundStyle(Theme.muted)
+            if startsTurn {
+                HStack(spacing: Theme.Space.xs) {
+                    VoiceAvatar(look: voice, size: 20)
+                    Text(voice.name).font(Theme.Text.heading).foregroundStyle(Theme.text)
+                    Text(Notices.clock(startMs)).font(Theme.Text.xs.monospacedDigit()).foregroundStyle(Theme.muted)
+                }
+                .padding(.top, Theme.Space.xs)
             }
             Text(text).font(Theme.Text.m).foregroundStyle(Theme.text)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -194,5 +213,15 @@ struct SentenceView: View {
         .padding(.horizontal, Theme.Space.xs)
         .background(marked ? Theme.surface : .clear, in: .rect(cornerRadius: Theme.Radius.s))
         .accessibilityElement(children: .combine)
+    }
+
+    /// The voice that said a sentence, among the transcript's.
+    static func voice(of sentence: PhoneSentence, in speakers: [PhoneSpeaker]) -> VoiceLook {
+        VoiceLook(sentence.speaker.flatMap { ordinal in speakers.first { $0.ordinal == ordinal } })
+    }
+
+    /// Whether the sentence at `index` starts a turn: the first, or another voice than the one before.
+    static func startsTurn(_ index: Int, _ sentences: [PhoneSentence]) -> Bool {
+        index == 0 || sentences[index - 1].speaker != sentences[index].speaker
     }
 }

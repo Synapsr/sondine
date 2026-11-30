@@ -98,8 +98,27 @@ enum MemoryWords {
         case .imported: String(localized: "Imported")
         case .inPerson, nil: String(localized: "In person")
         }
-        guard let app = episode.apps.first else { return base }
+        // A site's mark names the site, in place of the browser (ADR 009).
+        guard let app = episode.mark.map(markName) ?? episode.apps.first else { return base }
         return "\(base) · \(app)"
+    }
+
+    /// The site's name beside its mark.
+    static func markName(_ site: PhoneEpisode.Site) -> String {
+        switch site {
+        case .youtube: "YouTube"
+        case .vimeo: "Vimeo"
+        case .twitch: "Twitch"
+        }
+    }
+
+    /// The mark's image in the asset catalog, written from the Mac's (`packages/ui`).
+    static func markImage(_ site: PhoneEpisode.Site) -> String {
+        switch site {
+        case .youtube: "BrandYoutube"
+        case .vimeo: "BrandVimeo"
+        case .twitch: "BrandTwitch"
+        }
     }
 
     /// `YYYY-MM-DD`, a day in the Mac's (and the phone's) calendar.
@@ -143,7 +162,7 @@ enum MemoryWords {
 
     /// Whom it heard, else the phone's name, else its kind: a row's title.
     static func title(_ episode: PhoneEpisode) -> String {
-        let voices = episode.people + episode.guesses.map { String(localized: "\($0)?") }
+        let voices = episode.people + episode.guesses.map(VoiceWords.unconfirmed)
         if !voices.isEmpty { return ListFormatter.localizedString(byJoining: voices) }
         if let name = episode.phone?.name { return name }
         return kind(episode)
@@ -240,7 +259,7 @@ private struct SearchResultRow: View {
                     time: Notices.clock(found.episode.startedAtMs), title: MemoryWords.title(found.episode),
                     detail: found.hits.isEmpty && found.notes.isEmpty ? found.episode.firstWords : nil
                 ) {
-                    KindTile(symbol: MemoryWords.symbol(found.episode))
+                    EpisodeTile(episode: found.episode)
                 } trailing: {
                     EmptyView()
                 }
@@ -253,9 +272,12 @@ private struct SearchResultRow: View {
                             .font(Theme.Text.m)
                             .foregroundStyle(Theme.text)
                             .multilineTextAlignment(.leading)
-                        Text("\(VoiceWords.speaker(hit.speaker)) · \(Notices.clock(hit.startMs))")
-                            .font(Theme.Text.xs.monospacedDigit())
-                            .foregroundStyle(Theme.muted)
+                        HStack(spacing: Theme.Space.xxs) {
+                            VoiceAvatar(look: VoiceLook(hit.speaker), size: 16)
+                            Text("\(VoiceWords.speaker(hit.speaker)) · \(Notices.clock(hit.startMs))")
+                                .font(Theme.Text.xs.monospacedDigit())
+                                .foregroundStyle(Theme.muted)
+                        }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.leading, 44 + Theme.Space.s + 32 + Theme.Space.s)
@@ -420,7 +442,7 @@ struct TodayView: View {
                     time: Notices.clock(episode.startedAtMs), title: MemoryWords.title(episode),
                     detail: lines.isEmpty ? episode.firstWords : lines.map { VoiceWords.text($0.line) }.joined(separator: " ")
                 ) {
-                    KindTile(symbol: MemoryWords.symbol(episode))
+                    EpisodeTile(episode: episode)
                 } trailing: {
                     EmptyView()
                 }
@@ -493,7 +515,7 @@ struct ConversationView: View {
                     case .loading:
                         ProgressView().frame(maxWidth: .infinity).padding(.top, Theme.Space.xl)
                     case let .done(.read(conversation)):
-                        ConversationHeader(episode: conversation.episode)
+                        ConversationHeader(episode: conversation.episode, voices: VoiceLook.group(conversation.speakers))
                         if !conversation.notes.isEmpty {
                             SectionHeading("Notes")
                                 .padding(.horizontal, Theme.Space.xs)
@@ -513,10 +535,12 @@ struct ConversationView: View {
                             ProblemText(text: String(localized: "No transcript yet."))
                                 .padding(.horizontal, Theme.Space.xs)
                         }
-                        ForEach(conversation.sentences) { sentence in
+                        ForEach(Array(conversation.sentences.enumerated()), id: \.element.id) { index, sentence in
                             SentenceView(
-                                speaker: VoiceWords.speaker(sentence.speaker.flatMap { ordinal in conversation.speakers.first { $0.ordinal == ordinal } }),
-                                startMs: sentence.startMs, text: sentence.text, marked: sentence.id == target.sentenceId)
+                                voice: SentenceView.voice(of: sentence, in: conversation.speakers),
+                                startMs: sentence.startMs, text: sentence.text,
+                                startsTurn: SentenceView.startsTurn(index, conversation.sentences),
+                                marked: sentence.id == target.sentenceId)
                             .id(sentence.id)
                         }
                         if conversation.truncated {
@@ -546,21 +570,25 @@ struct ConversationView: View {
     }
 }
 
-/// A conversation's title, then when and what kind, in one line.
+/// A conversation's title, then when and what kind, in one line, and who spoke.
 private struct ConversationHeader: View {
     let episode: PhoneEpisode
+    let voices: [VoiceLook]
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Space.xs) {
             HStack(spacing: Theme.Space.s) {
-                KindTile(symbol: MemoryWords.symbol(episode), size: 40)
+                EpisodeTile(episode: episode, size: 40)
                 Text(MemoryWords.title(episode))
                     .font(Theme.Text.l)
+                    .tracking(Theme.Tracking.l)
                     .foregroundStyle(Theme.text)
             }
             Text("\(MemoryWords.when(episode.startedAtMs).capitalizedFirst) · \(MemoryWords.kind(episode))")
                 .font(Theme.Text.s)
                 .foregroundStyle(Theme.muted)
+            VoiceGroup(looks: voices)
+                .padding(.top, Theme.Space.xxs)
         }
         .padding(.horizontal, Theme.Space.xs)
         .padding(.top, Theme.Space.s)

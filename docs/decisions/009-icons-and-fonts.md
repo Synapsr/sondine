@@ -95,3 +95,15 @@ Mac and the iPhone ship the same file, 218 KB instead of 448 KB.
   reported in the theme coverage.
 - Allo's license is the SIL Open Font License; if it ever stops fitting, the
   fallback is Inter, which Allo is drawn from.
+
+## Amendment — the site marks on the iPhone (2026-11-30)
+
+Téo wants the iPhone to show the same marks (« ça rajoute pas mal de
+visuel »). The iPhone app is part of the same product, so the three Nucleo
+marks may ship in it: as vector images in its asset catalog
+(`apps/ios/Sondine/Assets.xcassets/Brand*.imageset`), written from
+`BrandMark`'s tile by `packages/ui`'s icon test, which fails when they drift
+from the glyphs, the geometry or the brand tokens. No glyph is added: the
+count stays 72, and the iPhone imports no icon provider. The Mac tells the
+phone which mark an episode has (sync version 3, `PhoneEpisode.site`); the
+phone never sees the page's address for it.

@@ -130,7 +130,7 @@ private struct FirstRunPage: View {
                 .rise(shown, order: 0)
             Text(title)
                 .font(Theme.Text.xl)
-                .tracking(-0.64)
+                .tracking(Theme.Tracking.xl)
                 .foregroundStyle(Theme.text)
                 .rise(shown, order: 1)
             Text(text)

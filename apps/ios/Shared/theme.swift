@@ -67,6 +67,14 @@ enum Theme {
         static let clock = allo(64, .medium, display: true, relativeTo: .largeTitle).monospacedDigit()
     }
 
+    /// Display titles draw tighter, as the site's (ADR 033): `--display-letter-spacing`,
+    /// -0.015em at Display XXS, -0.035em above, in points at each size.
+    enum Tracking {
+        static let l: CGFloat = 24 * -0.015
+        static let xl: CGFloat = 32 * -0.035
+        static let clock: CGFloat = 64 * -0.035
+    }
+
     /// Graphical's motion roles: small things, and larger ones (a screen, a sheet).
     enum Motion {
         static let small = Animation.timingCurve(0.16, 1, 0.3, 1, duration: 0.2)
