@@ -4,7 +4,8 @@ import SwiftUI
 /// « Signaler un problème » and « Nous écrire » (ADR 051): Gleap's form and
 /// chat. Nothing of Gleap runs before the first tap: no initialisation at
 /// launch. What reaches Gleap is what the person writes, attaches or answers;
-/// logs, network requests, replays, device data and identity stay off.
+/// logs, network requests, replays, page views, device data and identity
+/// stay off.
 enum FeedbackKind: String, Identifiable {
     case problem, message
     var id: String { rawValue }
@@ -36,6 +37,11 @@ final class GleapFeedback: NSObject, GleapDelegate {
             Gleap.setCaptureEnabled(false)
             Gleap.setRemoteLogCollectionEnabled(false)
             Gleap.setAutoActivationMethodsDisabled()
+            // No page views: 19.5.1 sends the top screen's title (a day's
+            // date today, whatever title a screen gets tomorrow) only for a
+            // NATIVE application, and has no other switch for it. With device
+            // data and capture off, the type changes nothing else (ADR 051).
+            Gleap.setApplicationType(REACTNATIVE)
             Gleap.showFeedbackButton(false)
             Gleap.setLanguage(Bundle.main.preferredLocalizations.first ?? "en")
             Gleap.initialize(withProjectId: gleapProjectId)

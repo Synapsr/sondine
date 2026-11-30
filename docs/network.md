@@ -126,13 +126,20 @@ Its one third-party code is Gleap's SDK (Swift package, exactly 19.5.1, ADR
 « Nous écrire », never at launch. Gleap (`*.gleap.io`, EU region) then gets an
 anonymous session it makes (an identifier and a hash, kept in the app's
 preferences), the language, `iOS` and `mobile`; while the app runs after
-that, a WebSocket stays open, and each change of screen sends the screen's
-code name, the session's length and the SDK's version; what the person
+that, a WebSocket stays open (no screen is reported: the SDK would send the
+screen's title, so its page views are off); what the person
 writes, attaches or answers, their e-mail if they type it; the IP address. A
 report also carries the screenshot the SDK takes as it opens: Gleap opens over
 a screen with only Sondine's name, so it shows nothing else. No console
-logs, network requests, replays, device data or identity. Gleap keeps it
-until we delete it.
+logs, network requests, replays, page views, device data or identity. Gleap
+keeps it until we delete it.
+
+Gleap's region: this project's settings come from its EU API (`api.gleap.io`,
+the same as `api.eu.gleap.ai`), and its US API answers « Project not found »
+(checked 2026-11-30). Gleap's [data regions](https://docs.gleap.ai/en/articles/711-data-regions.md)
+put the EU region's databases, files and backups at DigitalOcean in
+Frankfurt; its providers for AI, mail and monitoring may process data
+elsewhere, under its DPA. Cloudflare carries the connections.
 
 ## sondine.app
 
