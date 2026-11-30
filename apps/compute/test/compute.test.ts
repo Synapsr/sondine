@@ -463,15 +463,19 @@ describe("what is between a Mac and its server", () => {
   });
 
   it("cannot fill the server's memory with strangers' first messages", async () => {
-    const { link } = await serve();
+    // One second for all: a slow runner spreads the messages over several,
+    // and each second reads its own share.
+    const at = Date.now();
+    const { link } = await serve(undefined, { now: () => at });
     const stranger = { ...link(), token: Buffer.alloc(32, 3).toString("base64url") };
     const codes = await Promise.all(
       Array.from({ length: OPENS_PER_SECOND * 3 }, () =>
         hello(stranger).catch((error: EngineError) => error.code),
       ),
     );
-    expect(codes).toContain("unauthorized");
-    expect(codes).toContain("network_unavailable");
+    const count = (code: string) => codes.filter((each) => each === code).length;
+    expect(count("unauthorized")).toBe(OPENS_PER_SECOND);
+    expect(count("network_unavailable")).toBe(OPENS_PER_SECOND * 2);
   });
 });
 
