@@ -57,7 +57,7 @@ would save is the screens, which are the small part.
 - **No third-party dependency to start**: AVFoundation, Network.framework,
   `URLSession`, CryptoKit, Security, ActivityKit, AppIntents, VisionKit. A
   dependency needs the same scrutiny as on the Mac (ADR 002: nothing that
-  phones home).
+  phones home). The first one is Gleap's SDK, started on demand (ADR 051).
 - **Where it lives.**
   - `apps/ios/`: the Xcode project, kept thin: the app target (entry point,
     SwiftUI views, the String Catalog) and, at step M5.6, the widget

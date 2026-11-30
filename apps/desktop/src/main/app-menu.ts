@@ -11,6 +11,8 @@ export interface ApplicationMenuOptions {
   edit(command: EditCommand): void;
   /** Opens the window on the settings (⌘,, where every Mac app keeps them). */
   settings(): void;
+  /** Opens Gleap's form in a window of its own (ADR 051). */
+  feedback(): void;
   /** Adds the View menu: reload and the inspector. */
   readonly development: boolean;
 }
@@ -29,7 +31,7 @@ const developmentViewMenu: MenuItemConstructorOptions = {
 
 export function applicationMenu(
   locale: TrayLocale,
-  { edit, settings, development }: ApplicationMenuOptions,
+  { edit, settings, feedback, development }: ApplicationMenuOptions,
 ): MenuItemConstructorOptions[] {
   const options = { locale };
   return [
@@ -85,6 +87,11 @@ export function applicationMenu(
         { type: "separator" },
         { role: "front", label: m.menu_front({}, options) },
       ],
+    },
+    {
+      role: "help",
+      label: m.menu_help({}, options),
+      submenu: [{ label: m.menu_report_problem({}, options), click: feedback }],
     },
   ];
 }

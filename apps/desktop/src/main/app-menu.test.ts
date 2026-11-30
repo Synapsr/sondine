@@ -14,7 +14,14 @@ function labels(items: readonly MenuItemConstructorOptions[]): (string | null)[]
 
 describe("applicationMenu", () => {
   const menu = (locale: "fr" | "en") =>
-    labels(applicationMenu(locale, { edit: vi.fn(), settings: vi.fn(), development: false }));
+    labels(
+      applicationMenu(locale, {
+        edit: vi.fn(),
+        settings: vi.fn(),
+        feedback: vi.fn(),
+        development: false,
+      }),
+    );
 
   it("says every item in the OS locale", () => {
     const fr = menu("fr");
@@ -28,16 +35,42 @@ describe("applicationMenu", () => {
   it("has the View menu in development only", () => {
     expect(menu("en")).not.toContain("View");
     expect(
-      labels(applicationMenu("en", { edit: vi.fn(), settings: vi.fn(), development: true })),
+      labels(
+        applicationMenu("en", {
+          edit: vi.fn(),
+          settings: vi.fn(),
+          feedback: vi.fn(),
+          development: true,
+        }),
+      ),
     ).toContain("View");
   });
 
   it("opens the settings with ⌘, from the app's menu", () => {
     const settings = vi.fn();
-    const [appItem] = applicationMenu("en", { edit: vi.fn(), settings, development: false });
+    const [appItem] = applicationMenu("en", {
+      edit: vi.fn(),
+      settings,
+      feedback: vi.fn(),
+      development: false,
+    });
     const items = Array.isArray(appItem?.submenu) ? appItem.submenu : [];
     const item = items.find((entry) => entry.accelerator === "CommandOrControl+,");
     expect(item?.label).toBe("Settings…");
     expect(item?.click).toBe(settings);
+  });
+
+  it("opens Gleap's form from the Help menu, and only from there", () => {
+    const feedback = vi.fn();
+    const items = applicationMenu("fr", {
+      edit: vi.fn(),
+      settings: vi.fn(),
+      feedback,
+      development: false,
+    });
+    const help = items.find((item) => item.role === "help");
+    const entries = Array.isArray(help?.submenu) ? help.submenu : [];
+    expect(entries.map((entry) => entry.label)).toEqual(["Signaler un problème…"]);
+    expect(entries[0]?.click).toBe(feedback);
   });
 });

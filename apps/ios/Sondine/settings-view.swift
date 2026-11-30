@@ -3,10 +3,12 @@ import SwiftUI
 /// Réglages (iphone-screens.md §8, U9), as the Mac's: rows with an icon, a
 /// title and their state, a row opening its page. The Mac (screen 5); the
 /// room recordings take while they wait; this version and when it expires;
+/// « Signaler un problème » and « Nous écrire », through Gleap (ADR 051);
 /// « À propos »: what the app sends, and to whom.
 struct SettingsView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
+    @State private var feedback: FeedbackKind?
 
     var body: some View {
         NavigationStack {
@@ -31,6 +33,15 @@ struct SettingsView: View {
                         .accessibilityIdentifier("expires")
                     }
                     RowGroup {
+                        Button { feedback = .problem } label: {
+                            SettingsRow(symbol: "ant", title: "Report a problem", value: nil, opens: false)
+                        }
+                        .accessibilityIdentifier("settings-report-problem")
+                        Button { feedback = .message } label: {
+                            SettingsRow(symbol: "bubble.left", title: "Write to us", value: nil, opens: false)
+                        }
+                    }
+                    RowGroup {
                         NavigationLink {
                             AboutView()
                         } label: {
@@ -41,6 +52,7 @@ struct SettingsView: View {
                 .padding(Theme.Space.m)
             }
             .background(Theme.canvas)
+            .fullScreenCover(item: $feedback) { kind in FeedbackCover(kind: kind) }
             .navigationTitle("Settings")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -116,8 +128,9 @@ private struct AboutView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: Theme.Space.m) {
                 about("paperplane", "Once paired, Sondine talks only to your own Mac, over your Wi-Fi, or through Tailscale if you allow it on the Mac: your recordings, their names, tags, notes and deletions, and what you search. The Mac may have them transcribed by a server you chose there. In a TestFlight beta, Apple tells the developer about sessions and crashes.")
+                about("bubble.left", "Report a problem and Write to us open Gleap, which runs our form and chat, only when you tap them. Gleap then gets what you write or attach, your e-mail if you give it, your language and an anonymous session. Never your recordings or their text: its screenshot shows only Sondine's name.")
                 about("lock", "Recordings are kept on this iPhone, outside its backups. Finished ones are readable only while it is unlocked.")
-                about("chevron.left.forwardslash.chevron.right", "Sondine is free software under the GNU AGPL 3.0. This app uses no third-party code. Its typeface, Allo, is under the SIL Open Font License.")
+                about("chevron.left.forwardslash.chevron.right", "Sondine is free software under the GNU AGPL 3.0. Its only third-party code is Gleap's SDK, for the form and chat. Its typeface, Allo, is under the SIL Open Font License.")
                 Text("A TestFlight build stops opening 90 days after it was sent. Installing the next one keeps every recording.")
                     .font(Theme.Text.s)
                     .foregroundStyle(Theme.muted)

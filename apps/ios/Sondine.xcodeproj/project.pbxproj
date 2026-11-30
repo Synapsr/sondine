@@ -8,6 +8,7 @@
 
 /* Begin PBXBuildFile section */
 		44DCB7701B21B492DD47CE83 /* SondinePhone in Frameworks */ = {isa = PBXBuildFile; productRef = C66452CE28BE6E1E92E0C88C /* SondinePhone */; };
+		5A1E0C3D7B2F4A6E9C8D0B11 /* Gleap in Frameworks */ = {isa = PBXBuildFile; productRef = 5A1E0C3D7B2F4A6E9C8D0B12 /* Gleap */; };
 		1058E83D1A7DBDDE8CE49AD8 /* SondinePhone in Frameworks */ = {isa = PBXBuildFile; productRef = 9963AEF937FDB56558512083 /* SondinePhone */; };
 		BA6679687ABC9215A73AD4BE /* SondineWidgets.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 84DF64381EC5AECDCAECEB1B /* SondineWidgets.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 /* End PBXBuildFile section */
@@ -78,6 +79,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				44DCB7701B21B492DD47CE83 /* SondinePhone in Frameworks */,
+				5A1E0C3D7B2F4A6E9C8D0B11 /* Gleap in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -144,6 +146,7 @@
 			name = Sondine;
 			packageProductDependencies = (
 				C66452CE28BE6E1E92E0C88C /* SondinePhone */,
+				5A1E0C3D7B2F4A6E9C8D0B12 /* Gleap */,
 			);
 			productName = Sondine;
 			productReference = 04A6DA40400E37B723E008A6 /* Sondine.app */;
@@ -228,6 +231,7 @@
 			minimizedProjectReferenceProxies = 1;
 			packageReferences = (
 				94A07A431BD9CE2E5ECCF12B /* XCLocalSwiftPackageReference "../../native" */,
+				5A1E0C3D7B2F4A6E9C8D0B13 /* XCRemoteSwiftPackageReference "Gleap-iOS-SDK" */,
 			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = 04A25CCFE6F5E8A849BD8884 /* Products */;
@@ -363,7 +367,7 @@
 				INFOPLIST_FILE = Config/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = Sondine;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.productivity";
-				INFOPLIST_KEY_NSCameraUsageDescription = "Sondine uses the camera only to scan the pairing code your Mac shows.";
+				INFOPLIST_KEY_NSCameraUsageDescription = "Sondine uses the camera to scan the pairing code your Mac shows, or to take a photo you attach to a message to us.";
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Sondine finds your Mac on your Wi-Fi, sends it your recordings and reads what it transcribed.";
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Sondine records when you tap Record, with every voice nearby. Recordings stay on the iPhone until they go to your Mac, or you share them.";
 				INFOPLIST_KEY_NSSupportsLiveActivities = YES;
@@ -397,7 +401,7 @@
 				INFOPLIST_FILE = Config/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = Sondine;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.productivity";
-				INFOPLIST_KEY_NSCameraUsageDescription = "Sondine uses the camera only to scan the pairing code your Mac shows.";
+				INFOPLIST_KEY_NSCameraUsageDescription = "Sondine uses the camera to scan the pairing code your Mac shows, or to take a photo you attach to a message to us.";
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Sondine finds your Mac on your Wi-Fi, sends it your recordings and reads what it transcribed.";
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Sondine records when you tap Record, with every voice nearby. Recordings stay on the iPhone until they go to your Mac, or you share them.";
 				INFOPLIST_KEY_NSSupportsLiveActivities = YES;
@@ -552,6 +556,17 @@
 		};
 /* End XCLocalSwiftPackageReference section */
 
+/* Begin XCRemoteSwiftPackageReference section */
+		5A1E0C3D7B2F4A6E9C8D0B13 /* XCRemoteSwiftPackageReference "Gleap-iOS-SDK" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/GleapSDK/Gleap-iOS-SDK";
+			requirement = {
+				kind = exactVersion;
+				version = 19.5.1;
+			};
+		};
+/* End XCRemoteSwiftPackageReference section */
+
 /* Begin XCSwiftPackageProductDependency section */
 		C66452CE28BE6E1E92E0C88C /* SondinePhone */ = {
 			isa = XCSwiftPackageProductDependency;
@@ -560,6 +575,11 @@
 		9963AEF937FDB56558512083 /* SondinePhone */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = SondinePhone;
+		};
+		5A1E0C3D7B2F4A6E9C8D0B12 /* Gleap */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 5A1E0C3D7B2F4A6E9C8D0B13 /* XCRemoteSwiftPackageReference "Gleap-iOS-SDK" */;
+			productName = Gleap;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

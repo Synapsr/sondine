@@ -11,8 +11,9 @@ export interface MainWindowOptions {
 }
 
 /**
- * The only window. It is created on demand and destroyed on close, so the
- * renderer process exists only while it is open (ADR 003).
+ * Sondine's window (Gleap's form has its own, feedback-window.ts). It is
+ * created on demand and destroyed on close, so the renderer process exists
+ * only while it is open (ADR 003).
  */
 export function createMainWindow(options: MainWindowOptions): BrowserWindow {
   const window = new BrowserWindow({

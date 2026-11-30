@@ -7,7 +7,7 @@ and link the replacement.
 | #                                           | Decision                                                         | Status   |
 | ------------------------------------------- | ---------------------------------------------------------------- | -------- |
 | [001](001-stack.md)                         | Initial stack                                                    | Proposed |
-| [002](002-local-only.md)                    | Local only (telemetry amended by 042)                            | Proposed |
+| [002](002-local-only.md)                    | Local only (telemetry amended by 042, Gleap by 051)              | Proposed |
 | [003](003-process-architecture.md)          | Process architecture                                             | Proposed |
 | [004](004-capture-and-attribution.md)       | Capture, sources, and app attribution                            | Proposed |
 | [005](005-swappable-engines.md)             | Swappable engines chosen by local benchmarks                     | Proposed |
@@ -56,3 +56,4 @@ and link the replacement.
 | [048](048-backup-and-restore.md)            | A whole backup in one file, and its restore                      | Accepted |
 | [049](049-flow-lab.md)                      | The flow lab: every journey's steps, in development only         | Accepted |
 | [050](050-people-profiles.md)               | A person's profile: a photo, a colour, a few words               | Accepted |
+| [051](051-gleap-feedback.md)                | Gleap for reports, ideas and messages                            | Accepted |

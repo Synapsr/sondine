@@ -19,6 +19,10 @@ Source and remain under their own licenses:
 - Allo font, in packages/ui/src/fonts/ and apps/ios/Shared/Fonts/ — Copyright 2026 Josh Puckett and
   The Inter Project Authors, SIL Open Font License 1.1 (license copy next to
   the font file, https://openfontlicense.org).
+- Gleap iOS SDK, linked into the iPhone app as a Swift package
+  (https://github.com/GleapSDK/Gleap-iOS-SDK, exactly 19.5.1, ADR 051) —
+  Copyright (C) 2021 Gleap GmbH, its own license (LICENSE.md in that
+  repository): used as is, not modified, not in this repository.
 
 Sondine's theme (graphical/) was made with Graphical
 (https://www.graphicalui.com). Its editor, guide and skills belong to

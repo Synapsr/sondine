@@ -63,6 +63,7 @@ import { isGraphicalSignIn } from "../shared/graphical";
 import { iconTarget } from "./app-icon-ref";
 import { appIcon } from "./app-icons";
 import { applicationMenu } from "./app-menu";
+import { openFeedbackWindow } from "./feedback-window";
 import { isOpenCopy, readClipboard } from "./context-files";
 import { pastedFiles } from "./pasted-files";
 import { opensNoBrowser } from "./no-browser";
@@ -236,11 +237,17 @@ function start(): void {
   /** The page decides: undo typing in a field, or the user's last edit (⌘Z history). */
   const sendEdit = (command: EditCommand) =>
     webContents.getFocusedWebContents()?.send(EDIT_COMMAND_CHANNEL, command);
+  const menuLocale = trayLocale(app.getLocale());
   Menu.setApplicationMenu(
     Menu.buildFromTemplate(
-      applicationMenu(trayLocale(app.getLocale()), {
+      applicationMenu(menuLocale, {
         edit: sendEdit,
         settings: () => openWindow(SETTINGS_PATH),
+        feedback: () =>
+          openFeedbackWindow(menuLocale, {
+            title: m.feedback_title({}, { locale: menuLocale }),
+            unreachable: m.feedback_unreachable({}, { locale: menuLocale }),
+          }),
         development: !app.isPackaged,
       }),
     ),
