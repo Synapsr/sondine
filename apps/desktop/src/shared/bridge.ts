@@ -15,11 +15,20 @@ export const EDIT_COMMAND_CHANNEL = "sondine:edit-command";
 
 export type EditCommand = "undo" | "redo";
 
-/** Main → preload: show this page (`/episode/<id>`, `/people/<id>`), from the menu bar. */
+/**
+ * Main → preload: show this page in the window already open: a conversation
+ * or a person from the menu bar, Settings from ⌘, (main/app-menu.ts).
+ */
 export const NAVIGATE_CHANNEL = "sondine:navigate";
 
-/** The pages main may open: a conversation or a person. */
-export const NAVIGABLE_PATH = /^\/(episode|people)\/\d+$/u;
+/** Settings, where ⌘, opens the window. */
+export const SETTINGS_PATH = "/settings";
+
+/**
+ * The pages main may open: a conversation, a person, Settings or one of its
+ * pages. Anything else is dropped by the preload, so it must be listed here.
+ */
+export const NAVIGABLE_PATH = /^\/(?:(?:episode|people)\/\d+|settings(?:\/[a-z]+)?)$/u;
 
 /** Preload ⇄ main (invoke): « Ouvrir Sondine à l'ouverture de session », read or set. */
 export const LOGIN_ITEM_CHANNEL = "sondine:login-item";
