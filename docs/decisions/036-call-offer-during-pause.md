@@ -3,7 +3,8 @@
 Status: Accepted — 2026-11-17; amended 2026-11-20 (a call while Sondine
 listens, « Ne pas écouter cet appel », `shown` logged on macOS's word) and
 2026-11-25 (the island says the call, with a switch; a call's end; a forgotten
-pause)
+pause) and 2026-11-30 (Apple's calls by name, as one call; « Prévenez votre
+interlocuteur »)
 
 ## Context
 
@@ -165,6 +166,41 @@ app had dropped its microphone for 55 ms twice.
 - The app's icon goes to the helper as a small PNG on its wire: it still reads
   no file. Focus does not hide the island, and it may show in a shared screen
   (`sharingType` is not honored by ScreenCaptureKit), as ADR 025 says.
+
+## Amendment — 2026-11-30: Apple's calls, and telling the other side
+
+Téo asked whether an iPhone call taken on the Mac is recorded
+(`docs/phone-calls.md`). It is, through the call daemons, but the island said
+the daemon's name (« Appel FaceTime call », « Appel iPhone call relay ») with
+no icon, an iPhone call could be two calls at once, and the Mac's Phone app was
+in no list. His answers: « oui » to « Appel iPhone » with its icon, « oui » to
+a reminder to tell the other person.
+
+- **The Mac's Phone app (`com.apple.mobilephone`) is a call app.** Using a
+  microphone, it is a call, never a listener.
+- **One call for Apple's call processes.** `callservicesd`, the Phone app,
+  `avconferenced` and the FaceTime app are merged by the helper
+  (`CallPolicy.merged`) into one `call` and one `call.seen`. The call keeps
+  the process it started with while any of them holds an input, so it is
+  never ended and started again under another; a new call starts with an
+  iPhone process when one is there. Two Apple calls at once are one.
+- **Said as the app the user knows.** Core names the call « iPhone »
+  (`callservicesd`, the Phone app) or « FaceTime » (`avconferenced`, the
+  FaceTime app), with that app's icon, in the island, the notifications, the
+  menu bar, the muted apps and a conversation's apps
+  (`packages/db/src/call-apps.ts`); a FaceTime call muted before stays muted.
+  The words around the name are translated; the names read the same in
+  French and English. The call's recording and the far side's voices are
+  looked up across all of Apple's call processes (`callAppGroup`), since a
+  call and its sound may come from two of them.
+- **« Prévenez votre interlocuteur ».** While Sondine may record a call, of
+  any app, the island says it on a quiet line under the call's row, where it
+  has grown at the call's start or been opened. It never shows in the compact
+  island and never comes back on its own. The law asks the user to tell the
+  other side (code pénal, art. 226-1); the consent stays the user's (ADR 012).
+  A notification or the menu bar does not say it.
+- What only a real call can tell (which processes, in what order, so whether
+  it reads « Appel iPhone ») is listed in `docs/phone-calls.md`.
 
 ## Consequences
 

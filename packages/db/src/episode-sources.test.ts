@@ -133,6 +133,39 @@ describe("episode apps", () => {
     ]);
     expect(apps.get(inPerson.episodeId)).toBeUndefined();
   });
+
+  it("shows an iPhone call by the app the user knows, once, whatever processes carried it", () => {
+    upsertApp(temp.db, {
+      bundleId: "com.apple.avconferenced",
+      name: "FaceTime call",
+      seenAtMs: t0,
+    });
+    const relay = upsertApp(temp.db, {
+      bundleId: "com.apple.TelephonyUtilities",
+      name: "iPhone call relay",
+      seenAtMs: t0,
+    }).appId;
+    const episode = seedEpisode(temp.db, [[10, 20]]);
+    setContext(episode.episodeId, "call");
+    addRegion(episode.episodeId, systemRun(), 21, 30, relay);
+    call("c1", "com.apple.avconferenced", 5, 100);
+    const apps = loadEpisodeApps(
+      temp.db,
+      [
+        {
+          id: episode.episodeId,
+          context: "call",
+          startedAtMs: t0 + 10_000,
+          endedAtMs: t0 + 30_000,
+        },
+      ],
+      t0 + 1_000_000,
+    );
+    // Said as FaceTime by its first process, heard as the iPhone's: one iPhone call.
+    expect(apps.get(episode.episodeId)).toEqual([
+      { bundleId: "com.apple.mobilephone", name: "iPhone" },
+    ]);
+  });
 });
 
 describe("speakers and self", () => {

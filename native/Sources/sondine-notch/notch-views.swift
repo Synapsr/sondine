@@ -202,6 +202,24 @@ struct CallRow: View {
     }
 }
 
+/// « Prévenez votre interlocuteur » under the call's row, aligned with its title: quiet, and
+/// only where the island has grown or been opened, so it never comes back on its own.
+struct ConsentLine: View {
+    let text: String
+
+    var body: some View {
+        Text(text)
+            .font(.system(size: 11))
+            .foregroundStyle(secondary)
+            .lineLimit(1)
+            .truncationMode(.tail)
+            // The row's padding, the icon and its spacing.
+            .padding(.leading, 8 + 26 + 10)
+            .padding(.trailing, 8)
+            .padding(.bottom, 2)
+    }
+}
+
 /// Below the notch's band, unasked: the call that starts, or the card; also measured to size it.
 struct AnnounceContent: View {
     let show: NotchShow
@@ -211,6 +229,7 @@ struct AnnounceContent: View {
         VStack(alignment: .leading, spacing: 4) {
             if let call = show.call {
                 CallRow(call: call, act: act)
+                if let consent = call.consent { ConsentLine(text: consent) }
             } else if let card = show.card {
                 HeaderRow(icon: card.icon, monogram: card.monogram, title: card.title, detail: card.detail) {}
                 if !card.actions.isEmpty {
@@ -313,6 +332,7 @@ struct OpenContent: View {
         VStack(alignment: .leading, spacing: 0) {
             if let call = show.call {
                 CallRow(call: call, act: act)
+                if let consent = call.consent { ConsentLine(text: consent) }
                 if let episode = call.episode {
                     HStack(spacing: 6) {
                         NotchButton(label: episode.open) { act(.openEpisode(episode.episodeId)) }

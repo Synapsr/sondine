@@ -75,6 +75,7 @@ const call = (patch: Partial<IslandCall> = {}): IslandCall => ({
   announce: true,
   episode: { episodeId: 31, open: "Ouvrir", end: "Terminer" },
   mute: "Ne plus prévenir pour Discord",
+  consent: "Prévenez votre interlocuteur",
   ...patch,
 });
 

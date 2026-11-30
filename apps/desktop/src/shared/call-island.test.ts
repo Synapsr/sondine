@@ -62,6 +62,7 @@ describe("the island's view", () => {
         announce: true,
         episode: { episodeId: 31, open: "Ouvrir", end: "Terminer" },
         mute: "Ne plus prévenir pour Discord",
+        consent: "Prévenez votre interlocuteur",
       },
       people: people.people,
       dismiss: { label: "Masquer les personnes pour cet appel", callId: 4 },

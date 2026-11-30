@@ -390,6 +390,7 @@ function command(
                     end: call.episode.end,
                   },
             mute: call.mute,
+            consent: call.consent,
           },
     people: view.people.map((person) => ({
       personId: person.personId,

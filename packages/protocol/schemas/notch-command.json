@@ -147,6 +147,16 @@
         },
         "mute": {
           "$ref": "#/$defs/NotchLabel"
+        },
+        "consent": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/NotchLabel"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "required": [
@@ -159,7 +169,8 @@
         "toggle",
         "announce",
         "episode",
-        "mute"
+        "mute",
+        "consent"
       ],
       "additionalProperties": false,
       "description": "The call going on, with its switch."

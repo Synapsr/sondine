@@ -280,6 +280,49 @@ struct CaptureEngineTests {
         #expect(calls().last?.state == .ended && calls().last?.callId == started.callId)
     }
 
+    /// An iPhone call on the Mac may hold `avconferenced` and `callservicesd` at once: one call,
+    /// under the process it started with, until the last of them lets go.
+    @Test func applesCallProcessesMakeOneCall() throws {
+        let harness = try EngineHarness(introspection: FixtureIntrospection(rows: [:]))
+        let calls = { harness.recorder.all.compactMap { event -> CallEvent? in if case .call(let call) = event { call } else { nil } } }
+        let seen = { harness.recorder.all.compactMap { event -> CallSeenEvent? in if case .callSeen(let call) = event { call } else { nil } } }
+        harness.start()
+        let audio = harness.hal.addProcess(pid: 901, bundleID: "com.apple.avconferenced")
+        let relay = harness.hal.addProcess(pid: 902, bundleID: "com.apple.TelephonyUtilities")
+        harness.settle()
+
+        harness.hal.setProcessIO(audio, input: true, output: true, inputDevices: [Self.mic], outputDevices: ["BuiltInSpeakerDevice"])
+        harness.settle()
+        harness.hal.setProcessIO(relay, input: true, output: false, inputDevices: [Self.mic])
+        harness.settle()
+        let started = try #require(calls().last)
+        #expect(calls().count == 1 && started.state == .active && started.bundleId == "com.apple.avconferenced")
+        #expect(seen().count == 1 && seen().last?.bundleId == "com.apple.avconferenced")
+
+        // The process it started with lets go first: still the same call.
+        harness.hal.setProcessIO(audio, input: false, output: false)
+        harness.settle()
+        #expect(calls().count == 1 && seen().count == 1)
+
+        harness.hal.setProcessIO(relay, input: false, output: false)
+        harness.settle()
+        #expect(calls().count == 2 && calls().last?.state == .ended && calls().last?.callId == started.callId)
+        #expect(seen().last?.state == .ended)
+    }
+
+    /// A new Apple call starts under an iPhone process when one is there, and keeps its name.
+    @Test func aNewAppleCallPrefersTheIPhone() {
+        func source(_ bundleId: String) -> CallTracker.Source {
+            CallTracker.Source(bundleId: bundleId, via: .callDaemon, inputDeviceUid: nil)
+        }
+        let zoom = CallTracker.Source(bundleId: "us.zoom.xos", via: .callApp, inputDeviceUid: "mic")
+        let sources = [source("com.apple.avconferenced"), zoom, source("com.apple.TelephonyUtilities")]
+        let merged = CallPolicy.merged(sources, active: [String]())
+        #expect(merged.map(\.bundleId) == ["us.zoom.xos", "com.apple.TelephonyUtilities"])
+        #expect(CallPolicy.merged(sources, active: ["com.apple.avconferenced"]).map(\.bundleId) == ["us.zoom.xos", "com.apple.avconferenced"])
+        #expect(CallPolicy.merged([zoom], active: [String]()) == [zoom])
+    }
+
     @Test func aBrowserIsACallOnlyWhileItAlsoPlaysSound() throws {
         let helium = AppBundle(bundleId: "net.imput.helium", name: "Helium")
         let harness = try EngineHarness(introspection: FixtureIntrospection(rows: [7_101: .init(app: helium), 7_102: .init(app: helium)]))

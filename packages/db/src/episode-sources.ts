@@ -1,3 +1,4 @@
+import { oneAppleCall, shownCallApp } from "./call-apps";
 import { selfSpeakerLabel } from "@sondine/core";
 import type { Database } from "./database";
 import { resolveSpeakers } from "./people";
@@ -70,8 +71,10 @@ export function loadEpisodeApps(
     return value;
   };
   const add = (map: Map<string, number>, row: Row, weight: number) => {
-    const bundleId = str(row, "bundle_id");
-    names.set(bundleId, str(row, "name"));
+    // Apple's call processes are one app, the one the user knows.
+    const shown = shownCallApp(str(row, "bundle_id"));
+    const bundleId = shown?.bundleId ?? str(row, "bundle_id");
+    names.set(bundleId, shown?.name ?? str(row, "name"));
     map.set(bundleId, (map.get(bundleId) ?? 0) + weight);
   };
 
@@ -128,7 +131,8 @@ export function loadEpisodeApps(
       })
       .map(([bundleId]) => bundleId);
   for (const [episodeId, { said, calls, regions }] of ranked) {
-    const apps = [...new Set([...byWeight(said), ...byWeight(calls), ...byWeight(regions)])]
+    const heard = [...byWeight(said), ...byWeight(calls), ...byWeight(regions)];
+    const apps = [...new Set(oneAppleCall(heard))]
       .slice(0, max)
       .map((bundleId) => ({ bundleId, name: appDisplayName(nameOf(bundleId)) }));
     out.set(episodeId, apps);

@@ -24,6 +24,27 @@ public enum CallPolicy {
         if browsers.contains(bundleId) { return appsWithOutput.contains(bundleId) ? (bundleId, .browser) : nil }
         return nil
     }
+
+    /// Apple's call processes: the iPhone's calls through Continuity (`callservicesd`, the Mac's
+    /// Phone app) and FaceTime's (`avconferenced`, the FaceTime app). Core names them (ADR 036).
+    public static let iPhoneCalls: Set<String> = ["com.apple.TelephonyUtilities", "com.apple.mobilephone"]
+    public static let appleCalls: Set<String> = iPhoneCalls.union(["com.apple.avconferenced", "com.apple.FaceTime"])
+
+    /// One call for all of Apple's call processes: an iPhone call on the Mac may hold
+    /// `avconferenced`, `callservicesd` and the Phone app at once, and the user has one call. It
+    /// keeps the process it started with (`active`, the tracker's calls) while it goes on, so it
+    /// is never ended and started again under another; a new one starts with an iPhone process
+    /// when one is there, so core can say « Appel iPhone ».
+    public static func merged(_ sources: [CallTracker.Source], active: some Collection<String>) -> [CallTracker.Source] {
+        let apple = sources.filter { appleCalls.contains($0.bundleId) }
+        guard let first = apple.first else { return sources }
+        let bundleId = active.first { appleCalls.contains($0) }
+            ?? apple.first { iPhoneCalls.contains($0.bundleId) }?.bundleId
+            ?? first.bundleId
+        let via = apple.first { $0.bundleId == bundleId }?.via ?? first.via
+        let one = CallTracker.Source(bundleId: bundleId, via: via, inputDeviceUid: apple.lazy.compactMap(\.inputDeviceUid).first)
+        return sources.filter { !appleCalls.contains($0.bundleId) } + [one]
+    }
 }
 
 /// The calls going on, one per app, from the process catalog. Each active span gets its own

@@ -28,6 +28,8 @@ const APPS: Record<LabApp, { readonly bundleId: string; readonly name: string }>
   discord: { bundleId: "com.hnc.Discord", name: "Discord" },
   zoom: { bundleId: "us.zoom.xos", name: "Zoom" },
   facetime: { bundleId: "com.apple.FaceTime", name: "FaceTime" },
+  // As core says an iPhone call taken on the Mac (ADR 036), with the Phone app's icon.
+  iphone: { bundleId: "com.apple.mobilephone", name: "iPhone" },
   // No icon, and a name that does not fit.
   long: { bundleId: "dev.sondine.lab", name: "Visioconférence de la Direction régionale" },
 };

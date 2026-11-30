@@ -1406,6 +1406,7 @@
   "call_island_open": "Open",
   "call_island_mute": "No more notices for {app}",
   "call_island_hide_people": "Hide people for this call",
+  "call_island_consent": "Let the people on the call know",
   "call_ended_title": "{app} call ended",
   "call_ended_recorded": "{duration} recorded",
   "call_ended_listening": "Sondine is listening again",

@@ -65,6 +65,8 @@ public struct NotchCall: Equatable, Sendable {
     public let announce: Bool
     public let episode: NotchEpisode?
     public let mute: String
+    /// « Prévenez votre interlocuteur », while Sondine may record the call.
+    public let consent: String?
 }
 
 public struct NotchCardAction: Equatable, Sendable {
@@ -129,7 +131,7 @@ public enum NotchCommand: Equatable, Sendable {
     }
 
     private static func call(_ object: Fields) throws -> NotchCall {
-        try object.only(["callId", "title", "detail", "icon", "monogram", "on", "toggle", "announce", "episode", "mute"])
+        try object.only(["callId", "title", "detail", "icon", "monogram", "on", "toggle", "announce", "episode", "mute", "consent"])
         return NotchCall(
             callId: try object.text("callId", max: NotchLimits.callKeyMax),
             title: try object.label("title"),
@@ -145,7 +147,8 @@ public enum NotchCommand: Equatable, Sendable {
                 return NotchEpisode(
                     episodeId: try episode.id("episodeId"), open: try episode.label("open"), end: try episode.label("end"))
             },
-            mute: try object.label("mute")
+            mute: try object.label("mute"),
+            consent: try object.nullable("consent") { try $0.label("consent") }
         )
     }
 

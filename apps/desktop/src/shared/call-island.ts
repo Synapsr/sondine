@@ -28,6 +28,12 @@ export interface IslandCall {
     readonly end: string;
   } | null;
   readonly mute: string;
+  /**
+   * « Prévenez votre interlocuteur », while Sondine may record the call: the
+   * law asks the user to tell the other side (code pénal, art. 226-1; ADR 012,
+   * ADR 036). A line of the grown and open island, never said on its own.
+   */
+  readonly consent: string | null;
 }
 
 export interface IslandCardAction {
@@ -102,6 +108,7 @@ function islandCall(
             end: m.episode_end({}, options),
           },
     mute: m.call_island_mute({ app: call.name }, options),
+    consent: capture.mayRecord ? m.call_island_consent({}, options) : null,
   };
 }
 

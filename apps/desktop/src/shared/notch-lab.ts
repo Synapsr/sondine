@@ -6,7 +6,7 @@ import * as z from "zod";
 // intent before comes back with the call's end). Environment-free, so it is
 // tested in Node.
 
-export const LabApp = z.enum(["discord", "zoom", "facetime", "long"]);
+export const LabApp = z.enum(["discord", "zoom", "facetime", "iphone", "long"]);
 export type LabApp = z.output<typeof LabApp>;
 
 /** What the capture does, as the menu bar names it (`TrayState`). */
