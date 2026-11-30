@@ -1,9 +1,10 @@
 import SwiftUI
 
-/// Première ouverture (iphone-screens.md §1, U9), as the Mac's: the steps
-/// as a bar across the top, each page centered and short, its lines rising
-/// in turn, « Retour » on the left and the next step on the right. iOS asks
-/// for the microphone on the last page, not before.
+/// Première ouverture (iphone-screens.md §1, U9), as the Mac's welcome: no
+/// progress bar (1b5dd8a), the first page opening on Sondine's wordmark,
+/// each page centered and short, its lines rising in turn, « Retour » on the
+/// left and the next step on the right. iOS asks for the microphone on the
+/// last page, not before.
 struct FirstRunView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.openURL) private var openURL
@@ -14,14 +15,12 @@ struct FirstRunView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            StepsBar(count: pages, current: page)
-                .padding(.top, Theme.Space.xs)
             Spacer()
             Group {
                 switch page {
                 case 0:
                     FirstRunPage(
-                        symbol: "waveform",
+                        symbol: nil,
                         title: "Sondine records when you ask",
                         text: "Lock the iPhone: it goes on. Your Mac transcribes.")
                 case 1:
@@ -97,28 +96,10 @@ struct FirstRunView: View {
     }
 }
 
-/// The steps, as the Mac's: one segment each, ink up to the current one.
-private struct StepsBar: View {
-    let count: Int
-    let current: Int
-
-    var body: some View {
-        HStack(spacing: Theme.Space.xxs) {
-            ForEach(0..<count, id: \.self) { index in
-                Capsule()
-                    .fill(index <= current ? Theme.ink : Theme.line)
-                    .frame(height: 3)
-            }
-        }
-        .animation(Theme.Motion.large, value: current)
-        .accessibilityElement()
-        .accessibilityLabel(Text("Step \(current + 1) of \(count)"))
-    }
-}
-
-/// A page: its symbol, title and one sentence, centered; they rise in turn.
+/// A page: its symbol (Sondine's wordmark on the first), title and one
+/// sentence, centered; they rise in turn.
 private struct FirstRunPage: View {
-    let symbol: String
+    let symbol: String?
     let title: LocalizedStringKey
     let text: LocalizedStringKey
     var warns = false
@@ -126,8 +107,21 @@ private struct FirstRunPage: View {
 
     var body: some View {
         VStack(spacing: Theme.Space.m) {
-            KindTile(symbol: symbol, size: 72)
-                .rise(shown, order: 0)
+            Group {
+                if let symbol {
+                    KindTile(symbol: symbol, size: 72)
+                } else {
+                    Image("SondineWordmark")
+                        .renderingMode(.template)
+                        .resizable()
+                        .scaledToFit()
+                        .frame(width: 168)
+                        .foregroundStyle(Theme.text)
+                        .padding(.bottom, Theme.Space.s)
+                        .accessibilityLabel(Text(verbatim: "Sondine"))
+                }
+            }
+            .rise(shown, order: 0)
             Text(title)
                 .font(Theme.Text.xl)
                 .tracking(Theme.Tracking.xl)

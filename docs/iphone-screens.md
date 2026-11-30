@@ -15,9 +15,9 @@ first thing, everything else is one touch away.
 
 ### 1. Première ouverture (M5.1)
 
-Three short pages, once, as the Mac's first run: the steps as a bar across
-the top, each page centered, a title and one sentence, « Retour » on the
-left:
+Three short pages, once, as the Mac's welcome: no progress bar, the first
+opening on Sondine's wordmark, each page centered, a title and one sentence,
+« Retour » on the left:
 
 - What Sondine does on the phone: it records when asked, and the Mac
   transcribes.

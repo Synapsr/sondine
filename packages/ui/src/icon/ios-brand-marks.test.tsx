@@ -2,11 +2,13 @@ import { readFile, writeFile, mkdir } from "node:fs/promises";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { BrandMark, type Brand } from "./brand-mark";
+import { SondineLogo } from "./sondine-logo";
 
 // The iPhone shows the same site marks as the Mac (ADR 009, amendment of
 // 2026-11-30): vector images in its asset catalog, written from `BrandMark`'s
-// tile with the brand tokens' colors filled in. This test fails when they
-// drift; `SONDINE_WRITE_IOS_MARKS=1 pnpm --filter @sondine/ui test` writes them.
+// tile with the brand tokens' colors filled in; and Sondine's wordmark, as a
+// template the text's color fills. This test fails when they drift;
+// `SONDINE_WRITE_IOS_MARKS=1 pnpm --filter @sondine/ui test` writes them.
 
 const catalog = new URL("../../../../apps/ios/Sondine/Assets.xcassets/", import.meta.url);
 const tokens = new URL("../styles/tokens.css", import.meta.url);
@@ -78,6 +80,17 @@ async function imageSet(name: string, files: Readonly<Record<string, string>>) {
   }
 }
 
+/** The wordmark in black: the app tints it with the text's color. */
+export function iosWordmark(): string {
+  const svg = renderToStaticMarkup(<SondineLogo />)
+    .replace(' fill="currentColor"', ' fill="#000000"')
+    .replace(' role="img" aria-label="Sondine"', "")
+    .replaceAll(/ data-part="[^"]*"/g, "")
+    .replace("<svg ", '<svg xmlns="http://www.w3.org/2000/svg" width="455" height="99" ');
+  expect(svg).not.toMatch(/currentColor|class=|aria-/);
+  return `${svg}\n`;
+}
+
 describe("the iPhone's site marks (ADR 009)", () => {
   it("are BrandMark's tiles, in the brand tokens' colors", async () => {
     const css = await readFile(tokens, "utf8");
@@ -87,5 +100,12 @@ describe("the iPhone's site marks (ADR 009)", () => {
         "Contents.json": contents(setName(brand), "original"),
       });
     }
+  });
+
+  it("include Sondine's wordmark, as on the Mac's welcome", async () => {
+    await imageSet("SondineWordmark", {
+      "SondineWordmark.svg": iosWordmark(),
+      "Contents.json": contents("SondineWordmark", "template"),
+    });
   });
 });
