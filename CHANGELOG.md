@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.13.1 — 2026-11-30
+
+Update and restart in one click, and ⌘, opens Settings again.
+
+### Improved
+
+#### Update and restart in one click
+
+When Settings ▸ General finds a newer version, « Update and restart » now downloads it, checks it and restarts Sondine on it, even with automatic updates off: the click is your yes for that version only. If a call, a recording, a dictation, a transcription or an iPhone sync is going on, it waits for it to end, and says so. « What’s new » still opens the release notes.
+
+### Fixed
+
+#### ⌘, opens Settings again
+
+With Sondine's window already open, ⌘, (and « Settings… » in the Sondine menu) did nothing: it only worked when the window was closed. It now opens Settings either way.
+
 ## 0.13.0 — 2026-11-29
 
 See the welcome again from Settings, with nothing reset.
