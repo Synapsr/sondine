@@ -28,7 +28,7 @@ private func fixture(_ line: String) throws -> (PhoneSyncSchema, Data) {
 @Suite struct PhoneSyncFixtureTests {
     @Test func everyValidMessageDecodesAndEncodesToTheSameJson() throws {
         let valid = try lines("phone/sync-valid.jsonl")
-        #expect(valid.count == 51)
+        #expect(valid.count == 55)
         var seen = Set<PhoneSyncSchema>()
         for line in valid {
             let (schema, value) = try fixture(line)
@@ -41,7 +41,7 @@ private func fixture(_ line: String) throws -> (PhoneSyncSchema, Data) {
 
     @Test func everyInvalidMessageIsRefused() throws {
         let invalid = try lines("phone/sync-invalid.jsonl")
-        #expect(invalid.count == 44)
+        #expect(invalid.count == 55)
         for line in invalid {
             let (schema, value) = try fixture(line)
             #expect(throws: (any Error).self, "accepted \(line)") { try schema.roundTrip(value) }

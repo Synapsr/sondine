@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:sondine:phone:2:memory",
+  "$id": "urn:sondine:phone:3:memory",
   "$comment": "Generated from packages/protocol/src by `pnpm --filter @sondine/protocol run gen`. Do not edit.",
   "title": "Sondine phone memory reads",
   "description": "The JSON bodies of the phone's live reads of the Mac's memory: search, a day, its journal, the open commitments and a conversation's text, as `$defs` (ADR 008, M5.4).",
@@ -241,6 +241,17 @@
             "maxLength": 120
           }
         },
+        "site": {
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": ["youtube", "vimeo", "twitch"]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "phone": {
           "anyOf": [
             {
@@ -289,7 +300,7 @@
         "phone"
       ],
       "additionalProperties": false,
-      "description": "An episode of the Mac's memory as the phone lists it: its times (`endedAtMs` null while it goes on), its kind (`context`: in person, a call, media, mixed, a dictation, an import; `size`), its first words, the names the user gave its voices (`people`) and whom Sondine takes others for (`guesses`, unconfirmed, ADR 030), the apps it heard, and for a phone recording its name and, when this phone made it, its id."
+      "description": "An episode of the Mac's memory as the phone lists it: its times (`endedAtMs` null while it goes on), its kind (`context`: in person, a call, media, mixed, a dictation, an import; `size`), its first words, the names the user gave its voices (`people`) and whom Sondine takes others for (`guesses`, unconfirmed, ADR 030), the apps it heard, and for a phone recording its name and, when this phone made it, its id. Version 3: `site`, the site whose mark the Mac shows for what was heard (YouTube, Vimeo, Twitch; ADR 009), null for any other."
     },
     "WallMs": {
       "type": "integer",
@@ -402,11 +413,50 @@
         },
         "guessSelf": {
           "type": "boolean"
+        },
+        "number": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9007199254740991
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "tint": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 6
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "photo": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PhotoKey"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "required": ["ordinal", "name", "guess", "self"],
       "additionalProperties": false,
-      "description": "A voice of the transcript: its number (« Voix 2 »), the user's name for it, or whom Sondine takes it for (ADR 030: a guess, unconfirmed, shown as one), and whether it is the user. Version 2: `guessSelf`, the guess is the user (« Moi ? »), which the phone may confirm (`VoiceRequest`)."
+      "description": "A voice of the transcript: its ordinal in the episode, the user's name for it, or whom Sondine takes it for (ADR 030: a guess, unconfirmed, shown as one), and whether it is the user. Version 2: `guessSelf`, the guess is the user (« Moi ? »), which the phone may confirm (`VoiceRequest`). Version 3 (ADR 050), as the Mac shows the voice: `number`, its « Voix 2 » (the user's voice left out of the count, null for it); `tint`, its highlighter (1 to 6; null for the user's voice and one not told apart); `photo`, its person's photo (`PhotoRequest`), null without one."
+    },
+    "PhotoKey": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{32}$",
+      "description": "A person's photo as the phone asks for it (ADR 050): the first 16 bytes of the SHA-256 of its bytes, lowercase hex. It names the image, never the person, and changes with it."
     },
     "MemoryDayRequest": {
       "type": "object",

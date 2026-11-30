@@ -1,14 +1,19 @@
 import { createHash } from "node:crypto";
 import { createRouterClient } from "@orpc/server";
 import {
+  personTintNumber,
   router,
+  tintOfKey,
+  voiceNumber,
   type ApiServices,
   type EpisodeDetail,
+  type PersonRef,
   type JournalDay,
   type JournalLine,
   type JournalVoice,
 } from "@sondine/api";
 import {
+  personLooks,
   phoneRecordingEpisode,
   phoneRecordingReadings,
   storedPhoneRecording,
@@ -22,6 +27,7 @@ import type {
   PhoneResult,
   PhoneSentence,
   PhoneSpeaker,
+  PhotoAnswer,
 } from "@sondine/protocol";
 
 // A phone recording's result (ADR 008, « What the phone keeps », M5.3): what
@@ -59,11 +65,80 @@ export const cut = (text: string, max: number) => (text.length <= max ? text : t
 export const nameOf = (name: string | null | undefined): string | null =>
   name === null || name === undefined || name === "" ? null : cut(name, NAME_MAX);
 
+/** A person's colour and photo as a phone gets them (ADR 050): the photo by its key. */
+export interface PhoneLook {
+  readonly tint: number | null;
+  readonly photo: string | null;
+}
+export type PhoneLooks = ReadonlyMap<number, PhoneLook>;
+
+/** A photo's key (`PhotoKey`): the first 16 bytes of its SHA-256, in hex. */
+export const photoKey = (bytes: Uint8Array): string =>
+  createHash("sha256").update(bytes).digest("hex").slice(0, 32);
+
+/** The people the user gave a colour or a photo, by id. */
+export function phoneLooks(db: Database): PhoneLooks {
+  return new Map(
+    personLooks(db).map((look) => [
+      look.personId,
+      { tint: look.tint, photo: look.photo === null ? null : photoKey(look.photo.bytes) },
+    ]),
+  );
+}
+
+/** `POST /v1/photo`: the photo whose key the phone has, or `gone`. */
+export function phonePhoto(db: Database, key: string): PhotoAnswer {
+  for (const look of personLooks(db)) {
+    if (look.photo !== null && photoKey(look.photo.bytes) === key) {
+      return { status: "photo", type: look.photo.type, data: look.photo.bytes.toString("base64") };
+    }
+  }
+  return { status: "gone" };
+}
+
+/**
+ * How the Mac shows a voice (version 3, ADR 050), as the window's
+ * `voiceOf` and `voiceTint` do: the user's voice has no number nor colour;
+ * a voice named or recognized wears its person's colour and photo; another
+ * its number's colour.
+ */
+export function voiceLooks(
+  voice: {
+    readonly ordinal: number;
+    readonly self: boolean;
+    readonly person: PersonRef | null;
+    readonly recognized: PersonRef | null;
+  },
+  selfOrdinal: number | null,
+  looks: PhoneLooks,
+): Pick<PhoneSpeaker, "number" | "tint" | "photo"> {
+  const shown = voice.person ?? voice.recognized;
+  if (shown?.self === true || (voice.self && shown === null)) {
+    return { number: null, tint: null, photo: null };
+  }
+  const number = voiceNumber(voice.ordinal, selfOrdinal);
+  if (shown === null) return { number, tint: tintOfKey(number), photo: null };
+  const look = looks.get(shown.id);
+  return {
+    number,
+    tint: personTintNumber(shown.id, look?.tint ?? null),
+    photo: look?.photo ?? null,
+  };
+}
+
 /**
  * The transcript's voices. `version` 2 adds `guessSelf` (ADR 039): the guess
- * is the user, which the phone may confirm; a version 1 phone reads no such key.
+ * is the user, which the phone may confirm; 3 adds how the Mac shows each
+ * (`voiceLooks`). An older phone reads no such key.
  */
-export function speakersOf(detail: EpisodeDetail, version = 1): PhoneSpeaker[] {
+export function speakersOf(
+  detail: EpisodeDetail,
+  version = 1,
+  looks: PhoneLooks = new Map(),
+): PhoneSpeaker[] {
+  const selfOrdinal =
+    detail.speakers.find((speaker) => speaker.self || speaker.person?.self === true)?.ordinal ??
+    null;
   return detail.speakers.slice(0, 64).map((speaker) => {
     const guess = speaker.person === null ? (speaker.recognized ?? speaker.suggestion) : null;
     return {
@@ -72,6 +147,18 @@ export function speakersOf(detail: EpisodeDetail, version = 1): PhoneSpeaker[] {
       guess: nameOf(guess?.person.name),
       self: speaker.self,
       ...(version >= 2 ? { guessSelf: guess?.person.self === true } : {}),
+      ...(version >= 3
+        ? voiceLooks(
+            {
+              ordinal: speaker.ordinal,
+              self: speaker.self,
+              person: speaker.person,
+              recognized: speaker.person === null ? (speaker.recognized?.person ?? null) : null,
+            },
+            selfOrdinal,
+            looks,
+          )
+        : {}),
     };
   });
 }
@@ -151,7 +238,7 @@ export async function readPhoneResult(
     readonly deviceId: string;
     readonly recordingId: string;
     readonly revision: string | null;
-    /** The phone's sync version: tags and `guessSelf` from 2 (ADR 039). */
+    /** The phone's sync version: tags and `guessSelf` from 2 (ADR 039), how voices show from 3 (ADR 050). */
     readonly version: number;
   },
 ): Promise<GetAnswer> {
@@ -190,7 +277,7 @@ export async function readPhoneResult(
     startedAtMs,
     endedAtMs,
     timeUncertain: stored.timeUncertain,
-    speakers: speakersOf(detail, input.version),
+    speakers: speakersOf(detail, input.version, input.version >= 3 ? phoneLooks(db) : new Map()),
     sentences: sentencesOf(detail),
     journal: journalOf(episodeId, read.journal),
     notes: notesOf(detail),

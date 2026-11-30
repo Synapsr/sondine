@@ -63,3 +63,36 @@ counting them would be a field the user never said yes to.
 - The photo makes the database larger by at most 64 KiB a person.
 - Sondine never guesses a profile: no photo from contacts, no colour from a
   name, no description written by a model.
+
+## Amendment — the paired iPhones show photos and colours (2026-11-30)
+
+Téo, for the iPhone's parity with the Mac (« les photos et les couleurs des
+personnes sur l'iPhone : oui »; the photos « en mémoire »). A person's
+colour and photo now also go to the **iPhones paired with this Mac**, over
+the sync (ADR 008: the local network, or Tailscale once the user allowed it,
+ADR 002), and nowhere else: still no MCP tool, no agent, no journal request.
+
+- **Sync version 3** (`packages/protocol`, fixtures on both sides). Each
+  voice of a transcript, a search hit or a recording's result carries how
+  the Mac shows it: `number` (« Voix 2 », the user's voice left out of the
+  count), `tint` (1 to 6, the person's, or the unnamed voice's by its
+  number; null for the user's voice) and `photo`, the photo's **key**: the
+  first 16 bytes of the SHA-256 of its bytes. The key names the image, never
+  the person, and changes with it; people's ids still never reach a phone.
+  The Mac computes all three with the window's own rule (`@sondine/api`
+  `voice-looks.ts`), so a voice wears the same colour and number on both.
+- **`POST /v1/photo`** gives the bytes for a key, as the Mac keeps them
+  (192 × 192, 64 KiB at most), or `gone` once it changed or was removed. It
+  reads the database, like the window, not an agent's procedure; a phone
+  below version 3 is refused.
+- **The phone keeps photos in memory only**, like every live read: never in
+  a file, gone when the app quits. A recording's result the phone keeps
+  (30 days, ADR 008) holds the key, not the image; without the Mac, a voice
+  shows its initial on its colour.
+- **Descriptions stay on the Mac**: no screen of the iPhone shows a person,
+  so they are not sent.
+- An older phone keeps syncing without any of it (ADR 039's negotiation).
+  The sync's `PhoneEpisode` also gains, in version 3, the site whose mark
+  the Mac shows (ADR 009's amendment of the same day).
+
+`docs/network.md` says it in the iPhone sync's row.

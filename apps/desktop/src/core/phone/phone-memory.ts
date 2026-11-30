@@ -1,6 +1,7 @@
 import { createRouterClient, ORPCError, type RouterClient } from "@orpc/server";
 import {
   router,
+  siteBrand,
   type ApiServices,
   type EpisodeSummary,
   type JournalCommitment,
@@ -37,8 +38,12 @@ import {
   localDay,
   nameOf,
   notesOf,
+  phoneLooks,
   sentencesOf,
   speakersOf,
+  voiceLooks,
+  type PhoneLook,
+  type PhoneLooks,
 } from "./phone-results";
 
 // The phone's live reads of the Mac's memory (ADR 008, M5.4): search, a day,
@@ -57,11 +62,18 @@ export type MemoryAnswer<R extends PhoneMemoryRoute> = z.output<
   (typeof PHONE_MEMORY_ROUTES)[R]["answer"]
 >;
 
-/** Each read, for the phone `deviceId` that asks. */
+/** The phone that asks: its id, and the sync version it speaks (ADR 039). */
+export interface PhoneReader {
+  readonly deviceId: string;
+  /** From 3, how voices and sites show (ADR 050, ADR 009). */
+  readonly version: number;
+}
+
+/** Each read, for the phone that asks. */
 export type PhoneMemoryReads = {
   readonly [R in PhoneMemoryRoute]: (
     input: MemoryInput<R>,
-    deviceId: string,
+    phone: PhoneReader,
   ) => Promise<MemoryAnswer<R>>;
 };
 
@@ -115,14 +127,30 @@ const names = (people: readonly { readonly name: string }[]) =>
     .filter((name) => name !== null)
     .slice(0, 16);
 
-/** A voice of a search hit, as the transcript names it. */
-function hitSpeaker(hit: SearchHit): PhoneSpeaker | null {
+/**
+ * A voice of a search hit, as the transcript names it; from version 3, as
+ * the Mac shows it (numbered around the episode's `selfOrdinal`).
+ */
+function hitSpeaker(
+  hit: SearchHit,
+  selfOrdinal: number | null,
+  version: number,
+  looks: PhoneLooks,
+): PhoneSpeaker | null {
   if (hit.speakerOrdinal === null) return null;
+  const recognized = hit.person === null ? hit.recognized : null;
   return {
     ordinal: hit.speakerOrdinal,
     name: nameOf(hit.person?.name),
-    guess: hit.person === null ? nameOf(hit.recognized?.name) : null,
+    guess: nameOf(recognized?.name),
     self: hit.self,
+    ...(version >= 3
+      ? voiceLooks(
+          { ordinal: hit.speakerOrdinal, self: hit.self, person: hit.person, recognized },
+          selfOrdinal,
+          looks,
+        )
+      : {}),
   };
 }
 
@@ -190,8 +218,8 @@ export function makePhoneMemory(deps: PhoneMemoryDeps): PhoneMemoryReads {
     return deps.contentGeneration() === generation ? answer : WITHHELD;
   };
 
-  /** The episodes as the phone lists them; `deviceId` sees its own recordings' ids. */
-  const episodesOf = (summaries: readonly EpisodeSummary[], deviceId: string) => {
+  /** The episodes as the phone lists them; a phone sees its own recordings' ids, and from version 3 their site's mark. */
+  const episodesOf = (summaries: readonly EpisodeSummary[], { deviceId, version }: PhoneReader) => {
     const held = phoneRecordingsOfEpisodes(
       db,
       summaries.filter((summary) => summary.phone !== null).map((summary) => summary.id),
@@ -209,6 +237,7 @@ export function makePhoneMemory(deps: PhoneMemoryDeps): PhoneMemoryReads {
         .map((app) => cut(app.name.trim(), 120))
         .filter((name) => name !== "")
         .slice(0, 8),
+      ...(version >= 3 ? { site: siteBrand(summary.page?.site) } : {}),
       phone:
         summary.phone === null
           ? null
@@ -222,7 +251,7 @@ export function makePhoneMemory(deps: PhoneMemoryDeps): PhoneMemoryReads {
     }));
   };
 
-  const search = (input: MemorySearchRequest, deviceId: string): Promise<MemorySearchAnswer> => {
+  const search = (input: MemorySearchRequest, phone: PhoneReader): Promise<MemorySearchAnswer> => {
     const text = input.text.trim();
     if (text === "") {
       return Promise.resolve({
@@ -234,6 +263,7 @@ export function makePhoneMemory(deps: PhoneMemoryDeps): PhoneMemoryReads {
       });
     }
     return guarded(async (client) => {
+      const looks = phone.version >= 3 ? phoneLooks(db) : new Map<number, PhoneLook>();
       const found = await client.search.query({
         text,
         offset: input.offset,
@@ -242,7 +272,7 @@ export function makePhoneMemory(deps: PhoneMemoryDeps): PhoneMemoryReads {
       const cards = new Map(
         episodesOf(
           found.episodes.map((entry) => entry.episode),
-          deviceId,
+          phone,
         ).map((card) => [card.episodeId, card]),
       );
       const next = input.offset + found.episodes.length;
@@ -261,7 +291,7 @@ export function makePhoneMemory(deps: PhoneMemoryDeps): PhoneMemoryReads {
                 endMs: hit.endMs,
                 text: cut(hit.text, 20_000),
                 highlights: hit.highlights.slice(0, 64),
-                speaker: hitSpeaker(hit),
+                speaker: hitSpeaker(hit, entry.selfOrdinal, phone.version, looks),
               })),
               notes: entry.contextHits
                 .filter(
@@ -281,13 +311,13 @@ export function makePhoneMemory(deps: PhoneMemoryDeps): PhoneMemoryReads {
     });
   };
 
-  const day = (input: MemoryDayRequest, deviceId: string): Promise<MemoryDayAnswer> =>
+  const day = (input: MemoryDayRequest, phone: PhoneReader): Promise<MemoryDayAnswer> =>
     guarded(async (client) => {
       const overview = await client.episodes.day({ day: input.day });
       return {
         status: "day",
         day: overview.day,
-        conversations: episodesOf(overview.conversations.episodes.slice(0, 100), deviceId),
+        conversations: episodesOf(overview.conversations.episodes.slice(0, 100), phone),
         moments: overview.momentHours.reduce((sum, hour) => sum + hour.moments, 0),
         media: overview.media.total,
         dictations: overview.dictations.total,
@@ -335,19 +365,23 @@ export function makePhoneMemory(deps: PhoneMemoryDeps): PhoneMemoryReads {
 
   const conversation = (
     input: MemoryConversationRequest,
-    deviceId: string,
+    phone: PhoneReader,
   ): Promise<MemoryConversationAnswer> =>
     guarded(
       async (client): Promise<MemoryConversationAnswer> => {
         const detail = await client.episodes.get({ episodeId: input.episodeId });
-        const [episode] = episodesOf([detail.episode], deviceId);
+        const [episode] = episodesOf([detail.episode], phone);
         if (episode === undefined) return { status: "gone" };
         const sentences = sentencesOf(detail);
         const notes = notesOf(detail);
         const bare = {
           status: "conversation",
           episode,
-          speakers: speakersOf(detail),
+          speakers: speakersOf(
+            detail,
+            phone.version,
+            phone.version >= 3 ? phoneLooks(db) : new Map(),
+          ),
           sentences: [],
           notes: [],
           truncated: true,

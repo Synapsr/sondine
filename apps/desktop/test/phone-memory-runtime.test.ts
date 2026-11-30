@@ -52,6 +52,64 @@ const vector = (seed: number) => Array.from({ length: 256 }, (_, i) => Math.sin(
 
 describe("the Mac's memory on the phone", () => {
   it(
+    "shows a version 3 phone each voice as the Mac does, and each episode's site mark (ADR 050)",
+    { timeout: 60_000 },
+    async () => {
+      const s = setup({}, analysis);
+      const phone = await pairPhone(s);
+      const kept = await readyRecording(s, phone);
+      const services = await api(s);
+      const detail = await services.episodes.get({ episodeId: kept.episodeId });
+      const [first] = detail.segments;
+      const [voice] = detail.speakers;
+      if (first === undefined || voice === undefined || detail.analysis === null) {
+        throw new Error("no text");
+      }
+      await services.transcript.edit({
+        episodeId: kept.episodeId,
+        runId: detail.analysis.runId,
+        segmentId: first.id,
+        text: "Le budget de mars",
+      });
+      await services.speakers.name({
+        episodeId: kept.episodeId,
+        runId: detail.analysis.runId,
+        label: voice.label,
+        person: { kind: "new", name: "Marie" },
+      });
+      const marie = (await services.episodes.get({ episodeId: kept.episodeId })).speakers[0]
+        ?.person;
+      if (marie === undefined || marie === null) throw new Error("Marie");
+      await services.people.setProfile({ personId: marie.id, tint: 3 });
+      const hello = await send(s.socketPath, {
+        path: "/v1/hello",
+        credential: phone.credential,
+        body: { v: 3, clockMs: Date.now(), recordingIds: [] },
+      });
+      expect(hello.body).toMatchObject({ v: 3 });
+
+      const found = MemorySearchAnswer.parse(
+        await ask(s, phone, "/v1/memory/search", { text: "budget", offset: 0 }),
+      );
+      if (found.status !== "results") throw new Error("withheld");
+      // A phone recording heard no site.
+      expect(found.episodes[0]?.episode.site).toBeNull();
+      expect(found.episodes[0]?.hits[0]?.speaker).toMatchObject({
+        name: "Marie",
+        number: voice.ordinal,
+        tint: 3,
+        photo: null,
+      });
+      const conversation = MemoryConversationAnswer.parse(
+        await ask(s, phone, "/v1/memory/conversation", { episodeId: kept.episodeId }),
+      );
+      if (conversation.status !== "conversation") throw new Error("not read");
+      expect(conversation.episode.site).toBeNull();
+      expect(conversation.speakers[0]).toMatchObject({ name: "Marie", tint: 3, photo: null });
+    },
+  );
+
+  it(
     "reads search, a day, the journal, commitments and a conversation, never what was deleted or a voice's data",
     { timeout: 90_000 },
     async () => {

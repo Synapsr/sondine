@@ -7,7 +7,7 @@ import Network
 
 public let phoneServiceType = "_sondine._tcp"
 /// The version of the Bonjour record and the relay's first line (`PhoneSync.linkVersion`),
-/// unchanged by sync version 2 (ADR 039) so older phones still find the Mac.
+/// unchanged by sync versions 2 and 3 (ADR 039, ADR 050) so older phones still find the Mac.
 public let phoneSyncVersion = 1
 
 public struct RelayLimits: Sendable {

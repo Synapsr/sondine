@@ -111,9 +111,9 @@ describe("phone sync in core", () => {
     expect([tailnet.status, tailnet.body]).toEqual([403, { error: "pairing-tailnet" }]);
     const version = await send(s.socketPath, {
       path: "/v1/pair",
-      body: { v: 3, token: invite.token, deviceId: randomUUID(), deviceName: "iPhone" },
+      body: { v: 4, token: invite.token, deviceId: randomUUID(), deviceName: "iPhone" },
     });
-    expect(version.body).toEqual({ error: "version", macVersion: 2 });
+    expect(version.body).toEqual({ error: "version", macVersion: 3 });
 
     // Two phones scan one QR: one pairs.
     const first = send(s.socketPath, {
@@ -661,9 +661,9 @@ describe("phone sync in core", () => {
     const tooNew = await send(s.socketPath, {
       path: "/v1/hello",
       credential: phone.credential,
-      body: { v: 3, clockMs: Date.now(), recordingIds: [] },
+      body: { v: 4, clockMs: Date.now(), recordingIds: [] },
     });
-    expect(tooNew.body).toEqual({ error: "version", macVersion: 2 });
+    expect(tooNew.body).toEqual({ error: "version", macVersion: 3 });
     const services = await api(s);
     const before = parsePairingUrl((await services.phone.pair()).pairing?.url ?? "")?.pin;
     await services.phone.reset();

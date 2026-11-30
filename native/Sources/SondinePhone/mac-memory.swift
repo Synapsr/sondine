@@ -108,6 +108,17 @@ public struct MacMemory: Sendable {
         }
     }
 
+    /// A person's photo by the key a voice carried (version 3, ADR 050): its
+    /// bytes, or nil when it is gone or cannot be read now (the voice shows its
+    /// initial then). The caller keeps it in memory only.
+    public func photo(_ key: String) async -> Data? {
+        guard let request = try? PhotoRequest(key: key), let json = try? JSONEncoder().encode(request) else { return nil }
+        guard case let .answer(body) = await read(PhoneSync.Route.photo, json),
+              case let .photo(_, bytes) = try? JSONDecoder().decode(PhotoAnswer.self, from: body)
+        else { return nil }
+        return bytes
+    }
+
     /// Asks, decodes, and asks again while withheld (`unwrap` answers nil then).
     private func ask<Answer: Decodable, Value>(
         _ path: String, _ request: some Encodable, _ type: Answer.Type, unwrap: (Answer) -> MemoryRead<Value>?

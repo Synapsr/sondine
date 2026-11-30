@@ -1,7 +1,6 @@
-import type { JournalCommitment, JournalVoice } from "@sondine/api";
+import { voiceNumber, type JournalCommitment, type JournalVoice } from "@sondine/api";
 import { addDays, dayOf } from "../../lib/day";
 import { unconfirmed } from "../../lib/labels";
-import { voiceNumber } from "../../lib/voices";
 import { m } from "../../paraglide/messages.js";
 import { getLocale } from "../../paraglide/runtime.js";
 

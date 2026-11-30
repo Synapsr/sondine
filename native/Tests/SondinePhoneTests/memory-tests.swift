@@ -39,7 +39,7 @@ private func files(_ root: URL) -> [String: String] {
 @Suite struct PhoneMemoryFixtureTests {
     @Test func everyValidMessageDecodesAndEncodesToTheSameJson() throws {
         let valid = try lines("memory-valid.jsonl")
-        #expect(valid.count == 19)
+        #expect(valid.count == 21)
         for (schema, value) in valid {
             let again = try schema.roundTrip(value)
             let before = try JSONSerialization.jsonObject(with: value) as? NSDictionary
@@ -51,7 +51,7 @@ private func files(_ root: URL) -> [String: String] {
 
     @Test func everyInvalidMessageIsRefused() throws {
         let invalid = try lines("memory-invalid.jsonl")
-        #expect(invalid.count == 22)
+        #expect(invalid.count == 25)
         for (schema, value) in invalid {
             #expect(throws: (any Error).self, "accepted \(schema.rawValue): \(String(decoding: value, as: UTF8.self))") {
                 try schema.roundTrip(value)
@@ -151,6 +151,25 @@ private func files(_ root: URL) -> [String: String] {
         #expect(await memory.journal("2026-11-12") == .withheld)
         mac.state.withLock { $0.memory[PhoneSync.MemoryRoute.conversation] = Data(#"{"status":"gone"}"#.utf8) }
         #expect(await memory.conversation(99) == .gone)
+    }
+
+    @Test func aPhotoComesByItsKeyAndIsNilWhenGone() async throws {
+        let key = "3f1c9a2be4d7056c81f2a9e0b4c6d813"
+        let bytes = Data([0x52, 0x49, 0x46, 0x46, 1, 2, 3])
+        let answers: [String: String] = [
+            key: #"{"status":"photo","type":"image/webp","data":"\#(bytes.base64EncodedString())"}"#,
+            "0123456789abcdef0123456789abcdef": #"{"status":"gone"}"#,
+        ]
+        let memory = MacMemory { path, json in
+            guard path == PhoneSync.Route.photo, let request = try? JSONDecoder().decode(PhotoRequest.self, from: json),
+                  let answer = answers[request.key]
+            else { return .unreachable }
+            return .answer(Data(answer.utf8))
+        }
+        #expect(await memory.photo(key) == bytes)
+        #expect(await memory.photo("0123456789abcdef0123456789abcdef") == nil)
+        // Not a key: nothing is asked.
+        #expect(await memory.photo("Marie") == nil)
     }
 
     @Test func withoutTheMacItSaysSoAndRevokedItUnpairs() async throws {

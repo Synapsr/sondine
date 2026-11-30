@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:sondine:phone:2:sync",
+  "$id": "urn:sondine:phone:3:sync",
   "$comment": "Generated from packages/protocol/src by `pnpm --filter @sondine/protocol run gen`. Do not edit.",
   "title": "Sondine phone sync messages",
   "description": "Every JSON body the iPhone app and the Mac exchange, the pairing QR and the relay's hello, as `$defs` (ADR 008).",
@@ -67,6 +67,12 @@
     },
     {
       "$ref": "#/$defs/TagsAnswer"
+    },
+    {
+      "$ref": "#/$defs/PhotoRequest"
+    },
+    {
+      "$ref": "#/$defs/PhotoAnswer"
     },
     {
       "$ref": "#/$defs/OperationAnswer"
@@ -271,7 +277,7 @@
         "v": {
           "type": "integer",
           "minimum": 1,
-          "maximum": 2
+          "maximum": 3
         },
         "clockMs": {
           "$ref": "#/$defs/WallMs"
@@ -698,11 +704,50 @@
         },
         "guessSelf": {
           "type": "boolean"
+        },
+        "number": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9007199254740991
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "tint": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 6
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "photo": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PhotoKey"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "required": ["ordinal", "name", "guess", "self"],
       "additionalProperties": false,
-      "description": "A voice of the transcript: its number (« Voix 2 »), the user's name for it, or whom Sondine takes it for (ADR 030: a guess, unconfirmed, shown as one), and whether it is the user. Version 2: `guessSelf`, the guess is the user (« Moi ? »), which the phone may confirm (`VoiceRequest`)."
+      "description": "A voice of the transcript: its ordinal in the episode, the user's name for it, or whom Sondine takes it for (ADR 030: a guess, unconfirmed, shown as one), and whether it is the user. Version 2: `guessSelf`, the guess is the user (« Moi ? »), which the phone may confirm (`VoiceRequest`). Version 3 (ADR 050), as the Mac shows the voice: `number`, its « Voix 2 » (the user's voice left out of the count, null for it); `tint`, its highlighter (1 to 6; null for the user's voice and one not told apart); `photo`, its person's photo (`PhotoRequest`), null without one."
+    },
+    "PhotoKey": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{32}$",
+      "description": "A person's photo as the phone asks for it (ADR 050): the first 16 bytes of the SHA-256 of its bytes, lowercase hex. It names the image, never the person, and changes with it."
     },
     "PhoneSentence": {
       "type": "object",
@@ -980,6 +1025,56 @@
       "required": ["tags"],
       "additionalProperties": false,
       "description": "The Mac's tags, the latest used first, 50 at most."
+    },
+    "PhotoRequest": {
+      "type": "object",
+      "properties": {
+        "key": {
+          "$ref": "#/$defs/PhotoKey"
+        }
+      },
+      "required": ["key"],
+      "additionalProperties": false,
+      "description": "A person's photo, by the key a voice carried (`PhoneSpeaker.photo`)."
+    },
+    "PhotoAnswer": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "status": {
+              "type": "string",
+              "const": "photo"
+            },
+            "type": {
+              "type": "string",
+              "enum": ["image/webp", "image/jpeg", "image/png"]
+            },
+            "data": {
+              "type": "string",
+              "minLength": 4,
+              "maxLength": 87384,
+              "format": "base64",
+              "contentEncoding": "base64",
+              "pattern": "^$|^(?:[0-9a-zA-Z+/]{4})*(?:(?:[0-9a-zA-Z+/]{2}==)|(?:[0-9a-zA-Z+/]{3}=))?$"
+            }
+          },
+          "required": ["status", "type", "data"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "status": {
+              "type": "string",
+              "const": "gone"
+            }
+          },
+          "required": ["status"],
+          "additionalProperties": false
+        }
+      ],
+      "description": "`photo`: the image as the Mac keeps it (192 × 192 pixels, 64 KiB at most), base64. The phone keeps it in memory only. `gone`: no photo has that key any more (it was changed or removed)."
     },
     "OperationAnswer": {
       "type": "object",

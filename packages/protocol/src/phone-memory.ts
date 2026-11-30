@@ -17,8 +17,10 @@ import { named } from "./registry";
 // credential and refusals. The Mac reads them through its own procedures, as
 // agents' tools read them (ADR 011): nothing deleted, and an answer read
 // while something was deleted is `withheld` (ask again). Never in them:
-// voices' data (embeddings, likeness scores, profiles), people's ids,
-// diagnostics, settings, keys, or audio.
+// voices' data (embeddings, likeness scores), people's ids or descriptions,
+// diagnostics, settings, keys, or audio. From version 3 a voice carries its
+// person's colour and the key of their photo, as the Mac shows them
+// (ADR 050); the photo itself is `POST /v1/photo`.
 
 /** Largest answer of a memory read: a long conversation's text. */
 export const MAX_PHONE_MEMORY_BYTES = 8 << 20;
@@ -37,7 +39,7 @@ const Name = z.string().min(1).max(200);
 
 export const PhoneEpisode = named(
   "PhoneEpisode",
-  "An episode of the Mac's memory as the phone lists it: its times (`endedAtMs` null while it goes on), its kind (`context`: in person, a call, media, mixed, a dictation, an import; `size`), its first words, the names the user gave its voices (`people`) and whom Sondine takes others for (`guesses`, unconfirmed, ADR 030), the apps it heard, and for a phone recording its name and, when this phone made it, its id.",
+  "An episode of the Mac's memory as the phone lists it: its times (`endedAtMs` null while it goes on), its kind (`context`: in person, a call, media, mixed, a dictation, an import; `size`), its first words, the names the user gave its voices (`people`) and whom Sondine takes others for (`guesses`, unconfirmed, ADR 030), the apps it heard, and for a phone recording its name and, when this phone made it, its id. Version 3: `site`, the site whose mark the Mac shows for what was heard (YouTube, Vimeo, Twitch; ADR 009), null for any other.",
   z.strictObject({
     episodeId: z.int().min(1),
     startedAtMs: WallMs,
@@ -48,6 +50,7 @@ export const PhoneEpisode = named(
     people: z.array(Name).max(16),
     guesses: z.array(Name).max(16),
     apps: z.array(z.string().min(1).max(120)).max(8),
+    site: z.enum(["youtube", "vimeo", "twitch"]).nullable().optional(),
     phone: z
       .strictObject({ name: RecordingName.nullable(), recordingId: Uuid.nullable() })
       .nullable(),

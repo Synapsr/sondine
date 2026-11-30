@@ -1,4 +1,10 @@
-import type { EpisodeSpeaker, PersonRef } from "@sondine/api";
+import {
+  personTintNumber,
+  tintOfKey,
+  voiceNumber,
+  type EpisodeSpeaker,
+  type PersonRef,
+} from "@sondine/api";
 
 // How voices are named. A voice the user named reads as that person's name
 // (« Marie »), the one named as the user as « Moi »; so does a voice Sondine
@@ -51,7 +57,7 @@ export function voiceTint(voice: Voice, chosen: number | null = null): VoiceTint
 
 /** A person's highlighter, as `voiceTint` gives it to their voice (People, an avatar). */
 export function personTint(personId: number, chosen: number | null = null): VoiceTint {
-  return (chosen === null ? undefined : TINTS[chosen - 1]) ?? tintOf(personId);
+  return TINTS[personTintNumber(personId, chosen) - 1] ?? TINTS[0];
 }
 
 /** The highlighters a person may wear, in order: `tint` 1 to 6 (ADR 050). */
@@ -59,13 +65,8 @@ export const PERSON_TINTS = TINTS;
 
 export type VoiceTint = (typeof TINTS)[number];
 
-const tintOf = (key: number): VoiceTint => TINTS[Math.abs(key) % TINTS.length] ?? TINTS[0];
+const tintOf = (key: number): VoiceTint => TINTS[tintOfKey(key) - 1] ?? TINTS[0];
 const UNKNOWN: Voice = { kind: "unknown" };
-
-/** A voice's number once the user's voice is taken out of the count. */
-export function voiceNumber(ordinal: number, selfOrdinal: number | null): number {
-  return selfOrdinal !== null && ordinal > selfOrdinal ? ordinal - 1 : ordinal;
-}
 
 /**
  * The voice of a speaker known by its ordinal and who it is, if anyone: the

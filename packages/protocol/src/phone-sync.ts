@@ -16,16 +16,17 @@ import { named } from "./registry";
 /**
  * The sync protocol's version this build speaks: pairing and `hello` say the
  * phone's, and the Mac answers in it (ADR 039). Version 2 adds tags and the
- * user's own voice confirmed on the phone; a version 1 phone keeps syncing
- * without them.
+ * user's own voice confirmed on the phone; version 3 adds each voice's number,
+ * colour and photo as the Mac shows them (ADR 050). An older phone keeps
+ * syncing without them.
  */
-export const PHONE_SYNC_VERSION = 2;
+export const PHONE_SYNC_VERSION = 3;
 /** The oldest phone version the Mac still answers. */
 export const PHONE_SYNC_OLDEST = 1;
 /**
  * The version of what finds and links the Mac: the QR, the Bonjour record and
- * the relay's first line. Unchanged by version 2, so a phone built before it
- * still finds and pairs with the Mac.
+ * the relay's first line. Unchanged by versions 2 and 3, so a phone built
+ * before them still finds and pairs with the Mac.
  */
 export const PHONE_LINK_VERSION = 1;
 /** The Bonjour service type the relay advertises at home. */
@@ -330,15 +331,24 @@ export type DeleteAnswer = z.output<typeof DeleteAnswer>;
 
 // POST /v1/recordings/get (M5.3): a recording's result, when its revision moved
 
+export const PhotoKey = named(
+  "PhotoKey",
+  "A person's photo as the phone asks for it (ADR 050): the first 16 bytes of the SHA-256 of its bytes, lowercase hex. It names the image, never the person, and changes with it.",
+  z.string().regex(/^[0-9a-f]{32}$/),
+);
+
 export const PhoneSpeaker = named(
   "PhoneSpeaker",
-  "A voice of the transcript: its number (« Voix 2 »), the user's name for it, or whom Sondine takes it for (ADR 030: a guess, unconfirmed, shown as one), and whether it is the user. Version 2: `guessSelf`, the guess is the user (« Moi ? »), which the phone may confirm (`VoiceRequest`).",
+  "A voice of the transcript: its ordinal in the episode, the user's name for it, or whom Sondine takes it for (ADR 030: a guess, unconfirmed, shown as one), and whether it is the user. Version 2: `guessSelf`, the guess is the user (« Moi ? »), which the phone may confirm (`VoiceRequest`). Version 3 (ADR 050), as the Mac shows the voice: `number`, its « Voix 2 » (the user's voice left out of the count, null for it); `tint`, its highlighter (1 to 6; null for the user's voice and one not told apart); `photo`, its person's photo (`PhotoRequest`), null without one.",
   z.strictObject({
     ordinal: z.int().min(1),
     name: z.string().min(1).max(200).nullable(),
     guess: z.string().min(1).max(200).nullable(),
     self: z.boolean(),
     guessSelf: z.boolean().optional(),
+    number: z.int().min(1).nullable().optional(),
+    tint: z.int().min(1).max(6).nullable().optional(),
+    photo: PhotoKey.nullable().optional(),
   }),
 );
 export type PhoneSpeaker = z.output<typeof PhoneSpeaker>;
@@ -504,6 +514,35 @@ export const TagsAnswer = named(
 );
 export type TagsAnswer = z.output<typeof TagsAnswer>;
 
+// POST /v1/photo (version 3): a person's photo, by the key a voice carries (ADR 050).
+
+/** Largest photo the Mac keeps (ADR 050), and so sends. */
+export const MAX_PHONE_PHOTO_BYTES = 65_536;
+
+export const PhotoRequest = named(
+  "PhotoRequest",
+  "A person's photo, by the key a voice carried (`PhoneSpeaker.photo`).",
+  z.strictObject({ key: PhotoKey }),
+);
+export type PhotoRequest = z.output<typeof PhotoRequest>;
+
+export const PhotoAnswer = named(
+  "PhotoAnswer",
+  "`photo`: the image as the Mac keeps it (192 × 192 pixels, 64 KiB at most), base64. The phone keeps it in memory only. `gone`: no photo has that key any more (it was changed or removed).",
+  z.discriminatedUnion("status", [
+    z.strictObject({
+      status: z.literal("photo"),
+      type: z.enum(["image/webp", "image/jpeg", "image/png"]),
+      data: z
+        .base64()
+        .min(4)
+        .max(Math.ceil(MAX_PHONE_PHOTO_BYTES / 3) * 4),
+    }),
+    z.strictObject({ status: z.literal("gone") }),
+  ]),
+);
+export type PhotoAnswer = z.output<typeof PhotoAnswer>;
+
 export const OperationAnswer = named(
   "OperationAnswer",
   "`done`: applied, or already, or a later name won; the operation leaves the outbox. `later`: the Mac does not hold the recording yet; it stays. `deleted`: the recording was deleted; it leaves.",
@@ -537,6 +576,7 @@ export const PHONE_ROUTES = {
   tag: { path: "/v1/recordings/tag", request: TagRequest, answer: OperationAnswer },
   voice: { path: "/v1/recordings/voice", request: VoiceRequest, answer: OperationAnswer },
   tags: { path: "/v1/tags", request: TagsRequest, answer: TagsAnswer },
+  photo: { path: "/v1/photo", request: PhotoRequest, answer: PhotoAnswer },
   forget: { path: "/v1/forget", request: ForgetRequest, answer: ForgetAnswer },
 } as const;
 
@@ -570,6 +610,8 @@ export const PHONE_SYNC_SCHEMAS = {
   VoiceRequest,
   TagsRequest,
   TagsAnswer,
+  PhotoRequest,
+  PhotoAnswer,
   OperationAnswer,
   ForgetRequest,
   ForgetAnswer,

@@ -24,6 +24,8 @@ import type { AgentToolName } from "./agent-tools";
  * - `voice`: « C'est moi » from its outbox: a voice of its recording named
  *   as the user, as `speakers.name` does (version 2, ADR 039).
  * - `tags`: the Mac's tags, to offer on the phone (version 2, ADR 039).
+ * - `photo`: a person's photo, by the key a voice carries (version 3,
+ *   ADR 050); read from the database, as the window shows it, never by an agent.
  * - `forget`: « Oublier ce Mac » revokes the phone's credential.
  *
  * The reads of the Mac's memory (M5.4), live, through the procedures
@@ -51,6 +53,7 @@ export const PHONE_PROCEDURES = [
   "tag",
   "voice",
   "tags",
+  "photo",
   "forget",
   "search",
   "day",

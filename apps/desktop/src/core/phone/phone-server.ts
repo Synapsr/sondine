@@ -67,6 +67,7 @@ import type { PhoneExpectation, PhoneReceipt } from "../imports/imports-layer";
 import { log } from "../log";
 import type { PairingClock, PairingDesk } from "./pairing";
 import type { PhoneMemoryReads } from "./phone-memory";
+import { phonePhoto } from "./phone-results";
 
 // Core's HTTP/1.1 server for paired phones (ADR 008), on `run/phone.sock`.
 // `sondine-lan` holds the TCP port and TLS; it relays each accepted
@@ -152,7 +153,7 @@ export interface PhoneServerOptions {
     readonly deviceId: string;
     readonly recordingId: string;
     readonly revision: string | null;
-    /** The sync version the phone speaks: tags and « Moi ? » from 2 (ADR 039). */
+    /** The sync version the phone speaks: tags and « Moi ? » from 2 (ADR 039), how voices show from 3 (ADR 050). */
     readonly version: number;
   }) => Promise<GetAnswer>;
   /**
@@ -973,6 +974,12 @@ export function makePhoneServer(options: PhoneServerOptions): PhoneServer {
     reply(res, 200, { status: "done" });
   };
 
+  /** The phone that asks a memory read, as the reads take it. */
+  const reader = (device: PhoneDevice) => ({
+    deviceId: device.deviceId,
+    version: device.syncVersion,
+  });
+
   /** A read of the Mac's memory, its request read: answered, counted as one read, timed in the log. */
   const memoryRead = async (
     res: ServerResponse,
@@ -1163,34 +1170,45 @@ export function makePhoneServer(options: PhoneServerOptions): PhoneServer {
         touchPhoneDevice(db, device.deviceId, clock.now(), "reads");
         reply(res, 200, { tags: options.tags().slice(0, 50) });
         return;
+      case "photo": {
+        const input = await readJson(req, PHONE_ROUTES.photo.request);
+        // Only a phone that shows photos asks (version 3, ADR 050).
+        if (device.syncVersion < 3) {
+          refuse(res, "bad-request");
+          return;
+        }
+        touchPhoneDevice(db, device.deviceId, clock.now(), "reads");
+        reply(res, 200, phonePhoto(db, input.key));
+        return;
+      }
       case "forget":
         return forget(req, res, device, connection);
       case "search": {
         const input = await readJson(req, PHONE_MEMORY_ROUTES.search.request);
         return memoryRead(res, device, "search", () =>
-          options.memory.search(input, device.deviceId),
+          options.memory.search(input, reader(device)),
         );
       }
       case "day": {
         const input = await readJson(req, PHONE_MEMORY_ROUTES.day.request);
-        return memoryRead(res, device, "day", () => options.memory.day(input, device.deviceId));
+        return memoryRead(res, device, "day", () => options.memory.day(input, reader(device)));
       }
       case "journal": {
         const input = await readJson(req, PHONE_MEMORY_ROUTES.journal.request);
         return memoryRead(res, device, "journal", () =>
-          options.memory.journal(input, device.deviceId),
+          options.memory.journal(input, reader(device)),
         );
       }
       case "commitments": {
         const input = await readJson(req, PHONE_MEMORY_ROUTES.commitments.request);
         return memoryRead(res, device, "commitments", () =>
-          options.memory.commitments(input, device.deviceId),
+          options.memory.commitments(input, reader(device)),
         );
       }
       case "conversation": {
         const input = await readJson(req, PHONE_MEMORY_ROUTES.conversation.request);
         return memoryRead(res, device, "conversation", () =>
-          options.memory.conversation(input, device.deviceId),
+          options.memory.conversation(input, reader(device)),
         );
       }
     }

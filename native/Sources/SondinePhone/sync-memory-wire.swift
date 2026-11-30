@@ -32,6 +32,9 @@ public struct PhoneEpisode: Codable, Equatable, Sendable, Identifiable {
 
     public enum Size: String, Codable, Sendable { case trace, moment, conversation }
 
+    /// The sites whose mark the Mac shows for what was heard there (ADR 009).
+    public enum Site: String, Codable, Sendable { case youtube, vimeo, twitch }
+
     /// A phone recording: its name, and its id when this phone made it.
     public struct Phone: Equatable, Sendable {
         public var name: String?
@@ -55,13 +58,17 @@ public struct PhoneEpisode: Codable, Equatable, Sendable, Identifiable {
     /// Whom Sondine takes other voices for: unconfirmed.
     public var guesses: [String]
     public var apps: [String]
+    /// Version 3: the site's mark the Mac shows (`.some(nil)` for none); nil from an older Mac.
+    public var site: Site??
     public var phone: Phone?
 
     public var id: Int { episodeId }
+    /// The site's mark, if any, whatever the Mac's version.
+    public var mark: Site? { site ?? nil }
 
     public init(
         episodeId: Int, startedAtMs: Int64, endedAtMs: Int64?, context: Context?, size: Size?, firstWords: String?,
-        people: [String], guesses: [String], apps: [String], phone: Phone?
+        people: [String], guesses: [String], apps: [String], site: Site?? = nil, phone: Phone?
     ) throws {
         self.episodeId = try Wire.atLeast(1, episodeId)
         self.startedAtMs = try Wire.atLeast(0, startedAtMs)
@@ -72,19 +79,24 @@ public struct PhoneEpisode: Codable, Equatable, Sendable, Identifiable {
         self.people = try Wire.atMost(16, people.map { try Wire.text($0, 1, 200) })
         self.guesses = try Wire.atMost(16, guesses.map { try Wire.text($0, 1, 200) })
         self.apps = try Wire.atMost(8, apps.map { try Wire.text($0, 1, 120) })
+        self.site = site
         self.phone = phone
     }
 
     public init(from decoder: any Decoder) throws {
         let c = try decoder.strictObject([
             "episodeId", "startedAtMs", "endedAtMs", "context", "size", "firstWords", "people", "guesses", "apps", "phone",
-        ])
+        ], optional: ["site"])
         let context = try c.nullable("context") { key in
             guard let value = Context(rawValue: try c.string(key)) else { throw WireError.value("context") }
             return value
         }
         let size = try c.nullable("size") { key in
             guard let value = Size(rawValue: try c.string(key)) else { throw WireError.value("size") }
+            return value
+        }
+        let site = try c.added("site") { key in
+            guard let value = Site(rawValue: try c.string(key)) else { throw WireError.value("site") }
             return value
         }
         let phone = try c.nullable("phone") { key -> Phone in
@@ -97,7 +109,7 @@ public struct PhoneEpisode: Codable, Equatable, Sendable, Identifiable {
             episodeId: c.int("episodeId"), startedAtMs: c.int64("startedAtMs"),
             endedAtMs: c.nullable("endedAtMs", c.int64), context: context, size: size,
             firstWords: c.nullable("firstWords", c.string), people: c.strings("people"), guesses: c.strings("guesses"),
-            apps: c.strings("apps"), phone: phone)
+            apps: c.strings("apps"), site: site, phone: phone)
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -111,6 +123,7 @@ public struct PhoneEpisode: Codable, Equatable, Sendable, Identifiable {
         try c.put(people, "people")
         try c.put(guesses, "guesses")
         try c.put(apps, "apps")
+        try c.putAdded(site.map { $0?.rawValue }, "site")
         if let phone {
             var p = c.nestedContainer(keyedBy: WireKey.self, forKey: WireKey("phone"))
             try p.putNullable(phone.name, "name")

@@ -9,10 +9,11 @@ import Foundation
 
 public enum PhoneSync {
     /// The sync protocol's version this build speaks: pairing and `hello` say
-    /// it, and the Mac answers in it (ADR 039: version 2 adds tags and « Moi ? »).
-    public static let version = 2
+    /// it, and the Mac answers in it (ADR 039: version 2 adds tags and « Moi ? »;
+    /// version 3, each voice's number, colour and photo and a site's mark, ADR 050).
+    public static let version = 3
     /// The version of what finds and links the Mac: the QR, the Bonjour record
-    /// and the relay's first line. Unchanged by version 2.
+    /// and the relay's first line. Unchanged by versions 2 and 3.
     public static let linkVersion = 1
     /// The oldest version a Mac answers.
     public static let oldestVersion = 1
@@ -49,6 +50,8 @@ public enum PhoneSync {
         public static let tag = "/v1/recordings/tag"
         public static let voice = "/v1/recordings/voice"
         public static let tags = "/v1/tags"
+        /// Version 3 (ADR 050).
+        public static let photo = "/v1/photo"
         public static let forget = "/v1/forget"
         public static func audio(_ id: UUID) -> String { "/v1/recordings/\(id.wire)/audio" }
         /// Playback of what the Mac made of it, planned at this generation.
@@ -80,6 +83,12 @@ enum Wire {
 
     static func hex64(_ text: String) throws -> String {
         guard text.wholeMatch(of: /[0-9a-f]{64}/) != nil else { throw WireError.value("hex") }
+        return text
+    }
+
+    /// A `PhotoKey`: 32 lowercase hex digits.
+    static func photoKey(_ text: String) throws -> String {
+        guard text.wholeMatch(of: /[0-9a-f]{32}/) != nil else { throw WireError.value("photo") }
         return text
     }
 
@@ -183,6 +192,10 @@ extension KeyedDecodingContainer where Key == WireKey {
     func nullable<T>(_ key: String, _ read: (String) throws -> T) throws -> T? {
         try decodeNil(forKey: WireKey(key)) ? nil : read(key)
     }
+    /// A key a newer version adds, its value possibly `null`: nil when absent, `.some(nil)` for `null`.
+    func added<T>(_ key: String, _ read: (String) throws -> T) throws -> T?? {
+        contains(WireKey(key)) ? .some(try nullable(key, read)) : nil
+    }
 }
 
 extension Encoder {
@@ -196,6 +209,10 @@ extension KeyedEncodingContainer where Key == WireKey {
     /// Writes `null` for nil: zod's `nullable()` wants the key.
     mutating func putNullable(_ value: (some Encodable)?, _ key: String) throws {
         if let value { try encode(value, forKey: WireKey(key)) } else { try encodeNil(forKey: WireKey(key)) }
+    }
+    /// A key a newer version adds: left out when absent, `null` or its value otherwise.
+    mutating func putAdded<T: Encodable>(_ value: T??, _ key: String) throws {
+        if let value { try putNullable(value, key) }
     }
 }
 
@@ -686,20 +703,40 @@ public struct PhoneSpeaker: Codable, Equatable, Sendable {
     public var isSelf: Bool
     /// Version 2: the guess is the user (« Moi ? »), which the phone may confirm; nil from a version 1 Mac.
     public var guessSelf: Bool?
+    /// Version 3 (ADR 050), as the Mac shows the voice; each nil from an older Mac.
+    /// Its « Voix 2 », the user's voice left out of the count (`.some(nil)` for that voice).
+    public var number: Int??
+    /// Its highlighter, 1 to 6 (`.some(nil)`: the user's voice, or one not told apart).
+    public var tint: Int??
+    /// Its person's photo (`PhotoRequest`), `.some(nil)` without one.
+    public var photo: String??
 
-    public init(ordinal: Int, name: String?, guess: String?, isSelf: Bool, guessSelf: Bool? = nil) throws {
+    public init(
+        ordinal: Int, name: String?, guess: String?, isSelf: Bool, guessSelf: Bool? = nil,
+        number: Int?? = nil, tint: Int?? = nil, photo: String?? = nil
+    ) throws {
         self.ordinal = try Wire.atLeast(1, ordinal)
         self.name = try name.map { try Wire.text($0, 1, 200) }
         self.guess = try guess.map { try Wire.text($0, 1, 200) }
         self.isSelf = isSelf
         self.guessSelf = guessSelf
+        self.number = try number.map { try $0.map { try Wire.atLeast(1, $0) } }
+        self.tint = try tint.map {
+            try $0.map { value in
+                guard (1...6).contains(value) else { throw WireError.value("tint") }
+                return value
+            }
+        }
+        self.photo = try photo.map { try $0.map(Wire.photoKey) }
     }
 
     public init(from decoder: any Decoder) throws {
-        let c = try decoder.strictObject(["ordinal", "name", "guess", "self"], optional: ["guessSelf"])
+        let c = try decoder.strictObject(
+            ["ordinal", "name", "guess", "self"], optional: ["guessSelf", "number", "tint", "photo"])
         try self.init(ordinal: c.int("ordinal"), name: c.nullable("name", c.string), guess: c.nullable("guess", c.string),
                       isSelf: c.bool("self"),
-                      guessSelf: c.contains(WireKey("guessSelf")) ? c.bool("guessSelf") : nil)
+                      guessSelf: c.contains(WireKey("guessSelf")) ? c.bool("guessSelf") : nil,
+                      number: c.added("number", c.int), tint: c.added("tint", c.int), photo: c.added("photo", c.string))
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -709,6 +746,9 @@ public struct PhoneSpeaker: Codable, Equatable, Sendable {
         try c.putNullable(guess, "guess")
         try c.put(isSelf, "self")
         if let guessSelf { try c.put(guessSelf, "guessSelf") }
+        try c.putAdded(number, "number")
+        try c.putAdded(tint, "tint")
+        try c.putAdded(photo, "photo")
     }
 }
 
@@ -1149,6 +1189,62 @@ public struct TagsAnswer: Codable, Equatable, Sendable {
     }
 }
 
+/// A person's photo, by the key a voice carried (version 3, ADR 050).
+public struct PhotoRequest: Codable, Equatable, Sendable {
+    public var key: String
+
+    public init(key: String) throws { self.key = try Wire.photoKey(key) }
+
+    public init(from decoder: any Decoder) throws {
+        try self.init(key: decoder.strictObject(["key"]).string("key"))
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var c = encoder.object()
+        try c.put(key, "key")
+    }
+}
+
+/// The photo as the Mac keeps it (192 × 192 pixels, 64 KiB at most), or `gone`
+/// (changed or removed since). The phone keeps it in memory only.
+public enum PhotoAnswer: Codable, Equatable, Sendable {
+    case photo(type: String, bytes: Data)
+    case gone
+
+    /// Largest photo the Mac keeps, and so sends.
+    public static let maxBytes = 65_536
+    static let types: Set<String> = ["image/webp", "image/jpeg", "image/png"]
+
+    public init(from decoder: any Decoder) throws {
+        switch try decoder.container(keyedBy: WireKey.self).string("status") {
+        case "photo":
+            let c = try decoder.strictObject(["status", "type", "data"])
+            let type = try c.string("type")
+            let data = try c.string("data")
+            guard Self.types.contains(type) else { throw WireError.value("type") }
+            guard data.count >= 4, data.count <= (Self.maxBytes + 2) / 3 * 4,
+                  let bytes = Data(base64Encoded: data)
+            else { throw WireError.value("data") }
+            self = .photo(type: type, bytes: bytes)
+        case "gone":
+            _ = try decoder.strictObject(["status"])
+            self = .gone
+        default: throw WireError.value("status")
+        }
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var c = encoder.object()
+        switch self {
+        case let .photo(type, bytes):
+            try c.put("photo", "status")
+            try c.put(type, "type")
+            try c.put(bytes.base64EncodedString(), "data")
+        case .gone: try c.put("gone", "status")
+        }
+    }
+}
+
 /// `done` (applied, already, or a later name won), `later` (the Mac does not hold the recording yet), `deleted`.
 public enum OperationAnswer: String, Codable, Equatable, Sendable {
     case done, later, deleted
@@ -1198,6 +1294,8 @@ public enum PhoneSyncSchema: String, CaseIterable, Sendable {
     case voiceRequest = "VoiceRequest"
     case tagsRequest = "TagsRequest"
     case tagsAnswer = "TagsAnswer"
+    case photoRequest = "PhotoRequest"
+    case photoAnswer = "PhotoAnswer"
     case operationAnswer = "OperationAnswer"
     case forgetRequest = "ForgetRequest"
     case forgetAnswer = "ForgetAnswer"
@@ -1227,6 +1325,8 @@ public enum PhoneSyncSchema: String, CaseIterable, Sendable {
         case .voiceRequest: try again(VoiceRequest.self)
         case .tagsRequest: try again(TagsRequest.self)
         case .tagsAnswer: try again(TagsAnswer.self)
+        case .photoRequest: try again(PhotoRequest.self)
+        case .photoAnswer: try again(PhotoAnswer.self)
         case .operationAnswer: try again(OperationAnswer.self)
         case .forgetRequest: try again(ForgetRequest.self)
         case .forgetAnswer: try StatusAnswer.decode(json, expecting: "forgotten").json()

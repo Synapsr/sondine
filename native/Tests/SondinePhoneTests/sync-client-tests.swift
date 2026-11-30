@@ -299,9 +299,10 @@ import Testing
         let mac = FakeMac()
         let rig = try SyncRig()
         try await rig.paired(with: mac)
-        mac.state.withLock { $0.macVersion = 3 }
-        #expect(await rig.client.sync() == .stopped(.version(mac: 3, phone: 2)))
-        #expect(await rig.client.status.problem == .version(mac: 3, phone: 2))
+        mac.state.withLock { $0.macVersion = PhoneSync.version + 1 }
+        let both = PhoneSyncClient.Problem.version(mac: PhoneSync.version + 1, phone: PhoneSync.version)
+        #expect(await rig.client.sync() == .stopped(both))
+        #expect(await rig.client.status.problem == both)
         #expect(rig.credentials.read() != nil)
     }
 

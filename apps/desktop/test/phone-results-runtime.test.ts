@@ -335,6 +335,82 @@ describe("a recording's result on the phone", () => {
     },
   );
 
+  it(
+    "shows a version 3 phone each voice's number, colour and photo, the photo by its key (ADR 050)",
+    { timeout: 60_000 },
+    async () => {
+      const s = setup({}, analysis);
+      const phone = await pairPhone(s);
+      const services = await api(s);
+      const { recordingId, episodeId } = await readyRecording(s, phone);
+      const detail = await services.episodes.get({ episodeId });
+      const [voice] = detail.speakers;
+      if (voice === undefined || detail.analysis === null) throw new Error("a voice");
+      await services.speakers.name({
+        episodeId,
+        runId: detail.analysis.runId,
+        label: voice.label,
+        person: { kind: "new", name: "Marie" },
+      });
+      const marie = (await services.episodes.get({ episodeId })).speakers.find(
+        (speaker) => speaker.label === voice.label,
+      )?.person;
+      if (marie === undefined || marie === null) throw new Error("Marie");
+      await services.people.setProfile({ personId: marie.id, tint: 5 });
+      const webp = "UklGRiQAAABXRUJQVlA4IBgAAAAwAQCdASoBAAEAAQAcJaQAA3AA/v3AgAA=";
+      await services.people.setPhoto({
+        personId: marie.id,
+        photo: `data:image/webp;base64,${webp}`,
+      });
+
+      // Version 2: none of it.
+      const v2 = await send(s.socketPath, {
+        path: "/v1/hello",
+        credential: phone.credential,
+        body: { v: 2, clockMs: Date.now(), recordingIds: [recordingId] },
+      });
+      expect(v2.body).toMatchObject({ v: 2 });
+      const before = await result(s, phone, recordingId, null);
+      expect(before.result.speakers.every((speaker) => !("tint" in speaker))).toBe(true);
+      const refused = await send(s.socketPath, {
+        path: "/v1/photo",
+        credential: phone.credential,
+        body: { key: "0".repeat(32) },
+      });
+      expect(refused.status).toBe(400);
+
+      const hello = await send(s.socketPath, {
+        path: "/v1/hello",
+        credential: phone.credential,
+        body: { v: 3, clockMs: Date.now(), recordingIds: [recordingId] },
+      });
+      expect(hello.body).toMatchObject({ v: 3 });
+      const after = await result(s, phone, recordingId, before.revision);
+      const shown = after.result.speakers.find((speaker) => speaker.ordinal === voice.ordinal);
+      expect(shown).toMatchObject({ name: "Marie", number: voice.ordinal, tint: 5 });
+      expect(shown?.photo).toMatch(/^[0-9a-f]{32}$/);
+      const photo = await send(s.socketPath, {
+        path: "/v1/photo",
+        credential: phone.credential,
+        body: { key: shown?.photo },
+      });
+      expect(photo.body).toEqual({ status: "photo", type: "image/webp", data: webp });
+
+      // Removed on the Mac: the key it had is gone, and the voice has none.
+      await services.people.setPhoto({ personId: marie.id, photo: null });
+      const gone = await send(s.socketPath, {
+        path: "/v1/photo",
+        credential: phone.credential,
+        body: { key: shown?.photo },
+      });
+      expect(gone.body).toEqual({ status: "gone" });
+      const bare = await result(s, phone, recordingId, after.revision);
+      expect(
+        bare.result.speakers.find((speaker) => speaker.ordinal === voice.ordinal)?.photo,
+      ).toBeNull();
+    },
+  );
+
   it("takes a name and a note from the outbox once, the later name typed winning", async () => {
     // Holds the tries of one note until both are past the early check, then lets them go together.
     let holding: { count: number; release: () => void; all: Promise<void> } | null = null;
