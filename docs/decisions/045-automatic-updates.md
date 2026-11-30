@@ -1,7 +1,8 @@
 # 045 — Sondine updates itself, with a yes
 
 Status: Accepted — 2026-11-25 (Téo: « oui et faire les mise à jour
-automatique »). Amends ADR 002 and ADR 010.
+automatique »); amended 2026-11-30 (« Mettre à jour et redémarrer », a yes
+for one version). Amends ADR 002 and ADR 010.
 
 ## Context
 
@@ -14,7 +15,18 @@ open a disk image and replace the app at each version.
 
 - One setting, « Mettre Sondine à jour automatiquement »: with a yes Sondine
   asks, downloads, checks and installs. Without it, it does nothing alone:
-  « Vérifier maintenant » and the link to the release's page stay.
+  « Vérifier maintenant » stays.
+- **A yes for one version** (amended 2026-11-30, Téo: « un bouton qui permet
+  de juste télécharger et redémarrer automatiquement »). Once a newer version
+  is found, Settings shows « Mettre à jour et redémarrer » where the link to
+  the release's page was (« Nouveautés » stays beside it, quietly). The click
+  is the yes for that version alone, whatever the switch says, which it does
+  not change: Sondine downloads it (over a metered network too, since the
+  user asked, never during a call), checks it as below, and installs it as
+  soon as nothing would be cut, without waiting for an idle Mac. A download
+  that fails shows the button again with why; a newer version found
+  meanwhile needs its own click. Where Sondine cannot replace itself the
+  button does not show, and the reason does.
 - Asked once, with two answers side by side (amended 2026-11-29, Téo: « on
   doit avoir les updates automatiques »: « Oui » is the primary button, « Non »
   stays next to it at the same size; still nothing without the yes): after the statistics in the first run
@@ -63,8 +75,8 @@ open a disk image and replace the app at each version.
   open recording or speech, a transcription, a phone's request or pairing,
   the journal, an agent's answer, a voice read, a model download, the player,
   any action of the window or an agent; and a Mac idle for 5 min, or locked.
-  « Redémarrer et mettre à jour » (Settings, menu bar) skips only the idle
-  wait. Looked at every 30 s while an update is ready, not otherwise.
+  « Mettre à jour et redémarrer » (Settings) and « Redémarrer et mettre à
+  jour » (menu bar) skip only the idle wait. Looked at every 30 s while an update is ready, not otherwise.
 - **Then** main starts a small `sh`, then runs the ordinary `shutdown()`: core
   asks the helper to commit and stop, imports what it sent and closes. With
   Sondine's processes gone, main asks `codesign` once more, and the new app and

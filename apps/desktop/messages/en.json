@@ -764,7 +764,6 @@
   "settings_updates_version": "Version {version}.",
   "settings_updates_current": "Version {version}, up to date (checked at {time}).",
   "settings_updates_available": "Sondine {version} is available.",
-  "settings_updates_download": "See the version",
   "settings_updates_check": "Check now",
   "people_unnamed_hint": "Voices from the last 30 days, without a name. Click a voice to say who it is.",
   "people_doubts": "To check",
@@ -1733,7 +1732,6 @@
   "update_wait_sync": "Sondine {version} is ready. It will install once the iPhone is done.",
   "update_wait_task": "Sondine {version} is ready. It will install once Sondine is done with what it does.",
   "update_wait_in_use": "Sondine {version} is ready. It will install once the Mac has been idle for a few minutes.",
-  "update_install": "Restart and update",
   "update_problem_network": "GitHub did not answer. Check the connection.",
   "update_problem_refused": "GitHub refuses to answer for now. Try again later.",
   "update_problem_bad_response": "GitHub gave an answer Sondine cannot read.",
@@ -1837,5 +1835,8 @@
   "welcome_again_done_title": "That’s all",
   "welcome_again_done": "Done",
   "welcome_again_listening": "Sondine is still listening; nothing changed there.",
-  "welcome_again_paused": "Listening stays paused: resume it from the menu bar whenever you like."
+  "welcome_again_paused": "Listening stays paused: resume it from the menu bar whenever you like.",
+  "update_now": "Update and restart",
+  "update_whats_new": "What’s new",
+  "update_preparing": "Getting Sondine {version} ready…"
 }

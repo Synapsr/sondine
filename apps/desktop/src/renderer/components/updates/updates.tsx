@@ -184,32 +184,37 @@ export function UpdatesRows() {
               <span role="alert" className="text-error">
                 {view.problem ?? (error === null ? null : errorMessage(error))}
               </span>
+            ) : updates.available !== null && view.blocked !== null ? (
+              view.blocked
             ) : undefined
           }
           control={
             <div className="flex items-center gap-xs">
-              {updates.available === null ? null : (
-                // Main opens the release page in the default browser, never in Sondine.
+              {updates.available === null ? (
                 <Button
                   variant="secondary"
+                  isPending={updates.phase === "checking" || check.isPending}
+                  onClick={() => check.mutate({})}
+                >
+                  {m.settings_updates_check()}
+                </Button>
+              ) : (
+                // What is new, quietly; main opens it in the default browser, never in Sondine.
+                <Button
+                  variant="ghost"
                   nativeButton={false}
                   render={<a href={updates.available.url} target="_blank" rel="noreferrer" />}
                 >
-                  {m.settings_updates_download()}
+                  {m.update_whats_new()}
                 </Button>
               )}
-              {view.installable ? (
+              {/* A click is the yes for this version (ADR 045 amended): downloaded, checked,
+                  installed as soon as nothing would be cut, and Sondine starts again. */}
+              {view.updatable ? (
                 <Button isPending={install.isPending} onClick={() => install.mutate({})}>
-                  {m.update_install()}
+                  {m.update_now()}
                 </Button>
               ) : null}
-              <Button
-                variant="secondary"
-                isPending={updates.phase === "checking" || check.isPending}
-                onClick={() => check.mutate({})}
-              >
-                {m.settings_updates_check()}
-              </Button>
             </div>
           }
         />

@@ -21,7 +21,9 @@ import { availableRelease, type ReleaseAnswer } from "./update-check";
 // The rules of updates (ADR 002, ADR 045). With the user's yes, Sondine asks
 // GitHub at most every other day, across launches; with the yes to install,
 // it downloads the newer version, checks it, and hands it to main once nothing
-// would be cut. A check the user starts runs whatever the answer. Nothing here
+// would be cut. A check the user starts runs whatever the answer, and
+// « Mettre à jour et redémarrer » is a yes for the version it names alone.
+// Nothing here
 // reaches the network, the disk or main: `UpdateManagerDeps` does.
 
 const HOUR_MS = 3_600_000;
@@ -99,6 +101,8 @@ export class UpdateManager {
   /** The last download failed in a way that may pass: the next look waits (nextLookMs). */
   private failed = false;
   private handedOver = false;
+  /** « Mettre à jour et redémarrer »: the version the user said yes to by the button, whatever the switch. */
+  private approved: string | null = null;
   private timer: ReturnType<typeof setTimeout> | null = null;
   /** Closing core stops a request and a download, and nothing is written after. */
   private readonly closing = new AbortController();
@@ -193,6 +197,7 @@ export class UpdateManager {
     if (automatic && this.feed === null) void this.check();
     else if (automatic) this.schedule(0);
     else {
+      this.approved = null;
       this.download?.abort();
       this.publish({ phase: "idle", progress: null, waitingFor: [], requested: false });
       void this.deps.prune(null).catch(() => undefined);
@@ -208,11 +213,29 @@ export class UpdateManager {
     return status;
   }
 
-  /** Installs a ready update as soon as nothing is cut, without waiting for an idle Mac. */
+  /**
+   * « Mettre à jour et redémarrer » (ADR 045 amended): a yes for the version
+   * found, whatever the switch says. It downloads and checks it if need be,
+   * then installs as soon as nothing would be cut, without waiting for an
+   * idle Mac. Nothing to do when no version is found or this app cannot
+   * replace itself.
+   */
   install(): UpdatesStatus {
-    if (this.status.phase !== "ready") return this.status;
+    const feed = this.feed;
+    if (this.status.phase !== "ready") {
+      if (
+        feed === null ||
+        this.deps.blocked !== null ||
+        this.status.available?.version !== feed.version ||
+        this.status.phase !== "idle"
+      )
+        return this.status;
+      this.approved = feed.version;
+      // What refused this archive before is tried again: the user asked.
+      recordUpdateRefused(this.deps.db, null, this.deps.now());
+    }
     this.deps.log("updates.install-asked", {});
-    this.publish({ requested: true });
+    this.publish({ requested: true, problem: null });
     // After this call is answered: it would be an action going on.
     this.schedule(50);
     return this.status;
@@ -245,7 +268,8 @@ export class UpdateManager {
   private due(): UpdateFeed | null {
     const { feed, status } = this;
     if (feed === null || status.available?.version !== feed.version) return null;
-    if (status.automatic !== true || this.deps.blocked !== null) return null;
+    if (this.deps.blocked !== null) return null;
+    if (status.automatic !== true && this.approved !== feed.version) return null;
     const refused = updateRefused(this.deps.db);
     if (refused?.version === feed.version && refused.sha256 === feed.archive.sha256) return null;
     return feed;
@@ -293,9 +317,10 @@ export class UpdateManager {
     const controller = new AbortController();
     this.download = controller;
     const signal = AbortSignal.any([controller.signal, this.closing.signal]);
-    // Not over a metered network, and not while a call needs it.
+    // Not over a metered network unless the user asked, and not while a call needs it.
     const free =
-      (await this.deps.network()) === "free" && !(await this.deps.waitingFor()).includes("call");
+      this.networkAllows(await this.deps.network()) &&
+      !(await this.deps.waitingFor()).includes("call");
     if (!free || signal.aborted || this.due() !== feed) {
       this.download = null;
       return false;
@@ -304,7 +329,7 @@ export class UpdateManager {
       void Promise.all([this.deps.network(), this.deps.waitingFor()])
         .then(([network, waits]) => {
           // What is downloaded stays, and goes on at a later look.
-          if ((network !== "free" && network !== "unknown") || waits.includes("call"))
+          if ((network !== "unknown" && !this.networkAllows(network)) || waits.includes("call"))
             controller.abort();
         })
         .catch(() => undefined);
@@ -340,12 +365,19 @@ export class UpdateManager {
         this.refuse(feed, problem);
         await this.deps.prune(null).catch(() => undefined);
       } else this.failed = true;
-      this.publish({ phase: "idle", progress: null, problem });
+      // The button's yes was for this try: it shows again, with what went wrong.
+      if (this.approved === feed.version) this.approved = null;
+      this.publish({ phase: "idle", progress: null, problem, requested: false });
       return false;
     } finally {
       clearInterval(watch);
       this.download = null;
     }
+  }
+
+  /** A download runs on a free network; on a metered one too once the user asked for it. */
+  private networkAllows(network: NetworkKind): boolean {
+    return network === "free" || (network === "metered" && this.status.requested);
   }
 
   private markReady(feed: UpdateFeed): void {

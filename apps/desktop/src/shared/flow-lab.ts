@@ -438,6 +438,7 @@ export const LAB_JOURNEYS: readonly LabJourney[] = [
         data: "invented",
         actions: [{ type: "check-updates" }],
         offers: ["network"],
+        note: "« Mettre à jour et redémarrer » joue le téléchargement et la vérification, puis s’arrête où Sondine redémarrerait.",
       },
       {
         id: "updated",

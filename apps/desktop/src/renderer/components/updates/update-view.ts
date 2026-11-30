@@ -38,10 +38,13 @@ export interface UpdateView {
   readonly state: string;
   /** The last check or install failed; null when nothing did. */
   readonly problem: string | null;
-  /** Why this app does not update itself; said once the user wants it to. */
+  /** Why this app does not update itself; said once the user wants it to, or a version is found. */
   readonly blocked: string | null;
-  /** « Redémarrer et mettre à jour »: a ready update not asked for yet. */
-  readonly installable: boolean;
+  /**
+   * « Mettre à jour et redémarrer » (ADR 045 amended): a version found, not
+   * asked for yet, that this app can install; a click is the yes for it.
+   */
+  readonly updatable: boolean;
 }
 
 export function updateView(updates: UpdatesStatus): UpdateView {
@@ -49,8 +52,14 @@ export function updateView(updates: UpdatesStatus): UpdateView {
     state: stateText(updates),
     problem: updates.problem === null ? null : problemText[updates.problem](),
     blocked:
-      updates.blocked === null || updates.automatic === false ? null : blockText[updates.blocked](),
-    installable: updates.phase === "ready" && !updates.requested,
+      updates.blocked === null || (updates.automatic === false && updates.available === null)
+        ? null
+        : blockText[updates.blocked](),
+    updatable:
+      updates.available !== null &&
+      updates.blocked === null &&
+      !updates.requested &&
+      (updates.phase === "idle" || updates.phase === "ready"),
   };
 }
 
@@ -79,6 +88,10 @@ function stateText(updates: UpdatesStatus): string {
       return wait === undefined ? m.update_ready({ version }) : waitText[wait](version);
     }
     case "idle":
+      // Asked for, before its download starts (a network to wait for, a call).
+      return updates.requested
+        ? m.update_preparing({ version })
+        : m.settings_updates_available({ version });
     case "checking":
       return m.settings_updates_available({ version });
   }
