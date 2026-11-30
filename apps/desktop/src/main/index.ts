@@ -77,6 +77,7 @@ import { loadGroupContainerAccess } from "./group-container";
 import { runWindowSmoke } from "./dev-smoke";
 import { createHelperSupervisor, type HelperCommand } from "./helper-supervisor";
 import { launchReason, openedByLoginwindow, whenInFront, type FrontApp } from "./launch";
+import { loginItems } from "./login-item";
 import { log } from "./log";
 import { createMediaRelay, handleMediaRequest } from "./media-protocol";
 import { createIslandIcons } from "./island-icons";
@@ -184,6 +185,12 @@ const dataDirectory = resolveDataDirectory({
 // Development keeps Chromium's own profile next to its data, away from a
 // packaged Sondine's profile. This also scopes the single-instance lock.
 if (!app.isPackaged) app.setPath("userData", join(dataDirectory.path, "electron"));
+// Unpackaged (dev, the flow lab), the Mac's login items are never written (login-item.ts).
+const loginItem = loginItems({
+  isPackaged: app.isPackaged,
+  read: () => app.getLoginItemSettings().openAtLogin,
+  write: (open) => app.setLoginItemSettings({ openAtLogin: open }),
+});
 
 if (app.requestSingleInstanceLock()) {
   registerSchemes();
@@ -1026,12 +1033,11 @@ function start(): void {
       log.warn("login-item.refused", { reason: verdict.reason });
       return false;
     }
-    // The flow lab never changes the Mac's login items: it is a development app.
-    if (typeof open === "boolean" && flowLabRoot === undefined) {
-      app.setLoginItemSettings({ openAtLogin: open });
-      log.info("login-item.set", { open: open ? 1 : 0 });
+    if (typeof open === "boolean") {
+      loginItem.set(open);
+      log.info("login-item.set", { open: open ? 1 : 0, packaged: app.isPackaged ? 1 : 0 });
     }
-    return app.getLoginItemSettings().openAtLogin;
+    return loginItem.get();
   });
 
   /** This start follows an update: the shell that opened it hears that core runs. */
@@ -1229,7 +1235,7 @@ function start(): void {
   if (updated !== null) {
     log.info("updates.relaunched", {
       window: updated.window,
-      openAtLogin: app.getLoginItemSettings().openAtLogin,
+      openAtLogin: loginItem.get(),
     });
     if (updated.window !== "closed") {
       openWindow(updated.path ?? undefined, updated.window === "behind");

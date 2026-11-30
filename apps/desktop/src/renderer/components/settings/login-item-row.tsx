@@ -7,7 +7,7 @@ import { SettingsRow } from "./settings-rows";
  * « Ouvrir Sondine à l'ouverture de session »: a macOS login item, so
  * listening starts with the session. On once the first run ends (Téo,
  * 2026-11-29, welcome-screen.tsx). macOS keeps the setting; main reads and
- * writes it.
+ * writes it, and only remembers it in an unpackaged app (main/login-item.ts).
  */
 export function LoginItemRow() {
   const [open, setOpen] = useState<boolean | null>(null);
