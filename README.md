@@ -18,7 +18,8 @@ The captures show invented data.
   app (or the browser tab) that played it.
 - **Transcribes** French and English, and separates the voices. Name them, and
   after a few confirmed examples Sondine suggests or recognizes them in later
-  conversations.
+  conversations. Each person can have a photo, a color and a few words on who
+  they are, which the journal and agents read.
 - **Spells** your words your way: names and terms you add in Settings, and the
   people you named, replace a word the transcript heard that sounds the same.
   What was heard can always be brought back.
@@ -28,6 +29,9 @@ The captures show invented data.
 - **Exports** a conversation as Markdown, subtitles or JSON, and lets an
   agent read your memory through a local MCP server, off by default and
   read-only.
+- **Backs up** all of Sondine to one `.sondine` file, protected by a passphrase
+  unless you choose otherwise, and restores it after a reinstall or on another
+  Mac. Models are downloaded again.
 
 ## Privacy
 
@@ -47,16 +51,21 @@ for what you turn on or ask for:
   model unless you choose Claude;
 - transcription on another machine: the audio of finished conversations,
   voices and spoken names included, goes sealed to a computer of yours, or to
-  a small beta server of Synapsr's, and the text comes back. Whoever
-  administers that machine can technically reach both while it works on them.
-  So the beta is **not** zero data retention towards us: we give our word not
-  to read or listen, nothing proves it to your Mac;
+  Sondine Cloud, a server of Synapsr's, and the text comes back. Whoever
+  administers that machine, software agents included, can technically reach
+  both while it works on them. So the Cloud is **not** zero data retention
+  towards us: we give our word not to read or listen, nothing proves it to
+  your Mac;
+- paying for Sondine Cloud: Sondine opens Stripe's page in your browser and
+  never talks to Stripe itself. A paid place is not anonymous to Synapsr, who
+  can see the buyer's name, e-mail and address in Stripe;
 - anonymous statistics, once you said yes: one report of counts for each day
   Sondine ran, with no content, name, hour or identifier of you or your Mac
   ([what is in it](docs/analytics.md)).
 
 Agents you connect to Sondine's local MCP server read your memory and may
-forward it the same way; that server is off until you enable it.
+forward it the same way; that server is off until you enable it. A backup is
+a file you save where you choose; in an iCloud Drive folder, macOS uploads it.
 
 [docs/network.md](docs/network.md) lists everything that leaves, to whom, and
 what they keep; the rules and their reasons are in
@@ -80,10 +89,15 @@ with an NVIDIA card and 32 GB of RAM
 ([how](docs/cloud/en/using-your-own-server.md)). This was measured from a 32 GB
 Mac with an RTX 5080; Sondine has not been tried yet on a Mac with less.
 Near-live text asks for 8 GB and the local journal for 16 GB, both measured on
-32 GB only. The beta server has a few places: when they are taken, the app
-says so. The first run asks where to transcribe, on this Mac, on a computer of
-yours or on the beta server, and shows what that choice needs before anything
-leaves the Mac.
+32 GB only.
+
+Sondine Cloud can transcribe instead, on a Synapsr server: 60 free minutes in
+one click, with no card and no account, then a plan paid on Stripe's page in
+your browser ([prices](https://sondine.app)). Places are limited, and the app
+shows the share already taken
+([how it works](docs/cloud/en/using-sondine-cloud.md)). The first run asks
+where to transcribe, on this Mac, on a computer of yours or on Sondine Cloud,
+and shows what that choice needs before anything leaves the Mac.
 
 The iPhone app is in a private TestFlight beta.
 
