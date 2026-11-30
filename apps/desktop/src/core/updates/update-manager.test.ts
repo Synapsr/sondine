@@ -449,6 +449,42 @@ describe("refusals", () => {
     expect(last().problem).toBeNull();
   });
 
+  it("says a full disk, at any step, and never refuses the archive for it", async () => {
+    // As 0.13.0 met it: the updates folder could not be made (ENOSPC on mkdir).
+    prepare = async () => {
+      throw Object.assign(new Error("ENOSPC: no space left on device, mkdir '/updates'"), {
+        code: "ENOSPC",
+      });
+    };
+    const updates = await saidYes();
+    expect(last().problem).toBe("disk_full");
+    // Even said final, a full disk refuses nothing: the next look, without a
+    // click, downloads the same archive again.
+    prepare = async () => {
+      throw new UpdateFailure("disk_full", true, "unpacks to too much");
+    };
+    await updates.look();
+    expect(last().problem).toBe("disk_full");
+    prepare = async () => undefined;
+    await updates.look();
+    expect(downloads).toEqual(["0.8.0", "0.8.0", "0.8.0"]);
+    expect(installs).toEqual(["0.8.0"]);
+  });
+
+  it("keeps the app ready when the disk is full at its last check", async () => {
+    recheck = async () => {
+      throw new UpdateFailure("disk_full", false, "no room");
+    };
+    const updates = await saidYes();
+    expect(last()).toMatchObject({ phase: "idle", problem: "disk_full" });
+    expect(installs).toEqual([]);
+    expect(prepared.has("0.8.0")).toBe(true);
+    recheck = async () => undefined;
+    await updates.look();
+    expect(downloads).toEqual(["0.8.0"]);
+    expect(installs).toEqual(["0.8.0"]);
+  });
+
   it("asks for a download that failed again an hour later, or when the user asks", async () => {
     vi.useFakeTimers();
     try {

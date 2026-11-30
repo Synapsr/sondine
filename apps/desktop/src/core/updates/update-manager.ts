@@ -53,6 +53,16 @@ export class UpdateFailure extends Error {
   }
 }
 
+/** Whether the disk filled up, on this error or one it was caused by. */
+export function diskFull(error: unknown): boolean {
+  for (let cause = error, depth = 0; cause !== undefined && depth < 5; depth += 1) {
+    if (typeof cause !== "object" || cause === null) return false;
+    if ("code" in cause && cause.code === "ENOSPC") return true;
+    cause = "cause" in cause ? cause.cause : undefined;
+  }
+  return false;
+}
+
 export interface UpdateManagerDeps {
   readonly db: Database;
   /** This app's version. */
@@ -355,13 +365,14 @@ export class UpdateManager {
         return false;
       }
       const failure = error instanceof UpdateFailure ? error : null;
-      const problem = failure?.problem ?? "corrupt";
+      const problem = failure?.problem ?? (diskFull(error) ? "disk_full" : "corrupt");
       this.deps.log("updates.download-failed", {
         problem,
         final: failure?.final ?? false,
         detail: (error instanceof Error ? error.message : "").slice(0, 300),
       });
-      if (failure?.final === true) {
+      // A full disk is never final: this archive is tried again once there is room.
+      if (failure?.final === true && problem !== "disk_full") {
         this.refuse(feed, problem);
         await this.deps.prune(null).catch(() => undefined);
       } else this.failed = true;
@@ -393,8 +404,15 @@ export class UpdateManager {
       await this.deps.recheck(feed);
     } catch (error) {
       if (this.closing.signal.aborted) return;
-      const problem = error instanceof UpdateFailure ? error.problem : "corrupt";
+      const problem =
+        error instanceof UpdateFailure ? error.problem : diskFull(error) ? "disk_full" : "corrupt";
       this.deps.log("updates.recheck-failed", { problem });
+      // A full disk says so and tries again later; the app is kept.
+      if (problem === "disk_full") {
+        this.failed = true;
+        this.publish({ phase: "idle", waitingFor: [], requested: false, problem });
+        return;
+      }
       this.refuse(feed, problem);
       this.publish({ phase: "idle", waitingFor: [], requested: false, problem });
       await this.deps.prune(null).catch(() => undefined);
