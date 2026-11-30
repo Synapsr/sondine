@@ -2,7 +2,7 @@ import { mkdir, readdir, rm, stat } from "node:fs/promises";
 import { join } from "node:path";
 import type { UpdatesStatus } from "@sondine/api";
 import { captureGoingOn } from "@sondine/db";
-import { availableBytes, downloadFile, ModelStoreError } from "@sondine/engines";
+import { availableBytes, downloadFile } from "@sondine/engines";
 import { usageError } from "@sondine/protocol";
 import { Context, Effect, Layer, SubscriptionRef } from "effect";
 import { DATA_LAYOUT } from "../../shared/data-layout";
@@ -33,11 +33,11 @@ import {
   runTool,
   unpackUpdate,
   UPDATE_APP_NAME,
-  UpdateRefusal,
   verifyUpdateApp,
   type Expected,
   type RunTool,
 } from "./update-package";
+import { downloadProblem } from "./update-problem";
 import { updateWaits } from "./update-quiet";
 
 // Updates in core (ADR 045): core asks, downloads, checks and decides when
@@ -89,27 +89,6 @@ export interface UpdateRehearsal {
   readonly prepare: UpdateManagerDeps["prepare"];
   readonly install: (feed: UpdateFeed) => void;
 }
-
-const downloadProblem = (error: unknown): unknown => {
-  if (error instanceof UpdateRefusal) {
-    return new UpdateFailure(error.problem, error.problem !== "disk_full", error.message);
-  }
-  if (!(error instanceof ModelStoreError)) return error;
-  switch (error.code) {
-    case "disk_full":
-      return new UpdateFailure("disk_full", false, error.message);
-    case "network":
-      return new UpdateFailure("network", false, error.message);
-    case "http_status":
-      return new UpdateFailure("refused", false, error.message);
-    case "hash_mismatch":
-    case "size_mismatch":
-    case "too_large":
-      return new UpdateFailure("corrupt", true, error.message);
-    default:
-      return new UpdateFailure("bad_response", false, error.message);
-  }
-};
 
 export const updatesLayer = (options: UpdatesOptions = {}) =>
   Layer.effect(
@@ -201,7 +180,8 @@ export const updatesLayer = (options: UpdatesOptions = {}) =>
           );
         } catch (error) {
           if (full.signal.aborted)
-            throw new UpdateFailure("disk_full", true, "unpacks to too much");
+            // Never final: the disk may have filled from elsewhere meanwhile.
+            throw new UpdateFailure("disk_full", false, "unpacks to too much");
           throw error;
         } finally {
           clearInterval(watch);
