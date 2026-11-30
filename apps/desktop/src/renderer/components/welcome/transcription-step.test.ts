@@ -220,8 +220,13 @@ function press(text: string): void {
 }
 
 async function open(destination: "device" | "own" | "beta"): Promise<void> {
-  document.querySelector<HTMLElement>(`#radio-${destination}`)?.click();
-  await vi.waitFor(() => expect(picked()).toBe(destination));
+  // The models' query may still arrive and draw the choice again, so a click
+  // on the radio found before it is lost: picked again until it holds.
+  await vi.waitFor(() => {
+    if (picked() !== destination)
+      document.querySelector<HTMLElement>(`#radio-${destination}`)?.click();
+    expect(picked()).toBe(destination);
+  });
   press(m.welcome_continue());
 }
 
