@@ -3,6 +3,7 @@ import { extname, resolve, sep } from "node:path";
 import { protocol, shell, type Session, type WebContents } from "electron";
 import { PRODUCTION_CSP_HEADER } from "../shared/csp";
 import { MEDIA_SCHEME } from "../shared/media-url";
+import { FEEDBACK_SCHEME } from "./feedback-page";
 import { log } from "./log";
 import { APP_HOST, APP_SCHEME, type UrlGuard } from "./url-guard";
 
@@ -33,6 +34,9 @@ export function registerSchemes(): void {
   protocol.registerSchemesAsPrivileged([
     { scheme: APP_SCHEME, privileges: { standard: true, secure: true, codeCache: true } },
     { scheme: MEDIA_SCHEME, privileges: { standard: true, secure: true, stream: true } },
+    // Gleap's page (ADR 051), served in its own session only: an origin of
+    // its own for its storage, and a secure context.
+    { scheme: FEEDBACK_SCHEME, privileges: { standard: true, secure: true } },
   ]);
 }
 

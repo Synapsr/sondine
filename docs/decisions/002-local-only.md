@@ -58,6 +58,13 @@ Téo's top constraint is "local only". Voice profiles are biometric data.
   on a click and downloads nothing. From 2026-11-08 to 0.7.0 the check was one
   GET of GitHub's API, once a day once opted into, and Sondine downloaded
   nothing.
+- Amended 2026-11-30 by [ADR 051](051-gleap-feedback.md), at Téo's request:
+  Gleap runs the form, the chat and the ideas. In the apps it starts only
+  when the person asks (« Signaler un problème », « Nous écrire »); on the
+  Mac it runs in a window of its own that cannot read the memory and reaches
+  only Gleap. It gets what the person writes or attaches, with no logs,
+  replays, device data or identity; the iPhone's automatic screenshot shows
+  only Sondine's name.
 - Data lives in the app group container (ADR 013), excluded from cloud
   backup, with explicit local export and deletion.
 - Recording stays visible (tray state), pausable in one click, and any range

@@ -24,13 +24,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sondine uses the camera only to scan the pairing code your Mac shows."
+            "value" : "Sondine uses the camera to scan the pairing code your Mac shows, or to take a photo you attach to a message to us."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sondine utilise la caméra seulement pour scanner le code d’appairage affiché par votre Mac."
+            "value" : "Sondine utilise la caméra pour scanner le code d’appairage affiché par votre Mac, ou pour prendre une photo que vous joignez à un message pour nous."
           }
         }
       }

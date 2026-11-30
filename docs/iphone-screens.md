@@ -121,8 +121,10 @@ Rows with an icon and their state, as the Mac's settings:
 - The version, its build, and when it expires.
 - Room taken by recordings that wait.
 - From M5.2: the Mac (a shortcut to screen 5).
-- « À propos »: licences, what the app sends and to whom (nothing but to
-  the user's Mac).
+- « Signaler un problème » and « Nous écrire »: Gleap's form and chat, over
+  a screen with only Sondine's name (ADR 051).
+- « À propos »: licences, what the app sends and to whom (the user's Mac,
+  and Gleap when the person writes to us).
 
 ### Outside the app
 

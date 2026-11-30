@@ -1,0 +1,15 @@
+{
+  "originHash" : "f6e8a728e0526020cb1c049d2a163b490ceacca522ea37e9dfe9f4928f9118b9",
+  "pins" : [
+    {
+      "identity" : "gleap-ios-sdk",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/GleapSDK/Gleap-iOS-SDK",
+      "state" : {
+        "revision" : "96ba85eaaca3076f340e60375254bbb974c65a1b",
+        "version" : "19.5.1"
+      }
+    }
+  ],
+  "version" : 3
+}

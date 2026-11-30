@@ -2082,18 +2082,18 @@
         }
       }
     },
-    "Sondine is free software under the GNU AGPL 3.0. This app uses no third-party code. Its typeface, Allo, is under the SIL Open Font License.": {
+    "Sondine is free software under the GNU AGPL 3.0. Its only third-party code is Gleap's SDK, for the form and chat. Its typeface, Allo, is under the SIL Open Font License.": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Sondine is free software under the GNU AGPL 3.0. This app uses no third-party code. Its typeface, Allo, is under the SIL Open Font License."
+            "value": "Sondine is free software under the GNU AGPL 3.0. Its only third-party code is Gleap's SDK, for the form and chat. Its typeface, Allo, is under the SIL Open Font License."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Sondine est un logiciel libre sous GNU AGPL 3.0. Cette app n'utilise aucun code tiers. Sa police, Allo, est sous SIL Open Font License."
+            "value": "Sondine est un logiciel libre sous GNU AGPL 3.0. Son seul code tiers est le SDK de Gleap, pour le formulaire et la discussion. Sa police, Allo, est sous SIL Open Font License."
           }
         }
       }
@@ -3206,6 +3206,70 @@
           "stringUnit": {
             "state": "translated",
             "value": "iOS va demander le réseau local"
+          }
+        }
+      }
+    },
+    "Report a problem and Write to us open Gleap, which runs our form and chat, only when you tap them. Gleap then gets what you write or attach, your e-mail if you give it, your language and an anonymous session. Never your recordings or their text: its screenshot shows only Sondine's name.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Report a problem and Write to us open Gleap, which runs our form and chat, only when you tap them. Gleap then gets what you write or attach, your e-mail if you give it, your language and an anonymous session. Never your recordings or their text: its screenshot shows only Sondine's name."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Signaler un problème et Nous écrire ouvrent Gleap, qui fait tourner notre formulaire et notre discussion, seulement quand vous les touchez. Gleap reçoit alors ce que vous écrivez ou joignez, votre e-mail si vous le donnez, votre langue et une session anonyme. Jamais vos enregistrements ni leur texte : sa capture d’écran ne montre que le nom de Sondine."
+          }
+        }
+      }
+    },
+    "Report a problem": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Report a problem"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Signaler un problème"
+          }
+        }
+      }
+    },
+    "Write to us": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Write to us"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nous écrire"
+          }
+        }
+      }
+    },
+    "Close": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Close"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fermer"
           }
         }
       }
