@@ -28,7 +28,9 @@ import {
   FLOW_LAB_CHANNEL,
   NOTCH_LAB_CHANGED_CHANNEL,
   NOTCH_LAB_CHANNEL,
+  NAVIGABLE_PATH,
   NAVIGATE_CHANNEL,
+  SETTINGS_PATH,
   APP_ICON_CHANNEL,
   PASTED_FILES_CHANNEL,
   PICK_APP_CHANNEL,
@@ -238,7 +240,7 @@ function start(): void {
     Menu.buildFromTemplate(
       applicationMenu(trayLocale(app.getLocale()), {
         edit: sendEdit,
-        settings: () => openWindow("/settings"),
+        settings: () => openWindow(SETTINGS_PATH),
         development: !app.isPackaged,
       }),
     ),
@@ -1130,6 +1132,9 @@ function start(): void {
       window.show();
       window.focus();
       app.focus({ steal: true });
+      // The preload drops a page it does not know (NAVIGABLE_PATH): say so here.
+      if (path !== undefined && !NAVIGABLE_PATH.test(path))
+        log.warn("window.navigate-dropped", { path });
       if (path !== undefined) window.webContents.send(NAVIGATE_CHANNEL, path);
       return;
     }
