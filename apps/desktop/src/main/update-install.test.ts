@@ -12,7 +12,14 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { installRefusal, relaunchCommand, RELAUNCH_SCRIPT, stillSigned } from "./update-install";
+import {
+  installRefusal,
+  relaunchCommand,
+  RELAUNCH_SCRIPT,
+  RELAUNCH_WAITS,
+  stillSigned,
+  type RelaunchWaits,
+} from "./update-install";
 
 let dir: string;
 let updates: string;
@@ -69,47 +76,96 @@ describe("what main refuses to install", () => {
 });
 
 describe("the shell that opens the app again", () => {
-  /** Runs the script with its tools replaced; `open` acknowledges when `started`. */
-  function run(window: "front" | "behind" | "closed", started: boolean) {
+  const name = "sondine-update-11111111-1111-1111-1111-111111111111";
+  const texts = { title: "t", body: "b", close: "c", open: "o", page: "https://page" };
+  /** A few steps instead of minutes: the same loops, without hundreds of forks. */
+  const short: RelaunchWaits = { exitSteps: 3, ackSteps: 2 };
+
+  /**
+   * Runs the script with its tools replaced; `open` acknowledges when
+   * `started`. What the tools were asked, and each `sleep`'s length.
+   */
+  function run(
+    window: "front" | "behind" | "closed",
+    started: boolean,
+    pid = 999_999,
+  ): { readonly said: string[]; readonly slept: string[] } {
     const bin = join(dir, "bin");
     const said = join(dir, "said");
-    const name = "sondine-update-11111111-1111-1111-1111-111111111111";
+    const slept = join(dir, "slept");
     mkdirSync(bin);
+    writeFileSync(slept, "");
     const tool = (tool: string, body: string) => {
       writeFileSync(join(bin, tool), `#!/bin/sh\n${body}\n`);
       chmodSync(join(bin, tool), 0o755);
     };
     tool("open", `echo "open $*" >> "${said}"${started ? `; : > "${join(dir, name)}"` : ""}`);
-    tool("osascript", `echo "alert" >> "${said}"; echo open`);
-    tool("sleep", "");
+    tool("osascript", `echo "alert $*" >> "${said}"; echo open`);
+    tool("sleep", `echo "$1" >> "${slept}"`);
     const command = relaunchCommand(
-      999_999,
+      pid,
       "/A b/Sondine.app",
       { window, path: "/episode/3" },
       { directory: dir, name },
-      { title: "t", body: "b", close: "c", open: "o", page: "https://page" },
+      texts,
+      short,
     );
     expect(command.args[1]).toBe(RELAUNCH_SCRIPT);
     spawnSync(command.file, [...command.args], { env: { PATH: `${bin}:/usr/bin:/bin` } });
     expect(existsSync(join(dir, name))).toBe(false);
-    return readFileSync(said, "utf8").trim().split("\n");
+    const lines = (file: string) => readFileSync(file, "utf8").split("\n").filter(Boolean);
+    return { said: lines(said), slept: lines(slept) };
   }
   const args = (window: string) =>
-    `/A b/Sondine.app --args --sondine-updated=${window}/episode/3 --sondine-update-ack=sondine-update-11111111-1111-1111-1111-111111111111`;
+    `/A b/Sondine.app --args --sondine-updated=${window}/episode/3 --sondine-update-ack=${name}`;
 
   it("opens it behind the others", () => {
-    expect(run("closed", true)).toEqual([`open -g ${args("closed")}`]);
+    expect(run("closed", true)).toEqual({ said: [`open -g ${args("closed")}`], slept: [] });
   });
 
   it("in front when it was in front", () => {
-    expect(run("front", true)).toEqual([`open ${args("front")}`]);
+    expect(run("front", true).said).toEqual([`open ${args("front")}`]);
+  });
+
+  it("waits for this process to go, then opens it all the same", () => {
+    expect(run("closed", true, process.pid)).toEqual({
+      said: [`open -g ${args("closed")}`],
+      slept: Array(short.exitSteps).fill("0.1"),
+    });
   });
 
   it("tries three times without core's word, then says it and offers the page", () => {
-    const said = run("behind", false);
+    const { said, slept } = run("behind", false);
     expect(said.slice(0, 3)).toEqual(Array(3).fill(`open -g ${args("behind")}`));
-    expect(said[3]).toMatch(/^alert/u);
+    expect(said[3]).toMatch(/^alert -e .* t b c o$/u);
     expect(said.slice(4)).toEqual(["open https://page"]);
+    expect(slept).toEqual(Array(3 * short.ackSteps).fill("0.25"));
+  });
+
+  it("waits two minutes for this process and a minute for each try in the app", () => {
+    expect(RELAUNCH_WAITS).toEqual({ exitSteps: 1200, ackSteps: 240 });
+    const command = relaunchCommand(
+      1,
+      "/A b/Sondine.app",
+      { window: "closed", path: null },
+      { directory: dir, name },
+      texts,
+    );
+    const shortCommand = relaunchCommand(
+      1,
+      "/A b/Sondine.app",
+      { window: "closed", path: null },
+      { directory: dir, name },
+      texts,
+      short,
+    );
+    // $7 and $8 of the script; everything else as the tests above run it.
+    expect(command.args.slice(9, 11)).toEqual(["1200", "240"]);
+    expect(shortCommand.args.slice(9, 11)).toEqual(["3", "2"]);
+    expect([...command.args.slice(0, 9), ...command.args.slice(11)]).toEqual([
+      ...shortCommand.args.slice(0, 9),
+      ...shortCommand.args.slice(11),
+    ]);
   });
 
   it("is a script sh reads", () => {

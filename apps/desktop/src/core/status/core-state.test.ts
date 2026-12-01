@@ -1,4 +1,4 @@
-import { Deferred, Effect, Layer, SubscriptionRef } from "effect";
+import { Deferred, Effect, Layer, Stream, SubscriptionRef } from "effect";
 import { expect, it } from "vitest";
 import { CoreState, coreStateLayer } from "./core-state";
 
@@ -20,7 +20,12 @@ it("publishes from a plain callback while another fiber holds the status", async
     ).toThrow();
     expect(() => state.publish((status) => ({ ...status, updatedAtMs: 42 }))).not.toThrow();
     yield* Deferred.succeed(release, undefined);
-    yield* Effect.sleep("20 millis");
+    // Until publish's change lands, behind runSync's in the lock's queue: on
+    // the event, not after a delay a loaded Mac can outlast.
+    yield* SubscriptionRef.changes(state.status).pipe(
+      Stream.takeUntil((status) => status.updatedAtMs === 42),
+      Stream.runDrain,
+    );
     return (yield* SubscriptionRef.get(state.status)).updatedAtMs;
   });
   const updatedAtMs = await Effect.runPromise(

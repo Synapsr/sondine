@@ -280,7 +280,8 @@ describe("the first run's transcription step", () => {
   it("reopens on the choice with the place in force, and goes on from it", async () => {
     core.destination = "beta";
     await render();
-    expect(picked()).toBe("beta");
+    // Arrives with the query, after the title: a loaded Mac takes longer to answer.
+    await vi.waitFor(() => expect(picked()).toBe("beta"));
     await open("beta");
     await vi.waitFor(() => expect(title()).toBe(m.compute_beta_title()));
     press(m.welcome_continue());
