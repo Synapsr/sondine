@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { handle, langOf, validEmail, type Env } from "../src/worker";
+import { FONT_PATH, handle, langOf, validEmail, type Env } from "../src/worker";
 
 const env: Env = { DISCORD_WEBHOOK: "https://discord.test/hook" };
 
@@ -35,6 +35,15 @@ describe("sondine.app/cloud", () => {
     expect(html).toContain("ZDR");
     expect(html).toContain('href="/fr/privacy-policy"');
     expect(html).toContain('href="/fr/terms"');
+    // An overflow page, kept out of search engines.
+    expect(html).toContain('<meta name="robots" content="noindex, nofollow">');
+    // Only the e-mail and the robots' trap are fields.
+    expect(html.match(/<input /gu)).toHaveLength(2);
+    // The wordmark goes home, in the page's language; the switch to the other one.
+    expect(html).toContain('href="https://sondine.app/fr/"');
+    expect(html).toContain('href="/cloud?lang=en"');
+    expect(html).toContain("Transparence bêta (Vague 1)");
+    expect(html).toContain("19 € TTC/mois");
 
     const enHtml = await (
       await handle(new Request("https://sondine.app/cloud?lang=en"), env)
@@ -42,6 +51,8 @@ describe("sondine.app/cloud", () => {
     expect(enHtml).toContain("zero data retention (ZDR)");
     expect(enHtml).toContain('href="/privacy-policy"');
     expect(enHtml).toContain('href="/terms"');
+    expect(enHtml).toContain('href="https://sondine.app/"');
+    expect(enHtml).toContain("Wave 1 beta transparency");
     const calls: { url: string; body: string }[] = [];
     const send = (async (url: string, init: RequestInit) => {
       calls.push({ url, body: String(init.body) });
@@ -66,17 +77,33 @@ describe("sondine.app/cloud", () => {
     }) as typeof fetch;
     const invalid = await handle(post({ email: "camille" }), env, send);
     expect(invalid.status).toBe(400);
+    const said = await invalid.text();
+    expect(said).toContain('aria-invalid="true"');
+    expect(said).toContain("Cette adresse ne semble pas valide.");
     const robot = await handle(post({ email: "bot@spam.io", website: "x" }), env, send);
     expect(robot.status).toBe(200);
     expect(sent).toBe(0);
     const failed = await handle(post({ email: "camille@exemple.fr" }), env, send);
     expect(failed.status).toBe(502);
+    expect(await failed.text()).toContain("L’envoi n’a pas abouti.");
     expect(sent).toBe(1);
   });
 
   it("answers only /cloud, whatever its query", async () => {
     expect((await handle(new Request("https://sondine.app/cloudy"), env)).status).toBe(404);
     expect((await handle(new Request("https://sondine.app/cloud?lang=en"), env)).status).toBe(200);
+  });
+
+  it("serves its font only when it has one, and long", async () => {
+    const font = new Uint8Array([119, 79, 70, 50]).buffer;
+    const served = await handle(new Request(`https://sondine.app${FONT_PATH}`), env, fetch, font);
+    expect(served.status).toBe(200);
+    expect(served.headers.get("content-type")).toBe("font/woff2");
+    expect(served.headers.get("cache-control")).toContain("immutable");
+    expect(new Uint8Array(await served.arrayBuffer())).toEqual(new Uint8Array(font));
+    expect((await handle(new Request(`https://sondine.app${FONT_PATH}`), env)).status).toBe(404);
+    const page = await handle(new Request("https://sondine.app/cloud"), env);
+    expect(page.headers.get("content-security-policy")).toContain("font-src 'self'");
   });
 
   it("escapes what the user typed when the form comes back", async () => {

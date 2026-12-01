@@ -1,8 +1,11 @@
 # sondine.app/cloud (README.md). The Discord webhook is a secret, never here:
 # it comes from Infisical (CLOUD_WAITLIST_WEBHOOK) through `wrangler secret put`.
 name = "sondine-cloud-waitlist"
-main = "src/worker.ts"
+main = "src/index.ts"
 compatibility_date = "2026-11-01"
 workers_dev = false
-# A route without `*` misses `/cloud?lang=fr`; the Worker answers 404 past `/cloud`.
+# A route without `*` misses `/cloud?lang=fr`; the Worker answers 404 past `/cloud`,
+# but for its font.
 routes = [{ pattern = "sondine.app/cloud*", zone_name = "sondine.app" }]
+# Allo (src/index.ts): the font's bytes go into the bundle, served at /cloud/allo-round0.woff2.
+rules = [{ type = "Data", globs = ["**/*.woff2"], fallthrough = true }]
