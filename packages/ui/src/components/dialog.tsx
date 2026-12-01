@@ -18,7 +18,7 @@ import { Button, type ButtonProps } from "./button";
 export const dialogClassNames = {
   backdrop: cn(
     "fixed inset-0 bg-[color:light-dark(var(--neutral-10-transparent),var(--neutral-1-transparent))]",
-    "transition-opacity duration-motion-large ease-motion-large",
+    "transition-opacity duration-motion-large ease-motion-large motion-reduce:transition-none",
     "data-starting-style:opacity-0 data-ending-style:opacity-0",
   ),
   popup: cn(
@@ -27,7 +27,7 @@ export const dialogClassNames = {
     "corner-m bg-[color:light-dark(var(--neutral-1),var(--neutral-2))] p-l text-neutral-10",
     "font-body font-regular text-body-s",
     "ring-s ring-neutral-4-transparent shadow-m outline-none",
-    "transition-[opacity,scale] duration-motion-large ease-motion-large",
+    "transition-[opacity,scale] duration-motion-large ease-motion-large motion-reduce:transition-none",
     "data-starting-style:opacity-0 data-ending-style:opacity-0",
     "motion-safe:data-starting-style:scale-(--motion-popup-scale) motion-safe:data-ending-style:scale-(--motion-popup-scale)",
   ),
@@ -41,7 +41,7 @@ export const dialogClassNames = {
     "corner-l bg-[color:light-dark(var(--neutral-1),var(--neutral-2))] p-l text-neutral-10",
     "font-body font-regular text-body-s",
     "ring-s ring-neutral-4-transparent shadow-m outline-none",
-    "transition-[opacity,translate] duration-motion-large ease-motion-large",
+    "transition-[opacity,translate] duration-motion-large ease-motion-large motion-reduce:transition-none",
     "data-starting-style:opacity-0 data-ending-style:opacity-0",
     "motion-safe:data-starting-style:translate-x-[2rem] motion-safe:data-ending-style:translate-x-[2rem]",
   ),

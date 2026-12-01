@@ -39,17 +39,25 @@ export function Progress({
   className,
   children,
   value,
+  min = 0,
+  max = 100,
   disabled = false,
   ...props
 }: ProgressProps) {
   const reduceMotion = useReducedMotion() === true;
   const looping = value === null && !reduceMotion;
+  const percentage =
+    value == null
+      ? null
+      : Math.min(100, Math.max(0, max === min ? 0 : ((value - min) / (max - min)) * 100));
 
   return (
     <ProgressPrimitive.Root
       data-slot="progress"
       data-disabled={disabled ? "" : undefined}
       value={value}
+      min={min}
+      max={max}
       className={mergeClassName("group/progress flex w-full min-w-0 flex-col gap-s", className)}
       {...props}
     >
@@ -70,9 +78,14 @@ export function Progress({
           className={cn(
             "block h-full p-0",
             "corner-full bg-color-1 ring-none ring-neutral-4-transparent",
-            "transition-[width] duration-motion ease-motion motion-reduce:transition-none",
+            "transition-[transform] duration-motion ease-motion motion-reduce:transition-none",
             "data-indeterminate:w-[35%]",
           )}
+          style={
+            percentage === null
+              ? undefined
+              : { width: "100%", transform: `translateX(${percentage - 100}%)` }
+          }
           render={
             looping ? (
               <motion.div animate={{ x: ["0%", "185%"] }} transition={indeterminateTransition} />

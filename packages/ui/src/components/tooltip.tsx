@@ -63,7 +63,7 @@ const popupClassName = cn(
   "overflow-y-auto wrap-break-word",
   "corner-s bg-neutral-10 px-xs py-xxs text-neutral-1 shadow-m ring-none ring-transparent",
   "font-body font-medium text-body-xs",
-  "origin-(--transform-origin) transition-[opacity,scale] duration-motion ease-motion",
+  "origin-(--transform-origin) transition-[opacity,scale] duration-motion ease-motion motion-reduce:transition-none",
   "data-starting-style:opacity-0 data-ending-style:opacity-0",
   "motion-safe:data-starting-style:scale-(--motion-popup-scale) motion-safe:data-ending-style:scale-(--motion-popup-scale)",
   "data-instant:transition-none",

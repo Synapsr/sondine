@@ -40,12 +40,18 @@ export function Meter({
   className,
   children,
   value,
+  min = 0,
+  max = 100,
   low,
   high,
   disabled = false,
   ...props
 }: MeterProps) {
   const level = meterLevel(value, low, high);
+  const percentage = Math.min(
+    100,
+    Math.max(0, max === min ? 0 : ((value - min) / (max - min)) * 100),
+  );
 
   return (
     <MeterPrimitive.Root
@@ -53,6 +59,8 @@ export function Meter({
       data-level={level}
       data-disabled={disabled ? "" : undefined}
       value={value}
+      min={min}
+      max={max}
       className={mergeClassName("group/meter flex w-full min-w-0 flex-col gap-s", className)}
       {...props}
     >
@@ -75,8 +83,9 @@ export function Meter({
             "block h-full p-0",
             "corner-full bg-color-1 ring-none ring-neutral-4-transparent",
             "data-[level=low]:bg-warning data-[level=high]:bg-error",
-            "transition-[width,background-color] duration-motion ease-motion motion-reduce:transition-none",
+            "transition-[transform,background-color] duration-motion ease-motion motion-reduce:transition-none",
           )}
+          style={{ width: "100%", transform: `translateX(${percentage - 100}%)` }}
         />
       </MeterPrimitive.Track>
     </MeterPrimitive.Root>
