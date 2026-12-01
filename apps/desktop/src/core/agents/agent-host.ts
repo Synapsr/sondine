@@ -28,7 +28,12 @@ import {
 } from "@sondine/db";
 import { Context, Effect, Layer } from "effect";
 import { Api } from "../api-services";
-import { CHAT_TOKEN_PATTERN, ChatKeys, type ChatKeysService } from "../chat/chat-keys";
+import {
+  CHAT_TOKEN_PATTERN,
+  ChatKeys,
+  type ChatCallIdentity,
+  type ChatKeysService,
+} from "../chat/chat-keys";
 import { limitText, toolAllowed, withinLimit, type LimitLookups } from "../chat/chat-limit";
 import { CoreConfig } from "../config";
 import { Database } from "../database";
@@ -93,6 +98,8 @@ const UNKNOWN_TOOL = "unknown_tool";
 const DETAIL_META = "sondine/detail";
 const READS_META = "sondine/reads";
 const FAILURE_META = "sondine/failure";
+/** Where Claude Code puts the id of its tool use in a `tools/call` request. */
+const TOOL_USE_META = "claudecode/toolUseId";
 const NO_READS: ChatReads = { episodes: [], people: [], items: [] };
 
 export interface AgentHostOptions {
@@ -109,6 +116,41 @@ export interface AgentHostOptions {
   readonly now?: () => number;
 }
 
+/** One call as the edge saw it end (or refused it). */
+interface CallReport {
+  readonly tool: string;
+  readonly startedAt: number;
+  readonly outcome: "ok" | "error" | "refused";
+  readonly detail: AgentCallDetail;
+  readonly bytes: number;
+  readonly reads: ChatReads;
+  /** Why it failed, for a discussion to say (an outside agent's log keeps the outcome only). */
+  readonly failure: ChatToolFailure | null;
+  /** Which call it was, for a discussion to find its line among calls running at once. */
+  readonly call: ChatCallIdentity;
+}
+
+/**
+ * Who made a request: Claude Code names its tool use in the request's
+ * `_meta` (`claudecode/toolUseId`, the id its stream gave the call); the
+ * arguments tell calls apart when a client says nothing.
+ */
+function identityOf(params: unknown): ChatCallIdentity {
+  const record = (typeof params === "object" && params !== null ? params : {}) as Record<
+    string,
+    unknown
+  >;
+  const meta = record["_meta"];
+  const toolUseId =
+    typeof meta === "object" && meta !== null
+      ? (meta as Record<string, unknown>)[TOOL_USE_META]
+      : undefined;
+  return {
+    toolUseId: typeof toolUseId === "string" && toolUseId !== "" ? toolUseId : null,
+    args: record["arguments"] ?? {},
+  };
+}
+
 /** Who a session belongs to: an outside agent, or one of Sondine's discussions. */
 interface Caller {
   /** Outside agents open as many sessions as they like; a discussion holds one per key. */
@@ -116,16 +158,7 @@ interface Caller {
   readonly label: string;
   readonly stillAllowed: () => boolean;
   readonly endedText: string;
-  readonly record: (
-    tool: string,
-    startedAt: number,
-    outcome: "ok" | "error" | "refused",
-    detail: AgentCallDetail,
-    bytes: number,
-    reads: ChatReads,
-    /** Why it failed, for a discussion to say (an outside agent's log keeps the outcome only). */
-    failure: ChatToolFailure | null,
-  ) => void;
+  readonly record: (report: CallReport) => void;
   /** A discussion's limit now (ADR 037): answers outside it are withheld. */
   readonly limit?: () => ChatFocus | null;
 }
@@ -192,8 +225,8 @@ export function makeAgentHost(options: AgentHostOptions): AgentHostHandle {
     label: `agent-${agentId}`,
     stillAllowed: () => stillAllowed(agentId),
     endedText: REVOKED_TEXT,
-    record: (tool, startedAt, outcome, detail, bytes) =>
-      record(agentId, tool, startedAt, outcome, detail, bytes),
+    record: (report) =>
+      record(agentId, report.tool, report.startedAt, report.outcome, report.detail, report.bytes),
   });
 
   const chatCaller = (hash: Buffer): Caller => ({
@@ -201,8 +234,8 @@ export function makeAgentHost(options: AgentHostOptions): AgentHostHandle {
     label: "discussion",
     stillAllowed: () => chat.lookup(hash) !== null,
     endedText: CHAT_ENDED_TEXT,
-    record: (tool, _startedAt, outcome, detail, _bytes, reads, failure) =>
-      chat.lookup(hash)?.onCall({ tool, outcome, detail, reads, failure }),
+    record: ({ tool, outcome, detail, reads, failure, call }) =>
+      chat.lookup(hash)?.onCall({ tool, outcome, detail, reads, failure, ...call }),
     limit: () => chat.lookup(hash)?.limit() ?? null,
   });
 
@@ -288,7 +321,27 @@ export function makeAgentHost(options: AgentHostOptions): AgentHostHandle {
     // Every request the agent has open, by id: a reused id is refused, so each
     // answer leaving matches one request, and a tool's answer is always checked.
     const open = new Set<RequestId>();
-    const calls = new Map<RequestId, { tool: string; startedAt: number; generation: number }>();
+    const calls = new Map<
+      RequestId,
+      { tool: string; startedAt: number; generation: number; identity: ChatCallIdentity }
+    >();
+    /** A call the edge answers itself, before or after it ran: nothing of Sondine in it. */
+    const empty = (
+      tool: string,
+      startedAt: number,
+      identity: ChatCallIdentity,
+      outcome: "error" | "refused",
+      failure: ChatToolFailure,
+    ): CallReport => ({
+      tool,
+      startedAt,
+      outcome,
+      detail: {},
+      bytes: 0,
+      reads: NO_READS,
+      failure,
+      call: identity,
+    });
     const transport = new SocketTransport(socket, rest, {
       inbound(message): PolicyReply | null {
         if (isJSONRPCNotification(message)) {
@@ -314,19 +367,25 @@ export function makeAgentHost(options: AgentHostOptions): AgentHostHandle {
         // Only names Sondine offers reach the log: anything else is just "unknown".
         const name = toolNames.has(String(requested)) ? String(requested) : UNKNOWN_TOOL;
         const startedAt = now();
+        const identity = identityOf(message.params);
         if (!caller.stillAllowed()) {
-          caller.record(name, startedAt, "refused", {}, 0, NO_READS, "error");
+          caller.record(empty(name, startedAt, identity, "refused", "error"));
           return { reply: toolError(message.id, caller.endedText), thenClose: true };
         }
         if (calls.size >= MAX_CALLS_IN_FLIGHT) {
           // Not logged for an outside agent (nothing ran); a discussion says why its read failed.
           if (caller.kind === "discussion") {
-            caller.record(name, startedAt, "refused", {}, 0, NO_READS, "busy");
+            caller.record(empty(name, startedAt, identity, "refused", "busy"));
           }
           return { reply: toolError(message.id, BUSY_TEXT), thenClose: false };
         }
         open.add(message.id);
-        calls.set(message.id, { tool: name, startedAt, generation: access.contentGeneration() });
+        calls.set(message.id, {
+          tool: name,
+          startedAt,
+          generation: access.contentGeneration(),
+          identity,
+        });
         return null;
       },
       outbound(message): PolicyReply {
@@ -340,15 +399,15 @@ export function makeAgentHost(options: AgentHostOptions): AgentHostHandle {
         if (call === undefined) return { reply: message, thenClose: false };
         calls.delete(id);
         if (!caller.stillAllowed()) {
-          caller.record(call.tool, call.startedAt, "refused", {}, 0, NO_READS, "error");
+          caller.record(empty(call.tool, call.startedAt, call.identity, "refused", "error"));
           return { reply: toolError(id, caller.endedText), thenClose: true };
         }
         if (access.contentGeneration() !== call.generation) {
-          caller.record(call.tool, call.startedAt, "error", {}, 0, NO_READS, "changed");
+          caller.record(empty(call.tool, call.startedAt, call.identity, "error", "changed"));
           return { reply: toolError(id, DELETED_TEXT), thenClose: false };
         }
         if (isJSONRPCErrorResponse(message)) {
-          caller.record(call.tool, call.startedAt, "error", {}, 0, NO_READS, "error");
+          caller.record(empty(call.tool, call.startedAt, call.identity, "error", "error"));
           return { reply: message, thenClose: false };
         }
         const { _meta: meta, ...rest } = message.result as Record<string, unknown> & {
@@ -368,15 +427,16 @@ export function makeAgentHost(options: AgentHostOptions): AgentHostHandle {
         const result = Object.keys(sdkMeta).length === 0 ? rest : { ...rest, _meta: sdkMeta };
         const reply: JSONRPCMessage = { jsonrpc: "2.0", id, result };
         const bytes = Buffer.byteLength(JSON.stringify(result));
-        caller.record(
-          call.tool,
-          call.startedAt,
-          failed ? "error" : "ok",
+        caller.record({
+          tool: call.tool,
+          startedAt: call.startedAt,
+          outcome: failed ? "error" : "ok",
           detail,
           bytes,
           reads,
           failure,
-        );
+          call: call.identity,
+        });
         return { reply, thenClose: false };
       },
     });

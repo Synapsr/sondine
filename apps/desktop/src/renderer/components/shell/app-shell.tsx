@@ -6,11 +6,12 @@ import { PlayerBar } from "../player/player-bar";
 import { focusSearchField } from "../search/search-field";
 import { AgentPanelProvider, useAgentPanel } from "../chat/agent-panel-state";
 import { ChatPanel } from "../chat/chat-panel";
+import { PANEL_OVER_SCREEN } from "../chat/panel-size";
 import { RestoredNote } from "../backup/restored-note";
 import { useMediaQuery } from "../../lib/media-query";
 import { useImportDrop } from "../imports/import-actions";
 import { m } from "../../paraglide/messages.js";
-import { AppSidebar, NARROW_WINDOW } from "./app-sidebar";
+import { AppSidebar } from "./app-sidebar";
 import { CommandMenu } from "./command-menu";
 import { WindowBar } from "./window-bar";
 import { useEditCommands } from "./edit-commands";
@@ -35,7 +36,8 @@ export function AppShell() {
 
 function ShellLayout() {
   const agent = useAgentPanel();
-  const narrow = useMediaQuery(NARROW_WINDOW);
+  // Over the screen in a window too narrow for both (ADR 052), not only once the sidebar is compact.
+  const panelOver = useMediaQuery(PANEL_OVER_SCREEN);
   const drop = useImportDrop();
   const { toggleTheme } = useTheme();
   const navigate = useNavigate();
@@ -73,10 +75,10 @@ function ShellLayout() {
           {/* Below the screen, not over it: the end of a screen never hides under the player. */}
           <PlayerBar />
         </div>
-        {/* The agent panel sits beside the screen, over it in a narrow window; it is not modal. */}
+        {/* The agent panel sits beside the screen, over it in a window too narrow for both; it is not modal. */}
         {agent.open ? (
           <div
-            className={narrow ? "absolute inset-y-0 end-zero z-10 shadow-m" : "contents"}
+            className={panelOver ? "absolute inset-y-0 end-zero z-10 shadow-m" : "contents"}
             onKeyDown={(event) => {
               if (event.key === "Escape" && !event.defaultPrevented) agent.close();
             }}

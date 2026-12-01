@@ -14,8 +14,16 @@ import { Database } from "../database";
 /** `sdc_` and 32 random bytes, base64url. */
 export const CHAT_TOKEN_PATTERN = /^sdc_[A-Za-z0-9_-]{43}$/;
 
+/** Which call a report is about. */
+export interface ChatCallIdentity {
+  /** The provider's id of the call (Claude Code's tool use id), when its request carries it. */
+  readonly toolUseId: string | null;
+  /** The arguments the call came with. */
+  readonly args: unknown;
+}
+
 /** What the edge reports of a discussion's tool call. */
-export interface ChatCall {
+export interface ChatCall extends Partial<ChatCallIdentity> {
   readonly tool: string;
   readonly outcome: "ok" | "error" | "refused";
   readonly detail: AgentCallDetail;

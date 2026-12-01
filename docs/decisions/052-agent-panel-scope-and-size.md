@@ -29,14 +29,23 @@ read led to the conversation already on screen, so it did nothing.
   conversation the discussion shown did not start on, the panel starts a
   new one there; elsewhere it shows the one it showed.
 - **A transcript too long says what fits.** The edge measures the answer it
-  refused and names the first window that fits (its `fromMs`, its `toMs`,
-  how many minutes), never more than `get_episode` takes. The discussion's
-  instructions say to read long conversations in windows and to follow
-  that advice.
+  refused and names the longest window from the start asked whose answer
+  fits (its `fromMs`, its `toMs`, how many minutes), counting every segment
+  that overlaps it as `get_episode` sends them, never more than
+  `get_episode` takes; it always ends after its start, so following it goes
+  forward. When what overlaps the start cannot fit whatever the window (one
+  segment too long, or several said over one another), it says so and where
+  a window fits again, rather than bounds that would fail again. The
+  discussion's instructions say to read long conversations in windows and
+  to follow that advice.
 - **A failed read says why.** Each read keeps why it failed: too long,
   outside the limit, arguments refused, not found, too many at once,
   something deleted meanwhile, the answer ended first, or an error. A click
   on the line shows it in a sentence. Nothing of what was read is shown.
+  Reports come when a call ends, in any order, and a refusal comes at once:
+  each finds its line by the tool use id Claude Code puts in its request
+  (`_meta`, `claudecode/toolUseId`), else by the call's arguments, never by
+  the order they come in.
 - **« ouvrir » only where it opens something.** A read links to its
   conversation only when it succeeded (a failed read's id may be wrong),
   never to the conversation on screen, and at the window it read.
@@ -51,8 +60,10 @@ read led to the conversation already on screen, so it did nothing.
   left out (they are in English and long); the effort levels in the app's
   language.
 - **Width by hand.** The panel's left edge drags it between 320 px and what
-  leaves the screen 520 px beside it (in a narrow window, where it covers
-  the screen, the compact sidebar stays visible); the arrow keys move it by
+  leaves the screen 520 px beside it. A window too narrow for the sidebar,
+  those 520 px and the narrowest panel (under 1,096 px) lays the panel over
+  the screen, the sidebar still visible, as a narrow window did; the
+  sidebar's own compact width still comes at 55rem. The arrow keys move it by
   16 px and a double click gives back 24rem. A button beside « ⋯ » toggles
   a wide view of 720 px, within the same bound. The width is the window's
   own setting, kept in its storage, and not part of a backup.

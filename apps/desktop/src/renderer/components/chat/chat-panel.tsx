@@ -50,6 +50,7 @@ import {
   DEFAULT_SIZE,
   KEY_STEP_PX,
   PANEL_DEFAULT_PX,
+  PANEL_OVER_SCREEN,
   resized,
   toggleWide,
   usePanelSize,
@@ -485,7 +486,10 @@ export function ChatPanel() {
 
   const provider = status.data?.providers?.[0] ?? null;
   const running = discussion?.running === true;
-  const panel = usePanelSize(useMediaQuery(NARROW_WINDOW));
+  const panel = usePanelSize({
+    over: useMediaQuery(PANEL_OVER_SCREEN),
+    compactSidebar: useMediaQuery(NARROW_WINDOW),
+  });
   const [dragging, setDragging] = useState(false);
 
   return (

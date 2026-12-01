@@ -19,6 +19,22 @@ const MARGINS_PX = 16;
 /** One arrow key's step on the handle. */
 export const KEY_STEP_PX = 16;
 
+/**
+ * A window too narrow for the sidebar, `SCREEN_MIN_PX` of screen and the
+ * narrowest panel side by side (under 1,096 px): the panel lies over the
+ * screen instead of squeezing it. The sidebar turns compact later, at
+ * `NARROW_WINDOW` (55rem), which this leaves alone.
+ */
+export const PANEL_OVER_SCREEN = `(max-width: ${SIDEBAR_PX + SCREEN_MIN_PX + PANEL_MIN_PX + MARGINS_PX - 1}px)`;
+
+/** How the window lays the panel out. */
+export interface PanelLayout {
+  /** The panel lies over the screen (`PANEL_OVER_SCREEN`). */
+  readonly over: boolean;
+  /** The sidebar is compact (`NARROW_WINDOW`). */
+  readonly compactSidebar: boolean;
+}
+
 const STORAGE_KEY = "sondine.agent-panel";
 
 export interface PanelSize {
@@ -37,13 +53,14 @@ export interface PanelBounds {
 
 /**
  * How wide the panel may be in a window this wide. Beside the screen it
- * leaves the screen `SCREEN_MIN_PX`; in a narrow window, where it lies over
- * the screen, it leaves the compact sidebar visible.
+ * leaves the screen `SCREEN_MIN_PX`; over the screen, it leaves the sidebar
+ * visible.
  */
-export function panelBounds(windowWidth: number, narrow: boolean): PanelBounds {
-  const room = narrow
-    ? windowWidth - COMPACT_SIDEBAR_PX - MARGINS_PX
-    : windowWidth - SIDEBAR_PX - SCREEN_MIN_PX - MARGINS_PX;
+export function panelBounds(windowWidth: number, layout: PanelLayout): PanelBounds {
+  const sidebar = layout.compactSidebar ? COMPACT_SIDEBAR_PX : SIDEBAR_PX;
+  const room = layout.over
+    ? windowWidth - sidebar - MARGINS_PX
+    : windowWidth - sidebar - SCREEN_MIN_PX - MARGINS_PX;
   return { min: PANEL_MIN_PX, max: Math.max(PANEL_MIN_PX, Math.floor(room)) };
 }
 
@@ -114,11 +131,11 @@ function useWindowWidth(): number {
 }
 
 /** The panel's size, its bounds in this window, and how to change it (kept for next time). */
-export function usePanelSize(narrow: boolean) {
+export function usePanelSize(layout: PanelLayout) {
   const [size, setSize] = useState<PanelSize>(() =>
     parseSize(storage()?.getItem(STORAGE_KEY) ?? null),
   );
-  const bounds = panelBounds(useWindowWidth(), narrow);
+  const bounds = panelBounds(useWindowWidth(), layout);
   const save = useCallback((next: PanelSize) => {
     setSize(next);
     try {

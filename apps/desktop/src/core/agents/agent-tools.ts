@@ -261,40 +261,107 @@ interface TimedSegment {
   readonly endMs: number;
 }
 
+/** What `get_episode` sends for `[fromMs, toMs)`: every segment overlapping it (api-services' `excerpt`). */
+export const overlaps = (segment: TimedSegment, fromMs: number, toMs: number): boolean =>
+  segment.endMs > fromMs && segment.startMs < toMs;
+
+/** What to tell an agent whose transcript did not fit in one answer. */
+export type TranscriptWindow =
+  /** `get_episode` with these bounds sends what fits; the next window starts at `toMs`. */
+  | { readonly kind: "fits"; readonly fromMs: number; readonly toMs: number }
+  /**
+   * What overlaps the window's start cannot be cut smaller (one segment, or
+   * several said over one another) and does not fit by itself: no window
+   * sends it. `skipToMs` is the first segment's end after which a window
+   * fits again, null when none does.
+   */
+  | {
+      readonly kind: "indivisible";
+      readonly atMs: number;
+      readonly segments: number;
+      readonly skipToMs: number | null;
+    };
+
 /**
- * The first window of a transcript that fits in one answer, from what the
- * answer weighed: the segments from the first one on, while the whole stays
- * under nine tenths of `MAX_RESULT_CHARS` and within `EPISODE_WINDOW_MAX_MS`.
- * A dense half hour (a call where everyone talks) can be too long by itself,
- * so a fixed « 30 minutes » is not advice an agent can follow. Null when even
- * one segment does not fit beside the rest of the answer.
+ * The longest window from `fromMs` (the start asked, else the first
+ * segment's) whose answer fits, measured as `get_episode` would send it: the
+ * segments that overlap the window, with the rest of the answer, under nine
+ * tenths of `MAX_RESULT_CHARS`, and at most `EPISODE_WINDOW_MAX_MS` long. A
+ * dense half hour (a call where everyone talks) can be too long by itself,
+ * so a fixed « 30 minutes » is not advice an agent can follow. The window
+ * always ends after `fromMs`, so following it goes forward; when even the
+ * shortest one does not fit, the answer says so (`indivisible`) instead of
+ * naming bounds that would fail again. Null without segments.
  */
 export function fittingWindow(
   output: unknown,
   serialize: (value: unknown) => string,
-): { fromMs: number; toMs: number } | null {
+  askedFromMs?: number,
+): TranscriptWindow | null {
   const record = (typeof output === "object" && output !== null ? output : {}) as Record<
     string,
     unknown
   >;
-  const segments = Array.isArray(record["segments"]) ? (record["segments"] as TimedSegment[]) : [];
-  const first = segments[0];
-  if (first === undefined) return null;
-  // What the answer weighs without its segments: the episode, its speakers, its context.
-  let used = serialize({ ...record, segments: [] }).length;
+  const all = Array.isArray(record["segments"]) ? (record["segments"] as TimedSegment[]) : [];
+  if (all.length === 0) return null;
+  const startMs = askedFromMs ?? Math.min(...all.map((segment) => segment.startMs));
+  // What the answer weighs without its segments (the episode, its speakers,
+  // its context), then each segment and the comma before it: JSON.stringify's own sum.
+  const base = serialize({ ...record, segments: [] }).length;
   const budget = Math.floor(MAX_RESULT_CHARS * 0.9);
-  let toMs: number | null = null;
-  for (const segment of segments) {
-    // A comma between segments.
-    used += serialize(segment).length + 1;
-    if (used > budget || segment.endMs - first.startMs > EPISODE_WINDOW_MAX_MS) break;
-    toMs = segment.endMs;
-  }
-  return toMs === null || toMs <= first.startMs ? null : { fromMs: first.startMs, toMs };
+  const sorted = all.toSorted((a, b) => a.startMs - b.startMs);
+  const sizes = new Map(sorted.map((segment) => [segment, serialize(segment).length]));
+
+  /** The longest window from `fromMs` that fits, and how many segments overlap `fromMs`. */
+  const longest = (fromMs: number): { toMs: number | null; first: number } => {
+    const segments = sorted.filter((segment) => segment.endMs > fromMs);
+    const capMs = fromMs + EPISODE_WINDOW_MAX_MS;
+    // A window `[fromMs, t)` sends the segments starting before `t`: its longest
+    // form for each set ends at the next start, or at the cap.
+    const ends = [
+      ...new Set(
+        segments.map((segment) => segment.startMs).filter((at) => at > fromMs && at < capMs),
+      ),
+      capMs,
+    ];
+    let toMs: number | null = null;
+    let first = 0;
+    for (const end of ends) {
+      let count = 0;
+      let weight = base;
+      for (const segment of segments) {
+        if (segment.startMs >= end) break;
+        weight += (sizes.get(segment) ?? 0) + (count === 0 ? 0 : 1);
+        count += 1;
+      }
+      // A window that sends nothing yet (the start asked lies in a silence) is not one.
+      if (count === 0) continue;
+      if (first === 0) first = count;
+      if (weight > budget) break;
+      toMs = end;
+    }
+    return { toMs, first };
+  };
+
+  if (!sorted.some((segment) => segment.endMs > startMs)) return null;
+  const from = longest(startMs);
+  if (from.toMs !== null) return { kind: "fits", fromMs: startMs, toMs: from.toMs };
+  // What overlaps the start is too long together: go on from the first end
+  // after which a window fits again, losing only what ends before it.
+  const skips = [...new Set(sorted.map((segment) => segment.endMs))]
+    .filter((at) => at > startMs)
+    .toSorted((a, b) => a - b);
+  return {
+    kind: "indivisible",
+    atMs: startMs,
+    segments: Math.max(1, from.first),
+    skipToMs: skips.find((at) => longest(at).toMs !== null) ?? null,
+  };
 }
 
 function tooLarge(
   tool: AgentTool,
+  args: unknown,
   output: unknown,
   local: (ms: number) => string,
   serialize: (value: unknown) => string,
@@ -307,12 +374,24 @@ function tooLarge(
       first === undefined || last === undefined
         ? ""
         : `, ${segments.length} segments from ${local(first.startMs)} (${first.startMs}) to ${local(last.endMs)} (${last.endMs})`;
-    const window = fittingWindow(output, serialize);
+    const asked = (args as { fromMs?: unknown } | null)?.fromMs;
+    const window = fittingWindow(output, serialize, typeof asked === "number" ? asked : undefined);
     if (window === null) {
       return `This transcript is too long to send at once${span}. Call get_episode again with a short window (fromMs, toMs), a few minutes long.`;
     }
+    if (window.kind === "indivisible") {
+      const what =
+        window.segments === 1
+          ? "one segment is too long to send even alone"
+          : `${window.segments} segments that overlap one another are too long to send together`;
+      const next =
+        window.skipToMs === null
+          ? "Nothing after it fits either: answer from what you read, and tell the user this passage could not be read."
+          : `Go on with fromMs ${window.skipToMs} (${local(window.skipToMs)}), where it fits again, and tell the user the passage before could not be read whole.`;
+      return `This transcript is too long to send at once${span}. At ${local(window.atMs)} (${window.atMs}), ${what}; no window can split this. ${next}`;
+    }
     const minutes = Math.max(1, Math.floor((window.toMs - window.fromMs) / 60_000));
-    return `This transcript is too long to send at once${span}. About ${minutes} minutes of it fit in one answer: call get_episode again with fromMs ${window.fromMs} and toMs ${window.toMs} (${local(window.fromMs)} to ${local(window.toMs)}), then go on from toMs in windows of at most ${minutes} minutes, or read only around the times search_transcripts returned.`;
+    return `This transcript is too long to send at once${span}. About ${minutes} minutes of it fit in one answer: call get_episode again with fromMs ${window.fromMs} and toMs ${window.toMs} (${local(window.fromMs)} to ${local(window.toMs)}), then go on with fromMs ${window.toMs}; Sondine says again what fits if the next part is denser. Or read only around the times search_transcripts returned.`;
   }
   if (tool.name === "get_person") {
     return "This person's episode list is too long to send at once. Call get_person again with a smaller limit, for example 20.";
@@ -418,7 +497,7 @@ export function makeToolRunner(services: ApiServices, timeZone: string, counter?
       const reads = readsOf(output);
       if (body.length > MAX_RESULT_CHARS) {
         return {
-          result: text(tooLarge(tool, json, local, serialize), true),
+          result: text(tooLarge(tool, args, json, local, serialize), true),
           detail,
           reads,
           failure: "too-long",

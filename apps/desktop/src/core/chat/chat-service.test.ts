@@ -267,6 +267,117 @@ describe("chat service", () => {
     ]);
   });
 
+  describe("which line a report of the edge is about", () => {
+    const setup = async () => {
+      await service.setEnabled(true);
+      const { discussionId } = await service.send({ discussionId: null, text: "Lis", choice });
+      const [session] = sessions;
+      if (session === undefined) throw new Error("no session");
+      const key = createHash("sha256")
+        .update(session.options.tools!.server.env["SONDINE_TOKEN"]!)
+        .digest();
+      const window = (n: number) => ({
+        episodeId: 4,
+        fromMs: 1_800_000_000_000 + n * 600_000,
+        toMs: 1_800_000_000_000 + (n + 1) * 600_000,
+      });
+      const started = (callId: string, n: number) =>
+        session.listener({ type: "tool-started", callId, tool: "get_episode", input: window(n) });
+      const edge = (
+        n: number,
+        outcome: "ok" | "error" | "refused",
+        failure: "busy" | "too-long" | null,
+        results: number | null,
+        toolUseId?: string,
+      ) =>
+        keys.lookup(key)?.onCall({
+          tool: "get_episode",
+          outcome,
+          detail: results === null ? {} : { episodeId: 4, results },
+          reads: { episodes: results === null ? [] : [4], people: [], items: [] },
+          failure,
+          // Keys in another order than the stream's: the same arguments.
+          args: { toMs: window(n).toMs, episodeId: 4, fromMs: window(n).fromMs },
+          ...(toolUseId === undefined ? {} : { toolUseId }),
+        });
+      const lines = async () =>
+        (await viewOf(discussionId)).discussion?.messages[1]?.tools.map((tool) => [
+          tool.id,
+          tool.state,
+          tool.failure,
+          tool.results,
+        ]);
+      return { session, started, edge, lines };
+    };
+
+    for (const named of [true, false]) {
+      const how = named ? "by Claude Code's tool use id" : "by the call's arguments";
+
+      it(`finds the call that ended, in any order, ${how}`, async () => {
+        const { session, started, edge, lines } = await setup();
+        started("A", 0);
+        started("B", 1);
+        // B ends before A.
+        edge(1, "ok", null, 80, named ? "B" : undefined);
+        session.listener({ type: "tool-ended", callId: "B", ok: true });
+        edge(0, "error", "too-long", 900, named ? "A" : undefined);
+        session.listener({ type: "tool-ended", callId: "A", ok: false });
+        expect(await lines()).toEqual([
+          ["A", "failed", "too-long", 900],
+          ["B", "done", null, 80],
+        ]);
+      });
+
+      it(`gives a refusal for too many reads to the call refused, not to one still running, ${how}`, async () => {
+        const { session, started, edge, lines } = await setup();
+        started("A", 0);
+        started("B", 1);
+        started("C", 2);
+        // C is refused at once, while A and B run.
+        edge(2, "refused", "busy", null, named ? "C" : undefined);
+        session.listener({ type: "tool-ended", callId: "C", ok: false });
+        expect(await lines()).toEqual([
+          ["A", "running", null, null],
+          ["B", "running", null, null],
+          ["C", "failed", "busy", null],
+        ]);
+        edge(0, "ok", null, 120, named ? "A" : undefined);
+        session.listener({ type: "tool-ended", callId: "A", ok: true });
+        edge(1, "ok", null, 90, named ? "B" : undefined);
+        session.listener({ type: "tool-ended", callId: "B", ok: true });
+        expect(await lines()).toEqual([
+          ["A", "done", null, 120],
+          ["B", "done", null, 90],
+          ["C", "failed", "busy", null],
+        ]);
+      });
+    }
+
+    it("keeps a refusal that comes before the stream names its call, for that call", async () => {
+      const { session, started, edge, lines } = await setup();
+      started("A", 0);
+      // The edge refuses C before the provider's stream says C started.
+      edge(2, "refused", "busy", null, "C");
+      started("C", 2);
+      session.listener({ type: "tool-ended", callId: "C", ok: false });
+      expect(await lines()).toEqual([
+        ["A", "running", null, null],
+        ["C", "failed", "busy", null],
+      ]);
+    });
+
+    it("gives a refusal among identical calls to the newest one", async () => {
+      const { started, edge, lines } = await setup();
+      started("A", 0);
+      started("C", 0);
+      edge(0, "refused", "busy", null);
+      expect(await lines()).toEqual([
+        ["A", "running", null, null],
+        ["C", "failed", "busy", null],
+      ]);
+    });
+  });
+
   it("starts a new session with what was said when the model changes", async () => {
     await service.setEnabled(true);
     const { discussionId } = await service.send({ discussionId: null, text: "Premier", choice });
