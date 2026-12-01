@@ -43,8 +43,9 @@ describe("Progress", () => {
     expect(track).toContain("corner-full bg-neutral-3");
     const indicator = partOf(markup, "progress-indicator");
     expect(indicator).toContain("bg-color-1");
-    expect(indicator).toContain("width:42%");
-    expect(indicator).toContain("transition-[width]");
+    expect(indicator).toContain("width:100%");
+    expect(indicator).toContain("transform:translateX(-58%)");
+    expect(indicator).toContain("transition-[transform]");
   });
 
   it("omits the heading without children", () => {

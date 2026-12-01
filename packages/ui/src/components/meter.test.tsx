@@ -53,7 +53,9 @@ describe("Meter", () => {
     expect(indicator).toContain('data-level="normal"');
     expect(indicator).toContain("bg-color-1");
     expect(indicator).toContain("data-[level=low]:bg-warning data-[level=high]:bg-error");
-    expect(indicator).toContain("width:42%");
+    expect(indicator).toContain("width:100%");
+    expect(indicator).toContain("transform:translateX(-58%)");
+    expect(indicator).toContain("transition-[transform,background-color]");
   });
 
   it.each([
