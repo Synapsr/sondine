@@ -216,6 +216,21 @@ function startSky(
     }
   };
 
+  // With reduced motion the sky is one still frame: a theme or size change made while the
+  // window is hidden is painted once, when it shows again.
+  let stale = false;
+  const repaintStill = () => {
+    if (!still) return;
+    if (document.hidden) stale = true;
+    else paint(performance.now());
+  };
+  const onVisibility = () => {
+    if (!stale || document.hidden) return;
+    stale = false;
+    paint(performance.now());
+  };
+  document.addEventListener("visibilitychange", onVisibility);
+
   let resized = false;
   const resizeObserver =
     typeof ResizeObserver === "function"
@@ -227,7 +242,7 @@ function startSky(
           width = nextW;
           height = nextH;
           resized = true;
-          if (!document.hidden && still) paint(performance.now());
+          repaintStill();
         })
       : null;
   resizeObserver?.observe(surface);
@@ -236,7 +251,7 @@ function startSky(
     typeof MutationObserver === "function"
       ? new MutationObserver(() => {
           syncTheme();
-          if (!document.hidden && still) paint(performance.now());
+          repaintStill();
         })
       : null;
   themeObserver?.observe(document.documentElement, {
@@ -268,6 +283,7 @@ function startSky(
         }, still);
   return () => {
     stop();
+    document.removeEventListener("visibilitychange", onVisibility);
     resizeObserver?.disconnect();
     themeObserver?.disconnect();
     gl.getExtension("WEBGL_lose_context")?.loseContext();
