@@ -60,7 +60,8 @@ function ShellLayout() {
     <div className="relative flex h-dvh flex-col bg-neutral-2 text-cte-text" {...drop.handlers}>
       <RestoredNote />
       <WindowBar />
-      <div className="flex min-h-0 flex-1">
+      {/* Relative: the agent panel lies over the screen within this row, below the title bar. */}
+      <div className="relative flex min-h-0 flex-1">
         <AppSidebar />
         <div className="relative mb-xs me-xs flex min-w-0 flex-1 flex-col overflow-hidden corner-xs bg-cte-canvas ring-[1px] ring-neutral-4">
           <ListeningBanner />
@@ -78,7 +79,8 @@ function ShellLayout() {
         {/* The agent panel sits beside the screen, over it in a window too narrow for both; it is not modal. */}
         {agent.open ? (
           <div
-            className={panelOver ? "absolute inset-y-0 end-zero z-10 shadow-m" : "contents"}
+            // Flex, so the panel stretches to the row's full height as it does beside the screen.
+            className={panelOver ? "absolute inset-y-zero end-zero z-10 flex" : "contents"}
             onKeyDown={(event) => {
               if (event.key === "Escape" && !event.defaultPrevented) agent.close();
             }}

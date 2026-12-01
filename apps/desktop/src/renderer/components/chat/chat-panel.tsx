@@ -1,7 +1,6 @@
 import type {
   ChatChoice,
   ChatDiscussion,
-  ChatDiscussionSummary,
   ChatFailure,
   ChatFocus,
   ChatMessage,
@@ -14,8 +13,6 @@ import { Button } from "@sondine/ui/components/button";
 import {
   Menu,
   MenuCheckboxItem,
-  MenuGroup,
-  MenuGroupLabel,
   MenuItem,
   MenuPopup,
   MenuSeparator,
@@ -24,6 +21,7 @@ import {
 import { Tooltip, TooltipPopup, TooltipTrigger } from "@sondine/ui/components/tooltip";
 import {
   ArrowUpIcon,
+  ChatIcon,
   ChevronDownIcon,
   ChevronLeftIcon,
   ChevronRightIcon,
@@ -37,14 +35,15 @@ import {
 } from "@sondine/ui/icon";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { errorMessage, orpc } from "../../core/orpc";
 import { dayOf } from "../../lib/day";
 import { useMediaQuery } from "../../lib/media-query";
-import { clock, dayTitle, longDate } from "../../lib/labels";
+import { dayTitle, longDate } from "../../lib/labels";
 import { m } from "../../paraglide/messages.js";
 import { useAgentPanel } from "./agent-panel-state";
 import { AnswerText } from "./answer-text";
+import { ChatOverview } from "./chat-overview";
 import { initialChoice, ModelPicker } from "./model-picker";
 import {
   DEFAULT_SIZE,
@@ -66,9 +65,10 @@ import { NARROW_WINDOW } from "../shell/app-sidebar";
 // to a conversation it opens on, ADR 052), and otherwise the agent reads
 // everything else. The discussion open with each read the agent made (a
 // failed one says why on a click), and the box to write in with the model
-// and the effort to use; past discussions, a new one and deleting one are in
-// its « ⋯ ». Its edge drags it wider, and a button beside « ⋯ » gives a wide
-// view. Nothing is sent before Téo sends a message; what leaves is said
+// and the effort to use; a new one and deleting it are in its « ⋯ ». A
+// button in its header shows every discussion instead (the overview). Its
+// edge drags it wider, and another button gives a wide view. Nothing is
+// sent before Téo sends a message; what leaves is said
 // where the discussion is turned on (ADR 027).
 
 function failureText(failure: ChatFailure): string {
@@ -254,16 +254,8 @@ function Message({ message }: { message: ChatMessage }) {
   );
 }
 
-/** The panel's « ⋯ »: a new discussion, the past ones, and deleting the one open. */
-function HistoryMenu({
-  discussions,
-  current,
-  erased,
-}: {
-  discussions: readonly ChatDiscussionSummary[];
-  current: number | null;
-  erased: number;
-}) {
+/** The open discussion's « ⋯ »: a new discussion, or deleting this one. */
+function DiscussionMenu({ current }: { current: number }) {
   const agent = useAgentPanel();
   const queryClient = useQueryClient();
   const remove = useMutation(
@@ -272,7 +264,6 @@ function HistoryMenu({
       onSuccess: () => queryClient.removeQueries({ queryKey: orpc.chat.watch.key() }),
     }),
   );
-  const today = dayOf(Date.now());
   return (
     <Menu>
       <MenuTrigger
@@ -280,7 +271,7 @@ function HistoryMenu({
           <Button
             variant="ghost"
             size="icon"
-            aria-label={m.chat_list_label()}
+            aria-label={m.chat_menu_label()}
             isPending={remove.isPending}
           />
         }
@@ -291,48 +282,49 @@ function HistoryMenu({
         <MenuItem icon={<PlusIcon />} onClick={() => agent.show(null)}>
           {m.chat_new()}
         </MenuItem>
-        {discussions.length === 0 ? null : (
-          <>
-            <MenuSeparator />
-            <MenuGroup>
-              <MenuGroupLabel>{m.chat_list_label()}</MenuGroupLabel>
-              {discussions.map((discussion) => (
-                <MenuItem
-                  key={discussion.id}
-                  onClick={() => agent.show(discussion.id, discussion.focus)}
-                  className={discussion.id === current ? "bg-neutral-3" : undefined}
-                  shortcut={
-                    dayOf(discussion.updatedAtMs) === today
-                      ? clock(discussion.updatedAtMs)
-                      : dayTitle(dayOf(discussion.updatedAtMs), today)
-                  }
-                >
-                  <span className="truncate">{discussion.title}</span>
-                </MenuItem>
-              ))}
-            </MenuGroup>
-          </>
-        )}
-        {erased === 0 ? null : (
-          <p className="px-s py-xxs text-body-xs text-cte-text-muted">
-            {m.chat_erased({ count: erased })}
-          </p>
-        )}
-        {current === null ? null : (
-          <>
-            <MenuSeparator />
-            <MenuItem
-              variant="danger"
-              onClick={() =>
-                remove.mutate({ discussionId: current }, { onSuccess: () => agent.show(null) })
-              }
-            >
-              {m.chat_remove()}
-            </MenuItem>
-          </>
-        )}
+        <MenuSeparator />
+        <MenuItem
+          variant="danger"
+          onClick={() =>
+            remove.mutate({ discussionId: current }, { onSuccess: () => agent.show(null) })
+          }
+        >
+          {m.chat_remove()}
+        </MenuItem>
       </MenuPopup>
     </Menu>
+  );
+}
+
+/** An icon button of the panel's header, its name in a tooltip. */
+function HeaderButton({
+  label,
+  onClick,
+  pressed,
+  children,
+}: {
+  label: string;
+  onClick: () => void;
+  pressed?: boolean;
+  children: ReactNode;
+}) {
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <Button
+            variant="ghost"
+            size="icon"
+            aria-label={label}
+            aria-pressed={pressed}
+            onClick={onClick}
+          />
+        }
+      >
+        {children}
+      </TooltipTrigger>
+      <TooltipPopup>{label}</TooltipPopup>
+    </Tooltip>
   );
 }
 
@@ -486,10 +478,9 @@ export function ChatPanel() {
 
   const provider = status.data?.providers?.[0] ?? null;
   const running = discussion?.running === true;
-  const panel = usePanelSize({
-    over: useMediaQuery(PANEL_OVER_SCREEN),
-    compactSidebar: useMediaQuery(NARROW_WINDOW),
-  });
+  const overview = agent.overview;
+  const over = useMediaQuery(PANEL_OVER_SCREEN);
+  const panel = usePanelSize({ over, compactSidebar: useMediaQuery(NARROW_WINDOW) });
   const [dragging, setDragging] = useState(false);
 
   return (
@@ -498,6 +489,8 @@ export function ChatPanel() {
       style={{ width: panel.width }}
       className={cn(
         "relative mb-xs me-xs flex shrink-0 flex-col gap-m corner-xs bg-cte-canvas p-m ring-[1px] ring-neutral-4",
+        // Over the screen, lifted off it.
+        over && "shadow-m",
         // The wide view eases in; a drag follows the pointer at once.
         !dragging &&
           "transition-[width] duration-motion-large ease-motion-large motion-reduce:transition-none",
@@ -505,32 +498,34 @@ export function ChatPanel() {
     >
       <ResizeHandle panel={panel} onDragging={setDragging} />
       <div className="flex items-center gap-xxs">
-        <FocusChip discussion={discussion} />
+        {overview ? (
+          <h2 className="min-w-0 truncate px-xs font-body font-medium text-body-m">
+            {m.chat_list_label()}
+          </h2>
+        ) : (
+          <FocusChip discussion={discussion} />
+        )}
         <span className="flex-1" />
         {panel.bounds.max > PANEL_DEFAULT_PX ? (
-          <Tooltip>
-            <TooltipTrigger
-              render={
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  aria-label={panel.wide ? m.chat_panel_narrow() : m.chat_panel_widen()}
-                  aria-pressed={panel.wide}
-                  onClick={() => panel.save(toggleWide(panel.size, panel.bounds))}
-                />
-              }
-            >
-              {panel.wide ? <ChevronRightIcon /> : <ChevronLeftIcon />}
-            </TooltipTrigger>
-            <TooltipPopup>{panel.wide ? m.chat_panel_narrow() : m.chat_panel_widen()}</TooltipPopup>
-          </Tooltip>
+          <HeaderButton
+            label={panel.wide ? m.chat_panel_narrow() : m.chat_panel_widen()}
+            pressed={panel.wide}
+            onClick={() => panel.save(toggleWide(panel.size, panel.bounds))}
+          >
+            {panel.wide ? <ChevronRightIcon /> : <ChevronLeftIcon />}
+          </HeaderButton>
         ) : null}
-        {enabled ? (
-          <HistoryMenu
-            discussions={view.data?.discussions ?? []}
-            current={discussion?.id ?? null}
-            erased={view.data?.erased ?? 0}
-          />
+        {!enabled ? null : overview ? (
+          <HeaderButton label={m.chat_new()} onClick={() => agent.show(null)}>
+            <PlusIcon />
+          </HeaderButton>
+        ) : (
+          <HeaderButton label={m.chat_overview_open()} onClick={agent.showOverview}>
+            <ChatIcon />
+          </HeaderButton>
+        )}
+        {enabled && !overview && discussion !== null ? (
+          <DiscussionMenu current={discussion.id} />
         ) : null}
         <Button variant="ghost" size="icon" aria-label={m.close()} onClick={agent.close}>
           <XIcon />
@@ -543,6 +538,15 @@ export function ChatPanel() {
       )}
       {status.data === undefined ? null : !enabled ? (
         <ChatOff />
+      ) : overview ? (
+        <ChatOverview
+          discussions={view.data?.discussions ?? []}
+          current={discussion?.id ?? null}
+          erased={view.data?.erased ?? 0}
+          modelName={(model) =>
+            provider?.models.find((candidate) => candidate.id === model)?.name ?? model
+          }
+        />
       ) : provider === null ? (
         <p className="flex items-center gap-xxs text-cte-text-muted">
           <LoaderIcon className="animate-spin motion-reduce:animate-none" />
