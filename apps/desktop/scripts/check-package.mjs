@@ -404,10 +404,11 @@ if (notchRuns) {
       type: "show",
       view: 1,
       call: null,
-      people: [{ personId: 1, label: "Check ?", monogram: "C", conversations: [], none: "None" }],
+      people: [{ personId: 1, label: "Check ?", monogram: "C" }],
       dismiss: { label: "Hide", callId: 1 },
       card: null,
       openOnHover: true,
+      context: null,
     })}\n`,
     {},
   );
