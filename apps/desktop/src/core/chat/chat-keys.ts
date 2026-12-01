@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
-import type { ChatFocus } from "@sondine/api";
+import type { ChatFocus, ChatToolFailure } from "@sondine/api";
 import type { AgentCallDetail, ChatReads } from "@sondine/db";
 import { chatEnabled } from "@sondine/db";
 import { Context, Effect, Layer } from "effect";
@@ -14,13 +14,23 @@ import { Database } from "../database";
 /** `sdc_` and 32 random bytes, base64url. */
 export const CHAT_TOKEN_PATTERN = /^sdc_[A-Za-z0-9_-]{43}$/;
 
+/** Which call a report is about. */
+export interface ChatCallIdentity {
+  /** The provider's id of the call (Claude Code's tool use id), when its request carries it. */
+  readonly toolUseId: string | null;
+  /** The arguments the call came with. */
+  readonly args: unknown;
+}
+
 /** What the edge reports of a discussion's tool call. */
-export interface ChatCall {
+export interface ChatCall extends Partial<ChatCallIdentity> {
   readonly tool: string;
   readonly outcome: "ok" | "error" | "refused";
   readonly detail: AgentCallDetail;
   /** What the answer carried of Sondine's content, by id. */
   readonly reads: ChatReads;
+  /** Why it failed, when it did; absent when the edge did not say. */
+  readonly failure?: ChatToolFailure | null;
 }
 
 export interface ChatKey {

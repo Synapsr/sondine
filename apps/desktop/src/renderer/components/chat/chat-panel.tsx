@@ -1,11 +1,11 @@
 import type {
   ChatChoice,
   ChatDiscussion,
-  ChatDiscussionSummary,
   ChatFailure,
   ChatFocus,
   ChatMessage,
   ChatProvider,
+  ChatToolFailure,
   ChatToolUse,
 } from "@sondine/api";
 import { cn } from "@sondine/ui";
@@ -13,16 +13,18 @@ import { Button } from "@sondine/ui/components/button";
 import {
   Menu,
   MenuCheckboxItem,
-  MenuGroup,
-  MenuGroupLabel,
   MenuItem,
   MenuPopup,
   MenuSeparator,
   MenuTrigger,
 } from "@sondine/ui/components/menu";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "@sondine/ui/components/tooltip";
 import {
   ArrowUpIcon,
+  ChatIcon,
   ChevronDownIcon,
+  ChevronLeftIcon,
+  ChevronRightIcon,
   EllipsisIcon,
   LockIcon,
   LoaderIcon,
@@ -33,27 +35,42 @@ import {
 } from "@sondine/ui/icon";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { errorMessage, orpc } from "../../core/orpc";
 import { dayOf } from "../../lib/day";
-import { clock, dayTitle, longDate } from "../../lib/labels";
+import { useMediaQuery } from "../../lib/media-query";
+import { dayTitle, longDate } from "../../lib/labels";
 import { m } from "../../paraglide/messages.js";
 import { useAgentPanel } from "./agent-panel-state";
 import { AnswerText } from "./answer-text";
+import { ChatOverview } from "./chat-overview";
+import { draftKey, useDraft } from "./composer-drafts";
 import { initialChoice, ModelPicker } from "./model-picker";
+import {
+  DEFAULT_SIZE,
+  KEY_STEP_PX,
+  PANEL_DEFAULT_PX,
+  PANEL_OVER_SCREEN,
+  resized,
+  toggleWide,
+  usePanelSize,
+} from "./panel-size";
+import { toolTarget } from "./tool-target";
 import { ChatConfirmDialog } from "../settings/chat-section";
+import { NARROW_WINDOW } from "../shell/app-sidebar";
 
 // The agent panel (ADR 027, ADR 037): Téo asks, an agent of his own
 // subscription answers from what Sondine recorded, reading it through
 // Sondine's tools only. It opens beside any screen (⌘J, « Demander »), on the
-// conversation, day or person there: a chip says where it starts, and the
-// agent still reads everything else. The discussion open with each read the
-// agent made, and the box to write in with the model to use; past
-// discussions, a new one and deleting one are in its « ⋯ ». Nothing is sent
-// before Téo sends a message.
-
-/** The provider's company, which receives what leaves. */
-const COMPANY: Readonly<Record<ChatProvider["id"], string>> = { claude: "Anthropic" };
+// conversation, day or person there: a chip says where it starts (limited
+// to a conversation it opens on, ADR 052), and otherwise the agent reads
+// everything else. The discussion open with each read the agent made (a
+// failed one says why on a click), and the box to write in with the model
+// and the effort to use; a new one and deleting it are in its « ⋯ ». A
+// button in its header shows every discussion instead (the overview). Its
+// edge drags it wider, and another button gives a wide view. Nothing is
+// sent before Téo sends a message; what leaves is said
+// where the discussion is turned on (ADR 027).
 
 function failureText(failure: ChatFailure): string {
   switch (failure.code) {
@@ -116,32 +133,88 @@ function toolLabel(tool: ChatToolUse): string {
   }
 }
 
+function toolFailureText(failure: ChatToolFailure | null): string {
+  switch (failure) {
+    case "too-long":
+      return m.chat_tool_failure_too_long();
+    case "outside-limit":
+      return m.chat_tool_failure_outside_limit();
+    case "invalid":
+      return m.chat_tool_failure_invalid();
+    case "not-found":
+      return m.chat_tool_failure_not_found();
+    case "busy":
+      return m.chat_tool_failure_busy();
+    case "changed":
+      return m.chat_tool_failure_changed();
+    case "unfinished":
+      return m.chat_tool_failure_unfinished();
+    case "error":
+    case null:
+      return m.chat_tool_failure_error();
+  }
+}
+
+/**
+ * One read of the agent. A failed one opens, on a click, a line on why; it
+ * links to no conversation, and a read of the conversation on screen links
+ * to none either (it would open nothing).
+ */
 function ToolLine({ tool }: { tool: ChatToolUse }) {
+  const agent = useAgentPanel();
+  const [explained, setExplained] = useState(false);
   const today = dayOf(Date.now());
+  const target = toolTarget(tool, agent.screenFocus);
+  const label = (
+    <>
+      {toolLabel(tool)}
+      {tool.day === null ? null : ` · ${dayTitle(tool.day, today)}`}
+      {tool.results === null || tool.tool !== "search_transcripts"
+        ? null
+        : ` · ${m.chat_tool_results({ count: tool.results })}`}
+    </>
+  );
   return (
-    <li className="flex items-center gap-xxs">
-      {tool.state === "running" ? (
-        <LoaderIcon className="animate-spin motion-reduce:animate-none" />
-      ) : null}
-      <span className="min-w-0 truncate">
-        {toolLabel(tool)}
-        {tool.day === null ? null : ` · ${dayTitle(tool.day, today)}`}
-        {tool.results === null || tool.tool !== "search_transcripts"
-          ? null
-          : ` · ${m.chat_tool_results({ count: tool.results })}`}
-        {tool.state === "failed" ? (
-          <span className="text-error"> · {m.chat_tool_failed()}</span>
+    <li className="flex flex-col gap-xxs">
+      <div className="flex items-center gap-xxs">
+        {tool.state === "running" ? (
+          <LoaderIcon className="animate-spin motion-reduce:animate-none" />
         ) : null}
-      </span>
-      {tool.episodeId === null ? null : (
-        <Link
-          to="/episode/$id"
-          params={{ id: String(tool.episodeId) }}
-          className="shrink-0 corner-xs underline underline-offset-4 focus-ring"
-        >
-          {m.chat_open()}
-        </Link>
-      )}
+        {tool.state === "failed" ? (
+          <button
+            type="button"
+            aria-expanded={explained}
+            onClick={() => setExplained((current) => !current)}
+            className="inline-flex min-w-0 items-center gap-xxs corner-xs text-start focus-ring control-hover:text-cte-text"
+          >
+            <span className="min-w-0 truncate">
+              {label}
+              <span className="text-error"> · {m.chat_tool_failed()}</span>
+            </span>
+            <ChevronDownIcon
+              className={cn(
+                "shrink-0 transition-transform duration-motion ease-motion motion-reduce:transition-none",
+                explained && "rotate-180",
+              )}
+            />
+          </button>
+        ) : (
+          <span className="min-w-0 truncate">{label}</span>
+        )}
+        {target === null ? null : (
+          <Link
+            to="/episode/$id"
+            params={{ id: String(target.episodeId) }}
+            search={target.atMs === null ? {} : { t: target.atMs }}
+            className="shrink-0 corner-xs underline underline-offset-4 focus-ring"
+          >
+            {m.chat_open()}
+          </Link>
+        )}
+      </div>
+      {tool.state === "failed" && explained ? (
+        <p className="text-body-xs text-cte-text-muted">{toolFailureText(tool.failure)}</p>
+      ) : null}
     </li>
   );
 }
@@ -182,16 +255,8 @@ function Message({ message }: { message: ChatMessage }) {
   );
 }
 
-/** The panel's « ⋯ »: a new discussion, the past ones, and deleting the one open. */
-function HistoryMenu({
-  discussions,
-  current,
-  erased,
-}: {
-  discussions: readonly ChatDiscussionSummary[];
-  current: number | null;
-  erased: number;
-}) {
+/** The open discussion's « ⋯ »: a new discussion, or deleting this one. */
+function DiscussionMenu({ current }: { current: number }) {
   const agent = useAgentPanel();
   const queryClient = useQueryClient();
   const remove = useMutation(
@@ -200,7 +265,6 @@ function HistoryMenu({
       onSuccess: () => queryClient.removeQueries({ queryKey: orpc.chat.watch.key() }),
     }),
   );
-  const today = dayOf(Date.now());
   return (
     <Menu>
       <MenuTrigger
@@ -208,7 +272,7 @@ function HistoryMenu({
           <Button
             variant="ghost"
             size="icon"
-            aria-label={m.chat_list_label()}
+            aria-label={m.chat_menu_label()}
             isPending={remove.isPending}
           />
         }
@@ -219,48 +283,49 @@ function HistoryMenu({
         <MenuItem icon={<PlusIcon />} onClick={() => agent.show(null)}>
           {m.chat_new()}
         </MenuItem>
-        {discussions.length === 0 ? null : (
-          <>
-            <MenuSeparator />
-            <MenuGroup>
-              <MenuGroupLabel>{m.chat_list_label()}</MenuGroupLabel>
-              {discussions.map((discussion) => (
-                <MenuItem
-                  key={discussion.id}
-                  onClick={() => agent.show(discussion.id)}
-                  className={discussion.id === current ? "bg-neutral-3" : undefined}
-                  shortcut={
-                    dayOf(discussion.updatedAtMs) === today
-                      ? clock(discussion.updatedAtMs)
-                      : dayTitle(dayOf(discussion.updatedAtMs), today)
-                  }
-                >
-                  <span className="truncate">{discussion.title}</span>
-                </MenuItem>
-              ))}
-            </MenuGroup>
-          </>
-        )}
-        {erased === 0 ? null : (
-          <p className="px-s py-xxs text-body-xs text-cte-text-muted">
-            {m.chat_erased({ count: erased })}
-          </p>
-        )}
-        {current === null ? null : (
-          <>
-            <MenuSeparator />
-            <MenuItem
-              variant="danger"
-              onClick={() =>
-                remove.mutate({ discussionId: current }, { onSuccess: () => agent.show(null) })
-              }
-            >
-              {m.chat_remove()}
-            </MenuItem>
-          </>
-        )}
+        <MenuSeparator />
+        <MenuItem
+          variant="danger"
+          onClick={() =>
+            remove.mutate({ discussionId: current }, { onSuccess: () => agent.show(null) })
+          }
+        >
+          {m.chat_remove()}
+        </MenuItem>
       </MenuPopup>
     </Menu>
+  );
+}
+
+/** An icon button of the panel's header, its name in a tooltip. */
+function HeaderButton({
+  label,
+  onClick,
+  pressed,
+  children,
+}: {
+  label: string;
+  onClick: () => void;
+  pressed?: boolean;
+  children: ReactNode;
+}) {
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <Button
+            variant="ghost"
+            size="icon"
+            aria-label={label}
+            aria-pressed={pressed}
+            onClick={onClick}
+          />
+        }
+      >
+        {children}
+      </TooltipTrigger>
+      <TooltipPopup>{label}</TooltipPopup>
+    </Tooltip>
   );
 }
 
@@ -281,8 +346,8 @@ function Composer({
 }) {
   const agent = useAgentPanel();
   const queryClient = useQueryClient();
-  const [text, setText] = useState("");
-  const [picked, setPicked] = useState<ChatChoice | null>(null);
+  // Kept while the box is not on screen (the overview, another discussion).
+  const { text, setText, picked, setPicked } = useDraft(draftKey(discussionId, focus));
   const choice = picked ?? initialChoice(provider, lastChoice);
   const send = useMutation(orpc.chat.send.mutationOptions());
   const stop = useMutation(orpc.chat.stop.mutationOptions());
@@ -301,7 +366,7 @@ function Composer({
           queryClient.setQueryData(orpc.chat.status.queryKey(), (previous) =>
             previous === undefined ? previous : { ...previous, choice },
           );
-          if (result.discussionId !== discussionId) agent.show(result.discussionId);
+          if (result.discussionId !== discussionId) agent.show(result.discussionId, focus);
         },
         onError: () => setText(message),
       },
@@ -376,9 +441,6 @@ function Composer({
           )}
         </div>
       </div>
-      <p className="px-s text-body-xs text-cte-text-muted">
-        {m.chat_leaves({ provider: COMPANY[provider.id] })}
-      </p>
       {send.error === null ? null : (
         <p role="alert" className="text-body-s text-error">
           {errorMessage(send.error)}
@@ -417,21 +479,54 @@ export function ChatPanel() {
 
   const provider = status.data?.providers?.[0] ?? null;
   const running = discussion?.running === true;
+  const overview = agent.overview;
+  const over = useMediaQuery(PANEL_OVER_SCREEN);
+  const panel = usePanelSize({ over, compactSidebar: useMediaQuery(NARROW_WINDOW) });
+  const [dragging, setDragging] = useState(false);
 
   return (
     <aside
       aria-label={m.nav_ask()}
-      className="mb-xs me-xs flex w-[24rem] shrink-0 flex-col gap-m corner-xs bg-cte-canvas p-m ring-[1px] ring-neutral-4"
+      style={{ width: panel.width }}
+      className={cn(
+        "relative mb-xs me-xs flex shrink-0 flex-col gap-m corner-xs bg-cte-canvas p-m ring-[1px] ring-neutral-4",
+        // Over the screen, lifted off it.
+        over && "shadow-m",
+        // The wide view eases in; a drag follows the pointer at once.
+        !dragging &&
+          "transition-[width] duration-motion-large ease-motion-large motion-reduce:transition-none",
+      )}
     >
+      <ResizeHandle panel={panel} onDragging={setDragging} />
       <div className="flex items-center gap-xxs">
-        <FocusChip discussion={discussion} />
+        {overview ? (
+          <h2 className="min-w-0 truncate px-xs font-body font-medium text-body-m">
+            {m.chat_list_label()}
+          </h2>
+        ) : (
+          <FocusChip discussion={discussion} />
+        )}
         <span className="flex-1" />
-        {enabled ? (
-          <HistoryMenu
-            discussions={view.data?.discussions ?? []}
-            current={discussion?.id ?? null}
-            erased={view.data?.erased ?? 0}
-          />
+        {panel.bounds.max > PANEL_DEFAULT_PX ? (
+          <HeaderButton
+            label={panel.wide ? m.chat_panel_narrow() : m.chat_panel_widen()}
+            pressed={panel.wide}
+            onClick={() => panel.save(toggleWide(panel.size, panel.bounds))}
+          >
+            {panel.wide ? <ChevronRightIcon /> : <ChevronLeftIcon />}
+          </HeaderButton>
+        ) : null}
+        {!enabled ? null : overview ? (
+          <HeaderButton label={m.chat_new()} onClick={() => agent.show(null)}>
+            <PlusIcon />
+          </HeaderButton>
+        ) : (
+          <HeaderButton label={m.chat_overview_open()} onClick={agent.showOverview}>
+            <ChatIcon />
+          </HeaderButton>
+        )}
+        {enabled && !overview && discussion !== null ? (
+          <DiscussionMenu current={discussion.id} />
         ) : null}
         <Button variant="ghost" size="icon" aria-label={m.close()} onClick={agent.close}>
           <XIcon />
@@ -444,6 +539,15 @@ export function ChatPanel() {
       )}
       {status.data === undefined ? null : !enabled ? (
         <ChatOff />
+      ) : overview ? (
+        <ChatOverview
+          discussions={view.data?.discussions ?? []}
+          current={discussion?.id ?? null}
+          erased={view.data?.erased ?? 0}
+          modelName={(model) =>
+            provider?.models.find((candidate) => candidate.id === model)?.name ?? model
+          }
+        />
       ) : provider === null ? (
         <p className="flex items-center gap-xxs text-cte-text-muted">
           <LoaderIcon className="animate-spin motion-reduce:animate-none" />
@@ -464,7 +568,12 @@ export function ChatPanel() {
             ))}
           </div>
           <Composer
-            key={discussion?.id ?? "new"}
+            // A box per discussion, and for a new one per focus: moving from one
+            // conversation to another starts from that one's own draft.
+            key={draftKey(
+              discussion?.id ?? null,
+              discussion === null ? agent.screenFocus : discussion.focus,
+            )}
             provider={provider}
             lastChoice={
               discussion === null
@@ -494,6 +603,70 @@ export function ChatPanel() {
         </div>
       )}
     </aside>
+  );
+}
+
+/**
+ * The panel's left edge: dragged, it sets the width (kept for next time);
+ * the arrow keys move it by a step, a double click gives back the default.
+ */
+function ResizeHandle({
+  panel,
+  onDragging,
+}: {
+  panel: ReturnType<typeof usePanelSize>;
+  onDragging: (dragging: boolean) => void;
+}) {
+  const drag = useRef<{ x: number; width: number } | null>(null);
+  const widthAt = (clientX: number) =>
+    drag.current === null ? panel.width : drag.current.width + drag.current.x - clientX;
+  const end = (clientX: number) => {
+    if (drag.current === null) return;
+    panel.save(resized(widthAt(clientX), panel.bounds));
+    drag.current = null;
+    onDragging(false);
+  };
+  return (
+    <div
+      role="separator"
+      aria-orientation="vertical"
+      aria-label={m.chat_panel_resize()}
+      aria-valuemin={panel.bounds.min}
+      aria-valuemax={panel.bounds.max}
+      aria-valuenow={panel.width}
+      tabIndex={0}
+      onPointerDown={(event) => {
+        if (event.button !== 0) return;
+        // No text selection while dragging.
+        event.preventDefault();
+        event.currentTarget.setPointerCapture(event.pointerId);
+        drag.current = { x: event.clientX, width: panel.width };
+        onDragging(true);
+      }}
+      onPointerMove={(event) => {
+        if (drag.current !== null) panel.preview(resized(widthAt(event.clientX), panel.bounds));
+      }}
+      onPointerUp={(event) => end(event.clientX)}
+      onPointerCancel={(event) => end(event.clientX)}
+      onDoubleClick={() => panel.save(DEFAULT_SIZE)}
+      onKeyDown={(event) => {
+        const step =
+          event.key === "ArrowLeft" ? KEY_STEP_PX : event.key === "ArrowRight" ? -KEY_STEP_PX : 0;
+        if (step === 0) return;
+        event.preventDefault();
+        panel.save(resized(panel.width + step, panel.bounds));
+      }}
+      className="group absolute inset-y-zero start-zero z-10 flex w-s -translate-x-1/2 cursor-col-resize touch-none justify-center outline-none"
+    >
+      <span
+        aria-hidden
+        className={cn(
+          "h-full w-[2px] corner-full bg-transparent",
+          "transition-colors duration-motion ease-motion motion-reduce:transition-none",
+          "group-hover:bg-neutral-5 group-focus-visible:bg-cte-focus group-active:bg-cte-focus",
+        )}
+      />
+    </div>
   );
 }
 

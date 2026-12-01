@@ -5,9 +5,12 @@ import {
   agentOutput,
   CONTEXT_NOTE_CHARS,
   fitText,
+  fittingWindow,
   MAX_FILE_CHARS,
   MAX_IMAGE_CHARS,
   MAX_RESULT_CHARS,
+  overlaps,
+  type TranscriptWindow,
 } from "./agent-tools";
 
 const tool = (name: string): AgentTool => {
@@ -95,6 +98,163 @@ describe("text files for agents", () => {
     // Short text is left alone.
     const short = { ...output, content: { text: "court", truncated: false } };
     expect(fitText(short, JSON.stringify)).toBe(JSON.stringify(short));
+  });
+});
+
+describe("a transcript too long for one answer", () => {
+  const T0 = 1_800_000_000_000;
+  const segment = (
+    index: number,
+    chars: number,
+    startMs = T0 + index * 4_000,
+    endMs = startMs + 3_500,
+  ) => ({
+    id: index + 1,
+    startMs,
+    endMs,
+    speaker: "S1",
+    text: "x".repeat(chars),
+  });
+  type Segment = ReturnType<typeof segment>;
+  /** What get_episode sends for a window, as api-services' `excerpt` cuts it. */
+  const sent = (output: { segments: Segment[] }, fromMs: number, toMs: number) => ({
+    ...output,
+    segments: output.segments.filter((s) => overlaps(s, fromMs, toMs)),
+  });
+  const fits = (window: TranscriptWindow | null) => {
+    if (window?.kind !== "fits") throw new Error(`no window that fits: ${JSON.stringify(window)}`);
+    return window;
+  };
+
+  it("names a window whose answer fits as get_episode sends it, even in a dense half hour", () => {
+    // 450 segments in half an hour, about 300 characters each: 30 minutes do not fit.
+    const output = {
+      episode: { id: 4 },
+      segments: Array.from({ length: 450 }, (_, index) => segment(index, 260)),
+    };
+    expect(JSON.stringify(output).length).toBeGreaterThan(MAX_RESULT_CHARS);
+    const window = fits(fittingWindow(output, JSON.stringify));
+    expect(window.fromMs).toBe(T0);
+    const answer = sent(output, window.fromMs, window.toMs);
+    expect(answer.segments.length).toBeGreaterThan(100);
+    expect(answer.segments.length).toBeLessThan(450);
+    expect(JSON.stringify(answer).length).toBeLessThanOrEqual(MAX_RESULT_CHARS);
+    // Following the advice goes forward, and the next window fits too.
+    const next = fits(
+      fittingWindow(
+        sent(output, window.toMs, window.toMs + 30 * 60_000),
+        JSON.stringify,
+        window.toMs,
+      ),
+    );
+    expect(next.fromMs).toBe(window.toMs);
+    expect(next.toMs).toBeGreaterThan(window.toMs);
+    expect(JSON.stringify(sent(output, next.fromMs, next.toMs)).length).toBeLessThanOrEqual(
+      MAX_RESULT_CHARS,
+    );
+  });
+
+  it("counts the segments that overlap the window, not only those that start in it", () => {
+    // Three long segments that overlap one another, 44,000 characters each: a window
+    // reaching the second one's start already sends the first two.
+    const output = {
+      episode: { id: 4 },
+      segments: [
+        segment(0, 44_000, T0, T0 + 60_000),
+        segment(1, 44_000, T0 + 10_000, T0 + 70_000),
+        segment(2, 44_000, T0 + 20_000, T0 + 80_000),
+      ],
+    };
+    const window = fits(fittingWindow(output, JSON.stringify));
+    const answer = sent(output, window.fromMs, window.toMs);
+    expect(JSON.stringify(answer).length).toBeLessThanOrEqual(MAX_RESULT_CHARS);
+    expect(answer.segments.map((s) => s.id)).toEqual([1, 2]);
+    // From there all three overlap the start: no window cuts them, so the advice
+    // is to go on where the first one ends, which sends the third.
+    const there = sent(output, window.toMs, T0 + 30 * 60_000);
+    const next = fittingWindow(there, JSON.stringify, window.toMs);
+    expect(next).toEqual({
+      kind: "indivisible",
+      atMs: window.toMs,
+      segments: 3,
+      skipToMs: T0 + 60_000,
+    });
+    const after = fits(fittingWindow(there, JSON.stringify, T0 + 60_000));
+    const last = sent(output, after.fromMs, after.toMs);
+    expect(last.segments.map((s) => s.id)).toEqual([2, 3]);
+    expect(JSON.stringify(last).length).toBeLessThanOrEqual(MAX_RESULT_CHARS);
+  });
+
+  it("says segments said at the same instant cannot be cut, and where to go on", () => {
+    // Three voices at the same instant, too long together: no window separates them.
+    const output = {
+      episode: { id: 4 },
+      segments: [
+        segment(0, 44_000, T0, T0 + 5_000),
+        segment(1, 44_000, T0, T0 + 6_000),
+        segment(2, 44_000, T0, T0 + 4_000),
+        segment(3, 100, T0 + 9_000, T0 + 10_000),
+      ],
+    };
+    expect(fittingWindow(output, JSON.stringify)).toEqual({
+      kind: "indivisible",
+      atMs: T0,
+      segments: 3,
+      // Where the shortest ends, the two others fit together.
+      skipToMs: T0 + 4_000,
+    });
+    const after = fits(fittingWindow(output, JSON.stringify, T0 + 4_000));
+    const answer = sent(output, after.fromMs, after.toMs);
+    expect(answer.segments.map((s) => s.id)).toEqual([1, 2, 4]);
+    expect(JSON.stringify(answer).length).toBeLessThanOrEqual(MAX_RESULT_CHARS);
+  });
+
+  it("sends a passage between nine tenths of the limit and the limit, rather than skip it", () => {
+    // The first segment alone weighs about 95,000 characters: over the comfort
+    // of nine tenths, under the limit. The whole answer is over the limit.
+    const output = {
+      episode: { id: 4 },
+      segments: [segment(0, 94_950), segment(1, 10_000)],
+    };
+    const first = sent(output, T0, T0 + 4_000);
+    expect(JSON.stringify(first).length).toBeGreaterThan(MAX_RESULT_CHARS * 0.9);
+    expect(JSON.stringify(first).length).toBeLessThanOrEqual(MAX_RESULT_CHARS);
+    expect(JSON.stringify(output).length).toBeGreaterThan(MAX_RESULT_CHARS);
+    const window = fits(fittingWindow(output, JSON.stringify));
+    const answer = sent(output, window.fromMs, window.toMs);
+    expect(answer.segments.map((s) => s.id)).toEqual([1]);
+    expect(JSON.stringify(answer).length).toBeLessThanOrEqual(MAX_RESULT_CHARS);
+    // And a skip goes no further than needed: only what cannot go is left out.
+    const stuck = {
+      episode: { id: 4 },
+      segments: [segment(0, MAX_RESULT_CHARS), segment(1, 94_950), segment(2, 10)],
+    };
+    const skipped = fittingWindow(stuck, JSON.stringify);
+    expect(skipped).toMatchObject({ kind: "indivisible", skipToMs: stuck.segments[0]!.endMs });
+    const after = fits(fittingWindow(stuck, JSON.stringify, stuck.segments[0]!.endMs));
+    const rest = sent(stuck, after.fromMs, after.toMs);
+    expect(rest.segments.map((s) => s.id)).toEqual([2, 3]);
+    expect(JSON.stringify(rest).length).toBeLessThanOrEqual(MAX_RESULT_CHARS);
+  });
+
+  it("says one segment too long by itself cannot be cut, never a window in minutes", () => {
+    const huge = { episode: { id: 4 }, segments: [segment(0, MAX_RESULT_CHARS)] };
+    expect(fittingWindow(huge, JSON.stringify)).toEqual({
+      kind: "indivisible",
+      atMs: T0,
+      segments: 1,
+      skipToMs: null,
+    });
+    expect(fittingWindow({ segments: [] }, JSON.stringify)).toBeNull();
+  });
+
+  it("never names a window longer than get_episode takes", () => {
+    const sparse = {
+      episode: { id: 4 },
+      segments: Array.from({ length: 1_000 }, (_, index) => segment(index, 10)),
+    };
+    const window = fits(fittingWindow(sparse, JSON.stringify));
+    expect(window.toMs - window.fromMs).toBeLessThanOrEqual(30 * 60_000);
   });
 });
 

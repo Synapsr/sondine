@@ -7,7 +7,6 @@ import {
   MenuPopup,
   MenuRadioGroup,
   MenuRadioItem,
-  MenuSeparator,
   MenuTrigger,
 } from "@sondine/ui/components/menu";
 import { ChevronDownIcon } from "@sondine/ui/icon";
@@ -15,6 +14,11 @@ import { m } from "../../paraglide/messages.js";
 
 // The model and how hard it thinks, for the next message (ADR 027): the
 // models the signed-in CLI offers, and the effort levels of the one chosen.
+// Two small controls side by side at the foot of the box (Téo, 2026-12-01:
+// one menu stacking both, with the CLI's English descriptions, took the
+// panel's height), each a menu of one line per choice.
+
+type Model = ChatProvider["models"][number];
 
 const EFFORTS: Readonly<Record<string, () => string>> = {
   low: m.chat_effort_low,
@@ -25,6 +29,17 @@ const EFFORTS: Readonly<Record<string, () => string>> = {
 };
 
 export const effortLabel = (effort: string) => EFFORTS[effort]?.() ?? effort;
+
+/**
+ * The version the CLI puts first in a model's description (« Opus 5.5 ·
+ * Best for… » gives « 5.5 »); null when it says none.
+ */
+export function modelVersion(model: Pick<Model, "name" | "description">): string | null {
+  const head = model.description?.split(" · ")[0]?.trim() ?? "";
+  if (!head.startsWith(`${model.name} `)) return null;
+  const version = head.slice(model.name.length).trim();
+  return /^\d[\w.-]*$/u.test(version) ? version : null;
+}
 
 /** The choice to start from: the last one when the model still exists, else the provider's default. */
 export function initialChoice(provider: ChatProvider, last: ChatChoice | null): ChatChoice | null {
@@ -43,6 +58,18 @@ export function initialChoice(provider: ChatProvider, last: ChatChoice | null): 
   return { provider: provider.id, model: model.id, effort };
 }
 
+/** Another model: the effort carries over when the new model takes it, else its default. */
+export function withModel(choice: ChatChoice, model: Model): ChatChoice {
+  const effort =
+    choice.effort !== null && model.efforts.includes(choice.effort)
+      ? choice.effort
+      : model.defaultEffort;
+  return { ...choice, model: model.id, effort };
+}
+
+/** A compact trigger at the foot of the box: muted, one line, its chevron. */
+const triggerClassName = "gap-xxs px-xs py-xxs text-body-s text-cte-text-muted";
+
 export function ModelPicker({
   provider,
   choice,
@@ -55,58 +82,56 @@ export function ModelPicker({
   disabled: boolean;
 }) {
   const model = provider.models.find((candidate) => candidate.id === choice.model);
-  const label = [
-    model?.name ?? choice.model,
-    choice.effort === null ? null : effortLabel(choice.effort),
-  ]
-    .filter((part) => part !== null)
-    .join(" · ");
   return (
-    <Menu>
-      <MenuTrigger
-        disabled={disabled}
-        aria-label={m.chat_model_label()}
-        render={<Button variant="ghost" />}
-      >
-        <span className="truncate">{label}</span>
-        <ChevronDownIcon />
-      </MenuTrigger>
-      <MenuPopup align="start" side="top">
-        <MenuGroup>
-          <MenuGroupLabel>{m.chat_model_group()}</MenuGroupLabel>
-          <MenuRadioGroup
-            value={choice.model}
-            onValueChange={(id: string) => {
-              const next = provider.models.find((candidate) => candidate.id === id);
-              if (next === undefined) return;
-              const effort =
-                choice.effort !== null && next.efforts.includes(choice.effort)
-                  ? choice.effort
-                  : next.defaultEffort;
-              onChange({ ...choice, model: next.id, effort });
-            }}
+    <div className="flex min-w-0 items-center gap-zero">
+      <Menu>
+        <MenuTrigger
+          disabled={disabled}
+          aria-label={m.chat_model_trigger({ model: model?.name ?? choice.model })}
+          render={<Button variant="ghost" className={triggerClassName} />}
+        >
+          <span className="truncate">{model?.name ?? choice.model}</span>
+          <ChevronDownIcon className="shrink-0" />
+        </MenuTrigger>
+        <MenuPopup align="start" side="top">
+          <MenuGroup>
+            <MenuGroupLabel>{m.chat_model_group()}</MenuGroupLabel>
+            <MenuRadioGroup
+              value={choice.model}
+              onValueChange={(id: string) => {
+                const next = provider.models.find((candidate) => candidate.id === id);
+                if (next !== undefined) onChange(withModel(choice, next));
+              }}
+            >
+              {provider.models.map((candidate) => (
+                <MenuRadioItem
+                  key={candidate.id}
+                  value={candidate.id}
+                  label={candidate.name}
+                  detail={modelVersion(candidate) ?? undefined}
+                >
+                  {candidate.name}
+                </MenuRadioItem>
+              ))}
+            </MenuRadioGroup>
+          </MenuGroup>
+        </MenuPopup>
+      </Menu>
+      {model === undefined || model.efforts.length === 0 || choice.effort === null ? null : (
+        <Menu>
+          <MenuTrigger
+            disabled={disabled}
+            aria-label={m.chat_effort_trigger({ effort: effortLabel(choice.effort) })}
+            render={<Button variant="ghost" className={triggerClassName} />}
           >
-            {provider.models.map((candidate) => (
-              <MenuRadioItem key={candidate.id} value={candidate.id} label={candidate.name}>
-                <span className="flex min-w-0 flex-col">
-                  <span>{candidate.name}</span>
-                  {candidate.description === null ? null : (
-                    <span className="truncate text-body-xs text-cte-text-muted">
-                      {candidate.description}
-                    </span>
-                  )}
-                </span>
-              </MenuRadioItem>
-            ))}
-          </MenuRadioGroup>
-        </MenuGroup>
-        {model === undefined || model.efforts.length === 0 ? null : (
-          <>
-            <MenuSeparator />
+            <span className="truncate">{effortLabel(choice.effort)}</span>
+            <ChevronDownIcon className="shrink-0" />
+          </MenuTrigger>
+          <MenuPopup align="start" side="top">
             <MenuGroup>
               <MenuGroupLabel>{m.chat_effort_group()}</MenuGroupLabel>
               <MenuRadioGroup
-                value={choice.effort ?? ""}
+                value={choice.effort}
                 onValueChange={(effort: string) => onChange({ ...choice, effort })}
               >
                 {model.efforts.map((effort) => (
@@ -116,9 +141,9 @@ export function ModelPicker({
                 ))}
               </MenuRadioGroup>
             </MenuGroup>
-          </>
-        )}
-      </MenuPopup>
-    </Menu>
+          </MenuPopup>
+        </Menu>
+      )}
+    </div>
   );
 }

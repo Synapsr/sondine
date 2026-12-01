@@ -206,14 +206,224 @@ describe("chat service", () => {
         id: "t1",
         tool: "search_transcripts",
         state: "done",
+        failure: null,
         query: "rappeler",
         episodeId: null,
+        fromMs: null,
         personId: null,
         itemId: null,
         day: null,
         results: null,
       },
     ]);
+  });
+
+  it("says why each read failed: the edge's reason, the provider's alone, or an answer that ended first", async () => {
+    await service.setEnabled(true);
+    const { discussionId } = await service.send({ discussionId: null, text: "Résume", choice });
+    const [session] = sessions;
+    if (session === undefined) throw new Error("no session");
+    const key = createHash("sha256")
+      .update(session.options.tools!.server.env["SONDINE_TOKEN"]!)
+      .digest();
+    const started = (callId: string, input: unknown) =>
+      session.listener({ type: "tool-started", callId, tool: "get_episode", input });
+    const reported = (outcome: "ok" | "error", failure: "too-long" | null, results: number) =>
+      keys.lookup(key)?.onCall({
+        tool: "get_episode",
+        outcome,
+        detail: { episodeId: 4, results },
+        reads: { episodes: [4], people: [], items: [] },
+        failure,
+      });
+    // The whole conversation is too long; a window of it is read.
+    started("a", { episodeId: 4 });
+    reported("error", "too-long", 1_075);
+    session.listener({ type: "tool-ended", callId: "a", ok: false });
+    started("b", { episodeId: 4, fromMs: 1_800_000_000_000, toMs: 1_800_000_600_000 });
+    reported("ok", null, 176);
+    session.listener({ type: "tool-ended", callId: "b", ok: true });
+    // A failure the edge never saw (the provider refused it itself).
+    started("c", { episodeId: 4 });
+    session.listener({ type: "tool-ended", callId: "c", ok: false });
+    // A read still running when the answer stops.
+    started("d", { episodeId: 4 });
+    session.listener({ type: "turn-ended", reason: "interrupted" });
+
+    const view = await viewOf(discussionId);
+    expect(
+      view.discussion?.messages[1]?.tools.map((tool) => [
+        tool.id,
+        tool.state,
+        tool.failure,
+        tool.fromMs,
+        tool.results,
+      ]),
+    ).toEqual([
+      ["a", "failed", "too-long", null, 1_075],
+      ["b", "done", null, 1_800_000_000_000, 176],
+      ["c", "failed", "error", null, null],
+      ["d", "failed", "unfinished", null, null],
+    ]);
+  });
+
+  describe("which line a report of the edge is about", () => {
+    const setup = async () => {
+      await service.setEnabled(true);
+      const { discussionId } = await service.send({ discussionId: null, text: "Lis", choice });
+      const [session] = sessions;
+      if (session === undefined) throw new Error("no session");
+      const key = createHash("sha256")
+        .update(session.options.tools!.server.env["SONDINE_TOKEN"]!)
+        .digest();
+      const window = (n: number) => ({
+        episodeId: 4,
+        fromMs: 1_800_000_000_000 + n * 600_000,
+        toMs: 1_800_000_000_000 + (n + 1) * 600_000,
+      });
+      const started = (callId: string, n: number) =>
+        session.listener({ type: "tool-started", callId, tool: "get_episode", input: window(n) });
+      const edge = (
+        n: number,
+        outcome: "ok" | "error" | "refused",
+        failure: "busy" | "too-long" | null,
+        results: number | null,
+        toolUseId?: string,
+      ) =>
+        keys.lookup(key)?.onCall({
+          tool: "get_episode",
+          outcome,
+          detail: results === null ? {} : { episodeId: 4, results },
+          reads: { episodes: results === null ? [] : [4], people: [], items: [] },
+          failure,
+          // Keys in another order than the stream's: the same arguments.
+          args: { toMs: window(n).toMs, episodeId: 4, fromMs: window(n).fromMs },
+          ...(toolUseId === undefined ? {} : { toolUseId }),
+        });
+      const lines = async () =>
+        (await viewOf(discussionId)).discussion?.messages[1]?.tools.map((tool) => [
+          tool.id,
+          tool.state,
+          tool.failure,
+          tool.results,
+        ]);
+      return { session, started, edge, lines };
+    };
+
+    for (const named of [true, false]) {
+      const how = named ? "by Claude Code's tool use id" : "by the call's arguments";
+
+      it(`finds the call that ended, in any order, ${how}`, async () => {
+        const { session, started, edge, lines } = await setup();
+        started("A", 0);
+        started("B", 1);
+        // B ends before A.
+        edge(1, "ok", null, 80, named ? "B" : undefined);
+        session.listener({ type: "tool-ended", callId: "B", ok: true });
+        edge(0, "error", "too-long", 900, named ? "A" : undefined);
+        session.listener({ type: "tool-ended", callId: "A", ok: false });
+        expect(await lines()).toEqual([
+          ["A", "failed", "too-long", 900],
+          ["B", "done", null, 80],
+        ]);
+      });
+
+      it(`gives a refusal for too many reads to the call refused, not to one still running, ${how}`, async () => {
+        const { session, started, edge, lines } = await setup();
+        started("A", 0);
+        started("B", 1);
+        started("C", 2);
+        // C is refused at once, while A and B run.
+        edge(2, "refused", "busy", null, named ? "C" : undefined);
+        session.listener({ type: "tool-ended", callId: "C", ok: false });
+        expect(await lines()).toEqual([
+          ["A", "running", null, null],
+          ["B", "running", null, null],
+          ["C", "failed", "busy", null],
+        ]);
+        edge(0, "ok", null, 120, named ? "A" : undefined);
+        session.listener({ type: "tool-ended", callId: "A", ok: true });
+        edge(1, "ok", null, 90, named ? "B" : undefined);
+        session.listener({ type: "tool-ended", callId: "B", ok: true });
+        expect(await lines()).toEqual([
+          ["A", "done", null, 120],
+          ["B", "done", null, 90],
+          ["C", "failed", "busy", null],
+        ]);
+      });
+    }
+
+    it("keeps a refusal that comes before the stream names its call, for that call", async () => {
+      const { session, started, edge, lines } = await setup();
+      started("A", 0);
+      // The edge refuses C before the provider's stream says C started.
+      edge(2, "refused", "busy", null, "C");
+      started("C", 2);
+      session.listener({ type: "tool-ended", callId: "C", ok: false });
+      expect(await lines()).toEqual([
+        ["A", "running", null, null],
+        ["C", "failed", "busy", null],
+      ]);
+    });
+
+    it("without an id, never marks a call failed that is running or will succeed: the refusal waits for the call that fails", async () => {
+      const { session, started, edge, lines } = await setup();
+      // A and B run with the same arguments; C's refusal comes, without an id,
+      // before the stream says C started.
+      started("A", 0);
+      started("B", 0);
+      edge(0, "refused", "busy", null);
+      expect(await lines()).toEqual([
+        ["A", "running", null, null],
+        ["B", "running", null, null],
+      ]);
+      started("C", 0);
+      expect((await lines())?.map(([id, state]) => [id, state])).toEqual([
+        ["A", "running"],
+        ["B", "running"],
+        ["C", "running"],
+      ]);
+      edge(0, "ok", null, 120);
+      session.listener({ type: "tool-ended", callId: "A", ok: true });
+      edge(0, "ok", null, 120);
+      session.listener({ type: "tool-ended", callId: "B", ok: true });
+      session.listener({ type: "tool-ended", callId: "C", ok: false });
+      expect(await lines()).toEqual([
+        ["A", "done", null, 120],
+        ["B", "done", null, 120],
+        ["C", "failed", "busy", null],
+      ]);
+    });
+
+    it("without an id, an answer placed on the wrong identical call does not keep that call's own failure from it", async () => {
+      const { session, started, edge, lines } = await setup();
+      started("A", 0);
+      started("B", 0);
+      // B's answer comes first and lands on A, the oldest; A then fails.
+      edge(0, "ok", null, 120);
+      edge(0, "error", "too-long", 900);
+      session.listener({ type: "tool-ended", callId: "A", ok: false });
+      session.listener({ type: "tool-ended", callId: "B", ok: true });
+      expect(await lines()).toEqual([
+        ["A", "failed", "too-long", 900],
+        ["B", "done", null, null],
+      ]);
+    });
+
+    it("without an id, gives a failure to the call the provider says failed, even when another with the same arguments ends first", async () => {
+      const { session, started, edge, lines } = await setup();
+      started("A", 0);
+      started("B", 0);
+      // B's failure comes first, then A's answer; nothing is placed on a guess.
+      edge(0, "error", "too-long", 900);
+      edge(0, "ok", null, 120);
+      session.listener({ type: "tool-ended", callId: "A", ok: true });
+      session.listener({ type: "tool-ended", callId: "B", ok: false });
+      expect(await lines()).toEqual([
+        ["A", "done", null, 120],
+        ["B", "failed", "too-long", 900],
+      ]);
+    });
   });
 
   it("starts a new session with what was said when the model changes", async () => {

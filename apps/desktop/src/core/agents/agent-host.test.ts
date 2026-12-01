@@ -150,8 +150,12 @@ class RawAgent {
     return result;
   }
 
-  async call(name: string, args: Record<string, unknown>) {
-    const response = await this.request("tools/call", { name, arguments: args });
+  async call(name: string, args: Record<string, unknown>, meta?: Record<string, unknown>) {
+    const response = await this.request("tools/call", {
+      name,
+      arguments: args,
+      ...(meta === undefined ? {} : { _meta: meta }),
+    });
     return response["result"] as { content: { text: string }[]; isError?: boolean };
   }
 
@@ -409,7 +413,12 @@ describe("agent host and Sondine's discussions", () => {
     expect(second.answer).toEqual({ ok: false, reason: "busy" });
 
     await agent.initialize();
-    const found = await agent.call("search_transcripts", { text: "budget" });
+    // Claude Code names its tool use in the request: the report carries it, with the arguments.
+    const found = await agent.call(
+      "search_transcripts",
+      { text: "budget" },
+      { "claudecode/toolUseId": "toolu_search" },
+    );
     expect(found.isError).toBeUndefined();
     // With what the answer carried of Sondine, so a deletion of it erases the discussion.
     expect(calls).toEqual([
@@ -418,7 +427,46 @@ describe("agent host and Sondine's discussions", () => {
         outcome: "ok",
         detail: { words: 1, results: 1 },
         reads: { episodes: [7], people: [], items: [] },
+        failure: null,
+        toolUseId: "toolu_search",
+        args: { text: "budget" },
       },
+    ]);
+
+    // Two reads run, a third is refused at once: its report names it, not one that runs.
+    const { entered, release } = holdGet();
+    const read = (id: number, useId: string, args: Record<string, unknown>) =>
+      agent.send(id, "tools/call", {
+        name: "get_episode",
+        arguments: args,
+        _meta: { "claudecode/toolUseId": useId },
+      });
+    read(201, "toolu_A", { episodeId: 7 });
+    await entered;
+    read(202, "toolu_B", { episodeId: 7, q: "budget" });
+    read(203, "toolu_C", { episodeId: 7, q: "devis" });
+    const busy = await agent.next((message) => message["id"] === 203 && "result" in message);
+    expect(JSON.stringify(busy)).toContain("two calls at a time");
+    expect(calls.at(-1)).toMatchObject({
+      tool: "get_episode",
+      outcome: "refused",
+      failure: "busy",
+      toolUseId: "toolu_C",
+      args: { episodeId: 7, q: "devis" },
+    });
+    release();
+    hold = null;
+    await agent.next((message) => message["id"] === 201 && "result" in message);
+    await agent.next((message) => message["id"] === 202 && "result" in message);
+    expect(
+      calls
+        .slice(1)
+        .map((call) => [call.toolUseId, call.outcome, call.failure])
+        .toSorted(),
+    ).toEqual([
+      ["toolu_A", "ok", null],
+      ["toolu_B", "ok", null],
+      ["toolu_C", "refused", "busy"],
     ]);
     // A discussion's reads are not in the agents' log.
     expect(listAgentCalls(db, { limit: 5 })).toEqual([]);
@@ -457,6 +505,16 @@ describe("agent host and Sondine's discussions", () => {
     expect(outside.isError).toBe(true);
     expect(JSON.stringify(outside.content)).not.toContain("budget");
     expect(calls.at(-1)?.reads).toEqual({ episodes: [], people: [], items: [] });
+    // The discussion says why: the limit held it back.
+    expect(calls.map((call) => call.failure)).toEqual(["outside-limit", "outside-limit"]);
+    // Arguments the tool's schema refuses (a window over 30 minutes) are the agent's to fix.
+    const tooWide = await agent.call("get_episode", {
+      episodeId: 8,
+      fromMs: 1_800_000_000_000,
+      toMs: 1_800_000_000_000 + 31 * 60_000,
+    });
+    expect(tooWide.isError).toBe(true);
+    expect(calls.at(-1)?.failure).toBe("invalid");
 
     // Limited to episode 7, the conversation reads; without a limit the search runs again.
     limit = { kind: "episode", episodeId: 7 };
