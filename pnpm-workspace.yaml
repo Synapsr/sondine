@@ -9,6 +9,11 @@ allowBuilds:
 # denial of service (GHSA-g3hv-75wg-m249). Drop this once it asks for 11.
 overrides:
   "minimatch@>=7.0.0 <11.0.1": ^11.0.1
+  # app-builder-lib 26.18 and node-gyp 12 (through @electron/rebuild) ask for
+  # tar ^7.5, whose 7.5.22 and later never finish a sync extraction after a
+  # failing entry (GHSA-25mm-r35j-6hgm); only tar 8 fixes it. Build tooling
+  # only, never shipped. Drop this once electron-builder asks for tar 8.
+  "tar@>=7.5.22 <8.0.0": ^8.0.0
 
 catalog:
   # Tooling
