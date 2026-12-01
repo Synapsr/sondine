@@ -218,8 +218,13 @@ what you turn on or ask for:
   can technically reach both while it works on them (above);
 - paying for Sondine Cloud, in your browser: a paid place is not anonymous to
   Synapsr, who can see the buyer's name, e-mail and address in Stripe;
-- a problem report or a message you write, from Help ▸ Report a Problem…,
-  through Gleap: only what you write or attach goes;
+- a problem report or a message, from Help ▸ Report a Problem…, through
+  Gleap (EU region): once its window opens, Gleap gets an anonymous session it
+  makes, the language, the platform (`desktop`), its SDK's version, your IP
+  address and user agent; then what you write, attach or answer, and your
+  e-mail if you type it. That window cannot read Sondine's memory: no
+  conversation, transcript or technical log is attached, and a screenshot
+  shows a blank page. Gleap keeps it until we delete it;
 - anonymous statistics, once you said yes: one report of counts for each day
   Sondine ran, with no content, name, hour or identifier of you or your Mac
   ([what is in it](docs/analytics.md)).
