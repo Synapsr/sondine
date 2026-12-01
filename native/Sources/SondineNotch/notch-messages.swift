@@ -2,14 +2,13 @@ import Foundation
 
 // The notch's wire (packages/protocol/src/notch-messages.ts, ADR 025, ADR 036,
 // ADR 053): main sends `show` and `flash` lines on stdin, the helper sends
-// what the user clicked, dropped or pasted on stdout. Objects are strict, as on the TypeScript side: an unknown field, a
-// missing one or a value out of bounds rejects the line.
+// what the user clicked, dropped or pasted on stdout. Objects are strict, as
+// on the TypeScript side: an unknown field, a missing one or a value out of
+// bounds rejects the line.
 
 public enum NotchLimits {
     public static let labelMax = 200
-    public static let wordsMax = 44
     public static let peopleMax = 4
-    public static let conversationsMax = 3
     public static let monogramMax = 16
     public static let iconMax = 24 * 1024
     public static let callKeyMax = 64
@@ -27,25 +26,18 @@ public enum NotchMessageError: Error, Equatable {
     case invalid(String)
 }
 
-public struct NotchConversation: Equatable, Sendable {
-    public let episodeId: Int
-    public let when: String
-    public let words: String?
-
-    public init(episodeId: Int, when: String, words: String?) {
-        self.episodeId = episodeId
-        self.when = when
-        self.words = words
-    }
-}
-
+/// A person the call may be with; a click opens her page in the app.
 public struct NotchPerson: Equatable, Sendable {
     public let personId: Int
     public let label: String
     /// Her initial, beside the notch.
     public let monogram: String
-    public let conversations: [NotchConversation]
-    public let none: String?
+
+    public init(personId: Int, label: String, monogram: String) {
+        self.personId = personId
+        self.label = label
+        self.monogram = monogram
+    }
 }
 
 /// The recording of the call going on, and its buttons.
@@ -229,25 +221,11 @@ public enum NotchCommand: Equatable, Sendable {
 
     private static func person(_ value: Any) throws -> NotchPerson {
         let object = try Fields(value)
-        try object.only(["personId", "label", "monogram", "conversations", "none"])
-        let conversations = try object.array("conversations").map(conversation)
-        guard conversations.count <= NotchLimits.conversationsMax else { throw NotchMessageError.invalid("conversations") }
+        try object.only(["personId", "label", "monogram"])
         return NotchPerson(
             personId: try object.id("personId"),
             label: try object.label("label"),
-            monogram: try object.text("monogram", max: NotchLimits.monogramMax),
-            conversations: conversations,
-            none: try object.nullable("none") { try $0.label("none") }
-        )
-    }
-
-    private static func conversation(_ value: Any) throws -> NotchConversation {
-        let object = try Fields(value)
-        try object.only(["episodeId", "when", "words"])
-        return NotchConversation(
-            episodeId: try object.id("episodeId"),
-            when: try object.label("when"),
-            words: try object.nullable("words") { try $0.text("words", max: NotchLimits.wordsMax) }
+            monogram: try object.text("monogram", max: NotchLimits.monogramMax)
         )
     }
 }
@@ -458,9 +436,10 @@ private struct Fields {
 /// What a drop on the island sends main (ADR 053): the files' paths, at most
 /// 20, each an absolute path of at most 1,024 code points; else a link, the
 /// first `http(s)` address dragged. A file left out is counted in `more`, and
-/// so are the last paths when the line would pass the wire's limit.
+/// so are the last paths when the line would pass the wire's limit. Files all
+/// left out still go, as `more` alone, so main says why nothing was added.
 public enum NotchDrop {
-    /// nil when nothing dropped can be added.
+    /// nil when nothing dropped is a file or a link.
     public static func event(view: Int, fileURLs: [URL], links: [URL]) -> NotchEvent? {
         let all = fileURLs.filter(\.isFileURL).map { $0.path(percentEncoded: false) }
         var paths = all.filter(isPath)
@@ -470,7 +449,7 @@ public enum NotchDrop {
             paths.removeLast(paths.count - NotchLimits.dropFilesMax)
         }
         let link = paths.isEmpty ? links.map(\.absoluteString).first(where: isLink) : nil
-        guard !paths.isEmpty || link != nil else { return nil }
+        guard !paths.isEmpty || link != nil || more > 0 else { return nil }
         while true {
             let event = NotchEvent.drop(view: view, paths: paths, link: link, more: more)
             if event.encodedLine().count - 1 <= NotchLimits.lineMax || paths.isEmpty { return event }

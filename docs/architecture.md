@@ -1165,8 +1165,8 @@ See [ADR 012](decisions/012-third-parties-and-biometrics.md).
   menu starts with her page, her last three conversations (opening in the
   window: main sends `/episode/<id>` on `sondine:navigate`, or loads it in a
   new window's hash) and « Masquer pour cet appel » (`calls.dismiss`). On a
-  screen with a notch, the notch becomes an island with the same rows below
-  the call's switch (`islandView`, translated; ADR 036): main runs
+  screen with a notch, the notch becomes an island with her name below
+  the call's switch (`islandView`, translated; ADR 036, ADR 053): main runs
   `sondine-notch` (AppKit and SwiftUI, sandboxed `Sondine Notch.app`) only
   while there is a view, writes it one `show` line per change on stdin
   (`notch-messages.ts`), and closes stdin to hide it; the helper sends back
@@ -1178,7 +1178,9 @@ See [ADR 012](decisions/012-third-parties-and-biometrics.md).
   While the call has a recording, the island takes files dropped on it
   (it opens as a file nears the notch) and ⌘V while the pointer rests on it
   (a hot key that exists only then), and main adds them with `context.add`
-  and `context.paste`, then sends a `flash` with the outcome (ADR 053).
+  and `context.paste`, then sends a `flash` with the outcome (ADR 053). The
+  open island names the people suggested (a click opens their page); their
+  conversations stay in the menu.
 - Handbook conventions: one typed shortcut registry with rebindable
   shortcuts (TanStack Hotkeys behind a wrapper): `Mod+K` opens Search (the
   validated design gives it the handbook's palette key), `Mod+Shift+P` the

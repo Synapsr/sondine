@@ -19,6 +19,13 @@ export type NotchGift =
     }
   | { readonly kind: "paste" };
 
+/**
+ * Where it goes: the call's recording; `gone` when the island shows none any
+ * more; `moved` when it was given on a view of another recording than the
+ * one it shows now (the call changed meanwhile).
+ */
+export type NotchTarget = { readonly episodeId: number } | "gone" | "moved";
+
 /** What the island says after it. */
 export interface NotchFlash {
   readonly text: string;
@@ -37,12 +44,14 @@ type Locale = "en" | "fr";
 /** Adds what the island was given to the call's recording, and says how it went. */
 export async function addFromNotch(
   client: NotchContextClient | null,
-  episodeId: number,
+  target: NotchTarget,
   gift: NotchGift,
   locale: Locale,
   onError: (error: unknown) => void,
 ): Promise<NotchFlash> {
   const more = gift.kind === "drop" ? gift.more : 0;
+  if (typeof target === "string") return notchFeedback(target, more, locale);
+  const { episodeId } = target;
   if (client === null) return notchFeedback(null, more, locale);
   if (gift.kind === "drop" && gift.paths.length === 0 && gift.link === null) {
     return notchFeedback({ itemIds: [], refused: [] }, more, locale);
@@ -69,16 +78,18 @@ export async function addFromNotch(
 
 /**
  * What the island says: what was added, else why nothing was; `gone` when
- * the conversation is no longer there, null when core did not answer.
+ * the conversation is no longer there, `moved` when the island shows another
+ * one now, null when core did not answer.
  */
 export function notchFeedback(
-  result: ContextAddResult | "gone" | null,
+  result: ContextAddResult | "gone" | "moved" | null,
   more: number,
   locale: Locale,
 ): NotchFlash {
   const options = { locale };
   if (result === null) return { text: m.tray_paste_failed({}, options), ok: false };
   if (result === "gone") return { text: m.tray_paste_none({}, options), ok: false };
+  if (result === "moved") return { text: m.notch_context_moved({}, options), ok: false };
   const added = result.itemIds.length;
   const refused = result.refused.length + more;
   if (added > 0) {
@@ -90,7 +101,9 @@ export function notchFeedback(
       ok: true,
     };
   }
-  const problem = result.refused[0]?.problem ?? (more > 0 ? "too-many" : null);
+  // Only files the helper left out: their paths were too long to send (over
+  // 20 valid ones, the first 20 go, so something is added).
+  const problem = result.refused[0]?.problem ?? (more > 0 ? "unreadable" : null);
   const text = (() => {
     switch (problem) {
       case null:

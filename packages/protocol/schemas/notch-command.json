@@ -242,54 +242,11 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 16
-        },
-        "conversations": {
-          "maxItems": 3,
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/NotchConversation"
-          }
-        },
-        "none": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/NotchLabel"
-            },
-            {
-              "type": "null"
-            }
-          ]
         }
       },
-      "required": ["personId", "label", "monogram", "conversations", "none"],
+      "required": ["personId", "label", "monogram"],
       "additionalProperties": false,
-      "description": "A person the call may be with."
-    },
-    "NotchConversation": {
-      "type": "object",
-      "properties": {
-        "episodeId": {
-          "$ref": "#/$defs/RowId"
-        },
-        "when": {
-          "$ref": "#/$defs/NotchLabel"
-        },
-        "words": {
-          "anyOf": [
-            {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 44
-            },
-            {
-              "type": "null"
-            }
-          ]
-        }
-      },
-      "required": ["episodeId", "when", "words"],
-      "additionalProperties": false,
-      "description": "One earlier conversation with the person."
+      "description": "A person the call may be with; a click opens her page in the app."
     },
     "NotchCard": {
       "type": "object",

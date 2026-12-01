@@ -1,8 +1,9 @@
 # 053 — Context through the notch: drop files, or ⌘V on the island
 
 Status: Accepted — 2026-12-01 (Téo: during a call, drop a file on the notch,
-or press ⌘V while the pointer rests on it, to add it to the conversation).
-Extends ADR 024 and the island of ADR 036.
+or press ⌘V while the pointer rests on it, to add it to the conversation;
+then, on the first renders, a lighter open island). Extends ADR 024, and
+amends the open island of ADR 036.
 
 ## Context
 
@@ -30,12 +31,21 @@ steal every paste on the Mac.
   nothing.
 - Main sends the zone's words with each `show` (`context`: the hint, what
   a file over it says, what it says while adding), translated, as every
-  word of the island; the helper never knows the episode. A `drop` or
-  `paste` event names its view, and main adds to the recording the island
-  shows **now**: a view replaced meanwhile (the call's detail, its icon) is
-  the same call. Main always answers with a `flash` line, so the island
-  never waits; with no recording any more it says « Aucune conversation en
-  cours ».
+  word of the island. A `drop` or `paste` event names its view, and main
+  keeps, for each of the current helper's last 64 views, the recording it
+  took files for. The gesture goes to the recording shown now **only if the
+  view it was made on took files for that same recording**: a view
+  replaced meanwhile (the call's detail, its icon) is still that call, but a
+  drop begun on one call never lands in the next call's recording. Main
+  always answers with a `flash` line, so the island never waits: with no
+  recording any more, « Aucune conversation en cours »; with another one
+  since, « La conversation a changé : rien n'a été ajouté ».
+- Each drop or ⌘V is an operation with a number. Its outcome is said only
+  if no later operation began meanwhile and its recording still shows: a
+  slow copy that ends after a paste, or after the island moved on to
+  another call, says nothing there. The helper, which reads the recording
+  from the call it shows, clears what the zone says or waits for when that
+  recording changes.
 - Main calls the procedures a drop or ⌘V on the window calls:
   `context.add` with the dropped files' paths (or the link), and
   `context.paste`, for which core asks main for the clipboard
@@ -51,8 +61,14 @@ steal every paste on the Mac.
   first `http(s)` link (a page dragged from a browser). It sends their
   **paths**, at most 20, each an absolute path of at most 1,024 code points;
   the others are counted in `more`, and so are the last paths when the line
-  would pass the wire's 64 KiB. Main says them refused (« 20 fichiers au
-  plus à la fois »).
+  would pass the wire's 64 KiB. Main counts them refused (« 20 éléments sur
+  25 ajoutés »). A drop whose every path was left out still goes, as `more`
+  alone, and main says « Ce fichier ne peut pas être lu ».
+- **File promises** are not taken: an attachment dragged from Mail, or an
+  image some apps hand over only as a promise to write it later, has no
+  path on the pasteboard. The zone does not light for it; saving it first
+  (or dragging the image's address from a browser, which comes as a link)
+  works.
 - The helper reads no file: it stays in its sandbox with no file
   entitlement, and the path goes to core, which follows it once and takes
   only a regular file outside Sondine's data (ADR 024). A folder is refused
@@ -70,29 +86,42 @@ steal every paste on the Mac.
   conversation » while the file is over it. Taller than the approach zone,
   it opens under the file. Leaving the zone, or letting go elsewhere,
   closes it.
-- The open island takes a drop as it is, its hint row lit: shrinking it to
-  the drop zone under the file could leave the file outside it.
+- The open island takes a drop as it is, its zone lit: shrinking it to the
+  drop zone under the file could leave the file outside it.
+- Someone recognized while a file is on its way, over the island or while
+  the zone speaks does not shrink it to their name: the name shows once the
+  drop zone has closed.
 
 ### ⌘V, on the island only
 
-- ⌘V is a **Carbon hot key** (`RegisterEventHotKey`) that exists only while
-  the pointer is on the island: registered when the pointer comes onto it
-  (the tracking area's enter, checked against the island's frame), removed
-  when it leaves, when the island hides or stops taking context, and when
-  the session goes to another user or the lock screen. While it exists, ⌘V
-  reaches the helper alone. That is the point: the pointer on the island is
-  the user's way of saying « here ». Anywhere else, ⌘V is the app in front's,
-  untouched.
+- ⌘V is an **exclusive Carbon hot key** (`RegisterEventHotKey` with
+  `kEventHotKeyExclusive`) that exists only while the pointer is on the
+  island. Whether it should exist is worked out again from the pointer's
+  real position against the island's current frame, not from enter and exit
+  alone: when the pointer comes onto the island or leaves it, on every move
+  of the pointer while the key is held (a mouse-moved monitor, no
+  permission, only then), **before** the island shrinks or moves (with the
+  size it is about to take), when it hides or stops taking context, before
+  the Mac or its displays sleep, on another Space, on a display change, and
+  when the session goes to another user or the lock screen. While it
+  exists, ⌘V reaches the helper alone. That is the point: the pointer on
+  the island is the user's way of saying « here ». Anywhere else, ⌘V is the
+  app in front's, untouched.
+- If Carbon refuses the handler or the key (another app holds ⌘V
+  exclusively), the island does without ⌘V and logs `paste-key-taken` or
+  `paste-key-refused`; drops still work. The handler checks the hot key's
+  own id, and is removed with the key when the helper ends.
 - The panel stays non-activating and never key: the app in front keeps its
   focus and its caret, and a paste sends no keystroke to it.
 - On the press the helper checks again that the pointer is on the island
   (it unregisters otherwise) and sends `paste`; main reads the clipboard as
   ⌘V on the window does (files copied in Finder, else an image, else text).
 - The key is the one that types « v » with ⌘ in the current layout
-  (`UCKeyTranslate`, looked up at each hover: AZERTY, Dvorak, « Dvorak -
-  QWERTY ⌘ »), else the ANSI V. Another app holding ⌘V as a hot key keeps it
-  (the helper logs `paste-key-taken`). With a password field in front
-  (secure input) macOS sends no hot key at all, so nothing is pasted.
+  (`UCKeyTranslate`: AZERTY, Dvorak, « Dvorak - QWERTY ⌘ »), else the ANSI
+  V; a layout change while the key is held
+  (`kTISNotifySelectedKeyboardInputSourceChanged`) registers it again on the
+  new key. With a password field in front (secure input) macOS sends no hot
+  key at all, so nothing is pasted.
 - **Rejected**: a global key monitor (needs Input Monitoring, and cannot keep
   the keystroke from the app in front, which would paste too); making the
   panel key while hovered (takes focus from the call's app, which AppKit
@@ -109,11 +138,28 @@ steal every paste on the Mac.
   lu », « Plus assez d'espace sur le disque », « 20 fichiers au plus à la
   fois », « Texte trop long », « Presse-papiers vide », « Aucune conversation
   en cours », « Rien n'a été ajouté »). A green check marks what was added.
-  Without an answer in 30 s the island lets go.
-- In the open island the zone is one quiet line under the call's buttons;
-  it says the same things in place, at the same height. Otherwise the island
-  opens to the drop zone to say it, then closes, or opens if the pointer is
-  on it.
+  Its 2.5 s are its own: the pointer coming or going neither cuts nor
+  stretches them. Without an answer in 30 s the island lets go.
+- In the open island the zone sits under the call's buttons, 44 pt tall and
+  as wide as they are; it says the same things in place, at the same
+  height. Otherwise the island opens to the drop zone (64 pt) to say it,
+  then closes, or opens if the pointer is on it.
+
+### The open island, lighter (amends ADR 036)
+
+Téo, on the first renders: too much in the open island, a drop zone too
+small, two long quiet rows, and people whose conversations say little
+there.
+
+- The open and announcing island is **380 pt** wide (340 before): room for
+  a drop zone a file finds easily.
+- A person suggested is **her name alone**, with a small arrow: a click
+  opens her page in the app. Her last conversations stay in the menu bar's
+  menu (ADR 025); the notch's wire no longer carries them (`NotchPerson` is
+  her id, name and initial).
+- « Masquer les personnes » and « Ne plus prévenir » are **two small buttons
+  side by side**, half the row each, quieter than the call's; their words
+  are shorter (the call's row above says which app).
 - The window shows the items at its next refresh, as for ⌃⌥⌘V.
 
 ### Cost
@@ -135,3 +181,19 @@ steal every paste on the Mac.
   says nothing about it: there is no zone to drop on.
 - The notch lab (`dev:notch`) answers drops and ⌘V as core would, without
   core.
+- An earlier conversation with the person is one more click away during a
+  call: her page, or the menu bar.
+
+## Review
+
+Codex reviewed the first pass's code (2026-12-01); all seven findings were
+fixed: a drop or ⌘V made on one call's view never reaches the next call's
+recording (main keeps each view's destination); an outcome is said only for
+the latest operation and while its recording shows, and the helper clears
+the zone when the recording changes; ⌘V is given back before the island
+shrinks, moves, hides or sleeps, and on any pointer move off it; the hot key
+is exclusive, and a refused handler or key leaves ⌘V alone; someone
+recognized mid-drag waits for the zone to close; a layout change moves the
+key; and an outcome keeps its 2.5 s whatever the pointer does. Taken too: a
+drop whose every path was left out still says why, file promises are stated
+as not taken, and the handler and observers are released at the end.

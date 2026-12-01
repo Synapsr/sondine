@@ -18,7 +18,8 @@ public struct NotchGeometry: Equatable, Sendable {
     public static let peekMaxWidth: CGFloat = 320
     /// The width of the island that says a call or a card, and of the open one:
     /// the call's switch stays where it is when the island opens under the pointer.
-    public static let openWidth: CGFloat = 340
+    /// Wide enough for a drop zone a file finds easily (ADR 053).
+    public static let openWidth: CGFloat = 380
     /// How far below the notch's band a file being dragged opens the island to take it (ADR 053).
     public static let approachDepth: CGFloat = 48
 

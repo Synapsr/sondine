@@ -17,16 +17,13 @@ import { named } from "./registry";
 // Each `show` carries a view number; a click names the view it was made on,
 // so main ignores a click on a view it has since replaced.
 
-/** Longest label: a name with « ? », a day and time, a menu item. */
-export const NOTCH_LABEL_MAX = 200;
 /**
- * Longest first words of a conversation (main clips them, as in the menu).
- * Lengths on this wire are in code points, as zod counts them.
+ * Longest label: a name with « ? », a menu item. Lengths on this wire are in
+ * code points, as zod counts them.
  */
-export const NOTCH_WORDS_MAX = 44;
-/** Most people a call suggests, and conversations shown for each. */
+export const NOTCH_LABEL_MAX = 200;
+/** Most people a call suggests. */
 export const NOTCH_PEOPLE_MAX = 4;
-export const NOTCH_CONVERSATIONS_MAX = 3;
 /** Longest initial: one character a person reads, which an emoji may spell in several. */
 export const NOTCH_MONOGRAM_MAX = 16;
 /** Longest icon: a small PNG, in base64. */
@@ -60,30 +57,15 @@ const Label = named(
   z.string().min(1).max(NOTCH_LABEL_MAX),
 );
 
-const NotchConversation = named(
-  "NotchConversation",
-  "One earlier conversation with the person.",
-  z.strictObject({
-    episodeId: RowId,
-    /** « Hier 18:30 ». */
-    when: Label,
-    /** Its first words, clipped; null when it has none. */
-    words: z.string().min(1).max(NOTCH_WORDS_MAX).nullable(),
-  }),
-);
-
 const NotchPerson = named(
   "NotchPerson",
-  "A person the call may be with.",
+  "A person the call may be with; a click opens her page in the app.",
   z.strictObject({
     personId: RowId,
     /** « Marie ? »: always a guess. */
     label: Label,
     /** Her initial, beside the notch. */
     monogram: z.string().min(1).max(NOTCH_MONOGRAM_MAX),
-    conversations: z.array(NotchConversation).max(NOTCH_CONVERSATIONS_MAX),
-    /** « Aucune conversation avant » when there is none, else null. */
-    none: Label.nullable(),
   }),
 );
 
@@ -116,7 +98,7 @@ const NotchCall = named(
     announce: z.boolean(),
     /** The recording going on, and what may be done with it. */
     episode: z.strictObject({ episodeId: RowId, open: Label, end: Label }).nullable(),
-    /** « Ne plus prévenir pour Discord ». */
+    /** « Ne plus prévenir ». */
     mute: Label,
     /** « Prévenez votre interlocuteur », while Sondine may record the call; null otherwise. */
     consent: Label.nullable(),

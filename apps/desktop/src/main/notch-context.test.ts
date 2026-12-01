@@ -39,8 +39,12 @@ describe("what the island says after a drop or ⌘V (ADR 053)", () => {
     expect(refused("too-long").text).toBe("Texte trop long");
     expect(refused("empty").text).toBe("Presse-papiers vide");
     expect(notchFeedback(result([]), 0, "fr").text).toBe("Presse-papiers vide");
-    // Only files the helper left out.
-    expect(notchFeedback(result([]), 4, "en").text).toBe("20 files at most at a time");
+    // Only files the helper left out: their paths were too long to send.
+    expect(notchFeedback(result([]), 1, "en").text).toBe("This file can’t be read");
+    expect(notchFeedback("moved", 0, "en")).toEqual({
+      text: "The conversation changed; nothing was added",
+      ok: false,
+    });
     expect(notchFeedback("gone", 0, "fr")).toEqual({
       text: "Aucune conversation en cours",
       ok: false,
@@ -60,14 +64,14 @@ describe("adding from the island", () => {
     const one = client();
     await addFromNotch(
       one,
-      31,
+      { episodeId: 31 },
       { kind: "drop", paths: ["/a.pdf", "/b.png"], link: null, more: 0 },
       "fr",
       quiet,
     );
     await addFromNotch(
       one,
-      31,
+      { episodeId: 31 },
       { kind: "drop", paths: [], link: "https://example.com/", more: 0 },
       "fr",
       quiet,
@@ -78,7 +82,7 @@ describe("adding from the island", () => {
 
   it("reads the clipboard through core on ⌘V, as on the window", async () => {
     const one = client();
-    expect(await addFromNotch(one, 31, { kind: "paste" }, "en", quiet)).toEqual({
+    expect(await addFromNotch(one, { episodeId: 31 }, { kind: "paste" }, "en", quiet)).toEqual({
       text: "Added to the conversation",
       ok: true,
     });
@@ -88,7 +92,7 @@ describe("adding from the island", () => {
   it("says the conversation is gone, or that nothing was added, without throwing", async () => {
     const gone = client();
     vi.mocked(gone.paste).mockRejectedValueOnce(new ORPCError("NOT_FOUND"));
-    expect(await addFromNotch(gone, 31, { kind: "paste" }, "fr", quiet)).toEqual({
+    expect(await addFromNotch(gone, { episodeId: 31 }, { kind: "paste" }, "fr", quiet)).toEqual({
       text: "Aucune conversation en cours",
       ok: false,
     });
@@ -96,23 +100,36 @@ describe("adding from the island", () => {
     const failure = new Error("socket closed");
     vi.mocked(broken.paste).mockRejectedValueOnce(failure);
     const onError = vi.fn();
-    expect((await addFromNotch(broken, 31, { kind: "paste" }, "fr", onError)).text).toBe(
-      "Rien n’a été ajouté",
-    );
+    expect(
+      (await addFromNotch(broken, { episodeId: 31 }, { kind: "paste" }, "fr", onError)).text,
+    ).toBe("Rien n’a été ajouté");
     expect(onError).toHaveBeenCalledWith(failure);
-    expect((await addFromNotch(null, 31, { kind: "paste" }, "fr", quiet)).ok).toBe(false);
+    expect((await addFromNotch(null, { episodeId: 31 }, { kind: "paste" }, "fr", quiet)).ok).toBe(
+      false,
+    );
   });
 
   it("calls nothing for a drop the helper had to leave out entirely", async () => {
     const one = client();
     const flash = await addFromNotch(
       one,
-      31,
-      { kind: "drop", paths: [], link: null, more: 25 },
+      { episodeId: 31 },
+      { kind: "drop", paths: [], link: null, more: 1 },
       "fr",
       quiet,
     );
-    expect(flash).toEqual({ text: "20 fichiers au plus à la fois", ok: false });
+    expect(flash).toEqual({ text: "Ce fichier ne peut pas être lu", ok: false });
     expect(one.add).not.toHaveBeenCalled();
+  });
+
+  it("calls nothing when there is nowhere to add, and says why", async () => {
+    const one = client();
+    expect((await addFromNotch(one, "gone", { kind: "paste" }, "fr", quiet)).text).toBe(
+      "Aucune conversation en cours",
+    );
+    expect((await addFromNotch(one, "moved", { kind: "paste" }, "fr", quiet)).text).toBe(
+      "La conversation a changé : rien n’a été ajouté",
+    );
+    expect(one.paste).not.toHaveBeenCalled();
   });
 });

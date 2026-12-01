@@ -1,12 +1,13 @@
 import type { CallContext } from "@sondine/api";
-import { NOTCH_MONOGRAM_MAX, NOTCH_WORDS_MAX } from "@sondine/protocol";
+import { NOTCH_MONOGRAM_MAX } from "@sondine/protocol";
 import { m } from "../renderer/paraglide/messages.js";
 
 // Call context in the menu bar and beside the notch (ADR 025): « Marie ? »
 // next to Sondine's icon and beside the notch while a call goes on with
-// someone recognized; her last conversations at the top of the menu, and in
-// the notch when the pointer rests on it. Both read one view, made here with
-// every word translated, so the notch helper has no strings of its own.
+// someone recognized; her last conversations at the top of the menu, and her
+// name in the open notch, which opens her page (ADR 053). Both read one view,
+// made here with every word translated, so the notch helper has no strings of
+// its own.
 // Environment-free, so it is tested in Node.
 
 export interface CallConversation {
@@ -54,8 +55,8 @@ export interface CallMenu {
   readonly items: readonly CallMenuItem[];
 }
 
-/** First words kept, in the menu and in the notch (its wire's bound). */
-const WORDS = NOTCH_WORDS_MAX;
+/** First words kept in the menu. */
+const WORDS = 44;
 
 const sameDay = (a: Date, b: Date) => a.toDateString() === b.toDateString();
 
@@ -83,7 +84,7 @@ const graphemes = (text: string) => [
 ];
 
 /**
- * At most `length` UTF-16 units, as JavaScript and the notch count them,
+ * At most `length` UTF-16 units, as JavaScript counts them,
  * cut between two characters a person reads (never inside an emoji), with
  * « … » when cut.
  */

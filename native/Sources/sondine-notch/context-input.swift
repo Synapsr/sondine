@@ -6,55 +6,113 @@ import Carbon.HIToolbox
 
 /// ⌘V while the pointer rests on the island. The panel never becomes key, so
 /// the app in front keeps the keyboard and its own ⌘V; the island takes ⌘V
-/// as a hot key (Carbon's `RegisterEventHotKey`: no permission asked, and the
-/// keystroke reaches the helper alone) that exists only while the pointer is
-/// on the island. It goes the moment the pointer leaves, the island hides or
-/// the session changes, so ⌘V anywhere else stays the app in front's. With
-/// a password field in front (secure input), macOS sends no hot key at all.
+/// as an exclusive hot key (Carbon's `RegisterEventHotKey`: no permission
+/// asked, and the keystroke reaches the helper alone) that exists only while
+/// the pointer is on the island. The controller takes it back before the
+/// island shrinks, moves, hides or sleeps, so ⌘V anywhere else stays the app
+/// in front's. With a password field in front (secure input), macOS sends no
+/// hot key at all.
 @MainActor
 final class PasteKey {
     private static let signature: OSType = 0x534E_4450 // 'SNDP'
+    private static let id: UInt32 = 1
 
     private var hotKey: EventHotKeyRef?
+    /// The key code held, which a change of keyboard layout may move.
+    private var code: Int?
     private var handler: EventHandlerRef?
+    private var layoutObserver: NSObjectProtocol?
     private let onPress: @MainActor () -> Void
 
     init(onPress: @escaping @MainActor () -> Void) {
         self.onPress = onPress
+        // QWERTY ↔ Dvorak under a still pointer: the key that types « v » moves with it.
+        layoutObserver = DistributedNotificationCenter.default().addObserver(
+            forName: Notification.Name(kTISNotifySelectedKeyboardInputSourceChanged as String),
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.layoutChanged() }
+        }
     }
 
-    func register() {
-        guard hotKey == nil else { return }
-        if handler == nil { installHandler() }
+    /// Takes ⌘V; false when it could not: another app holds it, or Carbon refused.
+    @discardableResult
+    func register() -> Bool {
+        if hotKey != nil { return true }
+        guard installHandler() else { return false }
+        let code = Self.keyCode()
         var ref: EventHotKeyRef?
         let status = RegisterEventHotKey(
-            UInt32(Self.keyCode()),
+            UInt32(code),
             UInt32(cmdKey),
-            EventHotKeyID(signature: Self.signature, id: 1),
+            EventHotKeyID(signature: Self.signature, id: Self.id),
             GetApplicationEventTarget(),
-            0,
+            OptionBits(kEventHotKeyExclusive),
             &ref
         )
-        // Another app holds ⌘V as a hot key: it keeps it.
-        if status == noErr { hotKey = ref } else { warn("paste-key-taken") }
+        guard status == noErr, let ref else {
+            // Another app holds ⌘V exclusively: it keeps it, and the island does without.
+            warn(status == OSStatus(eventHotKeyExistsErr) ? "paste-key-taken" : "paste-key-refused")
+            return false
+        }
+        hotKey = ref
+        self.code = code
+        return true
     }
 
     func unregister() {
         guard let hotKey else { return }
         UnregisterEventHotKey(hotKey)
         self.hotKey = nil
+        code = nil
     }
 
-    private func installHandler() {
+    /// Gives everything back: the key, the handler, the layout observer.
+    func close() {
+        unregister()
+        if let handler {
+            RemoveEventHandler(handler)
+            self.handler = nil
+        }
+        if let layoutObserver {
+            DistributedNotificationCenter.default().removeObserver(layoutObserver)
+            self.layoutObserver = nil
+        }
+    }
+
+    private func layoutChanged() {
+        guard hotKey != nil, Self.keyCode() != code else { return }
+        unregister()
+        register()
+    }
+
+    /// Hears the hot key; false when Carbon refused, and then nothing is registered.
+    private func installHandler() -> Bool {
+        if handler != nil { return true }
         var spec = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
         let me = Unmanaged.passUnretained(self).toOpaque()
         // Carbon calls it on the main thread, from the app's run loop.
-        InstallEventHandler(GetApplicationEventTarget(), { _, _, userData in
-            guard let userData else { return OSStatus(eventNotHandledErr) }
+        let status = InstallEventHandler(GetApplicationEventTarget(), { _, event, userData in
+            guard let event, let userData else { return OSStatus(eventNotHandledErr) }
+            var pressed = EventHotKeyID()
+            let read = GetEventParameter(
+                event, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID),
+                nil, MemoryLayout<EventHotKeyID>.size, nil, &pressed
+            )
+            guard read == noErr, pressed.signature == PasteKey.signature, pressed.id == PasteKey.id else {
+                return OSStatus(eventNotHandledErr)
+            }
             let key = Unmanaged<PasteKey>.fromOpaque(userData).takeUnretainedValue()
             MainActor.assumeIsolated { key.onPress() }
             return noErr
         }, 1, &spec, me, &handler)
+        guard status == noErr else {
+            warn("paste-key-handler")
+            handler = nil
+            return false
+        }
+        return true
     }
 
     /// The key that types « v » with ⌘ in the current layout (AZERTY, Dvorak,

@@ -9,15 +9,14 @@ import UniformTypeIdentifiers
 // Announce: a call that starts, with its switch, or a card (a call that
 // ended, a forgotten pause), with its buttons. Open (the pointer resting on
 // it, or a click when the user chose so): the call and its switch, its
-// recording's buttons, a quiet drop zone for the conversation's context
-// (ADR 053), her last conversations, the other people suggested, and what
-// hides them. Drop: a file dragged toward the island, or what a drop or ⌘V
+// recording's buttons, a drop zone for the conversation's context, the
+// people suggested by name (each opens her page), and two small buttons that
+// quiet it (ADR 053). Drop: a file dragged toward the island, or what a drop or ⌘V
 // did; one dashed zone. One shape morphs between the five; its content fades
 // and scales in from the top (GUI.md's popup scale), at its final width, so
 // the island uncovers it from the middle and nothing in it slides; Reduce
 // Motion turns both off.
 
-private let primary = Color.white.opacity(0.92)
 private let secondary = Color.white.opacity(0.55)
 private let monogramSize: CGFloat = 20
 
@@ -257,25 +256,32 @@ struct AnnounceContent: View {
     }
 }
 
-/// A button as wide as its share of the row.
+/// A button as wide as its share of the row; a quiet one is smaller and greyer.
 struct NotchButton: View {
     let label: String
+    var quiet = false
     let action: () -> Void
     @State private var hovering = false
 
     var body: some View {
         Button(action: action) {
             Text(label)
-                .font(.system(size: 12, weight: .medium))
-                .foregroundStyle(Color.white)
+                .font(.system(size: quiet ? 11 : 12, weight: .medium))
+                .foregroundStyle(quiet && !hovering ? secondary : Color.white)
                 .lineLimit(1)
+                .truncationMode(.tail)
+                .padding(.horizontal, 6)
                 .frame(maxWidth: .infinity)
-                .padding(.vertical, 6)
+                .padding(.vertical, quiet ? 5 : 6)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .background(RoundedRectangle(cornerRadius: 8).fill(Color.white.opacity(hovering ? 0.22 : 0.14)))
+        .background(RoundedRectangle(cornerRadius: quiet ? 7 : 8).fill(Color.white.opacity(background)))
         .onHover { hovering = $0 }
+    }
+
+    private var background: Double {
+        if quiet { hovering ? 0.14 : 0.07 } else { hovering ? 0.22 : 0.14 }
     }
 }
 
@@ -353,13 +359,14 @@ struct OpenContent: View {
                     .padding(.bottom, 2)
                 }
                 if let context = show.context {
-                    DropZone(context: context, status: drop, targeted: targeted, height: 30)
+                    DropZone(context: context, status: drop, targeted: targeted, height: 44)
                         .padding(.top, 6)
                         .padding(.bottom, 2)
                 }
                 if !show.people.isEmpty { NotchDivider() }
             }
-            ForEach(Array(show.people.enumerated()), id: \.element.personId) { index, person in
+            ForEach(show.people, id: \.personId) { person in
+                // Her name alone; the arrow says it opens her page in the app.
                 NotchRow(action: { act(.openPerson(person.personId)) }) {
                     HStack(spacing: 8) {
                         Monogram(text: person.monogram)
@@ -367,39 +374,24 @@ struct OpenContent: View {
                             .font(.system(size: 13, weight: .semibold))
                             .foregroundStyle(Color.white)
                             .lineLimit(1)
-                    }
-                }
-                .padding(.top, index == 0 ? 0 : 6)
-                if let none = person.none {
-                    Text(none)
-                        .font(.system(size: 12))
-                        .foregroundStyle(secondary)
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 5)
-                }
-                ForEach(person.conversations, id: \.episodeId) { conversation in
-                    NotchRow(action: { act(.openEpisode(conversation.episodeId)) }) {
-                        HStack(spacing: 6) {
-                            Text(conversation.when)
-                                .foregroundStyle(secondary)
-                                .fixedSize()
-                            if let words = conversation.words {
-                                Text(words)
-                                    .foregroundStyle(primary)
-                                    .lineLimit(1)
-                                    .truncationMode(.tail)
-                            }
-                        }
-                        .font(.system(size: 12))
+                            .truncationMode(.tail)
+                        Spacer(minLength: 4)
+                        Chevron()
+                            .stroke(secondary, style: StrokeStyle(lineWidth: 1.4, lineCap: .round, lineJoin: .round))
+                            .frame(width: 5, height: 9)
                     }
                 }
             }
-            NotchDivider()
-            if let dismiss = show.dismiss {
-                quiet(dismiss.label) { act(.dismiss(dismiss.callId)) }
-            }
-            if let call = show.call {
-                quiet(call.mute) { act(.mute) }
+            let quiet = quietActions
+            if !quiet.isEmpty {
+                NotchDivider()
+                // Side by side, half the row each.
+                HStack(spacing: 6) {
+                    ForEach(quiet, id: \.label) { item in
+                        NotchButton(label: item.label, quiet: true) { act(item.action) }
+                    }
+                }
+                .padding(.horizontal, 8)
             }
         }
         .padding(.horizontal, 10)
@@ -407,12 +399,23 @@ struct OpenContent: View {
         .padding(.bottom, 10)
     }
 
-    private func quiet(_ label: String, action: @escaping () -> Void) -> some View {
-        NotchRow(action: action) {
-            Text(label)
-                .font(.system(size: 12))
-                .foregroundStyle(secondary)
-        }
+    /// « Masquer les personnes », « Ne plus prévenir »: what quiets the island.
+    private var quietActions: [(label: String, action: NotchAction)] {
+        var items: [(label: String, action: NotchAction)] = []
+        if let dismiss = show.dismiss { items.append((dismiss.label, .dismiss(dismiss.callId))) }
+        if let call = show.call { items.append((call.mute, .mute)) }
+        return items
+    }
+}
+
+/// The arrow beside a person's name.
+struct Chevron: Shape {
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        path.move(to: CGPoint(x: rect.minX, y: rect.minY))
+        path.addLine(to: CGPoint(x: rect.maxX, y: rect.midY))
+        path.addLine(to: CGPoint(x: rect.minX, y: rect.maxY))
+        return path
     }
 }
 
@@ -472,7 +475,7 @@ struct DropContent: View {
 
     var body: some View {
         Group {
-            if let context { DropZone(context: context, status: status, targeted: targeted, height: 52) }
+            if let context { DropZone(context: context, status: status, targeted: targeted, height: 64) }
         }
         .padding(.horizontal, 10)
         .padding(.top, 4)

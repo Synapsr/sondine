@@ -1,0 +1,37 @@
+/// The island's choices that need no window (ADR 053), here so they are
+/// tested: when ⌘V is the island's, what a recognized person does to a drag
+/// under way, and which recording a view's drops and outcomes belong to.
+public enum NotchRules {
+    /// ⌘V is the island's only while the island takes context, shows in this
+    /// session, the Mac is awake, and the pointer is on the island as it is
+    /// now, or as it is about to be when it shrinks. Anything else gives ⌘V
+    /// back to the app in front.
+    public static func takesPaste(
+        context: Bool, session: Bool, awake: Bool, visible: Bool, pointerOnIsland: Bool
+    ) -> Bool {
+        context && session && awake && visible && pointerOnIsland
+    }
+
+    /// What someone newly recognized does to the island.
+    public enum Arrival: Equatable, Sendable {
+        /// The name shows a moment below the notch.
+        case peek
+        /// A file is on its way, or over the island, or its outcome shows:
+        /// the name waits, so the drop zone does not shrink under the file.
+        case afterDrop
+        /// The island is open, or says something: it shows the name already.
+        case none
+    }
+
+    public static func arrival(someoneNew: Bool, opened: Bool, dropping: Bool) -> Arrival {
+        guard someoneNew, !opened else { return .none }
+        return dropping ? .afterDrop : .peek
+    }
+
+    /// The recording a view takes files and ⌘V for: the call's, while the
+    /// view takes context. A change resets what the drop zone says.
+    public static func destination(_ show: NotchShow?) -> Int? {
+        guard let show, show.context != nil else { return nil }
+        return show.call?.episode?.episodeId
+    }
+}

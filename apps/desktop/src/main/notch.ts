@@ -7,7 +7,7 @@ import {
   encodeJsonLine,
 } from "@sondine/protocol";
 import type { IslandView } from "../shared/call-island";
-import type { NotchFlash, NotchGift } from "./notch-context";
+import type { NotchFlash, NotchGift, NotchTarget } from "./notch-context";
 
 // The island beside the notch (ADR 025, ADR 036). While there is something to
 // show (a call, whom it may be with, a card), main runs `sondine-notch` and
@@ -32,9 +32,9 @@ export interface NotchActions {
   cardDone(key: string): void;
   /**
    * Files dropped on the island, or ⌘V on it, for the call's recording
-   * (ADR 053); null when the island shows none any more. Says how it went.
+   * (ADR 053), or why they cannot go anywhere. Says how it went.
    */
-  addContext(episodeId: number | null, gift: NotchGift): Promise<NotchFlash>;
+  addContext(target: NotchTarget, gift: NotchGift): Promise<NotchFlash>;
 }
 
 type LogFields = Readonly<Record<string, string | number | boolean | null>>;
@@ -82,7 +82,12 @@ interface Helper {
   ready: boolean;
   /** The displays' generation when it looked for a notch. */
   readonly screens: number;
+  /** Where each recent view sends files and ⌘V: its recording, or nowhere. */
+  readonly destinations: Map<number, number | null>;
 }
+
+/** How many recent views keep their destination: a drop names the view it began on. */
+const DESTINATIONS_KEPT = 64;
 
 const spawnHelper = (binary: string) =>
   spawn(binary, [], { stdio: ["pipe", "pipe", "pipe"], env: {} });
@@ -108,6 +113,8 @@ export function createNotch(options: NotchOptions): Notch {
   let stopped = false;
   /** Calls and cards the island has said: not said again by the next helper, or as a notification. */
   const said = new Set<string>();
+  /** Counts drops and ⌘Vs: only the latest one's outcome is said. */
+  let operations = 0;
 
   function spawnOne(binary: string): Helper | null {
     let child: ChildProcess;
@@ -127,6 +134,7 @@ export function createNotch(options: NotchOptions): Notch {
       noNotch: false,
       ready: false,
       screens,
+      destinations: new Map(),
       close() {
         if (helper.closing) return;
         helper.closing = true;
@@ -213,22 +221,28 @@ export function createNotch(options: NotchOptions): Notch {
       options.actions.cardDone(event.key);
       return;
     }
-    // A drop or ⌘V goes to the recording shown now: a view replaced meanwhile
-    // (the call's detail, its icon) is still that call. It is always answered,
-    // so the island never waits.
     if (event.type === "drop" || event.type === "paste") {
       const gift: NotchGift =
         event.type === "paste"
           ? { kind: "paste" }
           : { kind: "drop", paths: event.paths, link: event.link, more: event.more };
-      const episodeId =
-        view !== null && event.view <= view.number ? (view.view.context?.episodeId ?? null) : null;
+      const target = targetOf(helper, event.view);
+      const operation = ++operations;
       log("notch.context", {
         kind: event.type,
         files: gift.kind === "drop" ? gift.paths.length : 0,
+        target: typeof target === "string" ? target : "recording",
       });
-      void options.actions.addContext(episodeId, gift).then(
-        (flash) => tell(helper, flash),
+      // Always answered, so the island never waits; only the latest operation
+      // is said, and only while its recording still shows.
+      void options.actions.addContext(target, gift).then(
+        (flash) => {
+          if (operation !== operations) return log("notch.context-superseded");
+          if (typeof target !== "string" && destinationNow() !== target.episodeId) {
+            return log("notch.context-moved");
+          }
+          tell(helper, flash);
+        },
         () => log("notch.context-failed"),
       );
       return;
@@ -250,10 +264,7 @@ export function createNotch(options: NotchOptions): Notch {
           call?.episode?.episodeId === event.episodeId ||
           card?.actions.some(
             (action) => action.action === "open-episode" && action.episodeId === event.episodeId,
-          ) === true ||
-          view.view.people.some((person) =>
-            person.conversations.some((conversation) => conversation.episodeId === event.episodeId),
-          )
+          ) === true
         ) {
           options.actions.openEpisode(event.episodeId);
           return;
@@ -301,6 +312,25 @@ export function createNotch(options: NotchOptions): Notch {
     log("notch.unknown-click", { type: event.type });
   }
 
+  /**
+   * Where a drop or ⌘V made on `viewNumber` goes: the recording that view
+   * showed, as long as the island still shows it. A view replaced since (the
+   * call's detail, its icon) is still that call; a view of another recording
+   * sends nothing there.
+   */
+  function targetOf(helper: Helper, viewNumber: number): NotchTarget {
+    const then = helper.destinations.get(viewNumber) ?? null;
+    const now = destinationNow();
+    if (now === null) return "gone";
+    if (then !== now) return "moved";
+    return { episodeId: now };
+  }
+
+  /** The recording the island shows now takes files and ⌘V for; null for none. */
+  function destinationNow(): number | null {
+    return shown?.view.context?.episodeId ?? null;
+  }
+
   /** How a drop or ⌘V went, in the island that took it, if it still shows. */
   function tell(helper: Helper, flash: NotchFlash): void {
     if (helper !== current || helper.closing) return;
@@ -340,6 +370,8 @@ export function createNotch(options: NotchOptions): Notch {
     if (current === null) return;
     current.process.stdin?.write(encoded.line);
     shown = { view, number };
+    current.destinations.set(number, view.context?.episodeId ?? null);
+    current.destinations.delete(number - DESTINATIONS_KEPT);
     if (current.ready) saying(view);
   }
 
@@ -431,17 +463,8 @@ function command(
             mute: call.mute,
             consent: call.consent,
           },
-    people: view.people.map((person) => ({
-      personId: person.personId,
-      label: person.label,
-      monogram: person.monogram,
-      conversations: person.conversations.map(({ episodeId, when, words }) => ({
-        episodeId,
-        when,
-        words,
-      })),
-      none: person.none,
-    })),
+    // Her name alone, which opens her page (ADR 053): her conversations stay in the menu.
+    people: view.people.map(({ personId, label, monogram }) => ({ personId, label, monogram })),
     dismiss: view.dismiss === null ? null : { ...view.dismiss },
     card:
       card === null

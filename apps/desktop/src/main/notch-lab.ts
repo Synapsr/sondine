@@ -2,7 +2,7 @@ import { spawn } from "node:child_process";
 import { existsSync, statSync } from "node:fs";
 import type { ListeningStatus } from "@sondine/api";
 import { islandCard, islandView } from "../shared/call-island";
-import { monogram, whenLabel, type CallView } from "../shared/call-menu";
+import { monogram, type CallView } from "../shared/call-menu";
 import { m } from "../renderer/paraglide/messages.js";
 import {
   LAB_SCENARIOS,
@@ -36,32 +36,23 @@ const APPS: Record<LabApp, { readonly bundleId: string; readonly name: string }>
 };
 
 const PEOPLE = ["Marie", "Élodie", "Paul", "Anne-Charlotte de Saint-Exupéry"];
-const WORDS = ["On reprend le budget de la semaine prochaine", null, "Bonjour, tu m’entends ?"];
 
 /** How long core and the helper take to answer a click. */
 const ANSWER_MS = 160;
-const DAY_MS = 86_400_000;
 const LOG_MAX = 60;
 
-function peopleView(state: LabState, nowMs: number): CallView | null {
+/** Whom the call may be with: the island shows their names alone (ADR 053). */
+function peopleView(state: LabState): CallView | null {
   const { people: count, locale, openOnHover } = state.settings;
   if (state.call === null || count === 0) return null;
   const options = { locale };
-  const people = PEOPLE.slice(0, count).map((name, index) => {
-    const conversations = WORDS.slice(index).map((words, n) => ({
-      episodeId: index * 10 + n + 1,
-      when: whenLabel(nowMs - (n * n + n + index) * DAY_MS, nowMs, locale),
-      words,
-    }));
-    const none = index === 1;
-    return {
-      personId: index + 1,
-      label: m.voice_guess({ name }, options),
-      monogram: monogram(name, locale),
-      conversations: none ? [] : conversations,
-      none: none ? m.call_menu_none({}, options) : null,
-    };
-  });
+  const people = PEOPLE.slice(0, count).map((name, index) => ({
+    personId: index + 1,
+    label: m.voice_guess({ name }, options),
+    monogram: monogram(name, locale),
+    conversations: [],
+    none: null,
+  }));
   return {
     callId: state.call,
     title: people[0]?.label ?? "",
@@ -192,7 +183,7 @@ export function createNotchLab(
           apply({ type: "card-done" });
         },
         // Nothing reaches core: it says what core would after adding it all.
-        addContext: async (episodeId, gift) => {
+        addContext: async (target, gift) => {
           said(
             gift.kind === "paste"
               ? "paste"
@@ -200,7 +191,7 @@ export function createNotchLab(
           );
           await new Promise((resolve) => setTimeout(resolve, ANSWER_MS * 3));
           const { locale } = state.settings;
-          if (episodeId === null) return notchFeedback("gone", 0, locale);
+          if (typeof target === "string") return notchFeedback(target, 0, locale);
           const count =
             gift.kind === "paste" ? 1 : gift.paths.length + (gift.link === null ? 0 : 1);
           const itemIds = Array.from({ length: count }, (_, index) => index + 1);
@@ -242,7 +233,7 @@ export function createNotchLab(
         paused: capture === "paused",
         label: trayLabel(capture, locale, null),
       },
-      people: peopleView(state, nowMs),
+      people: peopleView(state),
       card: islandCard(listening, locale, nowMs, new Set()),
       openOnHover,
       locale,

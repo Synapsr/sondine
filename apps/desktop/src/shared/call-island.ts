@@ -121,7 +121,7 @@ function islandCall(
             open: m.call_island_open({}, options),
             end: m.episode_end({}, options),
           },
-    mute: m.call_island_mute({ app: call.name }, options),
+    mute: m.call_island_mute({}, options),
     consent: capture.mayRecord ? m.call_island_consent({}, options) : null,
   };
 }

@@ -61,11 +61,11 @@ describe("the island's view", () => {
         toggle: "Écouter cet appel",
         announce: true,
         episode: { episodeId: 31, open: "Ouvrir", end: "Terminer" },
-        mute: "Ne plus prévenir pour Discord",
+        mute: "Ne plus prévenir",
         consent: "Prévenez votre interlocuteur",
       },
       people: people.people,
-      dismiss: { label: "Masquer les personnes pour cet appel", callId: 4 },
+      dismiss: { label: "Masquer les personnes", callId: 4 },
       card: null,
       openOnHover: true,
       context: {

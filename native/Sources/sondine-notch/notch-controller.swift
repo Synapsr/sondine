@@ -188,6 +188,14 @@ final class NotchController {
     private let drags = DragWatch()
     /// Gives up on main's answer to a drop or ⌘V.
     private var answerTimer: DispatchWorkItem?
+    /// Ends what main said about a drop or ⌘V, on its own time: hovering does not move it.
+    private var flashTimer: DispatchWorkItem?
+    /// Watches the pointer while ⌘V is the island's, in case it leaves without an exit.
+    private var pointerWatch: [Any] = []
+    /// Someone recognized during a drag: the name shows once the drop zone has closed.
+    private var peekAfterDrop = false
+    /// False while the Mac or its displays sleep.
+    private var awake = true
 
     init() {
         drags.zone = { [weak self] point in self?.geometry?.approaches(point) ?? false }
@@ -206,6 +214,25 @@ final class NotchController {
         }
         workspace.addObserver(forName: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
+        }
+        // ⌘V goes back to the app in front before the Mac sleeps, and is looked at
+        // again on waking and on another Space (ADR 053).
+        for (name, awake) in [
+            (NSWorkspace.willSleepNotification, false), (NSWorkspace.screensDidSleepNotification, false),
+            (NSWorkspace.didWakeNotification, true), (NSWorkspace.screensDidWakeNotification, true),
+        ] {
+            workspace.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    self?.awake = awake
+                    self?.refreshPasteKey()
+                }
+            }
+        }
+        workspace.addObserver(forName: NSWorkspace.activeSpaceDidChangeNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.pasteKey.unregister()
+                self?.refreshPasteKey()
+            }
         }
     }
 
@@ -226,19 +253,22 @@ final class NotchController {
                 && (before?.dismiss?.callId != show.dismiss?.callId
                     || before?.people.first?.personId != show.people.first?.personId)
             let says = show.card.map { $0.key != before?.card?.key } ?? (show.call?.announce == true)
+            // Another recording: what the drop zone said, or waits for, was about the one before.
+            if NotchRules.destination(before) != NotchRules.destination(show) { resetDrop() }
             model.show = show
             guard locate() else { return }
+            let arrival = NotchRules.arrival(
+                someoneNew: someoneNew,
+                opened: model.state == .open || model.state == .announce,
+                dropping: dropping
+            )
             if says {
                 announce()
-            } else if someoneNew, model.state != .open, model.state != .announce {
-                // Someone new: the name shows a moment, then the island settles.
-                if !panel.isVisible { go(.compact) }
-                go(.peek)
-                later(Self.peekOnArrival) { [weak self] in
-                    guard let self, !self.pointerInside, self.model.state == .peek else { return }
-                    self.go(.compact)
-                }
+            } else if arrival == .peek {
+                arrive()
             } else {
+                // Someone new during a drag waits for the drop zone to close.
+                if arrival == .afterDrop { peekAfterDrop = true }
                 // The same call and people, other rows: fit them.
                 go(fitting(model.state, show, before))
             }
@@ -252,21 +282,78 @@ final class NotchController {
 
     /// Main closed stdin: hide at once, then exit.
     func end() {
-        pasteKey.unregister()
+        pasteKey.close()
+        watchPointer(false)
         drags.stop()
         panel.orderOut(nil)
         exit(0)
+    }
+
+    /// Someone new: the name shows a moment, then the island settles.
+    private func arrive() {
+        peekAfterDrop = false
+        guard model.show?.people.isEmpty == false else { return }
+        if !panel.isVisible { go(.compact) }
+        go(.peek)
+        later(Self.peekOnArrival) { [weak self] in
+            guard let self, !self.pointerInside, self.model.state == .peek else { return }
+            self.go(.compact)
+        }
     }
 
     /// Files and ⌘V are taken while the view says where they go (ADR 053).
     private func takeContext() {
         if model.show?.context != nil, sessionActive {
             drags.start()
-            if pointerInside { pasteKey.register() }
         } else {
             drags.stop()
-            pasteKey.unregister()
             model.dropTargeted = false
+        }
+        refreshPasteKey()
+    }
+
+    /// A file is on its way or over the island, or the drop zone is busy.
+    private var dropping: Bool {
+        model.state == .drop || model.dropTargeted || drags.approaching || model.dropStatus != .idle
+    }
+
+    /// ⌘V is the island's only while the pointer is on it as it is (or as it
+    /// is about to be: `size`), shown, awake and taking context; otherwise it
+    /// goes back to the app in front at once.
+    private func refreshPasteKey(for size: CGSize? = nil) {
+        let context = model.show?.context != nil
+        let onIsland = geometry.map { $0.holds(NSEvent.mouseLocation, size: size ?? model.size) } ?? false
+        let takes = NotchRules.takesPaste(
+            context: context,
+            session: sessionActive,
+            awake: awake,
+            visible: context && panel.isVisible,
+            pointerOnIsland: onIsland
+        )
+        if takes, pasteKey.register() {
+            watchPointer(true)
+        } else {
+            pasteKey.unregister()
+            watchPointer(false)
+        }
+    }
+
+    /// While ⌘V is the island's, every move of the pointer checks it is still
+    /// on it: an exit is not always sent (a window that shrinks under a still
+    /// pointer, a drag). Mouse moves need no permission.
+    private func watchPointer(_ watch: Bool) {
+        if watch, pointerWatch.isEmpty {
+            let check = { [weak self] in MainActor.assumeIsolated { self?.refreshPasteKey() } }
+            pointerWatch = [
+                NSEvent.addGlobalMonitorForEvents(matching: [.mouseMoved, .leftMouseDragged]) { _ in check() },
+                NSEvent.addLocalMonitorForEvents(matching: [.mouseMoved, .leftMouseDragged]) { event in
+                    check()
+                    return event
+                },
+            ].compactMap { $0 }
+        } else if !watch, !pointerWatch.isEmpty {
+            for monitor in pointerWatch { NSEvent.removeMonitor(monitor) }
+            pointerWatch = []
         }
     }
 
@@ -335,8 +422,13 @@ final class NotchController {
         guard let geometry, let show = model.show else { return }
         let size = geometry.size(measured(state, show, geometry))
         let target = geometry.frame(size)
+        // ⌘V goes back before the island shrinks or moves away from the pointer.
+        refreshPasteKey(for: size)
         // What a drop said is not said again when the island opens next.
-        if state != .open, state != .drop, case .said = model.dropStatus { model.dropStatus = .idle }
+        if state != .open, state != .drop, case .said = model.dropStatus {
+            flashTimer?.cancel()
+            model.dropStatus = .idle
+        }
         let animated = panel.isVisible && sessionActive && !reduceMotion
         panel.setFrame(animated ? panel.frame.union(target) : target, display: true)
         morphs += 1
@@ -437,7 +529,7 @@ final class NotchController {
         // While the window holds a morph, its transparent part is not the island.
         guard let geometry, geometry.holds(NSEvent.mouseLocation, size: model.size) else { return }
         pointerInside = true
-        if model.show?.context != nil, sessionActive { pasteKey.register() }
+        refreshPasteKey()
         if model.show?.card != nil {
             // A card stays while the pointer is on it; one closing goes on closing.
             if model.state == .announce { pending?.cancel() }
@@ -448,8 +540,8 @@ final class NotchController {
         case .open:
             pending?.cancel()
         case .drop:
-            // What a drop said goes on its own time; otherwise it stays while the pointer is on it.
-            if case .said = model.dropStatus {} else { pending?.cancel() }
+            // It stays while the pointer is on it; what a drop said keeps its own time.
+            pending?.cancel()
         case .peek where !opensOnHover, .announce where !opensOnHover:
             // It stays while the pointer is on it.
             pending?.cancel()
@@ -464,7 +556,7 @@ final class NotchController {
 
     private func pointerLeft() {
         pointerInside = false
-        pasteKey.unregister()
+        refreshPasteKey()
         switch model.state {
         case .compact:
             // A card that is closing still says it is done.
@@ -474,6 +566,8 @@ final class NotchController {
         case .announce:
             later(Self.openLeaveDelay) { [weak self] in self?.settleAnnounce() }
         case .open:
+            // What a drop said closes it on its own time.
+            if case .said = model.dropStatus { return }
             later(Self.openLeaveDelay) { [weak self] in self?.go(.compact) }
         case .drop:
             later(Self.openLeaveDelay) { [weak self] in self?.settleDrop() }
@@ -504,7 +598,10 @@ final class NotchController {
         model.dropTargeted = over
         if over {
             pending?.cancel()
-            if case .said = model.dropStatus { model.dropStatus = .idle }
+            if case .said = model.dropStatus {
+                flashTimer?.cancel()
+                model.dropStatus = .idle
+            }
             if model.state != .drop, model.state != .open { go(.drop) }
         } else {
             settleDropLater()
@@ -528,12 +625,10 @@ final class NotchController {
     /// ⌘V on the island. The hot key exists only while the pointer is on it;
     /// checked again all the same.
     private func pasted() {
+        refreshPasteKey()
         guard let show = model.show, show.context != nil, let geometry,
               geometry.holds(NSEvent.mouseLocation, size: model.size)
-        else {
-            pasteKey.unregister()
-            return
-        }
+        else { return }
         send(.paste(view: show.view))
         waitForAnswer()
     }
@@ -549,20 +644,39 @@ final class NotchController {
             self.model.dropStatus = .idle
             self.settleDrop()
         } }
+        flashTimer?.cancel()
         answerTimer = timer
         DispatchQueue.main.asyncAfter(deadline: .now() + Self.answerWait, execute: timer)
     }
 
-    /// Main says how it went: the island says it a moment, where it is.
+    /// Main says how it went: the island says it for `flashTime`, where it is,
+    /// whatever the pointer does meanwhile.
     private func said(_ flash: NotchFlash) {
         answerTimer?.cancel()
+        flashTimer?.cancel()
         guard model.show?.context != nil, sessionActive else {
             model.dropStatus = .idle
             return
         }
         model.dropStatus = .said(flash)
         if model.state != .drop, model.state != .open { go(.drop) }
-        later(Self.flashTime) { [weak self] in self?.settleDrop() }
+        let timer = DispatchWorkItem { MainActor.assumeIsolated { [weak self] in self?.flashEnded() } }
+        flashTimer = timer
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.flashTime, execute: timer)
+    }
+
+    /// What main said has had its time: the open island stays under the pointer, the rest closes.
+    private func flashEnded() {
+        guard case .said = model.dropStatus else { return }
+        model.dropStatus = .idle
+        close(from: model.state)
+    }
+
+    /// Another recording shows: nothing said or awaited about the one before stays.
+    private func resetDrop() {
+        answerTimer?.cancel()
+        flashTimer?.cancel()
+        model.dropStatus = .idle
     }
 
     private func settleDropLater() {
@@ -570,15 +684,28 @@ final class NotchController {
         later(Self.peekLeaveDelay) { [weak self] in self?.settleDrop() }
     }
 
-    /// The drop zone has had its say: the open island stays under the pointer, the rest closes.
+    /// No file over it and nothing to say: the drop zone closes.
     private func settleDrop() {
-        guard !model.dropTargeted, model.dropStatus != .adding else { return }
-        model.dropStatus = .idle
-        switch model.state {
-        case .drop: go(pointerInside ? .open : .compact)
-        case .open where !pointerInside: go(.compact)
+        guard !model.dropTargeted, model.dropStatus == .idle else { return }
+        close(from: model.state)
+    }
+
+    /// The drop zone, or the open island the pointer has left, closes; the
+    /// name of someone recognized meanwhile shows then.
+    private func close(from state: IslandState) {
+        switch state {
+        case .drop where pointerInside: go(.open)
+        case .drop:
+            closed()
+        case .open where !pointerInside:
+            closed()
         default: break
         }
+    }
+
+    private func closed() {
+        go(.compact)
+        if peekAfterDrop { arrive() }
     }
 
     private func later(_ delay: TimeInterval, _ work: @escaping @MainActor () -> Void) {
@@ -601,6 +728,8 @@ final class NotchController {
     }
 
     private func screensChanged() {
+        // The island moves with its screen: ⌘V goes back first.
+        pasteKey.unregister()
         guard model.show != nil, locate() else { return }
         go(model.state)
     }
@@ -613,8 +742,10 @@ final class NotchController {
             if unsaid || model.show?.card != nil { announce() } else { go(.compact) }
         } else {
             pending?.cancel()
+            resetDrop()
             watchOutsideClicks(false)
             pointerInside = false
+            pasteKey.unregister()
             panel.orderOut(nil)
         }
         takeContext()
