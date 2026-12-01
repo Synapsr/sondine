@@ -19,8 +19,7 @@ import {
 } from "@sondine/ui/icon";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useSearch } from "@tanstack/react-router";
-import { useEffect, useState, type ReactNode } from "react";
-import { flushSync } from "react-dom";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { errorMessage, orpc } from "../../core/orpc";
 import { m } from "../../paraglide/messages.js";
 import { useModels } from "../models/model-panel";
@@ -38,6 +37,7 @@ import { StartBody } from "./start-step-body";
 import { Step } from "./step";
 import { TranscriptionStep } from "./transcription-step";
 import { WelcomeIntro } from "./welcome-intro";
+import { startWelcomeTransition, type StepDirection } from "./welcome-transition";
 import {
   nextStep,
   openingStep,
@@ -73,9 +73,9 @@ export function WelcomeScreen() {
   const queryClient = useQueryClient();
   const advance = useMutation(orpc.onboarding.advance.mutationOptions());
   const [step, setStep] = useState<OnboardingStep | null>(null);
-  // After a change of step, the next one waits for the one left to be mostly gone,
+  // After a change of step, the next one waits for the one left to clear,
   // and comes in from the side the user goes toward.
-  const [moved, setMoved] = useState<"forward" | "back" | null>(null);
+  const [moved, setMoved] = useState<StepDirection | null>(null);
   const [restoring, setRestoring] = useState(false);
   const [opened, setOpened] = useState(false);
   const navigate = useNavigate();
@@ -83,6 +83,27 @@ export function WelcomeScreen() {
   const replay = again && onboarding.data?.completed === true;
   // Seen again, it starts over at the first step; the saved one is « start ».
   const shown = step ?? openingStep(replay, onboarding.data?.step ?? "welcome");
+  const showIntro =
+    !onboarding.isPending &&
+    !opened &&
+    step === null &&
+    (replay || (onboarding.data?.step === "welcome" && onboarding.data.goal === null));
+
+  // Keep shared queries warm across steps once past the intro so Permissions,
+  // Transcription and Start never flash a loading fallback or jump in height.
+  useQuery({
+    ...orpc.status.watch.experimental_liveOptions({ retry: true }),
+    enabled: !onboarding.isPending && !showIntro,
+  });
+  useQuery({
+    ...orpc.compute.get.queryOptions(),
+    enabled: !onboarding.isPending && !showIntro,
+  });
+  useQuery({
+    ...orpc.models.watch.experimental_liveOptions({ retry: true }),
+    enabled: !onboarding.isPending && !showIntro,
+  });
+
   const close = () => void navigate(SETTINGS_PAGE);
   useEffect(() => {
     if (!replay) return;
@@ -98,39 +119,39 @@ export function WelcomeScreen() {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [replay, navigate]);
+
+  const transitionSubStep = useCallback((direction: StepDirection, update: () => void) => {
+    void startWelcomeTransition(direction, () => {
+      setMoved(direction);
+      update();
+    });
+  }, []);
+
   const go = (next: OnboardingStep | null, goal?: OnboardingGoal) => {
     if (next === null) return;
-    const direction = stepIndex(next) > stepIndex(shown) ? "forward" : "back";
-    // The step left slides away blurred, toward where the user goes (renderer/styles.css).
-    const change = () =>
-      flushSync(() => {
-        setStep(next);
-        setMoved(direction);
-      });
-    const calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    if (calm || typeof document.startViewTransition !== "function") change();
-    else {
-      document.startViewTransition({
-        update: change,
-        types: [direction === "forward" ? "step-forward" : "step-back"],
-      });
-    }
+    const direction: StepDirection = stepIndex(next) > stepIndex(shown) ? "forward" : "back";
+    // The step left slides away toward where the user goes (renderer/styles.css).
+    const settled = startWelcomeTransition(direction, () => {
+      setStep(next);
+      setMoved(direction);
+    });
     // Seen again, only a goal picked is kept: the first run is done, its step stays.
     if (replay && goal === undefined) return;
     advance.mutate(
       { step: next, ...(goal === undefined ? {} : { goal }) },
-      { onSuccess: (status) => queryClient.setQueryData(orpc.onboarding.get.queryKey(), status) },
+      {
+        onSuccess: (status) => {
+          // Wait until the View Transition settles so the cache write never triggers
+          // a mid-flight React re-render while the step is still animating.
+          void settled.then(() => queryClient.setQueryData(orpc.onboarding.get.queryKey(), status));
+        },
+      },
     );
   };
 
   // The window waits for the first run, so the opening never shows after a later step.
   if (onboarding.isPending) return <div className="min-h-dvh bg-cte-canvas" />;
-  if (
-    !opened &&
-    step === null &&
-    (replay || (onboarding.data?.step === "welcome" && onboarding.data.goal === null))
-  )
-    return <WelcomeIntro onDone={() => setOpened(true)} />;
+  if (showIntro) return <WelcomeIntro onDone={() => setOpened(true)} />;
 
   return (
     <div className="relative flex min-h-dvh flex-col items-center bg-cte-canvas px-l pt-xxl text-cte-text">
@@ -145,7 +166,7 @@ export function WelcomeScreen() {
         // Seen again: left at any step, what was confirmed stays.
         <Button
           variant="ghost"
-          className="absolute end-xxs top-xxs text-body-s text-cte-text-muted [-webkit-app-region:no-drag]"
+          className="absolute end-xxs top-xxs text-body-s text-cte-text-muted [-webkit-app-region:no-drag] [view-transition-name:welcome-corner]"
           onClick={close}
         >
           {m.welcome_again_close()}
@@ -153,7 +174,7 @@ export function WelcomeScreen() {
       ) : shown === "welcome" ? (
         <Button
           variant="ghost"
-          className="absolute end-xxs top-xxs text-body-s text-cte-text-muted [-webkit-app-region:no-drag]"
+          className="absolute end-xxs top-xxs text-body-s text-cte-text-muted [-webkit-app-region:no-drag] [view-transition-name:welcome-corner]"
           onClick={() => setRestoring(true)}
         >
           {m.backup_welcome_restore()}
@@ -165,9 +186,9 @@ export function WelcomeScreen() {
       <div
         className={cn(
           "flex w-full max-w-[30rem] flex-1 flex-col [view-transition-name:welcome-step]",
-          moved !== null && "[--stagger-offset:160ms]",
-          moved === "forward" && "[--rise-from:40px_0]",
-          moved === "back" && "[--rise-from:-40px_0]",
+          moved !== null && "[--stagger-offset:calc(var(--motion-duration)*0.6)]",
+          moved === "forward" && "[--rise-x:28px] [--rise-y:0px]",
+          moved === "back" && "[--rise-x:-28px] [--rise-y:0px]",
         )}
       >
         {/* The step in the middle of it, both ways; a tall step scrolls from the top. */}
@@ -181,6 +202,7 @@ export function WelcomeScreen() {
           {shown === "statistics" ? (
             <StatisticsStep
               replay={replay}
+              onSubStep={transitionSubStep}
               onBack={() => go(previousStep(shown))}
               onNext={() => go(nextStep(shown))}
             />
@@ -196,6 +218,7 @@ export function WelcomeScreen() {
           ) : null}
           {shown === "model" ? (
             <TranscriptionStep
+              onSubStep={transitionSubStep}
               onBack={() => go(previousStep(shown))}
               onNext={() => go(nextStep(shown))}
             />
@@ -256,7 +279,7 @@ function GoalStep({
       <h1 id="welcome-title" className="font-display font-heavy text-display-m">
         {m.welcome_goal_title()}
       </h1>
-      <ul className="sondine-stagger flex flex-col gap-xs [--stagger-start:70ms]">
+      <ul className="sondine-stagger flex flex-col gap-xs [--stagger-start:45ms]">
         {GOALS.map((card) => (
           <li key={card.goal}>
             <button
@@ -299,10 +322,12 @@ function GoalStep({
  */
 function StatisticsStep({
   replay,
+  onSubStep,
   onBack,
   onNext,
 }: {
   replay: boolean;
+  onSubStep: (direction: StepDirection, update: () => void) => void;
   onBack: () => void;
   onNext: () => void;
 }) {
@@ -312,13 +337,21 @@ function StatisticsStep({
   const [statisticsAnswered, setStatisticsAnswered] = useState(false);
   if (statisticsAnswered) {
     return (
-      <section aria-labelledby="welcome-title" className="sondine-stagger flex flex-col gap-l">
+      <section
+        key="updates"
+        aria-labelledby="welcome-title"
+        className="sondine-stagger flex flex-col gap-l"
+      >
         <h1 id="welcome-title" className="font-display font-heavy text-display-m">
           {m.update_question()}
         </h1>
         <p>{m.update_what()}</p>
         <div className="flex flex-wrap items-center gap-xs pt-m">
-          <Button variant="ghost" className="-ms-s" onClick={() => setStatisticsAnswered(false)}>
+          <Button
+            variant="ghost"
+            className="-ms-s"
+            onClick={() => onSubStep("back", () => setStatisticsAnswered(false))}
+          >
             {m.welcome_back()}
           </Button>
           <UpdateAnswers
@@ -331,7 +364,11 @@ function StatisticsStep({
     );
   }
   return (
-    <section aria-labelledby="welcome-title" className="sondine-stagger flex flex-col gap-l">
+    <section
+      key="usage"
+      aria-labelledby="welcome-title"
+      className="sondine-stagger flex flex-col gap-l"
+    >
       <h1 id="welcome-title" className="font-display font-heavy text-display-m">
         {m.usage_question()}
       </h1>
@@ -344,7 +381,9 @@ function StatisticsStep({
         <UsageAnswers
           className="ms-auto min-w-[14rem]"
           current={replay ? (usage.data?.answer ?? null) : null}
-          onAnswered={() => (asksUpdates ? setStatisticsAnswered(true) : onNext())}
+          onAnswered={() =>
+            asksUpdates ? onSubStep("forward", () => setStatisticsAnswered(true)) : onNext()
+          }
         />
       </div>
     </section>
@@ -362,9 +401,11 @@ function PermissionsStep({ onBack, onNext }: { onBack: () => void; onNext: () =>
     >
       <p>{m.welcome_permissions_intro()}</p>
       {permissions === null ? (
-        <p className="text-cte-text-muted">{m.permissions_waiting()}</p>
+        <p className="flex min-h-[8.5rem] items-center text-cte-text-muted">
+          {m.permissions_waiting()}
+        </p>
       ) : (
-        <ul className="flex flex-col">
+        <ul className="flex min-h-[8.5rem] flex-col">
           <PermissionRow
             kind="microphone"
             icon={<MicrophoneIcon />}
@@ -426,7 +467,7 @@ function PermissionRow({
                 {placeholder}
               </Button>
             ))}
-            <span className="flex [grid-area:1/1]">
+            <span key={offer} className="sondine-fade-in flex [grid-area:1/1]">
               {offer === "granted" ? (
                 <span className="flex items-center gap-xxs text-body-s text-cte-text-muted">
                   <CheckIcon aria-hidden />
@@ -548,16 +589,15 @@ function VoiceStep({ onBack, onNext }: { onBack: () => void; onNext: () => void 
       >
         <DialogPopup className="w-[min(40rem,calc(100vw-var(--space-xl)))]">
           <DialogTitle>{m.welcome_voice_title()}</DialogTitle>
-          {reading ? (
-            <VoiceReadPanel
-              autoStart
-              large
-              selfName={name.trim() === "" ? undefined : name.trim()}
-              onSkip={() => setReading(false)}
-              onDone={() => setReading(false)}
-              doneLabel={m.voice_read_close()}
-            />
-          ) : null}
+          <VoiceReadPanel
+            active={reading}
+            autoStart
+            large
+            selfName={name.trim() === "" ? undefined : name.trim()}
+            onSkip={() => setReading(false)}
+            onDone={() => setReading(false)}
+            doneLabel={m.voice_read_close()}
+          />
         </DialogPopup>
       </Dialog>
     </Step>

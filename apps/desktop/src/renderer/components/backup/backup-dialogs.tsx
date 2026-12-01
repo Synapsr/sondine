@@ -75,7 +75,7 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
   return (
     <Dialog open={open} onOpenChange={(next) => (next ? undefined : onClose())}>
       <DialogPopup className={popupClassName}>
-        {open ? <ExportForm onClose={onClose} /> : null}
+        <ExportForm onClose={onClose} />
       </DialogPopup>
     </Dialog>
   );
@@ -326,7 +326,7 @@ export function RestoreDialog({
   return (
     <Dialog open={open} onOpenChange={(next) => (next ? undefined : onClose())}>
       <DialogPopup className={popupClassName}>
-        {open ? <RestoreFlow replaces={replaces} /> : null}
+        <RestoreFlow replaces={replaces} />
       </DialogPopup>
     </Dialog>
   );

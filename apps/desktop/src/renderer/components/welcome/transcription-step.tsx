@@ -47,6 +47,7 @@ import {
   serverAction,
   type TranscriptionScreen,
 } from "./welcome-steps";
+import { startWelcomeTransition, type StepDirection } from "./welcome-transition";
 
 // The first run's transcription step (ADR 037, ADR 040), in two screens:
 // where to transcribe, one line per place, then what that place asks for.
@@ -56,13 +57,25 @@ import {
 // small for the model shows « Ce Mac » unavailable, and why on demand. The
 // Cloud is a card of its own, its terms in it (Téo, 2026-11-28).
 
-export function TranscriptionStep({ onBack, onNext }: { onBack: () => void; onNext: () => void }) {
+export function TranscriptionStep({
+  onBack,
+  onNext,
+  onSubStep,
+}: {
+  onBack: () => void;
+  onNext: () => void;
+  onSubStep?: (direction: StepDirection, update: () => void) => void;
+}) {
   const compute = useCompute();
   const [screen, setScreen] = useState<TranscriptionScreen>("choice");
+  const move = (direction: StepDirection, next: TranscriptionScreen) => {
+    const run = onSubStep ?? ((dir, update) => void startWelcomeTransition(dir, update));
+    run(direction, () => setScreen(next));
+  };
   const status = compute.data;
   if (status === undefined) {
     return (
-      <Step title={m.welcome_where_title()} onBack={onBack} next={null}>
+      <Step key="loading" title={m.welcome_where_title()} onBack={onBack} next={null}>
         {compute.isError ? (
           <p role="alert" className="text-error">
             {errorMessage(compute.error)}
@@ -73,16 +86,24 @@ export function TranscriptionStep({ onBack, onNext }: { onBack: () => void; onNe
       </Step>
     );
   }
-  const choice = () => setScreen("choice");
+  const choice = () => move("back", "choice");
   switch (screen) {
     case "choice":
-      return <ChoiceScreen status={status} onBack={onBack} onOpen={setScreen} onSkip={onNext} />;
+      return (
+        <ChoiceScreen
+          key="choice"
+          status={status}
+          onBack={onBack}
+          onOpen={(next) => move("forward", next)}
+          onSkip={onNext}
+        />
+      );
     case "device":
-      return <DeviceScreen onBack={choice} onNext={onNext} />;
+      return <DeviceScreen key="device" onBack={choice} onNext={onNext} />;
     case "own":
-      return <OwnScreen status={status} onBack={choice} onNext={onNext} />;
+      return <OwnScreen key="own" status={status} onBack={choice} onNext={onNext} />;
     case "beta":
-      return <BetaScreen status={status} onBack={choice} onNext={onNext} />;
+      return <BetaScreen key="beta" status={status} onBack={choice} onNext={onNext} />;
   }
 }
 
@@ -410,8 +431,9 @@ function CloudOffer() {
         <SkySurface className="sondine-cloud-sky absolute inset-zero" />
         <p className="relative font-display font-heavy text-display-s">{m.welcome_cloud_offer()}</p>
         <p className="relative text-body-s">{m.compute_trial_terms()}</p>
-        {/* On the sky, the gauge's share in the card's own color, as legible as the rest. */}
-        <div className="relative pt-s **:data-[slot=meter-value]:text-current">
+        {/* On the sky, the gauge's share in the card's own color, as legible as the rest.
+            Reserve height while the wave loads so the card never jumps. */}
+        <div className="relative flex min-h-[2.75rem] flex-col justify-end pt-s **:data-[slot=meter-value]:text-current">
           <WaveGauge />
         </div>
       </div>
@@ -436,7 +458,7 @@ function CloudPoints() {
       {createPortal(
         <Button
           variant="ghost"
-          className="fixed end-xxs top-xxs z-[100] text-body-s text-cte-text-muted [-webkit-app-region:no-drag]"
+          className="fixed end-xxs top-xxs z-[100] text-body-s text-cte-text-muted [-webkit-app-region:no-drag] [view-transition-name:welcome-corner]"
           nativeButton={false}
           render={
             <a

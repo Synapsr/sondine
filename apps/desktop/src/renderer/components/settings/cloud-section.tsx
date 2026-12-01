@@ -50,7 +50,7 @@ export function WaveGauge() {
   if (wave.data == null) return null;
   const { percent, full } = wave.data;
   return (
-    <div className="flex flex-col gap-xs">
+    <div className="sondine-fade-in flex flex-col gap-xs">
       <Meter value={percent} high={99} aria-label={m.cloud_wave()}>
         <MeterLabel>{full ? m.cloud_wave_full() : m.cloud_wave()}</MeterLabel>
         <MeterValue>{() => m.cloud_wave_taken({ percent: String(percent) })}</MeterValue>

@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { memo, useEffect, useRef } from "react";
 
 // The site's moving sky (sondine-site, components/sky.tsx; ADR 033): the
 // theme's orange (color-4), pale sky (color-3) and teal (color-2), slowly
@@ -44,18 +44,40 @@ void main(){
 
 const FRAME_MS = 66;
 
-/** A theme color as RGB in 0–1, read from the element's computed style. */
-function themeColor(element: Element, variable: string): number[] {
+/** Parses a `#hex` or `rgb(...)` string into 0–1 RGB channels without touching the DOM. */
+function parseCssColor(raw: string): number[] | null {
+  const value = raw.trim();
+  if (value.startsWith("#")) {
+    const hex = value.slice(1);
+    if (hex.length === 3 || hex.length === 4) {
+      return [0, 1, 2].map((i) => Number.parseInt(hex[i]! + hex[i]!, 16) / 255);
+    }
+    if (hex.length === 6 || hex.length === 8) {
+      return [0, 2, 4].map((i) => Number.parseInt(hex.slice(i, i + 2), 16) / 255);
+    }
+  }
+  if (value.startsWith("rgb")) {
+    const channels = value
+      .match(/[\d.]+/g)
+      ?.slice(0, 3)
+      .map(Number);
+    if (channels !== undefined && channels.length === 3) {
+      return channels.map((channel) => channel / 255);
+    }
+  }
+  return null;
+}
+
+/** A theme color as RGB in 0–1, read from the element's computed style without DOM probes when possible. */
+function themeColor(element: Element, computed: CSSStyleDeclaration, variable: string): number[] {
+  const parsed = parseCssColor(computed.getPropertyValue(variable));
+  if (parsed !== null) return parsed;
   const probe = document.createElement("span");
   probe.style.color = `var(${variable})`;
   element.append(probe);
   const value = getComputedStyle(probe).color;
   probe.remove();
-  const channels = value
-    .match(/[\d.]+/g)
-    ?.slice(0, 3)
-    .map(Number) ?? [0, 0, 0];
-  return channels.map((channel) => channel / 255);
+  return parseCssColor(value) ?? [0, 0, 0];
 }
 
 function compile(gl: WebGL2RenderingContext, type: number, source: string): WebGLShader | null {
@@ -121,7 +143,11 @@ export function runFrames(
 }
 
 /** Draws the sky in the canvas until stopped, then lets its context go; null without WebGL. */
-function startSky(canvas: HTMLCanvasElement, still: boolean): (() => void) | null {
+function startSky(
+  surface: HTMLDivElement,
+  canvas: HTMLCanvasElement,
+  still: boolean,
+): (() => void) | null {
   const gl = canvas.getContext("webgl2", { antialias: false });
   if (gl === null) return null;
   const program = gl.createProgram();
@@ -138,59 +164,141 @@ function startSky(canvas: HTMLCanvasElement, still: boolean): (() => void) | nul
   const at = gl.getAttribLocation(program, "p");
   gl.enableVertexAttribArray(at);
   gl.vertexAttribPointer(at, 2, gl.FLOAT, false, 0, 0);
-  gl.uniform3fv(gl.getUniformLocation(program, "a"), themeColor(canvas, "--color-3"));
-  gl.uniform3fv(gl.getUniformLocation(program, "b"), themeColor(canvas, "--color-2"));
-  gl.uniform3fv(gl.getUniformLocation(program, "c"), themeColor(canvas, "--color-4"));
+  const colorA = gl.getUniformLocation(program, "a");
+  const colorB = gl.getUniformLocation(program, "b");
+  const colorC = gl.getUniformLocation(program, "c");
   const resolution = gl.getUniformLocation(program, "r");
   const time = gl.getUniformLocation(program, "t");
   const dark = gl.getUniformLocation(program, "d");
 
+  // Read theme colors and dark-mode holes once, and refresh only when the theme attributes change,
+  // avoiding per-frame getComputedStyle() recalcs during animations.
+  let darkHoles = 0;
+  const syncTheme = () => {
+    const computed = getComputedStyle(canvas);
+    gl.uniform3fv(colorA, themeColor(surface, computed, "--color-3"));
+    gl.uniform3fv(colorB, themeColor(surface, computed, "--color-2"));
+    gl.uniform3fv(colorC, themeColor(surface, computed, "--color-4"));
+    darkHoles = computed.getPropertyValue("--sondine-sky-holes").trim() === "1" ? 1 : 0;
+  };
+  syncTheme();
+
+  // Track size via ResizeObserver instead of reading clientWidth/clientHeight on every frame.
+  let width = Math.max(1, surface.clientWidth);
+  let height = Math.max(1, surface.clientHeight);
+  let marked = false;
   let last = -Infinity;
   const start = performance.now() - 8000;
+
+  const paint = (now: number) => {
+    if (canvas.width !== width || canvas.height !== height) {
+      canvas.width = width;
+      canvas.height = height;
+    }
+    gl.viewport(0, 0, width, height);
+    gl.uniform2f(resolution, width, height);
+    gl.uniform1f(time, (now - start) / 1000);
+    gl.uniform1f(dark, darkHoles);
+    gl.clearColor(0, 0, 0, 0);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    if (!marked) {
+      marked = true;
+      // The CSS gradient under it would show through the holes.
+      surface.setAttribute("data-drawn", "");
+    }
+  };
+
   const draw = (now: number) => {
     if (now - last > FRAME_MS) {
       last = now;
-      const width = Math.max(1, canvas.clientWidth);
-      const height = Math.max(1, canvas.clientHeight);
-      if (canvas.width !== width || canvas.height !== height) {
-        canvas.width = width;
-        canvas.height = height;
-      }
-      gl.viewport(0, 0, width, height);
-      gl.uniform2f(resolution, width, height);
-      gl.uniform1f(time, (now - start) / 1000);
-      // Read at each frame, so a change of theme shows at once.
-      const holes = getComputedStyle(canvas).getPropertyValue("--sondine-sky-holes").trim();
-      gl.uniform1f(dark, holes === "1" ? 1 : 0);
-      gl.clearColor(0, 0, 0, 0);
-      gl.clear(gl.COLOR_BUFFER_BIT);
-      gl.drawArrays(gl.TRIANGLES, 0, 3);
-      // The CSS gradient under it would show through the holes.
-      canvas.parentElement?.setAttribute("data-drawn", "");
+      paint(now);
     }
   };
-  const stop = runFrames(draw, still);
+
+  let resized = false;
+  const resizeObserver =
+    typeof ResizeObserver === "function"
+      ? new ResizeObserver((entries) => {
+          const box = entries[0]?.contentBoxSize?.[0];
+          const nextW = Math.max(1, Math.round(box ? box.inlineSize : surface.clientWidth));
+          const nextH = Math.max(1, Math.round(box ? box.blockSize : surface.clientHeight));
+          if (nextW === width && nextH === height) return;
+          width = nextW;
+          height = nextH;
+          resized = true;
+          if (!document.hidden && still) paint(performance.now());
+        })
+      : null;
+  resizeObserver?.observe(surface);
+
+  const themeObserver =
+    typeof MutationObserver === "function"
+      ? new MutationObserver(() => {
+          syncTheme();
+          if (!document.hidden && still) paint(performance.now());
+        })
+      : null;
+  themeObserver?.observe(document.documentElement, {
+    attributes: true,
+    attributeFilter: ["class", "data-theme"],
+  });
+  const scope = surface.closest("[data-theme], .dark, .light");
+  if (scope !== null && scope !== document.documentElement) {
+    themeObserver?.observe(scope, { attributes: true, attributeFilter: ["class", "data-theme"] });
+  }
+
+  // Paint the first frame right away when visible, so once WebGL starts there is no blank frame.
+  if (!document.hidden && surface.clientWidth > 0 && surface.clientHeight > 0) {
+    last = performance.now();
+    paint(last);
+  }
+
+  const stop =
+    still && marked
+      ? () => undefined
+      : runFrames((now) => {
+          if (resized) {
+            resized = false;
+            last = now;
+            paint(now);
+          } else {
+            draw(now);
+          }
+        }, still);
   return () => {
     stop();
+    resizeObserver?.disconnect();
+    themeObserver?.disconnect();
     gl.getExtension("WEBGL_lose_context")?.loseContext();
   };
 }
 
-export function SkySurface({ className }: { className?: string }) {
+export const SkySurface = memo(function SkySurface({ className }: { className?: string }) {
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const surface = box.current;
     if (surface === null) return;
-    // A canvas of its own each time: a context let go cannot draw again.
-    const canvas = document.createElement("canvas");
-    canvas.className = "block size-full";
-    surface.append(canvas);
-    const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    const stop = startSky(canvas, still);
+    let cancelled = false;
+    let stop: (() => void) | null = null;
+    let canvas: HTMLCanvasElement | null = null;
+    // Defer WebGL2 context creation by one frame so View Transition snapshot capture
+    // (which runs synchronously right after flushSync) never blocks on GPU shader compilation.
+    const frame = window.requestAnimationFrame(() => {
+      if (cancelled) return;
+      // A canvas of its own each time: a context let go cannot draw again.
+      canvas = document.createElement("canvas");
+      canvas.className = "block size-full [contain:strict]";
+      surface.append(canvas);
+      const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      stop = startSky(surface, canvas, still);
+    });
     return () => {
+      cancelled = true;
+      window.cancelAnimationFrame(frame);
       stop?.();
-      canvas.remove();
+      canvas?.remove();
     };
   }, []);
   return <div ref={box} aria-hidden className={className} />;
-}
+});

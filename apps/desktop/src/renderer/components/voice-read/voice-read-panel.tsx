@@ -53,6 +53,7 @@ export function VoiceReadPanel({
   selfName,
   autoStart = false,
   large = false,
+  active = true,
 }: {
   /** The user's name, should the read make their row; « Moi » by default. */
   readonly selfName?: string | undefined;
@@ -60,6 +61,8 @@ export function VoiceReadPanel({
   readonly autoStart?: boolean;
   /** The progress wide and its share big, no hint, and once kept it leaves at once (the first run's dialog). */
   readonly large?: boolean;
+  /** False while an enclosing dialog is closing: stops any read at once without collapsing the dialog's exit animation. */
+  readonly active?: boolean;
   /** At the start of the buttons' row (the first run's « Retour »), the others at its end. */
   readonly leading?: ReactNode;
   /** The first run: « Passer » beside « Commencer ». */
@@ -103,20 +106,23 @@ export function VoiceReadPanel({
     if (track !== "none" && underWay) cancel.mutate({});
   };
   useEffect(() => () => cancelOnLeave.current(), []);
+  useEffect(() => {
+    if (!active) cancelOnLeave.current();
+  }, [active]);
   const name = selfName ?? m.voice_self();
   // Once, as the panel opens ready to read.
   const started = useRef(false);
   const ready = status.data !== undefined && voiceReadView(status.data, mine).kind === "ready";
   useEffect(() => {
-    if (!autoStart || started.current || !ready) return;
+    if (!active || !autoStart || started.current || !ready) return;
     started.current = true;
     start.mutate({ selfName: name });
-  }, [autoStart, ready, start, name]);
+  }, [active, autoStart, ready, start, name]);
   // The first run's dialog shows no outcome: kept, it closes, and the card says so.
   const kept = status.data !== undefined && voiceReadView(status.data, mine).kind === "done";
   useEffect(() => {
-    if (large && kept) onDone?.();
-  }, [large, kept, onDone]);
+    if (active && large && kept) onDone?.();
+  }, [active, large, kept, onDone]);
 
   if (status.data === undefined) {
     return status.error === null ? null : (
@@ -328,8 +334,9 @@ function Progress({
 
 const BARS = [0.55, 0.85, 1, 0.7, 0.45] as const;
 
-/** Five bars that rise with the microphone's level. */
+/** Five bars that rise with the microphone's level, animated on the GPU with scaleY. */
 function LevelBars({ level, large = false }: { readonly level: number; readonly large?: boolean }) {
+  const clamped = Math.min(1, level * 1.6);
   return (
     <span
       role="img"
@@ -343,11 +350,11 @@ function LevelBars({ level, large = false }: { readonly level: number; readonly 
         <span
           key={index}
           className={cn(
-            "corner-full transition-[height] duration-100 ease-out motion-reduce:transition-none",
+            "h-full origin-center corner-full transition-[transform,background-color] duration-motion ease-motion motion-reduce:transition-none",
             large ? "w-[4px]" : "w-[3px]",
             level < QUIET_LEVEL ? "bg-neutral-6" : "bg-cte-text",
           )}
-          style={{ height: `${Math.round(15 + 85 * Math.min(1, level * 1.6) * weight)}%` }}
+          style={{ transform: `scaleY(${(0.15 + 0.85 * clamped * weight).toFixed(3)})` }}
         />
       ))}
     </span>

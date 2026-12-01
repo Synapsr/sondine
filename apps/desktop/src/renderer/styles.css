@@ -95,11 +95,10 @@
 
 /*
  * The first run's end (Téo, 2026-11-28): on « Commencer l'écoute », the
- * whole first run grows, blurs and fades toward the user, quickly but not
- * at once, and Today shows behind it, a smaller picture with round corners
- * growing to fill the window (a picture within the picture): one
- * picture over the other, no named part moving alone. Reduced motion keeps
- * the plain switch.
+ * whole first run scales up and fades toward the user, and Today settles in
+ * from slightly scaled behind it: one picture over the other, no named part
+ * moving alone, using only GPU-composited transform and opacity on the
+ * theme's large motion tokens. Reduced motion keeps the plain switch.
  */
 html:active-view-transition-type(welcome-done) * {
   view-transition-name: none !important;
@@ -108,58 +107,75 @@ html:active-view-transition-type(welcome-done) * {
   html:active-view-transition-type(welcome-done)::view-transition-old(root) {
     z-index: 1;
     mix-blend-mode: normal;
-    animation: sondine-welcome-leave 560ms cubic-bezier(0.4, 0, 1, 1) both;
+    animation: sondine-welcome-leave var(--motion-large-duration) var(--motion-easing) both;
   }
   html:active-view-transition-type(welcome-done)::view-transition-new(root) {
     mix-blend-mode: normal;
-    animation: sondine-welcome-reveal 1100ms cubic-bezier(0.32, 0.72, 0, 1) both;
+    animation: sondine-welcome-reveal calc(var(--motion-large-duration) * 1.5)
+      var(--motion-large-easing) both;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html:active-view-transition-type(welcome-done)::view-transition-old(root),
+  html:active-view-transition-type(welcome-done)::view-transition-new(root),
+  ::view-transition-group(welcome-step),
+  ::view-transition-old(welcome-step),
+  ::view-transition-new(welcome-step),
+  ::view-transition-group(welcome-corner),
+  ::view-transition-old(welcome-corner),
+  ::view-transition-new(welcome-corner) {
+    animation: none;
   }
 }
 
 @keyframes sondine-welcome-leave {
   to {
     opacity: 0;
-    scale: 1.12;
-    filter: blur(12px);
+    transform: scale(1.06);
   }
 }
 
 @keyframes sondine-welcome-reveal {
   from {
-    scale: 0.84;
-    clip-path: inset(0 round 28px);
-    filter: brightness(0.85);
+    opacity: 0.72;
+    transform: scale(var(--motion-popup-scale));
   }
   to {
-    clip-path: inset(0 round 0);
+    opacity: 1;
+    transform: scale(1);
   }
 }
 
 /*
  * The first run (Téo, 2026-11-19): a step's parts rise in one after the
- * other from a light blur (`.sondine-stagger`, the delay starting at
- * --stagger-start); going to another step, the one left slides away blurred
- * toward where the user goes, and the next one comes in once it is mostly
- * gone (--stagger-offset), from the side the user goes toward (--rise-from;
- * Téo, 2026-11-28). Reduced motion
- * keeps both still.
+ * other (`.sondine-stagger`, the delay starting at --stagger-start); going to
+ * another step or sub-screen, the one left slides away toward where the user
+ * goes, and the next one comes in once it clears (--stagger-offset), from the
+ * side the user goes toward (--rise-x / --rise-y; Téo, 2026-11-28). Pure
+ * transform and opacity on the theme's motion tokens; reduced motion keeps
+ * both still.
  */
 @media (prefers-reduced-motion: no-preference) {
   .sondine-stagger > * {
-    animation: sondine-rise 460ms cubic-bezier(0.32, 0.72, 0, 1) both;
+    animation: sondine-rise var(--motion-large-duration) var(--motion-large-easing) both;
     animation-delay: calc(var(--stagger-offset, 0ms) + var(--stagger-start, 0ms));
   }
   .sondine-stagger > :nth-child(2) {
-    animation-delay: calc(var(--stagger-offset, 0ms) + var(--stagger-start, 0ms) + 70ms);
+    animation-delay: calc(var(--stagger-offset, 0ms) + var(--stagger-start, 0ms) + 45ms);
   }
   .sondine-stagger > :nth-child(3) {
-    animation-delay: calc(var(--stagger-offset, 0ms) + var(--stagger-start, 0ms) + 140ms);
+    animation-delay: calc(var(--stagger-offset, 0ms) + var(--stagger-start, 0ms) + 90ms);
   }
   .sondine-stagger > :nth-child(4) {
-    animation-delay: calc(var(--stagger-offset, 0ms) + var(--stagger-start, 0ms) + 210ms);
+    animation-delay: calc(var(--stagger-offset, 0ms) + var(--stagger-start, 0ms) + 135ms);
   }
   .sondine-stagger > :nth-child(n + 5) {
-    animation-delay: calc(var(--stagger-offset, 0ms) + var(--stagger-start, 0ms) + 280ms);
+    animation-delay: calc(var(--stagger-offset, 0ms) + var(--stagger-start, 0ms) + 180ms);
+  }
+
+  .sondine-fade-in {
+    animation: sondine-fade-in var(--motion-duration) var(--motion-easing) both;
   }
 
   ::view-transition-group(welcome-step),
@@ -167,44 +183,74 @@ html:active-view-transition-type(welcome-done) * {
     animation: none;
   }
   html:active-view-transition-type(step-forward)::view-transition-old(welcome-step) {
-    animation: sondine-step-leave-forward 260ms cubic-bezier(0.32, 0.72, 0, 1) both;
+    animation: sondine-step-leave-forward var(--motion-duration) var(--motion-easing) both;
   }
   html:active-view-transition-type(step-back)::view-transition-old(welcome-step) {
-    animation: sondine-step-leave-back 260ms cubic-bezier(0.32, 0.72, 0, 1) both;
+    animation: sondine-step-leave-back var(--motion-duration) var(--motion-easing) both;
+  }
+
+  ::view-transition-group(welcome-corner) {
+    animation: none;
+  }
+  ::view-transition-old(welcome-corner) {
+    animation: sondine-corner-out var(--motion-duration) var(--motion-easing) both;
+  }
+  ::view-transition-new(welcome-corner) {
+    animation: sondine-corner-in var(--motion-duration) var(--motion-easing) both;
+  }
+}
+
+@keyframes sondine-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes sondine-corner-out {
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes sondine-corner-in {
+  from {
+    opacity: 0;
   }
 }
 
 @keyframes sondine-rise {
   from {
     opacity: 0;
-    translate: var(--rise-from, 0 10px);
-    filter: blur(4px);
+    transform: translate3d(var(--rise-x, 0px), var(--rise-y, 10px), 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
   }
 }
 
 @keyframes sondine-step-leave-forward {
   to {
     opacity: 0;
-    translate: -40px 0;
-    filter: blur(6px);
+    transform: translate3d(-28px, 0, 0);
   }
 }
 
 @keyframes sondine-step-leave-back {
   to {
     opacity: 0;
-    translate: 40px 0;
-    filter: blur(6px);
+    transform: translate3d(28px, 0, 0);
   }
 }
 
 /*
  * The first run's opening (welcome-intro.tsx; Téo, 2026-11-28, after Arc
  * and Dia's first launch, ADR 033): on the window's background, the site's
- * moving sky comes in; the wordmark arrives from a light blur, « Bienvenue »
- * rises under it, the line to click comes last. Leaving, everything fades
- * and blurs a little. The words take the site's ink on its sky in both
- * modes. Reduced motion shows the sky and the words still.
+ * moving sky comes in; the wordmark arrives, « Bienvenue » rises under it,
+ * the line to click comes last. Leaving, everything fades and scales gently
+ * using only compositor-friendly transform and opacity on the theme's motion
+ * tokens. The words take the site's ink on its sky in both modes. Reduced
+ * motion shows the sky and the words still.
  */
 .sondine-intro {
   color: #0b2230;
@@ -250,100 +296,147 @@ html:active-view-transition-type(welcome-done) * {
 }
 @media (prefers-reduced-motion: no-preference) {
   .sondine-intro-sky {
-    animation: sondine-intro-sky-in 1600ms cubic-bezier(0.16, 1, 0.3, 1) both;
+    animation: sondine-intro-sky-in calc(var(--motion-large-duration) * 3) var(--motion-easing) both;
   }
   .sondine-intro-logo {
-    animation: sondine-intro-arrive 1100ms cubic-bezier(0.23, 1, 0.32, 1) 500ms both;
+    animation: sondine-intro-arrive calc(var(--motion-large-duration) * 2)
+      var(--motion-large-easing) calc(var(--motion-large-duration) * 0.9) both;
   }
   .sondine-intro-welcome {
-    animation: sondine-intro-rise 900ms cubic-bezier(0.23, 1, 0.32, 1) 1300ms both;
+    animation: sondine-intro-rise calc(var(--motion-large-duration) * 1.75)
+      var(--motion-large-easing) calc(var(--motion-large-duration) * 2.2) both;
   }
   .sondine-intro-begin {
-    animation: sondine-intro-fade 800ms ease-out 2300ms both;
+    animation: sondine-intro-fade calc(var(--motion-large-duration) * 1.5)
+      var(--motion-large-easing) calc(var(--motion-large-duration) * 3.5) both;
   }
   .sondine-intro[data-leaving] {
-    animation: sondine-intro-leave 600ms cubic-bezier(0.32, 0.72, 0, 1) both;
+    animation: sondine-intro-leave var(--motion-large-duration) var(--motion-large-easing) both;
   }
 }
 
 /*
- * Hovered, the wordmark's disc turns; the line's shimmer plays once when
- * started (welcome-intro.tsx).
+ * Hovered, the wordmark's disc turns; the line's shimmer sweeps a GPU-only
+ * sheen across the pill once when started (welcome-intro.tsx), avoiding
+ * per-frame background-position repaints.
  */
 .sondine-intro-logo [data-part="disc"] {
   transform-box: fill-box;
   transform-origin: center;
-  transition:
-    rotate 900ms cubic-bezier(0.34, 1.4, 0.64, 1),
-    scale 900ms cubic-bezier(0.34, 1.4, 0.64, 1);
+  will-change: transform;
+  transition: transform calc(var(--motion-large-duration) * 2) var(--motion-large-easing);
+}
+@media (prefers-reduced-motion: reduce) {
+  .sondine-intro-logo [data-part="disc"] {
+    transition: none;
+  }
+}
+.sondine-intro-begin {
+  --shimmer-light: rgb(255 255 255 / 0.55);
+  color: #0b2230;
+}
+.dark .sondine-intro-begin,
+[data-theme="dark"] .sondine-intro-begin {
+  --shimmer-light: color-mix(in oklab, var(--color-3) 35%, transparent);
+  color: #ffffff;
 }
 .sondine-intro-shimmer {
-  --shimmer-ink: rgb(11 34 48 / 0.72);
-  --shimmer-light: #ffffff;
+  position: relative;
+  display: inline-block;
+  opacity: 0.72;
+  transition: opacity var(--motion-duration) var(--motion-easing);
+}
+.sondine-intro-begin:hover .sondine-intro-shimmer {
+  opacity: 1;
+}
+@media (prefers-reduced-motion: reduce) {
+  .sondine-intro-shimmer {
+    transition: none;
+  }
+}
+.sondine-intro-shimmer-glint {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
   background-image: linear-gradient(
     105deg,
-    var(--shimmer-ink) 40%,
+    transparent 25%,
     var(--shimmer-light) 50%,
-    var(--shimmer-ink) 60%
+    transparent 75%
   );
-  background-size: 300% 100%;
-  background-position: 100% 0;
-  background-clip: text;
-  color: transparent;
-}
-.dark .sondine-intro-shimmer,
-[data-theme="dark"] .sondine-intro-shimmer {
-  --shimmer-ink: rgb(255 255 255 / 0.72);
-  --shimmer-light: var(--color-3);
+  opacity: 0;
+  transform: translate3d(-120%, 0, 0);
 }
 @media (prefers-reduced-motion: no-preference) {
   .sondine-intro-logo:hover [data-part="disc"] {
-    rotate: -35deg;
-    scale: 1.08;
+    transform: rotate(-35deg) scale(1.08);
   }
-  .sondine-intro-shimmer[data-playing] {
-    animation: sondine-intro-shimmer 1400ms cubic-bezier(0.4, 0, 0.2, 1);
+  .sondine-intro-shimmer-glint[data-playing] {
+    animation: sondine-intro-shimmer calc(var(--motion-large-duration) * 3)
+      var(--motion-large-easing);
   }
 }
 
 @keyframes sondine-intro-shimmer {
-  from {
-    background-position: 100% 0;
+  0% {
+    opacity: 0;
+    transform: translate3d(-120%, 0, 0);
   }
-  to {
-    background-position: 0% 0;
+  18% {
+    opacity: 1;
+  }
+  82% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(120%, 0, 0);
   }
 }
 @keyframes sondine-intro-sky-in {
   from {
     opacity: 0;
-    scale: 1.08;
+    transform: scale(1.06);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
   }
 }
 @keyframes sondine-intro-arrive {
   from {
     opacity: 0;
-    scale: 0.94;
-    filter: blur(12px);
+    transform: translate3d(0, 10px, 0) scale(var(--motion-popup-scale));
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
   }
 }
 @keyframes sondine-intro-rise {
   from {
     opacity: 0;
-    translate: 0 12px;
-    filter: blur(6px);
+    transform: translate3d(0, 10px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
   }
 }
 @keyframes sondine-intro-fade {
   from {
     opacity: 0;
+    transform: translate3d(0, 6px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
   }
 }
 @keyframes sondine-intro-leave {
   to {
     opacity: 0;
-    scale: 1.03;
-    filter: blur(10px);
+    transform: scale(1.03);
   }
 }
 

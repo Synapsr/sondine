@@ -256,8 +256,10 @@ function ArtifactPanel({
         {/* The first run: where it comes from and its license, in the place the progress takes
             once it starts, so the card neither holds an empty space nor grows (Téo, 2026-11-28). */}
         {compact ? (
-          <div className="flex min-h-[1.75rem] flex-col justify-end">
-            {view.busy ? progress : licenseLine}
+          <div className="flex min-h-[2rem] flex-col justify-end">
+            <div key={view.busy ? "progress" : "license"} className="sondine-fade-in">
+              {view.busy ? progress : licenseLine}
+            </div>
           </div>
         ) : view.busy ? (
           progress
