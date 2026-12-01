@@ -286,7 +286,9 @@ export type TranscriptWindow =
  * The longest window from `fromMs` (the start asked, else the first
  * segment's) whose answer fits, measured as `get_episode` would send it: the
  * segments that overlap the window, with the rest of the answer, under nine
- * tenths of `MAX_RESULT_CHARS`, and at most `EPISODE_WINDOW_MAX_MS` long. A
+ * tenths of `MAX_RESULT_CHARS` (the limit itself when nothing fits so: a
+ * passage that goes whole is never skipped), and at most
+ * `EPISODE_WINDOW_MAX_MS` long. A
  * dense half hour (a call where everyone talks) can be too long by itself,
  * so a fixed « 30 minutes » is not advice an agent can follow. The window
  * always ends after `fromMs`, so following it goes forward; when even the
@@ -308,12 +310,14 @@ export function fittingWindow(
   // What the answer weighs without its segments (the episode, its speakers,
   // its context), then each segment and the comma before it: JSON.stringify's own sum.
   const base = serialize({ ...record, segments: [] }).length;
-  const budget = Math.floor(MAX_RESULT_CHARS * 0.9);
+  // Some room under the limit for the windows after this one; the limit itself
+  // before a passage is said to be impossible.
+  const comfort = Math.floor(MAX_RESULT_CHARS * 0.9);
   const sorted = all.toSorted((a, b) => a.startMs - b.startMs);
   const sizes = new Map(sorted.map((segment) => [segment, serialize(segment).length]));
 
   /** The longest window from `fromMs` that fits, and how many segments overlap `fromMs`. */
-  const longest = (fromMs: number): { toMs: number | null; first: number } => {
+  const longest = (fromMs: number, budget: number): { toMs: number | null; first: number } => {
     const segments = sorted.filter((segment) => segment.endMs > fromMs);
     const capMs = fromMs + EPISODE_WINDOW_MAX_MS;
     // A window `[fromMs, t)` sends the segments starting before `t`: its longest
@@ -344,8 +348,11 @@ export function fittingWindow(
   };
 
   if (!sorted.some((segment) => segment.endMs > startMs)) return null;
-  const from = longest(startMs);
+  const from = longest(startMs, comfort);
   if (from.toMs !== null) return { kind: "fits", fromMs: startMs, toMs: from.toMs };
+  // Between nine tenths and the limit, the shortest window still goes whole.
+  const tight = longest(startMs, MAX_RESULT_CHARS);
+  if (tight.toMs !== null) return { kind: "fits", fromMs: startMs, toMs: tight.toMs };
   // What overlaps the start is too long together: go on from the first end
   // after which a window fits again, losing only what ends before it.
   const skips = [...new Set(sorted.map((segment) => segment.endMs))]
@@ -355,7 +362,7 @@ export function fittingWindow(
     kind: "indivisible",
     atMs: startMs,
     segments: Math.max(1, from.first),
-    skipToMs: skips.find((at) => longest(at).toMs !== null) ?? null,
+    skipToMs: skips.find((at) => longest(at, MAX_RESULT_CHARS).toMs !== null) ?? null,
   };
 }
 

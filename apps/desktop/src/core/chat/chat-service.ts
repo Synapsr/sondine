@@ -91,8 +91,13 @@ interface Answer {
   readonly messageId: number;
   text: string;
   tools: ChatToolUse[];
-  /** The reads the edge already reported, so a second call of one tool finds its own line. */
+  /** The reads the edge reported for sure (by id, or a failure the provider confirmed). */
   readonly reported: Set<string>;
+  /**
+   * The reads given an answer by their arguments alone: maybe another
+   * identical call's, so a failure the provider confirms still goes to them.
+   */
+  readonly answered: Set<string>;
   /** Each read's arguments (`argsKey`), to know a call the edge reports without an id. */
   readonly inputs: Map<string, string>;
   /** What the edge reported before the provider's stream named the call (a refusal is instant). */
@@ -114,17 +119,24 @@ export function argsKey(value: unknown): string {
   return JSON.stringify(sorted(value ?? {}));
 }
 
+/** Whether a report without an id could be about this line: same tool, same arguments. */
+const sameCall = (answer: Pick<Answer, "inputs">, call: ChatCall, tool: ChatToolUse): boolean =>
+  tool.tool === call.tool &&
+  (call.args === undefined || answer.inputs.get(tool.id) === argsKey(call.args));
+
 /**
- * The line a report of the edge is about, or -1 when the stream has not
- * named it yet. Reports come when a call ends, in any order, and a refusal
- * (too many at once) comes at once, while earlier calls still run: the order
+ * The line a report of the edge is about, or -1 when it cannot be told yet.
+ * Reports come when a call ends, in any order, and a refusal (too many at
+ * once) comes at once, perhaps before the stream names its call: the order
  * they come in says nothing. Claude Code names its tool use in each request,
- * which is the line's own id; without it, the call's arguments find it, and
- * among identical calls a refusal is the newest (the others were let in
- * before it) and an answer the oldest.
+ * which is the line's own id. Without it, only an answer is placed now, on
+ * the oldest running call with its arguments that has none yet (identical
+ * calls get identical answers). A failure waits instead: it is placed when
+ * the provider says which call failed (`failedLine`), so a call that is
+ * still running, or one that will succeed, is never marked failed.
  */
 export function lineOf(
-  answer: Pick<Answer, "tools" | "reported" | "inputs">,
+  answer: Pick<Answer, "tools" | "reported" | "answered" | "inputs">,
   call: ChatCall,
 ): number {
   const unreported = (tool: ChatToolUse) =>
@@ -132,13 +144,27 @@ export function lineOf(
   if (call.toolUseId != null) {
     return answer.tools.findIndex((tool) => tool.id === call.toolUseId && unreported(tool));
   }
-  const running = [...answer.tools.entries()]
-    .filter(([, tool]) => unreported(tool) && tool.state === "running")
-    .map(([index]) => index);
-  if (call.args === undefined) return running[0] ?? -1;
-  const key = argsKey(call.args);
-  const same = running.filter((index) => answer.inputs.get(answer.tools[index]?.id ?? "") === key);
-  return (call.failure === "busy" ? same.at(-1) : same[0]) ?? -1;
+  if (call.outcome !== "ok") return -1;
+  return answer.tools.findIndex(
+    (tool) =>
+      unreported(tool) &&
+      !answer.answered.has(tool.id) &&
+      tool.state === "running" &&
+      sameCall(answer, call, tool),
+  );
+}
+
+/**
+ * The failure the edge reported without an id for a call the provider says
+ * failed: the oldest one waiting with its tool and arguments.
+ */
+export function failedReport(
+  answer: Pick<Answer, "inputs" | "pending">,
+  tool: ChatToolUse,
+): ChatCall | undefined {
+  return answer.pending.find(
+    (call) => call.toolUseId == null && call.outcome !== "ok" && sameCall(answer, call, tool),
+  );
 }
 
 /** The live part of a discussion Téo writes in; the rest is in the database. */
@@ -368,14 +394,23 @@ export function makeChatService(options: ChatServiceOptions) {
         break;
       case "tool-ended":
         if (answer !== null) {
-          answer.tools = answer.tools.map((tool) =>
-            tool.id === event.callId && tool.state === "running"
-              ? event.ok
-                ? { ...tool, state: "done" }
-                : // The edge said why when it saw the call; the provider alone does not.
-                  { ...tool, state: "failed", failure: tool.failure ?? "error" }
-              : tool,
+          const index = answer.tools.findIndex(
+            (tool) => tool.id === event.callId && tool.state === "running",
           );
+          const tool = answer.tools[index];
+          if (tool === undefined) break;
+          // A failure the edge reported without an id belongs to this call now.
+          const waiting =
+            event.ok || answer.reported.has(tool.id) ? undefined : failedReport(answer, tool);
+          if (waiting !== undefined) {
+            answer.pending = answer.pending.filter((call) => call !== waiting);
+            write(answer, index, waiting);
+          }
+          const now = answer.tools[index] ?? tool;
+          answer.tools[index] = event.ok
+            ? { ...now, state: now.state === "running" ? "done" : now.state }
+            : // The edge said why when it saw the call; the provider alone does not.
+              { ...now, state: "failed", failure: now.failure ?? "error" };
         }
         break;
       case "turn-ended":
@@ -396,12 +431,20 @@ export function makeChatService(options: ChatServiceOptions) {
     changed();
   };
 
-  /** Writes what the edge said of a call on its line; false when the line is not there yet. */
+  /** Writes what the edge said of a call on its line; false when the line is not known yet. */
   const report = (answer: Answer, call: ChatCall): boolean => {
     const index = lineOf(answer, call);
-    const tool = index === -1 ? undefined : answer.tools[index];
-    if (tool === undefined) return false;
-    answer.reported.add(tool.id);
+    if (index === -1) return false;
+    write(answer, index, call);
+    return true;
+  };
+
+  /** What the edge said of a call, on the line at `index`. */
+  const write = (answer: Answer, index: number, call: ChatCall) => {
+    const tool = answer.tools[index];
+    if (tool === undefined) return;
+    if (call.toolUseId == null && call.outcome === "ok") answer.answered.add(tool.id);
+    else answer.reported.add(tool.id);
     const ok = call.outcome === "ok";
     answer.tools[index] = {
       ...tool,
@@ -412,7 +455,6 @@ export function makeChatService(options: ChatServiceOptions) {
       state: ok ? tool.state : "failed",
       failure: ok ? null : (call.failure ?? "error"),
     };
-    return true;
   };
 
   /** The edge's report of a call: what came back, and what of Sondine it carried. */
@@ -680,6 +722,7 @@ export function makeChatService(options: ChatServiceOptions) {
         text: "",
         tools: [],
         reported: new Set(),
+        answered: new Set(),
         inputs: new Map(),
         pending: [],
       };

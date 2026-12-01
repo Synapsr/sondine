@@ -366,14 +366,62 @@ describe("chat service", () => {
       ]);
     });
 
-    it("gives a refusal among identical calls to the newest one", async () => {
-      const { started, edge, lines } = await setup();
+    it("without an id, never marks a call failed that is running or will succeed: the refusal waits for the call that fails", async () => {
+      const { session, started, edge, lines } = await setup();
+      // A and B run with the same arguments; C's refusal comes, without an id,
+      // before the stream says C started.
       started("A", 0);
-      started("C", 0);
+      started("B", 0);
       edge(0, "refused", "busy", null);
       expect(await lines()).toEqual([
         ["A", "running", null, null],
+        ["B", "running", null, null],
+      ]);
+      started("C", 0);
+      expect((await lines())?.map(([id, state]) => [id, state])).toEqual([
+        ["A", "running"],
+        ["B", "running"],
+        ["C", "running"],
+      ]);
+      edge(0, "ok", null, 120);
+      session.listener({ type: "tool-ended", callId: "A", ok: true });
+      edge(0, "ok", null, 120);
+      session.listener({ type: "tool-ended", callId: "B", ok: true });
+      session.listener({ type: "tool-ended", callId: "C", ok: false });
+      expect(await lines()).toEqual([
+        ["A", "done", null, 120],
+        ["B", "done", null, 120],
         ["C", "failed", "busy", null],
+      ]);
+    });
+
+    it("without an id, an answer placed on the wrong identical call does not keep that call's own failure from it", async () => {
+      const { session, started, edge, lines } = await setup();
+      started("A", 0);
+      started("B", 0);
+      // B's answer comes first and lands on A, the oldest; A then fails.
+      edge(0, "ok", null, 120);
+      edge(0, "error", "too-long", 900);
+      session.listener({ type: "tool-ended", callId: "A", ok: false });
+      session.listener({ type: "tool-ended", callId: "B", ok: true });
+      expect(await lines()).toEqual([
+        ["A", "failed", "too-long", 900],
+        ["B", "done", null, null],
+      ]);
+    });
+
+    it("without an id, gives a failure to the call the provider says failed, even when another with the same arguments ends first", async () => {
+      const { session, started, edge, lines } = await setup();
+      started("A", 0);
+      started("B", 0);
+      // B's failure comes first, then A's answer; nothing is placed on a guess.
+      edge(0, "error", "too-long", 900);
+      edge(0, "ok", null, 120);
+      session.listener({ type: "tool-ended", callId: "A", ok: true });
+      session.listener({ type: "tool-ended", callId: "B", ok: false });
+      expect(await lines()).toEqual([
+        ["A", "done", null, 120],
+        ["B", "failed", "too-long", 900],
       ]);
     });
   });

@@ -30,7 +30,7 @@ read led to the conversation already on screen, so it did nothing.
   new one there; elsewhere it shows the one it showed.
 - **A transcript too long says what fits.** The edge measures the answer it
   refused and names the longest window from the start asked whose answer
-  fits (its `fromMs`, its `toMs`, how many minutes), counting every segment
+  fits, with some room under the limit, the limit itself before it gives up (its `fromMs`, its `toMs`, how many minutes), counting every segment
   that overlaps it as `get_episode` sends them, never more than
   `get_episode` takes; it always ends after its start, so following it goes
   forward. When what overlaps the start cannot fit whatever the window (one
@@ -44,8 +44,10 @@ read led to the conversation already on screen, so it did nothing.
   on the line shows it in a sentence. Nothing of what was read is shown.
   Reports come when a call ends, in any order, and a refusal comes at once:
   each finds its line by the tool use id Claude Code puts in its request
-  (`_meta`, `claudecode/toolUseId`), else by the call's arguments, never by
-  the order they come in.
+  (`_meta`, `claudecode/toolUseId`), never by the order they come in.
+  Without that id, an answer goes to a running call with the same
+  arguments, and a failure waits until the provider says which call failed:
+  a call that runs or will succeed is never marked failed on a guess.
 - **« ouvrir » only where it opens something.** A read links to its
   conversation only when it succeeded (a failed read's id may be wrong),
   never to the conversation on screen, and at the window it read.

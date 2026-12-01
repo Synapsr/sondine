@@ -209,6 +209,34 @@ describe("a transcript too long for one answer", () => {
     expect(JSON.stringify(answer).length).toBeLessThanOrEqual(MAX_RESULT_CHARS);
   });
 
+  it("sends a passage between nine tenths of the limit and the limit, rather than skip it", () => {
+    // The first segment alone weighs about 95,000 characters: over the comfort
+    // of nine tenths, under the limit. The whole answer is over the limit.
+    const output = {
+      episode: { id: 4 },
+      segments: [segment(0, 94_950), segment(1, 10_000)],
+    };
+    const first = sent(output, T0, T0 + 4_000);
+    expect(JSON.stringify(first).length).toBeGreaterThan(MAX_RESULT_CHARS * 0.9);
+    expect(JSON.stringify(first).length).toBeLessThanOrEqual(MAX_RESULT_CHARS);
+    expect(JSON.stringify(output).length).toBeGreaterThan(MAX_RESULT_CHARS);
+    const window = fits(fittingWindow(output, JSON.stringify));
+    const answer = sent(output, window.fromMs, window.toMs);
+    expect(answer.segments.map((s) => s.id)).toEqual([1]);
+    expect(JSON.stringify(answer).length).toBeLessThanOrEqual(MAX_RESULT_CHARS);
+    // And a skip goes no further than needed: only what cannot go is left out.
+    const stuck = {
+      episode: { id: 4 },
+      segments: [segment(0, MAX_RESULT_CHARS), segment(1, 94_950), segment(2, 10)],
+    };
+    const skipped = fittingWindow(stuck, JSON.stringify);
+    expect(skipped).toMatchObject({ kind: "indivisible", skipToMs: stuck.segments[0]!.endMs });
+    const after = fits(fittingWindow(stuck, JSON.stringify, stuck.segments[0]!.endMs));
+    const rest = sent(stuck, after.fromMs, after.toMs);
+    expect(rest.segments.map((s) => s.id)).toEqual([2, 3]);
+    expect(JSON.stringify(rest).length).toBeLessThanOrEqual(MAX_RESULT_CHARS);
+  });
+
   it("says one segment too long by itself cannot be cut, never a window in minutes", () => {
     const huge = { episode: { id: 4 }, segments: [segment(0, MAX_RESULT_CHARS)] };
     expect(fittingWindow(huge, JSON.stringify)).toEqual({
