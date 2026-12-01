@@ -1,10 +1,52 @@
-# Sondine
+<h1 align="center">
+  <a href="https://sondine.app">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="docs/images/sondine-wordmark-dark.svg">
+      <img src="docs/images/sondine-wordmark.svg" alt="Sondine" width="300">
+    </picture>
+  </a>
+</h1>
 
-[![Latest release](https://img.shields.io/github/v/release/Synapsr/sondine?label=release)](https://github.com/Synapsr/sondine/releases/latest)
-[![License: GNU AGPL-3.0](https://img.shields.io/badge/license-GNU%20AGPL--3.0-blue)](LICENSE)
-[![macOS 27, Apple Silicon](https://img.shields.io/badge/macOS%2027-Apple%20Silicon-lightgrey?logo=apple)](#download)
-[![Local MCP, read-only](https://img.shields.io/badge/MCP-local%2C%20read--only-6f42c1)](#connect-claude-cursor-or-your-ai-agent-local-mcp-quickstart)
-[![sondine.app](https://img.shields.io/badge/web-sondine.app-black)](https://sondine.app)
+<h3 align="center">Remember the conversations you didn’t think to record.</h3>
+
+<p align="center">
+  Sondine runs quietly on your Mac and turns every Discord chat, WhatsApp call,
+  video, or in-person talk into clear word-for-word notes, with who said what.
+  Revisit an idea days later, or connect your AI agent to build on your
+  discussions. Open source and local by default.
+</p>
+
+<p align="center">
+  <a href="https://github.com/Synapsr/sondine/releases/latest"><b>Download for Mac</b></a>
+  &nbsp;·&nbsp;
+  <a href="https://sondine.app">sondine.app</a>
+  &nbsp;·&nbsp;
+  <a href="#pricing--cloud">Pricing</a>
+  &nbsp;·&nbsp;
+  <a href="docs/network.md">What leaves the Mac</a>
+</p>
+
+<p align="center">
+  <a href="https://github.com/Synapsr/sondine/releases/latest"><img src="https://img.shields.io/github/v/release/Synapsr/sondine?label=release" alt="Latest release"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-GNU%20AGPL--3.0-blue" alt="License: GNU AGPL-3.0"></a>
+  <a href="#download"><img src="https://img.shields.io/badge/macOS%2027-Apple%20Silicon-lightgrey?logo=apple" alt="macOS 27, Apple Silicon"></a>
+  <a href="#connect-claude-cursor-or-your-ai-agent-local-mcp-quickstart"><img src="https://img.shields.io/badge/MCP-local%2C%20read--only-6f42c1" alt="Local MCP, read-only"></a>
+  <a href="https://sondine.app"><img src="https://img.shields.io/badge/web-sondine.app-black" alt="sondine.app"></a>
+</p>
+
+<p align="center">
+  <a href="https://sondine.app">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="docs/images/hero-demo-dark.webp">
+      <img src="docs/images/hero-demo.webp" alt="Sondine in 25 seconds: every conversation remembered with no record button, any app, who said what, an idea found days later, an AI agent plugged in through MCP, and nothing leaving the Mac unless you choose" width="840">
+    </picture>
+  </a>
+</p>
+
+<p align="center">
+  <sub>Free · Open source (AGPL-3.0) · Apple Silicon, macOS 27 · 32 GB to transcribe on the Mac</sub><br>
+  <sub>If Sondine helps you, a ⭐ on GitHub helps others find it.</sub>
+</p>
 
 Sondine is an open-source, local-first auditory memory for macOS. It listens
 to every audio source on your Mac (the microphone, calls, videos, meetings),
@@ -13,14 +55,6 @@ with their voices told apart, and keeps audio, transcripts and voices on your
 own devices. Transcription runs on your Mac; an optional server can do it
 instead, your own or Sondine Cloud, only once you choose it. An iPhone
 companion records by hand and hands its recordings to the Mac.
-
-If Sondine helps you, a star on GitHub helps others find it.
-
-![Today: the day's conversations, calls and commitments](docs/images/today.png)
-
-![A conversation, with its voices, tags and journal](docs/images/episode.png)
-
-The captures show invented data.
 
 ## What it does
 
@@ -44,6 +78,12 @@ The captures show invented data.
 - **Backs up** all of Sondine to one `.sondine` file, protected by a passphrase
   unless you choose otherwise, and restores it after a reinstall or on another
   Mac. Models are downloaded again.
+
+![Today: the day's conversations, calls and commitments](docs/images/today.png)
+
+![A conversation, with its voices, tags and journal](docs/images/episode.png)
+
+The captures and the film show invented data.
 
 ## How it compares
 
