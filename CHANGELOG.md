@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.15.0 — 2026-12-01
+
+Drop a file on the notch during a call, report a problem from the app, and ask about the conversation you're reading.
+
+### New
+
+#### Drop a file on the notch during a call
+
+Drag a PDF, an image or any file to the top of the screen while Sondine records a call: the notch opens to take it and adds it to the conversation. With the pointer on the notch, ⌘V adds what you copied, without leaving your call. The open notch is lighter too: the people suggested by name, one click to their page.
+
+#### Report a problem or write to us
+
+Tell us what went wrong, suggest an idea or ask a question: Help ▸ Report a Problem… on the Mac, Settings ▸ Report a problem or Write to us on the iPhone. Nothing leaves until you open it, and only what you write or attach goes.
+
+### Improved
+
+#### Ask about the conversation you're reading, in a panel you can widen
+
+⌘J or « Demander » from a conversation now asks about that conversation alone; lift the limit in the chip when you want more. Drag the panel's edge or use its new wide view to read long answers, see every chat at once from its header, and pick the model and the thinking effort from two small menus. When the agent fails to read something, a click on the line tells you why, and long calls are read in parts instead of failing again and again.
+
+#### A clearer page to join the Cloud's next wave
+
+The page where you leave your e-mail for Sondine Cloud now looks like sondine.app, in light and dark, on a computer or a phone. The Wave 1 transparency notice comes before the field, and a mistyped address or a failed send is shown right under it.
+
 ## 0.14.0 — 2026-11-30
 
 Calls of your iPhone and FaceTime by their name, a reminder to tell the other person, and an iPhone that shows people as the Mac does.
