@@ -1,7 +1,7 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { draftKey, makeDrafts, useDraft } from "./composer-drafts";
+import { draftFor, draftKey, makeDrafts, useDraft } from "./composer-drafts";
 
 const opus = { provider: "claude" as const, model: "opus", effort: "high" };
 
@@ -41,6 +41,25 @@ describe("the box's draft", () => {
     expect(drafts.read(draftKey(null, { kind: "episode", episodeId: 42 })).text).toBe("nouvelle");
     expect(drafts.read(draftKey(null, { kind: "episode", episodeId: 7 })).text).toBe("");
     expect(drafts.read(draftKey(null, null)).text).toBe("");
+  });
+
+  it("moving to another conversation with a new discussion open, takes that one's draft and never writes this one's words there", () => {
+    const drafts = makeDrafts();
+    const on42 = draftKey(null, { kind: "episode", episodeId: 42 });
+    const on7 = draftKey(null, { kind: "episode", episodeId: 7 });
+    const sonnet = { provider: "claude" as const, model: "sonnet", effort: "low" };
+    drafts.write(on7, { text: "Pour la 7", picked: sonnet });
+    // The box holds a draft typed on 42 when the screen moves to 7, the box still mounted.
+    const held = { key: on42, text: "Pour la 42", picked: opus };
+    drafts.write(on42, { text: held.text, picked: held.picked });
+    const shown = draftFor(held, on7, drafts);
+    expect(shown).toEqual({ key: on7, text: "Pour la 7", picked: sonnet });
+    // What the box then writes under 7 is 7's own; 42's stays 42's.
+    drafts.write(on7, { text: shown.text, picked: shown.picked });
+    expect(drafts.read(on7)).toEqual({ text: "Pour la 7", picked: sonnet });
+    expect(drafts.read(on42)).toEqual({ text: "Pour la 42", picked: opus });
+    // On the same key the box keeps what it holds.
+    expect(draftFor(held, on42, drafts)).toBe(held);
   });
 
   it("keeps nothing once sent", () => {

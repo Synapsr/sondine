@@ -568,7 +568,12 @@ export function ChatPanel() {
             ))}
           </div>
           <Composer
-            key={discussion?.id ?? "new"}
+            // A box per discussion, and for a new one per focus: moving from one
+            // conversation to another starts from that one's own draft.
+            key={draftKey(
+              discussion?.id ?? null,
+              discussion === null ? agent.screenFocus : discussion.focus,
+            )}
             provider={provider}
             lastChoice={
               discussion === null
