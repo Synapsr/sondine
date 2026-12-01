@@ -44,6 +44,7 @@ import { m } from "../../paraglide/messages.js";
 import { useAgentPanel } from "./agent-panel-state";
 import { AnswerText } from "./answer-text";
 import { ChatOverview } from "./chat-overview";
+import { draftKey, useDraft } from "./composer-drafts";
 import { initialChoice, ModelPicker } from "./model-picker";
 import {
   DEFAULT_SIZE,
@@ -345,8 +346,8 @@ function Composer({
 }) {
   const agent = useAgentPanel();
   const queryClient = useQueryClient();
-  const [text, setText] = useState("");
-  const [picked, setPicked] = useState<ChatChoice | null>(null);
+  // Kept while the box is not on screen (the overview, another discussion).
+  const { text, setText, picked, setPicked } = useDraft(draftKey(discussionId, focus));
   const choice = picked ?? initialChoice(provider, lastChoice);
   const send = useMutation(orpc.chat.send.mutationOptions());
   const stop = useMutation(orpc.chat.stop.mutationOptions());
