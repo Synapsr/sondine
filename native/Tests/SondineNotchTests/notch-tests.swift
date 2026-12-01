@@ -61,8 +61,8 @@ struct NotchMessageTests {
         guard case let .show(seventh) = commands[6] else { Issue.record("not a show"); return }
         #expect(seventh.context == NotchContext(
             hint: "Déposez des fichiers ou ⌘V", release: "Relâchez pour ajouter à la conversation", adding: "Ajout à la conversation…"))
-        #expect(commands[7] == .flash(NotchFlash(text: "2 éléments ajoutés à la conversation", ok: true)))
-        #expect(commands[8] == .flash(NotchFlash(text: "Presse-papiers vide", ok: false)))
+        #expect(commands[7] == .flash(request: 1, NotchFlash(text: "2 éléments ajoutés à la conversation", ok: true)))
+        #expect(commands[8] == .flash(request: 2, NotchFlash(text: "Presse-papiers vide", ok: false)))
     }
 
     @Test func invalidCommandsAreRejected() throws {
@@ -115,18 +115,18 @@ struct NotchDropTests {
     @Test func filesGoByTheirPathsAndALinkOnlyWithoutThem() throws {
         let files = [URL(filePath: "/Users/marie/Desktop/Budget 2027.pdf"), URL(filePath: "/Users/marie/Capture d’écran.png")]
         let link = try #require(URL(string: "https://example.com/devis?id=42"))
-        #expect(try decoded(NotchDrop.event(view: 3, fileURLs: files, links: [link])) == .drop(
-            view: 3, paths: ["/Users/marie/Desktop/Budget 2027.pdf", "/Users/marie/Capture d’écran.png"], link: nil, more: 0))
-        #expect(try decoded(NotchDrop.event(view: 3, fileURLs: [], links: [link])) == .drop(
-            view: 3, paths: [], link: "https://example.com/devis?id=42", more: 0))
+        #expect(try decoded(NotchDrop.event(view: 3, request: 5, fileURLs: files, links: [link])) == .drop(
+            view: 3, request: 5, paths: ["/Users/marie/Desktop/Budget 2027.pdf", "/Users/marie/Capture d’écran.png"], link: nil, more: 0))
+        #expect(try decoded(NotchDrop.event(view: 3, request: 5, fileURLs: [], links: [link])) == .drop(
+            view: 3, request: 5, paths: [], link: "https://example.com/devis?id=42", more: 0))
         // Neither a file nor an http(s) link: nothing to send.
-        #expect(NotchDrop.event(view: 3, fileURLs: [], links: [try #require(URL(string: "ftp://example.com/a"))]) == nil)
-        #expect(NotchDrop.event(view: 3, fileURLs: [], links: []) == nil)
+        #expect(NotchDrop.event(view: 3, request: 5, fileURLs: [], links: [try #require(URL(string: "ftp://example.com/a"))]) == nil)
+        #expect(NotchDrop.event(view: 3, request: 5, fileURLs: [], links: []) == nil)
     }
 
     @Test func twentyFilesGoAndTheOthersAreCounted() throws {
         let files = (1...23).map { URL(filePath: "/tmp/file-\($0).txt") }
-        guard case let .drop(_, paths, _, more) = try decoded(NotchDrop.event(view: 1, fileURLs: files, links: [])) else {
+        guard case let .drop(_, _, paths, _, more) = try decoded(NotchDrop.event(view: 1, request: 5, fileURLs: files, links: [])) else {
             Issue.record("not a drop"); return
         }
         #expect(paths.count == 20 && paths.last == "/tmp/file-20.txt")
@@ -135,15 +135,15 @@ struct NotchDropTests {
 
     @Test func aPathTooLongIsCountedAndTheLineStaysWithinTheLimit() throws {
         let long = URL(filePath: "/" + String(repeating: "a", count: NotchLimits.dropPathMax))
-        guard case let .drop(_, paths, _, more) = try decoded(NotchDrop.event(view: 1, fileURLs: [long, URL(filePath: "/a.txt")], links: [])) else {
+        guard case let .drop(_, _, paths, _, more) = try decoded(NotchDrop.event(view: 1, request: 5, fileURLs: [long, URL(filePath: "/a.txt")], links: [])) else {
             Issue.record("not a drop"); return
         }
         #expect(paths == ["/a.txt"] && more == 1)
         // Only a path too long: it still goes, as `more`, so main says why nothing was added.
-        #expect(try decoded(NotchDrop.event(view: 1, fileURLs: [long], links: [])) == .drop(view: 1, paths: [], link: nil, more: 1))
+        #expect(try decoded(NotchDrop.event(view: 1, request: 5, fileURLs: [long], links: [])) == .drop(view: 1, request: 5, paths: [], link: nil, more: 1))
         // Twenty paths of 1,024 control characters (6 bytes each in JSON) pass 64 KiB: the last ones wait.
         let heavy = (0..<20).map { URL(filePath: "/\($0)" + String(repeating: "\u{1}", count: 1_000)) }
-        guard case let .drop(_, sent, _, left) = try decoded(NotchDrop.event(view: 1, fileURLs: heavy, links: [])) else {
+        guard case let .drop(_, _, sent, _, left) = try decoded(NotchDrop.event(view: 1, request: 5, fileURLs: heavy, links: [])) else {
             Issue.record("not a drop"); return
         }
         #expect(!sent.isEmpty && sent.count < 20 && sent.count + left == 20)
@@ -186,6 +186,62 @@ struct NotchRulesTests {
         #expect(NotchRules.destination(nil) == nil)
         // Another recording: the drop zone's state was about the one before.
         #expect(NotchRules.destination(try show(episode: 31, context: true)) != NotchRules.destination(try show(episode: 99, context: true)))
+    }
+}
+
+struct NotchDropZoneTests {
+    private let added = NotchFlash(text: "Ajouté à la conversation", ok: true)
+    private let empty = NotchFlash(text: "Presse-papiers vide", ok: false)
+
+    @Test func anAnswerCrossingANewerGestureIsNotTakenForItsAnswer() {
+        var zone = NotchDropZone()
+        // A drop, then ⌘V before main has read the drop.
+        let drop = zone.send()
+        let paste = zone.send()
+        #expect(drop == 1 && paste == 2)
+        // The drop's answer comes first: the paste still waits, « Ajout… » stays.
+        let dropTaken = zone.answer(drop, added)
+        #expect(!dropTaken)
+        #expect(zone.status == .adding)
+        let pasteTaken = zone.answer(paste, empty)
+        #expect(pasteTaken)
+        #expect(zone.status == .said(empty))
+        // Said once: a late repeat is not taken either.
+        let repeatTaken = zone.answer(paste, added)
+        #expect(!repeatTaken)
+    }
+
+    @Test func leavingWhileItAddsNeverCutsTheAnswer() {
+        var zone = NotchDropZone()
+        let request = zone.send()
+        // The pointer leaves while it adds: a close set then does not act.
+        #expect(!zone.mayClose)
+        // The answer comes before that close would have run: it still does not act.
+        let answerTaken = zone.answer(request, added)
+        #expect(answerTaken)
+        #expect(!zone.mayClose && zone.speaks)
+        // Its time runs out: now the island may close.
+        let ended = zone.flashEnded()
+        #expect(ended)
+        #expect(zone.mayClose)
+        let endedAgain = zone.flashEnded()
+        #expect(!endedAgain)
+    }
+
+    @Test func noAnswerInTimeOrAnotherRecordingLeavesNothingWaiting() {
+        var zone = NotchDropZone()
+        let first = zone.send()
+        let gaveUp = zone.gaveUp()
+        #expect(gaveUp)
+        #expect(zone.mayClose)
+        // An answer after giving up is not said.
+        let lateTaken = zone.answer(first, added)
+        #expect(!lateTaken)
+        let second = zone.send()
+        zone.reset()
+        let afterResetTaken = zone.answer(second, added)
+        #expect(!afterResetTaken && zone.status == .idle)
+        #expect(zone.next == 3)
     }
 }
 

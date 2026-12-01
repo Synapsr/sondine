@@ -135,15 +135,16 @@ public struct NotchFlash: Equatable, Sendable {
 
 public enum NotchCommand: Equatable, Sendable {
     case show(NotchShow)
-    case flash(NotchFlash)
+    /// The answer to the drop or ⌘V the helper numbered `request`.
+    case flash(request: Int, NotchFlash)
 
     public static func decode(line: Data) throws -> NotchCommand {
         let object = try Fields(try json(line))
         switch try object.string("type") {
         case "show": return .show(try show(object))
         case "flash":
-            try object.only(["type", "text", "ok"])
-            return .flash(NotchFlash(text: try object.label("text"), ok: try object.bool("ok")))
+            try object.only(["type", "request", "text", "ok"])
+            return .flash(request: try object.id("request"), NotchFlash(text: try object.label("text"), ok: try object.bool("ok")))
         default: throw NotchMessageError.invalid("type")
         }
     }
@@ -246,9 +247,9 @@ public enum NotchEvent: Equatable, Sendable {
     case done(view: Int, key: String)
     /// Dropped on the island: files by their paths, at most 20 (`more` counts the
     /// others), or a link dragged from a browser. `NotchDrop` makes it.
-    case drop(view: Int, paths: [String], link: String?, more: Int)
+    case drop(view: Int, request: Int, paths: [String], link: String?, more: Int)
     /// ⌘V while the pointer rests on the island.
-    case paste(view: Int)
+    case paste(view: Int, request: Int)
 
     /// One JSON line, newline included.
     public func encodedLine() -> Data {
@@ -263,9 +264,9 @@ public enum NotchEvent: Equatable, Sendable {
         case let .endEpisode(view, episodeId): ["type": "end-episode", "view": view, "episodeId": episodeId]
         case let .resume(view): ["type": "resume", "view": view]
         case let .done(view, key): ["type": "done", "view": view, "key": key]
-        case let .drop(view, paths, link, more):
-            ["type": "drop", "view": view, "paths": paths, "link": link ?? NSNull(), "more": more]
-        case let .paste(view): ["type": "paste", "view": view]
+        case let .drop(view, request, paths, link, more):
+            ["type": "drop", "view": view, "request": request, "paths": paths, "link": link ?? NSNull(), "more": more]
+        case let .paste(view, request): ["type": "paste", "view": view, "request": request]
         }
         // Only strings, integers, booleans, null and arrays of strings: serialization cannot fail.
         var line = (try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys, .withoutEscapingSlashes])) ?? Data()
@@ -312,7 +313,7 @@ public enum NotchEvent: Equatable, Sendable {
             try object.only(["type", "view", "key"])
             return .done(view: try object.id("view"), key: try object.text("key", max: NotchLimits.callKeyMax))
         case "drop":
-            try object.only(["type", "view", "paths", "link", "more"])
+            try object.only(["type", "view", "request", "paths", "link", "more"])
             let paths = try object.array("paths").map { value in
                 guard let path = value as? String, NotchDrop.isPath(path) else { throw NotchMessageError.invalid("paths") }
                 return path
@@ -324,10 +325,10 @@ public enum NotchEvent: Equatable, Sendable {
                 return link
             }
             let more = try object.count("more")
-            return .drop(view: try object.id("view"), paths: paths, link: link, more: more)
+            return .drop(view: try object.id("view"), request: try object.id("request"), paths: paths, link: link, more: more)
         case "paste":
-            try object.only(["type", "view"])
-            return .paste(view: try object.id("view"))
+            try object.only(["type", "view", "request"])
+            return .paste(view: try object.id("view"), request: try object.id("request"))
         default:
             throw NotchMessageError.invalid("type")
         }
@@ -440,7 +441,7 @@ private struct Fields {
 /// left out still go, as `more` alone, so main says why nothing was added.
 public enum NotchDrop {
     /// nil when nothing dropped is a file or a link.
-    public static func event(view: Int, fileURLs: [URL], links: [URL]) -> NotchEvent? {
+    public static func event(view: Int, request: Int, fileURLs: [URL], links: [URL]) -> NotchEvent? {
         let all = fileURLs.filter(\.isFileURL).map { $0.path(percentEncoded: false) }
         var paths = all.filter(isPath)
         var more = all.count - paths.count
@@ -451,7 +452,7 @@ public enum NotchDrop {
         let link = paths.isEmpty ? links.map(\.absoluteString).first(where: isLink) : nil
         guard !paths.isEmpty || link != nil || more > 0 else { return nil }
         while true {
-            let event = NotchEvent.drop(view: view, paths: paths, link: link, more: more)
+            let event = NotchEvent.drop(view: view, request: request, paths: paths, link: link, more: more)
             if event.encodedLine().count - 1 <= NotchLimits.lineMax || paths.isEmpty { return event }
             paths.removeLast()
             more += 1

@@ -15,7 +15,9 @@ import { named } from "./registry";
 //   helper → main   NotchEvent, one per line
 //
 // Each `show` carries a view number; a click names the view it was made on,
-// so main ignores a click on a view it has since replaced.
+// so main ignores a click on a view it has since replaced. Each drop or ⌘V
+// carries a number the helper gives it, which main's `flash` names again: an
+// answer crossing a newer gesture on the pipes is not taken for its answer.
 
 /**
  * Longest label: a name with « ? », a menu item. Lengths on this wire are in
@@ -42,6 +44,12 @@ export const NOTCH_DROP_LINK_MAX = 4096;
 const RowId = named(
   "RowId",
   "A row id in Sondine's database.",
+  z.int().min(1).max(Number.MAX_SAFE_INTEGER),
+);
+
+const RequestNumber = named(
+  "NotchRequest",
+  "Which drop or ⌘V a `flash` answers; the helper counts them from 1.",
   z.int().min(1).max(Number.MAX_SAFE_INTEGER),
 );
 
@@ -161,6 +169,8 @@ const ShowCommand = z.strictObject({
 /** How a drop or a ⌘V went, said a moment in the island. */
 const FlashCommand = z.strictObject({
   type: z.literal("flash"),
+  /** The drop or ⌘V it answers, as the helper numbered it. */
+  request: RequestNumber,
   /** « Ajouté à la conversation », « Presse-papiers vide »… */
   text: Label,
   /** Something was added. */
@@ -208,6 +218,7 @@ export const NotchEvent = named(
     z.strictObject({
       type: z.literal("drop"),
       view: ViewNumber,
+      request: RequestNumber,
       paths: z
         .array(z.string().min(2).max(NOTCH_DROP_PATH_MAX).startsWith("/"))
         .max(NOTCH_DROP_FILES_MAX),
@@ -219,7 +230,7 @@ export const NotchEvent = named(
       more: z.int().min(0).max(Number.MAX_SAFE_INTEGER),
     }),
     /** ⌘V while the pointer rests on the island: main reads the clipboard. */
-    z.strictObject({ type: z.literal("paste"), view: ViewNumber }),
+    z.strictObject({ type: z.literal("paste"), view: ViewNumber, request: RequestNumber }),
   ]),
 );
 export type NotchEvent = z.output<typeof NotchEvent>;

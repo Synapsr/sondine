@@ -32,15 +32,8 @@ final class NotchModel {
     var notchHeight: CGFloat = 0
     /// A file is dragged over the island (ADR 053).
     var dropTargeted = false
-    /// What the drop zone says after a drop or ⌘V.
-    var dropStatus: DropStatus = .idle
-}
-
-/// The drop zone after a drop or ⌘V (ADR 053): waiting for main, then what main said.
-enum DropStatus: Equatable {
-    case idle
-    case adding
-    case said(NotchFlash)
+    /// What the drop zone says after a drop or ⌘V, and which answer it waits for.
+    var drop = NotchDropZone()
 }
 
 enum NotchAction {
@@ -245,8 +238,8 @@ final class NotchController {
             return
         }
         switch command {
-        case let .flash(flash):
-            said(flash)
+        case let .flash(request, flash):
+            said(request, flash)
         case let .show(show):
             let before = model.show
             let someoneNew = !show.people.isEmpty
@@ -314,7 +307,7 @@ final class NotchController {
 
     /// A file is on its way or over the island, or the drop zone is busy.
     private var dropping: Bool {
-        model.state == .drop || model.dropTargeted || drags.approaching || model.dropStatus != .idle
+        model.state == .drop || model.dropTargeted || drags.approaching || !model.drop.mayClose
     }
 
     /// ⌘V is the island's only while the pointer is on it as it is (or as it
@@ -425,9 +418,9 @@ final class NotchController {
         // ⌘V goes back before the island shrinks or moves away from the pointer.
         refreshPasteKey(for: size)
         // What a drop said is not said again when the island opens next.
-        if state != .open, state != .drop, case .said = model.dropStatus {
+        if state != .open, state != .drop, model.drop.speaks {
             flashTimer?.cancel()
-            model.dropStatus = .idle
+            _ = model.drop.flashEnded()
         }
         let animated = panel.isVisible && sessionActive && !reduceMotion
         panel.setFrame(animated ? panel.frame.union(target) : target, display: true)
@@ -566,9 +559,11 @@ final class NotchController {
         case .announce:
             later(Self.openLeaveDelay) { [weak self] in self?.settleAnnounce() }
         case .open:
-            // What a drop said closes it on its own time.
-            if case .said = model.dropStatus { return }
-            later(Self.openLeaveDelay) { [weak self] in self?.go(.compact) }
+            // While it adds or speaks, the answer, or its time running out, closes it.
+            later(Self.openLeaveDelay) { [weak self] in
+                guard let self, self.model.drop.mayClose else { return }
+                self.go(.compact)
+            }
         case .drop:
             later(Self.openLeaveDelay) { [weak self] in self?.settleDrop() }
         }
@@ -598,9 +593,9 @@ final class NotchController {
         model.dropTargeted = over
         if over {
             pending?.cancel()
-            if case .said = model.dropStatus {
+            if model.drop.speaks {
                 flashTimer?.cancel()
-                model.dropStatus = .idle
+                _ = model.drop.flashEnded()
             }
             if model.state != .drop, model.state != .open { go(.drop) }
         } else {
@@ -614,12 +609,12 @@ final class NotchController {
         let board = NSPasteboard(name: .drag)
         let files = board.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
         let links = files.isEmpty ? board.readObjects(forClasses: [NSURL.self], options: nil) as? [URL] ?? [] : []
-        guard let event = NotchDrop.event(view: show.view, fileURLs: files, links: links) else {
+        guard let event = NotchDrop.event(view: show.view, request: model.drop.next, fileURLs: files, links: links) else {
             settleDropLater()
             return
         }
-        send(event)
         waitForAnswer()
+        send(event)
     }
 
     /// ⌘V on the island. The hot key exists only while the pointer is on it;
@@ -629,36 +624,40 @@ final class NotchController {
         guard let show = model.show, show.context != nil, let geometry,
               geometry.holds(NSEvent.mouseLocation, size: model.size)
         else { return }
-        send(.paste(view: show.view))
-        waitForAnswer()
+        send(.paste(view: show.view, request: waitForAnswer()))
     }
 
-    /// The island says it is adding until main answers, or gives up.
-    private func waitForAnswer() {
+    /// The island says it is adding until main answers, or gives up; returns
+    /// the gesture's number, which main's answer names.
+    @discardableResult
+    private func waitForAnswer() -> Int {
         pending?.cancel()
-        model.dropStatus = .adding
+        flashTimer?.cancel()
+        let request = model.drop.send()
         if model.state != .drop, model.state != .open { go(.drop) }
         answerTimer?.cancel()
         let timer = DispatchWorkItem { MainActor.assumeIsolated { [weak self] in
-            guard let self, self.model.dropStatus == .adding else { return }
-            self.model.dropStatus = .idle
+            guard let self, self.model.drop.gaveUp() else { return }
             self.settleDrop()
         } }
-        flashTimer?.cancel()
         answerTimer = timer
         DispatchQueue.main.asyncAfter(deadline: .now() + Self.answerWait, execute: timer)
+        return request
     }
 
     /// Main says how it went: the island says it for `flashTime`, where it is,
     /// whatever the pointer does meanwhile.
-    private func said(_ flash: NotchFlash) {
+    private func said(_ request: Int, _ flash: NotchFlash) {
+        // An answer to an earlier gesture, crossing a newer one: the newer one waits on.
+        guard model.drop.answer(request, flash) else { return }
         answerTimer?.cancel()
         flashTimer?.cancel()
+        // A close set while it was adding (the pointer left) waits for the flash's end.
+        pending?.cancel()
         guard model.show?.context != nil, sessionActive else {
-            model.dropStatus = .idle
+            model.drop.reset()
             return
         }
-        model.dropStatus = .said(flash)
         if model.state != .drop, model.state != .open { go(.drop) }
         let timer = DispatchWorkItem { MainActor.assumeIsolated { [weak self] in self?.flashEnded() } }
         flashTimer = timer
@@ -667,8 +666,7 @@ final class NotchController {
 
     /// What main said has had its time: the open island stays under the pointer, the rest closes.
     private func flashEnded() {
-        guard case .said = model.dropStatus else { return }
-        model.dropStatus = .idle
+        guard model.drop.flashEnded() else { return }
         close(from: model.state)
     }
 
@@ -676,17 +674,17 @@ final class NotchController {
     private func resetDrop() {
         answerTimer?.cancel()
         flashTimer?.cancel()
-        model.dropStatus = .idle
+        model.drop.reset()
     }
 
     private func settleDropLater() {
-        guard model.state == .drop, model.dropStatus == .idle else { return }
+        guard model.state == .drop, model.drop.mayClose else { return }
         later(Self.peekLeaveDelay) { [weak self] in self?.settleDrop() }
     }
 
     /// No file over it and nothing to say: the drop zone closes.
     private func settleDrop() {
-        guard !model.dropTargeted, model.dropStatus == .idle else { return }
+        guard !model.dropTargeted, model.drop.mayClose else { return }
         close(from: model.state)
     }
 

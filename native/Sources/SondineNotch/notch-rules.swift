@@ -35,3 +35,73 @@ public enum NotchRules {
         return show.call?.episode?.episodeId
     }
 }
+
+/// What the drop zone says and waits for (ADR 053). Each drop or ⌘V the
+/// helper sends gets a number of its own, which main's `flash` names again:
+/// an answer to an earlier gesture, crossing a newer one on the pipes, is
+/// dropped, and never ends the newer one's « Ajout… ». While it adds or
+/// speaks, the pointer leaving does not close the island: the answer, or its
+/// time running out, does.
+public struct NotchDropZone: Equatable, Sendable {
+    public enum Status: Equatable, Sendable {
+        case idle
+        /// Waiting for main's answer.
+        case adding
+        /// Main's answer, said for a moment.
+        case said(NotchFlash)
+    }
+
+    public private(set) var status: Status = .idle
+    /// The last number given, and the one whose answer the zone waits for.
+    private var requests = 0
+    private var awaiting: Int?
+
+    public init() {}
+
+    /// The number the next drop or ⌘V will carry.
+    public var next: Int { requests + 1 }
+
+    /// A drop or ⌘V leaves for main: its number goes with it.
+    public mutating func send() -> Int {
+        requests += 1
+        awaiting = requests
+        status = .adding
+        return requests
+    }
+
+    /// Main's answer: taken only for the gesture awaited.
+    public mutating func answer(_ request: Int, _ flash: NotchFlash) -> Bool {
+        guard request == awaiting else { return false }
+        awaiting = nil
+        status = .said(flash)
+        return true
+    }
+
+    /// The answer has had its time.
+    public mutating func flashEnded() -> Bool {
+        guard case .said = status else { return false }
+        status = .idle
+        return true
+    }
+
+    /// No answer came in time.
+    public mutating func gaveUp() -> Bool {
+        guard status == .adding else { return false }
+        awaiting = nil
+        status = .idle
+        return true
+    }
+
+    /// Another recording shows, or the island closed on what was said: nothing stays.
+    public mutating func reset() {
+        awaiting = nil
+        status = .idle
+    }
+
+    /// Whether leaving the island, or a close set for it, may close it now.
+    public var mayClose: Bool { status == .idle }
+
+    public var speaks: Bool {
+        if case .said = status { true } else { false }
+    }
+}

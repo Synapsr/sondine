@@ -19,7 +19,9 @@
 {"type":"show","view":1,"call":null,"people":[],"dismiss":null,"card":null,"openOnHover":true,"title":"Marie ?","context":null}
 {"type":"show","view":8,"call":{"callId":"0f7a2c6e-5b1d-4a3e-8c9f-7d6e5f4a3b2c","title":"Appel Discord","detail":"À l’écoute","icon":null,"monogram":"D","on":true,"toggle":"Écouter cet appel","announce":false,"episode":{"episodeId":31,"open":"Ouvrir","end":"Terminer"},"mute":"Ne plus prévenir","consent":"Prévenez votre interlocuteur"},"people":[],"dismiss":null,"card":null,"openOnHover":true,"context":{"hint":"Déposez des fichiers ou ⌘V","release":"Relâchez"}}
 {"type":"show","view":8,"call":{"callId":"0f7a2c6e-5b1d-4a3e-8c9f-7d6e5f4a3b2c","title":"Appel Discord","detail":"À l’écoute","icon":null,"monogram":"D","on":true,"toggle":"Écouter cet appel","announce":false,"episode":{"episodeId":31,"open":"Ouvrir","end":"Terminer"},"mute":"Ne plus prévenir","consent":"Prévenez votre interlocuteur"},"people":[],"dismiss":null,"card":null,"openOnHover":true,"context":{"hint":"","release":"Relâchez pour ajouter à la conversation","adding":"Ajout à la conversation…"}}
-{"type":"flash","text":"","ok":true}
-{"type":"flash","text":"Ajouté","ok":"yes"}
-{"type":"flash","text":"Ajouté","ok":true,"view":8}
+{"type":"flash","request":3,"text":"","ok":true}
+{"type":"flash","request":3,"text":"Ajouté","ok":"yes"}
+{"type":"flash","request":3,"text":"Ajouté","ok":true,"view":8}
 {"type":"show","view":1,"call":null,"people":[{"personId":2,"label":"Marie ?","monogram":"M","conversations":[]}],"dismiss":{"label":"Masquer","callId":4},"card":null,"openOnHover":true,"context":null}
+{"type":"flash","text":"Ajouté à la conversation","ok":true}
+{"type":"flash","request":0,"text":"Ajouté à la conversation","ok":true}

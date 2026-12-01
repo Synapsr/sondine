@@ -5,5 +5,5 @@
 {"type":"show","view":6,"call":null,"people":[],"dismiss":null,"card":{"key":"ended:1793610000000","title":"Appel Discord terminé","detail":"32 min enregistrées · De nouveau en pause","icon":null,"monogram":"D","actions":[{"action":"open-episode","label":"Ouvrir","episodeId":31},{"action":"end-episode","label":"Terminer","episodeId":31}]},"openOnHover":true,"context":null}
 {"type":"show","view":7,"call":null,"people":[],"dismiss":null,"card":{"key":"paused:1793610000000","title":"En pause depuis 09:12","detail":"Rien n’est enregistré","icon":null,"monogram":null,"actions":[{"action":"resume","label":"Reprendre l’écoute","episodeId":null}]},"openOnHover":true,"context":null}
 {"type":"show","view":8,"call":{"callId":"0f7a2c6e-5b1d-4a3e-8c9f-7d6e5f4a3b2c","title":"Appel Discord","detail":"À l’écoute","icon":null,"monogram":"D","on":true,"toggle":"Écouter cet appel","announce":false,"episode":{"episodeId":31,"open":"Ouvrir","end":"Terminer"},"mute":"Ne plus prévenir","consent":"Prévenez votre interlocuteur"},"people":[],"dismiss":null,"card":null,"openOnHover":true,"context":{"hint":"Déposez des fichiers ou ⌘V","release":"Relâchez pour ajouter à la conversation","adding":"Ajout à la conversation…"}}
-{"type":"flash","text":"2 éléments ajoutés à la conversation","ok":true}
-{"type":"flash","text":"Presse-papiers vide","ok":false}
+{"type":"flash","request":1,"text":"2 éléments ajoutés à la conversation","ok":true}
+{"type":"flash","request":2,"text":"Presse-papiers vide","ok":false}

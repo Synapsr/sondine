@@ -8,7 +8,7 @@
 {"type":"end-episode","view":6,"episodeId":31}
 {"type":"resume","view":7}
 {"type":"done","view":6,"key":"ended:1793610000000"}
-{"type":"drop","view":8,"paths":["/Users/marie/Desktop/Budget 2027.pdf","/Users/marie/Desktop/Capture d’écran 2026-12-01 à 10.12.04.png"],"link":null,"more":0}
-{"type":"drop","view":8,"paths":[],"link":"https://example.com/devis?id=42","more":0}
-{"type":"drop","view":8,"paths":["/Users/marie/a.txt"],"link":null,"more":3}
-{"type":"paste","view":8}
+{"type":"drop","view":8,"request":1,"paths":["/Users/marie/Desktop/Budget 2027.pdf","/Users/marie/Desktop/Capture d’écran 2026-12-01 à 10.12.04.png"],"link":null,"more":0}
+{"type":"drop","view":8,"request":2,"paths":[],"link":"https://example.com/devis?id=42","more":0}
+{"type":"drop","view":8,"request":3,"paths":["/Users/marie/a.txt"],"link":null,"more":3}
+{"type":"paste","view":8,"request":4}

@@ -40,12 +40,14 @@ steal every paste on the Mac.
   always answers with a `flash` line, so the island never waits: with no
   recording any more, « Aucune conversation en cours »; with another one
   since, « La conversation a changé : rien n'a été ajouté ».
-- Each drop or ⌘V is an operation with a number. Its outcome is said only
-  if no later operation began meanwhile and its recording still shows: a
-  slow copy that ends after a paste, or after the island moved on to
-  another call, says nothing there. The helper, which reads the recording
-  from the call it shows, clears what the zone says or waits for when that
-  recording changes.
+- Each drop or ⌘V carries a number the helper gives it (`request`, counted
+  from 1), and main's `flash` names it again. The helper takes an answer only
+  for the gesture it waits for: an answer to an earlier gesture, crossing a
+  newer one on the pipes (a slow copy ending after a paste), is dropped and
+  never ends the newer one's « Ajout… ». Main says an outcome only while its
+  recording still shows, and the helper, which reads the recording from the
+  call it shows, clears what the zone says or waits for when that recording
+  changes.
 - Main calls the procedures a drop or ⌘V on the window calls:
   `context.add` with the dropped files' paths (or the link), and
   `context.paste`, for which core asks main for the clipboard
@@ -186,14 +188,18 @@ there.
 
 ## Review
 
-Codex reviewed the first pass's code (2026-12-01); all seven findings were
-fixed: a drop or ⌘V made on one call's view never reaches the next call's
-recording (main keeps each view's destination); an outcome is said only for
-the latest operation and while its recording shows, and the helper clears
-the zone when the recording changes; ⌘V is given back before the island
-shrinks, moves, hides or sleeps, and on any pointer move off it; the hot key
-is exclusive, and a refused handler or key leaves ⌘V alone; someone
-recognized mid-drag waits for the zone to close; a layout change moves the
-key; and an outcome keeps its 2.5 s whatever the pointer does. Taken too: a
-drop whose every path was left out still says why, file promises are stated
-as not taken, and the handler and observers are released at the end.
+The code was reviewed twice before merging (2026-12-01). What it holds to:
+
+- A drop or ⌘V made on one call's view never reaches the next call's
+  recording: main keeps each view's destination.
+- An answer names its gesture: an answer to an earlier gesture is never
+  taken for a newer one's, and an outcome is said only while its recording
+  shows; the zone clears when the recording changes.
+- ⌘V is given back before the island shrinks, moves, hides or sleeps, and on
+  any pointer move off it; the hot key is exclusive, and a refused handler
+  or key leaves ⌘V alone; a layout change moves the key.
+- Someone recognized mid-drag waits for the zone to close.
+- An outcome keeps its 2.5 s whatever the pointer does: a close set when the
+  pointer left during the add waits for its end.
+- A drop whose every path was left out still says why; file promises are
+  stated as not taken; the handler and observers are released at the end.

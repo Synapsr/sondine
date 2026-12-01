@@ -95,11 +95,11 @@ struct IslandView: View {
                     .frame(width: model.contentWidth)
                     .transition(.appear)
             case .open:
-                OpenContent(show: show, drop: model.dropStatus, targeted: model.dropTargeted, act: act)
+                OpenContent(show: show, drop: model.drop.status, targeted: model.dropTargeted, act: act)
                     .frame(width: model.contentWidth)
                     .transition(.appear)
             case .drop:
-                DropContent(context: show.context, status: model.dropStatus, targeted: model.dropTargeted)
+                DropContent(context: show.context, status: model.drop.status, targeted: model.dropTargeted)
                     .frame(width: model.contentWidth)
                     .transition(.appear)
             }
@@ -340,7 +340,7 @@ struct Monogram: View {
 /// The open island's rows, below the notch's band; also measured to size it.
 struct OpenContent: View {
     let show: NotchShow
-    let drop: DropStatus
+    let drop: NotchDropZone.Status
     let targeted: Bool
     let act: (NotchAction) -> Void
 
@@ -470,7 +470,7 @@ struct IslandDrop: DropDelegate {
 /// alone below the notch's band; also measured to size it.
 struct DropContent: View {
     let context: NotchContext?
-    let status: DropStatus
+    let status: NotchDropZone.Status
     let targeted: Bool
 
     var body: some View {
@@ -488,7 +488,7 @@ struct DropContent: View {
 /// « Ajout… » and what main said. One line, so its height never changes.
 struct DropZone: View {
     let context: NotchContext
-    let status: DropStatus
+    let status: NotchDropZone.Status
     let targeted: Bool
     let height: CGFloat
 

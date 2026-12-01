@@ -181,11 +181,18 @@ describe("the notch helper", () => {
     vi.mocked(actions.addContext)
       .mockResolvedValueOnce({ text: "2 éléments ajoutés à la conversation", ok: true })
       .mockResolvedValueOnce({ text: "Presse-papiers vide", ok: false });
-    helper.say({ type: "drop", view: 1, paths: ["/a.pdf", "/b.png"], link: null, more: 1 });
+    helper.say({
+      type: "drop",
+      view: 1,
+      request: 1,
+      paths: ["/a.pdf", "/b.png"],
+      link: null,
+      more: 1,
+    });
     await settle();
     // The call's detail changed meanwhile: the same call, the same recording.
     notch.update(alone({ call: call({ detail: "En pause" }), context: context(31) }));
-    helper.say({ type: "paste", view: 1 });
+    helper.say({ type: "paste", view: 1, request: 2 });
     await settle();
     expect(actions.addContext).toHaveBeenNthCalledWith(
       1,
@@ -194,12 +201,12 @@ describe("the notch helper", () => {
     );
     expect(actions.addContext).toHaveBeenNthCalledWith(2, { episodeId: 31 }, { kind: "paste" });
     expect(flashes(helper)).toEqual([
-      { type: "flash", text: "2 éléments ajoutés à la conversation", ok: true },
-      { type: "flash", text: "Presse-papiers vide", ok: false },
+      { type: "flash", request: 1, text: "2 éléments ajoutés à la conversation", ok: true },
+      { type: "flash", request: 2, text: "Presse-papiers vide", ok: false },
     ]);
     // No recording any more: still answered, with nowhere to add.
     notch.update(alone({ call: call({ episode: null }), context: null }));
-    helper.say({ type: "paste", view: 3 });
+    helper.say({ type: "paste", view: 3, request: 3 });
     await settle();
     expect(actions.addContext).toHaveBeenLastCalledWith("gone", { kind: "paste" });
   });
@@ -211,17 +218,17 @@ describe("the notch helper", () => {
     // Another call, another recording, before the drop on the first reached main.
     notch.update(alone({ call: call({ callId: "zoom-2" }), context: context(99) }));
     const helper = helpers[0]!;
-    helper.say({ type: "drop", view: 1, paths: ["/a.pdf"], link: null, more: 0 });
+    helper.say({ type: "drop", view: 1, request: 1, paths: ["/a.pdf"], link: null, more: 0 });
     await settle();
     expect(actions.addContext).toHaveBeenCalledWith("moved", expect.anything());
     expect(actions.addContext).not.toHaveBeenCalledWith({ episodeId: 99 }, expect.anything());
     // Made on the new view, it goes there.
-    helper.say({ type: "paste", view: 2 });
+    helper.say({ type: "paste", view: 2, request: 2 });
     await settle();
     expect(actions.addContext).toHaveBeenLastCalledWith({ episodeId: 99 }, { kind: "paste" });
   });
 
-  it("says an outcome only while its recording shows, and only the latest one", async () => {
+  it("names the gesture each outcome answers, and says it only while its recording shows", async () => {
     const { notch, helpers, actions } = setup();
     const answers: ((flash: { text: string; ok: boolean }) => void)[] = [];
     vi.mocked(actions.addContext).mockImplementation(
@@ -230,24 +237,26 @@ describe("the notch helper", () => {
     notch.update(alone({ call: call(), context: context(31) }));
     await settle();
     const helper = helpers[0]!;
-    // Two at once: the first answers last, and is not said over the second.
-    helper.say({ type: "drop", view: 1, paths: ["/big.mov"], link: null, more: 0 });
-    helper.say({ type: "paste", view: 1 });
+    // Two at once, the first answering last: each answer names its own gesture,
+    // so the helper never takes the drop's for the paste's.
+    helper.say({ type: "drop", view: 1, request: 7, paths: ["/big.mov"], link: null, more: 0 });
+    helper.say({ type: "paste", view: 1, request: 8 });
     await settle();
     answers[1]?.({ text: "Ajouté à la conversation", ok: true });
     await settle();
     answers[0]?.({ text: "Fichier trop volumineux (1 Go au plus)", ok: false });
     await settle();
     expect(flashes(helper)).toEqual([
-      { type: "flash", text: "Ajouté à la conversation", ok: true },
+      { type: "flash", request: 8, text: "Ajouté à la conversation", ok: true },
+      { type: "flash", request: 7, text: "Fichier trop volumineux (1 Go au plus)", ok: false },
     ]);
     // Added to the first call's recording, answered once the island shows another call.
-    helper.say({ type: "paste", view: 1 });
+    helper.say({ type: "paste", view: 1, request: 9 });
     await settle();
     notch.update(alone({ call: call({ callId: "zoom-2" }), context: context(99) }));
     answers[2]?.({ text: "Ajouté à la conversation", ok: true });
     await settle();
-    expect(flashes(helper)).toHaveLength(1);
+    expect(flashes(helper)).toHaveLength(2);
   });
 
   it("says nothing to a helper that has been hidden since", async () => {
@@ -258,7 +267,7 @@ describe("the notch helper", () => {
     );
     notch.update(alone({ call: call(), context: context(31) }));
     await settle();
-    helpers[0]?.say({ type: "paste", view: 1 });
+    helpers[0]?.say({ type: "paste", view: 1, request: 1 });
     await settle();
     notch.update(null);
     answer({ text: "Ajouté", ok: true });

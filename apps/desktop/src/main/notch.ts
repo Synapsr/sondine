@@ -113,8 +113,6 @@ export function createNotch(options: NotchOptions): Notch {
   let stopped = false;
   /** Calls and cards the island has said: not said again by the next helper, or as a notification. */
   const said = new Set<string>();
-  /** Counts drops and ⌘Vs: only the latest one's outcome is said. */
-  let operations = 0;
 
   function spawnOne(binary: string): Helper | null {
     let child: ChildProcess;
@@ -227,21 +225,19 @@ export function createNotch(options: NotchOptions): Notch {
           ? { kind: "paste" }
           : { kind: "drop", paths: event.paths, link: event.link, more: event.more };
       const target = targetOf(helper, event.view);
-      const operation = ++operations;
       log("notch.context", {
         kind: event.type,
         files: gift.kind === "drop" ? gift.paths.length : 0,
         target: typeof target === "string" ? target : "recording",
       });
-      // Always answered, so the island never waits; only the latest operation
-      // is said, and only while its recording still shows.
+      // Always answered, naming the gesture, so the island never waits and
+      // takes no answer for a newer gesture's; said only while its recording shows.
       void options.actions.addContext(target, gift).then(
         (flash) => {
-          if (operation !== operations) return log("notch.context-superseded");
           if (typeof target !== "string" && destinationNow() !== target.episodeId) {
             return log("notch.context-moved");
           }
-          tell(helper, flash);
+          tell(helper, event.request, flash);
         },
         () => log("notch.context-failed"),
       );
@@ -331,12 +327,12 @@ export function createNotch(options: NotchOptions): Notch {
     return shown?.view.context?.episodeId ?? null;
   }
 
-  /** How a drop or ⌘V went, in the island that took it, if it still shows. */
-  function tell(helper: Helper, flash: NotchFlash): void {
+  /** How the drop or ⌘V numbered `request` went, in the island that took it, if it still shows. */
+  function tell(helper: Helper, request: number, flash: NotchFlash): void {
     if (helper !== current || helper.closing) return;
     const encoded = encodeJsonLine(
       NotchCommand,
-      { type: "flash", text: flash.text, ok: flash.ok },
+      { type: "flash", request, text: flash.text, ok: flash.ok },
       { maxLineBytes: NOTCH_LINE_MAX },
     );
     if (encoded.ok) helper.process.stdin?.write(encoded.line);
