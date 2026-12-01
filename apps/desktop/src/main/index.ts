@@ -47,6 +47,7 @@ import { callMenu, callView } from "../shared/call-menu";
 import { KEEP_RECENT_SHORTCUT, keepFeedback } from "../shared/keep-recent";
 import {
   ackFrom,
+  CHANGELOG_PAGE,
   isReleaseBuild,
   isReleasePage,
   relaunchFrom,
@@ -283,13 +284,14 @@ function start(): void {
 
   const isAppUrl = appUrlGuard(devServerUrl);
   const licenses = externalLinkGuard(MODEL_CATALOG.map((artifact) => artifact.license.url));
-  // Model licenses, the release pages the update check points to, the cloud's
+  // Model licenses, the release pages the update check points to, the site's changelog, the cloud's
   // sign-up page, its privacy and the guide to one's own machine (shared/cloud.ts), and in development the sign-in page of
   // Graphical's theme editor (ADR 033).
   const isExternalLink = (url: string) =>
     !opensNoBrowser() &&
     (licenses(url) ||
       isReleasePage(url) ||
+      url === CHANGELOG_PAGE ||
       isContactMail(url) ||
       url === ISSUES_PAGE ||
       isCloudWaitlist(url) ||

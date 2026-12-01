@@ -82,6 +82,9 @@ export function versionOfTag(tag: string): string | null {
 
 const RELEASE_PAGES = `https://github.com/${RELEASES_REPO}/releases/tag/`;
 
+/** Every version's notes, on the site; it leads to the releases while the site has no page of its own. */
+export const CHANGELOG_PAGE = "https://sondine.app/changelog";
+
 export function releasePage(version: string): string {
   return `${RELEASE_PAGES}desktop-v${version}`;
 }

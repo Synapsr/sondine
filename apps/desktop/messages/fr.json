@@ -1881,5 +1881,6 @@
   "welcome_again_paused": "L’écoute reste en pause : reprenez-la depuis la barre des menus quand vous voulez.",
   "update_now": "Mettre à jour et redémarrer",
   "update_whats_new": "Nouveautés",
+  "update_all_news": "Toutes les nouveautés",
   "update_preparing": "Préparation de Sondine {version}…"
 }

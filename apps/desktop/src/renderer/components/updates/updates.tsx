@@ -13,6 +13,7 @@ import { Switch } from "@sondine/ui/components/switch";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { errorMessage, orpc } from "../../core/orpc";
 import { m } from "../../paraglide/messages.js";
+import { CHANGELOG_PAGE } from "../../../shared/updates";
 import { AnswerText } from "../chat/answer-text";
 import { SettingsRow } from "../settings/settings-rows";
 import { asksForUpdates, updateView } from "./update-view";
@@ -191,13 +192,23 @@ export function UpdatesRows() {
           control={
             <div className="flex items-center gap-xs">
               {updates.available === null ? (
-                <Button
-                  variant="secondary"
-                  isPending={updates.phase === "checking" || check.isPending}
-                  onClick={() => check.mutate({})}
-                >
-                  {m.settings_updates_check()}
-                </Button>
+                <>
+                  {/* Every version's notes, at any time; main opens the site in the default browser. */}
+                  <Button
+                    variant="ghost"
+                    nativeButton={false}
+                    render={<a href={CHANGELOG_PAGE} target="_blank" rel="noreferrer" />}
+                  >
+                    {m.update_all_news()}
+                  </Button>
+                  <Button
+                    variant="secondary"
+                    isPending={updates.phase === "checking" || check.isPending}
+                    onClick={() => check.mutate({})}
+                  >
+                    {m.settings_updates_check()}
+                  </Button>
+                </>
               ) : (
                 // What is new, quietly; main opens it in the default browser, never in Sondine.
                 <Button

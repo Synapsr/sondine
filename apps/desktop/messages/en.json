@@ -1890,5 +1890,6 @@
   "welcome_again_paused": "Listening stays paused: resume it from the menu bar whenever you like.",
   "update_now": "Update and restart",
   "update_whats_new": "What’s new",
+  "update_all_news": "All release notes",
   "update_preparing": "Getting Sondine {version} ready…"
 }

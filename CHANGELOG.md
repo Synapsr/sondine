@@ -20,6 +20,10 @@ Tell us what went wrong, suggest an idea or ask a question: Help ▸ Report a Pr
 
 ⌘J or « Demander » from a conversation now asks about that conversation alone; lift the limit in the chip when you want more. Drag the panel's edge or use its new wide view to read long answers, see every chat at once from its header, and pick the model and the thinking effort from two small menus. When the agent fails to read something, a click on the line tells you why, and long calls are read in parts instead of failing again and again.
 
+#### Every version's notes from Settings
+
+Settings ▸ General ▸ « All release notes » opens, in your browser, what changed in each version of Sondine, at any time and not only when an update is waiting.
+
 #### A clearer page to join the Cloud's next wave
 
 The page where you leave your e-mail for Sondine Cloud now looks like sondine.app, in light and dark, on a computer or a phone. The Wave 1 transparency notice comes before the field, and a mistyped address or a failed send is shown right under it.
