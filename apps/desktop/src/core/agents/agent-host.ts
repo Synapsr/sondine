@@ -9,7 +9,13 @@ import {
   type JSONRPCMessage,
   type RequestId,
 } from "@modelcontextprotocol/server";
-import { agentTools, type ApiServices, type ChatFocus, type UsageCounter } from "@sondine/api";
+import {
+  agentTools,
+  ChatToolFailure,
+  type ApiServices,
+  type ChatFocus,
+  type UsageCounter,
+} from "@sondine/api";
 import {
   agentClient,
   agentClientByTokenHash,
@@ -86,6 +92,7 @@ const UNKNOWN_TOOL = "unknown_tool";
 /** Private fields a tool's result carries to the edge, removed before it leaves. */
 const DETAIL_META = "sondine/detail";
 const READS_META = "sondine/reads";
+const FAILURE_META = "sondine/failure";
 const NO_READS: ChatReads = { episodes: [], people: [], items: [] };
 
 export interface AgentHostOptions {
@@ -116,6 +123,8 @@ interface Caller {
     detail: AgentCallDetail,
     bytes: number,
     reads: ChatReads,
+    /** Why it failed, for a discussion to say (an outside agent's log keeps the outcome only). */
+    failure: ChatToolFailure | null,
   ) => void;
   /** A discussion's limit now (ADR 037): answers outside it are withheld. */
   readonly limit?: () => ChatFocus | null;
@@ -192,8 +201,8 @@ export function makeAgentHost(options: AgentHostOptions): AgentHostHandle {
     label: "discussion",
     stillAllowed: () => chat.lookup(hash) !== null,
     endedText: CHAT_ENDED_TEXT,
-    record: (tool, _startedAt, outcome, detail, _bytes, reads) =>
-      chat.lookup(hash)?.onCall({ tool, outcome, detail, reads }),
+    record: (tool, _startedAt, outcome, detail, _bytes, reads, failure) =>
+      chat.lookup(hash)?.onCall({ tool, outcome, detail, reads, failure }),
     limit: () => chat.lookup(hash)?.limit() ?? null,
   });
 
@@ -247,13 +256,13 @@ export function makeAgentHost(options: AgentHostOptions): AgentHostHandle {
           const withheld = (limit: ChatFocus) => ({
             content: [{ type: "text" as const, text: limitText(limit) }],
             isError: true,
-            _meta: { [DETAIL_META]: {}, [READS_META]: NO_READS },
+            _meta: { [DETAIL_META]: {}, [READS_META]: NO_READS, [FAILURE_META]: "outside-limit" },
           });
           const before = caller.limit?.() ?? null;
           if (before !== null && !toolAllowed(before, tool.name, args, dayOf.format(now()))) {
             return withheld(before);
           }
-          const { result, detail, reads } = await runTool(tool, args);
+          const { result, detail, reads, failure } = await runTool(tool, args);
           // The limit is read again after each check: « Limiter » turned on
           // while the answer was read still holds it back.
           let checked: string | null = null;
@@ -268,7 +277,10 @@ export function makeAgentHost(options: AgentHostOptions): AgentHostHandle {
             }
             checked = JSON.stringify(limit);
           }
-          return { ...result, _meta: { [DETAIL_META]: detail, [READS_META]: reads } };
+          return {
+            ...result,
+            _meta: { [DETAIL_META]: detail, [READS_META]: reads, [FAILURE_META]: failure },
+          };
         },
       );
     }
@@ -303,10 +315,14 @@ export function makeAgentHost(options: AgentHostOptions): AgentHostHandle {
         const name = toolNames.has(String(requested)) ? String(requested) : UNKNOWN_TOOL;
         const startedAt = now();
         if (!caller.stillAllowed()) {
-          caller.record(name, startedAt, "refused", {}, 0, NO_READS);
+          caller.record(name, startedAt, "refused", {}, 0, NO_READS, "error");
           return { reply: toolError(message.id, caller.endedText), thenClose: true };
         }
         if (calls.size >= MAX_CALLS_IN_FLIGHT) {
+          // Not logged for an outside agent (nothing ran); a discussion says why its read failed.
+          if (caller.kind === "discussion") {
+            caller.record(name, startedAt, "refused", {}, 0, NO_READS, "busy");
+          }
           return { reply: toolError(message.id, BUSY_TEXT), thenClose: false };
         }
         open.add(message.id);
@@ -324,33 +340,42 @@ export function makeAgentHost(options: AgentHostOptions): AgentHostHandle {
         if (call === undefined) return { reply: message, thenClose: false };
         calls.delete(id);
         if (!caller.stillAllowed()) {
-          caller.record(call.tool, call.startedAt, "refused", {}, 0, NO_READS);
+          caller.record(call.tool, call.startedAt, "refused", {}, 0, NO_READS, "error");
           return { reply: toolError(id, caller.endedText), thenClose: true };
         }
         if (access.contentGeneration() !== call.generation) {
-          caller.record(call.tool, call.startedAt, "error", {}, 0, NO_READS);
+          caller.record(call.tool, call.startedAt, "error", {}, 0, NO_READS, "changed");
           return { reply: toolError(id, DELETED_TEXT), thenClose: false };
         }
         if (isJSONRPCErrorResponse(message)) {
-          caller.record(call.tool, call.startedAt, "error", {}, 0, NO_READS);
+          caller.record(call.tool, call.startedAt, "error", {}, 0, NO_READS, "error");
           return { reply: message, thenClose: false };
         }
         const { _meta: meta, ...rest } = message.result as Record<string, unknown> & {
           _meta?: Record<string, unknown>;
         };
-        const { [DETAIL_META]: carried, [READS_META]: carriedReads, ...sdkMeta } = meta ?? {};
+        const {
+          [DETAIL_META]: carried,
+          [READS_META]: carriedReads,
+          [FAILURE_META]: carriedFailure,
+          ...sdkMeta
+        } = meta ?? {};
         const detail = (carried ?? {}) as AgentCallDetail;
         const reads = (carriedReads ?? NO_READS) as ChatReads;
+        const failed = rest["isError"] === true;
+        // An error without Sondine's reason is the SDK's: the arguments did not match the schema.
+        const failure = failed ? ChatToolFailure.catch("invalid").parse(carriedFailure) : null;
         const result = Object.keys(sdkMeta).length === 0 ? rest : { ...rest, _meta: sdkMeta };
         const reply: JSONRPCMessage = { jsonrpc: "2.0", id, result };
         const bytes = Buffer.byteLength(JSON.stringify(result));
         caller.record(
           call.tool,
           call.startedAt,
-          result["isError"] === true ? "error" : "ok",
+          failed ? "error" : "ok",
           detail,
           bytes,
           reads,
+          failure,
         );
         return { reply, thenClose: false };
       },

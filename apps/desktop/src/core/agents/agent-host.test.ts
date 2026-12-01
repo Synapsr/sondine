@@ -418,6 +418,7 @@ describe("agent host and Sondine's discussions", () => {
         outcome: "ok",
         detail: { words: 1, results: 1 },
         reads: { episodes: [7], people: [], items: [] },
+        failure: null,
       },
     ]);
     // A discussion's reads are not in the agents' log.
@@ -457,6 +458,16 @@ describe("agent host and Sondine's discussions", () => {
     expect(outside.isError).toBe(true);
     expect(JSON.stringify(outside.content)).not.toContain("budget");
     expect(calls.at(-1)?.reads).toEqual({ episodes: [], people: [], items: [] });
+    // The discussion says why: the limit held it back.
+    expect(calls.map((call) => call.failure)).toEqual(["outside-limit", "outside-limit"]);
+    // Arguments the tool's schema refuses (a window over 30 minutes) are the agent's to fix.
+    const tooWide = await agent.call("get_episode", {
+      episodeId: 8,
+      fromMs: 1_800_000_000_000,
+      toMs: 1_800_000_000_000 + 31 * 60_000,
+    });
+    expect(tooWide.isError).toBe(true);
+    expect(calls.at(-1)?.failure).toBe("invalid");
 
     // Limited to episode 7, the conversation reads; without a limit the search runs again.
     limit = { kind: "episode", episodeId: 7 };

@@ -1,6 +1,13 @@
 import type { CallToolResult } from "@modelcontextprotocol/server";
 import { createRouterClient, ORPCError } from "@orpc/server";
-import { router, type AgentTool, type ApiServices, type UsageCounter } from "@sondine/api";
+import {
+  EPISODE_WINDOW_MAX_MS,
+  router,
+  type AgentTool,
+  type ApiServices,
+  type ChatToolFailure,
+  type UsageCounter,
+} from "@sondine/api";
 import type { AgentCallDetail, ChatReads } from "@sondine/db";
 import { log } from "../log";
 
@@ -9,7 +16,8 @@ import { log } from "../log";
 // out as compact JSON where every wall-clock time also reads in the Mac's
 // time zone (`startMs` gains `startLocal`), so an agent quotes "10:05" and
 // not a Unix time it converted itself. A result too large for an agent's
-// context is refused with how to narrow it.
+// context is refused with how to narrow it: for a transcript, the window
+// that fits, measured on the answer itself.
 
 /** About 25,000 tokens, what agent clients accept from one tool by default. */
 export const MAX_RESULT_CHARS = 100_000;
@@ -248,16 +256,63 @@ export function agentOutput(
   return { json: output, attachment: null };
 }
 
-function tooLarge(tool: AgentTool, output: unknown, local: (ms: number) => string): string {
+interface TimedSegment {
+  readonly startMs: number;
+  readonly endMs: number;
+}
+
+/**
+ * The first window of a transcript that fits in one answer, from what the
+ * answer weighed: the segments from the first one on, while the whole stays
+ * under nine tenths of `MAX_RESULT_CHARS` and within `EPISODE_WINDOW_MAX_MS`.
+ * A dense half hour (a call where everyone talks) can be too long by itself,
+ * so a fixed « 30 minutes » is not advice an agent can follow. Null when even
+ * one segment does not fit beside the rest of the answer.
+ */
+export function fittingWindow(
+  output: unknown,
+  serialize: (value: unknown) => string,
+): { fromMs: number; toMs: number } | null {
+  const record = (typeof output === "object" && output !== null ? output : {}) as Record<
+    string,
+    unknown
+  >;
+  const segments = Array.isArray(record["segments"]) ? (record["segments"] as TimedSegment[]) : [];
+  const first = segments[0];
+  if (first === undefined) return null;
+  // What the answer weighs without its segments: the episode, its speakers, its context.
+  let used = serialize({ ...record, segments: [] }).length;
+  const budget = Math.floor(MAX_RESULT_CHARS * 0.9);
+  let toMs: number | null = null;
+  for (const segment of segments) {
+    // A comma between segments.
+    used += serialize(segment).length + 1;
+    if (used > budget || segment.endMs - first.startMs > EPISODE_WINDOW_MAX_MS) break;
+    toMs = segment.endMs;
+  }
+  return toMs === null || toMs <= first.startMs ? null : { fromMs: first.startMs, toMs };
+}
+
+function tooLarge(
+  tool: AgentTool,
+  output: unknown,
+  local: (ms: number) => string,
+  serialize: (value: unknown) => string,
+): string {
   if (tool.name === "get_episode") {
-    const segments = (output as { segments?: { startMs: number; endMs: number }[] }).segments ?? [];
+    const segments = (output as { segments?: TimedSegment[] }).segments ?? [];
     const first = segments[0];
     const last = segments.at(-1);
     const span =
       first === undefined || last === undefined
         ? ""
         : `, ${segments.length} segments from ${local(first.startMs)} (${first.startMs}) to ${local(last.endMs)} (${last.endMs})`;
-    return `This transcript is too long to send at once${span}. Call get_episode again with fromMs and toMs at most 30 minutes apart, for example around the times search_transcripts returned.`;
+    const window = fittingWindow(output, serialize);
+    if (window === null) {
+      return `This transcript is too long to send at once${span}. Call get_episode again with a short window (fromMs, toMs), a few minutes long.`;
+    }
+    const minutes = Math.max(1, Math.floor((window.toMs - window.fromMs) / 60_000));
+    return `This transcript is too long to send at once${span}. About ${minutes} minutes of it fit in one answer: call get_episode again with fromMs ${window.fromMs} and toMs ${window.toMs} (${local(window.fromMs)} to ${local(window.toMs)}), then go on from toMs in windows of at most ${minutes} minutes, or read only around the times search_transcripts returned.`;
   }
   if (tool.name === "get_person") {
     return "This person's episode list is too long to send at once. Call get_person again with a smaller limit, for example 20.";
@@ -265,16 +320,21 @@ function tooLarge(tool: AgentTool, output: unknown, local: (ms: number) => strin
   return "This result is too long to send at once. Narrow it: one hour or one lane of a day, fewer results with limit, or a shorter range of days.";
 }
 
-function failure(tool: AgentTool, error: unknown): string {
+/** What the agent is told of a failed call, and why it failed for the discussion. */
+function failure(tool: AgentTool, error: unknown): { text: string; reason: ChatToolFailure } {
   if (error instanceof ORPCError) {
-    if (error.code === "BAD_REQUEST") return `Invalid arguments for ${tool.name}: ${error.message}`;
-    if (error.defined) return error.message;
+    if (error.code === "BAD_REQUEST") {
+      return { text: `Invalid arguments for ${tool.name}: ${error.message}`, reason: "invalid" };
+    }
+    if (error.defined) {
+      return { text: error.message, reason: error.code === "NOT_FOUND" ? "not-found" : "error" };
+    }
   }
   log.error("agents.tool-failed", {
     tool: tool.name,
     message: error instanceof Error ? error.message : String(error),
   });
-  return "Sondine could not answer this call.";
+  return { text: "Sondine could not answer this call.", reason: "error" };
 }
 
 export interface ToolOutcome {
@@ -282,6 +342,8 @@ export interface ToolOutcome {
   readonly detail: AgentCallDetail;
   /** Every episode, person and item of context the answer carries (ADR 027). */
   readonly reads: ChatReads;
+  /** Why the call failed, for a discussion to say; null when it answered. */
+  readonly failure: ChatToolFailure | null;
 }
 
 const NO_READS: ChatReads = { episodes: [], people: [], items: [] };
@@ -350,12 +412,19 @@ export function makeToolRunner(services: ApiServices, timeZone: string, counter?
       ]);
       const detail = callDetail(tool, args, output);
       const { json, attachment } = agentOutput(tool, output);
-      const body = fitText(json, (value) => JSON.stringify(withLocalTimes(value, local)));
+      const serialize = (value: unknown) => JSON.stringify(withLocalTimes(value, local));
+      const body = fitText(json, serialize);
       // Withheld for size, an answer still names times and counts of what it found.
       const reads = readsOf(output);
-      if (body.length > MAX_RESULT_CHARS)
-        return { result: text(tooLarge(tool, output, local), true), detail, reads };
-      if (attachment === null) return { result: text(body), detail, reads };
+      if (body.length > MAX_RESULT_CHARS) {
+        return {
+          result: text(tooLarge(tool, json, local, serialize), true),
+          detail,
+          reads,
+          failure: "too-long",
+        };
+      }
+      if (attachment === null) return { result: text(body), detail, reads, failure: null };
       const itemId = (args as { itemId?: unknown } | null)?.itemId;
       return {
         result: {
@@ -375,12 +444,15 @@ export function makeToolRunner(services: ApiServices, timeZone: string, counter?
         },
         detail,
         reads,
+        failure: null,
       };
     } catch (error) {
+      const failed = failure(tool, error);
       return {
-        result: text(failure(tool, error), true),
+        result: text(failed.text, true),
         detail: callDetail(tool, args, null),
         reads: NO_READS,
+        failure: failed.reason,
       };
     } finally {
       clearTimeout(timer);

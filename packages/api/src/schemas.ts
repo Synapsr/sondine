@@ -3010,14 +3010,38 @@ export const ChatFailure = z.strictObject({
 });
 export type ChatFailure = z.output<typeof ChatFailure>;
 
+/** Why a read of the agent failed, as the discussion explains it. */
+export const ChatToolFailure = z.enum([
+  /** The answer was too long for one read: the agent reads it in parts. */
+  "too-long",
+  /** « Limiter » withheld it: it reached outside the discussion's focus. */
+  "outside-limit",
+  /** The agent's arguments were refused (a window too long, a bad day). */
+  "invalid",
+  /** The conversation, person or item asked for does not exist. */
+  "not-found",
+  /** More reads at once than Sondine answers. */
+  "busy",
+  /** Something was deleted or changed while it was read. */
+  "changed",
+  /** The answer ended (stopped, failed) before the read did. */
+  "unfinished",
+  "error",
+]);
+export type ChatToolFailure = z.output<typeof ChatToolFailure>;
+
 /** One read of the agent, as the discussion shows it. */
 export const ChatToolUse = z.strictObject({
   id: z.string(),
   tool: z.string(),
   state: z.enum(["running", "done", "failed"]),
+  /** Why it failed; null while it runs, once done, and for reads stored before it was kept. */
+  failure: ChatToolFailure.nullable().default(null),
   /** The words searched (`search_transcripts`). */
   query: z.string().nullable(),
   episodeId: z.int().positive().nullable(),
+  /** The start of the window read (`get_episode` with `fromMs`): where « ouvrir » opens. */
+  fromMs: z.int().nullable().default(null),
   personId: z.int().positive().nullable(),
   itemId: z.int().positive().nullable(),
   /** A local day, `YYYY-MM-DD`. */

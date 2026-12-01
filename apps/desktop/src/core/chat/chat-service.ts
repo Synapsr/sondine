@@ -91,6 +91,8 @@ interface Answer {
   readonly messageId: number;
   text: string;
   tools: ChatToolUse[];
+  /** The reads the edge already reported, so a second call of one tool finds its own line. */
+  readonly reported: Set<string>;
 }
 
 /** The live part of a discussion Téo writes in; the rest is in the database. */
@@ -157,8 +159,10 @@ function toolUseOf(callId: string, tool: string, input: unknown): ChatToolUse {
     id: callId,
     tool,
     state: "running",
+    failure: null,
     query: tool === "search_transcripts" && typeof args["text"] === "string" ? args["text"] : null,
     episodeId: id("episodeId"),
+    fromMs: tool === "get_episode" ? id("fromMs") : null,
     personId: id("personId"),
     itemId: id("itemId"),
     day: typeof args["day"] === "string" ? args["day"] : null,
@@ -267,7 +271,9 @@ export function makeChatService(options: ChatServiceOptions) {
     entry.answer = null;
     // A read still running when the answer ended did not finish.
     const tools = answer.tools.map((tool) =>
-      tool.state === "running" ? { ...tool, state: "failed" as const } : tool,
+      tool.state === "running"
+        ? { ...tool, state: "failed" as const, failure: "unfinished" as const }
+        : tool,
     );
     finishChatMessage(db, answer.messageId, {
       text: answer.text,
@@ -309,7 +315,10 @@ export function makeChatService(options: ChatServiceOptions) {
         if (answer !== null) {
           answer.tools = answer.tools.map((tool) =>
             tool.id === event.callId && tool.state === "running"
-              ? { ...tool, state: event.ok ? "done" : "failed" }
+              ? event.ok
+                ? { ...tool, state: "done" }
+                : // The edge said why when it saw the call; the provider alone does not.
+                  { ...tool, state: "failed", failure: tool.failure ?? "error" }
               : tool,
           );
         }
@@ -342,17 +351,22 @@ export function makeChatService(options: ChatServiceOptions) {
     }
     const answer = entry.answer;
     if (answer !== null) {
+      // The edge sees the calls in the order the provider started them.
       const index = answer.tools.findIndex(
-        (tool) => tool.tool === call.tool && tool.results === null && tool.state !== "failed",
+        (tool) =>
+          tool.tool === call.tool && !answer.reported.has(tool.id) && tool.state !== "failed",
       );
       const tool = index === -1 ? undefined : answer.tools[index];
       if (tool !== undefined) {
+        answer.reported.add(tool.id);
+        const ok = call.outcome === "ok";
         answer.tools[index] = {
           ...tool,
           results: call.detail.results ?? null,
           day: tool.day ?? call.detail.day ?? null,
           episodeId: tool.episodeId ?? call.detail.episodeId ?? null,
-          state: call.outcome === "ok" ? tool.state : "failed",
+          state: ok ? tool.state : "failed",
+          failure: ok ? null : (call.failure ?? "error"),
         };
       }
     }
@@ -606,7 +620,7 @@ export function makeChatService(options: ChatServiceOptions) {
         atMs,
         streaming: true,
       });
-      entry.answer = { messageId, text: "", tools: [] };
+      entry.answer = { messageId, text: "", tools: [], reported: new Set() };
       changed();
       if (needsSession) {
         // The previous session (another model) ends once the new one holds

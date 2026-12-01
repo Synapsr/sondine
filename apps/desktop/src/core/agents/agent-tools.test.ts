@@ -5,6 +5,7 @@ import {
   agentOutput,
   CONTEXT_NOTE_CHARS,
   fitText,
+  fittingWindow,
   MAX_FILE_CHARS,
   MAX_IMAGE_CHARS,
   MAX_RESULT_CHARS,
@@ -95,6 +96,52 @@ describe("text files for agents", () => {
     // Short text is left alone.
     const short = { ...output, content: { text: "court", truncated: false } };
     expect(fitText(short, JSON.stringify)).toBe(JSON.stringify(short));
+  });
+});
+
+describe("a transcript too long for one answer", () => {
+  const segment = (index: number, chars: number) => ({
+    id: index + 1,
+    startMs: 1_800_000_000_000 + index * 4_000,
+    endMs: 1_800_000_000_000 + index * 4_000 + 3_500,
+    speaker: "S1",
+    text: "x".repeat(chars),
+  });
+
+  it("names the first window that fits, measured on the answer, even in a dense half hour", () => {
+    // 450 segments in half an hour, about 300 characters each: 30 minutes do not fit.
+    const output = {
+      episode: { id: 4 },
+      segments: Array.from({ length: 450 }, (_, index) => segment(index, 260)),
+    };
+    expect(JSON.stringify(output).length).toBeGreaterThan(MAX_RESULT_CHARS);
+    const window = fittingWindow(output, JSON.stringify);
+    expect(window).not.toBeNull();
+    const kept = output.segments.filter(
+      (s) => s.startMs >= window!.fromMs && s.endMs <= window!.toMs,
+    );
+    expect(window!.fromMs).toBe(output.segments[0]!.startMs);
+    expect(kept.length).toBeGreaterThan(100);
+    expect(kept.length).toBeLessThan(450);
+    // What the window holds now fits in one answer.
+    expect(JSON.stringify({ ...output, segments: kept }).length).toBeLessThanOrEqual(
+      MAX_RESULT_CHARS,
+    );
+  });
+
+  it("never names a window longer than get_episode takes", () => {
+    const sparse = {
+      episode: { id: 4 },
+      segments: Array.from({ length: 1_000 }, (_, index) => segment(index, 10)),
+    };
+    const window = fittingWindow(sparse, JSON.stringify);
+    expect(window!.toMs - window!.fromMs).toBeLessThanOrEqual(30 * 60_000);
+  });
+
+  it("has no window when even one segment does not fit", () => {
+    const huge = { episode: { id: 4 }, segments: [segment(0, MAX_RESULT_CHARS)] };
+    expect(fittingWindow(huge, JSON.stringify)).toBeNull();
+    expect(fittingWindow({ segments: [] }, JSON.stringify)).toBeNull();
   });
 });
 

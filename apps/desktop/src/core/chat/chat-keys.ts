@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
-import type { ChatFocus } from "@sondine/api";
+import type { ChatFocus, ChatToolFailure } from "@sondine/api";
 import type { AgentCallDetail, ChatReads } from "@sondine/db";
 import { chatEnabled } from "@sondine/db";
 import { Context, Effect, Layer } from "effect";
@@ -21,6 +21,8 @@ export interface ChatCall {
   readonly detail: AgentCallDetail;
   /** What the answer carried of Sondine's content, by id. */
   readonly reads: ChatReads;
+  /** Why it failed, when it did; absent when the edge did not say. */
+  readonly failure?: ChatToolFailure | null;
 }
 
 export interface ChatKey {

@@ -6,6 +6,7 @@ import type {
   ChatFocus,
   ChatMessage,
   ChatProvider,
+  ChatToolFailure,
   ChatToolUse,
 } from "@sondine/api";
 import { cn } from "@sondine/ui";
@@ -20,9 +21,12 @@ import {
   MenuSeparator,
   MenuTrigger,
 } from "@sondine/ui/components/menu";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "@sondine/ui/components/tooltip";
 import {
   ArrowUpIcon,
   ChevronDownIcon,
+  ChevronLeftIcon,
+  ChevronRightIcon,
   EllipsisIcon,
   LockIcon,
   LoaderIcon,
@@ -36,24 +40,35 @@ import { Link } from "@tanstack/react-router";
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { errorMessage, orpc } from "../../core/orpc";
 import { dayOf } from "../../lib/day";
+import { useMediaQuery } from "../../lib/media-query";
 import { clock, dayTitle, longDate } from "../../lib/labels";
 import { m } from "../../paraglide/messages.js";
 import { useAgentPanel } from "./agent-panel-state";
 import { AnswerText } from "./answer-text";
 import { initialChoice, ModelPicker } from "./model-picker";
+import {
+  DEFAULT_SIZE,
+  KEY_STEP_PX,
+  PANEL_DEFAULT_PX,
+  resized,
+  toggleWide,
+  usePanelSize,
+} from "./panel-size";
+import { toolTarget } from "./tool-target";
 import { ChatConfirmDialog } from "../settings/chat-section";
+import { NARROW_WINDOW } from "../shell/app-sidebar";
 
 // The agent panel (ADR 027, ADR 037): Téo asks, an agent of his own
 // subscription answers from what Sondine recorded, reading it through
 // Sondine's tools only. It opens beside any screen (⌘J, « Demander »), on the
-// conversation, day or person there: a chip says where it starts, and the
-// agent still reads everything else. The discussion open with each read the
-// agent made, and the box to write in with the model to use; past
-// discussions, a new one and deleting one are in its « ⋯ ». Nothing is sent
-// before Téo sends a message.
-
-/** The provider's company, which receives what leaves. */
-const COMPANY: Readonly<Record<ChatProvider["id"], string>> = { claude: "Anthropic" };
+// conversation, day or person there: a chip says where it starts (limited
+// to a conversation it opens on, ADR 052), and otherwise the agent reads
+// everything else. The discussion open with each read the agent made (a
+// failed one says why on a click), and the box to write in with the model
+// and the effort to use; past discussions, a new one and deleting one are in
+// its « ⋯ ». Its edge drags it wider, and a button beside « ⋯ » gives a wide
+// view. Nothing is sent before Téo sends a message; what leaves is said
+// where the discussion is turned on (ADR 027).
 
 function failureText(failure: ChatFailure): string {
   switch (failure.code) {
@@ -116,32 +131,88 @@ function toolLabel(tool: ChatToolUse): string {
   }
 }
 
+function toolFailureText(failure: ChatToolFailure | null): string {
+  switch (failure) {
+    case "too-long":
+      return m.chat_tool_failure_too_long();
+    case "outside-limit":
+      return m.chat_tool_failure_outside_limit();
+    case "invalid":
+      return m.chat_tool_failure_invalid();
+    case "not-found":
+      return m.chat_tool_failure_not_found();
+    case "busy":
+      return m.chat_tool_failure_busy();
+    case "changed":
+      return m.chat_tool_failure_changed();
+    case "unfinished":
+      return m.chat_tool_failure_unfinished();
+    case "error":
+    case null:
+      return m.chat_tool_failure_error();
+  }
+}
+
+/**
+ * One read of the agent. A failed one opens, on a click, a line on why; it
+ * links to no conversation, and a read of the conversation on screen links
+ * to none either (it would open nothing).
+ */
 function ToolLine({ tool }: { tool: ChatToolUse }) {
+  const agent = useAgentPanel();
+  const [explained, setExplained] = useState(false);
   const today = dayOf(Date.now());
+  const target = toolTarget(tool, agent.screenFocus);
+  const label = (
+    <>
+      {toolLabel(tool)}
+      {tool.day === null ? null : ` · ${dayTitle(tool.day, today)}`}
+      {tool.results === null || tool.tool !== "search_transcripts"
+        ? null
+        : ` · ${m.chat_tool_results({ count: tool.results })}`}
+    </>
+  );
   return (
-    <li className="flex items-center gap-xxs">
-      {tool.state === "running" ? (
-        <LoaderIcon className="animate-spin motion-reduce:animate-none" />
-      ) : null}
-      <span className="min-w-0 truncate">
-        {toolLabel(tool)}
-        {tool.day === null ? null : ` · ${dayTitle(tool.day, today)}`}
-        {tool.results === null || tool.tool !== "search_transcripts"
-          ? null
-          : ` · ${m.chat_tool_results({ count: tool.results })}`}
-        {tool.state === "failed" ? (
-          <span className="text-error"> · {m.chat_tool_failed()}</span>
+    <li className="flex flex-col gap-xxs">
+      <div className="flex items-center gap-xxs">
+        {tool.state === "running" ? (
+          <LoaderIcon className="animate-spin motion-reduce:animate-none" />
         ) : null}
-      </span>
-      {tool.episodeId === null ? null : (
-        <Link
-          to="/episode/$id"
-          params={{ id: String(tool.episodeId) }}
-          className="shrink-0 corner-xs underline underline-offset-4 focus-ring"
-        >
-          {m.chat_open()}
-        </Link>
-      )}
+        {tool.state === "failed" ? (
+          <button
+            type="button"
+            aria-expanded={explained}
+            onClick={() => setExplained((current) => !current)}
+            className="inline-flex min-w-0 items-center gap-xxs corner-xs text-start focus-ring control-hover:text-cte-text"
+          >
+            <span className="min-w-0 truncate">
+              {label}
+              <span className="text-error"> · {m.chat_tool_failed()}</span>
+            </span>
+            <ChevronDownIcon
+              className={cn(
+                "shrink-0 transition-transform duration-motion ease-motion motion-reduce:transition-none",
+                explained && "rotate-180",
+              )}
+            />
+          </button>
+        ) : (
+          <span className="min-w-0 truncate">{label}</span>
+        )}
+        {target === null ? null : (
+          <Link
+            to="/episode/$id"
+            params={{ id: String(target.episodeId) }}
+            search={target.atMs === null ? {} : { t: target.atMs }}
+            className="shrink-0 corner-xs underline underline-offset-4 focus-ring"
+          >
+            {m.chat_open()}
+          </Link>
+        )}
+      </div>
+      {tool.state === "failed" && explained ? (
+        <p className="text-body-xs text-cte-text-muted">{toolFailureText(tool.failure)}</p>
+      ) : null}
     </li>
   );
 }
@@ -227,7 +298,7 @@ function HistoryMenu({
               {discussions.map((discussion) => (
                 <MenuItem
                   key={discussion.id}
-                  onClick={() => agent.show(discussion.id)}
+                  onClick={() => agent.show(discussion.id, discussion.focus)}
                   className={discussion.id === current ? "bg-neutral-3" : undefined}
                   shortcut={
                     dayOf(discussion.updatedAtMs) === today
@@ -301,7 +372,7 @@ function Composer({
           queryClient.setQueryData(orpc.chat.status.queryKey(), (previous) =>
             previous === undefined ? previous : { ...previous, choice },
           );
-          if (result.discussionId !== discussionId) agent.show(result.discussionId);
+          if (result.discussionId !== discussionId) agent.show(result.discussionId, focus);
         },
         onError: () => setText(message),
       },
@@ -376,9 +447,6 @@ function Composer({
           )}
         </div>
       </div>
-      <p className="px-s text-body-xs text-cte-text-muted">
-        {m.chat_leaves({ provider: COMPANY[provider.id] })}
-      </p>
       {send.error === null ? null : (
         <p role="alert" className="text-body-s text-error">
           {errorMessage(send.error)}
@@ -417,15 +485,42 @@ export function ChatPanel() {
 
   const provider = status.data?.providers?.[0] ?? null;
   const running = discussion?.running === true;
+  const panel = usePanelSize(useMediaQuery(NARROW_WINDOW));
+  const [dragging, setDragging] = useState(false);
 
   return (
     <aside
       aria-label={m.nav_ask()}
-      className="mb-xs me-xs flex w-[24rem] shrink-0 flex-col gap-m corner-xs bg-cte-canvas p-m ring-[1px] ring-neutral-4"
+      style={{ width: panel.width }}
+      className={cn(
+        "relative mb-xs me-xs flex shrink-0 flex-col gap-m corner-xs bg-cte-canvas p-m ring-[1px] ring-neutral-4",
+        // The wide view eases in; a drag follows the pointer at once.
+        !dragging &&
+          "transition-[width] duration-motion-large ease-motion-large motion-reduce:transition-none",
+      )}
     >
+      <ResizeHandle panel={panel} onDragging={setDragging} />
       <div className="flex items-center gap-xxs">
         <FocusChip discussion={discussion} />
         <span className="flex-1" />
+        {panel.bounds.max > PANEL_DEFAULT_PX ? (
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  aria-label={panel.wide ? m.chat_panel_narrow() : m.chat_panel_widen()}
+                  aria-pressed={panel.wide}
+                  onClick={() => panel.save(toggleWide(panel.size, panel.bounds))}
+                />
+              }
+            >
+              {panel.wide ? <ChevronRightIcon /> : <ChevronLeftIcon />}
+            </TooltipTrigger>
+            <TooltipPopup>{panel.wide ? m.chat_panel_narrow() : m.chat_panel_widen()}</TooltipPopup>
+          </Tooltip>
+        ) : null}
         {enabled ? (
           <HistoryMenu
             discussions={view.data?.discussions ?? []}
@@ -494,6 +589,70 @@ export function ChatPanel() {
         </div>
       )}
     </aside>
+  );
+}
+
+/**
+ * The panel's left edge: dragged, it sets the width (kept for next time);
+ * the arrow keys move it by a step, a double click gives back the default.
+ */
+function ResizeHandle({
+  panel,
+  onDragging,
+}: {
+  panel: ReturnType<typeof usePanelSize>;
+  onDragging: (dragging: boolean) => void;
+}) {
+  const drag = useRef<{ x: number; width: number } | null>(null);
+  const widthAt = (clientX: number) =>
+    drag.current === null ? panel.width : drag.current.width + drag.current.x - clientX;
+  const end = (clientX: number) => {
+    if (drag.current === null) return;
+    panel.save(resized(widthAt(clientX), panel.bounds));
+    drag.current = null;
+    onDragging(false);
+  };
+  return (
+    <div
+      role="separator"
+      aria-orientation="vertical"
+      aria-label={m.chat_panel_resize()}
+      aria-valuemin={panel.bounds.min}
+      aria-valuemax={panel.bounds.max}
+      aria-valuenow={panel.width}
+      tabIndex={0}
+      onPointerDown={(event) => {
+        if (event.button !== 0) return;
+        // No text selection while dragging.
+        event.preventDefault();
+        event.currentTarget.setPointerCapture(event.pointerId);
+        drag.current = { x: event.clientX, width: panel.width };
+        onDragging(true);
+      }}
+      onPointerMove={(event) => {
+        if (drag.current !== null) panel.preview(resized(widthAt(event.clientX), panel.bounds));
+      }}
+      onPointerUp={(event) => end(event.clientX)}
+      onPointerCancel={(event) => end(event.clientX)}
+      onDoubleClick={() => panel.save(DEFAULT_SIZE)}
+      onKeyDown={(event) => {
+        const step =
+          event.key === "ArrowLeft" ? KEY_STEP_PX : event.key === "ArrowRight" ? -KEY_STEP_PX : 0;
+        if (step === 0) return;
+        event.preventDefault();
+        panel.save(resized(panel.width + step, panel.bounds));
+      }}
+      className="group absolute inset-y-zero start-zero z-10 flex w-s -translate-x-1/2 cursor-col-resize touch-none justify-center outline-none"
+    >
+      <span
+        aria-hidden
+        className={cn(
+          "h-full w-[2px] corner-full bg-transparent",
+          "transition-colors duration-motion ease-motion motion-reduce:transition-none",
+          "group-hover:bg-neutral-5 group-focus-visible:bg-cte-focus group-active:bg-cte-focus",
+        )}
+      />
+    </div>
   );
 }
 

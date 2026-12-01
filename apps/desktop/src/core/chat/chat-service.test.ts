@@ -206,13 +206,64 @@ describe("chat service", () => {
         id: "t1",
         tool: "search_transcripts",
         state: "done",
+        failure: null,
         query: "rappeler",
         episodeId: null,
+        fromMs: null,
         personId: null,
         itemId: null,
         day: null,
         results: null,
       },
+    ]);
+  });
+
+  it("says why each read failed: the edge's reason, the provider's alone, or an answer that ended first", async () => {
+    await service.setEnabled(true);
+    const { discussionId } = await service.send({ discussionId: null, text: "Résume", choice });
+    const [session] = sessions;
+    if (session === undefined) throw new Error("no session");
+    const key = createHash("sha256")
+      .update(session.options.tools!.server.env["SONDINE_TOKEN"]!)
+      .digest();
+    const started = (callId: string, input: unknown) =>
+      session.listener({ type: "tool-started", callId, tool: "get_episode", input });
+    const reported = (outcome: "ok" | "error", failure: "too-long" | null, results: number) =>
+      keys.lookup(key)?.onCall({
+        tool: "get_episode",
+        outcome,
+        detail: { episodeId: 4, results },
+        reads: { episodes: [4], people: [], items: [] },
+        failure,
+      });
+    // The whole conversation is too long; a window of it is read.
+    started("a", { episodeId: 4 });
+    reported("error", "too-long", 1_075);
+    session.listener({ type: "tool-ended", callId: "a", ok: false });
+    started("b", { episodeId: 4, fromMs: 1_800_000_000_000, toMs: 1_800_000_600_000 });
+    reported("ok", null, 176);
+    session.listener({ type: "tool-ended", callId: "b", ok: true });
+    // A failure the edge never saw (the provider refused it itself).
+    started("c", { episodeId: 4 });
+    session.listener({ type: "tool-ended", callId: "c", ok: false });
+    // A read still running when the answer stops.
+    started("d", { episodeId: 4 });
+    session.listener({ type: "turn-ended", reason: "interrupted" });
+
+    const view = await viewOf(discussionId);
+    expect(
+      view.discussion?.messages[1]?.tools.map((tool) => [
+        tool.id,
+        tool.state,
+        tool.failure,
+        tool.fromMs,
+        tool.results,
+      ]),
+    ).toEqual([
+      ["a", "failed", "too-long", null, 1_075],
+      ["b", "done", null, 1_800_000_000_000, 176],
+      ["c", "failed", "error", null, null],
+      ["d", "failed", "unfinished", null, null],
     ]);
   });
 

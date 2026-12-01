@@ -5,9 +5,11 @@ import { dayOf } from "../../lib/day";
 
 // Whether the agent panel is open and which discussion it shows (ADR 037).
 // The panel lives beside every screen, so its state is the window's, not a
-// route's. A new discussion starts on the screen it opens on (its focus), with
-// « Limiter » as the user set it before sending; once it exists, core keeps
-// both with the discussion.
+// route's. A new discussion starts on the screen it opens on (its focus),
+// limited to it from a conversation (ADR 052), with « Limiter » as the user
+// set it before sending; once it exists, core keeps both with the discussion.
+// Opened (⌘J, « Demander ») from a conversation the discussion shown is not
+// about, the panel starts a new one there.
 
 export interface AgentPanelState {
   readonly open: boolean;
@@ -20,34 +22,78 @@ export interface AgentPanelState {
   setNewLimited(limited: boolean): void;
   toggle(): void;
   close(): void;
-  /** Opens the panel on a discussion, or a new one (null). */
-  show(discussionId: number | null): void;
+  /**
+   * Opens the panel on a discussion, or a new one (null), with the focus
+   * the discussion started on when the caller knows it.
+   */
+  show(discussionId: number | null, focus?: ChatFocus | null): void;
 }
 
 const AgentPanelContext = createContext<AgentPanelState | null>(null);
 
+/** A focus as a key: equal for the same conversation, day or person. */
+export const focusKey = (focus: ChatFocus | null): string =>
+  focus === null
+    ? "all"
+    : focus.kind === "episode"
+      ? `episode:${focus.episodeId}`
+      : focus.kind === "day"
+        ? `day:${focus.day}`
+        : `person:${focus.personId}`;
+
+/**
+ * « Limiter » before the user touches it (ADR 052): on for a conversation,
+ * where the question is about it; off for a day, a person, or everything.
+ */
+export const limitedByDefault = (focus: ChatFocus | null): boolean => focus?.kind === "episode";
+
+/**
+ * The discussion the panel opens on: a new one when it opens on a
+ * conversation and the discussion shown started elsewhere (or nobody knows
+ * where); otherwise the one shown.
+ */
+export function discussionOnOpen(
+  shown: { readonly id: number; readonly focus: string | null } | null,
+  screenFocus: ChatFocus | null,
+): number | null {
+  if (shown === null) return null;
+  if (screenFocus?.kind !== "episode") return shown.id;
+  return shown.focus === focusKey(screenFocus) ? shown.id : null;
+}
+
 export function AgentPanelProvider({ children }: { children: ReactNode }) {
   const [open, setOpen] = useState(false);
-  const [discussionId, setDiscussionId] = useState<number | null>(null);
-  const [newLimited, setNewLimited] = useState(false);
+  /** The discussion shown, with its focus's key when known. */
+  const [shown, setShown] = useState<{ id: number; focus: string | null } | null>(null);
+  /** « Limiter » as the user set it for a new discussion, on the focus they set it on. */
+  const [limitChoice, setLimitChoice] = useState<{ focus: string; limited: boolean } | null>(null);
   const screenFocus = useScreenFocus();
-  const value = useMemo<AgentPanelState>(
-    () => ({
+  const value = useMemo<AgentPanelState>(() => {
+    const key = focusKey(screenFocus);
+    return {
       open,
-      discussionId,
+      discussionId: shown?.id ?? null,
       screenFocus,
-      newLimited,
-      setNewLimited,
-      toggle: () => setOpen((current) => !current),
-      close: () => setOpen(false),
-      show: (id) => {
-        setDiscussionId(id);
-        if (id !== null) setNewLimited(false);
+      newLimited: limitChoice?.focus === key ? limitChoice.limited : limitedByDefault(screenFocus),
+      setNewLimited: (limited) => setLimitChoice({ focus: key, limited }),
+      toggle: () => {
+        if (open) {
+          setOpen(false);
+          return;
+        }
+        const id = discussionOnOpen(shown, screenFocus);
+        if (id === null) setShown(null);
         setOpen(true);
       },
-    }),
-    [open, discussionId, screenFocus, newLimited],
-  );
+      close: () => setOpen(false),
+      show: (id, focus) => {
+        setShown(id === null ? null : { id, focus: focus === undefined ? null : focusKey(focus) });
+        // The next new discussion starts from the default again.
+        if (id !== null) setLimitChoice(null);
+        setOpen(true);
+      },
+    };
+  }, [open, shown, screenFocus, limitChoice]);
   return <AgentPanelContext value={value}>{children}</AgentPanelContext>;
 }
 
