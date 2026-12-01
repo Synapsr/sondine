@@ -1,12 +1,26 @@
 import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { msToSamples, openDatabase, speechRolls, type OpenedDatabase } from "@sondine/db";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { layoutOf, RATE, SpoolFixture, T0, type FixtureRun } from "../../../test/spool-fixture";
 import { migrationsDir, tempDataDir, type TempDataDir } from "../../../test/support";
 import { runRetentionPass, retentionPolicy } from "../retention/pass";
 import { createTrackAudioReader } from "./read-track-audio";
 import type { ReadTrackAudio } from "./track-audio";
+
+// Every read the reader makes, counted: the number of reads is what a slow
+// path would change, whatever the Mac's load.
+const fsReads = vi.hoisted(() => ({ count: 0 }));
+vi.mock("node:fs", async (importOriginal) => {
+  const fs = await importOriginal<typeof import("node:fs")>();
+  return {
+    ...fs,
+    readSync: (...args: Parameters<typeof fs.readSync>) => {
+      fsReads.count += 1;
+      return fs.readSync(...args);
+    },
+  };
+});
 
 const BLOCK = 4_000;
 const PRE = msToSamples(speechRolls.preRollMs, RATE);
@@ -161,14 +175,13 @@ describe("readTrackAudio", () => {
     for (let file = 0; file < 6; file++) run.file("B".repeat(300));
     run.close();
     const sampleEnd = 55 * 60 * RATE;
-    const started = performance.now();
+    fsReads.count = 0;
     const audio = read({ trackRunId: run.id, sampleStart: 0, sampleEnd });
-    const elapsedMs = performance.now() - started;
     expect(audio.missing).toEqual([]);
     expect(audio.samples).toHaveLength(sampleEnd);
     expect(audio.samples[sampleEnd - 1]).toBe(run.expected(sampleEnd - 1, sampleEnd)[0]);
-    // A loose bound against an accidental per-sample or per-chunk syscall path.
-    expect(elapsedMs).toBeLessThan(2_000);
+    // One read per file, never one per chunk (1 650) or per sample.
+    expect(fsReads.count).toBe(6);
   });
 
   it("serves whole runs whose first file was evicted", () => {
