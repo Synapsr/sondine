@@ -1429,6 +1429,34 @@
   "call_island_mute": "No more notices for {app}",
   "call_island_hide_people": "Hide people for this call",
   "call_island_consent": "Let the people on the call know",
+  "notch_context_hint": "Drop files or ⌘V",
+  "notch_context_release": "Release to add to the conversation",
+  "notch_context_adding": "Adding to the conversation…",
+  "notch_context_added": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "Added to the conversation",
+        "countPlural=other": "{count} items added to the conversation"
+      }
+    }
+  ],
+  "notch_context_partial": [
+    {
+      "declarations": ["input added", "input total", "local addedPlural = added: plural"],
+      "selectors": ["addedPlural"],
+      "match": {
+        "addedPlural=one": "1 of {total} items added",
+        "addedPlural=other": "{added} of {total} items added"
+      }
+    }
+  ],
+  "notch_context_too_large": "File too large (1 GB at most)",
+  "notch_context_unreadable": "This file can’t be read",
+  "notch_context_disk_full": "Not enough disk space",
+  "notch_context_too_many": "20 files at most at a time",
+  "notch_context_too_long": "Text too long",
   "call_ended_title": "{app} call ended",
   "call_ended_recorded": "{duration} recorded",
   "call_ended_listening": "Sondine is listening again",

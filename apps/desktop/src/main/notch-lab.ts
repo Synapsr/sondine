@@ -17,6 +17,7 @@ import {
 import { createIslandIcons } from "./island-icons";
 import { log } from "./log";
 import { createNotch, type Notch } from "./notch";
+import { notchFeedback } from "./notch-context";
 import { trayLabel } from "./tray";
 import { mayRecord } from "./tray-state";
 
@@ -189,6 +190,25 @@ export function createNotchLab(
         cardDone: () => {
           note("done");
           apply({ type: "card-done" });
+        },
+        // Nothing reaches core: it says what core would after adding it all.
+        addContext: async (episodeId, gift) => {
+          said(
+            gift.kind === "paste"
+              ? "paste"
+              : `drop ${gift.paths.length} file(s)${gift.link === null ? "" : " + link"}, ${gift.more} left out`,
+          );
+          await new Promise((resolve) => setTimeout(resolve, ANSWER_MS * 3));
+          const { locale } = state.settings;
+          if (episodeId === null) return notchFeedback("gone", 0, locale);
+          const count =
+            gift.kind === "paste" ? 1 : gift.paths.length + (gift.link === null ? 0 : 1);
+          const itemIds = Array.from({ length: count }, (_, index) => index + 1);
+          return notchFeedback(
+            { itemIds, refused: [] },
+            gift.kind === "drop" ? gift.more : 0,
+            locale,
+          );
         },
       },
       icon,

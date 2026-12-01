@@ -1,5 +1,6 @@
 import SondineNotch
 import SwiftUI
+import UniformTypeIdentifiers
 
 // The notch as an island, black like the camera housing, in the menu bar's
 // system font whatever the appearance. Compact: her initial, or the call
@@ -8,8 +9,10 @@ import SwiftUI
 // Announce: a call that starts, with its switch, or a card (a call that
 // ended, a forgotten pause), with its buttons. Open (the pointer resting on
 // it, or a click when the user chose so): the call and its switch, its
-// recording's buttons, her last conversations, the other people suggested,
-// and what hides them. One shape morphs between the four; its content fades
+// recording's buttons, a quiet drop zone for the conversation's context
+// (ADR 053), her last conversations, the other people suggested, and what
+// hides them. Drop: a file dragged toward the island, or what a drop or ⌘V
+// did; one dashed zone. One shape morphs between the five; its content fades
 // and scales in from the top (GUI.md's popup scale), at its final width, so
 // the island uncovers it from the middle and nothing in it slides; Reduce
 // Motion turns both off.
@@ -19,7 +22,7 @@ private let secondary = Color.white.opacity(0.55)
 private let monogramSize: CGFloat = 20
 
 enum IslandState: Equatable {
-    case compact, peek, announce, open
+    case compact, peek, announce, open, drop
 }
 
 struct IslandView: View {
@@ -93,13 +96,18 @@ struct IslandView: View {
                     .frame(width: model.contentWidth)
                     .transition(.appear)
             case .open:
-                OpenContent(show: show, act: act)
+                OpenContent(show: show, drop: model.dropStatus, targeted: model.dropTargeted, act: act)
+                    .frame(width: model.contentWidth)
+                    .transition(.appear)
+            case .drop:
+                DropContent(context: show.context, status: model.dropStatus, targeted: model.dropTargeted)
                     .frame(width: model.contentWidth)
                     .transition(.appear)
             }
         }
         .contentShape(Rectangle())
         .onTapGesture { if model.state != .open, show.card == nil { act(.open) } }
+        .onDrop(of: IslandDrop.types, delegate: IslandDrop(takes: show.context != nil, act: act))
         .accessibilityElement(children: holdsControls ? .contain : .ignore)
         .accessibilityLabel(holdsControls ? "" : label(show))
         .accessibilityAddTraits(holdsControls ? [] : .isButton)
@@ -326,6 +334,8 @@ struct Monogram: View {
 /// The open island's rows, below the notch's band; also measured to size it.
 struct OpenContent: View {
     let show: NotchShow
+    let drop: DropStatus
+    let targeted: Bool
     let act: (NotchAction) -> Void
 
     var body: some View {
@@ -341,6 +351,11 @@ struct OpenContent: View {
                     .padding(.horizontal, 8)
                     .padding(.top, 4)
                     .padding(.bottom, 2)
+                }
+                if let context = show.context {
+                    DropZone(context: context, status: drop, targeted: targeted, height: 30)
+                        .padding(.top, 6)
+                        .padding(.bottom, 2)
                 }
                 if !show.people.isEmpty { NotchDivider() }
             }
@@ -425,5 +440,128 @@ extension AnyTransition {
     /// Fades in growing from the top, as the app's popups do (GUI.md: scale 0.96).
     static var appear: AnyTransition {
         .opacity.combined(with: .scale(scale: 0.96, anchor: .top))
+    }
+}
+
+/// Takes files and links dragged onto the island (ADR 053); the controller
+/// reads them from the drag pasteboard when they are dropped.
+struct IslandDrop: DropDelegate {
+    static let types: [UTType] = [.fileURL, .url]
+
+    /// The view says where they would go.
+    let takes: Bool
+    let act: (NotchAction) -> Void
+
+    func validateDrop(info: DropInfo) -> Bool { takes && info.hasItemsConforming(to: Self.types) }
+    func dropEntered(info: DropInfo) { act(.dragOver(true)) }
+    func dropExited(info: DropInfo) { act(.dragOver(false)) }
+    func dropUpdated(info: DropInfo) -> DropProposal? { DropProposal(operation: .copy) }
+
+    func performDrop(info: DropInfo) -> Bool {
+        act(.drop)
+        return true
+    }
+}
+
+/// A file dragged toward the island, or what a drop or ⌘V did: the drop zone
+/// alone below the notch's band; also measured to size it.
+struct DropContent: View {
+    let context: NotchContext?
+    let status: DropStatus
+    let targeted: Bool
+
+    var body: some View {
+        Group {
+            if let context { DropZone(context: context, status: status, targeted: targeted, height: 52) }
+        }
+        .padding(.horizontal, 10)
+        .padding(.top, 4)
+        .padding(.bottom, 10)
+    }
+}
+
+/// Where files go to the call's conversation (ADR 053): dashed and quiet at
+/// rest, « Déposez des fichiers ou ⌘V »; lit while a file is over it; then
+/// « Ajout… » and what main said. One line, so its height never changes.
+struct DropZone: View {
+    let context: NotchContext
+    let status: DropStatus
+    let targeted: Bool
+    let height: CGFloat
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
+        HStack(spacing: 7) {
+            mark
+            Text(text)
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(targeted || isSaid ? Color.white : secondary)
+                .lineLimit(1)
+                .truncationMode(.tail)
+        }
+        .padding(.horizontal, 10)
+        .frame(maxWidth: .infinity)
+        .frame(height: height)
+        .background(shape.fill(Color.white.opacity(targeted ? 0.14 : 0.04)))
+        .overlay(shape.strokeBorder(
+            Color.white.opacity(targeted ? 0.6 : 0.22),
+            style: StrokeStyle(lineWidth: 1, dash: targeted ? [] : [4, 3])
+        ))
+        .animation(.easeOut(duration: 0.15), value: targeted)
+        .padding(.horizontal, 8)
+        .accessibilityElement(children: .combine)
+    }
+
+    private var isSaid: Bool {
+        if case .said = status { true } else { false }
+    }
+
+    private var text: String {
+        switch status {
+        case let .said(flash): flash.text
+        case .adding: context.adding
+        case .idle: targeted ? context.release : context.hint
+        }
+    }
+
+    @ViewBuilder
+    private var mark: some View {
+        switch status {
+        case let .said(flash):
+            if flash.ok { Checkmark().stroke(Color.green, style: StrokeStyle(lineWidth: 1.6, lineCap: .round, lineJoin: .round)).frame(width: 11, height: 9) }
+        case .adding:
+            ProgressView().controlSize(.mini).environment(\.colorScheme, .dark)
+        case .idle:
+            DropArrow().stroke(targeted ? Color.white : secondary, style: StrokeStyle(lineWidth: 1.4, lineCap: .round, lineJoin: .round))
+                .frame(width: 11, height: 12)
+        }
+    }
+}
+
+/// An arrow down into a tray: what the zone takes.
+struct DropArrow: Shape {
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        path.move(to: CGPoint(x: rect.midX, y: rect.minY))
+        path.addLine(to: CGPoint(x: rect.midX, y: rect.maxY * 0.62))
+        path.move(to: CGPoint(x: rect.midX - rect.width * 0.28, y: rect.maxY * 0.38))
+        path.addLine(to: CGPoint(x: rect.midX, y: rect.maxY * 0.62))
+        path.addLine(to: CGPoint(x: rect.midX + rect.width * 0.28, y: rect.maxY * 0.38))
+        path.move(to: CGPoint(x: rect.minX, y: rect.maxY * 0.72))
+        path.addLine(to: CGPoint(x: rect.minX, y: rect.maxY))
+        path.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY))
+        path.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY * 0.72))
+        return path
+    }
+}
+
+/// Added.
+struct Checkmark: Shape {
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        path.move(to: CGPoint(x: rect.minX, y: rect.midY))
+        path.addLine(to: CGPoint(x: rect.minX + rect.width * 0.36, y: rect.maxY))
+        path.addLine(to: CGPoint(x: rect.maxX, y: rect.minY))
+        return path
     }
 }

@@ -1,12 +1,14 @@
 import * as z from "zod";
 import { named } from "./registry";
 
-// The island beside the notch (ADR 025, ADR 036): main starts `sondine-notch`
-// while a call goes on, or for a card (a call that ended, a forgotten pause),
-// and tells it what to show: the call with its switch, whom it may be with,
-// or the card. The helper says what the user clicked, and when a card has had
-// its time. Every word comes from main, translated, and the app's icon too;
-// the helper has no strings of its own and reads no file.
+// The island beside the notch (ADR 025, ADR 036, ADR 053): main starts
+// `sondine-notch` while a call goes on, or for a card (a call that ended, a
+// forgotten pause), and tells it what to show: the call with its switch, whom
+// it may be with, or the card. The helper says what the user clicked, what
+// was dropped on it or pasted there (ADR 053), and when a card has had its
+// time. Every word comes from main, translated, and the app's icon too; the
+// helper has no strings of its own and reads no file: a drop gives main the
+// files' paths, and core reads them as for a drop on the window (ADR 024).
 //
 //   main → helper   NotchCommand, one per line; closing stdin hides the notch
 //                   and the helper exits
@@ -33,6 +35,12 @@ export const NOTCH_ICON_MAX = 24 * 1024;
 export const NOTCH_CARD_ACTIONS_MAX = 2;
 /** Longest line either way, newline excluded. */
 export const NOTCH_LINE_MAX = 64 * 1024;
+/** Most files one drop gives (ADR 024: 20 per gesture); the rest are counted. */
+export const NOTCH_DROP_FILES_MAX = 20;
+/** Longest path of a dropped file (macOS's `PATH_MAX`), in code points. */
+export const NOTCH_DROP_PATH_MAX = 1024;
+/** Longest link dropped (a page dragged from a browser). */
+export const NOTCH_DROP_LINK_MAX = 4096;
 
 const RowId = named(
   "RowId",
@@ -139,6 +147,19 @@ const NotchCard = named(
   }),
 );
 
+const NotchContext = named(
+  "NotchContext",
+  "Files dropped on the island, or ⌘V while the pointer rests on it, go to the call's conversation (ADR 053).",
+  z.strictObject({
+    /** « Déposez des fichiers ou ⌘V ». */
+    hint: Label,
+    /** « Relâchez pour ajouter à la conversation », while a file is dragged over it. */
+    release: Label,
+    /** « Ajout à la conversation… », until main says how it went. */
+    adding: Label,
+  }),
+);
+
 /** What the notch shows; it replaces the previous `show`. A card shows alone. */
 const ShowCommand = z.strictObject({
   type: z.literal("show"),
@@ -151,12 +172,23 @@ const ShowCommand = z.strictObject({
   card: NotchCard.nullable(),
   /** Resting the pointer on it opens it; otherwise a click does, and the pointer peeks. */
   openOnHover: z.boolean(),
+  /** It takes files and ⌘V for the call's conversation; null when nothing would take them. */
+  context: NotchContext.nullable(),
+});
+
+/** How a drop or a ⌘V went, said a moment in the island. */
+const FlashCommand = z.strictObject({
+  type: z.literal("flash"),
+  /** « Ajouté à la conversation », « Presse-papiers vide »… */
+  text: Label,
+  /** Something was added. */
+  ok: z.boolean(),
 });
 
 export const NotchCommand = named(
   "NotchCommand",
   "One line main sends sondine-notch.",
-  z.discriminatedUnion("type", [ShowCommand]),
+  z.discriminatedUnion("type", [ShowCommand, FlashCommand]),
 );
 export type NotchCommand = z.output<typeof NotchCommand>;
 export type NotchCommandType = NotchCommand["type"];
@@ -187,6 +219,25 @@ export const NotchEvent = named(
     z.strictObject({ type: z.literal("resume"), view: ViewNumber }),
     /** The card has had its time, or was answered. */
     z.strictObject({ type: z.literal("done"), view: ViewNumber, key: CallKey }),
+    /**
+     * Dropped on the island: files (by their paths, at most 20; `more` counts
+     * the others) or a link dragged from a browser.
+     */
+    z.strictObject({
+      type: z.literal("drop"),
+      view: ViewNumber,
+      paths: z
+        .array(z.string().min(2).max(NOTCH_DROP_PATH_MAX).startsWith("/"))
+        .max(NOTCH_DROP_FILES_MAX),
+      link: z
+        .string()
+        .max(NOTCH_DROP_LINK_MAX)
+        .regex(/^https?:\/\/\S+$/iu)
+        .nullable(),
+      more: z.int().min(0).max(Number.MAX_SAFE_INTEGER),
+    }),
+    /** ⌘V while the pointer rests on the island: main reads the clipboard. */
+    z.strictObject({ type: z.literal("paste"), view: ViewNumber }),
   ]),
 );
 export type NotchEvent = z.output<typeof NotchEvent>;

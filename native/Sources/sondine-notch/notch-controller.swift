@@ -30,6 +30,17 @@ final class NotchModel {
     var contentWidth: CGFloat = 0
     var notchWidth: CGFloat = 0
     var notchHeight: CGFloat = 0
+    /// A file is dragged over the island (ADR 053).
+    var dropTargeted = false
+    /// What the drop zone says after a drop or ⌘V.
+    var dropStatus: DropStatus = .idle
+}
+
+/// The drop zone after a drop or ⌘V (ADR 053): waiting for main, then what main said.
+enum DropStatus: Equatable {
+    case idle
+    case adding
+    case said(NotchFlash)
 }
 
 enum NotchAction {
@@ -42,6 +53,10 @@ enum NotchAction {
     case mute
     case endEpisode(Int)
     case card(NotchCardAction)
+    /// A file is dragged onto the island, or away from it.
+    case dragOver(Bool)
+    /// It was dropped: the drag pasteboard holds it.
+    case drop
 }
 
 /// Above the menu bar and its items, below the menus they open. It never
@@ -136,6 +151,9 @@ final class NotchController {
     /// How long the pointer may stay out before a peek, or the open island, closes.
     private static let peekLeaveDelay: TimeInterval = 0.3
     private static let openLeaveDelay: TimeInterval = 0.6
+    /// How long the island says how a drop or ⌘V went, and how long it waits for main to say it.
+    private static let flashTime: TimeInterval = 2.5
+    private static let answerWait: TimeInterval = 30
     private static let morph = Animation.spring(response: 0.36, dampingFraction: 0.82).speed(1 / slow)
     private static let peekFont = NSFont.systemFont(ofSize: 13, weight: .medium)
 
@@ -164,8 +182,17 @@ final class NotchController {
     /// The latest morph: only its end fits the window to the island.
     private var morphs = 0
     private var outsideClicks: Any?
+    /// ⌘V, only while the pointer rests on an island that takes it.
+    private lazy var pasteKey = PasteKey { [weak self] in self?.pasted() }
+    /// A file dragged toward the island opens it.
+    private let drags = DragWatch()
+    /// Gives up on main's answer to a drop or ⌘V.
+    private var answerTimer: DispatchWorkItem?
 
     init() {
+        drags.zone = { [weak self] point in self?.geometry?.approaches(point) ?? false }
+        drags.onChange = { [weak self] coming in self?.dragApproached(coming) }
+        drags.onEnd = { [weak self] in self?.dragEnded() }
         let center = NotificationCenter.default
         center.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.screensChanged() }
@@ -191,6 +218,8 @@ final class NotchController {
             return
         }
         switch command {
+        case let .flash(flash):
+            said(flash)
         case let .show(show):
             let before = model.show
             let someoneNew = !show.people.isEmpty
@@ -213,6 +242,7 @@ final class NotchController {
                 // The same call and people, other rows: fit them.
                 go(fitting(model.state, show, before))
             }
+            takeContext()
             if !readySent {
                 readySent = true
                 send(.ready)
@@ -222,8 +252,22 @@ final class NotchController {
 
     /// Main closed stdin: hide at once, then exit.
     func end() {
+        pasteKey.unregister()
+        drags.stop()
         panel.orderOut(nil)
         exit(0)
+    }
+
+    /// Files and ⌘V are taken while the view says where they go (ADR 053).
+    private func takeContext() {
+        if model.show?.context != nil, sessionActive {
+            drags.start()
+            if pointerInside { pasteKey.register() }
+        } else {
+            drags.stop()
+            pasteKey.unregister()
+            model.dropTargeted = false
+        }
     }
 
     /// The state that still has something to show.
@@ -233,6 +277,7 @@ final class NotchController {
         case .announce where show.call == nil && show.card == nil: .compact
         // The card has gone; the call was not announced.
         case .announce where before?.card != nil && show.card == nil: .compact
+        case .drop where show.context == nil: .compact
         default: state
         }
     }
@@ -290,6 +335,8 @@ final class NotchController {
         guard let geometry, let show = model.show else { return }
         let size = geometry.size(measured(state, show, geometry))
         let target = geometry.frame(size)
+        // What a drop said is not said again when the island opens next.
+        if state != .open, state != .drop, case .said = model.dropStatus { model.dropStatus = .idle }
         let animated = panel.isVisible && sessionActive && !reduceMotion
         panel.setFrame(animated ? panel.frame.union(target) : target, display: true)
         morphs += 1
@@ -310,7 +357,7 @@ final class NotchController {
             withTransaction(transaction, apply)
         }
         if sessionActive { panel.orderFrontRegardless() }
-        watchOutsideClicks(state == .open)
+        watchOutsideClicks(state == .open || state == .drop)
     }
 
     private func measured(_ state: IslandState, _ show: NotchShow, _ geometry: NotchGeometry) -> NotchGeometry.State {
@@ -326,7 +373,11 @@ final class NotchController {
             return .announce(contentHeight: content.fittingSize.height)
         case .open:
             let width = geometry.size(.open(contentHeight: 0)).width
-            let content = NSHostingView(rootView: OpenContent(show: show, act: { _ in }).frame(width: width))
+            let content = NSHostingView(rootView: OpenContent(show: show, drop: .idle, targeted: false, act: { _ in }).frame(width: width))
+            return .open(contentHeight: content.fittingSize.height)
+        case .drop:
+            let width = geometry.size(.open(contentHeight: 0)).width
+            let content = NSHostingView(rootView: DropContent(context: show.context, status: .idle, targeted: false).frame(width: width))
             return .open(contentHeight: content.fittingSize.height)
         }
     }
@@ -336,7 +387,7 @@ final class NotchController {
         case .compact: 10
         case .peek: 14
         case .announce: 18
-        case .open: 22
+        case .open, .drop: 22
         }
     }
 
@@ -346,6 +397,12 @@ final class NotchController {
         case .open:
             pending?.cancel()
             go(.open)
+            return
+        case let .dragOver(over):
+            dragOver(over)
+            return
+        case .drop:
+            dropped(show)
             return
         case let .toggle(on):
             // The switch moves once main says what the capture does.
@@ -380,6 +437,7 @@ final class NotchController {
         // While the window holds a morph, its transparent part is not the island.
         guard let geometry, geometry.holds(NSEvent.mouseLocation, size: model.size) else { return }
         pointerInside = true
+        if model.show?.context != nil, sessionActive { pasteKey.register() }
         if model.show?.card != nil {
             // A card stays while the pointer is on it; one closing goes on closing.
             if model.state == .announce { pending?.cancel() }
@@ -389,6 +447,9 @@ final class NotchController {
         switch model.state {
         case .open:
             pending?.cancel()
+        case .drop:
+            // What a drop said goes on its own time; otherwise it stays while the pointer is on it.
+            if case .said = model.dropStatus {} else { pending?.cancel() }
         case .peek where !opensOnHover, .announce where !opensOnHover:
             // It stays while the pointer is on it.
             pending?.cancel()
@@ -403,6 +464,7 @@ final class NotchController {
 
     private func pointerLeft() {
         pointerInside = false
+        pasteKey.unregister()
         switch model.state {
         case .compact:
             // A card that is closing still says it is done.
@@ -413,6 +475,109 @@ final class NotchController {
             later(Self.openLeaveDelay) { [weak self] in self?.settleAnnounce() }
         case .open:
             later(Self.openLeaveDelay) { [weak self] in self?.go(.compact) }
+        case .drop:
+            later(Self.openLeaveDelay) { [weak self] in self?.settleDrop() }
+        }
+    }
+
+    // MARK: Files and ⌘V (ADR 053)
+
+    /// A file dragged toward the island: it opens to take it before the file reaches it.
+    private func dragApproached(_ coming: Bool) {
+        guard model.show?.context != nil, sessionActive else { return }
+        if coming {
+            pending?.cancel()
+            if model.state != .drop, model.state != .open { go(.drop) }
+        } else if !model.dropTargeted {
+            settleDropLater()
+        }
+    }
+
+    /// The button came up away from the island: nothing was dropped on it.
+    private func dragEnded() {
+        if !model.dropTargeted { settleDropLater() }
+    }
+
+    /// A file is over the island, or has left it. The open island takes it as it
+    /// is: shrinking it to the drop zone could leave the file outside.
+    private func dragOver(_ over: Bool) {
+        model.dropTargeted = over
+        if over {
+            pending?.cancel()
+            if case .said = model.dropStatus { model.dropStatus = .idle }
+            if model.state != .drop, model.state != .open { go(.drop) }
+        } else {
+            settleDropLater()
+        }
+    }
+
+    /// Sends what was dropped, from the drag pasteboard: files, else a link.
+    private func dropped(_ show: NotchShow) {
+        model.dropTargeted = false
+        let board = NSPasteboard(name: .drag)
+        let files = board.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
+        let links = files.isEmpty ? board.readObjects(forClasses: [NSURL.self], options: nil) as? [URL] ?? [] : []
+        guard let event = NotchDrop.event(view: show.view, fileURLs: files, links: links) else {
+            settleDropLater()
+            return
+        }
+        send(event)
+        waitForAnswer()
+    }
+
+    /// ⌘V on the island. The hot key exists only while the pointer is on it;
+    /// checked again all the same.
+    private func pasted() {
+        guard let show = model.show, show.context != nil, let geometry,
+              geometry.holds(NSEvent.mouseLocation, size: model.size)
+        else {
+            pasteKey.unregister()
+            return
+        }
+        send(.paste(view: show.view))
+        waitForAnswer()
+    }
+
+    /// The island says it is adding until main answers, or gives up.
+    private func waitForAnswer() {
+        pending?.cancel()
+        model.dropStatus = .adding
+        if model.state != .drop, model.state != .open { go(.drop) }
+        answerTimer?.cancel()
+        let timer = DispatchWorkItem { MainActor.assumeIsolated { [weak self] in
+            guard let self, self.model.dropStatus == .adding else { return }
+            self.model.dropStatus = .idle
+            self.settleDrop()
+        } }
+        answerTimer = timer
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.answerWait, execute: timer)
+    }
+
+    /// Main says how it went: the island says it a moment, where it is.
+    private func said(_ flash: NotchFlash) {
+        answerTimer?.cancel()
+        guard model.show?.context != nil, sessionActive else {
+            model.dropStatus = .idle
+            return
+        }
+        model.dropStatus = .said(flash)
+        if model.state != .drop, model.state != .open { go(.drop) }
+        later(Self.flashTime) { [weak self] in self?.settleDrop() }
+    }
+
+    private func settleDropLater() {
+        guard model.state == .drop, model.dropStatus == .idle else { return }
+        later(Self.peekLeaveDelay) { [weak self] in self?.settleDrop() }
+    }
+
+    /// The drop zone has had its say: the open island stays under the pointer, the rest closes.
+    private func settleDrop() {
+        guard !model.dropTargeted, model.dropStatus != .adding else { return }
+        model.dropStatus = .idle
+        switch model.state {
+        case .drop: go(pointerInside ? .open : .compact)
+        case .open where !pointerInside: go(.compact)
+        default: break
         }
     }
 
@@ -449,8 +614,10 @@ final class NotchController {
         } else {
             pending?.cancel()
             watchOutsideClicks(false)
+            pointerInside = false
             panel.orderOut(nil)
         }
+        takeContext()
     }
 
     private func send(_ event: NotchEvent) {

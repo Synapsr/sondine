@@ -19,6 +19,8 @@ public struct NotchGeometry: Equatable, Sendable {
     /// The width of the island that says a call or a card, and of the open one:
     /// the call's switch stays where it is when the island opens under the pointer.
     public static let openWidth: CGFloat = 340
+    /// How far below the notch's band a file being dragged opens the island to take it (ADR 053).
+    public static let approachDepth: CGFloat = 48
 
     public enum State: Equatable, Sendable {
         /// The notch and two narrow wings, in the menu bar's band.
@@ -76,6 +78,15 @@ public struct NotchGeometry: Equatable, Sendable {
     public func holds(_ point: CGPoint, size: CGSize) -> Bool {
         let island = frame(size)
         return (island.minX...island.maxX).contains(point.x) && (island.minY...island.maxY).contains(point.y)
+    }
+
+    /// Whether a file dragged here is coming to the island (ADR 053): under
+    /// the top of the screen, as wide as the open island and down to
+    /// `approachDepth` below the notch's band, so it opens before the file
+    /// reaches the compact one.
+    public func approaches(_ point: CGPoint) -> Bool {
+        let zone = frame(CGSize(width: size(.open(contentHeight: 0)).width, height: notch.height + Self.approachDepth))
+        return (zone.minX...zone.maxX).contains(point.x) && (zone.minY...zone.maxY).contains(point.y)
     }
 
     /// The window around an island of `size`: its ears included, centred on

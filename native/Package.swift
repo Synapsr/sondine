@@ -105,7 +105,7 @@ let package = Package(
         .executableTarget(
             name: "sondine-notch",
             dependencies: ["SondineNotch"],
-            linkerSettings: [.linkedFramework("AppKit"), .linkedFramework("SwiftUI")]
+            linkerSettings: [.linkedFramework("AppKit"), .linkedFramework("SwiftUI"), .linkedFramework("Carbon")]
         ),
         // The iPhone app's logic (ADR 031, ADR 032): the recorder behind protocols
         // (audio session, microphone, writer, disk), with scripted fakes, the

@@ -7,11 +7,13 @@ import {
   encodeJsonLine,
 } from "@sondine/protocol";
 import type { IslandView } from "../shared/call-island";
+import type { NotchFlash, NotchGift } from "./notch-context";
 
 // The island beside the notch (ADR 025, ADR 036). While there is something to
 // show (a call, whom it may be with, a card), main runs `sondine-notch` and
 // writes it one `show` line per change; the helper says what the user clicked,
-// and when a card has had its time. Closing its stdin hides it and it exits,
+// what was dropped on it or pasted there (ADR 053), and when a card has had
+// its time. Closing its stdin hides it and it exits,
 // so it never outlives main. One helper is current at a time; one being closed
 // is killed if it has not exited after a grace period.
 // Each `show` has a number, and a click names the one it was made on: a
@@ -28,6 +30,11 @@ export interface NotchActions {
   resume(): void;
   /** The card has had its time, or was answered. */
   cardDone(key: string): void;
+  /**
+   * Files dropped on the island, or ⌘V on it, for the call's recording
+   * (ADR 053); null when the island shows none any more. Says how it went.
+   */
+  addContext(episodeId: number | null, gift: NotchGift): Promise<NotchFlash>;
 }
 
 type LogFields = Readonly<Record<string, string | number | boolean | null>>;
@@ -206,6 +213,26 @@ export function createNotch(options: NotchOptions): Notch {
       options.actions.cardDone(event.key);
       return;
     }
+    // A drop or ⌘V goes to the recording shown now: a view replaced meanwhile
+    // (the call's detail, its icon) is still that call. It is always answered,
+    // so the island never waits.
+    if (event.type === "drop" || event.type === "paste") {
+      const gift: NotchGift =
+        event.type === "paste"
+          ? { kind: "paste" }
+          : { kind: "drop", paths: event.paths, link: event.link, more: event.more };
+      const episodeId =
+        view !== null && event.view <= view.number ? (view.view.context?.episodeId ?? null) : null;
+      log("notch.context", {
+        kind: event.type,
+        files: gift.kind === "drop" ? gift.paths.length : 0,
+      });
+      void options.actions.addContext(episodeId, gift).then(
+        (flash) => tell(helper, flash),
+        () => log("notch.context-failed"),
+      );
+      return;
+    }
     if (view === null || event.view !== view.number) {
       log("notch.stale-click");
       return;
@@ -272,6 +299,18 @@ export function createNotch(options: NotchOptions): Notch {
         break;
     }
     log("notch.unknown-click", { type: event.type });
+  }
+
+  /** How a drop or ⌘V went, in the island that took it, if it still shows. */
+  function tell(helper: Helper, flash: NotchFlash): void {
+    if (helper !== current || helper.closing) return;
+    const encoded = encodeJsonLine(
+      NotchCommand,
+      { type: "flash", text: flash.text, ok: flash.ok },
+      { maxLineBytes: NOTCH_LINE_MAX },
+    );
+    if (encoded.ok) helper.process.stdin?.write(encoded.line);
+    else log("notch.bad-flash", { kind: encoded.error.kind });
   }
 
   /** Shows `wanted` in the current helper, starting one when needed. */
@@ -416,5 +455,9 @@ function command(
             actions: card.actions.map((action) => ({ ...action })),
           },
     openOnHover: view.openOnHover,
+    context:
+      view.context === null
+        ? null
+        : { hint: view.context.hint, release: view.context.release, adding: view.context.adding },
   };
 }

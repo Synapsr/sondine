@@ -1420,6 +1420,34 @@
   "call_island_mute": "Ne plus prévenir pour {app}",
   "call_island_hide_people": "Masquer les personnes pour cet appel",
   "call_island_consent": "Prévenez votre interlocuteur",
+  "notch_context_hint": "Déposez des fichiers ou ⌘V",
+  "notch_context_release": "Relâchez pour ajouter à la conversation",
+  "notch_context_adding": "Ajout à la conversation…",
+  "notch_context_added": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "Ajouté à la conversation",
+        "countPlural=other": "{count} éléments ajoutés à la conversation"
+      }
+    }
+  ],
+  "notch_context_partial": [
+    {
+      "declarations": ["input added", "input total", "local addedPlural = added: plural"],
+      "selectors": ["addedPlural"],
+      "match": {
+        "addedPlural=one": "1 élément sur {total} ajouté",
+        "addedPlural=other": "{added} éléments sur {total} ajoutés"
+      }
+    }
+  ],
+  "notch_context_too_large": "Fichier trop volumineux (1 Go au plus)",
+  "notch_context_unreadable": "Ce fichier ne peut pas être lu",
+  "notch_context_disk_full": "Plus assez d’espace sur le disque",
+  "notch_context_too_many": "20 fichiers au plus à la fois",
+  "notch_context_too_long": "Texte trop long",
   "call_ended_title": "Appel {app} terminé",
   "call_ended_recorded": "{duration} enregistrées",
   "call_ended_listening": "Sondine écoute à nouveau",

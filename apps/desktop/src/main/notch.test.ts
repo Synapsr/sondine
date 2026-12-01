@@ -58,6 +58,7 @@ const view = (patch: Partial<IslandView> = {}): IslandView => ({
   dismiss: { label: "Masquer pour cet appel", callId: 4 },
   card: null,
   openOnHover: true,
+  context: null,
   ...patch,
 });
 
@@ -110,6 +111,7 @@ function setup(options: { stopGraceMs?: number } = {}) {
     endEpisode: vi.fn(),
     resume: vi.fn(),
     cardDone: vi.fn(),
+    addContext: vi.fn<NotchActions["addContext"]>(async () => ({ text: "Ajouté", ok: true })),
   };
   const icons = new Map<string, string>();
   const onAvailable = vi.fn();
@@ -156,9 +158,72 @@ describe("the notch helper", () => {
         dismiss: { label: "Masquer pour cet appel", callId: 4 },
         card: null,
         openOnHover: true,
+        context: null,
       },
       expect.objectContaining({ view: 2, dismiss: { label: "Hide for this call", callId: 4 } }),
     ]);
+  });
+
+  it("gives the call's recording what was dropped or pasted, and says how it went (ADR 053)", async () => {
+    const { notch, helpers, actions } = setup();
+    const context = {
+      episodeId: 31,
+      hint: "Déposez des fichiers ou ⌘V",
+      release: "Relâchez pour ajouter à la conversation",
+      adding: "Ajout à la conversation…",
+    };
+    notch.update(alone({ call: call(), context }));
+    await settle();
+    const helper = helpers[0]!;
+    // The helper gets the words, never the episode.
+    expect(helper.lines[0]).toMatchObject({
+      context: { hint: context.hint, release: context.release, adding: context.adding },
+    });
+    vi.mocked(actions.addContext)
+      .mockResolvedValueOnce({ text: "2 éléments ajoutés à la conversation", ok: true })
+      .mockResolvedValueOnce({ text: "Presse-papiers vide", ok: false });
+    helper.say({ type: "drop", view: 1, paths: ["/a.pdf", "/b.png"], link: null, more: 1 });
+    // The call's detail changed meanwhile: the same call, the same recording.
+    notch.update(alone({ call: call({ detail: "En pause" }), context }));
+    helper.say({ type: "paste", view: 1 });
+    await settle();
+    await settle();
+    expect(actions.addContext).toHaveBeenNthCalledWith(1, 31, {
+      kind: "drop",
+      paths: ["/a.pdf", "/b.png"],
+      link: null,
+      more: 1,
+    });
+    expect(actions.addContext).toHaveBeenNthCalledWith(2, 31, { kind: "paste" });
+    expect(helper.lines.filter((line) => (line as { type: string }).type === "flash")).toEqual([
+      { type: "flash", text: "2 éléments ajoutés à la conversation", ok: true },
+      { type: "flash", text: "Presse-papiers vide", ok: false },
+    ]);
+    // No recording any more: still answered, with nowhere to add.
+    notch.update(alone({ call: call({ episode: null }), context: null }));
+    helper.say({ type: "paste", view: 3 });
+    await settle();
+    expect(actions.addContext).toHaveBeenLastCalledWith(null, { kind: "paste" });
+  });
+
+  it("says nothing to a helper that has been hidden since", async () => {
+    const { notch, helpers, actions } = setup();
+    let answer: (flash: { text: string; ok: boolean }) => void = () => undefined;
+    vi.mocked(actions.addContext).mockImplementationOnce(
+      () => new Promise((resolve) => (answer = resolve)),
+    );
+    notch.update(
+      alone({ call: call(), context: { episodeId: 31, hint: "a", release: "b", adding: "c" } }),
+    );
+    await settle();
+    helpers[0]?.say({ type: "paste", view: 1 });
+    await settle();
+    notch.update(null);
+    answer({ text: "Ajouté", ok: true });
+    await settle();
+    expect(helpers[0]?.lines.some((line) => (line as { type: string }).type === "flash")).toBe(
+      false,
+    );
   });
 
   it("acts on a click on the view it shows, and on nothing else", async () => {

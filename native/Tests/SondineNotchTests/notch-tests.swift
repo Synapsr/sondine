@@ -23,7 +23,7 @@ private func object(_ line: some DataProtocol) throws -> NSDictionary {
 struct NotchMessageTests {
     @Test func mainsCommandsDecode() throws {
         let commands = try lines("notch-commands.jsonl").map { try NotchCommand.decode(line: Data($0.utf8)) }
-        #expect(commands.count == 7)
+        #expect(commands.count == 10)
         guard case let .show(first) = commands[0] else { Issue.record("not a show"); return }
         #expect(first.view == 1)
         #expect(first.call == nil)
@@ -35,6 +35,7 @@ struct NotchMessageTests {
         #expect(first.people[0].conversations[1].words == nil)
         #expect(first.people[0].monogram == "M")
         #expect(first.openOnHover)
+        #expect(first.context == nil)
         guard case let .show(second) = commands[1] else { Issue.record("not a show"); return }
         #expect(second.people[0].none == "Aucune conversation avant")
         #expect(second.people.map(\.personId) == [3, 5])
@@ -63,6 +64,12 @@ struct NotchMessageTests {
         #expect(seventh.card?.monogram == nil)
         #expect(seventh.card?.actions.map(\.kind) == [.resume])
         #expect(seventh.card?.actions.first?.episodeId == nil)
+        // The call's island takes files and ⌘V (ADR 053), and says how it went.
+        guard case let .show(eighth) = commands[7] else { Issue.record("not a show"); return }
+        #expect(eighth.context == NotchContext(
+            hint: "Déposez des fichiers ou ⌘V", release: "Relâchez pour ajouter à la conversation", adding: "Ajout à la conversation…"))
+        #expect(commands[8] == .flash(NotchFlash(text: "2 éléments ajoutés à la conversation", ok: true)))
+        #expect(commands[9] == .flash(NotchFlash(text: "Presse-papiers vide", ok: false)))
     }
 
     @Test func invalidCommandsAreRejected() throws {
@@ -85,6 +92,7 @@ struct NotchMessageTests {
         // Every event the helper sends appears in the fixtures.
         #expect(types == [
             "ready", "no-notch", "open-person", "open-episode", "dismiss", "toggle", "mute", "end-episode", "resume", "done",
+            "drop", "paste",
         ])
     }
 
@@ -101,6 +109,49 @@ struct NotchMessageTests {
         #expect(throws: NotchMessageError.self) {
             try NotchEvent.decode(line: Data(#"{"type":"dismiss","view":1,"callId":4.5}"#.utf8))
         }
+    }
+}
+
+struct NotchDropTests {
+    private func decoded(_ event: NotchEvent?) throws -> NotchEvent {
+        let line = try #require(event).encodedLine()
+        #expect(line.count - 1 <= NotchLimits.lineMax)
+        return try NotchEvent.decode(line: line.dropLast())
+    }
+
+    @Test func filesGoByTheirPathsAndALinkOnlyWithoutThem() throws {
+        let files = [URL(filePath: "/Users/marie/Desktop/Budget 2027.pdf"), URL(filePath: "/Users/marie/Capture d’écran.png")]
+        let link = try #require(URL(string: "https://example.com/devis?id=42"))
+        #expect(try decoded(NotchDrop.event(view: 3, fileURLs: files, links: [link])) == .drop(
+            view: 3, paths: ["/Users/marie/Desktop/Budget 2027.pdf", "/Users/marie/Capture d’écran.png"], link: nil, more: 0))
+        #expect(try decoded(NotchDrop.event(view: 3, fileURLs: [], links: [link])) == .drop(
+            view: 3, paths: [], link: "https://example.com/devis?id=42", more: 0))
+        // Neither a file nor an http(s) link: nothing to send.
+        #expect(NotchDrop.event(view: 3, fileURLs: [], links: [try #require(URL(string: "ftp://example.com/a"))]) == nil)
+        #expect(NotchDrop.event(view: 3, fileURLs: [], links: []) == nil)
+    }
+
+    @Test func twentyFilesGoAndTheOthersAreCounted() throws {
+        let files = (1...23).map { URL(filePath: "/tmp/file-\($0).txt") }
+        guard case let .drop(_, paths, _, more) = try decoded(NotchDrop.event(view: 1, fileURLs: files, links: [])) else {
+            Issue.record("not a drop"); return
+        }
+        #expect(paths.count == 20 && paths.last == "/tmp/file-20.txt")
+        #expect(more == 3)
+    }
+
+    @Test func aPathTooLongIsCountedAndTheLineStaysWithinTheLimit() throws {
+        let long = URL(filePath: "/" + String(repeating: "a", count: NotchLimits.dropPathMax))
+        guard case let .drop(_, paths, _, more) = try decoded(NotchDrop.event(view: 1, fileURLs: [long, URL(filePath: "/a.txt")], links: [])) else {
+            Issue.record("not a drop"); return
+        }
+        #expect(paths == ["/a.txt"] && more == 1)
+        // Twenty paths of 1,024 control characters (6 bytes each in JSON) pass 64 KiB: the last ones wait.
+        let heavy = (0..<20).map { URL(filePath: "/\($0)" + String(repeating: "\u{1}", count: 1_000)) }
+        guard case let .drop(_, sent, _, left) = try decoded(NotchDrop.event(view: 1, fileURLs: heavy, links: [])) else {
+            Issue.record("not a drop"); return
+        }
+        #expect(!sent.isEmpty && sent.count < 20 && sent.count + left == 20)
     }
 }
 
@@ -179,5 +230,14 @@ struct NotchGeometryTests {
         // A pointer pushed to the top of the screen is on the island.
         #expect(geometry.holds(CGPoint(x: geometry.notch.midX, y: 1107), size: geometry.size(.compact)))
         #expect(!geometry.holds(CGPoint(x: geometry.notch.midX, y: 1000), size: geometry.size(.compact)))
+    }
+
+    @Test func aFileOnItsWayToTheNotchIsSeenBelowIt() throws {
+        let geometry = try #require(air)
+        // Under the notch's band by up to 48 pt, as wide as the open island (340 pt around the notch).
+        #expect(geometry.approaches(CGPoint(x: geometry.notch.midX, y: 1107)))
+        #expect(geometry.approaches(CGPoint(x: geometry.notch.midX + 170, y: 1107 - 33.5 - 48)))
+        #expect(!geometry.approaches(CGPoint(x: geometry.notch.midX, y: 1107 - 33.5 - 49)))
+        #expect(!geometry.approaches(CGPoint(x: geometry.notch.midX + 180, y: 1100)))
     }
 }

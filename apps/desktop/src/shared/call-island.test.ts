@@ -68,7 +68,30 @@ describe("the island's view", () => {
       dismiss: { label: "Masquer les personnes pour cet appel", callId: 4 },
       card: null,
       openOnHover: true,
+      context: {
+        episodeId: 31,
+        hint: "Déposez des fichiers ou ⌘V",
+        release: "Relâchez pour ajouter à la conversation",
+        adding: "Ajout à la conversation…",
+      },
     });
+  });
+
+  it("takes files and ⌘V only for a recording of the call (ADR 053)", () => {
+    // Listened to, nothing said yet: no conversation to add to.
+    expect(view(listening({ call: { ...call, episodeId: null } }), on)?.context).toBeNull();
+    // Paused after it was recorded: its recording still takes them.
+    expect(view(listening({ call }), off)?.context?.episodeId).toBe(31);
+    // Someone suggested without a call, or a card: nothing.
+    expect(view(listening(), on, people)?.context).toBeNull();
+    const callEnded = {
+      callId: "a",
+      ...DISCORD,
+      endedAtMs: now - 10_000,
+      recording: { episodeId: 31, durationMs: 60_000, open: true },
+      restored: null,
+    };
+    expect(view(listening({ callEnded }), on)?.context).toBeNull();
   });
 
   it("follows what the capture does, never the request alone", () => {

@@ -6,7 +6,7 @@ import { pauseEndLabel } from "./timed-pause";
 
 // The island beside the notch (ADR 025, ADR 036), as one view: the call going
 // on with its switch, whom it may be with, what may be done with its
-// recording; or, with no call, a card (the call that has just ended, a pause
+// recording, files and ⌘V for it (ADR 053); or, with no call, a card (the call that has just ended, a pause
 // forgotten). Made here with every word translated. Environment-free, so it is
 // tested in Node.
 
@@ -52,6 +52,18 @@ export interface IslandCard {
   readonly actions: readonly IslandCardAction[];
 }
 
+/**
+ * The island takes files dropped on it, and ⌘V while the pointer rests on it,
+ * for the call's recording (ADR 053): what it says.
+ */
+export interface IslandContext {
+  /** The conversation they go to: the call's recording. */
+  readonly episodeId: number;
+  readonly hint: string;
+  readonly release: string;
+  readonly adding: string;
+}
+
 export interface IslandView {
   readonly call: IslandCall | null;
   readonly people: readonly CallPersonView[];
@@ -59,6 +71,8 @@ export interface IslandView {
   readonly dismiss: { readonly label: string; readonly callId: number } | null;
   readonly card: IslandCard | null;
   readonly openOnHover: boolean;
+  /** Null without a recording of the call to add to. */
+  readonly context: IslandContext | null;
 }
 
 /** What the capture does now, as the menu bar says it. */
@@ -232,5 +246,19 @@ export function islandView(input: {
           },
     card,
     openOnHover,
+    context: islandContext(call, input.locale),
+  };
+}
+
+/** Files and ⌘V go to the call's recording; without one, nothing would take them. */
+function islandContext(call: IslandCall | null, locale: "en" | "fr"): IslandContext | null {
+  const episode = call?.episode ?? null;
+  if (episode === null) return null;
+  const options = { locale };
+  return {
+    episodeId: episode.episodeId,
+    hint: m.notch_context_hint({}, options),
+    release: m.notch_context_release({}, options),
+    adding: m.notch_context_adding({}, options),
   };
 }

@@ -1175,6 +1175,10 @@ See [ADR 012](decisions/012-third-parties-and-biometrics.md).
   (« Marie ? » below it, on arrival), announce (a call that starts, or a card:
   a call's end, a forgotten pause), open when the pointer rests on it
   or, with « Ouvrir l'encoche au survol » off (`calls.setNotch`), on a click.
+  While the call has a recording, the island takes files dropped on it
+  (it opens as a file nears the notch) and ⌘V while the pointer rests on it
+  (a hot key that exists only then), and main adds them with `context.add`
+  and `context.paste`, then sends a `flash` with the outcome (ADR 053).
 - Handbook conventions: one typed shortcut registry with rebindable
   shortcuts (TanStack Hotkeys behind a wrapper): `Mod+K` opens Search (the
   validated design gives it the handbook's palette key), `Mod+Shift+P` the

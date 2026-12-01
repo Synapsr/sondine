@@ -58,3 +58,4 @@ and link the replacement.
 | [050](050-people-profiles.md)               | A person's profile: a photo, a colour, a few words               | Accepted |
 | [051](051-gleap-feedback.md)                | Gleap for reports, ideas and messages                            | Accepted |
 | [052](052-agent-panel-scope-and-size.md)    | The agent panel: a conversation's own by default, sized by hand  | Accepted |
+| [053](053-context-through-the-notch.md)     | Context through the notch: drop files, or ⌘V on the island       | Accepted |
