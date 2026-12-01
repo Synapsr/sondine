@@ -97,9 +97,13 @@ export class FixtureRun {
 
   /** The run's samples [from, to) as they were captured. */
   expected(from: number, to: number): Int16Array {
-    return Int16Array.from({ length: to - from }, (_, offset) =>
-      sampleAt(this.salt, from + offset),
-    );
+    // A plain loop: `Int16Array.from` with a mapping function costs tens of
+    // times more, seconds for the hour of audio some tests write.
+    const samples = new Int16Array(to - from);
+    for (let offset = 0; offset < samples.length; offset++) {
+      samples[offset] = sampleAt(this.salt, from + offset);
+    }
+    return samples;
   }
 
   /**

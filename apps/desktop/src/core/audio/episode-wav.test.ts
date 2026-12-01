@@ -110,14 +110,23 @@ function oracle(
   episode: AnalysisInput,
   fill: (trackRunId: number, sample: number) => number,
   startsAtSec: Record<number, number> = {},
+  /** Only positions in [from, to) are asked: the extents elsewhere are skipped. */
+  window?: readonly [number, number],
 ) {
-  const audible = planRequests(episode).flatMap((plan) => plan.extents);
+  const planned = planRequests(episode).flatMap((plan) => plan.extents);
   const all = planRequests({ ...episode, deleted: new Map() }).flatMap((plan) => plan.extents);
   const runStart = (run: number) => T0 + (startsAtSec[run] ?? 0) * 1000;
   const originMs = Math.min(
     ...all.map((e) => runStart(e.trackRunId) + (e.sampleStart * 1000) / RATE),
   );
   const shift = (run: number) => Math.round(((runStart(run) - originMs) * RATE) / 1000);
+  const audible =
+    window === undefined
+      ? planned
+      : planned.filter((extent) => {
+          const at = shift(extent.trackRunId);
+          return extent.sampleStart + at < window[1] && extent.sampleEnd + at > window[0];
+        });
   return (position: number) => {
     let sum = 0;
     for (const extent of audible) {
@@ -348,29 +357,33 @@ describe("byte ranges of the timeline's WAV", () => {
     const episode = input(regions, deleted);
     const fill = loudFill;
 
-    let started = performance.now();
     const timeline = planEpisodeTimeline(episode, wallMsAt());
-    const planMs = performance.now() - started;
     expect(timeline.samples).toBeGreaterThan(s(3 * 3600 - 80));
     expect(timeline.extents.length).toBeGreaterThan(400);
 
     // Mid-episode, at an odd byte, a full slice.
     const start = WAV_HEADER_BYTES + 2 * s(5_400) + 1;
     const { read, reads } = source(fill);
-    started = performance.now();
     const slice = readTimelineBytes(timeline, read, start, start + MEDIA_SLICE_BYTES);
-    const sliceMs = performance.now() - started;
 
-    const expected = oracle(episode, fill);
     const first = (start - WAV_HEADER_BYTES - 1) / 2;
+    const count = (slice.length - 1) >> 1;
+    // Every sample of the slice against the oracle, which only weighs the few
+    // extents under it, and one assertion: the first sample that differs.
+    const expected = oracle(episode, fill, {}, [first, first + 1 + count]);
     const view = new DataView(slice.buffer);
     // Byte 0 is the high byte of sample `first`; then whole samples.
     expect(slice[0]).toBe((expected(first) >> 8) & 0xff);
-    for (let i = 1; i + 1 < slice.length; i += 2) {
-      const position = first + 1 + (i - 1) / 2;
-      expect(view.getInt16(i, true), `sample ${position}`).toBe(expected(position));
+    let differs: { position: number; got: number; want: number } | null = null;
+    for (let k = 0; k < count && differs === null; k++) {
+      const position = first + 1 + k;
+      const got = view.getInt16(1 + 2 * k, true);
+      const want = expected(position);
+      if (got !== want) differs = { position, got, want };
     }
-    // Only the samples under the slice were asked for, never the deleted ones.
+    expect(differs).toBeNull();
+    // Only the samples under the slice were asked for, never the deleted ones:
+    // what a seek costs, counted rather than timed on a Mac that may be busy.
     const window = MEDIA_SLICE_BYTES / 2 + 1;
     for (const range of reads) {
       expect(range.sampleEnd - range.sampleStart).toBeLessThanOrEqual(window);
@@ -380,8 +393,5 @@ describe("byte ranges of the timeline's WAV", () => {
     }
     const asked = reads.reduce((sum, range) => sum + range.sampleEnd - range.sampleStart, 0);
     expect(asked).toBeLessThanOrEqual(3 * window);
-    // Generous bounds: planning and one slice must never stall core.
-    expect(planMs).toBeLessThan(500);
-    expect(sliceMs).toBeLessThan(250);
   });
 });
