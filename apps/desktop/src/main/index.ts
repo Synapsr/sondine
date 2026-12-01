@@ -85,6 +85,7 @@ import { log } from "./log";
 import { createMediaRelay, handleMediaRequest } from "./media-protocol";
 import { createIslandIcons } from "./island-icons";
 import { createNotch } from "./notch";
+import { addFromNotch } from "./notch-context";
 import { loadHaptic } from "./haptic";
 import { loadNotificationPermission } from "./notification-permission";
 import {
@@ -420,6 +421,14 @@ function start(): void {
         cardsDone.add(key);
         updateTray();
       },
+      addContext: (target, gift) =>
+        addFromNotch(
+          core.client()?.context ?? null,
+          target,
+          gift,
+          locale,
+          logFailure("notch.add-context"),
+        ),
     },
     icon: createIslandIcons(() => updateTray()),
     onAvailable: () => updateTray(),

@@ -67,9 +67,48 @@
             },
             "openOnHover": {
               "type": "boolean"
+            },
+            "context": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/NotchContext"
+                },
+                {
+                  "type": "null"
+                }
+              ]
             }
           },
-          "required": ["type", "view", "call", "people", "dismiss", "card", "openOnHover"],
+          "required": [
+            "type",
+            "view",
+            "call",
+            "people",
+            "dismiss",
+            "card",
+            "openOnHover",
+            "context"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "flash"
+            },
+            "request": {
+              "$ref": "#/$defs/NotchRequest"
+            },
+            "text": {
+              "$ref": "#/$defs/NotchLabel"
+            },
+            "ok": {
+              "type": "boolean"
+            }
+          },
+          "required": ["type", "request", "text", "ok"],
           "additionalProperties": false
         }
       ],
@@ -206,54 +245,11 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 16
-        },
-        "conversations": {
-          "maxItems": 3,
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/NotchConversation"
-          }
-        },
-        "none": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/NotchLabel"
-            },
-            {
-              "type": "null"
-            }
-          ]
         }
       },
-      "required": ["personId", "label", "monogram", "conversations", "none"],
+      "required": ["personId", "label", "monogram"],
       "additionalProperties": false,
-      "description": "A person the call may be with."
-    },
-    "NotchConversation": {
-      "type": "object",
-      "properties": {
-        "episodeId": {
-          "$ref": "#/$defs/RowId"
-        },
-        "when": {
-          "$ref": "#/$defs/NotchLabel"
-        },
-        "words": {
-          "anyOf": [
-            {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 44
-            },
-            {
-              "type": "null"
-            }
-          ]
-        }
-      },
-      "required": ["episodeId", "when", "words"],
-      "additionalProperties": false,
-      "description": "One earlier conversation with the person."
+      "description": "A person the call may be with; a click opens her page in the app."
     },
     "NotchCard": {
       "type": "object",
@@ -330,6 +326,29 @@
       "required": ["action", "label", "episodeId"],
       "additionalProperties": false,
       "description": "A button of a card."
+    },
+    "NotchContext": {
+      "type": "object",
+      "properties": {
+        "hint": {
+          "$ref": "#/$defs/NotchLabel"
+        },
+        "release": {
+          "$ref": "#/$defs/NotchLabel"
+        },
+        "adding": {
+          "$ref": "#/$defs/NotchLabel"
+        }
+      },
+      "required": ["hint", "release", "adding"],
+      "additionalProperties": false,
+      "description": "Files dropped on the island, or ⌘V while the pointer rests on it, go to the call's conversation (ADR 053)."
+    },
+    "NotchRequest": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 9007199254740991,
+      "description": "Which drop or ⌘V a `flash` answers; the helper counts them from 1."
     }
   }
 }

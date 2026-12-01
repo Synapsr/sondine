@@ -58,6 +58,7 @@ const view = (patch: Partial<IslandView> = {}): IslandView => ({
   dismiss: { label: "Masquer pour cet appel", callId: 4 },
   card: null,
   openOnHover: true,
+  context: null,
   ...patch,
 });
 
@@ -74,7 +75,7 @@ const call = (patch: Partial<IslandCall> = {}): IslandCall => ({
   toggle: "Écouter cet appel",
   announce: true,
   episode: { episodeId: 31, open: "Ouvrir", end: "Terminer" },
-  mute: "Ne plus prévenir pour Discord",
+  mute: "Ne plus prévenir",
   consent: "Prévenez votre interlocuteur",
   ...patch,
 });
@@ -95,6 +96,18 @@ const card = (patch: Partial<IslandCard> = {}): IslandCard => ({
 /** A view of the call alone, or a card alone. */
 const alone = (patch: Partial<IslandView>) => view({ people: [], dismiss: null, ...patch });
 
+/** What the island takes files and ⌘V for, and says (ADR 053). */
+const context = (episodeId: number) => ({
+  episodeId,
+  hint: "Déposez des fichiers ou ⌘V",
+  release: "Relâchez",
+  adding: "Ajout…",
+});
+
+/** The outcomes main told a helper. */
+const flashes = (helper: FakeHelper) =>
+  helper.lines.filter((line) => (line as { type: string }).type === "flash");
+
 /** Lets stream events reach their listeners. */
 const settle = () => new Promise((resolve) => setImmediate(resolve));
 
@@ -110,6 +123,7 @@ function setup(options: { stopGraceMs?: number } = {}) {
     endEpisode: vi.fn(),
     resume: vi.fn(),
     cardDone: vi.fn(),
+    addContext: vi.fn<NotchActions["addContext"]>(async () => ({ text: "Ajouté", ok: true })),
   };
   const icons = new Map<string, string>();
   const onAvailable = vi.fn();
@@ -144,39 +158,140 @@ describe("the notch helper", () => {
         type: "show",
         view: 1,
         call: null,
-        people: [
-          {
-            personId: 2,
-            label: "Marie ?",
-            monogram: "M",
-            conversations: [{ episodeId: 9, when: "Hier 18:30", words: "On reprend le budget" }],
-            none: null,
-          },
-        ],
+        // Her name alone: her conversations stay in the menu (ADR 053).
+        people: [{ personId: 2, label: "Marie ?", monogram: "M" }],
         dismiss: { label: "Masquer pour cet appel", callId: 4 },
         card: null,
         openOnHover: true,
+        context: null,
       },
       expect.objectContaining({ view: 2, dismiss: { label: "Hide for this call", callId: 4 } }),
     ]);
   });
 
-  it("acts on a click on the view it shows, and on nothing else", async () => {
+  it("gives the call's recording what was dropped or pasted, and says how it went (ADR 053)", async () => {
     const { notch, helpers, actions } = setup();
-    notch.update(view());
+    notch.update(alone({ call: call(), context: context(31) }));
     await settle();
     const helper = helpers[0]!;
-    helper.say({ type: "open-episode", view: 1, episodeId: 9 });
+    // The helper gets the words, never the episode.
+    expect(helper.lines[0]).toMatchObject({
+      context: { hint: "Déposez des fichiers ou ⌘V", release: "Relâchez", adding: "Ajout…" },
+    });
+    vi.mocked(actions.addContext)
+      .mockResolvedValueOnce({ text: "2 éléments ajoutés à la conversation", ok: true })
+      .mockResolvedValueOnce({ text: "Presse-papiers vide", ok: false });
+    helper.say({
+      type: "drop",
+      view: 1,
+      request: 1,
+      paths: ["/a.pdf", "/b.png"],
+      link: null,
+      more: 1,
+    });
+    await settle();
+    // The call's detail changed meanwhile: the same call, the same recording.
+    notch.update(alone({ call: call({ detail: "En pause" }), context: context(31) }));
+    helper.say({ type: "paste", view: 1, request: 2 });
+    await settle();
+    expect(actions.addContext).toHaveBeenNthCalledWith(
+      1,
+      { episodeId: 31 },
+      { kind: "drop", paths: ["/a.pdf", "/b.png"], link: null, more: 1 },
+    );
+    expect(actions.addContext).toHaveBeenNthCalledWith(2, { episodeId: 31 }, { kind: "paste" });
+    expect(flashes(helper)).toEqual([
+      { type: "flash", request: 1, text: "2 éléments ajoutés à la conversation", ok: true },
+      { type: "flash", request: 2, text: "Presse-papiers vide", ok: false },
+    ]);
+    // No recording any more: still answered, with nowhere to add.
+    notch.update(alone({ call: call({ episode: null }), context: null }));
+    helper.say({ type: "paste", view: 3, request: 3 });
+    await settle();
+    expect(actions.addContext).toHaveBeenLastCalledWith("gone", { kind: "paste" });
+  });
+
+  it("never sends a drop made on one call's view to another call's recording", async () => {
+    const { notch, helpers, actions } = setup();
+    notch.update(alone({ call: call(), context: context(31) }));
+    await settle();
+    // Another call, another recording, before the drop on the first reached main.
+    notch.update(alone({ call: call({ callId: "zoom-2" }), context: context(99) }));
+    const helper = helpers[0]!;
+    helper.say({ type: "drop", view: 1, request: 1, paths: ["/a.pdf"], link: null, more: 0 });
+    await settle();
+    expect(actions.addContext).toHaveBeenCalledWith("moved", expect.anything());
+    expect(actions.addContext).not.toHaveBeenCalledWith({ episodeId: 99 }, expect.anything());
+    // Made on the new view, it goes there.
+    helper.say({ type: "paste", view: 2, request: 2 });
+    await settle();
+    expect(actions.addContext).toHaveBeenLastCalledWith({ episodeId: 99 }, { kind: "paste" });
+  });
+
+  it("names the gesture each outcome answers, and says it only while its recording shows", async () => {
+    const { notch, helpers, actions } = setup();
+    const answers: ((flash: { text: string; ok: boolean }) => void)[] = [];
+    vi.mocked(actions.addContext).mockImplementation(
+      () => new Promise((resolve) => answers.push(resolve)),
+    );
+    notch.update(alone({ call: call(), context: context(31) }));
+    await settle();
+    const helper = helpers[0]!;
+    // Two at once, the first answering last: each answer names its own gesture,
+    // so the helper never takes the drop's for the paste's.
+    helper.say({ type: "drop", view: 1, request: 7, paths: ["/big.mov"], link: null, more: 0 });
+    helper.say({ type: "paste", view: 1, request: 8 });
+    await settle();
+    answers[1]?.({ text: "Ajouté à la conversation", ok: true });
+    await settle();
+    answers[0]?.({ text: "Fichier trop volumineux (1 Go au plus)", ok: false });
+    await settle();
+    expect(flashes(helper)).toEqual([
+      { type: "flash", request: 8, text: "Ajouté à la conversation", ok: true },
+      { type: "flash", request: 7, text: "Fichier trop volumineux (1 Go au plus)", ok: false },
+    ]);
+    // Added to the first call's recording, answered once the island shows another call.
+    helper.say({ type: "paste", view: 1, request: 9 });
+    await settle();
+    notch.update(alone({ call: call({ callId: "zoom-2" }), context: context(99) }));
+    answers[2]?.({ text: "Ajouté à la conversation", ok: true });
+    await settle();
+    expect(flashes(helper)).toHaveLength(2);
+  });
+
+  it("says nothing to a helper that has been hidden since", async () => {
+    const { notch, helpers, actions } = setup();
+    let answer: (flash: { text: string; ok: boolean }) => void = () => undefined;
+    vi.mocked(actions.addContext).mockImplementationOnce(
+      () => new Promise((resolve) => (answer = resolve)),
+    );
+    notch.update(alone({ call: call(), context: context(31) }));
+    await settle();
+    helpers[0]?.say({ type: "paste", view: 1, request: 1 });
+    await settle();
+    notch.update(null);
+    answer({ text: "Ajouté", ok: true });
+    await settle();
+    expect(flashes(helpers[0]!)).toEqual([]);
+  });
+
+  it("acts on a click on the view it shows, and on nothing else", async () => {
+    const { notch, helpers, actions } = setup();
+    notch.update(view({ call: call() }));
+    await settle();
+    const helper = helpers[0]!;
+    helper.say({ type: "open-episode", view: 1, episodeId: 31 });
     helper.say({ type: "open-person", view: 1, personId: 2 });
     helper.say({ type: "dismiss", view: 1, callId: 4 });
-    // An id the view does not hold, a replaced view, a malformed line.
-    helper.say({ type: "open-episode", view: 1, episodeId: 10 });
-    notch.update(view({ openOnHover: false }));
+    // An id the view does not hold (her conversations are not in the island),
+    // a replaced view, a malformed line.
+    helper.say({ type: "open-episode", view: 1, episodeId: 9 });
+    notch.update(view({ call: call(), openOnHover: false }));
     helper.say({ type: "open-person", view: 1, personId: 2 });
     helper.stdout.write("{not json}\n");
     await settle();
     expect(actions.openEpisode).toHaveBeenCalledTimes(1);
-    expect(actions.openEpisode).toHaveBeenCalledWith(9);
+    expect(actions.openEpisode).toHaveBeenCalledWith(31);
     expect(actions.openPerson).toHaveBeenCalledTimes(1);
     expect(actions.dismissCall).toHaveBeenCalledWith(4);
   });

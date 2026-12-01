@@ -23,46 +23,46 @@ private func object(_ line: some DataProtocol) throws -> NSDictionary {
 struct NotchMessageTests {
     @Test func mainsCommandsDecode() throws {
         let commands = try lines("notch-commands.jsonl").map { try NotchCommand.decode(line: Data($0.utf8)) }
-        #expect(commands.count == 7)
+        #expect(commands.count == 9)
         guard case let .show(first) = commands[0] else { Issue.record("not a show"); return }
         #expect(first.view == 1)
         #expect(first.call == nil)
-        #expect(first.people[0].label == "Marie ?")
+        // A person is her name and initial; her conversations stay in the menu (ADR 053).
+        #expect(first.people == [NotchPerson(personId: 2, label: "Marie ?", monogram: "M")])
         #expect(first.dismiss?.label == "Masquer pour cet appel")
         #expect(first.dismiss?.callId == 4)
-        #expect(first.people[0].conversations[0] == NotchConversation(
-            episodeId: 9, when: "Aujourd’hui 10:05", words: "On reprend le budget de la semaine prochain…"))
-        #expect(first.people[0].conversations[1].words == nil)
-        #expect(first.people[0].monogram == "M")
         #expect(first.openOnHover)
+        #expect(first.context == nil)
         guard case let .show(second) = commands[1] else { Issue.record("not a show"); return }
-        #expect(second.people[0].none == "Aucune conversation avant")
         #expect(second.people.map(\.personId) == [3, 5])
+        #expect(second.people.map(\.monogram) == ["É", "P"])
         #expect(!second.openOnHover)
-        // Main clips to 44 UTF-16 units; the wire counts code points, as zod does.
         guard case let .show(third) = commands[2] else { Issue.record("not a show"); return }
-        #expect(third.people[0].conversations[0].words?.utf16.count == 44)
-        #expect(third.people[0].conversations[0].words?.unicodeScalars.count == 43)
-        guard case let .show(fourth) = commands[3] else { Issue.record("not a show"); return }
-        let call = try #require(fourth.call)
+        let call = try #require(third.call)
         #expect(call.on)
         #expect(call.announce)
         #expect(call.icon?.count == 8)
         #expect(call.episode?.episodeId == 31)
         #expect(call.episode?.end == "Terminer")
-        #expect(fourth.people.isEmpty && fourth.dismiss == nil && fourth.card == nil)
+        #expect(third.people.isEmpty && third.dismiss == nil && third.card == nil)
         // The call and whom it may be with, in one view.
+        guard case let .show(fourth) = commands[3] else { Issue.record("not a show"); return }
+        #expect(fourth.call?.on == false)
+        #expect(fourth.call?.episode == nil)
+        #expect(fourth.people.first?.label == "Marie ?")
         guard case let .show(fifth) = commands[4] else { Issue.record("not a show"); return }
-        #expect(fifth.call?.on == false)
-        #expect(fifth.call?.episode == nil)
-        #expect(fifth.people.first?.label == "Marie ?")
+        #expect(fifth.card?.actions.map(\.kind) == [.openEpisode, .endEpisode])
+        #expect(fifth.card?.actions.map(\.episodeId) == [31, 31])
         guard case let .show(sixth) = commands[5] else { Issue.record("not a show"); return }
-        #expect(sixth.card?.actions.map(\.kind) == [.openEpisode, .endEpisode])
-        #expect(sixth.card?.actions.map(\.episodeId) == [31, 31])
+        #expect(sixth.card?.monogram == nil)
+        #expect(sixth.card?.actions.map(\.kind) == [.resume])
+        #expect(sixth.card?.actions.first?.episodeId == nil)
+        // The call's island takes files and ⌘V (ADR 053), and says how it went.
         guard case let .show(seventh) = commands[6] else { Issue.record("not a show"); return }
-        #expect(seventh.card?.monogram == nil)
-        #expect(seventh.card?.actions.map(\.kind) == [.resume])
-        #expect(seventh.card?.actions.first?.episodeId == nil)
+        #expect(seventh.context == NotchContext(
+            hint: "Déposez des fichiers ou ⌘V", release: "Relâchez pour ajouter à la conversation", adding: "Ajout à la conversation…"))
+        #expect(commands[7] == .flash(request: 1, NotchFlash(text: "2 éléments ajoutés à la conversation", ok: true)))
+        #expect(commands[8] == .flash(request: 2, NotchFlash(text: "Presse-papiers vide", ok: false)))
     }
 
     @Test func invalidCommandsAreRejected() throws {
@@ -85,6 +85,7 @@ struct NotchMessageTests {
         // Every event the helper sends appears in the fixtures.
         #expect(types == [
             "ready", "no-notch", "open-person", "open-episode", "dismiss", "toggle", "mute", "end-episode", "resume", "done",
+            "drop", "paste",
         ])
     }
 
@@ -101,6 +102,146 @@ struct NotchMessageTests {
         #expect(throws: NotchMessageError.self) {
             try NotchEvent.decode(line: Data(#"{"type":"dismiss","view":1,"callId":4.5}"#.utf8))
         }
+    }
+}
+
+struct NotchDropTests {
+    private func decoded(_ event: NotchEvent?) throws -> NotchEvent {
+        let line = try #require(event).encodedLine()
+        #expect(line.count - 1 <= NotchLimits.lineMax)
+        return try NotchEvent.decode(line: line.dropLast())
+    }
+
+    @Test func filesGoByTheirPathsAndALinkOnlyWithoutThem() throws {
+        let files = [URL(filePath: "/Users/marie/Desktop/Budget 2027.pdf"), URL(filePath: "/Users/marie/Capture d’écran.png")]
+        let link = try #require(URL(string: "https://example.com/devis?id=42"))
+        #expect(try decoded(NotchDrop.event(view: 3, request: 5, fileURLs: files, links: [link])) == .drop(
+            view: 3, request: 5, paths: ["/Users/marie/Desktop/Budget 2027.pdf", "/Users/marie/Capture d’écran.png"], link: nil, more: 0))
+        #expect(try decoded(NotchDrop.event(view: 3, request: 5, fileURLs: [], links: [link])) == .drop(
+            view: 3, request: 5, paths: [], link: "https://example.com/devis?id=42", more: 0))
+        // Neither a file nor an http(s) link: nothing to send.
+        #expect(NotchDrop.event(view: 3, request: 5, fileURLs: [], links: [try #require(URL(string: "ftp://example.com/a"))]) == nil)
+        #expect(NotchDrop.event(view: 3, request: 5, fileURLs: [], links: []) == nil)
+    }
+
+    @Test func twentyFilesGoAndTheOthersAreCounted() throws {
+        let files = (1...23).map { URL(filePath: "/tmp/file-\($0).txt") }
+        guard case let .drop(_, _, paths, _, more) = try decoded(NotchDrop.event(view: 1, request: 5, fileURLs: files, links: [])) else {
+            Issue.record("not a drop"); return
+        }
+        #expect(paths.count == 20 && paths.last == "/tmp/file-20.txt")
+        #expect(more == 3)
+    }
+
+    @Test func aPathTooLongIsCountedAndTheLineStaysWithinTheLimit() throws {
+        let long = URL(filePath: "/" + String(repeating: "a", count: NotchLimits.dropPathMax))
+        guard case let .drop(_, _, paths, _, more) = try decoded(NotchDrop.event(view: 1, request: 5, fileURLs: [long, URL(filePath: "/a.txt")], links: [])) else {
+            Issue.record("not a drop"); return
+        }
+        #expect(paths == ["/a.txt"] && more == 1)
+        // Only a path too long: it still goes, as `more`, so main says why nothing was added.
+        #expect(try decoded(NotchDrop.event(view: 1, request: 5, fileURLs: [long], links: [])) == .drop(view: 1, request: 5, paths: [], link: nil, more: 1))
+        // Twenty paths of 1,024 control characters (6 bytes each in JSON) pass 64 KiB: the last ones wait.
+        let heavy = (0..<20).map { URL(filePath: "/\($0)" + String(repeating: "\u{1}", count: 1_000)) }
+        guard case let .drop(_, _, sent, _, left) = try decoded(NotchDrop.event(view: 1, request: 5, fileURLs: heavy, links: [])) else {
+            Issue.record("not a drop"); return
+        }
+        #expect(!sent.isEmpty && sent.count < 20 && sent.count + left == 20)
+    }
+}
+
+struct NotchRulesTests {
+    private func show(episode: Int?, context: Bool) throws -> NotchShow {
+        let call = episode.map { #"{"callId":"c","title":"Appel","detail":"À l’écoute","icon":null,"monogram":"D","on":true,"toggle":"Écouter","announce":false,"episode":{"episodeId":\#($0),"open":"Ouvrir","end":"Terminer"},"mute":"Ne plus prévenir","consent":null}"# } ?? "null"
+        let words = context ? #"{"hint":"Déposez","release":"Relâchez","adding":"Ajout…"}"# : "null"
+        let line = #"{"type":"show","view":1,"call":\#(call),"people":[],"dismiss":null,"card":null,"openOnHover":true,"context":\#(words)}"#
+        guard case let .show(show) = try NotchCommand.decode(line: Data(line.utf8)) else { throw NotchMessageError.invalid("show") }
+        return show
+    }
+
+    @Test func pasteIsTheIslandsOnlyUnderThePointerOfAShownAwakeIsland() {
+        #expect(NotchRules.takesPaste(context: true, session: true, awake: true, visible: true, pointerOnIsland: true))
+        // Any one missing gives ⌘V back to the app in front: the pointer off the island
+        // as it is about to be (shrinking), hidden, asleep, another session, nothing to add to.
+        #expect(!NotchRules.takesPaste(context: true, session: true, awake: true, visible: true, pointerOnIsland: false))
+        #expect(!NotchRules.takesPaste(context: true, session: true, awake: true, visible: false, pointerOnIsland: true))
+        #expect(!NotchRules.takesPaste(context: true, session: true, awake: false, visible: true, pointerOnIsland: true))
+        #expect(!NotchRules.takesPaste(context: true, session: false, awake: true, visible: true, pointerOnIsland: true))
+        #expect(!NotchRules.takesPaste(context: false, session: true, awake: true, visible: true, pointerOnIsland: true))
+    }
+
+    @Test func someoneRecognizedDuringADragWaitsForTheDropZone() {
+        // A show that brings someone new while a file is on its way or over the island:
+        // the drop zone stays, the name shows after it.
+        #expect(NotchRules.arrival(someoneNew: true, opened: false, dropping: true) == .afterDrop)
+        #expect(NotchRules.arrival(someoneNew: true, opened: false, dropping: false) == .peek)
+        #expect(NotchRules.arrival(someoneNew: true, opened: true, dropping: true) == .none)
+        #expect(NotchRules.arrival(someoneNew: false, opened: false, dropping: true) == .none)
+    }
+
+    @Test func aViewsDestinationIsItsCallsRecordingWhileItTakesContext() throws {
+        #expect(NotchRules.destination(try show(episode: 31, context: true)) == 31)
+        #expect(NotchRules.destination(try show(episode: 31, context: false)) == nil)
+        #expect(NotchRules.destination(try show(episode: nil, context: false)) == nil)
+        #expect(NotchRules.destination(nil) == nil)
+        // Another recording: the drop zone's state was about the one before.
+        #expect(NotchRules.destination(try show(episode: 31, context: true)) != NotchRules.destination(try show(episode: 99, context: true)))
+    }
+}
+
+struct NotchDropZoneTests {
+    private let added = NotchFlash(text: "Ajouté à la conversation", ok: true)
+    private let empty = NotchFlash(text: "Presse-papiers vide", ok: false)
+
+    @Test func anAnswerCrossingANewerGestureIsNotTakenForItsAnswer() {
+        var zone = NotchDropZone()
+        // A drop, then ⌘V before main has read the drop.
+        let drop = zone.send()
+        let paste = zone.send()
+        #expect(drop == 1 && paste == 2)
+        // The drop's answer comes first: the paste still waits, « Ajout… » stays.
+        let dropTaken = zone.answer(drop, added)
+        #expect(!dropTaken)
+        #expect(zone.status == .adding)
+        let pasteTaken = zone.answer(paste, empty)
+        #expect(pasteTaken)
+        #expect(zone.status == .said(empty))
+        // Said once: a late repeat is not taken either.
+        let repeatTaken = zone.answer(paste, added)
+        #expect(!repeatTaken)
+    }
+
+    @Test func leavingWhileItAddsNeverCutsTheAnswer() {
+        var zone = NotchDropZone()
+        let request = zone.send()
+        // The pointer leaves while it adds: a close set then does not act.
+        #expect(!zone.mayClose)
+        // The answer comes before that close would have run: it still does not act.
+        let answerTaken = zone.answer(request, added)
+        #expect(answerTaken)
+        #expect(!zone.mayClose && zone.speaks)
+        // Its time runs out: now the island may close.
+        let ended = zone.flashEnded()
+        #expect(ended)
+        #expect(zone.mayClose)
+        let endedAgain = zone.flashEnded()
+        #expect(!endedAgain)
+    }
+
+    @Test func noAnswerInTimeOrAnotherRecordingLeavesNothingWaiting() {
+        var zone = NotchDropZone()
+        let first = zone.send()
+        let gaveUp = zone.gaveUp()
+        #expect(gaveUp)
+        #expect(zone.mayClose)
+        // An answer after giving up is not said.
+        let lateTaken = zone.answer(first, added)
+        #expect(!lateTaken)
+        let second = zone.send()
+        zone.reset()
+        let afterResetTaken = zone.answer(second, added)
+        #expect(!afterResetTaken && zone.status == .idle)
+        #expect(zone.next == 3)
     }
 }
 
@@ -149,15 +290,15 @@ struct NotchGeometryTests {
         #expect(geometry.size(.peek(labelWidth: 260)).width == 296)
         #expect(geometry.size(.peek(labelWidth: 900)).width == NotchGeometry.peekMaxWidth)
         // A call that starts is as wide as the open island: its switch does not move when it opens.
-        #expect(geometry.size(.announce(contentHeight: 52)) == CGSize(width: 340, height: 85.5))
+        #expect(geometry.size(.announce(contentHeight: 52)) == CGSize(width: 380, height: 85.5))
         // Open: the panel's width, its rows below the band, never taller than the screen.
-        #expect(geometry.size(.open(contentHeight: 120.2)) == CGSize(width: 340, height: 154.5))
+        #expect(geometry.size(.open(contentHeight: 120.2)) == CGSize(width: 380, height: 154.5))
         #expect(geometry.size(.open(contentHeight: 5_000)).height == 1107)
     }
 
     @Test func theCanvasHoldsEveryStateAndNeverChanges() throws {
         let geometry = try #require(air)
-        #expect(geometry.canvas == CGSize(width: 356, height: 1107))
+        #expect(geometry.canvas == CGSize(width: 396, height: 1107))
         for state: NotchGeometry.State in [
             .compact, .peek(labelWidth: 900), .announce(contentHeight: 90), .open(contentHeight: 5_000),
         ] {
@@ -179,5 +320,14 @@ struct NotchGeometryTests {
         // A pointer pushed to the top of the screen is on the island.
         #expect(geometry.holds(CGPoint(x: geometry.notch.midX, y: 1107), size: geometry.size(.compact)))
         #expect(!geometry.holds(CGPoint(x: geometry.notch.midX, y: 1000), size: geometry.size(.compact)))
+    }
+
+    @Test func aFileOnItsWayToTheNotchIsSeenBelowIt() throws {
+        let geometry = try #require(air)
+        // Under the notch's band by up to 48 pt, as wide as the open island (380 pt around the notch).
+        #expect(geometry.approaches(CGPoint(x: geometry.notch.midX, y: 1107)))
+        #expect(geometry.approaches(CGPoint(x: geometry.notch.midX + 190, y: 1107 - 33.5 - 48)))
+        #expect(!geometry.approaches(CGPoint(x: geometry.notch.midX, y: 1107 - 33.5 - 49)))
+        #expect(!geometry.approaches(CGPoint(x: geometry.notch.midX + 200, y: 1100)))
     }
 }
