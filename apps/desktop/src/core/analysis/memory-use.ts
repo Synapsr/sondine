@@ -168,8 +168,15 @@ export function appShares(
     .sort((a, b) => b.bytes - a.bytes);
 }
 
-function run(file: string, args: readonly string[], timeout: number): Promise<string | null> {
-  return new Promise((resolve) => {
+/** Runs a tool; its output, or null when it fails or outlasts `timeout` ms. */
+export type RunTool = (
+  file: string,
+  args: readonly string[],
+  timeout: number,
+) => Promise<string | null>;
+
+const runTool: RunTool = (file, args, timeout) =>
+  new Promise((resolve) => {
     execFile(
       file,
       [...args],
@@ -177,15 +184,17 @@ function run(file: string, args: readonly string[], timeout: number): Promise<st
       (error, stdout) => resolve(error === null ? stdout : null),
     );
   });
-}
 
-export const readVmCounts = async (): Promise<VmCounts | null> => {
+export const readVmCounts = async (run: RunTool = runTool): Promise<VmCounts | null> => {
   const output = await run("/usr/bin/vm_stat", [], 2_000);
   return output === null ? null : parseVmStat(output);
 };
 
-/** Each process's compressed memory and its app; `top` costs about a second of CPU. */
-export async function readAppCompressed(): Promise<{
+/**
+ * Each process's compressed memory and its app; `top` costs about a second of
+ * CPU on an idle Mac, and much longer on a busy one, where the limit gives up.
+ */
+export async function readAppCompressed(run: RunTool = runTool): Promise<{
   readonly compressed: Map<number, number>;
   readonly processes: Map<number, ProcessEntry>;
 } | null> {

@@ -59,19 +59,30 @@ export interface RelaunchTexts {
   readonly page: string;
 }
 
+/** How long the shell waits, in its own steps of `sleep`. */
+export interface RelaunchWaits {
+  /** For this process to go, in steps of 0.1 s. */
+  readonly exitSteps: number;
+  /** For the new version's word, after each of three tries, in steps of 0.25 s. */
+  readonly ackSteps: number;
+}
+
+/** Two minutes for this process to go, a minute for each try's word. */
+export const RELAUNCH_WAITS: RelaunchWaits = { exitSteps: 1200, ackSteps: 240 };
+
 // $1 this process, $2 the app, $3 how to open it, $4 its arguments' window, $5
-// the acknowledgement's, $6 its file, $7… the texts. Started before Sondine
-// stops: if main dies on the way, the app opens again all the same. The new
-// version says itself that core runs; without it, the person is told, since
-// nobody would see that Sondine is gone.
+// the acknowledgement's, $6 its file, $7 and $8 the waits, $9… the texts.
+// Started before Sondine stops: if main dies on the way, the app opens again
+// all the same. The new version says itself that core runs; without it, the
+// person is told, since nobody would see that Sondine is gone.
 export const RELAUNCH_SCRIPT = `
 n=0
-while kill -0 "$1" 2>/dev/null && [ $n -lt 1200 ]; do sleep 0.1; n=$((n+1)); done
+while kill -0 "$1" 2>/dev/null && [ $n -lt "$7" ]; do sleep 0.1; n=$((n+1)); done
 try=0
 while [ $try -lt 3 ]; do
   if [ "$3" = front ]; then open "$2" --args "$4" "$5"; else open -g "$2" --args "$4" "$5"; fi
   n=0
-  while [ $n -lt 240 ]; do
+  while [ $n -lt "$8" ]; do
     if [ -e "$6" ]; then rm -f "$6"; exit 0; fi
     sleep 0.25
     n=$((n+1))
@@ -81,7 +92,7 @@ done
 osascript -e 'on run argv' \\
   -e 'set answer to display alert (item 1 of argv) message (item 2 of argv) as critical buttons {item 3 of argv, item 4 of argv} default button 2' \\
   -e 'if button returned of answer is (item 4 of argv) then return "open"' \\
-  -e 'end run' "$7" "$8" "$9" "\${10}" | grep -q open && open "\${11}"
+  -e 'end run' "$9" "\${10}" "\${11}" "\${12}" | grep -q open && open "\${13}"
 `;
 
 export function relaunchCommand(
@@ -90,6 +101,7 @@ export function relaunchCommand(
   relaunch: Relaunch,
   ack: { readonly directory: string; readonly name: string },
   texts: RelaunchTexts,
+  waits: RelaunchWaits = RELAUNCH_WAITS,
 ): { readonly file: string; readonly args: readonly string[] } {
   return {
     file: "/bin/sh",
@@ -103,6 +115,8 @@ export function relaunchCommand(
       relaunchArgument(relaunch),
       `${UPDATE_ACK_ARGUMENT}${ack.name}`,
       join(ack.directory, ack.name),
+      String(waits.exitSteps),
+      String(waits.ackSteps),
       texts.title,
       texts.body,
       texts.close,

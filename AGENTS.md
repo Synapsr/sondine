@@ -48,6 +48,7 @@ pnpm typecheck
 pnpm test
 pnpm check          # lint, format check, typecheck, tests; never writes
 pnpm test:native    # Swift tests (native/, about 20 s warm), the Mac's import of a phone file Swift wrote, and iPhone sync end to end (about 70 s); not part of pnpm check
+pnpm test:host      # this Mac's own vm_stat, top and ps, as memory-use.ts reads them; run on a quiet Mac, not part of pnpm check
 pnpm test:ios       # iPhone app (apps/ios): simulator build and a short UI test, about 2 min; not part of pnpm check
 pnpm release:ios    # archive and upload to TestFlight; maintainer only, needs the App Store Connect key
 pnpm bench          # sondine-bench CLI (apps/bench)

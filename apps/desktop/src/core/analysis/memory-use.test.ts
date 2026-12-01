@@ -7,6 +7,7 @@ import {
   parseVmStat,
   readAppCompressed,
   readVmCounts,
+  type RunTool,
 } from "./memory-use";
 import { createSystemSignals } from "./system-signals";
 
@@ -34,6 +35,38 @@ PID    CMPRS
 609    220M
 42     0B
 91276  12K
+`;
+
+// The real `top -l 1 -stats pid,cmprs -n 10000` on Téo's Mac under heavy load
+// (2026-12-01), trimmed to a few rows: a single sample has no trend marks, and
+// top pads its columns with trailing spaces.
+const TOP_THIS_MAC = `Processes: 1745 total, 108 running, 1 stuck, 1636 sleeping, 12760 threads 
+2026/12/01 21:28:44
+Load Avg: 224.16, 147.38, 99.06 
+CPU usage: 60.17% user, 39.82% sys, 0.0% idle 
+SharedLibs: 331M resident, 80M data, 84M linkedit.
+MemRegions: 3428410 total, 5792M resident, 163M private, 4776M shared.
+PhysMem: 31G used (6385M wired, 12G compressor), 399M unused.
+VM: 1062T vsize, 57G framework vsize, 51623329(0) swapins, 65857732(0) swapouts.
+Networks: packets: 344199097/422G in, 228122910/261G out.
+Disks: 454997510/17T read, 163888437/3735G written.
+
+PID    CMPRS
+97833  31M  
+97691  2464K
+97673  16M  
+97587  2704K
+97586  7184K
+97585  7168K
+97584  7232K
+97574  7248K
+80496  3379M
+75649  1652M
+53542  1298M
+0      0B   
+347    58M  
+285    22M  
+1      29M  
 `;
 
 const PS = `    1     0 /sbin/launchd
@@ -91,12 +124,56 @@ describe("what holds the memory macOS counts for its pressure", () => {
     expect(Math.abs(total - 1_000_000_000)).toBeLessThan(10);
   });
 
-  // `top` takes a second or more, longer on a busy Mac.
-  it("reads this Mac", { timeout: 20_000 }, async () => {
-    const vm = await readVmCounts();
-    expect(vm?.uncompressedBytes).toBeGreaterThan(0);
-    const reading = await readAppCompressed();
-    expect(reading?.processes.size).toBeGreaterThan(10);
+  it("reads vm_stat, top and ps through the tools it runs, each within its limit", async () => {
+    const calls: { file: string; args: readonly string[]; timeout: number }[] = [];
+    const outputs: Record<string, string> = {
+      "/usr/bin/vm_stat": VM_STAT,
+      "/usr/bin/top": TOP_THIS_MAC,
+      "/bin/ps": PS,
+    };
+    const run: RunTool = async (file, args, timeout) => {
+      calls.push({ file, args, timeout });
+      return outputs[file] ?? null;
+    };
+    expect(await readVmCounts(run)).toEqual(parseVmStat(VM_STAT));
+    const reading = await readAppCompressed(run);
+    expect(reading?.compressed).toEqual(
+      new Map([
+        [97833, 31 * 1024 ** 2],
+        [97691, 2464 * 1024],
+        [97673, 16 * 1024 ** 2],
+        [97587, 2704 * 1024],
+        [97586, 7184 * 1024],
+        [97585, 7168 * 1024],
+        [97584, 7232 * 1024],
+        [97574, 7248 * 1024],
+        [80496, 3379 * 1024 ** 2],
+        [75649, 1652 * 1024 ** 2],
+        [53542, 1298 * 1024 ** 2],
+        [347, 58 * 1024 ** 2],
+        [285, 22 * 1024 ** 2],
+        [1, 29 * 1024 ** 2],
+      ]),
+    );
+    expect(reading?.processes).toEqual(parseProcesses(PS));
+    expect(calls).toEqual([
+      { file: "/usr/bin/vm_stat", args: [], timeout: 2_000 },
+      {
+        file: "/usr/bin/top",
+        args: ["-l", "1", "-stats", "pid,cmprs", "-n", "10000"],
+        timeout: 10_000,
+      },
+      { file: "/bin/ps", args: ["-axo", "pid=,ppid=,comm="], timeout: 2_000 },
+    ]);
+  });
+
+  it("reads nothing when top or ps gives nothing, as when top outlasts its limit", async () => {
+    for (const missing of ["/usr/bin/top", "/bin/ps"]) {
+      const run: RunTool = async (file) =>
+        file === missing ? null : file === "/usr/bin/top" ? TOP_THIS_MAC : PS;
+      expect(await readAppCompressed(run)).toBeNull();
+    }
+    expect(await readVmCounts(async () => null)).toBeNull();
   });
 
   it("runs top once for panels that ask together, then keeps it a while", async () => {
