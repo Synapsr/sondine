@@ -13,7 +13,7 @@ import {
 import type { SettingsPage } from "../../routes/search-params";
 import { m } from "../../paraglide/messages.js";
 import { useShortcut } from "../../shortcuts/shortcuts-provider";
-import { findSettings, fold, type SettingFound } from "./settings-index";
+import { findSettings, matchRange, type SettingFound } from "./settings-index";
 
 // Settings' search (Téo, 2026-12-02): one field above the sections, ⌘F from
 // anywhere in Settings. While it holds words, the sections give way to the
@@ -185,22 +185,6 @@ function Marked({ text, query }: { text: string; query: string }) {
       {text.slice(range.end)}
     </>
   );
-}
-
-/** Where the query's first word starts a word of `text`, by folded letters. */
-export function matchRange(text: string, query: string): { start: number; end: number } | null {
-  const [first] = fold(query).split(" ");
-  if (first === undefined || first === "") return null;
-  // Folding keeps one letter per letter here (accents drop, apostrophes become spaces).
-  const folded = text
-    .normalize("NFD")
-    .replace(/\p{M}/gu, "")
-    .replace(/[’'`\-–—_.,;:!?()«»"]/gu, " ")
-    .toLocaleLowerCase();
-  if (folded.length !== text.length) return null;
-  let at = folded.indexOf(first);
-  while (at > 0 && folded[at - 1] !== " ") at = folded.indexOf(first, at + 1);
-  return at < 0 ? null : { start: at, end: at + first.length };
 }
 
 /**

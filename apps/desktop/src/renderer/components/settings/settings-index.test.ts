@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { SettingsPage } from "../../routes/search-params";
-import { matchRange } from "./settings-find";
-import { findSettings, fold, PAGE_WORDS, relatedOf, SETTINGS } from "./settings-index";
+import { findSettings, fold, matchRange, PAGE_WORDS, relatedOf, SETTINGS } from "./settings-index";
 
 // Settings' search finds a setting by its name, its page, the words people
 // use for it in French and English, and its muted line; accents and case
@@ -9,6 +8,7 @@ import { findSettings, fold, PAGE_WORDS, relatedOf, SETTINGS } from "./settings-
 
 const TITLES: Record<SettingsPage, string> = {
   general: "Général",
+  shortcuts: "Raccourcis",
   transcription: "Transcription",
   vocabulary: "Vocabulaire",
   journal: "Journal du jour",
@@ -37,7 +37,7 @@ describe("findSettings", () => {
     expect(ids("IA")).toEqual(expect.arrayContaining(["agents", "chat", "journal"]));
     expect(ids("mise à jour")[0]).toBe("updates");
     expect(ids("update")[0]).toBe("updates");
-    expect(ids("dark")).toEqual(["theme"]);
+    expect(ids("dark")).toEqual(["theme", "shortcut-theme.toggle"]);
   });
 
   it("finds a page's settings by its title, accents aside", () => {
@@ -55,6 +55,11 @@ describe("findSettings", () => {
   it("puts a match on the name before one on other words", () => {
     // « Langue » is the language's name; « english » is only one of its words.
     expect(ids("lang")[0]).toBe("language");
+  });
+
+  it("finds every shortcut of the app by its name and its words", () => {
+    expect(ids("raccourci")).toContain("shortcut-search.open");
+    expect(ids("palette")).toContain("shortcut-palette.open");
   });
 
   it("needs every word of the query", () => {

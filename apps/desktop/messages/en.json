@@ -1621,6 +1621,15 @@
   "shortcut_group_conversation": "Conversation",
   "shortcut_group_calendar": "Calendar",
   "shortcut_group_system": "Anywhere on the Mac",
+  "settings_shortcuts_title": "Shortcuts",
+  "shortcuts_record": "Press the keys…",
+  "shortcuts_none": "None",
+  "shortcuts_conflict": "Already used by “{action}”",
+  "shortcuts_invalid": "It needs a key besides ⌘, ⌥, ⌃ or ⇧",
+  "shortcuts_reset": "Reset",
+  "shortcuts_reset_all": "Reset all",
+  "shortcuts_change": "Change the shortcut: {action}",
+  "shortcuts_system_info": "They work from any app, even with the window closed.",
   "settings_related": "See also",
   "settings_summary_zones": [
     {

@@ -22,6 +22,7 @@ export { CircleXIcon } from "./circle-x";
 export { ClockIcon } from "./clock";
 export { ClockOutlineIcon } from "./clock-outline";
 export { CommandIcon } from "./command";
+export { CommandOutlineIcon } from "./command-outline";
 export { CreditCardIcon } from "./credit-card";
 export { CreditCardOutlineIcon } from "./credit-card-outline";
 export { DownloadIcon } from "./download";

@@ -1,5 +1,6 @@
 import type { SettingsPage } from "../../routes/search-params";
 import { m } from "../../paraglide/messages.js";
+import { SHORTCUT_ACTIONS, SHORTCUT_IDS, type ShortcutId } from "../../shortcuts/registry";
 
 // What Settings' search finds (Téo, 2026-12-02): every setting by its name,
 // its muted line, its help, and the words people use for it in French and in
@@ -28,6 +29,7 @@ export interface SettingEntry {
 /** A page's own words, besides its title (shared with ⌘K). */
 export const PAGE_WORDS: Record<SettingsPage, readonly string[]> = {
   general: ["général", "general", "préférences", "preferences"],
+  shortcuts: ["raccourcis", "shortcuts", "clavier", "keyboard", "touches", "keys"],
   transcription: ["transcription", "transcrire", "transcribe", "modèle", "model"],
   vocabulary: ["vocabulaire", "vocabulary", "mots", "words"],
   journal: ["journal", "résumé", "summary", "engagements", "commitments"],
@@ -43,7 +45,7 @@ export const PAGE_WORDS: Record<SettingsPage, readonly string[]> = {
   advanced: ["avancé", "advanced", "état", "status", "diagnostic"],
 };
 
-export const SETTINGS: readonly SettingEntry[] = [
+const LISTED: readonly SettingEntry[] = [
   {
     id: "language",
     page: "general",
@@ -373,6 +375,19 @@ export const SETTINGS: readonly SettingEntry[] = [
   },
 ];
 
+/** Settings ▸ Raccourcis anchors each shortcut's row by its action. */
+export const shortcutAnchor = (id: ShortcutId) => `shortcut-${id}`;
+
+/** Every shortcut of the registry, found by its name and its words (Téo, 2026-12-02). */
+const SHORTCUTS: readonly SettingEntry[] = SHORTCUT_IDS.map((id) => ({
+  id: shortcutAnchor(id),
+  page: "shortcuts",
+  label: SHORTCUT_ACTIONS[id].label,
+  words: [...SHORTCUT_ACTIONS[id].keywords, "raccourci", "shortcut", "touche", "key"],
+}));
+
+export const SETTINGS: readonly SettingEntry[] = [...LISTED, ...SHORTCUTS];
+
 /** Lowercase, without accents, apostrophes as spaces: « Où » finds « ou », « l’iPhone » « iphone ». */
 export function fold(text: string): string {
   return text
@@ -438,4 +453,20 @@ export function findSettings(
 export function relatedOf(id: string): SettingEntry[] {
   const related = SETTINGS.find((entry) => entry.id === id)?.related ?? [];
   return related.flatMap((other) => SETTINGS.filter((entry) => entry.id === other));
+}
+
+/** Where the query's first word starts a word of `text`, by folded letters. */
+export function matchRange(text: string, query: string): { start: number; end: number } | null {
+  const [first] = fold(query).split(" ");
+  if (first === undefined || first === "") return null;
+  // Folding keeps one letter per letter here (accents drop, apostrophes become spaces).
+  const folded = text
+    .normalize("NFD")
+    .replace(/\p{M}/gu, "")
+    .replace(/[’'`\-–—_.,;:!?()«»"]/gu, " ")
+    .toLocaleLowerCase();
+  if (folded.length !== text.length) return null;
+  let at = folded.indexOf(first);
+  while (at > 0 && folded[at - 1] !== " ") at = folded.indexOf(first, at + 1);
+  return at < 0 ? null : { start: at, end: at + first.length };
 }
