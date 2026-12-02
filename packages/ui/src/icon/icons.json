@@ -21,6 +21,7 @@
   "clock": { "set": "ui-fill-18", "glyph": "IconClockFill18" },
   "clock-outline": { "set": "ui-outline-18", "glyph": "IconClockOutline18" },
   "command": { "set": "ui-fill-18", "glyph": "IconCommandFill18" },
+  "command-outline": { "set": "ui-outline-18", "glyph": "IconCommandOutline18" },
   "credit-card": { "set": "ui-fill-18", "glyph": "IconCreditCardFill18" },
   "credit-card-outline": { "set": "ui-outline-18", "glyph": "IconCreditCardOutline18" },
   "download": { "set": "ui-fill-18", "glyph": "IconDownloadFill18" },

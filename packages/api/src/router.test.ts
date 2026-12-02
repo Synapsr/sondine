@@ -1126,6 +1126,8 @@ describe("contract metadata", () => {
       "privacy.updateZone",
       "search.foregroundApps",
       "search.query",
+      "shortcuts.get",
+      "shortcuts.set",
       "speakers.likeness",
       "speakers.merge",
       "speakers.name",

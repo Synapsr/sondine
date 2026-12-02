@@ -91,6 +91,8 @@ export type ChatSearch = z.output<typeof ChatSearch>;
 /** A section of Settings, each its own page (Téo, 2026-11-19). */
 export const SettingsPage = z.enum([
   "general",
+  // Every key of the app (Téo, 2026-12-02).
+  "shortcuts",
   "transcription",
   "vocabulary",
   "journal",

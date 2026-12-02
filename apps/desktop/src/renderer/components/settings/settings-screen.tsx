@@ -21,6 +21,8 @@ import {
   ChatOutlineIcon,
   ChipOutlineIcon,
   ClockOutlineIcon,
+  CommandIcon,
+  CommandOutlineIcon,
   CreditCardIcon,
   CreditCardOutlineIcon,
   FolderOutlineIcon,
@@ -70,6 +72,7 @@ import {
 } from "./settings-rows";
 import { NotchSwitch } from "./notch-switch";
 import { PhoneSection } from "./phone-section";
+import { ShortcutsSection } from "./shortcuts-section";
 import { PrivacySection, RetentionRow, RetentionSection } from "./privacy-section";
 import { RecognitionSwitch } from "./recognition-switch";
 import { StatisticsSection } from "./statistics-section";
@@ -224,6 +227,13 @@ const PAGES: Record<SettingsPage, Page> = {
         </SettingsGroup>
       </>
     ),
+  },
+  shortcuts: {
+    id: "shortcuts",
+    icon: <CommandIcon />,
+    line: <CommandOutlineIcon />,
+    title: () => m.settings_shortcuts_title(),
+    content: () => <ShortcutsSection />,
   },
   transcription: {
     id: "transcription",
@@ -446,7 +456,7 @@ export function settingsPagesForPalette() {
 // it makes of it; where else it goes; then the data, and what is looked at
 // when something is wrong.
 const GROUPS: readonly (readonly SettingsPage[])[] = [
-  ["general"],
+  ["general", "shortcuts"],
   ["listening", "privacy", "transcription", "vocabulary"],
   ["voices", "journal"],
   ["phone", "agents"],

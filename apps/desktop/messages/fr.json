@@ -1612,6 +1612,15 @@
   "shortcut_group_conversation": "Conversation",
   "shortcut_group_calendar": "Calendrier",
   "shortcut_group_system": "Partout sur le Mac",
+  "settings_shortcuts_title": "Raccourcis",
+  "shortcuts_record": "Appuyez sur les touches…",
+  "shortcuts_none": "Aucun",
+  "shortcuts_conflict": "Déjà pris par « {action} »",
+  "shortcuts_invalid": "Il faut une touche en plus de ⌘, ⌥, ⌃ ou ⇧",
+  "shortcuts_reset": "Rétablir",
+  "shortcuts_reset_all": "Tout rétablir",
+  "shortcuts_change": "Changer le raccourci : {action}",
+  "shortcuts_system_info": "Ils marchent depuis n’importe quelle app, même la fenêtre fermée.",
   "settings_related": "Voir aussi",
   "settings_summary_zones": [
     {
