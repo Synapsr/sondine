@@ -99,6 +99,12 @@ export const SETTINGS: readonly SettingEntry[] = [
     related: ["vocabulary", "live"],
   },
   {
+    id: "model",
+    page: "transcription",
+    label: m.settings_model,
+    words: ["modèle", "model", "télécharger", "download", "installer", "install", "ce mac"],
+  },
+  {
     id: "cloud",
     page: "transcription",
     label: m.cloud_title,

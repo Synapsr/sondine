@@ -302,6 +302,7 @@ function ModelStepRow({ onOpen }: { onOpen: () => void }) {
   return (
     <button
       type="button"
+      data-setting="model"
       onClick={onOpen}
       className="flex max-w-[40rem] items-center gap-s corner-m bg-neutral-2 p-m text-start focus-ring transition-[background-color] duration-motion ease-motion control-hover:bg-neutral-3 motion-reduce:transition-none"
     >
