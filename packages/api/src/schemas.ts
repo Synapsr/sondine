@@ -3655,8 +3655,9 @@ export type BackupRestoreResult = z.output<typeof BackupRestoreResult>;
 
 /**
  * The user's shortcuts (Settings ▸ Raccourcis): an action's id, its binding
- * in TanStack Hotkeys' spelling (« Mod+Shift+K »), or null when unbound. The
- * window's registry checks the bindings; core keeps them.
+ * as it reads on the keyboard (« Mod+Shift+K »), or null when unbound. Core
+ * refuses unknown actions, malformed keys, keys the Mac keeps, keys from any
+ * app without ⌘, ⌃ or ⌥, and two actions on one key (INVALID_INPUT).
  */
 export const ShortcutOverrides = z
   .record(z.string().min(1).max(64), z.string().max(64).nullable())

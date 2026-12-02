@@ -1,9 +1,10 @@
 import { Button } from "@sondine/ui/components/button";
 import { Kbd, KbdGroup } from "@sondine/ui/components/kbd";
 import { useHotkeyRecorder } from "@tanstack/react-hotkeys";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { m } from "../../paraglide/messages.js";
 import {
+  bindingFromPress,
   displayBinding,
   SHORTCUT_ACTIONS,
   SHORTCUT_GROUP_LABELS,
@@ -18,8 +19,11 @@ import { InfoTip, SettingsGroup, SettingsRow } from "./settings-rows";
 
 // Settings ▸ Raccourcis (Téo, 2026-12-02): every key of the app, in groups,
 // as the registry has them (renderer/shortcuts/registry.ts). A click records
-// a new key (⎋ cancels, ⌫ unbinds); a key another action has is refused, in
-// one line under the row; « Rétablir » puts the default back, one or all.
+// a new key (⎋ cancels, ⌫ unbinds); a key another action has, one the Mac
+// keeps, or one from any app without ⌘, ⌃ or ⌥ is refused, in one line under
+// the row; « Rétablir » puts the default back, one or all. One row records
+// at a time: another click, or the focus leaving, cancels it. A key is kept
+// as it reads on the person's keyboard (registry.ts, `bindingFromPress`).
 // The keys a field or a list uses for itself stay theirs and are not here.
 
 const idsOf = (group: ShortcutGroup) =>
@@ -28,6 +32,8 @@ const idsOf = (group: ShortcutGroup) =>
 export function ShortcutsSection() {
   const { overrides, resetAll } = useShortcuts();
   const changed = Object.keys(overrides).length > 0;
+  // The row recording a key, if any: only one at a time.
+  const [recording, setRecording] = useState<ShortcutId | null>(null);
   return (
     <div className="flex max-w-[40rem] flex-col gap-xl">
       {SHORTCUT_GROUPS.map((group) => (
@@ -37,7 +43,14 @@ export function ShortcutsSection() {
           hint={group === "system" ? <InfoTip info={m.shortcuts_system_info()} /> : undefined}
         >
           {idsOf(group).map((id) => (
-            <ShortcutRow key={id} id={id} />
+            <ShortcutRow
+              key={id}
+              id={id}
+              recording={recording === id}
+              onRecording={(on) =>
+                setRecording((current) => (on ? id : current === id ? null : current))
+              }
+            />
           ))}
         </SettingsGroup>
       ))}
@@ -50,23 +63,48 @@ export function ShortcutsSection() {
   );
 }
 
-function ShortcutRow({ id }: { id: ShortcutId }) {
+function ShortcutRow({
+  id,
+  recording,
+  onRecording,
+}: {
+  id: ShortcutId;
+  /** Whether this row is the one recording. */
+  recording: boolean;
+  onRecording: (on: boolean) => void;
+}) {
   const { bindings, overrides, platform, rebind, reset } = useShortcuts();
   const [problem, setProblem] = useState<string | null>(null);
   const label = SHORTCUT_ACTIONS[id].label();
   const apply = (binding: string | null) => {
+    onRecording(false);
     const result = rebind(id, binding);
     if (result.ok) setProblem(null);
     else if (result.reason === "conflict")
       setProblem(m.shortcuts_conflict({ action: SHORTCUT_ACTIONS[result.conflictsWith].label() }));
+    else if (result.reason === "reserved") setProblem(m.shortcuts_reserved());
+    else if (result.reason === "needs-modifier") setProblem(m.shortcuts_needs_modifier());
     else setProblem(m.shortcuts_invalid());
   };
+  // The key as it reads on the person's keyboard, from the press itself.
+  const pressed = useRef<string | null>(null);
   const recorder = useHotkeyRecorder({
-    onRecord: (hotkey) => {
-      if (typeof hotkey === "string") apply(hotkey);
+    platform,
+    validate: (_hotkey, { event }) => {
+      pressed.current = bindingFromPress(event, platform);
+      return pressed.current !== null;
+    },
+    onRecord: () => {
+      if (pressed.current !== null) apply(pressed.current);
     },
     onClear: () => apply(null),
+    onCancel: () => onRecording(false),
   });
+  const { isRecording, cancelRecording } = recorder;
+  // Another row took over: this one stops.
+  useEffect(() => {
+    if (!recording && isRecording) cancelRecording();
+  }, [recording, isRecording, cancelRecording]);
   const binding = bindings[id];
   const keys = binding === null ? null : displayBinding(binding, platform).split(" ");
   return (
@@ -82,7 +120,7 @@ function ShortcutRow({ id }: { id: ShortcutId }) {
       }
       control={
         <span className="flex items-center gap-xs">
-          {overrides[id] === undefined || recorder.isRecording ? null : (
+          {overrides[id] === undefined || isRecording ? null : (
             <Button
               variant="ghost"
               onClick={() => {
@@ -96,13 +134,25 @@ function ShortcutRow({ id }: { id: ShortcutId }) {
           <Button
             variant="secondary"
             aria-label={m.shortcuts_change({ action: label })}
-            aria-pressed={recorder.isRecording}
-            onClick={() =>
-              recorder.isRecording ? recorder.cancelRecording() : recorder.startRecording()
-            }
+            aria-pressed={isRecording}
+            onClick={() => {
+              if (isRecording) {
+                cancelRecording();
+                onRecording(false);
+              } else {
+                onRecording(true);
+                recorder.startRecording();
+              }
+            }}
+            // The focus leaving (another control, another app) cancels.
+            onBlur={() => {
+              if (!isRecording) return;
+              cancelRecording();
+              onRecording(false);
+            }}
             className="min-w-[7rem] justify-center"
           >
-            {recorder.isRecording ? (
+            {isRecording ? (
               m.shortcuts_record()
             ) : keys === null ? (
               <span className="text-cte-text-muted">{m.shortcuts_none()}</span>

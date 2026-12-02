@@ -1,12 +1,15 @@
 import { describe, expect, it } from "vitest";
 import {
+  bindingFromPress,
   displayBinding,
   findConflicts,
   legacyOverrides,
+  moveLegacyOverrides,
   normalizeBinding,
   parseOverrides,
   rebind,
   resetBinding,
+  resolveAliases,
   resolveBindings,
   SHORTCUT_ACTIONS,
   SHORTCUT_GROUPS,
@@ -21,6 +24,7 @@ function memoryStorage(initial: Record<string, string> = {}) {
     items,
     getItem: (key: string) => items.get(key) ?? null,
     setItem: (key: string, value: string) => void items.set(key, value),
+    removeItem: (key: string) => void items.delete(key),
   };
 }
 
@@ -109,7 +113,13 @@ describe("shortcut registry", () => {
       reason: "conflict",
       conflictsWith: "search.open",
     });
-    expect(rebind({}, "theme.toggle", "Mod+", "mac")).toMatchObject({ ok: true });
+    // The plus key is written « Mod++ »; « Mod+ » has no key.
+    expect(rebind({}, "theme.toggle", "Mod+", "mac")).toEqual({ ok: false, reason: "invalid" });
+    expect(rebind({}, "theme.toggle", "Mod++", "mac")).toEqual({
+      ok: false,
+      reason: "conflict",
+      conflictsWith: "calendar.zoomIn",
+    });
     expect(rebind({}, "theme.toggle", "Shift", "mac")).toEqual({ ok: false, reason: "invalid" });
   });
 
@@ -166,5 +176,117 @@ describe("shortcut registry", () => {
   it("formats bindings for the platform", () => {
     expect(displayBinding("Mod+K", "mac")).toBe("⌘ K");
     expect(displayBinding("Mod+K", "windows")).toBe("Ctrl+K");
+  });
+});
+
+const press = (
+  key: string,
+  code: string,
+  mods: Partial<Record<"metaKey" | "ctrlKey" | "altKey" | "shiftKey", boolean>> = {},
+) => ({ key, code, metaKey: false, ctrlKey: false, altKey: false, shiftKey: false, ...mods });
+
+describe("a key recorded in Settings", () => {
+  it("is kept as it reads on the keyboard, never as its place", () => {
+    expect(bindingFromPress(press("l", "KeyL", { metaKey: true }), "mac")).toBe("Mod+L");
+    expect(bindingFromPress(press("K", "KeyK", { metaKey: true, shiftKey: true }), "mac")).toBe(
+      "Mod+Shift+K",
+    );
+    // A French keyboard: ⌘A is on the American Q.
+    expect(bindingFromPress(press("a", "KeyQ", { metaKey: true }), "mac")).toBe("Mod+A");
+    expect(bindingFromPress(press("ArrowLeft", "ArrowLeft"), "mac")).toBe("ArrowLeft");
+    expect(bindingFromPress(press(" ", "Space"), "mac")).toBe("Space");
+    expect(bindingFromPress(press("Meta", "MetaLeft", { metaKey: true }), "mac")).toBeNull();
+  });
+
+  it("takes ⇧ with the character it made: ⌘⇧= is ⌘+", () => {
+    expect(bindingFromPress(press("+", "Equal", { metaKey: true, shiftKey: true }), "mac")).toBe(
+      "Mod++",
+    );
+    expect(bindingFromPress(press("=", "Equal", { metaKey: true }), "mac")).toBe("Mod+=");
+  });
+
+  it("names the key by its place when ⌥ typed another character", () => {
+    expect(
+      bindingFromPress(press("√", "KeyV", { metaKey: true, ctrlKey: true, altKey: true }), "mac"),
+    ).toBe("Control+Alt+Meta+V");
+  });
+
+  it("works for main's keys: the accelerator follows", () => {
+    const binding = bindingFromPress(press("l", "KeyL", { metaKey: true }), "mac");
+    expect(rebind({}, "settings.open", binding, "mac")).toMatchObject({
+      ok: true,
+      overrides: { "settings.open": "Mod+L" },
+    });
+  });
+
+  it("clashes with the same key written by hand, and gives way to a page", () => {
+    const commandK = bindingFromPress(press("k", "KeyK", { metaKey: true }), "mac");
+    expect(rebind({}, "theme.toggle", commandK, "mac")).toEqual({
+      ok: false,
+      reason: "conflict",
+      conflictsWith: "search.open",
+    });
+    // ← for the player, on the calendar: the calendar's ← wins there, no clash.
+    const left = bindingFromPress(press("ArrowLeft", "ArrowLeft"), "mac");
+    expect(rebind({}, "player.forward", left, "mac")).toEqual({
+      ok: false,
+      reason: "conflict",
+      conflictsWith: "player.back",
+    });
+    expect(rebind({ "player.back": null }, "player.forward", left, "mac")).toMatchObject({
+      ok: true,
+    });
+  });
+
+  it("refuses the Mac's keys and a plain key from any app", () => {
+    const commandQ = bindingFromPress(press("q", "KeyQ", { metaKey: true }), "mac");
+    expect(rebind({}, "theme.toggle", commandQ, "mac")).toEqual({ ok: false, reason: "reserved" });
+    const plainA = bindingFromPress(press("a", "KeyA"), "mac");
+    expect(rebind({}, "context.paste", plainA, "mac")).toEqual({
+      ok: false,
+      reason: "needs-modifier",
+    });
+  });
+});
+
+describe("the calendar's zoom", () => {
+  it("answers ⌘= and ⌘+ by default, and only the person's key once changed", () => {
+    expect(resolveAliases({}, "mac")).toEqual({ "calendar.zoomIn": "Mod++" });
+    expect(resolveAliases({ "calendar.zoomIn": "Mod+I" }, "mac")).toEqual({});
+  });
+});
+
+describe("an older version's choices", () => {
+  it("read a key's place as the key there", () => {
+    expect(parseOverrides({ "agent.open": "Mod+[KeyL]" }, "mac").overrides).toEqual({
+      "agent.open": "Mod+L",
+    });
+    // ⌘K recorded by its place for the theme clashed with the search: dropped.
+    expect(parseOverrides({ "theme.toggle": "Mod+[KeyK]" }, "mac")).toEqual({
+      overrides: {},
+      dropped: ["theme.toggle"],
+    });
+  });
+
+  it("leave the window only once core kept them, and stay when it did not", async () => {
+    const old = JSON.stringify({ "agent.open": "Mod+L" });
+    const failing = memoryStorage({ [SHORTCUTS_STORAGE_KEY]: old });
+    await expect(
+      moveLegacyOverrides({}, failing, "mac", () => Promise.reject(new Error("core away"))),
+    ).rejects.toThrow("core away");
+    expect(failing.items.get(SHORTCUTS_STORAGE_KEY)).toBe(old);
+
+    const saved: unknown[] = [];
+    const working = memoryStorage({ [SHORTCUTS_STORAGE_KEY]: old });
+    await moveLegacyOverrides({}, working, "mac", async (overrides) => void saved.push(overrides));
+    expect(saved).toEqual([{ "agent.open": "Mod+L" }]);
+    expect(working.items.has(SHORTCUTS_STORAGE_KEY)).toBe(false);
+
+    // Core has choices already: the window's copy goes, unsaved.
+    const stale = memoryStorage({ [SHORTCUTS_STORAGE_KEY]: old });
+    await moveLegacyOverrides({ "theme.toggle": null }, stale, "mac", () =>
+      Promise.reject(new Error("never asked")),
+    );
+    expect(stale.items.has(SHORTCUTS_STORAGE_KEY)).toBe(false);
   });
 });

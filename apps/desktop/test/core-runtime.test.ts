@@ -332,4 +332,33 @@ describe("router over a MessagePort, with an in-memory database", () => {
     const current = await client.status.get();
     expect(current.listening).toMatchObject({ desired: "paused", effective: "listening" });
   });
+
+  it("keeps only the shortcuts the rules allow", async () => {
+    const { data, runtime } = setup({ memory: true });
+    await helper(data);
+    const client = await connect(runtime);
+    await connected(runtime);
+    await expect(
+      client.shortcuts.set({ overrides: { "settings.open": "Mod+;", "recent.keep": null } }),
+    ).resolves.toEqual({ "settings.open": "Mod+;", "recent.keep": null });
+    for (const overrides of [
+      { "nope.action": "Mod+L" },
+      { "theme.toggle": "Mod+[KeyL]" },
+      { "theme.toggle": "Mod+K" },
+      { "theme.toggle": "Mod+Q" },
+      // From any app, a plain A would take every A typed on the Mac.
+      { "context.paste": "A" },
+    ]) {
+      const [error] = await safe(client.shortcuts.set({ overrides }));
+      expect([overrides, error instanceof ORPCError && error.code]).toEqual([
+        overrides,
+        "INVALID_INPUT",
+      ]);
+    }
+    // What was refused left the kept choices as they were.
+    await expect(client.shortcuts.get()).resolves.toEqual({
+      "settings.open": "Mod+;",
+      "recent.keep": null,
+    });
+  });
 });

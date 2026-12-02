@@ -12,15 +12,16 @@ import {
 } from "react";
 import { orpc } from "../core/orpc";
 import { isEditorInteraction } from "../graphical/interaction-boundary";
+import type { HotkeyChord } from "@tanstack/react-hotkeys";
 import {
   displayBinding,
-  legacyOverrides,
+  moveLegacyOverrides,
   parseOverrides,
   rebind,
   resetBinding,
+  resolveAliases,
   resolveBindings,
   SHORTCUT_ACTIONS,
-  SHORTCUTS_STORAGE_KEY,
   type RebindResult,
   type ShortcutBindings,
   type ShortcutId,
@@ -33,13 +34,17 @@ import {
 // survives updates and goes with a backup), and registers hotkeys through
 // TanStack Hotkeys. Components never call TanStack Hotkeys directly. After a
 // change, main is told to read them again (its menu and the shortcuts that
-// work from any app). An older version's choices, in the window's storage,
-// move to core once. A page's keys, while its page shows, win over the
+// work from any app). Saves go one after the other, each from the latest
+// choices, so two quick changes never undo each other. An older version's
+// choices, in the window's storage, move to core once; that copy goes only
+// once core kept them. A page's keys, while its page shows, win over the
 // player's on the same chord (the calendar's ← and →).
 
 interface ShortcutsContextValue {
   readonly platform: ShortcutPlatform;
   readonly bindings: ShortcutBindings;
+  /** A default's second key (⌘+ with ⌘=), while the person keeps the default. */
+  readonly aliases: Readonly<Partial<Record<ShortcutId, HotkeyChord>>>;
   readonly overrides: ShortcutOverrides;
   rebind(id: ShortcutId, binding: string | null): RebindResult;
   reset(id: ShortcutId): void;
@@ -64,26 +69,35 @@ export function ShortcutsProvider({
   children: ReactNode;
 }) {
   const queryClient = useQueryClient();
+  const key = useMemo(() => orpc.shortcuts.get.queryKey(), []);
   const stored = useQuery(orpc.shortcuts.get.queryOptions());
   const save = useMutation(
     orpc.shortcuts.set.mutationOptions({
-      onSuccess: (next) => {
-        queryClient.setQueryData(orpc.shortcuts.get.queryKey(), next);
-        window.sondine?.shortcutsChanged();
-      },
+      // One save at a time, in the order made; a failed one is tried again.
+      scope: { id: "shortcuts" },
+      retry: 2,
+      onSuccess: () => window.sondine?.shortcutsChanged(),
+      // Core refused or could not keep them: what it has is the truth.
+      onError: () => void queryClient.invalidateQueries({ queryKey: key }),
     }),
   );
   const overrides = useMemo(
     () => (stored.data === undefined ? {} : parseOverrides(stored.data, platform).overrides),
     [stored.data, platform],
   );
-  const { mutate } = save;
+  const { mutate, mutateAsync } = save;
+  /** The choices as last made, even when the window has not drawn them yet. */
+  const latest = useCallback(
+    (): ShortcutOverrides =>
+      parseOverrides(queryClient.getQueryData(key) ?? {}, platform).overrides,
+    [queryClient, key, platform],
+  );
   const commit = useCallback(
     (next: ShortcutOverrides) => {
-      queryClient.setQueryData(orpc.shortcuts.get.queryKey(), { ...next });
+      queryClient.setQueryData(key, { ...next });
       mutate({ overrides: { ...next } });
     },
-    [mutate, queryClient],
+    [mutate, queryClient, key],
   );
   // An older version kept them in the window's storage: once core has none, they move there.
   const moved = useRef(false);
@@ -91,13 +105,16 @@ export function ShortcutsProvider({
     if (moved.current || stored.data === undefined) return;
     moved.current = true;
     try {
-      const old = legacyOverrides(window.localStorage, platform);
-      if (Object.keys(stored.data).length === 0 && Object.keys(old).length > 0) commit(old);
-      window.localStorage.removeItem(SHORTCUTS_STORAGE_KEY);
+      void moveLegacyOverrides(stored.data, window.localStorage, platform, async (old) => {
+        queryClient.setQueryData(key, { ...old });
+        await mutateAsync({ overrides: { ...old } });
+      }).catch(() => {
+        // Not kept: the window's copy stays, for the next launch.
+      });
     } catch {
       // No storage: nothing to move.
     }
-  }, [stored.data, platform, commit]);
+  }, [stored.data, platform, mutateAsync, queryClient, key]);
 
   const [pageActive, setPageActiveState] = useState<ReadonlySet<ShortcutId>>(() => new Set());
   const setPageActive = useCallback((id: ShortcutId, on: boolean) => {
@@ -114,18 +131,19 @@ export function ShortcutsProvider({
     () => ({
       platform,
       bindings: resolveBindings(overrides, platform),
+      aliases: resolveAliases(overrides, platform),
       overrides,
       rebind(id, binding) {
-        const result = rebind(overrides, id, binding, platform);
+        const result = rebind(latest(), id, binding, platform);
         if (result.ok) commit(result.overrides);
         return result;
       },
-      reset: (id) => commit(resetBinding(overrides, id)),
+      reset: (id) => commit(resetBinding(latest(), id)),
       resetAll: () => commit({}),
       pageActive,
       setPageActive,
     }),
-    [overrides, platform, commit, pageActive, setPageActive],
+    [overrides, platform, commit, latest, pageActive, setPageActive],
   );
 
   return <ShortcutsContext value={value}>{children}</ShortcutsContext>;
@@ -150,9 +168,10 @@ export function useShortcut(
   handler: () => void,
   { enabled = true }: { enabled?: boolean } = {},
 ): void {
-  const { bindings, pageActive, setPageActive } = useShortcuts();
+  const { bindings, aliases, pageActive, setPageActive } = useShortcuts();
   const scope = SHORTCUT_ACTIONS[id].scope;
   const binding = bindings[id];
+  const alias = aliases[id] ?? null;
   useEffect(() => {
     if (!PAGE_SCOPES.has(scope) || !enabled) return;
     setPageActive(id, true);
@@ -161,19 +180,22 @@ export function useShortcut(
   const shadowed =
     scope === "player" &&
     binding !== null &&
-    [...pageActive].some((other) => bindings[other] === binding);
-  useHotkey(
-    binding,
-    (event) => {
-      // Keys typed in Graphical's development editor stay the editor's.
-      if (isEditorInteraction(event)) return;
-      event.preventDefault();
-      handler();
-    },
-    // Two actions on one chord in scopes that never meet (a page's and the player's)
-    // are the registry's to settle, not a mistake.
-    { preventDefault: false, enabled: enabled && !shadowed, conflictBehavior: "allow" },
-  );
+    [...pageActive].some((other) => bindings[other] === binding || aliases[other] === binding);
+  const run = (event: KeyboardEvent) => {
+    // Keys typed in Graphical's development editor stay the editor's.
+    if (isEditorInteraction(event)) return;
+    event.preventDefault();
+    handler();
+  };
+  // Two actions on one chord in scopes that never meet (a page's and the player's)
+  // are the registry's to settle, not a mistake.
+  const options = {
+    preventDefault: false,
+    enabled: enabled && !shadowed,
+    conflictBehavior: "allow",
+  } as const;
+  useHotkey(binding, run, options);
+  useHotkey(alias, run, { ...options, enabled: options.enabled && alias !== null });
 }
 
 /** The binding as shown to the user, for example "⌘ K"; null while unbound. */

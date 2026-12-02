@@ -1,88 +1,72 @@
+import {
+  bindingProblem,
+  overridesProblem,
+  parseBinding,
+  SHORTCUT_RULES,
+  type ShortcutId,
+} from "./shortcut-rules";
+
 // The shortcuts main owns (Settings ▸ Raccourcis): the menu's « Réglages »,
 // and the two that work anywhere on the Mac, registered by main even with no
-// window open. Their defaults live here, for main and the window's registry
-// (renderer/shortcuts/registry.ts) alike; the user's choices come from core
-// (`shortcuts.get`), the one place both read.
+// window open. The user's choices come from core (`shortcuts.get`), the one
+// place main and the window read; main checks them again before it registers
+// anything (shortcut-rules.ts), so a key core should never have kept is never
+// taken from the other apps.
 
-export const MAIN_SHORTCUT_DEFAULTS = {
-  "settings.open": "Mod+,",
-  "context.paste": "Control+Alt+Mod+V",
-  "recent.keep": "Control+Alt+Mod+K",
-} as const;
+type MainShortcutId = Extract<ShortcutId, "settings.open" | "context.paste" | "recent.keep">;
 
-export type MainShortcutId = keyof typeof MAIN_SHORTCUT_DEFAULTS;
-
-/** Electron accelerators for main's shortcuts; null for one the user unbound or left unusable. */
+/** Electron accelerators for main's shortcuts; null for one the user unbound. */
 export interface MainAccelerators {
   readonly settings: string | null;
   readonly paste: string | null;
   readonly keep: string | null;
 }
 
-const MODIFIERS: Readonly<Record<string, string>> = {
-  mod: "CommandOrControl",
-  meta: "Command",
-  cmd: "Command",
-  command: "Command",
-  control: "Control",
-  ctrl: "Control",
-  alt: "Alt",
-  option: "Alt",
-  shift: "Shift",
-};
-
 const KEYS: Readonly<Record<string, string>> = {
-  arrowleft: "Left",
-  arrowright: "Right",
-  arrowup: "Up",
-  arrowdown: "Down",
-  space: "Space",
-  escape: "Escape",
-  enter: "Return",
-  backspace: "Backspace",
-  delete: "Delete",
-  tab: "Tab",
-  home: "Home",
-  end: "End",
-  pageup: "PageUp",
-  pagedown: "PageDown",
+  ArrowLeft: "Left",
+  ArrowRight: "Right",
+  ArrowUp: "Up",
+  ArrowDown: "Down",
+  Enter: "Return",
+  "+": "Plus",
 };
 
 /**
- * A binding in TanStack Hotkeys' spelling (« Mod+Shift+K », « Meta+, ») as
- * an Electron accelerator (« CommandOrControl+Shift+K »); null when it has no
- * key of its own or one Electron cannot name.
+ * A binding (« Mod+Shift+K », « Meta+, ») as an Electron accelerator
+ * (« CommandOrControl+Shift+K »); null when it is not a binding.
  */
 export function toAccelerator(binding: string): string | null {
-  const parts = binding.split("+").filter((part) => part !== "");
-  // « Mod++ »: the plus key itself.
-  if (binding.endsWith("++")) parts.push("Plus");
-  const modifiers: string[] = [];
-  let key: string | null = null;
-  for (const part of parts) {
-    const lower = part.toLowerCase();
-    const modifier = MODIFIERS[lower];
-    if (modifier !== undefined) {
-      if (!modifiers.includes(modifier)) modifiers.push(modifier);
-      continue;
-    }
-    if (key !== null) return null;
-    key =
-      KEYS[lower] ??
-      (/^f([1-9]|1[0-9]|2[0-4])$/.test(lower) ? part.toUpperCase() : null) ??
-      (part.length === 1 ? part.toUpperCase() : part === "Plus" ? "Plus" : null);
-    if (key === null) return null;
-  }
-  return key === null ? null : [...modifiers, key].join("+");
+  const parsed = parseBinding(binding);
+  if (parsed === null) return null;
+  // « Mod » is ⌘ on a Mac and Ctrl elsewhere, as CommandOrControl is.
+  const hasMod = /(^|\+)mod\+/i.test(binding);
+  return [
+    parsed.control && "Control",
+    parsed.alt && "Alt",
+    parsed.shift && "Shift",
+    parsed.meta && (hasMod ? "CommandOrControl" : "Command"),
+    KEYS[parsed.key] ?? parsed.key,
+  ]
+    .filter((part) => part !== false)
+    .join("+");
 }
 
-/** Main's accelerators from the user's overrides: a missing override keeps the default. */
+/**
+ * Main's accelerators from the user's choices: a missing choice keeps the
+ * default; a set of choices core should have refused, or a choice main may
+ * not register, gives the default back.
+ */
 export function mainAccelerators(
-  overrides: Readonly<Record<string, string | null | undefined>>,
+  overrides: Readonly<Record<string, string | null>>,
 ): MainAccelerators {
+  const trusted = overridesProblem(overrides) === null;
   const accelerator = (id: MainShortcutId): string | null => {
-    const override = overrides[id];
-    const binding = override === undefined ? MAIN_SHORTCUT_DEFAULTS[id] : override;
+    const override = trusted ? overrides[id] : undefined;
+    const fallback = SHORTCUT_RULES[id].defaultBinding;
+    const binding =
+      override === undefined || (override !== null && bindingProblem(id, override) !== null)
+        ? fallback
+        : override;
     return binding === null ? null : toAccelerator(binding);
   };
   return {

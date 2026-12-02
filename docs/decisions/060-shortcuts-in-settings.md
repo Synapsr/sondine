@@ -26,23 +26,36 @@ and main could not read what the window kept.
   registers it with no window open). Two actions share a chord only when
   their scopes never meet: two pages, or a page and the player, where the
   page's key wins while it shows (the calendar's ← and →).
+- **One way to write a key.** A key is kept as it reads on the person's
+  keyboard (« Mod+L », « Mod++ »), never as its place (« Mod+[KeyL] »): the
+  recorder reads what the key types, and the key's place only where ⌥ typed
+  another character. The rules every key follows (the actions, scopes,
+  defaults, the keys the Mac keeps, clashes) live in
+  `shared/shortcut-rules.ts`, for the window, core and main alike. The
+  calendar's zoom answers ⌘= and ⌘+ while its default is kept.
 - **Core keeps the choices.** `shortcuts.get` and `shortcuts.set` read and
   write one settings row: one source for the window and main, kept across
   updates and in a backup. Main reads it when core is ready and again when
   the window says it changed (`shortcutsChanged`, the preload bridge), then
   rebuilds its menu, the menu bar's items and the shortcuts from any app
   (`shared/main-shortcuts.ts` spells a binding as an Electron accelerator).
-  Choices an earlier version kept in the window's storage move to core once.
-  Both procedures are « never » in `USAGE_RULES` (ADR 042).
+  Core refuses unknown actions, malformed keys, the Mac's own (⌘Q, ⌘W, ⌘C,
+  ⌘V, ⌘X, ⌘Z, ⌘A, ⌘H…), a key from any app without ⌘, ⌃ or ⌥, and two
+  actions on one key; main checks again before it registers a key, and keeps
+  the default otherwise. Saves go one after the other, each from the latest
+  choices. Choices an earlier version kept in the window's storage move to
+  core once; the window's copy goes only once core kept them. Both procedures are « never » in `USAGE_RULES` (ADR 042).
 - **Settings › Raccourcis.** Each action with its keys; a click records new
-  ones (⎋ cancels, ⌫ unbinds); a key another action holds is refused in one
-  line; « Rétablir » for one, « Tout rétablir » for all. Every action is in
+  ones (⎋ cancels, ⌫ unbinds), one row at a time (another click or the focus
+  leaving cancels); a key another action holds, or one core would refuse, is
+  refused in one line; « Rétablir » for one, « Tout rétablir » for all. Every action is in
   Settings' search.
 
 ## Consequences
 
-- A new app shortcut is an entry in `registry.ts` (id, label, words, scope,
-  group, default) used through `useShortcut`, never a `keydown` handler.
+- A new app shortcut is an entry in `shared/shortcut-rules.ts` (id, scope,
+  default) and `registry.ts` (label, words, group), used through
+  `useShortcut`, never a `keydown` handler.
 - A shortcut of another process (the dictation's, held by
   `sondine-dictation`, ADR 056) is shown in Raccourcis with a link to its
   own setting, not kept twice.

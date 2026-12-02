@@ -548,15 +548,18 @@ export interface ApiServices {
     delete(input: z.output<typeof TagDeleteInput>): Promise<TagDeleteResult>;
   };
   /**
-   * The Vocabulary (ADR 046). `add` and `update` throw `invalid-input` for a
-   * word already in the list (without case or accents) or a full list;
-   * `update` and `remove` throw `not-found` for a word gone.
+   * Settings ▸ Raccourcis: the user's bindings. `set` throws `invalid-input`
+   * for anything the shortcut rules refuse (apps/desktop shared/shortcut-rules.ts).
    */
-  /** Settings ▸ Raccourcis: the user's bindings, kept as given (the window checks them). */
   readonly shortcuts: {
     get(): Promise<ShortcutOverrides>;
     set(input: z.output<typeof ShortcutsSetInput>): Promise<ShortcutOverrides>;
   };
+  /**
+   * The Vocabulary (ADR 046). `add` and `update` throw `invalid-input` for a
+   * word already in the list (without case or accents) or a full list;
+   * `update` and `remove` throw `not-found` for a word gone.
+   */
   readonly vocabulary: {
     list(): Promise<VocabularyList>;
     add(input: z.output<typeof VocabularyAddInput>): Promise<VocabularyEntry>;

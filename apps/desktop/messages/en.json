@@ -1626,6 +1626,8 @@
   "shortcuts_none": "None",
   "shortcuts_conflict": "Already used by “{action}”",
   "shortcuts_invalid": "It needs a key besides ⌘, ⌥, ⌃ or ⇧",
+  "shortcuts_reserved": "Your Mac keeps this key",
+  "shortcuts_needs_modifier": "Add ⌘, ⌃ or ⌥: it works in every app",
   "shortcuts_reset": "Reset",
   "shortcuts_reset_all": "Reset all",
   "shortcuts_change": "Change the shortcut: {action}",

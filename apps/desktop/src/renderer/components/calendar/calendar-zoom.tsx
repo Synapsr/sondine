@@ -226,7 +226,7 @@ export function useCalendarGestures(gestures: CalendarGestures): {
       window.removeEventListener("wheel", wheel);
     };
   }, []);
-  // ⌘= and ⌘− by default (Settings ▸ Raccourcis).
+  // ⌘= (and ⌘+) and ⌘− by default (Settings ▸ Raccourcis).
   useShortcut("calendar.zoomIn", () => latest.current.onZoom("in"));
   useShortcut("calendar.zoomOut", () => latest.current.onZoom("out"));
   return { hint: <SwipeHint swipe={swipe} />, contentRef };

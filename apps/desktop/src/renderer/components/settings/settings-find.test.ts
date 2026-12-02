@@ -18,6 +18,9 @@ vi.mock("@tanstack/react-router", () => ({
   },
 }));
 
+// ⌘F comes from the app's shortcuts (Settings ▸ Raccourcis): not pressed here.
+vi.mock("../../shortcuts/shortcuts-provider", () => ({ useShortcut: () => {} }));
+
 // React looks for a DOM once, when it loads: the window comes first. It types
 // through input events where `oninput` is known, as in a browser.
 const dom = parseHTML("<!doctype html><html><body></body></html>");
