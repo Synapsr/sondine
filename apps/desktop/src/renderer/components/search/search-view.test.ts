@@ -90,20 +90,20 @@ describe("search", () => {
   });
 
   it("lists a tag's recordings with no text, and narrows a search by tag (ADR 039)", () => {
-    expect(searchInput({ tag: "idées" }, "2026-11-06", 0)).toEqual({
-      tag: "idées",
+    expect(searchInput({ tags: ["idées", "café"] }, "2026-11-06", 0)).toEqual({
+      tags: ["idées", "café"],
       limit: 20,
       offset: 0,
     });
     // One letter with a tag still waits for the second.
-    expect(searchInput({ q: "e", tag: "idées" }, "2026-11-06", 0)).toBeNull();
-    expect(searchInput({ q: "ecole", tag: "idées" }, "2026-11-06", 0)).toEqual({
+    expect(searchInput({ q: "e", tags: ["idées"] }, "2026-11-06", 0)).toBeNull();
+    expect(searchInput({ q: "ecole", tags: ["idées"] }, "2026-11-06", 0)).toEqual({
       text: "ecole",
-      tag: "idées",
+      tags: ["idées"],
       limit: 20,
       offset: 0,
     });
-    expect(isFiltered({ tag: "idées" })).toBe(true);
+    expect(isFiltered({ tags: ["idées"] })).toBe(true);
   });
 
   it("groups results by day then episode, across pages", () => {

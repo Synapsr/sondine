@@ -28,9 +28,9 @@ export function EpisodeTagChips({ tags }: { tags: readonly string[] }) {
         <li key={tag}>
           <Link
             to="/search"
-            search={{ tag }}
+            search={{ tags: [tag] }}
             className={cn(
-              "flex items-center gap-xxs corner-full px-s py-xxs focus-ring",
+              "flex items-center gap-xxs corner-s px-s py-xxs focus-ring",
               "text-cte-text-muted ring-[1px] ring-neutral-4",
               "transition-[background-color,color] duration-motion ease-motion motion-reduce:transition-none",
               "control-hover:bg-neutral-3 control-hover:text-cte-text",

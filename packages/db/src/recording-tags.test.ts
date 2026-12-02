@@ -175,13 +175,28 @@ describe("tags on a recording (ADR 039)", () => {
     tag(third, "idées");
     const tagId = listTags(temp.db)[0]?.id ?? 0;
     expect(searchEpisodes(temp.db, "phrase", { limit: 10, offset: 0 }).total).toBe(3);
-    const found = searchEpisodes(temp.db, "phrase", { limit: 10, offset: 0, tagId });
+    const found = searchEpisodes(temp.db, "phrase", { limit: 10, offset: 0, tagIds: [tagId] });
     expect(found.episodes.map((match) => match.episode.id)).toEqual([third, first]);
-    const browsed = browseTag(temp.db, { tagId, limit: 1, offset: 0 });
+    const browsed = browseTag(temp.db, { tagIds: [tagId], limit: 1, offset: 0 });
     expect(browsed.total).toBe(2);
     expect(browsed.episodes.map((match) => match.episode.id)).toEqual([third]);
-    expect(browseTag(temp.db, { tagId, limit: 1, offset: 1 }).episodes[0]?.episode.id).toBe(first);
-    expect(browseTag(temp.db, { tagId, limit: 5, offset: 5 }).total).toBe(2);
+    expect(
+      browseTag(temp.db, { tagIds: [tagId], limit: 1, offset: 1 }).episodes[0]?.episode.id,
+    ).toBe(first);
+    expect(browseTag(temp.db, { tagIds: [tagId], limit: 5, offset: 5 }).total).toBe(2);
     expect(second).toBeGreaterThan(0);
+  });
+
+  it("keeps the recordings carrying any of several tags", () => {
+    const first = conversation([[10, 40]]).episodeId;
+    const second = conversation([[100, 140]]).episodeId;
+    const third = conversation([[200, 240]]).episodeId;
+    tag(first, "idées");
+    tag(second, "café");
+    const ids = listTags(temp.db).map((each) => each.id);
+    const found = searchEpisodes(temp.db, "phrase", { limit: 10, offset: 0, tagIds: ids });
+    expect(found.episodes.map((match) => match.episode.id)).toEqual([second, first]);
+    expect(browseTag(temp.db, { tagIds: ids, limit: 10, offset: 0 }).total).toBe(2);
+    expect(third).toBeGreaterThan(0);
   });
 });

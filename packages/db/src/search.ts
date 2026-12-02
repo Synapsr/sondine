@@ -147,8 +147,8 @@ export interface EpisodeFilter {
   readonly contexts?: readonly EpisodeContext[];
   /** Only what was said while this app (bundle ID) was in front (ADR 022). */
   readonly foregroundApp?: string;
-  /** Only the recordings carrying this tag (ADR 039). */
-  readonly tagId?: number;
+  /** Only the recordings carrying any of these tags (ADR 039). */
+  readonly tagIds?: readonly number[];
 }
 
 export interface EpisodeSearchOptions extends EpisodeFilter {
@@ -318,14 +318,14 @@ export function searchEpisodes(
 }
 
 /**
- * The recordings carrying a tag, with no text to match (ADR 039): newest
+ * The recordings carrying any of some tags, with no text to match (ADR 039): newest
  * first, open and untranscribed ones included, the other filters applied
  * before paging. The app in front needs text, so it is not applied here.
  */
 export function browseTag(
   db: Database,
   options: EpisodeFilter & {
-    readonly tagId: number;
+    readonly tagIds: readonly number[];
     readonly limit: number;
     readonly offset: number;
   },
@@ -397,14 +397,14 @@ function episodeFilter(filter: EpisodeFilter): FilterSql {
     conditions.push("e.context IN (SELECT value FROM json_each(:contexts))");
     params["contexts"] = JSON.stringify(filter.contexts);
   }
-  if (filter.tagId !== undefined) {
+  if (filter.tagIds !== undefined) {
     conditions.push(`EXISTS (SELECT 1 FROM episode_regions m
       JOIN speech_regions r ON r.id = m.speech_region_id
       JOIN recording_tags rt ON rt.track_run_id = r.track_run_id
         AND rt.anchor_sample >= m.slice_sample_start
         AND rt.anchor_sample < coalesce(m.slice_sample_end, r.sample_end, ${OPEN_END})
-      WHERE m.episode_id = e.id AND rt.tag_id = :tagId)`);
-    params["tagId"] = filter.tagId;
+      WHERE m.episode_id = e.id AND rt.tag_id IN (SELECT value FROM json_each(:tagIds)))`);
+    params["tagIds"] = JSON.stringify(filter.tagIds);
   }
   const segmentParams: Record<string, string> = {};
   // A sentence was said in the app in front at its middle; an app Sondine

@@ -46,8 +46,8 @@ const searchFilters = {
   contexts: lenient(z.array(EpisodeContext).min(1).max(6)),
   /** Only what was said while this app (bundle ID) was in front; any app when absent. */
   app: lenient(BundleId),
-  /** Only the recordings with this tag (ADR 039); every recording when absent. */
-  tag: lenient(z.string().trim().min(1).max(60)),
+  /** Only the recordings with any of these tags (ADR 039); every recording when absent. */
+  tags: lenient(z.array(z.string().trim().min(1).max(60)).min(1).max(20)),
 };
 
 export const SearchScreenSearch = z.object({
@@ -72,7 +72,7 @@ export function filtersOf(search: SearchScreenSearch | EpisodeSearch) {
     ...(search.sizes === undefined ? {} : { sizes: search.sizes }),
     ...(search.contexts === undefined ? {} : { contexts: search.contexts }),
     ...(search.app === undefined ? {} : { app: search.app }),
-    ...(search.tag === undefined ? {} : { tag: search.tag }),
+    ...(search.tags === undefined ? {} : { tags: search.tags }),
   };
 }
 
