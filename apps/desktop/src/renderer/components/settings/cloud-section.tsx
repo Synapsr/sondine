@@ -397,9 +397,10 @@ export function SidebarCloudCard() {
   if (limit === 0 && !spent) return null;
   const left = Math.max(0, Math.ceil((limit - plan.usedSeconds) / 60));
   return (
+    // Part of the sidebar, no card of its own, apart from « Réglages » (Téo, 2026-12-02).
     <section
       aria-label={m.settings_subscription_title()}
-      className="flex flex-col gap-xs corner-s bg-cte-canvas p-s ring-[1px] ring-neutral-4"
+      className="flex flex-col gap-xs px-xs pb-m"
     >
       <div className="flex items-baseline justify-between gap-xs text-body-s">
         <span className="font-medium">{trial ? m.cloud_trial() : m.cloud_period()}</span>
@@ -425,11 +426,20 @@ export function SidebarCloudCard() {
           {trial || subscription?.status === "ended" ? m.cloud_sidebar_go_on() : m.cloud_topup()}
         </Button>
       ) : (
-        <Meter
-          value={Math.min(plan.usedSeconds, limit)}
-          max={limit}
-          aria-label={m.cloud_period()}
-        />
+        // The Cloud's colors, moving, in place of a black bar (styles.css, `.cloud-bar`).
+        <div
+          role="meter"
+          aria-label={trial ? m.cloud_trial() : m.cloud_period()}
+          aria-valuemin={0}
+          aria-valuemax={limit}
+          aria-valuenow={Math.min(plan.usedSeconds, limit)}
+          className="h-xs overflow-hidden corner-full bg-neutral-3"
+        >
+          <div
+            className="cloud-bar h-full corner-full"
+            style={{ width: `${Math.min(100, (plan.usedSeconds / limit) * 100)}%` }}
+          />
+        </div>
       )}
     </section>
   );
