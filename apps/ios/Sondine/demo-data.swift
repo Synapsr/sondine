@@ -108,7 +108,7 @@ enum DemoData {
     // The invented conversations
 
     private static var me: [String: Any] {
-        ["ordinal": 1, "name": "Téo", "guess": NSNull(), "self": true, "number": NSNull(), "tint": NSNull(), "photo": NSNull()]
+        ["ordinal": 1, "name": "Nina", "guess": NSNull(), "self": true, "number": NSNull(), "tint": NSNull(), "photo": NSNull()]
     }
 
     /// The colours the invented people wear (ADR 050), and Marie's invented photo.
@@ -220,13 +220,13 @@ enum DemoData {
             tags: ["contenu"])
     }
 
-    /// A voice note: one voice, which Sondine takes for the user (« Téo ? »), and a tag (ADR 039).
+    /// A voice note: one voice, which Sondine takes for the user (« Nina ? »), and a tag (ADR 039).
     private static func ideasResult(startMs: Int64) -> [String: Any] {
         let said = sentences([
             (1, "Une idée pour la newsletter : raconter comment je teste l'app chaque matin."),
             (1, "Et un récap de la semaine, court, à lire en deux minutes."),
         ], startMs: startMs, firstId: 500)
-        let guessed: [String: Any] = ["ordinal": 1, "name": NSNull(), "guess": "Téo", "self": false, "guessSelf": true]
+        let guessed: [String: Any] = ["ordinal": 1, "name": NSNull(), "guess": "Nina", "self": false, "guessSelf": true]
         return result(
             ideas, name: "Idées de la matinée", startMs: startMs, minutes: 3, speakers: [guessed], sentences: said,
             journal: [], tags: ["idées"])
@@ -330,7 +330,7 @@ enum DemoData {
             MacEpisode(
                 id: 22, startMs: at(0, 10, 5), minutes: 48, context: "in_person", people: ["Marie"], guesses: ["Lucas"], apps: [],
                 firstWords: "Bon, on fait le point sur la nouvelle version ?", lines: productLines,
-                journal: ["Marie et Téo font le point sur la nouvelle version : l'accueil plaît, « Reprendre » se cherche.", "Le zoom du calendrier reste ; Lucas ? le veut aussi sur l'iPhone."],
+                journal: ["Marie et Nina font le point sur la nouvelle version : l'accueil plaît, « Reprendre » se cherche.", "Le zoom du calendrier reste ; Lucas ? le veut aussi sur l'iPhone."],
                 phone: product, phoneName: "Point produit avec Marie"),
             MacEpisode(
                 id: 23, startMs: at(0, 12, 40), minutes: 31, context: "call", people: ["Hugo", "Sarah"], guesses: [], apps: ["Zoom"],

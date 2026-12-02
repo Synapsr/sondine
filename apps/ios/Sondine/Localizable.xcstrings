@@ -2146,18 +2146,18 @@
         }
       }
     },
-    "Once paired, Sondine talks only to your own Mac, over your Wi-Fi, or through Tailscale if you allow it on the Mac: your recordings, their names, tags, notes and deletions, and what you search. The Mac may have them transcribed by a server you chose there. In a TestFlight beta, Apple tells the developer about sessions and crashes.": {
+    "Once paired, Sondine talks only to your own Mac, over your Wi-Fi, or through Tailscale if you allow it on the Mac: your recordings, their names, tags, notes and deletions, and what you search. The Mac may have them transcribed by a server you chose there. Apple tells the developer about sessions and crashes of a TestFlight build, and of an App Store build if you share analytics with developers in iOS Settings.": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Once paired, Sondine talks only to your own Mac, over your Wi-Fi, or through Tailscale if you allow it on the Mac: your recordings, their names, tags, notes and deletions, and what you search. The Mac may have them transcribed by a server you chose there. In a TestFlight beta, Apple tells the developer about sessions and crashes."
+            "value": "Once paired, Sondine talks only to your own Mac, over your Wi-Fi, or through Tailscale if you allow it on the Mac: your recordings, their names, tags, notes and deletions, and what you search. The Mac may have them transcribed by a server you chose there. Apple tells the developer about sessions and crashes of a TestFlight build, and of an App Store build if you share analytics with developers in iOS Settings."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Une fois appairé, Sondine ne parle qu’à votre propre Mac, par votre Wi-Fi, ou par Tailscale si vous l’autorisez sur le Mac : vos enregistrements, leurs noms, tags, notes et suppressions, et ce que vous cherchez. Le Mac peut les faire transcrire par un serveur que vous y avez choisi. En bêta TestFlight, Apple informe le développeur des sessions et des plantages."
+            "value": "Une fois appairé, Sondine ne parle qu’à votre propre Mac, par votre Wi-Fi, ou par Tailscale si vous l’autorisez sur le Mac : vos enregistrements, leurs noms, tags, notes et suppressions, et ce que vous cherchez. Le Mac peut les faire transcrire par un serveur que vous y avez choisi. Apple informe le développeur des sessions et des plantages d’une version TestFlight, et d’une version de l’App Store si vous partagez les analyses avec les développeurs dans les Réglages d’iOS."
           }
         }
       }
