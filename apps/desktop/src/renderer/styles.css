@@ -475,10 +475,6 @@ html:active-view-transition-type(welcome-done) * {
   background-size: 140% 100%;
   animation: sondine-cloud-bar 60s ease-in-out infinite alternate;
 }
-/* On the way on (a button's width), the sky twice over, so more of it shows. */
-.cloud-bar-wide {
-  background-size: 60% 100%;
-}
 @keyframes sondine-cloud-bar {
   to {
     background-position: 100% 0;
