@@ -19,7 +19,7 @@ import { UpdateFeed } from "../../shared/updates";
 import { availableRelease, type ReleaseAnswer } from "./update-check";
 
 // The rules of updates (ADR 002, ADR 045). With the user's yes, Sondine asks
-// GitHub at most every other day, across launches; with the yes to install,
+// GitHub at most once a day, across launches; with the yes to install,
 // it downloads the newer version, checks it, and hands it to main once nothing
 // would be cut. A check the user starts runs whatever the answer, and
 // « Mettre à jour et redémarrer » is a yes for the version it names alone.
@@ -28,7 +28,7 @@ import { availableRelease, type ReleaseAnswer } from "./update-check";
 
 const HOUR_MS = 3_600_000;
 /** An answered check waits this long before the next. */
-export const ASK_EVERY_MS = 48 * HOUR_MS;
+export const ASK_EVERY_MS = 24 * HOUR_MS;
 /** No connection: nothing was asked of GitHub, so it tries again sooner. */
 export const RETRY_MS = 6 * HOUR_MS;
 

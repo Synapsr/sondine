@@ -188,7 +188,7 @@ describe("consent", () => {
 });
 
 describe("rhythm", () => {
-  it("asks at most every other day, across launches", async () => {
+  it("asks at most once a day, across launches", async () => {
     const updates = await saidYes();
     expect(asks).toBe(1);
     now += ASK_EVERY_MS - 1;
@@ -212,7 +212,7 @@ describe("rhythm", () => {
     expect(asks).toBe(2);
   });
 
-  it("waits the two days after a refusal, and counts it as the statistics know it", async () => {
+  it("waits the day after a refusal, and counts it as the statistics know it", async () => {
     answer = { ok: false, problem: "refused" };
     await saidYes();
     expect(last().problem).toBe("refused");
