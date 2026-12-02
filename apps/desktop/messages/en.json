@@ -1953,6 +1953,7 @@
   "person_description_placeholder_self": "Your work, your projects, what the journal should know…",
   "person_photo_pick_for": "Choose a photo for {name}",
   "person_photo_hint": "Click, drop or paste an image (⌘V)",
+  "settings_welcome_title": "Welcome",
   "settings_welcome_again": "See the welcome again",
   "settings_welcome_again_hint": "With your current choices; nothing is erased, listening stays as it is.",
   "settings_welcome_again_open": "See again",
