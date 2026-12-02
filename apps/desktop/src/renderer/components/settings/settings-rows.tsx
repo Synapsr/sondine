@@ -107,9 +107,12 @@ export function SettingsSwitchRow({
   error = null,
   children,
   anchor,
+  info,
 }: {
   label: string;
   description?: ReactNode;
+  /** What it does in a sentence, behind an « i » by its name. */
+  info?: string | undefined;
   checked: boolean | undefined;
   disabled?: boolean;
   onCheckedChange: (checked: boolean) => void;
@@ -120,7 +123,7 @@ export function SettingsSwitchRow({
   return (
     <SettingsRow
       anchor={anchor}
-      label={label}
+      label={info === undefined ? label : <InfoLabel info={info}>{label}</InfoLabel>}
       description={
         error === null || error === undefined ? (
           description
@@ -148,7 +151,10 @@ export function SettingsSwitchRow({
 export function SettingAnchor({ id, children }: { id: string; children: ReactNode }) {
   // Its links sit with the row, above the next row's hairline.
   return (
-    <div data-setting={id} className={cn("flex flex-col", relatedOf(id).length > 0 && "pb-m")}>
+    <div
+      data-setting={id}
+      className={cn("flex flex-col gap-s", relatedOf(id).length > 0 && "pb-m")}
+    >
       {children}
       <SeeAlso of={id} />
     </div>

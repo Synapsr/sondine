@@ -68,7 +68,7 @@ import {
 } from "./settings-rows";
 import { NotchSwitch } from "./notch-switch";
 import { PhoneSection } from "./phone-section";
-import { PrivacySection, RetentionSection } from "./privacy-section";
+import { PrivacySection, RetentionRow, RetentionSection } from "./privacy-section";
 import { RecognitionSwitch } from "./recognition-switch";
 import { StatisticsSection } from "./statistics-section";
 import { VocabularySection } from "./vocabulary-section";
@@ -265,6 +265,7 @@ const PAGES: Record<SettingsPage, Page> = {
             <UsageSection />
           </SettingsGroup>
         </SettingAnchor>
+        <RetentionRow />
       </>
     ),
   },
