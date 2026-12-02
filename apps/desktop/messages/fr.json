@@ -1555,6 +1555,12 @@
   "hint_where_line": "Sur ce Mac, l’audio ne sort pas. Sur un serveur, il y est envoyé pour être transcrit.",
   "hint_demo_stays": "Reste ici",
   "hint_demo_leaves": "Sort du Mac",
+  "settings_updates_version_short": "Version {version}",
+  "settings_updates_uptodate": "À jour",
+  "settings_updates_short_available": "{version} disponible",
+  "settings_updates_short_downloading": "{version} · {percent} %",
+  "settings_updates_short_ready": "{version} prête",
+  "settings_updates_short_installing": "Installation de {version}…",
   "settings_related": "Voir aussi",
   "settings_summary_zones": [
     {
@@ -1938,7 +1944,6 @@
   "person_description_placeholder_self": "Votre métier, vos projets, ce que le journal doit savoir…",
   "person_photo_pick_for": "Choisir une photo pour {name}",
   "person_photo_hint": "Cliquez, déposez ou collez une image (⌘V)",
-  "settings_welcome_title": "Accueil",
   "settings_welcome_again": "Revoir l’accueil",
   "settings_welcome_again_hint": "Avec vos choix actuels ; rien n’est effacé, l’écoute ne change pas.",
   "settings_welcome_again_open": "Revoir",
@@ -1949,7 +1954,6 @@
   "welcome_again_paused": "L’écoute reste en pause : reprenez-la depuis la barre des menus quand vous voulez.",
   "update_now": "Mettre à jour et redémarrer",
   "update_whats_new": "Nouveautés",
-  "update_all_news": "Toutes les nouveautés",
   "update_preparing": "Préparation de Sondine {version}…",
   "hint_how": "Comment ça marche",
   "hint_done": "Compris",

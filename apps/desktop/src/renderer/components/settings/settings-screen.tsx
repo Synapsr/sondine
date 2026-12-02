@@ -43,7 +43,13 @@ import { SettingsFindField, SettingsFound, useFindKey, useSettingsFind } from ".
 import { SettingsLeaving, useSummaries } from "./settings-glance";
 import { PAGE_WORDS, SETTINGS } from "./settings-index";
 import { landOnSetting } from "./settings-landing";
-import { SettingAnchor, SettingsGroup, SettingsRow, sectionTitleClassName } from "./settings-rows";
+import {
+  InfoLabel,
+  SettingAnchor,
+  SettingsGroup,
+  SettingsRow,
+  sectionTitleClassName,
+} from "./settings-rows";
 import { NotchSwitch } from "./notch-switch";
 import { PhoneSection } from "./phone-section";
 import { PrivacySection } from "./privacy-section";
@@ -123,12 +129,16 @@ const PAGES: Record<SettingsPage, Page> = {
             <UpdatesRows />
           </SettingsGroup>
         </SettingAnchor>
-        {/* The first run, seen again (ADR 037 amended): nothing reset, listening left as it is. */}
-        <SettingsGroup title={m.settings_welcome_title()}>
+        {/* The first run, seen again (ADR 037 amended): nothing reset, listening left as it is.
+            Last and untitled (Téo, 2026-12-02): rarely used, no section of its own. */}
+        <SettingsGroup>
           <SettingsRow
             anchor="welcome"
-            label={m.settings_welcome_again()}
-            description={m.settings_welcome_again_hint()}
+            label={
+              <InfoLabel info={m.settings_welcome_again_hint()}>
+                {m.settings_welcome_again()}
+              </InfoLabel>
+            }
             control={
               <Button
                 variant="secondary"

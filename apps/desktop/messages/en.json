@@ -1564,6 +1564,12 @@
   "hint_where_line": "On this Mac, the audio stays. On a server, it is sent there to be transcribed.",
   "hint_demo_stays": "Stays here",
   "hint_demo_leaves": "Leaves the Mac",
+  "settings_updates_version_short": "Version {version}",
+  "settings_updates_uptodate": "Up to date",
+  "settings_updates_short_available": "{version} available",
+  "settings_updates_short_downloading": "{version} · {percent}%",
+  "settings_updates_short_ready": "{version} ready",
+  "settings_updates_short_installing": "Installing {version}…",
   "settings_related": "See also",
   "settings_summary_zones": [
     {
@@ -1947,7 +1953,6 @@
   "person_description_placeholder_self": "Your work, your projects, what the journal should know…",
   "person_photo_pick_for": "Choose a photo for {name}",
   "person_photo_hint": "Click, drop or paste an image (⌘V)",
-  "settings_welcome_title": "Welcome",
   "settings_welcome_again": "See the welcome again",
   "settings_welcome_again_hint": "With your current choices; nothing is erased, listening stays as it is.",
   "settings_welcome_again_open": "See again",
@@ -1958,7 +1963,6 @@
   "welcome_again_paused": "Listening stays paused: resume it from the menu bar whenever you like.",
   "update_now": "Update and restart",
   "update_whats_new": "What’s new",
-  "update_all_news": "All release notes",
   "update_preparing": "Getting Sondine {version} ready…",
   "hint_how": "How it works",
   "hint_done": "Got it",

@@ -35,7 +35,10 @@ const blockText: Record<UpdateBlock, () => string> = {
 };
 
 export interface UpdateView {
+  /** The whole state, in a sentence (the reason a ready version waits, when one does). */
   readonly state: string;
+  /** The state in a few words, under the version in Settings (Téo, 2026-12-02: the minimum). */
+  readonly short: string | null;
   /** The last check or install failed; null when nothing did. */
   readonly problem: string | null;
   /** Why this app does not update itself; said once the user wants it to, or a version is found. */
@@ -50,6 +53,7 @@ export interface UpdateView {
 export function updateView(updates: UpdatesStatus): UpdateView {
   return {
     state: stateText(updates),
+    short: shortText(updates),
     problem: updates.problem === null ? null : problemText[updates.problem](),
     blocked:
       updates.blocked === null || (updates.automatic === false && updates.available === null)
@@ -94,6 +98,34 @@ function stateText(updates: UpdatesStatus): string {
         : m.settings_updates_available({ version });
     case "checking":
       return m.settings_updates_available({ version });
+  }
+}
+
+function shortText(updates: UpdatesStatus): string | null {
+  const version = updates.available?.version;
+  if (version === undefined) {
+    return updates.checkedAtMs !== null && updates.problem === null
+      ? m.settings_updates_uptodate()
+      : null;
+  }
+  switch (updates.phase) {
+    case "downloading":
+      return m.settings_updates_short_downloading({
+        version,
+        percent: String(Math.floor((updates.progress ?? 0) * 100)),
+      });
+    case "verifying":
+      return m.update_verifying({ version });
+    case "installing":
+      return m.settings_updates_short_installing({ version });
+    case "ready":
+      return m.settings_updates_short_ready({ version });
+    case "idle":
+      return updates.requested
+        ? m.update_preparing({ version })
+        : m.settings_updates_short_available({ version });
+    case "checking":
+      return m.settings_updates_short_available({ version });
   }
 }
 

@@ -10,12 +10,13 @@ import {
   DialogTrigger,
 } from "@sondine/ui/components/dialog";
 import { Switch } from "@sondine/ui/components/switch";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "@sondine/ui/components/tooltip";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { errorMessage, orpc } from "../../core/orpc";
 import { m } from "../../paraglide/messages.js";
 import { CHANGELOG_PAGE } from "../../../shared/updates";
 import { AnswerText } from "../chat/answer-text";
-import { SettingsRow } from "../settings/settings-rows";
+import { InfoLabel, SettingsRow } from "../settings/settings-rows";
 import { asksForUpdates, updateView } from "./update-view";
 
 // Updates (ADR 045): the question, asked once (the first run, or the sidebar),
@@ -161,14 +162,20 @@ export function UpdatesRows() {
   const error = set.error ?? check.error ?? install.error;
   return (
     <>
+      {/* What it does and who sees it, behind the « i » (the first run's question says it in full). */}
       <SettingsRow
-        label={m.settings_updates()}
-        description={
-          view?.blocked ??
-          (updates?.automatic === null && updates.searches
-            ? m.update_search_only()
-            : m.update_what())
+        label={
+          <InfoLabel
+            info={
+              updates?.automatic === null && updates.searches
+                ? m.update_search_only()
+                : m.update_what()
+            }
+          >
+            {m.settings_updates()}
+          </InfoLabel>
         }
+        description={view?.blocked ?? undefined}
         control={
           <Switch
             aria-label={m.settings_updates()}
@@ -180,27 +187,35 @@ export function UpdatesRows() {
       />
       {updates === undefined || view === null ? null : (
         <SettingsRow
-          label={view.state}
+          label={m.settings_updates_version_short({ version: updates.current })}
           description={
             view.problem !== null || error !== null ? (
               <span role="alert" className="text-error">
                 {view.problem ?? (error === null ? null : errorMessage(error))}
               </span>
-            ) : updates.available !== null && view.blocked !== null ? (
-              view.blocked
-            ) : undefined
+            ) : view.short === null ? undefined : view.short === view.state ? (
+              view.short
+            ) : (
+              // Why a ready version waits, under the pointer.
+              <Tooltip>
+                <TooltipTrigger render={<span tabIndex={0} className="corner-xs focus-ring" />}>
+                  {view.short}
+                </TooltipTrigger>
+                <TooltipPopup className="max-w-[20rem]">{view.state}</TooltipPopup>
+              </Tooltip>
+            )
           }
           control={
             <div className="flex items-center gap-xs">
               {updates.available === null ? (
                 <>
-                  {/* Every version's notes, at any time; main opens the site in the default browser. */}
+                  {/* Every version's notes; main opens the site in the default browser. */}
                   <Button
                     variant="ghost"
                     nativeButton={false}
                     render={<a href={CHANGELOG_PAGE} target="_blank" rel="noreferrer" />}
                   >
-                    {m.update_all_news()}
+                    {m.update_whats_new()}
                   </Button>
                   <Button
                     variant="secondary"

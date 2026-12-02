@@ -1,5 +1,7 @@
 import { cn } from "@sondine/ui";
 import { Switch } from "@sondine/ui/components/switch";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "@sondine/ui/components/tooltip";
+import { InfoIcon } from "@sondine/ui/icon";
 import { useId, type ReactNode } from "react";
 import { errorMessage } from "../../core/orpc";
 import { SeeAlso } from "./see-also";
@@ -139,5 +141,32 @@ export function SettingAnchor({ id, children }: { id: string; children: ReactNod
       {children}
       <SeeAlso of={id} />
     </div>
+  );
+}
+
+/**
+ * A row's name and, behind a small « i », what it does in a sentence (Téo,
+ * 2026-12-02: the row says the minimum, the rest under the pointer). The
+ * sentence is the « i »'s accessible name too.
+ */
+export function InfoLabel({ children, info }: { children: string; info: string }) {
+  return (
+    <span className="inline-flex items-center gap-xxs">
+      {children}
+      <Tooltip>
+        <TooltipTrigger
+          render={
+            <span
+              tabIndex={0}
+              aria-label={info}
+              className="inline-flex corner-full font-regular text-cte-text-muted focus-ring"
+            />
+          }
+        >
+          <InfoIcon />
+        </TooltipTrigger>
+        <TooltipPopup className="max-w-[20rem]">{info}</TooltipPopup>
+      </Tooltip>
+    </span>
   );
 }
