@@ -446,6 +446,87 @@ describe("deleteEpisode", () => {
     expect(() => checkSearchIndex(temp.db)).not.toThrow();
   });
 
+  it("keeps a region an episode of another grouping version still holds a part of", () => {
+    // An episode ended by hand under grouping/6 holds 10-20 s of a region; its
+    // successor, regrouped under grouping/7 after an update, holds 20-30 s.
+    const first = seedEpisode(temp.db, [[10, 30]]);
+    const [regionId] = first.regionIds;
+    if (regionId === undefined) throw new Error("no region");
+    temp.db.client
+      .prepare(
+        "UPDATE episode_regions SET slice_sample_end = ?, grouping_version = 'grouping/6' WHERE episode_id = ?",
+      )
+      .run(at(20), first.episodeId);
+    temp.db.client
+      .prepare("UPDATE episodes SET grouping_version = 'grouping/6' WHERE id = ?")
+      .run(first.episodeId);
+    const second = temp.db.orm
+      .insert(episodes)
+      .values({
+        state: "open",
+        startedAtMs: t0 + 20_000,
+        groupingVersion: "grouping/7",
+        classifierVersion: "c1",
+        createdAtMs: t0,
+        updatedAtMs: t0,
+      })
+      .returning({ id: episodes.id })
+      .get().id;
+    temp.db.orm
+      .insert(episodeRegions)
+      .values({
+        episodeId: second,
+        speechRegionId: regionId,
+        groupingVersion: "grouping/7",
+        sliceSampleStart: at(20),
+      })
+      .run();
+
+    deleteEpisode(temp.db, first.episodeId, { origin: "app" });
+    expect(count(temp.db, "speech_regions", `id = ${regionId}`)).toBe(1);
+    expect(count(temp.db, "episode_regions", `episode_id = ${second}`)).toBe(1);
+
+    deleteEpisode(temp.db, second, { origin: "app" });
+    expect(count(temp.db, "speech_regions", `id = ${regionId}`)).toBe(0);
+  });
+
+  it("keeps the older episode's part when the newer one is deleted first", () => {
+    const first = seedEpisode(temp.db, [[10, 30]]);
+    const [regionId] = first.regionIds;
+    if (regionId === undefined) throw new Error("no region");
+    temp.db.client
+      .prepare(
+        "UPDATE episode_regions SET slice_sample_end = ?, grouping_version = 'grouping/6' WHERE episode_id = ?",
+      )
+      .run(at(20), first.episodeId);
+    const second = temp.db.orm
+      .insert(episodes)
+      .values({
+        state: "closed",
+        startedAtMs: t0 + 20_000,
+        endedAtMs: t0 + 30_000,
+        groupingVersion: "grouping/7",
+        classifierVersion: "c1",
+        createdAtMs: t0,
+        updatedAtMs: t0,
+      })
+      .returning({ id: episodes.id })
+      .get().id;
+    temp.db.orm
+      .insert(episodeRegions)
+      .values({
+        episodeId: second,
+        speechRegionId: regionId,
+        groupingVersion: "grouping/7",
+        sliceSampleStart: at(20),
+      })
+      .run();
+
+    deleteEpisode(temp.db, second, { origin: "app" });
+    expect(count(temp.db, "speech_regions", `id = ${regionId}`)).toBe(1);
+    expect(count(temp.db, "episode_regions", `episode_id = ${first.episodeId}`)).toBe(1);
+  });
+
   it("reports a missing episode", () => {
     expect(deleteEpisode(temp.db, 12345, { origin: "app" })).toEqual({ deleted: false });
   });

@@ -397,6 +397,76 @@ describe("dictations (grouping/3)", () => {
   });
 });
 
+describe("dictations during a call (grouping/7)", () => {
+  const DISCORD = "com.hnc.Discord";
+  const PARLER = "app.synapsr.parler";
+  const shape = () => episodes().map((episode) => [episode["context"], members(episode["id"])]);
+
+  it("keeps the call's speech while a dictation app listens from before it (Lily, 2026-12-02)", () => {
+    const mic = boot.run({ startSec: 0 });
+    boot.chunks(mic, 0, 400);
+    boot.listen("parler", PARLER, 50, null);
+    boot.call("c1", DISCORD, 100, null);
+    const said = [boot.region(mic, 110, 115), boot.region(mic, 130, 140)];
+    pass(200);
+    expect(shape()).toEqual([["call", said]]);
+  });
+
+  it("knows listening from its first span however long before the window it began", () => {
+    const mic = boot.run({ startSec: 0 });
+    boot.chunks(mic, 0, 1_200);
+    boot.call("c1", DISCORD, 10, null);
+    boot.listen("parler-1", PARLER, 0, 900);
+    boot.listen("parler-2", PARLER, 901, null);
+    const said = boot.region(mic, 1_000, 1_005);
+    pass(1_100);
+    expect(shape()).toEqual([["call", [said]]]);
+    pass(1_101, true);
+    expect(shape()).toEqual([["call", [said]]]);
+  });
+
+  it("opens no new dictation window for listening resumed outside a call", () => {
+    const mic = boot.run({ startSec: 0 });
+    boot.chunks(mic, 0, 1_000);
+    boot.listen("parler-1", PARLER, 0, 590);
+    boot.listen("parler-2", PARLER, 591.5, null);
+    const talk = boot.region(mic, 700, 705);
+    pass(800);
+    expect(shape()).toEqual([["in_person", [talk]]]);
+  });
+
+  it("repairs a late region between two spans of one call as the live grouping does", () => {
+    const mic = boot.run({ startSec: 0 });
+    boot.chunks(mic, 0, 800);
+    boot.listen("parler", PARLER, 0, null);
+    boot.call("c1", DISCORD, 100, 300);
+    boot.call("c2", DISCORD, 330, 500); // 30 s later: the same call
+    const said = [boot.region(mic, 120, 125), boot.region(mic, 400, 405)];
+    pass(700);
+    expect(shape()).toEqual([["call", said]]);
+    const late = boot.region(mic, 310, 320);
+    pass(701, true);
+    expect(shape()).toEqual([["call", [...said, late]]]);
+  });
+
+  it("orders listening and the call by their continuous clock, whatever the wall clock did", () => {
+    const mic = boot.run({ startSec: 0 });
+    boot.chunks(mic, 0, 800);
+    boot.listen("parler", PARLER, 90, null);
+    boot.call("c1", DISCORD, 100, 400);
+    // The wall clock moved 20 s on between the two: by it, Parler began after the call.
+    temp.db.client
+      .prepare("UPDATE listens SET started_wall_ms = started_wall_ms + 20000 WHERE uid = 'parler'")
+      .run();
+    const said = [boot.region(mic, 130, 135), boot.region(mic, 200, 205)];
+    pass(600);
+    expect(shape()).toEqual([["call", said]]);
+    const late = boot.region(mic, 150, 155);
+    pass(601, true);
+    expect(shape()).toEqual([["call", [...said, late]]]);
+  });
+});
+
 describe("Sondine's own playback", () => {
   it("leaves out the mic speech heard while Sondine played on the speakers, not on headphones", () => {
     const mic = boot.run({ startSec: 0 });
