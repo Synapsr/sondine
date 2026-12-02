@@ -108,6 +108,38 @@ import Testing
         #expect(Self.calls(harness).last?.via == .browser)
     }
 
+    /// Lily's own case: Discord's own app on the Yeti, earphones, and Parler (a dictation app)
+    /// listening before the call, or taking the microphone during it. The helper says one
+    /// Discord call and Parler's listening apart; which speech is a dictation is core's
+    /// grouping (grouping/7).
+    @Test(arguments: [true, false])
+    func discordWithParlerListeningIsOneCallAndOneListener(parlerFirst: Bool) throws {
+        let hal = FakeAudioHardware.macBook()
+        hal.addDevice(uid: Self.usbMic, name: "Yeti Nano", transport: "usb ", input: 2, output: 2)
+        hal.addDevice(uid: Self.earphones, name: "AirPods", transport: "blue", input: 1, output: 2)
+        hal.setDefault(.output, uid: Self.earphones)
+        hal.setDefault(.input, uid: Self.earphones)
+        let discordApp = AppBundle(bundleId: "com.hnc.Discord", name: "Discord")
+        let parlerApp = AppBundle(bundleId: "app.synapsr.parler", name: "Parler")
+        let harness = try EngineHarness(hal: hal, introspection: FixtureIntrospection(rows: [7_001: .init(app: discordApp), 7_002: .init(app: parlerApp)]))
+        var config = CaptureConfig()
+        config.systemAudio.appTaps.enabled = true
+        config.dictationBundleIds = ["app.synapsr.parler"]
+        harness.start(config)
+        let discord = hal.addProcess(pid: 7_001, bundleID: discordApp.bundleId)
+        let parler = hal.addProcess(pid: 7_002, bundleID: parlerApp.bundleId)
+        harness.settle()
+        let listenParler = { hal.setProcessIO(parler, input: true, output: false, inputDevices: [Self.earphones]); harness.settle() }
+        if parlerFirst { listenParler() }
+        hal.setProcessIO(discord, input: true, output: true, inputDevices: [Self.usbMic], outputDevices: [Self.earphones])
+        harness.settle()
+        if !parlerFirst { listenParler() }
+        #expect(Self.calls(harness).map(\.bundleId) == ["com.hnc.Discord"])
+        #expect(Self.listens(harness).map(\.bundleId) == ["app.synapsr.parler"])
+        #expect(harness.engine.state.microphoneUid == Self.usbMic)
+        #expect(harness.engine.state.appTracks.map(\.bundleId) == ["com.hnc.Discord"])
+    }
+
     @Test func theConfigCarriesTheDictationApps() throws {
         var config = CaptureConfig()
         config.dictationBundleIds = ["anomaly.hex"]

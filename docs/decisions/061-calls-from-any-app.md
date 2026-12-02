@@ -1,7 +1,7 @@
-# 061 — A call is any app that listens while it plays
+# 061 — A call is any app that listens while it plays, and keeps its speech
 
 Status: Accepted — 2026-12-02. Amends ADR 007 (what a call is) and ADR 020
-(which listeners the helper reports).
+(which listeners the helper reports, and dictations during a call).
 
 ## Context
 
@@ -20,6 +20,18 @@ Zen or Orion. Its microphone use became a `listen` span (ADR 020), its sound
 an app track with no call to join: media. The user's voice stayed in person,
 or became a dictation when a dictation app listened.
 
+Lily's answers (2026-12-02) then said more: Discord's own app, a Yeti Nano
+chosen in Discord, Sondine 0.15.0, and **Parler open** during the call.
+Parler is a dictation app by default (ADR 020). On the fake hardware, that
+gives one Discord call and Parler's `listen` span apart, as it should; the
+split is core's: since `grouping/4`, mic speech in the first 10 min of a
+dictation app's listening is a dictation, in a call too. Her voice became
+« Dictée · Parler », the call kept the others' voices only. Parler opens the
+microphone per dictation (no always-on setting), but its recorder rebuilds
+its stream on a route change (earphones put on), which the helper reports
+as a new span, so a new 10-min window. Which of these happened on her Mac
+is not known; each gives the same two episodes.
+
 ## Decision
 
 - **A call is an app that plays sound while it listens**, whatever the app:
@@ -32,6 +44,15 @@ or became a dictation when a dictation app listened.
   `config.dictationBundleIds` (ADR 020's rule, defaults included), before
   the first connection and again whenever the user changes the rule. A
   browser counted as dictation stays a web call while it plays, as before.
+- **A call keeps its speech (`grouping/7`).** During a call, mic speech is a
+  dictation only when the dictation app began listening after the call
+  began, and for its first 2 minutes then: an app that held the microphone
+  from before gives the call its speech, and one that keeps listening gives
+  it back after 2 minutes. Listening resumed within 2 s of the app's last
+  span goes on from that span's start: a rebuilt stream opens no new
+  window, in a call or not. Téo's own use stays as it was: of his 1,061 Hex
+  dictations, 28 started during a call and none before one, and 99 % last
+  under 2 minutes (`grouping/4`'s Hex during a Discord call).
 - No new `via`: such an app is `call-app`. Nothing changes in core's
   grouping: the call joins the microphone and the app's track as for Zoom.
 
@@ -55,6 +76,9 @@ call-follow and `call.seen`): about 10 µs per pass each in the same setting
   with a voice) is taken for a call while both run. A dictation app the user
   has not counted yet, and that plays while it listens, is a call until they
   count it (Settings ▸ Dictées ▸ « Ajouter une app… »).
+- A dictation app that holds the microphone from before a call and is used
+  during it gives the call that speech; a dictation longer than 2 minutes
+  during a call gives the call its end.
 - Episodes already split stay so: closed episodes are never regrouped. The
   far side can be made a conversation (« Type ▸ Conversation »), whose
   voices can then be named.

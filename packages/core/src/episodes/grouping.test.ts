@@ -1209,7 +1209,7 @@ describe("episodes the user ended (ADR 044)", () => {
     expect(after.episodes.map(ids)).toEqual([["me", "them"], ["later"]]);
     expect(after.episodes[0]).toEqual(before.episodes[0]);
     expect(after.episodes[1]).toMatchObject({ context: "call", provisional: true });
-    expect(after.version).toBe("grouping/6");
+    expect(after.version).toBe("grouping/7");
   });
 
   it("makes no empty episode when nothing is said afterwards", () => {
@@ -1477,6 +1477,69 @@ describe("a call the helper did not see (Lily, 2026-12-02)", () => {
     expect(result.episodes.map((episode) => [episode.context, ids(episode)])).toEqual([
       ["in_person", ["me1", "me2"]],
       ["media", ["far1", "far2"]],
+    ]);
+  });
+
+  // Her real case: Discord's own app (a call), and Parler, a dictation app, open.
+  const DISCORD = "app:com.hnc.Discord";
+  const discord: AppContext = { bundleId: "com.hnc.Discord", isCallApp: true, callActive: true };
+  const call7 = [call(0, "active", "com.hnc.Discord")];
+  const inCall = [
+    region("me1", USB_MIC, 10, 16),
+    region("far1", DISCORD, 17, 25, { app: discord }),
+    region("me2", USB_MIC, 26, 35),
+    region("far2", DISCORD, 36, 50, { app: discord }),
+  ];
+  const parler = (start: number, end: number | null): DictationSpan => ({
+    bundleId: "app.synapsr.parler",
+    startNs: ns(start),
+    endNs: end === null ? null : ns(end),
+  });
+  const shape = (input: GroupingInput) =>
+    groupEpisodes(input).episodes.map((episode) => [episode.context, ids(episode)]);
+
+  it("keeps the call's speech in the call while a dictation app holds the microphone from before", () => {
+    const dictations = [parler(-120, null)];
+    expect(shape({ regions: inCall, calls: call7, dictations, untilNs: ns(300) })).toEqual([
+      ["call", ["me1", "far1", "me2", "far2"]],
+    ]);
+  });
+
+  it("keeps it there when that app takes the microphone again at once (a route change)", () => {
+    const dictations = [parler(-120, 20), parler(21, null)];
+    expect(shape({ regions: inCall, calls: call7, dictations, untilNs: ns(300) })).toEqual([
+      ["call", ["me1", "far1", "me2", "far2"]],
+    ]);
+  });
+
+  it("still takes a dictation started during the call apart (grouping/4)", () => {
+    const dictations = [parler(25.5, 36)];
+    expect(shape({ regions: inCall, calls: call7, dictations, untilNs: ns(300) })).toEqual([
+      ["call", ["me1", "far1", "far2"]],
+      ["dictation", ["me2"]],
+    ]);
+  });
+
+  it("gives the call its speech back 2 min into a dictation app's listening", () => {
+    const regions = [
+      region("me1", USB_MIC, 10, 16),
+      region("said", USB_MIC, 70, 80),
+      region("me2", USB_MIC, 250, 260),
+      region("far", DISCORD, 262, 270, { app: discord }),
+    ];
+    const dictations = [parler(60, null)];
+    expect(shape({ regions, calls: call7, dictations, untilNs: ns(400) })).toEqual([
+      ["call", ["me1", "me2", "far"]],
+      ["dictation", ["said"]],
+    ]);
+  });
+
+  it("opens no new dictation window when the app resumes listening outside a call", () => {
+    const regions = [region("d1", MIC, 30, 40), region("talk", MIC, 650, 660)];
+    const dictations = [parler(0, 590), parler(591, null)];
+    expect(shape({ regions, dictations, untilNs: ns(900) })).toEqual([
+      ["dictation", ["d1"]],
+      ["in_person", ["talk"]],
     ]);
   });
 
