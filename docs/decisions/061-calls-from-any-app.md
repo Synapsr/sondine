@@ -27,12 +27,25 @@ or became a dictation when a dictation app listened.
   Discord PTB, Canary and Vesktop) stay calls on their input alone, as call
   daemons do; browsers keep `via: browser` for the same rule.
 - **Dictation apps never are**, whatever they play (a sound at the start of
-  a dictation): core sends the apps the user counts as dictation in
+  a dictation), even an app of the call list: core sends the apps the user
+  counts as dictation in
   `config.dictationBundleIds` (ADR 020's rule, defaults included), before
   the first connection and again whenever the user changes the rule. A
   browser counted as dictation stays a web call while it plays, as before.
 - No new `via`: such an app is `call-app`. Nothing changes in core's
   grouping: the call joins the microphone and the app's track as for Zoom.
+
+## Cost
+
+The call pass (`updateCalls`: calls, listeners, call-follow) runs on every
+change of the process catalog. `CallPassCostTests` times it on the fake
+hardware with 100 audio processes in 34 apps, one Discord call and the same
+calls under both rules (debug build, Apple silicon, median of six alternated
+runs of 5 × 2,000 passes): 95.0 µs per pass before, 95.6 µs after, within the
+noise (best 92.7 against 91.5). The set of dictation apps is built once per
+`config`. An app that becomes a call costs what any call costs (its
+call-follow and `call.seen`): about 10 µs per pass each in the same setting
+(three apps more in a call took 88 µs to 118 µs).
 
 ## Consequences
 

@@ -71,7 +71,11 @@ public final class CaptureEngine: @unchecked Sendable {
     // Queue-confined state.
     var started = false
     var stopped = false
-    var config: CaptureConfig?
+    var config: CaptureConfig? {
+        didSet { dictationApps = Set(config?.dictationBundleIds ?? []) }
+    }
+    /// The apps the user counts as dictation, as a set once per `config`, for every call pass.
+    private(set) var dictationApps: Set<String> = []
     var pin: InputPin?
     var paused = PausedState()
     var ownPIDs: Set<Int32>
@@ -437,7 +441,6 @@ public final class CaptureEngine: @unchecked Sendable {
     func updateCalls() {
         let candidates = captureAllowed ? (processes?.processes ?? []).filter { exclusion(for: $0) == nil } : []
         let appsWithOutput = Set(candidates.filter(\.io.runningOutput).compactMap { $0.resolution.app?.bundleId })
-        let dictationApps = Set(config?.dictationBundleIds ?? [])
         let seen: [CallTracker.Source] = candidates.compactMap { process in
             guard let source = CallPolicy.source(of: process, appsWithOutput: appsWithOutput, dictationApps: dictationApps), WireText.isBundleId(source.bundleId) else { return nil }
             let uid = process.io.inputDevices.lazy.compactMap { self.devices.device($0)?.uid }.first { WireText.isPlainText($0, maxUnits: 512) }

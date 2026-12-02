@@ -73,16 +73,24 @@ import Testing
         }
     }
 
-    @Test func aDictationAppThatPlaysASoundIsNoCall() throws {
-        let app = AppBundle(bundleId: "com.superduper.superwhisper", name: "superwhisper")
-        let harness = try Self.scene(app, dictation: [app.bundleId])
+    @Test(arguments: [
+        (AppBundle(bundleId: "com.superduper.superwhisper", name: "superwhisper"), true),
+        // An app of the call list the user counts as dictation, playing or not.
+        (AppBundle(bundleId: "dev.vencord.vesktop", name: "Vesktop"), true),
+        (AppBundle(bundleId: "com.hnc.DiscordPTB", name: "Discord PTB"), false),
+    ])
+    func aDictationAppIsNoCall(app: AppBundle, output: Bool) throws {
+        let harness = try Self.scene(app, output: output, dictation: [app.bundleId])
         #expect(Self.calls(harness).isEmpty)
         #expect(Self.listens(harness).map(\.bundleId) == [app.bundleId])
         #expect(harness.engine.state.microphoneUid != Self.usbMic)
     }
 
-    @Test func aDictationAppCountedLaterStopsBeingACall() throws {
-        let app = AppBundle(bundleId: "com.example.talker", name: "Talker")
+    @Test(arguments: [
+        AppBundle(bundleId: "com.example.talker", name: "Talker"),
+        AppBundle(bundleId: "dev.vencord.vesktop", name: "Vesktop"),
+    ])
+    func anAppCountedAsDictationDuringACallStopsBeingOne(app: AppBundle) throws {
         let harness = try Self.scene(app)
         let call = try #require(Self.calls(harness).last)
         #expect(call.state == .active)
@@ -92,6 +100,12 @@ import Testing
         harness.send(.config(id: "c2", config))
         #expect(Self.calls(harness).last?.state == .ended && Self.calls(harness).last?.callId == call.callId)
         #expect(Self.listens(harness).last?.state == .active && Self.listens(harness).last?.bundleId == app.bundleId)
+    }
+
+    @Test func aBrowserCountedAsDictationStaysAWebCallWhileItPlays() throws {
+        let app = AppBundle(bundleId: "com.google.Chrome", name: "Google Chrome")
+        let harness = try Self.scene(app, dictation: [app.bundleId])
+        #expect(Self.calls(harness).last?.via == .browser)
     }
 
     @Test func theConfigCarriesTheDictationApps() throws {
