@@ -431,7 +431,7 @@ function SettingsView({ page, setting }: { page: SettingsPage | null; setting?: 
       onQuery={find.setQuery}
       onKeyDown={find.onKeyDown}
       inputRef={field}
-      className={wide ? "w-full py-xs text-body-m" : undefined}
+      className={wide ? "w-full" : undefined}
     />
   );
   const found = (
@@ -509,7 +509,8 @@ function SectionNav({ current }: { current: SettingsPage | null }) {
   return (
     <nav aria-label={m.nav_settings()} className="flex flex-col gap-m">
       {GROUPS.map((group) => (
-        <ul key={group.join()} className="flex flex-col">
+        // Apart, so a row under the pointer never touches the next (Téo, 2026-12-02).
+        <ul key={group.join()} className="flex flex-col gap-xxs">
           {group.map((id) => (
             <li key={id}>
               <Link
@@ -521,10 +522,7 @@ function SectionNav({ current }: { current: SettingsPage | null }) {
                   id === current && "bg-neutral-3 font-medium control-hover:bg-neutral-3",
                 )}
               >
-                <span
-                  aria-hidden
-                  className="flex shrink-0 text-cte-text-muted [&>svg]:size-[1.25rem]"
-                >
+                <span aria-hidden className="flex shrink-0 text-cte-text-muted">
                   {PAGES[id].icon}
                 </span>
                 <span className="min-w-0 flex-1 truncate">{PAGES[id].title()}</span>
