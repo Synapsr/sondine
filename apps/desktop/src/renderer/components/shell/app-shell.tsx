@@ -11,6 +11,7 @@ import { PANEL_OVER_SCREEN } from "../chat/panel-size";
 import { RestoredNote } from "../backup/restored-note";
 import { useMediaQuery } from "../../lib/media-query";
 import { useImportDrop } from "../imports/import-actions";
+import { VocabularyDialogHost } from "../vocabulary/vocabulary-dialog";
 import { m } from "../../paraglide/messages.js";
 import { AppSidebar } from "./app-sidebar";
 import { CommandMenu } from "./command-menu";
@@ -119,6 +120,7 @@ function ShellLayout() {
         </div>
       ) : null}
       <CommandMenu open={paletteOpen} onOpenChange={setPaletteOpen} />
+      <VocabularyDialogHost />
     </div>
   );
 }
