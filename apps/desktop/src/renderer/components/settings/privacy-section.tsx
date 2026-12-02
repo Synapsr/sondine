@@ -301,10 +301,10 @@ export function PrivacySection() {
     <div className="flex max-w-[40rem] flex-col gap-m">
       <p className="text-body-s text-cte-text-muted">{m.settings_privacy_intro()}</p>
 
-      <Collapsible>
+      <Collapsible data-setting="retention">
         <div className="flex flex-col gap-xxs">
           <h3 className="font-body font-medium text-body-s text-cte-text-muted">
-            {m.settings_privacy_default()}
+            {m.settings_privacy_retention()}
           </h3>
           <CollapsibleTrigger className="py-zero text-cte-text-muted">
             {min === max
@@ -334,7 +334,7 @@ export function PrivacySection() {
         </CollapsiblePanel>
       </Collapsible>
 
-      <div className="flex flex-col gap-xxs">
+      <div data-setting="zones" className="flex flex-col gap-xxs">
         <h3 className="font-body font-medium text-body-s text-cte-text-muted">
           {m.settings_privacy_zones()}
         </h3>

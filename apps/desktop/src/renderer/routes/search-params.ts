@@ -110,8 +110,16 @@ const SettingsTab = z.enum(["general", "listening", "voices", "devices", "statis
 
 export const SettingsSearch = z.object({
   tab: lenient(SettingsTab),
+  /** Settings' search, opened by ⌘F on a page: its words, the field focused. */
+  q: lenient(z.string().max(80)),
 });
 export type SettingsSearch = z.output<typeof SettingsSearch>;
+
+/** A section's page; `setting`: the row it opens on (settings-index.ts), lit a moment. */
+export const SettingsPageSearch = z.object({
+  setting: lenient(z.string().max(64)),
+});
+export type SettingsPageSearch = z.output<typeof SettingsPageSearch>;
 
 /** The page an old `?tab=` link meant. */
 export function pageOfTab(tab: z.output<typeof SettingsTab>): SettingsPage {

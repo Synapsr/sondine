@@ -52,6 +52,7 @@ export function DataSection() {
         }
       >
         <SettingsRow
+          anchor="backup-export"
           label={m.backup_export_title()}
           description={m.backup_export_intro()}
           control={
@@ -61,6 +62,7 @@ export function DataSection() {
           }
         />
         <SettingsRow
+          anchor="backup-restore"
           label={m.backup_restore_title()}
           description={m.backup_restore_intro()}
           control={
@@ -71,6 +73,7 @@ export function DataSection() {
         />
         {previous === null ? null : (
           <SettingsRow
+            anchor="backup-previous"
             label={m.backup_previous_title()}
             description={m.backup_previous_detail({
               date: date.format(previous.restoredAtMs),

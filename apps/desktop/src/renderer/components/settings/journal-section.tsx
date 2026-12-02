@@ -87,7 +87,7 @@ export function JournalSection() {
         />
       </SettingsGroup>
       {on !== true || writer === undefined ? null : (
-        <div className="flex flex-col gap-xs">
+        <div data-setting="journal-writer" className="flex flex-col gap-xs">
           <p className="font-body font-medium text-body-s text-cte-text-muted">
             {m.settings_journal_writer()}
           </p>

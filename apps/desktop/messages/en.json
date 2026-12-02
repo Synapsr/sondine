@@ -1087,7 +1087,6 @@
   "chat_refresh": "Check again",
   "settings_privacy_title": "Privacy",
   "settings_privacy_intro": "Sondine keeps everything, except what your private zones take away.",
-  "settings_privacy_default": "By default",
   "settings_privacy_default_same": "Audio and text · audio {days} days, text always",
   "settings_privacy_default_range": "Audio and text · audio {min} to {max} days by type, text always",
   "settings_privacy_by_type": "By type",
@@ -1535,6 +1534,58 @@
   "agent_limit_on": "The agent reads only this. Sondine refuses the rest.",
   "settings_state_on": "On",
   "settings_state_off": "Off",
+  "settings_search": "Search settings",
+  "settings_search_none": "No setting for “{query}”",
+  "settings_search_none_line": "Try another word: “mic”, “iPhone”, “delete”…",
+  "settings_privacy_retention": "How long it’s kept",
+  "settings_status_label": "Sondine’s state",
+  "settings_leaves": "What leaves this Mac",
+  "settings_leaves_none": "Nothing leaves this Mac",
+  "settings_leaves_what": "Everything stays on this Mac, except what you turn on here.",
+  "settings_leaves_transcription": "Transcription",
+  "settings_leaves_journal": "Daily journal",
+  "settings_leaves_claude": "Your Claude",
+  "settings_leaves_agents": "Agents",
+  "settings_leaves_agents_value": "What they read",
+  "settings_leaves_chat": "Discussions",
+  "settings_leaves_chat_value": "Your agent",
+  "settings_leaves_phone": "iPhone",
+  "settings_leaves_local": "Local network",
+  "settings_leaves_tailscale": "Local network and Tailscale",
+  "settings_leaves_daily": "Once a day",
+  "settings_leaves_check": "Checked every day",
+  "settings_live_short": "Live text",
+  "settings_related": "See also",
+  "settings_summary_zones": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "1 private zone",
+        "countPlural=other": "{count} private zones"
+      }
+    }
+  ],
+  "settings_summary_words": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "1 word",
+        "countPlural=other": "{count} words"
+      }
+    }
+  ],
+  "settings_summary_phones": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "1 iPhone",
+        "countPlural=other": "{count} iPhones"
+      }
+    }
+  ],
   "settings_tab_general": "General",
   "settings_tab_advanced": "Advanced",
   "settings_data_title": "Data",
