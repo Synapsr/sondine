@@ -89,9 +89,13 @@ export function JournalSection() {
       </SettingsGroup>
       {on !== true || writer === undefined ? null : (
         <div data-setting="journal-writer" className="flex flex-col gap-xs">
-          <p className="font-body font-medium text-body-s text-cte-text-muted">
-            {m.settings_journal_writer()}
-          </p>
+          {/* Its links at the right of its line, as a section's (Téo, 2026-12-02). */}
+          <div className="flex items-center gap-s">
+            <p className="font-body font-medium text-body-s text-cte-text-muted">
+              {m.settings_journal_writer()}
+            </p>
+            <SeeAlso of="journal-writer" className="ms-auto justify-end" />
+          </div>
           <RadioGroup<JournalWriter>
             className="w-full"
             aria-label={m.settings_journal_writer()}
@@ -114,7 +118,6 @@ export function JournalSection() {
               </RadioLabel>
             ))}
           </RadioGroup>
-          <SeeAlso of="journal-writer" />
           {!usesClaude ? null : (
             <div className="flex flex-col gap-xxs text-body-s">
               {provider === null ? null : (
