@@ -1113,7 +1113,6 @@
   "privacy_detail_delete_day": "effacé 1 jour après",
   "privacy_zone_switch": "Zone {name}",
   "privacy_zone_outcome": "Ce que garde la zone {name}",
-  "privacy_zone_remove": "Retirer",
   "privacy_zone_edit_hours": "Modifier les horaires…",
   "privacy_zone_rename": "Renommer…",
   "privacy_media_sites": "Sites de films, séries et musique",
@@ -1134,7 +1133,6 @@
   "privacy_screen_detail": "Verrouillé, économiseur d’écran ou écran éteint",
   "privacy_night": "La nuit",
   "privacy_app_detail": "Son, appels et dictées, micro compris",
-  "privacy_site_needs_link": "Il faut l’extension, dans Navigateurs",
   "privacy_network_detail": "Ce réseau",
   "privacy_network_here": "vous y êtes",
   "privacy_every_day": "Tous les jours",
@@ -1560,6 +1558,8 @@
   "settings_browser_step_developer": "Dans le navigateur, ouvrez les extensions et activez le mode développeur.",
   "settings_browser_step_load": "Cliquez « Charger l’extension non empaquetée » et choisissez ce dossier.",
   "settings_browser_step_back": "Le navigateur passe à « Relié » ci-dessous.",
+  "privacy_needs_extension": "Demande l’extension du navigateur",
+  "privacy_zone_remove_named": "Supprimer la zone {name}",
   "settings_related": "Voir aussi",
   "settings_summary_zones": [
     {

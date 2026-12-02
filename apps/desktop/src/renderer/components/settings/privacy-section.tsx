@@ -41,11 +41,14 @@ import {
   LockOutlineIcon,
   MoonOutlineIcon,
   PhoneOutlineIcon,
+  LinkIcon,
   PlusIcon,
+  TrashIcon,
   VideoOutlineIcon,
   WifiOutlineIcon,
 } from "@sondine/ui/icon";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
 import { useState, type FormEvent, type ReactNode } from "react";
 import { errorMessage, orpc } from "../../core/orpc";
 import { Loading } from "../shell/loading-screen";
@@ -205,13 +208,13 @@ export function outcomeDetail(zone: ZoneLike): string {
   }
 }
 
-function situationDetail(zone: PrivacyZone, browserLink: boolean): ReactNode {
+function situationDetail(zone: PrivacyZone): ReactNode {
   const situation = zone.situation;
   switch (situation.kind) {
     case "app":
       return m.privacy_app_detail();
     case "site":
-      return browserLink ? null : m.privacy_site_needs_link();
+      return null;
     case "media_sites": {
       const leftOut = situation.sites.filter((site) => !site.kept);
       if (leftOut.length === 0) return m.privacy_all_kept();
@@ -242,7 +245,8 @@ function situationDetail(zone: PrivacyZone, browserLink: boolean): ReactNode {
 function ZoneIcon({ zone }: { zone: PrivacyZone }) {
   const situation = zone.situation;
   // Outline marks, as Settings' sidebar; an app keeps its own icon (Téo, 2026-12-02).
-  const box = "flex size-l shrink-0 items-center justify-center text-body-l text-cte-text-muted";
+  const box =
+    "flex size-l shrink-0 items-center justify-center text-body-l text-cte-text-muted [&_*]:[stroke-width:1.2]";
   switch (situation.kind) {
     case "app":
       return (
@@ -704,7 +708,10 @@ function ZoneRow({
   onMediaSite: (site: string, kept: boolean) => void;
 }) {
   const title = zoneTitle(zone);
-  const situation = situationDetail(zone, browserLink);
+  const situation = situationDetail(zone);
+  // A site is known only through the browser's extension (ADR 023): said, with the way there.
+  const needsLink =
+    !browserLink && (zone.situation.kind === "site" || zone.situation.kind === "media_sites");
   const sites = zone.situation.kind === "media_sites" ? zone.situation.sites : null;
   const [open, setOpen] = useState(false);
   const text = (
@@ -784,9 +791,7 @@ function ZoneRow({
                   ))}
                 </MenuRadioGroup>
               </MenuGroup>
-              {zone.situation.kind === "hours" ||
-              zone.situation.kind === "network" ||
-              !zone.builtin ? (
+              {zone.situation.kind === "hours" || zone.situation.kind === "network" ? (
                 <MenuSeparator />
               ) : null}
               {zone.situation.kind === "hours" ? (
@@ -795,9 +800,6 @@ function ZoneRow({
               {zone.situation.kind === "network" ? (
                 <MenuItem onClick={onRename}>{m.privacy_zone_rename()}</MenuItem>
               ) : null}
-              {zone.builtin ? null : (
-                <MenuItem onClick={onRemove}>{m.privacy_zone_remove()}</MenuItem>
-              )}
             </MenuPopup>
           </Menu>
           <Switch
@@ -806,8 +808,35 @@ function ZoneRow({
             disabled={pending}
             onCheckedChange={onSwitch}
           />
+          {/* A zone the user added goes as it came, in one click; Sondine's own stay
+              (Téo, 2026-12-02). Their place is kept, so every switch lines up. */}
+          {zone.builtin ? (
+            <span aria-hidden className="size-[var(--line-m)] shrink-0" />
+          ) : (
+            <Button
+              variant="ghost"
+              size="icon-s"
+              aria-label={m.privacy_zone_remove_named({ name: title })}
+              disabled={pending}
+              onClick={onRemove}
+              className="text-cte-text-muted"
+            >
+              <TrashIcon />
+            </Button>
+          )}
         </div>
       </div>
+      {needsLink ? (
+        <Link
+          to="/settings/$page"
+          params={{ page: "privacy" }}
+          search={{ setting: "browser" }}
+          className="ms-[calc(var(--space-l)+var(--space-s))] inline-flex items-center gap-xxs self-start corner-xs bg-neutral-2 px-xs py-xxs text-body-xs text-cte-text-muted control-hover:bg-neutral-3 control-hover:text-cte-text focus-ring"
+        >
+          <LinkIcon aria-hidden className="size-[0.875rem] shrink-0" />
+          {m.privacy_needs_extension()}
+        </Link>
+      ) : null}
       {sites === null || !open ? null : (
         <ul className="flex flex-col ps-[calc(var(--space-l)+var(--space-s))]">
           {sites.map((site) => (

@@ -81,7 +81,7 @@ describe("the index", () => {
         expect(SETTINGS.some((each) => each.id === other)).toBe(true);
       }
     }
-    expect(relatedOf("zones").map((entry) => entry.id)).toEqual(["browser"]);
+    expect(relatedOf("retention").map((entry) => entry.id)).toEqual(["backup-export"]);
     expect(relatedOf("unknown")).toEqual([]);
   });
 });

@@ -190,7 +190,6 @@ export const SETTINGS: readonly SettingEntry[] = [
       "app",
       "site",
     ],
-    related: ["browser"],
   },
   {
     id: "usage",
