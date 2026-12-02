@@ -77,7 +77,10 @@ vi.mock("@tanstack/react-router", () => ({
 }));
 
 // The Cloud's sky is WebGL: a plain box here.
-vi.mock("../welcome/sky-surface", () => ({ SkySurface: () => createElement("div") }));
+vi.mock("../welcome/sky-surface", () => ({
+  SKY_PLUM: [],
+  SkySurface: () => createElement("div"),
+}));
 
 vi.mock("@sondine/ui/components/button", () => ({
   Button: (props: { onClick?: () => void; children: ReactNode }) =>
