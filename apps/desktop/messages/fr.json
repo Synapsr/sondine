@@ -1944,6 +1944,7 @@
   "person_description_placeholder_self": "Votre métier, vos projets, ce que le journal doit savoir…",
   "person_photo_pick_for": "Choisir une photo pour {name}",
   "person_photo_hint": "Cliquez, déposez ou collez une image (⌘V)",
+  "settings_welcome_title": "Accueil",
   "settings_welcome_again": "Revoir l’accueil",
   "settings_welcome_again_hint": "Avec vos choix actuels ; rien n’est effacé, l’écoute ne change pas.",
   "settings_welcome_again_open": "Revoir",

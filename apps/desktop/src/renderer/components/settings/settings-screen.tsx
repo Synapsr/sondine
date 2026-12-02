@@ -129,9 +129,8 @@ const PAGES: Record<SettingsPage, Page> = {
             <UpdatesRows />
           </SettingsGroup>
         </SettingAnchor>
-        {/* The first run, seen again (ADR 037 amended): nothing reset, listening left as it is.
-            Last and untitled (Téo, 2026-12-02): rarely used, no section of its own. */}
-        <SettingsGroup>
+        {/* The first run, seen again (ADR 037 amended): nothing reset, listening left as it is. */}
+        <SettingsGroup title={m.settings_welcome_title()}>
           <SettingsRow
             anchor="welcome"
             label={
