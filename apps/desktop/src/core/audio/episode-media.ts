@@ -12,7 +12,9 @@ import {
   wavByteLength,
   type EpisodeTimeline,
   type SpeechSpan,
+  type TrackGains,
 } from "./episode-wav";
+import { matchLevels, type LevelMatch } from "./level-match";
 import { errorCode } from "./pcm-io";
 import type { ReadTrackAudio } from "./track-audio";
 
@@ -24,8 +26,10 @@ import type { ReadTrackAudio } from "./track-audio";
 // between the check and the read: after a deletion the next read answers
 // `not-found`, and no deleted sample is ever asked of the reader. Reads run
 // one at a time, each in its own turn of the event loop, at most
-// `MAX_MEDIA_JOBS` waiting; a slice is at most `MEDIA_SLICE_BYTES`. Nothing
-// is cached but the plans, never the audio.
+// `MAX_MEDIA_JOBS` waiting; a slice is at most `MEDIA_SLICE_BYTES`. Each
+// track plays at the gain that matches its speech level to the others'
+// (ADR 054), measured once per plan at its first read. Nothing is cached but
+// the plans and their gains, never the audio.
 
 /** Plans kept, most recently used first: a few episodes being played or skipped between. */
 export const MEDIA_TIMELINE_CACHE = 8;
@@ -74,6 +78,8 @@ export interface EpisodeMediaOptions {
   readonly trace?: <T>(name: string, work: () => T) => T;
   /** Runs the next read in a later turn, so other work runs between slices. */
   readonly defer?: (run: () => void) => void;
+  /** Measures a plan's tracks and gives their gains; `matchLevels` by default. */
+  readonly levels?: (timeline: EpisodeTimeline, read: ReadTrackAudio) => LevelMatch;
 }
 
 interface CachedPlan {
@@ -106,7 +112,10 @@ export function createEpisodeMedia(options: EpisodeMediaOptions): EpisodeMediaSe
   const { db } = options;
   const trace = options.trace ?? (<T>(_name: string, work: () => T) => work());
   const defer = options.defer ?? ((run: () => void) => void setImmediate(run));
+  const levels = options.levels ?? ((timeline, read) => matchLevels(timeline, read));
   const plans = new Map<number, CachedPlan>();
+  /** Each plan's gains, measured at its first read; a new plan measures again. */
+  const gainsOf = new WeakMap<EpisodeTimeline, TrackGains>();
   const queue: Job[] = [];
   let draining = false;
   let closed = false;
@@ -183,6 +192,26 @@ export function createEpisodeMedia(options: EpisodeMediaOptions): EpisodeMediaSe
     return timeline;
   };
 
+  /** Reads only speech the plan holds, in the same step as the checks: never a deleted sample. */
+  const measureGains = (timeline: EpisodeTimeline, read: ReadTrackAudio): TrackGains => {
+    const startedAt = performance.now();
+    const match = trace("media.levels", () => levels(timeline, read));
+    gainsOf.set(timeline, match.gains);
+    // Levels and gains only, as numbers; one entry per track, in the plan's order.
+    log.info("media.levels", {
+      kinds: match.tracks.map((track) => track.trackKey.split(":")[0]).join(","),
+      speechDbfs: match.tracks
+        .map((track) => (track.speechDbfs === null ? "-" : track.speechDbfs.toFixed(1)))
+        .join(","),
+      gainsDb: match.tracks.map((track) => track.gainDb.toFixed(1)).join(","),
+      measuredSeconds: Math.round(
+        match.tracks.reduce((sum, track) => sum + track.measuredSamples, 0) / SAMPLE_RATE,
+      ),
+      ms: Math.round(performance.now() - startedAt),
+    });
+    return match.gains;
+  };
+
   const readSlice = (request: MediaReadRequest): MediaReadReply => {
     const row = episodeRow(request.episodeId);
     if (row === null) {
@@ -198,8 +227,9 @@ export function createEpisodeMedia(options: EpisodeMediaOptions): EpisodeMediaSe
     const range = resolveByteRange(request.range, total);
     if (range === null) return failure("unsatisfiable", total);
     const last = Math.min(range.end, range.start + MEDIA_SLICE_BYTES - 1);
+    const gains = gainsOf.get(timeline) ?? measureGains(timeline, read);
     const bytes = trace("media.read", () =>
-      readTimelineBytes(timeline, read, range.start, last + 1),
+      readTimelineBytes(timeline, read, range.start, last + 1, gains),
     );
     return { ok: true, total, start: range.start, end: range.end, bytes };
   };

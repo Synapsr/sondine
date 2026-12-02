@@ -12,7 +12,7 @@ import {
   type EpisodeMediaService,
   type MediaReadReply,
 } from "./episode-media";
-import { WAV_HEADER_BYTES } from "./episode-wav";
+import { softLimit, WAV_HEADER_BYTES } from "./episode-wav";
 import { createTrackAudioReader } from "./read-track-audio";
 import type { TrackAudioRange } from "./track-audio";
 
@@ -25,6 +25,10 @@ const from = (start: number, end: number | null = null): ByteRangeSpec => ({
   start,
   end,
 });
+
+/** The first four samples of a slice, from byte `skip`. */
+const head = (bytes: Uint8Array<ArrayBuffer>, skip: number) =>
+  new Int16Array(bytes.buffer.slice(skip, skip + 8));
 
 /** Byte offset of timeline sample `sample` in the WAV. */
 const byteAt = (sample: number) => WAV_HEADER_BYTES + 2 * sample;
@@ -55,6 +59,8 @@ describe("episode media", () => {
       },
       // Each read waits for `step()`, so the queue is observable.
       defer: (next) => pending.push(next),
+      // Every sample as captured; level matching has its own test below.
+      levels: () => ({ tracks: [], gains: new Map() }),
     });
   });
   afterEach(() => {
@@ -84,6 +90,18 @@ describe("episode media", () => {
       ).run(id, Number(regionId), s(start));
     }
     return id;
+  }
+
+  /** The fixture's samples as playback gives them at unity gain: through the soft limiter. */
+  function played(first: number, end: number): Int16Array {
+    return run.expected(first, end).map(softLimit);
+  }
+
+  /** The fixture's samples at half gain, rounded as the mix rounds them. */
+  function halved(first: number, end: number): Int16Array {
+    return run
+      .expected(first, end)
+      .map((sample) => Math.round(Math.abs(sample) * 0.5) * Math.sign(sample));
   }
 
   /** Runs the queued reads one turn at a time. */
@@ -139,14 +157,14 @@ describe("episode media", () => {
     expect(first.bytes.byteLength).toBe(MEDIA_SLICE_BYTES);
     expect(new TextDecoder().decode(first.bytes.subarray(0, 4))).toBe("RIFF");
     const samples = new Int16Array(first.bytes.buffer.slice(WAV_HEADER_BYTES));
-    expect(samples.subarray(0, 4)).toEqual(run.expected(s(8.5), s(8.5) + 4));
+    expect(samples.subarray(0, 4)).toEqual(played(s(8.5), s(8.5) + 4));
 
     // Seek to 70 s on the wall clock: the second extent, every sample as captured.
     const seek = byteAt(s(70 - 8.5));
     const second = await readNow(id, from(seek, seek + 3_999));
     expect(second).toMatchObject({ ok: true, start: seek, end: seek + 3_999 });
     if (!second.ok) return;
-    expect(new Int16Array(second.bytes.buffer)).toEqual(run.expected(s(70), s(70) + 2_000));
+    expect(new Int16Array(second.bytes.buffer)).toEqual(played(s(70), s(70) + 2_000));
     // Between the extents: silence, and nothing read.
     reads.length = 0;
     const gap = await readNow(id, from(byteAt(s(30)), byteAt(s(30)) + 99));
@@ -205,9 +223,9 @@ describe("episode media", () => {
     if (!after.ok) throw new Error("expected bytes");
     expect(after.total).toBe(before.total);
     const samples = new Int16Array(after.bytes.buffer);
-    expect(samples.subarray(0, s(1))).toEqual(run.expected(s(29), s(30)));
+    expect(samples.subarray(0, s(1))).toEqual(played(s(29), s(30)));
     expect(samples.subarray(s(1), s(3)).every((sample) => sample === 0)).toBe(true);
-    expect(samples.subarray(s(3))).toEqual(run.expected(s(32), s(33)));
+    expect(samples.subarray(s(3))).toEqual(played(s(32), s(33)));
     expect(reads.length).toBeGreaterThan(0);
     for (const range of reads) {
       expect(range.sampleEnd <= s(30) || range.sampleStart >= s(32)).toBe(true);
@@ -246,6 +264,53 @@ describe("episode media", () => {
     expect((await readNow(id, from(0))).ok).toBe(true);
     media.close();
     expect(await read(id, from(0)).reply).toMatchObject({ reason: "unavailable" });
+  });
+
+  it("measures a plan's levels once, at its first read, and plays every slice at its gains", async () => {
+    const id = episode([[10, 110]]);
+    const measured: number[] = [];
+    const halfMedia = createEpisodeMedia({
+      db,
+      reader: () => createTrackAudioReader(db, data.dir),
+      defer: (next) => pending.push(next),
+      levels: (timeline) => {
+        measured.push(timeline.samples);
+        return { tracks: [], gains: new Map([[run.id, 0.5]]) };
+      },
+    });
+    const slice = async (start: number) => {
+      const reply = halfMedia.read({
+        type: "media-read",
+        requestId: start + 1,
+        episodeId: id,
+        generation: 1,
+        range: from(start),
+      });
+      step();
+      return reply;
+    };
+    expect(halfMedia.playback(id)).not.toBeNull();
+    expect(measured).toEqual([]);
+    const first = await slice(0);
+    const second = await slice(MEDIA_SLICE_BYTES);
+    expect(measured).toHaveLength(1);
+    if (!first.ok || !second.ok) throw new Error("expected bytes");
+    expect(head(first.bytes, WAV_HEADER_BYTES)).toEqual(halved(s(8.5), s(8.5) + 4));
+    const secondSample = s(8.5) + (MEDIA_SLICE_BYTES - WAV_HEADER_BYTES) / 2;
+    expect(head(second.bytes, 0)).toEqual(halved(secondSample, secondSample + 4));
+    // A new generation is a new plan: measured again.
+    bumpInputGeneration(db, id);
+    expect(halfMedia.playback(id)?.generation).toBe(2);
+    const replanned = halfMedia.read({
+      type: "media-read",
+      requestId: 99,
+      episodeId: id,
+      generation: 2,
+      range: from(0),
+    });
+    step();
+    expect((await replanned).ok).toBe(true);
+    expect(measured).toHaveLength(2);
   });
 
   it("refuses the reads still waiting when core closes", async () => {

@@ -5,7 +5,9 @@ import { planRequests } from "../analysis/requests";
 import {
   mixTimeline,
   planEpisodeTimeline,
+  LIMITER_KNEE,
   readTimelineBytes,
+  softLimit,
   WAV_HEADER_BYTES,
   wavByteLength,
   type EpisodeTimeline,
@@ -104,7 +106,7 @@ const pcm = (bytes: Uint8Array) =>
  * What the timeline must hold, computed without the timeline: each run's
  * audible samples (what transcription reads, deleted ranges cut out) placed
  * by the run's wall clock from the earliest extent before deletion, summed
- * and clamped.
+ * and put through the soft limiter.
  */
 function oracle(
   episode: AnalysisInput,
@@ -135,7 +137,7 @@ function oracle(
         sum += fill(extent.trackRunId, sample);
       }
     }
-    return Math.max(-32_768, Math.min(32_767, sum));
+    return softLimit(sum);
   };
 }
 
@@ -175,27 +177,61 @@ describe("episode timeline", () => {
     const episode = input([region(1, 2, 4), region(2, 3, 5)]);
     const timeline = planEpisodeTimeline(episode, wallMsAt());
     expect(timeline).toMatchObject({ startedAtMs: T0 + 500, samples: s(5.3) });
-    const mixed = pcm(wav(timeline, source((run) => (run === 1 ? 30_000 : 10_000)).read));
-    expect(mixed[0]).toBe(30_000);
-    expect(mixed[s(1) - 1]).toBe(30_000);
-    // Both tracks: 40,000 clamps instead of wrapping to a negative value.
-    expect(mixed[s(1)]).toBe(32_767);
-    expect(mixed[s(4.3) - 1]).toBe(32_767);
-    expect(mixed[s(4.3)]).toBe(10_000);
-    expect(mixed[s(5.3) - 1]).toBe(10_000);
+    const mixed = pcm(wav(timeline, source((run) => (run === 1 ? 20_000 : 20_000)).read));
+    expect(mixed[0]).toBe(20_000);
+    expect(mixed[s(1) - 1]).toBe(20_000);
+    // Both tracks: 40,000 bends under full scale instead of wrapping or clipping flat.
+    expect(mixed[s(1)]).toBe(softLimit(40_000));
+    expect(mixed[s(1)]).toBeGreaterThan(30_000);
+    expect(mixed[s(1)]).toBeLessThan(32_767);
+    expect(mixed[s(4.3) - 1]).toBe(softLimit(40_000));
+    expect(mixed[s(4.3)]).toBe(20_000);
+    expect(mixed[s(5.3) - 1]).toBe(20_000);
 
-    const negative = pcm(wav(timeline, source((run) => (run === 1 ? -30_000 : -10_000)).read));
-    expect(negative[s(2)]).toBe(-32_768);
+    const negative = pcm(wav(timeline, source(() => -20_000).read));
+    expect(negative[s(2)]).toBe(-softLimit(40_000));
     const quiet = pcm(wav(timeline, source((run) => (run === 1 ? 1_200 : -200)).read));
     expect(quiet[s(2)]).toBe(1_000);
   });
 
-  it("sums every track before clamping, so the order of the tracks never matters", () => {
-    // 30 000 + 30 000 - 30 000 is 30 000, not a clamped 32 767 minus 30 000.
+  it("sums every track before limiting, so the order of the tracks never matters", () => {
+    // 20 000 + 20 000 - 20 000 is 20 000, not a limited 40 000 minus 20 000.
     const episode = input([region(1, 2, 4), region(2, 2, 4), region(3, 2, 4)]);
     const timeline = planEpisodeTimeline(episode, wallMsAt());
-    const { read } = source((run) => (run === 3 ? -30_000 : 30_000));
-    expect(mixTimeline(timeline, read, s(1), s(1) + 1)[0]).toBe(30_000);
+    const { read } = source((run) => (run === 3 ? -20_000 : 20_000));
+    expect(mixTimeline(timeline, read, s(1), s(1) + 1)[0]).toBe(20_000);
+  });
+
+  it("scales each run by its gain before the sum", () => {
+    const episode = input([region(1, 2, 4), region(2, 2, 4)]);
+    const timeline = planEpisodeTimeline(episode, wallMsAt());
+    const { read } = source((run) => (run === 1 ? 1_000 : 4_000));
+    const gains = new Map([[1, 4]]);
+    // Run 1 raised four times, run 2 (no gain) as recorded.
+    expect(mixTimeline(timeline, read, s(1), s(1) + 1, gains)[0]).toBe(8_000);
+    expect(mixTimeline(timeline, read, s(1), s(1) + 1)[0]).toBe(5_000);
+  });
+
+  it("knows each track's runs and speech, to measure its level", () => {
+    const episode = input([region(1, 10, 20), region(2, 12, 14), region(1, 30, 31)], {
+      1: [[s(14), s(16)]],
+    });
+    expect(planEpisodeTimeline(episode, wallMsAt()).tracks).toEqual([
+      {
+        trackKey: "input:mic",
+        trackRunIds: [1],
+        speech: [
+          { trackRunId: 1, sampleStart: s(10), sampleEnd: s(14) },
+          { trackRunId: 1, sampleStart: s(16), sampleEnd: s(20) },
+          { trackRunId: 1, sampleStart: s(30), sampleEnd: s(31) },
+        ],
+      },
+      {
+        trackKey: "system:other",
+        trackRunIds: [2],
+        speech: [{ trackRunId: 2, sampleStart: s(12), sampleEnd: s(14) }],
+      },
+    ]);
   });
 
   it("places runs that started at different wall times", () => {
@@ -301,9 +337,38 @@ describe("episode timeline", () => {
     const { read, reads } = source(() => 5_000);
     const open = region(1, 10, 20, { sampleEnd: null });
     const timeline = planEpisodeTimeline({ ...input([open]), state: "open" }, wallMsAt());
-    expect(timeline).toEqual({ startedAtMs: null, samples: 0, extents: [], speech: [] });
+    expect(timeline).toEqual({
+      startedAtMs: null,
+      samples: 0,
+      extents: [],
+      speech: [],
+      tracks: [],
+    });
     expect(wav(timeline, read).byteLength).toBe(WAV_HEADER_BYTES);
     expect(reads).toEqual([]);
+  });
+});
+
+describe("the soft limiter", () => {
+  it("leaves every sample under the knee as it is", () => {
+    const knee = Math.floor(LIMITER_KNEE * 32_768);
+    for (const value of [0, 1, -1, 12_345, -20_000, knee, -knee]) {
+      expect(softLimit(value)).toBe(value);
+    }
+  });
+
+  it("bends louder sums smoothly, never past full scale, in order", () => {
+    let previous = softLimit(22_000);
+    for (let value = 22_001; value <= 200_000; value += 7) {
+      const bent = softLimit(value);
+      expect(bent).toBeGreaterThanOrEqual(previous);
+      expect(bent - previous).toBeLessThanOrEqual(7);
+      expect(bent).toBeLessThanOrEqual(32_767);
+      expect(softLimit(-value)).toBe(-bent);
+      previous = bent;
+    }
+    // Two full-scale tracks still keep a little room under full scale.
+    expect(softLimit(65_534)).toBeLessThan(32_767);
   });
 });
 
