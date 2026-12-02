@@ -261,7 +261,8 @@ const PAGES: Record<SettingsPage, Page> = {
           </Part>
         </SettingAnchor>
         <SettingAnchor id="usage">
-          <SettingsGroup>
+          {/* A title as its neighbours', its link at the right (Téo, 2026-12-02). */}
+          <SettingsGroup title={m.usage_title()}>
             <UsageSection />
           </SettingsGroup>
         </SettingAnchor>
