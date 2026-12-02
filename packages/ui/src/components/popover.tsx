@@ -1,5 +1,5 @@
 import { Popover as PopoverPrimitive } from "@base-ui/react/popover";
-import { useCallback, useRef } from "react";
+import { type ComponentProps, useCallback, useRef } from "react";
 import { mergeClassName } from "../lib/class-name";
 import { cn } from "../lib/cn";
 import { usePortalContainer } from "../theme/portal-container";
@@ -193,4 +193,23 @@ export type PopoverActionProps = ButtonProps;
 /** The popover's configured action: a primary Button that does not close the popover by itself. */
 export function PopoverAction(props: PopoverActionProps) {
   return <Button data-slot="popover-action" {...props} />;
+}
+
+export type PopoverFooterProps = ComponentProps<"div">;
+
+/**
+ * The popover's buttons on one row: the way out (Later, Cancel) first, on the
+ * left, and the action on the right, as in a dialog's footer.
+ */
+export function PopoverFooter({ className, ...props }: PopoverFooterProps) {
+  return (
+    <div
+      data-slot="popover-footer"
+      className={cn(
+        "mt-xs flex flex-wrap items-center justify-end gap-xs [&>*:first-child:not(:only-child)]:me-auto",
+        className,
+      )}
+      {...props}
+    />
+  );
 }

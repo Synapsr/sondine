@@ -16,7 +16,7 @@ describe("Kbd", () => {
     for (const token of [
       "min-h-(--line-s)",
       "min-w-(--line-s)",
-      "corner-xs",
+      "rounded-[calc(var(--radius-xs)/2)]",
       "bg-neutral-4",
       "px-xxs",
       "text-neutral-8",

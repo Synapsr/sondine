@@ -6,18 +6,23 @@ import { cn } from "../lib/cn";
 // Sondine Badge. The theme has no Badge specification, so it is built from
 // the foundations (a coverage gap):
 // - neutral uses the theme's option badge role (Neutral 4 fill, Neutral 10 label);
-// - status variants fill with the status color and take the label the
-//   resolver gives status fills (Button danger): black in both modes, which is
-//   Neutral 10 in light and Neutral 1 in dark. Black clears 4.5:1 on all three
-//   colors; white and the status colors as text on light surfaces do not.
-//   light-dark() follows the nearest theme scope, as Dialog's surface does.
+// - status variants are neutral chips with the status in a dot, or in the
+//   icon when there is one (Téo, 2026-12-01: filled, then tinted greens,
+//   yellows and reds read loud): the color marks, the words stay the text's.
 // The label uses the detail typography (XS) at the medium label weight, in a
 // box one S line high so a badge never grows a row of S text. The edge is a
 // ring at the theme's border width (0 in this theme).
+/** A status badge: the neutral chip, and its color in a dot unless an icon says it. */
+const statusChip = [
+  "bg-option-badge-background text-option-badge-foreground ring-transparent",
+  "before:size-xs before:shrink-0 before:corner-full before:content-['']",
+  "has-[[data-slot=icon]]:before:hidden",
+];
+
 const badgeVariants = cva(
   [
-    "inline-flex min-h-(--line-s) shrink-0 items-center justify-center gap-xxs whitespace-nowrap",
-    "corner-xs px-xs ring-s",
+    "inline-flex min-h-(--line-m) shrink-0 items-center justify-center gap-xs whitespace-nowrap",
+    "corner-xs px-s ring-s",
     "font-body font-medium text-body-xs tabular-nums",
     "focus-ring",
     "**:data-[slot=icon]:pointer-events-none **:data-[slot=icon]:shrink-0",
@@ -26,12 +31,9 @@ const badgeVariants = cva(
     variants: {
       variant: {
         neutral: "bg-option-badge-background text-option-badge-foreground ring-border-default",
-        success:
-          "bg-success text-[color:light-dark(var(--neutral-10),var(--neutral-1))] ring-success-transparent",
-        warning:
-          "bg-warning text-[color:light-dark(var(--neutral-10),var(--neutral-1))] ring-warning-transparent",
-        error:
-          "bg-error text-[color:light-dark(var(--neutral-10),var(--neutral-1))] ring-error-transparent",
+        success: [statusChip, "before:bg-success **:data-[slot=icon]:text-success"],
+        warning: [statusChip, "before:bg-warning **:data-[slot=icon]:text-warning"],
+        error: [statusChip, "before:bg-error **:data-[slot=icon]:text-error"],
       },
     },
     defaultVariants: {

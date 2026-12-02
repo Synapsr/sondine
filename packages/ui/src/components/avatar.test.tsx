@@ -24,7 +24,9 @@ describe("Avatar", () => {
     expect(root).toContain("ring-none ring-neutral-4-transparent");
     expect(root).not.toContain("data-disabled");
     expect(markup).toContain('data-slot="avatar-fallback"');
-    expect(markup).toContain("font-body font-medium text-body-s text-neutral-8");
+    expect(markup).toContain(
+      "font-body font-medium text-[length:38cqw] leading-none tracking-s text-neutral-8",
+    );
     expect(markup).toContain("col-start-1 row-start-1");
     expect(markup).toContain(">CM</span>");
   });

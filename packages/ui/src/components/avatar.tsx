@@ -3,7 +3,9 @@ import { mergeClassName } from "../lib/class-name";
 import { cn } from "../lib/cn";
 
 // Sondine Avatar (gui/components/sondine/avatar.md): an XL square with full
-// corners on neutral-3. The image and the text fallback share the root's single
+// corners on neutral-3, or a person's color (Téo, 2026-12-01: a flat fill).
+// Its initials are 38% of its width at any size (a size container), set
+// tight and on one line, so two wide letters sit in the middle. The image and the text fallback share the root's single
 // grid cell; Base UI decides which one is shown. The edge is an outer ring at
 // the theme's "none" width, composed with the root's (empty) elevation.
 
@@ -19,7 +21,7 @@ export function Avatar({ className, disabled = false, ...props }: AvatarProps) {
       data-disabled={disabled ? "" : undefined}
       className={mergeClassName(
         cn(
-          "group/avatar relative inline-grid size-xl shrink-0 place-items-center overflow-hidden p-0 align-middle select-none",
+          "group/avatar @container relative inline-grid size-xl shrink-0 place-items-center overflow-hidden p-0 align-middle select-none",
           "corner-full bg-neutral-3 ring-none ring-neutral-4-transparent",
         ),
         className,
@@ -51,7 +53,7 @@ export function AvatarFallback({ className, ...props }: AvatarFallbackProps) {
       className={mergeClassName(
         cn(
           "col-start-1 row-start-1 grid size-full place-items-center p-0 whitespace-nowrap",
-          "font-body font-medium text-body-s text-neutral-8",
+          "font-body font-medium text-[length:38cqw] leading-none tracking-s text-neutral-8",
           "group-data-disabled/avatar:text-neutral-6",
           "transition-colors duration-motion ease-motion motion-reduce:transition-none",
           "**:data-[slot=icon]:shrink-0",

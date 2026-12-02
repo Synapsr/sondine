@@ -51,4 +51,19 @@
     --voice-5: light-dark(#e0d9fb, #3a2f60);
     --voice-6: light-dark(#fddcbf, #5a3518);
   }
+
+  /*
+   * The danger button (Téo, 2026-12-01): white on a deeper coral than the
+   * error color, 4.8:1, the same in both modes.
+   */
+  :root {
+    --danger-fill: #c9443b;
+    --danger-ink: #ffffff;
+  }
+
+  /* A help window's demo: its parts come in one after the other (ADR 054). */
+  :root {
+    --demo-step: 700ms;
+    --demo-ease: cubic-bezier(0.23, 1, 0.32, 1);
+  }
 }

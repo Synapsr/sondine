@@ -28,8 +28,10 @@ export function Tabs({ className, ...props }: TabsProps) {
 }
 
 const listClassName = cn(
-  "relative isolate inline-flex w-fit max-w-full items-center gap-xxs p-xxs",
-  "corner-m bg-neutral-3 ring-none ring-neutral-4-transparent",
+  "relative isolate inline-flex w-fit max-w-full items-center p-xxs",
+  // Corners as round as the buttons' look (Téo, 2026-12-02): the tabs are
+  // shorter than a button, so a smaller radius; the track's follows it around.
+  "corner-s bg-neutral-3 ring-none ring-neutral-4-transparent",
   PRESS_STRETCH,
   "data-[orientation=vertical]:flex-col data-[orientation=vertical]:items-stretch",
   // Before the indicator is measured (or when it cannot be), the active tab
@@ -41,7 +43,7 @@ const indicatorClassName = cn(
   "absolute top-0 left-0 -z-1",
   "h-(--active-tab-height) w-(--active-tab-width)",
   "translate-x-(--active-tab-left) translate-y-(--active-tab-top)",
-  "corner-s bg-neutral-1 shadow-none ring-none ring-transparent",
+  "corner-xs bg-neutral-1 shadow-none ring-none ring-transparent",
   "transition-[translate,width,height] duration-motion ease-motion motion-reduce:transition-none",
   // Press anticipation: reach toward the pressed tab until it is selected.
   "motion-safe:in-data-[press-direction=right]:w-[calc(var(--active-tab-width)+var(--tabs-press-stretch))]",
@@ -70,7 +72,8 @@ export function TabsList({ className, children, ...props }: TabsListProps) {
 
 const tabClassName = cn(
   "relative inline-flex shrink-0 items-center justify-center gap-xs whitespace-nowrap select-none",
-  "corner-s px-s py-xxs",
+  // As tall as a button, track included (Téo, 2026-12-02): the button's inset, less the track's.
+  "corner-xs px-[calc((var(--space-xs)+var(--space-s))/2)] py-[calc((var(--space-xs)+var(--space-s))/2-var(--space-xxs))]",
   "font-body font-medium text-body-s",
   "bg-transparent text-neutral-7 ring-none ring-transparent",
   "transition-[background-color,color,box-shadow] duration-motion ease-motion motion-reduce:transition-none",

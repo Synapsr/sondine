@@ -48,8 +48,8 @@ describe("Tabs", () => {
     for (const token of [
       "relative isolate",
       "w-fit max-w-full",
-      "gap-xxs p-xxs",
-      "corner-m",
+      "items-center p-xxs",
+      "corner-s",
       "bg-neutral-3",
       "ring-none ring-neutral-4-transparent",
     ]) {
@@ -61,7 +61,7 @@ describe("Tabs", () => {
       "-z-1",
       "w-(--active-tab-width)",
       "translate-x-(--active-tab-left)",
-      "corner-s bg-neutral-1",
+      "corner-xs bg-neutral-1",
       "duration-motion ease-motion",
       "motion-reduce:transition-none",
     ]) {
@@ -89,8 +89,8 @@ describe("Tabs", () => {
     expect(rest).toContain('role="tab"');
     expect(rest).toContain('aria-selected="false"');
     for (const token of [
-      "px-s py-xxs",
-      "corner-s",
+      "px-[calc((var(--space-xs)+var(--space-s))/2)] py-[calc((var(--space-xs)+var(--space-s))/2-var(--space-xxs))]",
+      "corner-xs",
       "font-body font-medium text-body-s",
       "text-neutral-7",
       "control-hover:text-neutral-10",

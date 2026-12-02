@@ -130,10 +130,17 @@ describe("Dialog", () => {
     expect(markup).toContain('aria-hidden="true"');
   });
 
-  it("lays out the footer at the end with XS gaps and top margin", () => {
+  it("lays out the footer at the end, its way out on the left, with XS gaps and an L margin", () => {
     const root = attributesOf(renderToStaticMarkup(<DialogFooter className="pt-xs" />));
     expect(root).toContain('data-slot="dialog-footer"');
-    for (const token of ["flex-wrap", "justify-end", "gap-xs", "mt-xs", "pt-xs"]) {
+    for (const token of [
+      "flex-wrap",
+      "justify-end",
+      "gap-xs",
+      "mt-l",
+      "pt-xs",
+      "[&amp;&gt;*:first-child:not(:only-child)]:me-auto",
+    ]) {
       expect(root).toContain(token);
     }
   });
@@ -163,11 +170,11 @@ describe("Dialog", () => {
       "left-1/2",
       "-translate-x-1/2",
       "-translate-y-1/2",
-      "w-[min(400px,calc(100vw-var(--space-xl)))]",
+      "w-[min(28rem,calc(100vw-var(--space-xl)))]",
       "max-h-[calc(100dvh-var(--space-xl))]",
       "overflow-y-auto",
-      "gap-s",
-      "p-l",
+      "gap-xs",
+      "p-[calc((var(--space-m)+var(--space-l))/2)]",
       "corner-m",
       "bg-[color:light-dark(var(--neutral-1),var(--neutral-2))]",
       "ring-s",

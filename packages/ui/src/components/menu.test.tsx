@@ -47,7 +47,7 @@ describe("MenuTrigger", () => {
     expect(root).toContain("control-hover:bg-neutral-3");
     expect(root).toContain("control-focus:ring-color-1-transparent");
     expect(root).toContain("control-disabled:text-neutral-6");
-    expect(root).toContain("px-l py-s");
+    expect(root).toContain("px-m py-[calc((var(--space-xs)+var(--space-s))/2)]");
     expect(root).toContain("focus-ring");
   });
 
@@ -62,7 +62,7 @@ describe("MenuTrigger", () => {
     expect(root).toContain('data-variant="ghost"');
     expect(root).toContain('data-size="icon"');
     expect(root).toContain('aria-label="Actions de l’écoute"');
-    expect(root).toContain("p-s");
+    expect(root).toContain("p-[calc((var(--space-xs)+var(--space-s))/2)]");
   });
 
   it("disables the native button", () => {

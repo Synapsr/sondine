@@ -9,7 +9,7 @@ import { cn } from "../lib/cn";
 // Neutral 7 (muted text) on Neutral 4 falls below 4.5:1 in light mode.
 const kbdClassName = cn(
   "inline-flex min-h-(--line-s) min-w-(--line-s) shrink-0 items-center justify-center gap-xxs",
-  "corner-xs bg-neutral-4 px-xxs text-neutral-8 ring-s ring-border-default",
+  "rounded-[calc(var(--radius-xs)/2)] bg-neutral-4 px-xxs text-neutral-8 ring-s ring-border-default",
   "font-body font-regular text-body-xs whitespace-nowrap tabular-nums",
   "pointer-events-none select-none",
   // Dims with the disabled control or option it labels.

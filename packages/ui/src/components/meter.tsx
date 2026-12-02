@@ -4,7 +4,7 @@ import { cn } from "../lib/cn";
 
 // Sondine Meter (gui/components/sondine/meter.md): a vertical stack with S
 // spacing, an optional heading row (label at the start, tabular value at the
-// end), then an XXS-high neutral-3 track with a color-1 fill. The fill turns
+// end), then an XS-high neutral-3 track with a color-1 fill. The fill turns
 // warning below `low` and error above `high`; only the label and value change
 // when disabled. Fill, color and text changes use the Small curve.
 
@@ -72,7 +72,7 @@ export function Meter({
       <MeterPrimitive.Track
         data-slot="meter-track"
         className={cn(
-          "relative block h-xxs w-full overflow-hidden p-0",
+          "relative block h-xs w-full overflow-hidden p-0",
           "corner-full bg-neutral-3 ring-none ring-neutral-4-transparent",
         )}
       >

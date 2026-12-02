@@ -47,15 +47,15 @@
   --neutral-10: #000000;
   --neutral-10-translucent: #00000066;
   --neutral-10-transparent: #00000033;
-  --success: #00906c;
-  --success-translucent: #00906c66;
-  --success-transparent: #00906c33;
-  --warning: #ffea00;
-  --warning-translucent: #ffea0066;
-  --warning-transparent: #ffea0033;
-  --error: #fc032d;
-  --error-translucent: #fc032d66;
-  --error-transparent: #fc032d33;
+  --success: #2f9a76;
+  --success-translucent: #2f9a7666;
+  --success-transparent: #2f9a7633;
+  --warning: #e0a030;
+  --warning-translucent: #e0a03066;
+  --warning-transparent: #e0a03033;
+  --error: #e04f45;
+  --error-translucent: #e04f4566;
+  --error-transparent: #e04f4533;
   --color-none: transparent;
   --on-color-1: #ffffff;
   --on-color-2: #000000;
@@ -174,9 +174,9 @@
 
   /* Shadows */
   --shadow-none: none;
-  --shadow-s: 0px 2px 4px 0px #00000000;
-  --shadow-m: 0px 8px 24px 0px #00000013;
-  --shadow-l: 0px 16px 48px 0px #00000000;
+  --shadow-s: 0px 1px 3px 0px #0000000f;
+  --shadow-m: 0px 12px 32px -8px #0000001f;
+  --shadow-l: 0px 24px 64px -16px #00000029;
   --surface-raised-image: none;
   --surface-raised-shadow: 0 0 0 0 transparent;
   --surface-recessed-image: none;
@@ -234,7 +234,7 @@
   --cte-border: #e7e7e733;
   --cte-accent: #000000;
   --cte-accent-text: #ffffff;
-  --cte-danger: #fc032d;
+  --cte-danger: #e04f45;
   --cte-focus: #000000;
   --cte-font: "Allo", sans-serif;
   --cte-font-size: 14px;
@@ -282,6 +282,15 @@
   --neutral-10: #ffffff;
   --neutral-10-translucent: #ffffff66;
   --neutral-10-transparent: #ffffff33;
+  --success: #57c09a;
+  --success-translucent: #57c09a66;
+  --success-transparent: #57c09a33;
+  --warning: #f0bb55;
+  --warning-translucent: #f0bb5566;
+  --warning-transparent: #f0bb5533;
+  --error: #f0726a;
+  --error-translucent: #f0726a66;
+  --error-transparent: #f0726a33;
   --on-color-1: #141416;
   --on-neutral-1: #ffffff;
   --on-neutral-2: #ffffff;
@@ -298,9 +307,9 @@
   --border-default-color: #2b2b2f33;
 
   /* Shadows */
-  --shadow-s: 0px 2px 4px 0px #14141600;
-  --shadow-m: 0px 8px 24px 0px #14141613;
-  --shadow-l: 0px 16px 48px 0px #14141600;
+  --shadow-s: 0px 1px 3px 0px #1414160f;
+  --shadow-m: 0px 12px 32px -8px #1414161f;
+  --shadow-l: 0px 24px 64px -16px #14141629;
 
   /* Graphical components */
   --option-badge-background: #232326;
@@ -322,5 +331,6 @@
   --cte-border: #2b2b2f33;
   --cte-accent: #ffffff;
   --cte-accent-text: #141416;
+  --cte-danger: #f0726a;
   --cte-focus: #ffffff;
 }

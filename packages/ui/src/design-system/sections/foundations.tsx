@@ -234,7 +234,7 @@ export default function FoundationsSection() {
           </figure>
         ))}
       </Specimen>
-      <Specimen label="Shadows (only m is visible in this theme)" className="gap-l">
+      <Specimen label="Shadows (s, m, l)" className="gap-l">
         {shadows.map(({ name, className }) => (
           <figure key={name} className="flex flex-col items-center gap-xs">
             <div className={`size-[5rem] corner-s bg-cte-canvas ${className}`} />

@@ -45,7 +45,7 @@ describe("TooltipTrigger", () => {
     const ghost = attributesOf(renderTooltip(<TooltipTrigger>Exporter</TooltipTrigger>));
     expect(ghost).toContain('data-size="default"');
     // A ghost label lines up with the text around it (ADR 037).
-    expect(ghost).toContain("py-s px-s");
+    expect(ghost).toContain("py-[calc((var(--space-xs)+var(--space-s))/2)] px-s");
 
     const outline = attributesOf(
       renderTooltip(<TooltipTrigger variant="outline">Exporter</TooltipTrigger>),
