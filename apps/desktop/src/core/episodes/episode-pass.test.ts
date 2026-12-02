@@ -3,6 +3,8 @@ import { webPageOf } from "@sondine/core";
 import {
   endWebPlay,
   listEpisodes,
+  loadCallsBetween,
+  loadListensBetween,
   notePlaying,
   noteStopped,
   recordSelfEcho,
@@ -15,7 +17,7 @@ import { PROTOCOL_VERSION, type ReadyEvent } from "@sondine/protocol";
 import { Boot, rows, scalar, tempDb, type TempDb } from "../../../test/capture-fixture";
 import { episodeSummaries } from "../api-services";
 import { createCaptureImporter } from "../capture/capture-importer";
-import { runEpisodePass } from "./episode-pass";
+import { RUN_LOOKBACK_MS, runEpisodePass } from "./episode-pass";
 
 const BOOT = Date.UTC(2026, 10, 5, 8, 0, 0);
 
@@ -423,6 +425,66 @@ describe("dictations during a call (grouping/7)", () => {
     expect(shape()).toEqual([["call", [said]]]);
     pass(1_101, true);
     expect(shape()).toEqual([["call", [said]]]);
+  });
+
+  it("answers for a run longer than the window as for its true start, in a call or not", () => {
+    // Listening rebuilt every 10 s from 0 to 2,000 s; the pass reads 11 min of it.
+    const resumed = () => {
+      for (let start = 0; start < 2_000; start += 10) {
+        boot.listen(`parler-${start}`, PARLER, start, start + 9);
+      }
+    };
+    const mic = boot.run({ startSec: 0 });
+    boot.chunks(mic, 0, 2_200);
+    resumed();
+    boot.call("late-call", DISCORD, 1_000, null);
+    const inCall = boot.region(mic, 1_900, 1_905);
+    pass(2_000);
+    expect(shape()).toEqual([["call", [inCall]]]);
+  });
+
+  it("answers for a run longer than the window outside a call too", () => {
+    const mic = boot.run({ startSec: 0 });
+    boot.chunks(mic, 0, 2_200);
+    for (let start = 0; start < 2_000; start += 10) {
+      boot.listen(`parler-${start}`, PARLER, start, start + 9);
+    }
+    const talk = boot.region(mic, 1_900, 1_905);
+    pass(2_000);
+    expect(shape()).toEqual([["in_person", [talk]]]);
+  });
+
+  it("reads 10,000 spans of listening and of a call in under 20 ms", () => {
+    const mic = boot.run({ startSec: 0 });
+    const spans = 10_000;
+    const end = spans * 10;
+    boot.chunks(mic, end - 100, end + 100);
+    // Weeks of a listening rebuilt every 10 s with 1 s holes, and of a call rejoined as often.
+    temp.db.client.exec("BEGIN");
+    for (let index = 0; index < spans; index++) {
+      boot.listen(`parler-${index}`, PARLER, index * 10, index * 10 + 9);
+      boot.call(`call-${index}`, DISCORD, index * 10, index * 10 + 9);
+    }
+    temp.db.client.exec("COMMIT");
+    const said = boot.region(mic, end - 50, end - 45);
+    const first = performance.now();
+    pass(end + 60, true);
+    const firstPass = performance.now() - first;
+    expect(shape()).toEqual([["call", [said]]]);
+    // The pass's own reads: from a minute before its first region, and the runs' lookback.
+    const fromMs = boot.wallMs(end - 50) - 60_000 - RUN_LOOKBACK_MS;
+    const timings: number[] = [];
+    for (let run = 0; run < 7; run++) {
+      const started = performance.now();
+      loadListensBetween(temp.db, fromMs, boot.wallMs(end + 60));
+      loadCallsBetween(temp.db, fromMs, boot.wallMs(end + 60));
+      timings.push(performance.now() - started);
+    }
+    const median = timings.toSorted((a, b) => a - b)[3] ?? Number.POSITIVE_INFINITY;
+    console.info(
+      `${spans} listen and ${spans} call spans: reads ${median.toFixed(2)} ms (median), first pass ${firstPass.toFixed(1)} ms`,
+    );
+    expect(median).toBeLessThan(20);
   });
 
   it("opens no new dictation window for listening resumed outside a call", () => {
