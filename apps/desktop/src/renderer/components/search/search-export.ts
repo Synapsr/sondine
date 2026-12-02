@@ -23,14 +23,19 @@ const speakerOf = (result: SearchEpisode, hit: SearchEpisode["hits"][number]) =>
 
 /** The results' document, or null when there are none. */
 export function searchDocument(
-  input: Pick<SearchInput, "text" | "tag" | "from" | "to">,
+  input: Pick<SearchInput, "text" | "tag" | "tags" | "from" | "to">,
   results: readonly SearchEpisode[],
   total: number,
   format: "md" | "json",
 ): string | null {
   if (results.length === 0) return null;
-  // A tag alone is searched as « # idées » (ADR 039).
-  const query = [input.text, input.tag === undefined ? undefined : `# ${input.tag}`]
+  // Tags alone are searched as « # idées # café » (ADR 039).
+  const query = [
+    input.text,
+    ...[...(input.tag === undefined ? [] : [input.tag]), ...(input.tags ?? [])].map(
+      (tag) => `# ${tag}`,
+    ),
+  ]
     .filter((part) => part !== undefined)
     .join(" ");
   if (format === "json") {

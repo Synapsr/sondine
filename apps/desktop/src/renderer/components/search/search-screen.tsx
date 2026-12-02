@@ -9,26 +9,41 @@ import { ImportedList } from "../imports/imported-list";
 import { cn } from "@sondine/ui";
 import { Button } from "@sondine/ui/components/button";
 import { Toggle } from "@sondine/ui/components/toggle";
+import { Popover, PopoverPopup, PopoverTrigger } from "@sondine/ui/components/popover";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "@sondine/ui/components/tooltip";
 import { Input } from "@sondine/ui/components/input";
 import {
   Menu,
-  MenuCheckboxItem,
   MenuGroup,
   MenuGroupLabel,
-  MenuItem,
   MenuPopup,
   MenuRadioGroup,
   MenuRadioItem,
-  MenuSeparator,
   MenuTrigger,
 } from "@sondine/ui/components/menu";
-import { ChevronDownIcon, ChevronRightIcon, InfoIcon, XIcon } from "@sondine/ui/icon";
+import {
+  ChatIcon,
+  ChevronDownIcon,
+  ChevronRightIcon,
+  ClockIcon,
+  FilePlusIcon,
+  FolderIcon,
+  KeyboardIcon,
+  MicrophoneIcon,
+  PhoneIcon,
+  QuoteIcon,
+  SearchIcon,
+  UsersIcon,
+  VideoIcon,
+  WaveformIcon,
+  XIcon,
+} from "@sondine/ui/icon";
 import { tagKey } from "@sondine/core/tags";
 import { TagManager } from "./tag-manager";
 import { SearchMenu } from "./search-menu";
 import { keepPreviousData, skipToken, useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { getRouteApi, Link } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { errorMessage, orpc } from "../../core/orpc";
 import { dayOf } from "../../lib/day";
 import { highlightParts, matchClassName } from "../../lib/highlight";
@@ -37,9 +52,13 @@ import { isRecognized, voiceOf } from "../../lib/voices";
 import { m } from "../../paraglide/messages.js";
 import { filtersOf, type SearchPeriod, type SearchScreenSearch } from "../../routes/search-params";
 import { focusSearchField, SEARCH_FIELD_ID } from "./search-field";
+import { forgetSearches, recentSearches, rememberSearch } from "./recent-searches";
 import { groupByDay, isFiltered, nextOffset, searchInput } from "./search-view";
-import { AppIcon, EpisodeAppIcon } from "../shell/app-icon";
-import { screenClassName, titleClassName } from "../shell/screen";
+import { AppIcon } from "../shell/app-icon";
+import { KindTile } from "../today/today-rows";
+import { FilterColumn, FilterRow } from "../today/day-filter";
+import { VoiceAvatar } from "../episode/voice-badge";
+import { titleClassName } from "../shell/screen";
 
 // Search (`/search`): the field (⌘K from anywhere), filters by period, size
 // and context, and by the app that was in front (ADR 022), then the matches
@@ -52,8 +71,6 @@ const route = getRouteApi("/shell/search");
 
 const DEBOUNCE_MS = 250;
 const ALL = "all";
-/** « Tous les tags »: a value no tag can have (a tag holds no control character, ADR 039). */
-const ANY_TAG = "\u0000";
 
 const periods: readonly { value: SearchPeriod | typeof ALL; label: () => string }[] = [
   { value: ALL, label: () => m.search_period_all() },
@@ -62,19 +79,75 @@ const periods: readonly { value: SearchPeriod | typeof ALL; label: () => string 
   { value: "30d", label: () => m.search_period_30d() },
 ];
 
-const sizes: readonly { value: EpisodeSize; label: () => string }[] = [
-  { value: "conversation", label: () => m.search_size_conversations() },
-  { value: "moment", label: () => m.search_size_moments() },
-  { value: "trace", label: () => m.search_size_traces() },
+/** Each size and context with its mark and, under the pointer, what it holds (as Today's filter). */
+const sizes: readonly {
+  value: EpisodeSize;
+  label: () => string;
+  what: () => string;
+  icon: ReactNode;
+}[] = [
+  {
+    value: "conversation",
+    label: () => m.search_size_conversations(),
+    what: () => m.filter_conversations_what(),
+    icon: <ChatIcon />,
+  },
+  {
+    value: "moment",
+    label: () => m.search_size_moments(),
+    what: () => m.filter_moments_what(),
+    icon: <QuoteIcon />,
+  },
+  {
+    value: "trace",
+    label: () => m.search_size_traces(),
+    what: () => m.episodes_traces_what(),
+    icon: <WaveformIcon />,
+  },
 ];
 
-const contexts: readonly { value: EpisodeContext; label: () => string }[] = [
-  { value: "call", label: () => m.episode_context_call() },
-  { value: "in_person", label: () => m.episode_context_in_person() },
-  { value: "media", label: () => m.episode_context_media() },
-  { value: "mixed", label: () => m.episode_context_mixed() },
-  { value: "dictation", label: () => m.episode_context_dictation() },
-  { value: "imported", label: () => m.episode_context_imported() },
+const contexts: readonly {
+  value: EpisodeContext;
+  label: () => string;
+  what: () => string;
+  icon: ReactNode;
+}[] = [
+  {
+    value: "call",
+    label: () => m.episode_context_call(),
+    what: () => m.filter_calls_what(),
+    icon: <PhoneIcon />,
+  },
+  {
+    value: "in_person",
+    label: () => m.episode_context_in_person(),
+    what: () => m.filter_in_person_what(),
+    icon: <UsersIcon />,
+  },
+  {
+    value: "media",
+    label: () => m.episode_context_media(),
+    what: () => m.filter_media_what(),
+    icon: <VideoIcon />,
+  },
+  {
+    value: "mixed",
+    label: () => m.episode_context_mixed(),
+    what: () => m.search_mixed_what(),
+    icon: <MicrophoneIcon />,
+  },
+  {
+    value: "dictation",
+    label: () => m.episode_context_dictation(),
+    what: () => m.filter_dictations_what(),
+    icon: <KeyboardIcon />,
+  },
+  {
+    value: "imported",
+    label: () => m.episode_context_imported(),
+    what: () => m.search_imported_what(),
+    icon: <FolderIcon />,
+  },
 ];
 
 export function SearchScreen() {
@@ -94,14 +167,21 @@ export function SearchScreen() {
     return () => clearTimeout(timer);
   }, [text, params.q, navigate]);
 
+  // A search kept once its words settle in the URL (recent-searches.ts).
+  useEffect(() => {
+    if (params.q !== undefined) rememberSearch(params.q);
+  }, [params.q]);
+
   const setFilters = (patch: Partial<SearchScreenSearch>) =>
     void navigate({ search: (previous) => ({ ...previous, ...patch }), replace: true });
 
   const first = searchInput(params, dayOf(Date.now()), 0);
   const results = useSearchResults(first);
   const total = first === null ? 0 : (results.data?.pages[0]?.total ?? 0);
+  const untranscribed = first === null ? 0 : (results.data?.pages[0]?.untranscribed ?? 0);
   return (
-    <div className={screenClassName}>
+    // Today's width, as the other screens now (Téo, 2026-12-02).
+    <div className="mx-auto flex w-full max-w-[76rem] flex-col gap-l">
       <div className="flex items-center gap-s">
         <h1 className={cn(titleClassName, "min-w-0 flex-1")}>{m.nav_search()}</h1>
         {first === null || total === 0 ? null : <SearchMenu input={first} />}
@@ -120,7 +200,7 @@ export function SearchScreen() {
             // long words stop before both.
             className={cn(
               "[&::-webkit-search-cancel-button]:appearance-none",
-              total > 0 ? "pe-[16rem]" : text === "" ? null : "pe-xxl",
+              total > 0 ? "pe-[22rem]" : text === "" ? null : "pe-xxl",
             )}
             value={text}
             onValueChange={(value) => setText(value)}
@@ -130,6 +210,25 @@ export function SearchScreen() {
               <span aria-hidden className="text-body-s text-cte-text-muted">
                 {m.search_total({ count: total })}
               </span>
+            )}
+            {/* What it cannot see yet, short, in the field (Téo, 2026-12-02); why, under the pointer. */}
+            {untranscribed === 0 ? null : (
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <span
+                      tabIndex={0}
+                      className="flex items-center gap-xxs corner-xs text-body-s text-cte-text-muted focus-ring"
+                    />
+                  }
+                >
+                  <span aria-hidden>·</span>
+                  {m.search_untranscribed_short({ count: untranscribed })}
+                </TooltipTrigger>
+                <TooltipPopup className="max-w-[18rem]">
+                  {m.search_untranscribed({ count: untranscribed })}
+                </TooltipPopup>
+              </Tooltip>
             )}
             {text === "" ? null : (
               <Button
@@ -152,6 +251,11 @@ export function SearchScreen() {
         params={params}
         first={first}
         results={results}
+        onWords={(words) => {
+          setText(words);
+          focusSearchField();
+        }}
+        onTag={(tag) => setFilters({ tags: [tag] })}
         onClearFilters={() => setFilters(noFilters)}
       />
     </div>
@@ -160,14 +264,15 @@ export function SearchScreen() {
 
 /** A filter chip (ADR 037): a hairline at rest, ink when it narrows. */
 const chip = (active: boolean) =>
-  cn("corner-full px-s py-xxs ring-[1px]", active ? "ring-neutral-10" : "ring-neutral-4");
+  // The app's corners, not a pill's (Téo, 2026-12-02).
+  cn("corner-s px-s py-xxs ring-[1px]", active ? "bg-neutral-3 ring-neutral-6" : "ring-neutral-4");
 
 const noFilters = {
   period: undefined,
   sizes: undefined,
   contexts: undefined,
   app: undefined,
-  tag: undefined,
+  tags: undefined,
 };
 
 /**
@@ -215,50 +320,65 @@ function SearchFilters({
           </MenuRadioGroup>
         </MenuPopup>
       </Menu>
-      <Menu>
-        <MenuTrigger variant="ghost" className={chip(narrowed > 0)}>
+      {/* As Today's filter (Téo, 2026-12-02): two columns, several of each, each kind explained. */}
+      <Popover>
+        <PopoverTrigger render={<Button variant="ghost" className={chip(narrowed > 0)} />}>
           {narrowed === 0 ? m.search_filters() : m.search_filters_count({ count: narrowed })}
           <ChevronDownIcon />
-        </MenuTrigger>
-        <MenuPopup align="start">
-          <MenuGroup>
-            <MenuGroupLabel>{m.search_size()}</MenuGroupLabel>
-            {sizes.map((option) => (
-              <MenuCheckboxItem
-                key={option.value}
-                checked={chosenSizes.includes(option.value)}
-                onCheckedChange={(on) => onChange({ sizes: toggle(chosenSizes, option.value, on) })}
-              >
-                {option.label()}
-              </MenuCheckboxItem>
-            ))}
-          </MenuGroup>
-          <MenuSeparator />
-          <MenuGroup>
-            <MenuGroupLabel>{m.search_context()}</MenuGroupLabel>
-            {contexts.map((option) => (
-              <MenuCheckboxItem
-                key={option.value}
-                checked={chosenContexts.includes(option.value)}
-                onCheckedChange={(on) =>
-                  onChange({ contexts: toggle(chosenContexts, option.value, on) })
-                }
-              >
-                {option.label()}
-              </MenuCheckboxItem>
-            ))}
-          </MenuGroup>
-        </MenuPopup>
-      </Menu>
-      <TagFilter tag={params.tag} onChange={(tag) => onChange({ tag })} />
+        </PopoverTrigger>
+        <PopoverPopup align="start" className="w-[28rem] gap-xs p-xs">
+          <div className="grid grid-cols-2 gap-xs">
+            <FilterColumn title={m.search_size()}>
+              {sizes.map((option) => (
+                <FilterRow
+                  key={option.value}
+                  icon={option.icon}
+                  what={option.what()}
+                  checked={chosenSizes.includes(option.value)}
+                  onChange={(on) => onChange({ sizes: toggle(chosenSizes, option.value, on) })}
+                >
+                  {option.label()}
+                </FilterRow>
+              ))}
+            </FilterColumn>
+            <FilterColumn title={m.search_context()}>
+              {contexts.map((option) => (
+                <FilterRow
+                  key={option.value}
+                  icon={option.icon}
+                  what={option.what()}
+                  checked={chosenContexts.includes(option.value)}
+                  onChange={(on) =>
+                    onChange({ contexts: toggle(chosenContexts, option.value, on) })
+                  }
+                >
+                  {option.label()}
+                </FilterRow>
+              ))}
+            </FilterColumn>
+          </div>
+        </PopoverPopup>
+      </Popover>
+      <TagFilter tags={params.tags} onChange={(tags) => onChange({ tags })} />
       <AppFilter app={params.app} onChange={(app) => onChange({ app })} />
-      <Toggle
-        pressed={imported}
-        onPressedChange={(on) => onChange({ contexts: toggle(chosenContexts, "imported", on) })}
-        className={chip(imported)}
-      >
-        {m.episode_context_imported()}
-      </Toggle>
+      {/* What « Importé » keeps, under the pointer (Téo, 2026-12-02: it was unclear). */}
+      <Tooltip>
+        <TooltipTrigger
+          render={
+            <Toggle
+              pressed={imported}
+              onPressedChange={(on) =>
+                onChange({ contexts: toggle(chosenContexts, "imported", on) })
+              }
+              className={chip(imported)}
+            />
+          }
+        >
+          <FolderIcon />
+          {m.episode_context_imported()}
+        </TooltipTrigger>
+        <TooltipPopup className="max-w-[18rem]">{m.search_imported_what()}</TooltipPopup>
+      </Tooltip>
       {isFiltered(params) ? (
         <Button variant="ghost" onClick={() => onChange(noFilters)}>
           {m.search_reset()}
@@ -269,65 +389,68 @@ function SearchFilters({
 }
 
 /**
- * One tag (ADR 039), the latest used first, and « Gérer les tags… » last;
- * hidden until a tag exists.
+ * The tags (ADR 039), several at once (Téo, 2026-12-02), the latest used
+ * first, each with its count, and « Gérer les tags… » last; hidden until a
+ * tag exists. A recording with any of them is kept.
  */
 function TagFilter({
-  tag,
+  tags: chosen,
   onChange,
 }: {
-  tag: string | undefined;
-  onChange: (tag: string | undefined) => void;
+  tags: readonly string[] | undefined;
+  onChange: (tags: string[] | undefined) => void;
 }) {
   const [managing, setManaging] = useState(false);
   const tags = useQuery(orpc.tags.list.queryOptions()).data?.tags ?? [];
-  if (tags.length === 0 && tag === undefined) return null;
-  // The URL may spell it another way (« idees »): the tag's own name shows.
-  const chosen =
-    tag === undefined
-      ? undefined
-      : (tags.find((option) => tagKey(option.name) === tagKey(tag))?.name ?? tag);
+  const picked = chosen ?? [];
+  if (tags.length === 0 && picked.length === 0) return null;
+  // The URL may spell one another way (« idees »): the tag's own name shows.
+  const nameOf = (tag: string) =>
+    tags.find((option) => tagKey(option.name) === tagKey(tag))?.name ?? tag;
+  const has = (name: string) => picked.some((tag) => tagKey(tag) === tagKey(name));
+  const set = (next: readonly string[]) => onChange(next.length === 0 ? undefined : [...next]);
+  const [first] = picked;
   return (
     <>
-      <Menu>
-        <MenuTrigger variant="ghost" className={chip(tag !== undefined)}>
-          {chosen === undefined ? m.search_tag_any() : `# ${chosen}`}
+      <Popover>
+        <PopoverTrigger render={<Button variant="ghost" className={chip(picked.length > 0)} />}>
+          {first === undefined
+            ? m.search_tag_any()
+            : picked.length === 1
+              ? `# ${nameOf(first)}`
+              : m.filter_more({ first: `# ${nameOf(first)}`, count: picked.length - 1 })}
           <ChevronDownIcon />
-        </MenuTrigger>
-        <MenuPopup align="start">
-          <MenuGroup>
-            <MenuGroupLabel>{m.search_tag()}</MenuGroupLabel>
-            <MenuRadioGroup
-              value={chosen ?? ANY_TAG}
-              onValueChange={(value) =>
-                onChange(tags.find((option) => option.name === value)?.name)
-              }
-            >
-              <MenuRadioItem value={ANY_TAG}>{m.search_tag_any()}</MenuRadioItem>
-              {tags.map((option) => (
-                <MenuRadioItem
-                  key={option.id}
-                  value={option.name}
-                  detail={option.recordings === 0 ? undefined : option.recordings}
-                >
-                  {option.name}
-                </MenuRadioItem>
-              ))}
-            </MenuRadioGroup>
-          </MenuGroup>
-          <MenuSeparator />
-          <MenuItem onClick={() => setManaging(true)}>{m.tags_manage()}</MenuItem>
-        </MenuPopup>
-      </Menu>
+        </PopoverTrigger>
+        <PopoverPopup align="start" className="w-[16rem] gap-xxs p-xs">
+          <FilterColumn title={m.search_tag()}>
+            {tags.map((option) => (
+              <FilterRow
+                key={option.id}
+                checked={has(option.name)}
+                onChange={(on) =>
+                  set(
+                    on
+                      ? [...picked, option.name]
+                      : picked.filter((tag) => tagKey(tag) !== tagKey(option.name)),
+                  )
+                }
+              >
+                {`# ${option.name}`}
+              </FilterRow>
+            ))}
+          </FilterColumn>
+          <Button variant="ghost" className="justify-start" onClick={() => setManaging(true)}>
+            {m.tags_manage()}
+          </Button>
+        </PopoverPopup>
+      </Popover>
       <TagManager
         open={managing}
         onOpenChange={setManaging}
-        onRenamed={(from, to) => {
-          if (chosen !== undefined && tagKey(chosen) === tagKey(from)) onChange(to);
-        }}
-        onDeleted={(name) => {
-          if (chosen !== undefined && tagKey(chosen) === tagKey(name)) onChange(undefined);
-        }}
+        onRenamed={(from, to) =>
+          set(picked.map((tag) => (tagKey(tag) === tagKey(from) ? to : tag)))
+        }
+        onDeleted={(name) => set(picked.filter((tag) => tagKey(tag) !== tagKey(name)))}
       />
     </>
   );
@@ -401,15 +524,104 @@ function useSearchResults(first: SearchInput | null) {
   );
 }
 
+/**
+ * Before a word (Téo, 2026-12-02): what the search finds, the last searches
+ * to run again, and the user's tags to gather a theme's recordings.
+ */
+function SearchStart({
+  onWords,
+  onTag,
+}: {
+  onWords: (words: string) => void;
+  onTag: (tag: string) => void;
+}) {
+  const [recent, setRecent] = useState(recentSearches);
+  const tags = useQuery(orpc.tags.list.queryOptions()).data?.tags ?? [];
+  return (
+    <div className="flex flex-col gap-l">
+      <div className="flex flex-col items-center gap-s corner-m bg-neutral-2 px-l py-xl text-center">
+        <span
+          aria-hidden
+          className="flex size-[3rem] items-center justify-center corner-m bg-cte-canvas text-cte-text-muted shadow-s [&_svg]:size-[1.5rem]"
+        >
+          <SearchIcon />
+        </span>
+        <p className="font-medium">{m.search_start_title()}</p>
+        <p className="max-w-[28rem] text-body-s text-cte-text-muted">{m.search_hint()}</p>
+      </div>
+      {recent.length === 0 ? null : (
+        <section aria-labelledby="search-recent" className="flex flex-col gap-xs">
+          <div className="flex items-center justify-between gap-s">
+            <h2 id="search-recent" className="font-medium text-body-s text-cte-text-muted">
+              {m.search_recent()}
+            </h2>
+            <Button
+              variant="ghost"
+              className="-me-s text-cte-text-muted"
+              onClick={() => {
+                forgetSearches();
+                setRecent([]);
+              }}
+            >
+              {m.search_recent_clear()}
+            </Button>
+          </div>
+          <ul className="flex flex-wrap gap-xs">
+            {recent.map((words) => (
+              <li key={words}>
+                <button
+                  type="button"
+                  onClick={() => onWords(words)}
+                  className={cn(
+                    chip(false),
+                    "flex items-center gap-xs focus-ring control-hover:bg-neutral-2",
+                  )}
+                >
+                  <ClockIcon className="text-cte-text-muted" />
+                  {words}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+      {tags.length === 0 ? null : (
+        <section aria-labelledby="search-tags" className="flex flex-col gap-xs">
+          <h2 id="search-tags" className="font-medium text-body-s text-cte-text-muted">
+            {m.search_by_tag()}
+          </h2>
+          <ul className="flex flex-wrap gap-xs">
+            {tags.map((tag) => (
+              <li key={tag.name}>
+                <button
+                  type="button"
+                  onClick={() => onTag(tag.name)}
+                  className={cn(chip(false), "focus-ring control-hover:bg-neutral-2")}
+                >
+                  # {tag.name}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+    </div>
+  );
+}
+
 function Results({
   params,
   first,
   results,
+  onWords,
+  onTag,
   onClearFilters,
 }: {
   params: SearchScreenSearch;
   first: SearchInput | null;
   results: ReturnType<typeof useSearchResults>;
+  onWords: (words: string) => void;
+  onTag: (tag: string) => void;
   onClearFilters: () => void;
 }) {
   const today = dayOf(Date.now());
@@ -418,11 +630,8 @@ function Results({
     const typed = params.q?.trim() ?? "";
     // « Importé » alone: the imported files, to find one or add one.
     if (typed === "" && params.contexts?.includes("imported") === true) return <ImportedList />;
-    return (
-      <p className="text-cte-text-muted">
-        {typed === "" ? m.search_hint() : m.search_more_letters()}
-      </p>
-    );
+    if (typed !== "") return <p className="text-cte-text-muted">{m.search_more_letters()}</p>;
+    return <SearchStart onWords={onWords} onTag={onTag} />;
   }
   if (results.data === undefined) {
     return results.isError ? (
@@ -434,7 +643,6 @@ function Results({
   const [firstPage] = results.data.pages;
   const episodes = results.data.pages.flatMap((page) => page.episodes);
   const total = firstPage?.total ?? 0;
-  const untranscribed = firstPage?.untranscribed ?? 0;
   const days = groupByDay(episodes);
   return (
     <section
@@ -451,18 +659,12 @@ function Results({
         </p>
       )}
       {/* What the search cannot see yet, next to what it found. */}
-      {untranscribed === 0 ? null : (
-        <p className="flex items-center gap-xs text-body-s text-cte-text-muted">
-          <InfoIcon aria-hidden className="shrink-0" />
-          {m.search_untranscribed({ count: untranscribed })}
-        </p>
-      )}
       {days.map((day) => (
         <section key={day.day} aria-labelledby={`day-${day.day}`} className="flex flex-col gap-s">
           <h2 id={`day-${day.day}`} className="font-body font-medium text-body-m">
             {dayTitle(day.day, today)}
           </h2>
-          <ul className="flex flex-col gap-m">
+          <ul className="flex flex-col gap-s">
             {day.episodes.map((match) => (
               <EpisodeResult
                 key={match.episode.id}
@@ -504,16 +706,30 @@ function NoMatch({
     }),
   );
   const found = unfiltered.data?.total ?? 0;
+  const byTag = (params.q?.trim() ?? "") === "" && params.tags !== undefined;
+  // A real empty state (Téo, 2026-12-02): what was looked for, why it may not
+  // be there, and the way to widen the search.
   return (
-    <div className="flex flex-col items-start gap-s">
-      <p role="status">
-        {(params.q?.trim() ?? "") === "" && params.tag !== undefined
-          ? m.search_tag_none({ tag: params.tag })
+    <div className="flex flex-col items-center gap-s corner-m bg-neutral-2 px-l py-xl text-center">
+      <span
+        aria-hidden
+        className="flex size-[3rem] items-center justify-center corner-m bg-cte-canvas text-cte-text-muted shadow-s [&_svg]:size-[1.5rem]"
+      >
+        <SearchIcon />
+      </span>
+      <p role="status" className="font-medium">
+        {byTag
+          ? m.search_tag_none({ tag: (params.tags ?? []).join(", ") })
           : m.search_no_match({ q: params.q?.trim() ?? "" })}
       </p>
-      {filtered && found > 0 ? (
+      <ul className="flex max-w-[28rem] flex-col gap-xxs text-body-s text-cte-text-muted">
+        <li>{m.search_no_match_tip_words()}</li>
+        <li>{m.search_no_match_tip_heard()}</li>
+        {filtered ? <li>{m.search_no_match_tip_filters()}</li> : null}
+      </ul>
+      {filtered ? (
         <Button variant="secondary" onClick={onClearFilters}>
-          {m.search_without_filters({ count: found })}
+          {found > 0 ? m.search_without_filters({ count: found }) : m.search_reset()}
         </Button>
       ) : null}
     </div>
@@ -539,65 +755,69 @@ function EpisodeResult({
   ]
     .filter(Boolean)
     .join(" · ");
+  // A card per recording, as People's rows (Téo, 2026-12-02): its head, then what matched.
   return (
-    <li className="flex flex-col gap-xxs">
+    <li className="flex flex-col corner-m bg-cte-canvas p-xxs ring-[1px] ring-neutral-4">
       <Link
         to="/episode/$id"
         params={{ id: String(episode.id) }}
         search={{ q, ...filters }}
-        className="flex w-fit items-center gap-xs corner-xs focus-ring"
+        className="flex items-center gap-s corner-s p-xs focus-ring control-hover:bg-neutral-2"
       >
-        <span className="font-body font-medium tabular-nums">
-          {timeRange(episode.startedAtMs, episode.endedAtMs)}
-        </span>
-        <span className="flex items-center gap-xxs text-cte-text-muted">
-          <EpisodeAppIcon episode={episode} />
-          {kind}
+        <KindTile episode={episode} size="s" />
+        <span className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-xs">
+          <span className="font-body font-medium tabular-nums">
+            {timeRange(episode.startedAtMs, episode.endedAtMs)}
+          </span>
+          <span className="truncate text-body-s text-cte-text-muted">{kind}</span>
         </span>
         {match.hitCount > match.hits.length ? (
-          <span className="text-body-xs text-cte-text-muted">
+          <span className="shrink-0 corner-xs bg-neutral-3 px-xs text-body-xs tabular-nums">
             {m.search_hit_count({ count: match.hitCount })}
           </span>
         ) : null}
-        <ChevronRightIcon aria-hidden className="text-cte-text-muted" />
+        <ChevronRightIcon aria-hidden className="shrink-0 text-cte-text-muted" />
       </Link>
       {match.hits.length === 0 && episode.firstWords !== null ? (
-        <p className="line-clamp-2 text-cte-text-muted">{episode.firstWords}</p>
+        <p className="line-clamp-2 px-xs pb-xs text-cte-text-muted">{episode.firstWords}</p>
       ) : null}
-      <ul className="flex flex-col">
-        {match.hits.map((hit) => (
-          <HitRow
-            key={hit.segmentId}
-            hit={hit}
-            episodeId={episode.id}
-            selfOrdinal={match.selfOrdinal}
-            q={q}
-            filters={filters}
-          />
-        ))}
-        {match.contextHits.map((hit) => (
-          <li key={`context-${hit.itemId}`}>
-            <Link
-              to="/episode/$id"
-              params={{ id: String(episode.id) }}
-              search={{ q, ...filters }}
-              className={cn(
-                "grid grid-cols-[4.5rem_5rem_minmax(0,1fr)] items-baseline gap-s focus-ring",
-                "corner-s px-xs py-xs",
-                "control-hover:bg-neutral-3",
-              )}
-            >
-              <span />
-              <span className="truncate font-body font-medium text-body-xs">
-                {m.search_context_hit()}
-              </span>
-              <span className="line-clamp-2">
-                <Highlighted text={hit.text} highlights={hit.highlights} />
-              </span>
-            </Link>
-          </li>
-        ))}
-      </ul>
+      {match.hits.length === 0 && match.contextHits.length === 0 ? null : (
+        <ul className="flex flex-col">
+          {match.hits.map((hit) => (
+            <HitRow
+              key={hit.segmentId}
+              hit={hit}
+              episodeId={episode.id}
+              selfOrdinal={match.selfOrdinal}
+              q={q}
+              filters={filters}
+            />
+          ))}
+          {match.contextHits.map((hit) => (
+            <li key={`context-${hit.itemId}`}>
+              <Link
+                to="/episode/$id"
+                params={{ id: String(episode.id) }}
+                search={{ q, ...filters }}
+                className="flex items-start gap-s corner-s p-xs focus-ring control-hover:bg-neutral-2"
+              >
+                <span
+                  aria-hidden
+                  className="flex size-[1.75rem] shrink-0 items-center justify-center corner-full bg-neutral-3 text-cte-text-muted"
+                >
+                  <FilePlusIcon />
+                </span>
+                <span className="flex min-w-0 flex-col">
+                  <span className="font-medium text-body-xs">{m.search_context_hit()}</span>
+                  <span className="line-clamp-2">
+                    <Highlighted text={hit.text} highlights={hit.highlights} />
+                  </span>
+                </span>
+              </Link>
+            </li>
+          ))}
+        </ul>
+      )}
     </li>
   );
 }
@@ -629,30 +849,34 @@ function HitRow({
   filters: Filters;
 }) {
   const voice = voiceOf(hit.speakerOrdinal, hit.self, selfOrdinal, hit.person, hit.recognized);
+  // As a transcript's turn: the voice's face, its name and time, then its words.
   return (
     <li>
       <Link
         to="/episode/$id"
         params={{ id: String(episodeId) }}
         search={{ q, t: hit.startMs, ...filters }}
-        className={cn(
-          "grid grid-cols-[4.5rem_5rem_minmax(0,1fr)] items-baseline gap-s focus-ring",
-          // The hover fill reaches past the text, which lines up with the headings.
-          "-mx-xs corner-s px-xs py-xs",
-          "control-hover:bg-neutral-3",
-        )}
+        className="flex items-start gap-s corner-s p-xs focus-ring control-hover:bg-neutral-2"
       >
-        <span className="font-data text-body-xs tabular-nums text-cte-text-muted">
-          {clock(hit.startMs)}
-        </span>
-        <span
-          title={isRecognized(voice) ? m.voice_recognized() : undefined}
-          className="truncate font-body font-medium text-body-xs"
-        >
-          {voice.kind === "unknown" ? "" : voiceName(voice)}
-        </span>
-        <span>
-          <Highlighted text={hit.text} highlights={hit.highlights} />
+        <VoiceAvatar
+          name={voice.kind === "self" || voice.kind === "person" ? voiceName(voice) : null}
+          voice={voice}
+        />
+        <span className="flex min-w-0 flex-col">
+          <span className="flex items-baseline gap-xs">
+            <span
+              title={isRecognized(voice) ? m.voice_recognized() : undefined}
+              className="truncate font-body font-medium text-body-s"
+            >
+              {voice.kind === "unknown" ? m.voice_unknown() : voiceName(voice)}
+            </span>
+            <span className="font-data text-body-xs tabular-nums text-cte-text-muted">
+              {clock(hit.startMs)}
+            </span>
+          </span>
+          <span>
+            <Highlighted text={hit.text} highlights={hit.highlights} />
+          </span>
         </span>
       </Link>
     </li>

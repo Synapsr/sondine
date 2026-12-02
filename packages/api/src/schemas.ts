@@ -1518,6 +1518,11 @@ export const SearchInput = z
      * with no matches (`foregroundApp` needs text).
      */
     tag: z.string().trim().min(1).max(200).optional(),
+    /**
+     * Only the recordings with any of these tags, by name, as `tag` (several
+     * at once); joined with `tag` when both are given.
+     */
+    tags: z.array(z.string().trim().min(1).max(200)).min(1).max(20).optional(),
     /** First local day searched, inclusive; from the beginning when omitted. */
     from: z.iso.date().optional(),
     /** Last local day searched, inclusive; up to now when omitted. */
@@ -1540,10 +1545,13 @@ export const SearchInput = z
     message: "`from` is after `to`",
     path: ["to"],
   })
-  .refine((input) => input.text !== undefined || input.tag !== undefined, {
-    message: "Give `text`, `tag`, or both",
-    path: ["text"],
-  });
+  .refine(
+    (input) => input.text !== undefined || input.tag !== undefined || input.tags !== undefined,
+    {
+      message: "Give `text`, `tag` or `tags`, or several",
+      path: ["text"],
+    },
+  );
 export type SearchInput = z.input<typeof SearchInput>;
 
 export const SearchHit = z.strictObject({

@@ -36,10 +36,10 @@ export function searchInput(
 ): SearchInput | null {
   const text = params.q?.trim() ?? "";
   // A tag alone lists its recordings (ADR 039); with it, a short text is not searched yet.
-  if (text.length < MIN_QUERY_LENGTH && (params.tag === undefined || text !== "")) return null;
+  if (text.length < MIN_QUERY_LENGTH && (params.tags === undefined || text !== "")) return null;
   return {
     ...(text === "" ? {} : { text }),
-    ...(params.tag === undefined ? {} : { tag: params.tag }),
+    ...(params.tags === undefined ? {} : { tags: params.tags }),
     ...periodRange(params.period, today),
     ...(params.sizes === undefined ? {} : { sizes: params.sizes }),
     ...(params.contexts === undefined ? {} : { contexts: params.contexts }),
@@ -56,7 +56,7 @@ export function isFiltered(params: SearchScreenSearch): boolean {
     params.sizes !== undefined ||
     params.contexts !== undefined ||
     params.app !== undefined ||
-    params.tag !== undefined
+    params.tags !== undefined
   );
 }
 

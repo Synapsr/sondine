@@ -1867,9 +1867,16 @@ export const apiLayer = Layer.effect(
           call(
             "search.query",
             Effect.sync(() => {
-              // A tag by its name (ADR 039); one no tag has matches nothing.
-              const tag = input.tag === undefined ? null : findTag(db, input.tag);
-              if (input.tag !== undefined && tag === null) {
+              // Tags by their names (ADR 039), any of them; names no tag has match nothing.
+              const names = [
+                ...(input.tag === undefined ? [] : [input.tag]),
+                ...(input.tags ?? []),
+              ];
+              const tagIds = names.flatMap((name) => {
+                const found = findTag(db, name);
+                return found === null ? [] : [found.id];
+              });
+              if (names.length > 0 && tagIds.length === 0) {
                 return { episodes: [], total: 0, untranscribed: 0 };
               }
               const options = {
@@ -1882,11 +1889,11 @@ export const apiLayer = Layer.effect(
                 ...(input.foregroundApp === undefined
                   ? {}
                   : { foregroundApp: input.foregroundApp }),
-                ...(tag === null ? {} : { tagId: tag.id }),
+                ...(tagIds.length === 0 ? {} : { tagIds }),
               };
               const result =
                 input.text === undefined
-                  ? browseTag(db, { ...options, tagId: tag?.id ?? 0 })
+                  ? browseTag(db, { ...options, tagIds })
                   : searchEpisodes(db, input.text, options);
               const ids = result.episodes.map((match) => match.episode.id);
               const evidence = voiceEvidence(db);
