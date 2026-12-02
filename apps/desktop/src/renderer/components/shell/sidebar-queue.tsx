@@ -1,4 +1,5 @@
 import { Button } from "@sondine/ui/components/button";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "@sondine/ui/components/tooltip";
 import {
   Popover,
   PopoverPopup,
@@ -65,28 +66,41 @@ export function SidebarQueueCard() {
   }
   return (
     <Popover>
-      {/* As a row of the sidebar: its mark in the icons' column, a few words (Téo, 2026-12-02). */}
-      <PopoverTrigger
-        render={
-          <button
-            type="button"
-            className="flex items-center gap-xs corner-s px-s py-xs text-start font-body font-medium text-body-s text-cte-text-muted control-hover:bg-neutral-3 focus-ring"
-          />
-        }
-      >
-        <span aria-hidden className="flex size-[1em] shrink-0 items-center justify-center">
-          <span
-            className={
-              running
-                ? "live-dot size-xs corner-full bg-success"
-                : "size-xs corner-full bg-neutral-6"
-            }
-          />
-        </span>
-        <span className="min-w-0 flex-1 truncate">
-          {running ? m.queue_running() : m.queue_waiting({ count: String(line.waiting) })}
-        </span>
-      </PopoverTrigger>
+      {/* As a row of the sidebar: its mark in the icons' column, a few words; « Pourquoi ? »
+          at its end says a click tells why (Téo, 2026-12-02). */}
+      <Tooltip>
+        <TooltipTrigger
+          render={
+            <PopoverTrigger
+              render={
+                <button
+                  type="button"
+                  className="group/queue flex items-center gap-xs corner-s px-s py-xs text-start font-body font-medium text-body-s text-cte-text-muted control-hover:bg-neutral-3 focus-ring"
+                />
+              }
+            />
+          }
+        >
+          <span aria-hidden className="flex size-[1em] shrink-0 items-center justify-center">
+            <span
+              className={
+                running
+                  ? "live-dot size-xs corner-full bg-success"
+                  : "size-xs corner-full bg-neutral-6"
+              }
+            />
+          </span>
+          <span className="min-w-0 flex-1 truncate">
+            {running ? m.queue_running() : m.queue_waiting({ count: String(line.waiting) })}
+          </span>
+          {running ? null : (
+            <span className="shrink-0 font-regular text-body-xs underline decoration-dotted underline-offset-2 group-hover/queue:text-cte-text">
+              {m.queue_sidebar_why()}
+            </span>
+          )}
+        </TooltipTrigger>
+        <TooltipPopup side="right">{queueLineText(line)}</TooltipPopup>
+      </Tooltip>
       <PopoverPopup side="right" align="end" className="w-[22rem] gap-s p-s">
         <div className="flex flex-col gap-xxs">
           <PopoverTitle>{m.analysis_heading()}</PopoverTitle>
