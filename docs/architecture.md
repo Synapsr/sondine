@@ -949,8 +949,10 @@ See [ADR 012](decisions/012-third-parties-and-biometrics.md).
     `Range` header and relays to core on the utility-process channel
     (`media-read` with a request id, `media-cancel`, a 10 s timeout). Core
     answers with one slice of at most 1 MiB (about 32 s), reading and mixing
-    only the samples it covers (int16 clamped). A response covers the whole
-    range asked for (`206`, or `200` without `Range`), with its exact
+    only the samples it covers, each track at the gain that brings its
+    speech level to a common target, through a soft limiter (ADR 054). A
+    response covers the whole range asked for (`206`, or `200` without
+    `Range`), with its exact
     `Content-Length`: Chromium sizes a custom scheme's media from that, not
     from `Content-Range`. Its body pulls the next slice from core only when
     the element reads on, so main holds one slice at a time, and a seek
@@ -958,8 +960,10 @@ See [ADR 012](decisions/012-third-parties-and-biometrics.md).
     longer the episode's generation (ask `episodes.playback` again), `416`
     past the end, `503` when core is down or busy; always
     `Cache-Control: no-store` and `nosniff`.
-  - Core caches plans only (8 episodes), never audio, and runs reads one at
-    a time, each in its own turn of the event loop, at most 4 waiting. Every
+  - Core caches plans only (8 episodes) and their gains, never audio; the
+    gains are measured at a plan's first read, from at most 60 s of each
+    track's speech (ADR 054). It runs reads one at a time, each in its own
+    turn of the event loop, at most 4 waiting. Every
     read checks the episode, its generation and the tombstones in the same
     synchronous step as the audio read: after a deletion the next range
     answers `404`, and no deleted sample is ever read. Measured on a 3 h

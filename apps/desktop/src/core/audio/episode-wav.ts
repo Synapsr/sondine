@@ -32,6 +32,14 @@ export interface SpeechSpan {
   readonly track: "microphone" | "computer";
 }
 
+/** One source track of the timeline: its runs and where it speaks, to measure its level. */
+export interface TimelineTrack {
+  readonly trackKey: string;
+  readonly trackRunIds: readonly number[];
+  /** Speech without roll (deleted ranges cut out), in run samples. */
+  readonly speech: readonly Extent[];
+}
+
 export interface EpisodeTimeline {
   /** Wall-clock ms of the timeline's first sample; null when there is nothing to hear. */
   readonly startedAtMs: number | null;
@@ -41,6 +49,8 @@ export interface EpisodeTimeline {
   readonly extents: readonly PlacedExtent[];
   /** Speech without roll (deleted ranges cut out), by start. */
   readonly speech: readonly SpeechSpan[];
+  /** Each source track, by key. */
+  readonly tracks: readonly TimelineTrack[];
 }
 
 /** Wall-clock ms of a run sample. */
@@ -76,8 +86,14 @@ export function planEpisodeTimeline(
   const audible = extentsOf(plans);
   if (audible.length === 0) {
     return frame === undefined
-      ? { startedAtMs: null, samples: 0, extents: [], speech: [] }
-      : { startedAtMs: frame.startedAtMs, samples: frame.samples, extents: [], speech: [] };
+      ? { startedAtMs: null, samples: 0, extents: [], speech: [], tracks: [] }
+      : {
+          startedAtMs: frame.startedAtMs,
+          samples: frame.samples,
+          extents: [],
+          speech: [],
+          tracks: [],
+        };
   }
   const outline = frame ?? frameOf(extentsOf(planRequests({ ...input, deleted: new Map() })), wall);
   const extents: PlacedExtent[] = [];
@@ -110,7 +126,23 @@ export function planEpisodeTimeline(
     samples: outline.samples,
     extents: extents.toSorted((a, b) => a.offset - b.offset || a.trackRunId - b.trackRunId),
     speech: speech.toSorted((a, b) => a.startMs - b.startMs || a.endMs - b.endMs),
+    tracks: tracksOf(plans),
   };
+}
+
+function tracksOf(plans: readonly RequestPlan[]): TimelineTrack[] {
+  const byKey = new Map<string, { runs: Set<number>; speech: Extent[] }>();
+  for (const plan of plans) {
+    const track = byKey.get(plan.trackKey) ?? { runs: new Set<number>(), speech: [] };
+    for (const extent of plan.extents) track.runs.add(extent.trackRunId);
+    track.speech.push(...plan.speech);
+    byKey.set(plan.trackKey, track);
+  }
+  return [...byKey].map(([trackKey, track]) => ({
+    trackKey,
+    trackRunIds: [...track.runs],
+    speech: track.speech,
+  }));
 }
 
 function extentsOf(plans: readonly RequestPlan[]): Extent[] {
@@ -135,6 +167,11 @@ function frameOf(extents: readonly Extent[], wall: WallMsAt): TimelineFrame {
   return { startedAtMs, samples };
 }
 
+/** Each track run's playback gain (linear); a run not in it plays as recorded. */
+export type TrackGains = ReadonlyMap<number, number>;
+
+const UNITY: TrackGains = new Map();
+
 /**
  * Bytes `[start, end)` of the timeline's WAV, in a buffer of exactly that
  * length: header bytes from the header, PCM from the samples the range
@@ -145,6 +182,7 @@ export function readTimelineBytes(
   read: ReadTrackAudio,
   start: number,
   end: number,
+  gains: TrackGains = UNITY,
 ): Uint8Array<ArrayBuffer> {
   if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end)) {
     throw new RangeError(`Invalid byte range [${start}, ${end})`);
@@ -163,25 +201,46 @@ export function readTimelineBytes(
   if (dataEnd <= dataStart) return out;
   const first = Math.floor(dataStart / BYTES_PER_SAMPLE);
   const last = Math.ceil(dataEnd / BYTES_PER_SAMPLE);
-  const mix = mixTimeline(timeline, read, first, last);
+  const mix = mixTimeline(timeline, read, first, last, gains);
   // WAV samples are little-endian, like the spool and every Mac Sondine runs on.
   const pcm = new Uint8Array(mix.buffer, dataStart - first * BYTES_PER_SAMPLE, dataEnd - dataStart);
   out.set(pcm, WAV_HEADER_BYTES + dataStart - start);
   return out;
 }
 
+/** Where the soft limiter starts to bend, as a fraction of full scale (about -3 dBFS). */
+export const LIMITER_KNEE = 0.7;
+const KNEE = LIMITER_KNEE * 32_768;
+const ROOM = 32_767 - KNEE;
+
+/**
+ * A static soft limiter (ADR 054): linear up to the knee, then a tanh curve
+ * that meets full scale only at infinity, so a loud overlap bends instead of
+ * clipping. Static, so a sample's value never depends on the range it is
+ * read in.
+ */
+export function softLimit(value: number): number {
+  const magnitude = Math.abs(value);
+  const bent = Math.round(
+    magnitude <= KNEE ? magnitude : KNEE + ROOM * Math.tanh((magnitude - KNEE) / ROOM),
+  );
+  return value < 0 ? -bent : bent;
+}
+
 /**
  * Timeline samples `[from, to)`: each extent that crosses them is read for
- * that stretch only, the tracks summed and clamped to int16 once, so
- * overlapping tracks never wrap and the order they are read in never matters.
+ * that stretch only, scaled by its run's gain, the tracks summed and put
+ * through the soft limiter once, so overlapping tracks never wrap and the
+ * order they are read in never matters.
  */
 export function mixTimeline(
   timeline: EpisodeTimeline,
   read: ReadTrackAudio,
   from: number,
   to: number,
+  gains: TrackGains = UNITY,
 ): Int16Array<ArrayBuffer> {
-  const sum = new Int32Array(Math.max(0, to - from));
+  const sum = new Float64Array(Math.max(0, to - from));
   for (const extent of timeline.extents) {
     if (extent.offset >= to) break;
     const a = Math.max(from, extent.offset);
@@ -195,16 +254,14 @@ export function mixTimeline(
     if (audio.samples.length !== b - a) {
       throw new Error("The audio reader returned a wrong length");
     }
+    const gain = gains.get(extent.trackRunId) ?? 1;
     const at = a - from;
     for (let i = 0; i < audio.samples.length; i++) {
-      sum[at + i] = (sum[at + i] ?? 0) + (audio.samples[i] ?? 0);
+      sum[at + i] = (sum[at + i] ?? 0) + (audio.samples[i] ?? 0) * gain;
     }
   }
   const mix = new Int16Array(sum.length);
-  for (let i = 0; i < sum.length; i++) {
-    const value = sum[i] ?? 0;
-    mix[i] = value > 32_767 ? 32_767 : value < -32_768 ? -32_768 : value;
-  }
+  for (let i = 0; i < sum.length; i++) mix[i] = softLimit(sum[i] ?? 0);
   return mix;
 }
 
