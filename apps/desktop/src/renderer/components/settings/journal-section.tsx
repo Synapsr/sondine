@@ -14,6 +14,7 @@ import { Switch } from "@sondine/ui/components/switch";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { errorMessage, orpc } from "../../core/orpc";
+import { SeeAlso } from "./see-also";
 import { m } from "../../paraglide/messages.js";
 import { ModelPanel } from "../models/model-panel";
 import { accountLine, problemLine } from "./chat-section";
@@ -113,6 +114,7 @@ export function JournalSection() {
               </RadioLabel>
             ))}
           </RadioGroup>
+          <SeeAlso of="journal-writer" />
           {!usesClaude ? null : (
             <div className="flex flex-col gap-xxs text-body-s">
               {provider === null ? null : (

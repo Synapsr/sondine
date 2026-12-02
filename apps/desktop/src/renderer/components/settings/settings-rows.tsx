@@ -2,6 +2,7 @@ import { cn } from "@sondine/ui";
 import { Switch } from "@sondine/ui/components/switch";
 import { useId, type ReactNode } from "react";
 import { errorMessage } from "../../core/orpc";
+import { SeeAlso } from "./see-also";
 
 // A settings page's parts (Téo, 2026-11-29: less text, the patterns of the
 // Mac's own settings, no cards and no dividers): rows on the page itself,
@@ -69,6 +70,7 @@ export function SettingsRow({
         {control === undefined ? null : <div className="flex shrink-0 items-center">{control}</div>}
       </div>
       {children}
+      <SeeAlso of={anchor} />
     </div>
   );
 }
@@ -125,5 +127,10 @@ export function SettingsSwitchRow({
 
 /** A part of a page Settings' search can land on, when it is not one row. */
 export function SettingAnchor({ id, children }: { id: string; children: ReactNode }) {
-  return <div data-setting={id}>{children}</div>;
+  return (
+    <div data-setting={id} className="flex flex-col gap-xs">
+      {children}
+      <SeeAlso of={id} />
+    </div>
+  );
 }
