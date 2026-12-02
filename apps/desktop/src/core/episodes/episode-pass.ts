@@ -37,12 +37,15 @@ const END_REACH_MS = Number(GROUPING_V4.callSilenceGapNs / 1_000_000n);
 const CALL_LOOKBACK_MS = Number(GROUPING_V4.callRejoinGapNs / 1_000_000n) + 15_000;
 
 /**
- * A call is known from the first span of its rejoined run, and listening
- * from the first of its resumed spans, however long before the window they
- * began: whether a dictation began after its call depends on it (grouping/7).
+ * Calls and listening are also read this much further back (grouping/7):
+ * whether speech is a dictation depends on when the app's resumed listening
+ * and the call's rejoined spans began, and only up to the dictation window.
+ * A run that began earlier than that answers as its true start would: past
+ * the window, its listening takes no speech, and any listening still within
+ * it began after such a call. With a minute for wall-clock adjustments, the
+ * spans that meet it are enough, in one indexed read, however long the run.
  */
-const CALL_RUN_GAP_MS = Number(GROUPING_V4.callRejoinGapNs / 1_000_000n);
-const LISTEN_RUN_GAP_MS = Number(GROUPING_V4.dictationResumeNs / 1_000_000n);
+export const RUN_LOOKBACK_MS = Number(GROUPING_V4.dictationWindowNs / 1_000_000n) + 60_000;
 
 export interface PassOptions {
   readonly nowMs: number;
@@ -122,9 +125,7 @@ export function runEpisodePass(db: Database, options: PassOptions): PassReport {
       openRuns: loadOpenRunClocks(db),
       closedEpisodes: [...closedEpisodes.values()],
       calls:
-        regions.length === 0
-          ? []
-          : loadCallsBetween(db, fromMs, options.nowMs, { runGapMs: CALL_RUN_GAP_MS }),
+        regions.length === 0 ? [] : loadCallsBetween(db, fromMs - RUN_LOOKBACK_MS, options.nowMs),
       appTaps: regions.length === 0 ? [] : loadAppTapsBetween(db, fromMs, options.nowMs),
       selfPlaybacks,
       selfEchoes,
@@ -132,9 +133,9 @@ export function runEpisodePass(db: Database, options: PassOptions): PassReport {
       dictations:
         dictating.size === 0
           ? []
-          : loadListensBetween(db, fromMs, options.nowMs, {
-              runGapMs: LISTEN_RUN_GAP_MS,
-            }).filter((listen) => dictating.has(listen.bundleId)),
+          : loadListensBetween(db, fromMs - RUN_LOOKBACK_MS, options.nowMs).filter((listen) =>
+              dictating.has(listen.bundleId),
+            ),
       ends: regions.length === 0 ? [] : loadEnds(db, fromMs - PASS_HORIZON_MS),
       nowMs: options.nowMs,
     });

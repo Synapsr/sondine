@@ -59,8 +59,12 @@ is not known; each gives the same two episodes.
 - **One answer, live or late.** The live grouping and a late region's repair
   ask the same function (`dictatedAppAt`) on the boot's continuous clock,
   with the call's rejoined spans: a wall clock that jumps changes nothing.
-  The pass reads each call and listening span's run back to its first span,
-  however long before its window that began.
+  The pass reads calls and listening 11 minutes further back than its
+  regions: a run that began before that answers as its true start would
+  (past the window, its listening takes no speech; any listening still in
+  the window began after such a call), so no run is walked back and no
+  column is stored. On 10,000 listening and 10,000 call spans rebuilt every
+  10 s, the pass's reads take 0.85 ms (a walk back span by span took 7.5 s).
 - No new `via`: such an app is `call-app`. Nothing changes in core's
   grouping: the call joins the microphone and the app's track as for Zoom.
 
