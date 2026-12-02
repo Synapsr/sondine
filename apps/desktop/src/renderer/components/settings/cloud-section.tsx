@@ -433,21 +433,14 @@ export function SidebarCloudCard() {
           aria-valuemin={0}
           aria-valuemax={limit}
           aria-valuenow={Math.min(plan.usedSeconds, limit)}
-          className="h-xs overflow-hidden corner-full bg-neutral-3"
+          className="h-s overflow-hidden corner-full bg-neutral-3"
         >
-          {/* The Founder card's colors across the whole track, the hours used showing
-              their part (Téo, 2026-12-02): the bar clips a gradient as wide as the track. */}
+          {/* The Founder card's colors, all of them within the hours used, so they show
+              even on a short bar (Téo, 2026-12-02). */}
           <div
-            className="h-full overflow-hidden corner-full"
-            style={{ width: `${Math.max(1, Math.min(100, (plan.usedSeconds / limit) * 100))}%` }}
-          >
-            <div
-              className="cloud-bar h-full"
-              style={{
-                width: `${10_000 / Math.max(1, Math.min(100, (plan.usedSeconds / limit) * 100))}%`,
-              }}
-            />
-          </div>
+            className="cloud-bar h-full corner-full"
+            style={{ width: `${Math.max(2, Math.min(100, (plan.usedSeconds / limit) * 100))}%` }}
+          />
         </div>
       )}
     </section>

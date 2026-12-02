@@ -458,7 +458,7 @@ html:active-view-transition-type(welcome-done) * {
 }
 /*
  * The Cloud's hours in the sidebar: the Founder card's sky (.sondine-cloud-sky),
- * as wide as the whole track, the bar showing its part of it; it drifts very
+ * the whole of it within the bar, tight enough to be seen; it drifts very
  * slowly, in CSS, so the always-visible sidebar runs no WebGL; still without
  * motion.
  */
@@ -472,7 +472,7 @@ html:active-view-transition-type(welcome-done) * {
     var(--color-3) 92%,
     var(--color-4) 100%
   );
-  background-size: 200% 100%;
+  background-size: 140% 100%;
   animation: sondine-cloud-bar 60s ease-in-out infinite alternate;
 }
 @keyframes sondine-cloud-bar {
