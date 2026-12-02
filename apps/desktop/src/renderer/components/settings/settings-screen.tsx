@@ -14,6 +14,19 @@ import {
   SlidersIcon,
   UsersIcon,
   WaveformIcon,
+  BookOpenOutlineIcon,
+  ChatOutlineIcon,
+  ChipOutlineIcon,
+  ClockOutlineIcon,
+  FolderOutlineIcon,
+  KeyboardOutlineIcon,
+  MicrophoneOutlineIcon,
+  PenOutlineIcon,
+  PhoneOutlineIcon,
+  ShieldOutlineIcon,
+  SlidersOutlineIcon,
+  UsersOutlineIcon,
+  WaveformOutlineIcon,
 } from "@sondine/ui/icon";
 import { getRouteApi, Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
@@ -77,6 +90,8 @@ import { UpdatesRows } from "../updates/updates";
 interface Page {
   readonly id: SettingsPage;
   readonly icon: ReactNode;
+  /** The same mark in outline, for the sidebar (Téo, 2026-12-02: lighter in a column). */
+  readonly line: ReactNode;
   readonly title: () => string;
   readonly content: () => ReactNode;
 }
@@ -114,6 +129,7 @@ const PAGES: Record<SettingsPage, Page> = {
   general: {
     id: "general",
     icon: <SlidersIcon />,
+    line: <SlidersOutlineIcon />,
     title: () => m.settings_tab_general(),
     content: () => (
       <>
@@ -161,6 +177,7 @@ const PAGES: Record<SettingsPage, Page> = {
   transcription: {
     id: "transcription",
     icon: <WaveformIcon />,
+    line: <WaveformOutlineIcon />,
     title: () => m.settings_transcription_title(),
     content: () => (
       <>
@@ -180,6 +197,7 @@ const PAGES: Record<SettingsPage, Page> = {
   vocabulary: {
     id: "vocabulary",
     icon: <PenIcon />,
+    line: <PenOutlineIcon />,
     title: () => m.settings_vocabulary_title(),
     content: () => (
       <SettingAnchor id="vocabulary">
@@ -190,6 +208,7 @@ const PAGES: Record<SettingsPage, Page> = {
   journal: {
     id: "journal",
     icon: <BookOpenIcon />,
+    line: <BookOpenOutlineIcon />,
     title: () => m.settings_journal_title(),
     content: () => (
       <SettingAnchor id="journal">
@@ -200,6 +219,7 @@ const PAGES: Record<SettingsPage, Page> = {
   listening: {
     id: "listening",
     icon: <MicrophoneIcon />,
+    line: <MicrophoneOutlineIcon />,
     title: () => m.settings_listening_title(),
     content: () => (
       <SettingsGroup>
@@ -215,6 +235,7 @@ const PAGES: Record<SettingsPage, Page> = {
   privacy: {
     id: "privacy",
     icon: <ShieldIcon />,
+    line: <ShieldOutlineIcon />,
     title: () => m.settings_privacy_title(),
     content: () => (
       <>
@@ -243,6 +264,7 @@ const PAGES: Record<SettingsPage, Page> = {
   voices: {
     id: "voices",
     icon: <UsersIcon />,
+    line: <UsersOutlineIcon />,
     title: () => m.settings_voices_title(),
     content: () => (
       <>
@@ -266,6 +288,7 @@ const PAGES: Record<SettingsPage, Page> = {
   phone: {
     id: "phone",
     icon: <PhoneIcon />,
+    line: <PhoneOutlineIcon />,
     title: () => m.settings_phone_title(),
     content: () => (
       <SettingAnchor id="phone">
@@ -276,6 +299,7 @@ const PAGES: Record<SettingsPage, Page> = {
   agents: {
     id: "agents",
     icon: <ChatIcon />,
+    line: <ChatOutlineIcon />,
     title: () => m.agents_title(),
     content: () => (
       <>
@@ -292,6 +316,7 @@ const PAGES: Record<SettingsPage, Page> = {
   statistics: {
     id: "statistics",
     icon: <ClockIcon />,
+    line: <ClockOutlineIcon />,
     title: () => m.settings_tab_statistics(),
     content: () => (
       <SettingAnchor id="statistics">
@@ -302,12 +327,14 @@ const PAGES: Record<SettingsPage, Page> = {
   data: {
     id: "data",
     icon: <FolderIcon />,
+    line: <FolderOutlineIcon />,
     title: () => m.settings_data_title(),
     content: () => <DataSection />,
   },
   advanced: {
     id: "advanced",
     icon: <ChipIcon />,
+    line: <ChipOutlineIcon />,
     title: () => m.settings_tab_advanced(),
     content: () => (
       <>
@@ -518,12 +545,14 @@ function SectionNav({ current }: { current: SettingsPage | null }) {
                 params={{ page: id }}
                 aria-current={id === current ? "page" : undefined}
                 className={cn(
-                  "flex items-center gap-s corner-s px-s py-xs text-body-m control-hover:bg-neutral-2 focus-ring",
-                  id === current && "bg-neutral-3 font-medium control-hover:bg-neutral-3",
+                  // A shade lighter than the page's text; the section shown in full (Téo, 2026-12-02).
+                  "flex items-center gap-s corner-s px-s py-xs text-body-m text-neutral-9 control-hover:bg-neutral-2 focus-ring",
+                  id === current &&
+                    "bg-neutral-3 font-medium text-cte-text control-hover:bg-neutral-3",
                 )}
               >
                 <span aria-hidden className="flex shrink-0 text-cte-text-muted">
-                  {PAGES[id].icon}
+                  {PAGES[id].line}
                 </span>
                 <span className="min-w-0 flex-1 truncate">{PAGES[id].title()}</span>
               </Link>
