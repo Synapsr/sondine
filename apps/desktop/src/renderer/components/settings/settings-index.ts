@@ -210,7 +210,6 @@ export const SETTINGS: readonly SettingEntry[] = [
     page: "privacy",
     label: m.settings_browser_switch,
     words: ["navigateur", "browser", "extension", "safari", "chrome", "onglet", "tab", "youtube"],
-    related: ["zones"],
   },
   {
     id: "recognition",

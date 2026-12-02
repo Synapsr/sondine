@@ -1,14 +1,15 @@
 import type { BrowserState, BrowserStatus } from "@sondine/api";
 import { Button } from "@sondine/ui/components/button";
+import { Badge } from "@sondine/ui/components/badge";
 import {
   Dialog,
   DialogClose,
-  DialogFooter,
   DialogPopup,
   DialogTitle,
   DialogTrigger,
 } from "@sondine/ui/components/dialog";
-import { DownloadIcon } from "@sondine/ui/icon";
+import { HintDemo, HintDemoStep } from "@sondine/ui/components/hint";
+import { DownloadIcon, VideoIcon } from "@sondine/ui/icon";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { errorMessage, orpc } from "../../core/orpc";
@@ -94,8 +95,11 @@ export function BrowserSection() {
         </p>
       ) : data === undefined ? (
         <Loading />
-      ) : !data.enabled ? null : (
-        <>
+      ) : !data.enabled ? (
+        <BrowserDemo />
+      ) : (
+        // Close under its switch (Téo, 2026-12-02: too far apart).
+        <div className="-mt-s flex flex-col gap-s">
           {list}
           {/* Not on a store yet: the extension is the folder this Sondine carries; a short guide. */}
           <Dialog>
@@ -123,12 +127,12 @@ export function BrowserSection() {
               </ol>
               {list}
               <p className="text-body-xs text-cte-text-muted">{m.settings_browser_access()}</p>
-              <DialogFooter>
-                <DialogClose>{m.update_close()}</DialogClose>
-              </DialogFooter>
+              <DialogClose variant="primary" className="w-full">
+                {m.settings_browser_done()}
+              </DialogClose>
             </DialogPopup>
           </Dialog>
-        </>
+        </div>
       )}
       {error === null ? null : (
         <p role="alert" className="text-body-s text-error">
@@ -136,6 +140,32 @@ export function BrowserSection() {
         </p>
       )}
     </div>
+  );
+}
+
+/**
+ * What the link does, seen before it is on (Téo, 2026-12-02: « c'est vraiment
+ * cool », show it): a tab playing a talk, then what Sondine keeps of it. The
+ * app's own parts on invented words, as the help windows' demos.
+ */
+function BrowserDemo() {
+  return (
+    <HintDemo className="min-h-zero">
+      <HintDemoStep className="flex items-center gap-s">
+        <VideoIcon className="shrink-0 text-cte-text-muted" />
+        <span className="min-w-0 flex-1 truncate font-medium">
+          {m.settings_browser_demo_title()}
+        </span>
+        <span className="text-cte-text-muted">youtube.com</span>
+      </HintDemoStep>
+      <HintDemoStep at={1200} className="text-cte-text-muted">
+        {m.settings_browser_demo_then()}
+      </HintDemoStep>
+      <HintDemoStep at={2300} className="flex flex-wrap items-center gap-xs">
+        <Badge>{m.settings_browser_demo_page()}</Badge>
+        <Badge>{m.settings_browser_demo_at()}</Badge>
+      </HintDemoStep>
+    </HintDemo>
   );
 }
 
