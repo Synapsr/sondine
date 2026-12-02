@@ -1124,7 +1124,7 @@
   "privacy_zone_outcome": "What the {name} zone keeps",
   "privacy_zone_edit_hours": "Edit hours…",
   "privacy_zone_rename": "Rename…",
-  "privacy_media_sites": "Film, series and music sites",
+  "privacy_media_sites": "Films, shows and music",
   "privacy_and_others": [
     {
       "declarations": ["input count", "local countPlural = count: plural"],
@@ -1567,7 +1567,7 @@
   "settings_browser_step_developer": "In the browser, open the extensions and turn on developer mode.",
   "settings_browser_step_load": "Click “Load unpacked” and choose that folder.",
   "settings_browser_step_back": "The browser turns to “Linked” below.",
-  "privacy_needs_extension": "Needs the browser extension",
+  "privacy_needs_extension": "Extension needed",
   "privacy_zone_remove_named": "Remove the {name} zone",
   "settings_browser_demo_title": "A talk on the climate",
   "settings_browser_demo_then": "Sondine keeps the page and the moment:",

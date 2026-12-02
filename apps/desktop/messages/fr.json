@@ -1115,7 +1115,7 @@
   "privacy_zone_outcome": "Ce que garde la zone {name}",
   "privacy_zone_edit_hours": "Modifier les horaires…",
   "privacy_zone_rename": "Renommer…",
-  "privacy_media_sites": "Sites de films, séries et musique",
+  "privacy_media_sites": "Films, séries et musique",
   "privacy_and_others": [
     {
       "declarations": ["input count", "local countPlural = count: plural"],
@@ -1558,7 +1558,7 @@
   "settings_browser_step_developer": "Dans le navigateur, ouvrez les extensions et activez le mode développeur.",
   "settings_browser_step_load": "Cliquez « Charger l’extension non empaquetée » et choisissez ce dossier.",
   "settings_browser_step_back": "Le navigateur passe à « Relié » ci-dessous.",
-  "privacy_needs_extension": "Demande l’extension du navigateur",
+  "privacy_needs_extension": "Extension requise",
   "privacy_zone_remove_named": "Supprimer la zone {name}",
   "settings_browser_demo_title": "Conférence sur le climat",
   "settings_browser_demo_then": "Sondine garde la page et le moment :",

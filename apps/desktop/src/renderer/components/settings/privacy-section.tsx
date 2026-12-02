@@ -721,9 +721,25 @@ function ZoneRow({
     !browserLink && (zone.situation.kind === "site" || zone.situation.kind === "media_sites");
   const sites = zone.situation.kind === "media_sites" ? zone.situation.sites : null;
   const [open, setOpen] = useState(false);
+  // The way to the extension sits on the title's line, right after it (Téo, 2026-12-02).
+  const chip = needsLink ? (
+    <Link
+      to="/settings/$page"
+      params={{ page: "privacy" }}
+      search={{ setting: "browser" }}
+      onClick={(event) => event.stopPropagation()}
+      className="inline-flex shrink-0 items-center gap-xxs corner-xs bg-neutral-2 px-xs py-xxs text-body-xs text-cte-text-muted control-hover:bg-neutral-3 control-hover:text-cte-text focus-ring"
+    >
+      <LinkIcon aria-hidden className="size-[0.875rem] shrink-0" />
+      {m.privacy_needs_extension()}
+    </Link>
+  ) : null;
   const text = (
     <span className="flex min-w-0 flex-1 flex-col gap-xxs">
-      <span className="truncate">{title}</span>
+      <span className="flex min-w-0 items-center gap-s">
+        <span className="truncate">{title}</span>
+        {chip}
+      </span>
       <span className="text-body-s text-cte-text-muted">
         {situation}
         {situation === null ? null : " · "}
@@ -740,15 +756,23 @@ function ZoneRow({
             {text}
           </>
         ) : (
-          // The whole row unfolds its sites; under the pointer, the icon shows it can
-          // (Téo, 2026-12-02: no chevron of its own).
-          <button
-            type="button"
-            aria-expanded={open}
+          // The whole row unfolds its sites under the pointer; the icon is the button
+          // the keyboard reaches, and shows it can (Téo, 2026-12-02: no chevron of its own).
+          // oxlint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions -- the icon's button is the control
+          <div
             onClick={() => setOpen(!open)}
-            className="group/zone flex min-w-0 flex-1 cursor-pointer items-center gap-s corner-s text-start focus-ring"
+            className="group/zone flex min-w-0 flex-1 cursor-pointer items-center gap-s"
           >
-            <span className="relative flex shrink-0">
+            <button
+              type="button"
+              aria-expanded={open}
+              aria-label={title}
+              onClick={(event) => {
+                event.stopPropagation();
+                setOpen(!open);
+              }}
+              className="relative flex shrink-0 corner-xs focus-ring"
+            >
               <ZoneIcon zone={zone} />
               <span
                 aria-hidden
@@ -760,22 +784,10 @@ function ZoneRow({
               >
                 <ChevronDownIcon className={open ? "rotate-180" : undefined} />
               </span>
-            </span>
+            </button>
             {text}
-          </button>
+          </div>
         )}
-        {needsLink ? (
-          // Beside the zone it concerns (Téo, 2026-12-02), the way to the extension.
-          <Link
-            to="/settings/$page"
-            params={{ page: "privacy" }}
-            search={{ setting: "browser" }}
-            className="inline-flex shrink-0 items-center gap-xxs corner-xs bg-neutral-2 px-xs py-xxs text-body-xs text-cte-text-muted control-hover:bg-neutral-3 control-hover:text-cte-text focus-ring"
-          >
-            <LinkIcon aria-hidden className="size-[0.875rem] shrink-0" />
-            {m.privacy_needs_extension()}
-          </Link>
-        ) : null}
         <div className="flex shrink-0 items-center gap-xs">
           <Menu>
             <MenuTrigger
