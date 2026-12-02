@@ -1756,7 +1756,7 @@
   "diagnostic_subject": "Diagnostic Sondine",
   "diagnostic_mail": "Ouvrir un mail",
   "update_question": "Mettre Sondine à jour automatiquement ?",
-  "update_what": "Tous les deux jours, sur GitHub (qui voit votre adresse IP), installée quand rien n’est en cours.",
+  "update_what": "Chaque jour, sur GitHub (qui voit votre adresse IP), installée quand rien n’est en cours.",
   "update_yes": "Oui",
   "update_no": "Non",
   "update_search_only": "Pour l’instant, Sondine cherche seulement les nouvelles versions, sans rien télécharger.",

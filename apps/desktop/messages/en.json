@@ -1769,7 +1769,7 @@
   "diagnostic_subject": "Sondine diagnostic",
   "diagnostic_mail": "Open a mail",
   "update_question": "Update Sondine automatically?",
-  "update_what": "Every other day, from GitHub (which sees your IP address), installed when nothing is going on.",
+  "update_what": "Every day, from GitHub (which sees your IP address), installed when nothing is going on.",
   "update_yes": "Yes",
   "update_no": "No",
   "update_search_only": "For now, Sondine only looks for new versions, and downloads nothing.",

@@ -2,7 +2,7 @@
 
 Status: Accepted — 2026-11-25 (Téo: « oui et faire les mise à jour
 automatique »); amended 2026-11-30 (« Mettre à jour et redémarrer », a yes
-for one version) and 2026-12-02 (§ "What can hold an update"). Amends ADR 002 and ADR 010.
+for one version) and 2026-12-02 (§ "What can hold an update"; the check once a day, § "The check"). Amends ADR 002 and ADR 010.
 
 ## Context
 
@@ -44,8 +44,12 @@ open a disk image and replace the app at each version.
   only, at most five hops, and only to `github.com`,
   `release-assets.githubusercontent.com` (today's storage) and
   `objects.githubusercontent.com` (the one before, which GitHub still names).
-- At most every other day once answered, across launches; six hours after no
+- At most once a day once answered, across launches; six hours after no
   connection, since nothing was asked. A click asks at once.
+- **Once a day** (amended 2026-12-02, Téo). Every other day, Sondine never saw
+  0.13.1 and 0.14.0: both came out hours after the check of 2026-11-30, and
+  the next one, two days later, found 0.15.0. The request, its destination and what GitHub sees do not change,
+  only how often: the yes already given holds, and nothing is asked again.
 - User agent `Sondine`; nothing of the person, the Mac, its macOS or the
   version installed. GitHub sees the IP address. A refusal (401, 403, 429, 451) is told from an answer Sondine cannot read.
 - The file names the version, the oldest macOS, and the archive's size and
