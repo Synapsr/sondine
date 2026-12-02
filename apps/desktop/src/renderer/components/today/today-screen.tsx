@@ -22,6 +22,7 @@ import { ConversationRow, LaneRow, MomentHourRow, TracesLine } from "./today-row
 import {
   dayTags,
   filteredItems,
+  isEmptyDay,
   isFiltering,
   mergePages,
   NO_FILTER,
@@ -315,9 +316,7 @@ function Timeline({
   const items = filteredItems(all, filter);
 
   const traces = shownTraces(day, filter, shows);
-  if (all.length === 0 && shownTraces(day, NO_FILTER, shows).count === 0) {
-    return <EmptyDay isToday={isToday} />;
-  }
+  if (isEmptyDay(all, day, filter, shows)) return <EmptyDay isToday={isToday} />;
   // Only a filter that leaves nothing says so; a day of traces alone still shows its line.
   if (items.length === 0 && traces.count === 0 && complete && isFiltering(filter)) {
     return <p className="text-cte-text-muted">{m.filter_empty()}</p>;

@@ -212,7 +212,8 @@ function ongoingOf(db: Database, options: EpisodeDayOptions): EpisodeSummaryRow[
   const ids = db
     .statement(
       // Started before the day ended, whatever day: one that began before midnight still goes on.
-      // A dictation's words already went to its app.
+      // A dictation's words already went to its app. An open trace without words shows
+      // all the same: the sidebar says Sondine is recording now (Téo, 2026-12-02).
       `SELECT e.id FROM episodes e
        WHERE e.state = 'open' AND e.started_at_ms < ? AND NOT ${endingSql("e")}
          AND (e.context IS NULL OR e.context NOT IN ('media', 'dictation'))

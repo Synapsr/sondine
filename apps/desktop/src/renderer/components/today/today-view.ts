@@ -187,3 +187,21 @@ export function shownTraces(
   };
   return { kinds, count: kinds.reduce((sum, kind) => sum + of[kind], 0) };
 }
+
+/**
+ * Nothing to show: no row, and no trace either as the menu shows them or as
+ * the filter chose them (a filter on media shows their traces, whatever the
+ * menu hides).
+ */
+export function isEmptyDay(
+  items: readonly TimelineItem[],
+  day: Pick<EpisodesDayOutput, "traces" | "tracesOf">,
+  filter: DayFilter,
+  shows: { readonly media: boolean; readonly dictations: boolean },
+): boolean {
+  return (
+    items.length === 0 &&
+    shownTraces(day, NO_FILTER, shows).count === 0 &&
+    shownTraces(day, filter, shows).count === 0
+  );
+}

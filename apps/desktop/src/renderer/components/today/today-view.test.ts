@@ -4,6 +4,7 @@ import {
   dayTags,
   filteredItems,
   hourSummary,
+  isEmptyDay,
   isFiltering,
   mergePages,
   NO_FILTER,
@@ -203,5 +204,17 @@ describe("shownTraces", () => {
     expect(shownTraces(day, { kinds: ["moments", "dictations"], tags: [] }, all).count).toBe(5);
     expect(shownTraces(day, { kinds: ["conversations"], tags: [] }, all).count).toBe(0);
     expect(shownTraces(day, { kinds: [], tags: ["idées"] }, all).count).toBe(0);
+  });
+});
+
+describe("isEmptyDay", () => {
+  const hidden = { media: false, dictations: false };
+
+  it("keeps a lone media or dictation trace the filter chose, the menu hiding its kind", () => {
+    const media = { traces: 1, tracesOf: { media: 1, dictations: 0 } };
+    const dictation = { traces: 1, tracesOf: { media: 0, dictations: 1 } };
+    expect(isEmptyDay([], media, { kinds: ["media"], tags: [] }, hidden)).toBe(false);
+    expect(isEmptyDay([], dictation, { kinds: ["dictations"], tags: [] }, hidden)).toBe(false);
+    expect(isEmptyDay([], media, NO_FILTER, hidden)).toBe(true);
   });
 });
