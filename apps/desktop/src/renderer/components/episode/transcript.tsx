@@ -69,13 +69,14 @@ import {
 import {
   carriesContext,
   ContextAddPopover,
-  contextItemDomId,
   contextName,
   typingIn,
   type useContextAdd,
 } from "./context-strip";
 import { useDeleteEpisode } from "./episode-menu";
 import { LiveText } from "./live-text";
+import { scrollBehavior } from "../../lib/scroll-behavior";
+import { askToShowContext } from "./context-focus";
 import { EpisodeAppIcon, PageMark } from "../shell/app-icon";
 import { siteMark } from "../../lib/site-mark";
 import { SegmentEditor, type EditEnd } from "./segment-editor";
@@ -108,9 +109,6 @@ function isInView(element: HTMLElement): boolean {
 }
 
 const SCROLL_KEYS = new Set(["PageUp", "PageDown", "Home", "End"]);
-
-const scrollBehavior = (): ScrollBehavior =>
-  window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth";
 
 /** Sentences chosen for deletion: ⇧-click extends them from the anchor, the first one chosen. */
 interface Choice extends PassageRange {
@@ -783,12 +781,9 @@ function useSplit() {
 }
 
 /** Brings a pinned item's entry in the « Contexte » strip into view. */
+/** A pin's item, in the Context tab: the page opens the tab, then the entry (episode-tabs.tsx). */
 function showContextItem(itemId: number | undefined) {
-  if (itemId === undefined) return;
-  const entry = document.getElementById(contextItemDomId(itemId));
-  if (entry === null) return;
-  entry.scrollIntoView({ block: "nearest" });
-  entry.focus({ preventScroll: true });
+  if (itemId !== undefined) askToShowContext(itemId);
 }
 
 function SegmentButton({

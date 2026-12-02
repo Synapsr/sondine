@@ -9,6 +9,7 @@ import {
   journalText,
   journalVoiceHeard,
   commitmentKeys,
+  journalBusy,
   commitmentSides,
   namesAny,
   SELF_KEY,
@@ -156,5 +157,13 @@ describe("the Commitments page's columns and people", () => {
     expect(namesAny(theirs, ["Jean"])).toBe(true);
     expect(namesAny(theirs, [SELF_KEY])).toBe(false);
     expect(namesAny(owed, [SELF_KEY])).toBe(true);
+  });
+});
+
+describe("a journal on its way", () => {
+  it("is busy while asked for or being written, idle otherwise", () => {
+    expect(journalBusy({ requested: true, writing: false })).toBe(true);
+    expect(journalBusy({ requested: false, writing: true })).toBe(true);
+    expect(journalBusy({ requested: false, writing: false })).toBe(false);
   });
 });

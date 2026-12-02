@@ -4,6 +4,7 @@ import {
   dayTags,
   filteredItems,
   hourSummary,
+  isFiltering,
   mergePages,
   NO_FILTER,
   timelineItems,
@@ -160,6 +161,12 @@ describe("the day's filter", () => {
   it("keeps the episodes with one of the tags, and no hour of moments", () => {
     expect(ids(filteredItems(items, { kinds: [], tags: ["café", "idées"] }))).toEqual([2, 1]);
     expect(ids(filteredItems(items, { kinds: ["calls"], tags: ["idées"] }))).toEqual([]);
+  });
+
+  it("says a filter is on only when a kind or a tag is chosen", () => {
+    expect(isFiltering(NO_FILTER)).toBe(false);
+    expect(isFiltering({ kinds: ["calls"], tags: [] })).toBe(true);
+    expect(isFiltering({ kinds: [], tags: ["café"] })).toBe(true);
   });
 
   it("lists the day's tags once each", () => {

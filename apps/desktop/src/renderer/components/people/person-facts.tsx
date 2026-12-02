@@ -87,7 +87,13 @@ const fold = (text: string) =>
  * rows; the field above finds one fast (Téo, 2026-12-02): what was said, by
  * the transcripts' search, and the rows' own words (first words, names, kind).
  */
-export function PersonEpisodes({ episodes }: { episodes: readonly EpisodeSummary[] }) {
+export function PersonEpisodes({
+  personId,
+  episodes,
+}: {
+  personId: number;
+  episodes: readonly EpisodeSummary[];
+}) {
   const [page, setPage] = useState(0);
   const [query, setQuery] = useState("");
   const text = query.trim();
@@ -99,7 +105,8 @@ export function PersonEpisodes({ episodes }: { episodes: readonly EpisodeSummary
   }, [text]);
   const said = useQuery(
     orpc.search.query.queryOptions({
-      input: { text: settled === "" ? "-" : settled, limit: 50 },
+      // This person's recordings only, before paging: the oldest are found too.
+      input: { text: settled === "" ? "-" : settled, personId, limit: 50 },
       enabled: settled.length >= 2 && settled === text,
       placeholderData: keepPreviousData,
     }),

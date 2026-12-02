@@ -73,7 +73,7 @@ const shots: readonly Shot[] = [
       await page.click("main header button[aria-label=Taguer], main header button[aria-label=Tag]");
     },
   },
-  { name: "search-tag", route: "/search?tag=id%C3%A9es" },
+  { name: "search-tag", route: "/search?tags=%5B%22id%C3%A9es%22%5D" },
   { name: "search", route: "/search?q=four" },
   { name: "people", route: "/people" },
   {

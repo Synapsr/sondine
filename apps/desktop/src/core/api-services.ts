@@ -1879,6 +1879,12 @@ export const apiLayer = Layer.effect(
               if (names.length > 0 && tagIds.length === 0) {
                 return { episodes: [], total: 0, untranscribed: 0 };
               }
+              // A person's recordings, kept before paging: the oldest are found too.
+              const episodeIds =
+                input.personId === undefined ? undefined : episodesOfPerson(input.personId);
+              if (episodeIds !== undefined && episodeIds.length === 0) {
+                return { episodes: [], total: 0, untranscribed: 0 };
+              }
               const options = {
                 limit: input.limit,
                 offset: input.offset,
@@ -1890,6 +1896,7 @@ export const apiLayer = Layer.effect(
                   ? {}
                   : { foregroundApp: input.foregroundApp }),
                 ...(tagIds.length === 0 ? {} : { tagIds }),
+                ...(episodeIds === undefined ? {} : { episodeIds }),
               };
               const result =
                 input.text === undefined

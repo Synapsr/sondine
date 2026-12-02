@@ -137,6 +137,11 @@ export function filteredItems(items: readonly TimelineItem[], filter: DayFilter)
   );
 }
 
+/** A filter is on: some kind or tag chosen. */
+export function isFiltering(filter: DayFilter): boolean {
+  return filter.kinds.length > 0 || filter.tags.length > 0;
+}
+
 /** The tags the day's episodes carry, in the order first met, once each. */
 export function dayTags(episodes: readonly EpisodeSummary[]): string[] {
   return [...new Set(episodes.flatMap((episode) => episode.tags))];

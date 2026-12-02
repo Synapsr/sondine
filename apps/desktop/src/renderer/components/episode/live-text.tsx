@@ -13,6 +13,7 @@ import {
 } from "react";
 import { currentMatchClassName, highlightParts, matchClassName } from "../../lib/highlight";
 import { clock } from "../../lib/labels";
+import { scrollBehavior } from "../../lib/scroll-behavior";
 import { formatOffset } from "../../lib/time";
 import { m } from "../../paraglide/messages.js";
 
@@ -93,7 +94,7 @@ export function LiveText({
   }, [ongoing]);
   const follow = ongoing && !away;
   useEffect(() => {
-    if (follow) end.current?.scrollIntoView({ block: "end", behavior: "smooth" });
+    if (follow) end.current?.scrollIntoView({ block: "end", behavior: scrollBehavior() });
   }, [follow, segments.length, saying]);
   // Nothing written yet, words being said: they open the first paragraph.
   const shown =
@@ -176,7 +177,9 @@ export function LiveText({
           <Button
             variant="secondary"
             className="pointer-events-auto shadow-m"
-            onClick={() => end.current?.scrollIntoView({ block: "end", behavior: "smooth" })}
+            onClick={() =>
+              end.current?.scrollIntoView({ block: "end", behavior: scrollBehavior() })
+            }
           >
             <ArrowUpIcon className="rotate-180" />
             {m.live_back()}

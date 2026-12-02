@@ -275,3 +275,15 @@ export function commitmentSides(commitments: readonly JournalCommitment[]): Comm
   }
   return sides;
 }
+
+/**
+ * The journal has something on its way: asked for, or being written. A view
+ * waiting for its lines asks again until they come (a request returns at
+ * once, before the writing ends).
+ */
+export function journalBusy(state: {
+  readonly requested: boolean;
+  readonly writing: boolean;
+}): boolean {
+  return state.requested || state.writing;
+}
