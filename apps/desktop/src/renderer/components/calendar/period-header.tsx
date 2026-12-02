@@ -1,10 +1,10 @@
 import { cn } from "@sondine/ui";
 import { Button } from "@sondine/ui/components/button";
 import { ChevronLeftIcon, ChevronRightIcon, EllipsisIcon } from "@sondine/ui/icon";
-import { useEffect, useRef, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { Kbd } from "@sondine/ui/components/kbd";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "@sondine/ui/components/tooltip";
-import { typingIn } from "../episode/context-strip";
+import { useShortcut } from "../../shortcuts/shortcuts-provider";
 import { m } from "../../paraglide/messages.js";
 import { titleClassName } from "../shell/screen";
 import type { PeriodHeading } from "./period-heading";
@@ -36,23 +36,15 @@ export function PeriodHeader({
   /** Day only: the « ⋯ ». */
   menu?: ReactNode;
 }) {
-  // ← and → go to the period before and after, as the arrows and a swipe do
-  // (Téo, 2026-12-02), unless a field, a menu or a window has the keys.
-  const keys = useRef({ previous, next });
-  keys.current = { previous, next };
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
-      if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
-      if (event.defaultPrevented || typingIn(event.target) || popupOpen()) return;
-      const { previous: before, next: after } = keys.current;
-      if (event.key === "ArrowLeft") before.onClick();
-      else if (!after.disabled) after.onClick();
-      event.preventDefault();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, []);
+  // ← and → by default (Settings ▸ Raccourcis) go to the period before and
+  // after, as the arrows and a swipe do (Téo, 2026-12-02), unless a menu or a
+  // window has the keys; the registry leaves fields their keys.
+  useShortcut("calendar.previous", () => {
+    if (!popupOpen()) previous.onClick();
+  });
+  useShortcut("calendar.next", () => {
+    if (!popupOpen() && !next.disabled) next.onClick();
+  });
   return (
     <header data-slot="period-header" className="flex flex-col gap-xs">
       <div className="flex items-start gap-s">
