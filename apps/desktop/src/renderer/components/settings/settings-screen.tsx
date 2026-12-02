@@ -367,13 +367,16 @@ export function settingsPagesForPalette() {
   }));
 }
 
-// Général first, then by use (Téo, 2026-12-02): what is changed often, then
-// what is set once, then what is looked at when something is wrong.
+// In the order Sondine works (Téo, 2026-12-02: the main first, the least used
+// last): the app itself; what it hears and keeps, and how it writes it; what
+// it makes of it; where else it goes; then the data, and what is looked at
+// when something is wrong.
 const GROUPS: readonly (readonly SettingsPage[])[] = [
-  ["general", "listening", "transcription"],
-  ["voices", "vocabulary", "journal", "agents"],
-  ["privacy", "phone", "data"],
-  ["statistics", "advanced"],
+  ["general"],
+  ["listening", "privacy", "transcription", "vocabulary"],
+  ["voices", "journal"],
+  ["phone", "agents"],
+  ["data", "statistics", "advanced"],
 ];
 
 /** A titled part of a section's page. */
@@ -534,7 +537,11 @@ function SectionRows() {
 /** The sections in a column, the one shown marked: Settings' sidebar while the window is wide. */
 function SectionNav({ current }: { current: SettingsPage | null }) {
   return (
-    <nav aria-label={m.nav_settings()} className="flex flex-col gap-m">
+    // A hairline between two groups, as between the page's rows (Téo, 2026-12-02).
+    <nav
+      aria-label={m.nav_settings()}
+      className="flex flex-col [&>*+*]:mt-s [&>*+*]:border-t [&>*+*]:border-neutral-3 [&>*+*]:pt-s"
+    >
       {GROUPS.map((group) => (
         // Apart, so a row under the pointer never touches the next (Téo, 2026-12-02).
         <ul key={group.join()} className="flex flex-col gap-xxs">
