@@ -91,4 +91,37 @@ describe("the opening's sky frames", () => {
     fake.frame(33);
     expect(drawn).toEqual([16]);
   });
+
+  it("holds still while the window is behind others, and goes on in front", () => {
+    const fake = fakePage();
+    let still = false;
+    let onStill = () => {};
+    const page = {
+      ...fake.page,
+      get hidden() {
+        return fake.page.hidden;
+      },
+      get still() {
+        return still;
+      },
+      watchStill(listener: () => void) {
+        onStill = listener;
+        return () => {
+          onStill = () => {};
+        };
+      },
+    };
+    const drawn: number[] = [];
+    const stop = runFrames((now) => drawn.push(now), false, page);
+    fake.frame(16);
+    still = true;
+    onStill();
+    expect(fake.pending.size).toBe(0);
+    fake.frame(33);
+    still = false;
+    onStill();
+    fake.frame(50);
+    expect(drawn).toEqual([16, 50]);
+    stop();
+  });
 });

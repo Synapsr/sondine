@@ -10,6 +10,13 @@ import { memo, useEffect, useRef } from "react";
 // context is let go when it unmounts (always-on budget, AGENTS.md). In
 // dark mode (Téo, 2026-11-28) the pale sky gives way to the window's black,
 // and slow holes open in the colors where the background shows through.
+//
+// The same sky in the site's other colors (its blog covers and home cards,
+// Téo 2026-12-01): `colors` gives a palette, which looks the same in both
+// modes. Each surface starts from its own place, turned its own way, and its
+// pace drifts slowly, so no two loops look alike (ADR 054). It draws at the
+// screen's density, about 15 times a second, and holds still while the
+// window is behind others.
 
 const VERTEX = `#version 300 es
 in vec2 p;
@@ -23,14 +30,18 @@ uniform vec3 a;
 uniform vec3 b;
 uniform vec3 c;
 uniform float d;
+uniform vec2 e;
+uniform float g;
 out vec4 o;
 vec2 h(vec2 p){p=vec2(dot(p,vec2(127.1,311.7)),dot(p,vec2(269.5,183.3)));return fract(sin(p)*43758.5453)*2.-1.;}
 float n(vec2 p){vec2 i=floor(p),f=fract(p),u=f*f*(3.-2.*f);
 return mix(mix(dot(h(i),f),dot(h(i+vec2(1,0)),f-vec2(1,0)),u.x),mix(dot(h(i+vec2(0,1)),f-vec2(0,1)),dot(h(i+vec2(1,1)),f-vec2(1,1)),u.x),u.y)*.5+.5;}
 void main(){
   vec2 uv=gl_FragCoord.xy/r;
-  vec2 q=uv*vec2(r.x/r.y,1.)*.9;
-  float s=t*.18;
+  vec2 m=uv-.5;
+  uv=vec2(cos(g)*m.x-sin(g)*m.y,sin(g)*m.x+cos(g)*m.y)+.5;
+  vec2 q=uv*vec2(r.x/r.y,1.)*.9+e;
+  float s=t*.18+.9*sin(t*.023+e.x)+.5*sin(t*.041+e.y);
   q+=.22*vec2(sin(q.y*3.1+s*2.),cos(q.x*2.3-s*1.6));
   float k=uv.x*.95+(n(q*1.6+s)-.5)*.9+.12*sin(s+uv.y*2.);
   vec4 pale=vec4(a,1.-d);
@@ -43,6 +54,24 @@ void main(){
 }`;
 
 const FRAME_MS = 66;
+/**
+ * The canvas draws at the screen's own density (2 on a Retina display, at
+ * most): at half its CSS size the noise and grain were scaled up and read
+ * blurred (Téo, 2026-12-01: « de mauvaise qualité »).
+ */
+const density = () => Math.min(window.devicePixelRatio || 1, 2);
+
+/** A sky of other colors: where it starts, its light in the middle, where it ends (hex). */
+export type SkyColors = readonly [start: string, middle: string, end: string];
+
+/** The site's palettes (sondine.app, landing/reading.tsx), the same in both modes. */
+export const SKY_PLUM: SkyColors = ["#7a2a6b", "#d9839f", "#2a1238"];
+export const SKY_JADE: SkyColors = ["#12705f", "#7fc9ab", "#0c2b30"];
+export const SKY_VIOLET: SkyColors = ["#5a3fcf", "#a993ee", "#1c1640"];
+export const SKY_MOSS: SkyColors = ["#4f6b3a", "#b5c788", "#1d2816"];
+
+const rgbOf = (color: string) =>
+  [1, 3, 5].map((at) => Number.parseInt(color.slice(at, at + 2), 16) / 255);
 
 /** Parses a `#hex` or `rgb(...)` string into 0–1 RGB channels without touching the DOM. */
 function parseCssColor(raw: string): number[] | null {
@@ -91,6 +120,10 @@ function compile(gl: WebGL2RenderingContext, type: number, source: string): WebG
 /** What the frames need from the page: its visibility, and the frame clock. */
 export interface FramePage {
   readonly hidden: boolean;
+  /** The window is behind others (data-still on the root, ADR 054). */
+  readonly still?: boolean;
+  /** Calls back when `still` changes; returns the stop. */
+  watchStill?(listener: () => void): () => void;
   addEventListener(type: "visibilitychange", listener: () => void): void;
   removeEventListener(type: "visibilitychange", listener: () => void): void;
   requestAnimationFrame(callback: (now: number) => void): number;
@@ -100,6 +133,17 @@ export interface FramePage {
 const browserPage: FramePage = {
   get hidden() {
     return document.hidden;
+  },
+  get still() {
+    return document.documentElement.hasAttribute("data-still");
+  },
+  watchStill(listener) {
+    const observer = new MutationObserver(listener);
+    observer.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ["data-still"],
+    });
+    return () => observer.disconnect();
   },
   addEventListener: (type, listener) => document.addEventListener(type, listener),
   removeEventListener: (type, listener) => document.removeEventListener(type, listener),
@@ -125,7 +169,7 @@ export function runFrames(
     if (!still) schedule();
   };
   const schedule = () => {
-    if (frame === null && !page.hidden && !(still && drawn)) {
+    if (frame === null && !page.hidden && page.still !== true && !(still && drawn)) {
       frame = page.requestAnimationFrame(tick);
     }
   };
@@ -133,11 +177,13 @@ export function runFrames(
     if (frame !== null) page.cancelAnimationFrame(frame);
     frame = null;
   };
-  const onVisibility = () => (page.hidden ? pause() : schedule());
+  const onVisibility = () => (page.hidden || page.still === true ? pause() : schedule());
   page.addEventListener("visibilitychange", onVisibility);
+  const unwatch = page.watchStill?.(onVisibility);
   schedule();
   return () => {
     page.removeEventListener("visibilitychange", onVisibility);
+    unwatch?.();
     pause();
   };
 }
@@ -147,6 +193,7 @@ function startSky(
   surface: HTMLDivElement,
   canvas: HTMLCanvasElement,
   still: boolean,
+  palette: SkyColors | undefined,
 ): (() => void) | null {
   const gl = canvas.getContext("webgl2", { antialias: false });
   if (gl === null) return null;
@@ -167,6 +214,9 @@ function startSky(
   const colorA = gl.getUniformLocation(program, "a");
   const colorB = gl.getUniformLocation(program, "b");
   const colorC = gl.getUniformLocation(program, "c");
+  // Its own place in the noise and its own direction, each time it mounts.
+  gl.uniform2f(gl.getUniformLocation(program, "e"), Math.random() * 40, Math.random() * 40);
+  gl.uniform1f(gl.getUniformLocation(program, "g"), (Math.random() - 0.5) * 1.4);
   const resolution = gl.getUniformLocation(program, "r");
   const time = gl.getUniformLocation(program, "t");
   const dark = gl.getUniformLocation(program, "d");
@@ -176,9 +226,19 @@ function startSky(
   let darkHoles = 0;
   const syncTheme = () => {
     const computed = getComputedStyle(canvas);
-    gl.uniform3fv(colorA, themeColor(surface, computed, "--color-3"));
-    gl.uniform3fv(colorB, themeColor(surface, computed, "--color-2"));
-    gl.uniform3fv(colorC, themeColor(surface, computed, "--color-4"));
+    // A palette: its light in the middle, then where it ends, then where it starts.
+    gl.uniform3fv(
+      colorA,
+      palette === undefined ? themeColor(surface, computed, "--color-3") : rgbOf(palette[1]),
+    );
+    gl.uniform3fv(
+      colorB,
+      palette === undefined ? themeColor(surface, computed, "--color-2") : rgbOf(palette[2]),
+    );
+    gl.uniform3fv(
+      colorC,
+      palette === undefined ? themeColor(surface, computed, "--color-4") : rgbOf(palette[0]),
+    );
     darkHoles = computed.getPropertyValue("--sondine-sky-holes").trim() === "1" ? 1 : 0;
   };
   syncTheme();
@@ -188,17 +248,20 @@ function startSky(
   let height = Math.max(1, surface.clientHeight);
   let marked = false;
   let last = -Infinity;
-  const start = performance.now() - 8000;
+  const start = performance.now() - 8000 - Math.random() * 60_000;
 
   const paint = (now: number) => {
-    if (canvas.width !== width || canvas.height !== height) {
-      canvas.width = width;
-      canvas.height = height;
+    // Sharp on a Retina screen, never past 2× (the GPU's cost grows with the pixels).
+    const pixelWidth = Math.max(1, Math.round(width * density()));
+    const pixelHeight = Math.max(1, Math.round(height * density()));
+    if (canvas.width !== pixelWidth || canvas.height !== pixelHeight) {
+      canvas.width = pixelWidth;
+      canvas.height = pixelHeight;
     }
-    gl.viewport(0, 0, width, height);
-    gl.uniform2f(resolution, width, height);
+    gl.viewport(0, 0, pixelWidth, pixelHeight);
+    gl.uniform2f(resolution, pixelWidth, pixelHeight);
     gl.uniform1f(time, (now - start) / 1000);
-    gl.uniform1f(dark, darkHoles);
+    gl.uniform1f(dark, palette === undefined ? darkHoles : 0);
     gl.clearColor(0, 0, 0, 0);
     gl.clear(gl.COLOR_BUFFER_BIT);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
@@ -290,7 +353,14 @@ function startSky(
   };
 }
 
-export const SkySurface = memo(function SkySurface({ className }: { className?: string }) {
+export const SkySurface = memo(function SkySurface({
+  className,
+  colors,
+}: {
+  className?: string;
+  /** The site's other colors (SKY_VIOLET…); the theme's sky without. Kept the same between renders. */
+  colors?: SkyColors;
+}) {
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const surface = box.current;
@@ -307,7 +377,7 @@ export const SkySurface = memo(function SkySurface({ className }: { className?: 
       canvas.className = "block size-full [contain:strict]";
       surface.append(canvas);
       const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-      stop = startSky(surface, canvas, still);
+      stop = startSky(surface, canvas, still, colors);
     });
     return () => {
       cancelled = true;
@@ -315,6 +385,18 @@ export const SkySurface = memo(function SkySurface({ className }: { className?: 
       stop?.();
       canvas?.remove();
     };
-  }, []);
-  return <div ref={box} aria-hidden className={className} />;
+  }, [colors]);
+  return (
+    <div
+      ref={box}
+      aria-hidden
+      className={className}
+      // Before the first frame, or without WebGL: the palette as a still gradient.
+      style={
+        colors === undefined
+          ? undefined
+          : { backgroundImage: `linear-gradient(100deg, ${colors.join(", ")})` }
+      }
+    />
+  );
 });

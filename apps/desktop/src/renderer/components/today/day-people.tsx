@@ -31,13 +31,13 @@ export function DayPeople({
       <h2 id="day-people" className={headingClassName}>
         {m.today_people()}
       </h2>
-      <ul className="-mx-xs flex flex-col">
+      <ul className="-mx-xs flex flex-col gap-xxs">
         {people.map(({ person, count, named }) => (
           <li key={person.id}>
             <Link
               to="/people/$personId"
               params={{ personId: String(person.id) }}
-              className="flex items-center gap-xs corner-s px-xs py-xxs control-hover:bg-neutral-3 focus-ring"
+              className="flex items-center gap-s corner-s px-xs py-xs control-hover:bg-neutral-3 focus-ring"
             >
               <PersonAvatar
                 personId={person.id}

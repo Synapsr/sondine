@@ -170,8 +170,8 @@ export function ContextAddPopover({
   segmentId?: number;
   adding: ReturnType<typeof useContextAdd>;
   trigger: ReactNode;
-  /** `icon-s` beside a sentence. */
-  size?: "icon" | "icon-s";
+  /** `icon-s` beside a sentence; `default` with its words, in the empty context tab. */
+  size?: "icon" | "icon-s" | "default";
   className?: string;
 }) {
   const [open, setOpen] = useState(false);
@@ -204,7 +204,12 @@ export function ContextAddPopover({
           render={
             <PopoverTrigger
               render={
-                <Button variant="ghost" size={size} className={className} aria-label={label} />
+                <Button
+                  variant={size === "default" ? "secondary" : "ghost"}
+                  size={size}
+                  className={className}
+                  aria-label={size === "default" ? undefined : label}
+                />
               }
             />
           }
@@ -272,33 +277,44 @@ export function ContextAddPopover({
   );
 }
 
-/** The conversation's context, oldest first; nothing when it has none. */
+/**
+ * The conversation's context, oldest first, in its own tab (Téo, 2026-12-02:
+ * the files, links and notes of a conversation, easy to find again). With
+ * none, one quiet place that says how to add some, and the add button.
+ */
 export function ContextStrip({
   items,
   pinnedAt,
   onShowSentence,
+  add,
 }: {
   items: readonly ContextItem[];
   /** Where a pinned item's sentence is, as the transcript says it (« 00:40 »). */
   pinnedAt: (item: ContextItem) => string;
   /** Scrolls the transcript to a pinned item's sentence. */
   onShowSentence: (segmentId: number) => void;
+  /** « Ajouter du contexte », for the empty tab. */
+  add: ReactNode;
 }) {
-  if (items.length === 0) return null;
+  if (items.length === 0) {
+    return (
+      <div className="flex flex-col items-center gap-s corner-m outline-1 outline-dashed outline-neutral-5 px-l py-xl text-center">
+        <p className="max-w-[24rem] text-cte-text-muted">{m.context_empty()}</p>
+        {add}
+      </div>
+    );
+  }
   return (
-    <section aria-label={m.context_title()} className="flex flex-col gap-s">
-      <h2 className="font-body font-medium text-body-s text-cte-text-muted">{m.context_title()}</h2>
-      <ul className="flex flex-wrap items-start gap-x-s gap-y-m">
-        {items.map((item) => (
-          <ContextEntry
-            key={item.id}
-            item={item}
-            time={pinnedAt(item)}
-            onShowSentence={onShowSentence}
-          />
-        ))}
-      </ul>
-    </section>
+    <ul className="flex flex-wrap items-start gap-x-s gap-y-m pt-xs">
+      {items.map((item) => (
+        <ContextEntry
+          key={item.id}
+          item={item}
+          time={pinnedAt(item)}
+          onShowSentence={onShowSentence}
+        />
+      ))}
+    </ul>
   );
 }
 

@@ -68,6 +68,9 @@ catalog:
   "@tanstack/react-query": 5.105.0
   "@tanstack/react-hotkeys": 0.20.0
   "@inlang/paraglide-js": 2.29.3
+  # A person's photo, cropped before it is kept (Téo, 2026-12-02): MIT, no runtime dependency, no network.
+  "@zriz/core": 0.3.0
+  "@zriz/react": 0.3.0
 
   # Config files of other apps (Settings ▸ Agents)
   smol-toml: 1.9.1

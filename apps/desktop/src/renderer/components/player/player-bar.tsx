@@ -1,6 +1,15 @@
+import { cn } from "@sondine/ui";
 import { Button } from "@sondine/ui/components/button";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "@sondine/ui/components/tooltip";
-import { ToggleGroup, ToggleGroupItem } from "@sondine/ui/components/toggle-group";
+import {
+  Menu,
+  MenuGroup,
+  MenuGroupLabel,
+  MenuPopup,
+  MenuRadioGroup,
+  MenuRadioItem,
+  MenuTrigger,
+} from "@sondine/ui/components/menu";
 import { PauseIcon, PlayIcon, XIcon } from "@sondine/ui/icon";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useParams, useSearch } from "@tanstack/react-router";
@@ -21,6 +30,7 @@ import {
 } from "./player-store";
 import { SpeechScrubber } from "./speech-scrubber";
 import { EpisodeAppIcon } from "../shell/app-icon";
+import { VoiceAvatar } from "../episode/voice-badge";
 
 // The player at the foot of the screen while an episode is loaded, below the
 // screen's scroll so nothing passes under it (Téo, 2026-11-20): play or
@@ -51,9 +61,9 @@ export function PlayerBar() {
       <section
         data-slot="player"
         aria-label={m.player_label()}
-        // A pill whose round ends hold the round buttons at the same distance all around
-        // (Téo, 2026-11-29: the play button did not follow the bar's corner).
-        className="flex w-full max-w-[48rem] items-center gap-m corner-full bg-cte-surface p-xs shadow-m ring-[1px] ring-neutral-4"
+        // The app's corners, not a pill (Téo, 2026-12-02): the buttons' own corner plus
+        // the bar's inset, so each button follows the bar's edge at the same distance.
+        className="flex w-full max-w-[48rem] items-center gap-m rounded-[calc(var(--radius-s)+var(--space-xs))] bg-cte-surface p-xs shadow-m ring-[1px] ring-neutral-4"
       >
         {snapshot.status === "error" ? (
           <p role="alert" className="flex-1 text-error">
@@ -65,7 +75,6 @@ export function PlayerBar() {
         <Button
           variant="ghost"
           size="icon"
-          className="corner-full"
           aria-label={m.player_close()}
           onClick={() => player.stop()}
         >
@@ -121,6 +130,8 @@ function LoadedEpisode({ episodeId, snapshot }: { episodeId: number; snapshot: P
   );
 
   const playing = snapshot.status === "playing" || snapshot.status === "loading";
+  // A line for each voice past two, so many voices keep their names readable.
+  const scrubberHeight = Math.max(34, lanes.length * 18 + 8);
   const durationSeconds = (timeline?.durationMs ?? 0) / 1000;
   const endText = formatOffset(atMs(durationSeconds));
   return (
@@ -131,7 +142,6 @@ function LoadedEpisode({ episodeId, snapshot }: { episodeId: number; snapshot: P
           render={
             <Button
               size="icon"
-              className="corner-full"
               aria-label={playing ? m.player_pause() : m.player_play()}
               isPending={snapshot.status === "loading" && timeline === null}
               onClick={() => player.toggle()}
@@ -158,13 +168,28 @@ function LoadedEpisode({ episodeId, snapshot }: { episodeId: number; snapshot: P
         {formatOffset(atMs(snapshot.seconds))}
       </span>
       {lanes.length > 0 && lanes.every((lane) => lane.others !== true) ? (
-        <span aria-hidden className="flex shrink-0 flex-col text-body-xxs text-cte-text-muted">
+        // Who speaks on each lane: a face and a name, level with its lane (Téo, 2026-12-02).
+        <span className="flex shrink-0 flex-col justify-around" style={{ height: scrubberHeight }}>
           {lanes.map((lane, index) => (
-            <span key={index}>{voiceName(lane.voice)}</span>
+            <span
+              key={index}
+              className={cn(
+                "flex max-w-[8rem] items-center gap-xxs",
+                lanes.length === 1 ? "text-body-xs" : "text-body-xxs",
+              )}
+            >
+              <VoiceAvatar
+                name={voiceName(lane.voice)}
+                voice={lane.voice}
+                className={lanes.length === 1 ? "size-[1.5rem]" : "size-[1rem]"}
+              />
+              <span className="truncate text-cte-text-muted">{voiceName(lane.voice)}</span>
+            </span>
           ))}
         </span>
       ) : null}
       <SpeechScrubber
+        height={scrubberHeight}
         seconds={snapshot.seconds}
         durationSeconds={durationSeconds}
         lanes={lanes}
@@ -178,34 +203,38 @@ function LoadedEpisode({ episodeId, snapshot }: { episodeId: number; snapshot: P
       <span className="shrink-0 font-data text-body-s tabular-nums text-cte-text-muted">
         {endText}
       </span>
-      {/* A narrow window keeps the timeline: one button cycles the speeds. */}
-      <Button
-        variant="ghost"
-        className="shrink-0 tabular-nums min-[72rem]:hidden"
-        aria-label={m.player_speed_value({ speed: rateLabel(snapshot.rate) })}
-        onClick={() => {
-          const next =
-            PLAYBACK_RATES[(PLAYBACK_RATES.indexOf(snapshot.rate) + 1) % PLAYBACK_RATES.length];
-          if (next !== undefined) player.setRate(next);
-        }}
-      >
-        {rateLabel(snapshot.rate)}
-      </Button>
-      <ToggleGroup<string>
-        className="hidden min-[72rem]:flex"
-        aria-label={m.player_speed()}
-        value={[String(snapshot.rate)]}
-        onValueChange={(values) => {
-          const rate = PLAYBACK_RATES.find((candidate) => String(candidate) === values[0]);
-          if (rate !== undefined) player.setRate(rate satisfies PlaybackRate);
-        }}
-      >
-        {PLAYBACK_RATES.map((rate) => (
-          <ToggleGroupItem<string> key={rate} value={String(rate)}>
-            {rateLabel(rate)}
-          </ToggleGroupItem>
-        ))}
-      </ToggleGroup>
+      {/* The speed in one place, as a video player has it (Téo, 2026-12-02): « 1× », then the list. */}
+      <Menu>
+        <MenuTrigger
+          render={
+            <Button
+              variant="ghost"
+              className="shrink-0 tabular-nums"
+              aria-label={m.player_speed_value({ speed: rateLabel(snapshot.rate) })}
+            />
+          }
+        >
+          {rateLabel(snapshot.rate)}
+        </MenuTrigger>
+        <MenuPopup align="end" side="top">
+          <MenuGroup>
+            <MenuGroupLabel>{m.player_speed()}</MenuGroupLabel>
+            <MenuRadioGroup
+              value={String(snapshot.rate)}
+              onValueChange={(value) => {
+                const rate = PLAYBACK_RATES.find((candidate) => String(candidate) === value);
+                if (rate !== undefined) player.setRate(rate satisfies PlaybackRate);
+              }}
+            >
+              {PLAYBACK_RATES.map((rate) => (
+                <MenuRadioItem key={rate} value={String(rate)}>
+                  {rate === 1 ? m.player_speed_normal() : rateLabel(rate)}
+                </MenuRadioItem>
+              ))}
+            </MenuRadioGroup>
+          </MenuGroup>
+        </MenuPopup>
+      </Menu>
     </>
   );
 }

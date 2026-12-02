@@ -92,18 +92,6 @@ export function stepSegment(
   return lastStartedAt(segments, wallMs - RESTART_WINDOW_MS);
 }
 
-/** How long someone can be heard, overlaps counted once. */
-export function heardMs(speech: readonly TimedSpan[]): number {
-  let total = 0;
-  let reach = Number.NEGATIVE_INFINITY;
-  for (const span of speech.toSorted((a, b) => a.startMs - b.startMs)) {
-    const from = Math.max(span.startMs, reach);
-    if (span.endMs > from) total += span.endMs - from;
-    reach = Math.max(reach, span.endMs);
-  }
-  return total;
-}
-
 /** A stretch of speech on the scrubber, as fractions of the timeline. */
 export interface LaneSpan {
   readonly start: number;

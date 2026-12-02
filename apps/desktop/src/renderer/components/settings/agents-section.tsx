@@ -36,6 +36,7 @@ import { errorMessage, orpc } from "../../core/orpc";
 import { dayOf } from "../../lib/day";
 import { dayClock, dayTitle } from "../../lib/labels";
 import { m } from "../../paraglide/messages.js";
+import { ConsentPoints } from "../shell/consent-points";
 import { SettingsSwitchRow } from "./settings-rows";
 
 // Settings ▸ Agents (ADR 011): whether agents may read Sondine (off until the
@@ -615,7 +616,14 @@ export function AgentsSection() {
       <AlertDialog open={confirming} onOpenChange={setConfirming}>
         <AlertDialogPopup>
           <AlertDialogTitle>{m.agents_confirm_title()}</AlertDialogTitle>
-          <AlertDialogDescription>{m.agents_confirm_description()}</AlertDialogDescription>
+          <AlertDialogDescription
+            render={
+              <ConsentPoints
+                points={[m.agents_point_reads(), m.agents_point_leaves(), m.agents_point_limits()]}
+                details={<p>{m.agents_confirm_description()}</p>}
+              />
+            }
+          />
           <AlertDialogFooter>
             <AlertDialogClose>{m.cancel()}</AlertDialogClose>
             <Button

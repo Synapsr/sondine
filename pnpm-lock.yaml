@@ -215,6 +215,12 @@ catalogs:
     '@vitejs/plugin-react':
       specifier: 6.1.2
       version: 6.1.2
+    '@zriz/core':
+      specifier: 0.3.0
+      version: 0.3.0
+    '@zriz/react':
+      specifier: 0.3.0
+      version: 0.3.0
     class-variance-authority:
       specifier: 0.7.1
       version: 0.7.1
@@ -457,6 +463,12 @@ importers:
       '@vitejs/plugin-react':
         specifier: 'catalog:'
         version: 6.1.2(vite@8.3.5(@types/node@24.19.2)(jiti@2.7.0))
+      '@zriz/core':
+        specifier: 'catalog:'
+        version: 0.3.0
+      '@zriz/react':
+        specifier: 'catalog:'
+        version: 0.3.0(@types/react@19.3.0)(@zriz/core@0.3.0)(react@19.3.1)
       effect:
         specifier: 'catalog:'
         version: 4.1.1
@@ -472,6 +484,9 @@ importers:
       linkedom:
         specifier: 'catalog:'
         version: 0.18.15
+      motion:
+        specifier: 'catalog:'
+        version: 14.9.0(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       react:
         specifier: 'catalog:'
         version: 19.3.1
@@ -1951,6 +1966,19 @@ packages:
   '@xmldom/xmldom@0.8.15':
     resolution: {integrity: sha512-/5NV/vDALVFDXgLmfsy9TRCBlKwO2LNBFzpzvb9iIj+jR+eSc6DLYYvVOdivT/jm7MtU6TebYuRmzEOI7w40UA==}
     engines: {node: '>=10.0.0'}
+
+  '@zriz/core@0.3.0':
+    resolution: {integrity: sha512-Xmvl40tD8jODkl8G0Rk2Veoov+GWPit8BDw2rnsdSiHh06Y97y5aMf/FhC3XQ2TvC6wXLQmTwzYf1Ylq5KQc2A==}
+
+  '@zriz/react@0.3.0':
+    resolution: {integrity: sha512-QIzQnwrloaMCemoReCK1+2AL3wTFJt4pT4YfGLpafzlnZ53H6O4+JBRg27qPFoCdQSJjIyo7MICjVnBNkSHF/Q==}
+    peerDependencies:
+      '@types/react': ^18.2.6 || ^19.0.0
+      '@zriz/core': ^0.3.0
+      react: ^18.2.0 || ^19.0.0
+    peerDependenciesMeta:
+      '@types/react':
+        optional: true
 
   abbrev@4.0.0:
     resolution: {integrity: sha512-a1wflyaL0tHtJSmLSOVybYhy22vRih4eduhhrkcjgrWGnRfrZtovJ2FRjxuTtkkj47O/baf0R86QU5OuYpz8fA==}
@@ -4967,6 +4995,15 @@ snapshots:
       superlock: 1.4.13
 
   '@xmldom/xmldom@0.8.15': {}
+
+  '@zriz/core@0.3.0': {}
+
+  '@zriz/react@0.3.0(@types/react@19.3.0)(@zriz/core@0.3.0)(react@19.3.1)':
+    dependencies:
+      '@zriz/core': 0.3.0
+      react: 19.3.1
+    optionalDependencies:
+      '@types/react': 19.3.0
 
   abbrev@4.0.0: {}
 

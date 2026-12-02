@@ -23,7 +23,7 @@ import {
   MenuTrigger,
 } from "@sondine/ui/components/menu";
 import { useToastManager } from "@sondine/ui/components/toast";
-import { ArrowUpIcon, EllipsisIcon } from "@sondine/ui/icon";
+import { EllipsisIcon, ExportIcon } from "@sondine/ui/icon";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { errorMessage, orpc } from "../../core/orpc";
@@ -183,15 +183,27 @@ export function EpisodeMenu({
           {problem}
         </span>
       )}
+      {/* An icon like its neighbours: listening is the page's one forward action (ADR 054). */}
       <Menu>
-        <MenuTrigger
-          render={
-            <Button variant="secondary" isPending={exportAudio.isPending || takeText.isPending} />
-          }
-        >
-          <ArrowUpIcon />
-          {m.episode_share()}
-        </MenuTrigger>
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <MenuTrigger
+                render={
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    aria-label={m.episode_share()}
+                    isPending={exportAudio.isPending || takeText.isPending}
+                  />
+                }
+              />
+            }
+          >
+            <ExportIcon />
+          </TooltipTrigger>
+          <TooltipPopup>{m.episode_share()}</TooltipPopup>
+        </Tooltip>
         <MenuPopup align="end">
           <MenuItem
             disabled={!hasTranscript}

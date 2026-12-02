@@ -15,10 +15,21 @@ import { journalReading } from "../journal/journal-view";
 import { DayCalendar } from "./day-calendar";
 import { DayMenu } from "./day-menu";
 import { DayPeople } from "./day-people";
+import { EmptyDay } from "./empty-day";
 import { useDisplaySettings } from "./display-settings";
 import { useEpisodePages } from "./episode-pages";
 import { ConversationRow, LaneRow, MomentHourRow, TracesLine } from "./today-rows";
-import { mergePages, timelineItems, timelineParts, type DayPart } from "./today-view";
+import {
+  dayTags,
+  filteredItems,
+  mergePages,
+  NO_FILTER,
+  timelineItems,
+  timelineParts,
+  type DayFilter,
+  type DayPart,
+} from "./today-view";
+import { DayFilterMenu } from "./day-filter";
 import { dayHeading } from "../calendar/period-heading";
 import { PeriodHeader } from "../calendar/period-header";
 import { useCalendarGestures, ZoomSwitch, type Place } from "../calendar/calendar-zoom";
@@ -100,6 +111,8 @@ export function DayView({
 
   const today = dayOf(Date.now());
   const shown = search.day ?? today;
+  // A view of the day while the screen is open; it stays from one day to the next.
+  const [filter, setFilter] = useState<DayFilter>(NO_FILTER);
   const display = useDisplaySettings();
   // Dictations follow the first run's goal (ADR 037) until the user picks; media show.
   const goal = useQuery(orpc.onboarding.get.queryOptions()).data?.goal ?? null;
@@ -154,90 +167,109 @@ export function DayView({
   });
 
   return (
-    <div ref={swipe.contentRef} className="mx-auto flex w-full max-w-[76rem] flex-col gap-l">
-      {swipe.hint}
-      <PeriodHeader
-        heading={dayHeading(shown, today)}
-        zoom={
-          place === "today" ? (
-            <CalendarButton day={search.day} />
-          ) : (
-            <ZoomSwitch zoom="day" day={search.day} place={place} />
-          )
-        }
-        atToday={shown === today}
-        onToday={() => goTo(today)}
-        previous={{ label: m.today_previous_day(), onClick: () => goTo(addDays(shown, -1)) }}
-        next={{
-          label: m.today_next_day(),
-          onClick: () => goTo(addDays(shown, 1)),
-          disabled: shown >= today,
-        }}
-        menu={
-          <DayMenu
-            day={shown}
-            kinds={{
-              media: showMedia,
-              dictations: showDictations,
-              mediaCount: current?.media.total,
-              dictationCount: current?.dictations.total,
-              mediaOngoing,
-              pick,
-            }}
-          />
-        }
-      />
-      {day.data === undefined || !display.settled ? (
-        day.isError ? (
-          <p role="alert" className="text-error">
-            {errorMessage(day.error)}
-          </p>
-        ) : (
-          <Loading />
-        )
-      ) : (
-        <div
-          className={
-            "grid grid-cols-1 items-start gap-xl min-[68rem]:grid-cols-[minmax(0,1fr)_17rem]"
+    // The page's own width decides, not the window's: with the agent's panel
+    // open, the day's column goes under the thread (Téo, 2026-12-02).
+    <div className="@container w-full">
+      {/* The day beside the thread starts at the title's height (Téo, 2026-12-02: under the header, it left an empty band at the top right). */}
+      <div
+        ref={swipe.contentRef}
+        className="mx-auto grid w-full max-w-[76rem] grid-cols-1 items-start gap-x-l gap-y-l @min-[52rem]:grid-cols-[minmax(0,1fr)_17rem] @min-[52rem]:grid-rows-[auto_1fr]"
+      >
+        {swipe.hint}
+        <PeriodHeader
+          heading={dayHeading(shown, today)}
+          zoom={
+            place === "today" ? (
+              <CalendarButton day={search.day} />
+            ) : (
+              <ZoomSwitch zoom="day" day={search.day} place={place} />
+            )
           }
-        >
-          {/* First in a narrow window, so the commitments come before the thread. */}
-          <section
-            data-slot="day-beside"
-            aria-label={m.today_beside()}
-            className={
-              "flex flex-col gap-l min-[68rem]:sticky min-[68rem]:top-zero min-[68rem]:col-start-2 min-[68rem]:row-start-1"
-            }
-          >
-            <DayCalendar
-              shown={shown}
-              today={today}
-              onPick={goTo}
-              className="hidden min-[68rem]:flex"
-            />
-            <DayCommitments day={shown} today={today} />
-            <DayPeople
-              conversations={current?.conversations.episodes ?? []}
-              className="hidden min-[68rem]:flex"
-            />
-          </section>
-          {current === undefined ? (
-            <Loading />
+          atToday={shown === today}
+          onToday={() => goTo(today)}
+          previous={{ label: m.today_previous_day(), onClick: () => goTo(addDays(shown, -1)) }}
+          next={{
+            label: m.today_next_day(),
+            onClick: () => goTo(addDays(shown, 1)),
+            disabled: shown >= today,
+          }}
+          menu={
+            <>
+              <DayFilterMenu
+                filter={filter}
+                tags={dayTags([
+                  ...(current?.conversations.episodes ?? []),
+                  ...(current?.media.episodes ?? []),
+                  ...(current?.dictations.episodes ?? []),
+                ])}
+                onChange={setFilter}
+              />
+              <DayMenu
+                day={shown}
+                kinds={{
+                  media: showMedia,
+                  dictations: showDictations,
+                  mediaCount: current?.media.total,
+                  dictationCount: current?.dictations.total,
+                  mediaOngoing,
+                  pick,
+                }}
+              />
+            </>
+          }
+        />
+        {day.data === undefined || !display.settled ? (
+          day.isError ? (
+            <p role="alert" className="text-error">
+              {errorMessage(day.error)}
+            </p>
           ) : (
-            <Timeline
-              day={current}
-              isToday={shown === today}
-              running={running}
-              analysis={status.data?.analysis}
-              summaries={summaries}
-              shorts={[
-                ...(showMedia ? current.media.episodes : []),
-                ...(showDictations ? current.dictations.episodes : []),
-              ]}
-            />
-          )}
-        </div>
-      )}
+            <Loading />
+          )
+        ) : (
+          <>
+            {/* First in a narrow window, so the commitments come before the thread. */}
+            <section
+              data-slot="day-beside"
+              aria-label={m.today_beside()}
+              className={
+                "flex flex-col gap-l @min-[52rem]:sticky @min-[52rem]:top-zero @min-[52rem]:col-start-2 @min-[52rem]:row-span-2 @min-[52rem]:row-start-1"
+              }
+            >
+              <DayCalendar
+                shown={shown}
+                today={today}
+                onPick={goTo}
+                className="hidden @min-[52rem]:flex"
+              />
+              <DayCommitments day={shown} today={today} />
+              <DayPeople
+                conversations={current?.conversations.episodes ?? []}
+                className="hidden @min-[52rem]:flex"
+              />
+            </section>
+            {current === undefined ? (
+              <Loading />
+            ) : (
+              <Timeline
+                day={current}
+                isToday={shown === today}
+                running={running}
+                analysis={status.data?.analysis}
+                summaries={summaries}
+                filter={filter}
+                // A filter on media or dictations shows them, whatever the menu hides.
+                shorts={[
+                  ...(showMedia || filter.kinds.includes("media") ? current.media.episodes : []),
+                  ...(showDictations || filter.kinds.includes("dictations")
+                    ? current.dictations.episodes
+                    : []),
+                ]}
+              />
+            )}
+          </>
+        )}
+      </div>
     </div>
   );
 }
@@ -248,6 +280,7 @@ function Timeline({
   running,
   analysis,
   summaries,
+  filter,
   shorts,
 }: {
   day: EpisodesDayOutput;
@@ -256,6 +289,7 @@ function Timeline({
   analysis: AnalysisStatus | undefined;
   /** The journal's line for each conversation that has one. */
   summaries: ReadonlyMap<number, string>;
+  filter: DayFilter;
   /** The media and dictations shown in the thread. */
   shorts: readonly EpisodeSummary[];
 }) {
@@ -270,10 +304,12 @@ function Timeline({
   const conversations = mergePages([day.conversations.episodes, ...extra]);
   const complete =
     day.conversations.nextCursor === null || (more.data !== undefined && !more.hasNextPage);
-  const items = timelineItems(conversations, day.momentHours, complete, shorts);
+  const all = timelineItems(conversations, day.momentHours, complete, shorts);
+  const items = filteredItems(all, filter);
 
-  if (items.length === 0 && day.traces === 0) {
-    return <p className="text-cte-text-muted">{isToday ? m.today_empty() : m.today_empty_day()}</p>;
+  if (all.length === 0 && day.traces === 0) return <EmptyDay isToday={isToday} />;
+  if (items.length === 0 && complete) {
+    return <p className="text-cte-text-muted">{m.filter_empty()}</p>;
   }
   return (
     <section aria-label={m.today_timeline()} className="flex flex-col gap-m">
@@ -283,7 +319,7 @@ function Timeline({
             {partTitle(part, isToday)}
           </h2>
           {/* The rows' inset hangs outside, so their tiles line up with the text above. */}
-          <ul className="-mx-s flex flex-col">
+          <ul className="-mx-s flex flex-col gap-xxs">
             {partItems.map((item) =>
               item.kind === "conversation" ? (
                 <ConversationRow

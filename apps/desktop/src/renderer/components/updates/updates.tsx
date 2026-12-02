@@ -89,7 +89,8 @@ export function SidebarUpdateQuestion() {
   return (
     <section aria-label={m.settings_updates_title()} className={cardClassName}>
       <h2 className="font-body font-medium text-body-s">{m.update_question()}</h2>
-      <p className="text-body-xs text-cte-text-muted">{m.update_what()}</p>
+      {/* The one line is enough in the sidebar (Téo, 2026-12-02); the rest is in Settings. */}
+      <p className="text-body-xs text-cte-text-muted">{m.update_short()}</p>
       <UpdateAnswers />
     </section>
   );

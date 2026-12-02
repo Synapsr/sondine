@@ -346,7 +346,9 @@ const label: Record<Zoom, () => string> = {
 };
 
 const segmentClassName = cn(
-  "corner-s px-s py-xxs font-body font-medium text-body-s text-cte-text-muted",
+  // As the tabs (Téo, 2026-12-02): a short segment's corner, not a pill's.
+  // The track as tall as a button beside it (« Aujourd'hui »): the button's inset, less the track's.
+  "corner-xs px-[calc((var(--space-xs)+var(--space-s))/2)] py-[calc((var(--space-xs)+var(--space-s))/2-var(--space-xxs))] font-body font-medium text-body-s text-cte-text-muted",
   "transition-[background-color,color] duration-motion ease-motion motion-reduce:transition-none",
   "control-hover:text-cte-text focus-ring",
   "aria-[current=page]:bg-cte-canvas aria-[current=page]:text-cte-text aria-[current=page]:shadow-s",
@@ -363,10 +365,7 @@ export function ZoomSwitch({
   place?: Place;
 }) {
   return (
-    <nav
-      aria-label={m.calendar_zoom()}
-      className="flex items-center gap-xxs corner-m bg-neutral-3 p-xxs"
-    >
+    <nav aria-label={m.calendar_zoom()} className="flex items-center corner-s bg-neutral-3 p-xxs">
       {ORDER.map((each) =>
         each === "day" && place === "today" ? (
           <Link

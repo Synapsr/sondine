@@ -21,8 +21,10 @@ import { SWIPE_START_EVENT } from "./calendar-zoom";
 // (`statistics.month`); hovering a day shows its first journal lines, a
 // click opens the day, in the calendar. A week's number on the left opens that week.
 
-const LONGEST_MS = 3 * 3_600_000;
 const PREVIEW_LINES = 4;
+
+/** A day's speaking bar: a grey track, its corners small as the app's, never a pill. */
+const barTrack = "block h-[8px] overflow-hidden rounded-[calc(var(--radius-xs)/3)] bg-neutral-4";
 
 export function MonthView({
   start,
@@ -37,49 +39,60 @@ export function MonthView({
     orpc.statistics.month.queryOptions({ input: { month: start.slice(0, 7) }, staleTime: 60_000 }),
   );
   const totals = new Map((month.data?.days ?? []).map((day) => [day.day, day]));
+  // The bars measure each day against the month's most spoken one (Téo, 2026-12-02).
+  const most = Math.max(1, ...(month.data?.days ?? []).map((day) => day.voicedMs));
   const first = weekStart(start);
   const last = weekStart(addDays(monthStart(addDays(start, 40)), -1));
   const weeks = Math.round((dayNoonMs(last) - dayNoonMs(first)) / (7 * 86_400_000)) + 1;
   const weekday = new Intl.DateTimeFormat(getLocale(), { weekday: "short" });
   return (
-    <div className="grid grid-cols-[2rem_repeat(7,minmax(0,1fr))] gap-xxs">
-      <span aria-hidden />
-      {Array.from({ length: 7 }, (_, index) => (
-        <span
-          key={index}
-          aria-hidden
-          className="pb-xxs text-center text-body-s text-cte-text-muted first-letter:uppercase"
-        >
-          {weekday.format(dayNoonMs(addDays(first, index)))}
-        </span>
-      ))}
-      {Array.from({ length: weeks }, (_, week) => {
-        const monday = addDays(first, week * 7);
-        return [
-          <button
-            key={`w${monday}`}
-            type="button"
-            aria-label={m.calendar_open_week({ date: longDate(monday, today) })}
-            onClick={() => onWeek(monday)}
-            className="corner-s text-body-xs tabular-nums text-cte-text-muted control-hover:bg-neutral-3 focus-ring"
+    <div className="flex flex-col gap-s">
+      <div className="grid grid-cols-[2rem_repeat(7,minmax(0,1fr))] gap-xxs">
+        <span aria-hidden />
+        {Array.from({ length: 7 }, (_, index) => (
+          <span
+            key={index}
+            aria-hidden
+            className="pb-xxs text-center text-body-s text-cte-text-muted first-letter:uppercase"
           >
-            {weekNumber(monday)}
-          </button>,
-          ...Array.from({ length: 7 }, (_, index) => {
-            const day = addDays(monday, index);
-            return (
-              <DayCell
-                key={day}
-                day={day}
-                today={today}
-                outside={day.slice(0, 7) !== start.slice(0, 7)}
-                voicedMs={totals.get(day)?.voicedMs ?? 0}
-                conversations={totals.get(day)?.conversations ?? 0}
-              />
-            );
-          }),
-        ];
-      })}
+            {weekday.format(dayNoonMs(addDays(first, index)))}
+          </span>
+        ))}
+        {Array.from({ length: weeks }, (_, week) => {
+          const monday = addDays(first, week * 7);
+          return [
+            <button
+              key={`w${monday}`}
+              type="button"
+              aria-label={m.calendar_open_week({ date: longDate(monday, today) })}
+              onClick={() => onWeek(monday)}
+              className="corner-s text-body-xs tabular-nums text-cte-text-muted control-hover:bg-neutral-3 focus-ring"
+            >
+              {weekNumber(monday)}
+            </button>,
+            ...Array.from({ length: 7 }, (_, index) => {
+              const day = addDays(monday, index);
+              return (
+                <DayCell
+                  key={day}
+                  day={day}
+                  today={today}
+                  outside={day.slice(0, 7) !== start.slice(0, 7)}
+                  voicedMs={totals.get(day)?.voicedMs ?? 0}
+                  most={most}
+                  conversations={totals.get(day)?.conversations ?? 0}
+                />
+              );
+            }),
+          ];
+        })}
+      </div>
+      <p className="flex items-center gap-xs text-body-xs text-cte-text-muted">
+        <span aria-hidden className={cn(barTrack, "w-xl shrink-0")}>
+          <span className="block h-full w-2/3 bg-cte-text" />
+        </span>
+        {m.calendar_bar_legend()}
+      </p>
     </div>
   );
 }
@@ -89,12 +102,15 @@ function DayCell({
   today,
   outside,
   voicedMs,
+  most,
   conversations,
 }: {
   day: string;
   today: string;
   outside: boolean;
   voicedMs: number;
+  /** The month's longest speaking time, the bars' full width. */
+  most: number;
   conversations: number;
 }) {
   const [open, setOpen] = useState(false);
@@ -108,7 +124,7 @@ function DayCell({
   const cell = cn(
     "flex min-h-[5.5rem] flex-col justify-between gap-xxs corner-s p-xs text-start",
     outside || future ? "bg-neutral-2 text-neutral-5" : "bg-neutral-2 control-hover:bg-neutral-3",
-    day === today && "ring-[1px] ring-neutral-10",
+    day === today && "ring-[1px] ring-neutral-5",
     "focus-ring",
   );
   const body = (
@@ -122,10 +138,11 @@ function DayCell({
           <span className="truncate text-body-xs whitespace-nowrap tabular-nums text-cte-text-muted">
             {formatDuration(voicedMs)}
           </span>
-          <span className="h-[4px] overflow-hidden corner-full bg-neutral-4">
+          {/* Against the month's most spoken day, on its grey track (Téo, 2026-12-02): wider, its corners the app's. */}
+          <span className={barTrack}>
             <span
-              className="block h-full corner-full bg-cte-text"
-              style={{ width: `${Math.min(100, (voicedMs / LONGEST_MS) * 100)}%` }}
+              className="block h-full bg-cte-text"
+              style={{ width: `${Math.min(100, (voicedMs / most) * 100)}%` }}
             />
           </span>
         </span>

@@ -7,6 +7,7 @@ import type {
 } from "@sondine/api";
 import { cn } from "@sondine/ui";
 import { Button, buttonVariants } from "@sondine/ui/components/button";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "@sondine/ui/components/tooltip";
 import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "@sondine/ui/components/menu";
 import { useToastManager } from "@sondine/ui/components/toast";
 import {
@@ -15,7 +16,7 @@ import {
   ChevronUpIcon,
   EllipsisIcon,
   ExternalLinkIcon,
-  PaperclipIcon,
+  FilePlusIcon,
   PenIcon,
   PinIcon,
   PlayIcon,
@@ -74,8 +75,12 @@ import {
   type useContextAdd,
 } from "./context-strip";
 import { useDeleteEpisode } from "./episode-menu";
+import { LiveText } from "./live-text";
+import { EpisodeAppIcon, PageMark } from "../shell/app-icon";
+import { siteMark } from "../../lib/site-mark";
 import { SegmentEditor, type EditEnd } from "./segment-editor";
 import { VoiceName, VoiceNameStandIn } from "./voice-name";
+import { VoiceAvatar } from "./voice-badge";
 
 // The transcript as speaker turns, the app in front on the Mac by a turn
 // where it changes (ADR 022). Each segment is a button that plays from its
@@ -171,6 +176,7 @@ export function Transcript({
   initialWallMs,
   onCloseSearch,
   onEpisodeDeleted,
+  saying,
 }: {
   detail: EpisodeDetail;
   /** Adding context: « Ajouter du contexte ici », and drops on a sentence (ADR 024). */
@@ -185,12 +191,28 @@ export function Transcript({
   onCloseSearch: () => void;
   /** A deleted passage held everything said: the recording is gone. */
   onEpisodeDeleted: () => void;
+  /** What is being said now in an ongoing conversation, not yet a sentence. */
+  saying: string;
 }) {
   const player = usePlayer();
   const episodeId = detail.episode.id;
   const segments = detail.segments;
   const voices = useMemo(() => voicesByLabel(detail.speakers), [detail.speakers]);
   const turns = useMemo(() => groupTurns(segments, voices, { byApp: true }), [segments, voices]);
+  // Media and dictations are never named (ADR 012): their turns show where they came from.
+  const { episode } = detail;
+  // Kept between renders: every turn row is memoized on it (a long call has thousands).
+  const unnamed =
+    !detail.recognized && (episode.context === "media" || episode.context === "dictation");
+  const source = useMemo(
+    () =>
+      !unnamed ? null : siteMark(episode.page) === null ? (
+        <EpisodeAppIcon episode={episode} className="size-full" />
+      ) : (
+        <PageMark page={episode.page} tile className="size-full" />
+      ),
+    [unnamed, episode],
+  );
   const matches = useMemo(() => matchingSegments(segments), [segments]);
   /** The context pinned to each sentence, by segment id. */
   const pinned = useMemo(
@@ -233,7 +255,7 @@ export function Transcript({
           }
         : { anchor: index, from: index, to: index, held: true },
     );
-  const buttons = useRef(new Map<number, HTMLButtonElement>());
+  const buttons = useRef(new Map<number, HTMLElement>());
   const bar = useRef<HTMLDivElement>(null);
   const barCancel = useRef<HTMLButtonElement>(null);
   /** Chosen from the keyboard: the bar takes the focus, on « Annuler ». */
@@ -429,7 +451,7 @@ export function Transcript({
     }
   };
 
-  const onSegmentKey = (event: KeyboardEvent<HTMLButtonElement>, index: number) => {
+  const onSegmentKey = (event: KeyboardEvent<HTMLElement>, index: number) => {
     if (event.key !== " " || event.shiftKey || event.metaKey || event.ctrlKey || event.altKey)
       return;
     // Space plays or pauses, as everywhere else; Enter plays from the segment.
@@ -454,7 +476,7 @@ export function Transcript({
   // renders again only when what it shows changes (ADR 037: a long call
   // scrolls smoothly), never on the screen's other updates.
   const handlers = {
-    play(index: number, event: MouseEvent<HTMLButtonElement>) {
+    play(index: number, event: MouseEvent<HTMLElement>) {
       if (passage !== null && event.shiftKey) {
         extendedByClick.current = true;
         choose(index, true);
@@ -463,7 +485,7 @@ export function Transcript({
       }
     },
     key: onSegmentKey,
-    register(index: number, button: HTMLButtonElement | null) {
+    register(index: number, button: HTMLElement | null) {
       if (button === null) buttons.current.delete(index);
       else buttons.current.set(index, button);
     },
@@ -513,10 +535,23 @@ export function Transcript({
           onClose={onCloseSearch}
         />
       )}
-      {turns.length === 0 ? null : (
+      {detail.episode.live || (detail.episode.state === "open" && saying !== "") ? (
+        <LiveText
+          segments={segments}
+          episodeStart={episodeStart}
+          playing={playingIndex}
+          currentMatch={currentMatch}
+          saying={saying}
+          ongoing={detail.episode.state === "open"}
+          register={actions.register}
+          onPlay={actions.play}
+          onKey={(event, index) => actions.key(event, index)}
+        />
+      ) : turns.length === 0 ? null : (
         <ol
           aria-label={m.episode_transcript()}
-          className="flex flex-col gap-s"
+          // The page has Today's width; the text keeps a reading measure (Téo, 2026-12-02).
+          className="flex max-w-[52rem] flex-col gap-m"
           // Selected text is for choosing and copying: dragged, it would pin itself as context.
           onDragStart={(event) => event.preventDefault()}
         >
@@ -542,6 +577,7 @@ export function Transcript({
                 segments={segments}
                 speaker={speakerOf(detail, turn)}
                 runId={detail.recognized ? (runId ?? null) : null}
+                source={source}
                 episodeId={episodeId}
                 episodeStart={episodeStart}
                 playing={within(playingIndex)}
@@ -833,40 +869,48 @@ function MatchBar({
   onStep: (direction: -1 | 1) => void;
   onClose: () => void;
 }) {
+  const label = count === 0 ? m.episode_no_match({ q }) : m.episode_matches({ count, q });
   return (
-    // The canvas above the bar hides the transcript scrolling under the page's top padding.
-    <div className="sticky -top-xl z-10 -mt-l bg-cte-canvas pt-xl pb-xs">
-      <div className="flex items-center gap-s corner-m bg-neutral-2 py-xxs ps-m pe-xxs shadow-m">
-        <Link
-          to="/search"
-          search={results}
-          className={cn(
-            "flex shrink-0 items-center gap-xxs focus-ring",
-            "corner-xs",
-            "font-body font-medium text-body-s",
-            "text-cte-text-muted",
-            "control-hover:text-cte-text",
-          )}
-        >
-          <ChevronLeftIcon />
-          {m.episode_back_to_results()}
-        </Link>
-        <p role="status" className="min-w-0 flex-1 truncate">
-          {count === 0 ? m.episode_no_match({ q }) : m.episode_matches({ count, q })}
+    // Top right, as every app's find bar (Téo, 2026-12-02): floating over the
+    // transcript's empty right side, held there while it scrolls; it takes no room.
+    <div className="pointer-events-none sticky top-xs z-10 flex h-zero items-start justify-end">
+      <div className="pointer-events-auto flex items-center gap-xxs corner-s bg-cte-canvas p-xxs shadow-m ring-[1px] ring-neutral-4">
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <Button
+                variant="ghost"
+                size="icon-s"
+                aria-label={m.episode_back_to_results()}
+                className="p-xs text-cte-text-muted"
+                nativeButton={false}
+                render={<Link to="/search" search={results} />}
+              />
+            }
+          >
+            <ChevronLeftIcon />
+          </TooltipTrigger>
+          <TooltipPopup>{m.episode_back_to_results()}</TooltipPopup>
+        </Tooltip>
+        <p role="status" aria-label={label} className="max-w-[12rem] truncate px-xxs text-body-s">
+          <span className="marker">{q}</span>
         </p>
+        <span className="shrink-0 px-xxs text-body-xs tabular-nums text-cte-text-muted">
+          {count === 0
+            ? "0"
+            : position < 0
+              ? String(count)
+              : m.episode_match_position({
+                  position: String(position + 1),
+                  count: String(count),
+                })}
+        </span>
         {count === 0 ? null : (
           <>
-            <span className="shrink-0 text-body-xs tabular-nums text-cte-text-muted">
-              {position < 0
-                ? null
-                : m.episode_match_position({
-                    position: String(position + 1),
-                    count: String(count),
-                  })}
-            </span>
             <Button
               variant="ghost"
-              size="icon"
+              size="icon-s"
+              className="p-xs"
               aria-label={m.episode_match_previous()}
               onClick={() => onStep(-1)}
             >
@@ -874,7 +918,8 @@ function MatchBar({
             </Button>
             <Button
               variant="ghost"
-              size="icon"
+              size="icon-s"
+              className="p-xs"
               aria-label={m.episode_match_next()}
               onClick={() => onStep(1)}
             >
@@ -882,7 +927,13 @@ function MatchBar({
             </Button>
           </>
         )}
-        <Button variant="ghost" size="icon" aria-label={m.episode_match_close()} onClick={onClose}>
+        <Button
+          variant="ghost"
+          size="icon-s"
+          className="p-xs"
+          aria-label={m.episode_match_close()}
+          onClick={onClose}
+        >
           <XIcon />
         </Button>
       </div>
@@ -903,9 +954,9 @@ function SaidIn({ app }: { app: EpisodeApp }) {
 
 /** What every row of the transcript calls back, through one object that never changes. */
 interface RowActions {
-  play(index: number, event: MouseEvent<HTMLButtonElement>): void;
-  key(event: KeyboardEvent<HTMLButtonElement>, index: number): void;
-  register(index: number, button: HTMLButtonElement | null): void;
+  play(index: number, event: MouseEvent<HTMLElement>): void;
+  key(event: KeyboardEvent<HTMLElement>, index: number): void;
+  register(index: number, button: HTMLElement | null): void;
   edit(index: number): void;
   endEdit(index: number, end: EditEnd): void;
   playFrom(index: number): void;
@@ -951,6 +1002,7 @@ const TurnRow = memo(function TurnRow({
   splittable,
   splitPendingAt,
   actions,
+  source,
 }: {
   turn: TranscriptTurn;
   segments: readonly TranscriptSegment[];
@@ -971,6 +1023,8 @@ const TurnRow = memo(function TurnRow({
   splittable: boolean;
   splitPendingAt: number | null;
   actions: RowActions;
+  /** A video's or a dictation's mark in place of a face: its voices are never named (ADR 012). */
+  source: ReactNode;
 }) {
   const [armed, setArmed] = useState(false);
   const row = useRef<HTMLLIElement>(null);
@@ -985,7 +1039,7 @@ const TurnRow = memo(function TurnRow({
   return (
     <li
       ref={row}
-      className="grid grid-cols-[5rem_minmax(0,1fr)] gap-s"
+      className="grid grid-cols-[1.75rem_minmax(0,1fr)] gap-x-s"
       onPointerEnter={armed ? undefined : () => setArmed(true)}
       onFocusCapture={
         armed
@@ -999,28 +1053,62 @@ const TurnRow = memo(function TurnRow({
             }
       }
     >
-      {/* The name's own padding lines it up with the sentence's first line. */}
-      <div className="flex flex-col items-start pt-xxs">
-        <TurnVoice
-          voice={turn.voice}
-          speaker={speaker}
-          runId={runId}
-          episodeId={episodeId}
-          armed={armed}
-        />
-        {/* Into the recording here; the clock time (as search shows it) on hover. */}
-        <span
-          title={clock(turn.startMs)}
-          className={cn(
-            "font-data text-body-xs tabular-nums",
-            holdsPlaying ? "font-medium text-cte-text" : "text-cte-text-muted",
-          )}
-        >
-          {formatOffset(turn.startMs - episodeStart)}
-        </span>
-        {turn.app === null ? null : <SaidIn app={turn.app} />}
+      {/*
+       * A chat's look (Téo, 2026-12-02): the voice's face centred on its name
+       * and time, its words under them. Face and name answer the pointer
+       * together: a line draws itself under the name, and a click on either
+       * asks who it is.
+       */}
+      <div data-who className="contents">
+        {source === null ? (
+          <button
+            type="button"
+            tabIndex={-1}
+            aria-hidden
+            className="col-start-1 row-start-1 self-center corner-full"
+            onClick={(event) =>
+              event.currentTarget
+                .closest("li")
+                ?.querySelector<HTMLButtonElement>("[data-who-name]")
+                ?.click()
+            }
+          >
+            <VoiceAvatar
+              name={
+                turn.voice.kind === "self" || turn.voice.kind === "person"
+                  ? voiceName(turn.voice)
+                  : (speaker?.person?.name ?? null)
+              }
+              voice={turn.voice}
+            />
+          </button>
+        ) : (
+          <span aria-hidden className="col-start-1 row-start-1 flex size-[1.75rem] self-center">
+            {source}
+          </span>
+        )}
+        <div className="col-start-2 row-start-1 flex min-h-[1.75rem] flex-wrap items-center gap-x-xs">
+          <TurnVoice
+            voice={turn.voice}
+            speaker={speaker}
+            runId={runId}
+            episodeId={episodeId}
+            armed={armed}
+          />
+          {/* Into the recording here; the clock time (as search shows it) on hover. */}
+          <span
+            title={clock(turn.startMs)}
+            className={cn(
+              "font-data text-body-xs tabular-nums",
+              holdsPlaying ? "font-medium text-cte-text" : "text-cte-text-muted",
+            )}
+          >
+            {formatOffset(turn.startMs - episodeStart)}
+          </span>
+          {turn.app === null ? null : <SaidIn app={turn.app} />}
+        </div>
       </div>
-      <div className="flex min-w-0 flex-col">
+      <div className="col-start-2 row-start-2 flex min-w-0 flex-col">
         {turn.segments.map((index) => {
           const segment = segments[index];
           if (segment === undefined) return null;
@@ -1139,7 +1227,7 @@ const SegmentRow = memo(function SegmentRow({
         <SegmentAdd episodeId={episodeId} segmentId={segment.id} />
       ) : (
         <StandIn label={m.context_add_here()}>
-          <PaperclipIcon />
+          <FilePlusIcon />
         </StandIn>
       )}
       {armed ? (
@@ -1210,7 +1298,7 @@ function SegmentAdd({ episodeId, segmentId }: { episodeId: number; segmentId: nu
       episodeId={episodeId}
       segmentId={segmentId}
       adding={adding}
-      trigger={<PaperclipIcon />}
+      trigger={<FilePlusIcon />}
       size="icon-s"
       className={segmentAction}
     />
@@ -1261,7 +1349,7 @@ function TurnVoice({
   armed: boolean;
 }) {
   if (speaker === null || runId === null) {
-    return <span className="font-body font-medium text-body-xs">{voiceName(voice)}</span>;
+    return <span className="font-body font-medium text-body-s">{voiceName(voice)}</span>;
   }
   const entry = { label: speaker.label, voice, voicedMs: speaker.voicedMs };
   if (!armed) {

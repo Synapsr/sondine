@@ -1,10 +1,14 @@
 import type { PersonRef } from "@sondine/api";
 import { cn } from "@sondine/ui";
 import { useToastManager } from "@sondine/ui/components/toast";
-import { CheckIcon, ImageIcon, LoaderIcon } from "@sondine/ui/icon";
+import { Button } from "@sondine/ui/components/button";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "@sondine/ui/components/tooltip";
+import { CheckIcon, ImageIcon, InfoIcon, LoaderIcon } from "@sondine/ui/icon";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useRef, useState, type DragEvent } from "react";
+import { useEffect, useRef, useState, type DragEvent } from "react";
 import { errorMessage, orpc } from "../../core/orpc";
+import { typingIn } from "../episode/context-strip";
+import { PhotoCrop } from "./photo-crop";
 import { PERSON_TINTS, personTint, type VoiceTint } from "../../lib/voices";
 import { m } from "../../paraglide/messages.js";
 import { SettingsGroup, SettingsRow } from "../settings/settings-rows";
@@ -14,40 +18,6 @@ import { PersonAvatar, usePersonLooks } from "./person-looks";
 // head (a click or an image dropped on it), the colour among the six
 // highlighters and the user's words on them (which the journal and their
 // agents read) are Settings' rows. Only the user writes it; ⌘Z takes a change back.
-
-/** The photo's side, in pixels: small enough for the database, sharp at 2× in a 4rem avatar. */
-const PHOTO_SIDE = 192;
-/** Below core's limit (64 KiB of image), counted on the base64. */
-const MAX_PHOTO_URL = 86_000;
-
-/** The picked image, cropped to its middle square and made small, as a WebP `data:` URL. */
-async function smallPhoto(file: File): Promise<string> {
-  const bitmap = await createImageBitmap(file);
-  const side = Math.min(bitmap.width, bitmap.height);
-  const canvas = document.createElement("canvas");
-  canvas.width = PHOTO_SIDE;
-  canvas.height = PHOTO_SIDE;
-  const context = canvas.getContext("2d");
-  if (context === null) throw new Error("canvas");
-  context.imageSmoothingQuality = "high";
-  context.drawImage(
-    bitmap,
-    (bitmap.width - side) / 2,
-    (bitmap.height - side) / 2,
-    side,
-    side,
-    0,
-    0,
-    PHOTO_SIDE,
-    PHOTO_SIDE,
-  );
-  bitmap.close();
-  for (const quality of [0.86, 0.7, 0.5]) {
-    const url = canvas.toDataURL("image/webp", quality);
-    if (url.length <= MAX_PHOTO_URL) return url;
-  }
-  throw new Error("too large");
-}
 
 /** Sets or takes away a person's photo; an image that cannot be read says so. */
 export function usePersonPhoto(personId: number) {
@@ -61,11 +31,9 @@ export function usePersonPhoto(personId: number) {
   );
   return {
     pending: setPhoto.isPending,
-    set: (file: File) =>
-      smallPhoto(file).then(
-        (photo) => setPhoto.mutate({ personId, photo }),
-        () => toasts.add({ title: m.person_photo_unreadable() }),
-      ),
+    /** A framed photo (photo-crop.tsx), as a WebP `data:` URL. */
+    save: (photo: string) => setPhoto.mutate({ personId, photo }),
+    unreadable: () => toasts.add({ title: m.person_photo_unreadable() }),
     remove: () => setPhoto.mutate({ personId, photo: null }),
   };
 }
@@ -74,13 +42,29 @@ const PHOTO_ACCEPT = "image/jpeg,image/png,image/webp,image/gif";
 
 /**
  * The person's avatar at the head of their page, as Contacts has it: a click
- * picks a photo, an image dropped on it becomes the photo.
+ * picks a photo, an image dropped on it or pasted on the page (⌘V, Téo
+ * 2026-12-02) is framed in a round crop, then kept.
  */
 export function PersonPhotoButton({ person, tint }: { person: PersonRef; tint: VoiceTint | null }) {
   const photo = usePersonPhoto(person.id);
   const hasPhoto = usePersonLooks().get(person.id)?.photo != null;
   const file = useRef<HTMLInputElement>(null);
   const [over, setOver] = useState(false);
+  const [framing, setFraming] = useState<File | null>(null);
+  // ⌘V anywhere on the page but a field: an image on the clipboard is framed.
+  useEffect(() => {
+    const onPaste = (event: ClipboardEvent) => {
+      if (typingIn(event.target)) return;
+      const image = [...(event.clipboardData?.files ?? [])].find((each) =>
+        each.type.startsWith("image/"),
+      );
+      if (image === undefined) return;
+      event.preventDefault();
+      setFraming(image);
+    };
+    document.addEventListener("paste", onPaste);
+    return () => document.removeEventListener("paste", onPaste);
+  }, []);
   const imageIn = (event: DragEvent) =>
     [...event.dataTransfer.items].some(
       (item) => item.kind === "file" && item.type.startsWith("image/"),
@@ -107,7 +91,7 @@ export function PersonPhotoButton({ person, tint }: { person: PersonRef; tint: V
           );
           if (dropped === undefined) return;
           event.preventDefault();
-          void photo.set(dropped);
+          setFraming(dropped);
         }}
         // Flex, not inline: an inline avatar sits on the text's baseline and the
         // button grows below it, so the veil would not cover it exactly.
@@ -127,7 +111,9 @@ export function PersonPhotoButton({ person, tint }: { person: PersonRef; tint: V
             // the avatar's own colour, so the icon takes its place.
             hasPhoto
               ? "bg-[color-mix(in_srgb,var(--neutral-10)_55%,transparent)] text-neutral-1"
-              : cn(tint?.fill ?? "bg-neutral-3", "text-cte-text"),
+              : tint === null
+                ? "bg-neutral-3 text-cte-text"
+                : tint.avatar,
             "opacity-0 transition-opacity duration-motion ease-motion motion-reduce:transition-none",
             "group-hover:opacity-100 group-focus-visible:opacity-100",
             (over || photo.pending) && "opacity-100",
@@ -148,7 +134,19 @@ export function PersonPhotoButton({ person, tint }: { person: PersonRef; tint: V
         onChange={(event) => {
           const chosen = event.currentTarget.files?.[0];
           event.currentTarget.value = "";
-          if (chosen !== undefined) void photo.set(chosen);
+          if (chosen !== undefined) setFraming(chosen);
+        }}
+      />
+      <PhotoCrop
+        file={framing}
+        onCancel={() => setFraming(null)}
+        onUse={(framed) => {
+          setFraming(null);
+          photo.save(framed);
+        }}
+        onUnreadable={() => {
+          setFraming(null);
+          photo.unreadable();
         }}
       />
     </>
@@ -174,8 +172,8 @@ export function PersonProfile({
   );
   const current = personTint(person.id, look?.tint ?? null);
   return (
-    // One column, as Settings' pages.
-    <div className="max-w-[40rem]">
+    // As wide as the conversations under it (Téo, 2026-12-02).
+    <div>
       <SettingsGroup>
         {/* The user's own voice wears no highlighter: no colour to pick. */}
         {person.self ? null : (
@@ -187,7 +185,7 @@ export function PersonProfile({
                   const checked = tint === current;
                   return (
                     <button
-                      key={tint.fill}
+                      key={tint.avatar}
                       type="button"
                       role="radio"
                       aria-checked={checked}
@@ -196,9 +194,9 @@ export function PersonProfile({
                         checked ? null : setProfile.mutate({ personId: person.id, tint: index + 1 })
                       }
                       className={cn(
-                        "flex size-[1.75rem] items-center justify-center corner-full text-cte-text focus-ring",
+                        "flex size-[1.75rem] items-center justify-center corner-full focus-ring",
                         "ring-[1px] ring-inset ring-black/5 dark:ring-white/10",
-                        tint.fill,
+                        tint.avatar,
                       )}
                     >
                       {checked ? <CheckIcon aria-hidden /> : null}
@@ -237,7 +235,29 @@ function Description({
     if (next !== saved) onSave(next);
   };
   return (
-    <SettingsRow label={m.person_description()} description={m.person_description_hint()}>
+    <SettingsRow
+      label={
+        // Who reads it waits under a « ? » (Téo, 2026-12-02): the row keeps to its words.
+        <span className="flex items-center gap-xxs">
+          {m.person_description()}
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <Button
+                  variant="ghost"
+                  size="icon-s"
+                  aria-label={m.person_description_hint()}
+                  className="text-cte-text-muted"
+                />
+              }
+            >
+              <InfoIcon />
+            </TooltipTrigger>
+            <TooltipPopup>{m.person_description_hint()}</TooltipPopup>
+          </Tooltip>
+        </span>
+      }
+    >
       <textarea
         data-edit-scope
         aria-label={m.person_description()}

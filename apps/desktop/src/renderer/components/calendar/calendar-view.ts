@@ -4,10 +4,13 @@ import { addDays, dayNoonMs } from "../../lib/day";
 // The calendar's arithmetic (Téo, 2026-11-19): zoom steps, where a week and
 // a month start, and where a week puts each conversation.
 
-/** One hour's height in a week, in pixels. */
-export const HOUR_PX = 48;
-/** A block is never shorter than this, so a 30 s call still reads. */
-const MIN_BLOCK_PX = 22;
+/** One hour's height in a week, in pixels (Téo, 2026-12-02: room for a card's even inset). */
+export const HOUR_PX = 56;
+/**
+ * A block is never shorter than this, so a 30 s call still reads: its line
+ * (16 px) and the card's inset (5 px) above and below, the same as beside.
+ */
+const MIN_BLOCK_PX = 26;
 const HOUR_MS = 3_600_000;
 
 export type Zoom = "day" | "week" | "month";

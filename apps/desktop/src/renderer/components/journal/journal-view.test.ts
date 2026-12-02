@@ -8,6 +8,10 @@ import {
   journalReading,
   journalText,
   journalVoiceHeard,
+  commitmentKeys,
+  commitmentSides,
+  namesAny,
+  SELF_KEY,
 } from "./journal-view";
 
 // Messages resolve to English in tests.
@@ -110,5 +114,47 @@ describe("today's commitments", () => {
     expect(groups.mine).toEqual([mine, toMe, oldButDue, corrected, markAlone]);
     expect(groups.older).toEqual([old, lateLong]);
     expect(groups.others).toEqual([others]);
+  });
+});
+
+describe("the Commitments page's columns and people", () => {
+  const me = voice("P1", 1, { self: true });
+  let next = 100;
+  const made = (who: JournalVoice | null, to: JournalVoice | null): JournalCommitment => ({
+    itemId: next++,
+    markId: null,
+    episodeId: 1,
+    text: "envoyer le devis",
+    voices: [me, marie, jean],
+    edited: false,
+    status: "open",
+    stale: false,
+    startMs: 0,
+    citations: [],
+    who,
+    to,
+    due: null,
+    dueText: null,
+  });
+
+  it("splits what the user has to do from what is owed to them", () => {
+    const mine = made(me, marie);
+    const owed = made(marie, me);
+    const alone = made(me, null);
+    const theirs = made(marie, jean);
+    const sides = commitmentSides([mine, owed, alone, theirs]);
+    expect(sides.owe).toEqual([mine, alone]);
+    expect(sides.owed).toEqual([owed]);
+    expect(sides.others).toEqual([theirs]);
+  });
+
+  it("keeps the commitments naming any of the people chosen, the user included", () => {
+    const owed = made(jean, me);
+    const theirs = made(marie, jean);
+    expect(commitmentKeys(owed)).toEqual([SELF_KEY, "Jean"]);
+    expect(namesAny(theirs, [])).toBe(true);
+    expect(namesAny(theirs, ["Jean"])).toBe(true);
+    expect(namesAny(theirs, [SELF_KEY])).toBe(false);
+    expect(namesAny(owed, [SELF_KEY])).toBe(true);
   });
 });

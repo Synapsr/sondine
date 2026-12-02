@@ -13,14 +13,18 @@ import { RequestState } from "./request-state";
  * « Transcrire maintenant »: puts the episode first in the queue, without
  * waiting for the Mac to be idle or plugged in. Once asked, the request's
  * state (waiting and why, or failed and what to do); nothing when it does not
- * apply. `compact`: an icon with a tooltip, for list rows.
+ * apply. `compact`: an icon with a tooltip, for list rows, where `why` (the
+ * queue's reason to wait) joins the tooltip instead of the row's text. Full:
+ * the episode's one forward action, a primary button.
  */
 export function TranscribeButton({
   episode,
   compact = false,
+  why = null,
 }: {
   episode: EpisodeSummary;
   compact?: boolean;
+  why?: string | null;
 }) {
   const queryClient = useQueryClient();
   const request = useMutation(
@@ -66,10 +70,12 @@ export function TranscribeButton({
           >
             <WaveformIcon />
           </TooltipTrigger>
-          <TooltipPopup>{m.episode_transcribe()}</TooltipPopup>
+          <TooltipPopup>
+            {why === null ? m.episode_transcribe() : `${m.episode_transcribe()} · ${why}`}
+          </TooltipPopup>
         </Tooltip>
       ) : (
-        <Button variant="secondary" isPending={request.isPending} onClick={transcribe}>
+        <Button isPending={request.isPending} onClick={transcribe}>
           <WaveformIcon />
           {m.episode_transcribe()}
         </Button>

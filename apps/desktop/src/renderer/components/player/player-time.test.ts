@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import {
-  heardMs,
   resumeSeconds,
   secondsAt,
   segmentAt,
@@ -133,10 +132,5 @@ describe("playback time", () => {
       { voice: microphone, spans: [{ start: 0.2, end: 0.3 }] },
       { voice: computer, spans: [{ start: 0, end: 0.1 }] },
     ]);
-  });
-
-  it("counts overlapping speech once", () => {
-    expect(heardMs([span(0, 10), span(5, 12), span(20, 21)])).toBe(13_000);
-    expect(heardMs([])).toBe(0);
   });
 });

@@ -1,6 +1,14 @@
 import type { EpisodeSummary, MomentHour } from "@sondine/api";
 import { describe, expect, it } from "vitest";
-import { hourSummary, mergePages, timelineItems, timelineParts } from "./today-view";
+import {
+  dayTags,
+  filteredItems,
+  hourSummary,
+  mergePages,
+  NO_FILTER,
+  timelineItems,
+  timelineParts,
+} from "./today-view";
 
 const H = 3_600_000;
 const DAY = new Date(2026, 10, 5).getTime();
@@ -113,5 +121,48 @@ describe("today's timeline", () => {
       ["afternoon", 1],
       ["morning", 2],
     ]);
+  });
+});
+
+const ids = (list: ReturnType<typeof filteredItems>) =>
+  list.map((item) => (item.kind === "hour" ? "h" : item.episode.id));
+
+describe("the day's filter", () => {
+  const call = { ...conversation(1, DAY + 9 * H), context: "call" as const, tags: ["café"] };
+  const met = { ...conversation(2, DAY + 10 * H), tags: ["idées"] };
+  const video = {
+    ...conversation(3, DAY + 11 * H),
+    context: "media" as const,
+    size: "moment" as const,
+  };
+  const noon: MomentHour = {
+    hour: 12,
+    startMs: DAY + 12 * H,
+    moments: 2,
+    untranscribed: 0,
+    previews: [],
+    apps: [],
+  };
+  const items = timelineItems([call, met], [noon], true, [video]);
+
+  it("keeps everything without a filter", () => {
+    expect(ids(filteredItems(items, NO_FILTER))).toEqual(["h", 3, 2, 1]);
+  });
+
+  it("keeps the kinds chosen", () => {
+    expect(ids(filteredItems(items, { kinds: ["calls"], tags: [] }))).toEqual([1]);
+    expect(ids(filteredItems(items, { kinds: ["in_person"], tags: [] }))).toEqual([2]);
+    expect(ids(filteredItems(items, { kinds: ["moments"], tags: [] }))).toEqual(["h"]);
+    expect(ids(filteredItems(items, { kinds: ["conversations"], tags: [] }))).toEqual([2, 1]);
+    expect(ids(filteredItems(items, { kinds: ["media", "calls"], tags: [] }))).toEqual([3, 1]);
+  });
+
+  it("keeps the episodes with one of the tags, and no hour of moments", () => {
+    expect(ids(filteredItems(items, { kinds: [], tags: ["café", "idées"] }))).toEqual([2, 1]);
+    expect(ids(filteredItems(items, { kinds: ["calls"], tags: ["idées"] }))).toEqual([]);
+  });
+
+  it("lists the day's tags once each", () => {
+    expect(dayTags([call, met, { ...met, id: 4 }])).toEqual(["café", "idées"]);
   });
 });

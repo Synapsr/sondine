@@ -1,4 +1,4 @@
-import { cn, useTheme } from "@sondine/ui";
+import { cn, resetSeen, useTheme } from "@sondine/ui";
 import { Button } from "@sondine/ui/components/button";
 import {
   BookOpenIcon,
@@ -17,12 +17,11 @@ import {
 } from "@sondine/ui/icon";
 import { useQuery } from "@tanstack/react-query";
 import { getRouteApi, Link } from "@tanstack/react-router";
-import { useId, type ReactNode } from "react";
+import { useId, useState, type ReactNode } from "react";
 import { orpc } from "../../core/orpc";
 import { useLocale } from "../../i18n/locale";
 import type { SettingsPage } from "../../routes/search-params";
 import { m } from "../../paraglide/messages.js";
-import { ModelPanel } from "../models/model-panel";
 import { LanguageSwitch, languageNames } from "../shell/language-switch";
 import { screenClassName, titleClassName } from "../shell/screen";
 import { ThemeSwitch, themeNames } from "../shell/theme-switch";
@@ -34,7 +33,8 @@ import { BrowserSection } from "./browser-section";
 import { CallOffersSection } from "./call-offers-section";
 import { ChatSection } from "./chat-section";
 import { CloudSection } from "./cloud-section";
-import { ComputeSection, useCompute } from "./compute-section";
+import { useCompute } from "./compute-section";
+import { TranscriptionSettings } from "./transcription-settings";
 import { DiagnosticSection } from "./diagnostic-section";
 import { DataSection } from "./data-section";
 import { DictationSection } from "./dictation-section";
@@ -84,10 +84,21 @@ function CloudPlan() {
   ) : null;
 }
 
-/** This Mac's model, only while it transcribes: elsewhere it has nothing to download. */
-function LocalModel() {
-  const compute = useCompute();
-  return compute.data?.destination === "device" ? <ModelPanel compact /> : null;
+/** Shows every help window again; says so until the page changes. */
+function HintsAgainButton() {
+  const [done, setDone] = useState(false);
+  return (
+    <Button
+      variant="secondary"
+      disabled={done}
+      onClick={() => {
+        resetSeen();
+        setDone(true);
+      }}
+    >
+      {done ? m.settings_hints_again_done() : m.settings_hints_again()}
+    </Button>
+  );
 }
 
 const PAGES: Record<SettingsPage, Page> = {
@@ -120,6 +131,8 @@ const PAGES: Record<SettingsPage, Page> = {
               </Button>
             }
           />
+          {/* The help behind a click, once understood, comes back (ADR 054). */}
+          <SettingsRow label={m.settings_hints_again()} control={<HintsAgainButton />} />
         </SettingsGroup>
       </>
     ),
@@ -130,11 +143,8 @@ const PAGES: Record<SettingsPage, Page> = {
     title: () => m.settings_transcription_title(),
     content: () => (
       <>
-        <Part title={m.compute_title()}>
-          <ComputeSection />
-        </Part>
+        <TranscriptionSettings part={(title, body) => <Part title={title}>{body}</Part>} />
         <CloudPlan />
-        <LocalModel />
       </>
     ),
   },

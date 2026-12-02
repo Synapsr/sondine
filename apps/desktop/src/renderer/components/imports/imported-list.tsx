@@ -2,7 +2,7 @@ import type { ImportsListOutput } from "@sondine/api";
 import { Badge } from "@sondine/ui/components/badge";
 import { Button } from "@sondine/ui/components/button";
 import { Progress } from "@sondine/ui/components/progress";
-import { PlusIcon } from "@sondine/ui/icon";
+import { FolderIcon, PlusIcon } from "@sondine/ui/icon";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useEffect } from "react";
@@ -72,7 +72,10 @@ export function ImportedList() {
 
   return (
     <section aria-label={m.nav_imports()} className="flex flex-col gap-m">
-      <div className="flex flex-wrap items-center gap-m">
+      <div
+        hidden={list.data !== undefined && imported.length === 0}
+        className="flex flex-wrap items-center gap-m"
+      >
         <p className="min-w-0 flex-1 text-body-s text-cte-text-muted">{m.imports_drop_hint()}</p>
         <Button variant="secondary" isPending={imports.pending} onClick={imports.pick}>
           <PlusIcon />
@@ -88,7 +91,21 @@ export function ImportedList() {
           <Loading />
         )
       ) : imported.length === 0 ? (
-        <p className="text-cte-text-muted">{m.imports_empty()}</p>
+        // What « Importé » is, before there is any (Téo, 2026-12-02: it was unclear).
+        <div className="flex flex-col items-center gap-s corner-m px-l py-xl text-center outline-1 outline-dashed outline-neutral-5">
+          <span
+            aria-hidden
+            className="flex size-[3rem] items-center justify-center corner-m bg-neutral-2 text-cte-text-muted [&_svg]:size-[1.5rem]"
+          >
+            <FolderIcon />
+          </span>
+          <p className="font-medium">{m.imports_empty_title()}</p>
+          <p className="max-w-[28rem] text-body-s text-cte-text-muted">{m.imports_empty_line()}</p>
+          <Button variant="secondary" isPending={imports.pending} onClick={imports.pick}>
+            <PlusIcon />
+            {imports.pending ? m.imports_importing() : m.imports_add()}
+          </Button>
+        </div>
       ) : (
         <ul className="flex flex-col">
           {imported.map((item) => (
