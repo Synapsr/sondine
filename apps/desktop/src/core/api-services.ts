@@ -157,6 +157,7 @@ import {
 import type { PermissionsEvent } from "@sondine/protocol";
 import { Context, Effect, Layer, Ref, Stream, SubscriptionRef } from "effect";
 import { contextMediaUrl, episodeMediaUrl } from "../shared/media-url";
+import { overridesProblem } from "../shared/shortcut-rules";
 import { AGENT_DOCUMENT_TYPES, safeFileName } from "./context/context-files";
 import {
   AGENT_FILE_BYTES,
@@ -3010,10 +3011,27 @@ export const apiLayer = Layer.effect(
             "shortcuts.get",
             Effect.sync(() => ({ ...shortcutOverrides(db) })),
           ),
+        // Only keys the rules allow (shared/shortcut-rules.ts): known actions, keys
+        // written as keys, none the Mac keeps, none from any app without ⌘, ⌃ or ⌥,
+        // no two actions on one key. Main reads them to register keys for every app.
         set: (input) =>
           call(
             "shortcuts.set",
-            Effect.sync(() => ({ ...setShortcutOverrides(db, input.overrides, Date.now()) })),
+            Effect.suspend(() => {
+              const problem = overridesProblem(input.overrides);
+              return problem === null
+                ? Effect.sync(() => ({
+                    ...setShortcutOverrides(db, input.overrides, Date.now()),
+                  }))
+                : Effect.fail(
+                    new ServiceFailure(
+                      "invalid-input",
+                      problem.problem === "conflict"
+                        ? `Shortcuts ${problem.id} and ${problem.with} share a key.`
+                        : `Shortcut ${problem.id}: ${problem.problem}.`,
+                    ),
+                  );
+            }),
           ),
       },
       vocabulary: {

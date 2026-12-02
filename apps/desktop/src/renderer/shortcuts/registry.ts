@@ -6,66 +6,47 @@ import {
   type HotkeyChord,
 } from "@tanstack/react-hotkeys";
 import * as z from "zod";
-import { MAIN_SHORTCUT_DEFAULTS } from "../../shared/main-shortcuts";
+import {
+  bindingProblem,
+  isShortcutId,
+  keyAtCode,
+  parseBinding,
+  SHORTCUT_IDS,
+  SHORTCUT_RULES,
+  scopesOverlap,
+  withoutPlaces,
+  type ModKey,
+  type ShortcutId,
+  type ShortcutRule,
+  type ShortcutScope,
+} from "../../shared/shortcut-rules";
 import { m } from "../paraglide/messages.js";
 
 // The one typed shortcut registry (architecture §11, handbook web
 // conventions): action ids, labels, keywords, scopes, default bindings,
 // persisted overrides, conflict detection and display. The command palette
-// and the direct hotkeys both read it. TanStack Hotkeys (beta) is used only
-// here and in use-shortcut.ts, so it can be replaced.
+// and the direct hotkeys both read it. The ids, scopes, defaults and the
+// rules a key follows are shared with core and main (shared/shortcut-rules.ts):
+// a key is always written as the person reads it (« Mod+L »), never as its
+// place on the keyboard. TanStack Hotkeys (beta) is used only here and in
+// shortcuts-provider.tsx, so it can be replaced.
+
+export { isShortcutId, SHORTCUT_IDS, scopesOverlap, type ShortcutId, type ShortcutScope };
 
 export type ShortcutPlatform = "mac" | "windows" | "linux";
 
-export const SHORTCUT_IDS = [
-  "theme.toggle",
-  "search.open",
-  "palette.open",
-  "agent.open",
-  "settings.open",
-  "settings.find",
-  "player.toggle",
-  "player.back",
-  "player.forward",
-  "player.previous",
-  "player.next",
-  "episode.transcript",
-  "episode.summary",
-  "episode.context",
-  "calendar.previous",
-  "calendar.next",
-  "calendar.zoomIn",
-  "calendar.zoomOut",
-  "context.paste",
-  "recent.keep",
-] as const;
-export type ShortcutId = (typeof SHORTCUT_IDS)[number];
-
-export interface ShortcutAction {
+/**
+ * An action as the window shows it, with its rule (where it fires, single
+ * keys never while typing nor on a control that uses the key itself; its
+ * default key).
+ */
+export interface ShortcutAction extends ShortcutRule {
   readonly label: () => string;
   /** Extra words the command palette matches, in both languages. */
   readonly keywords: readonly string[];
-  /**
-   * Where the shortcut fires (single keys never while typing, nor on a
-   * control that uses the key itself): anywhere in the window; while an
-   * episode is loaded in the player; on one page (a conversation, the
-   * calendar, Settings); from main's menu; or from any app on the Mac,
-   * registered by main (shared/main-shortcuts.ts).
-   */
-  readonly scope: ShortcutScope;
   /** Its part of Settings ▸ Raccourcis. */
   readonly group: ShortcutGroup;
-  readonly defaultBinding: string | null;
 }
-
-export type ShortcutScope =
-  | "global"
-  | "player"
-  | "episode"
-  | "calendar"
-  | "settings"
-  | "menu"
-  | "system";
 
 export const SHORTCUT_GROUPS = [
   "general",
@@ -76,166 +57,139 @@ export const SHORTCUT_GROUPS = [
 ] as const;
 export type ShortcutGroup = (typeof SHORTCUT_GROUPS)[number];
 
-/** A page's own keys: only one page shows at a time. */
-const PAGE_SCOPES: readonly ShortcutScope[] = ["episode", "calendar", "settings"];
-
-/**
- * Whether two scopes can be on at once, so one chord cannot serve both. A
- * page's key wins over the player's on that page (the calendar's ← and →),
- * so the player and a page never collide; two pages never show together.
- */
-export function scopesOverlap(a: ShortcutScope, b: ShortcutScope): boolean {
-  if (a === b) return true;
-  const aPage = PAGE_SCOPES.includes(a);
-  const bPage = PAGE_SCOPES.includes(b);
-  if (aPage && bPage) return false;
-  if ((aPage && b === "player") || (bPage && a === "player")) return false;
-  return true;
-}
-
-export const SHORTCUT_ACTIONS: Readonly<Record<ShortcutId, ShortcutAction>> = {
+const TEXTS: Readonly<Record<ShortcutId, Omit<ShortcutAction, keyof ShortcutRule>>> = {
   "theme.toggle": {
     label: () => m.shortcut_toggle_theme(),
     keywords: ["theme", "dark", "light", "thème", "sombre", "clair"],
-    scope: "global",
     group: "general",
-    // A plain letter flipped the theme on any stray keypress.
-    defaultBinding: "Mod+Shift+D",
   },
   "search.open": {
     label: () => m.shortcut_search(),
     keywords: ["search", "find", "rechercher", "chercher", "trouver"],
-    scope: "global",
     group: "general",
-    defaultBinding: "Mod+K",
   },
   "palette.open": {
     label: () => m.shortcut_command_palette(),
     keywords: ["command", "palette", "commande", "actions"],
-    scope: "global",
     group: "general",
-    defaultBinding: "Mod+Shift+P",
   },
   "agent.open": {
     label: () => m.shortcut_agent(),
     keywords: ["agent", "ask", "chat", "claude", "demander", "discussion"],
-    scope: "global",
     group: "general",
-    defaultBinding: "Mod+J",
   },
   "player.toggle": {
     label: () => m.shortcut_player_toggle(),
     keywords: ["play", "pause", "lecture", "lire"],
-    scope: "player",
     group: "playback",
-    defaultBinding: "Space",
   },
   "player.back": {
     label: () => m.shortcut_player_back(),
     keywords: ["back", "rewind", "reculer", "arrière"],
-    scope: "player",
     group: "playback",
-    defaultBinding: "ArrowLeft",
   },
   "player.forward": {
     label: () => m.shortcut_player_forward(),
     keywords: ["forward", "skip", "avancer", "avant"],
-    scope: "player",
     group: "playback",
-    defaultBinding: "ArrowRight",
   },
   "player.previous": {
     label: () => m.shortcut_player_previous(),
     keywords: ["previous", "sentence", "précédent", "phrase"],
-    scope: "episode",
     group: "playback",
-    defaultBinding: "ArrowUp",
   },
   "player.next": {
     label: () => m.shortcut_player_next(),
     keywords: ["next", "sentence", "suivant", "phrase"],
-    scope: "episode",
     group: "playback",
-    defaultBinding: "ArrowDown",
   },
   "settings.open": {
     label: () => m.shortcut_settings_open(),
     keywords: ["settings", "preferences", "réglages", "préférences"],
-    scope: "menu",
     group: "general",
-    defaultBinding: MAIN_SHORTCUT_DEFAULTS["settings.open"],
   },
   "settings.find": {
     label: () => m.shortcut_settings_find(),
     keywords: ["settings", "search", "réglages", "rechercher"],
-    scope: "settings",
     group: "general",
-    defaultBinding: "Mod+F",
   },
   "episode.transcript": {
     label: () => m.shortcut_episode_transcript(),
     keywords: ["transcript", "tab", "transcription", "onglet"],
-    scope: "episode",
     group: "conversation",
-    defaultBinding: "Mod+1",
   },
   "episode.summary": {
     label: () => m.shortcut_episode_summary(),
     keywords: ["summary", "tab", "résumé", "onglet"],
-    scope: "episode",
     group: "conversation",
-    defaultBinding: "Mod+2",
   },
   "episode.context": {
     label: () => m.shortcut_episode_context(),
     keywords: ["context", "tab", "contexte", "onglet"],
-    scope: "episode",
     group: "conversation",
-    defaultBinding: "Mod+3",
   },
   "calendar.previous": {
     label: () => m.shortcut_calendar_previous(),
     keywords: ["calendar", "previous", "calendrier", "précédent"],
-    scope: "calendar",
     group: "calendar",
-    defaultBinding: "ArrowLeft",
   },
   "calendar.next": {
     label: () => m.shortcut_calendar_next(),
     keywords: ["calendar", "next", "calendrier", "suivant"],
-    scope: "calendar",
     group: "calendar",
-    defaultBinding: "ArrowRight",
   },
   "calendar.zoomIn": {
     label: () => m.shortcut_calendar_zoom_in(),
     keywords: ["calendar", "zoom", "calendrier", "agrandir"],
-    scope: "calendar",
     group: "calendar",
-    defaultBinding: "Mod+=",
   },
   "calendar.zoomOut": {
     label: () => m.shortcut_calendar_zoom_out(),
     keywords: ["calendar", "zoom", "calendrier", "réduire"],
-    scope: "calendar",
     group: "calendar",
-    defaultBinding: "Mod+-",
   },
   "context.paste": {
     label: () => m.tray_paste(),
     keywords: ["clipboard", "paste", "context", "presse-papiers", "coller", "contexte"],
-    scope: "system",
     group: "system",
-    defaultBinding: MAIN_SHORTCUT_DEFAULTS["context.paste"],
   },
   "recent.keep": {
     label: () => m.tray_keep(),
     keywords: ["keep", "recent", "garder", "minutes"],
-    scope: "system",
     group: "system",
-    defaultBinding: MAIN_SHORTCUT_DEFAULTS["recent.keep"],
   },
 };
+
+/** A record with one value per action, made by `make`. */
+function byId<T>(make: (id: ShortcutId) => T): Readonly<Record<ShortcutId, T>> {
+  return {
+    "theme.toggle": make("theme.toggle"),
+    "search.open": make("search.open"),
+    "palette.open": make("palette.open"),
+    "agent.open": make("agent.open"),
+    "settings.open": make("settings.open"),
+    "settings.find": make("settings.find"),
+    "player.toggle": make("player.toggle"),
+    "player.back": make("player.back"),
+    "player.forward": make("player.forward"),
+    "player.previous": make("player.previous"),
+    "player.next": make("player.next"),
+    "episode.transcript": make("episode.transcript"),
+    "episode.summary": make("episode.summary"),
+    "episode.context": make("episode.context"),
+    "calendar.previous": make("calendar.previous"),
+    "calendar.next": make("calendar.next"),
+    "calendar.zoomIn": make("calendar.zoomIn"),
+    "calendar.zoomOut": make("calendar.zoomOut"),
+    "context.paste": make("context.paste"),
+    "recent.keep": make("recent.keep"),
+  };
+}
+
+export const SHORTCUT_ACTIONS: Readonly<Record<ShortcutId, ShortcutAction>> = byId((id) => ({
+  ...SHORTCUT_RULES[id],
+  ...TEXTS[id],
+}));
 
 /** The groups' names, in Settings ▸ Raccourcis. */
 export const SHORTCUT_GROUP_LABELS: Readonly<Record<ShortcutGroup, () => string>> = {
@@ -251,47 +205,46 @@ export type ShortcutOverrides = Readonly<Partial<Record<ShortcutId, string | nul
 
 export type ShortcutBindings = Readonly<Record<ShortcutId, HotkeyChord | null>>;
 
-export function isShortcutId(value: string): value is ShortcutId {
-  return SHORTCUT_IDS.some((id) => id === value);
-}
+/** What « Mod » stands for on this platform. */
+export const modKey = (platform: ShortcutPlatform): ModKey =>
+  platform === "mac" ? "meta" : "control";
 
-/** The canonical chord for a binding, or null when it is not a usable shortcut. */
+/**
+ * The canonical chord for a binding, or null when it is not a usable
+ * shortcut. A key's place an older version recorded (« [KeyL] ») reads as
+ * the key (« L »).
+ */
 export function normalizeBinding(binding: string, platform: ShortcutPlatform): HotkeyChord | null {
-  if (!validateHotkey(binding).valid || !hasNonModifierKey(binding, platform)) return null;
-  return normalizeHotkey(binding, platform);
+  const written = withoutPlaces(binding);
+  if (written === null || parseBinding(written, modKey(platform)) === null) return null;
+  if (!validateHotkey(written).valid || !hasNonModifierKey(written, platform)) return null;
+  return normalizeHotkey(written, platform);
 }
 
 export function resolveBindings(
   overrides: ShortcutOverrides,
   platform: ShortcutPlatform,
 ): ShortcutBindings {
-  const entry = (id: ShortcutId): HotkeyChord | null => {
+  return byId((id) => {
     const override = overrides[id];
     const binding = override === undefined ? SHORTCUT_ACTIONS[id].defaultBinding : override;
     return binding === null ? null : normalizeBinding(binding, platform);
-  };
-  return {
-    "theme.toggle": entry("theme.toggle"),
-    "search.open": entry("search.open"),
-    "palette.open": entry("palette.open"),
-    "agent.open": entry("agent.open"),
-    "settings.open": entry("settings.open"),
-    "settings.find": entry("settings.find"),
-    "player.toggle": entry("player.toggle"),
-    "player.back": entry("player.back"),
-    "player.forward": entry("player.forward"),
-    "player.previous": entry("player.previous"),
-    "player.next": entry("player.next"),
-    "episode.transcript": entry("episode.transcript"),
-    "episode.summary": entry("episode.summary"),
-    "episode.context": entry("episode.context"),
-    "calendar.previous": entry("calendar.previous"),
-    "calendar.next": entry("calendar.next"),
-    "calendar.zoomIn": entry("calendar.zoomIn"),
-    "calendar.zoomOut": entry("calendar.zoomOut"),
-    "context.paste": entry("context.paste"),
-    "recent.keep": entry("recent.keep"),
-  };
+  });
+}
+
+/** The second key a default answers to (⌘+ with ⌘=), while the person keeps the default. */
+export function resolveAliases(
+  overrides: ShortcutOverrides,
+  platform: ShortcutPlatform,
+): Readonly<Partial<Record<ShortcutId, HotkeyChord>>> {
+  const aliases: Partial<Record<ShortcutId, HotkeyChord>> = {};
+  for (const id of SHORTCUT_IDS) {
+    const also = SHORTCUT_RULES[id].alsoDefault;
+    const chord =
+      also === undefined || overrides[id] !== undefined ? null : normalizeBinding(also, platform);
+    if (chord !== null) aliases[id] = chord;
+  }
+  return aliases;
 }
 
 export interface ShortcutConflict {
@@ -300,15 +253,23 @@ export interface ShortcutConflict {
 }
 
 /**
- * Bindings two actions share where both can be on at once (scopesOverlap).
- * `Mod+K` and `Meta+K` are the same chord on a Mac.
+ * Bindings two actions share where both can be on at once (scopesOverlap),
+ * a default's second key included. `Mod+K` and `Meta+K` are the same chord
+ * on a Mac.
  */
-export function findConflicts(bindings: ShortcutBindings): ShortcutConflict[] {
+export function findConflicts(
+  bindings: ShortcutBindings,
+  aliases: Readonly<Partial<Record<ShortcutId, HotkeyChord>>> = {},
+): ShortcutConflict[] {
   const byBinding = new Map<HotkeyChord, ShortcutId[]>();
+  const add = (id: ShortcutId, binding: HotkeyChord | null | undefined) => {
+    if (binding === null || binding === undefined) return;
+    const ids = byBinding.get(binding) ?? [];
+    if (!ids.includes(id)) byBinding.set(binding, [...ids, id]);
+  };
   for (const id of SHORTCUT_IDS) {
-    const binding = bindings[id];
-    if (binding === null) continue;
-    byBinding.set(binding, [...(byBinding.get(binding) ?? []), id]);
+    add(id, bindings[id]);
+    add(id, aliases[id]);
   }
   const conflicts: ShortcutConflict[] = [];
   for (const [binding, ids] of byBinding) {
@@ -325,22 +286,31 @@ export function findConflicts(bindings: ShortcutBindings): ShortcutConflict[] {
 
 export type RebindResult =
   | { readonly ok: true; readonly overrides: ShortcutOverrides }
-  | { readonly ok: false; readonly reason: "invalid" }
+  | { readonly ok: false; readonly reason: "invalid" | "reserved" | "needs-modifier" }
   | { readonly ok: false; readonly reason: "conflict"; readonly conflictsWith: ShortcutId };
 
-/** Binds `id` to `binding` (null unbinds it), refusing invalid and conflicting bindings. */
+/**
+ * Binds `id` to `binding` (null unbinds it), refusing what core would refuse
+ * (shortcut-rules.ts): a binding that is none, a key the Mac keeps, a key
+ * from any app without ⌘, ⌃ or ⌥, a key another action has.
+ */
 export function rebind(
   overrides: ShortcutOverrides,
   id: ShortcutId,
   binding: string | null,
   platform: ShortcutPlatform,
 ): RebindResult {
-  if (binding !== null && normalizeBinding(binding, platform) === null)
-    return { ok: false, reason: "invalid" };
-  const next: ShortcutOverrides = { ...overrides, [id]: binding };
-  const conflict = findConflicts(resolveBindings(next, platform)).find((found) =>
-    found.ids.includes(id),
-  );
+  const chord = binding === null ? null : normalizeBinding(binding, platform);
+  if (binding !== null && chord === null) return { ok: false, reason: "invalid" };
+  if (chord !== null) {
+    const problem = bindingProblem(id, chord, modKey(platform));
+    if (problem !== null) return { ok: false, reason: problem };
+  }
+  const next: ShortcutOverrides = { ...overrides, [id]: chord };
+  const conflict = findConflicts(
+    resolveBindings(next, platform),
+    resolveAliases(next, platform),
+  ).find((found) => found.ids.includes(id));
   const other = conflict?.ids.find((candidate) => candidate !== id);
   if (other !== undefined) return { ok: false, reason: "conflict", conflictsWith: other };
   return { ok: true, overrides: next };
@@ -378,7 +348,10 @@ export function parseOverrides(
     else dropped.push(id);
   }
   // An override can also collide with a default applied after it.
-  for (const conflict of findConflicts(resolveBindings(overrides, platform))) {
+  for (const conflict of findConflicts(
+    resolveBindings(overrides, platform),
+    resolveAliases(overrides, platform),
+  )) {
     for (const id of conflict.ids) {
       if (overrides[id] !== undefined) {
         overrides = resetBinding(overrides, id);
@@ -411,4 +384,86 @@ export function legacyOverrides(
   } catch {
     return {};
   }
+}
+
+/**
+ * Moves an older version's choices into core, once: only when core has none,
+ * and the window's copy goes only once core has kept them. A failed save
+ * leaves it, for the next try.
+ */
+export async function moveLegacyOverrides(
+  stored: Readonly<Record<string, string | null>>,
+  storage: Pick<Storage, "getItem" | "removeItem">,
+  platform: ShortcutPlatform,
+  save: (overrides: ShortcutOverrides) => Promise<unknown>,
+): Promise<void> {
+  const old = legacyOverrides(storage, platform);
+  if (Object.keys(stored).length === 0 && Object.keys(old).length > 0) await save(old);
+  storage.removeItem(SHORTCUTS_STORAGE_KEY);
+}
+
+/** A key pressed, as the recorder sees it. */
+export interface KeyPress {
+  readonly key: string;
+  readonly code: string;
+  readonly metaKey: boolean;
+  readonly ctrlKey: boolean;
+  readonly altKey: boolean;
+  readonly shiftKey: boolean;
+}
+
+const MODIFIER_NAMES = new Set([
+  "Meta",
+  "Control",
+  "Alt",
+  "Shift",
+  "AltGraph",
+  "CapsLock",
+  "Fn",
+  "OS",
+]);
+const NAMED_KEYS = new Set([
+  "ArrowLeft",
+  "ArrowRight",
+  "ArrowUp",
+  "ArrowDown",
+  "Enter",
+  "Escape",
+  "Tab",
+  "Backspace",
+  "Delete",
+  "Home",
+  "End",
+  "PageUp",
+  "PageDown",
+]);
+
+/**
+ * The key a person pressed, as Settings ▸ Raccourcis keeps it: what the key
+ * types on their keyboard (« L », « + », « ArrowLeft »), with ⇧ only where it
+ * did not make the character itself. ⌥ on a Mac types another character
+ * (⌥V types « √ »): then the key's place names it. Null for a modifier alone,
+ * or a key no shortcut can name.
+ */
+export function bindingFromPress(press: KeyPress, platform: ShortcutPlatform): HotkeyChord | null {
+  if (MODIFIER_NAMES.has(press.key)) return null;
+  let key: string | null;
+  let typedSymbol = false;
+  if (press.key === " " || press.code === "Space") key = "Space";
+  else if (NAMED_KEYS.has(press.key) || /^F([1-9]|1[0-9]|2[0-4])$/.test(press.key)) key = press.key;
+  else if (/^[a-z0-9]$/i.test(press.key)) key = press.key.toUpperCase();
+  else if (/^[!-~]$/.test(press.key) && !press.altKey) {
+    key = press.key;
+    typedSymbol = true;
+  } else key = keyAtCode(press.code);
+  if (key === null) return null;
+  const mac = platform === "mac";
+  const parts = [
+    (mac ? press.metaKey : press.ctrlKey) && "Mod",
+    (mac ? press.ctrlKey : press.metaKey) && (mac ? "Control" : "Meta"),
+    press.altKey && "Alt",
+    press.shiftKey && !typedSymbol && "Shift",
+    key,
+  ].filter((part) => part !== false);
+  return normalizeBinding(parts.join("+"), platform);
 }

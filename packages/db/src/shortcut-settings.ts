@@ -3,9 +3,9 @@ import { str } from "./rows";
 
 // The user's shortcuts (Settings ▸ Raccourcis): the actions they bound to
 // other keys, or unbound. One row, so the window and main read one source
-// that survives updates and goes with a backup. Each binding is checked by
-// the window's registry; here only its shape: action ids and bindings as
-// short strings, a binding null when the action is unbound.
+// that survives updates and goes with a backup. Core checks each binding
+// before it comes here (`shortcuts.set`); here only its shape: action ids
+// and bindings as short strings, a binding null when the action is unbound.
 
 const KEY = "shortcuts";
 /** More than every action the registry knows: a row bigger than this is not ours. */

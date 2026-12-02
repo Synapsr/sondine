@@ -1105,7 +1105,6 @@ export const contract = {
       .input(TagDeleteInput)
       .output(TagDeleteResult),
   },
-  // The Vocabulary (ADR 046): the user's words, in the window only.
   // Settings ▸ Raccourcis: the user's bindings, one source for the window and main.
   shortcuts: {
     get: base
@@ -1117,6 +1116,7 @@ export const contract = {
       .input(ShortcutsSetInput)
       .output(ShortcutOverrides),
   },
+  // The Vocabulary (ADR 046): the user's words, in the window only.
   vocabulary: {
     /** The list, and the People's names that are in the vocabulary too. */
     list: base

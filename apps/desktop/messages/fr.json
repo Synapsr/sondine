@@ -1617,6 +1617,8 @@
   "shortcuts_none": "Aucun",
   "shortcuts_conflict": "Déjà pris par « {action} »",
   "shortcuts_invalid": "Il faut une touche en plus de ⌘, ⌥, ⌃ ou ⇧",
+  "shortcuts_reserved": "Le Mac garde cette touche",
+  "shortcuts_needs_modifier": "Ajoutez ⌘, ⌃ ou ⌥ : elle marche dans toutes les apps",
   "shortcuts_reset": "Rétablir",
   "shortcuts_reset_all": "Tout rétablir",
   "shortcuts_change": "Changer le raccourci : {action}",
