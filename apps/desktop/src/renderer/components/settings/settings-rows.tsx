@@ -9,7 +9,14 @@ import { SeeAlso } from "./see-also";
 // apart by their own spacing. A row says what it is in a few words, one muted line at
 // most, and holds its control at its end; what explains more stays out.
 
-/** Rows that go together, with a quiet title above them when the page has several. */
+/**
+ * A part of a settings page's title (Téo, 2026-12-02: the parts and their
+ * weight told apart at a glance, as ElevenLabs' settings): darker and larger
+ * than a row's name.
+ */
+export const sectionTitleClassName = "font-display font-medium text-display-xxs text-cte-text";
+
+/** Rows that go together, a hairline between two, a title above them when the page has several. */
 export function SettingsGroup({
   title,
   footer,
@@ -27,11 +34,11 @@ export function SettingsGroup({
       className="flex flex-col gap-xs"
     >
       {title === undefined ? null : (
-        <h2 id={id} className="font-body font-medium text-body-s text-cte-text-muted">
+        <h2 id={id} className={sectionTitleClassName}>
           {title}
         </h2>
       )}
-      <div className="flex flex-col">{children}</div>
+      <div className="flex flex-col [&>*+*]:border-t [&>*+*]:border-neutral-3">{children}</div>
       {footer === undefined ? null : (
         <div className="text-body-xs text-cte-text-muted">{footer}</div>
       )}
@@ -59,7 +66,7 @@ export function SettingsRow({
   anchor?: string | undefined;
 }) {
   return (
-    <div data-setting={anchor} className={cn("flex flex-col gap-s py-s", className)}>
+    <div data-setting={anchor} className={cn("flex flex-col gap-s py-m", className)}>
       <div className="flex flex-wrap items-center gap-x-m gap-y-xs">
         <div className="flex min-w-[12rem] flex-1 flex-col">
           <span className="font-medium">{label}</span>
