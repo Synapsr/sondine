@@ -179,7 +179,7 @@ export function ComputeSection({
       {own === null ? null : (
         <Button
           variant="ghost"
-          className="-ms-s self-start"
+          className="-ms-xs self-start"
           isPending={disconnect.isPending}
           onClick={() => disconnect.mutate({})}
         >
@@ -189,7 +189,7 @@ export function ComputeSection({
       {beta.joined ? (
         <Button
           variant="ghost"
-          className="-ms-s self-start"
+          className="-ms-xs self-start"
           isPending={leave.isPending}
           onClick={() => leave.mutate({})}
         >
@@ -451,7 +451,7 @@ export function BetaInviteField({
   const [open, setOpen] = useState(value !== "");
   if (!open && !opened) {
     return (
-      <Button variant="ghost" className="-ms-s self-start" onClick={() => setOpen(true)}>
+      <Button variant="ghost" className="-ms-xs self-start" onClick={() => setOpen(true)}>
         {m.compute_beta_invite_open()}
       </Button>
     );
