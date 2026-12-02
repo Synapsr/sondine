@@ -44,7 +44,7 @@ import {
   type EditCommand,
 } from "../shared/bridge";
 import { islandCard, islandView, type IslandCardAction } from "../shared/call-island";
-import { appLanguage, parseLanguage, systemLanguage, type Language } from "../shared/language";
+import { systemLanguage, type Language } from "../shared/language";
 import { callMenu, callView } from "../shared/call-menu";
 import { KEEP_RECENT_SHORTCUT, keepFeedback } from "../shared/keep-recent";
 import {
@@ -83,7 +83,7 @@ import { loadGroupContainerAccess } from "./group-container";
 import { runWindowSmoke } from "./dev-smoke";
 import { createHelperSupervisor, type HelperCommand } from "./helper-supervisor";
 import { launchReason, openedByLoginwindow, whenInFront, type FrontApp } from "./launch";
-import { readLanguageChoice, writeLanguageChoice } from "./language-choice";
+import { appLanguageState } from "./language-choice";
 import { loginItems } from "./login-item";
 import { log } from "./log";
 import { createMediaRelay, handleMediaRequest } from "./media-protocol";
@@ -246,11 +246,10 @@ function start(): void {
   // Sondine's language (shared/language.ts): the user's choice, kept for the
   // launches without a window, else the Mac's. The window sends its choice at
   // each load and on a change (LANGUAGE_CHANNEL).
-  const languagePath = join(app.getPath("userData"), "language.json");
   const macLanguage = systemLanguage(app.getPreferredSystemLanguages());
-  let chosenLanguage = readLanguageChoice(languagePath);
-  let locale: Language = appLanguage(chosenLanguage, macLanguage);
-  log.info("language", { language: locale, chosen: chosenLanguage ?? "none" });
+  const language = appLanguageState(join(app.getPath("userData"), "language.json"), macLanguage);
+  let locale: Language = language.current();
+  log.info("language", { language: locale, chosen: language.chosen() ?? "none" });
   const installMenu = () =>
     Menu.setApplicationMenu(
       Menu.buildFromTemplate(
@@ -973,16 +972,10 @@ function start(): void {
 
   ipcMain.handle(LANGUAGE_CHANNEL, (event, value: unknown) => {
     if (!fromWindow(event)) return;
-    const chosen = parseLanguage(value);
-    if (chosen === null && value !== null) return;
-    if (chosen !== chosenLanguage) {
-      chosenLanguage = chosen;
-      writeLanguageChoice(languagePath, chosen);
-    }
-    const next = appLanguage(chosen, macLanguage);
-    if (next === locale) return;
-    locale = next;
-    log.info("language.changed", { language: locale, chosen: chosen ?? "none" });
+    const changed = language.receive(value);
+    if (changed === null) return;
+    locale = changed;
+    log.info("language.changed", { language: locale, chosen: language.chosen() ?? "none" });
     // What main says itself follows: the menus now, the menu bar and the
     // notch at once, the notifications from the next one.
     installMenu();

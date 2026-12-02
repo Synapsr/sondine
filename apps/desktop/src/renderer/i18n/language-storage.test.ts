@@ -4,7 +4,7 @@ import {
   forgetGuessedLanguage,
   LANGUAGE_EXPLICIT_KEY,
   LANGUAGE_KEY,
-} from "./locale";
+} from "./language-storage";
 
 const storage = (values: Record<string, string>) => ({
   values,
