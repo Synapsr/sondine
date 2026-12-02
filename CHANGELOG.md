@@ -1,5 +1,39 @@
 # Changelog
 
+## 0.17.0 — 2026-12-02
+
+Choose your shortcuts, correct a transcript with a double-click, search Settings, and Sondine in your Mac's language.
+
+### New
+
+#### Choose your shortcuts
+
+Settings › Raccourcis lists every shortcut of Sondine, from search to the calendar's arrows and the two that work from any app (⌃⌥⌘V, ⌃⌥⌘K). Click one and press the keys you want; a key already taken says by what, one your Mac keeps is refused, and « Rétablir » puts the default back. Your choices follow into the menu and the menu bar.
+
+#### Double-click a sentence to correct it
+
+Double-click a word in a transcript: the sentence opens in place with that word selected, so you type the right one and press ↩ (Esc cancels). When Sondine learns the name, its notification has “See vocabulary”, which shows your words with the new one first.
+
+### Improved
+
+#### Settings you can search, laid out like the Mac's
+
+Search Settings with ⌘F: type « micro », « iPhone » or « supprimer » and the setting opens, lit. On a wide window the sections sit in a sidebar beside the page, in the order Sondine works, each page with fewer words and its help one click away. Private zones say what each choice keeps, the Cloud's plan has its own Abonnement page, and the sidebar shows what waits to be transcribed on this Mac, and why.
+
+#### The window opens at a size that fits
+
+Sondine opens large enough the first time for the sidebar, the page and the agent panel side by side, within what your screen allows. After that it comes back where and as you left it, maximized or full screen included, unless that screen is gone.
+
+### Fixed
+
+#### Sondine speaks your Mac's language
+
+On a Mac set to French, Sondine now opens in French, as the site does: the window, the menus, the menu bar, the notch, notifications and macOS's own permission prompts. A language you pick in Settings › Language still wins, and the menus and menu bar now switch with it. If an earlier version showed you English without your asking, it now follows your Mac.
+
+#### Notification sounds stay out of Videos and music
+
+A second of an app's sound now joins the traces, not your videos. A trace with no words shows nowhere.
+
 ## 0.16.0 — 2026-12-02
 
 Both sides of a call at the same level, Sondine in sondine.app's look, and updates that no longer stall.
