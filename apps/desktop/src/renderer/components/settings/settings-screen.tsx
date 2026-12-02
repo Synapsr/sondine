@@ -551,7 +551,10 @@ function SectionNav({ current }: { current: SettingsPage | null }) {
                     "bg-neutral-3 font-medium text-cte-text control-hover:bg-neutral-3",
                 )}
               >
-                <span aria-hidden className="flex shrink-0 text-cte-text-muted">
+                <span
+                  aria-hidden
+                  className="flex shrink-0 text-cte-text-muted [&_svg_*]:[stroke-width:1.2]"
+                >
                   {PAGES[id].line}
                 </span>
                 <span className="min-w-0 flex-1 truncate">{PAGES[id].title()}</span>
