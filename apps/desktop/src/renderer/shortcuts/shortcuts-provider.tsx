@@ -170,7 +170,9 @@ export function useShortcut(
       event.preventDefault();
       handler();
     },
-    { preventDefault: false, enabled: enabled && !shadowed },
+    // Two actions on one chord in scopes that never meet (a page's and the player's)
+    // are the registry's to settle, not a mistake.
+    { preventDefault: false, enabled: enabled && !shadowed, conflictBehavior: "allow" },
   );
 }
 
