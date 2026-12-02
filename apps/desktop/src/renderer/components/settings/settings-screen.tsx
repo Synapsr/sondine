@@ -9,6 +9,7 @@ import {
   ChipIcon,
   ClockIcon,
   FolderIcon,
+  InfoIcon,
   MicrophoneIcon,
   PenIcon,
   PhoneIcon,
@@ -556,25 +557,15 @@ function useScrollKept(page: SettingsPage | null, wide: boolean, aside: boolean)
  * the settings found take the page's place.
  */
 function SettingsView({ page, setting }: { page: SettingsPage | null; setting?: string }) {
-  const navigate = useNavigate();
   const [ref, wide] = useWiderThan(SIDEBAR_FROM_PX);
   const screenHeight = useScreenHeight();
-  const find = useSettingsFind(pageTitle);
+  const find = useSettingsFind(pageTitle, `${page}/${setting}`);
   const field = useRef<HTMLInputElement>(null);
   useFindKey(() => {
     field.current?.focus();
     field.current?.select();
   });
-  // Another section, or a setting found: the search has done its work.
-  const { setQuery } = find;
-  useEffect(() => setQuery(""), [page, setting, setQuery]);
-  // Opened on a setting: it lights up, then the address forgets it (back does not light it again).
-  useEffect(() => {
-    if (page === null || setting === undefined) return;
-    void landOnSetting(setting).then(() =>
-      navigate({ to: "/settings/$page", params: { page }, search: {}, replace: true }),
-    );
-  }, [page, setting, navigate]);
+  const notice = useLanding(page, setting);
   const finding = find.query.trim().length >= 2;
   const shown: SettingsPage | null = page ?? (wide ? "general" : null);
   useScrollKept(shown, wide, finding || setting !== undefined);
@@ -625,6 +616,15 @@ function SettingsView({ page, setting }: { page: SettingsPage | null; setting?: 
     <div
       className={cn("flex w-full flex-col gap-xl", shown === "statistics" ? null : "max-w-[40rem]")}
     >
+      {notice === null ? null : (
+        <p
+          role="status"
+          className="flex items-start gap-xs corner-m bg-neutral-2 px-s py-xs text-body-s text-cte-text-muted"
+        >
+          <InfoIcon aria-hidden className="mt-[0.15em] shrink-0" />
+          {notice}
+        </p>
+      )}
       {PAGES[shown].content()}
     </div>
   );
@@ -666,6 +666,31 @@ function SettingsView({ page, setting }: { page: SettingsPage | null; setting?: 
       )}
     </div>
   );
+}
+
+/**
+ * Opened on a setting: it lights up, then the address forgets it (back does
+ * not light it again). A setting not shown until another is on leads to that
+ * one, with a line saying so (`requires`); nothing is turned on. Leaving the
+ * page stops the search, so it never brings the person back.
+ */
+function useLanding(page: SettingsPage | null, setting: string | undefined): string | null {
+  const navigate = useNavigate();
+  const [notice, setNotice] = useState<string | null>(null);
+  useEffect(() => setNotice(null), [page]);
+  useEffect(() => {
+    if (page === null || setting === undefined) return;
+    setNotice(null);
+    const requires = SETTINGS.find((entry) => entry.id === setting)?.requires;
+    const stop = new AbortController();
+    void landOnSetting(setting, { orElse: requires?.id, signal: stop.signal }).then((lit) => {
+      if (stop.signal.aborted) return;
+      if (lit !== null && lit !== setting && requires !== undefined) setNotice(requires.line());
+      void navigate({ to: "/settings/$page", params: { page }, search: {}, replace: true });
+    });
+    return () => stop.abort();
+  }, [page, setting, navigate]);
+  return notice;
 }
 
 /** The sections as rows, with their state: Settings' home while the window is narrow. */

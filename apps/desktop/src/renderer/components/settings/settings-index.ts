@@ -18,6 +18,11 @@ export interface SettingEntry {
   readonly words: readonly string[];
   /** Settings it leads to, by id: a quiet link under its row, lit on arrival. */
   readonly related?: readonly string[];
+  /**
+   * The setting it needs, when its row shows only once that one is on: the
+   * search leads there, with `line` saying so. Nothing is turned on.
+   */
+  readonly requires?: { readonly id: string; readonly line: () => string };
 }
 
 /** A page's own words, besides its title (shared with ⌘K). */
@@ -114,6 +119,11 @@ export const SETTINGS: readonly SettingEntry[] = [
     page: "transcription",
     label: m.settings_model,
     words: ["modèle", "model", "télécharger", "download", "installer", "install", "ce mac"],
+    requires: {
+      id: "where",
+      line: () =>
+        m.settings_requires_choice({ setting: m.settings_model(), needed: m.compute_device() }),
+    },
   },
   {
     id: "cloud",
@@ -163,6 +173,14 @@ export const SETTINGS: readonly SettingEntry[] = [
     label: m.settings_journal_writer,
     words: ["rédacteur", "writer", "claude", "modèle", "model", "ia", "ai", "llm"],
     related: ["chat"],
+    requires: {
+      id: "journal",
+      line: () =>
+        m.settings_requires_on({
+          setting: m.settings_journal_writer(),
+          needed: m.settings_journal(),
+        }),
+    },
   },
   {
     id: "call-offers",
@@ -289,6 +307,14 @@ export const SETTINGS: readonly SettingEntry[] = [
     label: m.settings_phone_tailnet,
     detail: m.settings_phone_tailnet_detail,
     words: ["tailscale", "vpn", "à distance", "remote", "dehors", "away"],
+    requires: {
+      id: "phone",
+      line: () =>
+        m.settings_requires_on({
+          setting: m.settings_phone_tailnet(),
+          needed: m.settings_phone_switch(),
+        }),
+    },
   },
   {
     id: "agents",
@@ -328,6 +354,10 @@ export const SETTINGS: readonly SettingEntry[] = [
     page: "data",
     label: m.backup_previous_title,
     words: ["précédent", "previous", "annuler", "undo", "ancien"],
+    requires: {
+      id: "backup-restore",
+      line: () => m.settings_requires_restore({ setting: m.backup_previous_title() }),
+    },
   },
   {
     id: "status",

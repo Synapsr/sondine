@@ -1604,6 +1604,9 @@
   "queue_sidebar_too_small": "This Mac has too little memory for the model.",
   "queue_sidebar_elsewhere": "Transcribe elsewhere",
   "queue_sidebar_why": "Why?",
+  "settings_requires_on": "For “{setting}”, turn on “{needed}” first.",
+  "settings_requires_choice": "For “{setting}”, choose “{needed}” first.",
+  "settings_requires_restore": "“{setting}” shows after a restore.",
   "settings_related": "See also",
   "settings_summary_zones": [
     {

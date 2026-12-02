@@ -3,6 +3,7 @@ import { Kbd } from "@sondine/ui/components/kbd";
 import { ChevronRightIcon, SearchIcon, XIcon } from "@sondine/ui/icon";
 import { useNavigate } from "@tanstack/react-router";
 import {
+  useCallback,
   useEffect,
   useRef,
   useState,
@@ -213,12 +214,22 @@ export function matchRange(text: string, query: string): { start: number; end: n
   return at < 0 ? null : { start: at, end: at + first.length };
 }
 
-/** Settings' search: its words, the settings found, the one chosen by the keys. */
-export function useSettingsFind(pageTitle: (page: SettingsPage) => string) {
-  const [query, setQuery] = useState("");
+/**
+ * Settings' search: its words, the settings found, the one chosen by the keys.
+ * Its words go when `at` changes (another section, a setting opened): the
+ * search has done its work. `setQuery` keeps its identity from one render to
+ * the next.
+ */
+export function useSettingsFind(pageTitle: (page: SettingsPage) => string, at: string) {
+  const [query, setQueryState] = useState("");
   const [active, setActive] = useState(0);
   const found = findSettings(query, pageTitle);
   const navigate = useNavigate();
+  const setQuery = useCallback((next: string) => {
+    setQueryState(next);
+    setActive(0);
+  }, []);
+  useEffect(() => setQuery(""), [at, setQuery]);
   const onKeyDown = (event: ReactKeyboardEvent<HTMLInputElement>) => {
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
       event.preventDefault();
@@ -240,10 +251,7 @@ export function useSettingsFind(pageTitle: (page: SettingsPage) => string) {
   };
   return {
     query,
-    setQuery: (next: string) => {
-      setQuery(next);
-      setActive(0);
-    },
+    setQuery,
     found,
     active: Math.min(active, Math.max(0, found.length - 1)),
     setActive,

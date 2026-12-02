@@ -298,7 +298,14 @@ export function PrivacySection() {
   const setMediaSite = useMutation(orpc.privacy.setMediaSite.mutationOptions(store));
   const [editing, setEditing] = useState<Editing>(null);
   const data = status.data;
-  const error = addZone.error ?? updateZone.error ?? removeZone.error ?? setMediaSite.error;
+  // A form's own error shows in its dialog; the page's, under the zones.
+  const formError = addZone.error ?? updateZone.error;
+  const error = (editing === null ? formError : null) ?? removeZone.error ?? setMediaSite.error;
+  const closeForm = () => {
+    setEditing(null);
+    addZone.reset();
+    updateZone.reset();
+  };
 
   if (data === undefined) {
     return status.isError ? (
@@ -386,7 +393,7 @@ export function PrivacySection() {
                 </MenuPopup>
               </Menu>
               {/* A zone added or changed in a window of its own (Téo, 2026-12-02). */}
-              <Dialog open={editing !== null} onOpenChange={(open) => open || setEditing(null)}>
+              <Dialog open={editing !== null} onOpenChange={(open) => open || closeForm()}>
                 <DialogPopup className="w-[min(26rem,calc(100vw-var(--space-xl)))]">
                   <DialogTitle>{editing === null ? null : editingTitle(editing)}</DialogTitle>
                   {editing === null ? null : editing.kind === "site" ? (
@@ -395,7 +402,7 @@ export function PrivacySection() {
                       placeholder={m.privacy_site_placeholder()}
                       maxLength={2048}
                       pending={addZone.isPending}
-                      onCancel={() => setEditing(null)}
+                      onCancel={closeForm}
                       onSubmit={(site) =>
                         addZone.mutate(
                           { kind: "site", site },
@@ -409,7 +416,7 @@ export function PrivacySection() {
                       placeholder={m.privacy_network_placeholder()}
                       maxLength={80}
                       pending={addZone.isPending}
-                      onCancel={() => setEditing(null)}
+                      onCancel={closeForm}
                       onSubmit={(name) =>
                         addZone.mutate(
                           { kind: "network", name },
@@ -424,7 +431,7 @@ export function PrivacySection() {
                       maxLength={80}
                       initial={zoneTitleById(data, editing.zoneId)}
                       pending={updateZone.isPending}
-                      onCancel={() => setEditing(null)}
+                      onCancel={closeForm}
                       onSubmit={(name) =>
                         updateZone.mutate(
                           { id: editing.zoneId, name },
@@ -440,7 +447,7 @@ export function PrivacySection() {
                           : (data.zones.find((zone) => zone.id === editing.zoneId) ?? null)
                       }
                       pending={addZone.isPending || updateZone.isPending}
-                      onCancel={() => setEditing(null)}
+                      onCancel={closeForm}
                       onSubmit={(name, windows) =>
                         editing.zoneId === null
                           ? addZone.mutate(
@@ -457,6 +464,11 @@ export function PrivacySection() {
                             )
                       }
                     />
+                  )}
+                  {formError === null ? null : (
+                    <p role="alert" className="text-body-s text-error">
+                      {errorMessage(formError)}
+                    </p>
                   )}
                 </DialogPopup>
               </Dialog>

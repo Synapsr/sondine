@@ -85,6 +85,20 @@ describe("the index", () => {
     expect(relatedOf("retention").map((entry) => entry.id)).toEqual(["backup-export"]);
     expect(relatedOf("unknown")).toEqual([]);
   });
+
+  it("leads a setting shown only once another is on to that one, on its page", () => {
+    const needs = Object.fromEntries(
+      SETTINGS.flatMap((entry) => (entry.requires === undefined ? [] : [[entry.id, entry]])),
+    );
+    expect(Object.keys(needs).sort()).toEqual(
+      ["backup-previous", "journal-writer", "model", "tailscale"].sort(),
+    );
+    for (const entry of Object.values(needs)) {
+      const needed = SETTINGS.find((each) => each.id === entry.requires?.id);
+      expect(needed?.page).toBe(entry.page);
+      expect(entry.requires?.line()).toContain(entry.label());
+    }
+  });
 });
 
 describe("fold and matchRange", () => {
