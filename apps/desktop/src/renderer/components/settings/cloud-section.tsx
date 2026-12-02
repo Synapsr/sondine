@@ -10,7 +10,7 @@ import { CLOUD_WAITLIST_URL } from "../../../shared/cloud";
 import { errorMessage, orpc } from "../../core/orpc";
 import { useLocale } from "../../i18n/locale";
 import { m } from "../../paraglide/messages.js";
-import { SkySurface } from "../welcome/sky-surface";
+import { SKY_PLUM, SkySurface } from "../welcome/sky-surface";
 import { SettingsGroup, SettingsRow } from "./settings-rows";
 
 // The Cloud's plan, from the app (ADR 047): the trial, the Founder plan, this
@@ -397,15 +397,15 @@ export function SidebarCloudCard() {
   if (limit === 0 && !spent) return null;
   const left = Math.max(0, Math.ceil((limit - plan.usedSeconds) / 60));
   if (spent) {
-    // Spent: a card as the ongoing conversation's, on the Cloud's sky, its way on (Téo,
+    // Spent: a card as the ongoing conversation's, on the site's plum sky, its way on (Téo,
     // 2026-12-02: « se rapprocher de ce bouton, juste changer la couleur »). Its sky
     // runs only in this state.
     return (
       <section
         aria-label={m.settings_subscription_title()}
-        className="sondine-cloud relative mb-m overflow-hidden corner-m shadow-s ring-[1px] ring-neutral-4-transparent"
+        className="sondine-sky-ink relative mb-m overflow-hidden corner-m shadow-s ring-[1px] ring-neutral-4-transparent"
       >
-        <SkySurface className="sondine-cloud-sky absolute inset-zero" />
+        <SkySurface colors={SKY_PLUM} className="absolute inset-zero" />
         <Link
           to="/settings/$page"
           params={{ page: "subscription" }}
@@ -420,7 +420,7 @@ export function SidebarCloudCard() {
         </Link>
         <span
           aria-hidden
-          className="pointer-events-none absolute end-s top-1/2 flex -translate-y-1/2 corner-s bg-white/40 p-xs backdrop-blur-[2px] [&_svg]:size-(--line-s)"
+          className="sky-glass pointer-events-none absolute end-s top-1/2 flex -translate-y-1/2 corner-s p-xs [&_svg]:size-(--line-s)"
         >
           <ArrowRightIcon />
         </span>
