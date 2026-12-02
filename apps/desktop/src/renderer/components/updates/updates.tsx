@@ -209,13 +209,14 @@ export function UpdatesRows() {
             <div className="flex items-center gap-xs">
               {updates.available === null ? (
                 <>
-                  {/* Every version's notes; main opens the site in the default browser. */}
+                  {/* Every version's notes, at any time (0.15.0); main opens the site in the
+                      default browser. */}
                   <Button
                     variant="ghost"
                     nativeButton={false}
                     render={<a href={CHANGELOG_PAGE} target="_blank" rel="noreferrer" />}
                   >
-                    {m.update_whats_new()}
+                    {m.update_all_news()}
                   </Button>
                   <Button
                     variant="secondary"
