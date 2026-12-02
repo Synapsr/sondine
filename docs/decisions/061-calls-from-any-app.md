@@ -1,4 +1,4 @@
-# 059 — A call is any app that listens while it plays
+# 061 — A call is any app that listens while it plays
 
 Status: Accepted — 2026-12-02. Amends ADR 007 (what a call is) and ADR 020
 (which listeners the helper reports).

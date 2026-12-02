@@ -65,4 +65,4 @@ and link the replacement.
 | [058](058-the-macs-language.md)             | Sondine speaks the Mac's language, unless the user chose one     | Accepted |
 | [059](059-settings-redesign.md)             | Settings: a search, a sidebar, each setting found and lit        | Accepted |
 | [060](060-shortcuts-in-settings.md)         | Every shortcut of the app in one registry, chosen in Settings    | Accepted |
-| [059](059-calls-from-any-app.md)            | A call is any app that listens while it plays                    | Accepted |
+| [061](061-calls-from-any-app.md)            | A call is any app that listens while it plays                    | Accepted |
