@@ -1,6 +1,7 @@
 #!/bin/bash
 # pnpm release:ios: archives the iPhone app, exports it for App Store Connect
-# and uploads it to TestFlight, for internal testers only (ADR 031).
+# and uploads it to App Store Connect, for TestFlight's testers and the App
+# Store (ADR 031, amended 2026-12-02).
 #
 # The team's App Store Connect API key comes from Infisical (project
 # sondine-next, folder /desktop, as for the Mac's notarization, ADR 010):
@@ -10,7 +11,7 @@
 #   --no-upload   archive and export an .ipa into apps/ios/.build/export, send nothing
 #
 # The build number is the build's date and time (yyDDDHHMM: 9 digits, always
-# increasing); the app counts its 90 days from SONDINE_BUILD_TIME.
+# increasing). SONDINE_BUILD_TIME stamps when it was built.
 set -euo pipefail
 
 here="$(cd "$(dirname "$0")/.." && pwd)"
@@ -87,7 +88,6 @@ write_options() {
   <key>destination</key><string>$1</string>
   <key>teamID</key><string>P5G8WAJ2G2</string>
   <key>signingStyle</key><string>automatic</string>
-  <key>testFlightInternalTestingOnly</key><true/>
   <key>manageAppVersionAndBuildNumber</key><false/>
   <key>uploadSymbols</key><true/>
 </dict>

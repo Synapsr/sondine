@@ -8,7 +8,7 @@ Catalogs. Screens: `docs/iphone-screens.md`.
 
 ```bash
 pnpm test:ios                    # simulator build, UI tests (English, French), screenshots in .build/*.xcresult
-pnpm release:ios                 # archive, export and upload to TestFlight (internal testers); needs a local distribution identity
+pnpm release:ios                 # archive, export and upload to App Store Connect (TestFlight, App Store); needs a local distribution identity
 pnpm release:ios --no-upload     # archive and export an .ipa into .build, send nothing
 ```
 
