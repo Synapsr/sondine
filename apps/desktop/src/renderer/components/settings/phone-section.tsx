@@ -376,7 +376,7 @@ export function PhoneSection() {
             {m.settings_phone_pair()}
           </Button>
           {!data.enabled ? null : (
-            <div className="flex flex-col gap-xs">
+            <div data-setting="tailscale" className="flex flex-col gap-xs">
               <SwitchLabel>
                 <Switch
                   checked={data.tailnet}

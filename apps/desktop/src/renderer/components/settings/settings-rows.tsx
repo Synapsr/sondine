@@ -45,6 +45,7 @@ export function SettingsRow({
   control,
   children,
   className,
+  anchor,
 }: {
   label: ReactNode;
   description?: ReactNode;
@@ -53,9 +54,11 @@ export function SettingsRow({
   /** What shows under the row (a list, a field, a model). */
   children?: ReactNode;
   className?: string;
+  /** Where Settings' search lands (settings-index.ts). */
+  anchor?: string | undefined;
 }) {
   return (
-    <div className={cn("flex flex-col gap-s py-s", className)}>
+    <div data-setting={anchor} className={cn("flex flex-col gap-s py-s", className)}>
       <div className="flex flex-wrap items-center gap-x-m gap-y-xs">
         <div className="flex min-w-[12rem] flex-1 flex-col">
           <span className="font-medium">{label}</span>
@@ -82,6 +85,7 @@ export function SettingsSwitchRow({
   onCheckedChange,
   error = null,
   children,
+  anchor,
 }: {
   label: string;
   description?: ReactNode;
@@ -90,9 +94,11 @@ export function SettingsSwitchRow({
   onCheckedChange: (checked: boolean) => void;
   error?: unknown;
   children?: ReactNode;
+  anchor?: string | undefined;
 }) {
   return (
     <SettingsRow
+      anchor={anchor}
       label={label}
       description={
         error === null || error === undefined ? (
@@ -115,4 +121,9 @@ export function SettingsSwitchRow({
       {children}
     </SettingsRow>
   );
+}
+
+/** A part of a page Settings' search can land on, when it is not one row. */
+export function SettingAnchor({ id, children }: { id: string; children: ReactNode }) {
+  return <div data-setting={id}>{children}</div>;
 }

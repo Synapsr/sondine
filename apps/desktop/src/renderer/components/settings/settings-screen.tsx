@@ -1,4 +1,4 @@
-import { cn, resetSeen, useTheme } from "@sondine/ui";
+import { cn, resetSeen } from "@sondine/ui";
 import { Button } from "@sondine/ui/components/button";
 import {
   BookOpenIcon,
@@ -15,16 +15,13 @@ import {
   UsersIcon,
   WaveformIcon,
 } from "@sondine/ui/icon";
-import { useQuery } from "@tanstack/react-query";
-import { getRouteApi, Link } from "@tanstack/react-router";
-import { useId, useState, type ReactNode } from "react";
-import { orpc } from "../../core/orpc";
-import { useLocale } from "../../i18n/locale";
+import { getRouteApi, Link, useNavigate } from "@tanstack/react-router";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import type { SettingsPage } from "../../routes/search-params";
 import { m } from "../../paraglide/messages.js";
-import { LanguageSwitch, languageNames } from "../shell/language-switch";
+import { LanguageSwitch } from "../shell/language-switch";
 import { screenClassName, titleClassName } from "../shell/screen";
-import { ThemeSwitch, themeNames } from "../shell/theme-switch";
+import { ThemeSwitch } from "../shell/theme-switch";
 import { StatusPanel } from "../status/status-screen";
 import { UsageSection } from "../usage/usage";
 import { VoiceReadSection } from "../voice-read/voice-read-panel";
@@ -42,7 +39,11 @@ import { DictationVoiceSwitch } from "./dictation-voice-switch";
 import { JournalSection } from "./journal-section";
 import { LiveTextSection } from "./live-text-section";
 import { LoginItemRow } from "./login-item-row";
-import { SettingsGroup, SettingsRow } from "./settings-rows";
+import { SettingsFindField, SettingsFound, useFindKey, useSettingsFind } from "./settings-find";
+import { SettingsLeaving, useSummaries } from "./settings-glance";
+import { PAGE_WORDS, SETTINGS } from "./settings-index";
+import { landOnSetting } from "./settings-landing";
+import { SettingAnchor, SettingsGroup, SettingsRow } from "./settings-rows";
 import { NotchSwitch } from "./notch-switch";
 import { PhoneSection } from "./phone-section";
 import { PrivacySection } from "./privacy-section";
@@ -78,9 +79,11 @@ interface Page {
 function CloudPlan() {
   const compute = useCompute();
   return compute.data?.beta.joined === true ? (
-    <Part title={m.cloud_title()}>
-      <CloudSection />
-    </Part>
+    <SettingAnchor id="cloud">
+      <Part title={m.cloud_title()}>
+        <CloudSection />
+      </Part>
+    </SettingAnchor>
   ) : null;
 }
 
@@ -109,16 +112,21 @@ const PAGES: Record<SettingsPage, Page> = {
     content: () => (
       <>
         <SettingsGroup>
-          <SettingsRow label={m.language_label()} control={<LanguageSwitch />} />
-          <SettingsRow label={m.theme_label()} control={<ThemeSwitch />} />
-          <LoginItemRow />
+          <SettingsRow anchor="language" label={m.language_label()} control={<LanguageSwitch />} />
+          <SettingsRow anchor="theme" label={m.theme_label()} control={<ThemeSwitch />} />
+          <SettingAnchor id="login-item">
+            <LoginItemRow />
+          </SettingAnchor>
         </SettingsGroup>
-        <SettingsGroup title={m.settings_updates_title()}>
-          <UpdatesRows />
-        </SettingsGroup>
+        <SettingAnchor id="updates">
+          <SettingsGroup title={m.settings_updates_title()}>
+            <UpdatesRows />
+          </SettingsGroup>
+        </SettingAnchor>
         {/* The first run, seen again (ADR 037 amended): nothing reset, listening left as it is. */}
         <SettingsGroup title={m.settings_welcome_title()}>
           <SettingsRow
+            anchor="welcome"
             label={m.settings_welcome_again()}
             description={m.settings_welcome_again_hint()}
             control={
@@ -132,7 +140,11 @@ const PAGES: Record<SettingsPage, Page> = {
             }
           />
           {/* The help behind a click, once understood, comes back (ADR 057). */}
-          <SettingsRow label={m.settings_hints_again()} control={<HintsAgainButton />} />
+          <SettingsRow
+            anchor="hints"
+            label={m.settings_hints_again()}
+            control={<HintsAgainButton />}
+          />
         </SettingsGroup>
       </>
     ),
@@ -143,7 +155,9 @@ const PAGES: Record<SettingsPage, Page> = {
     title: () => m.settings_transcription_title(),
     content: () => (
       <>
-        <TranscriptionSettings part={(title, body) => <Part title={title}>{body}</Part>} />
+        <SettingAnchor id="where">
+          <TranscriptionSettings part={(title, body) => <Part title={title}>{body}</Part>} />
+        </SettingAnchor>
         <CloudPlan />
       </>
     ),
@@ -152,13 +166,21 @@ const PAGES: Record<SettingsPage, Page> = {
     id: "vocabulary",
     icon: <PenIcon />,
     title: () => m.settings_vocabulary_title(),
-    content: () => <VocabularySection />,
+    content: () => (
+      <SettingAnchor id="vocabulary">
+        <VocabularySection />
+      </SettingAnchor>
+    ),
   },
   journal: {
     id: "journal",
     icon: <BookOpenIcon />,
     title: () => m.settings_journal_title(),
-    content: () => <JournalSection />,
+    content: () => (
+      <SettingAnchor id="journal">
+        <JournalSection />
+      </SettingAnchor>
+    ),
   },
   listening: {
     id: "listening",
@@ -166,8 +188,12 @@ const PAGES: Record<SettingsPage, Page> = {
     title: () => m.settings_listening_title(),
     content: () => (
       <SettingsGroup>
-        <CallOffersSection />
-        <LiveTextSection />
+        <SettingAnchor id="call-offers">
+          <CallOffersSection />
+        </SettingAnchor>
+        <SettingAnchor id="live">
+          <LiveTextSection />
+        </SettingAnchor>
       </SettingsGroup>
     ),
   },
@@ -178,15 +204,21 @@ const PAGES: Record<SettingsPage, Page> = {
     content: () => (
       <>
         <PrivacySection />
-        <SettingsGroup>
-          <UsageSection />
-        </SettingsGroup>
-        <Part title={m.settings_dictation_title()}>
-          <DictationSection />
-        </Part>
-        <Part title={m.settings_browser_title()}>
-          <BrowserSection />
-        </Part>
+        <SettingAnchor id="usage">
+          <SettingsGroup>
+            <UsageSection />
+          </SettingsGroup>
+        </SettingAnchor>
+        <SettingAnchor id="dictation">
+          <Part title={m.settings_dictation_title()}>
+            <DictationSection />
+          </Part>
+        </SettingAnchor>
+        <SettingAnchor id="browser">
+          <Part title={m.settings_browser_title()}>
+            <BrowserSection />
+          </Part>
+        </SettingAnchor>
       </>
     ),
   },
@@ -197,10 +229,18 @@ const PAGES: Record<SettingsPage, Page> = {
     content: () => (
       <>
         <SettingsGroup>
-          <RecognitionSwitch />
-          <VoiceReadSection />
-          <DictationVoiceSwitch />
-          <NotchSwitch />
+          <SettingAnchor id="recognition">
+            <RecognitionSwitch />
+          </SettingAnchor>
+          <SettingAnchor id="voice-read">
+            <VoiceReadSection />
+          </SettingAnchor>
+          <SettingAnchor id="dictation-voice">
+            <DictationVoiceSwitch />
+          </SettingAnchor>
+          <SettingAnchor id="notch">
+            <NotchSwitch />
+          </SettingAnchor>
         </SettingsGroup>
       </>
     ),
@@ -209,7 +249,11 @@ const PAGES: Record<SettingsPage, Page> = {
     id: "phone",
     icon: <PhoneIcon />,
     title: () => m.settings_phone_title(),
-    content: () => <PhoneSection />,
+    content: () => (
+      <SettingAnchor id="phone">
+        <PhoneSection />
+      </SettingAnchor>
+    ),
   },
   agents: {
     id: "agents",
@@ -217,9 +261,13 @@ const PAGES: Record<SettingsPage, Page> = {
     title: () => m.agents_title(),
     content: () => (
       <>
-        <AgentsSection />
+        <SettingAnchor id="agents">
+          <AgentsSection />
+        </SettingAnchor>
         {/* Its row says what it is: no title above it. */}
-        <ChatSection />
+        <SettingAnchor id="chat">
+          <ChatSection />
+        </SettingAnchor>
       </>
     ),
   },
@@ -227,7 +275,11 @@ const PAGES: Record<SettingsPage, Page> = {
     id: "statistics",
     icon: <ClockIcon />,
     title: () => m.settings_tab_statistics(),
-    content: () => <StatisticsSection />,
+    content: () => (
+      <SettingAnchor id="statistics">
+        <StatisticsSection />
+      </SettingAnchor>
+    ),
   },
   data: {
     id: "data",
@@ -241,67 +293,17 @@ const PAGES: Record<SettingsPage, Page> = {
     title: () => m.settings_tab_advanced(),
     content: () => (
       <>
-        <StatusPanel />
-        <Part title={m.diagnostic_title()}>
-          <DiagnosticSection />
-        </Part>
+        <SettingAnchor id="status">
+          <StatusPanel />
+        </SettingAnchor>
+        <SettingAnchor id="diagnostic">
+          <Part title={m.diagnostic_title()}>
+            <DiagnosticSection />
+          </Part>
+        </SettingAnchor>
       </>
     ),
   },
-};
-
-/** What ⌘K matches for each page, in both languages, besides its title (Téo, 2026-11-29). */
-const KEYWORDS: Record<SettingsPage, readonly string[]> = {
-  general: [
-    "language",
-    "langue",
-    "theme",
-    "thème",
-    "dark",
-    "sombre",
-    "login",
-    "connexion",
-    "update",
-    "mise à jour",
-    "version",
-    "welcome",
-    "accueil",
-    "onboarding",
-    "bienvenue",
-  ],
-  transcription: [
-    "model",
-    "modèle",
-    "cloud",
-    "server",
-    "serveur",
-    "machine",
-    "download",
-    "télécharger",
-  ],
-  vocabulary: ["word", "mot", "spelling", "orthographe", "import"],
-  journal: ["journal", "commitments", "engagements", "claude", "summary", "résumé"],
-  listening: ["call", "appel", "notification", "live", "direct", "text", "texte"],
-  privacy: [
-    "privacy",
-    "confidentialité",
-    "zone",
-    "delete",
-    "supprimer",
-    "statistics",
-    "statistiques",
-    "dictation",
-    "dictée",
-    "browser",
-    "navigateur",
-    "extension",
-  ],
-  voices: ["voice", "voix", "recognition", "reconnaissance", "notch", "encoche", "read", "lecture"],
-  phone: ["iphone", "phone", "téléphone", "pair", "appairer", "tailscale"],
-  agents: ["agent", "mcp", "claude", "chat", "discussion", "key", "clé"],
-  statistics: ["statistics", "statistiques", "usage", "time", "temps"],
-  data: ["backup", "sauvegarde", "restore", "restaurer", "export"],
-  advanced: ["status", "état", "advanced", "avancé", "helper", "permissions", "diagnostic"],
 };
 
 /** Every page of Settings, for the command palette: its title, icon and words. */
@@ -310,7 +312,13 @@ export function settingsPagesForPalette() {
     id,
     title: PAGES[id].title(),
     icon: PAGES[id].icon,
-    keywords: KEYWORDS[id],
+    keywords: [
+      ...PAGE_WORDS[id],
+      ...SETTINGS.filter((entry) => entry.page === id).flatMap((entry) => [
+        entry.label(),
+        ...entry.words,
+      ]),
+    ],
   }));
 }
 
@@ -335,66 +343,120 @@ function Part({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
+const pageTitle = (page: SettingsPage) => PAGES[page].title();
+const pageIcon = (page: SettingsPage) => PAGES[page].icon;
+
+const homeRoute = getRouteApi("/shell/settings");
+
 export function SettingsScreen() {
   const summaries = useSummaries();
+  const { q } = homeRoute.useSearch();
+  const find = useSettingsFind(q ?? "", pageTitle);
+  const field = useRef<HTMLInputElement>(null);
+  useFindKey(() => {
+    field.current?.focus();
+    field.current?.select();
+  });
+  const finding = find.query.trim().length >= 2;
   return (
     <div className={screenClassName}>
       <h1 className={titleClassName}>{m.nav_settings()}</h1>
-      <nav aria-label={m.nav_settings()} className="flex flex-col gap-m">
-        {GROUPS.map((group) => (
-          <ul
-            key={group.join()}
-            className="flex flex-col corner-m bg-cte-canvas p-xxs ring-[1px] ring-neutral-4"
-          >
-            {group.map((id) => (
-              <li key={id}>
-                <Link
-                  to="/settings/$page"
-                  params={{ page: id }}
-                  className="flex items-center gap-s corner-s p-s control-hover:bg-neutral-2 focus-ring"
-                >
-                  <span
-                    aria-hidden
-                    className="flex size-[2rem] shrink-0 items-center justify-center corner-s bg-neutral-3 text-cte-text-muted"
-                  >
-                    {PAGES[id].icon}
-                  </span>
-                  <span className="min-w-0 flex-1 truncate font-medium">{PAGES[id].title()}</span>
-                  {summaries[id] === undefined ? null : (
-                    <span className="truncate text-body-s text-cte-text-muted">
-                      {summaries[id]}
-                    </span>
-                  )}
-                  <ChevronRightIcon aria-hidden className="shrink-0 text-cte-text-muted" />
-                </Link>
-              </li>
-            ))}
-          </ul>
-        ))}
-      </nav>
+      <div className="flex w-full max-w-[40rem] flex-col gap-l">
+        <SettingsFindField
+          query={find.query}
+          onQuery={find.setQuery}
+          autoFocus={q !== undefined}
+          onKeyDown={find.onKeyDown}
+          inputRef={field}
+        />
+        {finding ? (
+          <SettingsFound
+            query={find.query}
+            found={find.found}
+            active={find.active}
+            onActive={find.setActive}
+            pageTitle={pageTitle}
+            pageIcon={pageIcon}
+          />
+        ) : (
+          <>
+            <SettingsLeaving />
+            <nav aria-label={m.nav_settings()} className="flex flex-col gap-m">
+              {GROUPS.map((group) => (
+                <ul key={group.join()} className={groupClassName}>
+                  {group.map((id) => (
+                    <li key={id}>
+                      <PageLink page={id} summary={summaries[id]} />
+                    </li>
+                  ))}
+                </ul>
+              ))}
+            </nav>
+          </>
+        )}
+      </div>
     </div>
   );
 }
 
-/** What a row says of its section's state, where that is short and known. */
-function useSummaries(): Partial<Record<SettingsPage, string>> {
-  const { locale } = useLocale();
-  const { theme } = useTheme();
-  const journal = useQuery(orpc.journal.day.queryOptions({ input: {} }));
-  const enabled = journal.data?.state.enabled;
-  return {
-    general: `${languageNames[locale]()} · ${themeNames[theme]()}`,
-    ...(enabled === undefined
-      ? {}
-      : { journal: enabled ? m.settings_state_on() : m.settings_state_off() }),
-  };
+const groupClassName = "flex flex-col corner-m bg-cte-canvas p-xxs ring-[1px] ring-neutral-4";
+
+/** A section's row: its mark, its name, its state when known, the way in. */
+function PageLink({ page, summary }: { page: SettingsPage; summary?: string | undefined }) {
+  return (
+    <Link
+      to="/settings/$page"
+      params={{ page }}
+      className="flex items-center gap-s corner-s p-s control-hover:bg-neutral-2 focus-ring"
+    >
+      <span
+        aria-hidden
+        className="flex size-[2rem] shrink-0 items-center justify-center corner-s bg-neutral-3 text-cte-text-muted"
+      >
+        {PAGES[page].icon}
+      </span>
+      <span className="min-w-0 flex-1 truncate font-medium">{PAGES[page].title()}</span>
+      {summary === undefined ? null : (
+        <span className="truncate text-body-s text-cte-text-muted">{summary}</span>
+      )}
+      <ChevronRightIcon aria-hidden className="shrink-0 text-cte-text-muted" />
+    </Link>
+  );
 }
+
+/** The pages a page leads to, at its end (Téo, 2026-12-02: links between related settings). */
+const RELATED: Record<SettingsPage, readonly SettingsPage[]> = {
+  general: ["privacy"],
+  transcription: ["vocabulary", "listening"],
+  vocabulary: ["transcription"],
+  journal: ["agents", "transcription"],
+  listening: ["privacy", "voices"],
+  privacy: ["listening", "data"],
+  voices: ["listening"],
+  phone: ["privacy"],
+  agents: ["journal", "privacy"],
+  statistics: ["privacy"],
+  data: ["privacy"],
+  advanced: ["listening"],
+};
 
 const pageRoute = getRouteApi("/shell/settings/$page");
 
 export function SettingsPageScreen() {
   const { page } = pageRoute.useParams();
+  const { setting } = pageRoute.useSearch();
+  const navigate = useNavigate();
   const section = PAGES[page];
+  // ⌘F on a page: Settings' search, its field ready.
+  useFindKey(() => void navigate({ to: "/settings", search: { q: "" } }));
+  // Opened on a setting: it lights up, then the address forgets it (back does not light it again).
+  useEffect(() => {
+    if (setting === undefined) return;
+    void landOnSetting(setting).then(() =>
+      navigate({ to: "/settings/$page", params: { page }, search: {}, replace: true }),
+    );
+  }, [page, setting, navigate]);
+  const summaries = useSummaries();
   return (
     <div className={screenClassName}>
       <h1 className={titleClassName}>{section.title()}</h1>
@@ -407,6 +469,21 @@ export function SettingsPageScreen() {
         )}
       >
         {section.content()}
+        <section aria-labelledby="settings-related" className="flex max-w-[40rem] flex-col gap-xs">
+          <h2
+            id="settings-related"
+            className="font-body font-medium text-body-s text-cte-text-muted"
+          >
+            {m.settings_related()}
+          </h2>
+          <ul className={groupClassName}>
+            {RELATED[page].map((other) => (
+              <li key={other}>
+                <PageLink page={other} summary={summaries[other]} />
+              </li>
+            ))}
+          </ul>
+        </section>
       </div>
     </div>
   );

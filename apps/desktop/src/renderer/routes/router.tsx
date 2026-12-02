@@ -32,6 +32,7 @@ import {
   pageOfTab,
   SearchScreenSearch,
   SettingsPage,
+  SettingsPageSearch,
   SettingsSearch,
   TodaySearch,
   WelcomeSearch,
@@ -180,6 +181,7 @@ const settingsRoute = createRoute({
 const settingsPageRoute = createRoute({
   getParentRoute: () => shellRoute,
   path: "/settings/$page",
+  validateSearch: SettingsPageSearch,
   params: {
     parse: ({ page }) => ({ page: SettingsPage.parse(page) }),
     stringify: ({ page }) => ({ page }),

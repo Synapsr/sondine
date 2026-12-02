@@ -600,6 +600,34 @@ html:active-view-transition-type(welcome-done) * {
   --marker-alpha: 0.7;
 }
 
+/* A setting found by Settings' search: the highlighter's yellow behind its row, a little
+   wider than it, fading out (settings-landing.ts). Without motion, it holds, then goes. */
+.setting-found {
+  --marker: 255 214 10;
+  border-radius: var(--radius-s);
+  animation: sondine-setting-found 2.4s ease-out both;
+}
+.dark .setting-found,
+[data-theme="dark"] .setting-found {
+  --marker: 214 158 0;
+}
+@keyframes sondine-setting-found {
+  0%,
+  35% {
+    background-color: rgb(var(--marker) / 0.28);
+    box-shadow: 0 0 0 var(--space-xs) rgb(var(--marker) / 0.28);
+  }
+  100% {
+    background-color: rgb(var(--marker) / 0);
+    box-shadow: 0 0 0 var(--space-xs) rgb(var(--marker) / 0);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .setting-found {
+    animation-timing-function: steps(1, jump-end);
+  }
+}
+
 /* Over a row's tile on Today: the play mark, white on a darkened, softened icon. */
 .tile-play {
   background-color: rgb(0 0 0 / 0.62);
