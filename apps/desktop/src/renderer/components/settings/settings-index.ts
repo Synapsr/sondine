@@ -153,6 +153,13 @@ export const SETTINGS: readonly SettingEntry[] = [
     related: ["where"],
   },
   {
+    id: "leaving",
+    page: "privacy",
+    label: m.settings_leaves,
+    detail: m.settings_leaves_what,
+    words: ["sortir", "envoyé", "sent", "internet", "réseau", "network", "cloud", "serveur"],
+  },
+  {
     id: "retention",
     page: "privacy",
     label: m.settings_privacy_retention,

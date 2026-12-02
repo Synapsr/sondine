@@ -209,6 +209,9 @@ const PAGES: Record<SettingsPage, Page> = {
     title: () => m.settings_privacy_title(),
     content: () => (
       <>
+        <SettingAnchor id="leaving">
+          <SettingsLeaving />
+        </SettingAnchor>
         <PrivacySection />
         <SettingAnchor id="usage">
           <SettingsGroup>
@@ -328,11 +331,13 @@ export function settingsPagesForPalette() {
   }));
 }
 
+// Général first, then by use (Téo, 2026-12-02): what is changed often, then
+// what is set once, then what is looked at when something is wrong.
 const GROUPS: readonly (readonly SettingsPage[])[] = [
-  ["general", "transcription", "vocabulary", "journal"],
-  ["listening", "privacy", "voices"],
-  ["phone", "agents"],
-  ["statistics", "data", "advanced"],
+  ["general", "listening", "transcription"],
+  ["voices", "vocabulary", "journal", "agents"],
+  ["privacy", "phone", "data"],
+  ["statistics", "advanced"],
 ];
 
 /** A titled part of a section's page. */
@@ -378,8 +383,9 @@ export function SettingsScreen() {
   const finding = find.query.trim().length >= 2;
   return (
     <div className={screenClassName}>
-      <h1 className={titleClassName}>{m.nav_settings()}</h1>
-      <div className="flex w-full max-w-[40rem] flex-col gap-l">
+      {/* The search beside the title (Téo, 2026-12-02): there when needed, not in the way. */}
+      <div className={headerClassName}>
+        <h1 className={titleClassName}>{m.nav_settings()}</h1>
         <SettingsFindField
           query={find.query}
           onQuery={find.setQuery}
@@ -387,6 +393,8 @@ export function SettingsScreen() {
           onKeyDown={find.onKeyDown}
           inputRef={field}
         />
+      </div>
+      <div className="flex w-full max-w-[40rem] flex-col gap-l">
         {finding ? (
           <SettingsFound
             query={find.query}
@@ -397,20 +405,17 @@ export function SettingsScreen() {
             pageIcon={pageIcon}
           />
         ) : (
-          <>
-            <SettingsLeaving />
-            <nav aria-label={m.nav_settings()} className="flex flex-col gap-m">
-              {GROUPS.map((group) => (
-                <ul key={group.join()} className={groupClassName}>
-                  {group.map((id) => (
-                    <li key={id}>
-                      <PageLink page={id} summary={summaries[id]} />
-                    </li>
-                  ))}
-                </ul>
-              ))}
-            </nav>
-          </>
+          <nav aria-label={m.nav_settings()} className="flex flex-col gap-m">
+            {GROUPS.map((group) => (
+              <ul key={group.join()} className={groupClassName}>
+                {group.map((id) => (
+                  <li key={id}>
+                    <PageLink page={id} summary={summaries[id]} />
+                  </li>
+                ))}
+              </ul>
+            ))}
+          </nav>
         )}
       </div>
     </div>
@@ -418,6 +423,8 @@ export function SettingsScreen() {
 }
 
 const groupClassName = "flex flex-col corner-m bg-cte-canvas p-xxs ring-[1px] ring-neutral-4";
+/** The title and the search, on one row as wide as the rows below. */
+const headerClassName = "flex w-full max-w-[40rem] flex-wrap items-center justify-between gap-m";
 
 /** A section's row: its mark, its name, its state when known, the way in. */
 function PageLink({ page, summary }: { page: SettingsPage; summary?: string | undefined }) {
@@ -458,9 +465,19 @@ export function SettingsPageScreen() {
       navigate({ to: "/settings/$page", params: { page }, search: {}, replace: true }),
     );
   }, [page, setting, navigate]);
+  const field = useRef<HTMLInputElement>(null);
   return (
     <div className={screenClassName}>
-      <h1 className={titleClassName}>{section.title()}</h1>
+      <div className={headerClassName}>
+        <h1 className={titleClassName}>{section.title()}</h1>
+        {/* Typing here searches all of Settings, from its home. */}
+        <SettingsFindField
+          query=""
+          onQuery={(text) => void navigate({ to: "/settings", search: { q: text } })}
+          autoFocus={false}
+          inputRef={field}
+        />
+      </div>
       {/* One column for every page (Téo, 2026-11-29): rows, cards and models end on one edge;
           the statistics' charts keep the screen's width. */}
       <div

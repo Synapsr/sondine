@@ -50,7 +50,7 @@ export function SettingsFindField({
   inputRef: RefObject<HTMLInputElement | null>;
 }) {
   return (
-    <label className="flex items-center gap-s corner-m bg-cte-canvas px-s py-xs ring-[1px] ring-neutral-4 focus-within:ring-neutral-6">
+    <label className="flex w-[15rem] max-w-full items-center gap-xs corner-s bg-cte-canvas px-xs py-xxs text-body-s ring-[1px] ring-neutral-4 focus-within:ring-neutral-6">
       <SearchIcon aria-hidden className="shrink-0 text-cte-text-muted" />
       <input
         ref={inputRef}
