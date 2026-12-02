@@ -10,6 +10,7 @@ const quiet: GoingOn = {
   phone: false,
   task: false,
   idle: { idleSeconds: 600, locked: false },
+  helperGone: false,
 };
 const waits = (next: Partial<GoingOn>) => updateWaits({ ...quiet, ...next });
 const withStatus = (next: Partial<Status>) => waits({ status: { ...status, ...next } });
@@ -55,6 +56,12 @@ describe("what an update would cut", () => {
     expect(withStatus({ tracks: [track as unknown as Status["tracks"][number]] })).toEqual([
       "conversation",
     ]);
+  });
+
+  it("does not wait for a recording a helper gone for good left open", () => {
+    const open = { ...quiet.capture, conversation: true };
+    expect(waits({ capture: open })).toEqual(["conversation"]);
+    expect(waits({ capture: open, helperGone: true })).toEqual([]);
   });
 
   it.each(["loading", "busy", "unloading"] as const)("waits for a %s worker", (worker) => {
