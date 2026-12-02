@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { SettingsPage } from "../../routes/search-params";
 import { matchRange } from "./settings-find";
-import { findSettings, fold, PAGE_WORDS, SETTINGS } from "./settings-index";
+import { findSettings, fold, PAGE_WORDS, relatedOf, SETTINGS } from "./settings-index";
 
 // Settings' search finds a setting by its name, its page, the words people
 // use for it in French and English, and its muted line; accents and case
@@ -40,7 +40,7 @@ describe("findSettings", () => {
 
   it("finds a page's settings by its title, accents aside", () => {
     expect(ids("confidentialite")).toEqual(
-      expect.arrayContaining(["retention", "zones", "usage", "dictation", "browser"]),
+      expect.arrayContaining(["retention", "zones", "usage", "dictation-apps", "browser"]),
     );
   });
 
@@ -71,6 +71,17 @@ describe("the index", () => {
       for (const word of entry.words) expect(word).toBe(word.toLocaleLowerCase());
     }
     for (const page of SettingsPage.options) expect(PAGE_WORDS[page].length).toBeGreaterThan(0);
+  });
+
+  it("leads each setting only to other settings it has", () => {
+    for (const entry of SETTINGS) {
+      for (const other of entry.related ?? []) {
+        expect(other).not.toBe(entry.id);
+        expect(SETTINGS.some((each) => each.id === other)).toBe(true);
+      }
+    }
+    expect(relatedOf("zones").map((entry) => entry.id)).toEqual(["browser"]);
+    expect(relatedOf("unknown")).toEqual([]);
   });
 });
 

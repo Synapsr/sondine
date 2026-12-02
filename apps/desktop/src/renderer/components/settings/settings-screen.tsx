@@ -156,7 +156,13 @@ const PAGES: Record<SettingsPage, Page> = {
     content: () => (
       <>
         <SettingAnchor id="where">
-          <TranscriptionSettings part={(title, body) => <Part title={title}>{body}</Part>} />
+          <TranscriptionSettings
+            part={(title, body, hint) => (
+              <Part title={title} hint={hint}>
+                {body}
+              </Part>
+            )}
+          />
         </SettingAnchor>
         <CloudPlan />
       </>
@@ -209,7 +215,7 @@ const PAGES: Record<SettingsPage, Page> = {
             <UsageSection />
           </SettingsGroup>
         </SettingAnchor>
-        <SettingAnchor id="dictation">
+        <SettingAnchor id="dictation-apps">
           <Part title={m.settings_dictation_title()}>
             <DictationSection />
           </Part>
@@ -330,14 +336,26 @@ const GROUPS: readonly (readonly SettingsPage[])[] = [
 ];
 
 /** A titled part of a section's page. */
-function Part({ title, children }: { title: string; children: ReactNode }) {
+function Part({
+  title,
+  hint,
+  children,
+}: {
+  title: string;
+  /** Help behind a click, beside the title (settings-hints.tsx). */
+  hint?: ReactNode;
+  children: ReactNode;
+}) {
   const id = useId();
   return (
     <section aria-labelledby={id} className="flex flex-col gap-s">
       {/* Quiet, as a settings group's title (settings-rows.tsx). */}
-      <h2 id={id} className="font-body font-medium text-body-s text-cte-text-muted">
-        {title}
-      </h2>
+      <div className="flex items-center gap-xxs">
+        <h2 id={id} className="font-body font-medium text-body-s text-cte-text-muted">
+          {title}
+        </h2>
+        {hint}
+      </div>
       {children}
     </section>
   );
@@ -424,22 +442,6 @@ function PageLink({ page, summary }: { page: SettingsPage; summary?: string | un
   );
 }
 
-/** The pages a page leads to, at its end (Téo, 2026-12-02: links between related settings). */
-const RELATED: Record<SettingsPage, readonly SettingsPage[]> = {
-  general: ["privacy"],
-  transcription: ["vocabulary", "listening"],
-  vocabulary: ["transcription"],
-  journal: ["agents", "transcription"],
-  listening: ["privacy", "voices"],
-  privacy: ["listening", "data"],
-  voices: ["listening"],
-  phone: ["privacy"],
-  agents: ["journal", "privacy"],
-  statistics: ["privacy"],
-  data: ["privacy"],
-  advanced: ["listening"],
-};
-
 const pageRoute = getRouteApi("/shell/settings/$page");
 
 export function SettingsPageScreen() {
@@ -456,7 +458,6 @@ export function SettingsPageScreen() {
       navigate({ to: "/settings/$page", params: { page }, search: {}, replace: true }),
     );
   }, [page, setting, navigate]);
-  const summaries = useSummaries();
   return (
     <div className={screenClassName}>
       <h1 className={titleClassName}>{section.title()}</h1>
@@ -469,21 +470,6 @@ export function SettingsPageScreen() {
         )}
       >
         {section.content()}
-        <section aria-labelledby="settings-related" className="flex max-w-[40rem] flex-col gap-xs">
-          <h2
-            id="settings-related"
-            className="font-body font-medium text-body-s text-cte-text-muted"
-          >
-            {m.settings_related()}
-          </h2>
-          <ul className={groupClassName}>
-            {RELATED[page].map((other) => (
-              <li key={other}>
-                <PageLink page={other} summary={summaries[other]} />
-              </li>
-            ))}
-          </ul>
-        </section>
       </div>
     </div>
   );

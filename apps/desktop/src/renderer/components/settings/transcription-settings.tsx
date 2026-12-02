@@ -4,6 +4,7 @@ import { Notice } from "@sondine/ui/components/notice";
 import { ChevronLeftIcon, ChevronRightIcon } from "@sondine/ui/icon";
 import { useState, type ReactNode } from "react";
 import { CLOUD_WAITLIST_URL } from "../../../shared/cloud";
+import { WhereHint } from "./settings-hints";
 import { m } from "../../paraglide/messages.js";
 import { ModelPanel, useModels } from "../models/model-panel";
 import { modelsBusy, modelsReady } from "../models/model-view";
@@ -30,7 +31,7 @@ type Step = "where" | "model" | "own" | "beta";
 export function TranscriptionSettings({
   part,
 }: {
-  part: (title: string, body: ReactNode) => ReactNode;
+  part: (title: string, body: ReactNode, hint?: ReactNode) => ReactNode;
 }) {
   const [step, setStep] = useState<Step>("where");
   const compute = useCompute();
@@ -54,7 +55,7 @@ export function TranscriptionSettings({
   }
   return (
     <>
-      {part(m.compute_title(), <ComputeSection onOpen={setStep} />)}
+      {part(m.compute_title(), <ComputeSection onOpen={setStep} />, <WhereHint />)}
       {status?.destination === "device" ? <ModelStepRow onOpen={() => setStep("model")} /> : null}
     </>
   );

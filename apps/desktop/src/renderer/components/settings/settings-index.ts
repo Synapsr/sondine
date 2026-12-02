@@ -16,6 +16,8 @@ export interface SettingEntry {
   readonly detail?: () => string;
   /** Other words for it, in both languages, lowercase. */
   readonly words: readonly string[];
+  /** Settings it leads to, by id: a quiet link under its row, lit on arrival. */
+  readonly related?: readonly string[];
 }
 
 /** A page's own words, besides its title (shared with ⌘K). */
@@ -92,6 +94,7 @@ export const SETTINGS: readonly SettingEntry[] = [
       "vitesse",
       "speed",
     ],
+    related: ["vocabulary", "live"],
   },
   {
     id: "cloud",
@@ -104,6 +107,7 @@ export const SETTINGS: readonly SettingEntry[] = [
     page: "vocabulary",
     label: m.settings_vocabulary_title,
     words: ["mot", "word", "orthographe", "spelling", "nom propre", "jargon", "dictionnaire"],
+    related: ["where"],
   },
   {
     id: "journal",
@@ -117,6 +121,7 @@ export const SETTINGS: readonly SettingEntry[] = [
     page: "journal",
     label: m.settings_journal_writer,
     words: ["rédacteur", "writer", "claude", "modèle", "model", "ia", "ai", "llm"],
+    related: ["chat"],
   },
   {
     id: "call-offers",
@@ -137,6 +142,7 @@ export const SETTINGS: readonly SettingEntry[] = [
       "notch",
       "micro",
     ],
+    related: ["notch"],
   },
   {
     id: "live",
@@ -144,6 +150,7 @@ export const SETTINGS: readonly SettingEntry[] = [
     label: m.settings_live,
     detail: m.settings_live_detail,
     words: ["direct", "live", "temps réel", "realtime", "sous-titres", "captions", "micro"],
+    related: ["where"],
   },
   {
     id: "retention",
@@ -162,6 +169,7 @@ export const SETTINGS: readonly SettingEntry[] = [
       "jours",
       "days",
     ],
+    related: ["backup-export"],
   },
   {
     id: "zones",
@@ -181,24 +189,28 @@ export const SETTINGS: readonly SettingEntry[] = [
       "app",
       "site",
     ],
+    related: ["browser"],
   },
   {
     id: "usage",
     page: "privacy",
     label: m.usage_title,
     words: ["anonyme", "anonymous", "rapport", "report", "télémétrie", "telemetry", "analytics"],
+    related: ["statistics"],
   },
   {
-    id: "dictation",
+    id: "dictation-apps",
     page: "privacy",
     label: m.settings_dictation_title,
     words: ["dictée", "dictation", "dicter", "clavier", "keyboard", "saisie", "typing"],
+    related: ["dictation-voice"],
   },
   {
     id: "browser",
     page: "privacy",
     label: m.settings_browser_switch,
     words: ["navigateur", "browser", "extension", "safari", "chrome", "onglet", "tab", "youtube"],
+    related: ["zones"],
   },
   {
     id: "recognition",
@@ -217,12 +229,14 @@ export const SETTINGS: readonly SettingEntry[] = [
     page: "voices",
     label: m.settings_voice_dictations,
     words: ["apprendre", "learn", "dictée", "dictation"],
+    related: ["dictation-apps"],
   },
   {
     id: "notch",
     page: "voices",
     label: m.settings_notch_hover,
     words: ["encoche", "notch", "survol", "hover", "île", "island"],
+    related: ["call-offers"],
   },
   {
     id: "phone",
@@ -242,12 +256,14 @@ export const SETTINGS: readonly SettingEntry[] = [
     page: "agents",
     label: m.agents_access,
     words: ["mcp", "claude", "chatgpt", "codex", "cursor", "clé", "key", "token", "accès"],
+    related: ["chat"],
   },
   {
     id: "chat",
     page: "agents",
     label: m.chat_access,
     words: ["discuter", "discussion", "chat", "assistant", "question"],
+    related: ["journal-writer"],
   },
   {
     id: "statistics",
@@ -260,6 +276,7 @@ export const SETTINGS: readonly SettingEntry[] = [
     page: "data",
     label: m.backup_export_title,
     words: ["exporter", "export", "archive", "copie", "copy"],
+    related: ["retention"],
   },
   {
     id: "backup-restore",
@@ -346,4 +363,10 @@ export function findSettings(
     scored.push({ found: { entry, by: score === 2 ? (word ?? null) : null }, score, at });
   });
   return scored.toSorted((a, b) => b.score - a.score || a.at - b.at).map((each) => each.found);
+}
+
+/** The settings `id` leads to, as the index has them. */
+export function relatedOf(id: string): SettingEntry[] {
+  const related = SETTINGS.find((entry) => entry.id === id)?.related ?? [];
+  return related.flatMap((other) => SETTINGS.filter((entry) => entry.id === other));
 }

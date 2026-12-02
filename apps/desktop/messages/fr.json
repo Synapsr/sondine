@@ -1546,6 +1546,15 @@
   "settings_leaves_daily": "Une fois par jour",
   "settings_leaves_check": "Vérification chaque jour",
   "settings_live_short": "Texte en direct",
+  "hint_retention_title": "Ce que Sondine garde",
+  "hint_retention_line": "L’audio part après ses jours ; le texte reste, sauf si vous l’effacez aussi.",
+  "hint_demo_audio_gone": "Audio effacé après 30 jours",
+  "hint_demo_text_kept": "Texte gardé",
+  "hint_zones_line": "Une app, un site, un réseau ou des horaires : vous choisissez ce que Sondine en garde.",
+  "hint_demo_zone": "Wi‑Fi du cabinet",
+  "hint_where_line": "Sur ce Mac, l’audio ne sort pas. Sur un serveur, il y est envoyé pour être transcrit.",
+  "hint_demo_stays": "Reste ici",
+  "hint_demo_leaves": "Sort du Mac",
   "settings_related": "Voir aussi",
   "settings_summary_zones": [
     {

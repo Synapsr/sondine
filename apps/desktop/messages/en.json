@@ -1555,6 +1555,15 @@
   "settings_leaves_daily": "Once a day",
   "settings_leaves_check": "Checked every day",
   "settings_live_short": "Live text",
+  "hint_retention_title": "What Sondine keeps",
+  "hint_retention_line": "Audio goes after its days; the text stays, unless you delete it too.",
+  "hint_demo_audio_gone": "Audio deleted after 30 days",
+  "hint_demo_text_kept": "Text kept",
+  "hint_zones_line": "An app, a site, a network or hours: you choose what Sondine keeps from it.",
+  "hint_demo_zone": "Clinic Wi‑Fi",
+  "hint_where_line": "On this Mac, the audio stays. On a server, it is sent there to be transcribed.",
+  "hint_demo_stays": "Stays here",
+  "hint_demo_leaves": "Leaves the Mac",
   "settings_related": "See also",
   "settings_summary_zones": [
     {
