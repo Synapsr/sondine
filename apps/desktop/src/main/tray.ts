@@ -26,9 +26,9 @@ import {
   trayControls,
   trayState,
   type TrayControl,
-  type TrayLocale,
   type TrayState,
 } from "./tray-state";
+import type { Language } from "../shared/language";
 
 // The menu bar item: during a call with someone recognized, « Marie ? » next
 // to the icon and her last conversations first (ADR 025); the listening state
@@ -38,7 +38,8 @@ import {
 // erase the last 5 min, 15 min or hour, quit. While a call goes on, its
 // switch (ADR 036): « Écouter l'appel <app> » during a pause, « Ne pas écouter
 // l'appel <app> » otherwise, as beside the notch. Labels come
-// from the same Paraglide catalog as the renderer, in the OS locale.
+// from the same Paraglide catalog as the renderer, in its language
+// (shared/language.ts).
 
 /** « Effacer les N dernières minutes »: the choices offered. */
 export const FORGET_MINUTES = [5, 15, 60] as const;
@@ -75,7 +76,7 @@ export interface TrayActions {
 /** What the menu bar says of the capture. */
 export function trayLabel(
   state: TrayState,
-  locale: TrayLocale,
+  locale: Language,
   pausedUntilMs: number | null,
 ): string {
   const options = { locale };
@@ -134,7 +135,8 @@ export interface SondineTray {
 
 export function createSondineTray(
   iconDirectory: string,
-  locale: TrayLocale,
+  /** Read at each update: the menu follows a change of language. */
+  language: () => Language,
   actions: TrayActions,
 ): SondineTray {
   const icons = {
@@ -154,6 +156,7 @@ export function createSondineTray(
     dataDiskFull = false,
     call = null,
   ) => {
+    const locale = language();
     const state = trayState(status, helper, coreCrashLoop, dataDiskFull);
     const controls = trayControls(state, status);
     const pausedUntilMs = status?.listening.pausedUntilMs ?? null;
@@ -167,7 +170,7 @@ export function createSondineTray(
     const callAnswer =
       going === null ? null : state === "paused" ? "listen" : mayRecord(state) ? "skip" : null;
     const forCall = status?.listening.forCall ?? null;
-    const key = `${state}:${controls.items.join(",")}:${controls.enabled}:${pausedUntilMs}:${queue}:${update?.version ?? ""}:${updateReady}:${JSON.stringify(call)}:${JSON.stringify(holds)}:${callAnswer ?? ""}:${going?.callId ?? ""}:${forCall?.kind ?? ""}:${forCall?.bundleId ?? ""}`;
+    const key = `${locale}:${state}:${controls.items.join(",")}:${controls.enabled}:${pausedUntilMs}:${queue}:${update?.version ?? ""}:${updateReady}:${JSON.stringify(call)}:${JSON.stringify(holds)}:${callAnswer ?? ""}:${going?.callId ?? ""}:${forCall?.kind ?? ""}:${forCall?.bundleId ?? ""}`;
     if (key === last) return;
     last = key;
     log.info("tray.state", { state, timed: pausedUntilMs !== null, call: call !== null });

@@ -107,6 +107,28 @@ for (const key of [
   const value = info(key);
   check(value !== null && value.length > 20, value === null ? `${key} (missing)` : key);
 }
+// Without them macOS runs Sondine in English on a French Mac (shared/language.ts).
+check(info("CFBundleDevelopmentRegion") === "en", "development region en");
+check(
+  info("CFBundleLocalizations.0") === "en" && info("CFBundleLocalizations.1") === "fr",
+  "localizations en and fr (CFBundleLocalizations)",
+);
+const frenchPrompts = run("plutil", [
+  "-convert",
+  "json",
+  "-o",
+  "-",
+  `${app}/Contents/Resources/fr.lproj/InfoPlist.strings`,
+]);
+check(
+  frenchPrompts.ok &&
+    [
+      "NSMicrophoneUsageDescription",
+      "NSAudioCaptureUsageDescription",
+      "NSLocalNetworkUsageDescription",
+    ].every((key) => key in JSON.parse(frenchPrompts.stdout)),
+  "the permission prompts in French (fr.lproj/InfoPlist.strings)",
+);
 
 const helper = `${app}/Contents/Helpers/sondine-audio`;
 let helperRuns = true;

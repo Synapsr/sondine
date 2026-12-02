@@ -13,7 +13,7 @@ import {
 import { m } from "../renderer/paraglide/messages.js";
 import type { CoreToMain, MainToCore } from "../shared/core-messages";
 import type { MediaRelay } from "./media-protocol";
-import type { TrayLocale } from "./tray-state";
+import type { Language } from "../shared/language";
 
 // Exports, which core asks for. « Exporter l'audio… »: a save panel, then the
 // episode's WAV read slice by slice through the media relay (as playback reads
@@ -116,7 +116,7 @@ export async function exportEpisodeAudio(
   request: Extract<CoreToMain, { type: "export-audio" }>,
   relay: MediaRelay,
   window: BrowserWindow | null,
-  locale: TrayLocale,
+  locale: Language,
 ): Promise<ExportOutcome> {
   const target = await askSavePath(window, {
     defaultPath: join(app.getPath("downloads"), request.fileName),
@@ -153,7 +153,7 @@ export async function exportText(
   request: Extract<CoreToMain, { type: "export-text" }>,
   confirmations: ExportConfirmations,
   window: BrowserWindow | null,
-  locale: TrayLocale,
+  locale: Language,
 ): Promise<ExportOutcome> {
   if (request.destination === "clipboard") {
     if (!(await confirmations.ask(request.requestId))) return "stale";

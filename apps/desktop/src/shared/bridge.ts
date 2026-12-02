@@ -1,4 +1,5 @@
 import type { LabCommand as FlowLabCommand, LabView as FlowLabView } from "./flow-lab";
+import type { Language } from "./language";
 import type { LabCommand, LabView } from "./notch-lab";
 
 // The renderer ⇄ preload contract. Environment-free: the renderer compiles it
@@ -48,6 +49,12 @@ export const NOTIFICATION_PERMISSION_CHANNEL = "sondine:notification-permission"
 /** Preload ⇄ main (invoke): System Settings ▸ Notifications, where macOS allows Sondine's. */
 export const NOTIFICATION_SETTINGS_CHANNEL = "sondine:notification-settings";
 
+/**
+ * Preload → main (invoke): the language the user chose in Settings, or null
+ * when none was, at each load of the page and on a change (shared/language.ts).
+ */
+export const LANGUAGE_CHANNEL = "sondine:language";
+
 /** Preload → main (invoke): a light tap of the trackpad (native/haptic.m). */
 export const HAPTIC_CHANNEL = "sondine:haptic";
 
@@ -69,8 +76,8 @@ export interface PickedApp {
 export type AppIconRef = { readonly bundleId: string } | { readonly appPath: string };
 
 export interface AppInfo {
-  /** `app.getLocale()`, for example `fr-FR`. */
-  readonly locale: string;
+  /** The first of the Mac's preferred languages Sondine speaks, else English (shared/language.ts). */
+  readonly systemLanguage: Language;
   readonly appVersion: string;
   readonly platform: string;
   readonly isPackaged: boolean;
@@ -134,6 +141,8 @@ export interface SondineBridge {
   openNotificationSettings(): void;
   /** A light tap of the trackpad, felt with a finger on it; nothing in development. */
   haptic(): void;
+  /** Tells main the language the user chose, or null for none: the menus and the menu bar follow. */
+  setLanguage(chosen: Language | null): void;
   /** Development only: the notch lab. */
   readonly notchLab?: NotchLabBridge;
   /** Development only: the flow lab. */

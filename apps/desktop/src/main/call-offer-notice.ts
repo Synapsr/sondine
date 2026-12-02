@@ -1,7 +1,7 @@
 import type { CallOffer } from "@sondine/api";
 import { m } from "../renderer/paraglide/messages.js";
 import type { IslandCard, IslandCardAction } from "../shared/call-island";
-import type { TrayLocale } from "./tray-state";
+import type { Language } from "../shared/language";
 
 // What the island says, as macOS notifications where no island shows it
 // (ADR 036): a call that starts, a call that ended, a pause forgotten.
@@ -45,7 +45,8 @@ export interface NoticeHandle {
 }
 
 export interface CallOfferNoticeOptions {
-  readonly locale: TrayLocale;
+  /** Read for each notification: they follow a change of language. */
+  readonly locale: () => Language;
   readonly answer: (callId: string, answer: CallOfferAnswer) => void;
   readonly card: (action: IslandCardAction) => void;
   readonly create: (options: NotificationOptions) => NoticeHandle;
@@ -78,7 +79,7 @@ interface Notice {
 }
 
 export function createCallOfferNotice(options: CallOfferNoticeOptions): CallOfferNotice {
-  const { locale, log } = options;
+  const { log } = options;
   let shown: { readonly id: string; readonly handle: NoticeHandle } | null = null;
   /** What was already said: once each, even if it comes back. */
   const notified = new Set<string>();
@@ -90,7 +91,7 @@ export function createCallOfferNotice(options: CallOfferNoticeOptions): CallOffe
 
   const offerNotice = (offer: CallOffer): Notice => {
     const app = offer.name;
-    const text = { locale };
+    const text = { locale: options.locale() };
     const mute = { type: "button" as const, text: m.call_offer_mute({ app }, text) };
     return {
       kind: offer.kind,

@@ -2,10 +2,10 @@ import { watchWindowStill } from "@sondine/ui";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./app";
-import { installOsLocale } from "./i18n/locale";
+import { installLanguage } from "./i18n/locale";
 import "./styles.css";
 
-installOsLocale(window.sondine.info.locale);
+installLanguage(window.sondine);
 // The accents and demos stop while the window is hidden or behind (ADR 057).
 watchWindowStill();
 

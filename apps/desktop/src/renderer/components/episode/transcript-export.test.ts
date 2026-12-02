@@ -2,7 +2,7 @@ import { DayJsonV2, TranscriptJsonV2, type EpisodeDetail } from "@sondine/api";
 import { describe, expect, it } from "vitest";
 import { dayDocument, transcriptDocument } from "./transcript-export";
 
-// Messages resolve to English in tests (no stored or OS locale).
+// Messages resolve to English in tests (no chosen or Mac language).
 
 const START = Date.UTC(2026, 10, 6, 13, 5, 0);
 

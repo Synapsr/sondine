@@ -7,12 +7,6 @@ import { TIMED_PAUSES_MS } from "../shared/timed-pause";
 // "paused" is the worst failure Sondine can have. A pause the helper has not
 // confirmed (pending or rejected) shows separately, with a retry.
 
-export type TrayLocale = "en" | "fr";
-
-export function trayLocale(osLocale: string): TrayLocale {
-  return osLocale.toLowerCase().startsWith("fr") ? "fr" : "en";
-}
-
 export type TrayState =
   | "connecting"
   | "listening"

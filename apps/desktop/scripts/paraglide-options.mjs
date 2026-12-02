@@ -8,9 +8,11 @@ const root = fileURLToPath(new URL("..", import.meta.url));
 export const paraglideOptions = {
   project: `${root}project.inlang`,
   outdir: `${root}src/renderer/paraglide`,
-  // The user's choice, then the OS locale main passes to the preload, then English.
-  strategy: ["localStorage", "custom-os", "baseLocale"],
-  localStorageKey: "sondine.locale",
+  // The user's choice, then the Mac's language main passes to the preload
+  // (src/shared/language.ts), then English. Both are defined by
+  // src/renderer/i18n/locale.tsx: Paraglide's localStorage strategy would keep
+  // the first language found as if the user had chosen it.
+  strategy: ["custom-choice", "custom-system", "baseLocale"],
   emitReadme: false,
   emitPrettierIgnore: false,
 };

@@ -3,7 +3,7 @@ import type { AppClient } from "@sondine/api";
 import { m } from "../renderer/paraglide/messages.js";
 import { log } from "./log";
 import type { ForgetMinutes } from "./tray";
-import type { TrayLocale } from "./tray-state";
+import type { Language } from "../shared/language";
 
 // « Effacer les N dernières minutes » from the menu bar: what it deletes,
 // asked in a native alert (the window may be closed), then core erases it.
@@ -11,7 +11,7 @@ import type { TrayLocale } from "./tray-state";
 export async function confirmAndForget(
   client: AppClient,
   minutes: ForgetMinutes,
-  locale: TrayLocale,
+  locale: Language,
 ): Promise<void> {
   const options = { locale };
   const preview = await client.episodes.forgetPreview({ minutes });
