@@ -88,7 +88,7 @@ pnpm --filter @sondine/protocol typecheck
    (listen to it during a pause, or not listen to it) and to put the intent
    back when that call ends; it never
    makes a call span, and it is never sent for Sondine or an excluded app.
-9. Calls from any app (ADR 059, protocol 8): an app that plays sound while it
+9. Calls from any app (ADR 061, protocol 8): an app that plays sound while it
    listens is a call. `config.dictationBundleIds`, the apps the user counts
    as dictation, are never taken for one: they stay `listen` spans.
 
