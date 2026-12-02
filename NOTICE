@@ -33,6 +33,33 @@ Source and remain under their own licenses:
   not modified, not in this repository; their license files ship in the app
   (Contents/Resources/licenses/sondine-aec/).
 
+Additional permission under GNU AGPL version 3 section 7: Apple's App Store
+and TestFlight
+
+Sondine for iPhone is the code in apps/ios/ and the SondinePhone library in
+native/Sources/SondinePhone/, Copyright (C) 2026 Téo Goulois. The terms under
+which Apple distributes apps through its App Store and TestFlight (among them
+its Media Services Terms and Conditions and its Licensed Application End User
+License Agreement) put restrictions on the people who receive an app, such as
+usage rules tied to an Apple Account and to a number of devices, which the
+GNU AGPL version 3 does not allow.
+
+As an additional permission under section 7 of the GNU AGPL version 3, the
+copyright holder of Sondine for iPhone permits you to convey Sondine for
+iPhone, or a work based on it, in object code form through Apple's App Store
+or TestFlight, even though those terms put such restrictions on its
+recipients. You must comply with the GNU AGPL version 3 in every other
+respect: in particular, offer the Corresponding Source of what you convey
+under the GNU AGPL version 3, and give its recipients the license's text,
+this notice, and where to find that source, in the app or in its store
+listing.
+
+This permission concerns only the restrictions that come from Apple's terms.
+It grants no other right and adds no restriction. As section 7 allows, you
+may remove it from your copies of a work based on Sondine for iPhone, which is
+then under the GNU AGPL version 3 alone. The third-party assets above keep
+their own licenses.
+
 Sondine's theme (graphical/) was made with Graphical
 (https://www.graphicalui.com). Its editor, guide and skills belong to
 Graphical and are neither in this repository nor in the app.

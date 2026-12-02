@@ -286,5 +286,6 @@ does not capture audio; capture work runs in development. See
 Sondine is free software under the
 [GNU Affero General Public License v3.0](LICENSE). [NOTICE](NOTICE) lists the
 third-party assets that keep their own licenses (Nucleo icons, the Allo
-font) and the additional permission that covers them. Model weights are never
+font) and the additional permission that covers them, and the one that lets
+the iPhone app reach Apple's App Store and TestFlight. Model weights are never
 in this repository; each model keeps its own license.
