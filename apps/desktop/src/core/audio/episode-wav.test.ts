@@ -8,6 +8,7 @@ import {
   LIMITER_KNEE,
   readTimelineBytes,
   softLimit,
+  withDerivedRuns,
   WAV_HEADER_BYTES,
   wavByteLength,
   type EpisodeTimeline,
@@ -210,6 +211,27 @@ describe("episode timeline", () => {
     // Run 1 raised four times, run 2 (no gain) as recorded.
     expect(mixTimeline(timeline, read, s(1), s(1) + 1, gains)[0]).toBe(8_000);
     expect(mixTimeline(timeline, read, s(1), s(1) + 1)[0]).toBe(5_000);
+  });
+
+  it("reads a microphone run from its copy as a track of its own, its other runs as they were", () => {
+    // The microphone restarted during the call: runs 1 and 4, only run 1 has a copy (run 9).
+    const episode = input([
+      region(1, 10, 20),
+      region(4, 30, 40, { trackKey: "input:mic", sourceKind: "input" }),
+      region(2, 12, 14),
+    ]);
+    const timeline = withDerivedRuns(planEpisodeTimeline(episode, wallMsAt()), new Map([[1, 9]]));
+    expect(
+      timeline.tracks.map((track) => [track.trackKey, track.trackRunIds, track.cancelled]),
+    ).toEqual([
+      ["input:mic", [4], false],
+      ["input:mic#aec", [9], true],
+      ["system:other", [2], false],
+    ]);
+    expect(timeline.extents.map((extent) => extent.trackRunId).toSorted()).toEqual([2, 4, 9]);
+    expect(timeline.tracks[1]?.speech).toEqual([
+      { trackRunId: 9, sampleStart: s(10), sampleEnd: s(20) },
+    ]);
   });
 
   it("knows each track's runs and speech, to measure its level", () => {

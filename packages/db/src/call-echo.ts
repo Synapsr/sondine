@@ -414,3 +414,22 @@ export function markDerivedDeleted(db: Database, sourceChunkIds: readonly number
   );
   return sourceChunkIds.flatMap((id) => mark.all(id).map((row) => int(row, "id")));
 }
+
+/** The episode's generation now; null when it is gone. */
+export function episodeGeneration(db: Database, episodeId: number): number | null {
+  const row = db.statement("SELECT input_generation FROM episodes WHERE id = ?").get(episodeId);
+  return row === undefined ? null : int(row, "input_generation");
+}
+
+/** Where a run's chunks still hold audio (`present` or `archived`), by their first sample. */
+export function liveSourceChunkStarts(db: Database, trackRunId: number): ReadonlySet<number> {
+  return new Set(
+    db
+      .statement(
+        `SELECT sample_start FROM chunks
+         WHERE track_run_id = ? AND audio_state IN ('present', 'archived')`,
+      )
+      .all(trackRunId)
+      .map((row) => int(row, "sample_start")),
+  );
+}

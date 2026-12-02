@@ -151,7 +151,10 @@ function tracksOf(plans: readonly RequestPlan[]): TimelineTrack[] {
 /**
  * The plan with each microphone run read from its derived run instead (ADR
  * 055: the call's microphone without the far voice), samples numbered alike:
- * the same extents, offsets and deleted ranges, another run id.
+ * the same extents, offsets and deleted ranges, another run id. A run read
+ * from its copy becomes a track of its own, `cancelled`: its level and its
+ * cap are its own, and a run of the same microphone that has no copy (a
+ * device restarted during the call) keeps the usual cap, its leak with it.
  */
 export function withDerivedRuns(
   timeline: EpisodeTimeline,
@@ -162,16 +165,30 @@ export function withDerivedRuns(
   return {
     ...timeline,
     extents: timeline.extents.map((extent) => ({ ...extent, trackRunId: run(extent.trackRunId) })),
-    tracks: timeline.tracks.map((track) =>
-      track.trackRunIds.some((id) => derived.has(id))
-        ? {
-            ...track,
-            trackRunIds: track.trackRunIds.map(run),
-            speech: track.speech.map((span) => ({ ...span, trackRunId: run(span.trackRunId) })),
-            cancelled: true,
-          }
-        : track,
-    ),
+    tracks: timeline.tracks.flatMap((track): TimelineTrack[] => {
+      const copied = track.trackRunIds.filter((id) => derived.has(id));
+      if (copied.length === 0) return [track];
+      const raw = track.trackRunIds.filter((id) => !derived.has(id));
+      return [
+        ...(raw.length === 0
+          ? []
+          : [
+              {
+                ...track,
+                trackRunIds: raw,
+                speech: track.speech.filter((span) => !derived.has(span.trackRunId)),
+              },
+            ]),
+        {
+          trackKey: `${track.trackKey}#aec`,
+          trackRunIds: copied.map(run),
+          speech: track.speech
+            .filter((span) => derived.has(span.trackRunId))
+            .map((span) => ({ ...span, trackRunId: run(span.trackRunId) })),
+          cancelled: true,
+        },
+      ];
+    }),
   };
 }
 
