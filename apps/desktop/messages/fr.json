@@ -1588,6 +1588,8 @@
   "cloud_sidebar_minutes": "{left} min restantes",
   "cloud_sidebar_hours": "{used} h sur {limit} h",
   "cloud_sidebar_go_on": "Continuer avec le Cloud",
+  "cloud_sidebar_trial_done": "Essai terminé",
+  "cloud_sidebar_limit": "Limite atteinte",
   "settings_related": "Voir aussi",
   "settings_summary_zones": [
     {

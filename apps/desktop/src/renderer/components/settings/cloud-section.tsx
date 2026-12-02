@@ -403,7 +403,15 @@ export function SidebarCloudCard() {
       className="flex flex-col gap-xs px-xs pb-m"
     >
       <div className="flex items-baseline justify-between gap-xs text-body-s">
-        <span className="font-medium">{trial ? m.cloud_trial() : m.cloud_period()}</span>
+        <span className="font-medium">
+          {spent
+            ? trial
+              ? m.cloud_sidebar_trial_done()
+              : m.cloud_sidebar_limit()
+            : trial
+              ? m.cloud_trial()
+              : m.cloud_period()}
+        </span>
         {spent ? null : (
           <span className="text-cte-text-muted tabular-nums">
             {trial
@@ -416,15 +424,14 @@ export function SidebarCloudCard() {
         )}
       </div>
       {spent ? (
-        // Spent: the bar gives way to the way on.
-        <Button
-          size="default"
-          className="w-full"
-          nativeButton={false}
-          render={<Link to="/settings/$page" params={{ page: "subscription" }} />}
+        // Spent: the bar fills and becomes the way on, in the same colors (Téo, 2026-12-02).
+        <Link
+          to="/settings/$page"
+          params={{ page: "subscription" }}
+          className="cloud-bar flex items-center justify-center rounded-[calc(var(--radius-xs)/2)] px-s py-xs font-medium text-body-s text-neutral-10 shadow-s focus-ring transition-[filter] duration-motion ease-motion hover:brightness-105 motion-reduce:transition-none"
         >
           {trial || subscription?.status === "ended" ? m.cloud_sidebar_go_on() : m.cloud_topup()}
-        </Button>
+        </Link>
       ) : (
         // The Cloud's colors, moving, in place of a black bar (styles.css, `.cloud-bar`).
         <div
