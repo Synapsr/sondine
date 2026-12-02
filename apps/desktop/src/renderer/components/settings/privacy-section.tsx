@@ -50,6 +50,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState, type FormEvent, type ReactNode } from "react";
 import { errorMessage, orpc } from "../../core/orpc";
 import { Loading } from "../shell/loading-screen";
+import { sectionTitleClassName } from "./settings-rows";
 import { SeeAlso } from "./see-also";
 import { RetentionHint, ZonesHint } from "./settings-hints";
 import { m } from "../../paraglide/messages.js";
@@ -306,9 +307,7 @@ export function PrivacySection() {
       <Collapsible data-setting="retention">
         <div className="flex flex-col gap-xxs">
           <div className="flex items-center gap-xxs">
-            <h3 className="font-body font-medium text-body-s text-cte-text-muted">
-              {m.settings_privacy_retention()}
-            </h3>
+            <h3 className={sectionTitleClassName}>{m.settings_privacy_retention()}</h3>
             <RetentionHint />
           </div>
           <CollapsibleTrigger className="py-zero text-cte-text-muted">
@@ -342,9 +341,7 @@ export function PrivacySection() {
 
       <div data-setting="zones" className="flex flex-col gap-xxs">
         <div className="flex items-center gap-xxs">
-          <h3 className="font-body font-medium text-body-s text-cte-text-muted">
-            {m.settings_privacy_zones()}
-          </h3>
+          <h3 className={sectionTitleClassName}>{m.settings_privacy_zones()}</h3>
           <ZonesHint />
         </div>
         <ul className="flex flex-col">

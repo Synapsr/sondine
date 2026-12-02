@@ -43,7 +43,7 @@ import { SettingsFindField, SettingsFound, useFindKey, useSettingsFind } from ".
 import { SettingsLeaving, useSummaries } from "./settings-glance";
 import { PAGE_WORDS, SETTINGS } from "./settings-index";
 import { landOnSetting } from "./settings-landing";
-import { SettingAnchor, SettingsGroup, SettingsRow } from "./settings-rows";
+import { SettingAnchor, SettingsGroup, SettingsRow, sectionTitleClassName } from "./settings-rows";
 import { NotchSwitch } from "./notch-switch";
 import { PhoneSection } from "./phone-section";
 import { PrivacySection } from "./privacy-section";
@@ -354,9 +354,9 @@ function Part({
   const id = useId();
   return (
     <section aria-labelledby={id} className="flex flex-col gap-s">
-      {/* Quiet, as a settings group's title (settings-rows.tsx). */}
+      {/* As a settings group's title (settings-rows.tsx). */}
       <div className="flex items-center gap-xxs">
-        <h2 id={id} className="font-body font-medium text-body-s text-cte-text-muted">
+        <h2 id={id} className={sectionTitleClassName}>
           {title}
         </h2>
         {hint}

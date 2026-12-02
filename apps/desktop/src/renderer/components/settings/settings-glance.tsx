@@ -20,6 +20,7 @@ import type { SettingsPage } from "../../routes/search-params";
 import { m } from "../../paraglide/messages.js";
 import { languageNames } from "../shell/language-switch";
 import { themeNames } from "../shell/theme-switch";
+import { sectionTitleClassName } from "./settings-rows";
 
 // Settings at a glance (Téo, 2026-12-02: « l'état actuel visible d'un coup
 // d'œil »): what each section is set to, on its row, and above them what
@@ -143,7 +144,7 @@ export function SettingsLeaving() {
   return (
     <section aria-labelledby="settings-leaves" className="flex flex-col gap-xs">
       <div className="flex items-center gap-xxs">
-        <h2 id="settings-leaves" className="font-body font-medium text-body-s text-cte-text-muted">
+        <h2 id="settings-leaves" className={sectionTitleClassName}>
           {m.settings_leaves()}
         </h2>
         <Tooltip>
