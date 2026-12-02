@@ -37,3 +37,6 @@ coverage
 /GUI.md
 /gui/
 /.agents/skills/graphical-*/
+
+# Built native dependencies (native/scripts/build-webrtc-apm.sh)
+native/.deps
