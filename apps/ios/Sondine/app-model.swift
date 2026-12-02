@@ -495,23 +495,27 @@ struct ResultGlance: Equatable {
     }
 }
 
-/// The app's version and when its build stops opening.
+/// The app's version and, for a TestFlight build, when it stops opening.
 struct BuildInfo {
     let version: String
     let build: String
     let builtAt: Date
+    /// Installed from TestFlight (or from Xcode): an App Store build never expires.
+    let expires: Bool
 
     /// A TestFlight build stops opening 90 days after its upload (ADR 031).
     static let lifetimeDays = 90
     /// The home screen warns in the last 14 days.
     static let warningDays = 14
 
-    var expiresAt: Date { builtAt.addingTimeInterval(TimeInterval(Self.lifetimeDays) * 86_400) }
+    var expiresAt: Date? {
+        expires ? builtAt.addingTimeInterval(TimeInterval(Self.lifetimeDays) * 86_400) : nil
+    }
     /// `0.1.0 (12)`, as headers carry it.
     var headerVersion: String { "\(version) (\(build))" }
 
-    func daysLeft(now: Date = .now) -> Int {
-        Int((expiresAt.timeIntervalSince(now) / 86_400).rounded(.up))
+    func daysLeft(now: Date = .now) -> Int? {
+        expiresAt.map { Int(($0.timeIntervalSince(now) / 86_400).rounded(.up)) }
     }
 
     static var current: BuildInfo {
@@ -523,6 +527,13 @@ struct BuildInfo {
         let executable = Bundle.main.executableURL.flatMap {
             try? $0.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
         }
-        return BuildInfo(version: version, build: build, builtAt: stamped ?? executable ?? .now)
+        return BuildInfo(version: version, build: build, builtAt: stamped ?? executable ?? .now, expires: fromTestFlight)
+    }
+
+    /// TestFlight and Xcode install a sandbox receipt, the App Store a real one.
+    /// The path is read on the phone, with no request to Apple; StoreKit's
+    /// `AppTransaction` would tell the same, but may ask Apple's servers.
+    private static var fromTestFlight: Bool {
+        Bundle.main.appStoreReceiptURL?.lastPathComponent == "sandboxReceipt"
     }
 }

@@ -2,7 +2,9 @@
 
 Status: Accepted — 2026-11-10 (Téo: « ok go » for SwiftUI, « j'aimerais
 faire le testflight direct », iOS 27 only). Step M5.1 built 2026-11-11
-(below, « Built at M5.1 »); step M5.6 built 2026-11-13 (« Built at M5.6 »). Amends ADR 001 (the
+(below, « Built at M5.1 »); step M5.6 built 2026-11-13 (« Built at M5.6 »).
+Amended 2026-12-02: TestFlight opens to everyone through a public link, and
+the App Store is prepared (« Amended 2026-12-02 », at the end). Amends ADR 001 (the
 « Mobile » row) and replaces the stack lines of the first ADR 008.
 
 ## Context
@@ -262,6 +264,50 @@ Decided while building, without Téo; each can be overturned.
   Live Activity update and one keychain write every 2 minutes. Not
   measured on the iPhone yet.
 - The UI test shows nothing outside the app (`-SondineUITest`).
+
+## Amended 2026-12-02: a public TestFlight link, then the App Store
+
+Téo, 2026-12-02: « mettre notre appli mobile live pour tout le monde, pour
+qu'ils puissent la télécharger, et en attendant qu'elle soit live, pouvoir
+autoriser les gens à rejoindre le TestFlight simplement ». This replaces
+« internal testers only » and « The App Store is outside M5 » above.
+
+- **Every build can reach anyone.** `pnpm release:ios` no longer exports
+  with `testFlightInternalTestingOnly`: every build it had sent until then
+  was internal only, so none could join an external group (its state for
+  external testing was « not applicable »).
+- **A public TestFlight link.** An external group, « Public », made through
+  the API, with a public link, no tester limit below Apple's, and feedback
+  on. Each build added to it goes through Apple's Beta App Review first;
+  the first, 0.1.0 (263361812), was submitted on 2026-12-02. Its test
+  information (French and English): a short description, hello@sondine.app
+  for feedback (the site's contact), the site's privacy policy, and notes for
+  the reviewer that say what works without a Mac and how to pair one. The
+  group « V1 », made by hand on 2026-11-25, stays as it was.
+- **An App Store build never expires.** The 90 days are TestFlight's: the
+  app counts them only when its receipt is a sandbox one (TestFlight, or
+  Xcode). It reads the receipt's path on the phone: StoreKit's
+  `AppTransaction` would tell the same, but may ask Apple's servers. From the
+  App Store, Settings shows no « Expires on », the home screen no countdown,
+  and « Privacy and licence » no TestFlight line. iOS deprecates
+  `appStoreReceiptURL` since 18; it still answers on iOS 27.
+- **What Apple learns.** « Privacy and licence » now says that Apple tells
+  the developer about sessions and crashes of a TestFlight build, and of an
+  App Store build only if the person shares analytics with developers in
+  iOS Settings. Sondine itself still sends nothing (ADR 002).
+- **Version 1.0.0.** App Store Connect holds a version « 1.0 » in
+  preparation; the app and its extension go from 0.1.0 to 1.0.0, and that
+  version is renamed to match.
+- **Captures.** `apps/ios/scripts/captures.sh` takes the App Store's captures
+  on a 6.9-inch simulator it creates, in English and French, from the
+  demonstration's invented data (`-SondineDemo`), through the UI test
+  `StoreCaptures`, which `pnpm test:ios` skips. The demonstration's own
+  voice is now « Nina », an invented name.
+- **The licence.** The App Store's terms and the AGPL: the CLA (`CLA.md`)
+  lets Téo license Sondine under other terms too, so he can publish it on
+  the App Store as its copyright holder. That choice is his.
+- **Left to Téo:** the privacy label (App Privacy has no API), the
+  agreements and the App Store review's submission.
 
 ## Rejected
 

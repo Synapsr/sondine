@@ -7,7 +7,7 @@ import SwiftUI
 /// top while paired; « Enregistrer » floating at the bottom, which opens the
 /// recording by zooming out of itself. The Mac's mark opens « Mac », the gear
 /// « Réglages », the field searches the Mac's memory. In the last 14 days of
-/// a build, one line says when it expires.
+/// a TestFlight build, one line says when it expires.
 struct HomeView: View {
     @Environment(AppModel.self) private var model
     @State private var showsRecorder = false
@@ -166,7 +166,7 @@ struct HomeView: View {
     }
 
     private var expiryDaysLeft: Int? {
-        let left = model.build.daysLeft()
+        guard let left = model.build.daysLeft() else { return nil }
         return left <= BuildInfo.warningDays ? max(left, 0) : nil
     }
 

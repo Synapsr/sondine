@@ -260,7 +260,8 @@ both measured on 32 GB only. The first run asks where to transcribe, on this
 Mac, on a computer of yours or on Sondine Cloud, and shows what that choice
 needs before anything leaves the Mac.
 
-The iPhone app is in a private TestFlight beta.
+The iPhone app is in a public TestFlight beta:
+[join it from your iPhone](https://testflight.apple.com/join/mF4T1Gyk).
 
 ## Build from source
 

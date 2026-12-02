@@ -10,6 +10,7 @@ Catalogs. Screens: `docs/iphone-screens.md`.
 pnpm test:ios                    # simulator build, UI tests (English, French), screenshots in .build/*.xcresult
 pnpm release:ios                 # archive, export and upload to App Store Connect (TestFlight, App Store); needs a local distribution identity
 pnpm release:ios --no-upload     # archive and export an .ipa into .build, send nothing
+apps/ios/scripts/captures.sh     # the App Store's captures, English and French, demo data, into .build/captures
 ```
 
 | Path                                                        | Content                                                                          |
@@ -21,6 +22,7 @@ pnpm release:ios --no-upload     # archive and export an .ipa into .build, send 
 | `Config/Info.plist`                                         | Background audio, no non-exempt encryption, local networking, the build's time   |
 | `Config/*.entitlements`, `Config/SondineWidgets-Info.plist` | The keychain group the app and the extension share; the extension's point        |
 | `scripts/test.sh`                                           | `pnpm test:ios`                                                                  |
+| `scripts/captures.sh`                                       | The App Store's captures, through the UI test `StoreCaptures`                    |
 | `scripts/release.sh`                                        | `pnpm release:ios`, run under `infisical run` for the App Store Connect API key  |
 
 A debug build launched with `-SondineDemo` (and `-SondineFirstRun` for the
@@ -29,6 +31,6 @@ first run) shows invented recordings and an invented paired Mac
 Mac's face, Allo, is in `Shared/Fonts` with its licence (SIL OFL).
 
 Development builds from Xcode (`Sondine.xcodeproj`, team P5G8WAJ2G2) stay
-for device measurements. A build counts its 90 TestFlight days from
+for device measurements. A TestFlight build counts its 90 days from
 `SondineBuildTime`, which the release script stamps; a development build
-counts from its executable's date.
+counts from its executable's date; an App Store build never expires.

@@ -111,7 +111,8 @@ final class SondineUITests: XCTestCase {
         XCTAssertTrue(back.waitForExistence(timeout: 5))
         back.tap()
         app.buttons["Réglages"].tap()
-        XCTAssertTrue(app.staticTexts["Expire le"].waitForExistence(timeout: 5))
+        // « Expire le » shows only in a TestFlight build, whose receipt the simulator has not.
+        XCTAssertTrue(app.staticTexts["Version"].waitForExistence(timeout: 5))
         keep(app, "7-reglages")
         app.buttons["settings-mac"].tap()
         XCTAssertTrue(app.staticTexts["Appairer cet iPhone avec votre Mac"].waitForExistence(timeout: 5))
