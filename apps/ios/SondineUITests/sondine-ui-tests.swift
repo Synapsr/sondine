@@ -1,7 +1,8 @@
 import XCTest
 
 /// The short UI test of `pnpm test:ios`: the first run, a recording made and
-/// stopped, its row on the home screen, « Mac » before pairing, and the
+/// stopped, its row on the home screen, « Mac » before pairing and its
+/// demonstration, and the
 /// Mac's memory (the search) saying it needs a paired Mac. On a
 /// scripted audio session and a tone (`-SondineUITest`), so no microphone,
 /// no network and no permission prompt.
@@ -53,7 +54,20 @@ final class SondineUITests: XCTestCase {
         mac.tap()
         XCTAssertTrue(app.staticTexts["Pair this iPhone with your Mac"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["pair-scan"].exists)
-        app.navigationBars.buttons.element(boundBy: 0).tap()
+
+        // The demonstration, for App Review: invented data in a model of its own,
+        // a band that quits it, and the person's own recording back after.
+        app.buttons["see-demo"].tap()
+        XCTAssertTrue(app.staticTexts["Product review with Marie"].waitForExistence(timeout: 10))
+        let quit = app.buttons["quit-demo"]
+        XCTAssertTrue(quit.exists)
+        keep(app, "demo")
+        quit.tap()
+        let ownRow = app.descendants(matching: .any)["recording-row"].firstMatch
+        XCTAssertTrue(ownRow.waitForExistence(timeout: 5))
+        XCTAssertTrue(ownRow.label.contains("On the phone"))
+        XCTAssertFalse(app.staticTexts["Product review with Marie"].exists)
+        XCTAssertFalse(quit.exists)
 
         // The Mac's memory is read live: without a paired Mac, the search says so,
         // and the day's journal stays off the home screen.

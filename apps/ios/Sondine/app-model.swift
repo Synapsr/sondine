@@ -16,18 +16,36 @@ import UserNotifications
 final class AppModel: RecordingGestureHandling {
     /// One per process: the app's screens, its notifications' actions and the
     /// gestures iOS runs in the background all reach the same recorder.
-    static let shared = AppModel()
+    static let shared = AppModel(mode: launchMode, primary: true)
 
-    /// The UI test runs on a scripted audio session and a tone, in its own folder.
-    static let uiTesting = ProcessInfo.processInfo.arguments.contains("-SondineUITest")
-    #if DEBUG
-    /// The demonstration with invented data (`demo-data.swift`); `-SondineFirstRun` starts it on the first run.
-    static let demo = ProcessInfo.processInfo.arguments.contains("-SondineDemo")
-    #else
-    static let demo = false
-    #endif
+    enum Mode {
+        /// The person's own recordings, microphone and Mac.
+        case real
+        /// The UI test: a scripted audio session and a tone, in its own folder.
+        case uiTest
+        /// The demonstration with invented data (`demo-data.swift`), in its own folder.
+        case demo
+    }
+
+    /// `-SondineUITest`; in a debug build, `-SondineDemo` for the captures
+    /// (`-SondineFirstRun` starts it on the first run). The demonstration a
+    /// person opens from « Mac » is another model (`Demonstration`).
+    private static var launchMode: Mode {
+        let arguments = ProcessInfo.processInfo.arguments
+        if arguments.contains("-SondineUITest") { return .uiTest }
+        #if DEBUG
+        if arguments.contains("-SondineDemo") { return .demo }
+        #endif
+        return .real
+    }
+
+    /// Where the demonstration keeps its invented recordings, away from the real ones.
+    static let demoFolder = FileManager.default.temporaryDirectory.appending(path: "sondine-demo")
+
+    let mode: Mode
+    var isDemo: Bool { mode == .demo }
     /// No real microphone, network, Keychain or Live Activity: the UI test and the demonstration.
-    static let scripted = uiTesting || demo
+    var scripted: Bool { mode != .real }
 
     private(set) var snapshot = PhoneRecorder.Snapshot()
     private(set) var recordings: [StoredRecording] = []
@@ -38,7 +56,7 @@ final class AppModel: RecordingGestureHandling {
     /// Why « Enregistrer » did nothing, until the next try.
     private(set) var refusal: PhoneRecorder.StartRefusal?
     var firstRunDone: Bool {
-        didSet { UserDefaults.standard.set(firstRunDone, forKey: "firstRunDone") }
+        didSet { if !isDemo { UserDefaults.standard.set(firstRunDone, forKey: "firstRunDone") } }
     }
 
     let build = BuildInfo.current
@@ -64,24 +82,29 @@ final class AppModel: RecordingGestureHandling {
     private(set) var isActive = false
     private static let memoryLog = Logger(subsystem: "app.sondine.ios", category: "memory")
 
-    private init() {
-        let support = URL.applicationSupportDirectory.appending(path: "Sondine")
-        let root = Self.scripted
-            ? FileManager.default.temporaryDirectory.appending(path: Self.demo ? "sondine-demo" : "sondine-ui-test-\(UUID().uuidString)")
-            : support
+    /// `primary`: the process's own model, which iOS's gestures, notifications
+    /// and the share links reach; the demonstration a person opens is not.
+    init(mode: Mode, primary: Bool) {
+        self.mode = mode
+        let scripted = mode != .real
+        let root = switch mode {
+        case .real: URL.applicationSupportDirectory.appending(path: "Sondine")
+        case .uiTest: FileManager.default.temporaryDirectory.appending(path: "sondine-ui-test-\(UUID().uuidString)")
+        case .demo: Self.demoFolder
+        }
         #if targetEnvironment(simulator)
         let protection: any FileProtecting = NoFileProtection()
         #else
         let protection: any FileProtecting = SystemFileProtection()
         #endif
         // The demonstration starts from its invented recordings each time.
-        if Self.demo { try? FileManager.default.removeItem(at: root) }
+        if mode == .demo { try? FileManager.default.removeItem(at: root) }
         // A store that cannot open is a broken install: nothing else can work.
         store = try! RecordingStore(root: root.appending(path: "recordings"), protection: protection)
         outbox = try! Outbox(root: root.appending(path: "outbox"), protection: protection)
         device = DeviceStore(root: root, protection: protection)
         let microphone: any MicrophoneSource
-        if Self.scripted {
+        if scripted {
             session = ScriptedAudioSession()
             microphone = ToneMicrophone()
         } else {
@@ -97,35 +120,35 @@ final class AppModel: RecordingGestureHandling {
         recorder = PhoneRecorder(
             store: store, session: session, microphone: microphone,
             writers: AssetPartWriterFactory(codec: configuration.codec),
-            disk: Self.scripted ? ScriptedDiskSpace() : VolumeDiskSpace(url: root),
+            disk: scripted ? ScriptedDiskSpace() : VolumeDiskSpace(url: root),
             notifier: notifier, configuration: configuration)
         presence = RecordingPresence(
-            recorder: recorder, activity: Self.scripted ? NoLiveActivity() as any LiveActivityPresenting : ActivityKitPresenter(),
-            control: Self.scripted ? NoLiveActivity() as any ControlStatePublishing : SharedControlState(),
+            recorder: recorder, activity: scripted ? NoLiveActivity() as any LiveActivityPresenting : ActivityKitPresenter(),
+            control: scripted ? NoLiveActivity() as any ControlStatePublishing : SharedControlState(),
             notifier: notifier)
         control = RecordingControl(recorder: recorder, presence: presence, notifier: notifier)
-        firstRunDone = Self.uiTesting ? false : Self.demo ? !ProcessInfo.processInfo.arguments.contains("-SondineFirstRun") : UserDefaults.standard.bool(forKey: "firstRunDone")
+        firstRunDone = switch mode {
+        case .real: UserDefaults.standard.bool(forKey: "firstRunDone")
+        case .uiTest: false
+        case .demo: !(primary && ProcessInfo.processInfo.arguments.contains("-SondineFirstRun"))
+        }
         // The UI test never touches the network or the Keychain.
-        finder = Self.scripted ? KnownMacFinder() : NetworkMacFinder()
+        finder = scripted ? KnownMacFinder() : NetworkMacFinder()
         let recorder = recorder
         sync = PhoneSyncClient(
             store: store, outbox: outbox, device: device,
-            credentials: Self.scripted ? MemoryCredentials() : KeychainCredentials(),
+            credentials: scripted ? MemoryCredentials() : KeychainCredentials(),
             transport: URLSessionTransport(), finder: finder,
             configuration: .init(deviceName: UIDevice.current.name),
             openRecordings: { await recorder.openRecordingIds })
-        #if DEBUG
-        memory = Self.demo ? MacMemory(read: DemoData.read) : MacMemory(client: sync)
-        if Self.demo {
+        memory = mode == .demo ? MacMemory(read: DemoData.read) : MacMemory(client: sync)
+        if mode == .demo {
             let uploading = DemoData.seed(store)
             let bytes = uploading.flatMap { store.recording($0)?.bytes } ?? 0
             syncStatus = DemoData.status(uploading: uploading, bytes: bytes)
         }
-        #else
-        memory = MacMemory(client: sync)
-        #endif
         // Links made for « Partager… » keep their audio alive: none survives a launch.
-        ShareFile.removeAll()
+        if primary { ShareFile.removeAll() }
         // A deletion the app was killed in the middle of is finished.
         outbox.finishDeletions(in: store)
         // Results of recordings older than 30 days before the latest time seen go.
@@ -146,12 +169,13 @@ final class AppModel: RecordingGestureHandling {
                 Task { @MainActor in self?.update(snapshot) }
             }
             // The demonstration's Mac is invented: the real client never speaks.
-            guard !Self.demo else { return }
+            guard mode != .demo else { return }
             await sync.observe { status in
                 Task { @MainActor in self?.syncStatus = status }
             }
         }
         refresh()
+        guard primary else { return }
         RecordingGestures.handler = self
         // Launched with the phone locked, the pairing could not be read: read it once unlocked.
         NotificationCenter.default.addObserver(
@@ -264,7 +288,7 @@ final class AppModel: RecordingGestureHandling {
 
     func allowMicrophone() async -> Bool {
         let allowed = await session.requestPermission()
-        if !Self.scripted {
+        if !scripted {
             // « Enregistrement interrompu à 14:32 » needs notifications: asked in the same step.
             _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound])
         }
@@ -311,9 +335,7 @@ final class AppModel: RecordingGestureHandling {
     /// The tags to offer: those put here lately, then the Mac's.
     func recentTags() -> [String] {
         _ = choices
-        #if DEBUG
-        if Self.demo { return TagName.recent(waiting: outbox.all(), mac: DemoData.macTags) }
-        #endif
+        if isDemo { return TagName.recent(waiting: outbox.all(), mac: DemoData.macTags) }
         return TagName.recent(waiting: outbox.all(), mac: device.file.macTags ?? [])
     }
 
@@ -328,14 +350,12 @@ final class AppModel: RecordingGestureHandling {
 
     /// Puts a tag on it or takes it off; waits in the outbox until the Mac applies it.
     func setTag(_ recording: StoredRecording, name: String, on: Bool) {
-        #if DEBUG
         // The demonstration has no Mac to send to: its choices wait in the outbox.
-        if Self.demo {
+        if isDemo {
             try? outbox.add(.tag(recording.id, name: name, on: on, atMs: SystemClock().nowMs()))
             choices += 1
             return
         }
-        #endif
         let sync = sync
         Task {
             _ = try? await sync.setTag(recording.id, name: name, on: on)
@@ -346,13 +366,11 @@ final class AppModel: RecordingGestureHandling {
 
     /// « C'est moi » on a voice Sondine took for the user.
     func confirmSelf(_ recording: StoredRecording, ordinal: Int, sentenceId: Int) {
-        #if DEBUG
-        if Self.demo {
+        if isDemo {
             try? outbox.add(.voice(recording.id, ordinal: ordinal, sentenceId: sentenceId, atMs: SystemClock().nowMs()))
             choices += 1
             return
         }
-        #endif
         let sync = sync
         Task {
             _ = try? await sync.confirmSelf(recording.id, ordinal: ordinal, sentenceId: sentenceId)
@@ -414,7 +432,7 @@ final class AppModel: RecordingGestureHandling {
         if UIApplication.shared.isProtectedDataAvailable { expireResults() }
         refresh()
         syncLoop?.cancel()
-        guard !Self.scripted else { return }
+        guard !scripted else { return }
         syncLoop = Task { [weak self] in
             while !Task.isCancelled {
                 await self?.syncOnce()

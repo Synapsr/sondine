@@ -25,9 +25,11 @@ apps/ios/scripts/captures.sh     # the App Store's captures, English and French,
 | `scripts/captures.sh`                                       | The App Store's captures, through the UI test `StoreCaptures`                    |
 | `scripts/release.sh`                                        | `pnpm release:ios`, run under `infisical run` for the App Store Connect API key  |
 
-A debug build launched with `-SondineDemo` (and `-SondineFirstRun` for the
-first run) shows invented recordings and an invented paired Mac
-(`Sondine/demo-data.swift`): use it for captures, never real data. The
+The demonstration shows invented recordings and an invented paired Mac, in
+the app's language (`Sondine/demo-data.swift`): anyone opens it under
+« Mac » before pairing (« See a demo »), in a model and a folder of its
+own; a debug build launched with `-SondineDemo` (and `-SondineFirstRun` for
+the first run) starts in it, for captures. Never real data. The
 Mac's face, Allo, is in `Shared/Fonts` with its licence (SIL OFL).
 
 Development builds from Xcode (`Sondine.xcodeproj`, team P5G8WAJ2G2) stay
