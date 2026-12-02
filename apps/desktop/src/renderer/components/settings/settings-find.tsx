@@ -5,7 +5,6 @@ import { useNavigate } from "@tanstack/react-router";
 import {
   useCallback,
   useEffect,
-  useRef,
   useState,
   type KeyboardEvent as ReactKeyboardEvent,
   type ReactNode,
@@ -13,6 +12,7 @@ import {
 } from "react";
 import type { SettingsPage } from "../../routes/search-params";
 import { m } from "../../paraglide/messages.js";
+import { useShortcut } from "../../shortcuts/shortcuts-provider";
 import { findSettings, fold, type SettingFound } from "./settings-index";
 
 // Settings' search (Téo, 2026-12-02): one field above the sections, ⌘F from
@@ -21,20 +21,9 @@ import { findSettings, fold, type SettingFound } from "./settings-index";
 // on the setting, which lights up (settings-landing.ts). Only the settings'
 // own words are searched, on this Mac.
 
-/** ⌘F, while Settings is open: `onFind` runs, the window's own find does not. */
+/** ⌘F by default (Settings ▸ Raccourcis), while Settings is open: `onFind` runs. */
 export function useFindKey(onFind: () => void) {
-  const latest = useRef(onFind);
-  latest.current = onFind;
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (!event.metaKey || event.altKey || event.ctrlKey || event.shiftKey) return;
-      if (event.key.toLowerCase() !== "f") return;
-      event.preventDefault();
-      latest.current();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, []);
+  useShortcut("settings.find", onFind);
 }
 
 export function SettingsFindField({

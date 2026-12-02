@@ -13,11 +13,13 @@ import { CommitmentRow, ConversationLines } from "../journal/journal-block";
 import { journalBusy } from "../journal/journal-view";
 import { contextItemDomId } from "./context-strip";
 import { focusWhenMounted, SHOW_CONTEXT } from "./context-focus";
+import { useShortcut } from "../../shortcuts/shortcuts-provider";
 
 // A conversation's three faces (Téo, 2026-12-02): what was said, what the
 // journal made of it, and what the user added to it. The transcript stays
 // mounted behind the other tabs, so its place, its search and its player
-// follow survive a look at the summary. ⌘1, ⌘2 and ⌘3 switch; the last tab
+// follow survive a look at the summary. ⌘1, ⌘2 and ⌘3 switch (the registry's,
+// Settings ▸ Raccourcis); the last tab
 // chosen is the next conversation's, unless a link points into the text.
 
 export type EpisodeTab = "transcript" | "summary" | "context";
@@ -58,17 +60,10 @@ export function useEpisodeTab(toText: boolean) {
     window.addEventListener(SHOW_CONTEXT, onShow);
     return () => window.removeEventListener(SHOW_CONTEXT, onShow);
   }, []);
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (!event.metaKey || event.altKey || event.ctrlKey || event.shiftKey) return;
-      const next = TABS[Number(event.key) - 1];
-      if (next === undefined) return;
-      event.preventDefault();
-      choose(next);
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, []);
+  // ⌘1, ⌘2 and ⌘3 by default (Settings ▸ Raccourcis).
+  useShortcut("episode.transcript", () => choose("transcript"));
+  useShortcut("episode.summary", () => choose("summary"));
+  useShortcut("episode.context", () => choose("context"));
   return [tab, choose] as const;
 }
 

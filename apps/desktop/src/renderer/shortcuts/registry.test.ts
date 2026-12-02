@@ -1,15 +1,17 @@
 import { describe, expect, it } from "vitest";
 import {
-  createShortcutStorage,
   displayBinding,
   findConflicts,
+  legacyOverrides,
   normalizeBinding,
   parseOverrides,
   rebind,
   resetBinding,
   resolveBindings,
   SHORTCUT_ACTIONS,
+  SHORTCUT_GROUPS,
   SHORTCUT_IDS,
+  scopesOverlap,
   SHORTCUTS_STORAGE_KEY,
 } from "./registry";
 
@@ -34,8 +36,46 @@ describe("shortcut registry", () => {
       "player.forward": "ArrowRight",
       "player.previous": "ArrowUp",
       "player.next": "ArrowDown",
+      "settings.open": "Mod+,",
+      "settings.find": "Mod+F",
+      "episode.transcript": "Mod+1",
+      "episode.summary": "Mod+2",
+      "episode.context": "Mod+3",
+      "calendar.previous": "ArrowLeft",
+      "calendar.next": "ArrowRight",
+      "calendar.zoomIn": "Mod+=",
+      "calendar.zoomOut": "Mod+-",
+      "context.paste": "Control+Alt+Meta+V",
+      "recent.keep": "Control+Alt+Meta+K",
     });
     expect(findConflicts(resolveBindings({}, "mac"))).toEqual([]);
+  });
+
+  it("lets a page's key win over the player's, and two pages share a key", () => {
+    // The calendar's ← and the player's ← never fire together.
+    expect(scopesOverlap("calendar", "player")).toBe(false);
+    expect(scopesOverlap("episode", "settings")).toBe(false);
+    expect(rebind({}, "settings.find", "Mod+1", "mac")).toMatchObject({ ok: true });
+  });
+
+  it("refuses a page's key that an action of the whole window already has", () => {
+    expect(scopesOverlap("calendar", "global")).toBe(true);
+    expect(rebind({}, "calendar.next", "Mod+K", "mac")).toEqual({
+      ok: false,
+      reason: "conflict",
+      conflictsWith: "search.open",
+    });
+    expect(rebind({}, "context.paste", "Mod+J", "mac")).toEqual({
+      ok: false,
+      reason: "conflict",
+      conflictsWith: "agent.open",
+    });
+  });
+
+  it("puts every action in a group of Settings ▸ Raccourcis", () => {
+    for (const id of SHORTCUT_IDS) {
+      expect(SHORTCUT_GROUPS, id).toContain(SHORTCUT_ACTIONS[id].group);
+    }
   });
 
   it("gives every action a valid default and keywords", () => {
@@ -111,12 +151,16 @@ describe("shortcut registry", () => {
     expect(third.dropped).toEqual([]);
   });
 
-  it("persists overrides and survives a corrupted store", () => {
-    const storage = memoryStorage({ [SHORTCUTS_STORAGE_KEY]: "{not json" });
-    const store = createShortcutStorage(storage, "mac");
-    expect(store.load()).toEqual({});
-    store.save({ "theme.toggle": "Shift+D" });
-    expect(createShortcutStorage(storage, "mac").load()).toEqual({ "theme.toggle": "Shift+D" });
+  it("reads the window's old choices to move them, and survives a corrupted store", () => {
+    expect(legacyOverrides(memoryStorage({ [SHORTCUTS_STORAGE_KEY]: "{not json" }), "mac")).toEqual(
+      {},
+    );
+    expect(
+      legacyOverrides(
+        memoryStorage({ [SHORTCUTS_STORAGE_KEY]: JSON.stringify({ "theme.toggle": "Shift+D" }) }),
+        "mac",
+      ),
+    ).toEqual({ "theme.toggle": "Shift+D" });
   });
 
   it("formats bindings for the platform", () => {

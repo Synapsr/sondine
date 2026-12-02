@@ -1,3 +1,4 @@
+import { useShortcut } from "../../shortcuts/shortcuts-provider";
 import { cn } from "@sondine/ui";
 import { Link } from "@tanstack/react-router";
 import { ChevronLeftIcon, ChevronRightIcon } from "@sondine/ui/icon";
@@ -218,22 +219,16 @@ export function useCalendarGestures(gestures: CalendarGestures): {
         ended = setTimeout(release, RELEASE_MS);
       }
     };
-    const key = (event: KeyboardEvent) => {
-      if (!event.metaKey || event.altKey) return;
-      if (event.key === "-") latest.current.onZoom("out");
-      else if (event.key === "=" || event.key === "+") latest.current.onZoom("in");
-      else return;
-      event.preventDefault();
-    };
     window.addEventListener("wheel", wheel, { passive: false });
-    window.addEventListener("keydown", key);
     return () => {
       clearTimeout(ended);
       spring.stop();
       window.removeEventListener("wheel", wheel);
-      window.removeEventListener("keydown", key);
     };
   }, []);
+  // ⌘= and ⌘− by default (Settings ▸ Raccourcis).
+  useShortcut("calendar.zoomIn", () => latest.current.onZoom("in"));
+  useShortcut("calendar.zoomOut", () => latest.current.onZoom("out"));
   return { hint: <SwipeHint swipe={swipe} />, contentRef };
 }
 
