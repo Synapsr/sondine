@@ -17,8 +17,8 @@ export function ConsentPoints({
   ...props
 }: Omit<ComponentProps<"div">, "children"> & {
   points: readonly string[];
-  /** The full text, as it was: one or more paragraphs. */
-  details: ReactNode;
+  /** The full text, as it was: one or more paragraphs; left out where a « Détails » button of the page's shows it. */
+  details?: ReactNode;
 }) {
   const [open, setOpen] = useState(false);
   const panel = useId();
@@ -39,26 +39,30 @@ export function ConsentPoints({
           ))}
         </ul>
       )}
-      <Button
-        variant="ghost"
-        className="-ms-s self-start text-cte-text-muted"
-        aria-expanded={open}
-        aria-controls={panel}
-        onClick={() => setOpen((value) => !value)}
-      >
-        {m.consent_details()}
-        <ChevronDownIcon
-          className={cn(
-            "transition-transform duration-motion ease-motion motion-reduce:transition-none",
-            open && "rotate-180",
-          )}
-        />
-      </Button>
-      {open ? (
-        <div id={panel} className="flex flex-col gap-xs text-body-s text-cte-text-muted">
-          {details}
-        </div>
-      ) : null}
+      {details === undefined ? null : (
+        <>
+          <Button
+            variant="ghost"
+            className="-ms-s self-start text-cte-text-muted"
+            aria-expanded={open}
+            aria-controls={panel}
+            onClick={() => setOpen((value) => !value)}
+          >
+            {m.consent_details()}
+            <ChevronDownIcon
+              className={cn(
+                "transition-transform duration-motion ease-motion motion-reduce:transition-none",
+                open && "rotate-180",
+              )}
+            />
+          </Button>
+          {open ? (
+            <div id={panel} className="flex flex-col gap-xs text-body-s text-cte-text-muted">
+              {details}
+            </div>
+          ) : null}
+        </>
+      )}
     </div>
   );
 }

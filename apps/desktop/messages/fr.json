@@ -1565,6 +1565,9 @@
   "settings_browser_demo_page": "La page et son titre",
   "settings_browser_demo_at": "À 12:34 de la vidéo",
   "settings_browser_done": "Terminé",
+  "compute_own_prompt": "Copier un prompt pour un agent",
+  "compute_own_prompt_copied": "Prompt copié",
+  "compute_own_agent_prompt": "Installe sondine-compute sur cette machine en suivant {url}. Vérifie d’abord qu’elle convient (Linux x86-64, carte NVIDIA de 8 Go ou plus, 32 Go de RAM). Installe speech.cpp et le modèle en vérifiant leurs sommes de contrôle, puis lance le serveur comme un service, sur une adresse que mon Mac peut joindre (Tailscale si elle l’a). Ajoute ensuite mon Mac avec la commande « add » et donne-moi la ligne qu’elle affiche, à coller dans Sondine.",
   "settings_related": "Voir aussi",
   "settings_summary_zones": [
     {

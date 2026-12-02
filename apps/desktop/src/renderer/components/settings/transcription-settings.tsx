@@ -1,9 +1,23 @@
 import type { ComputeDestination } from "@sondine/api";
 import { Button } from "@sondine/ui/components/button";
 import { Notice } from "@sondine/ui/components/notice";
-import { ChevronLeftIcon, ChevronRightIcon } from "@sondine/ui/icon";
+import {
+  Dialog,
+  DialogClose,
+  DialogFooter,
+  DialogPopup,
+  DialogTitle,
+  DialogTrigger,
+} from "@sondine/ui/components/dialog";
+import {
+  CheckIcon,
+  ChevronLeftIcon,
+  ChevronRightIcon,
+  ExternalLinkIcon,
+  InfoIcon,
+} from "@sondine/ui/icon";
 import { useState, type ReactNode } from "react";
-import { CLOUD_WAITLIST_URL } from "../../../shared/cloud";
+import { CLOUD_WAITLIST_URL, COMPUTE_GUIDE_URL } from "../../../shared/cloud";
 import { WhereHint } from "./settings-hints";
 import { m } from "../../paraglide/messages.js";
 import { ModelPanel, useModels } from "../models/model-panel";
@@ -61,14 +75,20 @@ export function TranscriptionSettings({
   );
 }
 
-/** A step: the way back to the choice, its title, its content. */
+/**
+ * A step: the way back to the choice, its title and, at the right of its line,
+ * « Détails »: the whole text as it was, in a window (Téo, 2026-12-02: not
+ * unfolded in the page), then its content.
+ */
 function StepFrame({
   title,
   onBack,
+  details,
   children,
 }: {
   title: string;
   onBack: () => void;
+  details?: ReactNode;
   children: ReactNode;
 }) {
   return (
@@ -77,7 +97,24 @@ function StepFrame({
         <ChevronLeftIcon />
         {m.compute_title()}
       </Button>
-      <h2 className="font-display font-medium text-display-xxs">{title}</h2>
+      <div className="flex w-full items-center justify-between gap-s">
+        <h2 className="font-display font-medium text-display-xxs">{title}</h2>
+        {details === undefined ? null : (
+          <Dialog>
+            <DialogTrigger render={<Button variant="ghost" className="text-cte-text-muted" />}>
+              <InfoIcon />
+              {m.consent_details()}
+            </DialogTrigger>
+            <DialogPopup className="w-[min(32rem,calc(100vw-var(--space-xl)))]">
+              <DialogTitle>{title}</DialogTitle>
+              <div className="flex flex-col gap-xs text-body-s text-cte-text-muted">{details}</div>
+              <DialogClose variant="primary" className="w-full">
+                {m.hint_done()}
+              </DialogClose>
+            </DialogPopup>
+          </Dialog>
+        )}
+      </div>
       {children}
     </div>
   );
@@ -109,13 +146,26 @@ function OwnStep({
     onDone();
   };
   return (
-    <StepFrame title={m.compute_own_confirm_title()} onBack={leave}>
-      <ConsentPoints
-        points={[m.own_point_sent(), m.own_point_access(), m.own_point_back()]}
-        details={<p>{m.compute_own_confirm()}</p>}
-      />
+    <StepFrame
+      title={m.compute_own_confirm_title()}
+      onBack={leave}
+      details={<p>{m.compute_own_confirm()}</p>}
+    >
+      <ConsentPoints points={[m.own_point_sent(), m.own_point_access(), m.own_point_back()]} />
       {connected ? null : (
-        <div className="w-full">
+        <div className="flex w-full flex-col gap-s">
+          {/* The machine is set up by its guide, or by an agent there (Téo, 2026-12-02). */}
+          <div className="flex flex-wrap items-center gap-xs">
+            <Button
+              variant="secondary"
+              nativeButton={false}
+              render={<a href={COMPUTE_GUIDE_URL} target="_blank" rel="noreferrer" />}
+            >
+              {m.welcome_own_guide()}
+              <ExternalLinkIcon />
+            </Button>
+            <CopyPrompt />
+          </div>
           <OwnLinkForm id="compute-connect" connect={connect} onConnected={finish} />
         </div>
       )}
@@ -158,6 +208,8 @@ function BetaStep({
 }) {
   const join = useJoinBeta(current);
   const [invite, setInvite] = useState("");
+  // As in the first run: the invite beside the trial's button, its field in a window.
+  const [inviting, setInviting] = useState(false);
   const full = useWaveFull(!joined);
   const leave = () => {
     join.leave();
@@ -168,38 +220,66 @@ function BetaStep({
     onDone();
   };
   return (
-    <StepFrame title={m.compute_beta_title()} onBack={leave}>
+    <StepFrame
+      title={m.compute_beta_title()}
+      onBack={leave}
+      details={
+        <>
+          <p>{m.compute_beta_what()}</p>
+          <p>{m.compute_beta_honour()}</p>
+          <p>{m.compute_beta_others()}</p>
+          {joined ? null : <p>{m.compute_trial_terms()}</p>}
+          <p>
+            {m.compute_beta_secure()}{" "}
+            <a className="underline" href={CLOUD_WAITLIST_URL} target="_blank" rel="noreferrer">
+              {m.compute_beta_write()}
+            </a>
+          </p>
+        </>
+      }
+    >
       {joined ? null : <WaveGauge />}
       <ConsentPoints
         points={[m.cloud_point_sent(), m.cloud_point_access(), m.cloud_point_price()]}
-        details={
-          <>
-            <p>{m.compute_beta_what()}</p>
-            <p>{m.compute_beta_honour()}</p>
-            <p>{m.compute_beta_others()}</p>
-            {joined ? null : <p>{m.compute_trial_terms()}</p>}
-            <p>
-              {m.compute_beta_secure()}{" "}
-              <a className="underline" href={CLOUD_WAITLIST_URL} target="_blank" rel="noreferrer">
-                {m.compute_beta_write()}
-              </a>
-            </p>
-          </>
-        }
       />
-      {joined ? null : <BetaInviteField value={invite} onChange={setInvite} />}
-      {join.problem === null ? null : <Notice className="w-full">{join.problem}</Notice>}
+      <Dialog open={inviting} onOpenChange={(open) => open || setInviting(false)}>
+        <DialogPopup className="w-[min(28rem,calc(100vw-var(--space-xl)))]">
+          <DialogTitle>{m.compute_beta_invite_open()}</DialogTitle>
+          <BetaInviteField value={invite} onChange={setInvite} opened />
+          {join.problem === null ? null : <Notice>{join.problem}</Notice>}
+          <DialogFooter>
+            <DialogClose>{m.usage_close()}</DialogClose>
+            <Button
+              isPending={join.pending}
+              disabled={invite.trim() === ""}
+              onClick={() => join.take(finish, invite)}
+            >
+              {m.compute_beta_use()}
+            </Button>
+          </DialogFooter>
+        </DialogPopup>
+      </Dialog>
+      {join.problem === null || inviting ? null : (
+        <Notice className="w-full">{join.problem}</Notice>
+      )}
       <StepActions>
         <Button variant="ghost" onClick={leave}>
           {m.compute_beta_later()}
         </Button>
-        <Button
-          isPending={join.pending}
-          disabled={!joined && invite.trim() === "" && full}
-          onClick={() => join.take(finish, invite)}
-        >
-          {joined || invite.trim() !== "" ? m.compute_beta_use() : m.compute_trial_start()}
-        </Button>
+        <span className="flex items-center gap-xs">
+          {joined ? null : (
+            <Button variant="secondary" onClick={() => setInviting(true)}>
+              {m.compute_beta_invite_open()}
+            </Button>
+          )}
+          <Button
+            isPending={join.pending && !inviting}
+            disabled={!joined && full}
+            onClick={() => join.take(finish, "")}
+          >
+            {joined ? m.compute_beta_use() : m.compute_trial_start()}
+          </Button>
+        </span>
       </StepActions>
     </StepFrame>
   );
@@ -228,5 +308,27 @@ function ModelStepRow({ onOpen }: { onOpen: () => void }) {
       </span>
       <ChevronRightIcon className="text-cte-text-muted" />
     </button>
+  );
+}
+
+/**
+ * A prompt to paste into an agent on the machine (Téo, 2026-12-02): it sets
+ * the server up as its guide says, adds this Mac, and gives back the line to
+ * paste here. Copied, never sent.
+ */
+function CopyPrompt() {
+  const [copied, setCopied] = useState(false);
+  return (
+    <Button
+      variant="ghost"
+      onClick={() =>
+        void navigator.clipboard
+          .writeText(m.compute_own_agent_prompt({ url: COMPUTE_GUIDE_URL }))
+          .then(() => setCopied(true))
+      }
+    >
+      {copied ? <CheckIcon /> : null}
+      {copied ? m.compute_own_prompt_copied() : m.compute_own_prompt()}
+    </Button>
   );
 }
