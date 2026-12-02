@@ -4,6 +4,7 @@ import { Button } from "@sondine/ui/components/button";
 import { Meter, MeterLabel, MeterValue } from "@sondine/ui/components/meter";
 import { CheckIcon } from "@sondine/ui/icon";
 import { useMutation, useQuery } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { CLOUD_WAITLIST_URL } from "../../../shared/cloud";
 import { errorMessage, orpc } from "../../core/orpc";
@@ -175,6 +176,15 @@ export function CloudSection() {
               }
             />
           ) : null}
+          {/* Asked for at once by companies (Téo, 2026-12-02): on Stripe's page, every one. */}
+          <SettingsRow
+            label={m.cloud_invoices_row()}
+            control={
+              <Button variant="secondary" isPending={open.isPending} onClick={() => ask("portal")}>
+                {m.cloud_invoices()}
+              </Button>
+            }
+          />
           <SettingsRow
             label={m.cloud_manage_row()}
             description={m.cloud_stripe_note()}
@@ -340,7 +350,10 @@ function FounderOffer({ onAsk, pending }: { onAsk: Ask; pending: boolean }) {
       <p className="relative flex items-baseline gap-xs">
         <span className="font-display font-heavy text-display-s">{m.cloud_offer_price()}</span>
         <span className="text-body-s">{m.cloud_offer_per()}</span>
-        <span className="text-body-s line-through opacity-70">{m.cloud_offer_normal()}</span>
+        {/* The usual price, plain to see (Téo, 2026-12-02). */}
+        <span className="font-medium text-body-l line-through decoration-2">
+          {m.cloud_offer_normal()}
+        </span>
       </p>
       <ul className="relative flex flex-col gap-xs">
         {points.map((point) => (
@@ -353,6 +366,71 @@ function FounderOffer({ onAsk, pending }: { onAsk: Ask; pending: boolean }) {
       <Button className="relative w-full" isPending={pending} onClick={() => onAsk("subscription")}>
         {m.cloud_subscribe()}
       </Button>
+    </section>
+  );
+}
+
+/**
+ * The trial or the month's hours in the app's sidebar, while the Cloud
+ * transcribes (Téo, 2026-12-02): how much is left at a glance; once it is
+ * spent, the way to go on. Its plan is asked of the server only then, and
+ * kept ten minutes.
+ */
+export function SidebarCloudCard() {
+  const compute = useQuery(orpc.compute.get.queryOptions());
+  const onCloud = compute.data?.destination === "beta" && compute.data.beta.joined;
+  const quota = useQuery({
+    ...orpc.compute.quota.queryOptions(),
+    enabled: onCloud,
+    retry: false,
+    staleTime: 10 * 60_000,
+    refetchOnWindowFocus: false,
+  });
+  const plan = quota.data;
+  if (!onCloud || plan == null) return null;
+  const subscription = plan.subscription ?? null;
+  const trial = plan.period === "total" && plan.limitSeconds !== null;
+  const limit = plan.limitSeconds ?? 0;
+  const spent =
+    subscription?.status === "ended" ||
+    (limit > 0 && plan.usedSeconds >= limit && plan.extraSeconds <= 0);
+  if (limit === 0 && !spent) return null;
+  const left = Math.max(0, Math.ceil((limit - plan.usedSeconds) / 60));
+  return (
+    <section
+      aria-label={m.settings_subscription_title()}
+      className="flex flex-col gap-xs corner-s bg-cte-canvas p-s ring-[1px] ring-neutral-4"
+    >
+      <div className="flex items-baseline justify-between gap-xs text-body-s">
+        <span className="font-medium">{trial ? m.cloud_trial() : m.cloud_period()}</span>
+        {spent ? null : (
+          <span className="text-cte-text-muted tabular-nums">
+            {trial
+              ? m.cloud_sidebar_minutes({ left: String(left) })
+              : m.cloud_sidebar_hours({
+                  used: String(Math.round(plan.usedSeconds / 3_600)),
+                  limit: String(Math.round(limit / 3_600)),
+                })}
+          </span>
+        )}
+      </div>
+      {spent ? (
+        // Spent: the bar gives way to the way on.
+        <Button
+          size="default"
+          className="w-full"
+          nativeButton={false}
+          render={<Link to="/settings/$page" params={{ page: "subscription" }} />}
+        >
+          {trial || subscription?.status === "ended" ? m.cloud_sidebar_go_on() : m.cloud_topup()}
+        </Button>
+      ) : (
+        <Meter
+          value={Math.min(plan.usedSeconds, limit)}
+          max={limit}
+          aria-label={m.cloud_period()}
+        />
+      )}
     </section>
   );
 }

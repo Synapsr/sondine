@@ -1591,6 +1591,12 @@
   "cloud_offer_hours": "40 h of transcription a month",
   "cloud_offer_kept": "This price stays yours as long as you subscribe",
   "cloud_offer_erased": "The audio is deleted once transcribed",
+  "settings_subscription_line": "Your Cloud plan, its hours and its invoices",
+  "cloud_invoices_row": "Invoices",
+  "cloud_invoices": "See the invoices",
+  "cloud_sidebar_minutes": "{left} min left",
+  "cloud_sidebar_hours": "{used} h of {limit} h",
+  "cloud_sidebar_go_on": "Go on with the Cloud",
   "settings_related": "See also",
   "settings_summary_zones": [
     {

@@ -47,6 +47,7 @@ import { BrowserSection } from "./browser-section";
 import { CallOffersSection } from "./call-offers-section";
 import { ChatSection } from "./chat-section";
 import { CloudSection } from "./cloud-section";
+import { SkySurface } from "../welcome/sky-surface";
 import { useCompute } from "./compute-section";
 import { TranscriptionSettings } from "./transcription-settings";
 import { DiagnosticSection } from "./diagnostic-section";
@@ -65,7 +66,6 @@ import {
   InfoTip,
   SettingAnchor,
   SettingsGroup,
-  SettingsLinkRow,
   SettingsRow,
   SectionTitle,
 } from "./settings-rows";
@@ -107,10 +107,22 @@ interface Page {
 /** On Transcription, once this Mac has a Cloud place: the way to its plan (ADR 047). */
 function SubscriptionLink() {
   const compute = useCompute();
+  // On the Cloud's sky, so it is seen (Téo, 2026-12-02: « pas assez mis en avant »).
   return compute.data?.beta.joined === true ? (
-    <SettingsGroup>
-      <SettingsLinkRow label={m.settings_subscription_title()} page="subscription" />
-    </SettingsGroup>
+    <Link
+      to="/settings/$page"
+      params={{ page: "subscription" }}
+      className="sondine-cloud relative flex items-center gap-m overflow-hidden corner-m p-m focus-ring transition-shadow duration-motion ease-motion inset-ring-[1px] inset-ring-neutral-4-transparent hover:inset-ring-neutral-7 motion-reduce:transition-none"
+    >
+      <SkySurface className="sondine-cloud-sky absolute inset-zero" />
+      <span className="relative flex min-w-0 flex-1 flex-col gap-xxs">
+        <span className="font-display font-heavy text-body-m">
+          {m.settings_subscription_title()}
+        </span>
+        <span className="text-body-s">{m.settings_subscription_line()}</span>
+      </span>
+      <ChevronRightIcon aria-hidden className="relative shrink-0" />
+    </Link>
   ) : null;
 }
 

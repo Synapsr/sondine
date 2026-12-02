@@ -80,7 +80,7 @@ vi.mock("@sondine/ui/components/button", () => ({
 }));
 
 const { m } = await import("../../paraglide/messages.js");
-const { CloudSection } = await import("./cloud-section");
+const { CloudSection, SidebarCloudCard } = await import("./cloud-section");
 
 let root: Root;
 let document: Document;
@@ -110,7 +110,7 @@ const founder = (
   subscription,
 });
 
-async function render(quota: ComputeQuota): Promise<void> {
+async function render(quota: ComputeQuota, view: () => ReactNode = CloudSection): Promise<void> {
   core.quota = quota;
   const dom = parseHTML("<!doctype html><html><body><div></div></body></html>");
   ({ document } = dom);
@@ -120,7 +120,7 @@ async function render(quota: ComputeQuota): Promise<void> {
   if (container === null) throw new Error("no container");
   client = new QueryClient();
   root = createRoot(container);
-  root.render(createElement(QueryClientProvider, { client }, createElement(CloudSection)));
+  root.render(createElement(QueryClientProvider, { client }, createElement(view)));
   await vi.waitFor(() => expect(text()).not.toBe(""));
 }
 
@@ -210,5 +210,14 @@ describe("the Cloud's plan", () => {
     press(m.cloud_subscribe());
     await vi.waitFor(() => expect(text()).toContain(m.cloud_unavailable()));
     expect(text()).not.toContain(m.cloud_waiting());
+  });
+
+  it("shows the trial's minutes in the sidebar, then the way on once spent", async () => {
+    await render(trial(18 * 60), SidebarCloudCard);
+    expect(text()).toContain(m.cloud_sidebar_minutes({ left: "42" }));
+    root.unmount();
+    await render(trial(3_600), SidebarCloudCard);
+    expect(text()).toContain(m.cloud_sidebar_go_on());
+    expect(text()).not.toContain(m.cloud_sidebar_minutes({ left: "0" }));
   });
 });

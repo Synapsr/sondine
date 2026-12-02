@@ -1582,6 +1582,12 @@
   "cloud_offer_hours": "40 h de transcription par mois",
   "cloud_offer_kept": "Ce prix reste le vôtre tant que l’abonnement dure",
   "cloud_offer_erased": "L’audio est effacé une fois transcrit",
+  "settings_subscription_line": "Votre forfait Cloud, ses heures et ses factures",
+  "cloud_invoices_row": "Factures",
+  "cloud_invoices": "Voir les factures",
+  "cloud_sidebar_minutes": "{left} min restantes",
+  "cloud_sidebar_hours": "{used} h sur {limit} h",
+  "cloud_sidebar_go_on": "Continuer avec le Cloud",
   "settings_related": "Voir aussi",
   "settings_summary_zones": [
     {

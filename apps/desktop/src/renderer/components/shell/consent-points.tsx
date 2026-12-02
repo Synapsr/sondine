@@ -43,7 +43,7 @@ export function ConsentPoints({
         <>
           <Button
             variant="ghost"
-            className="-ms-s self-start text-cte-text-muted"
+            className="-ms-xs self-start text-cte-text-muted"
             aria-expanded={open}
             aria-controls={panel}
             onClick={() => setOpen((value) => !value)}
