@@ -254,10 +254,11 @@ extension CaptureEngine {
     func microphoneUsers() -> (anyCall: Bool, excludedApps: Set<String>) {
         let all = (processes?.processes ?? []).filter { exclusion(for: $0) != .own }
         let appsWithOutput = Set(all.filter(\.io.runningOutput).compactMap { $0.resolution.app?.bundleId })
+        let dictationApps = Set(config?.dictationBundleIds ?? [])
         var anyCall = false
         var apps: Set<String> = []
         for process in all where process.io.runningInput {
-            if let call = CallPolicy.source(of: process, appsWithOutput: appsWithOutput), WireText.isBundleId(call.bundleId) { anyCall = true }
+            if let call = CallPolicy.source(of: process, appsWithOutput: appsWithOutput, dictationApps: dictationApps), WireText.isBundleId(call.bundleId) { anyCall = true }
             guard exclusion(for: process) == .user, process.resolution.daemonRole != .systemSound, let bundleId = excludedBundleId(of: process) else { continue }
             apps.insert(bundleId)
         }

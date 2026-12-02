@@ -437,8 +437,9 @@ public final class CaptureEngine: @unchecked Sendable {
     func updateCalls() {
         let candidates = captureAllowed ? (processes?.processes ?? []).filter { exclusion(for: $0) == nil } : []
         let appsWithOutput = Set(candidates.filter(\.io.runningOutput).compactMap { $0.resolution.app?.bundleId })
+        let dictationApps = Set(config?.dictationBundleIds ?? [])
         let seen: [CallTracker.Source] = candidates.compactMap { process in
-            guard let source = CallPolicy.source(of: process, appsWithOutput: appsWithOutput), WireText.isBundleId(source.bundleId) else { return nil }
+            guard let source = CallPolicy.source(of: process, appsWithOutput: appsWithOutput, dictationApps: dictationApps), WireText.isBundleId(source.bundleId) else { return nil }
             let uid = process.io.inputDevices.lazy.compactMap { self.devices.device($0)?.uid }.first { WireText.isPlainText($0, maxUnits: 512) }
             return CallTracker.Source(bundleId: source.bundleId, via: source.via, inputDeviceUid: uid)
         }

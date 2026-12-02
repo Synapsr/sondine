@@ -3,7 +3,9 @@
 Status: Accepted — 2026-11-08; amended 2026-11-10 by ADR 030 (the user may
 let their dictations teach Sondine their own voice), 2026-11-14 by ADR 035
 (what the user says over a playback is kept, judged against Sondine's own
-reference) and 2026-11-25 (§ "The app's own text")
+reference), 2026-11-25 (§ "The app's own text") and 2026-12-02 by ADR 059
+(an app that plays sound while it listens is a call, unless it is a
+dictation app, which core tells the helper)
 
 ## Context
 

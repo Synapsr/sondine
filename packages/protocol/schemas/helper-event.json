@@ -1,9 +1,9 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:sondine:protocol:7:helper-event",
+  "$id": "urn:sondine:protocol:8:helper-event",
   "$comment": "Generated from packages/protocol/src by `pnpm --filter @sondine/protocol run gen`. Do not edit.",
   "title": "Sondine helper event",
-  "description": "One JSON line sent by sondine-audio to core, protocol 7.",
+  "description": "One JSON line sent by sondine-audio to core, protocol 8.",
   "oneOf": [
     {
       "$ref": "#/$defs/ReadyEvent"
@@ -85,7 +85,7 @@
         },
         "protocol": {
           "type": "number",
-          "const": 7
+          "const": 8
         },
         "sessionId": {
           "description": "Id of this helper launch.",

@@ -28,7 +28,8 @@ import { episodeMediaLayer } from "./audio/episode-media";
 import { importerLayer, Importer } from "./capture/importer";
 import { type Compute, computeLayer, type ComputeOptions } from "./compute/compute-layer";
 import { type CoreConfig, coreConfigLayer, type CoreConfigShape } from "./config";
-import { type Database, databaseLayer } from "./database";
+import { dictationApps } from "@sondine/db";
+import { Database, databaseLayer } from "./database";
 import { filePickerLayer } from "./file-picker";
 import { importsLayer } from "./imports/imports-layer";
 import {
@@ -138,6 +139,8 @@ const launcherLayer = Layer.effect(
     yield* EpisodeBuilder;
     yield* PauseReminder;
     const helper = yield* HelperClient;
+    // The first `config` already says which apps are dictation (ADR 020).
+    yield* helper.setDictationApps([...dictationApps(yield* Database)]);
     yield* Effect.forkScoped(helper.run);
     return Launcher.of({ started: true });
   }),

@@ -1,6 +1,7 @@
 # 007 — Conversations and moments
 
 Status: Proposed — 2026-11-02; amended 2026-11-06 (calls in M1 step 2; voiced time)
+and 2026-12-02 by ADR 059 (any app that listens while it plays is a call)
 
 ## Context
 
@@ -27,7 +28,7 @@ had gaps and mixed content kind with presentation size.
   - `moment`: everything else, including provisional middle cases.
 - Grouping gaps per context: in-person 45 s, call tied to call state and
   closed by 5 min of silence, media separate from live talk.
-- A call is a call app, call daemon, or a browser using the microphone while it plays sound (the
+- A call is a call app or call daemon using the microphone, or any other app, browsers included, using it while it plays sound, never a dictation app (ADR 059; the
   helper's `call` events). One call is one episode with context `call`,
   hence a conversation: the mic, the call app's track, and the far side on
   `system:other` when the app has no tap of its own and the track is not

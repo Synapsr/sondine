@@ -360,8 +360,8 @@ while a zone at « Rien » applies, from the zones in its `config`:
   knows the replay is complete, and closes the calls it did not replay at the
   last clock that vouched for them: the snapshot's clock is an anchor, and
   vouches only for the calls it replays (ADR 016, "Episodes").
-- `call` events: a call app, a call daemon, or a browser playing sound
-  started or stopped using a microphone while Sondine listens; one call id per active span. `call.seen`
+- `call` events: a call app, a call daemon, or any other app playing sound
+  but a dictation app (`config.dictationBundleIds`, ADR 059) started or stopped using a microphone while Sondine listens; one call id per active span. `call.seen`
   says the same calls whatever the user's pause, from the same catalog pass
   (no listener added), and never opens a call span. `request.permissions`
   asks the OS only in the real app.
@@ -662,7 +662,7 @@ See [ADR 007](decisions/007-conversations-and-moments.md).
   is cut at its longest silence (manual merges may exceed it and are
   flagged). The user's end closes one lane's episode at once (ADR 044).
 - Calls come from the helper's `call` events (a call app, a call daemon, or
-  a browser using the microphone while it plays sound; M1 step 2). During one, the mic, the call
+  any app but a dictation app using the microphone while it plays sound; M1 step 2, ADR 059). During one, the mic, the call
   app's track, and `system:other` (when the app has no tap of its own and
   the track's attribution names no other app) form one `call` episode;
   mic speech while a dictation app listens is a dictation, in a call too

@@ -105,8 +105,8 @@ describe("request and reply rules", () => {
     expect(issuePaths(decodeJsonLine(ControlMessage, JSON.stringify(unscoped)))).toEqual(["scope"]);
   });
 
-  it("speaks protocol 7 in hello and ready", () => {
-    expect(PROTOCOL_VERSION).toBe(7);
+  it("speaks protocol 8 in hello and ready", () => {
+    expect(PROTOCOL_VERSION).toBe(8);
     const hello = { type: "hello", id: "c1", protocol: 1, client: { name: "core", version: "1" } };
     expect(issuePaths(decodeJsonLine(ControlMessage, JSON.stringify(hello)))).toEqual(["protocol"]);
   });
@@ -210,6 +210,7 @@ describe("private zones", () => {
         appTaps: { enabled: true, max: 8, releaseAfterIdleMs: 0, releaseAfterSilenceMs: 0 },
       },
       excludedBundleIds: [],
+      dictationBundleIds: [],
       holds: { ...holds, ...changes },
       vad: { threshold: 0.5, minSpeechMs: 250, minSilenceMs: 800 },
       healthIntervalMs: 60000,

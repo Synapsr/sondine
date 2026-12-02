@@ -1,9 +1,9 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:sondine:protocol:7:control-message",
+  "$id": "urn:sondine:protocol:8:control-message",
   "$comment": "Generated from packages/protocol/src by `pnpm --filter @sondine/protocol run gen`. Do not edit.",
   "title": "Sondine helper control message",
-  "description": "One JSON line sent by core to sondine-audio, protocol 7.",
+  "description": "One JSON line sent by core to sondine-audio, protocol 8.",
   "oneOf": [
     {
       "$ref": "#/$defs/HelloMessage"
@@ -46,7 +46,7 @@
         },
         "protocol": {
           "type": "number",
-          "const": 7
+          "const": 8
         },
         "client": {
           "type": "object",
@@ -158,6 +158,14 @@
           },
           "description": "Apps never captured on any track; while one is in a call or listens to a microphone, and 10 s after, the microphone is held too."
         },
+        "dictationBundleIds": {
+          "maxItems": 1024,
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/BundleId"
+          },
+          "description": "Apps the user counts as dictation (ADR 020): never taken for a call because they play sound while they listen."
+        },
         "holds": {
           "$ref": "#/$defs/CaptureHolds"
         },
@@ -196,6 +204,7 @@
         "microphone",
         "systemAudio",
         "excludedBundleIds",
+        "dictationBundleIds",
         "holds",
         "vad",
         "healthIntervalMs"

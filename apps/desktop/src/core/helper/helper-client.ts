@@ -90,6 +90,13 @@ export interface HelperClientService {
    * `config` has it.
    */
   setZonePolicy(policy: ZonePolicy): Effect.Effect<void>;
+  /**
+   * The apps the user counts as dictation (ADR 020): the helper never takes
+   * one for a call because it plays sound while it listens. Sent with every
+   * `config`, and again at once when it changes while connected. Set it
+   * before `run` starts so the first `config` has it.
+   */
+  setDictationApps(bundleIds: readonly string[]): Effect.Effect<void>;
   /** The connection loop; runs until interrupted. Started once every subscriber is in place. */
   readonly run: Effect.Effect<never>;
   /** Asks the helper to commit and close its runs, if connected. Never fails. */
@@ -162,6 +169,7 @@ export const defaultCaptureConfig: Omit<ConfigMessage, "id" | "type"> = {
     appTaps: { enabled: true, max: 8, releaseAfterIdleMs: 30_000, releaseAfterSilenceMs: 120_000 },
   },
   excludedBundleIds: [],
+  dictationBundleIds: [],
   holds: EMPTY_HOLDS,
   vad: { threshold: 0.5, minSpeechMs: 250, minSilenceMs: 800 },
   healthIntervalMs: 60_000,
@@ -236,11 +244,16 @@ export const makeHelperClient = (options: HelperClientOptions = {}) =>
       excludedBundleIds: [],
       holds: capture.holds,
     });
-    const configMessage = (policy: ZonePolicy) => ({
+    const dictationApps = yield* Ref.make<readonly string[]>(capture.dictationBundleIds);
+    const configMessage = (policy: ZonePolicy, dictation: readonly string[]) => ({
       type: "config" as const,
       ...capture,
       excludedBundleIds: [...policy.excludedBundleIds],
+      dictationBundleIds: [...dictation],
       holds: policy.holds,
+    });
+    const currentConfig = Effect.gen(function* () {
+      return configMessage(yield* Ref.get(zonePolicy), yield* Ref.get(dictationApps));
     });
 
     const route = (session: Session, event: HelperEvent) => {
@@ -429,7 +442,7 @@ export const makeHelperClient = (options: HelperClientOptions = {}) =>
       });
       log.info("helper.connected", { sessionId: ready.sessionId, helper: ready.helper.version });
 
-      yield* logged(configMessage(yield* Ref.get(zonePolicy)));
+      yield* logged(yield* currentConfig);
       const pids = yield* Ref.get(excludedPids);
       if (pids !== null) yield* logged({ type: "exclude.pids", pids: [...pids] });
       yield* logged({ type: "snapshot" });
@@ -475,7 +488,15 @@ export const makeHelperClient = (options: HelperClientOptions = {}) =>
         };
         const previous = yield* Ref.getAndSet(zonePolicy, next);
         if (JSON.stringify(previous) === JSON.stringify(next)) return;
-        if ((yield* Ref.get(current)) !== null) yield* logged(configMessage(next));
+        if ((yield* Ref.get(current)) !== null) yield* logged(yield* currentConfig);
+      });
+
+    const setDictationApps = (bundleIds: readonly string[]) =>
+      Effect.gen(function* () {
+        const next = [...new Set(bundleIds)].toSorted();
+        const previous = yield* Ref.getAndSet(dictationApps, next);
+        if (previous.join("\n") === next.join("\n")) return;
+        if ((yield* Ref.get(current)) !== null) yield* logged(yield* currentConfig);
       });
 
     const shutdown = request({ type: "shutdown" }).pipe(
@@ -492,6 +513,7 @@ export const makeHelperClient = (options: HelperClientOptions = {}) =>
       setExcludedPids,
       setPausedSources,
       setZonePolicy,
+      setDictationApps,
       run,
       shutdown,
     });

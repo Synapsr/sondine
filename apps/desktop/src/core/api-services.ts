@@ -2832,9 +2832,17 @@ export const apiLayer = Layer.effect(
         setApp: (input) =>
           call(
             "dictation.setApp",
-            Effect.promise(() => {
-              setDictationApp(db, input.bundleId, input.dictation, Date.now(), input.name);
-              return dictationAppsOf(db);
+            Effect.gen(function* () {
+              const counted = setDictationApp(
+                db,
+                input.bundleId,
+                input.dictation,
+                Date.now(),
+                input.name,
+              );
+              // A dictation app is never taken for a call by the helper.
+              yield* helper.setDictationApps([...counted]);
+              return yield* Effect.promise(() => dictationAppsOf(db));
             }),
           ),
         setText: (input) =>
