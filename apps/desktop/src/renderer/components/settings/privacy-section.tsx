@@ -14,15 +14,14 @@ import {
   AlertDialogPopup,
   AlertDialogTitle,
 } from "@sondine/ui/components/alert-dialog";
+import { cn } from "@sondine/ui";
 import { Button } from "@sondine/ui/components/button";
-import {
-  Collapsible,
-  CollapsiblePanel,
-  CollapsibleTrigger,
-} from "@sondine/ui/components/collapsible";
+import { Dialog, DialogFooter, DialogPopup, DialogTitle } from "@sondine/ui/components/dialog";
 import { Input } from "@sondine/ui/components/input";
 import {
   Menu,
+  MenuGroup,
+  MenuGroupLabel,
   MenuItem,
   MenuPopup,
   MenuRadioGroup,
@@ -37,14 +36,14 @@ import { Switch } from "@sondine/ui/components/switch";
 import { ToggleGroup, ToggleGroupItem } from "@sondine/ui/components/toggle-group";
 import {
   ChevronDownIcon,
-  ClockIcon,
-  GlobeIcon,
-  LockIcon,
-  MoonIcon,
-  PhoneIcon,
+  ClockOutlineIcon,
+  GlobeOutlineIcon,
+  LockOutlineIcon,
+  MoonOutlineIcon,
+  PhoneOutlineIcon,
   PlusIcon,
-  VideoIcon,
-  WifiIcon,
+  VideoOutlineIcon,
+  WifiOutlineIcon,
 } from "@sondine/ui/icon";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState, type FormEvent, type ReactNode } from "react";
@@ -59,11 +58,12 @@ import { AppIcon } from "../shell/app-icon";
 // Settings ▸ « Confidentialité » (ADR 029). By default Sondine keeps
 // everything; each private zone takes something away; zones add up. The
 // zones first: an icon, the situation and what it means, what the zone keeps
-// (a menu), and a switch. « Ajouter une zone » adds an app, a site, the
-// network the Mac is on, or hours. Then « Durée de conservation », a row with
-// its state that opens its own page (Téo, 2026-12-02): the audio and the
-// deletion by type. A duration change that would delete or expire something
-// now says how much first.
+// (a menu that says what each choice keeps), and a switch. « Ajouter une
+// zone » adds an app, a site, the network the Mac is on, or hours, in a
+// window of its own. « Durée de conservation » closes the page: what is kept
+// now, and its own page (Téo, 2026-12-02), the audio and the deletion by
+// type. A duration change that would delete or expire something now says how
+// much first.
 
 const TYPES: readonly { type: RecordingType; label: () => string }[] = [
   { type: "calls", label: () => m.privacy_type_calls() },
@@ -77,13 +77,41 @@ const TYPES: readonly { type: RecordingType; label: () => string }[] = [
 const AUDIO_DAYS: readonly number[] = [1, 7, 30, 90, 365];
 const DELETE_DAYS: readonly (number | null)[] = [null, 1, 7, 30, 365];
 
-const OUTCOMES: readonly { outcome: ZoneOutcome; label: () => string }[] = [
-  { outcome: "nothing", label: () => m.privacy_outcome_nothing() },
-  { outcome: "text_only", label: () => m.privacy_outcome_text_only() },
-  { outcome: "audio_only", label: () => m.privacy_outcome_audio_only() },
-  { outcome: "delete_week", label: () => m.privacy_outcome_delete_week() },
-  { outcome: "delete_day", label: () => m.privacy_outcome_delete_day() },
+/** What a zone keeps, each with what it means in a few words (Téo, 2026-12-02: « Rien » said too little). */
+const OUTCOMES: readonly { outcome: ZoneOutcome; label: () => string; what: () => string }[] = [
+  {
+    outcome: "nothing",
+    label: () => m.privacy_outcome_nothing(),
+    what: () => m.privacy_outcome_nothing_what(),
+  },
+  {
+    outcome: "text_only",
+    label: () => m.privacy_outcome_text_only(),
+    what: () => m.privacy_outcome_text_only_what(),
+  },
+  {
+    outcome: "audio_only",
+    label: () => m.privacy_outcome_audio_only(),
+    what: () => m.privacy_outcome_audio_only_what(),
+  },
+  {
+    outcome: "delete_week",
+    label: () => m.privacy_outcome_delete_week(),
+    what: () => m.privacy_outcome_delete_week_what(),
+  },
+  {
+    outcome: "delete_day",
+    label: () => m.privacy_outcome_delete_day(),
+    what: () => m.privacy_outcome_delete_day_what(),
+  },
 ];
+
+/**
+ * The choices a zone's menu offers: « Audio seul » only to a zone that has it
+ * already (Téo, 2026-12-02: audio never written down helps no one).
+ */
+const outcomesFor = (current: ZoneOutcome) =>
+  OUTCOMES.filter((choice) => choice.outcome !== "audio_only" || current === "audio_only");
 
 const outcomeLabel = (outcome: ZoneOutcome) =>
   OUTCOMES.find((choice) => choice.outcome === outcome)?.label() ?? outcome;
@@ -213,25 +241,29 @@ function situationDetail(zone: PrivacyZone, browserLink: boolean): ReactNode {
 
 function ZoneIcon({ zone }: { zone: PrivacyZone }) {
   const situation = zone.situation;
-  // As tall as the zone's name and its line, as an app's icon in Dictées (Téo, 2026-12-02).
-  const box = "flex size-xl shrink-0 items-center justify-center text-body-xl text-cte-text-muted";
+  // Outline marks, as Settings' sidebar; an app keeps its own icon (Téo, 2026-12-02).
+  const box = "flex size-l shrink-0 items-center justify-center text-body-l text-cte-text-muted";
   switch (situation.kind) {
     case "app":
       return (
-        <AppIcon app={{ bundleId: situation.bundleId }} name={situation.name} className="size-xl" />
+        <AppIcon app={{ bundleId: situation.bundleId }} name={situation.name} className="size-l" />
       );
     case "site":
-      return <GlobeIcon className={box} />;
+      return <GlobeOutlineIcon className={box} />;
     case "media_sites":
-      return <VideoIcon className={box} />;
+      return <VideoOutlineIcon className={box} />;
     case "network":
-      return <WifiIcon className={box} />;
+      return <WifiOutlineIcon className={box} />;
     case "hours":
-      return zone.id === "night" ? <MoonIcon className={box} /> : <ClockIcon className={box} />;
+      return zone.id === "night" ? (
+        <MoonOutlineIcon className={box} />
+      ) : (
+        <ClockOutlineIcon className={box} />
+      );
     case "calls":
-      return <PhoneIcon className={box} />;
+      return <PhoneOutlineIcon className={box} />;
     case "screen":
-      return <LockIcon className={box} />;
+      return <LockOutlineIcon className={box} />;
   }
 }
 
@@ -267,9 +299,6 @@ export function PrivacySection() {
     );
   }
 
-  const audio = Object.values(data.durations.audioDays);
-  const min = Math.min(...audio);
-  const max = Math.max(...audio);
   const pickApp = async () => {
     const picked = await window.sondine?.pickApp();
     if (picked === null || picked === undefined) return;
@@ -295,7 +324,7 @@ export function PrivacySection() {
             />
           ))}
           <div className="flex flex-col py-m">
-            {editing === null ? (
+            <>
               <Menu>
                 <MenuTrigger
                   render={
@@ -345,90 +374,115 @@ export function PrivacySection() {
                   </MenuItem>
                 </MenuPopup>
               </Menu>
-            ) : editing.kind === "site" ? (
-              <NameForm
-                label={m.privacy_site_label()}
-                placeholder={m.privacy_site_placeholder()}
-                maxLength={2048}
-                pending={addZone.isPending}
-                onCancel={() => setEditing(null)}
-                onSubmit={(site) =>
-                  addZone.mutate({ kind: "site", site }, { onSuccess: () => setEditing(null) })
-                }
-              />
-            ) : editing.kind === "network" ? (
-              <NameForm
-                label={m.privacy_name_label()}
-                placeholder={m.privacy_network_placeholder()}
-                maxLength={80}
-                pending={addZone.isPending}
-                onCancel={() => setEditing(null)}
-                onSubmit={(name) =>
-                  addZone.mutate({ kind: "network", name }, { onSuccess: () => setEditing(null) })
-                }
-              />
-            ) : editing.kind === "rename" ? (
-              <NameForm
-                label={m.privacy_name_label()}
-                placeholder={m.privacy_network_placeholder()}
-                maxLength={80}
-                initial={zoneTitleById(data, editing.zoneId)}
-                pending={updateZone.isPending}
-                onCancel={() => setEditing(null)}
-                onSubmit={(name) =>
-                  updateZone.mutate(
-                    { id: editing.zoneId, name },
-                    { onSuccess: () => setEditing(null) },
-                  )
-                }
-              />
-            ) : (
-              <HoursForm
-                zone={
-                  editing.zoneId === null
-                    ? null
-                    : (data.zones.find((zone) => zone.id === editing.zoneId) ?? null)
-                }
-                pending={addZone.isPending || updateZone.isPending}
-                onCancel={() => setEditing(null)}
-                onSubmit={(name, windows) =>
-                  editing.zoneId === null
-                    ? addZone.mutate(
-                        { kind: "hours", name, windows },
-                        { onSuccess: () => setEditing(null) },
-                      )
-                    : updateZone.mutate(
-                        {
-                          id: editing.zoneId,
-                          windows,
-                          ...(editing.zoneId === "night" ? {} : { name }),
-                        },
-                        { onSuccess: () => setEditing(null) },
-                      )
-                }
-              />
-            )}
+              {/* A zone added or changed in a window of its own (Téo, 2026-12-02). */}
+              <Dialog open={editing !== null} onOpenChange={(open) => open || setEditing(null)}>
+                <DialogPopup className="w-[min(26rem,calc(100vw-var(--space-xl)))]">
+                  <DialogTitle>{editing === null ? null : editingTitle(editing)}</DialogTitle>
+                  {editing === null ? null : editing.kind === "site" ? (
+                    <NameForm
+                      label={m.privacy_site_label()}
+                      placeholder={m.privacy_site_placeholder()}
+                      maxLength={2048}
+                      pending={addZone.isPending}
+                      onCancel={() => setEditing(null)}
+                      onSubmit={(site) =>
+                        addZone.mutate(
+                          { kind: "site", site },
+                          { onSuccess: () => setEditing(null) },
+                        )
+                      }
+                    />
+                  ) : editing.kind === "network" ? (
+                    <NameForm
+                      label={m.privacy_name_label()}
+                      placeholder={m.privacy_network_placeholder()}
+                      maxLength={80}
+                      pending={addZone.isPending}
+                      onCancel={() => setEditing(null)}
+                      onSubmit={(name) =>
+                        addZone.mutate(
+                          { kind: "network", name },
+                          { onSuccess: () => setEditing(null) },
+                        )
+                      }
+                    />
+                  ) : editing.kind === "rename" ? (
+                    <NameForm
+                      label={m.privacy_name_label()}
+                      placeholder={m.privacy_network_placeholder()}
+                      maxLength={80}
+                      initial={zoneTitleById(data, editing.zoneId)}
+                      pending={updateZone.isPending}
+                      onCancel={() => setEditing(null)}
+                      onSubmit={(name) =>
+                        updateZone.mutate(
+                          { id: editing.zoneId, name },
+                          { onSuccess: () => setEditing(null) },
+                        )
+                      }
+                    />
+                  ) : (
+                    <HoursForm
+                      zone={
+                        editing.zoneId === null
+                          ? null
+                          : (data.zones.find((zone) => zone.id === editing.zoneId) ?? null)
+                      }
+                      pending={addZone.isPending || updateZone.isPending}
+                      onCancel={() => setEditing(null)}
+                      onSubmit={(name, windows) =>
+                        editing.zoneId === null
+                          ? addZone.mutate(
+                              { kind: "hours", name, windows },
+                              { onSuccess: () => setEditing(null) },
+                            )
+                          : updateZone.mutate(
+                              {
+                                id: editing.zoneId,
+                                windows,
+                                ...(editing.zoneId === "night" ? {} : { name }),
+                              },
+                              { onSuccess: () => setEditing(null) },
+                            )
+                      }
+                    />
+                  )}
+                </DialogPopup>
+              </Dialog>
+            </>
           </div>
         </SettingsGroup>
       </SettingAnchor>
-      {/* How long, by type: a page of its own (Téo, 2026-12-02), its state here. */}
-      <SettingsGroup>
-        <SettingsLinkRow
-          label={m.settings_privacy_retention()}
-          description={
-            min === max
-              ? m.settings_privacy_default_same({ days: min })
-              : m.settings_privacy_default_range({ min, max })
-          }
-          page="retention"
-        />
-      </SettingsGroup>
       {error === null ? null : (
         <p role="alert" className="text-body-s text-error">
           {errorMessage(error)}
         </p>
       )}
     </>
+  );
+}
+
+/**
+ * « Durée de conservation », at the page's end under its own title, as the
+ * other parts (Téo, 2026-12-02): what is kept now, and the way to its page.
+ */
+export function RetentionRow() {
+  const data = useQuery(orpc.privacy.status.queryOptions()).data;
+  if (data === undefined) return null;
+  const audio = Object.values(data.durations.audioDays);
+  const min = Math.min(...audio);
+  const max = Math.max(...audio);
+  return (
+    <SettingsGroup title={m.settings_privacy_retention()}>
+      <SettingsLinkRow
+        label={
+          min === max
+            ? m.settings_privacy_default_same({ days: min })
+            : m.settings_privacy_default_range({ min, max })
+        }
+        page="retention"
+      />
+    </SettingsGroup>
   );
 }
 
@@ -529,6 +583,20 @@ export function RetentionSection() {
       </AlertDialog>
     </SettingAnchor>
   );
+}
+
+/** The window's title, for what is being added or changed. */
+function editingTitle(editing: Exclude<Editing, null>): string {
+  switch (editing.kind) {
+    case "site":
+      return m.privacy_dialog_site();
+    case "network":
+      return m.privacy_dialog_network();
+    case "hours":
+      return editing.zoneId === null ? m.privacy_dialog_hours() : m.privacy_zone_edit_hours();
+    case "rename":
+      return m.privacy_zone_rename();
+  }
 }
 
 function zoneTitleById(data: PrivacyStatus, id: string): string {
@@ -637,98 +705,123 @@ function ZoneRow({
 }) {
   const title = zoneTitle(zone);
   const situation = situationDetail(zone, browserLink);
-  const detail = (
-    <span className="text-body-xs text-cte-text-muted">
-      {situation}
-      {situation === null ? null : " · "}
-      {outcomeDetail(zone)}
+  const sites = zone.situation.kind === "media_sites" ? zone.situation.sites : null;
+  const [open, setOpen] = useState(false);
+  const text = (
+    <span className="flex min-w-0 flex-1 flex-col gap-xxs">
+      <span className="truncate">{title}</span>
+      <span className="text-body-s text-cte-text-muted">
+        {situation}
+        {situation === null ? null : " · "}
+        {outcomeDetail(zone)}
+      </span>
     </span>
   );
-  const sites = zone.situation.kind === "media_sites" ? zone.situation.sites : null;
   return (
-    <div className="flex flex-col gap-xs py-m">
-      {/* At the top, so the icon, menu and switch stay by the title when the sites unfold. */}
-      <div className="flex items-start gap-s">
-        <ZoneIcon zone={zone} />
+    <div className="flex flex-col gap-s py-m">
+      <div className="flex items-center gap-s">
         {sites === null ? (
-          <span className="flex min-w-0 flex-1 flex-col">
-            <span className="truncate font-medium">{title}</span>
-            {detail}
-          </span>
+          <>
+            <ZoneIcon zone={zone} />
+            {text}
+          </>
         ) : (
-          <Collapsible className="min-w-0 flex-1">
-            <CollapsibleTrigger className="py-zero font-regular">
-              <span className="flex min-w-0 flex-col">
-                <span className="truncate font-medium">{title}</span>
-                {detail}
-              </span>
-            </CollapsibleTrigger>
-            <CollapsiblePanel>
-              <ul className="flex flex-col">
-                {sites.map((site) => (
-                  <li key={site.site} className="flex items-center gap-s py-xxs">
-                    <span className="min-w-0 flex-1 truncate">{site.site}</span>
-                    <Switch
-                      aria-label={m.privacy_media_site_in_zone({ site: site.site })}
-                      checked={!site.kept}
-                      onCheckedChange={(leftOut) => onMediaSite(site.site, !leftOut)}
-                    />
-                  </li>
-                ))}
-              </ul>
-            </CollapsiblePanel>
-          </Collapsible>
-        )}
-        <Menu>
-          <MenuTrigger
-            render={
-              <Button
-                variant="ghost"
-                disabled={pending || !zone.on}
-                aria-label={m.privacy_zone_outcome({ name: title })}
-              />
-            }
+          // The whole row unfolds its sites; under the pointer, the icon shows it can
+          // (Téo, 2026-12-02: no chevron of its own).
+          <button
+            type="button"
+            aria-expanded={open}
+            onClick={() => setOpen(!open)}
+            className="group/zone flex min-w-0 flex-1 cursor-pointer items-center gap-s corner-s text-start focus-ring"
           >
-            {outcomeLabel(zone.outcome)}
-            <ChevronDownIcon />
-          </MenuTrigger>
-          <MenuPopup align="end">
-            <MenuRadioGroup
-              value={zone.outcome}
-              onValueChange={(value) => {
-                const outcome = OUTCOMES.find((choice) => choice.outcome === value)?.outcome;
-                if (outcome !== undefined) onOutcome(outcome);
-              }}
+            <span className="relative flex shrink-0">
+              <ZoneIcon zone={zone} />
+              <span
+                aria-hidden
+                className={cn(
+                  "absolute inset-zero flex items-center justify-center corner-xs bg-neutral-3 text-cte-text",
+                  "opacity-0 transition-opacity duration-motion ease-motion group-hover/zone:opacity-100 motion-reduce:transition-none",
+                  open && "opacity-100",
+                )}
+              >
+                <ChevronDownIcon className={open ? "rotate-180" : undefined} />
+              </span>
+            </span>
+            {text}
+          </button>
+        )}
+        <div className="flex shrink-0 items-center gap-xs">
+          <Menu>
+            <MenuTrigger
+              render={
+                <Button
+                  variant="ghost"
+                  disabled={pending || !zone.on}
+                  aria-label={m.privacy_zone_outcome({ name: title })}
+                />
+              }
             >
-              {OUTCOMES.map((choice) => (
-                <MenuRadioItem key={choice.outcome} value={choice.outcome}>
-                  {choice.label()}
-                </MenuRadioItem>
-              ))}
-            </MenuRadioGroup>
-            {zone.situation.kind === "hours" ||
-            zone.situation.kind === "network" ||
-            !zone.builtin ? (
-              <MenuSeparator />
-            ) : null}
-            {zone.situation.kind === "hours" ? (
-              <MenuItem onClick={onEditHours}>{m.privacy_zone_edit_hours()}</MenuItem>
-            ) : null}
-            {zone.situation.kind === "network" ? (
-              <MenuItem onClick={onRename}>{m.privacy_zone_rename()}</MenuItem>
-            ) : null}
-            {zone.builtin ? null : (
-              <MenuItem onClick={onRemove}>{m.privacy_zone_remove()}</MenuItem>
-            )}
-          </MenuPopup>
-        </Menu>
-        <Switch
-          aria-label={m.privacy_zone_switch({ name: title })}
-          checked={zone.on}
-          disabled={pending}
-          onCheckedChange={onSwitch}
-        />
+              {outcomeLabel(zone.outcome)}
+              <ChevronDownIcon />
+            </MenuTrigger>
+            <MenuPopup align="end" className="w-[17rem]">
+              <MenuGroup>
+                <MenuGroupLabel>{m.privacy_zone_outcome({ name: title })}</MenuGroupLabel>
+                <MenuRadioGroup
+                  value={zone.outcome}
+                  onValueChange={(value) => {
+                    const outcome = OUTCOMES.find((choice) => choice.outcome === value)?.outcome;
+                    if (outcome !== undefined) onOutcome(outcome);
+                  }}
+                >
+                  {outcomesFor(zone.outcome).map((choice) => (
+                    <MenuRadioItem key={choice.outcome} value={choice.outcome}>
+                      <span className="flex flex-col">
+                        <span>{choice.label()}</span>
+                        <span className="text-body-xs text-cte-text-muted">{choice.what()}</span>
+                      </span>
+                    </MenuRadioItem>
+                  ))}
+                </MenuRadioGroup>
+              </MenuGroup>
+              {zone.situation.kind === "hours" ||
+              zone.situation.kind === "network" ||
+              !zone.builtin ? (
+                <MenuSeparator />
+              ) : null}
+              {zone.situation.kind === "hours" ? (
+                <MenuItem onClick={onEditHours}>{m.privacy_zone_edit_hours()}</MenuItem>
+              ) : null}
+              {zone.situation.kind === "network" ? (
+                <MenuItem onClick={onRename}>{m.privacy_zone_rename()}</MenuItem>
+              ) : null}
+              {zone.builtin ? null : (
+                <MenuItem onClick={onRemove}>{m.privacy_zone_remove()}</MenuItem>
+              )}
+            </MenuPopup>
+          </Menu>
+          <Switch
+            aria-label={m.privacy_zone_switch({ name: title })}
+            checked={zone.on}
+            disabled={pending}
+            onCheckedChange={onSwitch}
+          />
+        </div>
       </div>
+      {sites === null || !open ? null : (
+        <ul className="flex flex-col ps-[calc(var(--space-l)+var(--space-s))]">
+          {sites.map((site) => (
+            <li key={site.site} className="flex items-center gap-s py-xxs">
+              <span className="min-w-0 flex-1 truncate text-body-s">{site.site}</span>
+              <Switch
+                aria-label={m.privacy_media_site_in_zone({ site: site.site })}
+                checked={!site.kept}
+                onCheckedChange={(leftOut) => onMediaSite(site.site, !leftOut)}
+              />
+            </li>
+          ))}
+        </ul>
+      )}
     </div>
   );
 }
@@ -756,7 +849,7 @@ function NameForm({
     if (value.trim() !== "") onSubmit(value.trim());
   };
   return (
-    <form onSubmit={submit} className="mt-xs flex items-center gap-xs">
+    <form onSubmit={submit} className="flex flex-col gap-m">
       <Input
         autoFocus
         aria-label={label}
@@ -764,14 +857,15 @@ function NameForm({
         maxLength={maxLength}
         value={value}
         onValueChange={(next) => setValue(next)}
-        className="max-w-[20rem]"
       />
-      <Button type="submit" variant="secondary" isPending={pending}>
-        {m.privacy_save()}
-      </Button>
-      <Button type="button" variant="ghost" onClick={onCancel}>
-        {m.privacy_cancel()}
-      </Button>
+      <DialogFooter>
+        <Button type="button" variant="ghost" onClick={onCancel}>
+          {m.privacy_cancel()}
+        </Button>
+        <Button type="submit" isPending={pending}>
+          {m.privacy_save()}
+        </Button>
+      </DialogFooter>
     </form>
   );
 }
@@ -805,7 +899,7 @@ function HoursForm({
     ]);
   };
   return (
-    <form onSubmit={submit} className="mt-xs flex flex-col gap-xs corner-s bg-neutral-2 p-s">
+    <form onSubmit={submit} className="flex flex-col gap-m">
       {zone?.id === "night" ? null : (
         <Input
           autoFocus
@@ -814,7 +908,6 @@ function HoursForm({
           maxLength={80}
           value={name}
           onValueChange={(next) => setName(next)}
-          className="max-w-[20rem]"
         />
       )}
       <ToggleGroup<string> multiple value={days} onValueChange={(next) => setDays(next)}>
@@ -846,14 +939,14 @@ function HoursForm({
           className="w-[8rem]"
         />
       </div>
-      <div className="flex items-center gap-xs">
-        <Button type="submit" variant="secondary" disabled={!valid} isPending={pending}>
-          {m.privacy_save()}
-        </Button>
+      <DialogFooter>
         <Button type="button" variant="ghost" onClick={onCancel}>
           {m.privacy_cancel()}
         </Button>
-      </div>
+        <Button type="submit" disabled={!valid} isPending={pending}>
+          {m.privacy_save()}
+        </Button>
+      </DialogFooter>
     </form>
   );
 }

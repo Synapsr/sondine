@@ -7,7 +7,7 @@ import { dayOf } from "../../lib/day";
 import { clock, dayTitle } from "../../lib/labels";
 import { Loading } from "../shell/loading-screen";
 import { m } from "../../paraglide/messages.js";
-import { SettingsSwitchRow } from "./settings-rows";
+import { InfoLabel } from "./settings-rows";
 import { AppIcon } from "../shell/app-icon";
 
 // « Dictées » (ADR 020): every app seen listening to the microphone outside a
@@ -53,13 +53,13 @@ export function DictationSection() {
       ) : (
         <ul className="flex flex-col [&>*+*]:border-t [&>*+*]:border-neutral-3">
           {apps.data.apps.map((app) => (
-            <li key={app.bundleId} className="flex flex-wrap items-center gap-s py-m">
-              {/* As tall as its name and its line (Téo, 2026-12-02). */}
-              <AppIcon app={{ bundleId: app.bundleId }} name={app.name} className="size-xl" />
+            // Compact (Téo, 2026-12-02: much space for what it does).
+            <li key={app.bundleId} className="flex flex-wrap items-center gap-x-s gap-y-xs py-s">
+              <AppIcon app={{ bundleId: app.bundleId }} name={app.name} className="size-l" />
               <span className="flex min-w-0 flex-1 flex-col">
                 <span className="truncate">{app.name}</span>
                 {/* When it last listened: « Aujourd'hui · 14:22 ». */}
-                <span className="text-body-xs text-cte-text-muted">
+                <span className="text-body-s text-cte-text-muted">
                   {app.lastListenedAtMs === null
                     ? m.settings_dictation_not_yet()
                     : [
@@ -77,14 +77,20 @@ export function DictationSection() {
                 }
               />
               {app.text === null || !app.dictation ? null : (
-                // Under its app, as a row of its own, indented to the app's name.
-                <div className="w-full ps-[calc(var(--space-xl)+var(--space-s))]">
-                  <SettingsSwitchRow
-                    label={m.settings_dictation_text({ app: app.name })}
-                    description={m.settings_dictation_text_detail({ app: app.name })}
+                // Under its app, one small line indented to the app's name; what it
+                // means behind the « i ».
+                <div className="flex w-full items-center gap-s ps-[calc(var(--space-l)+var(--space-s))]">
+                  <span className="flex min-w-0 flex-1 items-center text-body-s text-cte-text-muted">
+                    <InfoLabel info={m.settings_dictation_text_detail({ app: app.name })}>
+                      {m.settings_dictation_text({ app: app.name })}
+                    </InfoLabel>
+                  </span>
+                  <Switch
+                    aria-label={m.settings_dictation_text({ app: app.name })}
                     checked={app.text}
                     disabled={setText.isPending}
                     onCheckedChange={(on) => setText.mutate({ bundleId: app.bundleId, on })}
+                    className="[--switch-size:var(--space-l)]"
                   />
                 </div>
               )}
