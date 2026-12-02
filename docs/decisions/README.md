@@ -64,3 +64,4 @@ and link the replacement.
 | [057](057-landing-look-in-the-app.md)       | The landing's look in the app, less text, help behind a click    | Accepted |
 | [058](058-the-macs-language.md)             | Sondine speaks the Mac's language, unless the user chose one     | Accepted |
 | [059](059-settings-redesign.md)             | Settings: a search, a sidebar, each setting found and lit        | Accepted |
+| [060](060-shortcuts-in-settings.md)         | Every shortcut of the app in one registry, chosen in Settings    | Accepted |
