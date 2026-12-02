@@ -122,9 +122,10 @@ export function SettingsRow({
       <div className="flex flex-wrap items-center gap-x-m gap-y-xs">
         {/* Easy to read (Téo, 2026-12-02): the name in the page's size and weight, its line apart. */}
         <div className="flex min-w-[12rem] flex-1 flex-col gap-xxs">
-          <span className="flex flex-wrap items-center gap-x-s gap-y-xxs text-body-m">
-            {label}
-            <SeeAlso of={links} />
+          {/* Its links at the far end of the name's line, by the control (Téo, 2026-12-02). */}
+          <span className="flex flex-wrap items-center justify-between gap-x-s gap-y-xxs text-body-m">
+            <span>{label}</span>
+            <SeeAlso of={links} className="justify-end" />
           </span>
           {description === undefined || description === null ? null : (
             <span className="text-body-s text-cte-text-muted">{description}</span>
