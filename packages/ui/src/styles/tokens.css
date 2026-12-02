@@ -61,7 +61,7 @@
     --danger-ink: #ffffff;
   }
 
-  /* A help window's demo: its parts come in one after the other (ADR 054). */
+  /* A help window's demo: its parts come in one after the other (ADR 057). */
   :root {
     --demo-step: 700ms;
     --demo-ease: cubic-bezier(0.23, 1, 0.32, 1);

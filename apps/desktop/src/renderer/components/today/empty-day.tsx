@@ -5,7 +5,7 @@ import { orpc } from "../../core/orpc";
 import { m } from "../../paraglide/messages.js";
 import { listeningView } from "../status/listening-view";
 
-// A day with nothing heard (ADR 054): one short line; today, the one thing to
+// A day with nothing heard (ADR 057): one short line; today, the one thing to
 // do when listening is paused, and how Sondine listens
 // behind a click, until it is understood.
 

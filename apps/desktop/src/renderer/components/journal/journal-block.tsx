@@ -118,7 +118,7 @@ export function DayCommitments({ day, today }: { day: string; today: string }) {
   const written = journal.data.conversations.length > 0 || journal.data.commitments.length > 0;
   if (!journal.data.state.installed && !written && (openList ?? []).length === 0) {
     return (
-      // The action alone; where it runs waits behind a click (ADR 054).
+      // The action alone; where it runs waits behind a click (ADR 057).
       <div className="flex items-center gap-xxs text-body-s">
         <SettingsLink>{m.journal_no_model_link()}</SettingsLink>
         <Hint
@@ -680,7 +680,8 @@ function RemoveConfirm({ onConfirm }: { onConfirm: () => void }) {
       <PopoverPopup align="end" className="w-[16rem] gap-s p-s">
         <p className="font-medium">{m.journal_remove_title()}</p>
         <p className="text-body-s text-cte-text-muted">{m.journal_remove_line()}</p>
-        <div className="flex justify-end gap-xs">
+        {/* The way out on the left, the action on the right. */}
+        <div className="flex justify-between gap-xs">
           <Button variant="ghost" onClick={() => setOpen(false)}>
             {m.cancel()}
           </Button>

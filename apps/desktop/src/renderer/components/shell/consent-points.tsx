@@ -4,7 +4,7 @@ import { ChevronDownIcon } from "@sondine/ui/icon";
 import { useId, useState, type ComponentProps, type ReactNode } from "react";
 import { m } from "../../paraglide/messages.js";
 
-// A consent in two layers (ADR 054; Téo, 2026-12-01): two or three short
+// A consent in two layers (ADR 057; Téo, 2026-12-01): two or three short
 // lines with what matters (what leaves, to whom, who could see it, what it
 // costs), then the whole text as before, unchanged, behind « Détails »: a
 // small button lined up with the lines above, its chevron turning when open.

@@ -1,7 +1,7 @@
 import { useCallback, useSyncExternalStore } from "react";
 
 /*
- * What the user has already understood (ADR 054): a help window, once its
+ * What the user has already understood (ADR 057): a help window, once its
  * « Got it » is pressed, does not come back. Kept in this window's local
  * storage, like the language: it never leaves the Mac, and a storage that
  * cannot be read only shows the help again.

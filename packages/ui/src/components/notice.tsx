@@ -2,7 +2,7 @@ import type { ComponentProps, ReactNode } from "react";
 import { CircleXIcon, InfoIcon, WarningIcon } from "../icon";
 import { cn } from "../lib/cn";
 
-// Sondine Notice (ADR 054; Téo, 2026-12-01: a line of red text read as
+// Sondine Notice (ADR 057; Téo, 2026-12-01: a line of red text read as
 // broken). What went wrong or needs a look, said calmly: a soft surface, the
 // status in the icon's color only, the words in the text color, and the way
 // out beside them when there is one. The theme has no Notice specification:

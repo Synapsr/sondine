@@ -4,7 +4,7 @@ import { Hint, HintDemo, HintDemoStep } from "@sondine/ui/components/hint";
 import { Progress } from "@sondine/ui/components/progress";
 import { m } from "../../paraglide/messages.js";
 
-// The episode's help behind a click (ADR 054): when Sondine transcribes, and
+// The episode's help behind a click (ADR 057): when Sondine transcribes, and
 // how a voice gets its name. Each demo is the app's own parts on invented
 // words, and is gone once « Compris » is pressed.
 

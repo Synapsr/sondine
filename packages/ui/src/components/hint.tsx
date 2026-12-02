@@ -7,7 +7,7 @@ import { Button } from "./button";
 import { Popover, PopoverDescription, PopoverPopup, PopoverTitle, PopoverTrigger } from "./popover";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "./tooltip";
 
-// Help behind a click (ADR 054): the action says what it does; what takes
+// Help behind a click (ADR 057): the action says what it does; what takes
 // more than its label waits here. Under the pointer, one line; on a click, a
 // small window with a demo made of the app's own parts on invented data (the
 // site's feature cards), the line, and « Got it ». Once got, the help is

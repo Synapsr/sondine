@@ -183,7 +183,7 @@ export function EpisodeMenu({
           {problem}
         </span>
       )}
-      {/* An icon like its neighbours: listening is the page's one forward action (ADR 054). */}
+      {/* An icon like its neighbours: listening is the page's one forward action (ADR 057). */}
       <Menu>
         <Tooltip>
           <TooltipTrigger
