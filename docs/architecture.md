@@ -666,7 +666,8 @@ See [ADR 007](decisions/007-conversations-and-moments.md).
   app's track, and `system:other` (when the app has no tap of its own and
   the track's attribution names no other app) form one `call` episode;
   mic speech while a dictation app listens is a dictation, in a call too
-  (ADR 020); outside calls, other mic speech is in person and app or system
+  when the app began listening during the call, for 2 min at most (ADR 020,
+  `grouping/7`, ADR 061); outside calls, other mic speech is in person and app or system
   speech is media (ADR 016, "Episodes"). Size: trace below 1.5 s voiced; call, ≥ 60 s voiced, or ≥ 3 min
   elapsed with ≥ 2 speakers or ≥ 6 turns make a conversation; otherwise a
   moment. Hysteresis margins: trace ±0.3 s, voiced ±6 s, elapsed ±15 s,

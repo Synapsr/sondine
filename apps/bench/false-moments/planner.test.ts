@@ -15,7 +15,7 @@ describe("file regions through the real episode planner and queue", () => {
     const result = count([{ ...region(2000, 2300), startSample: 500 * 16, endSample: 3100 * 16 }]);
     expect(result.counts).toEqual({ trace: 1, moment: 0, conversation: 0 });
     expect(result.episodes[0]).toMatchObject({ productVoicedMs: 300, startMs: 2000, endMs: 2300 });
-    expect(result.groupingVersion).toBe("grouping/6");
+    expect(result.groupingVersion).toBe("grouping/7");
     expect(result.jobsCreated).toBe(1);
     expect(result.traceJobsCreated).toBe(1);
     expect(result.otherJobsCreated).toBe(0);
@@ -129,10 +129,10 @@ describe("synthetic call annotations through the real calls table and grouping",
       ...input,
       calls: [{ bundleId, startMs: 1000, endMs: 5000 }],
     });
-    expect(withoutCall.groupingVersion).toBe("grouping/6");
+    expect(withoutCall.groupingVersion).toBe("grouping/7");
     expect(withoutCall.episodes[0]).toMatchObject({ context: "in_person", size: "moment" });
     expect(withoutCall.jobs[0]?.priority).toBe(analysisPriorities.moment);
-    expect(duringCall.groupingVersion).toBe("grouping/6");
+    expect(duringCall.groupingVersion).toBe("grouping/7");
     expect(duringCall.counts).toEqual({ trace: 0, moment: 0, conversation: 1 });
     expect(duringCall.episodes[0]).toMatchObject({
       context: "call",

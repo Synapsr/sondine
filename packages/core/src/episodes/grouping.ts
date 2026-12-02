@@ -24,8 +24,13 @@ import type {
  * (the browser said nothing then) joins the one going on unless another app
  * made it (ADR 023, Yab's link, 2026-11-10): a video is one episode even
  * when its page is known for a minute of it.
+ * v7: during a call, a dictation app that already listened when the call
+ * started says nothing of the call's mic speech, one that starts listening
+ * during it takes 2 min at most, and an app that takes the microphone again
+ * within 2 s goes on listening (its stream rebuilt on a route change): no
+ * new dictation window (Lily, 2026-12-02, ADR 061).
  */
-export const GROUPING_VERSION = "grouping/6";
+export const GROUPING_VERSION = "grouping/7";
 
 const SECOND_NS = 1_000_000_000n;
 
@@ -55,6 +60,18 @@ export const GROUPING_V4 = {
    * day's conversations into dictations.
    */
   dictationWindowNs: 10n * 60n * SECOND_NS,
+  /**
+   * An app that takes the microphone again this soon after releasing it
+   * goes on listening: a stream rebuilt on a route change (earphones put on)
+   * is no new dictation.
+   */
+  dictationResumeNs: 2n * SECOND_NS,
+  /**
+   * During a call, the dictation window of an app that started listening in
+   * it: a dictation is short (on Téo's Mac, 99 % of Hex's under 2 min), and
+   * an app that keeps listening gives the call its speech back.
+   */
+  dictationInCallWindowNs: 2n * 60n * SECOND_NS,
 } as const;
 
 /**
@@ -281,11 +298,9 @@ export function groupEpisodes(input: GroupingInput): GroupingResult {
     string,
     { lane: EpisodeLane; session: CallSession | null; regions: SpeechRegion[] }
   >();
-  const dictations = (input.dictations ?? []).toSorted(
-    (a, b) => compareBig(a.startNs, b.startNs) || compareText(a.bundleId, b.bundleId),
-  );
+  const dictations = listening(input.dictations ?? []);
   const assign = (region: SpeechRegion) => {
-    const dictation = dictationLane(region, dictations);
+    const dictation = dictationLane(region, dictations, sessions);
     const session = dictation === null ? sessionFor(region, callState) : null;
     const lane = dictation ?? (session !== null ? callLane(session) : nonCallLane(region));
     return { lane, session };
@@ -629,23 +644,59 @@ function callLane(session: CallSession): EpisodeLane {
   return { kind: "call", callKey: session.callKey, sessionStartNs: session.startNs };
 }
 
+/** A dictation span, with when its app began listening without a break. */
+interface Listening extends DictationSpan {
+  /** The start of the first span of a run of spans each resumed within `dictationResumeNs`. */
+  readonly sinceNs: bigint;
+}
+
+/** The spans in start order, each with the start of its app's unbroken listening. */
+function listening(spans: readonly DictationSpan[]): Listening[] {
+  const byApp = Map.groupBy(spans, (span) => span.bundleId);
+  const out: Listening[] = [];
+  for (const list of byApp.values()) {
+    let previous: Listening | undefined;
+    for (const span of list.toSorted((a, b) => compareBig(a.startNs, b.startNs))) {
+      const before = previous;
+      const resumed =
+        before !== undefined &&
+        before.endNs !== null &&
+        span.startNs - before.endNs <= GROUPING_V4.dictationResumeNs;
+      previous = { ...span, sinceNs: resumed ? before.sinceNs : span.startNs };
+      out.push(previous);
+    }
+  }
+  return out.toSorted(
+    (a, b) => compareBig(a.startNs, b.startNs) || compareText(a.bundleId, b.bundleId),
+  );
+}
+
 /**
  * Mic speech whose midpoint falls in the first `dictationWindowNs` of a
  * dictation app listening (the earliest such app when several listen) is
- * said to that app, during a call too. Phone recordings are never
- * dictations: the Mac's listeners say nothing of them.
+ * said to that app, during a call too, when the app began listening after
+ * the call began, and within `dictationInCallWindowNs` then: an app that
+ * held the microphone before the call (one that keeps it open) does not take
+ * the call's speech. Listening resumed within
+ * `dictationResumeNs` counts from its first start. Phone recordings are
+ * never dictations: the Mac's listeners say nothing of them.
  */
 function dictationLane(
   region: SpeechRegion,
-  dictations: readonly DictationSpan[],
+  dictations: readonly Listening[],
+  sessions: readonly CallSession[],
 ): EpisodeLane | null {
   if (region.trackKind !== "input") return null;
   const mid = midpoint(region);
+  const call = sessions.find((session) => covers(session, mid));
+  const window =
+    call === undefined ? GROUPING_V4.dictationWindowNs : GROUPING_V4.dictationInCallWindowNs;
   const span = dictations.find(
     (candidate) =>
       candidate.startNs <= mid &&
-      mid - candidate.startNs <= GROUPING_V4.dictationWindowNs &&
-      (candidate.endNs === null || mid <= candidate.endNs),
+      mid - candidate.sinceNs <= window &&
+      (candidate.endNs === null || mid <= candidate.endNs) &&
+      (call === undefined || candidate.sinceNs >= call.startNs),
   );
   return span === undefined ? null : { kind: "dictation", bundleId: span.bundleId };
 }

@@ -46,7 +46,9 @@ speech recognition (Siri, accessibility) listens for other reasons too.
   Info.plist). Speech daemons are never a
   default. A rule applies to the episodes grouped after it: open ones,
   never closed ones.
-- **Grouping `grouping/3`.** Outside calls (`grouping/4`: during them too), a mic region
+- **Grouping `grouping/3`.** Outside calls (`grouping/4`: during them too;
+  `grouping/7`: during a call only an app that began listening in it, for
+  2 min, and listening resumed within 2 s opens no new window, ADR 061), a mic region
   whose midpoint falls in the first 10 minutes of a dictation app listening
   goes to lane `dictation:<bundleId>`, the earliest such app when several
   listen; its episode's context is `dictation` (`mixed` once merged with
