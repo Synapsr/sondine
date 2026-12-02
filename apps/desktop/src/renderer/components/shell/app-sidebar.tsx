@@ -1,4 +1,5 @@
 import { cn } from "@sondine/ui";
+import { ScrollFade } from "@sondine/ui/components/scroll-fade";
 import { Kbd } from "@sondine/ui/components/kbd";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "@sondine/ui/components/tooltip";
 import {
@@ -169,35 +170,39 @@ export function AppSidebar() {
   return (
     <aside
       className={cn(
-        "flex shrink-0 flex-col gap-xxs px-s pb-s",
+        "flex min-h-0 shrink-0 flex-col gap-xxs px-s pb-s",
         compact ? "items-center px-xs" : "w-[15rem]",
       )}
     >
-      <nav aria-label={m.nav_label()} className="flex flex-1 flex-col gap-xxs">
-        <NavLink to="/" icon={<SunIcon />} label={m.nav_today()} compact={compact} />
-        <NavLink
-          to="/calendar"
-          icon={<CalendarIcon />}
-          label={m.nav_calendar()}
-          compact={compact}
-        />
-        <NavLink
-          to="/commitments"
-          icon={<CircleCheckIcon />}
-          label={m.nav_commitments()}
-          compact={compact}
-        />
-        <NavLink
-          to="/search"
-          icon={<SearchIcon />}
-          label={m.nav_search()}
-          shortcut={searchShortcut}
-          compact={compact}
-        />
-        <AskItem compact={compact} />
-        <NavLink to="/people" icon={<UsersIcon />} label={m.nav_people()} compact={compact} />
-        <SidebarNow compact={compact} />
-        <div className="mt-auto flex flex-col gap-xxs">
+      {/* On a short window the screens scroll, their edges fading, and the bottom stays:
+          the cards, Settings and what follows (Téo, 2026-12-02). */}
+      <nav aria-label={m.nav_label()} className="flex min-h-0 flex-1 flex-col gap-xxs">
+        <ScrollFade className="-mx-xxs flex min-h-0 flex-1 flex-col gap-xxs px-xxs py-xxs">
+          <NavLink to="/" icon={<SunIcon />} label={m.nav_today()} compact={compact} />
+          <NavLink
+            to="/calendar"
+            icon={<CalendarIcon />}
+            label={m.nav_calendar()}
+            compact={compact}
+          />
+          <NavLink
+            to="/commitments"
+            icon={<CircleCheckIcon />}
+            label={m.nav_commitments()}
+            compact={compact}
+          />
+          <NavLink
+            to="/search"
+            icon={<SearchIcon />}
+            label={m.nav_search()}
+            shortcut={searchShortcut}
+            compact={compact}
+          />
+          <AskItem compact={compact} />
+          <NavLink to="/people" icon={<UsersIcon />} label={m.nav_people()} compact={compact} />
+          <SidebarNow compact={compact} />
+        </ScrollFade>
+        <div className="flex shrink-0 flex-col gap-xxs pt-xs">
           {compact ? null : <SidebarCards />}
           <NavLink
             to="/settings"
