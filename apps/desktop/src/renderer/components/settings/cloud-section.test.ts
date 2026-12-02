@@ -71,6 +71,11 @@ vi.mock("@sondine/ui/components/badge", () => ({
   Badge: ({ children }: { children: ReactNode }) => createElement("b", null, children),
 }));
 
+// A link to Settings, without a router: a plain anchor.
+vi.mock("@tanstack/react-router", () => ({
+  Link: ({ children }: { children: ReactNode }) => createElement("a", null, children),
+}));
+
 // The Cloud's sky is WebGL: a plain box here.
 vi.mock("../welcome/sky-surface", () => ({ SkySurface: () => createElement("div") }));
 

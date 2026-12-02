@@ -1597,6 +1597,8 @@
   "cloud_sidebar_minutes": "{left} min left",
   "cloud_sidebar_hours": "{used} h of {limit} h",
   "cloud_sidebar_go_on": "Go on with the Cloud",
+  "cloud_sidebar_trial_done": "Trial over",
+  "cloud_sidebar_limit": "Limit reached",
   "settings_related": "See also",
   "settings_summary_zones": [
     {
