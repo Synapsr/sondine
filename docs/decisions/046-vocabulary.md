@@ -4,7 +4,9 @@ Status: Accepted — 2026-11-26 (Téo: « ok » to a list in Settings and to
 learning more from corrections, after a call where Sondine wrote « Théo t'as
 passé Sandrine » for « Téo » and « Sondine »; « ok » again, 2026-11-26, to
 the model running with the journal off, the 7 days read again, and the
-People's names by sound only). Amends ADR 018's spelling
+People's names by sound only). Amended 2026-12-02 (Téo: a double-click
+on a sentence to correct it, and « Voir le vocabulaire » after a correction
+that taught or offered a name). Amends ADR 018's spelling
 row (`vocabulary/2` → `vocabulary/3`). Builds on ADR 006, ADR 016, ADR 028.
 
 ## Context
@@ -106,6 +108,21 @@ on the last 7 days' transcripts when the names or the corrections change
   window says « Sondine écrira désormais « Téo » ») and the names the user
   wrote that do not sound like what was heard and are not in the list
   (`unheard`: the window offers « Ajouter « Sondine » au Vocabulaire ? »).
+- A sentence opens for correction from its menu (« Corriger ce passage ») or
+  by a double-click, in its place and as wide, the word double-clicked
+  selected in the field: typing replaces it (« Théo », double-click, « Téo »,
+  ↩). ↩ keeps, Échap cancels. The double-click's first click still plays
+  from the sentence, so the user hears it while correcting; a drag, a
+  ⇧-click or a modifier selects text as before.
+- Each toast has one action, the next step: `learned` gets « Voir le
+  vocabulaire »; `unheard` keeps « Ajouter », and the toast that confirms
+  the word added gets « Voir le vocabulaire ». It opens a dialog, not
+  Settings: the list's words and notes, the People's names, the word marked
+  and first. A spelling a correction taught outside the list shows there
+  too, « appris d'une correction », with « Ajouter » so the journal's model
+  reads its look-alikes; « Gérer dans les Réglages » opens the page. It
+  reads `vocabulary.list` and writes with `vocabulary.add`: no procedure
+  added.
 
 ### Later: context terms for the engine
 

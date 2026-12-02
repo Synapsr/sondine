@@ -79,6 +79,7 @@ import { scrollBehavior } from "../../lib/scroll-behavior";
 import { askToShowContext } from "./context-focus";
 import { EpisodeAppIcon, PageMark } from "../shell/app-icon";
 import { siteMark } from "../../lib/site-mark";
+import { opensEditor, wordRange, type TextRange } from "./quick-edit";
 import { SegmentEditor, type EditEnd } from "./segment-editor";
 import { VoiceName, VoiceNameStandIn } from "./voice-name";
 import { VoiceAvatar } from "./voice-badge";
@@ -88,9 +89,12 @@ import { VoiceAvatar } from "./voice-badge";
 // start; the one playing is highlighted from the player's time updates,
 // and the view scrolls to it only while the user has not scrolled for a few
 // seconds. ↑/↓ go to the previous or next segment; Space on a segment plays
-// or pauses. With a search, its matches are marked and stepped through. The
-// pen beside a segment of the final transcript opens it for correction; the
-// scissors start a new episode there (merging the two joins them again).
+// or pauses. With a search, its matches are marked and stepped through. A
+// double-click on a sentence of the final transcript, or « Corriger » in its
+// menu, opens it for correction in its place; the double-clicked word stays
+// selected in the field, so typing replaces it (the first click of the two
+// still plays from there, to hear it while correcting). « Séparer ici »
+// starts a new episode there (merging the two joins them again).
 // Sentences are chosen for deletion by the trash, by selecting text over
 // several of them (within one, a selection is left for copying), or by ⌫ on a
 // selection or a sentence; ⇧-click extends the choice, the bar takes it to the
@@ -159,6 +163,25 @@ function focusedSentence(buttons: ReadonlyMap<number, HTMLElement>): Choice | nu
   return null;
 }
 
+/** A sentence open for correction, by index, and the word a double-click chose in it. */
+interface Editing {
+  readonly index: number;
+  readonly selection: TextRange | null;
+}
+
+/** Where the text selection lies in a sentence's text, in characters; null outside it. */
+function selectionInText(text: Element): { start: number; end: number } | null {
+  const selection = window.getSelection();
+  if (selection === null || selection.rangeCount === 0) return null;
+  const range = selection.getRangeAt(0);
+  if (!text.contains(range.startContainer) || !text.contains(range.endContainer)) return null;
+  const before = document.createRange();
+  before.selectNodeContents(text);
+  before.setEnd(range.startContainer, range.startOffset);
+  const start = before.toString().length;
+  return { start, end: start + range.toString().length };
+}
+
 /** Whether the text selection reaches into an element (a click that ends one is for copying). */
 function selectionIn(element: HTMLElement): boolean {
   const selection = window.getSelection();
@@ -222,8 +245,8 @@ export function Transcript({
     [detail.context],
   );
   const [matchPosition, setMatchPosition] = useState(-1);
-  /** The segment being corrected, by index; playback stops being followed meanwhile. */
-  const [editing, setEditing] = useState<number | null>(null);
+  /** The segment being corrected; playback stops being followed meanwhile. */
+  const [editing, setEditing] = useState<Editing | null>(null);
   const runId = detail.analysis?.runId;
   const editTarget = useMemo(
     () => (runId === undefined ? null : { episodeId, runId }),
@@ -487,7 +510,18 @@ export function Transcript({
       if (button === null) buttons.current.delete(index);
       else buttons.current.set(index, button);
     },
-    edit: (index: number) => setEditing(index),
+    edit: (index: number) => setEditing({ index, selection: null }),
+    quickEdit(index: number, event: MouseEvent<HTMLElement>) {
+      const segment = segments[index];
+      if (segment === undefined || !opensEditor(event, editTarget !== null, passage !== null))
+        return;
+      const text = event.currentTarget.querySelector("[data-segment-text]");
+      const chosen = text === null ? null : selectionInText(text);
+      setEditing({
+        index,
+        selection: chosen === null ? null : wordRange(segment.text, chosen.start, chosen.end),
+      });
+    },
     endEdit: endEditing,
     playFrom: (index: number) => goToSegment(index, true),
     split: (atMs: number) => split.mutate({ episodeId, atMs }),
@@ -511,6 +545,7 @@ export function Transcript({
       key: (event, index) => latest.current.key(event, index),
       register: (index, button) => latest.current.register(index, button),
       edit: (index) => latest.current.edit(index),
+      quickEdit: (index, event) => latest.current.quickEdit(index, event),
       endEdit: (index, end) => latest.current.endEdit(index, end),
       playFrom: (index) => latest.current.playFrom(index),
       split: (atMs) => latest.current.split(atMs),
@@ -581,7 +616,7 @@ export function Transcript({
                 playing={within(playingIndex)}
                 currentMatch={within(currentMatch)}
                 span={chosenSpan}
-                editing={editing === null ? null : within(editing)}
+                editing={editing !== null && within(editing.index) >= 0 ? editing : null}
                 editTarget={editTarget}
                 pinned={pinned}
                 deletable={deletable}
@@ -794,6 +829,7 @@ function SegmentButton({
   offset,
   register,
   onPlay,
+  onDoubleClick,
   onKeyDown,
 }: {
   segment: TranscriptSegment;
@@ -804,6 +840,7 @@ function SegmentButton({
   offset: string;
   register: (button: HTMLButtonElement | null) => void;
   onPlay: (event: MouseEvent<HTMLButtonElement>) => void;
+  onDoubleClick: (event: MouseEvent<HTMLButtonElement>) => void;
   onKeyDown: (event: KeyboardEvent<HTMLButtonElement>) => void;
 }) {
   return (
@@ -818,6 +855,7 @@ function SegmentButton({
           : m.episode_segment_play({ time: offset })
       }
       onClick={onPlay}
+      onDoubleClick={onDoubleClick}
       onKeyDown={onKeyDown}
       className={cn(
         // Its text selects like text (a button's would not), for copying and choosing.
@@ -831,7 +869,7 @@ function SegmentButton({
       )}
     >
       {/* The padding is the text's: a drag that starts there selects too. */}
-      <span className="block px-xs py-xxs">
+      <span data-segment-text className="block px-xs py-xxs">
         {highlightParts(segment.text, segment.highlights).map((part, index) =>
           part.match ? (
             <mark
@@ -953,6 +991,8 @@ interface RowActions {
   key(event: KeyboardEvent<HTMLElement>, index: number): void;
   register(index: number, button: HTMLElement | null): void;
   edit(index: number): void;
+  /** A double-click on a sentence: corrected in place, the word chosen. */
+  quickEdit(index: number, event: MouseEvent<HTMLElement>): void;
   endEdit(index: number, end: EditEnd): void;
   playFrom(index: number): void;
   split(atMs: number): void;
@@ -1011,7 +1051,8 @@ const TurnRow = memo(function TurnRow({
   currentMatch: number;
   /** The passage chosen for deletion, when it reaches this turn. */
   span: { readonly startMs: number; readonly endMs: number } | null;
-  editing: number | null;
+  /** The sentence open for correction, when it is in this turn. */
+  editing: Editing | null;
   editTarget: { readonly episodeId: number; readonly runId: number } | null;
   pinned: ReadonlyMap<number, readonly ContextItem[]>;
   deletable: boolean;
@@ -1107,16 +1148,6 @@ const TurnRow = memo(function TurnRow({
         {turn.segments.map((index) => {
           const segment = segments[index];
           if (segment === undefined) return null;
-          if (editing === index && editTarget !== null) {
-            return (
-              <SegmentEditor
-                key={segment.id}
-                target={editTarget}
-                segment={segment}
-                onDone={(end) => actions.endEdit(index, end)}
-              />
-            );
-          }
           return (
             <SegmentRow
               key={segment.id}
@@ -1128,7 +1159,8 @@ const TurnRow = memo(function TurnRow({
               currentMatch={index === currentMatch}
               chosen={span !== null && inSpan(segment, span)}
               marks={pinned.get(segment.id) ?? NO_MARKS}
-              editable={editTarget !== null}
+              editTarget={editTarget}
+              editing={editing?.index === index ? editing : null}
               splittable={splittable && segment.startMs > episodeStart}
               deletable={deletable}
               splitting={splitPendingAt === segment.startMs}
@@ -1151,7 +1183,8 @@ const SegmentRow = memo(function SegmentRow({
   currentMatch,
   chosen,
   marks,
-  editable,
+  editTarget,
+  editing,
   splittable,
   deletable,
   splitting,
@@ -1167,7 +1200,10 @@ const SegmentRow = memo(function SegmentRow({
   chosen: boolean;
   /** The context pinned to the sentence. */
   marks: readonly ContextItem[];
-  editable: boolean;
+  /** The transcript a correction goes to; null where sentences cannot be corrected. */
+  editTarget: { readonly episodeId: number; readonly runId: number } | null;
+  /** Open for correction: the field takes the sentence's place, as wide, its buttons kept. */
+  editing: Editing | null;
   splittable: boolean;
   deletable: boolean;
   /** « Séparer ici » is under way at this sentence. */
@@ -1196,16 +1232,26 @@ const SegmentRow = memo(function SegmentRow({
         actions.drop(event, segment.id);
       }}
     >
-      <SegmentButton
-        segment={segment}
-        playing={playing}
-        currentMatch={currentMatch}
-        offset={offset}
-        register={(button) => actions.register(index, button)}
-        chosen={chosen}
-        onPlay={(event) => actions.play(index, event)}
-        onKeyDown={(event) => actions.key(event, index)}
-      />
+      {editing !== null && editTarget !== null ? (
+        <SegmentEditor
+          target={editTarget}
+          segment={segment}
+          selection={editing.selection}
+          onDone={(end) => actions.endEdit(index, end)}
+        />
+      ) : (
+        <SegmentButton
+          segment={segment}
+          playing={playing}
+          currentMatch={currentMatch}
+          offset={offset}
+          register={(button) => actions.register(index, button)}
+          chosen={chosen}
+          onPlay={(event) => actions.play(index, event)}
+          onDoubleClick={(event) => actions.quickEdit(index, event)}
+          onKeyDown={(event) => actions.key(event, index)}
+        />
+      )}
       {marks.length === 0 ? null : (
         <Button
           variant="ghost"
@@ -1251,7 +1297,7 @@ const SegmentRow = memo(function SegmentRow({
                 {m.episode_segment_open_at({ time: formatOffset(segment.mediaMs) })}
               </MenuItem>
             )}
-            {editable ? (
+            {editTarget !== null ? (
               <MenuItem icon={<PenIcon />} onClick={() => actions.edit(index)}>
                 {m.episode_segment_edit()}
               </MenuItem>

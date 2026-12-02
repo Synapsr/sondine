@@ -932,7 +932,7 @@ function LineEditor({
         // The words themselves become editable (Téo, 2026-12-02: a framed field was too much).
         className="-mx-xxs field-sizing-content min-h-(--line-m) resize-none corner-xs bg-neutral-2 px-xxs text-cte-text outline-none"
       />
-      <span className="text-body-xs text-cte-text-muted">{m.journal_edit_keys()}</span>
+      <span className="text-body-xs text-cte-text-muted">{m.edit_keys()}</span>
       {edited ? (
         <button
           type="button"
