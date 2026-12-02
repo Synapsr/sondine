@@ -140,7 +140,15 @@ JSON or through oRPC.
   deletion marks and scrubs the derived chunks with the source's, in the
   same step (`deletedChunks`); the source's tombstones are the derived
   run's when it is read. Deleting the episode deletes its decisions. A new
-  generation makes the copy again and deletes the one it replaces.
+  generation makes the copy again, and any later decision (headphones, no
+  leak, failed) deletes the copy it replaces.
+- **Published under retention's lock, checked again there**: the output is
+  only created once retention's startup recovery has run (it removes the
+  archive's temporary files). At publication, in one step with its rows,
+  an episode whose generation changed (or that went) while the tool ran
+  publishes nothing and is looked at again, and a chunk whose source
+  chunk lost its audio meanwhile (deleted, expired, taken by a « text
+  only » zone) is zeroed in the file and left out.
 - **It counts apart**: never toward the archive's 20 GiB cap (it goes with
   its source), never in a backup (ADR 048): the copy leaves expired and its
   decisions do not leave, so a restored Mac makes them again from the
@@ -154,6 +162,9 @@ Playback, « Exporter l'audio… » and the iPhone (all through `EpisodeMedia`)
 read a call's microphone from its derived run once there is one for the
 episode's generation, then ADR 054's level match with the cancelled
 microphone's cap (30 dB, its floor up to -40 dBFS), then the soft limiter.
+A run read from its copy is a track of its own: a run of the same
+microphone without a copy (a device restarted during the call) keeps the
+usual cap.
 Without a derived run (headphones, no leak, the canceller not run yet or
 absent from the build), the level match applies with its usual cap (18 dB,
 floor -48 dBFS). A plan sees a derived run made after it: core plans again.

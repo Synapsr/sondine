@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import {
   bumpInputGeneration,
@@ -21,6 +21,7 @@ import {
   checkBlocks,
   createLeakCheckDetector,
   interleave,
+  runTool,
   type CallEchoWorkDeps,
   type ToolRun,
 } from "./call-echo-work";
@@ -192,7 +193,7 @@ describe("a call's microphone without the far voice", () => {
     data.cleanup();
   });
 
-  function work(): CallEchoWork {
+  function work(overrides: Partial<CallEchoWorkDeps> = {}): CallEchoWork {
     const reader = createTrackAudioReader(db, data.dir);
     return new CallEchoWork({
       db,
@@ -211,8 +212,26 @@ describe("a call's microphone without the far voice", () => {
       now: () => T0 + 3_600_000,
       pause: async () => undefined,
       run: halvingTool(toolCalls),
+      ...overrides,
     });
   }
+
+  /** The stand-in tool, with `during` run once the tool has taken its first frames. */
+  const toolThat = (during: () => void): NonNullable<CallEchoWorkDeps["run"]> => {
+    const tool = halvingTool(toolCalls);
+    return (binary, args, input, signal) => {
+      if (args[0] !== "cancel") return tool(binary, args, input, signal);
+      let first = true;
+      async function* watched(): AsyncGenerator<Uint8Array> {
+        for await (const piece of input) {
+          yield piece;
+          if (first) during();
+          first = false;
+        }
+      }
+      return tool(binary, args, watched(), signal);
+    };
+  };
 
   const echoRow = (episodeId: number) =>
     db.statement("SELECT * FROM call_echoes WHERE episode_id = ?").get(episodeId);
@@ -349,6 +368,76 @@ describe("a call's microphone without the far voice", () => {
     expect(scrubbed.length).toBeGreaterThan(0);
   });
 
+  it("never publishes a copy of audio deleted or taken while the tool ran", async () => {
+    const seeded = seedCall(db, data.dir, call({ seconds: 30, turnSeconds: 6 }));
+    // « Text only » takes the audio of the first two chunks mid-run: no tombstone, only the chunks' state.
+    const outcome = await work({
+      run: toolThat(() => {
+        db.statement(
+          "UPDATE chunks SET audio_state = 'deleted' WHERE track_run_id = ? AND sample_start < ?",
+        ).run(seeded.micRunId, 2 * BLOCK);
+      }),
+    }).next();
+    expect(outcome).toMatchObject({ decision: "cancelled" });
+    const derived = derivedRunsOf(db, seeded.episodeId).get(seeded.micRunId) ?? 0;
+    const starts = db
+      .statement("SELECT sample_start FROM chunks WHERE track_run_id = ? ORDER BY sample_start")
+      .all(derived)
+      .map((row) => Number(row["sample_start"]));
+    expect(starts[0]).toBe(2 * BLOCK);
+    // Its bytes are gone from the file too, not only from the rows.
+    const path = db
+      .statement("SELECT archive_rel_path FROM chunks WHERE track_run_id = ? LIMIT 1")
+      .get(derived)?.["archive_rel_path"];
+    const bytes = readFileSync(join(data.dir, String(path)));
+    expect(bytes.subarray(0, 2 * BLOCK * 2).every((byte) => byte === 0)).toBe(true);
+    expect(bytes.subarray(2 * BLOCK * 2).some((byte) => byte !== 0)).toBe(true);
+  });
+
+  it("publishes nothing when the episode changed while the tool ran, and looks again", async () => {
+    const seeded = seedCall(db, data.dir, call({ seconds: 30, turnSeconds: 6 }));
+    const outcome = await work({
+      run: toolThat(() => bumpInputGeneration(db, seeded.episodeId)),
+    }).next();
+    expect(outcome?.kind).toBe("stale");
+    expect(echoRow(seeded.episodeId)).toBeUndefined();
+    expect(
+      db
+        .statement("SELECT count(*) AS n FROM track_runs WHERE derived_from_run_id IS NOT NULL")
+        .get()?.["n"],
+    ).toBe(0);
+    expect(await work().next()).toMatchObject({ decision: "cancelled" });
+  });
+
+  it("deletes the copy a later decision replaces, whatever that decision", async () => {
+    const seeded = seedCall(db, data.dir, call({ seconds: 30, turnSeconds: 6 }));
+    await work().next();
+    const first = derivedRunsOf(db, seeded.episodeId).get(seeded.micRunId) ?? 0;
+    bumpInputGeneration(db, seeded.episodeId);
+    recordOutputRoute(db, { route: "headphones", nowMs: T0 - 1000 });
+    expect(await work().next()).toMatchObject({ decision: "headphones" });
+    const left = db
+      .statement(
+        "SELECT count(*) AS n FROM chunks WHERE track_run_id = ? AND audio_state <> 'deleted'",
+      )
+      .get(first);
+    expect(left?.["n"]).toBe(0);
+    expect(scrubbed.length).toBe(15);
+  });
+
+  it("creates its output only once retention's startup recovery has run", async () => {
+    seedCall(db, data.dir, call({ seconds: 14, turnSeconds: 6 }));
+    const seen: boolean[] = [];
+    await work({
+      publish: async (publish) => {
+        seen.push(existsSync(join(data.dir, "archive", "aec")));
+        return publish();
+      },
+    }).next();
+    // The first time it waits on retention, no file of its own exists yet.
+    expect(seen[0]).toBe(false);
+  });
+
   it("records a failed canceller, and does not try again before another version", async () => {
     const seeded = seedCall(db, data.dir, call({ seconds: 14, turnSeconds: 6 }));
     const failing = new CallEchoWork({
@@ -401,5 +490,36 @@ describe("the check's stretches and the tool's frames", () => {
     expect(out[320]).toBe(160);
     expect(out[480]).toBe(-160);
     expect(out[480 + 40]).toBe(0);
+  });
+});
+
+describe("running the tool", () => {
+  it("rejects a tool that cannot start without an unhandled rejection, stdout first", async () => {
+    const run = runTool(
+      "/nowhere/sondine-aec",
+      ["version"],
+      (async function* () {})(),
+      new AbortController().signal,
+    );
+    for await (const piece of run.output) void piece;
+    // The spawn error came while stdout was read: it is held for `done`.
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    await expect(run.done).rejects.toThrow(/ENOENT/);
+  });
+
+  it("rejects an aborted tool the same way", async () => {
+    const abort = new AbortController();
+    const run = runTool(
+      "/bin/cat",
+      [],
+      (async function* () {
+        yield new Uint8Array(4);
+      })(),
+      abort.signal,
+    );
+    abort.abort();
+    for await (const piece of run.output) void piece;
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    await expect(run.done).rejects.toThrow();
   });
 });

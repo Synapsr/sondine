@@ -5,7 +5,9 @@ import { dirname, join } from "node:path";
 import {
   deleteDerivedRuns,
   deletedChunks,
+  episodeGeneration,
   headphonesThroughout,
+  liveSourceChunkStarts,
   loadAnalysisInput,
   pendingCallEchoes,
   recordCallEcho,
@@ -30,7 +32,7 @@ import { SAMPLE_RATE } from "@sondine/protocol";
 import * as z from "zod";
 import { DATA_LAYOUT } from "../../shared/data-layout";
 import { planEpisodeTimeline, type EpisodeTimeline } from "../audio/episode-wav";
-import { crc32, fsyncDirectory } from "../audio/pcm-io";
+import { crc32, fsyncDirectory, zeroRanges } from "../audio/pcm-io";
 import type { ReadTrackAudio } from "../audio/track-audio";
 
 // A call's microphone without the far voice (ADR 055). Once a call episode
@@ -79,6 +81,14 @@ const TOOL_TIMEOUT_MS = 30 * 60_000;
 class Cancelled extends Error {
   override readonly name = "Cancelled";
 }
+
+/** The episode changed (or went) while the tool ran: nothing published, looked at again. */
+class Stale extends Error {
+  override readonly name = "Stale";
+}
+
+type Cost = { readonly audioMs: number; readonly wallMs: number; readonly cpuMs: number };
+const NO_COST: Cost = { audioMs: 0, wallMs: 0, cpuMs: 0 };
 
 export interface AecTool {
   readonly binary: string;
@@ -132,7 +142,9 @@ export interface LeakCheck {
 
 export type CallEchoOutcome =
   | { readonly kind: "done"; readonly call: PendingCallEcho; readonly decision: CallEchoDecision }
-  | { readonly kind: "cancelled"; readonly call: PendingCallEcho };
+  | { readonly kind: "cancelled"; readonly call: PendingCallEcho }
+  /** The episode changed while the tool ran: nothing kept, the call waits again. */
+  | { readonly kind: "stale"; readonly call: PendingCallEcho };
 
 export class CallEchoWork {
   readonly #deps: CallEchoWorkDeps;
@@ -193,11 +205,12 @@ export class CallEchoWork {
       return { kind: "done", call, decision };
     } catch (error) {
       if (error instanceof Cancelled || this.#closed) return { kind: "cancelled", call };
+      if (error instanceof Stale) return { kind: "stale", call };
       this.#deps.log.warn("call-echo.cancel-failed", {
         episodeId: call.episodeId,
         error: error instanceof Error ? error.name : "unknown",
       });
-      this.#record(call, "failed", null, { audioMs: 0, wallMs: 0, cpuMs: 0 }, version);
+      await this.#decide(call, "failed", null, NO_COST, version);
       return { kind: "done", call, decision: "failed" };
     }
   }
@@ -216,7 +229,7 @@ export class CallEchoWork {
   async #settle(call: PendingCallEcho, tool: AecTool, version: string): Promise<CallEchoDecision> {
     const { db } = this.#deps;
     if (headphonesThroughout(db, { fromMs: call.startedAtMs, toMs: call.endedAtMs })) {
-      this.#record(call, "headphones", null, { audioMs: 0, wallMs: 0, cpuMs: 0 }, version);
+      await this.#decide(call, "headphones", null, NO_COST, version);
       return "headphones";
     }
     const read = this.#deps.reader();
@@ -239,7 +252,7 @@ export class CallEchoWork {
         ? []
         : chunksOver(db, call.micTrackRunId, micExtents);
     if (chunks.length === 0) {
-      this.#record(call, "no_audio", null, { audioMs: 0, wallMs: 0, cpuMs: 0 }, version);
+      await this.#decide(call, "no_audio", null, NO_COST, version);
       return "no_audio";
     }
     const check = await checkLeak(timeline, read, call.micTrackRunId, refRuns, {
@@ -248,7 +261,7 @@ export class CallEchoWork {
       closed: () => this.#closed,
     });
     if (!check.leak && check.sure) {
-      this.#record(call, "no_leak", check, { audioMs: 0, wallMs: 0, cpuMs: 0 }, version);
+      await this.#decide(call, "no_leak", check, NO_COST, version);
       this.#deps.log.info("call-echo.no-leak", {
         episodeId: call.episodeId,
         ...checkFields(check),
@@ -262,18 +275,39 @@ export class CallEchoWork {
       wallMs: Math.round(performance.now() - startedAt),
       cpuMs: cancelled.cpuMs,
     };
-    const superseded = await this.#deps.publish(() => {
+    // Under retention's lock, as one step with the rows: what was deleted,
+    // expired or taken (« text only ») while the tool ran never becomes readable.
+    const published = await this.#deps.publish(() => {
+      if (episodeGeneration(db, call.episodeId) !== call.inputGeneration) {
+        rmSync(cancelled.tmpPath, { force: true });
+        return null;
+      }
+      const live = liveSourceChunkStarts(db, call.micTrackRunId);
+      const gone = cancelled.derived.chunks.filter((chunk) => !live.has(chunk.sampleStart));
+      const kept = cancelled.derived.chunks.filter((chunk) => live.has(chunk.sampleStart));
+      if (kept.length === 0) {
+        rmSync(cancelled.tmpPath, { force: true });
+        return this.#recordAndSupersede(call, "no_audio", check, NO_COST, version);
+      }
+      zeroRanges(
+        cancelled.tmpPath,
+        gone.map((chunk) => ({ position: chunk.byteOffset, length: chunk.sampleCount * 2 })),
+      );
       renameSync(cancelled.tmpPath, cancelled.finalPath);
       fsyncDirectory(dirname(cancelled.finalPath));
       try {
-        const recorded = this.#record(call, "cancelled", check, cost, version, cancelled.derived);
-        return deletedChunks(db, deleteDerivedRuns(db, recorded.superseded));
+        return this.#recordAndSupersede(call, "cancelled", check, cost, version, {
+          ...cancelled.derived,
+          chunks: kept,
+        });
       } catch (error) {
         rmSync(cancelled.finalPath, { force: true });
         throw error;
       }
     });
-    if (superseded.length > 0) await this.#deps.scrub(superseded);
+    if (published === null) throw new Stale();
+    if (published.superseded.length > 0) await this.#deps.scrub(published.superseded);
+    if (published.decision === "no_audio") return "no_audio";
     this.#deps.log.info("call-echo.cancelled", {
       episodeId: call.episodeId,
       ...checkFields(check),
@@ -284,11 +318,44 @@ export class CallEchoWork {
     return "cancelled";
   }
 
+  /** Records a decision and deletes the copy it replaces, alone with retention; then scrubs it. */
+  async #decide(
+    call: PendingCallEcho,
+    decision: Exclude<CallEchoDecision, "cancelled">,
+    check: LeakCheck | null,
+    cost: Cost,
+    version: string,
+  ): Promise<void> {
+    const recorded = await this.#deps.publish(() =>
+      this.#recordAndSupersede(call, decision, check, cost, version),
+    );
+    if (recorded.superseded.length > 0) await this.#deps.scrub(recorded.superseded);
+  }
+
+  /** The decision's row, and the chunks of the derived run it replaced, marked deleted for the scrubber. */
+  #recordAndSupersede(
+    call: PendingCallEcho,
+    decision: CallEchoDecision,
+    check: LeakCheck | null,
+    cost: Cost,
+    version: string,
+    derived?: Parameters<typeof recordCallEcho>[1]["derived"],
+  ): { readonly decision: CallEchoDecision; readonly superseded: readonly DeletedChunk[] } {
+    const recorded = this.#record(call, decision, check, cost, version, derived);
+    return {
+      decision,
+      superseded: deletedChunks(
+        this.#deps.db,
+        deleteDerivedRuns(this.#deps.db, recorded.superseded),
+      ),
+    };
+  }
+
   #record(
     call: PendingCallEcho,
     decision: CallEchoDecision,
     check: LeakCheck | null,
-    cost: { readonly audioMs: number; readonly wallMs: number; readonly cpuMs: number },
+    cost: Cost,
     version: string,
     derived?: Parameters<typeof recordCallEcho>[1]["derived"],
   ) {
@@ -320,6 +387,8 @@ export class CallEchoWork {
   ) {
     const { db, dataDir } = this.#deps;
     const pause = this.#deps.pause ?? nextTurn;
+    // Retention's startup recovery removes the archive's temporary files: it runs first.
+    await this.#deps.publish(() => undefined);
     const uid = randomUUID();
     const archiveRelPath = `${DATA_LAYOUT.archiveDir}/aec/${uid}/0001.pcm`;
     const spoolRelPath = `${DATA_LAYOUT.spoolDir}/aec/${uid}/0001.pcm`;
@@ -591,6 +660,9 @@ export function runTool(
     child.on("error", reject);
     child.on("close", (code) => resolve({ code, stderr }));
   });
+  // The caller reads stdout before it awaits `done`: a spawn failure or an
+  // abort rejects it meanwhile, which must not count as unhandled.
+  done.catch(() => undefined);
   void (async () => {
     try {
       for await (const piece of input) {
