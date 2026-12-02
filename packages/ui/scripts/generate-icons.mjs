@@ -4,7 +4,7 @@
 // Usage: node scripts/generate-icons.mjs <path/to/licensed/node_modules>
 //
 // The node_modules directory lives outside the repository and must contain
-// nucleo-ui-fill-18, nucleo-micro-bold and nucleo-social-media (with their
+// nucleo-ui-fill-18, nucleo-ui-outline-18, nucleo-micro-bold and nucleo-social-media (with their
 // react peer). Only the SVG paths are copied; generated files have no runtime
 // dependency on Nucleo.
 
@@ -23,6 +23,8 @@ const MAX_GLYPHS = 100;
 
 const SETS = {
   "ui-fill-18": { pkg: "nucleo-ui-fill-18", version: "1.5.1", stroke: false },
+  // The same glyphs in outline, where filled ones weigh too much (Settings' sidebar).
+  "ui-outline-18": { pkg: "nucleo-ui-outline-18", version: "1.5.1", stroke: false },
   "micro-bold": { pkg: "nucleo-micro-bold", version: "1.2.1", stroke: true },
   // Brand marks, for a site Sondine recognizes (ADR 009).
   "social-media": { pkg: "nucleo-social-media", version: "1.0.3", stroke: false },
