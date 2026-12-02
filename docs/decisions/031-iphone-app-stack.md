@@ -345,8 +345,10 @@ autoriser les gens à rejoindre le TestFlight simplement ». This replaces
   browser at his request, and published on 2026-12-02, from what the code
   sends. Data collected, only through Gleap and only when « Signaler un
   problème » or « Nous écrire » is tapped: the e-mail address, the customer
-  support data, other user content (Gleap's attachments are on in the
-  project's configuration, `disableAttachments: false`) and a user ID (the
+  support data, other user content and photos or videos (Gleap's
+  attachments are on in the project's configuration, `disableAttachments:
+  false`, and one may be a screenshot or a photo: better declared than
+  missed, Téo) and a user ID (the
   anonymous session Gleap makes); each for the app's functionality, linked
   to the person, never for tracking. Nothing else: the sync goes to the
   person's own Mac, Sondine Cloud is the Mac's, and the iPhone has no
