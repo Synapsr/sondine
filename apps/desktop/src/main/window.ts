@@ -1,5 +1,7 @@
-import { app, BrowserWindow, nativeTheme } from "electron";
+import { join } from "node:path";
+import { app, BrowserWindow, nativeTheme, screen } from "electron";
 import { APP_INFO_ARGUMENT, type AppInfo } from "../shared/bridge";
+import { MIN_WINDOW, readWindowState, windowPlacement, writeWindowState } from "./window-bounds";
 
 export interface MainWindowOptions {
   readonly url: string;
@@ -10,17 +12,26 @@ export interface MainWindowOptions {
   readonly onClosed: () => void;
 }
 
+/** Where the window's size and place are kept: Chromium's profile, never the data or a backup. */
+const statePath = () => join(app.getPath("userData"), "window-state.json");
+
 /**
  * Sondine's window (Gleap's form has its own, feedback-window.ts). It is
  * created on demand and destroyed on close, so the renderer process exists
  * only while it is open (ADR 003).
  */
 export function createMainWindow(options: MainWindowOptions): BrowserWindow {
+  // As the user left it while it still fits a screen, else sized for the
+  // screen under the pointer (window-bounds.ts).
+  const placement = windowPlacement(
+    readWindowState(statePath()),
+    screen.getAllDisplays(),
+    screen.getDisplayNearestPoint(screen.getCursorScreenPoint()),
+  );
   const window = new BrowserWindow({
-    width: 1040,
-    height: 720,
-    minWidth: 720,
-    minHeight: 480,
+    ...placement.bounds,
+    minWidth: MIN_WINDOW.width,
+    minHeight: MIN_WINDOW.height,
     show: false,
     title: "Sondine",
     // No title bar (ADR 037): the traffic lights sit over the sidebar, and the
@@ -46,8 +57,29 @@ export function createMainWindow(options: MainWindowOptions): BrowserWindow {
       additionalArguments: [`${APP_INFO_ARGUMENT}${JSON.stringify(options.info)}`],
     },
   });
-  window.once("ready-to-show", () => (options.behind ? window.showInactive() : window.show()));
+  window.once("ready-to-show", () => {
+    if (placement.maximized) window.maximize();
+    if (options.behind) {
+      // Full screen would take a Space of its own, in front: behind, it stays a window.
+      window.showInactive();
+      return;
+    }
+    window.show();
+    if (placement.fullScreen) window.setFullScreen(true);
+  });
+  // Closed by the user; a quit destroys it instead, and keeps it first (index.ts).
+  window.on("close", () => keepWindowState(window));
   window.once("closed", options.onClosed);
   void window.loadURL(options.url);
   return window;
+}
+
+/** Keeps the window's size, place, and whether it is maximized or full screen, for the next opening. */
+export function keepWindowState(window: BrowserWindow): void {
+  if (window.isDestroyed()) return;
+  writeWindowState(statePath(), {
+    bounds: window.getNormalBounds(),
+    maximized: window.isMaximized(),
+    fullScreen: window.isFullScreen(),
+  });
 }
