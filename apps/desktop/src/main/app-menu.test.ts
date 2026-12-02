@@ -23,7 +23,7 @@ describe("applicationMenu", () => {
       }),
     );
 
-  it("says every item in the OS locale", () => {
+  it("says every item in the language given", () => {
     const fr = menu("fr");
     const en = menu("en");
     expect(fr).not.toContain(null);

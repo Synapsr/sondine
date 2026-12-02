@@ -62,3 +62,4 @@ and link the replacement.
 | [054](054-playback-level-match.md)          | Playback levels: each track brought to its speech level          | Accepted |
 | [055](055-call-echo-cancellation.md)        | The far voice taken out of a call's microphone, after the call   | Accepted |
 | [057](057-landing-look-in-the-app.md)       | The landing's look in the app, less text, help behind a click    | Accepted |
+| [058](058-the-macs-language.md)             | Sondine speaks the Mac's language, unless the user chose one     | Accepted |

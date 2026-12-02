@@ -4,6 +4,7 @@ import {
   NOTIFICATION_PERMISSION_CHANNEL,
   NOTIFICATION_SETTINGS_CHANNEL,
   HAPTIC_CHANNEL,
+  LANGUAGE_CHANNEL,
   EDIT_COMMAND_CHANNEL,
   APP_ICON_CHANNEL,
   NAVIGABLE_PATH,
@@ -24,6 +25,7 @@ import {
   type NotchLabBridge,
   type SondineBridge,
 } from "../shared/bridge";
+import { parseLanguage } from "../shared/language";
 
 // Sandboxed preload: no Node, only the Electron modules a sandbox allows. It
 // exposes to the page and nothing else: the app info main passed in argv, a
@@ -32,7 +34,7 @@ import {
 
 function readAppInfo(): AppInfo {
   const fallback: AppInfo = {
-    locale: "en",
+    systemLanguage: "en",
     appVersion: "0.0.0",
     platform: "darwin",
     isPackaged: false,
@@ -43,12 +45,12 @@ function readAppInfo(): AppInfo {
     const value: unknown = JSON.parse(raw.slice(APP_INFO_ARGUMENT.length));
     if (typeof value !== "object" || value === null) return fallback;
     const field = (key: string) => (key in value ? Reflect.get(value, key) : undefined);
-    const locale = field("locale");
+    const systemLanguage = parseLanguage(field("systemLanguage"));
     const appVersion = field("appVersion");
     const platform = field("platform");
     const isPackaged = field("isPackaged");
     return {
-      locale: typeof locale === "string" ? locale : fallback.locale,
+      systemLanguage: systemLanguage ?? fallback.systemLanguage,
       appVersion: typeof appVersion === "string" ? appVersion : fallback.appVersion,
       platform: typeof platform === "string" ? platform : fallback.platform,
       isPackaged: typeof isPackaged === "boolean" ? isPackaged : fallback.isPackaged,
@@ -127,6 +129,7 @@ const bridge: SondineBridge = {
   },
   openNotificationSettings: () => void ipcRenderer.invoke(NOTIFICATION_SETTINGS_CHANNEL),
   haptic: () => void ipcRenderer.invoke(HAPTIC_CHANNEL),
+  setLanguage: (chosen) => void ipcRenderer.invoke(LANGUAGE_CHANNEL, chosen),
   pickApp: async () => {
     const answer: unknown = await ipcRenderer.invoke(PICK_APP_CHANNEL);
     if (typeof answer !== "object" || answer === null) return null;

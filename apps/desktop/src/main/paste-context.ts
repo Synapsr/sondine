@@ -1,6 +1,6 @@
 import type { ContextOngoingResult } from "@sondine/api";
 import { m } from "../renderer/paraglide/messages.js";
-import type { TrayLocale } from "./tray-state";
+import type { Language } from "../shared/language";
 
 // ⌃⌥⌘V from any app (ADR 024): what the clipboard holds goes to the
 // conversation going on, and the menu bar says so for a moment. Electron
@@ -12,7 +12,7 @@ export const PASTE_CONTEXT_SHORTCUT = "Control+Alt+Command+V";
 export const PASTE_FEEDBACK_MS = 2_500;
 
 /** What the menu bar reads after ⌃⌥⌘V; `null` when core did not answer. */
-export function pasteFeedback(result: ContextOngoingResult | null, locale: TrayLocale): string {
+export function pasteFeedback(result: ContextOngoingResult | null, locale: Language): string {
   const options = { locale };
   if (result === null) return m.tray_paste_failed({}, options);
   if (result.outcome === "none") return m.tray_paste_none({}, options);

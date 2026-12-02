@@ -33,7 +33,7 @@ function harness(supported = true) {
   const cardActions: IslandCardAction[] = [];
   const logs: [string, Record<string, string | number | boolean> | undefined][] = [];
   const notice = createCallOfferNotice({
-    locale: "fr",
+    locale: () => "fr",
     supported: () => supported,
     answer: (callId, answer) => answers.push([callId, answer]),
     card: (action) => cardActions.push(action),

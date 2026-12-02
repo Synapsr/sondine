@@ -1,11 +1,11 @@
 import type { MenuItemConstructorOptions } from "electron";
 import { m } from "../renderer/paraglide/messages.js";
 import type { EditCommand } from "../shared/bridge";
-import type { TrayLocale } from "./tray-state";
+import type { Language } from "../shared/language";
 
 // The application menu, on screen while Sondine is in front. Electron's roles
 // bring the action, the shortcut and an English label: each item says its own,
-// in the OS locale. No Electron import but its types, so it is unit-tested.
+// in Sondine's language (shared/language.ts). No Electron import but its types, so it is unit-tested.
 
 export interface ApplicationMenuOptions {
   edit(command: EditCommand): void;
@@ -30,7 +30,7 @@ const developmentViewMenu: MenuItemConstructorOptions = {
 };
 
 export function applicationMenu(
-  locale: TrayLocale,
+  locale: Language,
   { edit, settings, feedback, development }: ApplicationMenuOptions,
 ): MenuItemConstructorOptions[] {
   const options = { locale };

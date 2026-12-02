@@ -1,0 +1,4 @@
+/* What macOS shows when it asks for a permission, in French (electron-builder.yml, extendInfo). */
+NSMicrophoneUsageDescription = "Sondine écoute votre micro pour garder une mémoire privée de vos conversations. Le son reste sur ce Mac, sauf si vous choisissez de l’envoyer ailleurs.";
+NSAudioCaptureUsageDescription = "Sondine enregistre le son de vos apps, comme les appels et les vidéos, pour en garder une mémoire privée. Le son reste sur ce Mac, sauf si vous choisissez de l’envoyer ailleurs.";
+NSLocalNetworkUsageDescription = "Sondine échange avec les iPhone que vous appairez, pour recevoir leurs enregistrements et leur montrer votre mémoire.";

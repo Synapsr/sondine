@@ -38,11 +38,13 @@ import {
   NOTIFICATION_PERMISSION_CHANNEL,
   NOTIFICATION_SETTINGS_CHANNEL,
   HAPTIC_CHANNEL,
+  LANGUAGE_CHANNEL,
   PORT_REQUEST_CHANNEL,
   type AppInfo,
   type EditCommand,
 } from "../shared/bridge";
 import { islandCard, islandView, type IslandCardAction } from "../shared/call-island";
+import { appLanguage, parseLanguage, systemLanguage, type Language } from "../shared/language";
 import { callMenu, callView } from "../shared/call-menu";
 import { KEEP_RECENT_SHORTCUT, keepFeedback } from "../shared/keep-recent";
 import {
@@ -81,6 +83,7 @@ import { loadGroupContainerAccess } from "./group-container";
 import { runWindowSmoke } from "./dev-smoke";
 import { createHelperSupervisor, type HelperCommand } from "./helper-supervisor";
 import { launchReason, openedByLoginwindow, whenInFront, type FrontApp } from "./launch";
+import { readLanguageChoice, writeLanguageChoice } from "./language-choice";
 import { loginItems } from "./login-item";
 import { log } from "./log";
 import { createMediaRelay, handleMediaRequest } from "./media-protocol";
@@ -137,7 +140,7 @@ import { applyStagedRestore } from "./restore-swap";
 import { confirmAndForget } from "./forget";
 import { createSondineTray, trayLabel } from "./tray";
 import { PASTE_CONTEXT_SHORTCUT, pasteFeedback } from "./paste-context";
-import { mayRecord, trayLocale, trayState, type TrayLocale } from "./tray-state";
+import { mayRecord, trayState } from "./tray-state";
 import {
   APP_ORIGIN,
   appUrlGuard,
@@ -240,21 +243,30 @@ function start(): void {
   /** The page decides: undo typing in a field, or the user's last edit (⌘Z history). */
   const sendEdit = (command: EditCommand) =>
     webContents.getFocusedWebContents()?.send(EDIT_COMMAND_CHANNEL, command);
-  const menuLocale = trayLocale(app.getLocale());
-  Menu.setApplicationMenu(
-    Menu.buildFromTemplate(
-      applicationMenu(menuLocale, {
-        edit: sendEdit,
-        settings: () => openWindow(SETTINGS_PATH),
-        feedback: () =>
-          openFeedbackWindow(menuLocale, {
-            title: m.feedback_title({}, { locale: menuLocale }),
-            unreachable: m.feedback_unreachable({}, { locale: menuLocale }),
-          }),
-        development: !app.isPackaged,
-      }),
-    ),
-  );
+  // Sondine's language (shared/language.ts): the user's choice, kept for the
+  // launches without a window, else the Mac's. The window sends its choice at
+  // each load and on a change (LANGUAGE_CHANNEL).
+  const languagePath = join(app.getPath("userData"), "language.json");
+  const macLanguage = systemLanguage(app.getPreferredSystemLanguages());
+  let chosenLanguage = readLanguageChoice(languagePath);
+  let locale: Language = appLanguage(chosenLanguage, macLanguage);
+  log.info("language", { language: locale, chosen: chosenLanguage ?? "none" });
+  const installMenu = () =>
+    Menu.setApplicationMenu(
+      Menu.buildFromTemplate(
+        applicationMenu(locale, {
+          edit: sendEdit,
+          settings: () => openWindow(SETTINGS_PATH),
+          feedback: () =>
+            openFeedbackWindow(locale, {
+              title: m.feedback_title({}, { locale }),
+              unreachable: m.feedback_unreachable({}, { locale }),
+            }),
+          development: !app.isPackaged,
+        }),
+      ),
+    );
+  installMenu();
 
   const reachable = !app.isPackaged || sandboxedHelperCanReach(dataDirectory);
   // A packaged helper is sandboxed: outside the group container it cannot start.
@@ -274,7 +286,6 @@ function start(): void {
     if (swap.kind !== "none") log.info("backup.swap", { ...swap });
   } catch (error) {
     logFailure("backup.swap")(error);
-    const locale = trayLocale(app.getLocale());
     dialog.showErrorBox(
       m.backup_swap_failed_title({}, { locale }),
       m.backup_swap_failed_detail({ folder: paths.root }, { locale }),
@@ -314,7 +325,7 @@ function start(): void {
   );
 
   const appInfo: AppInfo = {
-    locale: app.getLocale(),
+    systemLanguage: macLanguage,
     appVersion: app.getVersion(),
     platform: process.platform,
     isPackaged: app.isPackaged,
@@ -331,8 +342,7 @@ function start(): void {
   /** Core's exits nobody asked for that no core has heard of yet. */
   let coreCrashes = 0;
 
-  const locale = trayLocale(appInfo.locale);
-  const tray = createSondineTray(trayIconDirectory(), locale, {
+  const tray = createSondineTray(trayIconDirectory(), () => locale, {
     pause: (untilMs) =>
       void core
         .client()
@@ -456,7 +466,7 @@ function start(): void {
   }
   // What the island says, as notifications where it does not show (ADR 036).
   const callOfferNotice = createCallOfferNotice({
-    locale,
+    locale: () => locale,
     answer: (callId, answer) => answerCallOffer(callId, answer),
     card: cardAction,
     supported: () => Notification.isSupported(),
@@ -961,6 +971,24 @@ function start(): void {
       .catch(logFailure("notification-settings.open"));
   });
 
+  ipcMain.handle(LANGUAGE_CHANNEL, (event, value: unknown) => {
+    if (!fromWindow(event)) return;
+    const chosen = parseLanguage(value);
+    if (chosen === null && value !== null) return;
+    if (chosen !== chosenLanguage) {
+      chosenLanguage = chosen;
+      writeLanguageChoice(languagePath, chosen);
+    }
+    const next = appLanguage(chosen, macLanguage);
+    if (next === locale) return;
+    locale = next;
+    log.info("language.changed", { language: locale, chosen: chosen ?? "none" });
+    // What main says itself follows: the menus now, the menu bar and the
+    // notch at once, the notifications from the next one.
+    installMenu();
+    updateTray();
+  });
+
   const tap = loadHaptic();
   ipcMain.handle(HAPTIC_CHANNEL, (event) => {
     if (fromWindow(event)) tap();
@@ -1312,7 +1340,7 @@ function dataDiskFull(path: string): boolean {
  */
 async function pickFile(
   request: Extract<CoreToMain, { type: "pick-file" }>,
-  locale: TrayLocale,
+  locale: Language,
   window: BrowserWindow | null,
 ): Promise<string | null> {
   const options: OpenDialogOptions = {
@@ -1337,10 +1365,7 @@ async function pickFile(
 }
 
 /** « Choisir des fichiers… » for a conversation's context: any files, up to 20. */
-async function pickContextFiles(
-  locale: TrayLocale,
-  window: BrowserWindow | null,
-): Promise<string[]> {
+async function pickContextFiles(locale: Language, window: BrowserWindow | null): Promise<string[]> {
   const options: OpenDialogOptions = {
     properties: ["openFile", "multiSelections"],
     message: m.context_pick_message({}, { locale }),

@@ -1,4 +1,4 @@
-import type { TrayLocale } from "./tray-state";
+import type { Language } from "../shared/language";
 import { originOf, type UrlGuard } from "./url-guard";
 
 // Gleap's form and chat, in a window of its own (ADR 051). Its page is served
@@ -79,7 +79,7 @@ export function feedbackRequestGuard(development: boolean): UrlGuard {
  * no device data, no capture on request, no identity (Sondine has no account).
  * Shared word for word with the site (ADR 051).
  */
-export function gleapSettings(language: TrayLocale): string {
+export function gleapSettings(language: Language): string {
   return [
     "Gleap.disableConsoleLogOverwrite();",
     // Matched as a substring of each URL: every request is left out.
@@ -97,7 +97,7 @@ export function gleapSettings(language: TrayLocale): string {
 /** The page: the pinned SDK, then Gleap opened at once, the window closed with it. */
 export function feedbackPage(options: {
   readonly nonce: string;
-  readonly language: TrayLocale;
+  readonly language: Language;
   readonly title: string;
   /** Shown when Gleap cannot be reached (offline, or its script changed). */
   readonly unreachable: string;

@@ -1,14 +1,7 @@
 import type { Status } from "@sondine/api";
 import { describe, expect, it } from "vitest";
 import type { HelperProcessInfo } from "../shared/core-messages";
-import {
-  activeHolds,
-  mayRecord,
-  TIMED_PAUSE_MS,
-  trayControls,
-  trayLocale,
-  trayState,
-} from "./tray-state";
+import { activeHolds, mayRecord, TIMED_PAUSE_MS, trayControls, trayState } from "./tray-state";
 
 const PAUSES = ["pause-15-min", "pause-1-hour", "pause"];
 
@@ -235,12 +228,5 @@ describe("tray state", () => {
     expect(trayState(null, helper("running"))).toBe("connecting");
     expect(trayControls("connecting", null)).toEqual({ items: PAUSES, enabled: false });
     expect(trayState(null, helper("running"), true)).toBe("crash-loop");
-  });
-
-  it("speaks French on a French Mac and English otherwise", () => {
-    expect(trayLocale("fr-FR")).toBe("fr");
-    expect(trayLocale("fr")).toBe("fr");
-    expect(trayLocale("en-GB")).toBe("en");
-    expect(trayLocale("de-DE")).toBe("en");
   });
 });
