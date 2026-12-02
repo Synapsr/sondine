@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+import { matchesKeyboardEvent } from "@tanstack/react-hotkeys";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 import {
   bindingFromPress,
   displayBinding,
@@ -9,6 +10,7 @@ import {
   parseOverrides,
   rebind,
   resetBinding,
+  resetOne,
   resolveAliases,
   resolveBindings,
   SHORTCUT_ACTIONS,
@@ -179,40 +181,69 @@ describe("shortcut registry", () => {
   });
 });
 
+// Node has no KeyboardEvent: one with what the recorder and the matcher read.
+class TestKeyboardEvent extends Event {
+  key = "";
+  code = "";
+  metaKey = false;
+  ctrlKey = false;
+  altKey = false;
+  shiftKey = false;
+  location = 0;
+  isComposing = false;
+  constructor(type: string, init: Partial<Record<string, string | boolean>> = {}) {
+    super(type);
+    Object.assign(this, init);
+  }
+  getModifierState() {
+    return false;
+  }
+}
+beforeAll(() => vi.stubGlobal("KeyboardEvent", TestKeyboardEvent));
+
 const press = (
   key: string,
   code: string,
   mods: Partial<Record<"metaKey" | "ctrlKey" | "altKey" | "shiftKey", boolean>> = {},
-) => ({ key, code, metaKey: false, ctrlKey: false, altKey: false, shiftKey: false, ...mods });
+) => new KeyboardEvent("keydown", { key, code, ...mods });
+
+/** What the recorder keeps, checked against the matcher on the same press. */
+function recorded(event: KeyboardEvent): string | null {
+  const binding = bindingFromPress(event, "mac");
+  if (binding !== null) expect(matchesKeyboardEvent(event, binding, "mac")).toBe(true);
+  return binding;
+}
 
 describe("a key recorded in Settings", () => {
   it("is kept as it reads on the keyboard, never as its place", () => {
-    expect(bindingFromPress(press("l", "KeyL", { metaKey: true }), "mac")).toBe("Mod+L");
-    expect(bindingFromPress(press("K", "KeyK", { metaKey: true, shiftKey: true }), "mac")).toBe(
-      "Mod+Shift+K",
-    );
+    expect(recorded(press("l", "KeyL", { metaKey: true }))).toBe("Mod+L");
+    expect(recorded(press("K", "KeyK", { metaKey: true, shiftKey: true }))).toBe("Mod+Shift+K");
     // A French keyboard: ⌘A is on the American Q.
-    expect(bindingFromPress(press("a", "KeyQ", { metaKey: true }), "mac")).toBe("Mod+A");
-    expect(bindingFromPress(press("ArrowLeft", "ArrowLeft"), "mac")).toBe("ArrowLeft");
-    expect(bindingFromPress(press(" ", "Space"), "mac")).toBe("Space");
-    expect(bindingFromPress(press("Meta", "MetaLeft", { metaKey: true }), "mac")).toBeNull();
+    expect(recorded(press("a", "KeyQ", { metaKey: true }))).toBe("Mod+A");
+    expect(recorded(press("ArrowLeft", "ArrowLeft"))).toBe("ArrowLeft");
+    expect(recorded(press(" ", "Space"))).toBe("Space");
+    expect(recorded(press("Meta", "MetaLeft", { metaKey: true }))).toBeNull();
   });
 
   it("takes ⇧ with the character it made: ⌘⇧= is ⌘+", () => {
-    expect(bindingFromPress(press("+", "Equal", { metaKey: true, shiftKey: true }), "mac")).toBe(
-      "Mod++",
-    );
-    expect(bindingFromPress(press("=", "Equal", { metaKey: true }), "mac")).toBe("Mod+=");
+    expect(recorded(press("+", "Equal", { metaKey: true, shiftKey: true }))).toBe("Mod++");
+    expect(recorded(press("=", "Equal", { metaKey: true }))).toBe("Mod+=");
+  });
+
+  it("keeps a symbol ⌥ typed as the symbol, so the key fires", () => {
+    // ⌥L types « @ » on a French Mac keyboard: « Alt+L » would never fire.
+    expect(recorded(press("@", "KeyL", { altKey: true }))).toBe("Alt+@");
+    expect(recorded(press("@", "Digit2", { altKey: true, shiftKey: true }))).toBe("Alt+@");
   });
 
   it("names the key by its place when ⌥ typed another character", () => {
-    expect(
-      bindingFromPress(press("√", "KeyV", { metaKey: true, ctrlKey: true, altKey: true }), "mac"),
-    ).toBe("Control+Alt+Meta+V");
+    expect(recorded(press("√", "KeyV", { metaKey: true, ctrlKey: true, altKey: true }))).toBe(
+      "Control+Alt+Meta+V",
+    );
   });
 
   it("works for main's keys: the accelerator follows", () => {
-    const binding = bindingFromPress(press("l", "KeyL", { metaKey: true }), "mac");
+    const binding = recorded(press("l", "KeyL", { metaKey: true }));
     expect(rebind({}, "settings.open", binding, "mac")).toMatchObject({
       ok: true,
       overrides: { "settings.open": "Mod+L" },
@@ -220,14 +251,14 @@ describe("a key recorded in Settings", () => {
   });
 
   it("clashes with the same key written by hand, and gives way to a page", () => {
-    const commandK = bindingFromPress(press("k", "KeyK", { metaKey: true }), "mac");
+    const commandK = recorded(press("k", "KeyK", { metaKey: true }));
     expect(rebind({}, "theme.toggle", commandK, "mac")).toEqual({
       ok: false,
       reason: "conflict",
       conflictsWith: "search.open",
     });
     // ← for the player, on the calendar: the calendar's ← wins there, no clash.
-    const left = bindingFromPress(press("ArrowLeft", "ArrowLeft"), "mac");
+    const left = recorded(press("ArrowLeft", "ArrowLeft"));
     expect(rebind({}, "player.forward", left, "mac")).toEqual({
       ok: false,
       reason: "conflict",
@@ -239,9 +270,9 @@ describe("a key recorded in Settings", () => {
   });
 
   it("refuses the Mac's keys and a plain key from any app", () => {
-    const commandQ = bindingFromPress(press("q", "KeyQ", { metaKey: true }), "mac");
+    const commandQ = recorded(press("q", "KeyQ", { metaKey: true }));
     expect(rebind({}, "theme.toggle", commandQ, "mac")).toEqual({ ok: false, reason: "reserved" });
-    const plainA = bindingFromPress(press("a", "KeyA"), "mac");
+    const plainA = recorded(press("a", "KeyA"));
     expect(rebind({}, "context.paste", plainA, "mac")).toEqual({
       ok: false,
       reason: "needs-modifier",
@@ -288,5 +319,30 @@ describe("an older version's choices", () => {
       Promise.reject(new Error("never asked")),
     );
     expect(stale.items.has(SHORTCUTS_STORAGE_KEY)).toBe(false);
+  });
+});
+
+describe("putting a default back", () => {
+  it("is refused while another action holds the default, and says which", () => {
+    let overrides = {};
+    for (const [id, binding] of [
+      ["search.open", "Mod+L"],
+      ["theme.toggle", "Mod+K"],
+    ] as const) {
+      const result = rebind(overrides, id, binding, "mac");
+      if (!result.ok) throw new Error(result.reason);
+      overrides = result.overrides;
+    }
+    expect(resetOne(overrides, "search.open", "mac")).toEqual({
+      ok: false,
+      reason: "conflict",
+      conflictsWith: "theme.toggle",
+    });
+    expect(resetOne(overrides, "theme.toggle", "mac")).toMatchObject({
+      ok: true,
+      overrides: { "search.open": "Mod+L" },
+    });
+    // Every default back at once never clashes.
+    expect(findConflicts(resolveBindings({}, "mac"), resolveAliases({}, "mac"))).toEqual([]);
   });
 });
