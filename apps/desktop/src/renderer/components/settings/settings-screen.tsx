@@ -430,8 +430,8 @@ function useWiderThan(px: number) {
 
 /**
  * The height the screen's scroller shows, less its padding above and below:
- * the sidebar fits in it and scrolls on its own (Téo, 2026-12-02: one scroll
- * moved both).
+ * the two panes fit in it, so the screen itself never scrolls (Téo,
+ * 2026-12-02: one scroll moved both, and a page's scrollbar shifted the rest).
  */
 function useScreenHeight() {
   const [height, setHeight] = useState<number | null>(null);
@@ -515,23 +515,22 @@ function SettingsView({ page, setting }: { page: SettingsPage | null; setting?: 
   return (
     <div ref={ref} className="w-full">
       {wide ? (
-        // As large as the page's rows (Téo, 2026-12-02): the column uses the room it has.
-        <div className="mx-auto flex w-full max-w-[70rem] items-start gap-xxl">
-          {/* Held in view while the page scrolls, its sections scrolling on their own when taller. */}
-          <aside
-            className="sticky top-l flex w-[15rem] shrink-0 flex-col gap-s"
-            style={screenHeight === null ? undefined : { maxHeight: screenHeight }}
-          >
-            {/* The search stays; only the sections scroll, their edges fading (Téo, 2026-12-02). */}
-            {searchField}
-            <ScrollFade className="-mx-xxs px-xxs py-xxs">
-              <SectionNav current={finding ? null : shown} />
-            </ScrollFade>
-          </aside>
-          <div className="flex min-w-0 flex-1 flex-col gap-l">
-            <h1 className={titleClassName}>{title}</h1>
+        // Two panes, as the Mac's own settings (Téo, 2026-12-02): the search and the
+        // section's title on one row, aligned; under them the sections and the page,
+        // each scrolling on its own with faded edges, so nothing shifts from one
+        // section to the next.
+        <div
+          className="mx-auto grid w-full max-w-[70rem] grid-cols-[15rem_minmax(0,1fr)] grid-rows-[auto_minmax(0,1fr)] gap-x-xxl gap-y-l"
+          style={screenHeight === null ? undefined : { height: screenHeight }}
+        >
+          <div className="self-center">{searchField}</div>
+          <h1 className={titleClassName}>{title}</h1>
+          <ScrollFade className="-mx-xxs px-xxs py-xxs">
+            <SectionNav current={finding ? null : shown} />
+          </ScrollFade>
+          <ScrollFade className="-mx-xxs px-xxs py-xxs [scrollbar-gutter:stable]">
             {body}
-          </div>
+          </ScrollFade>
         </div>
       ) : (
         <div className={screenClassName}>
