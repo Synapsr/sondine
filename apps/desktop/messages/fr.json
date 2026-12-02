@@ -1594,6 +1594,7 @@
   "queue_sidebar_install": "Installer le modèle",
   "queue_sidebar_too_small": "Ce Mac n’a pas assez de mémoire pour le modèle. Les modèles s’allègent vite : une mise à jour vous le proposera dès qu’un modèle lui conviendra.",
   "queue_sidebar_elsewhere": "Transcrire ailleurs",
+  "queue_sidebar_why": "Pourquoi ?",
   "settings_related": "Voir aussi",
   "settings_summary_zones": [
     {
