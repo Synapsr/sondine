@@ -12,11 +12,11 @@ public enum CallPolicy {
     ]
 
     /// The call a process stands for while its input runs, or nil. Dictation and Siri are never
-    /// calls. A call app is one on its input alone. Any other app is one while one of its
-    /// processes plays sound (`appsWithOutput`, by bundle id): a browser page, a Discord that is
-    /// not Discord's own build, Signal, a game. Dictation only listens, and the apps the user
-    /// counts as dictation (`dictationApps`, ADR 020) never are, whatever they play: a sound at
-    /// the start of a dictation is no call.
+    /// calls, nor the apps the user counts as dictation (`dictationApps`, ADR 020), whatever they
+    /// play, even a call app: a sound at the start of a dictation is no call. A call app is one on
+    /// its input alone. Any other app is one while one of its processes plays sound
+    /// (`appsWithOutput`, by bundle id): a browser page, Signal, a game; dictation only listens.
+    /// A browser counted as dictation stays a web call while it plays (ADR 061).
     public static func source(
         of process: CatalogProcess, appsWithOutput: Set<String>, dictationApps: Set<String> = []
     ) -> (bundleId: String, via: CallEvent.Via)? {
@@ -26,10 +26,10 @@ public enum CallPolicy {
         case .speech, .systemSound: return nil
         case nil: break
         }
+        if browsers.contains(bundleId) { return appsWithOutput.contains(bundleId) ? (bundleId, .browser) : nil }
+        if dictationApps.contains(bundleId) { return nil }
         if AttributionPolicy.callApps.contains(bundleId) { return (bundleId, .callApp) }
-        guard appsWithOutput.contains(bundleId) else { return nil }
-        if browsers.contains(bundleId) { return (bundleId, .browser) }
-        return dictationApps.contains(bundleId) ? nil : (bundleId, .callApp)
+        return appsWithOutput.contains(bundleId) ? (bundleId, .callApp) : nil
     }
 
     /// Apple's call processes: the iPhone's calls through Continuity (`callservicesd`, the Mac's
