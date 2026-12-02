@@ -23,7 +23,6 @@ import {
   CreditCardIcon,
   CreditCardOutlineIcon,
   FolderOutlineIcon,
-  KeyboardOutlineIcon,
   MicrophoneOutlineIcon,
   PenOutlineIcon,
   PhoneOutlineIcon,
