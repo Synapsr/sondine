@@ -43,7 +43,18 @@ export const SETTINGS: readonly SettingEntry[] = [
     id: "language",
     page: "general",
     label: m.language_label,
-    words: ["langue", "language", "français", "french", "anglais", "english"],
+    // As the Mac's, unless the user chose one (ADR 058).
+    words: [
+      "langue",
+      "language",
+      "français",
+      "french",
+      "anglais",
+      "english",
+      "langue du mac",
+      "système",
+      "system",
+    ],
   },
   {
     id: "theme",
