@@ -17,7 +17,7 @@ import { relatedOf } from "./settings-index";
  * weight told apart at a glance, as ElevenLabs' settings): darker and larger
  * than a row's name.
  */
-export const sectionTitleClassName = "font-display font-medium text-display-xxs text-cte-text";
+export const sectionTitleClassName = "font-display font-medium text-body-xl text-cte-text";
 
 /** Rows that go together, a hairline between two, a title above them when the page has several. */
 export function SettingsGroup({
@@ -71,9 +71,9 @@ export function SettingsRow({
   return (
     <div data-setting={anchor} className={cn("flex flex-col gap-s py-m", className)}>
       <div className="flex flex-wrap items-center gap-x-m gap-y-xs">
-        {/* Easy to read (Téo, 2026-12-02): little on a row, so its name larger, its line apart. */}
+        {/* Easy to read (Téo, 2026-12-02): the name in the page's size and weight, its line apart. */}
         <div className="flex min-w-[12rem] flex-1 flex-col gap-xxs">
-          <span className="font-medium text-body-l">{label}</span>
+          <span className="text-body-m">{label}</span>
           {description === undefined || description === null ? null : (
             <span className="text-body-s text-cte-text-muted">{description}</span>
           )}
