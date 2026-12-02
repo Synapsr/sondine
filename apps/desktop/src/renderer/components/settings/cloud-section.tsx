@@ -428,7 +428,8 @@ export function SidebarCloudCard() {
         <Link
           to="/settings/$page"
           params={{ page: "subscription" }}
-          className="cloud-bar flex items-center justify-center rounded-[calc(var(--radius-xs)/2)] px-s py-xs font-medium text-body-s text-neutral-10 shadow-s focus-ring transition-[filter] duration-motion ease-motion hover:brightness-105 motion-reduce:transition-none"
+          // The corners of « Réglages » below, larger, a shade darker, more of the sky in it.
+          className="cloud-bar cloud-bar-wide flex items-center justify-center corner-s px-m py-s font-medium text-body-s text-neutral-10 shadow-s brightness-90 focus-ring transition-[filter] duration-motion ease-motion hover:brightness-100 motion-reduce:transition-none"
         >
           {trial || subscription?.status === "ended" ? m.cloud_sidebar_go_on() : m.cloud_topup()}
         </Link>
