@@ -736,7 +736,7 @@ function ZoneRow({
   ) : null;
   const text = (
     <span className="flex min-w-0 flex-1 flex-col gap-xxs">
-      <span className="flex min-w-0 items-center gap-s">
+      <span className="flex min-w-0 items-center justify-between gap-s">
         <span className="truncate">{title}</span>
         {chip}
       </span>
