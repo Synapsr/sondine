@@ -1122,7 +1122,6 @@
   "privacy_detail_delete_day": "deleted 1 day after",
   "privacy_zone_switch": "{name} zone",
   "privacy_zone_outcome": "What the {name} zone keeps",
-  "privacy_zone_remove": "Remove",
   "privacy_zone_edit_hours": "Edit hours…",
   "privacy_zone_rename": "Rename…",
   "privacy_media_sites": "Film, series and music sites",
@@ -1143,7 +1142,6 @@
   "privacy_screen_detail": "Locked, screen saver, or display asleep",
   "privacy_night": "At night",
   "privacy_app_detail": "Sound, calls and dictations, microphone included",
-  "privacy_site_needs_link": "Needs the extension, in Browsers",
   "privacy_network_detail": "This network",
   "privacy_network_here": "you are here",
   "privacy_every_day": "Every day",
@@ -1569,6 +1567,8 @@
   "settings_browser_step_developer": "In the browser, open the extensions and turn on developer mode.",
   "settings_browser_step_load": "Click “Load unpacked” and choose that folder.",
   "settings_browser_step_back": "The browser turns to “Linked” below.",
+  "privacy_needs_extension": "Needs the browser extension",
+  "privacy_zone_remove_named": "Remove the {name} zone",
   "settings_related": "See also",
   "settings_summary_zones": [
     {
