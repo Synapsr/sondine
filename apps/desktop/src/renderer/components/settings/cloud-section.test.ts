@@ -228,4 +228,17 @@ describe("the Cloud's plan", () => {
     expect(text()).toContain(m.cloud_sidebar_go_on());
     expect(text()).not.toContain(m.cloud_sidebar_minutes({ left: "0" }));
   });
+
+  it("keeps the sidebar's minutes fresh while the window is in sight, a few times an hour", async () => {
+    await render(trial(18 * 60), SidebarCloudCard);
+    const reading = client.getQueryCache().find({ queryKey: ["compute", "quota"] });
+    const options = reading?.observers[0]?.options;
+    expect(options?.refetchInterval).toBe(2 * 60_000);
+    expect(options?.refetchIntervalInBackground).toBe(false);
+    expect(options?.staleTime).toBe(60_000);
+    // The next reading shows the minutes spent since.
+    core.quota = trial(30 * 60);
+    await client.refetchQueries({ queryKey: ["compute", "quota"] });
+    await vi.waitFor(() => expect(text()).toContain(m.cloud_sidebar_minutes({ left: "30" })));
+  });
 });

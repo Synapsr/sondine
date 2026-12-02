@@ -371,6 +371,19 @@ function FounderOffer({ onAsk, pending }: { onAsk: Ask; pending: boolean }) {
 }
 
 /**
+ * How often the sidebar reads the Cloud's plan, while the Cloud transcribes:
+ * every two minutes while the window is in sight (TanStack Query pauses the
+ * interval when it is hidden), and on coming back to it, at most once a minute.
+ * The hours used move as recordings go up.
+ */
+export const SIDEBAR_QUOTA_READS = {
+  staleTime: 60_000,
+  refetchInterval: 2 * 60_000,
+  refetchIntervalInBackground: false,
+  refetchOnWindowFocus: true,
+} as const;
+
+/**
  * The trial or the month's hours in the app's sidebar, while the Cloud
  * transcribes (Téo, 2026-12-02): how much is left at a glance; once it is
  * spent, the way to go on. Its plan is asked of the server only then, and
@@ -383,8 +396,7 @@ export function SidebarCloudCard() {
     ...orpc.compute.quota.queryOptions(),
     enabled: onCloud,
     retry: false,
-    staleTime: 10 * 60_000,
-    refetchOnWindowFocus: false,
+    ...SIDEBAR_QUOTA_READS,
   });
   const plan = quota.data;
   if (!onCloud || plan == null) return null;

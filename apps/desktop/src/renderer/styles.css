@@ -788,7 +788,7 @@ html:active-view-transition-type(welcome-done) * {
   }
 }
 
-:root[data-still] :is(.chat-shimmer, .chat-thinking > span),
+:root[data-still] :is(.chat-shimmer, .chat-thinking > span, .cloud-bar),
 :root[data-still] .live-dot::after {
   animation-play-state: paused;
 }

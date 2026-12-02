@@ -116,7 +116,7 @@
       "declarations": ["input count", "local countPlural = count: plural"],
       "selectors": ["countPlural"],
       "match": {
-        "countPlural=one": "1 transcription demandée",
+        "countPlural=one": "{count} transcription demandée",
         "countPlural=other": "{count} transcriptions demandées"
       }
     }
@@ -126,7 +126,7 @@
       "declarations": ["input count", "local countPlural = count: plural"],
       "selectors": ["countPlural"],
       "match": {
-        "countPlural=one": "1 conversation",
+        "countPlural=one": "{count} conversation",
         "countPlural=other": "{count} conversations"
       }
     }
@@ -136,7 +136,7 @@
       "declarations": ["input count", "local countPlural = count: plural"],
       "selectors": ["countPlural"],
       "match": {
-        "countPlural=one": "1 moment",
+        "countPlural=one": "{count} moment",
         "countPlural=other": "{count} moments"
       }
     }
@@ -146,7 +146,7 @@
       "declarations": ["input count", "local countPlural = count: plural"],
       "selectors": ["countPlural"],
       "match": {
-        "countPlural=one": "1 média",
+        "countPlural=one": "{count} média",
         "countPlural=other": "{count} médias"
       }
     }
@@ -156,7 +156,7 @@
       "declarations": ["input count", "local countPlural = count: plural"],
       "selectors": ["countPlural"],
       "match": {
-        "countPlural=one": "1 trace",
+        "countPlural=one": "{count} trace",
         "countPlural=other": "{count} traces"
       }
     }
@@ -205,7 +205,7 @@
       "declarations": ["input count", "local countPlural = count: plural"],
       "selectors": ["countPlural"],
       "match": {
-        "countPlural=one": "1 trace",
+        "countPlural=one": "{count} trace",
         "countPlural=other": "{count} traces"
       }
     }
@@ -240,7 +240,7 @@
       "declarations": ["input count", "local countPlural = count: plural"],
       "selectors": ["countPlural"],
       "match": {
-        "countPlural=one": "1 enregistrement trouvé",
+        "countPlural=one": "{count} enregistrement trouvé",
         "countPlural=other": "{count} enregistrements trouvés"
       }
     }
@@ -250,7 +250,7 @@
       "declarations": ["input count", "local countPlural = count: plural"],
       "selectors": ["countPlural"],
       "match": {
-        "countPlural=one": "1 passage",
+        "countPlural=one": "{count} passage",
         "countPlural=other": "{count} passages"
       }
     }
@@ -260,7 +260,7 @@
       "declarations": ["input count", "local countPlural = count: plural"],
       "selectors": ["countPlural"],
       "match": {
-        "countPlural=one": "1 enregistrement pas encore transcrit n’est pas cherchable.",
+        "countPlural=one": "{count} enregistrement pas encore transcrit n’est pas cherchable.",
         "countPlural=other": "{count} enregistrements pas encore transcrits ne sont pas cherchables."
       }
     }
@@ -322,7 +322,7 @@
       "declarations": ["input count", "local countPlural = count: plural"],
       "selectors": ["countPlural"],
       "match": {
-        "countPlural=one": "1 passage pour « {q} »",
+        "countPlural=one": "{count} passage pour « {q} »",
         "countPlural=other": "{count} passages pour « {q} »"
       }
     }
@@ -458,7 +458,7 @@
       "declarations": ["input count", "local countPlural = count: plural"],
       "selectors": ["countPlural"],
       "match": {
-        "countPlural=one": "Filtres · 1",
+        "countPlural=one": "Filtres · {count}",
         "countPlural=other": "Filtres · {count}"
       }
     }
@@ -475,7 +475,7 @@
       "declarations": ["input count", "local countPlural = count: plural"],
       "selectors": ["countPlural"],
       "match": {
-        "countPlural=one": "Chercher sans filtre · 1 enregistrement",
+        "countPlural=one": "Chercher sans filtre · {count} enregistrement",
         "countPlural=other": "Chercher sans filtre · {count} enregistrements"
       }
     }
@@ -503,7 +503,7 @@
       "declarations": ["input count", "local countPlural = count: plural"],
       "selectors": ["countPlural"],
       "match": {
-        "countPlural=one": "1 moment",
+        "countPlural=one": "{count} moment",
         "countPlural=other": "{count} moments"
       }
     }
@@ -514,7 +514,7 @@
       "declarations": ["input count", "local countPlural = count: plural"],
       "selectors": ["countPlural"],
       "match": {
-        "countPlural=one": "Afficher 1 autre conversation",
+        "countPlural=one": "Afficher {count} autre conversation",
         "countPlural=other": "Afficher {count} autres conversations"
       }
     }
@@ -530,7 +530,7 @@
       "declarations": ["input count", "local countPlural = count: plural"],
       "selectors": ["countPlural"],
       "match": {
-        "countPlural=one": "Afficher 1 de plus",
+        "countPlural=one": "Afficher {count} de plus",
         "countPlural=other": "Afficher {count} de plus"
       }
     }
@@ -619,7 +619,7 @@
       "declarations": ["input count", "local countPlural = count: plural"],
       "selectors": ["countPlural"],
       "match": {
-        "countPlural=one": "1 reconnue",
+        "countPlural=one": "{count} reconnue",
         "countPlural=other": "{count} reconnues"
       }
     }
@@ -629,7 +629,7 @@
       "declarations": ["input count", "local countPlural = count: plural"],
       "selectors": ["countPlural"],
       "match": {
-        "countPlural=one": "1 conversation · {day}",
+        "countPlural=one": "{count} conversation · {day}",
         "countPlural=other": "{count} conversations · dernière : {day}"
       }
     }
@@ -647,7 +647,7 @@
       "declarations": ["input percent", "input count", "local countPlural = count: plural"],
       "selectors": ["countPlural"],
       "match": {
-        "countPlural=one": "Reconnue à {percent}, d’après 1 voix nommée",
+        "countPlural=one": "Reconnue à {percent}, d’après {count} voix nommée",
         "countPlural=other": "Reconnue à {percent}, d’après {count} voix nommées"
       }
     }
@@ -657,7 +657,7 @@
       "declarations": ["input percent", "input count", "local countPlural = count: plural"],
       "selectors": ["countPlural"],
       "match": {
-        "countPlural=one": "{percent} de confiance, d’après 1 voix nommée",
+        "countPlural=one": "{percent} de confiance, d’après {count} voix nommée",
         "countPlural=other": "{percent} de confiance, d’après {count} voix nommées"
       }
     }
@@ -677,7 +677,7 @@
       "declarations": ["input count", "local countPlural = count: plural"],
       "selectors": ["countPlural"],
       "match": {
-        "countPlural=one": " et 1 dictée",
+        "countPlural=one": " et {count} dictée",
         "countPlural=other": " et {count} dictées"
       }
     }
@@ -775,7 +775,7 @@
       "declarations": ["input count", "local countPlural = count: plural"],
       "selectors": ["countPlural"],
       "match": {
-        "countPlural=one": "{names} et 1 autre voix",
+        "countPlural=one": "{names} et {count} autre voix",
         "countPlural=other": "{names} et {count} autres voix"
       }
     }
@@ -816,7 +816,7 @@
       "declarations": ["input count", "local countPlural = count: plural"],
       "selectors": ["countPlural"],
       "match": {
-        "countPlural=one": "1 conversation",
+        "countPlural=one": "{count} conversation",
         "countPlural=other": "{count} conversations"
       }
     }
@@ -1016,7 +1016,7 @@
       "declarations": ["input count", "local countPlural = count: plural"],
       "selectors": ["countPlural"],
       "match": {
-        "countPlural=one": "1 conversation",
+        "countPlural=one": "{count} conversation",
         "countPlural=other": "{count} conversations"
       }
     }
@@ -1051,7 +1051,7 @@
       "declarations": ["input count", "local countPlural = count: plural"],
       "selectors": ["countPlural"],
       "match": {
-        "countPlural=one": "1 discussion effacée après une suppression.",
+        "countPlural=one": "{count} discussion effacée après une suppression.",
         "countPlural=other": "{count} discussions effacées après une suppression."
       }
     }
@@ -1085,7 +1085,7 @@
       "declarations": ["input count", "local countPlural = count: plural"],
       "selectors": ["countPlural"],
       "match": {
-        "countPlural=one": "1 jour",
+        "countPlural=one": "{count} jour",
         "countPlural=other": "{count} jours"
       }
     }
@@ -1121,7 +1121,7 @@
       "declarations": ["input count", "local countPlural = count: plural"],
       "selectors": ["countPlural"],
       "match": {
-        "countPlural=one": "{names} et 1 autre",
+        "countPlural=one": "{names} et {count} autre",
         "countPlural=other": "{names} et {count} autres"
       }
     }
@@ -1160,7 +1160,7 @@
       "declarations": ["input count", "local countPlural = count: plural"],
       "selectors": ["countPlural"],
       "match": {
-        "countPlural=one": "1 enregistrement sera supprimé.",
+        "countPlural=one": "{count} enregistrement sera supprimé.",
         "countPlural=other": "{count} enregistrements seront supprimés."
       }
     }
@@ -1196,7 +1196,7 @@
       "declarations": ["input count", "local countPlural = count: plural"],
       "selectors": ["countPlural"],
       "match": {
-        "countPlural=one": "1 conversation à écrire",
+        "countPlural=one": "{count} conversation à écrire",
         "countPlural=other": "{count} conversations à écrire"
       }
     }
@@ -1206,7 +1206,7 @@
       "declarations": ["input count", "local countPlural = count: plural"],
       "selectors": ["countPlural"],
       "match": {
-        "countPlural=one": "Écriture en cours, 1 conversation à écrire",
+        "countPlural=one": "Écriture en cours, {count} conversation à écrire",
         "countPlural=other": "Écriture en cours, {count} conversations à écrire"
       }
     }
@@ -1216,7 +1216,7 @@
       "declarations": ["input count", "local countPlural = count: plural"],
       "selectors": ["countPlural"],
       "match": {
-        "countPlural=one": "1 conversation n’a pas pu être écrite",
+        "countPlural=one": "{count} conversation n’a pas pu être écrite",
         "countPlural=other": "{count} conversations n’ont pas pu être écrites"
       }
     }
@@ -1244,7 +1244,7 @@
       "declarations": ["input count", "local countPlural = count: plural"],
       "selectors": ["countPlural"],
       "match": {
-        "countPlural=one": "1 entre d’autres personnes",
+        "countPlural=one": "{count} entre d’autres personnes",
         "countPlural=other": "{count} entre d’autres personnes"
       }
     }
@@ -1254,7 +1254,7 @@
       "declarations": ["input count", "local countPlural = count: plural"],
       "selectors": ["countPlural"],
       "match": {
-        "countPlural=one": "1 fait récemment",
+        "countPlural=one": "{count} fait récemment",
         "countPlural=other": "{count} faits récemment"
       }
     }
@@ -1264,7 +1264,7 @@
       "declarations": ["input count", "local countPlural = count: plural"],
       "selectors": ["countPlural"],
       "match": {
-        "countPlural=one": "1 plus ancien",
+        "countPlural=one": "{count} plus ancien",
         "countPlural=other": "{count} plus anciens"
       }
     }
@@ -1486,7 +1486,7 @@
       "declarations": ["input date", "input count", "local countPlural = count: plural"],
       "selectors": ["countPlural"],
       "match": {
-        "countPlural=one": "{date}, 1 conversation",
+        "countPlural=one": "{date}, {count} conversation",
         "countPlural=other": "{date}, {count} conversations"
       }
     }
@@ -1498,7 +1498,7 @@
       "declarations": ["input count", "local countPlural = count: plural"],
       "selectors": ["countPlural"],
       "match": {
-        "countPlural=one": "1 conversation",
+        "countPlural=one": "{count} conversation",
         "countPlural=other": "{count} conversations"
       }
     }
@@ -1595,13 +1595,16 @@
   "queue_sidebar_too_small": "Ce Mac n’a pas assez de mémoire pour le modèle.",
   "queue_sidebar_elsewhere": "Transcrire ailleurs",
   "queue_sidebar_why": "Pourquoi ?",
+  "settings_requires_on": "Pour « {setting} », activez d’abord « {needed} ».",
+  "settings_requires_choice": "Pour « {setting} », choisissez d’abord « {needed} ».",
+  "settings_requires_restore": "« {setting} » apparaît après une restauration.",
   "settings_related": "Voir aussi",
   "settings_summary_zones": [
     {
       "declarations": ["input count", "local countPlural = count: plural"],
       "selectors": ["countPlural"],
       "match": {
-        "countPlural=one": "1 zone privée",
+        "countPlural=one": "{count} zone privée",
         "countPlural=other": "{count} zones privées"
       }
     }
@@ -1611,7 +1614,7 @@
       "declarations": ["input count", "local countPlural = count: plural"],
       "selectors": ["countPlural"],
       "match": {
-        "countPlural=one": "1 mot",
+        "countPlural=one": "{count} mot",
         "countPlural=other": "{count} mots"
       }
     }
@@ -1621,7 +1624,7 @@
       "declarations": ["input count", "local countPlural = count: plural"],
       "selectors": ["countPlural"],
       "match": {
-        "countPlural=one": "1 iPhone",
+        "countPlural=one": "{count} iPhone",
         "countPlural=other": "{count} iPhone"
       }
     }
@@ -1722,7 +1725,7 @@
       "declarations": ["input count", "local countPlural = count: plural"],
       "selectors": ["countPlural"],
       "match": {
-        "countPlural=one": "1 conversation",
+        "countPlural=one": "{count} conversation",
         "countPlural=other": "{count} conversations"
       }
     }
@@ -2030,7 +2033,7 @@
       "declarations": ["input count", "local countPlural = count: plural"],
       "selectors": ["countPlural"],
       "match": {
-        "countPlural=one": "1 étape",
+        "countPlural=one": "{count} étape",
         "countPlural=other": "{count} étapes"
       }
     }
@@ -2127,7 +2130,7 @@
       "declarations": ["input count", "local countPlural = count: plural"],
       "selectors": ["countPlural"],
       "match": {
-        "countPlural=one": "1 engagement retiré",
+        "countPlural=one": "{count} engagement retiré",
         "countPlural=other": "{count} engagements retirés"
       }
     }
@@ -2137,7 +2140,7 @@
       "declarations": ["input count", "local countPlural = count: plural"],
       "selectors": ["countPlural"],
       "match": {
-        "countPlural=one": "1 engagement mis à jour",
+        "countPlural=one": "{count} engagement mis à jour",
         "countPlural=other": "{count} engagements mis à jour"
       }
     }
@@ -2161,7 +2164,7 @@
       "declarations": ["input count", "local countPlural = count: plural"],
       "selectors": ["countPlural"],
       "match": {
-        "countPlural=one": "1 pas encore transcrit",
+        "countPlural=one": "{count} pas encore transcrit",
         "countPlural=other": "{count} pas encore transcrits"
       }
     }

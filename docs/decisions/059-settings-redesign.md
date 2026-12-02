@@ -54,8 +54,8 @@ left most of the room empty.
   installs it, or, on a Mac too small for it, why and where else.
 - **Nothing new leaves the Mac, nothing new is counted.** Every read the
   home and the sidebar make is « never » in `USAGE_RULES` (ADR 042); the
-  Cloud's plan is asked of its server only while it transcribes, at most
-  every ten minutes.
+  Cloud's plan is asked of its server only while it transcribes and the
+  window is in sight, at most every two minutes.
 
 ## Consequences
 
