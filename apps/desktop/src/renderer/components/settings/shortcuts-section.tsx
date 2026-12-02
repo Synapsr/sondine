@@ -10,6 +10,7 @@ import {
   SHORTCUT_GROUP_LABELS,
   SHORTCUT_GROUPS,
   SHORTCUT_IDS,
+  type RebindResult,
   type ShortcutGroup,
   type ShortcutId,
 } from "../../shortcuts/registry";
@@ -21,7 +22,8 @@ import { InfoTip, SettingsGroup, SettingsRow } from "./settings-rows";
 // as the registry has them (renderer/shortcuts/registry.ts). A click records
 // a new key (⎋ cancels, ⌫ unbinds); a key another action has, one the Mac
 // keeps, or one from any app without ⌘, ⌃ or ⌥ is refused, in one line under
-// the row; « Rétablir » puts the default back, one or all. One row records
+// the row; « Rétablir » puts the default back, unless another action took
+// it meanwhile (said on the row), and « Tout rétablir » every one. One row records
 // at a time: another click, or the focus leaving, cancels it. A key is kept
 // as it reads on the person's keyboard (registry.ts, `bindingFromPress`).
 // The keys a field or a list uses for itself stay theirs and are not here.
@@ -34,6 +36,8 @@ export function ShortcutsSection() {
   const changed = Object.keys(overrides).length > 0;
   // The row recording a key, if any: only one at a time.
   const [recording, setRecording] = useState<ShortcutId | null>(null);
+  // What each row last refused, in one line under it.
+  const [problems, setProblems] = useState<Partial<Record<ShortcutId, string>>>({});
   return (
     <div className="flex max-w-[40rem] flex-col gap-xl">
       {SHORTCUT_GROUPS.map((group) => (
@@ -47,6 +51,12 @@ export function ShortcutsSection() {
               key={id}
               id={id}
               recording={recording === id}
+              problem={problems[id] ?? null}
+              onProblem={(problem) =>
+                setProblems(({ [id]: _old, ...rest }) =>
+                  problem === null ? rest : { ...rest, [id]: problem },
+                )
+              }
               onRecording={(on) =>
                 setRecording((current) => (on ? id : current === id ? null : current))
               }
@@ -55,7 +65,14 @@ export function ShortcutsSection() {
         </SettingsGroup>
       ))}
       {changed ? (
-        <Button variant="secondary" className="self-start" onClick={resetAll}>
+        <Button
+          variant="secondary"
+          className="self-start"
+          onClick={() => {
+            resetAll();
+            setProblems({});
+          }}
+        >
           {m.shortcuts_reset_all()}
         </Button>
       ) : null}
@@ -63,28 +80,40 @@ export function ShortcutsSection() {
   );
 }
 
+/** The line a refused key or reset shows under its row; null once it went through. */
+function problemOf(result: RebindResult): string | null {
+  if (result.ok) return null;
+  switch (result.reason) {
+    case "conflict":
+      return m.shortcuts_conflict({ action: SHORTCUT_ACTIONS[result.conflictsWith].label() });
+    case "reserved":
+      return m.shortcuts_reserved();
+    case "needs-modifier":
+      return m.shortcuts_needs_modifier();
+    case "invalid":
+      return m.shortcuts_invalid();
+  }
+}
+
 function ShortcutRow({
   id,
   recording,
   onRecording,
+  problem,
+  onProblem,
 }: {
   id: ShortcutId;
   /** Whether this row is the one recording. */
   recording: boolean;
   onRecording: (on: boolean) => void;
+  problem: string | null;
+  onProblem: (problem: string | null) => void;
 }) {
   const { bindings, overrides, platform, rebind, reset } = useShortcuts();
-  const [problem, setProblem] = useState<string | null>(null);
   const label = SHORTCUT_ACTIONS[id].label();
   const apply = (binding: string | null) => {
     onRecording(false);
-    const result = rebind(id, binding);
-    if (result.ok) setProblem(null);
-    else if (result.reason === "conflict")
-      setProblem(m.shortcuts_conflict({ action: SHORTCUT_ACTIONS[result.conflictsWith].label() }));
-    else if (result.reason === "reserved") setProblem(m.shortcuts_reserved());
-    else if (result.reason === "needs-modifier") setProblem(m.shortcuts_needs_modifier());
-    else setProblem(m.shortcuts_invalid());
+    onProblem(problemOf(rebind(id, binding)));
   };
   // The key as it reads on the person's keyboard, from the press itself.
   const pressed = useRef<string | null>(null);
@@ -124,8 +153,8 @@ function ShortcutRow({
             <Button
               variant="ghost"
               onClick={() => {
-                reset(id);
-                setProblem(null);
+                // Refused when another action took the default meanwhile: said on the row.
+                onProblem(problemOf(reset(id)));
               }}
             >
               {m.shortcuts_reset()}

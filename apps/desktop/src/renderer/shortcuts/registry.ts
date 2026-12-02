@@ -1,5 +1,6 @@
 import {
   formatForDisplay,
+  matchesKeyboardEvent,
   hasNonModifierKey,
   normalizeHotkey,
   validateHotkey,
@@ -402,16 +403,6 @@ export async function moveLegacyOverrides(
   storage.removeItem(SHORTCUTS_STORAGE_KEY);
 }
 
-/** A key pressed, as the recorder sees it. */
-export interface KeyPress {
-  readonly key: string;
-  readonly code: string;
-  readonly metaKey: boolean;
-  readonly ctrlKey: boolean;
-  readonly altKey: boolean;
-  readonly shiftKey: boolean;
-}
-
 const MODIFIER_NAMES = new Set([
   "Meta",
   "Control",
@@ -440,30 +431,63 @@ const NAMED_KEYS = new Set([
 
 /**
  * The key a person pressed, as Settings ▸ Raccourcis keeps it: what the key
- * types on their keyboard (« L », « + », « ArrowLeft »), with ⇧ only where it
- * did not make the character itself. ⌥ on a Mac types another character
- * (⌥V types « √ »): then the key's place names it. Null for a modifier alone,
- * or a key no shortcut can name.
+ * types on their keyboard (« L », « + », « @ », « ArrowLeft »), with ⇧ only
+ * where it did not make the character itself; where ⌥ typed a character no
+ * shortcut can name (⌥V types « √ »), the key's place names it. Only a
+ * binding the matcher fires on for this very press is kept, so what is
+ * recorded always works. Null for a modifier alone, or a key no shortcut
+ * can name.
  */
-export function bindingFromPress(press: KeyPress, platform: ShortcutPlatform): HotkeyChord | null {
-  if (MODIFIER_NAMES.has(press.key)) return null;
-  let key: string | null;
-  let typedSymbol = false;
-  if (press.key === " " || press.code === "Space") key = "Space";
-  else if (NAMED_KEYS.has(press.key) || /^F([1-9]|1[0-9]|2[0-4])$/.test(press.key)) key = press.key;
-  else if (/^[a-z0-9]$/i.test(press.key)) key = press.key.toUpperCase();
-  else if (/^[!-~]$/.test(press.key) && !press.altKey) {
-    key = press.key;
-    typedSymbol = true;
-  } else key = keyAtCode(press.code);
-  if (key === null) return null;
+export function bindingFromPress(
+  event: KeyboardEvent,
+  platform: ShortcutPlatform,
+): HotkeyChord | null {
+  if (MODIFIER_NAMES.has(event.key)) return null;
   const mac = platform === "mac";
-  const parts = [
-    (mac ? press.metaKey : press.ctrlKey) && "Mod",
-    (mac ? press.ctrlKey : press.metaKey) && (mac ? "Control" : "Meta"),
-    press.altKey && "Alt",
-    press.shiftKey && !typedSymbol && "Shift",
-    key,
-  ].filter((part) => part !== false);
-  return normalizeBinding(parts.join("+"), platform);
+  const written = (key: string, shift: boolean) =>
+    [
+      (mac ? event.metaKey : event.ctrlKey) && "Mod",
+      (mac ? event.ctrlKey : event.metaKey) && (mac ? "Control" : "Meta"),
+      event.altKey && "Alt",
+      shift && "Shift",
+      key,
+    ]
+      .filter((part) => part !== false)
+      .join("+");
+  const candidates: string[] = [];
+  if (event.key === " " || event.code === "Space")
+    candidates.push(written("Space", event.shiftKey));
+  else if (NAMED_KEYS.has(event.key) || /^F([1-9]|1[0-9]|2[0-4])$/.test(event.key))
+    candidates.push(written(event.key, event.shiftKey));
+  else if (/^[a-z0-9]$/i.test(event.key))
+    candidates.push(written(event.key.toUpperCase(), event.shiftKey));
+  // A symbol as typed: ⇧ made it (« + » is ⇧= on an American keyboard).
+  else if (/^[!-~]$/.test(event.key)) candidates.push(written(event.key, false));
+  const place = keyAtCode(event.code);
+  if (place !== null) candidates.push(written(place, event.shiftKey));
+  for (const candidate of candidates) {
+    const chord = normalizeBinding(candidate, platform);
+    if (chord !== null && matchesKeyboardEvent(event, chord, platform)) return chord;
+  }
+  return null;
+}
+
+/**
+ * Puts `id`'s default back, unless another action took that key meanwhile:
+ * then nothing changes and the result says which one has it.
+ */
+export function resetOne(
+  overrides: ShortcutOverrides,
+  id: ShortcutId,
+  platform: ShortcutPlatform,
+): RebindResult {
+  const next = resetBinding(overrides, id);
+  const conflict = findConflicts(
+    resolveBindings(next, platform),
+    resolveAliases(next, platform),
+  ).find((found) => found.ids.includes(id));
+  const other = conflict?.ids.find((candidate) => candidate !== id);
+  return other === undefined
+    ? { ok: true, overrides: next }
+    : { ok: false, reason: "conflict", conflictsWith: other };
 }

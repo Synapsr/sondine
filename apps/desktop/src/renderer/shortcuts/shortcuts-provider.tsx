@@ -18,7 +18,7 @@ import {
   moveLegacyOverrides,
   parseOverrides,
   rebind,
-  resetBinding,
+  resetOne,
   resolveAliases,
   resolveBindings,
   SHORTCUT_ACTIONS,
@@ -47,7 +47,9 @@ interface ShortcutsContextValue {
   readonly aliases: Readonly<Partial<Record<ShortcutId, HotkeyChord>>>;
   readonly overrides: ShortcutOverrides;
   rebind(id: ShortcutId, binding: string | null): RebindResult;
-  reset(id: ShortcutId): void;
+  /** Puts the default back, unless another action holds that key now. */
+  reset(id: ShortcutId): RebindResult;
+  /** Every default back: they never clash among themselves. */
   resetAll(): void;
   /** The page's actions mounted now: the player's on the same chord stand aside. */
   readonly pageActive: ReadonlySet<ShortcutId>;
@@ -138,7 +140,11 @@ export function ShortcutsProvider({
         if (result.ok) commit(result.overrides);
         return result;
       },
-      reset: (id) => commit(resetBinding(latest(), id)),
+      reset(id) {
+        const result = resetOne(latest(), id, platform);
+        if (result.ok) commit(result.overrides);
+        return result;
+      },
       resetAll: () => commit({}),
       pageActive,
       setPageActive,
