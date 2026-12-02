@@ -1,5 +1,6 @@
 import { cn, resetSeen } from "@sondine/ui";
 import { Button } from "@sondine/ui/components/button";
+import { ScrollFade } from "@sondine/ui/components/scroll-fade";
 import {
   BookOpenIcon,
   ChatIcon,
@@ -516,13 +517,16 @@ function SettingsView({ page, setting }: { page: SettingsPage | null; setting?: 
       {wide ? (
         // As large as the page's rows (Téo, 2026-12-02): the column uses the room it has.
         <div className="mx-auto flex w-full max-w-[70rem] items-start gap-xxl">
-          {/* Held in view while the page scrolls, with a scroll of its own when taller. */}
+          {/* Held in view while the page scrolls, its sections scrolling on their own when taller. */}
           <aside
-            className="sticky top-l -m-xxs flex w-[calc(15rem+2*var(--space-xxs))] shrink-0 flex-col gap-m overflow-y-auto overscroll-contain p-xxs"
+            className="sticky top-l flex w-[15rem] shrink-0 flex-col gap-s"
             style={screenHeight === null ? undefined : { maxHeight: screenHeight }}
           >
+            {/* The search stays; only the sections scroll, their edges fading (Téo, 2026-12-02). */}
             {searchField}
-            <SectionNav current={finding ? null : shown} />
+            <ScrollFade className="-mx-xxs px-xxs py-xxs">
+              <SectionNav current={finding ? null : shown} />
+            </ScrollFade>
           </aside>
           <div className="flex min-w-0 flex-1 flex-col gap-l">
             <h1 className={titleClassName}>{title}</h1>
