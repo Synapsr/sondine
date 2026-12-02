@@ -428,10 +428,14 @@ export function SidebarCloudCard() {
         <Link
           to="/settings/$page"
           params={{ page: "subscription" }}
-          // The corners of « Réglages » below, larger, a shade darker, more of the sky in it.
-          className="cloud-bar cloud-bar-wide flex items-center justify-center corner-s px-m py-s font-medium text-body-s text-neutral-10 shadow-s brightness-90 focus-ring transition-[filter] duration-motion ease-motion hover:brightness-100 motion-reduce:transition-none"
+          // The corners of « Réglages » below, larger; the sky once, its words white on a
+          // light dark blur, to be read on any of its colors (Téo, 2026-12-02).
+          className="cloud-bar relative flex items-center justify-center overflow-hidden corner-s px-m py-s font-medium text-body-s text-white shadow-s focus-ring transition-[filter] duration-motion ease-motion hover:brightness-105 motion-reduce:transition-none"
         >
-          {trial || subscription?.status === "ended" ? m.cloud_sidebar_go_on() : m.cloud_topup()}
+          <span aria-hidden className="absolute inset-zero bg-black/15 backdrop-blur-[2px]" />
+          <span className="relative">
+            {trial || subscription?.status === "ended" ? m.cloud_sidebar_go_on() : m.cloud_topup()}
+          </span>
         </Link>
       ) : (
         // The Cloud's colors, moving, in place of a black bar (styles.css, `.cloud-bar`).
