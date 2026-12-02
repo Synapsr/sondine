@@ -7,8 +7,6 @@ function attributesOf(markup: string): string {
   return markup.slice(0, markup.indexOf(">"));
 }
 
-const statusLabel = "text-[color:light-dark(var(--neutral-10),var(--neutral-1))]";
-
 describe("Badge", () => {
   it("renders a neutral span with the option badge role and detail typography", () => {
     const markup = renderToStaticMarkup(<Badge>En cours</Badge>);
@@ -22,8 +20,8 @@ describe("Badge", () => {
       "ring-s",
       "ring-border-default",
       "corner-xs",
-      "px-xs",
-      "min-h-(--line-s)",
+      "px-s",
+      "min-h-(--line-m)",
       "font-body",
       "font-medium",
       "text-body-xs",
@@ -34,19 +32,18 @@ describe("Badge", () => {
     expect(markup).toContain("En cours</span>");
   });
 
-  it.each([
-    ["success", "bg-success", "ring-success-transparent"],
-    ["warning", "bg-warning", "ring-warning-transparent"],
-    ["error", "bg-error", "ring-error-transparent"],
-  ] as const)("fills the %s variant with black text in both modes", (variant, fill, edge) => {
-    const root = attributesOf(renderToStaticMarkup(<Badge variant={variant}>Échec</Badge>));
-    expect(root).toContain(`data-variant="${variant}"`);
-    expect(root).toContain(fill);
-    expect(root).toContain(edge);
-    expect(root).toContain(statusLabel);
-    expect(root).not.toContain("bg-option-badge-background");
-    expect(root).not.toContain("text-option-badge-foreground");
-  });
+  it.each(["success", "warning", "error"] as const)(
+    "keeps the %s variant a neutral chip, its color in a dot or its icon",
+    (variant) => {
+      const root = attributesOf(renderToStaticMarkup(<Badge variant={variant}>Échec</Badge>));
+      expect(root).toContain(`data-variant="${variant}"`);
+      expect(root).toContain("bg-option-badge-background");
+      expect(root).toContain("text-option-badge-foreground");
+      expect(root).toContain(`before:bg-${variant}`);
+      expect(root).toContain(`**:data-[slot=icon]:text-${variant}`);
+      expect(root).toContain("has-[[data-slot=icon]]:before:hidden");
+    },
+  );
 
   it("keeps icons as children and merges className", () => {
     const markup = renderToStaticMarkup(

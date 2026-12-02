@@ -18,7 +18,7 @@ describe("Button", () => {
     expect(root).toContain('data-size="default"');
     expect(root).toContain("bg-color-1");
     expect(root).toContain("text-cte-accent-text");
-    expect(root).toContain("px-l py-s");
+    expect(root).toContain("px-m py-[calc((var(--space-xs)+var(--space-s))/2)]");
     expect(root).toContain("corner-s");
     expect(root).not.toContain("data-pending");
     expect(markup).toContain('data-slot="button-label"');
@@ -29,7 +29,7 @@ describe("Button", () => {
     ["secondary", "bg-neutral-3"],
     ["outline", "ring-neutral-4-transparent"],
     ["ghost", "ring-transparent"],
-    ["danger", "bg-error"],
+    ["danger", "bg-danger-fill"],
   ] as const)("applies the %s variant", (variant, expected) => {
     const root = attributesOf(renderToStaticMarkup(<Button variant={variant}>Go</Button>));
     expect(root).toContain(`data-variant="${variant}"`);

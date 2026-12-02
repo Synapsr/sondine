@@ -47,17 +47,19 @@ const buttonVariants = cva(
           "control-disabled:text-neutral-6",
         ],
         danger: [
-          // The spec resolves the label on error to black in both modes.
-          "bg-error text-neutral-10 dark:text-neutral-1 ring-s ring-error-transparent",
+          // White on a deeper coral (Téo, 2026-12-01), 4.8:1 in both modes.
+          "bg-danger-fill text-danger-ink ring-s ring-error-transparent",
           "control-hover:shadow-s",
           "control-focus:ring-color-1-transparent",
           "control-disabled:bg-neutral-3 control-disabled:text-neutral-6 control-disabled:ring-neutral-4-transparent",
         ],
       },
       size: {
-        default: "px-l py-s",
-        // Square: the spec's vertical padding on every side around a line-height box.
-        icon: "p-s",
+        // A little smaller than the spec's (Téo, 2026-12-01: most buttons read
+        // too big): halfway between the XS and S steps, M on the sides.
+        default: "px-m py-[calc((var(--space-xs)+var(--space-s))/2)]",
+        // Square: the same vertical padding on every side around a line-height box.
+        icon: "p-[calc((var(--space-xs)+var(--space-s))/2)]",
         // A small icon button beside a line of text (a sentence's, a journal line's
         // actions): a tighter inset and a smaller corner, so it keeps the large
         // one's shape instead of turning round.

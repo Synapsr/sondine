@@ -61,7 +61,7 @@ const popupClassName = cn(
   "flex items-center gap-xs",
   "max-h-[var(--available-height,calc(100dvh-var(--space-xl)))] max-w-[min(100%,32ch,var(--available-width,calc(100vw-var(--space-xl))))]",
   "overflow-y-auto wrap-break-word",
-  "corner-s bg-neutral-10 px-xs py-xxs text-neutral-1 shadow-m ring-none ring-transparent",
+  "corner-s bg-neutral-10 px-[calc((var(--space-xs)+var(--space-s))/2)] py-[calc((var(--space-xxs)+var(--space-xs))/2)] text-neutral-1 shadow-m ring-none ring-transparent",
   "font-body font-medium text-body-xs",
   "origin-(--transform-origin) transition-[opacity,scale] duration-motion ease-motion motion-reduce:transition-none",
   "data-starting-style:opacity-0 data-ending-style:opacity-0",

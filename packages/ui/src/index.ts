@@ -35,3 +35,5 @@ export {
   createMemoryThemeStorage,
   THEME_STORAGE_KEY,
 } from "./theme/theme-storage";
+export { markSeen, resetSeen, useSeen } from "./lib/seen";
+export { watchWindowStill } from "./lib/window-still";

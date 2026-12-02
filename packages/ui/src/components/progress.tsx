@@ -6,7 +6,7 @@ import { largeTransition } from "../lib/motion";
 
 // Sondine Progress (gui/components/sondine/progress.md): a vertical stack with
 // S spacing, an optional heading row (label at the start, tabular value at the
-// end), then an XXS-high neutral-3 track with a color-1 fill. Loading and
+// end), then an XS-high neutral-3 track with a color-1 fill. Loading and
 // complete keep the rest look; only the label and value change when disabled.
 
 // The indeterminate fill is 35% of the track and travels to 185% of its own
@@ -69,7 +69,7 @@ export function Progress({
       <ProgressPrimitive.Track
         data-slot="progress-track"
         className={cn(
-          "relative block h-xxs w-full overflow-hidden p-0",
+          "relative block h-xs w-full overflow-hidden p-0",
           "corner-full bg-neutral-3 ring-none ring-neutral-4-transparent",
         )}
       >

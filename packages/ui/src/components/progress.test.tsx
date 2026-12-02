@@ -14,7 +14,7 @@ function partOf(markup: string, slot: string): string {
 }
 
 describe("Progress", () => {
-  it("renders the heading, an XXS neutral-3 track and a color-1 fill", () => {
+  it("renders the heading, an XS neutral-3 track and a color-1 fill", () => {
     const markup = renderToStaticMarkup(
       <Progress value={42} locale="fr-FR">
         <ProgressLabel>Transcription de la réunion</ProgressLabel>
@@ -39,7 +39,7 @@ describe("Progress", () => {
     expect(markup).toMatch(/42\s%/);
 
     const track = partOf(markup, "progress-track");
-    expect(track).toContain("h-xxs");
+    expect(track).toContain("h-xs");
     expect(track).toContain("corner-full bg-neutral-3");
     const indicator = partOf(markup, "progress-indicator");
     expect(indicator).toContain("bg-color-1");

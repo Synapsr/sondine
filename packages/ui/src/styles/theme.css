@@ -19,6 +19,8 @@
   --color-cte-accent-text: var(--cte-accent-text);
   --color-cte-danger: var(--cte-danger);
   --color-cte-focus: var(--cte-focus);
+  --color-danger-fill: var(--danger-fill);
+  --color-danger-ink: var(--danger-ink);
   --color-border-default: var(--border-default-color);
   /* The sites' marks (BrandMark), in their owners' colors. */
   --color-brand-youtube: var(--brand-youtube);
@@ -119,5 +121,26 @@
   &:has(:focus-visible) {
     outline: var(--focus-ring-outline, 2px solid var(--cte-focus));
     outline-offset: 0px;
+  }
+}
+
+/*
+ * A demo's parts coming in one after the other, out of a slight blur (the
+ * site's land-in), each after its --d. Under reduced motion they are simply
+ * there.
+ */
+@utility demo-in {
+  animation: demo-in var(--demo-step) var(--demo-ease) both;
+  animation-delay: var(--d, 0ms);
+  @media (prefers-reduced-motion: reduce) {
+    animation: none;
+  }
+}
+
+@keyframes demo-in {
+  from {
+    opacity: 0;
+    translate: 0 8px;
+    filter: blur(6px);
   }
 }

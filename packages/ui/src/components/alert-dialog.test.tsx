@@ -70,7 +70,9 @@ describe("AlertDialog", () => {
     );
     const footer = attributesOf(markup);
     expect(footer).toContain('data-slot="alert-dialog-footer"');
-    expect(footer).toContain(`class="${dialogClassNames.footer}"`);
+    expect(footer).toContain(
+      `class="${dialogClassNames.footer.replaceAll("&", "&amp;").replaceAll(">", "&gt;")}"`,
+    );
 
     const [, cancel = "", confirm = ""] = markup.split("<button");
     expect(cancel).toContain('data-slot="alert-dialog-close"');

@@ -48,7 +48,7 @@ describe("Meter", () => {
       "font-body font-regular text-body-xs text-neutral-7",
     );
     expect(markup).toMatch(/42\s%/);
-    expect(partOf(markup, "meter-track")).toContain("h-xxs");
+    expect(partOf(markup, "meter-track")).toContain("h-xs");
     const indicator = partOf(markup, "meter-indicator");
     expect(indicator).toContain('data-level="normal"');
     expect(indicator).toContain("bg-color-1");
