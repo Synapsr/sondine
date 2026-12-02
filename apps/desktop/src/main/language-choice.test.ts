@@ -2,7 +2,7 @@ import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { readLanguageChoice, writeLanguageChoice } from "./language-choice";
+import { appLanguageState, readLanguageChoice, writeLanguageChoice } from "./language-choice";
 
 describe("the language choice main keeps", () => {
   const directories: string[] = [];
@@ -41,5 +41,22 @@ describe("the language choice main keeps", () => {
     expect(readLanguageChoice(file)).toBeNull();
     writeFileSync(file, JSON.stringify({ chosen: "de" }));
     expect(readLanguageChoice(file)).toBeNull();
+  });
+
+  it("speaks the Mac's language until a window sends a choice, then keeps it", () => {
+    const file = path();
+    const state = appLanguageState(file, "fr");
+    expect(state.current()).toBe("fr");
+    expect(state.receive(null)).toBeNull();
+    expect(state.receive("en")).toBe("en");
+    expect(state.receive("en")).toBeNull();
+    expect(appLanguageState(file, "fr").current()).toBe("en");
+  });
+
+  it("ignores what is not a choice", () => {
+    const state = appLanguageState(path(), "en");
+    expect(state.receive("de")).toBeNull();
+    expect(state.receive(undefined)).toBeNull();
+    expect(state.current()).toBe("en");
   });
 });

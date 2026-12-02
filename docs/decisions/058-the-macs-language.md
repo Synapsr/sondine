@@ -33,7 +33,8 @@ added up:
   all three.
 - **Only a choice is kept.** The window's own strategy (`custom-choice`)
   reads `sondine.locale` and writes it only when the user picks a language;
-  backups still carry that key (ADR 048). A kept « en » from 0.16 or before
+  backups still carry that key (ADR 048), and a backup without it restores
+  « no choice »: the Mac's language. A kept « en » from 0.16 or before
   may have been a guess and is dropped once (`sondine.locale.explicit` marks
   it done); a kept « fr » was chosen.
 - **Main follows the window.** The window sends its choice, or none, at
