@@ -39,6 +39,7 @@ import {
   NOTIFICATION_SETTINGS_CHANNEL,
   HAPTIC_CHANNEL,
   LANGUAGE_CHANNEL,
+  SHORTCUTS_CHANGED_CHANNEL,
   PORT_REQUEST_CHANNEL,
   type AppInfo,
   type EditCommand,
@@ -46,7 +47,8 @@ import {
 import { islandCard, islandView, type IslandCardAction } from "../shared/call-island";
 import { systemLanguage, type Language } from "../shared/language";
 import { callMenu, callView } from "../shared/call-menu";
-import { KEEP_RECENT_SHORTCUT, keepFeedback } from "../shared/keep-recent";
+import { keepFeedback } from "../shared/keep-recent";
+import { mainAccelerators, type MainAccelerators } from "../shared/main-shortcuts";
 import {
   ackFrom,
   CHANGELOG_PAGE,
@@ -139,7 +141,7 @@ import {
 import { applyStagedRestore } from "./restore-swap";
 import { confirmAndForget } from "./forget";
 import { createSondineTray, trayLabel } from "./tray";
-import { PASTE_CONTEXT_SHORTCUT, pasteFeedback } from "./paste-context";
+import { pasteFeedback } from "./paste-context";
 import { mayRecord, trayState } from "./tray-state";
 import {
   APP_ORIGIN,
@@ -250,12 +252,16 @@ function start(): void {
   const language = appLanguageState(join(app.getPath("userData"), "language.json"), macLanguage);
   let locale: Language = language.current();
   log.info("language", { language: locale, chosen: language.chosen() ?? "none" });
+  // The keys main shows and registers (Settings ▸ Raccourcis): the defaults
+  // until core answers, then the user's, read again when the window changes them.
+  let accelerators: MainAccelerators = mainAccelerators({});
   const installMenu = () =>
     Menu.setApplicationMenu(
       Menu.buildFromTemplate(
         applicationMenu(locale, {
           edit: sendEdit,
           settings: () => openWindow(SETTINGS_PATH),
+          settingsAccelerator: accelerators.settings,
           feedback: () =>
             openFeedbackWindow(locale, {
               title: m.feedback_title({}, { locale }),
@@ -370,6 +376,7 @@ function start(): void {
       void core.client()?.updates.install().catch(logFailure("tray.install-update")),
     pasteContext: () => void pasteContext(),
     keepRecent: () => void keepRecent(),
+    accelerators: () => accelerators,
     quit: () => app.quit(),
   });
   /** ⌃⌥⌘V or the menu bar: the clipboard, to the conversation going on (ADR 024). */
@@ -395,14 +402,33 @@ function start(): void {
     tray.flash(keepFeedback(result, locale));
   }
   // Another app holding a shortcut keeps it: the menu bar item still works.
-  for (const [shortcut, run] of [
-    [PASTE_CONTEXT_SHORTCUT, pasteContext],
-    [KEEP_RECENT_SHORTCUT, keepRecent],
-  ] as const) {
-    if (!globalShortcut.register(shortcut, () => void run())) {
-      log.warn("shortcut.taken", { shortcut });
+  let registered: string[] = [];
+  const registerGlobals = () => {
+    for (const shortcut of registered) globalShortcut.unregister(shortcut);
+    registered = [];
+    for (const [shortcut, run] of [
+      [accelerators.paste, pasteContext],
+      [accelerators.keep, keepRecent],
+    ] as const) {
+      if (shortcut === null) continue;
+      if (globalShortcut.register(shortcut, () => void run())) registered.push(shortcut);
+      else log.warn("shortcut.taken", { shortcut });
     }
-  }
+  };
+  registerGlobals();
+  /** The user's keys, from core: the menu, the menu bar and the shortcuts from any app follow. */
+  const readShortcuts = async () => {
+    try {
+      const overrides = await core.client()?.shortcuts.get();
+      if (overrides === undefined) return;
+      accelerators = mainAccelerators(overrides);
+      installMenu();
+      registerGlobals();
+      updateTray();
+    } catch (error) {
+      logFailure("shortcuts.read")(error);
+    }
+  };
   const coreStatus = createCoreStatusTracker({
     onChange: () => updateTray(),
     onStreamEnd: (message) => log.info("tray.status-stream-ended", { message }),
@@ -721,6 +747,7 @@ function start(): void {
       case "ready":
         log.info("core.ready", { pid: core.pid() });
         acknowledgeUpdate();
+        void readShortcuts();
         return;
       case "open-privacy-settings":
         void shell.openExternal(privacyPanes[message.pane]).catch(logFailure("privacy-settings"));
@@ -980,6 +1007,11 @@ function start(): void {
     // notch at once, the notifications from the next one.
     installMenu();
     updateTray();
+  });
+
+  // The window saved new keys (Settings ▸ Raccourcis): read them again from core.
+  ipcMain.handle(SHORTCUTS_CHANGED_CHANNEL, (event) => {
+    if (fromWindow(event)) void readShortcuts();
   });
 
   const tap = loadHaptic();

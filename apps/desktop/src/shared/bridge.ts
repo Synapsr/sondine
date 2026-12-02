@@ -57,6 +57,8 @@ export const LANGUAGE_CHANNEL = "sondine:language";
 
 /** Preload → main (invoke): a light tap of the trackpad (native/haptic.m). */
 export const HAPTIC_CHANNEL = "sondine:haptic";
+/** Preload → main (invoke): the user changed their shortcuts; main reads them again from core. */
+export const SHORTCUTS_CHANGED_CHANNEL = "sondine:shortcuts-changed";
 
 /**
  * Sondine's notifications as macOS lets them through: on screen (`allowed`),
@@ -143,6 +145,8 @@ export interface SondineBridge {
   haptic(): void;
   /** Tells main the language the user chose, or null for none: the menus and the menu bar follow. */
   setLanguage(chosen: Language | null): void;
+  /** Tells main the shortcuts changed in core: its menu and its shortcuts from any app follow. */
+  shortcutsChanged(): void;
   /** Development only: the notch lab. */
   readonly notchLab?: NotchLabBridge;
   /** Development only: the flow lab. */

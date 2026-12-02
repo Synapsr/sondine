@@ -14,11 +14,11 @@ import type { HelperProcessInfo } from "../shared/core-messages";
 import { queueLine, queueLineText } from "../shared/queue-line";
 import { pauseEndLabel } from "../shared/timed-pause";
 import { holdLines } from "../shared/hold-lines";
-import { KEEP_RECENT_SHORTCUT } from "../shared/keep-recent";
+import type { MainAccelerators } from "../shared/main-shortcuts";
 import { isReleasePage } from "../shared/updates";
 import { log } from "./log";
 import { opensNoBrowser } from "./no-browser";
-import { PASTE_CONTEXT_SHORTCUT, PASTE_FEEDBACK_MS } from "./paste-context";
+import { PASTE_FEEDBACK_MS } from "./paste-context";
 import {
   activeHolds,
   mayRecord,
@@ -45,6 +45,9 @@ import type { Language } from "../shared/language";
 export const FORGET_MINUTES = [5, 15, 60] as const;
 export type ForgetMinutes = (typeof FORGET_MINUTES)[number];
 
+/** An item's key, as the user chose it; none when they unbound it. */
+const shownKey = (accelerator: string | null) => (accelerator === null ? {} : { accelerator });
+
 export interface TrayActions {
   /** `untilMs`: a timed pause's end; null pauses until a resume. */
   pause(untilMs: number | null): void;
@@ -70,6 +73,8 @@ export interface TrayActions {
   pasteContext(): void;
   /** « Garder les 2 dernières minutes » (⌃⌥⌘K). */
   keepRecent(): void;
+  /** The keys the user chose for the items that work anywhere (Settings ▸ Raccourcis). */
+  accelerators(): MainAccelerators;
   quit(): void;
 }
 
@@ -266,7 +271,7 @@ export function createSondineTray(
         { label: m.tray_open({}, options), click: actions.open },
         {
           label: m.tray_paste({}, options),
-          accelerator: PASTE_CONTEXT_SHORTCUT,
+          ...shownKey(actions.accelerators().paste),
           // Global: registered apart, shown here.
           registerAccelerator: false,
           enabled: status !== null,
@@ -290,7 +295,7 @@ export function createSondineTray(
         { type: "separator" },
         {
           label: m.tray_keep({}, options),
-          accelerator: KEEP_RECENT_SHORTCUT,
+          ...shownKey(actions.accelerators().keep),
           registerAccelerator: false,
           // Paused part-way, what was heard before still keeps.
           enabled: status !== null,

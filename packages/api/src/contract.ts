@@ -197,6 +197,8 @@ import {
   VocabularyAddInput,
   VocabularyEntry,
   VocabularyList,
+  ShortcutOverrides,
+  ShortcutsSetInput,
   VocabularyRemoveInput,
   VocabularyUpdateInput,
   TagSetResult,
@@ -1104,6 +1106,17 @@ export const contract = {
       .output(TagDeleteResult),
   },
   // The Vocabulary (ADR 046): the user's words, in the window only.
+  // Settings ▸ Raccourcis: the user's bindings, one source for the window and main.
+  shortcuts: {
+    get: base
+      .meta({ event: "shortcuts_viewed", mcp: null })
+      .input(NoInput)
+      .output(ShortcutOverrides),
+    set: base
+      .meta({ event: "shortcuts_set", mcp: null })
+      .input(ShortcutsSetInput)
+      .output(ShortcutOverrides),
+  },
   vocabulary: {
     /** The list, and the People's names that are in the vocabulary too. */
     list: base

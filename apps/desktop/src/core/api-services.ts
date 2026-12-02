@@ -36,6 +36,8 @@ import {
   phoneNotes,
   listTags,
   listVocabulary,
+  setShortcutOverrides,
+  shortcutOverrides,
   removeVocabularyWord,
   segmentHeard,
   updateVocabularyWord,
@@ -3000,6 +3002,18 @@ export const apiLayer = Layer.effect(
           call(
             "display.update",
             Effect.sync(() => updateDisplaySettings(db, input, Date.now())),
+          ),
+      },
+      shortcuts: {
+        get: () =>
+          call(
+            "shortcuts.get",
+            Effect.sync(() => ({ ...shortcutOverrides(db) })),
+          ),
+        set: (input) =>
+          call(
+            "shortcuts.set",
+            Effect.sync(() => ({ ...setShortcutOverrides(db, input.overrides, Date.now()) })),
           ),
       },
       vocabulary: {

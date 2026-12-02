@@ -578,6 +578,14 @@ export const router = os.router({
       guard(errors, () => context.services.display.update(input)),
     ),
   },
+  shortcuts: {
+    get: os.shortcuts.get.handler(({ context, errors }) =>
+      guard(errors, () => context.services.shortcuts.get()),
+    ),
+    set: os.shortcuts.set.handler(({ context, input, errors }) =>
+      guard(errors, () => context.services.shortcuts.set(input)),
+    ),
+  },
   vocabulary: {
     list: os.vocabulary.list.handler(({ context, errors }) =>
       guard(errors, () => context.services.vocabulary.list()),

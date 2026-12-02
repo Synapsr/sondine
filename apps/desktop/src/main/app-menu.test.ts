@@ -18,6 +18,7 @@ describe("applicationMenu", () => {
       applicationMenu(locale, {
         edit: vi.fn(),
         settings: vi.fn(),
+        settingsAccelerator: "CommandOrControl+,",
         feedback: vi.fn(),
         development: false,
       }),
@@ -39,6 +40,7 @@ describe("applicationMenu", () => {
         applicationMenu("en", {
           edit: vi.fn(),
           settings: vi.fn(),
+          settingsAccelerator: "CommandOrControl+,",
           feedback: vi.fn(),
           development: true,
         }),
@@ -51,6 +53,7 @@ describe("applicationMenu", () => {
     const [appItem] = applicationMenu("en", {
       edit: vi.fn(),
       settings,
+      settingsAccelerator: "CommandOrControl+,",
       feedback: vi.fn(),
       development: false,
     });
@@ -65,6 +68,7 @@ describe("applicationMenu", () => {
     const items = applicationMenu("fr", {
       edit: vi.fn(),
       settings: vi.fn(),
+      settingsAccelerator: "CommandOrControl+,",
       feedback,
       development: false,
     });

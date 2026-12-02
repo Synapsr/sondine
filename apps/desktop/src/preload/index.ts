@@ -5,6 +5,7 @@ import {
   NOTIFICATION_SETTINGS_CHANNEL,
   HAPTIC_CHANNEL,
   LANGUAGE_CHANNEL,
+  SHORTCUTS_CHANGED_CHANNEL,
   EDIT_COMMAND_CHANNEL,
   APP_ICON_CHANNEL,
   NAVIGABLE_PATH,
@@ -130,6 +131,7 @@ const bridge: SondineBridge = {
   openNotificationSettings: () => void ipcRenderer.invoke(NOTIFICATION_SETTINGS_CHANNEL),
   haptic: () => void ipcRenderer.invoke(HAPTIC_CHANNEL),
   setLanguage: (chosen) => void ipcRenderer.invoke(LANGUAGE_CHANNEL, chosen),
+  shortcutsChanged: () => void ipcRenderer.invoke(SHORTCUTS_CHANGED_CHANNEL),
   pickApp: async () => {
     const answer: unknown = await ipcRenderer.invoke(PICK_APP_CHANNEL);
     if (typeof answer !== "object" || answer === null) return null;

@@ -189,6 +189,9 @@ export const USAGE_RULES = {
   usage_viewed: "never",
   // Not in what the user said yes to (ADR 042): counting them needs a new version of the question.
   vocabulary_listed: "never",
+  // Settings the window reads and writes: not counted (ADR 042's report is unchanged).
+  shortcuts_viewed: "never",
+  shortcuts_set: "never",
   vocabulary_word_added: "never",
   vocabulary_word_changed: "never",
   vocabulary_word_removed: "never",

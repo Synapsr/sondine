@@ -193,6 +193,8 @@ import type {
   VocabularyAddInput,
   VocabularyEntry,
   VocabularyList,
+  ShortcutOverrides,
+  ShortcutsSetInput,
   VocabularyRemoveInput,
   VocabularyUpdateInput,
   TranscriptCorrectResult,
@@ -550,6 +552,11 @@ export interface ApiServices {
    * word already in the list (without case or accents) or a full list;
    * `update` and `remove` throw `not-found` for a word gone.
    */
+  /** Settings ▸ Raccourcis: the user's bindings, kept as given (the window checks them). */
+  readonly shortcuts: {
+    get(): Promise<ShortcutOverrides>;
+    set(input: z.output<typeof ShortcutsSetInput>): Promise<ShortcutOverrides>;
+  };
   readonly vocabulary: {
     list(): Promise<VocabularyList>;
     add(input: z.output<typeof VocabularyAddInput>): Promise<VocabularyEntry>;

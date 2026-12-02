@@ -5,9 +5,6 @@ import { m } from "../renderer/paraglide/messages.js";
 // menu bar, ⌃⌥⌘K from any app, or the sidebar, and the words it answers with,
 // the same in the menu bar's title and in the window.
 
-/** ⌃⌥⌘K, beside ⌃⌥⌘V (ADR 024); Electron leaves it to an app that registered it first. */
-export const KEEP_RECENT_SHORTCUT = "Control+Alt+Command+K";
-
 /** Kept this much or more reads « les 2 dernières minutes », not a length. */
 const WHOLE_MS = 115_000;
 
