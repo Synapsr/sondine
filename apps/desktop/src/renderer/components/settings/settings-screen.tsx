@@ -47,7 +47,6 @@ import { BrowserSection } from "./browser-section";
 import { CallOffersSection } from "./call-offers-section";
 import { ChatSection } from "./chat-section";
 import { CloudSection } from "./cloud-section";
-import { SkySurface } from "../welcome/sky-surface";
 import { useCompute } from "./compute-section";
 import { TranscriptionSettings } from "./transcription-settings";
 import { DiagnosticSection } from "./diagnostic-section";
@@ -107,21 +106,25 @@ interface Page {
 /** On Transcription, once this Mac has a Cloud place: the way to its plan (ADR 047). */
 function SubscriptionLink() {
   const compute = useCompute();
-  // On the Cloud's sky, so it is seen (Téo, 2026-12-02: « pas assez mis en avant »).
+  // A card of its own, so it is seen, without a second sky under the Cloud's
+  // (Téo, 2026-12-02).
   return compute.data?.beta.joined === true ? (
     <Link
       to="/settings/$page"
       params={{ page: "subscription" }}
-      className="sondine-cloud relative flex items-center gap-m overflow-hidden corner-m p-m focus-ring transition-shadow duration-motion ease-motion inset-ring-[1px] inset-ring-neutral-4-transparent hover:inset-ring-neutral-7 motion-reduce:transition-none"
+      className="flex items-center gap-s corner-m p-m ring-[1px] ring-neutral-4 control-hover:bg-neutral-2 focus-ring"
     >
-      <SkySurface className="sondine-cloud-sky absolute inset-zero" />
-      <span className="relative flex min-w-0 flex-1 flex-col gap-xxs">
-        <span className="font-display font-heavy text-body-m">
-          {m.settings_subscription_title()}
-        </span>
-        <span className="text-body-s">{m.settings_subscription_line()}</span>
+      <span
+        aria-hidden
+        className="flex size-[2rem] shrink-0 items-center justify-center corner-s bg-neutral-3 text-cte-text-muted"
+      >
+        <CreditCardIcon />
       </span>
-      <ChevronRightIcon aria-hidden className="relative shrink-0" />
+      <span className="flex min-w-0 flex-1 flex-col gap-xxs">
+        <span className="font-medium">{m.settings_subscription_title()}</span>
+        <span className="text-body-s text-cte-text-muted">{m.settings_subscription_line()}</span>
+      </span>
+      <ChevronRightIcon aria-hidden className="shrink-0 text-cte-text-muted" />
     </Link>
   ) : null;
 }
