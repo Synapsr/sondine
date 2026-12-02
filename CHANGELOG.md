@@ -1,8 +1,8 @@
 # Changelog
 
-## 0.17.0 — 2026-12-02
+## 0.17.1 — 2026-12-02
 
-Choose your shortcuts, correct a transcript with a double-click, search Settings, and Sondine in your Mac's language.
+Choose your shortcuts, correct a transcript with a double-click, search Settings, calls from any app, and Sondine in your Mac's language.
 
 ### New
 
@@ -26,6 +26,10 @@ Sondine opens large enough the first time for the sidebar, the page and the agen
 
 ### Fixed
 
+#### A call stays one conversation
+
+Your voice and the others' are one call again when a dictation app such as Parler is open during it: only what you dictate in the call is kept apart. A call in Discord PTB or Canary, Vesktop, Signal, a game or a less common browser is now recorded as a call too, with voices you can name, instead of your voice in one recording and the others' as media.
+
 #### Sondine speaks your Mac's language
 
 On a Mac set to French, Sondine now opens in French, as the site does: the window, the menus, the menu bar, the notch, notifications and macOS's own permission prompts. A language you pick in Settings › Language still wins, and the menus and menu bar now switch with it. If an earlier version showed you English without your asking, it now follows your Mac.
@@ -33,6 +37,10 @@ On a Mac set to French, Sondine now opens in French, as the site does: the windo
 #### Notification sounds stay out of Videos and music
 
 A second of an app's sound now joins the traces, not your videos. A trace with no words shows nowhere.
+
+#### Deleting a recording no longer takes the next one's start with it
+
+When you ended a recording by hand just before an update, then deleted it afterwards, the start of the recording that followed could vanish with it. Deleting a recording now removes only its own audio and text.
 
 ## 0.16.0 — 2026-12-02
 
