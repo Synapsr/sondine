@@ -6,8 +6,6 @@ import type { Language } from "../shared/language";
 // conversation going on, and the menu bar says so for a moment. Electron
 // leaves a shortcut another app registered first to that app.
 
-export const PASTE_CONTEXT_SHORTCUT = "Control+Alt+Command+V";
-
 /** How long the menu bar shows the outcome. */
 export const PASTE_FEEDBACK_MS = 2_500;
 

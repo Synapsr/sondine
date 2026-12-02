@@ -11,6 +11,8 @@ export interface ApplicationMenuOptions {
   edit(command: EditCommand): void;
   /** Opens the window on the settings (⌘,, where every Mac app keeps them). */
   settings(): void;
+  /** The user's key for it (Settings ▸ Raccourcis); null when they unbound it. */
+  readonly settingsAccelerator: string | null;
   /** Opens Gleap's form in a window of its own (ADR 051). */
   feedback(): void;
   /** Adds the View menu: reload and the inspector. */
@@ -31,7 +33,7 @@ const developmentViewMenu: MenuItemConstructorOptions = {
 
 export function applicationMenu(
   locale: Language,
-  { edit, settings, feedback, development }: ApplicationMenuOptions,
+  { edit, settings, settingsAccelerator, feedback, development }: ApplicationMenuOptions,
 ): MenuItemConstructorOptions[] {
   const options = { locale };
   return [
@@ -42,7 +44,7 @@ export function applicationMenu(
         { type: "separator" },
         {
           label: m.menu_settings({}, options),
-          accelerator: "CommandOrControl+,",
+          ...(settingsAccelerator === null ? {} : { accelerator: settingsAccelerator }),
           click: settings,
         },
         { type: "separator" },

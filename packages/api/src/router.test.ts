@@ -878,6 +878,13 @@ function fakeServices(overrides: Partial<ApiServices> = {}) {
       deletePrevious: async () => backupStatus,
       closeNote: async () => backupStatus,
     },
+    shortcuts: {
+      get: async () => ({}),
+      set: async (input) => {
+        calls.push({ method: "shortcuts.set", input });
+        return input.overrides;
+      },
+    },
     vocabulary: {
       list: async () => ({ words: [], people: [], modelReads: false }),
       add: async (input) => {

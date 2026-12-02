@@ -3652,3 +3652,16 @@ export const BackupRestoreResult = z.strictObject({
   ]),
 });
 export type BackupRestoreResult = z.output<typeof BackupRestoreResult>;
+
+/**
+ * The user's shortcuts (Settings ▸ Raccourcis): an action's id, its binding
+ * in TanStack Hotkeys' spelling (« Mod+Shift+K »), or null when unbound. The
+ * window's registry checks the bindings; core keeps them.
+ */
+export const ShortcutOverrides = z
+  .record(z.string().min(1).max(64), z.string().max(64).nullable())
+  .refine((value) => Object.keys(value).length <= 64, "too many shortcuts");
+export type ShortcutOverrides = z.output<typeof ShortcutOverrides>;
+
+export const ShortcutsSetInput = z.strictObject({ overrides: ShortcutOverrides });
+export type ShortcutsSetInput = z.input<typeof ShortcutsSetInput>;

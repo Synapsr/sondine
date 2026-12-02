@@ -814,6 +814,12 @@ export {
   type JournalWriter,
 } from "./journal-settings";
 export {
+  parseShortcutOverrides,
+  setShortcutOverrides,
+  shortcutOverrides,
+  type ShortcutOverridesRow,
+} from "./shortcut-settings";
+export {
   loadDayTotals,
   loadStatistics,
   type DayTotal,
