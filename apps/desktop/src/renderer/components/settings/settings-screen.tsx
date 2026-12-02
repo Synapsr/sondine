@@ -428,6 +428,28 @@ function useWiderThan(px: number) {
 }
 
 /**
+ * The height the screen's scroller shows, less its padding above and below:
+ * the sidebar fits in it and scrolls on its own (Téo, 2026-12-02: one scroll
+ * moved both).
+ */
+function useScreenHeight() {
+  const [height, setHeight] = useState<number | null>(null);
+  useLayoutEffect(() => {
+    const main = document.getElementById("main");
+    if (main === null) return;
+    const measure = () => {
+      const style = getComputedStyle(main);
+      setHeight(main.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom));
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(main);
+    return () => observer.disconnect();
+  }, []);
+  return height;
+}
+
+/**
  * Settings, at `/settings` or on a section (Téo, 2026-12-02): wide, the
  * sections in a column on the left and the section on the right, `/settings`
  * showing Général; narrow, the sections as rows with their state, each
@@ -437,6 +459,7 @@ function useWiderThan(px: number) {
 function SettingsView({ page, setting }: { page: SettingsPage | null; setting?: string }) {
   const navigate = useNavigate();
   const [ref, wide] = useWiderThan(SIDEBAR_FROM_PX);
+  const screenHeight = useScreenHeight();
   const find = useSettingsFind(pageTitle);
   const field = useRef<HTMLInputElement>(null);
   useFindKey(() => {
@@ -493,7 +516,11 @@ function SettingsView({ page, setting }: { page: SettingsPage | null; setting?: 
       {wide ? (
         // As large as the page's rows (Téo, 2026-12-02): the column uses the room it has.
         <div className="mx-auto flex w-full max-w-[70rem] items-start gap-xxl">
-          <aside className="sticky top-zero flex w-[15rem] shrink-0 flex-col gap-m">
+          {/* Held in view while the page scrolls, with a scroll of its own when taller. */}
+          <aside
+            className="sticky top-l -m-xxs flex w-[calc(15rem+2*var(--space-xxs))] shrink-0 flex-col gap-m overflow-y-auto overscroll-contain p-xxs"
+            style={screenHeight === null ? undefined : { maxHeight: screenHeight }}
+          >
             {searchField}
             <SectionNav current={finding ? null : shown} />
           </aside>
@@ -540,7 +567,7 @@ function SectionNav({ current }: { current: SettingsPage | null }) {
     // A hairline between two groups, as between the page's rows (Téo, 2026-12-02).
     <nav
       aria-label={m.nav_settings()}
-      className="flex flex-col [&>*+*]:mt-s [&>*+*]:border-t [&>*+*]:border-neutral-3 [&>*+*]:pt-s"
+      className="flex flex-col [&>*+*]:mt-xs [&>*+*]:border-t [&>*+*]:border-neutral-3 [&>*+*]:pt-xs"
     >
       {GROUPS.map((group) => (
         // Apart, so a row under the pointer never touches the next (Téo, 2026-12-02).
