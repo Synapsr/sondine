@@ -81,7 +81,7 @@ struct HelperServerTests {
         #expect(ready.protocolVersion == HelperProtocol.version)
         #expect(ready.sessionId == harness.engine.sessionId.uuidString.lowercased())
 
-        client.send(#"{"type":"config","id":"c2","microphone":{"enabled":true,"followCalls":true,"allowedTransports":["built-in","usb"]},"systemAudio":{"enabled":true,"appTaps":{"enabled":false,"max":8,"releaseAfterIdleMs":30000,"releaseAfterSilenceMs":120000}},"excludedBundleIds":[],"holds":{"calls":false,"screen":false,"schedule":[],"networks":[],"networkKey":"","lifted":[]},"vad":{"threshold":0.5,"minSpeechMs":250,"minSilenceMs":800},"healthIntervalMs":60000}"#)
+        client.send(#"{"type":"config","id":"c2","microphone":{"enabled":true,"followCalls":true,"allowedTransports":["built-in","usb"]},"systemAudio":{"enabled":true,"appTaps":{"enabled":false,"max":8,"releaseAfterIdleMs":30000,"releaseAfterSilenceMs":120000}},"excludedBundleIds":[],"dictationBundleIds":[],"holds":{"calls":false,"screen":false,"schedule":[],"networks":[],"networkKey":"","lifted":[]},"vad":{"threshold":0.5,"minSpeechMs":250,"minSilenceMs":800},"healthIntervalMs":60000}"#)
         _ = try client.until(ack: "c2")
         client.send(#"{"type":"snapshot","id":"s1"}"#)
         let snapshot = try client.until(ack: "s1").filter { $0.replyTo == "s1" }.map(\.type)

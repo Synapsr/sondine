@@ -1,19 +1,25 @@
 /// Where a call comes from: a process with microphone input running that is a call app, a call
-/// daemon, or a browser that also plays sound (web calls). Bundle ids are for display and
-/// matching only.
+/// daemon, or any other app that plays sound while it listens (a call goes both ways). Bundle
+/// ids are for display and matching only.
 public enum CallPolicy {
-    /// Browsers whose microphone use is taken for a web call (Meet, Teams, Zoom on the web), while
-    /// they also play sound. Helium and Yab are Téo's (2026-11-06).
+    /// Browsers, named so only to say a call is on the web (Meet, Teams, Zoom, Discord in a
+    /// page). Helium and Yab are Téo's (2026-11-06).
     public static let browsers: Set<String> = [
-        "com.apple.Safari", "com.google.Chrome", "company.thebrowser.Browser", "org.mozilla.firefox",
-        "com.microsoft.edgemac", "com.brave.Browser", "com.operasoftware.Opera", "com.vivaldi.Vivaldi",
-        "net.imput.helium", "dev.serafim.fast",
+        "com.apple.Safari", "com.apple.SafariTechnologyPreview", "com.google.Chrome", "com.google.Chrome.beta",
+        "com.google.Chrome.canary", "org.chromium.Chromium", "company.thebrowser.Browser", "org.mozilla.firefox",
+        "org.mozilla.firefoxdeveloperedition", "com.microsoft.edgemac", "com.brave.Browser", "com.operasoftware.Opera",
+        "com.vivaldi.Vivaldi", "app.zen-browser.zen", "com.kagi.kagimacOS", "net.imput.helium", "dev.serafim.fast",
     ]
 
     /// The call a process stands for while its input runs, or nil. Dictation and Siri are never
-    /// calls. A browser counts only while one of its processes plays sound (`appsWithOutput`, by
-    /// bundle id): a web call goes both ways, dictation in a page only listens.
-    public static func source(of process: CatalogProcess, appsWithOutput: Set<String>) -> (bundleId: String, via: CallEvent.Via)? {
+    /// calls. A call app is one on its input alone. Any other app is one while one of its
+    /// processes plays sound (`appsWithOutput`, by bundle id): a browser page, a Discord that is
+    /// not Discord's own build, Signal, a game. Dictation only listens, and the apps the user
+    /// counts as dictation (`dictationApps`, ADR 020) never are, whatever they play: a sound at
+    /// the start of a dictation is no call.
+    public static func source(
+        of process: CatalogProcess, appsWithOutput: Set<String>, dictationApps: Set<String> = []
+    ) -> (bundleId: String, via: CallEvent.Via)? {
         guard process.io.runningInput, let bundleId = process.resolution.app?.bundleId else { return nil }
         switch process.resolution.daemonRole {
         case .callAudio, .callRelay: return (bundleId, .callDaemon)
@@ -21,8 +27,9 @@ public enum CallPolicy {
         case nil: break
         }
         if AttributionPolicy.callApps.contains(bundleId) { return (bundleId, .callApp) }
-        if browsers.contains(bundleId) { return appsWithOutput.contains(bundleId) ? (bundleId, .browser) : nil }
-        return nil
+        guard appsWithOutput.contains(bundleId) else { return nil }
+        if browsers.contains(bundleId) { return (bundleId, .browser) }
+        return dictationApps.contains(bundleId) ? nil : (bundleId, .callApp)
     }
 
     /// Apple's call processes: the iPhone's calls through Continuity (`callservicesd`, the Mac's

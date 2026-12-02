@@ -1456,3 +1456,35 @@ describe("input validation", () => {
     });
   });
 });
+
+describe("a call the helper did not see (Lily, 2026-12-02)", () => {
+  // Discord's far side on its own track, her voice on a USB microphone.
+  const VESKTOP = "app:dev.vencord.vesktop";
+  const vesktop: AppContext = {
+    bundleId: "dev.vencord.vesktop",
+    isCallApp: false,
+    callActive: false,
+  };
+  const regions = [
+    region("me1", USB_MIC, 0, 6),
+    region("far1", VESKTOP, 7, 15, { app: vesktop }),
+    region("me2", USB_MIC, 16, 25),
+    region("far2", VESKTOP, 26, 40, { app: vesktop }),
+  ];
+
+  it("splits her voice from the far side while the app only listens", () => {
+    const result = groupEpisodes({ regions, untilNs: ns(300) });
+    expect(result.episodes.map((episode) => [episode.context, ids(episode)])).toEqual([
+      ["in_person", ["me1", "me2"]],
+      ["media", ["far1", "far2"]],
+    ]);
+  });
+
+  it("is one call once the helper says the app is in one", () => {
+    const calls = [call(0, "active", "dev.vencord.vesktop")];
+    const result = groupEpisodes({ regions, calls, untilNs: ns(300) });
+    expect(result.episodes.map((episode) => [episode.context, ids(episode)])).toEqual([
+      ["call", ["me1", "far1", "me2", "far2"]],
+    ]);
+  });
+});

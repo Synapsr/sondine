@@ -145,6 +145,10 @@ export const ConfigMessage = named(
         "Apps never captured on any track; while one is in a call or listens to a microphone, and 10 s after, the microphone is held too.",
         z.array(BundleId).max(1024),
       ),
+      dictationBundleIds: described(
+        "Apps the user counts as dictation (ADR 020): never taken for a call because they play sound while they listen.",
+        z.array(BundleId).max(1024),
+      ),
       holds: CaptureHolds,
       vad: z.strictObject({
         threshold: Probability,
@@ -164,6 +168,7 @@ export const ConfigMessage = named(
         ctx,
       );
       checkUnique(config.excludedBundleIds, (bundleId) => bundleId, ["excludedBundleIds"], ctx);
+      checkUnique(config.dictationBundleIds, (bundleId) => bundleId, ["dictationBundleIds"], ctx);
     }),
 );
 export type ConfigMessage = z.output<typeof ConfigMessage>;

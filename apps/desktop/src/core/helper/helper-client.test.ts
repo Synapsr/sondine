@@ -93,6 +93,42 @@ describe("helper client", () => {
     expect(fake.micRun()).toBeNull();
   });
 
+  it("says which apps are dictation in every config, and again when they change", async () => {
+    const data = tempDataDir();
+    cleanups.push(() => data.cleanup());
+    const fake = await startFakeHelper({ socketPath: data.socketPath, autoplay: null });
+    cleanups.push(() => fake.close());
+    const configs = () => fake.received.filter((message) => message.type === "config");
+    const program = Effect.gen(function* () {
+      const helper = yield* HelperClient;
+      yield* helper.setDictationApps([
+        "com.prakashjoshipax.VoiceInk",
+        "anomaly.hex",
+        "anomaly.hex",
+      ]);
+      yield* Effect.forkScoped(helper.run);
+      yield* Effect.promise(() => fake.waitFor("snapshot"));
+      // The same apps again send nothing; one more sends the whole config.
+      yield* helper.setDictationApps(["anomaly.hex", "com.prakashjoshipax.VoiceInk"]);
+      yield* helper.setDictationApps(["anomaly.hex", "com.example.talker"]);
+      yield* Effect.promise(() =>
+        waitUntil(() => configs().length === 2, { label: "second config" }),
+      );
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(
+        helperClientLayer({ helloTimeoutMs: 1_000 }).pipe(
+          Layer.provide(coreConfigLayer(data.config())),
+        ),
+      ),
+    );
+    await Effect.runPromise(program);
+    expect(configs()).toMatchObject([
+      { dictationBundleIds: ["anomaly.hex", "com.prakashjoshipax.VoiceInk"] },
+      { dictationBundleIds: ["anomaly.hex", "com.example.talker"] },
+    ]);
+  });
+
   it("pauses only what the helper has not paused yet", () => {
     const none = { microphone: false, systemAudio: false };
     const all = { microphone: true, systemAudio: true };

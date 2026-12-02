@@ -78,6 +78,9 @@ public struct CaptureConfig: Sendable, Equatable {
     public var microphone = Microphone()
     public var systemAudio = SystemAudio()
     public var excludedBundleIds: [String] = []
+    /// The apps the user counts as dictation (ADR 020): never taken for a call because they
+    /// play sound while they listen.
+    public var dictationBundleIds: [String] = []
     public var holds = Holds()
     public var vad = Vad()
     public var healthIntervalMs = 60_000
@@ -178,7 +181,7 @@ extension ControlMessage {
             guard WireText.isVersion(version) else { throw WireFailure("client.version is not a version") }
             return .hello(id: try object.requestId(), client: ClientInfo(name: name, version: version))
         case "config":
-            try object.only(["type", "id", "microphone", "systemAudio", "excludedBundleIds", "holds", "vad", "healthIntervalMs"])
+            try object.only(["type", "id", "microphone", "systemAudio", "excludedBundleIds", "dictationBundleIds", "holds", "vad", "healthIntervalMs"])
             return .config(id: try object.requestId(), try decodeConfig(object))
         case "exclude.pids":
             try object.only(["type", "id", "pids"])
@@ -243,6 +246,13 @@ extension ControlMessage {
         }
         guard Set(config.excludedBundleIds).count == config.excludedBundleIds.count else {
             throw WireFailure("excludedBundleIds has duplicate entries")
+        }
+        config.dictationBundleIds = try object.array("dictationBundleIds", max: 1_024).enumerated().map { index, value in
+            guard let text = value as? String, WireText.isBundleId(text) else { throw WireFailure("dictationBundleIds.\(index) is not a bundle id") }
+            return text
+        }
+        guard Set(config.dictationBundleIds).count == config.dictationBundleIds.count else {
+            throw WireFailure("dictationBundleIds has duplicate entries")
         }
 
         config.holds = try decodeHolds(try object.object("holds"))
@@ -321,6 +331,7 @@ extension ControlMessage {
                 ],
             ]
             object["excludedBundleIds"] = config.excludedBundleIds
+            object["dictationBundleIds"] = config.dictationBundleIds
             object["holds"] = [
                 "calls": config.holds.calls,
                 "screen": config.holds.screen,

@@ -2,11 +2,13 @@
 /// `single-active` when its output comes from one app (all of that app's process objects) or one
 /// process with no app, else `ambiguous`.
 public enum AttributionPolicy {
-    /// Apps whose microphone use means a call. `com.apple.mobilephone` is the Mac's Phone app
-    /// (macOS 26 and later), which places and takes the iPhone's calls through Continuity.
+    /// Apps whose microphone use alone means a call (any other app is one while it also plays
+    /// sound, `CallPolicy`). `com.apple.mobilephone` is the Mac's Phone app (macOS 26 and later),
+    /// which places and takes the iPhone's calls through Continuity. Discord's test builds and
+    /// Vesktop are Discord too.
     public static let callApps: Set<String> = [
-        "us.zoom.xos", "com.microsoft.teams2", "com.microsoft.teams", "com.hnc.Discord", "com.apple.FaceTime",
-        "com.apple.mobilephone",
+        "us.zoom.xos", "com.microsoft.teams2", "com.microsoft.teams", "com.hnc.Discord", "com.hnc.DiscordPTB",
+        "com.hnc.DiscordCanary", "dev.vencord.vesktop", "com.apple.FaceTime", "com.apple.mobilephone",
         "com.tinyspeck.slackmacgap", "net.whatsapp.WhatsApp", "com.cisco.webexmeetingsapp", "com.skype.skype",
     ]
 
