@@ -5,6 +5,7 @@ import { InfoIcon } from "@sondine/ui/icon";
 import { useId, type ReactNode } from "react";
 import { errorMessage } from "../../core/orpc";
 import { SeeAlso } from "./see-also";
+import { relatedOf } from "./settings-index";
 
 // A settings page's parts (Téo, 2026-11-29: less text, the patterns of the
 // Mac's own settings, no cards and no dividers): rows on the page itself,
@@ -70,8 +71,9 @@ export function SettingsRow({
   return (
     <div data-setting={anchor} className={cn("flex flex-col gap-s py-m", className)}>
       <div className="flex flex-wrap items-center gap-x-m gap-y-xs">
-        <div className="flex min-w-[12rem] flex-1 flex-col">
-          <span className="font-medium">{label}</span>
+        {/* Easy to read (Téo, 2026-12-02): little on a row, so its name larger, its line apart. */}
+        <div className="flex min-w-[12rem] flex-1 flex-col gap-xxs">
+          <span className="font-medium text-body-l">{label}</span>
           {description === undefined || description === null ? null : (
             <span className="text-body-s text-cte-text-muted">{description}</span>
           )}
@@ -136,8 +138,9 @@ export function SettingsSwitchRow({
 
 /** A part of a page Settings' search can land on, when it is not one row. */
 export function SettingAnchor({ id, children }: { id: string; children: ReactNode }) {
+  // Its links sit with the row, above the next row's hairline.
   return (
-    <div data-setting={id} className="flex flex-col gap-xs">
+    <div data-setting={id} className={cn("flex flex-col", relatedOf(id).length > 0 && "pb-m")}>
       {children}
       <SeeAlso of={id} />
     </div>
