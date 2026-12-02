@@ -28,6 +28,7 @@ export const PAGE_WORDS: Record<SettingsPage, readonly string[]> = {
   journal: ["journal", "résumé", "summary", "engagements", "commitments"],
   listening: ["écoute", "listening", "micro", "microphone", "mic", "enregistrer", "record"],
   privacy: ["confidentialité", "privacy", "vie privée", "rgpd", "gdpr"],
+  retention: ["conservation", "retention", "durée", "duration", "confidentialité", "privacy"],
   voices: ["voix", "voices", "personnes", "people"],
   phone: ["iphone", "téléphone", "phone", "mobile"],
   agents: ["agents", "ia", "ai", "intelligence artificielle", "llm", "mcp"],
@@ -153,15 +154,8 @@ export const SETTINGS: readonly SettingEntry[] = [
     related: ["where"],
   },
   {
-    id: "leaving",
-    page: "privacy",
-    label: m.settings_leaves,
-    detail: m.settings_leaves_what,
-    words: ["sortir", "envoyé", "sent", "internet", "réseau", "network", "cloud", "serveur"],
-  },
-  {
     id: "retention",
-    page: "privacy",
+    page: "retention",
     label: m.settings_privacy_retention,
     words: [
       "durée",

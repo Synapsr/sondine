@@ -4,6 +4,7 @@ import { ScrollFade } from "@sondine/ui/components/scroll-fade";
 import {
   BookOpenIcon,
   ChatIcon,
+  ChevronLeftIcon,
   ChevronRightIcon,
   ChipIcon,
   ClockIcon,
@@ -54,11 +55,12 @@ import { JournalSection } from "./journal-section";
 import { LiveTextSection } from "./live-text-section";
 import { LoginItemRow } from "./login-item-row";
 import { SettingsFindField, SettingsFound, useFindKey, useSettingsFind } from "./settings-find";
-import { SettingsLeaving, useSummaries } from "./settings-glance";
+import { useSummaries } from "./settings-glance";
 import { PAGE_WORDS, SETTINGS } from "./settings-index";
 import { landOnSetting } from "./settings-landing";
 import {
   InfoLabel,
+  InfoTip,
   SettingAnchor,
   SettingsGroup,
   SettingsRow,
@@ -66,7 +68,7 @@ import {
 } from "./settings-rows";
 import { NotchSwitch } from "./notch-switch";
 import { PhoneSection } from "./phone-section";
-import { PrivacySection } from "./privacy-section";
+import { PrivacySection, RetentionSection } from "./privacy-section";
 import { RecognitionSwitch } from "./recognition-switch";
 import { StatisticsSection } from "./statistics-section";
 import { VocabularySection } from "./vocabulary-section";
@@ -95,6 +97,8 @@ interface Page {
   readonly line: ReactNode;
   readonly title: () => string;
   readonly content: () => ReactNode;
+  /** A page opened from another's row: the way back, and the sidebar marks the other. */
+  readonly parent?: SettingsPage;
 }
 
 /** The Cloud's plan, once this Mac has a place there (ADR 047). */
@@ -239,18 +243,15 @@ const PAGES: Record<SettingsPage, Page> = {
     line: <ShieldOutlineIcon />,
     title: () => m.settings_privacy_title(),
     content: () => (
+      // The zones and how long, then what Sondine takes from dictations and
+      // browsers, then the anonymous report (Téo, 2026-12-02: less, in order).
       <>
-        <SettingAnchor id="leaving">
-          <SettingsLeaving />
-        </SettingAnchor>
         <PrivacySection />
-        <SettingAnchor id="usage">
-          <SettingsGroup>
-            <UsageSection />
-          </SettingsGroup>
-        </SettingAnchor>
         <SettingAnchor id="dictation-apps">
-          <Part title={m.settings_dictation_title()}>
+          <Part
+            title={m.settings_dictation_title()}
+            hint={<InfoTip info={m.settings_dictation_detail()} />}
+          >
             <DictationSection />
           </Part>
         </SettingAnchor>
@@ -259,8 +260,21 @@ const PAGES: Record<SettingsPage, Page> = {
             <BrowserSection />
           </Part>
         </SettingAnchor>
+        <SettingAnchor id="usage">
+          <SettingsGroup>
+            <UsageSection />
+          </SettingsGroup>
+        </SettingAnchor>
       </>
     ),
+  },
+  retention: {
+    id: "retention",
+    icon: <ShieldIcon />,
+    line: <ShieldOutlineIcon />,
+    title: () => m.settings_privacy_retention(),
+    parent: "privacy",
+    content: () => <RetentionSection />,
   },
   voices: {
     id: "voices",
@@ -499,6 +513,23 @@ function SettingsView({ page, setting }: { page: SettingsPage | null; setting?: 
     />
   );
   const title = shown === null ? m.nav_settings() : PAGES[shown].title();
+  const parent = shown === null ? undefined : PAGES[shown].parent;
+  const heading = (
+    <div className="flex min-w-0 items-center gap-xs">
+      {parent === undefined ? null : (
+        <Button
+          variant="ghost"
+          size="icon"
+          aria-label={m.settings_back_to({ page: PAGES[parent].title() })}
+          nativeButton={false}
+          render={<Link to="/settings/$page" params={{ page: parent }} />}
+        >
+          <ChevronLeftIcon />
+        </Button>
+      )}
+      <h1 className={titleClassName}>{title}</h1>
+    </div>
+  );
   const body = finding ? (
     <div className="flex w-full max-w-[40rem] flex-col">{found}</div>
   ) : shown === null ? (
@@ -520,13 +551,15 @@ function SettingsView({ page, setting }: { page: SettingsPage | null; setting?: 
         // each scrolling on its own with faded edges, so nothing shifts from one
         // section to the next.
         <div
-          className="mx-auto grid w-full max-w-[70rem] grid-cols-[15rem_minmax(0,1fr)] grid-rows-[auto_minmax(0,1fr)] gap-x-xxl gap-y-l"
+          className="mx-auto grid w-full max-w-[70rem] grid-cols-[15rem_minmax(0,1fr)] grid-rows-[auto_minmax(0,1fr)] gap-x-xxl gap-y-m"
           style={screenHeight === null ? undefined : { height: screenHeight }}
         >
           <div className="self-center">{searchField}</div>
-          <h1 className={titleClassName}>{title}</h1>
+          {heading}
           <ScrollFade className="-mx-xxs px-xxs py-xxs">
-            <SectionNav current={finding ? null : shown} />
+            <SectionNav
+              current={finding || shown === null ? null : (PAGES[shown].parent ?? shown)}
+            />
           </ScrollFade>
           <ScrollFade className="-mx-xxs px-xxs py-xxs [scrollbar-gutter:stable]">
             {body}
@@ -536,7 +569,7 @@ function SettingsView({ page, setting }: { page: SettingsPage | null; setting?: 
         <div className={screenClassName}>
           {/* The search beside the title (Téo, 2026-12-02): there when needed, not in the way. */}
           <div className={headerClassName}>
-            <h1 className={titleClassName}>{title}</h1>
+            {heading}
             {searchField}
           </div>
           {body}
