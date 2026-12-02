@@ -456,7 +456,12 @@ html:active-view-transition-type(welcome-done) * {
     var(--color-2) 85%
   );
 }
-/* The Cloud's hours in the sidebar: its sky's colors, drifting slowly; still without motion. */
+/*
+ * The Cloud's hours in the sidebar: the Founder card's sky (.sondine-cloud-sky),
+ * as wide as the whole track, the bar showing its part of it; it drifts very
+ * slowly, in CSS, so the always-visible sidebar runs no WebGL; still without
+ * motion.
+ */
 .cloud-bar {
   background-image: linear-gradient(
     100deg,
@@ -464,14 +469,15 @@ html:active-view-transition-type(welcome-done) * {
     color-mix(in oklab, var(--color-4) 55%, white) 22%,
     var(--color-3) 52%,
     var(--color-2) 85%,
+    var(--color-3) 92%,
     var(--color-4) 100%
   );
   background-size: 200% 100%;
-  animation: sondine-cloud-bar 8s linear infinite;
+  animation: sondine-cloud-bar 60s ease-in-out infinite alternate;
 }
 @keyframes sondine-cloud-bar {
   to {
-    background-position: -200% 0;
+    background-position: 100% 0;
   }
 }
 @media (prefers-reduced-motion: reduce) {

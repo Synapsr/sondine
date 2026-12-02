@@ -435,10 +435,19 @@ export function SidebarCloudCard() {
           aria-valuenow={Math.min(plan.usedSeconds, limit)}
           className="h-xs overflow-hidden corner-full bg-neutral-3"
         >
+          {/* The Founder card's colors across the whole track, the hours used showing
+              their part (Téo, 2026-12-02): the bar clips a gradient as wide as the track. */}
           <div
-            className="cloud-bar h-full corner-full"
-            style={{ width: `${Math.min(100, (plan.usedSeconds / limit) * 100)}%` }}
-          />
+            className="h-full overflow-hidden corner-full"
+            style={{ width: `${Math.max(1, Math.min(100, (plan.usedSeconds / limit) * 100))}%` }}
+          >
+            <div
+              className="cloud-bar h-full"
+              style={{
+                width: `${10_000 / Math.max(1, Math.min(100, (plan.usedSeconds / limit) * 100))}%`,
+              }}
+            />
+          </div>
         </div>
       )}
     </section>
