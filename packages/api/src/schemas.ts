@@ -1152,13 +1152,18 @@ export type ImportsListOutput = z.output<typeof ImportsListOutput>;
 // Today, paging and highlights (M1 step 2)
 
 /**
- * Where an episode shows in the timeline (ADR 007): media and dictations each
- * in their own lane whatever their size (ADR 020); everything else by size,
- * `mixed` included like in-person speech; an episode with no size yet is a
- * moment.
+ * Where an episode shows in the timeline (ADR 007): a trace among the traces
+ * whatever its context; then media and dictations each in their own lane
+ * (ADR 020); everything else by size, `mixed` included like in-person speech;
+ * an episode with no size yet is a moment. A trace without words shows in
+ * none.
  */
 export const TimelineLane = z.enum(["conversations", "moments", "media", "dictations", "traces"]);
 export type TimelineLane = z.output<typeof TimelineLane>;
+
+/** What a trace is of: a video or music, a dictation, or anything else. */
+export const TraceKind = z.enum(["media", "dictations", "other"]);
+export type TraceKind = z.output<typeof TraceKind>;
 
 /** Where the next page of a newest-first episode list starts (opaque). */
 export const EpisodeCursor = z.string().regex(/^\d{1,16}:\d{1,16}$/);
@@ -1216,12 +1221,17 @@ export const EpisodesDayOutput = z.strictObject({
   conversations: EpisodePage,
   /** Hours with moments, newest first. */
   momentHours: z.array(MomentHour),
-  /** Media of any size, for the lane hidden by default; first 100. */
+  /** Media longer than a trace, for the lane hidden by default; first 100. */
   media: EpisodePage,
-  /** What the user said to a dictation app, for the lane hidden by default; first 100. */
+  /** What the user said to a dictation app, longer than a trace; first 100. */
   dictations: EpisodePage,
-  /** Traces outside media and dictations (under 1.5 s of voice), counted only. */
+  /**
+   * Traces (under 1.5 s of voice) of every kind, counted only; a trace
+   * without words is counted nowhere.
+   */
   traces: Count,
+  /** Of `traces`, those of media and of dictations. */
+  tracesOf: z.strictObject({ media: Count, dictations: Count }),
   /**
    * Open episodes outside media and dictations, whatever their size so far,
    * newest first: what is being said now.
@@ -1242,6 +1252,8 @@ export const EpisodesListInput = z
     hour: z.int().min(0).max(23).optional(),
     /** Only this timeline lane. */
     lane: TimelineLane.optional(),
+    /** Only episodes of these kinds, as a trace is of: media, dictations, anything else. */
+    kinds: z.array(TraceKind).min(1).max(3).optional(),
     /** Continue after a previous page of the same day, hour and lane. */
     cursor: EpisodeCursor.optional(),
     limit: z.int().min(1).max(500).default(200),

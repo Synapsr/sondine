@@ -676,11 +676,13 @@ See [ADR 007](decisions/007-conversations-and-moments.md).
   own lane, hidden by default. An episode names the apps heard in it; in a call, the mic voice
   that speaks most is shown as the user (`self`, « Moi »), a source
   assumption derived at each read until identities (§8).
-- Timeline lanes: `media` episodes go to the media lane whatever their size;
-  every other episode goes by size, `mixed` and an unknown context included,
+- Timeline lanes: a trace goes to the traces whatever its context, then
+  `media` and `dictation` episodes to their own lanes; every other episode
+  goes by size, `mixed` and an unknown context included,
   like in-person speech (a mixed conversation is a conversation row, a mixed
   moment joins its hour, a mixed trace is counted with the traces). An
-  episode with no size yet is a moment.
+  episode with no size yet is a moment. A trace without words is listed and
+  counted nowhere (ADR 007, amended 2026-12-02).
 
 ## 8. People and voice identity
 

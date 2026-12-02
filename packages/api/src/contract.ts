@@ -323,7 +323,7 @@ export const contract = {
         mcp: {
           name: "get_day_overview",
           description:
-            "Summarizes one day of what Sondine heard, as its Today timeline shows it: the conversations (newest first, the ongoing one included), the shorter moments counted per hour with how many still lack a transcript, the first words of a few and the apps they heard, the media episodes (videos, music) and the dictations (what the user said to a dictation app) apart, and the number of traces (sounds with under 1.5 s of voice). Defaults to today in the Mac's time zone. Start here to see what happened on a day, then call list_episodes for one hour or lane, and get_episode for a transcript. `revision` changes only when the day does.",
+            "Summarizes one day of what Sondine heard, as its Today timeline shows it: the conversations (newest first, the ongoing one included), the shorter moments counted per hour with how many still lack a transcript, the first words of a few and the apps they heard, the media episodes (videos, music) and the dictations (what the user said to a dictation app) apart, and the number of traces (sounds with under 1.5 s of voice, of any kind, those of media and dictations counted apart in `tracesOf`; a trace without words is left out). Defaults to today in the Mac's time zone. Start here to see what happened on a day, then call list_episodes for one hour or lane, and get_episode for a transcript. `revision` changes only when the day does.",
           readOnlyHint: true,
           destructiveHint: false,
           idempotentHint: true,
@@ -337,7 +337,7 @@ export const contract = {
         mcp: {
           name: "list_episodes",
           description:
-            "Lists the episodes (stretches of speech Sondine grouped together) that started on one day, newest first: start and end times, size (trace, moment, conversation), context (in person, call, media, mixed, dictation), analysis state, speaker count, the people the user named among its voices (`people`) and those Sondine recognized from their voice (`recognized`: unconfirmed, a guess, never a name the user gave), the user's tags (`tags`), and the first words of the transcript. To gather every recording with one tag across days, use search_transcripts with `tag`. Defaults to today in the Mac's time zone. Narrow it to one local hour (0 to 23) or one timeline lane (conversations, moments, media, dictations, traces); pass `nextCursor` back as `cursor` for the next page.",
+            "Lists the episodes (stretches of speech Sondine grouped together) that started on one day, newest first: start and end times, size (trace, moment, conversation), context (in person, call, media, mixed, dictation), analysis state, speaker count, the people the user named among its voices (`people`) and those Sondine recognized from their voice (`recognized`: unconfirmed, a guess, never a name the user gave), the user's tags (`tags`), and the first words of the transcript. To gather every recording with one tag across days, use search_transcripts with `tag`. Defaults to today in the Mac's time zone. Narrow it to one local hour (0 to 23), one timeline lane (conversations, moments, media, dictations, traces: a trace is a trace whatever its context) or some `kinds` (media, dictations, other); traces without words are left out. Pass `nextCursor` back as `cursor` for the next page.",
           readOnlyHint: true,
           destructiveHint: false,
           idempotentHint: true,

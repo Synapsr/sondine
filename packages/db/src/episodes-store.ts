@@ -910,9 +910,11 @@ export const summaryColumns = `e.id, e.state, ${endingSql("e")} AS ending, e.con
      WHERE ker.episode_id = e.id) AS kept_at_ms`;
 
 /**
- * Where an episode shows in the timeline (ADR 007): media in its own lane
- * whatever its size; everything else by size, `mixed` and unknown contexts
- * included, like in-person speech; an episode with no size yet is a moment.
+ * Where an episode shows in the timeline (ADR 007): a trace among the traces
+ * whatever its context (Téo, 2026-12-02: a notification's second is no video);
+ * then media and dictations each in their own lane; everything else by size,
+ * `mixed` and unknown contexts included, like in-person speech; an episode
+ * with no size yet is a moment. Imports are apart, never in the timeline.
  */
 export const timelineLanes = [
   "conversations",
@@ -925,11 +927,31 @@ export const timelineLanes = [
 export type TimelineLane = (typeof timelineLanes)[number];
 
 /** `TimelineLane` of `episodes e` in SQL. */
-export const timelineLaneSql = `CASE WHEN e.context = 'media' THEN 'media'
+export const timelineLaneSql = `CASE WHEN e.context = 'imported' THEN 'imports'
+  WHEN e.size = 'trace' THEN 'traces'
+  WHEN e.context = 'media' THEN 'media'
   WHEN e.context = 'dictation' THEN 'dictations'
-  WHEN e.context = 'imported' THEN 'imports'
-  WHEN e.size = 'conversation' THEN 'conversations'
-  WHEN e.size = 'trace' THEN 'traces' ELSE 'moments' END`;
+  WHEN e.size = 'conversation' THEN 'conversations' ELSE 'moments' END`;
+
+/**
+ * What a trace is of, for the day's filter: a video or music, a dictation,
+ * or anything else. Any episode has one; only traces are counted by it.
+ */
+export const traceKinds = ["media", "dictations", "other"] as const;
+export type TraceKind = (typeof traceKinds)[number];
+
+/** `TraceKind` of `episodes e` in SQL. */
+export const traceKindSql = `CASE WHEN e.context = 'media' THEN 'media'
+  WHEN e.context = 'dictation' THEN 'dictations' ELSE 'other' END`;
+
+/**
+ * A trace of `episodes e` without words, whatever the reason (none found,
+ * failed, not transcribed yet): listed and counted nowhere (Téo, 2026-12-02:
+ * a second of sound without text brings nothing). Hidden only, kept and
+ * deleted like any other (ADR 015).
+ */
+export const textlessTraceSql = `(e.size IS 'trace' AND NOT EXISTS (SELECT 1 FROM segments s
+  WHERE s.episode_id = e.id AND trim(s.text) <> ''))`;
 
 /** A published transcript (final or near-live) exists for `episodes e`. */
 export const transcribedSql = `EXISTS (SELECT 1 FROM episode_analysis ea
@@ -946,6 +968,8 @@ export interface EpisodeListRange {
   readonly toMs: number;
   readonly limit: number;
   readonly lane?: TimelineLane;
+  /** Only episodes of these kinds (`traceKinds`); all when absent. */
+  readonly kinds?: readonly TraceKind[];
   /** Continue after this episode (keyset paging: stable while episodes are added). */
   readonly after?: EpisodeCursor;
 }
@@ -956,13 +980,18 @@ export interface EpisodeListPage {
   readonly next: EpisodeCursor | null;
 }
 
-/** Episodes starting in `[fromMs, toMs)`, newest first, optionally in one lane. */
+/**
+ * Episodes starting in `[fromMs, toMs)`, newest first, optionally in one lane
+ * and of some kinds; traces without words left out.
+ */
 export function listEpisodes(db: Database, range: EpisodeListRange): EpisodeListPage {
   const rows = db
     .statement(
       `SELECT ${summaryColumns} FROM episodes e
        WHERE e.started_at_ms >= :from AND e.started_at_ms < :to
          AND (:lane IS NULL OR ${timelineLaneSql} = :lane)
+         AND NOT ${textlessTraceSql}
+         AND (:kinds IS NULL OR ${traceKindSql} IN (SELECT value FROM json_each(:kinds)))
          AND (:afterStart IS NULL OR e.started_at_ms < :afterStart OR e.id < :afterId)
        ORDER BY e.started_at_ms DESC, e.id DESC LIMIT :limit`,
     )
@@ -972,6 +1001,7 @@ export function listEpisodes(db: Database, range: EpisodeListRange): EpisodeList
       to:
         range.after === undefined ? range.toMs : Math.min(range.toMs, range.after.startedAtMs + 1),
       lane: range.lane ?? null,
+      kinds: range.kinds === undefined ? null : JSON.stringify(range.kinds),
       afterStart: range.after?.startedAtMs ?? null,
       afterId: range.after?.id ?? null,
       limit: range.limit + 1,

@@ -51,7 +51,11 @@ had gaps and mixed content kind with presentation size.
 - The classifier has unit tests on synthetic timelines; its evaluation counts
   unwanted splits and merges separately.
 - Media is its own lane, filterable and hidden from the main timeline by
-  default, whatever the episode's size.
+  default. Amended 2026-12-02: a trace is a trace whatever its context, so a
+  media or dictation trace joins the traces' line, which counts those of the
+  kinds shown (an app's notification sound is no video). A trace without
+  words (none found, failed, not transcribed yet) is listed and counted
+  nowhere; it is hidden only, its audio and row kept as retention says.
 - `mixed` episodes go by size, like in-person ones: a mixed conversation is a
   row, a mixed moment joins its hour, a mixed trace is counted as a trace.
 - In a call the microphone voice that speaks most is shown as the user

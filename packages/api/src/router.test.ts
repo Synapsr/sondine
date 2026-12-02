@@ -288,6 +288,7 @@ function fakeServices(overrides: Partial<ApiServices> = {}) {
           media: empty,
           dictations: empty,
           traces: 4,
+          tracesOf: { media: 0, dictations: 0 },
           ongoing: [],
         };
       },

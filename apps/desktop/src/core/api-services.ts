@@ -1480,6 +1480,7 @@ export const apiLayer = Layer.effect(
                 media: toEpisodePage(db, rows.media, evidence),
                 dictations: toEpisodePage(db, rows.dictations, evidence),
                 traces: rows.traces,
+                tracesOf: rows.tracesOf,
                 ongoing: episodeSummaries(db, rows.ongoing, Date.now(), evidence),
               };
             }),
@@ -1500,6 +1501,7 @@ export const apiLayer = Layer.effect(
                 toMs: input.hour === undefined ? range.toMs : (hour?.endMs ?? range.fromMs),
                 limit: input.limit,
                 ...(input.lane === undefined ? {} : { lane: input.lane }),
+                ...(input.kinds === undefined ? {} : { kinds: input.kinds }),
                 ...(after === undefined ? {} : { after }),
               });
               return {

@@ -1,11 +1,13 @@
-import type { EpisodeSummary, MomentHour } from "@sondine/api";
+import type { EpisodeSummary, EpisodesDayOutput, MomentHour, TraceKind } from "@sondine/api";
 
 // Today's timeline (ADR 007, architecture §11): conversations as rows and the
 // moments of each hour collapsed into one row, newest first, with the media
 // and dictations the user shows in the same thread, one line each (Téo,
 // 2026-11-19). An episode sorts by its start and an hour by the start of the
-// hour, so an episode sits above the hour it started in. Traces have one
-// counting line, outside the timeline.
+// hour, so an episode sits above the hour it started in. Traces, of media
+// and dictations too, have one counting line, outside the timeline; it counts
+// those of the kinds the thread shows (Téo, 2026-12-02: a notification's
+// second among the videos was noise).
 
 export type TimelineItem =
   | { readonly kind: "conversation"; readonly episode: EpisodeSummary }
@@ -145,4 +147,43 @@ export function isFiltering(filter: DayFilter): boolean {
 /** The tags the day's episodes carry, in the order first met, once each. */
 export function dayTags(episodes: readonly EpisodeSummary[]): string[] {
   return [...new Set(episodes.flatMap((episode) => episode.tags))];
+}
+
+/** The traces Today's line counts and lists: their kinds, and how many. */
+export interface ShownTraces {
+  readonly kinds: readonly TraceKind[];
+  readonly count: number;
+}
+
+/**
+ * The traces of the kinds the thread shows: with a kind chosen, those of
+ * media or dictations when chosen, the others with moments; without, the
+ * others always, media and dictations when the menu shows them. A tag
+ * leaves them out, as it does an hour of moments.
+ */
+export function shownTraces(
+  day: Pick<EpisodesDayOutput, "traces" | "tracesOf">,
+  filter: DayFilter,
+  shows: { readonly media: boolean; readonly dictations: boolean },
+): ShownTraces {
+  if (filter.tags.length > 0) return { kinds: [], count: 0 };
+  const chosen = (kind: DayKind) => filter.kinds.includes(kind);
+  const kinds: TraceKind[] =
+    filter.kinds.length > 0
+      ? [
+          ...(chosen("media") ? (["media"] as const) : []),
+          ...(chosen("dictations") ? (["dictations"] as const) : []),
+          ...(chosen("moments") ? (["other"] as const) : []),
+        ]
+      : [
+          ...(shows.media ? (["media"] as const) : []),
+          ...(shows.dictations ? (["dictations"] as const) : []),
+          "other",
+        ];
+  const of: Record<TraceKind, number> = {
+    media: day.tracesOf.media,
+    dictations: day.tracesOf.dictations,
+    other: day.traces - day.tracesOf.media - day.tracesOf.dictations,
+  };
+  return { kinds, count: kinds.reduce((sum, kind) => sum + of[kind], 0) };
 }
