@@ -1,4 +1,9 @@
-import { loadAnalysisInput, wallMsAtSample, type Database as CoreDatabase } from "@sondine/db";
+import {
+  derivedRunsOf,
+  loadAnalysisInput,
+  wallMsAtSample,
+  type Database as CoreDatabase,
+} from "@sondine/db";
 import { SAMPLE_RATE } from "@sondine/protocol";
 import { Context, Effect, Layer } from "effect";
 import { MEDIA_SLICE_BYTES, resolveByteRange } from "../../shared/byte-range";
@@ -10,6 +15,7 @@ import {
   planEpisodeTimeline,
   readTimelineBytes,
   wavByteLength,
+  withDerivedRuns,
   type EpisodeTimeline,
   type SpeechSpan,
   type TrackGains,
@@ -28,8 +34,9 @@ import type { ReadTrackAudio } from "./track-audio";
 // one at a time, each in its own turn of the event loop, at most
 // `MAX_MEDIA_JOBS` waiting; a slice is at most `MEDIA_SLICE_BYTES`. Each
 // track plays at the gain that matches its speech level to the others'
-// (ADR 054), measured once per plan at its first read. Nothing is cached but
-// the plans and their gains, never the audio.
+// (ADR 054), measured once per plan at its first read; a call's microphone is
+// read from its copy without the far voice once there is one (ADR 055).
+// Nothing is cached but the plans and their gains, never the audio.
 
 /** Plans kept, most recently used first: a few episodes being played or skipped between. */
 export const MEDIA_TIMELINE_CACHE = 8;
@@ -88,6 +95,8 @@ interface CachedPlan {
   readonly createdAtMs: number;
   /** The newest tombstone the plan saw. */
   readonly revision: number;
+  /** The derived runs it reads (ADR 055), as `source:derived` pairs: one made since plans again. */
+  readonly derived: string;
   readonly timeline: EpisodeTimeline;
 }
 
@@ -157,13 +166,20 @@ export function createEpisodeMedia(options: EpisodeMediaOptions): EpisodeMediaSe
     fresh: boolean,
   ): EpisodeTimeline | null => {
     const revision = deletionRevision();
+    const derivedRuns = derivedRunsOf(db, episodeId);
+    const derived = [...derivedRuns].map(([source, copy]) => `${source}:${copy}`).join(",");
     const cached = plans.get(episodeId);
     const same =
       cached !== undefined &&
       cached.generation === row.generation &&
       cached.createdAtMs === row.createdAtMs;
     plans.delete(episodeId);
-    if (same && cached.revision === revision && !(fresh && row.state === "open")) {
+    if (
+      same &&
+      cached.revision === revision &&
+      cached.derived === derived &&
+      !(fresh && row.state === "open")
+    ) {
       plans.set(episodeId, cached);
       return cached.timeline;
     }
@@ -171,18 +187,22 @@ export function createEpisodeMedia(options: EpisodeMediaOptions): EpisodeMediaSe
     if (input === null) return null;
     const keep = same && !fresh ? cached.timeline : null;
     const timeline = trace("media.plan", () =>
-      planEpisodeTimeline(
-        input,
-        (trackRunId, sample) => wallMsAtSample(db, trackRunId, sample),
-        keep === null || keep.startedAtMs === null
-          ? undefined
-          : { startedAtMs: keep.startedAtMs, samples: keep.samples },
+      withDerivedRuns(
+        planEpisodeTimeline(
+          input,
+          (trackRunId, sample) => wallMsAtSample(db, trackRunId, sample),
+          keep === null || keep.startedAtMs === null
+            ? undefined
+            : { startedAtMs: keep.startedAtMs, samples: keep.samples },
+        ),
+        derivedRuns,
       ),
     );
     plans.set(episodeId, {
       generation: row.generation,
       createdAtMs: row.createdAtMs,
       revision,
+      derived,
       timeline,
     });
     for (const oldest of plans.keys()) {

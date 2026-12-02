@@ -1,6 +1,7 @@
 import { and, eq, lt } from "drizzle-orm";
 import { transaction, type Database } from "./database";
 import { findDeletedRanges, msToSamples, samplesToMs, type DeletedRange } from "./deleted-ranges";
+import { int } from "./rows";
 import {
   apps,
   chunks,
@@ -172,25 +173,46 @@ export function upsertTrackRun(
       endReason: input.endReason ?? null,
       sampleEnd: input.sampleEnd ?? null,
     };
-    const existing = db.orm.select().from(trackRuns).where(eq(trackRuns.uid, input.uid)).get();
+    // The columns a capture's run has had since the first migration (a restore replays old builds' rows).
+    const existing = db.orm
+      .select({
+        id: trackRuns.id,
+        trackKey: trackRuns.trackKey,
+        sourceKind: trackRuns.sourceKind,
+        startedWallMs: trackRuns.startedWallMs,
+        sampleRate: trackRuns.sampleRate,
+        state: trackRuns.state,
+        endedWallMs: trackRuns.endedWallMs,
+        endReason: trackRuns.endReason,
+        sampleEnd: trackRuns.sampleEnd,
+        deviceId: trackRuns.deviceId,
+        appId: trackRuns.appId,
+      })
+      .from(trackRuns)
+      .where(eq(trackRuns.uid, input.uid))
+      .get();
     if (existing === undefined) {
-      const row = db.orm
-        .insert(trackRuns)
-        .values({
-          uid: input.uid,
-          trackKey: input.trackKey,
-          sourceKind: input.sourceKind,
+      const row = db
+        .statement(
+          `INSERT INTO track_runs (uid, track_key, source_kind, device_id, app_id, sample_rate,
+             state, ended_wall_ms, end_reason, sample_end, started_wall_ms, updated_at_ms)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
+        )
+        .get(
+          input.uid,
+          input.trackKey,
+          input.sourceKind,
           deviceId,
           appId,
           sampleRate,
           state,
-          ...end,
-          startedWallMs: input.startedWallMs,
-          updatedAtMs: nowMs,
-        })
-        .returning({ id: trackRuns.id })
-        .get();
-      return { trackRunId: row.id, status: "inserted" };
+          end.endedWallMs,
+          end.endReason,
+          end.sampleEnd,
+          input.startedWallMs,
+          nowMs,
+        );
+      return { trackRunId: int(row ?? {}, "id"), status: "inserted" };
     }
     const what = `track run ${input.uid}`;
     if (existing.trackKey !== input.trackKey) conflict(what, "track_key");

@@ -1,6 +1,6 @@
 import type { DevicesEvent } from "@sondine/protocol";
 import { describe, expect, it } from "vitest";
-import { outputRoute } from "./output-route";
+import { callOutputRoute, outputRoute } from "./output-route";
 
 type Device = DevicesEvent["devices"][number];
 
@@ -44,5 +44,21 @@ describe("outputRoute", () => {
 
   it("takes an unknown output for the speakers", () => {
     expect(outputRoute(null)).toBe("speakers");
+  });
+});
+
+describe("callOutputRoute (ADR 055)", () => {
+  it("says headphones only when the device leaves no doubt", () => {
+    const route = (output: Device) => callOutputRoute(playingOn(output));
+    expect(route(device("BuiltInSpeakerDevice", { dataSource: "hdpn" }))).toBe("headphones");
+    expect(route(device("x", { name: "AirPods Pro de Téo", transport: "bluetooth" }))).toBe(
+      "headphones",
+    );
+    expect(route(device("x", { name: "Casque Bose", transport: "bluetooth" }))).toBe("headphones");
+    expect(route(device("x", { name: "Jabra Headset", transport: "usb" }))).toBe("headphones");
+    // A Bluetooth device of any other name may be a speaker: the microphone is checked.
+    expect(route(device("x", { name: "JBL Flip 6", transport: "bluetooth" }))).toBe("speakers");
+    expect(route(device("BuiltInSpeakerDevice", { dataSource: "ispk" }))).toBe("speakers");
+    expect(callOutputRoute(null)).toBe("speakers");
   });
 });

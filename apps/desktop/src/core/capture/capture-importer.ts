@@ -1,5 +1,6 @@
 import { uptime } from "node:os";
 import {
+  endOutputRoute,
   closeEarlierSpoolFiles,
   closeLostSpans,
   closeSpeechRegion,
@@ -13,6 +14,7 @@ import {
   recordSpanEnded,
   recordSpoolCommit,
   recordSpoolFile,
+  recordOutputRoute,
   reroutePlayback,
   samplesToMs,
   touchSpans,
@@ -49,7 +51,7 @@ import {
   type TrackOpenEvent,
   type TrackUpdateEvent,
 } from "@sondine/protocol";
-import { outputRoute } from "./output-route";
+import { callOutputRoute, outputRoute } from "./output-route";
 import { gapReasons, regionEndReasons } from "./capture-mapping";
 import { anchorWallMs, continuousUs, wallMsAt } from "./clock";
 import {
@@ -645,6 +647,8 @@ export function createCaptureImporter(
           latestAnchor = null;
         }
         session = event;
+        // The route the gone helper knew may have changed since: unknown until its device list.
+        endOutputRoute(db, now());
         liveRuns.clear();
         forgetReconciliation();
         // A new connection: events may have been dropped while core was away.
@@ -657,6 +661,7 @@ export function createCaptureImporter(
         // Headphones plugged or unplugged while Sondine plays: its playback changes way now.
         const after = outputRoute(event);
         if (after !== before) reroutePlayback(db, { route: after, nowMs: seenAtMs });
+        recordOutputRoute(db, { route: callOutputRoute(event), nowMs: seenAtMs });
         const statuses = event.devices.map(
           (device) =>
             upsertDevice(db, {

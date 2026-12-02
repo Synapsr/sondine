@@ -362,6 +362,8 @@ export const CoreArguments = z.strictObject({
   /** sondine-voice and its WeSpeaker model; null when this build has none (see main/paths.ts). */
   voiceBinary: z.string().min(1).nullable(),
   voiceModel: z.string().min(1).nullable(),
+  /** sondine-aec, a call's microphone without the far voice (ADR 055); null when this build has none. */
+  aecBinary: z.string().min(1).nullable(),
   /** llama.cpp's `llama-server` for the daily journal (ADR 028); null when this build has none. */
   textServer: z.string().min(1).nullable(),
   /** The Unix socket it listens on: inside its own sandbox container when packaged. */
@@ -399,6 +401,7 @@ export function coreArgv(args: CoreArguments): string[] {
     ...(args.speechBinary === null ? [] : [`--speech-binary=${args.speechBinary}`]),
     ...(args.voiceBinary === null ? [] : [`--voice-binary=${args.voiceBinary}`]),
     ...(args.voiceModel === null ? [] : [`--voice-model=${args.voiceModel}`]),
+    ...(args.aecBinary === null ? [] : [`--aec-binary=${args.aecBinary}`]),
     ...(args.textServer === null ? [] : [`--text-server=${args.textServer}`]),
     ...(args.textSocket === null ? [] : [`--text-socket=${args.textSocket}`]),
     ...(args.agentRelay === null ? [] : [`--agent-relay=${args.agentRelay}`]),

@@ -57,6 +57,7 @@ import { phoneSyncLayer, type PhoneOptions } from "./phone/phone-layer";
 import { privacyLayer } from "./privacy/privacy";
 import { retentionLayer } from "./retention/retention";
 import { sameMomentLayer } from "./same-moment/same-moment-layer";
+import { callEchoLayer } from "./echo/call-echo-layer";
 import { selfEchoLayer } from "./echo/self-echo-layer";
 import { rpcHostLayer } from "./rpc-host";
 import { usageLayer, type UsageOptions, type UsageStatistics } from "./usage/usage-layer";
@@ -213,6 +214,8 @@ export function coreLayer(
   const selfEcho = selfEchoLayer.pipe(Layer.provideMerge(episodes));
   // Before the imports, which wake it once a phone recording is in.
   const sameMoment = sameMomentLayer.pipe(Layer.provideMerge(selfEcho));
+  // A call's microphone without the far voice (ADR 055), after its call.
+  const callEcho = callEchoLayer.pipe(Layer.provideMerge(sameMoment));
   const media = Layer.mergeAll(
     episodeMediaLayer,
     exportsLayer,
@@ -224,7 +227,7 @@ export function coreLayer(
     pauseReminderLayer(options.pauseReminder),
     privacyLayer,
     options.voices ?? voicePassLayer,
-  ).pipe(Layer.provideMerge(sameMoment));
+  ).pipe(Layer.provideMerge(callEcho));
   const assistants = Layer.mergeAll(
     chatLayer,
     phoneSyncLayer(options.phone),

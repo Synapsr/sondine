@@ -264,6 +264,15 @@ while a zone at « Rien » applies, from the zones in its `config`:
   speech regions keep their audio 30 days, archived losslessly (ADR 015).
 - The helper writes 10 ms log-energy envelopes for every track (100 floats/s)
   into the manifest, regardless of VAD, for echo analysis.
+- A call's microphone, once the call ended (ADR 055): when the Mac did not
+  play through headphones all call long (`output_routes`) and a light check
+  (ADR 035's correlator, the tap as reference) does not rule a leak out,
+  `sondine-aec` (WebRTC AEC3, native/aec, background QoS, App Sandbox) takes
+  the far voice out. Core streams the microphone's chunks and the Mac's
+  sound at the same wall time on its stdin and keeps what comes back as a
+  derived run (`derived_from_run_id`): the source's chunks over the same
+  samples, archived, expired, deleted and scrubbed with them, outside the
+  archive's cap and backups. Only playback reads it.
 
 ### Capture gate
 
@@ -950,7 +959,9 @@ See [ADR 012](decisions/012-third-parties-and-biometrics.md).
     (`media-read` with a request id, `media-cancel`, a 10 s timeout). Core
     answers with one slice of at most 1 MiB (about 32 s), reading and mixing
     only the samples it covers, each track at the gain that brings its
-    speech level to a common target, through a soft limiter (ADR 054). A
+    speech level to a common target, through a soft limiter (ADR 054); a
+    call's microphone is read from its copy without the far voice once there
+    is one (ADR 055). A
     response covers the whole range asked for (`206`, or `200` without
     `Range`), with its exact
     `Content-Length`: Chromium sizes a custom scheme's media from that, not

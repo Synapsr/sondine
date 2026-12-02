@@ -1,5 +1,5 @@
 // Checks a packaged Sondine.app against ADR 010: locked fuses, Info.plist
-// usage strings, the helpers, migrations and unpacked browser extension in
+// usage strings, the helpers (the echo canceller's run on a test tone, ADR 055), migrations and unpacked browser extension in
 // place, the bundled main registering the playback scheme and the renderer's
 // CSP allowing only it for media (architecture §11), and (when signed) the
 // hardened runtime and explicit entitlements of the app and of its helpers,
@@ -191,6 +191,53 @@ if (!values.unsigned) {
     `iPhone relay may listen and is sandboxed (${
       outcome("file.home-write-denied")?.outcome ?? selfTest.error
     })`,
+  );
+}
+// A call's microphone without the far voice (ADR 055): sandboxed like the
+// relays, so its bound Info.plist; it starts, says its library, and takes the
+// far voice out of a stream (a tone played, then heard 15 ms later).
+const aec = `${app}/Contents/Helpers/sondine-aec`;
+/** A 300 Hz tone swelling twice a second, at sample `n`. */
+const aecTone = (n) =>
+  Math.sin(2 * Math.PI * 300 * (n / 16_000)) * (1 + Math.sin(Math.PI * (n / 4_000)));
+check(
+  embeddedInfo(aec).CFBundleIdentifier === "app.sondine.aec",
+  "echo canceller Info.plist bundle identifier app.sondine.aec",
+);
+for (const file of ["webrtc-audio-processing-COPYING", "webrtc-PATENTS", "abseil-cpp-LICENSE"]) {
+  check(
+    existsSync(`${app}/Contents/Resources/licenses/sondine-aec/${file}`),
+    `echo canceller ships ${file}`,
+  );
+}
+const aecVersion = run(aec, ["version"]);
+check(
+  aecVersion.ok && aecVersion.stdout.includes('"tool":"sondine-aec"'),
+  `echo canceller starts under its sandbox (${aecVersion.ok ? aecVersion.stdout.trim() : "failed"})`,
+);
+if (aecVersion.ok) {
+  // Ten seconds: a tone on the far end, the microphone hearing it 15 ms later at -29 dB.
+  const frames = 1000;
+  const input = Buffer.alloc(frames * 640);
+  for (let n = 0; n < frames * 160; n++) {
+    const frame = Math.floor(n / 160);
+    const i = n % 160;
+    input.writeInt16LE(Math.round(6000 * aecTone(n)), frame * 640 + i * 2);
+    input.writeInt16LE(Math.round(210 * aecTone(n - 240)), frame * 640 + 320 + i * 2);
+  }
+  const cancelled = spawnSync(aec, ["cancel"], { input });
+  const out = cancelled.status === 0 ? cancelled.stdout : Buffer.alloc(0);
+  // The second half, once the filter converged: what the microphone heard, and what is left.
+  let heard = 0;
+  let left = 0;
+  for (let n = 500 * 160; n < frames * 160 && out.length === frames * 320; n++) {
+    heard += input.readInt16LE(Math.floor(n / 160) * 640 + 320 + (n % 160) * 2) ** 2;
+    left += out.readInt16LE(n * 2) ** 2;
+  }
+  const reduction = heard > 0 && left > 0 ? 10 * Math.log10(left / heard) : Number.NaN;
+  check(
+    out.length === frames * 320 && reduction < -15,
+    `echo canceller takes the far voice out (${Number.isNaN(reduction) ? `exit ${cancelled.status}` : `${reduction.toFixed(1)} dB`})`,
   );
 }
 // The unpacked extension the user loads in their browser (ADR 023).
@@ -678,6 +725,28 @@ if (!values.unsigned) {
   check(/flags=0x\w*\(.*runtime.*\)/.test(notchFlags), "notch app uses the hardened runtime");
   if (!values["ad-hoc"]) {
     check(notchFlags.includes("TeamIdentifier=P5G8WAJ2G2"), "notch app signed by team P5G8WAJ2G2");
+  }
+  // The echo canceller gets App Sandbox and nothing else (ADR 055).
+  check(
+    JSON.stringify(entitlements(aec)) ===
+      JSON.stringify({ "com.apple.security.app-sandbox": true }),
+    "echo canceller has only App Sandbox",
+  );
+  const aecFlags = flags(aec);
+  check(
+    aecFlags.includes("Identifier=app.sondine.aec"),
+    "echo canceller signed as app.sondine.aec",
+  );
+  check(/flags=0x\w*\(.*runtime.*\)/.test(aecFlags), "echo canceller uses the hardened runtime");
+  check(
+    /Info\.plist entries=\d+/.test(aecFlags),
+    "echo canceller Info.plist bound to its signature",
+  );
+  if (!values["ad-hoc"]) {
+    check(
+      aecFlags.includes("TeamIdentifier=P5G8WAJ2G2"),
+      "echo canceller signed by team P5G8WAJ2G2",
+    );
   }
   if (speechRuns) await checkSpeechSandbox(join(homedir(), modelsFolder));
 }

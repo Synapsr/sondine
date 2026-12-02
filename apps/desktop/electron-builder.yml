@@ -27,7 +27,8 @@ electronFuses:
   onlyLoadAppFromAsar: true
   loadBrowserProcessSpecificV8Snapshot: false
   grantFileProtocolExtraPrivileges: false
-# The capture helper, the agents', browsers' and iPhones' relays, speech.cpp's worker
+# The capture helper, the agents', browsers' and iPhones' relays, the call
+# microphone's echo canceller, speech.cpp's worker
 # app, the journal's text server app, the voice app and the notch app are
 # staged and signed by scripts/build-mac.mjs with their own entitlements, so
 # electron-builder copies them and leaves their signatures alone.
@@ -40,6 +41,8 @@ extraFiles:
     to: Helpers/sondine-browser
   - from: build/stage/sondine-lan
     to: Helpers/sondine-lan
+  - from: build/stage/sondine-aec
+    to: Helpers/sondine-aec
   - from: build/stage/Sondine Speech.app
     to: Helpers/Sondine Speech.app
   - from: build/stage/Sondine Text.app
@@ -56,6 +59,9 @@ extraResources:
       - "**/snapshot.json"
   - from: build/stage/models
     to: models
+  # Third-party licenses of the native tools (sondine-aec: ADR 055).
+  - from: build/stage/licenses
+    to: licenses
   # Loaded by main to ask macOS for the group container (ADR 013).
   - from: build/stage/native
     to: native
@@ -85,6 +91,7 @@ mac:
     - Contents/Helpers/sondine-mcp$
     - Contents/Helpers/sondine-browser$
     - Contents/Helpers/sondine-lan$
+    - Contents/Helpers/sondine-aec$
     - Contents/Helpers/Sondine Speech\.app
     - Contents/Helpers/Sondine Text\.app
     - Contents/Helpers/Sondine Voice\.app

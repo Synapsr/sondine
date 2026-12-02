@@ -38,6 +38,8 @@ export interface TimelineTrack {
   readonly trackRunIds: readonly number[];
   /** Speech without roll (deleted ranges cut out), in run samples. */
   readonly speech: readonly Extent[];
+  /** Its microphone runs are read from their copies without the far voice (ADR 055). */
+  readonly cancelled: boolean;
 }
 
 export interface EpisodeTimeline {
@@ -142,7 +144,35 @@ function tracksOf(plans: readonly RequestPlan[]): TimelineTrack[] {
     trackKey,
     trackRunIds: [...track.runs],
     speech: track.speech,
+    cancelled: false,
   }));
+}
+
+/**
+ * The plan with each microphone run read from its derived run instead (ADR
+ * 055: the call's microphone without the far voice), samples numbered alike:
+ * the same extents, offsets and deleted ranges, another run id.
+ */
+export function withDerivedRuns(
+  timeline: EpisodeTimeline,
+  derived: ReadonlyMap<number, number>,
+): EpisodeTimeline {
+  if (derived.size === 0) return timeline;
+  const run = (id: number) => derived.get(id) ?? id;
+  return {
+    ...timeline,
+    extents: timeline.extents.map((extent) => ({ ...extent, trackRunId: run(extent.trackRunId) })),
+    tracks: timeline.tracks.map((track) =>
+      track.trackRunIds.some((id) => derived.has(id))
+        ? {
+            ...track,
+            trackRunIds: track.trackRunIds.map(run),
+            speech: track.speech.map((span) => ({ ...span, trackRunId: run(span.trackRunId) })),
+            cancelled: true,
+          }
+        : track,
+    ),
+  };
 }
 
 function extentsOf(plans: readonly RequestPlan[]): Extent[] {

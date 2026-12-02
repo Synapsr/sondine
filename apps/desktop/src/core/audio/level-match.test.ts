@@ -1,180 +1,52 @@
 import type { AnalysisInput, AnalysisRegion } from "@sondine/db";
-import { random, speechLike } from "@sondine/engines/synthetic";
+import { random } from "@sondine/engines/synthetic";
 import { describe, expect, it } from "vitest";
-import { planEpisodeTimeline, type EpisodeTimeline } from "./episode-wav";
 import {
-  framePowers,
-  LEVEL_MATCH,
-  matchLevels,
-  sampleSpeech,
-  speechLevel,
-  type LevelMatch,
-} from "./level-match";
-import type { ReadTrackAudio, TrackAudioRange } from "./track-audio";
+  amplitude,
+  call,
+  db,
+  HISS_DBFS,
+  LEAK_DB,
+  levelOf,
+  MIC,
+  NEAR_DBFS,
+  RATE,
+  TAP,
+  TAP_DBFS,
+} from "../../../test/synthetic-call";
+import { planEpisodeTimeline, type EpisodeTimeline } from "./episode-wav";
+import { LEVEL_MATCH, matchLevels, sampleSpeech, type LevelMatch } from "./level-match";
+import type { TrackAudioRange } from "./track-audio";
 
-// A call taken on the Mac, made up here (no recording): the far voice comes
-// from the call's tap at the level the call app gives it, the user's voice
-// from the built-in microphone, far quieter, with its hiss and the far voice
-// leaking back from the speakers. The levels are those measured on a real
-// FaceTime call (ADR 054): no audio of it is here.
-
-const RATE = 16_000;
-const MIC = 1;
-const TAP = 2;
-/** The far voice's speech level on the tap. */
-const TAP_DBFS = -22;
-/** The user's speech level on the built-in microphone. */
-const NEAR_DBFS = -49;
-/** The far voice leaking into the microphone, under the tap. */
-const LEAK_DB = -29;
-const LEAK_MS = 15;
-const HISS_DBFS = -66;
-
-type Span = readonly [number, number];
-
-const db = (power: number) => 10 * Math.log10(power);
-const amplitude = (dbfs: number) => 10 ** (dbfs / 20);
-
-/** Where `dry` speaks: 20 ms frames 40 dB under its loudest, closer than 300 ms merged. */
-function spansOf(dry: Float32Array): Span[] {
-  const frame = 320;
-  const energies: number[] = [];
-  for (let at = 0; at + frame <= dry.length; at += frame) {
-    let energy = 0;
-    for (let i = at; i < at + frame; i++) energy += (dry[i] ?? 0) ** 2;
-    energies.push(energy / frame);
-  }
-  const loudest = Math.max(...energies);
-  const spans: [number, number][] = [];
-  energies.forEach((energy, index) => {
-    if (energy < loudest * 1e-4) return;
-    const last = spans.at(-1);
-    const from = index * frame;
-    if (last !== undefined && from - last[1] < 0.3 * RATE) last[1] = from + frame;
-    else spans.push([from, from + frame]);
-  });
-  return spans;
-}
-
-/** Speech level of `signal` over `spans`, as `matchLevels` measures it. */
-function levelOf(signal: Float64Array, spans: readonly Span[], scale = 1): number {
-  const powers: number[] = [];
-  for (const [from, to] of spans) {
-    framePowers(
-      Int16Array.from(signal.subarray(from, to), (value) => value * scale),
-      powers,
-    );
-  }
-  const level = speechLevel(powers);
-  if (level === null) throw new Error("no speech");
-  return level.speechDbfs;
-}
-
-/** Scales `dry` so its speech level over `spans` is `dbfs`, in int16 units. */
-function scaledTo(dry: Float32Array, spans: readonly Span[], dbfs: number): Float64Array {
-  const unit = Float64Array.from(dry, (value) => value * 32_767);
-  const now = levelOf(unit, spans);
-  const gain = amplitude(dbfs - now);
-  return unit.map((value) => value * gain);
-}
-
-function union(a: readonly Span[], b: readonly Span[]): Span[] {
-  const merged: [number, number][] = [];
-  for (const [from, to] of [...a, ...b].toSorted((x, y) => x[0] - y[0])) {
-    const last = merged.at(-1);
-    if (last !== undefined && from <= last[1]) last[1] = Math.max(last[1], to);
-    else merged.push([from, to]);
-  }
-  return merged;
-}
-
-/** `a` with every stretch of `b` cut out. */
-function minus(a: readonly Span[], b: readonly Span[]): Span[] {
-  return a.flatMap(([from, to]) => {
-    const left: [number, number][] = [[from, to]];
-    for (const [cutFrom, cutTo] of b) {
-      const last = left.pop();
-      if (last === undefined) break;
-      if (cutTo <= last[0] || cutFrom >= last[1]) {
-        left.push(last);
-        continue;
-      }
-      if (cutFrom > last[0]) left.push([last[0], cutFrom]);
-      if (cutTo < last[1]) left.push([cutTo, last[1]]);
-    }
-    return left;
-  });
-}
-
-function toExtents(run: number, spans: readonly Span[]) {
-  return spans.map(([from, to]) => ({ trackRunId: run, sampleStart: from, sampleEnd: to }));
-}
-
-interface Call {
-  readonly timeline: EpisodeTimeline;
-  readonly read: ReadTrackAudio;
-  readonly reads: TrackAudioRange[];
-  readonly near: Float64Array;
-  readonly far: Float64Array;
-  readonly leak: Float64Array;
-  readonly hiss: Float64Array;
-  readonly nearSpans: readonly Span[];
-  readonly farSpans: readonly Span[];
-  /** Where only the far voice speaks: what the microphone holds there is leak and hiss. */
-  readonly farOnly: readonly Span[];
-}
-
-function call(options: { seconds?: number; hissDbfs?: number; nearDbfs?: number } = {}): Call {
-  const seconds = options.seconds ?? 90;
-  const farDry = speechLike(11, seconds);
-  const nearDry = speechLike(23, seconds);
-  const farSpans = spansOf(farDry);
-  const nearSpans = spansOf(nearDry);
-  const far = scaledTo(farDry, farSpans, TAP_DBFS);
-  const near = scaledTo(nearDry, nearSpans, options.nearDbfs ?? NEAR_DBFS);
-  const lag = Math.round((LEAK_MS * RATE) / 1000);
-  const leak = far.map((_, i) => (far[i - lag] ?? 0) * amplitude(LEAK_DB));
-  const rand = random(5);
-  const hissLevel = amplitude(options.hissDbfs ?? HISS_DBFS) * 32_767 * Math.sqrt(3);
-  const hiss = far.map(() => (rand() * 2 - 1) * hissLevel);
-  const tracks = new Map<number, Int16Array>([
-    [MIC, Int16Array.from(near, (value, i) => value + (leak[i] ?? 0) + (hiss[i] ?? 0))],
-    [TAP, Int16Array.from(far)],
-  ]);
-  const samples = far.length;
-  const timeline: EpisodeTimeline = {
-    startedAtMs: 0,
-    samples,
-    extents: [
-      { trackRunId: MIC, sampleStart: 0, sampleEnd: samples, offset: 0 },
-      { trackRunId: TAP, sampleStart: 0, sampleEnd: samples, offset: 0 },
-    ],
-    speech: [],
-    tracks: [
-      // The microphone's VAD hears the leak too: its speech spans hold both voices.
-      {
-        trackKey: "input:BuiltInMicrophoneDevice",
-        trackRunIds: [MIC],
-        speech: toExtents(MIC, union(nearSpans, farSpans)),
-      },
-      {
-        trackKey: "app:com.apple.avconferenced",
-        trackRunIds: [TAP],
-        speech: toExtents(TAP, farSpans),
-      },
-    ],
-  };
-  const reads: TrackAudioRange[] = [];
-  const read: ReadTrackAudio = (range) => {
-    reads.push(range);
-    const track = tracks.get(range.trackRunId) ?? new Int16Array(samples);
-    return { samples: track.slice(range.sampleStart, range.sampleEnd), missing: [] };
-  };
-  const farOnly = minus(farSpans, nearSpans);
-  return { timeline, read, reads, near, far, leak, hiss, nearSpans, farSpans, farOnly };
-}
+// Level matching on a made-up call (`test/synthetic-call.ts`): synthetic
+// voices at the levels measured on a real FaceTime call, no recording.
 
 const gainDb = (match: LevelMatch, run: number) => 20 * Math.log10(match.gains.get(run) ?? 1);
+
+/** A closed microphone region over `[start, end)` seconds. */
+const region = (start: number, end: number): AnalysisRegion => ({
+  regionId: start,
+  trackRunId: MIC,
+  trackKey: "input:mic",
+  sourceKind: "input",
+  sampleRate: RATE,
+  sampleStart: start * RATE,
+  sampleEnd: end * RATE,
+  sliceStart: start * RATE,
+  sliceEnd: null,
+  wallStartMs: start * 1000,
+  runStartedWallMs: 0,
+  runState: "closed",
+  runSampleEnd: null,
+});
+
+// The canceller took the leak out (ADR 055): its track is read from the derived run.
+const cancelledMic = (scene: ReturnType<typeof call>): EpisodeTimeline => ({
+  ...scene.timeline,
+  tracks: scene.timeline.tracks.map((track) =>
+    track.trackKey.startsWith("input:") ? { ...track, cancelled: true } : track,
+  ),
+});
 
 describe("level matching", () => {
   it("brings the built-in microphone up toward the call's tap, as far as its hiss allows", () => {
@@ -222,6 +94,25 @@ describe("level matching", () => {
     );
   });
 
+  it("raises a call's microphone without the far voice all the way, within its own caps", () => {
+    const scene = call();
+    const match = matchLevels(cancelledMic(scene), scene.read);
+    const [mic, tap] = match.tracks;
+    // About 26 dB wanted, under the 30 dB cap and the floor's room (-66 + 26 < -40).
+    // The whole gap, but for what its hiss leaves: -66 dBFS may rise to -40.
+    const wanted = LEVEL_MATCH.targetDbfs - (mic?.speechDbfs ?? 0);
+    const room = LEVEL_MATCH.cancelledFloorCeilingDbfs - (mic?.floorDbfs ?? 0);
+    expect(mic?.gainDb).toBeCloseTo(Math.round(Math.min(wanted, room) * 10) / 10, 5);
+    expect(mic?.gainDb).toBeGreaterThan(26);
+    expect(tap?.gainDb).toBeCloseTo(LEVEL_MATCH.targetDbfs - TAP_DBFS, 0);
+    // A noisy one still stops where its floor would pass the ceiling.
+    const noisy = call({ hissDbfs: -52 });
+    const capped = matchLevels(cancelledMic(noisy), noisy.read);
+    expect(capped.tracks[0]?.gainDb).toBeLessThanOrEqual(
+      LEVEL_MATCH.cancelledFloorCeilingDbfs + 52 + 1,
+    );
+  });
+
   it("raises a noisy microphone only as far as its floor allows", () => {
     const scene = call({ hissDbfs: -52 });
     const match = matchLevels(scene.timeline, scene.read);
@@ -245,11 +136,13 @@ describe("level matching", () => {
           trackKey: "input:mic",
           trackRunIds: [MIC],
           speech: [{ trackRunId: MIC, sampleStart: 0, sampleEnd: RATE }],
+          cancelled: false,
         },
         {
           trackKey: "app:silent",
           trackRunIds: [3],
           speech: [{ trackRunId: 3, sampleStart: 0, sampleEnd: 10 * RATE }],
+          cancelled: false,
         },
       ],
     };
@@ -262,21 +155,6 @@ describe("level matching", () => {
   });
 
   it("reads only speech spans, so never a deleted sample nor the noise around speech", () => {
-    const region = (start: number, end: number): AnalysisRegion => ({
-      regionId: start,
-      trackRunId: MIC,
-      trackKey: "input:mic",
-      sourceKind: "input",
-      sampleRate: RATE,
-      sampleStart: start * RATE,
-      sampleEnd: end * RATE,
-      sliceStart: start * RATE,
-      sliceEnd: null,
-      wallStartMs: start * 1000,
-      runStartedWallMs: 0,
-      runState: "closed",
-      runSampleEnd: null,
-    });
     const deleted: [number, number] = [14 * RATE, 16 * RATE];
     const input: AnalysisInput = {
       episodeId: 1,
@@ -321,8 +199,8 @@ describe("level matching", () => {
       extents: [],
       speech: [],
       tracks: [
-        { trackKey: "input:mic", trackRunIds: [MIC], speech: spans(MIC) },
-        { trackKey: "app:call", trackRunIds: [TAP], speech: spans(TAP) },
+        { trackKey: "input:mic", trackRunIds: [MIC], speech: spans(MIC), cancelled: false },
+        { trackKey: "app:call", trackRunIds: [TAP], speech: spans(TAP), cancelled: false },
       ],
     };
     const rand = random(9);
