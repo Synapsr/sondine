@@ -318,9 +318,26 @@ autoriser les gens à rejoindre le TestFlight simplement ». This replaces
   not a hidden feature (guideline 2.3.1); a gesture or a hidden URL were
   set aside for that reason. The UI test opens it, checks its data and its
   band, quits, and finds the person's own recording again.
-- **The licence.** The App Store's terms and the AGPL: the CLA (`CLA.md`)
-  lets Téo license Sondine under other terms too, so he can publish it on
-  the App Store as its copyright holder. That choice is his.
+- **The licence: an App Store permission.** Apple's App Store and TestFlight
+  terms put usage rules on the people who receive an app (an Apple Account,
+  a number of devices), which the AGPL forbids adding (sections 10 and 12).
+  Téo, 2026-12-02: an exception for the App Store. `NOTICE` holds it, next
+  to the section 7 permission already there; `LICENSE` stays the AGPL's
+  verbatim text, which its own header forbids changing. It is an additional
+  permission under section 7: anyone may convey Sondine for iPhone, or a
+  work based on it, through the App Store or TestFlight, as long as they
+  comply with the AGPL otherwise (its source offered under the AGPL, the
+  licence's text, the notice, and where the source is). It covers
+  `apps/ios` and `native/Sources/SondinePhone`, all written by Téo
+  (`git log` on 2026-12-02: no other author there), so he grants it alone.
+  Contributions made under the CLA (`CLA.md`, section 2) may be licensed by
+  him under any terms, this permission included; a contributor keeps their
+  own rights on their work. The precedent is the Nextcloud iOS app, under
+  the GPLv3 with an App Store exception written on the advice of the FSFE's
+  Legal Network (`COPYING.iOS` in github.com/nextcloud/ios, announced on
+  nextcloud.com, « Nextcloud iOS app open sourced », 2016). Nextcloud
+  promises not to pursue the conflict; Sondine words the same intent as a
+  section 7 permission, which recipients may remove from their own copies.
 - **Left to Téo:** the privacy label (App Privacy has no API), the
   agreements and the App Store review's submission.
 
