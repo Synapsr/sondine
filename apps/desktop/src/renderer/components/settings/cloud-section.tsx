@@ -2,7 +2,7 @@ import type { ComputeBillingInput, ComputeBillingOutcome, ComputeQuota } from "@
 import { Badge } from "@sondine/ui/components/badge";
 import { Button } from "@sondine/ui/components/button";
 import { Meter, MeterLabel, MeterValue } from "@sondine/ui/components/meter";
-import { CheckIcon } from "@sondine/ui/icon";
+import { ArrowRightIcon, CheckIcon } from "@sondine/ui/icon";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
@@ -396,6 +396,37 @@ export function SidebarCloudCard() {
     (limit > 0 && plan.usedSeconds >= limit && plan.extraSeconds <= 0);
   if (limit === 0 && !spent) return null;
   const left = Math.max(0, Math.ceil((limit - plan.usedSeconds) / 60));
+  if (spent) {
+    // Spent: a card as the ongoing conversation's, on the Cloud's sky, its way on (Téo,
+    // 2026-12-02: « se rapprocher de ce bouton, juste changer la couleur »). Its sky
+    // runs only in this state.
+    return (
+      <section
+        aria-label={m.settings_subscription_title()}
+        className="sondine-cloud relative mb-m overflow-hidden corner-m shadow-s ring-[1px] ring-neutral-4-transparent"
+      >
+        <SkySurface className="sondine-cloud-sky absolute inset-zero" />
+        <Link
+          to="/settings/$page"
+          params={{ page: "subscription" }}
+          className="relative flex min-h-[4.5rem] flex-col justify-center gap-xxs corner-m p-s pe-[calc(var(--space-xxl)+var(--space-xs))] focus-ring"
+        >
+          <span className="font-medium text-body-s">
+            {trial ? m.cloud_sidebar_trial_done() : m.cloud_sidebar_limit()}
+          </span>
+          <span className="text-body-xs opacity-80">
+            {trial || subscription?.status === "ended" ? m.cloud_sidebar_go_on() : m.cloud_topup()}
+          </span>
+        </Link>
+        <span
+          aria-hidden
+          className="pointer-events-none absolute end-s top-1/2 flex -translate-y-1/2 corner-s bg-white/40 p-xs backdrop-blur-[2px] [&_svg]:size-(--line-s)"
+        >
+          <ArrowRightIcon />
+        </span>
+      </section>
+    );
+  }
   return (
     // Part of the sidebar, no card of its own, apart from « Réglages » (Téo, 2026-12-02).
     <section
@@ -403,58 +434,32 @@ export function SidebarCloudCard() {
       className="flex flex-col gap-xs px-xs pb-m"
     >
       <div className="flex items-baseline justify-between gap-xs text-body-s">
-        <span className="font-medium">
-          {spent
-            ? trial
-              ? m.cloud_sidebar_trial_done()
-              : m.cloud_sidebar_limit()
-            : trial
-              ? m.cloud_trial()
-              : m.cloud_period()}
+        <span className="font-medium">{trial ? m.cloud_trial() : m.cloud_period()}</span>
+        <span className="text-cte-text-muted tabular-nums">
+          {trial
+            ? m.cloud_sidebar_minutes({ left: String(left) })
+            : m.cloud_sidebar_hours({
+                used: String(Math.round(plan.usedSeconds / 3_600)),
+                limit: String(Math.round(limit / 3_600)),
+              })}
         </span>
-        {spent ? null : (
-          <span className="text-cte-text-muted tabular-nums">
-            {trial
-              ? m.cloud_sidebar_minutes({ left: String(left) })
-              : m.cloud_sidebar_hours({
-                  used: String(Math.round(plan.usedSeconds / 3_600)),
-                  limit: String(Math.round(limit / 3_600)),
-                })}
-          </span>
-        )}
       </div>
-      {spent ? (
-        // Spent: the bar fills and becomes the way on, in the same colors (Téo, 2026-12-02).
-        <Link
-          to="/settings/$page"
-          params={{ page: "subscription" }}
-          // The corners of « Réglages » below, larger; the sky once, its words white on a
-          // light dark blur, to be read on any of its colors (Téo, 2026-12-02).
-          className="cloud-bar relative flex items-center justify-center overflow-hidden corner-s px-m py-s font-medium text-body-s text-white shadow-s focus-ring transition-[filter] duration-motion ease-motion hover:brightness-105 motion-reduce:transition-none"
-        >
-          <span aria-hidden className="absolute inset-zero bg-black/15 backdrop-blur-[2px]" />
-          <span className="relative">
-            {trial || subscription?.status === "ended" ? m.cloud_sidebar_go_on() : m.cloud_topup()}
-          </span>
-        </Link>
-      ) : (
-        // The Cloud's colors, moving, in place of a black bar (styles.css, `.cloud-bar`).
+      {/* The Cloud's colors, moving, in place of a black bar (styles.css, `.cloud-bar`). */}
+      <div
+        role="meter"
+        aria-label={trial ? m.cloud_trial() : m.cloud_period()}
+        aria-valuemin={0}
+        aria-valuemax={limit}
+        aria-valuenow={Math.min(plan.usedSeconds, limit)}
+        className="h-s overflow-hidden rounded-[calc(var(--radius-xs)/2)] bg-neutral-3"
+      >
+        {/* The Founder card's colors, all of them within the hours used, so they show
+            even on a short bar (Téo, 2026-12-02). */}
         <div
-          role="meter"
-          aria-label={trial ? m.cloud_trial() : m.cloud_period()}
-          aria-valuemin={0}
-          aria-valuemax={limit}
-          aria-valuenow={Math.min(plan.usedSeconds, limit)}
-          className="h-s overflow-hidden rounded-[calc(var(--radius-xs)/2)] bg-neutral-3"
-        >
-          {/* The Founder card's colors, all of them within the hours used, so they show
-              even on a short bar (Téo, 2026-12-02). */}
-          <div
-            className="cloud-bar h-full rounded-[calc(var(--radius-xs)/2)]"
-            style={{ width: `${Math.max(2, Math.min(100, (plan.usedSeconds / limit) * 100))}%` }}
-          />
-        </div>
-      )}
+          className="cloud-bar h-full rounded-[calc(var(--radius-xs)/2)]"
+          style={{ width: `${Math.max(2, Math.min(100, (plan.usedSeconds / limit) * 100))}%` }}
+        />
+      </div>
     </section>
   );
 }
