@@ -1,5 +1,39 @@
 # Changelog
 
+## 0.16.0 — 2026-12-02
+
+Both sides of a call at the same level, Sondine in sondine.app's look, and updates that no longer stall.
+
+### New
+
+#### Find your conversations faster
+
+A conversation now opens in tabs (transcript, summary, context), and its live text reads as paragraphs. Today plays a recording from its icon and filters by kind and tag; Search keeps your recent searches and takes several tags at once; Commitments show what you owe and what is owed to you, with one-click edits and bulk actions.
+
+### Improved
+
+#### Both sides of a call, clearly
+
+When you listen back to a call taken on your Mac's speakers, your voice no longer plays far below the other person's, and their voice no longer comes back doubled through your microphone. Once the call ends, Sondine quietly takes the other person's voice out of your microphone's copy, then brings both sides to the same level. Calls through headphones are left as they were. Loud moments are softened instead of clipped. Exported audio and playback on your iPhone sound the same, and nothing you recorded is changed.
+
+#### Sondine looks like sondine.app
+
+The app takes the site's look: its moving skies, calmer colours, square corners, and far fewer words. Longer explanations wait behind a small « i » with a short demo, and disappear once read; Settings › « Revoir les aides » brings them back.
+
+#### Smoother welcome transitions
+
+Moving through the first run, or revisiting it from Settings, now glides between steps and sub-screens without stutters, abrupt cuts, or layout jumps. Progress bars, live voice levels, dialogs, and the animated sky stay fluid while respecting Reduced Motion and pausing when the window is hidden.
+
+#### Updates found sooner
+
+Sondine now looks for a new version every day instead of every other day. It asks GitHub the same way as before; only the rhythm changes.
+
+### Fixed
+
+#### Updates no longer wait on an app that keeps the microphone
+
+An app holding the microphone for hours, such as a streaming or noise-reduction tool, kept Sondine waiting « after the dictation » and never updated. Only a dictation app's first minutes count as a dictation now.
+
 ## 0.15.0 — 2026-12-01
 
 Drop a file on the notch during a call, report a problem from the app, and ask about the conversation you're reading.
