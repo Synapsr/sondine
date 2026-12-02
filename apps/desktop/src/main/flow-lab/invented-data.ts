@@ -327,11 +327,28 @@ export function seedInvented(db: Database, { now, askUsage = false }: InventedOp
     },
     {
       at: 4 * H + 50 * M,
-      size: "trace",
+      size: "moment",
       context: "media",
       app: { bundleId: "com.apple.Safari", name: "Safari" },
       voicedMin: 3,
       lines: [["A", "Et maintenant la météo : un ciel dégagé sur toute la Bretagne."]],
+    },
+    // An app's notification sounds: traces of media, with a word, then without (shown nowhere).
+    {
+      at: 4 * H + 52 * M,
+      size: "trace",
+      context: "media",
+      app: { bundleId: "app.invented.ding", name: "Ding" },
+      voicedMin: 0,
+      lines: [["A", "Mm."]],
+    },
+    {
+      at: 4 * H + 53 * M,
+      size: "trace",
+      context: "media",
+      app: { bundleId: "app.invented.ding", name: "Ding" },
+      voicedMin: 0,
+      lines: [],
     },
     {
       at: 6 * H + 5 * M,

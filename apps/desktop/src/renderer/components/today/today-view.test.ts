@@ -7,6 +7,7 @@ import {
   isFiltering,
   mergePages,
   NO_FILTER,
+  shownTraces,
   timelineItems,
   timelineParts,
 } from "./today-view";
@@ -171,5 +172,36 @@ describe("the day's filter", () => {
 
   it("lists the day's tags once each", () => {
     expect(dayTags([call, met, { ...met, id: 4 }])).toEqual(["café", "idées"]);
+  });
+});
+
+describe("shownTraces", () => {
+  // 5 notification dings of a video app, 2 « ok » to a dictation app, 3 elsewhere.
+  const day = { traces: 10, tracesOf: { media: 5, dictations: 2 } };
+  const all = { media: true, dictations: true };
+
+  it("counts every kind the menu shows, without a filter", () => {
+    expect(shownTraces(day, NO_FILTER, all)).toEqual({
+      kinds: ["media", "dictations", "other"],
+      count: 10,
+    });
+    expect(shownTraces(day, NO_FILTER, { media: false, dictations: false })).toEqual({
+      kinds: ["other"],
+      count: 3,
+    });
+  });
+
+  it("counts only the media's traces under « Vidéos et musique », whatever the menu hides", () => {
+    const media = { kinds: ["media" as const], tags: [] };
+    expect(shownTraces(day, media, { media: false, dictations: true })).toEqual({
+      kinds: ["media"],
+      count: 5,
+    });
+  });
+
+  it("counts the others with moments, and none under conversations or a tag", () => {
+    expect(shownTraces(day, { kinds: ["moments", "dictations"], tags: [] }, all).count).toBe(5);
+    expect(shownTraces(day, { kinds: ["conversations"], tags: [] }, all).count).toBe(0);
+    expect(shownTraces(day, { kinds: [], tags: ["idées"] }, all).count).toBe(0);
   });
 });

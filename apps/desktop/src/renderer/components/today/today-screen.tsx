@@ -25,6 +25,7 @@ import {
   isFiltering,
   mergePages,
   NO_FILTER,
+  shownTraces,
   timelineItems,
   timelineParts,
   type DayFilter,
@@ -43,7 +44,8 @@ import type { TodaySearch } from "../../routes/search-params";
 // its journal line (ADR 028) when it has one, with the media and dictations
 // the filter menu shows on one line each. Each hour's moments are one row
 // that loads its moments when opened, keyed on the day's revision so they
-// reload only when the day changes; traces are counted on one line. Beside
+// reload only when the day changes; traces, of any kind, are counted on one
+// line, which follows the filter and the menu like the rows do. Beside
 // it, in a wide window: a month to go to any day, the commitments, and whom
 // the user spoke with; in a narrow one, the commitments above the thread.
 // What is being said now is in the sidebar (sidebar-now.tsx). The « ⋯ »
@@ -259,6 +261,7 @@ export function DayView({
                 analysis={status.data?.analysis}
                 summaries={summaries}
                 filter={filter}
+                shows={{ media: showMedia, dictations: showDictations }}
                 // A filter on media or dictations shows them, whatever the menu hides.
                 shorts={[
                   ...(showMedia || filter.kinds.includes("media") ? current.media.episodes : []),
@@ -282,6 +285,7 @@ function Timeline({
   analysis,
   summaries,
   filter,
+  shows,
   shorts,
 }: {
   day: EpisodesDayOutput;
@@ -291,6 +295,8 @@ function Timeline({
   /** The journal's line for each conversation that has one. */
   summaries: ReadonlyMap<number, string>;
   filter: DayFilter;
+  /** The menu's choice of media and dictations, for the traces' line. */
+  shows: { media: boolean; dictations: boolean };
   /** The media and dictations shown in the thread. */
   shorts: readonly EpisodeSummary[];
 }) {
@@ -308,9 +314,12 @@ function Timeline({
   const all = timelineItems(conversations, day.momentHours, complete, shorts);
   const items = filteredItems(all, filter);
 
-  if (all.length === 0 && day.traces === 0) return <EmptyDay isToday={isToday} />;
+  const traces = shownTraces(day, filter, shows);
+  if (all.length === 0 && shownTraces(day, NO_FILTER, shows).count === 0) {
+    return <EmptyDay isToday={isToday} />;
+  }
   // Only a filter that leaves nothing says so; a day of traces alone still shows its line.
-  if (items.length === 0 && complete && isFiltering(filter)) {
+  if (items.length === 0 && traces.count === 0 && complete && isFiltering(filter)) {
     return <p className="text-cte-text-muted">{m.filter_empty()}</p>;
   }
   return (
@@ -359,8 +368,14 @@ function Timeline({
           {m.today_more_conversations({ count: day.conversations.total - conversations.length })}
         </Button>
       )}
-      {day.traces > 0 ? (
-        <TracesLine day={day.day} count={day.traces} revision={day.revision} nowMs={nowMs} />
+      {traces.count > 0 ? (
+        <TracesLine
+          day={day.day}
+          count={traces.count}
+          kinds={traces.kinds}
+          revision={day.revision}
+          nowMs={nowMs}
+        />
       ) : null}
     </section>
   );

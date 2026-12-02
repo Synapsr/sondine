@@ -1,4 +1,4 @@
-import type { EpisodeCursor, TimelineLane } from "@sondine/api";
+import type { EpisodeCursor, TimelineLane, TraceKind } from "@sondine/api";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { orpc } from "../../core/orpc";
 
@@ -13,17 +13,20 @@ export interface EpisodePagesInput {
   readonly day: string;
   readonly lane: TimelineLane;
   readonly hour?: number;
+  /** Only these kinds (the traces' line); all when absent. */
+  readonly kinds?: readonly TraceKind[];
   /** Where to start: after `episodes.day`'s first page; the beginning when absent. */
   readonly after?: EpisodeCursor | null;
 }
 
 export function useEpisodePages(input: EpisodePagesInput, revision: string, enabled: boolean) {
-  const { day, lane, hour, after } = input;
+  const { day, lane, hour, kinds, after } = input;
   const pageInput = (cursor: EpisodeCursor | undefined) => ({
     day,
     lane,
     limit: PAGE,
     ...(hour === undefined ? {} : { hour }),
+    ...(kinds === undefined ? {} : { kinds: [...kinds] }),
     ...(cursor === undefined ? {} : { cursor }),
   });
   const initialPageParam: EpisodeCursor | undefined = after ?? undefined;

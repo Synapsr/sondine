@@ -4,6 +4,7 @@ import { loadEpisodeApps, type EpisodeApp, type EpisodeAppsInput } from "./episo
 import {
   listEpisodes,
   loadEpisodeSummaries,
+  textlessTraceSql,
   timelineLaneSql,
   timelineLanes,
   transcribedSql,
@@ -67,7 +68,10 @@ export interface EpisodeDayRows {
   readonly momentHours: readonly MomentHourRow[];
   readonly media: EpisodePageRows;
   readonly dictations: EpisodePageRows;
+  /** Traces with words, whatever their kind; a trace without any is counted nowhere. */
   readonly traces: number;
+  /** Of `traces`, those of media and of dictations; the rest are of anything else. */
+  readonly tracesOf: { readonly media: number; readonly dictations: number };
   /**
    * Open episodes outside media and dictations, whatever their size so far,
    * newest first; one begun the day before too.
@@ -78,7 +82,7 @@ export interface EpisodeDayRows {
 /**
  * One local day: conversations (open ones included, with their provisional
  * size), moments counted per hour with a few previews, media and dictations
- * apart, and a count of traces. One indexed scan of the day's episodes, then
+ * apart, and a count of the traces with words, by kind. One indexed scan of the day's episodes, then
  * summaries for the first page of conversations, media and dictations and the
  * previews' first words.
  */
@@ -89,7 +93,8 @@ export function loadEpisodeDay(db: Database, options: EpisodeDayOptions): Episod
          ${timelineLaneSql} AS lane,
          ${transcribedSql} AS transcribed,
          CASE WHEN ${timelineLaneSql} = 'moments'
-           THEN EXISTS (SELECT 1 FROM segments s WHERE s.episode_id = e.id) ELSE 0 END AS has_text
+           THEN EXISTS (SELECT 1 FROM segments s WHERE s.episode_id = e.id) ELSE 0 END AS has_text,
+         ${textlessTraceSql} AS textless_trace
        FROM episodes e
        WHERE e.started_at_ms >= ? AND e.started_at_ms < ?
        ORDER BY e.started_at_ms DESC, e.id DESC`,
@@ -99,6 +104,7 @@ export function loadEpisodeDay(db: Database, options: EpisodeDayOptions): Episod
   const revision = new RevisionHash();
   // Imported recordings are counted apart, never shown: Today is what the Mac heard.
   const lanes = { conversations: 0, moments: 0, media: 0, dictations: 0, imports: 0, traces: 0 };
+  const tracesOf = { media: 0, dictations: 0 };
   const hours = new Map<
     number,
     { moments: number; untranscribed: number; withText: number[]; ids: number[] }
@@ -109,7 +115,10 @@ export function loadEpisodeDay(db: Database, options: EpisodeDayOptions): Episod
     revision.add(int(row, "id"));
     revision.add(int(row, "updated_at_ms"));
     const lane = oneOfValues(row, "lane", timelineLanes);
+    if (int(row, "textless_trace") === 1) continue;
     lanes[lane] += 1;
+    if (lane === "traces" && row["context"] === "media") tracesOf.media += 1;
+    if (lane === "traces" && row["context"] === "dictation") tracesOf.dictations += 1;
     if (lane !== "moments") continue;
     const hour = hourOf(options.hours, int(row, "started_at_ms"));
     if (hour === null) continue;
@@ -194,6 +203,7 @@ export function loadEpisodeDay(db: Database, options: EpisodeDayOptions): Episod
     media: page("media", lanes.media),
     dictations: page("dictations", lanes.dictations),
     traces: lanes.traces,
+    tracesOf,
     ongoing: ongoingOf(db, options),
   };
 }

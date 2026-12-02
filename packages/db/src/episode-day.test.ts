@@ -98,7 +98,7 @@ describe("loadEpisodeDay", () => {
     ]);
   });
 
-  it("lays out a day: conversations, moments per hour, media apart, traces counted", () => {
+  it("lays out a day: conversations, moments per hour, media apart, traces with words counted", () => {
     const ongoing = episode(16, 31, { size: "conversation", state: "open" });
     const talk = episode(15, 2, { size: "conversation", text: "Allô ?" });
     const mixed = episode(11, 10, { size: "conversation", context: "mixed" });
@@ -110,8 +110,10 @@ describe("loadEpisodeDay", () => {
     episode(12, 0, { context: "mixed" });
     episode(9, 0, { size: null, context: null });
     const film = episode(13, 0, { size: "conversation", context: "media" });
-    const jingle = episode(13, 30, { size: "trace", context: "media" });
-    episode(10, 0, { size: "trace" });
+    episode(13, 30, { size: "trace", context: "media", text: "Mm." });
+    episode(13, 40, { size: "trace", context: "media" }); // a notification's ding: no words
+    episode(13, 50, { size: "trace", context: "dictation", text: "Ok." });
+    episode(10, 0, { size: "trace", text: "Oui." });
     episode(10, 1, { size: "trace", context: "mixed" });
     episode(24 + 9, 0, { size: "conversation" }); // the next day
 
@@ -122,8 +124,11 @@ describe("loadEpisodeDay", () => {
       state: "open",
       sizeState: "provisional",
     });
-    expect(result.media.episodes.map((e) => e.id)).toEqual([jingle, film]);
-    expect(result.traces).toBe(2);
+    expect(result.media.episodes.map((e) => e.id)).toEqual([film]);
+    expect(result.media.total).toBe(1);
+    expect(result.dictations.total).toBe(0);
+    expect(result.traces).toBe(3);
+    expect(result.tracesOf).toEqual({ media: 1, dictations: 1 });
     expect(result.momentHours.map((h) => [h.hour, h.moments, h.untranscribed])).toEqual([
       [14, 5, 1],
       [12, 1, 1],
@@ -186,6 +191,30 @@ describe("listEpisodes", () => {
       listEpisodes(temp.db, { ...fourteen, lane: "moments" }).episodes.map((e) => e.id),
     ).toEqual([later, moment]);
     expect(listEpisodes(temp.db, fourteen).episodes).toHaveLength(3);
+  });
+
+  it("lists traces of every kind together, by kind, never one without words", () => {
+    const ding = episode(9, 0, { size: "trace", context: "media", text: "Mm." });
+    episode(9, 1, { size: "trace", context: "media" });
+    const okay = episode(9, 2, { size: "trace", context: "dictation", text: "Ok." });
+    const yes = episode(9, 3, { size: "trace", text: "Oui." });
+    episode(9, 4, { size: "trace", context: "in_person" });
+    const film = episode(9, 5, { size: "moment", context: "media", text: "Previously on…" });
+    const traces = (kinds?: ("media" | "dictations" | "other")[]) =>
+      listEpisodes(temp.db, {
+        ...day,
+        limit: 50,
+        lane: "traces",
+        ...(kinds === undefined ? {} : { kinds }),
+      }).episodes.map((e) => e.id);
+    expect(traces()).toEqual([yes, okay, ding]);
+    expect(traces(["media"])).toEqual([ding]);
+    expect(traces(["dictations", "other"])).toEqual([yes, okay]);
+    expect(listEpisodes(temp.db, { ...day, limit: 50, lane: "media" }).episodes).toEqual([
+      expect.objectContaining({ id: film }),
+    ]);
+    // Without a lane too: a trace without words is listed nowhere.
+    expect(listEpisodes(temp.db, { ...day, limit: 50 }).episodes).toHaveLength(4);
   });
 
   it("keeps its cursor stable when newer episodes arrive between pages", () => {

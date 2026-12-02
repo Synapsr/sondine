@@ -1,4 +1,4 @@
-import type { EpisodeSummary, MomentHour, TimelineLane } from "@sondine/api";
+import type { EpisodeSummary, MomentHour, TimelineLane, TraceKind } from "@sondine/api";
 import { Badge } from "@sondine/ui/components/badge";
 import { Button } from "@sondine/ui/components/button";
 import { Progress } from "@sondine/ui/components/progress";
@@ -450,11 +450,14 @@ export function MomentHourRow({
 export function TracesLine({
   day,
   count,
+  kinds,
   revision,
   nowMs,
 }: {
   day: string;
   count: number;
+  /** The kinds of trace counted, and listed when opened. */
+  kinds: readonly TraceKind[];
   revision: string;
   nowMs: number;
 }) {
@@ -474,7 +477,9 @@ export function TracesLine({
           {shown ? m.episodes_traces_hide() : m.episodes_traces_show()}
         </Button>
       </div>
-      {shown ? <EpisodeList day={day} lane="traces" revision={revision} nowMs={nowMs} /> : null}
+      {shown ? (
+        <EpisodeList day={day} lane="traces" kinds={kinds} revision={revision} nowMs={nowMs} />
+      ) : null}
     </section>
   );
 }
@@ -484,17 +489,24 @@ export function EpisodeList({
   day,
   lane,
   hour,
+  kinds,
   revision,
   nowMs,
 }: {
   day: string;
   lane: TimelineLane;
   hour?: number;
+  kinds?: readonly TraceKind[];
   revision: string;
   nowMs: number;
 }) {
   const pages = useEpisodePages(
-    { day, lane, ...(hour === undefined ? {} : { hour }) },
+    {
+      day,
+      lane,
+      ...(hour === undefined ? {} : { hour }),
+      ...(kinds === undefined ? {} : { kinds }),
+    },
     revision,
     true,
   );

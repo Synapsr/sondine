@@ -183,15 +183,18 @@ it deletes emptied open episodes, replaces a changed region set and bumps
 the generation, closes episodes and queues their analysis, and applies
 repairs. `listEpisodes`, `getEpisodeDetail` and `loadAnalysisInput` are the
 read models of the API and of the analysis requests. `listEpisodes` takes a
-timeline lane (`timelineLaneSql`: media apart whatever its size, the rest by
-size, `mixed` included) and pages with a keyset cursor on (start, id).
+timeline lane (`timelineLaneSql`: traces whatever their context, then media
+and dictations apart, the rest by size, `mixed` included) and kinds
+(`traceKindSql`), leaves out traces without words (`textlessTraceSql`), and
+pages with a keyset cursor on (start, id).
 
 `loadEpisodeDay` (`episode-day.ts`) is the Today read model: one indexed scan
 of a day's episodes gives the lane counts, the moments per local hour (the
 caller passes the hours, computed in the Mac's time zone) with their
 untranscribed count and the newest previews, and a `revision` hashed over
 the episodes' ids and `updated_at_ms`; then the first page of conversations
-and of media. `deleteEpisode` touches the neighbours whose segments it
+and of media. Traces with words are counted, those of media and dictations
+apart; traces without any are counted nowhere. `deleteEpisode` touches the neighbours whose segments it
 removes, so their day's revision changes too.
 
 ## Jobs
