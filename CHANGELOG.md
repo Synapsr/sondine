@@ -18,7 +18,7 @@ When you listen back to a call taken on your Mac's speakers, your voice no longe
 
 #### Sondine looks like sondine.app
 
-The app takes the site's look: its moving skies, calmer colours, square corners, and far fewer words. Longer explanations wait behind a small « i » with a short demo, and disappear once read; Settings › « Revoir les aides » brings them back.
+The app takes the site's look: its moving skies, calmer colours, and far fewer words. Longer explanations wait behind a small « i » with a short demo, and disappear once read; Settings › « Revoir les aides » brings them back.
 
 #### Smoother welcome transitions
 
