@@ -2,12 +2,15 @@ import type { ComputeBillingInput, ComputeBillingOutcome, ComputeQuota } from "@
 import { Badge } from "@sondine/ui/components/badge";
 import { Button } from "@sondine/ui/components/button";
 import { Meter, MeterLabel, MeterValue } from "@sondine/ui/components/meter";
+import { CheckIcon } from "@sondine/ui/icon";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { CLOUD_WAITLIST_URL } from "../../../shared/cloud";
 import { errorMessage, orpc } from "../../core/orpc";
 import { useLocale } from "../../i18n/locale";
 import { m } from "../../paraglide/messages.js";
+import { SkySurface } from "../welcome/sky-surface";
+import { SettingsGroup, SettingsRow } from "./settings-rows";
 
 // The Cloud's plan, from the app (ADR 047): the trial, the Founder plan, this
 // period's hours and the top-ups. Paying, the card, invoices and cancelling
@@ -130,12 +133,19 @@ export function CloudSection() {
         ? null
         : billingText[outcome]();
 
+  const subscription = plan.subscription ?? null;
+  const paying = subscription !== null && subscription.status !== "ended";
+  const offer = plan.plan === "trial" || plan.plan === "ended" || plan.plan === "beta";
   return (
-    <div className="flex max-w-[40rem] flex-col gap-m">
-      <PlanCard plan={plan} format={format} onAsk={ask} pending={open.isPending} />
-      {plan.plan === "trial" || plan.plan === "ended" || plan.plan === "beta" ? (
-        <FounderOffer onAsk={ask} pending={open.isPending} />
-      ) : null}
+    // Settings ▸ Abonnement (Téo, 2026-12-02): the plan, the offer worth taking,
+    // the billing, the place's reference, each a part of its own.
+    <div className="flex max-w-[40rem] flex-col gap-xl">
+      <SettingsGroup title={m.cloud_plan_title()}>
+        <div className="py-m">
+          <PlanCard plan={plan} format={format} />
+        </div>
+      </SettingsGroup>
+      {offer ? <FounderOffer onAsk={ask} pending={open.isPending} /> : null}
       {waiting === null ? null : (
         <div className="flex flex-wrap items-center gap-s">
           <p className="text-body-s text-cte-text-muted">{m.cloud_waiting()}</p>
@@ -149,45 +159,79 @@ export function CloudSection() {
           {problem}
         </p>
       )}
+      {subscription === null ? null : (
+        <SettingsGroup title={m.cloud_billing_title()}>
+          {paying ? (
+            <SettingsRow
+              label={m.cloud_topup_row()}
+              control={
+                <Button
+                  variant={isPeriodDone(plan) ? "primary" : "secondary"}
+                  isPending={open.isPending}
+                  onClick={() => ask("topup")}
+                >
+                  {m.cloud_topup()}
+                </Button>
+              }
+            />
+          ) : null}
+          <SettingsRow
+            label={m.cloud_manage_row()}
+            description={m.cloud_stripe_note()}
+            control={
+              <Button
+                variant={subscription.status === "past_due" ? "primary" : "secondary"}
+                isPending={open.isPending}
+                onClick={() => ask("portal")}
+              >
+                {subscription.status === "past_due" ? m.cloud_update_card() : m.cloud_manage()}
+              </Button>
+            }
+          />
+        </SettingsGroup>
+      )}
       {reference === null ? null : <PlaceReference reference={reference} />}
     </div>
   );
 }
 
+/** The period's hours are spent, and no top-up is left. */
+const isPeriodDone = (plan: ComputeQuota) =>
+  (plan.limitSeconds ?? 0) > 0 &&
+  plan.usedSeconds >= (plan.limitSeconds ?? 0) &&
+  plan.extraSeconds <= 0;
+
 /** The place's name for the operator (ADR 047): to give with a request, an erasure say. */
 function PlaceReference({ reference }: { reference: string }) {
   const [copied, setCopied] = useState(false);
   return (
-    <div className="flex flex-col gap-xs">
-      <div className="flex flex-wrap items-center gap-s">
-        <span className="text-body-s">
-          {m.cloud_reference()} <span className="font-data select-all">{reference}</span>
-        </span>
-        <Button
-          variant="ghost"
-          onClick={() => void navigator.clipboard.writeText(reference).then(() => setCopied(true))}
-        >
-          {copied ? m.cloud_reference_copied() : m.cloud_reference_copy()}
-        </Button>
-      </div>
-      <p className="text-body-xs text-cte-text-muted">{m.cloud_reference_detail()}</p>
-    </div>
+    <SettingsGroup>
+      <SettingsRow
+        label={
+          <>
+            {m.cloud_reference()} <span className="font-data select-all">{reference}</span>
+          </>
+        }
+        description={m.cloud_reference_detail()}
+        control={
+          <Button
+            variant="ghost"
+            onClick={() =>
+              void navigator.clipboard.writeText(reference).then(() => setCopied(true))
+            }
+          >
+            {copied ? m.cloud_reference_copied() : m.cloud_reference_copy()}
+          </Button>
+        }
+      />
+    </SettingsGroup>
   );
 }
 
 type Ask = (page: ComputeBillingInput["page"]) => void;
 
-function PlanCard({
-  plan,
-  format,
-  onAsk,
-  pending,
-}: {
-  plan: ComputeQuota;
-  format: ReturnType<typeof useFormat>;
-  onAsk: Ask;
-  pending: boolean;
-}) {
+/** Where the plan stands: the trial's minutes, or the subscription's state and hours. */
+function PlanCard({ plan, format }: { plan: ComputeQuota; format: ReturnType<typeof useFormat> }) {
   const subscription = plan.subscription ?? null;
   if (plan.period === "total" && plan.limitSeconds !== null) {
     const left = Math.max(0, Math.ceil((plan.limitSeconds - plan.usedSeconds) / 60));
@@ -210,7 +254,6 @@ function PlanCard({
     );
   }
   const limit = plan.limitSeconds ?? 0;
-  const periodDone = limit > 0 && plan.usedSeconds >= limit && plan.extraSeconds <= 0;
   const status =
     subscription === null ? null : subscription.status === "ended" ? (
       <Badge>{m.cloud_ended()}</Badge>
@@ -266,50 +309,50 @@ function PlanCard({
           {m.cloud_extra({ hours: format.hours(plan.extraSeconds) })}
         </p>
       ) : null}
-      {periodDone && subscription !== null && paying ? (
+      {isPeriodDone(plan) && subscription !== null && paying ? (
         <p className="text-body-s font-medium">
           {m.cloud_period_done({ date: format.date(subscription.periodEnd) })}
         </p>
       ) : null}
-      {subscription === null ? null : (
-        <div className="flex flex-wrap gap-s">
-          {paying ? (
-            <Button
-              variant={periodDone ? "primary" : "secondary"}
-              isPending={pending}
-              onClick={() => onAsk("topup")}
-            >
-              {m.cloud_topup()}
-            </Button>
-          ) : null}
-          <Button
-            variant={subscription.status === "past_due" ? "primary" : "secondary"}
-            isPending={pending}
-            onClick={() => onAsk("portal")}
-          >
-            {subscription.status === "past_due" ? m.cloud_update_card() : m.cloud_manage()}
-          </Button>
-        </div>
-      )}
-      {subscription === null ? null : (
-        <p className="text-body-xs text-cte-text-muted">{m.cloud_stripe_note()}</p>
-      )}
     </div>
   );
 }
 
-/** The plan a trial, an ended subscription or a beta place may take. */
+/**
+ * The plan a trial, an ended subscription or a beta place may take, as an
+ * offer worth taking (Téo, 2026-12-02: « ça ne donne pas envie d'acheter »):
+ * on the Cloud's sky, its price large, what it brings, one button.
+ */
 function FounderOffer({ onAsk, pending }: { onAsk: Ask; pending: boolean }) {
+  const points = [m.cloud_offer_hours(), m.cloud_offer_kept(), m.cloud_offer_erased()];
   return (
-    <div className="flex flex-col gap-s">
-      <div className="flex flex-wrap items-baseline justify-between gap-s">
-        <span className="font-medium">{m.cloud_founder()}</span>
-        <span className="text-body-s">{m.cloud_founder_price()}</span>
+    <section
+      aria-labelledby="cloud-offer"
+      className="sondine-cloud relative flex flex-col gap-m overflow-hidden corner-m p-l"
+    >
+      <SkySurface className="sondine-cloud-sky absolute inset-zero" />
+      <div className="relative flex items-start justify-between gap-s">
+        <h2 id="cloud-offer" className="font-display font-heavy text-body-xl">
+          {m.cloud_founder()}
+        </h2>
+        <Badge>{m.cloud_offer_badge()}</Badge>
       </div>
-      <p className="text-body-s text-cte-text-muted">{m.cloud_founder_detail()}</p>
-      <Button className="self-start" isPending={pending} onClick={() => onAsk("subscription")}>
+      <p className="relative flex items-baseline gap-xs">
+        <span className="font-display font-heavy text-display-s">{m.cloud_offer_price()}</span>
+        <span className="text-body-s">{m.cloud_offer_per()}</span>
+        <span className="text-body-s line-through opacity-70">{m.cloud_offer_normal()}</span>
+      </p>
+      <ul className="relative flex flex-col gap-xs">
+        {points.map((point) => (
+          <li key={point} className="flex items-start gap-xs text-body-s">
+            <CheckIcon aria-hidden className="mt-[calc((var(--line-s)-1em)/2)] shrink-0" />
+            {point}
+          </li>
+        ))}
+      </ul>
+      <Button className="relative w-full" isPending={pending} onClick={() => onAsk("subscription")}>
         {m.cloud_subscribe()}
       </Button>
-    </div>
+    </section>
   );
 }

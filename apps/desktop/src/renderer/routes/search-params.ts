@@ -98,6 +98,8 @@ export const SettingsPage = z.enum([
   "privacy",
   // A page of Confidentialité's, opened from its row (Téo, 2026-12-02).
   "retention",
+  // The Cloud's plan and its billing (Téo, 2026-12-02).
+  "subscription",
   "voices",
   "phone",
   "agents",
