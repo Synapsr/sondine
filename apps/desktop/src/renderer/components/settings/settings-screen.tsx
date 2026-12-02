@@ -471,12 +471,20 @@ const scrolledTo = new Map<SettingsPage, number>();
  * takes the scroll over, and nothing is kept or put back.
  */
 function useScrollKept(page: SettingsPage | null, wide: boolean, aside: boolean) {
+  // Put back only on arriving from another page: a setting lit on this one stays in view.
+  const shown = useRef<SettingsPage | null>(null);
   useLayoutEffect(() => {
     const scroller = wide
       ? document.querySelector<HTMLElement>("[data-settings-pane]")
       : document.getElementById("main");
-    if (scroller === null || page === null || aside) return;
-    scroller.scrollTop = scrolledTo.get(page) ?? 0;
+    if (scroller === null || page === null) return;
+    if (aside) {
+      // A setting to light, or a search: they place the page; it counts as arrived.
+      shown.current = page;
+      return;
+    }
+    if (shown.current !== page) scroller.scrollTop = scrolledTo.get(page) ?? 0;
+    shown.current = page;
     const keep = () => scrolledTo.set(page, scroller.scrollTop);
     scroller.addEventListener("scroll", keep, { passive: true });
     return () => scroller.removeEventListener("scroll", keep);
