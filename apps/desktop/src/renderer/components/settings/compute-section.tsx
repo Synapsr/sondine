@@ -110,7 +110,10 @@ export function destinationOption(
 export function CloudOption() {
   return (
     // Under the pointer, its edge darkens, as a card you can pick (Téo, 2026-12-02).
-    <RadioLabel className="sondine-cloud relative cursor-pointer items-start overflow-hidden corner-m p-m inset-ring-[1px] inset-ring-neutral-4-transparent transition-shadow duration-motion ease-motion not-has-data-checked:hover:inset-ring-neutral-7 has-data-checked:inset-ring-neutral-10 motion-reduce:transition-none">
+    <RadioLabel
+      data-setting="cloud"
+      className="sondine-cloud relative cursor-pointer items-start overflow-hidden corner-m p-m inset-ring-[1px] inset-ring-neutral-4-transparent transition-shadow duration-motion ease-motion not-has-data-checked:hover:inset-ring-neutral-7 has-data-checked:inset-ring-neutral-10 motion-reduce:transition-none"
+    >
       <SkySurface className="sondine-cloud-sky absolute inset-zero" />
       <Radio value="beta" className="relative mt-xxs" />
       <span className="relative flex min-w-0 flex-1 flex-col gap-xxs">

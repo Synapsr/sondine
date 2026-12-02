@@ -71,6 +71,9 @@ vi.mock("@sondine/ui/components/badge", () => ({
   Badge: ({ children }: { children: ReactNode }) => createElement("b", null, children),
 }));
 
+// The Cloud's sky is WebGL: a plain box here.
+vi.mock("../welcome/sky-surface", () => ({ SkySurface: () => createElement("div") }));
+
 vi.mock("@sondine/ui/components/button", () => ({
   Button: (props: { onClick?: () => void; children: ReactNode }) =>
     createElement("button", { onClick: props.onClick }, props.children),
@@ -141,7 +144,7 @@ describe("the Cloud's plan", () => {
   it("shows the trial's minutes and the Founder plan, and opens Checkout in French", async () => {
     await render(trial(18 * 60));
     expect(text()).toContain(m.cloud_trial_left({ left: "42", total: "60" }));
-    expect(text()).toContain(m.cloud_founder_detail());
+    expect(text()).toContain(m.cloud_offer_hours());
     press(m.cloud_subscribe());
     await vi.waitFor(() => expect(core.asked).toEqual([{ page: "subscription", locale: "fr" }]));
     await vi.waitFor(() => expect(text()).toContain(m.cloud_waiting()));

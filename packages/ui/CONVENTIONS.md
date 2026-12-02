@@ -166,7 +166,7 @@ Nucleo install and must not be edited by hand. To request a glyph, add an
 entry to `src/icon/icons.json` (`"name": { "set": "ui-fill-18" |
 "ui-outline-18" | "micro-bold", "glyph": "Icon…" }`) and list it in your result
 for Téo to run `pnpm --filter @sondine/ui icons:generate <licensed node_modules>`.
-The budget is 100 glyphs (ADR 009); 87 are used. Prefer `ui-fill-18`; use
+The budget is 100 glyphs (ADR 009); 89 are used. Prefer `ui-fill-18`; use
 `micro-bold` for small stroke primitives, and `ui-outline-18` (named
 `…-outline`) only where filled glyphs weigh too much in a list of many, as
 Settings' sidebar.

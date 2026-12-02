@@ -20,6 +20,8 @@ import {
   ChatOutlineIcon,
   ChipOutlineIcon,
   ClockOutlineIcon,
+  CreditCardIcon,
+  CreditCardOutlineIcon,
   FolderOutlineIcon,
   KeyboardOutlineIcon,
   MicrophoneOutlineIcon,
@@ -63,6 +65,7 @@ import {
   InfoTip,
   SettingAnchor,
   SettingsGroup,
+  SettingsLinkRow,
   SettingsRow,
   SectionTitle,
 } from "./settings-rows";
@@ -101,16 +104,42 @@ interface Page {
   readonly parent?: SettingsPage;
 }
 
-/** The Cloud's plan, once this Mac has a place there (ADR 047). */
-function CloudPlan() {
+/** On Transcription, once this Mac has a Cloud place: the way to its plan (ADR 047). */
+function SubscriptionLink() {
   const compute = useCompute();
   return compute.data?.beta.joined === true ? (
-    <SettingAnchor id="cloud">
-      <Part title={m.cloud_title()}>
-        <CloudSection />
-      </Part>
-    </SettingAnchor>
+    <SettingsGroup>
+      <SettingsLinkRow label={m.settings_subscription_title()} page="subscription" />
+    </SettingsGroup>
   ) : null;
+}
+
+/**
+ * Settings ▸ Abonnement (Téo, 2026-12-02): the Cloud's plan and its billing,
+ * a page of their own; without a place, the way to the Cloud.
+ */
+function SubscriptionPage() {
+  const compute = useCompute();
+  if (compute.data === undefined) return null;
+  if (compute.data.beta.joined) return <CloudSection />;
+  return (
+    <div className="flex flex-col items-start gap-s">
+      <p className="text-cte-text-muted">{m.settings_subscription_none()}</p>
+      <Button
+        variant="secondary"
+        nativeButton={false}
+        render={
+          <Link
+            to="/settings/$page"
+            params={{ page: "transcription" }}
+            search={{ setting: "where" }}
+          />
+        }
+      >
+        {m.settings_subscription_discover()}
+      </Button>
+    </div>
+  );
 }
 
 /** Shows every help window again; says so until the page changes. */
@@ -195,8 +224,19 @@ const PAGES: Record<SettingsPage, Page> = {
             )}
           />
         </SettingAnchor>
-        <CloudPlan />
+        <SubscriptionLink />
       </>
+    ),
+  },
+  subscription: {
+    id: "subscription",
+    icon: <CreditCardIcon />,
+    line: <CreditCardOutlineIcon />,
+    title: () => m.settings_subscription_title(),
+    content: () => (
+      <SettingAnchor id="subscription">
+        <SubscriptionPage />
+      </SettingAnchor>
     ),
   },
   vocabulary: {
@@ -393,6 +433,7 @@ const GROUPS: readonly (readonly SettingsPage[])[] = [
   ["listening", "privacy", "transcription", "vocabulary"],
   ["voices", "journal"],
   ["phone", "agents"],
+  ["subscription"],
   ["data", "statistics", "advanced"],
 ];
 
