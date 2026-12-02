@@ -22,6 +22,7 @@ import { useJournalLanguage } from "../journal/journal-language";
 import { useSettingsShortcutLabel, useShortcutLabel } from "../../shortcuts/shortcuts-provider";
 import { useAgentPanel } from "../chat/agent-panel-state";
 import { SidebarCloudCard } from "../settings/cloud-section";
+import { SidebarQueueCard } from "./sidebar-queue";
 import { SidebarUpdateNote, SidebarUpdateQuestion } from "../updates/updates";
 import { SidebarQuestion, useUsage } from "../usage/usage";
 import { SidebarNow } from "./sidebar-now";
@@ -150,6 +151,7 @@ function SidebarCards() {
   return (
     <>
       <SidebarCloudCard />
+      <SidebarQueueCard />
       <SidebarUpdateNote />
       <SidebarQuestion />
       {usage.data === undefined || usage.data.answer === null ? null : <SidebarUpdateQuestion />}
