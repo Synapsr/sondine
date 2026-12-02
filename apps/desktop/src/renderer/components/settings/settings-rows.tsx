@@ -3,7 +3,16 @@ import { Switch } from "@sondine/ui/components/switch";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "@sondine/ui/components/tooltip";
 import { ChevronRightIcon, InfoIcon } from "@sondine/ui/icon";
 import { Link } from "@tanstack/react-router";
-import { useId, type ReactNode } from "react";
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { errorMessage } from "../../core/orpc";
 import type { SettingsPage } from "../../routes/search-params";
 import { SeeAlso } from "./see-also";
@@ -21,13 +30,41 @@ import { relatedOf } from "./settings-index";
  */
 export const sectionTitleClassName = "font-display font-medium text-body-xl text-cte-text";
 
+/** The part of a page an anchor wraps, its id, and whether a title inside it shows its links. */
+interface AnchorScope {
+  readonly id: string;
+  claimed: boolean;
+}
+
+const Anchor = createContext<AnchorScope | null>(null);
+
+/**
+ * The anchor whose links a title shows at the right of its line (Téo,
+ * 2026-12-02: beside « Dictées », not under the rows): the title's own, or
+ * the first title inside a SettingAnchor, decided once, at its first render.
+ */
+function useAnchorLinks(own: string | undefined, titled: boolean): string | undefined {
+  const scope = useContext(Anchor);
+  const mine = useRef<boolean | null>(null);
+  if (own !== undefined) return own;
+  if (scope === null || !titled) return undefined;
+  if (mine.current === null) {
+    mine.current = !scope.claimed;
+    scope.claimed = true;
+  }
+  return mine.current ? scope.id : undefined;
+}
+
 /** Rows that go together, a hairline between two, a title above them when the page has several. */
 export function SettingsGroup({
   title,
   hint,
   footer,
   children,
+  anchor,
 }: {
+  /** Where Settings' search lands; its links go at the right of the title. */
+  anchor?: string;
   title?: string;
   /** Help beside the title: an InfoTip or a Hint. */
   hint?: ReactNode;
@@ -36,8 +73,10 @@ export function SettingsGroup({
   children: ReactNode;
 }) {
   const id = useId();
+  const links = useAnchorLinks(anchor, title !== undefined);
   return (
     <section
+      data-setting={anchor}
       aria-labelledby={title === undefined ? undefined : id}
       className="flex flex-col gap-xs"
     >
@@ -47,6 +86,7 @@ export function SettingsGroup({
             {title}
           </h2>
           {hint}
+          <SeeAlso of={links} className="ms-auto justify-end" />
         </div>
       )}
       <div className="flex flex-col [&>*+*]:border-t [&>*+*]:border-neutral-3">{children}</div>
@@ -76,12 +116,16 @@ export function SettingsRow({
   /** Where Settings' search lands (settings-index.ts). */
   anchor?: string | undefined;
 }) {
+  const links = useAnchorLinks(anchor, true);
   return (
     <div data-setting={anchor} className={cn("flex flex-col gap-s py-m", className)}>
       <div className="flex flex-wrap items-center gap-x-m gap-y-xs">
         {/* Easy to read (Téo, 2026-12-02): the name in the page's size and weight, its line apart. */}
         <div className="flex min-w-[12rem] flex-1 flex-col gap-xxs">
-          <span className="text-body-m">{label}</span>
+          <span className="flex flex-wrap items-center gap-x-s gap-y-xxs text-body-m">
+            {label}
+            <SeeAlso of={links} />
+          </span>
           {description === undefined || description === null ? null : (
             <span className="text-body-s text-cte-text-muted">{description}</span>
           )}
@@ -89,7 +133,6 @@ export function SettingsRow({
         {control === undefined ? null : <div className="flex shrink-0 items-center">{control}</div>}
       </div>
       {children}
-      <SeeAlso of={anchor} />
     </div>
   );
 }
@@ -147,16 +190,37 @@ export function SettingsSwitchRow({
   );
 }
 
-/** A part of a page Settings' search can land on, when it is not one row. */
+/**
+ * A part of a page Settings' search can land on, when it is not one row. Its
+ * links go to the first title inside it; under it only when it has none.
+ */
 export function SettingAnchor({ id, children }: { id: string; children: ReactNode }) {
-  // Its links sit with the row, above the next row's hairline.
+  const scope = useMemo<AnchorScope>(() => ({ id, claimed: false }), [id]);
+  const [untitled, setUntitled] = useState(false);
+  useEffect(() => setUntitled(!scope.claimed), [scope]);
   return (
-    <div
-      data-setting={id}
-      className={cn("flex flex-col gap-s", relatedOf(id).length > 0 && "pb-m")}
-    >
-      {children}
-      <SeeAlso of={id} />
+    <Anchor.Provider value={scope}>
+      <div
+        data-setting={id}
+        className={cn("flex flex-col gap-s", untitled && relatedOf(id).length > 0 && "pb-m")}
+      >
+        {children}
+        {untitled ? <SeeAlso of={id} /> : null}
+      </div>
+    </Anchor.Provider>
+  );
+}
+
+/** A section's title with its help and, at the right of its line, its anchor's links. */
+export function SectionTitle({ id, title, hint }: { id: string; title: string; hint?: ReactNode }) {
+  const links = useAnchorLinks(undefined, true);
+  return (
+    <div className="flex items-center gap-xxs">
+      <h2 id={id} className={sectionTitleClassName}>
+        {title}
+      </h2>
+      {hint}
+      <SeeAlso of={links} className="ms-auto justify-end" />
     </div>
   );
 }

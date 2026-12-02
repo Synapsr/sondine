@@ -64,7 +64,7 @@ import {
   SettingAnchor,
   SettingsGroup,
   SettingsRow,
-  sectionTitleClassName,
+  SectionTitle,
 } from "./settings-rows";
 import { NotchSwitch } from "./notch-switch";
 import { PhoneSection } from "./phone-section";
@@ -410,12 +410,7 @@ function Part({
   return (
     <section aria-labelledby={id} className="flex flex-col gap-s">
       {/* As a settings group's title (settings-rows.tsx). */}
-      <div className="flex items-center gap-xxs">
-        <h2 id={id} className={sectionTitleClassName}>
-          {title}
-        </h2>
-        {hint}
-      </div>
+      <SectionTitle id={id} title={title} hint={hint} />
       {children}
     </section>
   );
