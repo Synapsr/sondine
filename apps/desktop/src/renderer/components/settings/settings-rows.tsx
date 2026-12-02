@@ -1,9 +1,11 @@
 import { cn } from "@sondine/ui";
 import { Switch } from "@sondine/ui/components/switch";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "@sondine/ui/components/tooltip";
-import { InfoIcon } from "@sondine/ui/icon";
+import { ChevronRightIcon, InfoIcon } from "@sondine/ui/icon";
+import { Link } from "@tanstack/react-router";
 import { useId, type ReactNode } from "react";
 import { errorMessage } from "../../core/orpc";
+import type { SettingsPage } from "../../routes/search-params";
 import { SeeAlso } from "./see-also";
 import { relatedOf } from "./settings-index";
 
@@ -22,10 +24,13 @@ export const sectionTitleClassName = "font-display font-medium text-body-xl text
 /** Rows that go together, a hairline between two, a title above them when the page has several. */
 export function SettingsGroup({
   title,
+  hint,
   footer,
   children,
 }: {
   title?: string;
+  /** Help beside the title: an InfoTip or a Hint. */
+  hint?: ReactNode;
   /** One muted line under the card, for what concerns all its rows. */
   footer?: ReactNode;
   children: ReactNode;
@@ -37,9 +42,12 @@ export function SettingsGroup({
       className="flex flex-col gap-xs"
     >
       {title === undefined ? null : (
-        <h2 id={id} className={sectionTitleClassName}>
-          {title}
-        </h2>
+        <div className="flex items-center gap-xxs">
+          <h2 id={id} className={sectionTitleClassName}>
+            {title}
+          </h2>
+          {hint}
+        </div>
       )}
       <div className="flex flex-col [&>*+*]:border-t [&>*+*]:border-neutral-3">{children}</div>
       {footer === undefined ? null : (
@@ -148,28 +156,69 @@ export function SettingAnchor({ id, children }: { id: string; children: ReactNod
 }
 
 /**
- * A row's name and, behind a small « i », what it does in a sentence (Téo,
- * 2026-12-02: the row says the minimum, the rest under the pointer). The
- * sentence is the « i »'s accessible name too.
+ * A small « i » and, under the pointer, what something does in a sentence
+ * (Téo, 2026-12-02: the row says the minimum, the rest under the pointer).
+ * The sentence is the « i »'s accessible name too.
  */
+export function InfoTip({ info }: { info: string }) {
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <span
+            tabIndex={0}
+            aria-label={info}
+            className="inline-flex corner-full font-regular text-cte-text-muted focus-ring"
+          />
+        }
+      >
+        <InfoIcon />
+      </TooltipTrigger>
+      <TooltipPopup className="max-w-[20rem]">{info}</TooltipPopup>
+    </Tooltip>
+  );
+}
+
+/** A row's name with its InfoTip. */
 export function InfoLabel({ children, info }: { children: string; info: string }) {
   return (
     <span className="inline-flex items-center gap-xxs">
       {children}
-      <Tooltip>
-        <TooltipTrigger
-          render={
-            <span
-              tabIndex={0}
-              aria-label={info}
-              className="inline-flex corner-full font-regular text-cte-text-muted focus-ring"
-            />
-          }
-        >
-          <InfoIcon />
-        </TooltipTrigger>
-        <TooltipPopup className="max-w-[20rem]">{info}</TooltipPopup>
-      </Tooltip>
+      <InfoTip info={info} />
     </span>
+  );
+}
+
+/**
+ * A row that opens a page of its own (Téo, 2026-12-02: a part with many
+ * choices gets its page): its name, what it is set to, a chevron; the whole
+ * row is the link.
+ */
+export function SettingsLinkRow({
+  label,
+  description,
+  page,
+  anchor,
+}: {
+  label: string;
+  description?: string | undefined;
+  page: SettingsPage;
+  anchor?: string | undefined;
+}) {
+  return (
+    <Link
+      data-setting={anchor}
+      to="/settings/$page"
+      params={{ page }}
+      className="-mx-xs flex items-center gap-m corner-s px-xs py-m control-hover:bg-neutral-2 focus-ring"
+    >
+      <span className="flex min-w-0 flex-1 flex-col gap-xxs">
+        <span className="text-body-m">{label}</span>
+        {description === undefined ? null : (
+          <span className="text-body-s text-cte-text-muted">{description}</span>
+        )}
+      </span>
+      <ChevronRightIcon aria-hidden className="shrink-0 text-cte-text-muted" />
+    </Link>
   );
 }

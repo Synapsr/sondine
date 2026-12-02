@@ -1,5 +1,6 @@
 import { Button } from "@sondine/ui/components/button";
 import { Switch } from "@sondine/ui/components/switch";
+import { PlusIcon } from "@sondine/ui/icon";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { errorMessage, orpc } from "../../core/orpc";
 import { dayOf } from "../../lib/day";
@@ -39,7 +40,6 @@ export function DictationSection() {
   };
   return (
     <div className="flex max-w-[40rem] flex-col gap-s">
-      <p className="text-body-s text-cte-text-muted">{m.settings_dictation_detail()}</p>
       {apps.data === undefined ? (
         apps.isError ? (
           <p role="alert" className="text-body-s text-error">
@@ -51,10 +51,11 @@ export function DictationSection() {
       ) : apps.data.apps.length === 0 ? (
         <p className="text-body-s text-cte-text-muted">{m.settings_dictation_none()}</p>
       ) : (
-        <ul className="flex flex-col">
+        <ul className="flex flex-col [&>*+*]:border-t [&>*+*]:border-neutral-3">
           {apps.data.apps.map((app) => (
-            <li key={app.bundleId} className="flex flex-wrap items-center gap-s py-xs">
-              <AppIcon app={{ bundleId: app.bundleId }} name={app.name} />
+            <li key={app.bundleId} className="flex flex-wrap items-center gap-s py-m">
+              {/* As tall as its name and its line (Téo, 2026-12-02). */}
+              <AppIcon app={{ bundleId: app.bundleId }} name={app.name} className="size-xl" />
               <span className="flex min-w-0 flex-1 flex-col">
                 <span className="truncate">{app.name}</span>
                 {/* When it last listened: « Aujourd'hui · 14:22 ». */}
@@ -77,7 +78,7 @@ export function DictationSection() {
               />
               {app.text === null || !app.dictation ? null : (
                 // Under its app, as a row of its own, indented to the app's name.
-                <div className="w-full ps-l">
+                <div className="w-full ps-[calc(var(--space-xl)+var(--space-s))]">
                   <SettingsSwitchRow
                     label={m.settings_dictation_text({ app: app.name })}
                     description={m.settings_dictation_text_detail({ app: app.name })}
@@ -93,11 +94,12 @@ export function DictationSection() {
       )}
       {window.sondine === undefined ? null : (
         <Button
-          variant="ghost"
+          variant="secondary"
           className="self-start"
           disabled={set.isPending}
           onClick={() => void add()}
         >
+          <PlusIcon />
           {m.settings_dictation_add()}
         </Button>
       )}

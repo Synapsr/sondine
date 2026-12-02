@@ -14,6 +14,7 @@ const TITLES: Record<SettingsPage, string> = {
   journal: "Journal du jour",
   listening: "Écoute",
   privacy: "Confidentialité",
+  retention: "Durée de conservation",
   voices: "Voix",
   phone: "iPhone",
   agents: "Agents",
