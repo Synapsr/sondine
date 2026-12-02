@@ -149,6 +149,8 @@ export interface EpisodeFilter {
   readonly foregroundApp?: string;
   /** Only the recordings carrying any of these tags (ADR 039). */
   readonly tagIds?: readonly number[];
+  /** Only these episodes (a person's, as core finds them), before paging. */
+  readonly episodeIds?: readonly number[];
 }
 
 export interface EpisodeSearchOptions extends EpisodeFilter {
@@ -396,6 +398,10 @@ function episodeFilter(filter: EpisodeFilter): FilterSql {
   if (filter.contexts !== undefined) {
     conditions.push("e.context IN (SELECT value FROM json_each(:contexts))");
     params["contexts"] = JSON.stringify(filter.contexts);
+  }
+  if (filter.episodeIds !== undefined) {
+    conditions.push("e.id IN (SELECT value FROM json_each(:episodeIds))");
+    params["episodeIds"] = JSON.stringify(filter.episodeIds);
   }
   if (filter.tagIds !== undefined) {
     conditions.push(`EXISTS (SELECT 1 FROM episode_regions m

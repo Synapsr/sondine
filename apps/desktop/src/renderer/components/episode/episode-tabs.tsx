@@ -10,6 +10,9 @@ import { orpc } from "../../core/orpc";
 import { dayOf } from "../../lib/day";
 import { m } from "../../paraglide/messages.js";
 import { CommitmentRow, ConversationLines } from "../journal/journal-block";
+import { journalBusy } from "../journal/journal-view";
+import { contextItemDomId } from "./context-strip";
+import { focusWhenMounted, SHOW_CONTEXT } from "./context-focus";
 
 // A conversation's three faces (Téo, 2026-12-02): what was said, what the
 // journal made of it, and what the user added to it. The transcript stays
@@ -18,6 +21,9 @@ import { CommitmentRow, ConversationLines } from "../journal/journal-block";
 // chosen is the next conversation's, unless a link points into the text.
 
 export type EpisodeTab = "transcript" | "summary" | "context";
+
+/** How often a summary on its way is asked for again. */
+const JOURNAL_BUSY_MS = 4_000;
 
 const TABS: readonly EpisodeTab[] = ["transcript", "summary", "context"];
 const KEY = "sondine.episode-tab";
@@ -42,6 +48,16 @@ export function useEpisodeTab(toText: boolean) {
       // A private window keeps the choice for this page only.
     }
   };
+  // A pin in the transcript: its item, in the Context tab.
+  useEffect(() => {
+    const onShow = (event: Event) => {
+      if (!(event instanceof CustomEvent) || typeof event.detail !== "number") return;
+      choose("context");
+      focusWhenMounted(contextItemDomId(event.detail));
+    };
+    window.addEventListener(SHOW_CONTEXT, onShow);
+    return () => window.removeEventListener(SHOW_CONTEXT, onShow);
+  }, []);
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (!event.metaKey || event.altKey || event.ctrlKey || event.shiftKey) return;
@@ -140,7 +156,16 @@ export function EpisodeSummary({ detail }: { detail: EpisodeDetail }) {
   const { episode } = detail;
   const day = dayOf(episode.startedAtMs);
   const today = dayOf(Date.now());
-  const journal = useQuery(orpc.journal.day.queryOptions({ input: { day } }));
+  const journal = useQuery(
+    orpc.journal.day.queryOptions({
+      input: { day },
+      // A summary asked for comes once written: ask again while the journal works.
+      refetchInterval: (query) => {
+        const state = query.state.data?.state;
+        return state !== undefined && journalBusy(state) ? JOURNAL_BUSY_MS : false;
+      },
+    }),
+  );
   const queryClient = useQueryClient();
   const write = useMutation(
     orpc.journal.request.mutationOptions({

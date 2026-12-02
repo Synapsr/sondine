@@ -199,4 +199,17 @@ describe("tags on a recording (ADR 039)", () => {
     expect(browseTag(temp.db, { tagIds: ids, limit: 10, offset: 0 }).total).toBe(2);
     expect(third).toBeGreaterThan(0);
   });
+
+  it("keeps only the episodes asked for, before paging", () => {
+    const first = conversation([[10, 40]]).episodeId;
+    const second = conversation([[100, 140]]).episodeId;
+    const found = searchEpisodes(temp.db, "phrase", {
+      limit: 1,
+      offset: 0,
+      episodeIds: [first],
+    });
+    expect(found.total).toBe(1);
+    expect(found.episodes.map((match) => match.episode.id)).toEqual([first]);
+    expect(second).toBeGreaterThan(first);
+  });
 });

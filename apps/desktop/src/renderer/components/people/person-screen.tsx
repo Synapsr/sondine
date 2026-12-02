@@ -75,7 +75,7 @@ export function PersonScreen() {
                 {person.data.episodes.length === 0 ? (
                   <p className="text-cte-text-muted">{m.people_heard_none()}</p>
                 ) : (
-                  <PersonEpisodes key={id} episodes={person.data.episodes} />
+                  <PersonEpisodes key={id} personId={id} episodes={person.data.episodes} />
                 )}
               </div>
               <aside className="@min-[52rem]:sticky @min-[52rem]:top-zero">

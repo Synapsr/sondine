@@ -1523,6 +1523,11 @@ export const SearchInput = z
      * at once); joined with `tag` when both are given.
      */
     tags: z.array(z.string().trim().min(1).max(200)).min(1).max(20).optional(),
+    /**
+     * Only the recordings where this person's name reaches, or where Sondine
+     * recognized their voice (as `get_person` lists them), before paging.
+     */
+    personId: z.int().positive().optional(),
     /** First local day searched, inclusive; from the beginning when omitted. */
     from: z.iso.date().optional(),
     /** Last local day searched, inclusive; up to now when omitted. */
