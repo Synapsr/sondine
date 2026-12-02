@@ -36,6 +36,14 @@ const END_REACH_MS = Number(GROUPING_V4.callSilenceGapNs / 1_000_000n);
  */
 const CALL_LOOKBACK_MS = Number(GROUPING_V4.callRejoinGapNs / 1_000_000n) + 15_000;
 
+/**
+ * A call is known from the first span of its rejoined run, and listening
+ * from the first of its resumed spans, however long before the window they
+ * began: whether a dictation began after its call depends on it (grouping/7).
+ */
+const CALL_RUN_GAP_MS = Number(GROUPING_V4.callRejoinGapNs / 1_000_000n);
+const LISTEN_RUN_GAP_MS = Number(GROUPING_V4.dictationResumeNs / 1_000_000n);
+
 export interface PassOptions {
   readonly nowMs: number;
   /**
@@ -113,7 +121,10 @@ export function runEpisodePass(db: Database, options: PassOptions): PassReport {
       openEpisodes,
       openRuns: loadOpenRunClocks(db),
       closedEpisodes: [...closedEpisodes.values()],
-      calls: regions.length === 0 ? [] : loadCallsBetween(db, fromMs, options.nowMs),
+      calls:
+        regions.length === 0
+          ? []
+          : loadCallsBetween(db, fromMs, options.nowMs, { runGapMs: CALL_RUN_GAP_MS }),
       appTaps: regions.length === 0 ? [] : loadAppTapsBetween(db, fromMs, options.nowMs),
       selfPlaybacks,
       selfEchoes,
@@ -121,9 +132,9 @@ export function runEpisodePass(db: Database, options: PassOptions): PassReport {
       dictations:
         dictating.size === 0
           ? []
-          : loadListensBetween(db, fromMs, options.nowMs).filter((listen) =>
-              dictating.has(listen.bundleId),
-            ),
+          : loadListensBetween(db, fromMs, options.nowMs, {
+              runGapMs: LISTEN_RUN_GAP_MS,
+            }).filter((listen) => dictating.has(listen.bundleId)),
       ends: regions.length === 0 ? [] : loadEnds(db, fromMs - PASS_HORIZON_MS),
       nowMs: options.nowMs,
     });

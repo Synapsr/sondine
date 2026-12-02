@@ -4,6 +4,7 @@ import {
   GROUPING_V4,
   GROUPING_VERSION,
   GroupingInputError,
+  dictatedAppAt,
   groupEpisodes,
   type BoundaryConstraint,
   type Episode,
@@ -1532,6 +1533,44 @@ describe("a call the helper did not see (Lily, 2026-12-02)", () => {
       ["call", ["me1", "me2", "far"]],
       ["dictation", ["said"]],
     ]);
+  });
+
+  it("takes an app seen listening at the call's own instant for one that listened before", () => {
+    const dictations = [parler(0, null)];
+    expect(shape({ regions: inCall, calls: call7, dictations, untilNs: ns(300) })).toEqual([
+      ["call", ["me1", "far1", "me2", "far2"]],
+    ]);
+  });
+
+  it("resumes listening less than 2 s after it stopped, not at 2 s", () => {
+    const regions = [region("d1", MIC, 30, 40), region("talk", MIC, 650, 660)];
+    const at = (resume: number) =>
+      shape({
+        regions,
+        dictations: [parler(0, 590), parler(590 + resume, null)],
+        untilNs: ns(900),
+      });
+    expect(at(1.9)).toEqual([
+      ["dictation", ["d1"]],
+      ["in_person", ["talk"]],
+    ]);
+    expect(at(2)).toEqual([
+      ["dictation", ["d1"]],
+      ["dictation", ["talk"]],
+    ]);
+  });
+
+  it("answers a late region as the grouping does, across a call's rejoin", () => {
+    const calls = [
+      call(100, "active", "com.hnc.Discord"),
+      call(300, "ended", "com.hnc.Discord"),
+      call(330, "active", "com.hnc.Discord"),
+      call(500, "ended", "com.hnc.Discord"),
+    ];
+    const input = { calls, dictations: [parler(0, null)], untilNs: ns(800) };
+    expect(dictatedAppAt(ns(315), input)).toBeNull();
+    expect(dictatedAppAt(ns(50), input)).toBe("app.synapsr.parler");
+    expect(dictatedAppAt(ns(700), input)).toBeNull();
   });
 
   it("opens no new dictation window when the app resumes listening outside a call", () => {

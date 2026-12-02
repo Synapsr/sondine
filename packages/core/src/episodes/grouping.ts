@@ -27,7 +27,7 @@ import type {
  * v7: during a call, a dictation app that already listened when the call
  * started says nothing of the call's mic speech, one that starts listening
  * during it takes 2 min at most, and an app that takes the microphone again
- * within 2 s goes on listening (its stream rebuilt on a route change): no
+ * less than 2 s after goes on listening (its stream rebuilt on a route change): no
  * new dictation window (Lily, 2026-12-02, ADR 061).
  */
 export const GROUPING_VERSION = "grouping/7";
@@ -646,7 +646,7 @@ function callLane(session: CallSession): EpisodeLane {
 
 /** A dictation span, with when its app began listening without a break. */
 interface Listening extends DictationSpan {
-  /** The start of the first span of a run of spans each resumed within `dictationResumeNs`. */
+  /** The start of the first span of a run of spans each resumed less than `dictationResumeNs` after the last. */
   readonly sinceNs: bigint;
 }
 
@@ -661,7 +661,7 @@ function listening(spans: readonly DictationSpan[]): Listening[] {
       const resumed =
         before !== undefined &&
         before.endNs !== null &&
-        span.startNs - before.endNs <= GROUPING_V4.dictationResumeNs;
+        span.startNs - before.endNs < GROUPING_V4.dictationResumeNs;
       previous = { ...span, sinceNs: resumed ? before.sinceNs : span.startNs };
       out.push(previous);
     }
@@ -674,7 +674,7 @@ function listening(spans: readonly DictationSpan[]): Listening[] {
 /**
  * Mic speech whose midpoint falls in the first `dictationWindowNs` of a
  * dictation app listening (the earliest such app when several listen) is
- * said to that app, during a call too, when the app began listening after
+ * said to that app, during a call too, when the app began listening strictly after
  * the call began, and within `dictationInCallWindowNs` then: an app that
  * held the microphone before the call (one that keeps it open) does not take
  * the call's speech. Listening resumed within
@@ -687,7 +687,21 @@ function dictationLane(
   sessions: readonly CallSession[],
 ): EpisodeLane | null {
   if (region.trackKind !== "input") return null;
-  const mid = midpoint(region);
+  const bundleId = dictationAt(midpoint(region), dictations, sessions);
+  return bundleId === null ? null : { kind: "dictation", bundleId };
+}
+
+/**
+ * The dictation app speech said at `mid` was said to, or null. The same
+ * answer for the live grouping and a late region's repair (`dictatedAppAt`).
+ * Strictly after the call: an app already listening when capture started
+ * is seen with the call at one instant, and was listening before it.
+ */
+function dictationAt(
+  mid: bigint,
+  dictations: readonly Listening[],
+  sessions: readonly CallSession[],
+): string | null {
   const call = sessions.find((session) => covers(session, mid));
   const window =
     call === undefined ? GROUPING_V4.dictationWindowNs : GROUPING_V4.dictationInCallWindowNs;
@@ -696,9 +710,26 @@ function dictationLane(
       candidate.startNs <= mid &&
       mid - candidate.sinceNs <= window &&
       (candidate.endNs === null || mid <= candidate.endNs) &&
-      (call === undefined || candidate.sinceNs >= call.startNs),
+      (call === undefined || candidate.sinceNs > call.startNs),
   );
-  return span === undefined ? null : { kind: "dictation", bundleId: span.bundleId };
+  return span?.bundleId ?? null;
+}
+
+/**
+ * The dictation app mic speech said at `midNs` went to, as `groupEpisodes`
+ * decides it from the same calls and listening (one boot's continuous
+ * timeline): for a late region joining a closed episode.
+ */
+export function dictatedAppAt(
+  midNs: bigint,
+  input: {
+    readonly calls: readonly CallTransition[];
+    readonly dictations: readonly DictationSpan[];
+    readonly untilNs: bigint;
+  },
+): string | null {
+  const sessions = callSessions(input.calls, [], input.untilNs);
+  return dictationAt(midNs, listening(input.dictations), sessions);
 }
 
 /**

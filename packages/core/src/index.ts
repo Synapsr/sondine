@@ -16,6 +16,7 @@ export {
   GROUPING_VERSION,
   GroupingInputError,
   endLaneOf,
+  dictatedAppAt,
   groupEpisodes,
   type BoundaryConstraint,
   type CloseReason,

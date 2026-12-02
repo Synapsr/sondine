@@ -232,21 +232,39 @@ export interface StoredListen extends StoredSpan {
   readonly via: ListenVia;
 }
 
-/** Calls whose span meets `[fromWallMs, toWallMs]`; an active call reaches "now". */
-export function loadCallsBetween(db: Database, fromWallMs: number, toWallMs: number): StoredCall[] {
-  return loadSpansBetween(db, "calls", fromWallMs, toWallMs).map((row) => ({
+/** Wall-clock estimates of one boot's start differ by clock adjustments only. */
+const BOOT_TOLERANCE_MS = 60_000;
+
+/**
+ * Calls whose span meets `[fromWallMs, toWallMs]`; an active call reaches
+ * "now". With `runGapMs`, also each earlier span of the same app that ended
+ * at most that long before one of them, and so on back: a call rejoined
+ * since long ago is known from its first start.
+ */
+export function loadCallsBetween(
+  db: Database,
+  fromWallMs: number,
+  toWallMs: number,
+  options: { readonly runGapMs?: number } = {},
+): StoredCall[] {
+  return loadRunsBetween(db, "calls", fromWallMs, toWallMs, options.runGapMs).map((row) => ({
     ...toStoredSpan(row),
     via: oneOfValues(row, "via", callVias),
   }));
 }
 
-/** Listen spans that meet `[fromWallMs, toWallMs]`; an active one reaches "now". */
+/**
+ * Listen spans that meet `[fromWallMs, toWallMs]`; an active one reaches
+ * "now". With `runGapMs`, also the earlier spans each resumed within it, as
+ * for calls: listening resumed is known from its first start.
+ */
 export function loadListensBetween(
   db: Database,
   fromWallMs: number,
   toWallMs: number,
+  options: { readonly runGapMs?: number } = {},
 ): StoredListen[] {
-  return loadSpansBetween(db, "listens", fromWallMs, toWallMs).map((row) => ({
+  return loadRunsBetween(db, "listens", fromWallMs, toWallMs, options.runGapMs).map((row) => ({
     ...toStoredSpan(row),
     via: oneOfValues(row, "via", listenVias),
   }));
@@ -267,6 +285,59 @@ function loadSpansBetween(
        ORDER BY started_wall_ms, id`,
     )
     .all(toWallMs, fromWallMs);
+}
+
+/**
+ * The spans of `[fromWallMs, toWallMs]` and, with `runGapMs`, the earlier
+ * spans of their runs: of the same app and boot, each ending less than
+ * `runGapMs` of continuous time before the next began (the grouping's own
+ * measure, which wall-clock jumps do not move).
+ */
+function loadRunsBetween(
+  db: Database,
+  table: SpanTable,
+  fromWallMs: number,
+  toWallMs: number,
+  runGapMs: number | undefined,
+): Row[] {
+  const rows = loadSpansBetween(db, table, fromWallMs, toWallMs);
+  if (runGapMs === undefined) return rows;
+  const before = db.statement(
+    `SELECT id, uid, bundle_id, app_id, via, started_wall_ms, started_continuous_us,
+       ended_wall_ms, ended_continuous_us, end_reason
+     FROM ${table}
+     WHERE bundle_id = ? AND ended_continuous_us IS NOT NULL
+       AND ended_continuous_us > ? AND ended_continuous_us <= ? AND started_continuous_us < ?
+       AND abs((started_wall_ms - started_continuous_us / 1000) - ?) <= ?
+     ORDER BY started_continuous_us DESC, id DESC
+     LIMIT 1`,
+  );
+  const seen = new Set(rows.map((row) => int(row, "id")));
+  const out = [...rows];
+  const gapUs = runGapMs * 1000;
+  for (const row of rows) {
+    // Back from each span through the one just before it, while there is one.
+    let next = row;
+    for (;;) {
+      const startUs = int(next, "started_continuous_us");
+      const boot = int(next, "started_wall_ms") - Math.floor(startUs / 1000);
+      const earlier = before.get(
+        str(next, "bundle_id"),
+        startUs - gapUs,
+        startUs,
+        startUs,
+        boot,
+        BOOT_TOLERANCE_MS,
+      );
+      if (earlier === undefined || seen.has(int(earlier, "id"))) break;
+      seen.add(int(earlier, "id"));
+      out.push(earlier);
+      next = earlier;
+    }
+  }
+  return out.toSorted(
+    (a, b) => int(a, "started_wall_ms") - int(b, "started_wall_ms") || int(a, "id") - int(b, "id"),
+  );
 }
 
 function toStoredSpan(row: Row): StoredSpan {

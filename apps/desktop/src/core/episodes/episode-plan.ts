@@ -1,5 +1,6 @@
 import {
   decideSize,
+  dictatedAppAt,
   endLaneOf,
   GROUPING_V4,
   GROUPING_VERSION,
@@ -732,69 +733,28 @@ function laneOf(
 }
 
 /**
- * When each span's app began its unbroken run of spans, by wall time: one
- * that starts within `gapMs` of the end of the app's span before goes on
- * from that one's start (`groupEpisodes`' resumed listening, rejoined calls).
- */
-function runStarts<T extends StoredCall | StoredListen>(
-  spans: readonly T[],
-  gapMs: number,
-): Map<T, number> {
-  const since = new Map<T, number>();
-  for (const list of Map.groupBy(spans, (span) => span.bundleId).values()) {
-    let previous: T | undefined;
-    for (const span of list.toSorted((a, b) => a.started.wallMs - b.started.wallMs)) {
-      const before = previous;
-      const resumed =
-        before !== undefined &&
-        before.ended !== null &&
-        span.started.wallMs - before.ended.wallMs <= gapMs;
-      const first = resumed ? since.get(before) : undefined;
-      since.set(span, first ?? span.started.wallMs);
-      previous = span;
-    }
-  }
-  return since;
-}
-
-/**
- * The dictation app a closed mic region was said to, by wall time at its
- * midpoint (`groupEpisodes`' rule): the earliest app that started listening
- * within the dictation window, during a call only when it began listening
- * after the call began, and within the shorter window then (grouping/7).
+ * The dictation app a closed mic region was said to: `groupEpisodes`' own
+ * rule (`dictatedAppAt`) on its boot's continuous timeline, with that boot's
+ * calls and listening, rejoined calls and resumed listening included.
  */
 function dictatedTo(
-  region: StoredRegion,
+  item: Placed,
   dictations: readonly StoredListen[],
   calls: readonly StoredCall[],
 ): string | null {
-  if (region.sourceKind !== "input") return null;
-  const mid = (region.wallStartMs + (region.wallEndMs ?? region.wallStartMs)) / 2;
-  const covers = (span: StoredCall | StoredListen) =>
-    span.started.wallMs <= mid && (span.ended === null || mid <= span.ended.wallMs);
-  const listening = runStarts(dictations, Number(GROUPING_V4.dictationResumeNs / NS_PER_MS));
-  const calling = runStarts(calls, Number(GROUPING_V4.callRejoinGapNs / NS_PER_MS));
-  const call = calls.find(covers);
-  const callSince = call === undefined ? null : (calling.get(call) ?? call.started.wallMs);
-  const windowMs = Number(
-    (callSince === null ? GROUPING_V4.dictationWindowNs : GROUPING_V4.dictationInCallWindowNs) /
-      NS_PER_MS,
-  );
-  let earliest: StoredListen | null = null;
-  for (const span of dictations) {
-    const since = listening.get(span) ?? span.started.wallMs;
-    if (!covers(span) || mid - since > windowMs) continue;
-    if (callSince !== null && since < callSince) continue;
-    if (
-      earliest === null ||
-      span.started.wallMs < earliest.started.wallMs ||
-      (span.started.wallMs === earliest.started.wallMs && span.bundleId < earliest.bundleId)
-    ) {
-      earliest = span;
-    }
-  }
-  return earliest?.bundleId ?? null;
+  if (item.region.sourceKind !== "input") return null;
+  const sameBoot = (span: StoredCall | StoredListen) =>
+    Math.abs(bootOf(span.started) - item.bootWallMs) <= BOOT_TOLERANCE_MS;
+  const endNs = item.endNs ?? item.startNs;
+  return dictatedAppAt((item.startNs + endNs) / 2n, {
+    calls: callTransitions(calls.filter(sameBoot), REPAIR_UNTIL_NS),
+    dictations: dictationSpans(dictations.filter(sameBoot), REPAIR_UNTIL_NS),
+    untilNs: REPAIR_UNTIL_NS,
+  });
 }
+
+/** A repair reads every call and listening span stored: none is past "now". */
+const REPAIR_UNTIL_NS = 2n ** 62n;
 
 /** A part of a late region up to a cut, or to the region's end. */
 interface Piece {
@@ -865,7 +825,7 @@ function planRepairs(
   const repaired = new Map<number, Placed | null>();
   for (const item of candidates) {
     const region = item.region;
-    const lane = laneOf(region, dictatedTo(region, dictations, calls));
+    const lane = laneOf(region, dictatedTo(item, dictations, calls));
     const near = closed.filter((episode) => {
       // A dictation's mic speech was said to its app.
       const app = episode.context === "dictation" ? (episode.appBundleId ?? "") : null;

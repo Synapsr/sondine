@@ -64,8 +64,15 @@ export type DeleteEpisodeResult =
  * When a split or the length cap cut a region, the episode holds one slice of
  * it: the tombstone covers that slice, with roll only at the region's own
  * edges, and the region stays while another episode of the same grouping
- * version holds a slice of it.
+ * version holds a slice of it, or one of any version holds a part outside
+ * this slice: an episode ended under an older grouping version and its
+ * successor regrouped under a newer one share the region they were cut in.
+ * Another version holding only this slice's audio (a regrouping) does not
+ * keep it.
  */
+/** A slice or region still open runs past every sample. */
+const OPEN_END = Number.MAX_SAFE_INTEGER;
+
 export function deleteEpisode(
   db: Database,
   episodeId: number,
@@ -87,8 +94,11 @@ export function deleteEpisode(
         `SELECT r.id, r.track_run_id, r.sample_start, r.sample_end, r.wall_start_ms, r.wall_end_ms,
            t.sample_rate, e.slice_sample_start, e.slice_sample_end,
            EXISTS (SELECT 1 FROM episode_regions o
-             WHERE o.speech_region_id = r.id AND o.grouping_version = e.grouping_version
-               AND o.episode_id <> e.episode_id) AS shared
+             WHERE o.speech_region_id = r.id AND o.episode_id <> e.episode_id
+               AND (o.grouping_version = e.grouping_version
+                 OR o.slice_sample_start < e.slice_sample_start
+                 OR coalesce(o.slice_sample_end, r.sample_end, ${OPEN_END})
+                   > coalesce(e.slice_sample_end, r.sample_end, ${OPEN_END}))) AS shared
          FROM episode_regions e
          JOIN speech_regions r ON r.id = e.speech_region_id
          JOIN track_runs t ON t.id = r.track_run_id

@@ -45,14 +45,22 @@ is not known; each gives the same two episodes.
   the first connection and again whenever the user changes the rule. A
   browser counted as dictation stays a web call while it plays, as before.
 - **A call keeps its speech (`grouping/7`).** During a call, mic speech is a
-  dictation only when the dictation app began listening after the call
-  began, and for its first 2 minutes then: an app that held the microphone
-  from before gives the call its speech, and one that keeps listening gives
-  it back after 2 minutes. Listening resumed within 2 s of the app's last
-  span goes on from that span's start: a rebuilt stream opens no new
-  window, in a call or not. Téo's own use stays as it was: of his 1,061 Hex
-  dictations, 28 started during a call and none before one, and 99 % last
-  under 2 minutes (`grouping/4`'s Hex during a Discord call).
+  dictation only when the dictation app began listening strictly after the
+  call began (an app already listening when capture starts is seen with the
+  call at one instant: it listened before), and for its first 2 minutes
+  then: an app that held the microphone from before gives the call its
+  speech, and one that keeps listening gives it back after 2 minutes.
+  Listening resumed less than 2 s after the app's last span goes on from
+  that span's start: a rebuilt stream opens no new window, in a call or not.
+  The call begins at the first span of its rejoined run (`grouping/2`).
+  Téo's own use stays as it was: of his 1,061 Hex dictations, 28 started
+  during a call and none before one, and 99 % last under 2 minutes
+  (`grouping/4`'s Hex during a Discord call).
+- **One answer, live or late.** The live grouping and a late region's repair
+  ask the same function (`dictatedAppAt`) on the boot's continuous clock,
+  with the call's rejoined spans: a wall clock that jumps changes nothing.
+  The pass reads each call and listening span's run back to its first span,
+  however long before its window that began.
 - No new `via`: such an app is `call-app`. Nothing changes in core's
   grouping: the call joins the microphone and the app's track as for Zoom.
 
