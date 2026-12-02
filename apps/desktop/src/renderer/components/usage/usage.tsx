@@ -19,6 +19,7 @@ import {
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { errorMessage, orpc } from "../../core/orpc";
 import { m } from "../../paraglide/messages.js";
+import { ConsentPoints } from "../shell/consent-points";
 import { SettingsSwitchRow } from "../settings/settings-rows";
 
 // The anonymous statistics (ADR 042): the question, asked once (the first
@@ -168,7 +169,11 @@ export function SidebarQuestion() {
       className="flex flex-col gap-xs corner-s bg-cte-canvas p-s ring-[1px] ring-neutral-4"
     >
       <h2 className="font-body font-medium text-body-s">{m.usage_question()}</h2>
-      <p className="text-body-xs text-cte-text-muted">{m.usage_what()}</p>
+      <ConsentPoints
+        className="text-body-xs text-cte-text-muted"
+        points={[m.usage_settings_line()]}
+        details={<p>{m.usage_what()}</p>}
+      />
       <SentReports className="self-start text-body-xs text-cte-text-muted" />
       <UsageAnswers />
     </section>

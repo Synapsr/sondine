@@ -225,3 +225,53 @@ export function commitmentNames(commitment: JournalCommitment): string[] {
     voice === null || voice.self || voice.name === null ? [] : [voice.name],
   );
 }
+
+/** The user among the people a commitment names, in the Commitments filter. */
+export const SELF_KEY = "@self";
+
+/**
+ * Whom a commitment names, as the Commitments filter knows them: their
+ * names, and `SELF_KEY` when the user is one of them (Téo, 2026-12-02).
+ */
+export function commitmentKeys(commitment: JournalCommitment): string[] {
+  return [
+    ...(isUser(commitment.who) || isUser(commitment.to) ? [SELF_KEY] : []),
+    ...commitmentNames(commitment),
+  ];
+}
+
+/** Kept when it names any of the people chosen; every one when none is. */
+export function namesAny(commitment: JournalCommitment, chosen: readonly string[]): boolean {
+  if (chosen.length === 0) return true;
+  const people = commitmentKeys(commitment);
+  return chosen.some((key) => people.includes(key));
+}
+
+export interface CommitmentSides {
+  /** What the user has to do: theirs, or the user's own line with no one else to do it. */
+  readonly owe: JournalCommitment[];
+  /** What is owed to the user: someone else's, made to them. */
+  readonly owed: JournalCommitment[];
+  /** Between other people. */
+  readonly others: JournalCommitment[];
+}
+
+/**
+ * The Commitments page in two columns (Téo, 2026-12-02): what the user has to
+ * do, and what others promised them; between others apart.
+ */
+export function commitmentSides(commitments: readonly JournalCommitment[]): CommitmentSides {
+  const sides: CommitmentSides = { owe: [], owed: [], others: [] };
+  for (const commitment of commitments) {
+    const users =
+      commitment.itemId === null ||
+      commitment.edited ||
+      isUser(commitment.who) ||
+      isUser(commitment.to);
+    if (!users) sides.others.push(commitment);
+    else if (!isUser(commitment.who) && commitment.who !== null && isUser(commitment.to)) {
+      sides.owed.push(commitment);
+    } else sides.owe.push(commitment);
+  }
+  return sides;
+}

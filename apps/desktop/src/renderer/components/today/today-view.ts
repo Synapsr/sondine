@@ -90,3 +90,54 @@ export function hourSummary(hour: MomentHour): HourSummary {
     untranscribed: hour.untranscribed,
   };
 }
+
+/** The kinds the day's filter offers (Téo, 2026-12-02). */
+export type DayKind = "conversations" | "calls" | "in_person" | "moments" | "media" | "dictations";
+
+/**
+ * A view of the day, kept while the screen is open: the kinds and the tags
+ * chosen, several of each; none of a side keeps everything of that side.
+ */
+export interface DayFilter {
+  readonly kinds: readonly DayKind[];
+  readonly tags: readonly string[];
+}
+
+export const NO_FILTER: DayFilter = { kinds: [], tags: [] };
+
+function isKind(item: TimelineItem, kind: DayKind): boolean {
+  if (item.kind === "hour") return kind === "moments";
+  const { context } = item.episode;
+  switch (kind) {
+    case "conversations":
+      return item.kind === "conversation";
+    case "calls":
+      return item.kind === "conversation" && context === "call";
+    case "in_person":
+      return item.kind === "conversation" && (context === "in_person" || context === "mixed");
+    case "media":
+      return item.kind === "short" && context === "media";
+    case "dictations":
+      return item.kind === "short" && context === "dictation";
+    case "moments":
+      return false;
+  }
+}
+
+/**
+ * The timeline through the day's filter: an item of any kind chosen, with
+ * any tag chosen. An hour of moments carries no tag, so tags leave it out.
+ */
+export function filteredItems(items: readonly TimelineItem[], filter: DayFilter): TimelineItem[] {
+  return items.filter(
+    (item) =>
+      (filter.kinds.length === 0 || filter.kinds.some((kind) => isKind(item, kind))) &&
+      (filter.tags.length === 0 ||
+        (item.kind !== "hour" && item.episode.tags.some((tag) => filter.tags.includes(tag)))),
+  );
+}
+
+/** The tags the day's episodes carry, in the order first met, once each. */
+export function dayTags(episodes: readonly EpisodeSummary[]): string[] {
+  return [...new Set(episodes.flatMap((episode) => episode.tags))];
+}

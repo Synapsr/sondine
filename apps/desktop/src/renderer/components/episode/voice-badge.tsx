@@ -126,7 +126,7 @@ export function VoiceBadges({ detail }: { detail: EpisodeDetail }) {
 }
 
 /** A person's photo or initial in a circle, in their highlighter; « ? » for a voice nobody is known as. */
-function VoiceAvatar({
+export function VoiceAvatar({
   name,
   voice,
   className,

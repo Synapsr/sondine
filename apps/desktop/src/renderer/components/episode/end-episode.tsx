@@ -37,10 +37,13 @@ export const endLabel = (episode: EpisodeSummary) =>
 export function EndButton({
   episode,
   compact = false,
+  size = "icon-s",
   className,
 }: {
   episode: EpisodeSummary;
   compact?: boolean;
+  /** The compact button's size: `icon` on the sidebar's sky card. */
+  size?: "icon" | "icon-s";
   className?: string;
 }) {
   const end = useEndEpisode();
@@ -60,7 +63,7 @@ export function EndButton({
         render={
           <Button
             variant="ghost"
-            size="icon-s"
+            size={size}
             className={className}
             aria-label={endLabel(episode)}
             isPending={isPending}

@@ -26,7 +26,8 @@ export interface PlayerAudio extends EventTarget {
   removeAttribute(name: string): void;
 }
 
-export const PLAYBACK_RATES = [1, 1.5, 2] as const;
+/** The speeds offered, as a video player has them (Téo, 2026-12-02). */
+export const PLAYBACK_RATES = [0.75, 1, 1.25, 1.5, 1.75, 2] as const;
 export type PlaybackRate = (typeof PLAYBACK_RATES)[number];
 
 export type PlayerStatus = "idle" | "loading" | "playing" | "paused" | "ended" | "error";

@@ -20,9 +20,17 @@ import {
   PreviewCardPopup,
   PreviewCardTrigger,
 } from "@sondine/ui/components/preview-card";
+import { Popover, PopoverPopup, PopoverTrigger } from "@sondine/ui/components/popover";
 import { useToastManager } from "@sondine/ui/components/toast";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "@sondine/ui/components/tooltip";
-import { CalendarIcon, ChevronRightIcon, EllipsisIcon, PenIcon, XIcon } from "@sondine/ui/icon";
+import {
+  CalendarIcon,
+  ChevronRightIcon,
+  EllipsisIcon,
+  PenIcon,
+  TrashIcon,
+  XIcon,
+} from "@sondine/ui/icon";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "@sondine/ui/components/menu";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
@@ -30,6 +38,7 @@ import { useState, type KeyboardEvent, type ReactNode } from "react";
 import { errorMessage, orpc } from "../../core/orpc";
 import { useMediaQuery } from "../../lib/media-query";
 import { clock, confidenceLabel } from "../../lib/labels";
+import { Hint } from "@sondine/ui/components/hint";
 import { m } from "../../paraglide/messages.js";
 import { getLocale } from "../../paraglide/runtime.js";
 import { useDisplaySettings } from "../today/display-settings";
@@ -109,9 +118,18 @@ export function DayCommitments({ day, today }: { day: string; today: string }) {
   const written = journal.data.conversations.length > 0 || journal.data.commitments.length > 0;
   if (!journal.data.state.installed && !written && (openList ?? []).length === 0) {
     return (
-      <p className="text-body-s text-cte-text-muted">
-        {m.journal_no_model()} <SettingsLink>{m.journal_no_model_link()}</SettingsLink>
-      </p>
+      // The action alone; where it runs waits behind a click (ADR 054).
+      <div className="flex items-center gap-xxs text-body-s">
+        <SettingsLink>{m.journal_no_model_link()}</SettingsLink>
+        <Hint
+          id="journal.local-model"
+          label={m.hint_how()}
+          title={m.journal_title()}
+          line={m.journal_no_model()}
+          done={m.hint_done()}
+          align="end"
+        />
+      </div>
     );
   }
   if (openList === undefined) return null;
@@ -421,17 +439,25 @@ export function CommitmentRow({
   commitment,
   today,
   showDay,
+  select,
 }: {
   commitment: JournalCommitment;
   today: string;
   /** Open commitments of several days: say which day each was made. */
   showDay: boolean;
+  /**
+   * While several are being chosen (Commitments, Téo 2026-12-02): the box
+   * chooses the row, a click on its words too, and its own actions wait.
+   */
+  select?: { readonly chosen: boolean; readonly onToggle: () => void } | undefined;
 }) {
   const mark = useMark();
   const toasts = useToastManager();
   const calm = useMediaQuery("(prefers-reduced-motion: reduce)");
   const [editing, setEditing] = useState(false);
   const [dating, setDating] = useState(false);
+  // The conversation around it, opened in place (Téo, 2026-12-02): who said what, and a way there.
+  const [context, setContext] = useState(false);
   // Checking an open commitment on Today: struck, then folding, then gone.
   const [finishing, setFinishing] = useState<"struck" | "folding" | null>(null);
   const target = { itemId: commitment.itemId, markId: commitment.markId };
@@ -465,14 +491,23 @@ export function CommitmentRow({
       )}
     >
       <div className={cn("min-h-0", finishing === "folding" && "overflow-hidden")}>
-        <div className="group/journal flex items-start gap-s py-xxs">
-          <Checkbox
-            aria-label={m.journal_done()}
-            checked={done}
-            disabled={mark.isPending || finishing !== null}
-            className="mt-xxs"
-            onCheckedChange={(checked) => (checked ? finish() : change({ status: "open" }))}
-          />
+        <div className="group/journal relative flex items-start gap-s py-xxs">
+          {select === undefined ? (
+            <Checkbox
+              aria-label={m.journal_done()}
+              checked={done}
+              disabled={mark.isPending || finishing !== null}
+              className="mt-xxs"
+              onCheckedChange={(checked) => (checked ? finish() : change({ status: "open" }))}
+            />
+          ) : (
+            <Checkbox
+              aria-label={m.commitments_choose()}
+              checked={select.chosen}
+              className="mt-xxs"
+              onCheckedChange={select.onToggle}
+            />
+          )}
           <div className="flex min-w-0 flex-1 flex-col">
             {editing ? (
               <LineEditor
@@ -482,7 +517,16 @@ export function CommitmentRow({
                 onDone={() => setEditing(false)}
               />
             ) : (
-              <p>
+              <p
+                title={select === undefined ? m.journal_context() : undefined}
+                className="cursor-pointer decoration-neutral-5 underline-offset-4 hover:underline"
+                onClick={(event) => {
+                  // A voice's name or a link inside keeps its own click.
+                  if (event.target instanceof Element && event.target.closest("a, button")) return;
+                  if (select === undefined) setContext((value) => !value);
+                  else select.onToggle();
+                }}
+              >
                 <span
                   className={cn(
                     strikeClassName,
@@ -522,40 +566,169 @@ export function CommitmentRow({
                 label={showDay ? dayAndTime(commitment.startMs, today) : undefined}
               />
             </p>
+            {context ? (
+              <CommitmentContext citations={commitment.citations} voices={commitment.voices} />
+            ) : null}
           </div>
-          <LineMenu
-            items={[
-              { label: m.journal_edit(), icon: <PenIcon />, run: () => setEditing(true) },
-              { label: m.journal_due_edit(), icon: <CalendarIcon />, run: () => setDating(true) },
-              {
-                label: m.journal_not_commitment(),
-                icon: <XIcon />,
-                danger: true,
-                run: () =>
-                  mark.mutate(
-                    { ...target, change: { status: "dismissed" } },
-                    {
-                      onSuccess: (result) =>
-                        toasts.add({
-                          title: m.journal_not_commitment_done(),
-                          actionProps: {
-                            children: m.journal_undo(),
-                            onClick: () =>
-                              mark.mutate({
-                                itemId: commitment.itemId,
-                                markId: result.markId,
-                                change: { status: "open" },
-                              }),
-                          },
-                        }),
-                    },
-                  ),
-              },
-            ]}
-          />
+          {/*
+           * Its actions in one click each, under the pointer (Téo, 2026-12-02):
+           * floating over the row's top edge, half above it, so they take no
+           * room from the words while they wait.
+           */}
+          <span
+            hidden={select !== undefined}
+            className={cn(
+              "absolute end-zero top-zero z-[1] flex -translate-y-1/2 items-center corner-s bg-cte-canvas p-[2px] shadow-m ring-[1px] ring-neutral-4",
+              "pointer-events-none opacity-0 transition-opacity duration-motion ease-motion motion-reduce:transition-none",
+              "group-hover/journal:pointer-events-auto group-hover/journal:opacity-100",
+              "group-focus-within/journal:pointer-events-auto group-focus-within/journal:opacity-100",
+              "has-[[data-popup-open]]:pointer-events-auto has-[[data-popup-open]]:opacity-100",
+            )}
+          >
+            <RowAction label={m.journal_edit()} onClick={() => setEditing(true)}>
+              <PenIcon />
+            </RowAction>
+            <RowAction label={m.journal_due_edit()} onClick={() => setDating(true)}>
+              <CalendarIcon />
+            </RowAction>
+            <RemoveConfirm
+              onConfirm={() =>
+                mark.mutate(
+                  { ...target, change: { status: "dismissed" } },
+                  {
+                    onSuccess: (result) =>
+                      toasts.add({
+                        title: m.journal_not_commitment_done(),
+                        actionProps: {
+                          children: m.journal_undo(),
+                          onClick: () =>
+                            mark.mutate({
+                              itemId: commitment.itemId,
+                              markId: result.markId,
+                              change: { status: "open" },
+                            }),
+                        },
+                      }),
+                  },
+                )
+              }
+            />
+          </span>
         </div>
       </div>
     </li>
+  );
+}
+
+/** One of a commitment's actions: an icon, its name under the pointer. */
+function RowAction({
+  label,
+  onClick,
+  children,
+}: {
+  label: string;
+  onClick: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <Button
+            variant="ghost"
+            size="icon-s"
+            aria-label={label}
+            className="p-xs text-cte-text-muted"
+            onClick={onClick}
+          />
+        }
+      >
+        {children}
+      </TooltipTrigger>
+      <TooltipPopup>{label}</TooltipPopup>
+    </Tooltip>
+  );
+}
+
+/**
+ * The bin's question, over the rows around it (Téo, 2026-12-02): « Retirer
+ * cet engagement ? », then « Annuler » or « Retirer ».
+ */
+function RemoveConfirm({ onConfirm }: { onConfirm: () => void }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <Tooltip>
+        <TooltipTrigger
+          render={
+            <PopoverTrigger
+              render={
+                <Button
+                  variant="ghost"
+                  size="icon-s"
+                  aria-label={m.journal_not_commitment()}
+                  className="p-xs text-cte-text-muted control-hover:bg-error-transparent control-hover:text-error data-popup-open:bg-error-transparent data-popup-open:text-error"
+                />
+              }
+            />
+          }
+        >
+          <TrashIcon />
+        </TooltipTrigger>
+        {open ? null : <TooltipPopup>{m.journal_not_commitment()}</TooltipPopup>}
+      </Tooltip>
+      <PopoverPopup align="end" className="w-[16rem] gap-s p-s">
+        <p className="font-medium">{m.journal_remove_title()}</p>
+        <p className="text-body-s text-cte-text-muted">{m.journal_remove_line()}</p>
+        <div className="flex justify-end gap-xs">
+          <Button variant="ghost" onClick={() => setOpen(false)}>
+            {m.cancel()}
+          </Button>
+          <Button
+            variant="danger"
+            onClick={() => {
+              setOpen(false);
+              onConfirm();
+            }}
+          >
+            {m.commitments_remove()}
+          </Button>
+        </div>
+      </PopoverPopup>
+    </Popover>
+  );
+}
+
+/** What was said around a commitment: the sentences it cites, who said them, and the way there. */
+function CommitmentContext({
+  citations,
+  voices,
+}: {
+  citations: readonly JournalCitation[];
+  voices: JournalLine["voices"];
+}) {
+  const [first] = citations;
+  if (first === undefined) return null;
+  return (
+    <div className="chat-step-in mt-xs flex flex-col gap-xs corner-s bg-neutral-2 p-s">
+      {citations.map((citation) => (
+        <blockquote key={citation.segmentId} className="flex flex-col">
+          <span className="text-body-xs text-cte-text-muted">
+            {clock(citation.startMs)}
+            {citation.speaker === null ? "" : ` · ${journalVoiceHeard(citation.speaker, voices)}`}
+          </span>
+          <span className="text-body-s">« {citation.text} »</span>
+        </blockquote>
+      ))}
+      <Link
+        to="/episode/$id"
+        params={{ id: String(first.episodeId) }}
+        search={{ t: first.startMs }}
+        className="self-start corner-xs text-body-s underline underline-offset-4 focus-ring"
+      >
+        {m.journal_open_conversation()}
+      </Link>
+    </div>
   );
 }
 
@@ -755,8 +928,10 @@ function LineEditor({
         onChange={(event) => setDraft(event.target.value)}
         onKeyDown={onKeyDown}
         onBlur={save}
-        className="field-sizing-content min-h-(--line-m) resize-none corner-s bg-neutral-2 px-xs py-xxs text-cte-text focus-ring"
+        // The words themselves become editable (Téo, 2026-12-02: a framed field was too much).
+        className="-mx-xxs field-sizing-content min-h-(--line-m) resize-none corner-xs bg-neutral-2 px-xxs text-cte-text outline-none"
       />
+      <span className="text-body-xs text-cte-text-muted">{m.journal_edit_keys()}</span>
       {edited ? (
         <button
           type="button"

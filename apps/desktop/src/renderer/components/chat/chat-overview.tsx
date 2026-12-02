@@ -1,6 +1,10 @@
 import type { ChatDiscussionSummary } from "@sondine/api";
 import { cn } from "@sondine/ui";
-import { LoaderIcon, LockIcon } from "@sondine/ui/icon";
+import { Button } from "@sondine/ui/components/button";
+import { LoaderIcon, LockIcon, TrashIcon } from "@sondine/ui/icon";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useState } from "react";
+import { orpc } from "../../core/orpc";
 import { dayOf } from "../../lib/day";
 import { clock, dayTitle, longDate } from "../../lib/labels";
 import { m } from "../../paraglide/messages.js";
@@ -10,7 +14,8 @@ import { overviewGroups } from "./overview-groups";
 // Every discussion at once (Téo, 2026-12-01: the « ⋯ » menu only listed
 // titles): under the day each was last written in, its first message, then
 // where it started (with a lock when limited to it), when, and the model.
-// A click opens it; one still answering says so.
+// A click opens it; one still answering says so. Under the pointer, a trash
+// at its end deletes it, after a second click (Téo, 2026-12-01).
 
 /** Where a discussion started, as a line of the overview names it. */
 function focusLabel(discussion: ChatDiscussionSummary, today: string): string {
@@ -50,15 +55,15 @@ export function ChatOverview({
             <h3 className="px-s font-medium text-body-xs text-cte-text-muted">
               {dayTitle(group.day, today)}
             </h3>
-            <ul className="flex flex-col">
+            <ul className="flex flex-col gap-xxs">
               {group.discussions.map((discussion) => (
-                <li key={discussion.id}>
+                <li key={discussion.id} className="group/row relative">
                   <button
                     type="button"
                     aria-current={discussion.id === current ? "true" : undefined}
                     onClick={() => agent.show(discussion.id, discussion.focus)}
                     className={cn(
-                      "flex w-full flex-col items-start gap-xxs corner-s px-s py-xs text-start",
+                      "flex w-full flex-col items-start gap-xxs corner-s py-xs ps-s pe-[calc(var(--space-xxl)+var(--space-xxs))] text-start",
                       "transition-colors duration-motion ease-motion motion-reduce:transition-none",
                       "focus-ring control-hover:bg-neutral-3",
                       discussion.id === current && "bg-neutral-3",
@@ -88,6 +93,7 @@ export function ChatOverview({
                       </span>
                     </span>
                   </button>
+                  <RowActions discussionId={discussion.id} />
                 </li>
               ))}
             </ul>
@@ -98,5 +104,52 @@ export function ChatOverview({
         <p className="px-s text-body-xs text-cte-text-muted">{m.chat_erased({ count: erased })}</p>
       )}
     </div>
+  );
+}
+
+/**
+ * A discussion's delete, from the list (Téo, 2026-12-01): a trash under the
+ * pointer; a first click turns it into « Confirmer », a second deletes. It
+ * goes back to the trash after a few seconds, or when the pointer leaves.
+ */
+function RowActions({ discussionId }: { discussionId: number }) {
+  const agent = useAgentPanel();
+  const queryClient = useQueryClient();
+  const [confirming, setConfirming] = useState(false);
+  useEffect(() => {
+    if (!confirming) return;
+    const timer = window.setTimeout(() => setConfirming(false), 3_000);
+    return () => window.clearTimeout(timer);
+  }, [confirming]);
+  const remove = useMutation(
+    orpc.chat.remove.mutationOptions({
+      onSuccess: () => {
+        // The open discussion, if it was this one, goes with it.
+        void queryClient.invalidateQueries({ queryKey: orpc.chat.watch.key() });
+        if (agent.discussionId === discussionId) agent.showOverview();
+      },
+    }),
+  );
+  return (
+    <span
+      className="absolute end-xxs top-1/2 -translate-y-1/2"
+      onPointerLeave={() => setConfirming(false)}
+    >
+      {/* One button that turns red and says « Confirmer », same height and corner (Téo, 2026-12-01). */}
+      <Button
+        variant={confirming ? "danger" : "ghost"}
+        size={confirming ? "default" : "icon"}
+        aria-label={confirming ? undefined : m.chat_remove()}
+        isPending={remove.isPending}
+        onClick={() => (confirming ? remove.mutate({ discussionId }) : setConfirming(true))}
+        className={cn(
+          "transition-[background-color,color,opacity] duration-motion ease-motion",
+          confirming ? "px-s" : "opacity-0 group-hover/row:opacity-100 focus-visible:opacity-100",
+        )}
+      >
+        <TrashIcon />
+        {confirming ? m.chat_remove_confirm() : null}
+      </Button>
+    </span>
   );
 }

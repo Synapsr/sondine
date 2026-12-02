@@ -1,4 +1,6 @@
 @import "@sondine/ui/styles.css";
+/* The photo cropper's own rules (zriz), in a cascade layer: the app's classes win. */
+@import "@zriz/react/styles.css";
 @source "./";
 
 /* Base UI portals stack above the app (packages/ui CONVENTIONS). */
@@ -461,4 +463,291 @@ html:active-view-transition-type(welcome-done) * {
 [data-theme="dark"] .sondine-cloud {
   --sondine-sky-holes: 1;
   color: #ffffff;
+}
+
+/*
+ * The site's other skies (SKY_VIOLET…, ADR 054): deep palettes that look the
+ * same in both modes, so the words on them are white in both.
+ */
+.sondine-sky-ink {
+  color: #ffffff;
+}
+
+/*
+ * A voice's name in a transcript turn (Téo, 2026-12-02): under the pointer,
+ * on the name or its face, a line draws itself under it as by hand, left to
+ * right; it stays while its popover is open. Shown whole under reduced motion.
+ */
+.who-name {
+  position: relative;
+}
+.who-name::after {
+  content: "";
+  position: absolute;
+  inset-inline: -1px;
+  bottom: -4px;
+  height: 5px;
+  background-color: currentColor;
+  opacity: 0.45;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 6' preserveAspectRatio='none'%3E%3Cpath d='M1 4.2C12 2.6 22 2.2 33 3.1S56 5 68 3.6 89 1.9 99 2.8' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round'/%3E%3C/svg%3E")
+    no-repeat 0 0 / 100% 100%;
+  clip-path: inset(0 100% 0 0);
+  transition: clip-path 420ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+[data-who]:hover .who-name::after,
+.who-name:focus-visible::after,
+.who-name[data-popup-open]::after {
+  clip-path: inset(0 0 0 0);
+}
+@media (prefers-reduced-motion: reduce) {
+  .who-name::after {
+    transition: none;
+  }
+}
+
+/*
+ * A person's face (Téo, 2026-12-02): the colours of the site's moving skies,
+ * still, in the order of the highlighters they stand for (yellow, green,
+ * blue, pink, violet, orange), white letters on them.
+ */
+.avatar-sky-1,
+.avatar-sky-2,
+.avatar-sky-3,
+.avatar-sky-4,
+.avatar-sky-5,
+.avatar-sky-6 {
+  color: #ffffff;
+  /* Lighter than the skies (Téo, 2026-12-02): mostly light into mid, a touch of deep; a fine grain over it. */
+  background-image:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='64' height='64'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='1.1' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0.5 0 0 0 0 0.5 0 0 0 0 0.5 0 0 0 0.9 0'/%3E%3C/filter%3E%3Crect width='64' height='64' filter='url(%23g)'/%3E%3C/svg%3E"),
+    linear-gradient(
+      140deg,
+      var(--sky-light) 0%,
+      var(--sky-mid) 75%,
+      color-mix(in srgb, var(--sky-mid) 75%, var(--sky-deep)) 100%
+    );
+  background-size:
+    64px 64px,
+    100% 100%;
+  background-blend-mode: soft-light, normal;
+  text-shadow: 0 1px 2px rgb(0 0 0 / 0.25);
+}
+.avatar-sky-1 {
+  --sky-light: #f0c06a;
+  --sky-mid: #b0702a;
+  --sky-deep: #3a2208;
+}
+.avatar-sky-2 {
+  --sky-light: #7fc9ab;
+  --sky-mid: #12705f;
+  --sky-deep: #0c2b30;
+}
+.avatar-sky-3 {
+  --sky-light: #8fc0ee;
+  --sky-mid: #1f5fa8;
+  --sky-deep: #0d2140;
+}
+.avatar-sky-4 {
+  --sky-light: #d9839f;
+  --sky-mid: #7a2a6b;
+  --sky-deep: #2a1238;
+}
+.avatar-sky-5 {
+  --sky-light: #a993ee;
+  --sky-mid: #5a3fcf;
+  --sky-deep: #1c1640;
+}
+.avatar-sky-6 {
+  --sky-light: #b5c788;
+  --sky-mid: #4f6b3a;
+  --sky-deep: #1d2816;
+}
+
+/*
+ * A highlighter's stroke (lib/highlight.ts): a bright yellow, denser at its
+ * ends as a felt tip leaves it, the corners uneven, carried over line breaks.
+ * Darker and quieter in the dark, where yellow under light text would glare.
+ */
+.marker {
+  --marker: 255 214 10;
+  --marker-alpha: 0.55;
+  margin: 0 -0.15em;
+  padding: 0 0.15em;
+  border-radius: 0.25em 0.55em 0.3em 0.6em;
+  background-color: transparent;
+  background-image: linear-gradient(
+    100deg,
+    rgb(var(--marker) / 0) 0.5%,
+    rgb(var(--marker) / calc(var(--marker-alpha) + 0.25)) 2.5%,
+    rgb(var(--marker) / var(--marker-alpha)) 8%,
+    rgb(var(--marker) / var(--marker-alpha)) 92%,
+    rgb(var(--marker) / calc(var(--marker-alpha) + 0.2)) 97%,
+    rgb(var(--marker) / 0) 99.5%
+  );
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
+.marker-strong {
+  --marker-alpha: 0.85;
+}
+.dark .marker,
+[data-theme="dark"] .marker {
+  --marker: 214 158 0;
+  --marker-alpha: 0.45;
+}
+.dark .marker-strong,
+[data-theme="dark"] .marker-strong {
+  --marker-alpha: 0.7;
+}
+
+/* Over a row's tile on Today: the play mark, white on a darkened, softened icon. */
+.tile-play {
+  background-color: rgb(0 0 0 / 0.62);
+  backdrop-filter: blur(1.5px);
+  color: #ffffff;
+}
+
+/* A button that stays on a sky (the ongoing conversation's stop): a glass, not a grey chip. */
+.sondine-sky-ink .sky-glass {
+  background-color: #ffffff29;
+  color: #ffffff;
+}
+.sondine-sky-ink .sky-glass:hover:not([data-disabled]) {
+  background-color: #ffffff47;
+}
+
+/*
+ * The header's ghost buttons over a sky (the AI panel while off): a glass
+ * under the pointer instead of the page's grey chip (Téo, 2026-12-01).
+ */
+@media (hover: hover) {
+  .sondine-sky-ink [data-variant="ghost"]:hover:not([data-disabled]) {
+    background-color: #ffffff29;
+  }
+}
+
+/*
+ * The agent's panel (Téo, 2026-12-01). Its sky fades in and out instead of
+ * cutting at the first message; a step comes in from a slight blur and
+ * shimmers while the agent works; three violet dots breathe beside it. Still
+ * under reduced motion; the dots and shimmer stop with the window (data-still).
+ */
+.chat-sky {
+  opacity: 0;
+  transition: opacity 600ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+.chat-sky[data-shown] {
+  opacity: 1;
+}
+@starting-style {
+  .chat-sky[data-shown] {
+    opacity: 0;
+  }
+}
+
+.chat-shimmer {
+  background: linear-gradient(
+      90deg,
+      var(--cte-text-muted) 0%,
+      var(--cte-text-muted) 40%,
+      var(--cte-text) 50%,
+      var(--cte-text-muted) 60%,
+      var(--cte-text-muted) 100%
+    )
+    0 0 / 250% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: chat-shimmer 1.8s linear infinite;
+}
+@keyframes chat-shimmer {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: -150% 0;
+  }
+}
+
+.chat-step-in {
+  animation: chat-step-in 320ms cubic-bezier(0.23, 1, 0.32, 1) both;
+}
+@keyframes chat-step-in {
+  from {
+    opacity: 0;
+    translate: 0 4px;
+    filter: blur(3px);
+  }
+}
+
+.chat-thinking > span {
+  width: 5px;
+  height: 5px;
+  border-radius: 9999px;
+  background: #7b5fe0;
+  animation: chat-breathe 1.2s ease-in-out infinite;
+}
+.chat-thinking > span:nth-child(2) {
+  animation-delay: 160ms;
+}
+.chat-thinking > span:nth-child(3) {
+  animation-delay: 320ms;
+}
+@keyframes chat-breathe {
+  0%,
+  100% {
+    opacity: 0.3;
+    scale: 0.8;
+  }
+  40% {
+    opacity: 1;
+    scale: 1.15;
+  }
+}
+
+/*
+ * « En direct »: a dot that breathes while a conversation goes on (Téo,
+ * 2026-12-02), its halo growing and fading every 2 s; still with the window.
+ */
+.live-dot {
+  position: relative;
+}
+.live-dot::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: inherit;
+  animation: live-dot 2s cubic-bezier(0.23, 1, 0.32, 1) infinite;
+}
+@keyframes live-dot {
+  from {
+    opacity: 0.6;
+    scale: 1;
+  }
+  to {
+    opacity: 0;
+    scale: 2.6;
+  }
+}
+
+:root[data-still] :is(.chat-shimmer, .chat-thinking > span),
+:root[data-still] .live-dot::after {
+  animation-play-state: paused;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chat-sky {
+    transition: none;
+  }
+  .chat-shimmer,
+  .chat-step-in,
+  .chat-thinking > span,
+  .live-dot::after {
+    animation: none;
+  }
+  .chat-shimmer {
+    color: var(--cte-text-muted);
+    background: none;
+  }
 }

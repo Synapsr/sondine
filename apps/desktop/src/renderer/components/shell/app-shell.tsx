@@ -1,4 +1,5 @@
-import { useTheme } from "@sondine/ui";
+import { smallTransition, useTheme } from "@sondine/ui";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { Outlet, useNavigate, useRouter } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { useShortcut } from "../../shortcuts/shortcuts-provider";
@@ -38,6 +39,7 @@ function ShellLayout() {
   const agent = useAgentPanel();
   // Over the screen in a window too narrow for both (ADR 052), not only once the sidebar is compact.
   const panelOver = useMediaQuery(PANEL_OVER_SCREEN);
+  const reduceMotion = useReducedMotion() === true;
   const drop = useImportDrop();
   const { toggleTheme } = useTheme();
   const navigate = useNavigate();
@@ -76,18 +78,37 @@ function ShellLayout() {
           {/* Below the screen, not over it: the end of a screen never hides under the player. */}
           <PlayerBar />
         </div>
-        {/* The agent panel sits beside the screen, over it in a window too narrow for both; it is not modal. */}
-        {agent.open ? (
-          <div
-            // Flex, so the panel stretches to the row's full height as it does beside the screen.
-            className={panelOver ? "absolute inset-y-zero end-zero z-10 flex" : "contents"}
-            onKeyDown={(event) => {
-              if (event.key === "Escape" && !event.defaultPrevented) agent.close();
-            }}
-          >
-            <ChatPanel />
-          </div>
-        ) : null}
+        {/* The agent panel sits beside the screen, over it in a window too narrow for both; it is not modal.
+            It comes in quickly from the right, pushing the screen to the left, and goes the same way
+            (Téo, 2026-12-01); over the screen it slides; under reduced motion it only fades. */}
+        <AnimatePresence initial={false}>
+          {agent.open ? (
+            <motion.div
+              key="agent-panel"
+              // Flex, so the panel stretches to the row's full height as it does beside the screen.
+              className={
+                panelOver
+                  ? "absolute inset-y-zero end-zero z-10 flex"
+                  : "flex shrink-0 justify-end overflow-hidden"
+              }
+              initial={
+                reduceMotion ? { opacity: 0 } : panelOver ? { x: "100%" } : { width: 0, opacity: 0 }
+              }
+              animate={
+                reduceMotion ? { opacity: 1 } : panelOver ? { x: 0 } : { width: "auto", opacity: 1 }
+              }
+              exit={
+                reduceMotion ? { opacity: 0 } : panelOver ? { x: "100%" } : { width: 0, opacity: 0 }
+              }
+              transition={smallTransition}
+              onKeyDown={(event) => {
+                if (event.key === "Escape" && !event.defaultPrevented) agent.close();
+              }}
+            >
+              <ChatPanel />
+            </motion.div>
+          ) : null}
+        </AnimatePresence>
       </div>
       {drop.dragging ? (
         <div

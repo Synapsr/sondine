@@ -10,9 +10,11 @@ import type {
 } from "@sondine/api";
 import { cn } from "@sondine/ui";
 import { Button } from "@sondine/ui/components/button";
+import { Notice } from "@sondine/ui/components/notice";
 import {
   Menu,
-  MenuCheckboxItem,
+  MenuRadioGroup,
+  MenuRadioItem,
   MenuItem,
   MenuPopup,
   MenuSeparator,
@@ -37,6 +39,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { errorMessage, orpc } from "../../core/orpc";
+import { SKY_VIOLET, SkySurface } from "../welcome/sky-surface";
 import { dayOf } from "../../lib/day";
 import { useMediaQuery } from "../../lib/media-query";
 import { dayTitle, longDate } from "../../lib/labels";
@@ -180,7 +183,7 @@ function ToolLine({ tool }: { tool: ChatToolUse }) {
         {tool.state === "running" ? (
           <LoaderIcon className="animate-spin motion-reduce:animate-none" />
         ) : null}
-        {tool.state === "failed" ? (
+        {isFailure(tool) ? (
           <button
             type="button"
             aria-expanded={explained}
@@ -199,7 +202,10 @@ function ToolLine({ tool }: { tool: ChatToolUse }) {
             />
           </button>
         ) : (
-          <span className="min-w-0 truncate">{label}</span>
+          <span className="min-w-0 truncate">
+            {label}
+            {tool.state === "failed" ? ` · ${m.chat_tool_outside_limit()}` : null}
+          </span>
         )}
         {target === null ? null : (
           <Link
@@ -212,45 +218,100 @@ function ToolLine({ tool }: { tool: ChatToolUse }) {
           </Link>
         )}
       </div>
-      {tool.state === "failed" && explained ? (
+      {isFailure(tool) && explained ? (
         <p className="text-body-xs text-cte-text-muted">{toolFailureText(tool.failure)}</p>
       ) : null}
     </li>
   );
 }
 
+/** A read that went wrong; one the limit refused is expected, not wrong. */
+function isFailure(tool: ChatToolUse): boolean {
+  return tool.state === "failed" && tool.failure !== "outside-limit";
+}
+
+/**
+ * What the agent did, one step at a time (Téo, 2026-12-01: minimal, not a
+ * list): while it works, only its current step, under a shimmer, replacing
+ * the one before; once it writes, one quiet line that unfolds the steps.
+ */
+function ToolSteps({ tools, working }: { tools: readonly ChatToolUse[]; working: boolean }) {
+  const [open, setOpen] = useState(false);
+  // A read refused outside the discussion's limit is the limit doing its job,
+  // not a failure (Téo, 2026-12-01): no red for it.
+  const failed = tools.filter((tool) => isFailure(tool));
+  if (working) {
+    const current = tools.at(-1);
+    return (
+      <div className="flex items-center gap-xs text-body-s" aria-live="polite">
+        <ThinkingMark />
+        {current === undefined ? (
+          <span className="chat-shimmer">{m.chat_answering()}</span>
+        ) : (
+          <span key={current.id} className="chat-step-in min-w-0 truncate">
+            <span className="chat-shimmer">{toolLabel(current)}</span>
+          </span>
+        )}
+      </div>
+    );
+  }
+  if (tools.length === 0) return null;
+  return (
+    <div className="flex flex-col gap-xxs text-body-s text-cte-text-muted">
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => setOpen((value) => !value)}
+        className="inline-flex items-center gap-xxs self-start corner-xs focus-ring control-hover:text-cte-text"
+      >
+        <SparkleIcon className="shrink-0" />
+        {m.chat_steps({ count: tools.length })}
+        {failed.length === 0 ? null : <span className="text-error">· {m.chat_tool_failed()}</span>}
+        <ChevronDownIcon
+          className={cn(
+            "shrink-0 transition-transform duration-motion ease-motion motion-reduce:transition-none",
+            open && "rotate-180",
+          )}
+        />
+      </button>
+      {open ? (
+        <ul className="flex flex-col gap-xxs border-s-[1px] border-neutral-4 ps-s">
+          {tools.map((tool) => (
+            <ToolLine key={tool.id} tool={tool} />
+          ))}
+        </ul>
+      ) : null}
+    </div>
+  );
+}
+
+/** The agent at work: three dots of the panel's violet, breathing in turn. */
+function ThinkingMark() {
+  return (
+    <span aria-hidden className="chat-thinking inline-flex shrink-0 items-center gap-[3px]">
+      <span />
+      <span />
+      <span />
+    </span>
+  );
+}
+
 function Message({ message }: { message: ChatMessage }) {
   if (message.role === "user") {
     return (
-      <div className="max-w-[85%] self-end corner-m bg-neutral-3 px-m py-s whitespace-pre-wrap">
+      <div className="max-w-[85%] self-end corner-m bg-color-1 px-m py-s whitespace-pre-wrap text-cte-accent-text">
         {message.text}
       </div>
     );
   }
   return (
     <div className="flex flex-col gap-xs">
-      {message.tools.length === 0 ? null : (
-        <ul className="flex flex-col gap-xxs text-body-s text-cte-text-muted">
-          {message.tools.map((tool) => (
-            <ToolLine key={tool.id} tool={tool} />
-          ))}
-        </ul>
-      )}
+      <ToolSteps tools={message.tools} working={message.streaming && message.text === ""} />
       {message.text === "" ? null : <AnswerText text={message.text} />}
-      {message.streaming && message.text === "" ? (
-        <p className="flex items-center gap-xxs text-body-s text-cte-text-muted">
-          <LoaderIcon className="animate-spin motion-reduce:animate-none" />
-          {m.chat_answering()}
-        </p>
-      ) : null}
       {message.stopped ? (
         <p className="text-body-s text-cte-text-muted">{m.chat_stopped()}</p>
       ) : null}
-      {message.failure === null ? null : (
-        <p role="alert" className="text-body-s text-error">
-          {failureText(message.failure)}
-        </p>
-      )}
+      {message.failure === null ? null : <Notice>{failureText(message.failure)}</Notice>}
     </div>
   );
 }
@@ -382,12 +443,8 @@ function Composer({
 
   return (
     <div className="flex flex-col gap-xs">
-      {problem === null ? null : (
-        <p role="alert" className="text-body-s text-error">
-          {problem}
-        </p>
-      )}
-      <div className="flex flex-col gap-xs corner-m bg-neutral-2 p-s ring-s ring-neutral-4">
+      {problem === null ? null : <Notice>{problem}</Notice>}
+      <div className="flex flex-col gap-xs corner-m bg-neutral-2 p-s inset-ring-[1px] inset-ring-neutral-4">
         <textarea
           // The panel opens to write (ADR 037).
           autoFocus
@@ -399,7 +456,8 @@ function Composer({
           onChange={(event) => setText(event.target.value)}
           onKeyDown={onKeyDown}
           className={cn(
-            "field-sizing-content max-h-[40vh] min-h-(--line-m)",
+            // Never lower than its two empty lines: typing must not shrink it (Téo, 2026-12-01).
+            "field-sizing-content max-h-[40vh] min-h-[calc(2*var(--line-m))]",
             "px-xs py-xxs",
             "text-body-m",
             "resize-none bg-transparent text-cte-text",
@@ -441,11 +499,7 @@ function Composer({
           )}
         </div>
       </div>
-      {send.error === null ? null : (
-        <p role="alert" className="text-body-s text-error">
-          {errorMessage(send.error)}
-        </p>
-      )}
+      {send.error === null ? null : <Notice>{errorMessage(send.error)}</Notice>}
     </div>
   );
 }
@@ -483,6 +537,11 @@ export function ChatPanel() {
   const over = useMediaQuery(PANEL_OVER_SCREEN);
   const panel = usePanelSize({ over, compactSidebar: useMediaQuery(NARROW_WINDOW) });
   const [dragging, setDragging] = useState(false);
+  // The sky from the panel's top: while off, and on a new discussion's opening
+  // (Téo, 2026-12-01: the same as the off panel, not a card at the bottom).
+  const greeting =
+    enabled && !overview && provider !== null && (discussion?.messages ?? []).length === 0;
+  const sky = (status.data !== undefined && !enabled) || greeting;
 
   return (
     <aside
@@ -498,12 +557,20 @@ export function ChatPanel() {
       )}
     >
       <ResizeHandle panel={panel} onDragging={setDragging} />
-      <div className="flex items-center gap-xxs">
+      <PanelSky shown={sky} />
+      <div
+        className={cn(
+          "relative flex items-center gap-xxs",
+          // On the sky, the header's icons are white.
+          sky && "sondine-sky-ink **:data-[variant=ghost]:text-current",
+        )}
+      >
         {overview ? (
-          <h2 className="min-w-0 truncate px-xs font-body font-medium text-body-m">
+          <h2 className="min-w-0 truncate px-s font-body font-medium text-body-m">
             {m.chat_list_label()}
           </h2>
-        ) : (
+        ) : status.data !== undefined && !enabled ? null : (
+          // Off, the scope has nothing to act on (Téo, 2026-12-01).
           <FocusChip discussion={discussion} />
         )}
         <span className="flex-1" />
@@ -532,11 +599,7 @@ export function ChatPanel() {
           <XIcon />
         </Button>
       </div>
-      {status.error === null ? null : (
-        <p role="alert" className="text-error">
-          {errorMessage(status.error)}
-        </p>
-      )}
+      {status.error === null ? null : <Notice>{errorMessage(status.error)}</Notice>}
       {status.data === undefined ? null : !enabled ? (
         <ChatOff />
       ) : overview ? (
@@ -554,15 +617,17 @@ export function ChatPanel() {
           {m.chat_checking()}
         </p>
       ) : (
-        <div className="flex min-h-0 flex-1 flex-col gap-m">
+        <div className="relative flex min-h-0 flex-1 flex-col gap-m">
           <div
             ref={thread}
             onScroll={(event) => {
               const element = event.currentTarget;
               stuck.current = element.scrollHeight - element.scrollTop - element.clientHeight < 80;
             }}
-            className="flex min-h-0 flex-1 flex-col gap-l overflow-y-auto"
+            // Its text fades at the edges instead of being cut (Téo, 2026-12-01).
+            className="flex min-h-0 flex-1 flex-col gap-l overflow-y-auto [mask-image:linear-gradient(to_bottom,transparent,black_var(--space-m),black_calc(100%-var(--space-l)),transparent)] pt-m pb-l"
           >
+            {greeting ? <ChatHello /> : null}
             {(discussion?.messages ?? []).map((message) => (
               <Message key={message.id} message={message} />
             ))}
@@ -706,7 +771,8 @@ function FocusChip({ discussion }: { discussion: ChatDiscussion | null }) {
             : longDate(focus.day, dayOf(Date.now()))
           : (person.data?.summary.person.name ?? m.agent_focus_person());
   const chip =
-    "inline-flex min-w-0 items-center gap-xxs corner-full bg-neutral-3 px-s py-xxs font-medium text-body-s";
+    // Its own text color: the header above a sky is white, the chip stays as on the page.
+    "inline-flex min-w-0 items-center gap-xxs corner-s bg-neutral-3 px-s py-xxs font-medium text-body-s text-cte-text";
   if (focus === null) {
     return (
       <span className={chip}>
@@ -723,19 +789,27 @@ function FocusChip({ discussion }: { discussion: ChatDiscussion | null }) {
         <ChevronDownIcon className="shrink-0 text-cte-text-muted" />
       </MenuTrigger>
       <MenuPopup align="start" className="w-[18rem]">
-        {/* The item says what it does on a second line, aligned with its label. */}
-        <MenuCheckboxItem
-          checked={limited}
-          onCheckedChange={onLimited}
-          label={m.agent_limit({ focus: label })}
+        {/* Two plain choices (Téo, 2026-12-01: « limiter » read as already limited):
+            everything, starting here; or this alone. Each says what it does under it. */}
+        <MenuRadioGroup
+          value={limited ? "only" : "all"}
+          onValueChange={(value) => onLimited(value === "only")}
         >
-          <span className="flex flex-col gap-xxs py-xxs">
-            <span>{m.agent_limit({ focus: label })}</span>
-            <span className="text-body-xs text-cte-text-muted">
-              {limited ? m.agent_limit_on() : m.agent_limit_off()}
+          <MenuRadioItem value="all" label={m.agent_scope_all()}>
+            <span className="flex flex-col gap-xxs py-xxs whitespace-normal">
+              <span>{m.agent_scope_all()}</span>
+              <span className="text-body-xs text-cte-text-muted">
+                {m.agent_scope_all_hint({ focus: label })}
+              </span>
             </span>
-          </span>
-        </MenuCheckboxItem>
+          </MenuRadioItem>
+          <MenuRadioItem value="only" label={m.agent_limit({ focus: label })}>
+            <span className="flex flex-col gap-xxs py-xxs whitespace-normal">
+              <span>{m.agent_limit({ focus: label })}</span>
+              <span className="text-body-xs text-cte-text-muted">{m.agent_limit_on()}</span>
+            </span>
+          </MenuRadioItem>
+        </MenuRadioGroup>
         {setLimited.error === null ? null : (
           <p role="alert" className="px-s pb-xxs text-body-xs text-error">
             {errorMessage(setLimited.error)}
@@ -747,35 +821,85 @@ function FocusChip({ discussion }: { discussion: ChatDiscussion | null }) {
 }
 
 /**
- * The panel while the discussion is off (Téo, 2026-11-29: a sentence and
- * « Ouvrir les réglages » read as an error): what it is, and one button that
- * turns it on here, after the same word on what leaves the Mac as Settings.
+ * The panel while the discussion is off (Téo, 2026-12-01: make one want to
+ * use it): the site's violet sky from the panel's top, fading out by its
+ * middle, the one button that turns it on (after the same word on what
+ * leaves the Mac as Settings), and the box to write in, grey until then.
  */
 function ChatOff() {
   const [confirming, setConfirming] = useState(false);
   return (
-    <div className="flex flex-1 flex-col items-center justify-center gap-m px-m pb-xl text-center">
-      <span
-        aria-hidden
-        className="flex size-[3rem] items-center justify-center corner-full bg-neutral-3 text-cte-text-muted"
-      >
-        <SparkleIcon />
-      </span>
-      <div className="flex flex-col gap-xs">
-        <h2 className="font-body font-medium text-body-m">{m.chat_off_title()}</h2>
-        <p className="text-body-s text-cte-text-muted">{m.chat_off_description()}</p>
-      </div>
-      <div className="flex flex-col items-center gap-xxs">
-        <Button onClick={() => setConfirming(true)}>{m.chat_off_turn_on()}</Button>
-        <Button
-          variant="ghost"
-          render={<Link to="/settings/$page" params={{ page: "agents" }} />}
-          nativeButton={false}
-        >
-          {m.chat_open_settings()}
+    <div className="relative flex flex-1 flex-col gap-m">
+      <div className="sondine-sky-ink flex flex-col items-start gap-m pt-l">
+        <span aria-hidden className="text-display-s">
+          <SparkleIcon />
+        </span>
+        <div className="flex flex-col gap-xxs">
+          <h2 className="font-display font-medium text-display-xs">{m.chat_off_title()}</h2>
+          <p className="text-body-m opacity-85">{m.chat_off_line()}</p>
+        </div>
+        {/* The panel's call, larger than a row's button (Téo, 2026-12-01). */}
+        <Button className="px-l py-s text-body-m" onClick={() => setConfirming(true)}>
+          {m.chat_off_turn_on()}
         </Button>
       </div>
+      <span className="flex-1" />
+      <div
+        aria-disabled
+        className="flex flex-col gap-xs corner-m bg-neutral-2 p-s opacity-60 inset-ring-[1px] inset-ring-neutral-4"
+      >
+        <textarea
+          disabled
+          aria-label={m.chat_placeholder()}
+          placeholder={m.chat_placeholder()}
+          className="min-h-[calc(2*var(--line-m))] resize-none bg-transparent px-xs py-xxs text-body-m outline-none placeholder:text-cte-text-muted"
+        />
+        <span className="flex justify-end">
+          <Button variant="secondary" size="icon" disabled aria-label={m.chat_send()}>
+            <ArrowUpIcon />
+          </Button>
+        </span>
+      </div>
       <ChatConfirmDialog open={confirming} onOpenChange={setConfirming} />
+    </div>
+  );
+}
+
+/** The panel's sky (off, or a new discussion): from the top edge, fading out a little above the box to write in. */
+function PanelSky({ shown }: { shown: boolean }) {
+  // Kept a moment after it hides, so the first message fades it out instead of cutting it.
+  const [mounted, setMounted] = useState(shown);
+  useEffect(() => {
+    if (shown) {
+      setMounted(true);
+      return;
+    }
+    const timer = window.setTimeout(() => setMounted(false), 700);
+    return () => window.clearTimeout(timer);
+  }, [shown]);
+  if (!mounted) return null;
+  return (
+    <div
+      aria-hidden
+      data-shown={shown ? "" : undefined}
+      className="chat-sky pointer-events-none absolute inset-x-zero top-zero h-[68%] overflow-hidden corner-t-xs [mask-image:linear-gradient(to_bottom,black_55%,transparent)]"
+    >
+      <SkySurface colors={SKY_VIOLET} className="absolute inset-zero" />
+    </div>
+  );
+}
+
+/**
+ * A new discussion's opening, on the panel's sky as the off panel is: the
+ * sparkle and one question at the top, until the first message.
+ */
+function ChatHello() {
+  return (
+    <div className="sondine-sky-ink flex flex-col items-start gap-m pt-l">
+      <span aria-hidden className="text-display-s">
+        <SparkleIcon />
+      </span>
+      <p className="font-display font-medium text-display-xs">{m.chat_hello()}</p>
     </div>
   );
 }

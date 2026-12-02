@@ -200,17 +200,19 @@ export function useVoiceActions(onStart: () => void = () => {}) {
 export type VoiceActions = ReturnType<typeof useVoiceActions>;
 
 /**
- * The name of a voice as a control, small in the transcript's narrow column.
- * No dotted underline (Téo, 2026-11-29): under the pointer it takes its
- * voice's highlighter, like a marker on the page.
+ * The name of a voice as a control. No dotted underline (Téo, 2026-11-29):
+ * under the pointer it takes its voice's highlighter, like a marker on the
+ * page. In a transcript turn (`compact`), no fill: a line draws itself under
+ * the name, as by hand (Téo, 2026-12-02: the highlighter was too big there).
  */
 export const voiceTriggerClassName = (tint: VoiceTint | null, compact: boolean) =>
-  cn(
-    "-mx-xs self-start corner-xs px-xs py-xxs font-body font-medium text-start focus-ring",
-    "transition-[background-color] duration-motion ease-motion motion-reduce:transition-none",
-    tint?.hover ?? "control-hover:bg-neutral-3",
-    compact && "text-body-xs",
-  );
+  compact
+    ? "who-name self-center corner-xs font-body font-medium text-body-s text-start focus-ring"
+    : cn(
+        "-mx-xs self-start corner-xs px-xs py-xxs font-body font-medium text-start focus-ring",
+        "transition-[background-color] duration-motion ease-motion motion-reduce:transition-none",
+        tint?.hover ?? "control-hover:bg-neutral-3",
+      );
 
 /**
  * A voice popover's padding, the same all around, as a menu's: its rows' own
@@ -300,7 +302,12 @@ export function VoiceNameStandIn({
   const tint = useVoiceTint(entry.voice);
   return (
     <span className="inline-flex items-baseline gap-xxs">
-      <button type="button" aria-haspopup="dialog" className={voiceTriggerClassName(tint, compact)}>
+      <button
+        type="button"
+        aria-haspopup="dialog"
+        data-who-name
+        className={voiceTriggerClassName(tint, compact)}
+      >
         <VoiceLabel
           voice={entry}
           guess={guess}
@@ -359,7 +366,9 @@ export function VoiceName({
         <PopoverTrigger
           openOnHover={guess !== null}
           closeDelay={150}
-          render={<button type="button" className={voiceTriggerClassName(tint, compact)} />}
+          render={
+            <button type="button" data-who-name className={voiceTriggerClassName(tint, compact)} />
+          }
         >
           <VoiceLabel
             voice={entry}

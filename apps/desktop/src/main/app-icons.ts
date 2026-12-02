@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { stat } from "node:fs/promises";
+import { realpath, stat } from "node:fs/promises";
 import { app, nativeImage } from "electron";
 import { iconTarget, type AppIconRef } from "./app-icon-ref";
 
@@ -32,8 +32,11 @@ async function appPathOf(bundleId: string): Promise<string | null> {
   return found.toSorted((a, b) => rank(a) - rank(b))[0] ?? null;
 }
 
-async function iconAt(path: string): Promise<string | null> {
+async function iconAt(link: string): Promise<string | null> {
   try {
+    // Safari's /Applications/Safari.app is a link into the system's cryptex:
+    // read through the link, macOS draws a generic document, not the app.
+    const path = await realpath(link);
     if (!(await stat(path)).isDirectory()) return null;
     const thumbnail = await nativeImage
       .createThumbnailFromPath(path, { width: ICON_PX, height: ICON_PX })

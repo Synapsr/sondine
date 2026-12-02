@@ -25,18 +25,18 @@ import { errorMessage, orpc } from "../../core/orpc";
 import { dayOf } from "../../lib/day";
 import { dayTitle } from "../../lib/labels";
 import { m } from "../../paraglide/messages.js";
-import { cardClassName } from "../journal/journal-block";
-import { ConversationRow } from "../today/today-rows";
 import { VoiceReadSection } from "../voice-read/voice-read-panel";
 import { personTint } from "../../lib/voices";
 import { PersonAvatar, usePersonLooks, usePersonTint } from "./person-looks";
+import { PersonEpisodes, PersonFacts } from "./person-facts";
 import { PersonPhotoButton, PersonProfile, usePersonPhoto } from "./person-profile";
-import { screenClassName, titleClassName } from "../shell/screen";
+import { titleClassName } from "../shell/screen";
 
 // A person (`/people/$personId`): their profile (a photo, a colour, the
 // user's words on them, ADR 050), the conversations their name reaches, and
-// those where Sondine only recognized their voice (marked, ADR 030), newest
-// first, in a card as on Today. The « ⋯ » renames, merges someone into them
+// those where Sondine only recognized their voice (ADR 030), newest first,
+// as People's rows a page at a time, with what they say of the person beside
+// them (person-facts.tsx). The « ⋯ » renames, merges someone into them
 // (two names for one person, ADR 025; ⌘Z undoes it) and deletes them (their
 // voices read « Voix N » again; the recordings stay, ADR 012), last and in
 // red.
@@ -49,7 +49,8 @@ export function PersonScreen() {
   const id = Number(personId);
   const person = useQuery(orpc.people.get.queryOptions({ input: { personId: id } }));
   return (
-    <div className={screenClassName}>
+    // Today's frame: the profile and the conversations, at a glance beside them (Téo, 2026-12-02).
+    <div className="mx-auto flex w-full max-w-[76rem] flex-col gap-l">
       {person.error === null ? null : (
         <p role="alert" className="text-error">
           {errorMessage(person.error)}
@@ -62,29 +63,26 @@ export function PersonScreen() {
             name={person.data.summary.person.name}
             self={person.data.summary.person.self}
           />
-          <PersonProfile
-            person={person.data.summary.person}
-            description={person.data.summary.description}
-          />
-          {person.data.summary.person.self ? <VoiceReadSection /> : null}
-          {person.data.episodes.length === 0 ? (
-            <p className="text-cte-text-muted">{m.people_heard_none()}</p>
-          ) : (
-            <ul
-              aria-label={m.people_conversations()}
-              className={`${cardClassName} gap-zero p-zero`}
-            >
-              {person.data.episodes.map((episode) => (
-                <ConversationRow
-                  key={episode.id}
-                  episode={episode}
-                  progress={undefined}
-                  waitReason={null}
-                  nowMs={Date.now()}
+          {/* The page's own width decides, not the window's: with the agent's panel open, « Repères » goes under (Téo, 2026-12-02). */}
+          <div className="@container">
+            <div className="grid grid-cols-1 items-start gap-x-l gap-y-l @min-[52rem]:grid-cols-[minmax(0,1fr)_17rem]">
+              <div className="flex min-w-0 flex-col gap-l">
+                <PersonProfile
+                  person={person.data.summary.person}
+                  description={person.data.summary.description}
                 />
-              ))}
-            </ul>
-          )}
+                {person.data.summary.person.self ? <VoiceReadSection /> : null}
+                {person.data.episodes.length === 0 ? (
+                  <p className="text-cte-text-muted">{m.people_heard_none()}</p>
+                ) : (
+                  <PersonEpisodes key={id} episodes={person.data.episodes} />
+                )}
+              </div>
+              <aside className="@min-[52rem]:sticky @min-[52rem]:top-zero">
+                <PersonFacts summary={person.data.summary} episodes={person.data.episodes} />
+              </aside>
+            </div>
+          </div>
         </>
       )}
     </div>

@@ -57,18 +57,17 @@ export function PersonAvatar({
     <span
       aria-hidden
       className={cn(
-        "inline-flex size-[1.75rem] shrink-0 items-center justify-center overflow-hidden corner-full",
-        tint?.fill ?? "bg-neutral-3",
-        "font-body font-medium text-body-xs text-cte-text",
+        "@container inline-flex size-[1.75rem] shrink-0 items-center justify-center overflow-hidden corner-full",
+        tint === null ? "bg-neutral-3 text-cte-text" : tint.avatar,
+        "font-body font-medium",
         className,
       )}
     >
       {photo === null ? (
-        name === null ? (
-          "?"
-        ) : (
-          name.trim().charAt(0).toLocaleUpperCase()
-        )
+        // 42% of the avatar's width at any size, on one tight line (Téo, 2026-12-01).
+        <span className="text-[length:42cqw] leading-none">
+          {name === null ? "?" : name.trim().charAt(0).toLocaleUpperCase()}
+        </span>
       ) : (
         <img src={photo} alt="" draggable={false} className="size-full object-cover" />
       )}

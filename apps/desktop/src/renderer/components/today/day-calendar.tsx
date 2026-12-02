@@ -140,6 +140,10 @@ export function DayCalendar({
             </button>
           );
         })}
+        {/* Always six weeks: going to another month never moves what is under it (Téo, 2026-12-02). */}
+        {Array.from({ length: 42 - leadingBlanks(month) - days.length }, (_, index) => (
+          <span key={`after-${index}`} aria-hidden className="aspect-square" />
+        ))}
       </div>
     </section>
   );

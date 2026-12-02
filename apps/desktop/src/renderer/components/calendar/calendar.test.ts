@@ -57,14 +57,14 @@ describe("the calendar", () => {
       base + 20 * H,
     );
     expect(placed.map((item) => [item.episode.id, item.top, item.lane, item.lanes])).toEqual([
-      [1, 96, 0, 2],
-      [2, 120, 1, 2],
-      [3, 288, 0, 2],
+      [1, 112, 0, 2],
+      [2, 140, 1, 2],
+      [3, 336, 0, 2],
     ]);
     // A one-minute call keeps a readable height; an open one runs to now.
-    expect(placed[2]?.height).toBe(22);
+    expect(placed[2]?.height).toBe(26);
     const open = placeDay([episode(4, 19, null)], DAY, 8, base + 20 * H);
-    expect(open[0]?.height).toBe(48);
+    expect(open[0]?.height).toBe(56);
   });
 
   it("zooms one step at a time between a day, a week and a month", () => {

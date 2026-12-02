@@ -9,13 +9,12 @@ export interface TextPart {
 }
 
 /**
- * A matched word: the accent at 35% reads in both modes (the theme's 20% mix
- * is near black on a dark canvas). The current match is the full accent, the
- * ink, with the text that sits on it: white in light, dark in dark.
+ * A matched word, as a highlighter pen marks it (Téo, 2026-12-02): a bright
+ * stroke, ragged at its ends, a little wider than the word (styles.css,
+ * `.marker`). The current match is the same stroke, stronger.
  */
-export const matchClassName =
-  "corner-xs bg-[color-mix(in_srgb,var(--color-1)_35%,transparent)] text-cte-text";
-export const currentMatchClassName = "corner-xs bg-color-1 text-cte-accent-text";
+export const matchClassName = "marker text-cte-text";
+export const currentMatchClassName = "marker marker-strong text-cte-text";
 
 /** `text` in order, matched parts flagged; ranges outside the text are clamped. */
 export function highlightParts(text: string, ranges: readonly TextRange[]): TextPart[] {

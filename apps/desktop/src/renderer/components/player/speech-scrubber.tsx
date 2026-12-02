@@ -31,6 +31,8 @@ export interface SpeechScrubberProps {
   readonly seconds: number;
   readonly durationSeconds: number;
   readonly lanes: readonly SpeechLane[];
+  /** The scrubber's height in pixels; the default line when absent. */
+  readonly height?: number | undefined;
   /** Search matches, as fractions of the timeline. */
   readonly marks?: readonly number[];
   readonly onSeek: (seconds: number) => void;
@@ -42,6 +44,7 @@ export function SpeechScrubber({
   seconds,
   durationSeconds,
   lanes,
+  height,
   marks = [],
   onSeek,
   label,
@@ -63,7 +66,11 @@ export function SpeechScrubber({
       }}
       className="min-w-0 flex-1"
     >
-      <Slider.Control className="relative flex h-xl w-full cursor-pointer touch-none items-center select-none">
+      <Slider.Control
+        className="relative flex h-xl w-full cursor-pointer touch-none items-center select-none"
+        // Taller with many voices, so each keeps a readable line (Téo, 2026-12-02).
+        style={height === undefined ? undefined : { height }}
+      >
         {marks.map((mark, index) => (
           <span
             key={index}

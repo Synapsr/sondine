@@ -1,14 +1,14 @@
 import type { EpisodeSummary, MomentHour, TimelineLane } from "@sondine/api";
 import { Badge } from "@sondine/ui/components/badge";
 import { Button } from "@sondine/ui/components/button";
-import {
-  Collapsible,
-  CollapsiblePanel,
-  CollapsibleTrigger,
-} from "@sondine/ui/components/collapsible";
 import { Progress } from "@sondine/ui/components/progress";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "@sondine/ui/components/tooltip";
 import {
+  ChevronDownIcon,
+  QuoteIcon,
   FolderIcon,
+  PauseIcon,
+  PlayIcon,
   KeyboardIcon,
   PhoneIcon,
   UsersIcon,
@@ -35,6 +35,7 @@ import { m } from "../../paraglide/messages.js";
 import { getLocale } from "../../paraglide/runtime.js";
 import { TranscribeButton } from "../episode/transcribe-button";
 import { PlayButton } from "../player/play-button";
+import { useEpisodePlayState, usePlayer } from "../player/player-provider";
 import { useEpisodePages } from "./episode-pages";
 import { hourSummary } from "./today-view";
 import { AppIcon, AppIcons, PageMark } from "../shell/app-icon";
@@ -45,16 +46,37 @@ import { siteMark } from "../../lib/site-mark";
 // line counting traces, and the short rows that list moments and traces.
 
 export const rowDivider = "inset-shadow-[0_-1px_0_0_var(--neutral-4)] last:inset-shadow-none";
+/**
+ * A row of the day's thread: no line between rows, a quiet fill under the
+ * pointer (Téo, 2026-12-02: the day lighter to look through).
+ */
+const threadRow = cn(
+  // One height for every row of the thread (Téo, 2026-12-02): a conversation's two lines.
+  "group/row min-h-[calc(2*var(--line-m)+2*var(--space-s))] corner-m",
+  "transition-[background-color] duration-motion ease-motion motion-reduce:transition-none",
+  "hover:bg-neutral-2 has-[[data-popup-open]]:bg-neutral-2",
+);
+/**
+ * Every row's time in one column at the end, its length under it (Téo,
+ * 2026-12-02: times that move from row to row look wrong); the row's
+ * actions, always shown, come before it.
+ */
+function TimeColumn({ time, length }: { time: string; length: string }) {
+  return (
+    <span className="flex shrink-0 flex-col items-end text-body-xs tabular-nums text-cte-text-muted">
+      <span className="font-data text-body-s text-cte-text">{time}</span>
+      <span>{length}</span>
+    </span>
+  );
+}
 const linkClassName = "corner-s focus-ring";
 
-/** What a row says when it has no words to show; `waitReason` says why the queue waits. */
-function noText(episode: EpisodeSummary, waitReason: string | null): string {
+/** What a row says when it has no words to show; why it waits is under the pointer (ADR 054). */
+function noText(episode: EpisodeSummary): string {
   if (episode.state === "open") return m.today_open_text();
   if (episode.analysisState === "failed") return m.episode_analysis_failed();
   if (episode.analysisState === "complete") return m.episode_no_speech();
-  return waitReason === null
-    ? m.episode_no_text()
-    : m.today_untranscribed_because({ reason: waitReason });
+  return m.episode_no_text();
 }
 
 const tileIcon: Record<NonNullable<EpisodeSummary["context"]> | "none", ReactNode> = {
@@ -70,7 +92,8 @@ const tileIcon: Record<NonNullable<EpisodeSummary["context"]> | "none", ReactNod
 const tileSize = {
   m: "size-[2.25rem] corner-m",
   s: "size-[1.75rem] corner-s",
-  xs: "size-[1rem] corner-xs [&_svg]:size-[0.75rem]",
+  // In a calendar card: its corner follows the card's, less the card's inset (Téo, 2026-12-02).
+  xs: "size-[1rem] rounded-[calc(var(--radius-xs)-5px)] [&_svg]:size-[0.75rem]",
 } as const;
 
 /**
@@ -108,6 +131,64 @@ export function KindTile({
         <span className="absolute -top-[2px] -right-[2px] size-xs corner-full bg-success ring-[2px] ring-cte-canvas" />
       ) : null}
     </span>
+  );
+}
+
+/**
+ * The row's tile, which plays it (Téo, 2026-12-02: a play button at the end
+ * of every row was one control too many): under the pointer or the focus, a
+ * play mark comes over the app's icon; while it plays, a pause stays there.
+ */
+function TilePlay({
+  episode,
+  label,
+  quiet = false,
+}: {
+  episode: EpisodeSummary;
+  /** What plays, for the accessible name: « Écouter 16:31 ». */
+  label: string;
+  /** A moment: no tile, a quote in its place; `compact` within its opened hour. */
+  quiet?: boolean | "compact";
+}) {
+  const player = usePlayer();
+  const state = useEpisodePlayState(episode.id);
+  const playing = state === "playing" || state === "loading";
+  // An app's icon or a site's mark is a rounded square inside its box: the mark follows it.
+  const square = quiet === false && (siteMark(episode.page) !== null || episode.apps.length > 0);
+  return (
+    <button
+      type="button"
+      aria-label={
+        playing
+          ? m.player_pause_episode({ episode: label })
+          : m.player_play_episode({ episode: label })
+      }
+      onClick={() => player.toggle(episode.id)}
+      className="group/tile relative shrink-0 corner-m focus-ring"
+    >
+      {quiet === false ? (
+        <KindTile episode={episode} />
+      ) : (
+        <QuietTile compact={quiet === "compact"} />
+      )}
+      <span
+        aria-hidden
+        className={cn(
+          "tile-play absolute flex items-center justify-center",
+          square
+            ? "inset-[9%] corner-xs"
+            : quiet
+              ? "inset-[14%] corner-full"
+              : "inset-zero corner-full",
+          "transition-opacity duration-motion ease-motion motion-reduce:transition-none",
+          playing
+            ? "opacity-100"
+            : "opacity-0 group-hover/row:opacity-100 group-focus-visible/tile:opacity-100",
+        )}
+      >
+        {playing ? <PauseIcon /> : <PlayIcon />}
+      </span>
+    </button>
   );
 }
 
@@ -149,14 +230,14 @@ export function ConversationRow({
           ? analysisBadge[episode.analysisState].label()
           : null;
   return (
-    <li className={`flex items-center gap-s p-s ${rowDivider}`}>
+    <li className={cn("flex items-center gap-s p-s", threadRow)}>
+      <TilePlay episode={episode} label={time} />
       <Link
         to="/episode/$id"
         params={{ id: String(episode.id) }}
         aria-label={`${time} · ${title}`}
         className={`flex min-w-0 flex-1 items-center gap-s ${linkClassName}`}
       >
-        <KindTile episode={episode} />
         <span className="flex min-w-0 flex-1 flex-col">
           <span className="flex min-w-0 items-center gap-xs">
             <span className="truncate font-medium">{title}</span>
@@ -168,8 +249,8 @@ export function ConversationRow({
             )}
           </span>
           {progress === undefined ? (
-            <span className="truncate text-cte-text-muted">
-              {summary ?? episode.firstWords ?? noText(episode, waitReason)}
+            <span className="line-clamp-2 text-cte-text-muted">
+              {summary ?? episode.firstWords ?? noText(episode)}
             </span>
           ) : (
             <span className="flex items-center gap-s pt-xs">
@@ -186,15 +267,9 @@ export function ConversationRow({
             </span>
           )}
         </span>
-        <span className="flex shrink-0 flex-col items-end text-body-xs tabular-nums text-cte-text-muted">
-          <span className="font-data text-body-s text-cte-text">{time}</span>
-          <span>{formatDuration(episodeLength(episode, nowMs))}</span>
-        </span>
       </Link>
-      <span className="flex shrink-0 items-center gap-xs">
-        <TranscribeButton episode={episode} compact />
-        <PlayButton episodeId={episode.id} label={time} variant="ghost" />
-      </span>
+      <TranscribeButton episode={episode} compact why={waitReason} />
+      <TimeColumn time={time} length={formatDuration(episodeLength(episode, nowMs))} />
     </li>
   );
 }
@@ -207,6 +282,76 @@ function hourLabel(startMs: number): string {
   return new Intl.DateTimeFormat(getLocale(), { hour: "numeric" }).format(startMs);
 }
 
+/** A moment's place in the tiles' column: a quote as large as a tile's mark, no box around it. */
+function QuietTile({ compact = false }: { compact?: boolean }) {
+  return (
+    <span
+      aria-hidden
+      className={cn(
+        "flex w-[2.25rem] shrink-0 items-center justify-center text-cte-text-muted",
+        compact ? "h-[1.75rem] [&_svg]:size-[1.125rem]" : "h-[2.25rem] [&_svg]:size-[1.5rem]",
+      )}
+    >
+      <QuoteIcon />
+    </span>
+  );
+}
+
+/**
+ * A moment, a few words caught in passing: below the conversations in
+ * weight (Téo, 2026-12-02: a moment matters much less), at the rows' height
+ * all the same: its words in quotes, in grey, no title, a quote for a tile.
+ * `compact` within its hour, opened: smaller, its time alone.
+ */
+function MomentRow({
+  episode,
+  nowMs,
+  compact = false,
+}: {
+  episode: EpisodeSummary;
+  nowMs: number;
+  compact?: boolean;
+}) {
+  const time = clock(episode.startedAtMs);
+  const words = episode.firstWords;
+  return (
+    <li
+      className={
+        compact
+          ? "group/row flex items-center gap-s corner-s px-s py-xxs transition-[background-color] duration-motion ease-motion hover:bg-neutral-3 motion-reduce:transition-none"
+          : cn("flex items-center gap-s px-s", threadRow)
+      }
+    >
+      <TilePlay episode={episode} label={time} quiet={compact ? "compact" : true} />
+      <Link
+        to="/episode/$id"
+        params={{ id: String(episode.id) }}
+        aria-label={`${time} · ${words ?? noText(episode)}`}
+        className={cn(
+          "min-w-0 flex-1 truncate text-cte-text-muted",
+          compact && "text-body-s",
+          linkClassName,
+        )}
+      >
+        {words === null ? noText(episode) : m.today_moment_words({ words })}
+      </Link>
+      {compact ? (
+        <span className="shrink-0 font-data text-body-xs tabular-nums text-cte-text-muted">
+          {time}
+        </span>
+      ) : (
+        <TimeColumn time={time} length={formatDuration(episodeLength(episode, nowMs))} />
+      )}
+    </li>
+  );
+}
+
+/**
+ * An hour's moments (Téo, 2026-12-02: « 1 moment » in a box of its own said
+ * little and looked heavy). A lone moment is a moment's row. Several are one
+ * row, their count and first words, the whole row opening them; opened, the
+ * row and its moments are one grey block, the moments small.
+ */
 export function MomentHourRow({
   day,
   hour,
@@ -219,44 +364,85 @@ export function MomentHourRow({
   nowMs: number;
 }) {
   const [open, setOpen] = useState(false);
+  const single = hour.moments === 1;
+  const pages = useEpisodePages(
+    { day, lane: "moments", hour: hour.hour },
+    revision,
+    single || open,
+  );
+  const episodes = pages.data?.pages.flatMap((page) => page.episodes) ?? [];
+  const [only] = episodes;
+  if (single && only !== undefined) return <MomentRow episode={only} nowMs={nowMs} />;
   const summary = hourSummary(hour);
-  return (
-    <li className={`px-s ${rowDivider}`}>
-      <Collapsible open={open} onOpenChange={setOpen} className="pb-s data-closed:pb-zero">
-        <CollapsibleTrigger className="py-s">
-          <span className="flex min-w-0 flex-1 items-center gap-s">
-            <span
-              aria-hidden
-              className="flex size-[2.25rem] shrink-0 items-center justify-center corner-m bg-neutral-2 text-cte-text-muted"
-            >
-              <WaveformIcon />
-            </span>
-            <span className="flex min-w-0 flex-1 flex-col">
-              <span className="flex min-w-0 items-center gap-xs">
-                {m.today_moments({ count: hour.moments })}
-                <AppIcons apps={hour.apps} />
-              </span>
-              <span className="truncate font-regular text-cte-text-muted">
-                {summary.kind === "untranscribed"
-                  ? m.today_moments_untranscribed()
-                  : summary.texts.join(" · ")}
-              </span>
-            </span>
-            <span className="shrink-0 font-data text-body-s font-regular whitespace-nowrap tabular-nums">
-              {hourLabel(hour.startMs)}
-            </span>
+  const head = (
+    <>
+      {single ? (
+        <QuietTile />
+      ) : (
+        // Under the pointer, an arrow over the quote: the row opens (Téo, 2026-12-02).
+        <span className="relative shrink-0">
+          <QuietTile />
+          <span
+            aria-hidden
+            className={cn(
+              "tile-play absolute top-1/2 left-1/2 flex size-[1.75rem] -translate-1/2 items-center justify-center corner-full",
+              "transition-opacity duration-motion ease-motion motion-reduce:transition-none",
+              "opacity-0 group-hover/hour:opacity-100 group-focus-visible/hour:opacity-100",
+            )}
+          >
+            <ChevronDownIcon
+              className={cn(
+                "transition-[rotate] duration-motion ease-motion motion-reduce:transition-none",
+                open && "rotate-180",
+              )}
+            />
           </span>
-        </CollapsibleTrigger>
-        <CollapsiblePanel className="ms-[calc(2.25rem+var(--space-s))]">
-          <EpisodeList
-            day={day}
-            lane="moments"
-            hour={hour.hour}
-            revision={revision}
-            nowMs={nowMs}
-          />
-        </CollapsiblePanel>
-      </Collapsible>
+        </span>
+      )}
+      <span className="min-w-0 flex-1 truncate text-start text-cte-text-muted">
+        <span className="text-cte-text">{m.today_moments({ count: hour.moments })}</span>{" "}
+        {summary.kind === "untranscribed"
+          ? m.today_moments_untranscribed()
+          : summary.texts.map((words) => m.today_moment_words({ words })).join(" ")}
+      </span>
+      <span className="shrink-0 font-data text-body-s tabular-nums">{hourLabel(hour.startMs)}</span>
+    </>
+  );
+  // A lone moment while it loads: the same row, still.
+  if (single) return <li className={cn("flex items-center gap-s px-s", threadRow)}>{head}</li>;
+  return (
+    <li
+      className={cn(
+        "flex flex-col corner-m transition-[background-color] duration-motion ease-motion motion-reduce:transition-none",
+        open ? "bg-neutral-2 pb-xs" : "hover:bg-neutral-2",
+      )}
+    >
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => setOpen((value) => !value)}
+        className="group/hour flex min-h-[calc(2*var(--line-m)+2*var(--space-s))] items-center gap-s corner-m px-s focus-ring"
+      >
+        {head}
+      </button>
+      {open ? (
+        <ul className="chat-step-in flex flex-col px-xs">
+          {episodes.map((episode) => (
+            <MomentRow key={episode.id} episode={episode} nowMs={nowMs} compact />
+          ))}
+          {pages.hasNextPage ? (
+            <li>
+              <Button
+                variant="ghost"
+                isPending={pages.isFetchingNextPage}
+                onClick={() => void pages.fetchNextPage()}
+              >
+                {m.show_more()}
+              </Button>
+            </li>
+          ) : null}
+        </ul>
+      ) : null}
     </li>
   );
 }
@@ -276,7 +462,14 @@ export function TracesLine({
   return (
     <section aria-label={m.episode_size_trace()} className="flex flex-col gap-xs pt-s">
       <div className="flex items-center gap-s">
-        <p className="text-cte-text-muted">{m.episodes_traces({ count: String(count) })}</p>
+        <Tooltip>
+          <TooltipTrigger
+            render={<p tabIndex={0} className="corner-xs text-cte-text-muted focus-ring" />}
+          >
+            {m.episodes_traces({ count })}
+          </TooltipTrigger>
+          <TooltipPopup>{m.episodes_traces_what()}</TooltipPopup>
+        </Tooltip>
         <Button variant="ghost" aria-expanded={shown} onClick={() => setShown((value) => !value)}>
           {shown ? m.episodes_traces_hide() : m.episodes_traces_show()}
         </Button>
@@ -360,7 +553,7 @@ export function ShortRow({ episode, nowMs }: { episode: EpisodeSummary; nowMs: n
               : "min-w-0 flex-1 truncate text-cte-text"
           }
         >
-          {episode.firstWords ?? noText(episode, null)}
+          {episode.firstWords ?? noText(episode)}
         </span>
         <span className="shrink-0 text-body-xs tabular-nums text-cte-text-muted">
           {[
@@ -389,27 +582,21 @@ export function LaneRow({ episode, nowMs }: { episode: EpisodeSummary; nowMs: nu
       ? (app?.name ?? contextLabel(episode) ?? m.episode_size_moment())
       : pageLabel(episode.page);
   return (
-    <li className={`flex items-center gap-s px-s py-xs ${rowDivider}`}>
+    <li className={cn("flex items-center gap-s px-s py-xs", threadRow)}>
+      {/* Every tile of the thread at one size (Téo, 2026-12-02). */}
+      <TilePlay episode={episode} label={time} />
       <Link
         to="/episode/$id"
         params={{ id: String(episode.id) }}
         aria-label={`${time} · ${source}`}
         className={`flex min-w-0 flex-1 items-center gap-s ${linkClassName}`}
       >
-        {/* The small tile centred in the large one's column, so the titles line up. */}
-        <span className="flex w-[2.25rem] shrink-0 justify-center">
-          <KindTile episode={episode} size="s" />
-        </span>
         <span className="min-w-0 flex-1 truncate">
           <span className="font-medium">{source}</span>{" "}
-          <span className="text-cte-text-muted">{episode.firstWords ?? noText(episode, null)}</span>
-        </span>
-        <span className="flex shrink-0 items-baseline gap-xs text-body-xs tabular-nums text-cte-text-muted">
-          <span>{formatDuration(episodeLength(episode, nowMs))}</span>
-          <span className="font-data text-body-s text-cte-text">{time}</span>
+          <span className="text-cte-text-muted">{episode.firstWords ?? noText(episode)}</span>
         </span>
       </Link>
-      <PlayButton episodeId={episode.id} label={time} variant="ghost" />
+      <TimeColumn time={time} length={formatDuration(episodeLength(episode, nowMs))} />
     </li>
   );
 }

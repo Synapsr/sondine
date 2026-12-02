@@ -1,5 +1,6 @@
 import type { JournalDay } from "@sondine/api";
 import { cn } from "@sondine/ui";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "@sondine/ui/components/tooltip";
 import { useQueries } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { orpc } from "../../core/orpc";
@@ -80,7 +81,8 @@ export function WeekView({ start, today }: { start: string; today: string }) {
             <span
               className={cn(
                 "font-medium text-body-s tabular-nums",
-                day === today && "corner-full bg-cte-text px-xs text-cte-canvas",
+                // A rounded square, as the cards around it and Today's month (Téo, 2026-12-02).
+                day === today && "corner-xs bg-cte-text px-xs text-cte-canvas",
                 day !== today && day <= today && "text-cte-text",
               )}
             >
@@ -134,7 +136,7 @@ function DayColumn({
       aria-label={day}
       className={cn(
         "relative overflow-hidden corner-s bg-neutral-2",
-        isToday && "ring-[1px] ring-neutral-6",
+        isToday && "ring-[1px] ring-neutral-5",
         future && "opacity-50",
       )}
       // A hairline each hour.
@@ -162,8 +164,9 @@ function DayColumn({
               params={{ id: String(episode.id) }}
               aria-label={`${clock(episode.startedAtMs)} · ${title}`}
               className={cn(
-                "flex size-full items-start gap-xxs overflow-hidden corner-xs bg-cte-canvas px-xxs py-[2px]",
-                "text-body-xs ring-[1px] ring-neutral-4 control-hover:ring-neutral-6 focus-ring",
+                // One inset all around, a hairline as light as the app's cards (Téo, 2026-12-02).
+                "flex size-full items-start gap-xxs overflow-hidden corner-xs bg-cte-canvas p-[5px]",
+                "text-body-xs shadow-s ring-[1px] ring-neutral-3 control-hover:ring-neutral-6 focus-ring",
               )}
             >
               <KindTile episode={episode} size="xs" />
@@ -200,14 +203,22 @@ function DayHighlights({
   const date = longDate(day, today);
   return (
     <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger
-        variant="ghost"
-        size="icon-s"
-        aria-label={m.calendar_highlights({ date })}
-        className="absolute end-zero top-zero text-cte-text-muted"
-      >
-        <BookOpenIcon />
-      </DialogTrigger>
+      {/* What the book holds, under the pointer (Téo, 2026-12-02). */}
+      <Tooltip>
+        <TooltipTrigger
+          render={
+            <DialogTrigger
+              variant="ghost"
+              size="icon-s"
+              aria-label={m.calendar_highlights({ date })}
+              className="absolute end-zero top-zero text-cte-text-muted"
+            />
+          }
+        >
+          <BookOpenIcon />
+        </TooltipTrigger>
+        <TooltipPopup>{m.calendar_highlights_tip()}</TooltipPopup>
+      </Tooltip>
       <DialogPopup side="end" className="gap-m">
         <DialogTitle className="first-letter:uppercase">{date}</DialogTitle>
         {conversations.length === 0 ? null : (

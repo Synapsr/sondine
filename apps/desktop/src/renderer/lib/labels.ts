@@ -237,5 +237,5 @@ export function dayClock(ms: number, nowMs: number = Date.now()): string {
 
 /** A playback rate as the speed control shows it: « 1,5× ». */
 export function rateLabel(rate: number): string {
-  return `${new Intl.NumberFormat(getLocale(), { maximumFractionDigits: 1 }).format(rate)}×`;
+  return `${new Intl.NumberFormat(getLocale(), { maximumFractionDigits: 2 }).format(rate)}×`;
 }

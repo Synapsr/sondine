@@ -34,14 +34,18 @@ export type Voice =
 
 const SELF: Voice = { kind: "self" };
 
-/** The voices' highlighters (tokens.css), as whole class names so Tailwind finds them. */
+/**
+ * The voices' highlighters (tokens.css), as whole class names so Tailwind
+ * finds them, and each one's face: an avatar in the colours of the site's
+ * moving skies (styles.css, Téo 2026-12-02), white letters on it.
+ */
 const TINTS = [
-  { fill: "bg-voice-1", hover: "control-hover:bg-voice-1" },
-  { fill: "bg-voice-2", hover: "control-hover:bg-voice-2" },
-  { fill: "bg-voice-3", hover: "control-hover:bg-voice-3" },
-  { fill: "bg-voice-4", hover: "control-hover:bg-voice-4" },
-  { fill: "bg-voice-5", hover: "control-hover:bg-voice-5" },
-  { fill: "bg-voice-6", hover: "control-hover:bg-voice-6" },
+  { fill: "bg-voice-1", hover: "control-hover:bg-voice-1", avatar: "avatar-sky-1" },
+  { fill: "bg-voice-2", hover: "control-hover:bg-voice-2", avatar: "avatar-sky-2" },
+  { fill: "bg-voice-3", hover: "control-hover:bg-voice-3", avatar: "avatar-sky-3" },
+  { fill: "bg-voice-4", hover: "control-hover:bg-voice-4", avatar: "avatar-sky-4" },
+  { fill: "bg-voice-5", hover: "control-hover:bg-voice-5", avatar: "avatar-sky-5" },
+  { fill: "bg-voice-6", hover: "control-hover:bg-voice-6", avatar: "avatar-sky-6" },
 ] as const;
 
 /**

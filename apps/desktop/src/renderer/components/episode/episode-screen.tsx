@@ -1,18 +1,19 @@
 import { cn } from "@sondine/ui";
 import { ORPCError } from "@orpc/client";
-import type { EpisodeDetail, EpisodeWebPage, LiveStatus, Status } from "@sondine/api";
+import type { EpisodeDetail, EpisodeWebPage, Status } from "@sondine/api";
 import { Badge } from "@sondine/ui/components/badge";
 import { Button } from "@sondine/ui/components/button";
 import { Progress } from "@sondine/ui/components/progress";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "@sondine/ui/components/tooltip";
-import { ArrowUpIcon, PaperclipIcon } from "@sondine/ui/icon";
+import { ArrowUpIcon, FilePlusIcon, PlusIcon, WaveformIcon } from "@sondine/ui/icon";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { getRouteApi, Link, useNavigate } from "@tanstack/react-router";
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { errorMessage, orpc } from "../../core/orpc";
 import { dayOf, relativeDay } from "../../lib/day";
 import {
   analysisBadge,
+  canTranscribe,
   contextLabel,
   keptLabel,
   episodeLength,
@@ -29,10 +30,10 @@ import { requestView } from "../../lib/request-view";
 import { failureText, waitingText } from "./request-state";
 import { Loading } from "../shell/loading-screen";
 import { m } from "../../paraglide/messages.js";
+import { getLocale } from "../../paraglide/runtime.js";
 import { PlayButton } from "../player/play-button";
-import { useEpisodePlayState, usePlayer, usePlayerState } from "../player/player-provider";
-import type { PlayerSnapshot } from "../player/player-store";
-import { heardMs } from "../player/player-time";
+import { TranscribeHint, VoicesHint } from "./episode-hints";
+import { useEpisodePlayState, usePlayer } from "../player/player-provider";
 import { useSaying } from "../shell/sidebar-now";
 import {
   carriesContext,
@@ -43,6 +44,7 @@ import {
 } from "./context-strip";
 import { EndButton } from "./end-episode";
 import { EpisodeMenu } from "./episode-menu";
+import { EpisodeSummary, EpisodeTabs, useEpisodeTab } from "./episode-tabs";
 import { EpisodeTagChips, TagPopover } from "./episode-tags";
 import { PrivacyLine } from "./privacy-line";
 import { SameMomentLines } from "./same-moment-line";
@@ -51,7 +53,6 @@ import { Transcript } from "./transcript";
 import { TranscribeButton } from "./transcribe-button";
 import { EpisodeAppIcon, PageMark } from "../shell/app-icon";
 import { siteMark } from "../../lib/site-mark";
-import { cardClassName, ConversationLines, headingClassName } from "../journal/journal-block";
 import { titleClassName } from "../shell/screen";
 
 // The Conversation view (`/episode/$id`): when and how long, the context and
@@ -105,6 +106,8 @@ function EpisodeView({ episodeId }: { episodeId: number }) {
   const adding = useContextAdd(episodeId);
   useContextPaste(adding, episodeId);
   const [dragging, setDragging] = useState(false);
+  const saying = useSaying(episodeId, detail.data?.episode.state === "open", status.data?.live);
+  const [tab, setTab] = useEpisodeTab(search.q !== undefined || search.t !== undefined);
 
   // From a search hit: play from its time once, then drop `t` so a reload does not replay.
   const startAt = useRef(search.t);
@@ -130,7 +133,7 @@ function EpisodeView({ episodeId }: { episodeId: number }) {
     if (!detail.isError) return <Loading className="py-xxl" />;
     const gone = detail.error instanceof ORPCError && detail.error.code === "NOT_FOUND";
     return (
-      <div className="mx-auto flex w-full max-w-[56rem] flex-col items-start gap-m">
+      <div className="mx-auto flex w-full max-w-[76rem] flex-col items-start gap-m">
         <p className="text-error" role="alert">
           {gone ? m.error_not_found() : errorMessage(detail.error)}
         </p>
@@ -144,7 +147,7 @@ function EpisodeView({ episodeId }: { episodeId: number }) {
   }
   return (
     <div
-      className={`mx-auto flex w-full max-w-[56rem] flex-col gap-l corner-m min-[68rem]:max-w-[76rem] ${dragging ? "outline-2 outline-dashed outline-color-1 outline-offset-8" : ""}`}
+      className={`mx-auto flex w-full max-w-[76rem] flex-col gap-m corner-m ${dragging ? "outline-2 outline-dashed outline-color-1 outline-offset-8" : ""}`}
       onDragOver={(event) => {
         if (!carriesContext(event)) return;
         event.preventDefault();
@@ -164,104 +167,78 @@ function EpisodeView({ episodeId }: { episodeId: number }) {
       <Header
         detail={detail.data}
         search={search}
-        status={status.data}
         addContext={
-          <ContextAddPopover episodeId={episodeId} adding={adding} trigger={<PaperclipIcon />} />
+          <ContextAddPopover episodeId={episodeId} adding={adding} trigger={<FilePlusIcon />} />
         }
       />
-      <WithJournal episodeId={episodeId} day={dayOf(detail.data.episode.startedAtMs)}>
-        <ContextStrip
-          items={detail.data.context}
-          pinnedAt={(item) => {
-            const sentence = detail.data.segments.find((segment) => segment.id === item.segmentId);
-            return formatOffset((sentence?.startMs ?? item.atMs) - detail.data.episode.startedAtMs);
-          }}
-          onShowSentence={showSentence}
-        />
-        <Transcript
-          detail={detail.data}
-          adding={adding}
-          onDropped={() => setDragging(false)}
-          q={search.q}
-          results={{ q: search.q, ...filtersOf(search) }}
-          initialWallMs={startAt.current}
-          onCloseSearch={() =>
-            void navigate({ search: (previous) => ({ ...previous, q: undefined }), replace: true })
-          }
-          onEpisodeDeleted={() => {
-            const day = dayOf(detail.data.episode.startedAtMs);
-            void navigate({
-              to: "/",
-              search: relativeDay(day, dayOf(Date.now())) === "today" ? {} : { day },
-            });
-          }}
-        />
-        <Saying
-          episodeId={episodeId}
-          open={detail.data.episode.state === "open"}
-          live={status.data?.live}
-        />
-      </WithJournal>
+      <EpisodeTabs
+        tab={tab}
+        onTab={setTab}
+        contextCount={detail.data.context.length}
+        aside={<EpisodeAside detail={detail.data} />}
+        live={detail.data.episode.state === "open"}
+        provisional={provisionalText(detail.data, status.data)}
+        transcript={
+          <>
+            <TranscriptState detail={detail.data} status={status.data} />
+            <Transcript
+              detail={detail.data}
+              adding={adding}
+              onDropped={() => setDragging(false)}
+              q={search.q}
+              results={{ q: search.q, ...filtersOf(search) }}
+              initialWallMs={startAt.current}
+              onCloseSearch={() =>
+                void navigate({
+                  search: (previous) => ({ ...previous, q: undefined }),
+                  replace: true,
+                })
+              }
+              saying={saying}
+              onEpisodeDeleted={() => {
+                const day = dayOf(detail.data.episode.startedAtMs);
+                void navigate({
+                  to: "/",
+                  search: relativeDay(day, dayOf(Date.now())) === "today" ? {} : { day },
+                });
+              }}
+            />
+          </>
+        }
+        summary={<EpisodeSummary detail={detail.data} />}
+        context={
+          <ContextStrip
+            items={detail.data.context}
+            pinnedAt={(item) => {
+              const sentence = detail.data.segments.find(
+                (segment) => segment.id === item.segmentId,
+              );
+              return formatOffset(
+                (sentence?.startMs ?? item.atMs) - detail.data.episode.startedAtMs,
+              );
+            }}
+            onShowSentence={(segmentId) => {
+              setTab("transcript");
+              // The transcript's panel shows on the next frame.
+              requestAnimationFrame(() => showSentence(segmentId));
+            }}
+            add={
+              <ContextAddPopover
+                episodeId={episodeId}
+                adding={adding}
+                size="default"
+                trigger={
+                  <>
+                    <PlusIcon />
+                    {m.context_add()}
+                  </>
+                }
+              />
+            }
+          />
+        }
+      />
     </div>
-  );
-}
-
-/**
- * The day's journal lines that cite this conversation (ADR 037): read from
- * what the journal already wrote, never generated here. Above the transcript
- * in a narrow window; beside it in a wide one, where there is room (Téo,
- * 2026-11-29), held in view while the transcript scrolls.
- */
-function WithJournal({
-  episodeId,
-  day,
-  children,
-}: {
-  episodeId: number;
-  day: string;
-  children: ReactNode;
-}) {
-  const journal = useQuery(orpc.journal.day.queryOptions({ input: { day } }));
-  const conversation = journal.data?.conversations.find((item) => item.episodeId === episodeId);
-  if (journal.data?.state.enabled !== true || conversation === undefined) {
-    return <div className="flex min-w-0 flex-col gap-l">{children}</div>;
-  }
-  return (
-    <div className="grid grid-cols-1 items-start gap-l min-[68rem]:grid-cols-[minmax(0,1fr)_20rem] min-[68rem]:gap-xl">
-      <section
-        aria-labelledby="episode-journal"
-        className={cn(
-          cardClassName,
-          "min-[68rem]:sticky min-[68rem]:top-zero min-[68rem]:col-start-2 min-[68rem]:row-start-1",
-        )}
-      >
-        <h2 id="episode-journal" className={headingClassName}>
-          {m.journal_title()}
-        </h2>
-        <ConversationLines conversation={conversation} />
-      </section>
-      <div className="flex min-w-0 flex-col gap-l min-[68rem]:col-start-1 min-[68rem]:row-start-1">
-        {children}
-      </div>
-    </div>
-  );
-}
-
-/** Under an ongoing conversation's text, the sentence being said (near-live text). */
-function Saying({
-  episodeId,
-  open,
-  live,
-}: {
-  episodeId: number;
-  open: boolean;
-  live: LiveStatus | undefined;
-}) {
-  const saying = useSaying(episodeId, open, live);
-  return (
-    <p aria-live="polite" className="text-cte-text-muted">
-      {saying === "" ? null : m.ongoing_saying({ text: saying })}
-    </p>
   );
 }
 
@@ -304,15 +281,13 @@ function showSentence(segmentId: number) {
 function Header({
   detail,
   search,
-  status,
   addContext,
 }: {
   detail: EpisodeDetail;
   search: EpisodeSearch;
-  status: Status | undefined;
   addContext: ReactNode;
 }) {
-  const { episode, analysis } = detail;
+  const { episode } = detail;
   const today = dayOf(Date.now());
   const episodeDay = dayOf(episode.startedAtMs);
   const playState = useEpisodePlayState(episode.id);
@@ -330,20 +305,6 @@ function Header({
     contextLabel(episode),
     keptLabel(episode),
   ].filter((part) => part !== null);
-  // Waiting needs no badge (the card under the header says why), nor a
-  // finished transcript (the normal state): only what differs.
-  const badge =
-    episode.state === "open"
-      ? { variant: "warning" as const, label: m.episode_state_open() }
-      : episode.analysisState === "queued" ||
-          episode.analysisState === "pending" ||
-          episode.analysisState === "complete"
-        ? null
-        : {
-            variant: analysisBadge[episode.analysisState].variant,
-            label: analysisBadge[episode.analysisState].label(),
-          };
-  const running = status?.analysis.running;
   return (
     <header className="flex flex-col gap-s">
       {/* The title keeps its width; in a narrow window the actions wrap under it. */}
@@ -413,44 +374,121 @@ function Header({
           />
         </div>
       </div>
-      <div className="flex flex-wrap items-center gap-x-m gap-y-xs">
-        <VoiceBadges detail={detail} />
-        <EpisodeTagChips tags={episode.tags} />
-        <span className="ms-auto flex items-center gap-xs">
-          {badge === null ? null : analysis === null ? (
-            <Badge variant={badge.variant}>{badge.label}</Badge>
-          ) : (
-            // Which engine wrote it matters while engines are compared, not while reading.
-            <Tooltip>
-              <TooltipTrigger render={<span tabIndex={0} className="corner-full focus-ring" />}>
-                <Badge variant={badge.variant}>{badge.label}</Badge>
-              </TooltipTrigger>
-              <TooltipPopup>
-                {m.episode_engine({ engine: engineName(analysis.engineId) })}
-              </TooltipPopup>
-            </Tooltip>
-          )}
-          {episode.state === "open" ? <EndButton episode={episode} /> : null}
+    </header>
+  );
+}
+
+/**
+ * Beside the tabs, on their row (Téo, 2026-12-02: on a line of their own the
+ * few faces left the rest of it empty): who spoke, the tags, and the state
+ * when it is not the usual one, with « Terminer » while it goes on.
+ */
+function EpisodeAside({ detail }: { detail: EpisodeDetail }) {
+  const { episode, analysis } = detail;
+  // Waiting needs no badge (the card under the header says why), nor a
+  // finished transcript (the normal state): only what differs.
+  const badge =
+    episode.state === "open"
+      ? { variant: "warning" as const, label: m.episode_state_open() }
+      : episode.analysisState === "queued" ||
+          episode.analysisState === "pending" ||
+          episode.analysisState === "complete"
+        ? null
+        : {
+            variant: analysisBadge[episode.analysisState].variant,
+            label: analysisBadge[episode.analysisState].label(),
+          };
+  return (
+    <div className="flex min-w-0 flex-wrap items-center gap-x-m gap-y-xs">
+      {/* A video's or a dictation's voices are never named (ADR 012): its mark is in the line above. */}
+      {!detail.recognized &&
+      (episode.context === "media" || episode.context === "dictation") ? null : (
+        <span className="flex items-center gap-xxs">
+          <VoiceBadges detail={detail} />
+          {detail.speakers.some(
+            (speaker) => !speaker.self && speaker.person === null && speaker.recognized === null,
+          ) ? (
+            <VoicesHint />
+          ) : null}
         </span>
-      </div>
-      {detail.episode.live && detail.segments.length > 0 ? (
-        <p className="text-cte-text-muted">{m.episode_live_note()}</p>
-      ) : null}
-      {analysis !== null && analysis.coverage !== null && analysis.coverage < FULL_COVERAGE ? (
-        <p className="text-cte-text-muted">
-          {m.episode_partial_audio({ percent: String(Math.round(analysis.coverage * 100)) })}
-        </p>
-      ) : null}
+      )}
+      <EpisodeTagChips tags={episode.tags} />
+      <span className="flex items-center gap-s">
+        {episode.state === "open" || episode.live ? null : badge === null ? null : analysis ===
+          null ? (
+          <Badge variant={badge.variant}>{badge.label}</Badge>
+        ) : (
+          // Which engine wrote it matters while engines are compared, not while reading.
+          <Tooltip>
+            <TooltipTrigger render={<span tabIndex={0} className="corner-full focus-ring" />}>
+              <Badge variant={badge.variant}>{badge.label}</Badge>
+            </TooltipTrigger>
+            <TooltipPopup>
+              {m.episode_engine({ engine: engineName(analysis.engineId) })}
+            </TooltipPopup>
+          </Tooltip>
+        )}
+        {episode.state === "open" ? <EndButton episode={episode} /> : null}
+      </span>
+    </div>
+  );
+}
+
+/**
+ * Where the transcript stands, at the top of its tab (Téo, 2026-12-02: the
+ * tabs first, the state under them): nothing written yet, near-live text
+ * waiting for its final pass, the final pass under way, a new one asked for,
+ * or some audio missing. Nothing when the transcript is simply there.
+ */
+function TranscriptState({
+  detail,
+  status,
+}: {
+  detail: EpisodeDetail;
+  status: Status | undefined;
+}) {
+  const { episode, analysis } = detail;
+  const running = status?.analysis.running;
+  const partial =
+    analysis !== null && analysis.coverage !== null && analysis.coverage < FULL_COVERAGE
+      ? analysis.coverage
+      : null;
+  return (
+    <>
       {detail.segments.length === 0 ? (
         <Untranscribed detail={detail} status={status} />
-      ) : running?.episodeId === episode.id ? (
+      ) : running?.episodeId === episode.id && !episode.live ? (
         <RunningProgress progress={running.progress} />
       ) : detail.requested ? (
         // « Retranscrire »: the transcript shown stays until the new one replaces it.
         <p className="text-cte-text-muted">{m.episode_retranscribe_requested()}</p>
       ) : null}
-    </header>
+      {partial === null ? null : (
+        <p className="text-cte-text-muted">
+          {m.episode_partial_audio({ percent: String(Math.round(partial * 100)) })}
+        </p>
+      )}
+    </>
   );
+}
+
+/**
+ * Near-live text once the conversation ended (Téo, 2026-12-02: a line took
+ * too much room for what it says): one clock on the transcript's tab, and
+ * under it why the text is provisional and how far the final pass is.
+ */
+function provisionalText(detail: EpisodeDetail, status: Status | undefined): string | null {
+  const { episode } = detail;
+  if (!episode.live || episode.state === "open" || detail.segments.length === 0) return null;
+  const running = status?.analysis.running;
+  const progress = running?.episodeId === episode.id ? running.progress : undefined;
+  const where =
+    progress === undefined
+      ? m.live_final_soon()
+      : progress === null
+        ? m.live_final()
+        : `${m.live_final()} · ${new Intl.NumberFormat(getLocale(), { style: "percent" }).format(progress)}`;
+  return `${m.live_why()} ${where}.`;
 }
 
 /** « nemotron-3.5-transcribe-iq4nl » as « Nemotron 3.5 transcribe iq4nl ». */
@@ -492,7 +530,8 @@ function Untranscribed({ detail, status }: { detail: EpisodeDetail; status: Stat
           : noModel
             ? m.episode_untranscribed_no_model()
             : view?.kind === "failed"
-              ? `${failureText(view.failure)} ${m.episode_untranscribed_failed()}`
+              ? // « Réessayer » sits beside it, in the badge's window.
+                failureText(view.failure)
               : view?.kind === "waiting"
                 ? // Asked already: nothing more to click, only why this one waits.
                   waitingText(view.cause)
@@ -503,35 +542,30 @@ function Untranscribed({ detail, status }: { detail: EpisodeDetail; status: Stat
                     : reason === null
                       ? m.episode_untranscribed_waiting()
                       : m.episode_waiting_because({ reason });
-  // The player cues the episode for its page: its plan says where speech is.
-  const heard = usePlayerState(
-    useCallback(
-      (snapshot: PlayerSnapshot) =>
-        snapshot.episodeId === episode.id && snapshot.timeline !== null
-          ? heardMs(snapshot.timeline.speech)
-          : null,
-      [episode.id],
-    ),
-  );
   return (
-    <section className="flex flex-col items-start gap-s corner-m bg-neutral-2 p-m">
+    // As the app's other empty states (Téo, 2026-12-02: the speech map and the speaking time went).
+    <section className="flex flex-col items-center gap-m corner-m bg-neutral-2 px-l py-xl text-center">
+      <span
+        aria-hidden
+        className="flex size-[3rem] items-center justify-center corner-m bg-cte-canvas text-cte-text-muted shadow-s [&_svg]:size-[1.5rem]"
+      >
+        <WaveformIcon />
+      </span>
+      {text === null ? null : <p className="max-w-[28rem] font-medium">{text}</p>}
       {running?.episodeId === episode.id ? <RunningProgress progress={running.progress} /> : null}
-      {text === null ? null : <p>{text}</p>}
-      {heard === null || heard === 0 || episode.analysisState === "complete" ? null : (
-        <p className="text-body-s text-cte-text-muted">
-          {m.episode_speech_heard({ duration: formatDuration(heard) })}
-        </p>
-      )}
-      <div className="flex flex-wrap items-center gap-s">
+      <div className="flex flex-wrap items-center justify-center gap-s">
         {noModel || detail.requested ? null : <TranscribeButton episode={episode} />}
+        {noModel || detail.requested || view !== null || !canTranscribe(episode) ? null : (
+          <TranscribeHint />
+        )}
         {noModel ? (
-          <Link
-            to="/settings/$page"
-            params={{ page: "transcription" }}
-            className="corner-xs font-body font-medium underline underline-offset-4 focus-ring"
+          // The page's one forward action.
+          <Button
+            nativeButton={false}
+            render={<Link to="/settings/$page" params={{ page: "transcription" }} />}
           >
             {m.episode_get_model()}
-          </Link>
+          </Button>
         ) : null}
       </div>
     </section>

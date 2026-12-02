@@ -12,6 +12,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { errorMessage, orpc } from "../../core/orpc";
 import { m } from "../../paraglide/messages.js";
+import { ConsentPoints } from "../shell/consent-points";
 import { SettingsSwitchRow } from "./settings-rows";
 
 // Settings ▸ Discussion avec un agent (ADR 027): off until Téo agrees to
@@ -79,7 +80,14 @@ export function ChatConfirmDialog({
     <AlertDialog open={open} onOpenChange={onOpenChange}>
       <AlertDialogPopup>
         <AlertDialogTitle>{m.chat_confirm_title()}</AlertDialogTitle>
-        <AlertDialogDescription>{m.chat_confirm_description()}</AlertDialogDescription>
+        <AlertDialogDescription
+          render={
+            <ConsentPoints
+              points={[m.chat_point_leaves(), m.chat_point_limits(), m.chat_point_back()]}
+              details={<p>{m.chat_confirm_description()}</p>}
+            />
+          }
+        />
         {setEnabled.error === null ? null : (
           <p role="alert" className="text-body-s text-error">
             {errorMessage(setEnabled.error)}

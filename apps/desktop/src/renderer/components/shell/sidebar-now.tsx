@@ -1,12 +1,12 @@
 import type { EpisodeSummary, LiveStatus } from "@sondine/api";
-import { cn } from "@sondine/ui";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "@sondine/ui/components/tooltip";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { orpc } from "../../core/orpc";
-import { clock, contextLabel, episodeLength, formatDuration } from "../../lib/labels";
+import { clock, contextLabel, episodeLength, formatDuration, voicesLabel } from "../../lib/labels";
 import { m } from "../../paraglide/messages.js";
 import { EndButton } from "../episode/end-episode";
+import { SKY_MOSS, SkySurface } from "../welcome/sky-surface";
 import { EpisodeAppIcon } from "./app-icon";
 
 // What is being said now, in the sidebar on every screen (Téo, 2026-11-19):
@@ -71,35 +71,44 @@ function LiveDot() {
   );
 }
 
-const cardClassName = cn(
-  "flex flex-col gap-xxs corner-s bg-cte-canvas px-s py-xs ring-[1px] ring-neutral-4",
-  "transition-[background-color] duration-motion ease-motion motion-reduce:transition-none",
-  "control-hover:bg-neutral-1 focus-ring",
-);
-
+/**
+ * The conversation going on, on the site's moving sky (Téo, 2026-12-02: here
+ * rather than on Today, since the sidebar is there on every screen). Its live
+ * sign is the sky itself, moving (Téo: no dot repeating it); its stop is a
+ * glass button that holds on the sky.
+ */
 function NowCard({ episode, live }: { episode: EpisodeSummary; live: LiveStatus | undefined }) {
   const detail = useQuery(orpc.episodes.get.queryOptions({ input: { episodeId: episode.id } }));
   const saying = useSaying(episode.id, true, live);
   const last = saying === "" ? (detail.data?.segments.at(-1)?.text ?? "") : saying;
+  const voices = voicesLabel(episode);
   return (
-    <div className="relative">
-      <Link to="/episode/$id" params={{ id: String(episode.id) }} className={cardClassName}>
-        <span className="flex min-w-0 items-center gap-xs pe-l font-body font-medium text-body-s">
-          <LiveDot />
+    <div className="sondine-sky-ink relative overflow-hidden corner-m shadow-s ring-[1px] ring-neutral-4-transparent">
+      <SkySurface colors={SKY_MOSS} className="absolute inset-zero" />
+      <Link
+        to="/episode/$id"
+        params={{ id: String(episode.id) }}
+        className="relative flex min-h-[5.5rem] flex-col justify-center gap-xxs corner-m p-s pe-[calc(var(--space-xxl)+var(--space-xs))] focus-ring"
+      >
+        <span className="flex min-w-0 items-center gap-xs font-body font-medium text-body-s">
           <EpisodeAppIcon episode={episode} />
           <span className="truncate">{contextLabel(episode) ?? m.ongoing_title()}</span>
         </span>
-        <span className="text-body-xs tabular-nums text-cte-text-muted">{since(episode)}</span>
-        {/* The last words, announced as they come. */}
-        <span aria-live="polite" className="line-clamp-2 text-body-xs text-cte-text-muted">
-          {last === ""
-            ? m.ongoing_listening_short()
-            : saying === ""
-              ? last
-              : m.ongoing_saying({ text: last })}
+        <span className="text-body-xs tabular-nums opacity-80">{since(episode)}</span>
+        {/* The voices heard, once Sondine has told them apart. */}
+        {voices === null ? null : <span className="text-body-xs opacity-80">{voices}</span>}
+        {/* The last words, announced as they come; nothing while none is written. */}
+        <span aria-live="polite" className="line-clamp-2 text-body-xs empty:hidden">
+          {last === "" ? null : saying === "" ? last : m.ongoing_saying({ text: last })}
         </span>
       </Link>
-      <EndButton episode={episode} compact className="absolute end-xs top-xs text-cte-text-muted" />
+      {/* Centred on the card's height, its corner following the card's. */}
+      <EndButton
+        episode={episode}
+        compact
+        size="icon"
+        className="sky-glass absolute end-s top-1/2 -translate-y-1/2 corner-s p-xs [&_svg]:size-(--line-s)"
+      />
     </div>
   );
 }
