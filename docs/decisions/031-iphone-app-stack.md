@@ -338,8 +338,21 @@ autoriser les gens à rejoindre le TestFlight simplement ». This replaces
   nextcloud.com, « Nextcloud iOS app open sourced », 2016). Nextcloud
   promises not to pursue the conflict; Sondine words the same intent as a
   section 7 permission, which recipients may remove from their own copies.
-- **Left to Téo:** the privacy label (App Privacy has no API), the
-  agreements and the App Store review's submission.
+- **Countries.** Every territory but mainland China, which now asks for a
+  generative AI (AIGC) declaration and a security assessment: left out of
+  this first version.
+- **The privacy label** has no API: filled in App Store Connect from Téo's
+  browser at his request, and published on 2026-12-02, from what the code
+  sends. Data collected, only through Gleap and only when « Signaler un
+  problème » or « Nous écrire » is tapped: the e-mail address, the customer
+  support data, other user content (Gleap's attachments are on in the
+  project's configuration, `disableAttachments: false`) and a user ID (the
+  anonymous session Gleap makes); each for the app's functionality, linked
+  to the person, never for tracking. Nothing else: the sync goes to the
+  person's own Mac, Sondine Cloud is the Mac's, and the iPhone has no
+  usage report.
+- **Left to Téo:** the App Store review's submission. The status under the
+  DSA (trader, for the whole account) and the agreements were already set.
 
 ## Rejected
 
