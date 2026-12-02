@@ -53,3 +53,23 @@ describe("« Mettre à jour et redémarrer » (ADR 045 amended)", () => {
     expect(updateView(status({ automatic: false, blocked: "move" })).blocked).toBeNull();
   });
 });
+
+describe("the version's state in a few words (Téo, 2026-12-02)", () => {
+  const found = { available: { version: "0.13.1", url: "https://example.org" } };
+
+  it("says nothing before a check, up to date after one", () => {
+    expect(updateView(status({})).short).toBeNull();
+    expect(updateView(status({ checkedAtMs: 1 })).short).toBe("Up to date");
+    expect(updateView(status({ checkedAtMs: 1, problem: "network" })).short).toBeNull();
+  });
+
+  it("names the version found and how far it is", () => {
+    expect(updateView(status(found)).short).toBe("0.13.1 available");
+    expect(updateView(status({ ...found, phase: "downloading", progress: 0.42 })).short).toBe(
+      "0.13.1 · 42%",
+    );
+    const waiting = updateView(status({ ...found, phase: "ready", waitingFor: ["call"] }));
+    expect(waiting.short).toBe("0.13.1 ready");
+    expect(waiting.state).not.toBe(waiting.short);
+  });
+});
