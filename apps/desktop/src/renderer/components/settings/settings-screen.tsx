@@ -378,8 +378,8 @@ function Part({
 const pageTitle = (page: SettingsPage) => PAGES[page].title();
 const pageIcon = (page: SettingsPage) => PAGES[page].icon;
 
-/** Wide enough for the sections beside the page: a column of 13rem, a gap, the page's 40rem. */
-const SIDEBAR_FROM_PX = 864;
+/** Wide enough for the sections beside the page: a column of 15rem, a gap, the page's 40rem. */
+const SIDEBAR_FROM_PX = 912;
 
 /** Whether the element is at least `px` wide, following its resizes (the agent panel narrows it). */
 function useWiderThan(px: number) {
@@ -431,7 +431,7 @@ function SettingsView({ page, setting }: { page: SettingsPage | null; setting?: 
       onQuery={find.setQuery}
       onKeyDown={find.onKeyDown}
       inputRef={field}
-      className={wide ? "w-full" : undefined}
+      className={wide ? "w-full py-xs text-body-m" : undefined}
     />
   );
   const found = (
@@ -461,8 +461,9 @@ function SettingsView({ page, setting }: { page: SettingsPage | null; setting?: 
   return (
     <div ref={ref} className="w-full">
       {wide ? (
-        <div className="mx-auto flex w-full max-w-[64rem] items-start gap-xl">
-          <aside className="sticky top-zero flex w-[13rem] shrink-0 flex-col gap-m">
+        // As large as the page's rows (Téo, 2026-12-02): the column uses the room it has.
+        <div className="mx-auto flex w-full max-w-[70rem] items-start gap-xxl">
+          <aside className="sticky top-zero flex w-[15rem] shrink-0 flex-col gap-m">
             {searchField}
             <SectionNav current={finding ? null : shown} />
           </aside>
@@ -506,7 +507,7 @@ function SectionRows() {
 /** The sections in a column, the one shown marked: Settings' sidebar while the window is wide. */
 function SectionNav({ current }: { current: SettingsPage | null }) {
   return (
-    <nav aria-label={m.nav_settings()} className="flex flex-col gap-s">
+    <nav aria-label={m.nav_settings()} className="flex flex-col gap-m">
       {GROUPS.map((group) => (
         <ul key={group.join()} className="flex flex-col">
           {group.map((id) => (
@@ -516,11 +517,14 @@ function SectionNav({ current }: { current: SettingsPage | null }) {
                 params={{ page: id }}
                 aria-current={id === current ? "page" : undefined}
                 className={cn(
-                  "flex items-center gap-s corner-s px-xs py-[calc(var(--space-xs)-2px)] control-hover:bg-neutral-2 focus-ring",
+                  "flex items-center gap-s corner-s px-s py-xs text-body-m control-hover:bg-neutral-2 focus-ring",
                   id === current && "bg-neutral-3 font-medium control-hover:bg-neutral-3",
                 )}
               >
-                <span aria-hidden className="flex shrink-0 text-cte-text-muted">
+                <span
+                  aria-hidden
+                  className="flex shrink-0 text-cte-text-muted [&>svg]:size-[1.25rem]"
+                >
                   {PAGES[id].icon}
                 </span>
                 <span className="min-w-0 flex-1 truncate">{PAGES[id].title()}</span>
