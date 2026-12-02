@@ -91,10 +91,11 @@ export function destinationOption(
   disabled = false,
 ) {
   return (
-    <RadioLabel className="items-start">
+    // A place you can see under the pointer (Téo, 2026-12-02), the size of Settings' rows.
+    <RadioLabel className="cursor-pointer items-start p-m not-has-data-disabled:not-has-data-checked:hover:bg-neutral-2">
       <Radio value={value} disabled={disabled} className="mt-xxs" />
       <span className="flex flex-col gap-xxs">
-        <span>{label}</span>
+        <span className="text-body-m">{label}</span>
         <span className="text-body-s text-cte-text-muted">{detail}</span>
       </span>
     </RadioLabel>
@@ -150,7 +151,7 @@ export function ComputeSection({
   return (
     <div className="flex max-w-[40rem] flex-col gap-s">
       <RadioGroup<ComputeDestination>
-        className="w-full"
+        className="w-full gap-xs"
         aria-label={m.compute_title()}
         value={destination}
         disabled={choose.isPending || disconnect.isPending || leave.isPending}

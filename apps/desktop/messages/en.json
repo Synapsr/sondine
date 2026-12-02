@@ -1574,6 +1574,9 @@
   "settings_browser_demo_page": "The page and its title",
   "settings_browser_demo_at": "At 12:34 into the video",
   "settings_browser_done": "Done",
+  "compute_own_prompt": "Copy a prompt for an agent",
+  "compute_own_prompt_copied": "Prompt copied",
+  "compute_own_agent_prompt": "Install sondine-compute on this machine following {url}. First check that it fits (Linux x86-64, an NVIDIA card with 8 GB or more, 32 GB of RAM). Install speech.cpp and the model, checking their checksums, then run the server as a service on an address my Mac can reach (Tailscale if it has it). Then add my Mac with the “add” command and give me the line it prints, to paste into Sondine.",
   "settings_related": "See also",
   "settings_summary_zones": [
     {

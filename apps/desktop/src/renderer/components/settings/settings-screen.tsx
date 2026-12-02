@@ -591,7 +591,8 @@ function SettingsView({ page, setting }: { page: SettingsPage | null; setting?: 
           </ScrollFade>
           <ScrollFade
             data-settings-pane=""
-            className="-mx-xxs px-xxs py-xxs [scrollbar-gutter:stable]"
+            // Room on the sides, so a button's ring or shadow is never cut (Téo, 2026-12-02).
+            className="-mx-xs px-xs py-xxs [scrollbar-gutter:stable]"
           >
             {body}
           </ScrollFade>
