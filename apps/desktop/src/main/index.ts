@@ -149,7 +149,7 @@ import { loadUpdateAddon } from "./update-addon";
 import { installRefusal, relaunchCommand, startRelaunch, stillSigned } from "./update-install";
 import { updateTarget } from "./update-target";
 import { createVoiceRecorder } from "./voice-read";
-import { createMainWindow } from "./window";
+import { createMainWindow, keepWindowState } from "./window";
 
 // Electron main: a thin supervisor (ADR 003). It owns the tray, the window,
 // power events, the capture helper's process and the core utility process,
@@ -1234,6 +1234,8 @@ function start(): void {
     helper.retire();
     voiceRecorder?.stopAll();
     const notchStopped = notch.stop();
+    // Destroying skips "close": the size and place are kept here (an update's relaunch too).
+    if (window !== null) keepWindowState(window);
     window?.destroy();
     await core.stop();
     await helper.stop();
