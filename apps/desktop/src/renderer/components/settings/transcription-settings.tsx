@@ -155,8 +155,9 @@ function OwnStep({
     >
       <ConsentPoints points={[m.own_point_sent(), m.own_point_access(), m.own_point_back()]} />
       {connected ? null : (
-        <div className="flex w-full flex-col gap-s">
-          {/* The machine is set up by its guide, or by an agent there (Téo, 2026-12-02). */}
+        <div className="flex w-full flex-col gap-l">
+          {/* The machine is set up by its guide, or by an agent there (Téo, 2026-12-02);
+              then, apart, the line it printed. */}
           <div className="flex flex-wrap items-center gap-xs">
             <Button
               variant="secondary"
