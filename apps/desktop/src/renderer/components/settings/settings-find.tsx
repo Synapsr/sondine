@@ -39,18 +39,23 @@ export function useFindKey(onFind: () => void) {
 export function SettingsFindField({
   query,
   onQuery,
-  autoFocus,
   onKeyDown,
   inputRef,
+  className,
 }: {
+  className?: string | undefined;
   query: string;
   onQuery: (query: string) => void;
-  autoFocus: boolean;
   onKeyDown?: (event: ReactKeyboardEvent<HTMLInputElement>) => void;
   inputRef: RefObject<HTMLInputElement | null>;
 }) {
   return (
-    <label className="flex w-[15rem] max-w-full items-center gap-xs corner-s bg-cte-canvas px-xs py-xxs text-body-s ring-[1px] ring-neutral-4 focus-within:ring-neutral-6">
+    <label
+      className={cn(
+        "flex w-[15rem] max-w-full items-center gap-xs corner-s bg-cte-canvas px-xs py-xxs text-body-s ring-[1px] ring-neutral-4 focus-within:ring-neutral-6",
+        className,
+      )}
+    >
       <SearchIcon aria-hidden className="shrink-0 text-cte-text-muted" />
       <input
         ref={inputRef}
@@ -62,9 +67,6 @@ export function SettingsFindField({
         placeholder={m.settings_search()}
         value={query}
         maxLength={80}
-        // Opened by ⌘F or a link that asks for the field.
-        // oxlint-disable-next-line jsx-a11y/no-autofocus
-        autoFocus={autoFocus}
         onChange={(event) => onQuery(event.target.value)}
         onKeyDown={onKeyDown}
         className="min-w-0 flex-1 bg-transparent py-xxs text-cte-text outline-none placeholder:text-cte-text-muted [&::-webkit-search-cancel-button]:hidden"
@@ -211,9 +213,9 @@ export function matchRange(text: string, query: string): { start: number; end: n
   return at < 0 ? null : { start: at, end: at + first.length };
 }
 
-/** The home's search: its words, the settings found, the one chosen by the keys. */
-export function useSettingsFind(initial: string, pageTitle: (page: SettingsPage) => string) {
-  const [query, setQuery] = useState(initial);
+/** Settings' search: its words, the settings found, the one chosen by the keys. */
+export function useSettingsFind(pageTitle: (page: SettingsPage) => string) {
+  const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
   const found = findSettings(query, pageTitle);
   const navigate = useNavigate();
