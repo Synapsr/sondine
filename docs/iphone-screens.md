@@ -3,7 +3,8 @@
 In words. Decisions are in ADR 008, 031 and 032, the system in
 architecture §12, the order in plan.md § M5. Since U9 (2026-11-23) the
 screens wear the Mac's look (ADR 037, `docs/ux-redesign.md` « iPhone »);
-a debug build launched with `-SondineDemo` shows them on invented data. Each screen says the
+the demonstration (« Voir une démonstration » under « Mac », or a debug
+build launched with `-SondineDemo`) shows them on invented data. Each screen says the
 step that brings it. Interface words are French here, as Téo reads them;
 the app ships in French and English. GUI.md applies when the screens are
 drawn.

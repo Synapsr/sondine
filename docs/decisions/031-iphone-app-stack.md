@@ -301,8 +301,23 @@ autoriser les gens à rejoindre le TestFlight simplement ». This replaces
 - **Captures.** `apps/ios/scripts/captures.sh` takes the App Store's captures
   on a 6.9-inch simulator it creates, in English and French, from the
   demonstration's invented data (`-SondineDemo`), through the UI test
-  `StoreCaptures`, which `pnpm test:ios` skips. The demonstration's own
-  voice is now « Nina », an invented name.
+  `StoreCaptures`, which `pnpm test:ios` skips. The invented data speak
+  the app's language, French or English. The demonstration's own voice is
+  now « Nina », an invented name.
+- **A demonstration anyone can open.** App Review needs to see the app work
+  with no Mac. Under « Mac », before pairing, « Pas de Mac sous la main ?
+  Voir une démonstration » opens the demonstration in a release build too
+  (Téo, 2026-12-02: visible and discreet, never in a real user's way). It
+  is its own model (`AppModel` in `.demo`, not the process's), in its own
+  temporary folder, with a scripted microphone and an invented Mac: the
+  person's recordings, pairing, settings and first run are never read or
+  written, and iOS's gestures and notifications still reach the real
+  model. A band in a window of its own, above sheets, at the bottom over
+  the home indicator, says « Démonstration · données inventées · Quitter »
+  on every screen; a tap on it quits and erases the folder. Visible, it is
+  not a hidden feature (guideline 2.3.1); a gesture or a hidden URL were
+  set aside for that reason. The UI test opens it, checks its data and its
+  band, quits, and finds the person's own recording again.
 - **The licence.** The App Store's terms and the AGPL: the CLA (`CLA.md`)
   lets Téo license Sondine under other terms too, so he can publish it on
   the App Store as its copyright holder. That choice is his.

@@ -21,7 +21,7 @@ final class StoreCaptures: XCTestCase {
         keep(app, "1-home")
 
         // 2. A conversation the Mac transcribed.
-        app.staticTexts["Point produit avec Marie"].firstMatch.tap()
+        app.staticTexts[french ? "Point produit avec Marie" : "Product review with Marie"].firstMatch.tap()
         settle()
         keep(app, "2-recording")
         app.navigationBars.buttons.element(boundBy: 0).tap()

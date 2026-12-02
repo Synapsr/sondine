@@ -1,18 +1,22 @@
-#if DEBUG
 import Foundation
 import UIKit
 import SondinePhone
 
-// The demonstration (`-SondineDemo`, debug builds only): invented recordings
-// on the phone and an invented Mac that answers the memory reads, so every
-// screen can be shown and captured in the simulator with no real voice, name
-// or transcript (ux-redesign.md, « invented data in captures »). Nothing here
-// touches the network or the Keychain.
+// The demonstration: invented recordings on the phone and an invented Mac that
+// answers the memory reads, so every screen can be seen with no Mac (« Voir
+// une démonstration » under « Mac », for App Review) and captured with no real
+// voice, name or transcript (ux-redesign.md, « invented data in captures »;
+// `-SondineDemo` in a debug build). In French or English, as the app. Nothing
+// here touches the network or the Keychain.
 
 enum DemoData {
+    /// The app speaks English unless it speaks French: the invented words follow.
+    private static let english = Bundle.main.preferredLocalizations.first?.hasPrefix("fr") != true
+    private static func t(_ french: String, _ english: String) -> String { Self.english ? english : french }
+
     static let macName = "Sondine K7Q2"
     /// The Mac's tags, the latest used first (ADR 039).
-    static let macTags = ["idées", "contenu", "jardin", "perso", "récap"]
+    static var macTags: [String] { english ? ["ideas", "content", "garden", "personal", "recap"] : ["idées", "contenu", "jardin", "perso", "récap"] }
 
     /// The paired Mac, reachable at home; the unnamed recording of the
     /// afternoon is on its way.
@@ -90,15 +94,15 @@ enum DemoData {
 
     private static var seeds: [Seed] {
         [
-            Seed(id: product, name: "Point produit avec Marie", startMs: at(0, 10, 5), minutes: 48, mac: .ready,
+            Seed(id: product, name: t("Point produit avec Marie", "Product review with Marie"), startMs: at(0, 10, 5), minutes: 48, mac: .ready,
                  result: productResult(startMs: at(0, 10, 5))),
             Seed(id: afternoon, name: nil, startMs: nowMs - 26 * 60_000, minutes: 12, mac: nil, result: nil),
-            Seed(id: ideas, name: "Idées de la matinée", startMs: at(0, 8, 40), minutes: 3, mac: .ready,
+            Seed(id: ideas, name: t("Idées de la matinée", "Morning ideas"), startMs: at(0, 8, 40), minutes: 3, mac: .ready,
                  result: ideasResult(startMs: at(0, 8, 40))),
-            Seed(id: dinner, name: "Dîner chez Paul", startMs: at(1, 20, 10), minutes: 92, mac: .ready,
+            Seed(id: dinner, name: t("Dîner chez Paul", "Dinner at Paul's"), startMs: at(1, 20, 10), minutes: 92, mac: .ready,
                  result: dinnerResult(startMs: at(1, 20, 10))),
             Seed(id: morning, name: nil, startMs: at(1, 9, 10), minutes: 6, mac: .transcribing, result: nil),
-            Seed(id: interview, name: "Entretien Lucas", startMs: at(3, 16), minutes: 35, mac: .ready,
+            Seed(id: interview, name: t("Entretien Lucas", "Interview with Lucas"), startMs: at(3, 16), minutes: 35, mac: .ready,
                  result: interviewResult(startMs: at(3, 16))),
             Seed(id: workshop, name: nil, startMs: at(6, 11, 20), minutes: 22, mac: .ready,
                  result: workshopResult(startMs: at(6, 11, 20))),
@@ -189,18 +193,18 @@ enum DemoData {
     }
 
     private static let productLines: [(Int?, String)] = [
-        (1, "Bon, on fait le point sur la nouvelle version ?"),
-        (2, "Oui. Les retours des testeurs sont plutôt bons sur l'accueil."),
-        (2, "Par contre, deux personnes ne trouvent pas où reprendre un enregistrement."),
-        (1, "On peut mettre « Reprendre » directement sur l'écran verrouillé."),
-        (3, "C'est déjà dans l'activité en direct, non ?"),
-        (1, "Oui, mais elle n'est pas assez visible."),
-        (2, "Je t'envoie le compte rendu des tests jeudi."),
-        (1, "Parfait. Et le calendrier ?"),
-        (2, "Le zoom au pincement plaît beaucoup, on le garde."),
-        (3, "Il faudrait la même chose sur l'iPhone."),
-        (1, "Je regarde ça cette semaine."),
-        (2, "Alors on se revoit lundi pour décider."),
+        (1, t("Bon, on fait le point sur la nouvelle version ?", "So, shall we go over the new version?")),
+        (2, t("Oui. Les retours des testeurs sont plutôt bons sur l'accueil.", "Yes. Testers like the home screen quite a lot.")),
+        (2, t("Par contre, deux personnes ne trouvent pas où reprendre un enregistrement.", "But two people can't find where to resume a recording.")),
+        (1, t("On peut mettre « Reprendre » directement sur l'écran verrouillé.", "We could put Resume right on the Lock Screen.")),
+        (3, t("C'est déjà dans l'activité en direct, non ?", "Isn't it already in the Live Activity?")),
+        (1, t("Oui, mais elle n'est pas assez visible.", "It is, but it doesn't stand out enough.")),
+        (2, t("Je t'envoie le compte rendu des tests jeudi.", "I'll send you the test report on Thursday.")),
+        (1, t("Parfait. Et le calendrier ?", "Perfect. And the calendar?")),
+        (2, t("Le zoom au pincement plaît beaucoup, on le garde.", "People love pinch to zoom, we keep it.")),
+        (3, t("Il faudrait la même chose sur l'iPhone.", "We need the same on the iPhone.")),
+        (1, t("Je regarde ça cette semaine.", "I'll look at it this week.")),
+        (2, t("Alors on se revoit lundi pour décider.", "Then let's meet on Monday to decide.")),
     ]
 
     private static func productResult(startMs: Int64) -> [String: Any] {
@@ -208,73 +212,73 @@ enum DemoData {
         let marie = speaker(2, name: "Marie")
         let lucas = speaker(3, guess: "Lucas")
         return result(
-            product, name: "Point produit avec Marie", startMs: startMs, minutes: 48, speakers: [me, marie, lucas],
+            product, name: t("Point produit avec Marie", "Product review with Marie"), startMs: startMs, minutes: 48, speakers: [me, marie, lucas],
             sentences: said,
             journal: [
-                line("line", "{P1} et {P2} font le point sur la nouvelle version : l'accueil plaît, « Reprendre » se cherche.", voices: [voice("P1", me), voice("P2", marie)], sentence: 100, sentences: said),
-                line("line", "Le zoom du calendrier reste ; {P3} le veut aussi sur l'iPhone.", voices: [voice("P3", lucas)], sentence: 108, sentences: said),
-                line("commitment", "{P2} envoie le compte rendu des tests à {P1}", voices: [voice("P1", me), voice("P2", marie)], sentence: 106, sentences: said, due: dueIn(3)),
-                line("commitment", "{P1} regarde le zoom sur l'iPhone", voices: [voice("P1", me)], sentence: 110, sentences: said, due: dueIn(5)),
+                line("line", t("{P1} et {P2} font le point sur la nouvelle version : l'accueil plaît, « Reprendre » se cherche.", "{P1} and {P2} go over the new version: the home screen works, Resume is hard to find."), voices: [voice("P1", me), voice("P2", marie)], sentence: 100, sentences: said),
+                line("line", t("Le zoom du calendrier reste ; {P3} le veut aussi sur l'iPhone.", "The calendar's zoom stays; {P3} wants it on the iPhone too."), voices: [voice("P3", lucas)], sentence: 108, sentences: said),
+                line("commitment", t("{P2} envoie le compte rendu des tests", "{P2} sends the test report"), voices: [voice("P1", me), voice("P2", marie)], sentence: 106, sentences: said, due: dueIn(3)),
+                line("commitment", t("{P1} : regarder le zoom sur l'iPhone", "{P1}: look at zoom on the iPhone"), voices: [voice("P1", me)], sentence: 110, sentences: said, due: dueIn(5)),
             ],
-            notes: [["id": 1, "text": "Revoir l'activité en direct avant lundi.", "addedAtMs": startMs + 50 * 60_000]],
-            tags: ["contenu"])
+            notes: [["id": 1, "text": t("Revoir l'activité en direct avant lundi.", "Rework the Live Activity before Monday."), "addedAtMs": startMs + 50 * 60_000]],
+            tags: [t("contenu", "content")])
     }
 
     /// A voice note: one voice, which Sondine takes for the user (« Nina ? »), and a tag (ADR 039).
     private static func ideasResult(startMs: Int64) -> [String: Any] {
         let said = sentences([
-            (1, "Une idée pour la newsletter : raconter comment je teste l'app chaque matin."),
-            (1, "Et un récap de la semaine, court, à lire en deux minutes."),
+            (1, t("Une idée pour la newsletter : raconter comment je teste l'app chaque matin.", "An idea for the newsletter: tell how I test the app every morning.")),
+            (1, t("Et un récap de la semaine, court, à lire en deux minutes.", "And a short recap of the week, a two-minute read.")),
         ], startMs: startMs, firstId: 500)
         let guessed: [String: Any] = ["ordinal": 1, "name": NSNull(), "guess": "Nina", "self": false, "guessSelf": true]
         return result(
-            ideas, name: "Idées de la matinée", startMs: startMs, minutes: 3, speakers: [guessed], sentences: said,
-            journal: [], tags: ["idées"])
+            ideas, name: t("Idées de la matinée", "Morning ideas"), startMs: startMs, minutes: 3, speakers: [guessed], sentences: said,
+            journal: [], tags: [t("idées", "ideas")])
     }
 
     private static func dinnerResult(startMs: Int64) -> [String: Any] {
         let said = sentences([
-            (2, "Vous restez dormir ? Il est tard."),
-            (1, "Non, on rentre, merci. C'était délicieux."),
-            (2, "Je te donne la recette du gratin, rappelle-moi de te l'envoyer."),
-            (3, "Et pour les vacances, on part toujours en février ?"),
-            (1, "Oui, la deuxième semaine. Je réserve le chalet demain."),
+            (2, t("Vous restez dormir ? Il est tard.", "Do you want to stay over? It's late.")),
+            (1, t("Non, on rentre, merci. C'était délicieux.", "No, we'll head home, thanks. It was delicious.")),
+            (2, t("Je te donne la recette du gratin, rappelle-moi de te l'envoyer.", "I'll give you the gratin recipe, remind me to send it.")),
+            (3, t("Et pour les vacances, on part toujours en février ?", "And the holidays, are we still going in February?")),
+            (1, t("Oui, la deuxième semaine. Je réserve le chalet demain.", "Yes, the second week. I'll book the cabin tomorrow.")),
         ], startMs: startMs, firstId: 200)
         let paul = speaker(2, name: "Paul")
         let julie = speaker(3, name: "Julie")
         return result(
-            dinner, name: "Dîner chez Paul", startMs: startMs, minutes: 92, speakers: [me, paul, julie], sentences: said,
+            dinner, name: t("Dîner chez Paul", "Dinner at Paul's"), startMs: startMs, minutes: 92, speakers: [me, paul, julie], sentences: said,
             journal: [
-                line("line", "Dîner chez {P2} : les vacances de février se confirment.", voices: [voice("P2", paul)], sentence: 203, sentences: said),
-                line("commitment", "{P1} réserve le chalet", voices: [voice("P1", me)], sentence: 204, sentences: said, done: true),
-                line("commitment", "{P2} envoie la recette du gratin à {P1}", voices: [voice("P1", me), voice("P2", paul)], sentence: 202, sentences: said),
+                line("line", t("Dîner chez {P2} : les vacances de février se confirment.", "Dinner at {P2}'s: the February holidays are on."), voices: [voice("P2", paul)], sentence: 203, sentences: said),
+                line("commitment", t("{P1} : réserver le chalet", "{P1}: book the cabin"), voices: [voice("P1", me)], sentence: 204, sentences: said, done: true),
+                line("commitment", t("{P2} envoie la recette du gratin", "{P2} sends the gratin recipe"), voices: [voice("P1", me), voice("P2", paul)], sentence: 202, sentences: said),
             ])
     }
 
     private static func interviewResult(startMs: Int64) -> [String: Any] {
         let said = sentences([
-            (1, "Merci d'être venu. Tu peux te présenter en quelques mots ?"),
-            (2, "Bien sûr. Je suis développeur iOS depuis six ans, surtout en SwiftUI."),
-            (1, "Qu'est-ce qui t'attire chez nous ?"),
-            (2, "Le fait que tout reste en local. C'est rare."),
+            (1, t("Merci d'être venu. Tu peux te présenter en quelques mots ?", "Thanks for coming. Could you introduce yourself briefly?")),
+            (2, t("Bien sûr. Je suis développeur iOS depuis six ans, surtout en SwiftUI.", "Sure. I've been an iOS developer for six years, mostly SwiftUI.")),
+            (1, t("Qu'est-ce qui t'attire chez nous ?", "What draws you to us?")),
+            (2, t("Le fait que tout reste en local. C'est rare.", "That everything stays local. That's rare.")),
         ], startMs: startMs, firstId: 300)
         let lucas = speaker(2, name: "Lucas")
         return result(
-            interview, name: "Entretien Lucas", startMs: startMs, minutes: 35, speakers: [me, lucas], sentences: said,
+            interview, name: t("Entretien Lucas", "Interview with Lucas"), startMs: startMs, minutes: 35, speakers: [me, lucas], sentences: said,
             journal: [
-                line("line", "Entretien avec {P2}, développeur iOS, attiré par le local.", voices: [voice("P2", lucas)], sentence: 301, sentences: said),
-                line("commitment", "{P1} rappelle {P2} pour un second entretien", voices: [voice("P1", me), voice("P2", lucas)], sentence: 303, sentences: said, due: dueIn(-1)),
+                line("line", t("Entretien avec {P2}, développeur iOS, attiré par le local.", "Interview with {P2}, an iOS developer drawn to local software."), voices: [voice("P2", lucas)], sentence: 301, sentences: said),
+                line("commitment", t("{P1} : rappeler {P2} pour un second entretien", "{P1}: call {P2} back for a second interview"), voices: [voice("P1", me), voice("P2", lucas)], sentence: 303, sentences: said, due: dueIn(-1)),
             ])
     }
 
     private static func workshopResult(startMs: Int64) -> [String: Any] {
         let said = sentences([
-            (2, "On commence par les priorités du trimestre."),
-            (1, "La synchronisation d'abord, le reste ensuite."),
+            (2, t("On commence par les priorités du trimestre.", "Let's start with the quarter's priorities.")),
+            (1, t("La synchronisation d'abord, le reste ensuite.", "Sync first, the rest after.")),
         ], startMs: startMs, firstId: 400)
         return result(
             workshop, name: nil, startMs: startMs, minutes: 22, speakers: [me, speaker(2)], sentences: said,
-            journal: [line("line", "Les priorités du trimestre : la synchronisation d'abord.", voices: [], sentence: 400, sentences: said)])
+            journal: [line("line", t("Les priorités du trimestre : la synchronisation d'abord.", "The quarter's priorities: sync first."), voices: [], sentence: 400, sentences: said)])
     }
 
     // The invented Mac's memory
@@ -324,24 +328,24 @@ enum DemoData {
         [
             MacEpisode(
                 id: 21, startMs: at(0, 9, 2), minutes: 18, context: "call", people: ["Camille"], guesses: [], apps: ["FaceTime"],
-                firstWords: "Salut, tu as deux minutes pour le devis ?",
-                lines: [(2, "Salut, tu as deux minutes pour le devis ?"), (1, "Oui, vas-y."), (2, "On peut le signer avant vendredi ?"), (1, "Je te l'envoie ce soir.")],
-                journal: ["Camille veut signer le devis avant vendredi."]),
+                firstWords: t("Salut, tu as deux minutes pour le devis ?", "Hi, do you have two minutes for the quote?"),
+                lines: [(2, t("Salut, tu as deux minutes pour le devis ?", "Hi, do you have two minutes for the quote?")), (1, t("Oui, vas-y.", "Sure, go ahead.")), (2, t("On peut le signer avant vendredi ?", "Can we sign it before Friday?")), (1, t("Je te l'envoie ce soir.", "I'll send it tonight."))],
+                journal: [t("Camille veut signer le devis avant vendredi.", "Camille wants to sign the quote before Friday.")]),
             MacEpisode(
                 id: 22, startMs: at(0, 10, 5), minutes: 48, context: "in_person", people: ["Marie"], guesses: ["Lucas"], apps: [],
-                firstWords: "Bon, on fait le point sur la nouvelle version ?", lines: productLines,
-                journal: ["Marie et Nina font le point sur la nouvelle version : l'accueil plaît, « Reprendre » se cherche.", "Le zoom du calendrier reste ; Lucas ? le veut aussi sur l'iPhone."],
-                phone: product, phoneName: "Point produit avec Marie"),
+                firstWords: t("Bon, on fait le point sur la nouvelle version ?", "So, shall we go over the new version?"), lines: productLines,
+                journal: [t("Marie et Nina font le point sur la nouvelle version : l'accueil plaît, « Reprendre » se cherche.", "Marie and Nina go over the new version: the home screen works, Resume is hard to find."), t("Le zoom du calendrier reste ; Lucas ? le veut aussi sur l'iPhone.", "The calendar's zoom stays; Lucas? wants it on the iPhone too.")],
+                phone: product, phoneName: t("Point produit avec Marie", "Product review with Marie")),
             MacEpisode(
                 id: 23, startMs: at(0, 12, 40), minutes: 31, context: "call", people: ["Hugo", "Sarah"], guesses: [], apps: ["Zoom"],
-                firstWords: "On partage l'écran ?",
-                lines: [(2, "On partage l'écran ?"), (3, "Je vois la maquette, c'est beaucoup plus calme."), (1, "Oui, on a retiré presque tout le texte.")],
-                journal: ["Hugo et Sarah valident la maquette, beaucoup plus calme."]),
+                firstWords: t("On partage l'écran ?", "Shall we share the screen?"),
+                lines: [(2, t("On partage l'écran ?", "Shall we share the screen?")), (3, t("Je vois la maquette, c'est beaucoup plus calme.", "I can see the mockup, it's much calmer.")), (1, t("Oui, on a retiré presque tout le texte.", "Yes, we took out almost all the text."))],
+                journal: [t("Hugo et Sarah valident la maquette, beaucoup plus calme.", "Hugo and Sarah approve the mockup, much calmer.")]),
             MacEpisode(
                 id: 24, startMs: at(0, 13, 30), minutes: 14, context: "media", people: [], guesses: [], apps: ["Safari"],
-                firstWords: "Aujourd'hui, on plante des tomates en pot.",
-                lines: [(2, "Aujourd'hui, on plante des tomates en pot."), (2, "Il faut un pot d'au moins vingt litres.")],
-                journal: ["Une vidéo sur les tomates en pot : un pot de vingt litres au moins."], site: "youtube"),
+                firstWords: t("Aujourd'hui, on plante des tomates en pot.", "Today we're planting tomatoes in pots."),
+                lines: [(2, t("Aujourd'hui, on plante des tomates en pot.", "Today we're planting tomatoes in pots.")), (2, t("Il faut un pot d'au moins vingt litres.", "You need a pot of at least twenty litres."))],
+                journal: [t("Une vidéo sur les tomates en pot : un pot de vingt litres au moins.", "A video on tomatoes in pots: a pot of twenty litres at least.")], site: "youtube"),
         ]
     }
 
@@ -374,16 +378,16 @@ enum DemoData {
 
     private static var todayCommitments: [[String: Any]] {
         [
-            commitment("Envoyer le devis à Camille", episode: 21, startMs: at(0, 9, 10), due: memoryDay(.now)),
-            commitment("Marie envoie le compte rendu des tests", episode: 22, startMs: at(0, 10, 30), due: dueIn(3)),
-            commitment("Regarder le zoom sur l'iPhone", episode: 22, startMs: at(0, 10, 40), due: dueIn(5)),
-            commitment("Relire la maquette avec Sarah", episode: 23, startMs: at(0, 12, 50), done: true),
+            commitment(t("Envoyer le devis à Camille", "Send the quote to Camille"), episode: 21, startMs: at(0, 9, 10), due: memoryDay(.now)),
+            commitment(t("Marie envoie le compte rendu des tests", "Marie sends the test report"), episode: 22, startMs: at(0, 10, 30), due: dueIn(3)),
+            commitment(t("Regarder le zoom sur l'iPhone", "Look at zoom on the iPhone"), episode: 22, startMs: at(0, 10, 40), due: dueIn(5)),
+            commitment(t("Relire la maquette avec Sarah", "Go over the mockup with Sarah"), episode: 23, startMs: at(0, 12, 50), done: true),
         ]
     }
 
     private static var openCommitments: [[String: Any]] {
         todayCommitments.filter { ($0["done"] as? Bool) == false } + [
-            commitment("Rappeler Lucas pour un second entretien", episode: 30, startMs: at(3, 16, 20), due: dueIn(-1)),
+            commitment(t("Rappeler Lucas pour un second entretien", "Call Lucas back for a second interview"), episode: 30, startMs: at(3, 16, 20), due: dueIn(-1)),
         ]
     }
 
@@ -430,4 +434,3 @@ enum DemoData {
         }
     }
 }
-#endif

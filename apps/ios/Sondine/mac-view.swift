@@ -3,7 +3,7 @@ import SwiftUI
 
 /// Mac (iphone-screens.md §5, M5.2). Not paired: what pairing is, why iOS
 /// will ask for the local network (before it asks), the QR scan, the six
-/// digits to compare, the Mac's answer. Paired: the Mac's name, whether it
+/// digits to compare, the Mac's answer, and « Voir une démonstration ». Paired: the Mac's name, whether it
 /// answers and, from M5.5, whether at home or through Tailscale, the last
 /// sync, what waits, « Synchroniser maintenant » and « Oublier ce Mac… ».
 struct MacView: View {
@@ -163,6 +163,12 @@ private struct PairingView: View {
                 }
                 .buttonStyle(PrimaryButtonStyle())
                 .accessibilityIdentifier("pair-scan")
+                // For App Review, and anyone with no Mac at hand: invented data, in its own model.
+                Button("No Mac at hand? See a demo") { Demonstration.shared.start() }
+                    .font(Theme.Text.s)
+                    .foregroundStyle(Theme.muted)
+                    .frame(maxWidth: .infinity)
+                    .accessibilityIdentifier("see-demo")
             case .localNetwork:
                 page(
                     symbol: "wifi",

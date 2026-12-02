@@ -6,6 +6,7 @@ import UserNotifications
 struct SondineApp: App {
     @UIApplicationDelegateAdaptor(NotificationDelegate.self) private var notifications
     @State private var model = AppModel.shared
+    @State private var demonstration = Demonstration.shared
     @Environment(\.scenePhase) private var scenePhase
 
     init() {
@@ -38,19 +39,22 @@ struct SondineApp: App {
     var body: some Scene {
         WindowGroup {
             Group {
-                if model.firstRunDone {
-                    HomeView()
+                if let demo = demonstration.model {
+                    // The demonstration's own model: none of the person's recordings or pairing.
+                    HomeView().environment(demo)
+                } else if model.firstRunDone {
+                    HomeView().environment(model)
                 } else {
-                    FirstRunView()
+                    FirstRunView().environment(model)
                 }
             }
-            .environment(model)
             .tint(Theme.ink)
             .onChange(of: scenePhase) { _, phase in
                 // Back unlocked: what a kill left open is closed, files go « complete », and the sync runs.
+                let shown = demonstration.model ?? model
                 switch phase {
-                case .active: model.becameActive()
-                case .background: model.wentToBackground()
+                case .active: shown.becameActive()
+                case .background: shown.wentToBackground()
                 default: break
                 }
             }
