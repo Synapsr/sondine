@@ -5,13 +5,12 @@ import {
   PopoverTitle,
   PopoverTrigger,
 } from "@sondine/ui/components/popover";
-import { ChevronRightIcon } from "@sondine/ui/icon";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { orpc } from "../../core/orpc";
 import { m } from "../../paraglide/messages.js";
 import { queueLine, queueLineText } from "../../../shared/queue-line";
-import { modelsTooBig } from "../models/model-view";
+import { modelsReady, modelsTooBig } from "../models/model-view";
 import { useModels } from "../models/model-panel";
 import { AnalysisChecks } from "../status/analysis-checks";
 
@@ -34,7 +33,9 @@ export function SidebarQueueCard() {
   const running = line.kind === "running";
   // No model: no list of conditions, the one thing to do (Téo, 2026-12-02); on a Mac
   // too small for it, why, and the other places to transcribe.
-  if (line.kind === "waiting" && line.reason === "no-model") {
+  // Only when the model is missing indeed: installed, it is the conditions that tell.
+  const modelMissing = models.data !== undefined && !modelsReady(models.data);
+  if (line.kind === "waiting" && line.reason === "no-model" && modelMissing) {
     const tooBig = models.data !== undefined && modelsTooBig(models.data);
     return (
       <section aria-label={m.analysis_heading()} className="mb-s flex flex-col gap-xs px-xs">
@@ -64,27 +65,34 @@ export function SidebarQueueCard() {
   }
   return (
     <Popover>
+      {/* As a row of the sidebar: its mark in the icons' column, a few words (Téo, 2026-12-02). */}
       <PopoverTrigger
         render={
           <button
             type="button"
-            className="mb-s flex items-center gap-xs corner-s px-xs py-xxs text-start text-body-s control-hover:bg-neutral-3 focus-ring"
+            className="flex items-center gap-xs corner-s px-s py-xs text-start font-body font-medium text-body-s text-cte-text-muted control-hover:bg-neutral-3 focus-ring"
           />
         }
       >
-        <span
-          aria-hidden
-          className={
-            running
-              ? "live-dot size-xs shrink-0 corner-full bg-success"
-              : "size-xs shrink-0 corner-full bg-neutral-6"
-          }
-        />
-        <span className="min-w-0 flex-1 text-cte-text-muted">{queueLineText(line)}</span>
-        <ChevronRightIcon aria-hidden className="shrink-0 text-cte-text-muted" />
+        <span aria-hidden className="flex size-[1em] shrink-0 items-center justify-center">
+          <span
+            className={
+              running
+                ? "live-dot size-xs corner-full bg-success"
+                : "size-xs corner-full bg-neutral-6"
+            }
+          />
+        </span>
+        <span className="min-w-0 flex-1 truncate">
+          {running ? m.queue_running() : m.queue_waiting({ count: String(line.waiting) })}
+        </span>
       </PopoverTrigger>
       <PopoverPopup side="right" align="end" className="w-[22rem] gap-s p-s">
-        <PopoverTitle>{m.analysis_heading()}</PopoverTitle>
+        <div className="flex flex-col gap-xxs">
+          <PopoverTitle>{m.analysis_heading()}</PopoverTitle>
+          {/* The whole line, with its reason, here rather than in the sidebar. */}
+          <p className="text-body-s text-cte-text-muted">{queueLineText(line)}</p>
+        </div>
         <AnalysisChecks analysis={analysis} />
       </PopoverPopup>
     </Popover>
