@@ -103,12 +103,14 @@ interface Page {
   readonly parent?: SettingsPage;
 }
 
-/** On Transcription, once this Mac has a Cloud place: the way to its plan (ADR 047). */
+/** On Transcription, while the Cloud transcribes: the way to its plan (ADR 047). */
 function SubscriptionLink() {
   const compute = useCompute();
   // A card of its own, so it is seen, without a second sky under the Cloud's
   // (Téo, 2026-12-02).
-  return compute.data?.beta.joined === true ? (
+  // Only while the Cloud transcribes: on this Mac or your machine, nothing to manage here
+  // (Téo, 2026-12-02); the plan stays in Settings ▸ Abonnement.
+  return compute.data?.beta.joined === true && compute.data.destination === "beta" ? (
     <Link
       to="/settings/$page"
       params={{ page: "subscription" }}
