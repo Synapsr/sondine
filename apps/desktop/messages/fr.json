@@ -1560,6 +1560,11 @@
   "settings_browser_step_back": "Le navigateur passe à « Relié » ci-dessous.",
   "privacy_needs_extension": "Demande l’extension du navigateur",
   "privacy_zone_remove_named": "Supprimer la zone {name}",
+  "settings_browser_demo_title": "Conférence sur le climat",
+  "settings_browser_demo_then": "Sondine garde la page et le moment :",
+  "settings_browser_demo_page": "La page et son titre",
+  "settings_browser_demo_at": "À 12:34 de la vidéo",
+  "settings_browser_done": "Terminé",
   "settings_related": "Voir aussi",
   "settings_summary_zones": [
     {

@@ -465,6 +465,28 @@ function useScreenHeight() {
   return height;
 }
 
+/** Where each page was scrolled to, for the way back (Téo, 2026-12-02). */
+const scrolledTo = new Map<SettingsPage, number>();
+
+/**
+ * A page opens where it was left: after a link to another setting and back,
+ * the page is where the user was. The page's pane scrolls while the window
+ * is wide, the screen otherwise. `aside`: a search or a setting to light
+ * takes the scroll over, and nothing is kept or put back.
+ */
+function useScrollKept(page: SettingsPage | null, wide: boolean, aside: boolean) {
+  useLayoutEffect(() => {
+    const scroller = wide
+      ? document.querySelector<HTMLElement>("[data-settings-pane]")
+      : document.getElementById("main");
+    if (scroller === null || page === null || aside) return;
+    scroller.scrollTop = scrolledTo.get(page) ?? 0;
+    const keep = () => scrolledTo.set(page, scroller.scrollTop);
+    scroller.addEventListener("scroll", keep, { passive: true });
+    return () => scroller.removeEventListener("scroll", keep);
+  }, [page, wide, aside]);
+}
+
 /**
  * Settings, at `/settings` or on a section (Téo, 2026-12-02): wide, the
  * sections in a column on the left and the section on the right, `/settings`
@@ -494,6 +516,7 @@ function SettingsView({ page, setting }: { page: SettingsPage | null; setting?: 
   }, [page, setting, navigate]);
   const finding = find.query.trim().length >= 2;
   const shown: SettingsPage | null = page ?? (wide ? "general" : null);
+  useScrollKept(shown, wide, finding || setting !== undefined);
   const searchField = (
     <SettingsFindField
       query={find.query}
@@ -562,7 +585,10 @@ function SettingsView({ page, setting }: { page: SettingsPage | null; setting?: 
               current={finding || shown === null ? null : (PAGES[shown].parent ?? shown)}
             />
           </ScrollFade>
-          <ScrollFade className="-mx-xxs px-xxs py-xxs [scrollbar-gutter:stable]">
+          <ScrollFade
+            data-settings-pane=""
+            className="-mx-xxs px-xxs py-xxs [scrollbar-gutter:stable]"
+          >
             {body}
           </ScrollFade>
         </div>

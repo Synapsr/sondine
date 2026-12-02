@@ -1569,6 +1569,11 @@
   "settings_browser_step_back": "The browser turns to “Linked” below.",
   "privacy_needs_extension": "Needs the browser extension",
   "privacy_zone_remove_named": "Remove the {name} zone",
+  "settings_browser_demo_title": "A talk on the climate",
+  "settings_browser_demo_then": "Sondine keeps the page and the moment:",
+  "settings_browser_demo_page": "The page and its title",
+  "settings_browser_demo_at": "At 12:34 into the video",
+  "settings_browser_done": "Done",
   "settings_related": "See also",
   "settings_summary_zones": [
     {

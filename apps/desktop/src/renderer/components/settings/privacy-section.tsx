@@ -36,16 +36,16 @@ import { Switch } from "@sondine/ui/components/switch";
 import { ToggleGroup, ToggleGroupItem } from "@sondine/ui/components/toggle-group";
 import {
   ChevronDownIcon,
-  ClockOutlineIcon,
-  GlobeOutlineIcon,
-  LockOutlineIcon,
-  MoonOutlineIcon,
-  PhoneOutlineIcon,
+  ClockIcon,
+  GlobeIcon,
   LinkIcon,
+  LockIcon,
+  MoonIcon,
+  PhoneIcon,
   PlusIcon,
-  TrashIcon,
-  VideoOutlineIcon,
-  WifiOutlineIcon,
+  VideoIcon,
+  WifiIcon,
+  XIcon,
 } from "@sondine/ui/icon";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
@@ -244,31 +244,38 @@ function situationDetail(zone: PrivacyZone): ReactNode {
 
 function ZoneIcon({ zone }: { zone: PrivacyZone }) {
   const situation = zone.situation;
-  // Outline marks, as Settings' sidebar; an app keeps its own icon (Téo, 2026-12-02).
-  const box =
-    "flex size-l shrink-0 items-center justify-center text-body-l text-cte-text-muted [&_*]:[stroke-width:1.2]";
-  switch (situation.kind) {
-    case "app":
-      return (
-        <AppIcon app={{ bundleId: situation.bundleId }} name={situation.name} className="size-l" />
-      );
-    case "site":
-      return <GlobeOutlineIcon className={box} />;
-    case "media_sites":
-      return <VideoOutlineIcon className={box} />;
-    case "network":
-      return <WifiOutlineIcon className={box} />;
-    case "hours":
-      return zone.id === "night" ? (
-        <MoonOutlineIcon className={box} />
-      ) : (
-        <ClockOutlineIcon className={box} />
-      );
-    case "calls":
-      return <PhoneOutlineIcon className={box} />;
-    case "screen":
-      return <LockOutlineIcon className={box} />;
+  if (situation.kind === "app") {
+    return (
+      <AppIcon app={{ bundleId: situation.bundleId }} name={situation.name} className="size-l" />
+    );
   }
+  // Filled marks, in the same square as an app's icon, which has its own margin (Téo, 2026-12-02).
+  const glyph =
+    situation.kind === "site" ? (
+      <GlobeIcon />
+    ) : situation.kind === "media_sites" ? (
+      <VideoIcon />
+    ) : situation.kind === "network" ? (
+      <WifiIcon />
+    ) : situation.kind === "hours" ? (
+      zone.id === "night" ? (
+        <MoonIcon />
+      ) : (
+        <ClockIcon />
+      )
+    ) : situation.kind === "calls" ? (
+      <PhoneIcon />
+    ) : (
+      <LockIcon />
+    );
+  return (
+    <span
+      aria-hidden
+      className="flex size-l shrink-0 items-center justify-center text-cte-text-muted [&>svg]:size-[1.25rem]"
+    >
+      {glyph}
+    </span>
+  );
 }
 
 type Editing =
@@ -725,7 +732,7 @@ function ZoneRow({
     </span>
   );
   return (
-    <div className="flex flex-col gap-s py-m">
+    <div className="group/row flex flex-col gap-s py-m">
       <div className="flex items-center gap-s">
         {sites === null ? (
           <>
@@ -757,6 +764,18 @@ function ZoneRow({
             {text}
           </button>
         )}
+        {needsLink ? (
+          // Beside the zone it concerns (Téo, 2026-12-02), the way to the extension.
+          <Link
+            to="/settings/$page"
+            params={{ page: "privacy" }}
+            search={{ setting: "browser" }}
+            className="inline-flex shrink-0 items-center gap-xxs corner-xs bg-neutral-2 px-xs py-xxs text-body-xs text-cte-text-muted control-hover:bg-neutral-3 control-hover:text-cte-text focus-ring"
+          >
+            <LinkIcon aria-hidden className="size-[0.875rem] shrink-0" />
+            {m.privacy_needs_extension()}
+          </Link>
+        ) : null}
         <div className="flex shrink-0 items-center gap-xs">
           <Menu>
             <MenuTrigger
@@ -808,35 +827,28 @@ function ZoneRow({
             disabled={pending}
             onCheckedChange={onSwitch}
           />
-          {/* A zone the user added goes as it came, in one click; Sondine's own stay
-              (Téo, 2026-12-02). Their place is kept, so every switch lines up. */}
+          {/* A zone the user added goes as it came: a cross, under the pointer or the
+              keyboard, the size of the other buttons; Sondine's own stay (Téo,
+              2026-12-02). Its place is kept, so every switch lines up. */}
           {zone.builtin ? (
-            <span aria-hidden className="size-[var(--line-m)] shrink-0" />
+            <span
+              aria-hidden
+              className="size-[calc(var(--line-s)+var(--space-xs)+var(--space-s))] shrink-0"
+            />
           ) : (
             <Button
               variant="ghost"
-              size="icon-s"
+              size="icon"
               aria-label={m.privacy_zone_remove_named({ name: title })}
               disabled={pending}
               onClick={onRemove}
-              className="text-cte-text-muted"
+              className="text-cte-text-muted opacity-0 group-hover/row:opacity-100 focus-visible:opacity-100"
             >
-              <TrashIcon />
+              <XIcon />
             </Button>
           )}
         </div>
       </div>
-      {needsLink ? (
-        <Link
-          to="/settings/$page"
-          params={{ page: "privacy" }}
-          search={{ setting: "browser" }}
-          className="ms-[calc(var(--space-l)+var(--space-s))] inline-flex items-center gap-xxs self-start corner-xs bg-neutral-2 px-xs py-xxs text-body-xs text-cte-text-muted control-hover:bg-neutral-3 control-hover:text-cte-text focus-ring"
-        >
-          <LinkIcon aria-hidden className="size-[0.875rem] shrink-0" />
-          {m.privacy_needs_extension()}
-        </Link>
-      ) : null}
       {sites === null || !open ? null : (
         <ul className="flex flex-col ps-[calc(var(--space-l)+var(--space-s))]">
           {sites.map((site) => (
