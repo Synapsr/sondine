@@ -15,6 +15,7 @@ import {
   ChevronRightIcon,
   ExternalLinkIcon,
   InfoIcon,
+  SparkleIcon,
 } from "@sondine/ui/icon";
 import { useState, type ReactNode } from "react";
 import { CLOUD_WAITLIST_URL, COMPUTE_GUIDE_URL } from "../../../shared/cloud";
@@ -93,7 +94,8 @@ function StepFrame({
 }) {
   return (
     <div className="flex max-w-[40rem] flex-col items-start gap-m">
-      <Button variant="ghost" className="-ms-s" onClick={onBack}>
+      {/* Its ghost inset within the page's margin, so its fill is never cut (Téo, 2026-12-02). */}
+      <Button variant="ghost" className="-ms-xs" onClick={onBack}>
         <ChevronLeftIcon />
         {m.compute_title()}
       </Button>
@@ -319,15 +321,16 @@ function ModelStepRow({ onOpen }: { onOpen: () => void }) {
 function CopyPrompt() {
   const [copied, setCopied] = useState(false);
   return (
+    // As the guide's button, with an agent's mark (Téo, 2026-12-02).
     <Button
-      variant="ghost"
+      variant="secondary"
       onClick={() =>
         void navigator.clipboard
           .writeText(m.compute_own_agent_prompt({ url: COMPUTE_GUIDE_URL }))
           .then(() => setCopied(true))
       }
     >
-      {copied ? <CheckIcon /> : null}
+      {copied ? <CheckIcon /> : <SparkleIcon />}
       {copied ? m.compute_own_prompt_copied() : m.compute_own_prompt()}
     </Button>
   );
