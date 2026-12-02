@@ -16,7 +16,7 @@ import {
   WaveformIcon,
 } from "@sondine/ui/icon";
 import { getRouteApi, Link, useNavigate } from "@tanstack/react-router";
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import type { SettingsPage } from "../../routes/search-params";
 import { m } from "../../paraglide/messages.js";
 import { LanguageSwitch } from "../shell/language-switch";
@@ -378,57 +378,163 @@ function Part({
 const pageTitle = (page: SettingsPage) => PAGES[page].title();
 const pageIcon = (page: SettingsPage) => PAGES[page].icon;
 
-const homeRoute = getRouteApi("/shell/settings");
+/** Wide enough for the sections beside the page: a column of 13rem, a gap, the page's 40rem. */
+const SIDEBAR_FROM_PX = 864;
 
-export function SettingsScreen() {
-  const summaries = useSummaries();
-  const { q } = homeRoute.useSearch();
-  const find = useSettingsFind(q ?? "", pageTitle);
+/** Whether the element is at least `px` wide, following its resizes (the agent panel narrows it). */
+function useWiderThan(px: number) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [wide, setWide] = useState(false);
+  useLayoutEffect(() => {
+    const element = ref.current;
+    if (element === null) return;
+    const observer = new ResizeObserver(([entry]) => {
+      if (entry !== undefined) setWide(entry.contentRect.width >= px);
+    });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [px]);
+  return [ref, wide] as const;
+}
+
+/**
+ * Settings, at `/settings` or on a section (Téo, 2026-12-02): wide, the
+ * sections in a column on the left and the section on the right, `/settings`
+ * showing Général; narrow, the sections as rows with their state, each
+ * opening its page. The search is always there (⌘F): while it holds words,
+ * the settings found take the page's place.
+ */
+function SettingsView({ page, setting }: { page: SettingsPage | null; setting?: string }) {
+  const navigate = useNavigate();
+  const [ref, wide] = useWiderThan(SIDEBAR_FROM_PX);
+  const find = useSettingsFind(pageTitle);
   const field = useRef<HTMLInputElement>(null);
   useFindKey(() => {
     field.current?.focus();
     field.current?.select();
   });
+  // Another section, or a setting found: the search has done its work.
+  const { setQuery } = find;
+  useEffect(() => setQuery(""), [page, setting, setQuery]);
+  // Opened on a setting: it lights up, then the address forgets it (back does not light it again).
+  useEffect(() => {
+    if (page === null || setting === undefined) return;
+    void landOnSetting(setting).then(() =>
+      navigate({ to: "/settings/$page", params: { page }, search: {}, replace: true }),
+    );
+  }, [page, setting, navigate]);
   const finding = find.query.trim().length >= 2;
-  return (
-    <div className={screenClassName}>
-      {/* The search beside the title (Téo, 2026-12-02): there when needed, not in the way. */}
-      <div className={headerClassName}>
-        <h1 className={titleClassName}>{m.nav_settings()}</h1>
-        <SettingsFindField
-          query={find.query}
-          onQuery={find.setQuery}
-          autoFocus={q !== undefined}
-          onKeyDown={find.onKeyDown}
-          inputRef={field}
-        />
-      </div>
-      <div className="flex w-full max-w-[40rem] flex-col gap-l">
-        {finding ? (
-          <SettingsFound
-            query={find.query}
-            found={find.found}
-            active={find.active}
-            onActive={find.setActive}
-            pageTitle={pageTitle}
-            pageIcon={pageIcon}
-          />
-        ) : (
-          <nav aria-label={m.nav_settings()} className="flex flex-col gap-m">
-            {GROUPS.map((group) => (
-              <ul key={group.join()} className={groupClassName}>
-                {group.map((id) => (
-                  <li key={id}>
-                    <PageLink page={id} summary={summaries[id]} />
-                  </li>
-                ))}
-              </ul>
-            ))}
-          </nav>
-        )}
-      </div>
+  const shown: SettingsPage | null = page ?? (wide ? "general" : null);
+  const searchField = (
+    <SettingsFindField
+      query={find.query}
+      onQuery={find.setQuery}
+      onKeyDown={find.onKeyDown}
+      inputRef={field}
+      className={wide ? "w-full" : undefined}
+    />
+  );
+  const found = (
+    <SettingsFound
+      query={find.query}
+      found={find.found}
+      active={find.active}
+      onActive={find.setActive}
+      pageTitle={pageTitle}
+      pageIcon={pageIcon}
+    />
+  );
+  const title = shown === null ? m.nav_settings() : PAGES[shown].title();
+  const body = finding ? (
+    <div className="flex w-full max-w-[40rem] flex-col">{found}</div>
+  ) : shown === null ? (
+    <SectionRows />
+  ) : (
+    // One column for every page (Téo, 2026-11-29): rows, cards and models end on one edge;
+    // the statistics' charts keep the page's width.
+    <div
+      className={cn("flex w-full flex-col gap-xl", shown === "statistics" ? null : "max-w-[40rem]")}
+    >
+      {PAGES[shown].content()}
     </div>
   );
+  return (
+    <div ref={ref} className="w-full">
+      {wide ? (
+        <div className="mx-auto flex w-full max-w-[64rem] items-start gap-xl">
+          <aside className="sticky top-zero flex w-[13rem] shrink-0 flex-col gap-m">
+            {searchField}
+            <SectionNav current={finding ? null : shown} />
+          </aside>
+          <div className="flex min-w-0 flex-1 flex-col gap-l">
+            <h1 className={titleClassName}>{title}</h1>
+            {body}
+          </div>
+        </div>
+      ) : (
+        <div className={screenClassName}>
+          {/* The search beside the title (Téo, 2026-12-02): there when needed, not in the way. */}
+          <div className={headerClassName}>
+            <h1 className={titleClassName}>{title}</h1>
+            {searchField}
+          </div>
+          {body}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** The sections as rows, with their state: Settings' home while the window is narrow. */
+function SectionRows() {
+  const summaries = useSummaries();
+  return (
+    <nav aria-label={m.nav_settings()} className="flex w-full max-w-[40rem] flex-col gap-m">
+      {GROUPS.map((group) => (
+        <ul key={group.join()} className={groupClassName}>
+          {group.map((id) => (
+            <li key={id}>
+              <PageLink page={id} summary={summaries[id]} />
+            </li>
+          ))}
+        </ul>
+      ))}
+    </nav>
+  );
+}
+
+/** The sections in a column, the one shown marked: Settings' sidebar while the window is wide. */
+function SectionNav({ current }: { current: SettingsPage | null }) {
+  return (
+    <nav aria-label={m.nav_settings()} className="flex flex-col gap-s">
+      {GROUPS.map((group) => (
+        <ul key={group.join()} className="flex flex-col">
+          {group.map((id) => (
+            <li key={id}>
+              <Link
+                to="/settings/$page"
+                params={{ page: id }}
+                aria-current={id === current ? "page" : undefined}
+                className={cn(
+                  "flex items-center gap-s corner-s px-xs py-[calc(var(--space-xs)-2px)] control-hover:bg-neutral-2 focus-ring",
+                  id === current && "bg-neutral-3 font-medium control-hover:bg-neutral-3",
+                )}
+              >
+                <span aria-hidden className="flex shrink-0 text-cte-text-muted">
+                  {PAGES[id].icon}
+                </span>
+                <span className="min-w-0 flex-1 truncate">{PAGES[id].title()}</span>
+              </Link>
+            </li>
+          ))}
+        </ul>
+      ))}
+    </nav>
+  );
+}
+
+export function SettingsScreen() {
+  return <SettingsView page={null} />;
 }
 
 const groupClassName = "flex flex-col corner-m bg-cte-canvas p-xxs ring-[1px] ring-neutral-4";
@@ -463,40 +569,9 @@ const pageRoute = getRouteApi("/shell/settings/$page");
 export function SettingsPageScreen() {
   const { page } = pageRoute.useParams();
   const { setting } = pageRoute.useSearch();
-  const navigate = useNavigate();
-  const section = PAGES[page];
-  // ⌘F on a page: Settings' search, its field ready.
-  useFindKey(() => void navigate({ to: "/settings", search: { q: "" } }));
-  // Opened on a setting: it lights up, then the address forgets it (back does not light it again).
-  useEffect(() => {
-    if (setting === undefined) return;
-    void landOnSetting(setting).then(() =>
-      navigate({ to: "/settings/$page", params: { page }, search: {}, replace: true }),
-    );
-  }, [page, setting, navigate]);
-  const field = useRef<HTMLInputElement>(null);
-  return (
-    <div className={screenClassName}>
-      <div className={headerClassName}>
-        <h1 className={titleClassName}>{section.title()}</h1>
-        {/* Typing here searches all of Settings, from its home. */}
-        <SettingsFindField
-          query=""
-          onQuery={(text) => void navigate({ to: "/settings", search: { q: text } })}
-          autoFocus={false}
-          inputRef={field}
-        />
-      </div>
-      {/* One column for every page (Téo, 2026-11-29): rows, cards and models end on one edge;
-          the statistics' charts keep the screen's width. */}
-      <div
-        className={cn(
-          "flex w-full flex-col gap-xl",
-          page === "statistics" ? null : "max-w-[40rem]",
-        )}
-      >
-        {section.content()}
-      </div>
-    </div>
+  return setting === undefined ? (
+    <SettingsView page={page} />
+  ) : (
+    <SettingsView page={page} setting={setting} />
   );
 }
