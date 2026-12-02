@@ -131,7 +131,7 @@ const PAGES: Record<SettingsPage, Page> = {
               </Button>
             }
           />
-          {/* The help behind a click, once understood, comes back (ADR 054). */}
+          {/* The help behind a click, once understood, comes back (ADR 057). */}
           <SettingsRow label={m.settings_hints_again()} control={<HintsAgainButton />} />
         </SettingsGroup>
       </>

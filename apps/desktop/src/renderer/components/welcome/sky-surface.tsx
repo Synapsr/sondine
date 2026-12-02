@@ -14,7 +14,7 @@ import { memo, useEffect, useRef } from "react";
 // The same sky in the site's other colors (its blog covers and home cards,
 // Téo 2026-12-01): `colors` gives a palette, which looks the same in both
 // modes. Each surface starts from its own place, turned its own way, and its
-// pace drifts slowly, so no two loops look alike (ADR 054). It draws at the
+// pace drifts slowly, so no two loops look alike (ADR 057). It draws at the
 // screen's density, about 15 times a second, and holds still while the
 // window is behind others.
 
@@ -120,7 +120,7 @@ function compile(gl: WebGL2RenderingContext, type: number, source: string): WebG
 /** What the frames need from the page: its visibility, and the frame clock. */
 export interface FramePage {
   readonly hidden: boolean;
-  /** The window is behind others (data-still on the root, ADR 054). */
+  /** The window is behind others (data-still on the root, ADR 057). */
   readonly still?: boolean;
   /** Calls back when `still` changes; returns the stop. */
   watchStill?(listener: () => void): () => void;

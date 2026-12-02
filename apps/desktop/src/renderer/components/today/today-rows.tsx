@@ -71,7 +71,7 @@ function TimeColumn({ time, length }: { time: string; length: string }) {
 }
 const linkClassName = "corner-s focus-ring";
 
-/** What a row says when it has no words to show; why it waits is under the pointer (ADR 054). */
+/** What a row says when it has no words to show; why it waits is under the pointer (ADR 057). */
 function noText(episode: EpisodeSummary): string {
   if (episode.state === "open") return m.today_open_text();
   if (episode.analysisState === "failed") return m.episode_analysis_failed();

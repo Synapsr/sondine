@@ -1,6 +1,6 @@
 /**
  * Marks the root `data-still` while the window is hidden or not in front, so
- * the accents and demos stop turning (theme.css, ADR 054): Sondine runs all
+ * the accents and demos stop turning (theme.css, ADR 057): Sondine runs all
  * day, and a window behind others costs nothing. Returns the cleanup.
  */
 export function watchWindowStill(

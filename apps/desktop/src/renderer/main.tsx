@@ -6,7 +6,7 @@ import { installOsLocale } from "./i18n/locale";
 import "./styles.css";
 
 installOsLocale(window.sondine.info.locale);
-// The accents and demos stop while the window is hidden or behind (ADR 054).
+// The accents and demos stop while the window is hidden or behind (ADR 057).
 watchWindowStill();
 
 const root = document.getElementById("root");
