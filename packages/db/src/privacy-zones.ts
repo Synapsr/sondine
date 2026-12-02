@@ -674,7 +674,7 @@ export function networkKey(db: Database, makeKey: () => string, nowMs: number): 
 /**
  * Moves ADR 023's site rules into zones, once (ADR 029, « Migration »): a site
  * the user left out becomes a site zone keeping nothing; the built-in sites
- * the user kept stay switches of « Sites de films, séries et musique »; a
+ * the user kept stay switches of « Films, séries et musique »; a
  * rule to keep a site that is kept anyway goes. Behaviour is unchanged.
  * Writes settings only, never the listening intent.
  */
