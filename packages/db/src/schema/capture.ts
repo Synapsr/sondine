@@ -2,6 +2,7 @@ import { sql } from "drizzle-orm";
 import {
   check,
   customType,
+  type AnySQLiteColumn,
   index,
   integer,
   real,
@@ -105,9 +106,18 @@ export const trackRuns = sqliteTable(
     endedWallMs: integer("ended_wall_ms"),
     sampleEnd: integer("sample_end"),
     updatedAtMs: integer("updated_at_ms").notNull(),
+    /**
+     * A run core made from another (ADR 055: a call's microphone without the
+     * far voice), its samples numbered as the source's: its audio expires and
+     * is deleted with the source's samples. Null for a captured run.
+     */
+    derivedFromRunId: integer("derived_from_run_id").references(
+      (): AnySQLiteColumn => trackRuns.id,
+    ),
   },
   (t) => [
     index("track_runs_track_key_started_idx").on(t.trackKey, t.startedWallMs),
+    index("track_runs_derived_from_idx").on(t.derivedFromRunId),
     index("track_runs_started_idx").on(t.startedWallMs),
     check("track_runs_source_kind_check", oneOf(t.sourceKind, trackSourceKinds)),
     check("track_runs_state_check", oneOf(t.state, trackRunStates)),
@@ -415,6 +425,32 @@ export const selfPlaybacks = sqliteTable(
     index("self_playbacks_started_idx").on(t.startedWallMs),
     check("self_playbacks_route_check", oneOf(t.route, playbackRoutes)),
     check("self_playbacks_span_check", sql`${t.endedWallMs} >= ${t.startedWallMs}`),
+  ],
+);
+
+/**
+ * Where the Mac played its sound, from the helper's device lists (ADR 055):
+ * one row per stretch on one route, the open one with no end. A call heard
+ * through headphones from start to end has no far voice in its microphone.
+ * `headphones` only when the device says so (the headphone jack, or a name
+ * that says headphones); a Bluetooth device of any other name counts as
+ * speakers, since it may be one.
+ */
+export const outputRoutes = sqliteTable(
+  "output_routes",
+  {
+    id: integer("id").primaryKey(),
+    route: text("route", { enum: playbackRoutes }).notNull(),
+    startedWallMs: integer("started_wall_ms").notNull(),
+    endedWallMs: integer("ended_wall_ms"),
+  },
+  (t) => [
+    index("output_routes_started_idx").on(t.startedWallMs),
+    check("output_routes_route_check", oneOf(t.route, playbackRoutes)),
+    check(
+      "output_routes_span_check",
+      sql`${t.endedWallMs} is null or ${t.endedWallMs} >= ${t.startedWallMs}`,
+    ),
   ],
 );
 

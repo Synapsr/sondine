@@ -2,7 +2,9 @@
 
 Status: Accepted — 2026-12-02 (Téo: on a FaceTime call taken on the Mac, his
 own voice played back far quieter than the other person's). Amends the
-playback of architecture §11; the stored audio does not change.
+playback of architecture §11; the stored audio does not change. ADR 055
+takes the far voice out of a call's microphone first, and gives such a
+microphone its own cap.
 
 ## Context
 
@@ -49,7 +51,11 @@ with it.
 - **Capped.** A track is raised by at most **18 dB**, and only so far that
   its floor stays under **-48 dBFS**, so a quiet microphone's hiss and room
   are not raised to the speech's level; it is lowered by at most 12 dB. The
-  gain is rounded to 0.1 dB.
+  gain is rounded to 0.1 dB. A call's microphone read from its copy without
+  the far voice (ADR 055) may be raised by **30 dB**, its floor up to
+  **-40 dBFS**: the leak a raise would double is gone, and on Téo's call
+  +25.8 dB brought his voice level with the far voice's, his hiss at
+  -40.7 dBFS, which Téo listened to and kept.
 - **A soft limiter instead of clipping.** The gained tracks are summed in
   floating point, then each sample goes through a static curve: linear up
   to the knee (0.7 of full scale, about -3 dBFS), then
@@ -101,22 +107,11 @@ little hollow, wherever only the far voice speaks. It is the reason for
 the 18 dB cap: at the full 26 dB the microphone wants, the leak would be
 2 to 3 dB under the far voice, a doubled voice.
 
-**Proposed, not built (waiting for Téo):** lower the microphone where only
-the far voice is in it, by 15 to 20 dB with 50 ms ramps, as one more gain
-the plan carries. Then the cap could rise toward the full match, the hiss
-being the only limit left. Two ways to find those stretches:
-
-1. **The envelope correlator (recommended).** The tap is the reference,
-   as Sondine's own playback is in ADR 035: the 10 ms envelopes of the
-   microphone and the tap, the lag found by `envelope-xcorr`, then the
-   frames the tap explains at that lag (its level plus the measured
-   coupling, within 7 dB) with no near-end speech. It needs no
-   transcript, works on an open episode, costs a few ms per plan on
-   envelopes, and when unsure lowers nothing.
-2. **Diarization.** Lower the microphone on its turns given to a voice that
-   also speaks on the tap. Simple, but only once the episode is
-   transcribed, it found 57 s of a leak that runs under all 452 s of the
-   far voice's speech, and a wrong turn would lower the user's own voice.
+Lowering the microphone where the envelope correlator found only the leak
+(20 dB, with ramps) was built and measured first: it closed the gap but
+left the loudest leak 7.5 dB under the far voice and lowered half of the
+user's double-talk on a made-up call with a room. ADR 055 takes the leak
+out with an echo canceller instead, and that lowering is not kept.
 
 ## Consequences
 

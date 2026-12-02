@@ -1,4 +1,21 @@
 export {
+  deleteDerivedRuns,
+  derivedRunsOf,
+  endOutputRoute,
+  headphonesThroughout,
+  markDerivedDeleted,
+  orphanedDerivedChunks,
+  pendingCallEchoes,
+  recordCallEcho,
+  recordOutputRoute,
+  sampleAtWallMs,
+  sourceChunks,
+  type CallEchoInput,
+  type DerivedChunk,
+  type PendingCallEcho,
+  type SourceChunk,
+} from "./call-echo";
+export {
   AGENT_CALL_CAP,
   AGENT_CALL_RETENTION_MS,
   agentClient,
@@ -376,6 +393,7 @@ export { endedEpisodeId, redoEnd, undoEnd, type EndRedone, type EndUndone } from
 export { deletePassage, type DeletePassageResult, type PassageRefusal } from "./delete-passage";
 export {
   deleteEpisode,
+  deletedChunks,
   deleteUnlinkedTranscripts,
   speechPostRollMs,
   speechPreRollMs,

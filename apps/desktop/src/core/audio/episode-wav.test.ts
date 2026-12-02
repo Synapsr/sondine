@@ -225,11 +225,13 @@ describe("episode timeline", () => {
           { trackRunId: 1, sampleStart: s(16), sampleEnd: s(20) },
           { trackRunId: 1, sampleStart: s(30), sampleEnd: s(31) },
         ],
+        cancelled: false,
       },
       {
         trackKey: "system:other",
         trackRunIds: [2],
         speech: [{ trackRunId: 2, sampleStart: s(12), sampleEnd: s(14) }],
+        cancelled: false,
       },
     ]);
   });

@@ -17,3 +17,20 @@ export function outputRoute(devices: DevicesEvent | null): PlaybackRoute {
   }
   return "speakers";
 }
+
+/**
+ * Where a call's far voice went, for taking it out of the microphone (ADR
+ * 055): headphones only when the device leaves no doubt (the headphone jack,
+ * or a name that says so). A Bluetooth device of any other name may be a
+ * speaker, so it counts as one: the microphone is then checked, never left
+ * with a leak the level match would raise.
+ */
+export function callOutputRoute(devices: DevicesEvent | null): PlaybackRoute {
+  const output = devices?.devices.find((device) => device.uid === devices.defaultOutputUid);
+  if (output === undefined) return "speakers";
+  if (output.dataSource === "hdpn") return "headphones";
+  if (/headphone|headset|casque|écouteur|airpods|earpods|earbuds/i.test(output.name)) {
+    return "headphones";
+  }
+  return "speakers";
+}

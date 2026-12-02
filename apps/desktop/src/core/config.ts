@@ -29,6 +29,8 @@ export interface CoreConfigShape {
   readonly textServer: { readonly binary: string; readonly socket: string } | null;
   /** sondine-voice and its model, or null: voices are named but never suggested. */
   readonly voiceTool: { readonly binary: string; readonly model: string } | null;
+  /** sondine-aec, or null: a call's microphone plays as recorded, level-matched (ADR 055). */
+  readonly aecBinary: string | null;
   /** Where agents' MCP sessions arrive (ADR 011). */
   readonly agentSocket: string;
   /** The relay agents start, and whether they must pass it `--socket`; null when none reaches the data. */
@@ -80,6 +82,7 @@ export function coreConfigFrom(args: CoreArguments): CoreConfigShape {
       args.voiceBinary === null || args.voiceModel === null
         ? null
         : { binary: args.voiceBinary, model: args.voiceModel },
+    aecBinary: args.aecBinary,
     agentSocket: join(args.dataDir, DATA_LAYOUT.agentSocket),
     agentRelay:
       args.agentRelay === null
@@ -127,6 +130,7 @@ export function parseCoreArguments(argv: readonly string[]): CoreArguments {
       "models-dir": { type: "string" },
       "speech-binary": { type: "string" },
       "voice-binary": { type: "string" },
+      "aec-binary": { type: "string" },
       "voice-model": { type: "string" },
       "text-server": { type: "string" },
       "text-socket": { type: "string" },
@@ -153,6 +157,7 @@ export function parseCoreArguments(argv: readonly string[]): CoreArguments {
     speechBinary: values["speech-binary"] ?? null,
     voiceBinary: values["voice-binary"] ?? null,
     voiceModel: values["voice-model"] ?? null,
+    aecBinary: values["aec-binary"] ?? null,
     textServer: values["text-server"] ?? null,
     textSocket: values["text-socket"] ?? null,
     agentRelay: values["agent-relay"] ?? null,

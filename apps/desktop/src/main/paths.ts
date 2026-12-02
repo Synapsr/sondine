@@ -122,6 +122,18 @@ export function voiceTool(): { binary: string; model: string } | null {
   return existsSync(binary) && existsSync(model) ? { binary, model } : null;
 }
 
+/**
+ * sondine-aec, a call's microphone without the far voice (ADR 055).
+ * Packaged: `Helpers/sondine-aec`. Development: native/aec's release build,
+ * when it is there (native/scripts/build-webrtc-apm.sh, then
+ * `swift build -c release --package-path native/aec`).
+ */
+export function aecTool(): string | null {
+  if (app.isPackaged) return join(process.resourcesPath, "..", "Helpers", "sondine-aec");
+  const binary = resolve(app.getAppPath(), "../../native/aec/.build/release/sondine-aec");
+  return existsSync(binary) ? binary : null;
+}
+
 const NOTCH_APP = "Sondine Notch.app";
 
 /**

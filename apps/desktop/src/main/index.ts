@@ -99,6 +99,7 @@ import { installVadModel, modelsDirectory } from "./models-directory";
 import { ownProcessIds, sameIds } from "./own-processes";
 import { refreshPidsOnPlayback } from "./playback-refresh";
 import {
+  aecTool,
   agentRelay,
   browserExtension,
   browserRelay,
@@ -662,6 +663,7 @@ function start(): void {
       speechBinary,
       voiceBinary: voice?.binary ?? null,
       voiceModel: voice?.model ?? null,
+      aecBinary: aecTool(),
       textServer: text?.binary ?? null,
       textSocket: text?.socket ?? null,
       agentRelay: relay?.path ?? null,

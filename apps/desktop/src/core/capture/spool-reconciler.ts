@@ -165,9 +165,11 @@ export function reconcileSpool(db: Database, input: ReconcileInput): ReconcileRe
   // Runs closed within the spool's retention whose samples chunks and gaps do
   // not all cover (closed while their spool could not write, events lost, or
   // closed before core accounted for them). Older runs have no manifests left.
+  // A derived run (ADR 055) holds only the call's chunks: never a capture's.
   const recent = db
     .statement(
-      "SELECT uid FROM track_runs WHERE state <> 'open' AND sample_end > 0 AND ended_wall_ms >= ?",
+      `SELECT uid FROM track_runs WHERE state <> 'open' AND sample_end > 0 AND ended_wall_ms >= ?
+         AND derived_from_run_id IS NULL`,
     )
     .all(input.nowMs - SPOOL_RETENTION_MS) as unknown as { uid: string }[];
   for (const { uid } of recent) {

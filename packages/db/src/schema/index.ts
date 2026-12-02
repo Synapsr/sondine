@@ -1,6 +1,7 @@
 export * from "./agents";
 export * from "./analysis";
 export * from "./assertions";
+export * from "./call-echo";
 export * from "./browser";
 export * from "./capture";
 export * from "./chat";

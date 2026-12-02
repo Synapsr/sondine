@@ -78,6 +78,19 @@ export const playbackRoutes = ["speakers", "headphones"] as const;
  * Sondine's echo, someone in the room, or too little reference to tell.
  */
 export const selfEchoVerdicts = ["echo", "near_end", "no_reference"] as const;
+/**
+ * What became of a call's microphone (ADR 055): heard through headphones all
+ * call long (nothing to take out), checked and sure to hold no far voice, its
+ * far voice taken out (a derived run), no audio left to work on, or the
+ * canceller failed.
+ */
+export const callEchoDecisions = [
+  "headphones",
+  "no_leak",
+  "cancelled",
+  "no_audio",
+  "failed",
+] as const;
 
 /** What a private zone keeps (ADR 029): nothing, the text alone, the audio alone, or all for a while. */
 export const zoneOutcomes = [
@@ -186,6 +199,7 @@ export type CallEndReason = (typeof callEndReasons)[number];
 export type ListenVia = (typeof listenVias)[number];
 export type PlaybackRoute = (typeof playbackRoutes)[number];
 export type SelfEchoVerdict = (typeof selfEchoVerdicts)[number];
+export type CallEchoDecision = (typeof callEchoDecisions)[number];
 export type EpisodeState = (typeof episodeStates)[number];
 export type EpisodeContext = (typeof episodeContexts)[number];
 export type EpisodeSize = (typeof episodeSizes)[number];

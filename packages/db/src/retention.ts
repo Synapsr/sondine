@@ -572,8 +572,11 @@ export function trackAudioRows(
     .map(toSpan);
   const deleted = db
     .statement(
+      // A derived run (ADR 055) is numbered as its source: the source's tombstones are its own.
       `SELECT sample_start, sample_end FROM deleted_ranges
-       WHERE scope = 'track_run' AND track_run_id = :run
+       WHERE scope = 'track_run'
+         AND (track_run_id = :run
+           OR track_run_id = (SELECT derived_from_run_id FROM track_runs WHERE id = :run))
          AND sample_start < :end AND sample_end > :start
        ORDER BY sample_start`,
     )

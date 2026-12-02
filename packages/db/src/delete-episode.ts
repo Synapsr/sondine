@@ -9,6 +9,7 @@ import { deleteEpisodeTags, settleTags, tagHomesIn } from "./recording-tags";
 import { checkpointTruncate, transaction, type CheckpointResult, type Database } from "./database";
 import { msToSamples, samplesToMs } from "./deleted-ranges";
 import { cutForegroundSpans } from "./foreground";
+import { markDerivedDeleted } from "./call-echo";
 import { tombstonePhoneRecordings } from "./phone-recordings";
 import { int, intOrNull, str, strOrNull } from "./rows";
 import type { AssertionOrigin } from "./schema/enums";
@@ -277,8 +278,12 @@ export function deleteUnlinkedTranscripts(
   return { episodeIds, tombstoneIds, chunks, segmentCount };
 }
 
-/** Where the bytes of chunks just marked `deleted` are, for the scrubber. */
-export function deletedChunks(db: Database, chunkIds: readonly number[]): DeletedChunk[] {
+/**
+ * Where the bytes of chunks just marked `deleted` are, for the scrubber; the
+ * derived chunks over the same samples (ADR 055) are marked and scrubbed with them.
+ */
+export function deletedChunks(db: Database, sourceIds: readonly number[]): DeletedChunk[] {
+  const chunkIds = [...sourceIds, ...markDerivedDeleted(db, sourceIds)];
   const chunkRow = db.statement(
     `SELECT c.id, f.rel_path, c.byte_offset, c.byte_length, c.archive_rel_path,
        c.archive_byte_offset

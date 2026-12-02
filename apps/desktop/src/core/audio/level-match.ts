@@ -6,7 +6,9 @@ import type { ReadTrackAudio } from "./track-audio";
 // Playback level matching (ADR 054). Each track's speech level is measured
 // on its VAD speech spans only (never the noise between them), then the
 // track gets the gain that brings it to a common target, capped so a quiet
-// microphone's hiss is not raised with it. Measured once per plan, from at
+// microphone's hiss is not raised with it. A call's microphone without the
+// far voice (ADR 055) may go higher: the leak a raise would double is gone.
+// Measured once per plan, from at
 // most `budgetSamples` of each track's speech spread over the episode;
 // nothing stored changes, and the gains only scale what playback mixes.
 
@@ -19,6 +21,9 @@ export interface LevelMatchOptions {
   readonly maxCutDb: number;
   /** A raised track's quiet frames (its floor) stay under this. */
   readonly floorCeilingDbfs: number;
+  /** The same two for a microphone the canceller took the far voice out of (ADR 055). */
+  readonly cancelledMaxBoostDb: number;
+  readonly cancelledFloorCeilingDbfs: number;
   /** The most speech read per track; longer speech is sampled evenly. */
   readonly budgetSamples: number;
   /** The length of each sampled window, when speech is sampled. */
@@ -30,6 +35,9 @@ export const LEVEL_MATCH: LevelMatchOptions = {
   maxBoostDb: 18,
   maxCutDb: 12,
   floorCeilingDbfs: -48,
+  // Téo's call: +25.8 dB brought his voice to the far voice's, its hiss at -40.7 dBFS.
+  cancelledMaxBoostDb: 30,
+  cancelledFloorCeilingDbfs: -40,
   budgetSamples: 60 * SAMPLE_RATE,
   windowSamples: SAMPLE_RATE,
 };
@@ -82,7 +90,7 @@ export function matchLevels(
       framePowers(audio.samples, powers);
     }
     const level = speechLevel(powers);
-    const gainDb = level === null ? 0 : gainFor(level, options);
+    const gainDb = level === null ? 0 : gainFor(level, options, track.cancelled);
     if (gainDb !== 0) {
       for (const run of track.trackRunIds) gains.set(run, 10 ** (gainDb / 20));
     }
@@ -100,12 +108,13 @@ export function matchLevels(
 function gainFor(
   level: { readonly speechDbfs: number; readonly floorDbfs: number },
   options: LevelMatchOptions,
+  cancelled: boolean,
 ): number {
   const wanted = options.targetDbfs - level.speechDbfs;
-  const ceiling = Math.max(
-    0,
-    Math.min(options.maxBoostDb, options.floorCeilingDbfs - level.floorDbfs),
-  );
+  const [maxBoost, floorCeiling] = cancelled
+    ? [options.cancelledMaxBoostDb, options.cancelledFloorCeilingDbfs]
+    : [options.maxBoostDb, options.floorCeilingDbfs];
+  const ceiling = Math.max(0, Math.min(maxBoost, floorCeiling - level.floorDbfs));
   const gain = Math.max(-options.maxCutDb, Math.min(ceiling, wanted));
   // A tenth of a dB is inaudible; rounding keeps the gain stable as an open episode grows.
   return Math.round(gain * 10) / 10;

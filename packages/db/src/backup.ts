@@ -72,6 +72,13 @@ export function prepareExportCopy(path: string, options: { readonly includeAudio
       client.exec(
         `UPDATE chunks SET audio_state = 'expired', archive_rel_path = NULL, archive_byte_offset = NULL WHERE ${gone}`,
       );
+      // A call microphone without its far voice (ADR 055) is made again from
+      // the restored audio: neither the copy nor its decision leave.
+      client.exec(
+        `UPDATE chunks SET audio_state = 'expired', archive_rel_path = NULL, archive_byte_offset = NULL
+         WHERE track_run_id IN (SELECT id FROM track_runs WHERE derived_from_run_id IS NOT NULL)`,
+      );
+      client.exec("DELETE FROM call_echoes");
       client.exec("UPDATE spool_files SET state = 'expired' WHERE state IN ('open', 'closed')");
       const drop = client.prepare("DELETE FROM settings WHERE key = ?");
       for (const key of TRANSIENT_SETTING_KEYS) drop.run(key);
@@ -155,7 +162,9 @@ export function backupCounts(db: Database): BackupCounts {
     people: count("SELECT count(*) AS n FROM people"),
     audioMs: Math.round(
       count(
-        "SELECT coalesce(sum(sample_count), 0) AS n FROM chunks WHERE audio_state = 'archived'",
+        `SELECT coalesce(sum(c.sample_count), 0) AS n FROM chunks c
+         JOIN track_runs r ON r.id = c.track_run_id
+         WHERE c.audio_state = 'archived' AND r.derived_from_run_id IS NULL`,
       ) / 16,
     ),
     contextItems: count("SELECT count(*) AS n FROM context_items"),

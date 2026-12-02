@@ -60,3 +60,4 @@ and link the replacement.
 | [052](052-agent-panel-scope-and-size.md)    | The agent panel: a conversation's own by default, sized by hand  | Accepted |
 | [053](053-context-through-the-notch.md)     | Context through the notch: drop files, or ⌘V on the island       | Accepted |
 | [054](054-playback-level-match.md)          | Playback levels: each track brought to its speech level          | Accepted |
+| [055](055-call-echo-cancellation.md)        | The far voice taken out of a call's microphone, after the call   | Accepted |

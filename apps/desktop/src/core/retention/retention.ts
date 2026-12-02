@@ -1,4 +1,4 @@
-import { audioExpiryDue, unscrubbedChunks } from "@sondine/db";
+import { audioExpiryDue, orphanedDerivedChunks, unscrubbedChunks } from "@sondine/db";
 import { Cause, Context, Effect, Layer, Semaphore, Stream, SubscriptionRef } from "effect";
 import { DATA_LAYOUT } from "../../shared/data-layout";
 import { Importer } from "../capture/importer";
@@ -243,6 +243,17 @@ export const retentionLayer = Layer.effect(
       Effect.andThen(
         Effect.sync((): AudioExpiryReport => {
           const nowMs = Date.now();
+          // A call microphone without its far voice (ADR 055) goes as its source's audio went.
+          const orphans = orphanedDerivedChunks(db);
+          if (orphans.length > 0) {
+            const derived = expireArchivedAudio(
+              db,
+              layout,
+              { episodeIds: [], chunks: orphans, forCap: 0 },
+              nowMs,
+            );
+            log.info("retention.derived-expired", { ...derived });
+          }
           const expiry = audioExpiryDue(db, { nowMs, capBytes: ARCHIVE_CAP_BYTES });
           if (expiry.episodeIds.length === 0) {
             return { episodes: 0, forCap: 0, chunks: 0, bytes: 0, filesRemoved: 0 };

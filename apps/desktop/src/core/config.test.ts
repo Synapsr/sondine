@@ -18,6 +18,7 @@ const args: CoreArguments = {
     "/Applications/Sondine.app/Contents/Helpers/Sondine Voice.app/Contents/MacOS/sondine-voice",
   voiceModel:
     "/Applications/Sondine.app/Contents/Helpers/Sondine Voice.app/Contents/Resources/wespeaker_v2.mlmodelc",
+  aecBinary: "/Applications/Sondine.app/Contents/Helpers/sondine-aec",
   textServer:
     "/Applications/Sondine.app/Contents/Helpers/Sondine Text.app/Contents/MacOS/llama-server",
   textSocket: "/Users/t/Library/Containers/app.sondine.text/Data/tmp/sondine-text.sock",

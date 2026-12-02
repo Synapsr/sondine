@@ -556,11 +556,16 @@ export interface AudioExpiryOptions {
   readonly limit?: number;
 }
 
-/** Archived audio bytes still held. */
+/**
+ * Archived audio bytes still held, captured audio only: a derived run (ADR
+ * 055) goes with its source, so it never counts toward the cap.
+ */
 export function archivedAudioBytes(db: Database): number {
   const row = db
     .statement(
-      "SELECT coalesce(sum(byte_length), 0) AS bytes FROM chunks WHERE audio_state = 'archived'",
+      `SELECT coalesce(sum(c.byte_length), 0) AS bytes FROM chunks c
+       JOIN track_runs r ON r.id = c.track_run_id
+       WHERE c.audio_state = 'archived' AND r.derived_from_run_id IS NULL`,
     )
     .get();
   return row === undefined ? 0 : int(row, "bytes");

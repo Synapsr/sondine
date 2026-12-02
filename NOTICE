@@ -24,6 +24,15 @@ Source and remain under their own licenses:
   Copyright (C) 2021 Gleap GmbH, its own license (LICENSE.md in that
   repository): used as is, not modified, not in this repository.
 
+- webrtc-audio-processing 2.1 (https://gitlab.freedesktop.org/pulseaudio/webrtc-audio-processing,
+  WebRTC M131), statically linked into sondine-aec (ADR 055) — Copyright (c)
+  2011, Google Inc., BSD-3-Clause, with WebRTC's additional IP
+  rights grant (PATENTS); and abseil-cpp 20240722.0 (https://github.com/abseil/abseil-cpp),
+  which it uses — Copyright The Abseil Authors, Apache License 2.0. Built
+  from their pinned source releases by native/scripts/build-webrtc-apm.sh,
+  not modified, not in this repository; their license files ship in the app
+  (Contents/Resources/licenses/sondine-aec/).
+
 Sondine's theme (graphical/) was made with Graphical
 (https://www.graphicalui.com). Its editor, guide and skills belong to
 Graphical and are neither in this repository nor in the app.

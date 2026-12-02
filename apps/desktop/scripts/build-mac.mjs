@@ -20,6 +20,10 @@
 //      Sondine's extension (ADR 023), and signs each with its own
 //      entitlements (App Sandbox and the app group), and sondine-lan, the
 //      relay for paired iPhones (ADR 008: the same, plus network.server),
+//   3d. builds sondine-aec, a call's microphone without the far voice (ADR
+//      055), on WebRTC's audio processing built from its pinned sources
+//      (native/scripts/build-webrtc-apm.sh, checked by sha256), stages it
+//      with its licenses and signs it with App Sandbox only,
 //   4. compiles the group container addon (native/group-container.m), the
 //      notification settings addon (native/notification-settings.m), the
 //      updates addon (native/update.m) and the haptic addon (native/haptic.m) into
@@ -431,6 +435,12 @@ run("swift", ["build", "-c", "release", "--product", "sondine-notch"], native);
 run("swift", ["build", "-c", "release", "--product", "sondine-mcp"], native);
 run("swift", ["build", "-c", "release", "--product", "sondine-browser"], native);
 run("swift", ["build", "-c", "release", "--product", "sondine-lan"], native);
+run(`${native}scripts/build-webrtc-apm.sh`, [], native);
+run(
+  "swift",
+  ["build", "-c", "release", "--package-path", "aec", "--product", "sondine-aec"],
+  native,
+);
 
 rmSync(stage, { recursive: true, force: true });
 mkdirSync(`${stage}models/silero-vad`, { recursive: true });
@@ -438,6 +448,15 @@ copyFileSync(`${native}.build/release/sondine-audio`, `${stage}sondine-audio`);
 copyFileSync(`${native}.build/release/sondine-mcp`, `${stage}sondine-mcp`);
 copyFileSync(`${native}.build/release/sondine-browser`, `${stage}sondine-browser`);
 copyFileSync(`${native}.build/release/sondine-lan`, `${stage}sondine-lan`);
+copyFileSync(`${native}aec/.build/release/sondine-aec`, `${stage}sondine-aec`);
+// BSD-3-Clause with WebRTC's patent grant, and abseil-cpp's Apache-2.0 (NOTICE).
+mkdirSync(`${stage}licenses/sondine-aec`, { recursive: true });
+for (const file of ["webrtc-audio-processing-COPYING", "webrtc-PATENTS", "abseil-cpp-LICENSE"]) {
+  copyFileSync(
+    `${native}.deps/webrtc-apm/licenses/${file}`,
+    `${stage}licenses/sondine-aec/${file}`,
+  );
+}
 const model = `${native}.models/silero-vad/silero_vad.onnx`;
 if (existsSync(model)) {
   copyFileSync(model, `${stage}models/silero-vad/silero_vad.onnx`);
@@ -493,6 +512,20 @@ run("codesign", [
   "--sign",
   identity.sign,
   `${stage}sondine-browser`,
+]);
+
+run("codesign", [
+  "--force",
+  "--options",
+  "runtime",
+  timestamp,
+  "--identifier",
+  "app.sondine.aec",
+  "--entitlements",
+  "build/entitlements.aec.plist",
+  "--sign",
+  identity.sign,
+  `${stage}sondine-aec`,
 ]);
 
 run("codesign", [
