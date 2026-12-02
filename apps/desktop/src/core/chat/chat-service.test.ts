@@ -13,6 +13,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { migrationsDir, tempDataDir, type TempDataDir } from "../../../test/support";
 import { makeChatKeys, type ChatKeysService } from "./chat-keys";
 import {
+  IDLE_SESSION_MS,
   makeChatService,
   MAX_LIVE_SESSIONS,
   prepareWorkDirectory,
@@ -149,6 +150,35 @@ describe("chat service", () => {
     await expect(service.send({ discussionId: null, text: "Bonjour", choice })).rejects.toThrow(
       "Discussions are off.",
     );
+  });
+
+  it("holds updates while an agent answers, not once it has said nothing for ten minutes", async () => {
+    let clock = 1_000_000;
+    await service.close();
+    service = makeChatService({
+      db,
+      keys,
+      providers: [fakeProvider()],
+      relay: { command: "/A/sondine-mcp", args: [] },
+      workDirectory: join(data.dir, "chat"),
+      instructions: () => "instructions",
+      now: () => clock,
+    });
+    await service.setEnabled(true);
+    expect(service.answering()).toBe(false);
+    await service.send({ discussionId: null, text: "Quand rappeler ?", choice });
+    const session = sessions.at(-1);
+    if (session === undefined) throw new Error("no session");
+    clock += IDLE_SESSION_MS - 1;
+    expect(service.answering()).toBe(true);
+    session.listener({ type: "text", delta: "Demain" });
+    clock += IDLE_SESSION_MS - 1;
+    expect(service.answering()).toBe(true);
+    // A provider that hangs no longer holds them.
+    clock += 1;
+    expect(service.answering()).toBe(false);
+    session.listener({ type: "turn-ended", reason: "complete" });
+    expect(service.answering()).toBe(false);
   });
 
   it("streams an answer, with Sondine's tools behind a key of the discussion's own", async () => {

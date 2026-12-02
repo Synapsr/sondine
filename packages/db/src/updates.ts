@@ -1,4 +1,6 @@
+import { GROUPING_V4 } from "@sondine/core";
 import type { Database } from "./database";
+import { dictationApps } from "./dictation-apps";
 import { str } from "./rows";
 
 // Updates (ADR 045): the user's answer, when the check last asked (its rhythm
@@ -141,10 +143,19 @@ export function recordUpdatedNote(db: Database, version: string | null, nowMs: n
   else write(db, UPDATED_KEY, { version }, nowMs);
 }
 
+/**
+ * A call or a listen counts while the helper vouches for it: each of its
+ * clocks, every 10 s, moves the open spans' last-seen. A row a gone helper
+ * left open stops counting after this.
+ */
+export const SPAN_VOUCHED_MS = 2 * 60_000;
+/** Grouping's own window (ADR 020): past it, speech is no longer a dictation. */
+export const DICTATION_WINDOW_MS = Number(GROUPING_V4.dictationWindowNs / 1_000_000n);
+
 /** What capture is in the middle of, as the database knows it (ADR 045). */
 export interface CaptureGoingOn {
-  /** A call, or another app listening to the microphone (a dictation). */
   readonly call: boolean;
+  /** A dictation app listening, in its first 10 minutes: what grouping calls a dictation. */
   readonly dictation: boolean;
   /** A recording still open. */
   readonly conversation: boolean;
@@ -153,11 +164,23 @@ export interface CaptureGoingOn {
 }
 
 export function captureGoingOn(db: Database, nowMs: number): CaptureGoingOn {
-  const exists = (sql: string, ...values: number[]) =>
+  const exists = (sql: string, ...values: (number | string)[]) =>
     db.statement(`SELECT EXISTS (${sql}) AS hit`).get(...values)?.["hit"] === 1;
+  const vouched = nowMs - SPAN_VOUCHED_MS;
   return {
-    call: exists("SELECT 1 FROM calls WHERE end_reason IS NULL"),
-    dictation: exists("SELECT 1 FROM listens WHERE end_reason IS NULL"),
+    call: exists(
+      "SELECT 1 FROM calls WHERE end_reason IS NULL AND last_seen_wall_ms >= ?",
+      vouched,
+    ),
+    // Another app may hold the microphone for hours (a stream, a noise filter):
+    // that is no dictation, and what is said meanwhile is a recording, waited for as one.
+    dictation: exists(
+      `SELECT 1 FROM listens WHERE end_reason IS NULL AND last_seen_wall_ms >= ?
+         AND started_wall_ms >= ? AND bundle_id IN (SELECT value FROM json_each(?))`,
+      vouched,
+      nowMs - DICTATION_WINDOW_MS,
+      JSON.stringify([...dictationApps(db)]),
+    ),
     conversation: exists("SELECT 1 FROM episodes WHERE state = 'open'"),
     playback: exists("SELECT 1 FROM self_playbacks WHERE ended_wall_ms > ?", nowMs),
   };

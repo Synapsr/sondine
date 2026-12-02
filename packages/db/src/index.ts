@@ -257,6 +257,7 @@ export {
 export {
   automaticUpdates,
   captureGoingOn,
+  SPAN_VOUCHED_MS,
   earlierUpdateCheck,
   lastUpdateAnswer,
   lastUpdateAsk,

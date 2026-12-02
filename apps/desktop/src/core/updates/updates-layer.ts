@@ -1,7 +1,7 @@
 import { mkdir, readdir, rm, stat } from "node:fs/promises";
 import { join } from "node:path";
 import type { UpdatesStatus } from "@sondine/api";
-import { captureGoingOn } from "@sondine/db";
+import { captureGoingOn, SPAN_VOUCHED_MS } from "@sondine/db";
 import { availableBytes, downloadFile } from "@sondine/engines";
 import { usageError } from "@sondine/protocol";
 import { Context, Effect, Layer, SubscriptionRef } from "effect";
@@ -135,11 +135,16 @@ export const updatesLayer = (options: UpdatesOptions = {}) =>
         Effect.runSync(SubscriptionRef.get(models.status)).artifacts.some(
           ({ phase }) => phase === "importing" || phase === "downloading" || phase === "verifying",
         );
+      /** Since when no helper is connected, as the looks saw it. */
+      let helperLostAtMs: number | null = null;
       const waitingFor = async () => {
         const sample = await signals.cheap();
         const read = voiceRead.get().session.phase;
+        const status = Effect.runSync(SubscriptionRef.get(state.status));
+        if (status.helper.connection === "connected") helperLostAtMs = null;
+        else helperLostAtMs ??= now();
         return updateWaits({
-          status: Effect.runSync(SubscriptionRef.get(state.status)),
+          status,
           capture: captureGoingOn(db, now()),
           phone: phone.busy(),
           task:
@@ -150,6 +155,7 @@ export const updatesLayer = (options: UpdatesOptions = {}) =>
             read === "embedding" ||
             modelBusy(),
           idle: { idleSeconds: sample.idleSeconds, locked: sample.locked },
+          helperGone: helperLostAtMs !== null && now() - helperLostAtMs >= SPAN_VOUCHED_MS,
         });
       };
 

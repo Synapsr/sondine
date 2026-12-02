@@ -16,14 +16,27 @@ export interface GoingOn {
   /** The journal, an agent's answer, a voice read, a model, an action of the window, an export. */
   readonly task: boolean;
   readonly idle: { readonly idleSeconds: number | null; readonly locked: boolean };
+  /**
+   * No helper has been connected for `SPAN_VOUCHED_MS`: nothing is captured, and
+   * only a snapshot of a helper closes a recording it left open.
+   */
+  readonly helperGone: boolean;
 }
 
-export function updateWaits({ status, capture, phone, task, idle }: GoingOn): UpdateWait[] {
+export function updateWaits({
+  status,
+  capture,
+  phone,
+  task,
+  idle,
+  helperGone,
+}: GoingOn): UpdateWait[] {
   const { listening, analysis, tracks, power } = status;
   const waits: UpdateWait[] = [];
   if (capture.call || listening.call !== null || listening.callOffer !== null) waits.push("call");
   if (capture.dictation) waits.push("dictation");
-  if (capture.conversation || tracks.some((track) => track.speaking)) waits.push("conversation");
+  if ((capture.conversation && !helperGone) || tracks.some((track) => track.speaking))
+    waits.push("conversation");
   if (
     analysis.running !== null ||
     analysis.worker === "loading" ||

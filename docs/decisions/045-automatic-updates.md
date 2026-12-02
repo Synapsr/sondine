@@ -2,7 +2,7 @@
 
 Status: Accepted — 2026-11-25 (Téo: « oui et faire les mise à jour
 automatique »); amended 2026-11-30 (« Mettre à jour et redémarrer », a yes
-for one version). Amends ADR 002 and ADR 010.
+for one version) and 2026-12-02 (§ "What can hold an update"). Amends ADR 002 and ADR 010.
 
 ## Context
 
@@ -77,6 +77,21 @@ open a disk image and replace the app at each version.
   any action of the window or an agent; and a Mac idle for 5 min, or locked.
   « Mettre à jour et redémarrer » (Settings) and « Redémarrer et mettre à
   jour » (menu bar) skip only the idle wait. Looked at every 30 s while an update is ready, not otherwise.
+- **What can hold an update** (amended 2026-12-02). Téo's
+  Sondine stayed at 0.13.0 with « Elle s'installera après la dictée »: a
+  development build of Sondine, run from Localify, held the microphone about
+  4 h at a time, and any open `listens` row was a dictation. Now a dictation
+  is what grouping calls one (ADR 020): a dictation app listening, in its
+  first 10 minutes. Past them, what the user says is an open recording, and
+  the update waits for it as such: a real dictation is never cut. A `calls` or
+  `listens` row counts only while the helper's clock, every 10 s, vouched for
+  it in the last 2 minutes: a row a helper gone for good left open no longer
+  blocks updates for ever. The same holds for an open recording: only a
+  helper's snapshot closes one it left, so once no helper has been connected
+  for 2 minutes nothing is captured and it is not waited for. An agent's
+  answer is not waited for once the agent has said nothing of it for 10
+  minutes, the time an idle session lasts: a CLI that hangs would hold updates
+  as long as nobody pressed stop.
 - **Then** main starts a small `sh`, then runs the ordinary `shutdown()`: core
   asks the helper to commit and stop, imports what it sent and closes. With
   Sondine's processes gone, main asks `codesign` once more, and the new app and

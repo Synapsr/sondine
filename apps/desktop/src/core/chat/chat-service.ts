@@ -178,6 +178,8 @@ interface Live {
   starting: { stopped: boolean } | null;
   /** When the session was last used, for the cap. */
   usedAtMs: number;
+  /** When the provider last said anything of the answer. */
+  heardAtMs: number;
 }
 
 /** A provider as the window shows it. */
@@ -313,6 +315,7 @@ export function makeChatService(options: ChatServiceOptions) {
         idle: null,
         starting: null,
         usedAtMs: now(),
+        heardAtMs: now(),
       };
       live.set(discussionId, entry);
     }
@@ -375,6 +378,7 @@ export function makeChatService(options: ChatServiceOptions) {
 
   const onEvent = (entry: Live, event: AssistantEvent) => {
     if (live.get(entry.id) !== entry) return;
+    entry.heardAtMs = now();
     const answer = entry.answer;
     switch (event.type) {
       case "text":
@@ -709,6 +713,7 @@ export function makeChatService(options: ChatServiceOptions) {
       if (entry.idle !== null) clearTimeout(entry.idle);
       entry.idle = null;
       entry.usedAtMs = atMs;
+      entry.heardAtMs = atMs;
       addChatMessage(db, { discussionId, role: "user", text: input.text, atMs, streaming: false });
       const messageId = addChatMessage(db, {
         discussionId,
@@ -865,9 +870,16 @@ export function makeChatService(options: ChatServiceOptions) {
       await Promise.all(closing);
     },
 
-    /** An agent is answering, or a session starts. */
+    /**
+     * An agent is answering, or a session starts. An answer the provider said
+     * nothing of for as long as a session may stay idle is not waited for: an
+     * agent that hangs would hold updates for ever (ADR 045).
+     */
     answering: () =>
-      [...live.values()].some((entry) => entry.answer !== null || entry.starting !== null),
+      [...live.values()].some(
+        (entry) =>
+          entry.starting !== null || (entry.answer !== null && now() - entry.heardAtMs < idleMs),
+      ),
 
     /** For tests and diagnostics: the discussions with a live provider session. */
     liveSessions: () => [...live.values()].filter((entry) => entry.session !== null).length,
