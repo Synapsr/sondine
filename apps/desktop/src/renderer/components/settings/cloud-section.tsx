@@ -433,12 +433,12 @@ export function SidebarCloudCard() {
           aria-valuemin={0}
           aria-valuemax={limit}
           aria-valuenow={Math.min(plan.usedSeconds, limit)}
-          className="h-s overflow-hidden corner-full bg-neutral-3"
+          className="h-s overflow-hidden rounded-[calc(var(--radius-xs)/2)] bg-neutral-3"
         >
           {/* The Founder card's colors, all of them within the hours used, so they show
               even on a short bar (Téo, 2026-12-02). */}
           <div
-            className="cloud-bar h-full corner-full"
+            className="cloud-bar h-full rounded-[calc(var(--radius-xs)/2)]"
             style={{ width: `${Math.max(2, Math.min(100, (plan.usedSeconds / limit) * 100))}%` }}
           />
         </div>
