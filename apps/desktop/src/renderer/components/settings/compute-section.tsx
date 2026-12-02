@@ -24,7 +24,7 @@ import { useWaveFull, WaveGauge } from "./cloud-section";
 import { errorMessage, orpc } from "../../core/orpc";
 import { Loading } from "../shell/loading-screen";
 import { m } from "../../paraglide/messages.js";
-import { SKY_MOSS, SkySurface } from "../welcome/sky-surface";
+import { SkySurface } from "../welcome/sky-surface";
 
 // Where transcription runs (ADR 040): this Mac, a machine of the user's, or
 // the beta in one click. Each server asks first, saying what leaves and who
@@ -102,15 +102,14 @@ export function destinationOption(
 }
 
 /**
- * Sondine Cloud, a card apart from the other places: the site's moving sky
- * in the blog's Cloud colors (moss) under its terms, in the first run and in
- * Settings alike.
+ * Sondine Cloud, a card apart from the other places: the first run's Cloud
+ * sky under its terms (Téo, 2026-12-02: the same as the welcome's offer), in
+ * the first run and in Settings alike.
  */
 export function CloudOption() {
   return (
-    <RadioLabel className="sondine-sky-ink relative items-start overflow-hidden corner-m p-m inset-ring-[1px] inset-ring-neutral-4-transparent has-data-checked:inset-ring-neutral-10">
-      {/* The blog's Cloud cover (Téo, 2026-12-01: the orange and blue read loud, in dark above all). */}
-      <SkySurface colors={SKY_MOSS} className="absolute inset-zero" />
+    <RadioLabel className="sondine-cloud relative items-start overflow-hidden corner-m p-m inset-ring-[1px] inset-ring-neutral-4-transparent has-data-checked:inset-ring-neutral-10">
+      <SkySurface className="sondine-cloud-sky absolute inset-zero" />
       <Radio value="beta" className="relative mt-xxs" />
       <span className="relative flex min-w-0 flex-1 flex-col gap-xxs">
         <span className="flex items-center justify-between gap-s">

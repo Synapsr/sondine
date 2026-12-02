@@ -143,7 +143,7 @@ vi.mock("@sondine/ui/components/dialog", () => ({
 }));
 vi.mock("@sondine/ui/components/badge", () => ({ Badge: plain }));
 // The sky draws with WebGL, which a test document has not.
-vi.mock("./sky-surface", () => ({ SkySurface: () => null, SKY_MOSS: [] }));
+vi.mock("./sky-surface", () => ({ SkySurface: () => null }));
 
 vi.mock("@sondine/ui/components/alert-dialog", () => ({
   AlertDialog: () => null,
