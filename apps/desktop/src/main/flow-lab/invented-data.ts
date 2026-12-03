@@ -310,7 +310,7 @@ export function seedInvented(db: Database, { now, askUsage = false }: InventedOp
         // Owed to the user, who reads « M'envoyer les textes », not « Moi » as a name.
         {
           kind: "commitment",
-          text: "Envoyer les textes du site à {P2}",
+          text: "Envoyer à {P2} les textes du site",
           who: "B",
           to: "A",
           line: 4,

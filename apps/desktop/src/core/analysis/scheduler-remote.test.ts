@@ -321,6 +321,45 @@ describe("a compute server", () => {
       expect(stateOf(c)).toBe("succeeded");
     });
 
+    it("lets a sound job that was never tried go before asked-for ones that keep failing", async () => {
+      const [a, b, c] = threeEpisodes();
+      const clock = { now: Date.now() };
+      const started = start(
+        failingOn((id) => id === a || id === b),
+        { now: () => clock.now },
+      );
+      // The user asked for the two that fail: their priority is the highest.
+      started.request(a);
+      started.request(b);
+      for (let index = 0; index < 8 && stateOf(c) !== "succeeded"; index += 1) {
+        await later(started, clock, () => attempts().length);
+      }
+      expect(stateOf(c)).toBe("succeeded");
+    });
+
+    it("forgets an episode that failed for good as proof of an outage, even across a restart", async () => {
+      const clock = { now: Date.now() };
+      const engine = failingOn(() => true);
+      const first = start(engine, { now: () => clock.now });
+      // Alone, its own audio: three counted tries, then it fails for good.
+      for (let index = 0; index < 6 && jobState() !== "failed"; index += 1) {
+        await later(first, clock, () => attempts().length);
+      }
+      expect(jobState()).toBe("failed");
+      await scheduler?.stop(200);
+      // Another episode, broken too, after a restart: its failures are its own.
+      boot.chunks(mic, 120, 300);
+      boot.region(mic, 200, 210);
+      runEpisodePass(temp.db, { nowMs: boot.wallMs(300), fullScan: true });
+      const b = Number(scalar(temp.db, "SELECT max(id) FROM episodes"));
+      const again = start(engine, { now: () => clock.now });
+      for (let index = 0; index < 6 && stateOf(b) !== "failed"; index += 1) {
+        await later(again, clock, () => attempts().length);
+      }
+      expect(stateOf(b)).toBe("failed");
+      expect(outcomesOf(b)).toEqual(["failed", "failed", "failed"]);
+    });
+
     it("keeps its failures, its pause and its pace across a restart of core", async () => {
       const [a, b] = threeEpisodes();
       const clock = { now: Date.now() };

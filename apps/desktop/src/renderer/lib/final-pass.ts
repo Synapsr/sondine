@@ -49,17 +49,15 @@ export function finalPass(
   const delayed = ahead(job.notBeforeMs);
   const reasons = analysis === undefined ? [] : waitingForOf(analysis, episode);
   const held = reasons.length > 0;
-  // The queue's pause holds every job, this one too (`retry-later`'s time is in its words).
-  const paused =
-    analysis !== undefined && held && !reasons.includes("retry-later")
-      ? ahead(analysis.retryAtMs)
-      : null;
+  // The queue's pause or next try holds every job, this one too: one time, the later.
+  const paused = analysis !== undefined && held ? ahead(analysis.retryAtMs) : null;
   const times = [delayed, paused].filter((ms) => ms !== null);
   return {
     kind: "waiting",
+    // Its words without a time: the one time shown is `retryAtMs`.
     reason:
       analysis !== undefined && (held || delayed === null)
-        ? waitReasonText(analysis, episode)
+        ? waitReasonText({ ...analysis, retryAtMs: null }, episode)
         : null,
     failure: delayed === null ? null : job.failure,
     retryAtMs: times.length === 0 ? null : Math.max(...times),

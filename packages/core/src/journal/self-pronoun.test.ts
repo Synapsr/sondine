@@ -5,38 +5,41 @@ import { lineLanguage, selfAsPronoun } from "./self-pronoun";
 
 describe("the user in a commitment's action", () => {
   it.each([
+    // « Verbe {P1} … » at the head: the pronoun goes before the verb.
     ["Tenir {P1} au courant", "Me tenir au courant"],
-    [
-      "Donner environ 200 à 300 euros en liquide à {P1}",
-      "Me donner environ 200 à 300 euros en liquide",
-    ],
-    ["Envoyer le devis à {P1} avant vendredi", "M'envoyer le devis avant vendredi"],
     ["Rappeler {P1}", "Me rappeler"],
     ["Prévenir {P1}, puis réserver", "Me prévenir, puis réserver"],
     ["Aider {P1} à déménager", "M'aider à déménager"],
-    ["Le rendre à {P1}", "Me le rendre"],
-    ["l'envoyer à {P1}", "me l'envoyer"],
-    ["Venir chercher {P1} à la gare", "Venir me chercher à la gare"],
-    ["Passer chez {P1} samedi", "Passer chez moi samedi"],
-    ["S'occuper de {P1}", "S'occuper de moi"],
     ["Présenter {P1} à {P2}", "Me présenter à {P2}"],
-    ["Envoyer le dossier à {P2}", "Envoyer le dossier à {P2}"],
-  ])("« %s » reads « %s » in French", (text, read) => {
+    // « Verbe à {P1} … » right after the head verb, nobody else with the user.
+    ["Envoyer à {P1} le devis", "M'envoyer le devis"],
+    ["Écrire à {P1} demain", "M'écrire demain"],
+  ])("« %s » reads « %s »", (text, read) => {
     expect(selfAsPronoun(text, "P1", "fr")).toBe(read);
   });
 
   it.each([
-    // A verb inside the action: the pronoun goes before it, never before the first.
-    ["Venir parler à {P1}", "Venir me parler"],
-    ["Passer voir {P1} demain", "Passer me voir demain"],
-    // The user complements a word in the middle: moving it would change who gets it.
+    // Anywhere else, « moi » where it stands: who gets it never changes.
+    [
+      "Donner environ 200 à 300 euros en liquide à {P1}",
+      "Donner environ 200 à 300 euros en liquide à moi",
+    ],
+    ["Envoyer le devis à {P1} avant vendredi", "Envoyer le devis à moi avant vendredi"],
+    ["Transmettre le document remis à {P1} à Paul", "Transmettre le document remis à moi à Paul"],
+    [
+      "Envoyer le courrier destiné uniquement à {P1}",
+      "Envoyer le courrier destiné uniquement à moi",
+    ],
+    ["Donner rendez-vous à {P1} et {P2}", "Donner rendez-vous à moi et {P2}"],
+    ["Envoyer à {P1} et {P2} le devis", "Envoyer à moi et {P2} le devis"],
+    ["Écrire à {P1} ou à {P2}", "Écrire à moi ou à {P2}"],
     ["Transmettre le devis envoyé à {P1} à {P2}", "Transmettre le devis envoyé à moi à {P2}"],
-    ["Transmettre le devis envoyé à {P1}", "Transmettre le devis envoyé à moi"],
-    ["Envoyer à {P2} le mail adressé à {P1}", "Envoyer à {P2} le mail adressé à moi"],
-    // A verb not known to take the user before it: « à moi », as said.
-    ["Penser à {P1}", "Penser à moi"],
-    ["Réfléchir à {P1}", "Réfléchir à moi"],
-  ])("« %s » keeps its meaning: « %s »", (text, read) => {
+    ["Venir parler à {P1}", "Venir parler à moi"],
+    ["Le rendre à {P1}", "Le rendre à moi"],
+    ["Passer chez {P1} samedi", "Passer chez moi samedi"],
+    ["S'occuper de {P1}", "S'occuper de moi"],
+    ["Envoyer le dossier à {P2}", "Envoyer le dossier à {P2}"],
+  ])("« %s » keeps who gets it: « %s »", (text, read) => {
     expect(selfAsPronoun(text, "P1", "fr")).toBe(read);
   });
 

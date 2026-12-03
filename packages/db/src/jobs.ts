@@ -171,6 +171,11 @@ export interface RunnableJobOptions {
   readonly traces: boolean;
   /** Which jobs: every one, a dictation's only, or every other one. */
   readonly jobs?: "all" | "dictations" | "others";
+  /**
+   * During an engine's outage: a job never failed on goes first, whatever
+   * its priority, so asked-for jobs that keep failing never hold back a sound one.
+   */
+  readonly untriedFirst?: boolean;
 }
 
 /** The dictations that may run, in the queue's order. */
@@ -197,7 +202,8 @@ export function runnableDictations(db: Database, nowMs: number, limit = 20): Run
 
 /**
  * The next job to run: lowest priority value, then the ones no engine failed
- * on, then oldest. Trace jobs are left out unless `traces`.
+ * on, then oldest; with `untriedFirst`, the ones no engine failed on before
+ * any priority. Trace jobs are left out unless `traces`.
  */
 export function nextRunnableJob(
   db: Database,
@@ -207,22 +213,30 @@ export function nextRunnableJob(
   const jobs = options.jobs ?? "all";
   const row = db
     .statement(
-      `SELECT j.id, j.episode_id, j.input_generation, j.priority,
+      `WITH runnable AS (SELECT j.*,
+         (SELECT max(a.finished_at_ms) FROM job_attempts a
+          WHERE a.job_id = j.id AND (a.outcome = 'failed' OR a.error_code = 'crashed')) AS failed_at
+       FROM jobs j WHERE j.kind = 'analysis' AND j.state = 'queued')
+       SELECT j.id, j.episode_id, j.input_generation, j.priority,
          coalesce(json_extract(j.payload, '$.requested'), 0) AS requested,
          coalesce(e.context = 'dictation', 0) AS dictation
-       FROM jobs j LEFT JOIN episodes e ON e.id = j.episode_id
-       WHERE j.kind = 'analysis' AND j.state = 'queued' AND j.episode_id IS NOT NULL
+       FROM runnable j LEFT JOIN episodes e ON e.id = j.episode_id
+       WHERE j.episode_id IS NOT NULL
          AND (j.not_before_ms IS NULL OR j.not_before_ms <= ?) AND j.priority <= ?
          AND (? = 'all' OR (? = 'dictations') = coalesce(e.context = 'dictation', 0))
        -- A job whose engine failed goes after those not tried yet, the longest
        -- untried first: two that keep failing never hold back a third.
-       ORDER BY j.priority,
-         (SELECT max(a.finished_at_ms) FROM job_attempts a
-          WHERE a.job_id = j.id AND (a.outcome = 'failed' OR a.error_code = 'crashed')),
-         j.created_at_ms, j.id
+       ORDER BY CASE WHEN ? = 1 AND j.failed_at IS NOT NULL THEN 1 ELSE 0 END,
+         j.priority, j.failed_at, j.created_at_ms, j.id
        LIMIT 1`,
     )
-    .get(nowMs, options.traces ? analysisPriorities.trace : analysisPriorities.media, jobs, jobs);
+    .get(
+      nowMs,
+      options.traces ? analysisPriorities.trace : analysisPriorities.media,
+      jobs,
+      jobs,
+      options.untriedFirst === true ? 1 : 0,
+    );
   if (row === undefined) return null;
   return {
     jobId: int(row, "id"),
@@ -232,6 +246,21 @@ export function nextRunnableJob(
     requested: int(row, "requested") !== 0,
     dictation: int(row, "dictation") !== 0,
   };
+}
+
+/** Of `episodeIds`, those whose analysis job still waits or runs. */
+export function episodesAwaitingAnalysis(db: Database, episodeIds: readonly number[]): Set<number> {
+  if (episodeIds.length === 0) return new Set();
+  return new Set(
+    db
+      .statement(
+        `SELECT DISTINCT episode_id FROM jobs
+         WHERE kind = 'analysis' AND state IN ('queued', 'running')
+           AND episode_id IN (SELECT value FROM json_each(?))`,
+      )
+      .all(JSON.stringify(episodeIds))
+      .map((row) => int(row, "episode_id")),
+  );
 }
 
 /** When the earliest delayed job becomes runnable, or null when none waits. */
