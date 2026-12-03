@@ -1,6 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { upsertApp } from "./capture-import";
-import { dictationEpisodeText, dictationHistory, dictationHistoryApps } from "./dictation-history";
+import { deleteEpisode } from "./delete-episode";
+import { deletePassage } from "./delete-passage";
+import {
+  dictationEpisodeText,
+  dictationHistory,
+  dictationHistoryApps,
+  dictationHistoryRevision,
+} from "./dictation-history";
+import { forgetRange } from "./forget-range";
 import { publishAnalysis } from "./publish";
 import {
   at,
@@ -117,9 +125,84 @@ describe("the dictations' history", () => {
         (item) => item.episodeId,
       ),
     ).toEqual([b]);
-    // « % » is a character, not a wildcard.
-    expect(dictationHistory(temp.db, { limit: 10, query: "50 %" }).items).toHaveLength(1);
-    expect(dictationHistory(temp.db, { limit: 10, query: "%" }).items).toHaveLength(1);
+    // Nothing searchable is no match, never every dictation.
+    expect(dictationHistory(temp.db, { limit: 10, query: "%" }).items).toEqual([]);
+  });
+
+  it("finds words as Search does: accents and capitals ignored", () => {
+    const run = seedTrackRun(temp.db);
+    const by = app("app.sondine", "Sondine");
+    const id = dictation(run, 10, 20, by, ["École fermée jeudi, prévenir Élodie."]);
+    dictation(run, 100, 110, by, ["Rien à voir."]);
+    for (const query of ["école", "ecole", "ÉCOLE", "elodie", "Élo"]) {
+      expect(
+        dictationHistory(temp.db, { limit: 10, query }).items.map((item) => item.episodeId),
+        query,
+      ).toEqual([id]);
+    }
+  });
+
+  it("reads a deep page by a bounded seek on the dictations' index", () => {
+    const plan = temp.db.client
+      .prepare(
+        `EXPLAIN QUERY PLAN SELECT e.id FROM episodes e
+         WHERE e.context = 'dictation' AND (e.started_at_ms, e.id) < (?, ?)
+         ORDER BY e.started_at_ms DESC, e.id DESC LIMIT 41`,
+      )
+      .all(t0, 1)
+      .map((row) => String((row as { detail: unknown }).detail))
+      .join("\n");
+    expect(plan).toContain("episodes_dictation_idx");
+    expect(plan).toMatch(
+      /SEARCH e USING (COVERING )?INDEX episodes_dictation_idx \(started_at_ms</,
+    );
+  });
+
+  it("changes its revision with the first dictation kept, and again once it is transcribed", () => {
+    const run = seedTrackRun(temp.db);
+    const empty = dictationHistoryRevision(temp.db);
+    const hex = app("anomaly.hex", "Hex");
+    const { episodeId } = seedEpisode(temp.db, [[10, 20]], run);
+    temp.db.client
+      .prepare(
+        "UPDATE episodes SET context = 'dictation', size = 'moment', primary_app_id = ? WHERE id = ?",
+      )
+      .run(hex, episodeId);
+    const kept = dictationHistoryRevision(temp.db);
+    expect(kept).not.toBe(empty);
+    publishAnalysis(temp.db, {
+      episodeId,
+      stage: "asr",
+      runId: startRun(temp.db, episodeId, "asr"),
+      inputGeneration: 1,
+      segments: [segment(run, 10, 19, "Bonjour.")],
+      turns: [turn(run, 10, 20, "S1")],
+    });
+    expect(dictationHistoryRevision(temp.db)).not.toBe(kept);
+  });
+
+  it("gives no text of a dictation deleted, by itself, by a passage or by a range", () => {
+    const run = seedTrackRun(temp.db);
+    const by = app("app.sondine", "Sondine");
+    const whole = dictation(run, 10, 20, by, ["Premier."]);
+    const passage = dictation(run, 100, 110, by, ["Deuxième."]);
+    const ranged = dictation(run, 200, 210, by, ["Troisième."]);
+    deleteEpisode(temp.db, whole, { origin: "app", nowMs: t0 + 400_000 });
+    deletePassage(temp.db, {
+      episodeId: passage,
+      fromMs: t0 + 100_000,
+      toMs: t0 + 110_000,
+      origin: "app",
+      nowMs: t0 + 400_000,
+    });
+    forgetRange(temp.db, {
+      fromWallMs: t0 + 195_000,
+      toWallMs: t0 + 215_000,
+      origin: "app",
+      nowMs: t0 + 400_000,
+    });
+    for (const id of [whole, passage, ranged]) expect(dictationEpisodeText(temp.db, id)).toBeNull();
+    expect(dictationHistory(temp.db, { limit: 10 }).items).toEqual([]);
   });
 
   it("says when a dictation's audio is gone", () => {

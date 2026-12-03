@@ -906,6 +906,7 @@ export {
   dictationEpisodeText,
   dictationHistory,
   dictationHistoryApps,
+  dictationHistoryRevision,
   type DictationHistoryItem,
   type DictationHistoryOptions,
 } from "./dictation-history";

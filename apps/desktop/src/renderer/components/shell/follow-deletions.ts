@@ -2,6 +2,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 import { orpc } from "../../core/orpc";
 import { usePlayer } from "../player/player-provider";
+import { followDictationRevision, forgetDictations } from "../dictations/dictations-follow";
 import { forgetDeleted } from "./forget-deleted";
 
 /**
@@ -32,8 +33,15 @@ export function useFollowDeletions(): void {
       // The journal's lines and commitments, « Votre journée »'s cards with them,
       // even on a screen open on them.
       reset: [orpc.journal.key()],
-      refetched: [orpc.episodes.key(), orpc.search.key(), orpc.people.key()],
+      refetched: [
+        orpc.episodes.key(),
+        orpc.search.key(),
+        orpc.people.key(),
+        orpc.dictation.historyApps.key(),
+      ],
     });
+    // The dictations' history shows nothing deleted, nor lets it be copied (ADR 056).
+    forgetDictations(queryClient, orpc.dictation.history.key());
     // Gone, it stops; shorter (a passage deleted), it drops its buffer.
     void player.revalidate();
   }, [deletions, player, queryClient]);
@@ -64,5 +72,27 @@ export function useFollowEpisodeChanges(): void {
     void queryClient.invalidateQueries({ queryKey: orpc.tags.key() });
     // A voice named on the phone renames the journal's lines.
     void queryClient.invalidateQueries({ queryKey: orpc.journal.key() });
+  }, [revision, queryClient]);
+}
+
+/** How often the dictations' revision is read: a dictation kept or transcribed shows soon. */
+const DICTATIONS_EVERY_MS = 10_000;
+
+/**
+ * A dictation was kept, transcribed or changed (`dictation.historyApps`'s
+ * revision, ADR 056): the history reads again, every page loaded, and the
+ * sidebar's « Dictées » follows the same query.
+ */
+export function useFollowDictations(): void {
+  const queryClient = useQueryClient();
+  const revision = useQuery(
+    orpc.dictation.historyApps.queryOptions({ refetchInterval: DICTATIONS_EVERY_MS }),
+  ).data?.revision;
+  const seen = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    if (revision === undefined) return;
+    const previous = seen.current;
+    seen.current = revision;
+    followDictationRevision(queryClient, orpc.dictation.history.key(), previous, revision);
   }, [revision, queryClient]);
 }

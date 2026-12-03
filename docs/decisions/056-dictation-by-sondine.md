@@ -340,19 +340,30 @@ streaming stays a challenger behind `streaming: native`.
 - « Dictées », a page of the sidebar under « Personnes », shown once the
   dictation is on or a dictation was kept: every dictation episode,
   Sondine's and the dictation apps' (Hex…), newest first across days,
-  grouped by day, with a search in their text and, when more than one app
-  dictated, a filter by app. Hex keeps its history in its own window; ours
-  is content, so it is a page, not a tab of Settings.
+  grouped by day, the next page coming on its own near the bottom (a
+  bounded seek on the dictations' index, after the last row's start and
+  id). A search finds words as Search does (its index and normalization:
+  accents and capitals ignored), and when more than one app dictated, a
+  filter by app; one whose app has nothing kept any more goes back to all.
+  Hex keeps its history in its own window; ours is content, so it is a
+  page, not a tab of Settings, with Settings › Dictée from its corner.
 - A row: the time, the text (two lines, whole on a click), the app it was
   said to (ADR 022) or else the one that dictated it, and how long it
   lasted. On hover: « Copier », the play button while its audio is kept,
-  and « … »: « Recoller » (`dictation.paste`, at the cursor of the app in
-  front, as « Recoller la dernière dictée »), « Refaire ▸ » while its audio
-  is kept, « Supprimer… » (the episode's deletion, confirmed).
+  and « … »: « Refaire ▸ » while its audio is kept, « Supprimer… » (the
+  episode's deletion, confirmed). No « Recoller »: from this page ⌘V would
+  land in Sondine itself; the shortcut « Recoller la dernière dictée » is
+  for the other apps (Codex's review of #75).
+- « Copier » reads the text again from core (`dictation.text`), which has
+  none of a dictation deleted. A deletion anywhere (an episode, a passage,
+  a range, from the menu bar too) empties every history query at once, then
+  they read again; `dictation.historyApps`'s revision, read every 10 s,
+  moves when a dictation is kept, transcribed or changed, and the history
+  reads again, every page loaded, and the sidebar with it.
 - A dictation made during a pause was never kept, so it is never there: the
   title's ⓘ says so.
-- `dictation.history` and `dictation.paste` are in the window only; both
-  « never » in `USAGE_RULES`.
+- `dictation.history`, `dictation.historyApps` and `dictation.text` are in
+  the window only; all three « never » in `USAGE_RULES`.
 
 ### Procedures and privacy
 

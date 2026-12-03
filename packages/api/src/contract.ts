@@ -70,9 +70,10 @@ import {
   DictationIdInput,
   DictationNative,
   DictationPermissionInput,
+  DictationEpisodeInput,
   DictationHistory,
+  DictationHistoryApps,
   DictationHistoryInput,
-  DictationPasteInput,
   DictationRedoInput,
   DictationSettings,
   DictationStatus,
@@ -993,10 +994,15 @@ export const contract = {
       .meta({ event: "dictation_history_viewed", mcp: null })
       .input(DictationHistoryInput)
       .output(DictationHistory),
-    /** A dictation's text again at the cursor of the app in front. */
-    paste: base
-      .meta({ event: "dictation_history_pasted", mcp: null })
-      .input(DictationPasteInput)
+    /** The apps of the history, and its revision. */
+    historyApps: base
+      .meta({ event: "dictation_history_apps_viewed", mcp: null })
+      .input(NoInput)
+      .output(DictationHistoryApps),
+    /** A dictation's text read again, for « Copier »: not found once deleted. */
+    text: base
+      .meta({ event: "dictation_text_copied", mcp: null })
+      .input(DictationEpisodeInput)
       .output(DictationText),
   },
   // Updates (ADR 045): the user's yes, a check they ask for, the restart they
