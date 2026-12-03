@@ -1620,6 +1620,7 @@
   "shortcuts_conflict": "Déjà pris par « {action} »",
   "shortcuts_invalid": "Il faut une touche en plus de ⌘, ⌥, ⌃ ou ⇧",
   "shortcuts_reserved": "Le Mac garde cette touche",
+  "shortcuts_taken_dictation": "C’est le raccourci de la dictée",
   "shortcuts_needs_modifier": "Ajoutez ⌘, ⌃ ou ⌥ : elle marche dans toutes les apps",
   "shortcuts_reset": "Rétablir",
   "shortcuts_reset_all": "Tout rétablir",
@@ -2321,7 +2322,7 @@
       "declarations": ["input count", "local countPlural = count: plural"],
       "selectors": ["countPlural"],
       "match": {
-        "countPlural=one": "1 mot",
+        "countPlural=one": "{count} mot",
         "countPlural=other": "{count} mots"
       }
     }

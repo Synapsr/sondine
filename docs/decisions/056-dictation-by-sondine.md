@@ -1,10 +1,10 @@
 # 056 — Dictation by Sondine: hold a key, speak, the text at the cursor
 
-Status: Proposed — 2026-12-02; Téo's answers the same day, built in a lab (below, « Téo's
-choices »); Settings laid out as Hex's after his first look at the lab, the same
-evening. Builds on ADR 020 (dictation apps), ADR 005
-(engines), ADR 036 and 053 (the island, Carbon hot keys), ADR 046
-(Vocabulary).
+Status: Accepted — 2026-12-03 (Téo tried it in a lab: « La dictée, ça marche
+bien »). Proposed 2026-12-02, Téo's answers the same day (below, « Téo's
+choices »), Settings laid out as Hex's after his first look at the lab.
+Builds on ADR 020 (dictation apps), ADR 005 (engines), ADR 036 and 053 (the
+island, Carbon hot keys), ADR 046 (Vocabulary), ADR 060 (shortcuts).
 
 ## Context
 
@@ -94,7 +94,7 @@ language spoken (the recommended ones side by side, then every model, and
 Vocabulary for Sondine and the dictation with Hex's « Entendu comme »
 column, and a shortcut for « Recoller la dernière dictée ».
 
-## Decision (proposed)
+## Decision
 
 ### Settings ▸ « Dictée »
 
@@ -138,6 +138,13 @@ click:
 - « Sons »: a switch, on.
 - « Sortie »: « Coller » or « Copier seulement »; « Recoller la dernière
   dictée », a chord, none by default.
+- Both keys are also in Settings ▸ Raccourcis (ADR 060), with the keys from
+  any app, and changed there the same way; kept once, in these settings.
+  Core refuses a key the app's registry holds, and the registry refuses
+  these (`shared/dictation-keys.ts`).
+- Turning it on asks for the microphone when macOS has not been asked yet,
+  so the first dictation is not cut by the prompt; a row says « Autoriser »
+  until it is granted.
 
 ### The key (`sondine-dictation`, native)
 

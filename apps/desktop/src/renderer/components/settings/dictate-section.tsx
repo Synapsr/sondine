@@ -117,6 +117,7 @@ export function DictateSection() {
           <SettingsGroup>
             <ShortcutRow status={current} save={save} />
             <SettingsRow
+              anchor="dictate-mode"
               label={m.settings_dictate_mode()}
               control={
                 <ModeChooser
@@ -128,12 +129,14 @@ export function DictateSection() {
               }
             />
             <SettingsRow
+              anchor="dictate-model"
               label={m.settings_dictate_model()}
               control={<ModelChooser status={current} onUse={(model) => save({ model })} />}
             />
             <LanguageRow status={current} save={save} />
             <VocabularyRow />
             <SettingsRow
+              anchor="dictate-sounds"
               label={m.settings_dictate_sounds()}
               control={
                 <Switch
@@ -146,6 +149,7 @@ export function DictateSection() {
           </SettingsGroup>
           <SettingsGroup title={m.settings_dictate_output_title()}>
             <SettingsRow
+              anchor="dictate-output"
               label={m.settings_dictate_output()}
               control={
                 <Choice
@@ -160,6 +164,7 @@ export function DictateSection() {
               }
             />
             <SettingsRow
+              anchor="dictate-paste-last"
               label={m.tray_dictate_paste_last()}
               description={
                 current.native?.pasteLast === "taken" || current.native?.pasteLast === "refused" ? (
@@ -243,6 +248,7 @@ function ShortcutRow({
   const taken = status.native?.shortcut === "taken" || status.native?.shortcut === "refused";
   return (
     <SettingsRow
+      anchor="dictate-shortcut"
       label={m.settings_dictate_shortcut()}
       description={
         taken ? (
@@ -281,6 +287,7 @@ function LanguageRow({
   const used = status.models.find((entry) => entry.artifactId === model);
   return (
     <SettingsRow
+      anchor="dictate-language"
       label={m.settings_dictate_language()}
       description={
         used === undefined || speaks(used, language)
