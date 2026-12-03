@@ -1,6 +1,6 @@
 import { InfiniteQueryObserver, QueryClient, QueryObserver } from "@tanstack/react-query";
 import { describe, expect, it, vi } from "vitest";
-import { followDictationRevision, forgetDictations } from "./dictations-follow";
+import { followDictationRevision, forgetDictations, mayFetchNext } from "./dictations-follow";
 
 // The history open while dictations come and go (Codex's review of #75):
 // `Status.dictations` grows, the queries under the history read again.
@@ -85,6 +85,40 @@ describe("the history open while dictations come and go", () => {
     // Nothing old is shown, so nothing deleted can be copied, until core answers.
     expect(shown(page)).not.toContain("secret");
     await vi.waitFor(() => expect(shown(page)).toEqual(["kept"]));
+    off();
+  });
+
+  it("never lets a scroll cancel a refresh: the next page waits for it", async () => {
+    const client = new QueryClient();
+    const source = server(["5", "4", "3", "2", "1"]);
+    let hold: (() => void) | null = null;
+    const page = new InfiniteQueryObserver(client, {
+      queryKey: pageKey,
+      queryFn: async ({ pageParam }) => {
+        if (hold === null && source.all[0] === "6") {
+          await new Promise<void>((resolve) => {
+            hold = resolve;
+          });
+        }
+        return source.page(Number(pageParam));
+      },
+      initialPageParam: "0",
+      getNextPageParam: (last: Page) => last.nextCursor ?? undefined,
+      staleTime: Infinity,
+    });
+    const off = page.subscribe(() => undefined);
+    await vi.waitFor(() => expect(shown(page)).toEqual(["5", "4"]));
+    await page.fetchNextPage();
+    source.all.unshift("6");
+    followDictationRevision(client, history, "1", "2");
+    await vi.waitFor(() => expect(page.getCurrentResult().isFetching).toBe(true));
+    // The bottom comes near while the refresh runs: no page is asked for.
+    expect(mayFetchNext(page.getCurrentResult())).toBe(false);
+    (hold as (() => void) | null)?.();
+    await vi.waitFor(() => expect(page.getCurrentResult().isFetching).toBe(false));
+    expect(mayFetchNext(page.getCurrentResult())).toBe(true);
+    await page.fetchNextPage();
+    expect(shown(page)).toEqual(["6", "5", "4", "3", "2", "1"]);
     off();
   });
 });

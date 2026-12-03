@@ -1,28 +1,28 @@
 import { describe, expect, it } from "vitest";
-import { dictationChanges } from "./dictation-changes";
+import { dictationNotes } from "./dictation-changes";
 
-// Status.dictations grows when a dictation is kept or transcribed, never
-// for a pass or a publication that changed none (Codex's review of #75).
+// Status.dictations grows for a dictation kept, transcribed, edited or given
+// its text back, never for episodes that hold none (Codex's review of #75).
 
-describe("dictationChanges", () => {
-  it("grows the count only when the history's revision moved", () => {
-    let revision = "0:0:0";
+describe("dictationNotes", () => {
+  it("grows the count only when a dictation is among the episodes touched", () => {
+    const dictations = new Set([7]);
     let bumps = 0;
-    const note = dictationChanges(
-      () => revision,
+    const notes = dictationNotes(
+      (ids) => ids.some((id) => dictations.has(id)),
       () => {
         bumps += 1;
       },
     );
-    note();
-    expect(bumps).toBe(0);
-    // The first dictation Hex kept, then its transcript.
-    revision = "1:10:0";
-    note();
-    revision = "1:12:1";
-    note();
     // A pass about a conversation: nothing of the history moved.
-    note();
-    expect(bumps).toBe(2);
+    notes.touched([3, 4]);
+    expect(bumps).toBe(0);
+    // The first dictation Hex kept, then its transcript, then an edit of it.
+    notes.touched([7]);
+    notes.touched([7]);
+    notes.touched([7]);
+    // An undo may give its original text back.
+    notes.maybe();
+    expect(bumps).toBe(4);
   });
 });

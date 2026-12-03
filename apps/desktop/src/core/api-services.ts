@@ -197,7 +197,7 @@ import type { CallState } from "./voices/call-voices";
 import { VoicePass } from "./voices/voice-pass";
 import { EpisodeMedia } from "./audio/episode-media";
 import { EpisodeBuilder } from "./episodes/episode-builder";
-import { Dictate } from "./dictation/dictate-layer";
+import { Dictate, DictationNotes } from "./dictation/dictate-layer";
 import { CoreConfig } from "./config";
 import { Importer } from "./capture/importer";
 import { installedApps } from "./installed-apps";
@@ -916,6 +916,7 @@ export const apiLayer = Layer.effect(
     const retention = yield* Retention;
     const builder = yield* EpisodeBuilder;
     const dictate = yield* Dictate;
+    const notes = yield* DictationNotes;
     const exports = yield* Exports;
     const voices = yield* VoicePass;
     const calls = yield* CallContext;
@@ -3317,6 +3318,8 @@ export const apiLayer = Layer.effect(
               );
               // What the Vocabulary learned, read with the correction counted (ADR 046).
               return edited.pipe(
+                // A dictation's history shows its text as corrected (ADR 056).
+                Effect.tap(() => Effect.sync(() => notes.touched([input.episodeId]))),
                 Effect.map(() => {
                   if (original === null) return { learned: [], unheard: [] };
                   const { learned, unheard } = correctionLessons({
@@ -3332,26 +3335,35 @@ export const apiLayer = Layer.effect(
         restore: (input) =>
           call(
             "transcript.restore",
-            Effect.suspend(() =>
-              corrected(
+            Effect.suspend(() => {
+              const restored: Effect.Effect<unknown, ServiceFailure> = corrected(
                 history.track("text", episodeScope("text", [input.episodeId]), () =>
                   restoreSegment(db, { ...input, nowMs: Date.now() }),
                 ),
                 input.segmentId,
-              ),
-            ),
+              );
+              return restored.pipe(
+                Effect.tap(() => Effect.sync(() => notes.touched([input.episodeId]))),
+                Effect.as({}),
+              );
+            }),
           ),
       },
       history: {
         undo: () =>
           call(
             "history.undo",
-            Effect.suspend(() => contextStep(stepped(history.undo(Date.now())))),
+            Effect.suspend(() => contextStep(stepped(history.undo(Date.now())))).pipe(
+              // It may give a dictation its text back: its history reads it again.
+              Effect.tap(() => Effect.sync(() => notes.maybe())),
+            ),
           ),
         redo: () =>
           call(
             "history.redo",
-            Effect.suspend(() => contextStep(stepped(history.redo(Date.now())))),
+            Effect.suspend(() => contextStep(stepped(history.redo(Date.now())))).pipe(
+              Effect.tap(() => Effect.sync(() => notes.maybe())),
+            ),
           ),
       },
       chat: {

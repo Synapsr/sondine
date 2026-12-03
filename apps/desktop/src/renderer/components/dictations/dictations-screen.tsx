@@ -22,7 +22,7 @@ import { clock, dayTitle, formatDuration } from "../../lib/labels";
 import { m } from "../../paraglide/messages.js";
 import { DeleteDialog, RedoMenu } from "../episode/episode-menu";
 import { PlayButton } from "../player/play-button";
-import { ALL_APPS, keptFilter } from "./dictations-follow";
+import { ALL_APPS, keptFilter, mayFetchNext } from "./dictations-follow";
 import { InfoTip } from "../settings/settings-rows";
 import { AppIcon } from "../shell/app-icon";
 import { screenClassName, titleClassName } from "../shell/screen";
@@ -63,21 +63,20 @@ export function DictationsScreen() {
   const items = pages.data?.pages.flatMap((page) => page.items) ?? [];
   // The next page, once the bottom comes near.
   const end = useRef<HTMLDivElement>(null);
-  const { hasNextPage, isFetchingNextPage, fetchNextPage } = pages;
+  const { hasNextPage, isFetching, fetchNextPage } = pages;
+  // Watched again once a read is done: the bottom still near, the next page comes then.
   useEffect(() => {
     const target = end.current;
-    if (target === null || !hasNextPage) return;
+    if (target === null || !mayFetchNext({ hasNextPage, isFetching })) return;
     const watcher = new IntersectionObserver(
       (entries) => {
-        if (entries.some((entry) => entry.isIntersecting) && !isFetchingNextPage) {
-          void fetchNextPage();
-        }
+        if (entries.some((entry) => entry.isIntersecting)) void fetchNextPage();
       },
       { rootMargin: "0px 0px 600px 0px" },
     );
     watcher.observe(target);
     return () => watcher.disconnect();
-  }, [hasNextPage, isFetchingNextPage, fetchNextPage]);
+  }, [hasNextPage, isFetching, fetchNextPage]);
   const apps = useQuery(orpc.dictation.historyApps.queryOptions()).data?.apps;
   // The app filtered on dictated nothing kept any more: all apps again.
   useEffect(() => {

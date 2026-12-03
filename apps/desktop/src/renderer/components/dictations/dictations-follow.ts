@@ -30,3 +30,15 @@ export const ALL_APPS = "all";
 export function keptFilter(apps: readonly EpisodeApp[], app: string): string {
   return app === ALL_APPS || apps.some((entry) => entry.bundleId === app) ? app : ALL_APPS;
 }
+
+/**
+ * Whether the next page may be asked for now: never while any read runs, a
+ * refresh included, which asking would cancel (the dictation it was reading
+ * would not show). Once it is done, the watcher asks again.
+ */
+export function mayFetchNext(result: {
+  readonly hasNextPage: boolean;
+  readonly isFetching: boolean;
+}): boolean {
+  return result.hasNextPage && !result.isFetching;
+}

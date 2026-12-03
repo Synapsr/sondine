@@ -918,7 +918,7 @@ export {
   dictationEpisodeText,
   dictationHistory,
   dictationHistoryApps,
-  dictationHistoryRevision,
+  touchesDictations,
   type DictationHistoryItem,
   type DictationHistoryOptions,
 } from "./dictation-history";

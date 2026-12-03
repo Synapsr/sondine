@@ -1,5 +1,5 @@
 import {
-  dictationHistoryRevision,
+  touchesDictations,
   dictationSettings,
   pruneSondineDictations,
   sondineDictationKept,
@@ -25,7 +25,7 @@ import { Models } from "../models/models-layer";
 import { AnalysisQueue } from "../analysis/analysis-layer";
 import { EpisodeBuilder } from "../episodes/episode-builder";
 import { CoreState } from "../status/core-state";
-import { dictationChanges } from "./dictation-changes";
+import { dictationNotes, type DictationNotes as Notes } from "./dictation-changes";
 import { DictationController, type DictationModelInfo } from "./controller";
 
 // Sondine's own dictation (ADR 056) in core's runtime: the controller, the
@@ -183,23 +183,7 @@ export const dictateLayer = Layer.effect(
       Effect.forkScoped,
     );
     controller.announce();
-    // A dictation kept, transcribed or changed: windows read the history again
-    // (`Status.dictations`), after the pass or the publication that did it.
-    const state = yield* CoreState;
-    const builder = yield* EpisodeBuilder;
-    const queue = yield* AnalysisQueue;
-    const note = dictationChanges(
-      () => dictationHistoryRevision(db),
-      () =>
-        state.publish((status, updatedAtMs) => ({
-          ...status,
-          dictations: status.dictations + 1,
-          updatedAtMs,
-        })),
-    );
-    queue.onPublished(note);
-    const offPassed = builder.onPassed(note);
-    yield* Effect.addFinalizer(() => Effect.sync(offPassed));
+
     // A dictation's kept text goes after a day, whether another dictation comes or not.
     const prune = () => pruneSondineDictations(db, Date.now());
     prune();
@@ -208,5 +192,42 @@ export const dictateLayer = Layer.effect(
     yield* Effect.addFinalizer(() => Effect.sync(() => clearInterval(pruning)));
     yield* Effect.addFinalizer(() => Effect.promise(() => controller.close()));
     return Dictate.of(controller);
+  }),
+);
+
+/** What changes the dictations' history, said to the windows (`Status.dictations`). */
+export class DictationNotes extends Context.Service<DictationNotes, Notes>()(
+  "sondine/core/DictationNotes",
+) {}
+
+/**
+ * After a pass or a publication that touched a dictation, `Status.dictations`
+ * grows; transcript edits and undo say so through the same service.
+ */
+export const dictationNotesLayer = Layer.effect(
+  DictationNotes,
+  Effect.gen(function* () {
+    const db = yield* Database;
+    const state = yield* CoreState;
+    const builder = yield* EpisodeBuilder;
+    const queue = yield* AnalysisQueue;
+    const notes = dictationNotes(
+      (episodeIds) => touchesDictations(db, episodeIds),
+      () =>
+        state.publish((status, updatedAtMs) => ({
+          ...status,
+          dictations: status.dictations + 1,
+          updatedAtMs,
+        })),
+    );
+    queue.onPublished((episodeId) => notes.touched([episodeId]));
+    const offPassed = builder.onPassed((report) => {
+      // A deleted episode can no longer be read: it may have been a dictation.
+      if (report.deleted.length > 0) notes.maybe();
+      else
+        notes.touched([...report.created, ...report.closed, ...report.bumped, ...report.repaired]);
+    });
+    yield* Effect.addFinalizer(() => Effect.sync(offPassed));
+    return DictationNotes.of(notes);
   }),
 );
