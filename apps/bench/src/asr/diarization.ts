@@ -64,6 +64,9 @@ interface Cost {
   /** The 1-minute load average when the run began, and the highest seen during it. */
   readonly load1Start?: number;
   readonly load1Max?: number;
+  /** Swap used at the end minus at the start; over 1 GB marks the cost noisy. */
+  readonly swapGrowthBytes?: number;
+  readonly power?: string;
 }
 
 const store = (...parts: string[]) => cachePath(join("diarization", ...parts));
@@ -80,11 +83,27 @@ function writeJson(path: string, value: unknown): void {
 // ---------------------------------------------------------------------------
 // The machine: power, swap, idle time, and the gate heavy passes wait behind.
 
-async function swap(): Promise<{ usedBytes: number; freeBytes: number }> {
+async function swapUsedBytes(): Promise<number> {
   const { stdout } = await run("sysctl", ["-n", "vm.swapusage"]);
-  const mb = (key: string) =>
-    Number(stdout.match(new RegExp(`${key} = ([\\d.]+)M`))?.[1] ?? NaN) * 1e6;
-  return { usedBytes: mb("used"), freeBytes: mb("free") };
+  return Number(stdout.match(/used = ([\d.]+)M/u)?.[1] ?? NaN) * 1e6;
+}
+
+/** Free, inactive and purgeable pages, from vm_stat. */
+async function availableBytes(): Promise<number> {
+  const { stdout } = await run("vm_stat");
+  const page = Number(stdout.match(/page size of (\d+) bytes/u)?.[1] ?? 16_384);
+  const pages = (name: string) =>
+    Number(stdout.match(new RegExp(`Pages ${name}:\\s+(\\d+)`, "u"))?.[1] ?? 0);
+  return (pages("free") + pages("inactive") + pages("purgeable")) * page;
+}
+
+/** No warn or critical in `memory_pressure -Q`, nor in the kernel's level (1 is normal). */
+async function pressureNormal(): Promise<boolean> {
+  const [{ stdout }, level] = await Promise.all([
+    run("memory_pressure", ["-Q"]),
+    run("sysctl", ["-n", "kern.memorystatus_vm_pressure_level"]),
+  ]);
+  return !/warn|critical/iu.test(stdout) && Number(level.stdout.trim()) <= 1;
 }
 
 async function idleSeconds(): Promise<number> {
@@ -112,19 +131,30 @@ async function load1(): Promise<number> {
 
 export interface Gate {
   readonly minIdleS: number;
-  readonly minSwapFreeBytes: number;
+  readonly minAvailableBytes: number;
   readonly maxLoad1: number;
 }
 
 /**
  * Téo's rule for every pass that loads a model or gives a cost: 10 min
- * without input, 4 GB of swap free, and a 1-minute load under 10.
+ * without input, 4 GB available (vm_stat), memory pressure normal, and a
+ * 1-minute load under 10.
  */
-export const HEAVY_GATE: Gate = { minIdleS: 600, minSwapFreeBytes: 4e9, maxLoad1: 10 };
+export const HEAVY_GATE: Gate = { minIdleS: 600, minAvailableBytes: 4e9, maxLoad1: 10 };
+
+/** Swap that grows by more than this during a run marks its cost noisy. */
+const NOISY_SWAP_GROWTH_BYTES = 1e9;
 
 async function gateHolds(gate: Gate): Promise<boolean> {
-  const [idle, { freeBytes }, load] = await Promise.all([idleSeconds(), swap(), load1()]);
-  return idle >= gate.minIdleS && freeBytes >= gate.minSwapFreeBytes && load < gate.maxLoad1;
+  const [idle, available, normal, load] = await Promise.all([
+    idleSeconds(),
+    availableBytes(),
+    pressureNormal(),
+    load1(),
+  ]);
+  return (
+    idle >= gate.minIdleS && available >= gate.minAvailableBytes && normal && load < gate.maxLoad1
+  );
 }
 
 async function waitForGate(gate: Gate, log: (line: string) => void): Promise<void> {
@@ -132,7 +162,7 @@ async function waitForGate(gate: Gate, log: (line: string) => void): Promise<voi
   while (!(await gateHolds(gate))) {
     if (!told)
       log(
-        `waiting: ${gate.minIdleS} s idle, ${gate.minSwapFreeBytes / 1e9} GB of swap free, load under ${gate.maxLoad1}`,
+        `waiting: ${gate.minIdleS} s idle, ${gate.minAvailableBytes / 1e9} GB available, pressure normal, load under ${gate.maxLoad1}`,
       );
     told = true;
     await new Promise((resolve) => setTimeout(resolve, 60_000));
@@ -257,7 +287,7 @@ export async function runDiarizer(options: {
     const wav = wavFile(meeting.directory, mixBytes(meeting));
     for (;;) {
       await waitForGate(HEAVY_GATE, log);
-      const swapBefore = await swap();
+      const swapBefore = await swapUsedBytes();
       const power = await powerSource();
       log(`${meeting.reference.meeting}: ${diarizer}, ${power}`);
       try {
@@ -274,8 +304,9 @@ export async function runDiarizer(options: {
             peakBytes,
             load1Start,
             load1Max,
+            swapGrowthBytes: (await swapUsedBytes()) - swapBefore,
+            power,
           },
-          machine: { power, swapBefore, swapAfter: await swap() },
         });
         break;
       } catch (error) {
@@ -411,7 +442,7 @@ interface Region {
 
 interface PassFile {
   readonly regions: readonly Region[];
-  /** The split pass: each piece's voice, from the Core ML diarizer. */
+  /** The split pass: each piece's voice, from the diarizer it was cut by. */
   readonly pieceSpeakers?: readonly string[];
   readonly timed: boolean;
   readonly cost: Cost;
@@ -539,12 +570,13 @@ function pieceWav(pcm: Buffer, start: number, end: number): Buffer {
 /** Silero's regions, cut at the Core ML diarizer's voice changes, each piece transcribed alone. */
 async function splitPass(
   engine: DiarizedEngine,
+  diarizer: DiarizerId,
   meeting: Meeting,
   wav: string,
   log: (line: string) => void,
 ) {
-  const turnsPath = store("coreml-ane", `${meeting.reference.meeting}.json`);
-  if (!existsSync(turnsPath)) throw new Error(`run \`asr diarize --diarizer coreml-ane\` first`);
+  const turnsPath = store(diarizer, `${meeting.reference.meeting}.json`);
+  if (!existsSync(turnsPath)) throw new Error(`run \`asr diarize --diarizer ${diarizer}\` first`);
   const { turns } = readJson<DiarizationFile>(turnsPath);
   const speech = await speechExecutable();
   const vad = await measured(
@@ -596,26 +628,32 @@ async function splitPass(
   }
 }
 
+/** Where a pass keeps each meeting: the split pass once per diarizer. */
+const passStore = (engine: DiarizedEngine, pass: PassId, diarizer: DiarizerId) =>
+  pass === "regions" ? `${engine}-regions` : `${engine}-split-${diarizer}`;
+
 export async function runPass(options: {
   readonly engine: DiarizedEngine;
   readonly pass: PassId;
+  /** The voices the split pass cuts at. */
+  readonly diarizer: DiarizerId;
   readonly log: (line: string) => void;
 }): Promise<void> {
-  const { engine, pass, log } = options;
+  const { engine, pass, diarizer, log } = options;
   for (const meeting of loadMeetings()) {
-    const out = store(`${engine}-${pass}`, `${meeting.reference.meeting}.json`);
+    const out = store(passStore(engine, pass, diarizer), `${meeting.reference.meeting}.json`);
     if (existsSync(out)) continue;
     const wav = wavFile(meeting.directory, mixBytes(meeting));
     for (;;) {
       await waitForGate(HEAVY_GATE, log);
-      const swapBefore = await swap();
+      const swapBefore = await swapUsedBytes();
       const power = await powerSource();
-      log(`${meeting.reference.meeting}: ${engine} (${pass}), ${power}`);
+      log(`${meeting.reference.meeting}: ${engine} (${pass}, ${diarizer}), ${power}`);
       try {
         const result =
           pass === "regions"
             ? await regionsPass(engine, wav, log)
-            : await splitPass(engine, meeting, wav, log);
+            : await splitPass(engine, diarizer, meeting, wav, log);
         writeJson(out, {
           regions: result.regions,
           ...("pieceSpeakers" in result ? { pieceSpeakers: result.pieceSpeakers } : {}),
@@ -626,8 +664,9 @@ export async function runPass(options: {
             peakBytes: result.peakBytes,
             load1Start: result.load1Start,
             load1Max: result.load1Max,
+            swapGrowthBytes: (await swapUsedBytes()) - swapBefore,
+            power,
           },
-          machine: { power, swapBefore, swapAfter: await swap() },
         });
         break;
       } catch (error) {
@@ -729,6 +768,7 @@ export type VariantId =
   | "region-majority:coreml-ane"
   | "word-time:sortformer-offline"
   | "word-time:coreml-ane"
+  | "split:sortformer-offline"
   | "split:coreml-ane";
 
 export const VARIANT_IDS: readonly VariantId[] = [
@@ -736,6 +776,7 @@ export const VARIANT_IDS: readonly VariantId[] = [
   "region-majority:coreml-ane",
   "word-time:sortformer-offline",
   "word-time:coreml-ane",
+  "split:sortformer-offline",
   "split:coreml-ane",
 ];
 
@@ -744,7 +785,7 @@ function variantSegments(
   passFile: PassFile,
   turnsOf: (diarizer: DiarizerId) => readonly Turn[],
 ): { segments: HypothesisSegment[]; interpolated: boolean } {
-  if (variant === "split:coreml-ane") {
+  if (variant.startsWith("split:")) {
     return {
       segments: passFile.regions.map((region, i) => ({
         speaker: passFile.pieceSpeakers?.[i] ?? "?",
@@ -825,17 +866,24 @@ function costOf(costs: readonly Cost[]) {
     null,
   );
   const loads = costs.map((cost) => cost.load1Max);
-  const load1Max = loads.every((load) => load !== undefined) ? Math.max(...loads) : null;
+  const load1Max = loads.every((value) => value !== undefined) ? Math.max(...loads) : null;
+  const growths = costs.map((cost) => cost.swapGrowthBytes);
+  const swapGrowthMax = growths.every((value) => value !== undefined) ? Math.max(...growths) : null;
   return {
     audioS: audio,
     wallS: wall,
     rtfx: wall > 0 ? audio / wall : 0,
     peakBytes: peak,
     load1Max,
+    swapGrowthMax,
   };
 }
 
 const load = (value: number | null) => (value === null ? "not recorded" : value.toFixed(1));
+const swapGrowth = (bytes: number | null) =>
+  bytes === null
+    ? "not recorded"
+    : `${(bytes / 1e9).toFixed(2)} GB${bytes > NOISY_SWAP_GROWTH_BYTES ? " (noisy)" : ""}`;
 
 export async function diarizationReport(log: (line: string) => void): Promise<string> {
   const meetings = loadMeetings();
@@ -854,8 +902,8 @@ export async function diarizationReport(log: (line: string) => void): Promise<st
   // 1. DER per diarizer.
   {
     lines.push(
-      "| Diarizer | DER | Missed | False alarm | Confusion | Speakers found / true (≥ 10 s) | RTFx | Peak | Load (1 min, max) |",
-      "| --- | --- | --- | --- | --- | --- | --- | --- | --- |",
+      "| Diarizer | DER | Missed | False alarm | Confusion | Speakers found / true (≥ 10 s) | RTFx | Peak | Load (1 min, max) | Swap growth (max) |",
+      "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
     );
     const perMeetingDer: Record<string, Record<string, number>> = {};
     for (const diarizer of DIARIZER_IDS) {
@@ -887,7 +935,7 @@ export async function diarizationReport(log: (line: string) => void): Promise<st
       const cost = costOf(costs);
       const share = (value: number) => percent(value / totals.speech);
       lines.push(
-        `| ${diarizer} | ${share(totals.missed + totals.falseAlarm + totals.confusion)} | ${share(totals.missed)} | ${share(totals.falseAlarm)} | ${share(totals.confusion)} | ${found.join(" ")} | ${cost.rtfx.toFixed(1)}× | ${gb(cost.peakBytes)} | ${load(cost.load1Max)} |`,
+        `| ${diarizer} | ${share(totals.missed + totals.falseAlarm + totals.confusion)} | ${share(totals.missed)} | ${share(totals.falseAlarm)} | ${share(totals.confusion)} | ${found.join(" ")} | ${cost.rtfx.toFixed(1)}× | ${gb(cost.peakBytes)} | ${load(cost.load1Max)} | ${swapGrowth(cost.swapGrowthMax)} |`,
       );
     }
     lines.push("", "Per meeting, DER:", "");
@@ -904,14 +952,21 @@ export async function diarizationReport(log: (line: string) => void): Promise<st
 
   // 2. Words given to voices.
   const scores: VariantScore[] = [];
-  const passCosts: { engine: DiarizedEngine; pass: PassId; cost: ReturnType<typeof costOf> }[] = [];
+  const passCosts: {
+    engine: DiarizedEngine;
+    pass: PassId;
+    /** The diarizer the split pass cut by; the regions pass runs speech.cpp's own. */
+    diarizer: DiarizerId | null;
+    cost: ReturnType<typeof costOf>;
+  }[] = [];
   const work = mkdtempSync(cachePath("tmp-score-"));
   try {
     for (const engine of DIARIZED_ENGINES) {
       for (const variant of VARIANT_IDS) {
-        const pass: PassId = variant.startsWith("split") ? "split" : "regions";
+        const [kind, diarizer] = variant.split(":") as [string, DiarizerId];
+        const pass: PassId = kind === "split" ? "split" : "regions";
         const files = meetings.map((meeting) =>
-          store(`${engine}-${pass}`, `${meeting.reference.meeting}.json`),
+          store(passStore(engine, pass, diarizer), `${meeting.reference.meeting}.json`),
         );
         if (!files.every((file) => existsSync(file))) continue;
         log(`scoring ${engine} ${variant}`);
@@ -965,14 +1020,19 @@ export async function diarizationReport(log: (line: string) => void): Promise<st
           ),
         });
       }
-      for (const pass of PASS_IDS) {
+      for (const [pass, diarizer] of [
+        ["regions", null],
+        ["split", "sortformer-offline"],
+        ["split", "coreml-ane"],
+      ] as const) {
         const files = meetings.map((m) =>
-          store(`${engine}-${pass}`, `${m.reference.meeting}.json`),
+          store(passStore(engine, pass, diarizer ?? "coreml-ane"), `${m.reference.meeting}.json`),
         );
         if (!files.every((file) => existsSync(file))) continue;
         passCosts.push({
           engine,
           pass,
+          diarizer,
           cost: costOf(files.map((file) => readJson<PassFile>(file).cost)),
         });
       }
@@ -1006,25 +1066,28 @@ export async function diarizationReport(log: (line: string) => void): Promise<st
       );
     }
   }
-  // The pair: the Core ML diarizer, then the pass (in a row: peaks do not add;
-  // at once: they would).
-  const coreml = meetings.map((m) => store("coreml-ane", `${m.reference.meeting}.json`));
-  const diarizerCost = coreml.every((file) => existsSync(file))
-    ? costOf(coreml.map((file) => readJson<DiarizationFile>(file).cost))
-    : null;
+  // The pair: the diarizer, then the pass (in a row, peaks do not add; at
+  // once, they would). The regions pass runs speech.cpp's Sortformer inside.
+  const diarizerCost = (diarizer: DiarizerId) => {
+    const files = meetings.map((m) => store(diarizer, `${m.reference.meeting}.json`));
+    return files.every((file) => existsSync(file))
+      ? costOf(files.map((file) => readJson<DiarizationFile>(file).cost))
+      : null;
+  };
   lines.push(
     "",
-    "| Engine | Pass | RTFx (pass) | Peak (pass) | RTFx with the Core ML diarizer | Peak in a row / at once | Wall | Load (1 min, max) |",
-    "| --- | --- | --- | --- | --- | --- | --- | --- |",
+    "| Engine | Pass | RTFx (pass) | Peak (pass) | RTFx with its diarizer | Peak in a row / at once | Wall | Load (1 min, max) | Swap growth (max) |",
+    "| --- | --- | --- | --- | --- | --- | --- | --- | --- |",
   );
-  for (const { engine, pass, cost } of passCosts) {
-    const pairRtfx = diarizerCost === null ? null : cost.audioS / (cost.wallS + diarizerCost.wallS);
+  for (const { engine, pass, diarizer, cost } of passCosts) {
+    const voices = diarizer === null ? null : diarizerCost(diarizer);
+    const pairRtfx = voices === null ? null : cost.audioS / (cost.wallS + voices.wallS);
     const together =
-      diarizerCost === null
+      voices === null
         ? "–"
-        : `${gb(Math.max(cost.peakBytes ?? 0, diarizerCost.peakBytes ?? 0))} / ${gb((cost.peakBytes ?? 0) + (diarizerCost.peakBytes ?? 0))}`;
+        : `${gb(Math.max(cost.peakBytes ?? 0, voices.peakBytes ?? 0))} / ${gb((cost.peakBytes ?? 0) + (voices.peakBytes ?? 0))}`;
     lines.push(
-      `| ${engine} | ${pass} | ${cost.rtfx.toFixed(1)}× | ${gb(cost.peakBytes)} | ${pairRtfx === null ? "–" : `${pairRtfx.toFixed(1)}×`} | ${together} | ${(cost.wallS / 60).toFixed(1)} min | ${load(cost.load1Max)} |`,
+      `| ${engine} | ${pass}${diarizer === null ? "" : ` (${diarizer})`} | ${cost.rtfx.toFixed(1)}× | ${gb(cost.peakBytes)} | ${pairRtfx === null ? "–" : `${pairRtfx.toFixed(1)}×`} | ${together} | ${(cost.wallS / 60).toFixed(1)} min | ${load(cost.load1Max)} | ${swapGrowth(cost.swapGrowthMax)} |`,
     );
   }
   return lines.join("\n");
