@@ -14,6 +14,11 @@ describe("the user in a commitment's action", () => {
     // « Verbe à {P1} … » right after the head verb, nobody else with the user.
     ["Envoyer à {P1} le devis", "M'envoyer le devis"],
     ["Écrire à {P1} demain", "M'écrire demain"],
+    // A second infinitive after a verb of coming: « me » before the second.
+    ["Venir chercher {P1}", "Venir me chercher"],
+    ["Passer voir {P1} demain", "Passer me voir demain"],
+    ["Aller chercher {P1} à la gare", "Aller me chercher à la gare"],
+    ["Repasser prendre {P1}", "Repasser me prendre"],
   ])("« %s » reads « %s »", (text, read) => {
     expect(selfAsPronoun(text, "P1", "fr")).toBe(read);
   });
@@ -35,6 +40,7 @@ describe("the user in a commitment's action", () => {
     ["Écrire à {P1} ou à {P2}", "Écrire à moi ou à {P2}"],
     ["Transmettre le devis envoyé à {P1} à {P2}", "Transmettre le devis envoyé à moi à {P2}"],
     ["Venir parler à {P1}", "Venir parler à moi"],
+    ["Venir chercher {P1} et {P2}", "Venir chercher moi et {P2}"],
     ["Le rendre à {P1}", "Le rendre à moi"],
     ["Passer chez {P1} samedi", "Passer chez moi samedi"],
     ["S'occuper de {P1}", "S'occuper de moi"],
