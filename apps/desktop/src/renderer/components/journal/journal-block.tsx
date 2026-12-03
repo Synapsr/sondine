@@ -148,7 +148,11 @@ function FoldedCommitments({ label, children }: { label: string; children: React
         {label}
       </CollapsibleTrigger>
       <CollapsiblePanel>
-        <ul className="flex flex-col">{children}</ul>
+        {/*
+         * The panel clips what leaves it: room above the first row for the
+         * actions floating half over its top edge (Téo's 0.19.0, cut off).
+         */}
+        <ul className="flex flex-col pt-xs">{children}</ul>
       </CollapsiblePanel>
     </Collapsible>
   );
@@ -654,12 +658,14 @@ export function CommitmentRow({
           {/*
            * Its actions in one click each, under the pointer (Téo, 2026-12-02):
            * floating over the row's top edge, half above it, so they take no
-           * room from the words while they wait.
+           * room from the words while they wait. No stacking of their own: the
+           * row before is drawn under them, and « Retirer cet engagement ? »,
+           * drawn after everything, over them (Téo's 0.19.0).
            */}
           <span
             hidden={select !== undefined}
             className={cn(
-              "absolute end-zero top-zero z-[1] flex -translate-y-1/2 items-center corner-s bg-cte-canvas p-[2px] shadow-m ring-[1px] ring-neutral-4",
+              "absolute end-zero top-zero flex -translate-y-1/2 items-center corner-s bg-cte-canvas p-[2px] shadow-m ring-[1px] ring-neutral-4",
               "pointer-events-none opacity-0 transition-opacity duration-motion ease-motion motion-reduce:transition-none",
               "group-hover/journal:pointer-events-auto group-hover/journal:opacity-100",
               "group-focus-within/journal:pointer-events-auto group-focus-within/journal:opacity-100",

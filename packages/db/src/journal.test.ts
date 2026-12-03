@@ -1,4 +1,5 @@
 import { existsSync, readFileSync } from "node:fs";
+import { journalTextSimilarity } from "@sondine/core";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { deleteEpisode } from "./delete-episode";
 import { deletePassage } from "./delete-passage";
@@ -881,6 +882,43 @@ describe("the user's marks", () => {
         s(160),
       ),
     ).toEqual({ ok: false, reason: "item_missing" });
+  });
+
+  it("go to their own line when two near lines of a conversation cite the same sentence", () => {
+    const { episodeId, segmentIds } = seedConversation();
+    const promise = segmentIds[1] ?? 0;
+    const near = (text: string): JournalItemInput => ({
+      kind: "commitment",
+      text,
+      whoRef: "P2",
+      toRef: "P1",
+      due: null,
+      dueText: null,
+      segmentIds: [promise],
+    });
+    const long = "faire la migration et le merge avant le week-end";
+    const short = "faire la migration";
+    // Close enough for a mark of one to fit the other, not as well as its own.
+    expect(journalTextSimilarity(long, short)).toBeGreaterThanOrEqual(0.3);
+    expect(journalTextSimilarity(long, short)).toBeLessThan(1);
+    publish(start(episodeId), [near(long), near(short)]);
+    const lines = () => loadJournalItems(temp.db, day).filter((item) => item.kind === "commitment");
+    const byText = (text: string) => lines().find((item) => item.text === text);
+    const remove = (text: string, at: number) =>
+      setJournalMark(
+        temp.db,
+        { itemId: byText(text)?.itemId ?? null, markId: null },
+        { status: "dismissed" },
+        s(at),
+      );
+    expect(remove(short, 150)).toMatchObject({ ok: true });
+    // The other line, removed after: its own mark, never the first one's again.
+    expect(remove(long, 151)).toMatchObject({ ok: true });
+    expect(lines().map((item) => item.status)).toEqual(["dismissed", "dismissed"]);
+    expect(count(temp.db, "journal_marks")).toBe(2);
+    // A second word on a line still goes to its own mark.
+    expect(remove(long, 152)).toMatchObject({ ok: true });
+    expect(count(temp.db, "journal_marks")).toBe(2);
   });
 
   it("refuse an item deleted since the window showed it", () => {

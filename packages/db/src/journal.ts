@@ -1636,14 +1636,18 @@ export function setJournalMark(
       }
     } else {
       if (item === undefined) return { ok: false, reason: "item_missing" };
-      // A second word on a line (another window, a quick second click) goes to its mark.
-      const existing = marksOver(str(item, "kind"), str(item, "text")).find(
-        (mark) =>
-          mark.generatedText === "" ||
-          journalTextSimilarity(mark.generatedText, str(item, "text")) >= MIN_MARK_SIMILARITY,
-      );
-      if (existing !== undefined) {
-        markId = existing.id;
+      // A second word on a line (another window, a quick second click) goes
+      // to the mark the line shows, as reading gives it. Never to another
+      // line's mark over the same audio: a near line of the same conversation
+      // keeps its own, and this one would never change.
+      const startedAt = int(item, "started_at_ms");
+      const shown = loadJournalItems(db, {
+        fromMs: startedAt,
+        toMs: startedAt + 1,
+        kind: oneOfValues(item, "kind", journalItemKinds),
+      }).find((line) => line.itemId === target.itemId);
+      if (shown?.markId !== null && shown?.markId !== undefined) {
+        markId = shown.markId;
       } else {
         markId = Number(
           db
