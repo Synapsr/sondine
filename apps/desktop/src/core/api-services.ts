@@ -41,6 +41,7 @@ import {
   dictationEpisodeText,
   dictationHistory,
   dictationHistoryApps,
+  dictationHistoryRevision,
   dictationSettings,
   episodeWallTime,
   shortcutOverrides,
@@ -2964,18 +2965,26 @@ export const apiLayer = Layer.effect(
                 items: page.items.map((item) => ({ ...item })),
                 nextCursor:
                   page.more && last !== undefined ? `${last.startedAtMs}:${last.episodeId}` : null,
-                apps: dictationHistoryApps(db),
               };
             }),
           ),
-        paste: (input) =>
+        historyApps: () =>
           call(
-            "dictation.paste",
+            "dictation.historyApps",
+            Effect.sync(() => ({
+              apps: dictationHistoryApps(db),
+              revision: dictationHistoryRevision(db),
+            })),
+          ),
+        // Read again at each copy: a dictation deleted meanwhile gives nothing.
+        text: (input) =>
+          call(
+            "dictation.text",
             Effect.suspend(() => {
               const text = dictationEpisodeText(db, input.episodeId);
               return text === null
                 ? Effect.fail(notFound(input.episodeId))
-                : Effect.sync(() => dictate.pasteText(text));
+                : Effect.succeed({ text });
             }),
           ),
       },

@@ -20,7 +20,11 @@ import { AppSidebar } from "./app-sidebar";
 import { CommandMenu } from "./command-menu";
 import { WindowBar } from "./window-bar";
 import { useEditCommands } from "./edit-commands";
-import { useFollowDeletions, useFollowEpisodeChanges } from "./follow-deletions";
+import {
+  useFollowDeletions,
+  useFollowDictations,
+  useFollowEpisodeChanges,
+} from "./follow-deletions";
 import { ListeningBanner } from "./listening-banner";
 import { SCREEN_OVERLAY_ID } from "./screen";
 
@@ -55,6 +59,7 @@ function ShellLayout() {
   const [paletteOpen, setPaletteOpen] = useState(false);
   useFollowDeletions();
   useFollowEpisodeChanges();
+  useFollowDictations();
   useEditCommands();
   useMainNavigation();
   useShortcut("theme.toggle", toggleTheme);

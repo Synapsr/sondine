@@ -555,8 +555,11 @@ export const router = os.router({
     history: os.dictation.history.handler(({ context, input, errors }) =>
       guard(errors, () => context.services.dictation.history(input)),
     ),
-    paste: os.dictation.paste.handler(({ context, input, errors }) =>
-      guard(errors, () => context.services.dictation.paste(input)),
+    historyApps: os.dictation.historyApps.handler(({ context, errors }) =>
+      guard(errors, () => context.services.dictation.historyApps()),
+    ),
+    text: os.dictation.text.handler(({ context, input, errors }) =>
+      guard(errors, () => context.services.dictation.text(input)),
     ),
   },
   updates: {

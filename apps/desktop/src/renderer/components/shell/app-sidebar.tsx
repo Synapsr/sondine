@@ -250,9 +250,7 @@ export function AppSidebar() {
  */
 function DictationsItem({ compact }: { compact: boolean }) {
   const on = useQuery(orpc.dictation.status.queryOptions()).data?.settings.enabled === true;
-  const kept =
-    (useQuery(orpc.dictation.history.queryOptions({ input: { limit: 1 } })).data?.items.length ??
-      0) > 0;
+  const kept = (useQuery(orpc.dictation.historyApps.queryOptions()).data?.apps.length ?? 0) > 0;
   if (!on && !kept) return null;
   return (
     <NavLink

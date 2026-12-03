@@ -1107,14 +1107,21 @@ export const DictationHistory = z.strictObject({
   items: z.array(DictationHistoryItem).max(100),
   /** The next page's cursor; null on the last. */
   nextCursor: z.string().nullable(),
-  /** The apps that dictated something kept, for the filter. */
-  apps: z.array(EpisodeApp).max(200),
 });
 export type DictationHistory = z.output<typeof DictationHistory>;
 
-/** « Recoller » a dictation of the history: its text at the cursor of the app in front. */
-export const DictationPasteInput = z.strictObject({ episodeId: z.int().positive() });
-export type DictationPasteInput = z.input<typeof DictationPasteInput>;
+/** What the history's filter and the sidebar need, and when to read the history again. */
+export const DictationHistoryApps = z.strictObject({
+  /** The apps that dictated something kept. */
+  apps: z.array(EpisodeApp).max(200),
+  /** Changes whenever a dictation is kept, transcribed, changed or deleted. */
+  revision: z.string().max(100),
+});
+export type DictationHistoryApps = z.output<typeof DictationHistoryApps>;
+
+/** A dictation of the history, its text read again for « Copier »: none once deleted. */
+export const DictationEpisodeInput = z.strictObject({ episodeId: z.int().positive() });
+export type DictationEpisodeInput = z.input<typeof DictationEpisodeInput>;
 
 export const EpisodeSize = z.enum(["trace", "moment", "conversation"]);
 export type EpisodeSize = z.output<typeof EpisodeSize>;

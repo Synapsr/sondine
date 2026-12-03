@@ -512,7 +512,14 @@ export function DeleteDialog({
  * of the dictation models installed, the current one first; the text is
  * copied.
  */
-export function RedoMenu({ episodeId }: { episodeId: number }) {
+export function RedoMenu({
+  episodeId,
+  separated = false,
+}: {
+  episodeId: number;
+  /** A separator after it, when it shows: none is left alone in a menu without it. */
+  separated?: boolean;
+}) {
   const toasts = useToastManager();
   const status = useQuery(orpc.dictation.status.queryOptions());
   const models = useQuery(orpc.models.status.queryOptions());
@@ -538,19 +545,22 @@ export function RedoMenu({ episodeId }: { episodeId: number }) {
     .toSorted((a, b) => Number(b.artifactId === current) - Number(a.artifactId === current));
   if (installed.length === 0) return null;
   return (
-    <MenuSubmenu>
-      <MenuSubmenuTrigger>{m.episode_dictate_redo()}</MenuSubmenuTrigger>
-      <MenuSubmenuPopup>
-        {installed.map((artifact) => (
-          <MenuItem
-            key={artifact.artifactId}
-            disabled={redo.isPending}
-            onClick={() => redo.mutate({ episodeId, model: artifact.artifactId })}
-          >
-            {m.episode_dictate_redo_with({ model: artifact.displayName })}
-          </MenuItem>
-        ))}
-      </MenuSubmenuPopup>
-    </MenuSubmenu>
+    <>
+      <MenuSubmenu>
+        <MenuSubmenuTrigger>{m.episode_dictate_redo()}</MenuSubmenuTrigger>
+        <MenuSubmenuPopup>
+          {installed.map((artifact) => (
+            <MenuItem
+              key={artifact.artifactId}
+              disabled={redo.isPending}
+              onClick={() => redo.mutate({ episodeId, model: artifact.artifactId })}
+            >
+              {m.episode_dictate_redo_with({ model: artifact.displayName })}
+            </MenuItem>
+          ))}
+        </MenuSubmenuPopup>
+      </MenuSubmenu>
+      {separated ? <MenuSeparator /> : null}
+    </>
   );
 }

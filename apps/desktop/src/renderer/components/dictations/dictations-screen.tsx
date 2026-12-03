@@ -2,7 +2,7 @@ import type { DictationHistoryItem, EpisodeApp } from "@sondine/api";
 import { cn } from "@sondine/ui";
 import { Button } from "@sondine/ui/components/button";
 import { Input } from "@sondine/ui/components/input";
-import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "@sondine/ui/components/menu";
+import { Menu, MenuItem, MenuPopup, MenuTrigger } from "@sondine/ui/components/menu";
 import {
   Select,
   SelectItem,
@@ -13,7 +13,7 @@ import {
 import { useToastManager } from "@sondine/ui/components/toast";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "@sondine/ui/components/tooltip";
 import { EllipsisIcon, SettingsIcon } from "@sondine/ui/icon";
-import { useInfiniteQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useDeferredValue, useEffect, useRef, useState } from "react";
 import { errorMessage, orpc } from "../../core/orpc";
@@ -22,6 +22,7 @@ import { clock, dayTitle, formatDuration } from "../../lib/labels";
 import { m } from "../../paraglide/messages.js";
 import { DeleteDialog, RedoMenu } from "../episode/episode-menu";
 import { PlayButton } from "../player/play-button";
+import { ALL_APPS, keptFilter } from "./dictations-follow";
 import { InfoTip } from "../settings/settings-rows";
 import { AppIcon } from "../shell/app-icon";
 import { screenClassName, titleClassName } from "../shell/screen";
@@ -29,13 +30,15 @@ import { rowDivider } from "../today/today-rows";
 
 // « Dictées » (`/dictations`, ADR 056): every dictation kept, Sondine's and
 // the dictation apps' (Hex…), newest first across days, as Hex shows its
-// history: when, where it went, the text, how long; copy it, paste it again,
-// hear it while its audio is kept, redo it with another model, delete it.
+// history: when, where it went, the text, how long; copy it (read again from
+// core, so nothing deleted is copied), hear it while its audio is kept, redo it
+// with another model, delete it. « Recoller la dernière dictée » stays the
+// shortcut's, for the other apps: from here, ⌘V would land in Sondine.
 // A dictation made during a pause was never kept: the ⓘ says so. The next
 // page comes on its own near the bottom, after the last one's cursor, so days
 // run on from page to page.
 
-const ALL = "all";
+const ALL = ALL_APPS;
 const PAGE = 40;
 
 export function DictationsScreen() {
@@ -75,7 +78,11 @@ export function DictationsScreen() {
     watcher.observe(target);
     return () => watcher.disconnect();
   }, [hasNextPage, isFetchingNextPage, fetchNextPage]);
-  const apps = pages.data?.pages[0]?.apps ?? [];
+  const apps = useQuery(orpc.dictation.historyApps.queryOptions()).data?.apps;
+  // The app filtered on dictated nothing kept any more: all apps again.
+  useEffect(() => {
+    if (apps !== undefined) setApp((current) => keptFilter(apps, current));
+  }, [apps]);
   const today = dayOf(Date.now());
   const days = groupByDay(items);
   const filtering = search !== "" || app !== ALL;
@@ -115,7 +122,7 @@ export function DictationsScreen() {
             onChange={(event) => setQuery(event.target.value)}
             className="min-w-[12rem] flex-1"
           />
-          {apps.length < 2 ? null : (
+          {apps === undefined || (apps.length < 2 && app === ALL) ? null : (
             <div className="w-[12rem] shrink-0">
               <AppFilter apps={apps} value={app} onChange={setApp} />
             </div>
@@ -200,15 +207,21 @@ function DictationRow({ item }: { item: DictationHistoryItem }) {
   const queryClient = useQueryClient();
   const [open, setOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
-  const paste = useMutation(
-    orpc.dictation.paste.mutationOptions({
-      onError: (error) => toasts.add({ title: errorMessage(error), type: "error" }),
-    }),
-  );
+  // The text read again from core: one deleted meanwhile is not copied.
   const copy = () =>
-    void navigator.clipboard
-      .writeText(item.text)
-      .then(() => toasts.add({ title: m.dictations_copied() }));
+    void queryClient
+      .fetchQuery({
+        ...orpc.dictation.text.queryOptions({ input: { episodeId: item.episodeId } }),
+        staleTime: 0,
+      })
+      .then((result) => {
+        if (result.text === null) throw new Error("no text");
+        return navigator.clipboard.writeText(result.text);
+      })
+      .then(
+        () => toasts.add({ title: m.dictations_copied() }),
+        (error: unknown) => toasts.add({ title: errorMessage(error), type: "error" }),
+      );
   const where = item.saidTo ?? item.dictatedBy;
   const time = clock(item.startedAtMs);
   const length =
@@ -257,14 +270,7 @@ function DictationRow({ item }: { item: DictationHistoryItem }) {
             <EllipsisIcon />
           </MenuTrigger>
           <MenuPopup align="end">
-            <MenuItem
-              disabled={item.text === "" || paste.isPending}
-              onClick={() => paste.mutate({ episodeId: item.episodeId })}
-            >
-              {m.dictations_paste()}
-            </MenuItem>
-            {item.audioGone ? null : <RedoMenu episodeId={item.episodeId} />}
-            <MenuSeparator />
+            {item.audioGone ? null : <RedoMenu episodeId={item.episodeId} separated />}
             <MenuItem onClick={() => setDeleting(true)}>{m.dictations_delete()}</MenuItem>
           </MenuPopup>
         </Menu>
