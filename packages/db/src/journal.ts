@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { journalTextSimilarity } from "@sondine/core";
 import { transaction, type Database } from "./database";
 import { loadRunSpeakers, loadSelfSpeakers } from "./episode-sources";
@@ -7,9 +8,11 @@ import { int, intOrNull, oneOfValues, str, strOrNull, type Row } from "./rows";
 import { knownVoices, readsAsPerson, shownSelf, voiceMatches, type KnownVoices } from "./voices";
 import {
   journalBriefStatuses,
+  journalDoneVerdicts,
   journalItemKinds,
   journalMarkStatuses,
   type JournalBriefStatus,
+  type JournalDoneVerdict,
   type JournalItemKind,
   type JournalMarkStatus,
 } from "./schema/enums";
@@ -212,6 +215,14 @@ export interface JournalItemInput {
   readonly segmentIds: readonly number[];
 }
 
+/** What a voice said it already did (`done`), kept to offer « Fait ? » on an open commitment. */
+export interface JournalDoneInput {
+  readonly text: string;
+  readonly whoRef: string | null;
+  readonly toRef: string | null;
+  readonly segmentIds: readonly number[];
+}
+
 export type JournalPublishResult =
   | { readonly published: true; readonly items: number }
   | {
@@ -231,6 +242,8 @@ export function publishJournalRun(
   input: {
     readonly runId: number;
     readonly items: readonly JournalItemInput[];
+    /** What voices said they already did. */
+    readonly done?: readonly JournalDoneInput[];
     readonly metrics: JournalRunMetrics;
     readonly timeZone: string;
     readonly nowMs: number;
@@ -254,8 +267,9 @@ export function publishJournalRun(
       return { published: false, reason: "stale_input" };
     }
     const startOf = new Map(source.input.lines.map((line) => [line.segmentId, line.startMs]));
+    const done = input.done ?? [];
     if (
-      input.items.some(
+      [...input.items, ...done].some(
         (item) => item.segmentIds.length === 0 || item.segmentIds.some((id) => !startOf.has(id)),
       )
     ) {
@@ -291,6 +305,23 @@ export function publishJournalRun(
       );
       for (const [ord, segmentId] of item.segmentIds.entries()) {
         insertCitation.run(itemId, ord, segmentId);
+      }
+    }
+    const insertDone = db.statement(
+      `INSERT INTO journal_done (run_id, episode_id, text, who_ref, to_ref, start_ms)
+       VALUES (?, ?, ?, ?, ?, ?)`,
+    );
+    const citeDone = db.statement(
+      "INSERT INTO journal_done_citations (done_id, ord, segment_id) VALUES (?, ?, ?)",
+    );
+    for (const line of done) {
+      const startMs = Math.min(...line.segmentIds.map((id) => startOf.get(id) ?? Infinity));
+      const doneId = Number(
+        insertDone.run(input.runId, episodeId, line.text, line.whoRef, line.toRef, startMs)
+          .lastInsertRowid,
+      );
+      for (const [ord, segmentId] of line.segmentIds.entries()) {
+        citeDone.run(doneId, ord, segmentId);
       }
     }
     db.statement(
@@ -587,6 +618,326 @@ export function journalBriefCounts(
   return counts;
 }
 
+// « Fait ? »: what a later conversation says is done (ADR 028, "What is done").
+
+/** A done line with its voices read now: who did it, to whom, as the window would name them. */
+export interface StoredJournalDone {
+  readonly doneId: number;
+  readonly episodeId: number;
+  readonly text: string;
+  readonly whoRef: string | null;
+  readonly toRef: string | null;
+  readonly startMs: number;
+  readonly citations: readonly JournalCitation[];
+  readonly voices: Readonly<Record<string, JournalVoice>>;
+}
+
+/** The done lines of current journals of episodes that started within `[fromMs, toMs)`. */
+export function loadJournalDone(db: Database, range: JournalRange): StoredJournalDone[] {
+  const rows = db
+    .statement(
+      `SELECT d.id, d.episode_id, d.text, d.who_ref, d.to_ref, d.start_ms, r.asr_run_id,
+         r.speaker_refs
+       FROM journal_done d
+       JOIN journal_runs r ON r.id = d.run_id AND r.status = 'published' AND r.stale = 0
+       JOIN episodes e ON e.id = d.episode_id
+       WHERE e.started_at_ms >= ? AND e.started_at_ms < ? AND ${journalEpisodeSql}
+       ORDER BY d.start_ms`,
+    )
+    .all(range.fromMs, range.toMs);
+  const cache = new Map<number, Map<string, JournalVoice>>();
+  let known: KnownVoices | null = null;
+  const references = () => (known ??= knownVoices(db));
+  return rows.map((row) => {
+    const refs: unknown = JSON.parse(str(row, "speaker_refs"));
+    const speakerRefs: Record<string, string> = {};
+    if (typeof refs === "object" && refs !== null) {
+      for (const [ref, label] of Object.entries(refs)) {
+        if (typeof label === "string") speakerRefs[ref] = label;
+      }
+    }
+    const doneId = int(row, "id");
+    const episodeId = int(row, "episode_id");
+    return {
+      doneId,
+      episodeId,
+      text: str(row, "text"),
+      whoRef: strOrNull(row, "who_ref"),
+      toRef: strOrNull(row, "to_ref"),
+      startMs: int(row, "start_ms"),
+      citations: db
+        .statement(
+          `SELECT s.id, s.episode_id, s.start_ms, s.end_ms, s.speaker_label, s.text
+           FROM journal_done_citations c JOIN segments s ON s.id = c.segment_id
+           WHERE c.done_id = ? ORDER BY c.ord`,
+        )
+        .all(doneId)
+        .map((sentence) => ({
+          segmentId: int(sentence, "id"),
+          episodeId: int(sentence, "episode_id"),
+          startMs: int(sentence, "start_ms"),
+          endMs: int(sentence, "end_ms"),
+          speakerLabel: strOrNull(sentence, "speaker_label"),
+          text: str(sentence, "text"),
+        })),
+      voices: voicesOf(db, episodeId, int(row, "asr_run_id"), speakerRefs, cache, references),
+    };
+  });
+}
+
+/** One side of a « Fait ? » as the window shows it: the words, their sentences, and who. */
+export interface DoneSide {
+  readonly words: string;
+  readonly sentences: readonly string[];
+  /** The person who does it: `@self`, `person:<id>`, or null when nobody is known. */
+  readonly doer: string | null;
+  readonly owed: string | null;
+}
+
+/**
+ * Who a voice is, as « Fait ? » pairs people: the user, a named person or one
+ * Sondine recognized (ADR 030), by their stable id; null when nobody is known.
+ * Two people with the same name stay two.
+ */
+export function journalPersonKey(
+  ref: string | null,
+  voices: Readonly<Record<string, JournalVoice>>,
+): string | null {
+  if (ref === null) return null;
+  const voice = voices[ref];
+  if (voice === undefined) return null;
+  if (voice.self) return "@self";
+  if (voice.personId !== null) return `person:${voice.personId}`;
+  const guess = voice.guess;
+  if (guess?.recognized !== true) return null;
+  return guess.person.isSelf ? "@self" : `person:${guess.person.id}`;
+}
+
+/**
+ * A commitment's side: the words the window shows (the user's, else its
+ * brief's once written, else the journal's) and the sentences they rest on.
+ */
+export function commitmentDoneSide(item: StoredJournalItem): DoneSide {
+  const brief = item.brief;
+  const shown =
+    item.edited || brief === null || brief.title === null || brief.citations.length === 0
+      ? { words: item.text, citations: item.citations }
+      : { words: brief.title, citations: brief.citations };
+  return {
+    words: shown.words,
+    sentences: shown.citations.map((citation) => citation.text),
+    doer: journalPersonKey(item.whoRef, item.voices),
+    owed: journalPersonKey(item.toRef, item.voices),
+  };
+}
+
+export function doneLineSide(line: StoredJournalDone): DoneSide {
+  return {
+    words: line.text,
+    sentences: line.citations.map((citation) => citation.text),
+    doer: journalPersonKey(line.whoRef, line.voices),
+    owed: journalPersonKey(line.toRef, line.voices),
+  };
+}
+
+/** What a « Fait ? » answer read: when either side's words, sentences or people change, it is old. */
+export function doneFingerprint(promise: DoneSide, done: DoneSide): string {
+  return createHash("sha256")
+    .update(JSON.stringify([promise, done]))
+    .digest("hex");
+}
+
+/** Each pair a check answered: the fingerprint of what it read, and whether Claude answered. */
+export function journalDoneChecks(
+  db: Database,
+): Map<string, { readonly fingerprint: string; readonly byProvider: boolean }> {
+  return new Map(
+    db
+      .statement("SELECT done_id, item_id, fingerprint, by_provider FROM journal_done_checks")
+      .all()
+      .map((row) => [
+        `${int(row, "done_id")}:${int(row, "item_id")}`,
+        { fingerprint: str(row, "fingerprint"), byProvider: int(row, "by_provider") === 1 },
+      ]),
+  );
+}
+
+/** A commitment as the window reads it now, or null when it is gone or no longer shown. */
+function commitmentNow(db: Database, itemId: number): StoredJournalItem | null {
+  const row = db
+    .statement(
+      `SELECT e.started_at_ms FROM journal_items i JOIN episodes e ON e.id = i.episode_id
+       WHERE i.id = ? AND i.kind = 'commitment'`,
+    )
+    .get(itemId);
+  if (row === undefined) return null;
+  const at = int(row, "started_at_ms");
+  return (
+    loadJournalItems(db, { fromMs: at, toMs: at + 1, kind: "commitment" }).find(
+      (item) => item.itemId === itemId,
+    ) ?? null
+  );
+}
+
+/** A done line as it reads now, or null when it is gone, stale or its episode no longer shown. */
+function doneNow(db: Database, doneId: number): StoredJournalDone | null {
+  const row = db
+    .statement(
+      `SELECT e.started_at_ms FROM journal_done d JOIN episodes e ON e.id = d.episode_id
+       WHERE d.id = ?`,
+    )
+    .get(doneId);
+  if (row === undefined) return null;
+  const at = int(row, "started_at_ms");
+  return (
+    loadJournalDone(db, { fromMs: at, toMs: at + 1 }).find((line) => line.doneId === doneId) ?? null
+  );
+}
+
+/**
+ * Stores the model's answers on pairs, each only while both sides still read
+ * as it read them (`fingerprint`): a side changed, gone, stale or no longer
+ * shown stores nothing. A later answer replaces an earlier one.
+ */
+export function saveJournalDoneChecks(
+  db: Database,
+  checks: readonly {
+    readonly doneId: number;
+    readonly itemId: number;
+    readonly verdict: JournalDoneVerdict;
+    readonly fingerprint: string;
+    /** The user's Claude answered: offered to the user. */
+    readonly byProvider: boolean;
+  }[],
+  nowMs: number,
+): number {
+  return transaction(db, () => {
+    const upsert = db.statement(
+      `INSERT INTO journal_done_checks (done_id, item_id, verdict, fingerprint, by_provider,
+         made_at_ms)
+       VALUES (:done, :item, :verdict, :fingerprint, :by, :now)
+       ON CONFLICT (done_id, item_id) DO UPDATE SET verdict = excluded.verdict,
+         fingerprint = excluded.fingerprint, by_provider = excluded.by_provider,
+         made_at_ms = excluded.made_at_ms`,
+    );
+    let stored = 0;
+    for (const check of checks) {
+      if (!journalDoneVerdicts.includes(check.verdict)) continue;
+      const item = commitmentNow(db, check.itemId);
+      const line = doneNow(db, check.doneId);
+      if (item === null || line === null || item.stale || item.status !== "open") continue;
+      if (doneFingerprint(commitmentDoneSide(item), doneLineSide(line)) !== check.fingerprint) {
+        continue;
+      }
+      stored += Number(
+        upsert.run({
+          done: check.doneId,
+          item: check.itemId,
+          verdict: check.verdict,
+          fingerprint: check.fingerprint,
+          by: check.byProvider ? 1 : 0,
+          now: nowMs,
+        }).changes,
+      );
+    }
+    return stored;
+  });
+}
+
+/** The audio of a done line's sentences. */
+function doneSpans(db: Database, doneId: number): MarkSpan[] {
+  return db
+    .statement(
+      `SELECT s.track_run_id, s.sample_start, s.sample_end, s.start_ms, s.end_ms
+       FROM journal_done_citations c JOIN segments s ON s.id = c.segment_id
+       WHERE c.done_id = ? ORDER BY c.ord`,
+    )
+    .all(doneId)
+    .map((row) => ({
+      trackRunId: int(row, "track_run_id"),
+      sampleStart: int(row, "sample_start"),
+      sampleEnd: int(row, "sample_end"),
+      wallStartMs: int(row, "start_ms"),
+      wallEndMs: int(row, "end_ms"),
+    }));
+}
+
+/** The user's « Non » anchored to audio over some of `spans` on `side`. */
+function declinesOver(
+  db: Database,
+  side: "promise" | "done",
+  spans: readonly MarkSpan[],
+): Set<number> {
+  const query = db.statement(
+    `SELECT decline_id FROM journal_done_decline_spans
+     WHERE side = ? AND track_run_id = ? AND sample_start < ?
+       AND max(sample_end, sample_start + 1) > ?`,
+  );
+  const out = new Set<number>();
+  for (const span of spans) {
+    for (const row of query.all(
+      side,
+      span.trackRunId,
+      Math.max(span.sampleEnd, span.sampleStart + 1),
+      span.sampleStart,
+    )) {
+      out.add(int(row, "decline_id"));
+    }
+  }
+  return out;
+}
+
+/** Whether the user said no to this commitment being done by this line: anchored to both sides' audio. */
+export function journalDoneDeclined(db: Database, itemId: number, doneId: number): boolean {
+  const promise = declinesOver(db, "promise", itemSpans(db, itemId));
+  if (promise.size === 0) return false;
+  for (const id of declinesOver(db, "done", doneSpans(db, doneId)))
+    if (promise.has(id)) return true;
+  return false;
+}
+
+/**
+ * The user's « Non » to a « Fait ? »: anchored to the audio of the
+ * commitment's sentences and of the done line's, so it holds when either
+ * journal is written again, and goes with a tombstone over any of them.
+ * False when a side is gone.
+ */
+export function declineJournalDone(
+  db: Database,
+  input: { readonly itemId: number; readonly doneId: number; readonly nowMs: number },
+): boolean {
+  return transaction(db, () => {
+    const promise = itemSpans(db, input.itemId);
+    const done = doneSpans(db, input.doneId);
+    if (promise.length === 0 || done.length === 0) return false;
+    const declineId = Number(
+      db.statement("INSERT INTO journal_done_declines (created_at_ms) VALUES (?)").run(input.nowMs)
+        .lastInsertRowid,
+    );
+    const insert = db.statement(
+      `INSERT OR IGNORE INTO journal_done_decline_spans (decline_id, side, track_run_id,
+         sample_start, sample_end, wall_start_ms, wall_end_ms) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    );
+    for (const [side, spans] of [
+      ["promise", promise],
+      ["done", done],
+    ] as const) {
+      for (const span of spans) {
+        insert.run(
+          declineId,
+          side,
+          span.trackRunId,
+          span.sampleStart,
+          span.sampleEnd,
+          span.wallStartMs,
+          span.wallEndMs,
+        );
+      }
+    }
+    return true;
+  });
+}
+
 // Reading.
 
 export interface JournalCitation {
@@ -613,6 +964,8 @@ export interface JournalVoice {
   /** The transcript's speaker label, as its sentences carry it. */
   readonly label: string;
   readonly name: string | null;
+  /** The person it is named as, by id: stable when two share a name. */
+  readonly personId: number | null;
   readonly self: boolean;
   readonly ordinal: number | null;
   /**
@@ -648,6 +1001,20 @@ export interface StoredJournalItem {
   readonly language: string | null;
   /** A commitment's brief, when one was written; null otherwise. */
   readonly brief: StoredJournalBrief | null;
+  /**
+   * An open commitment a later conversation says is done (« Fait ? »), as
+   * the model read it: offered, never applied. Null otherwise.
+   */
+  readonly doneHint: StoredDoneHint | null;
+}
+
+export interface StoredDoneHint {
+  readonly doneId: number;
+  readonly episodeId: number;
+  readonly startMs: number;
+  /** What was done, voices as `{P2}` of its own conversation. */
+  readonly text: string;
+  readonly citations: readonly JournalCitation[];
 }
 
 /**
@@ -947,6 +1314,7 @@ function voicesOf(
           {
             label: speaker.label,
             name: person?.name ?? null,
+            personId: person?.id ?? null,
             self: isSelf,
             ordinal: speaker.ordinal,
             guess:
@@ -965,9 +1333,50 @@ function voicesOf(
   }
   const out: Record<string, JournalVoice> = {};
   for (const [ref, label] of Object.entries(refs)) {
-    out[ref] = byLabel.get(label) ?? { label, name: null, self: false, ordinal: null, guess: null };
+    out[ref] = byLabel.get(label) ?? {
+      label,
+      name: null,
+      personId: null,
+      self: false,
+      ordinal: null,
+      guess: null,
+    };
   }
   return out;
+}
+
+/**
+ * The latest done line the user's Claude said keeps this open commitment
+ * (this Mac's answers are kept, not offered), while both
+ * sides still read as the model read them (words, sentences, people), the
+ * line's journal current and its episode shown, and the user did not say no.
+ */
+function doneHintOf(db: Database, item: StoredJournalItem): StoredDoneHint | null {
+  if (item.itemId === null) return null;
+  const rows = db
+    .statement(
+      `SELECT c.done_id, c.fingerprint FROM journal_done_checks c
+       JOIN journal_done d ON d.id = c.done_id
+       WHERE c.item_id = ? AND c.verdict = 'same' AND c.by_provider = 1
+       ORDER BY d.start_ms DESC`,
+    )
+    .all(item.itemId);
+  if (rows.length === 0) return null;
+  const promise = commitmentDoneSide(item);
+  for (const row of rows) {
+    const line = doneNow(db, int(row, "done_id"));
+    if (line === null) continue;
+    if (doneFingerprint(promise, doneLineSide(line)) !== str(row, "fingerprint")) continue;
+    if (journalDoneDeclined(db, item.itemId, line.doneId)) continue;
+    return {
+      doneId: line.doneId,
+      episodeId: line.episodeId,
+      startMs: line.startMs,
+      text: line.text,
+      citations: line.citations,
+    };
+  }
+  return null;
 }
 
 function briefOf(db: Database, row: ItemRow): StoredJournalBrief | null {
@@ -1090,8 +1499,16 @@ export function loadJournalItems(
       voices: voicesOf(db, row.episodeId, row.asrRunId, row.speakerRefs, voices, references),
       language: row.language,
       brief: briefOf(db, row),
+      doneHint: null,
     };
   });
+  // « Fait ? »: an answer stands only while both sides read as it read them.
+  for (const [index, item] of out.entries()) {
+    if (item.kind !== "commitment" || item.itemId === null || item.status !== "open") continue;
+    if (item.stale) continue;
+    const doneHint = doneHintOf(db, item);
+    if (doneHint !== null) out[index] = { ...item, doneHint };
+  }
   for (const [index, { mark, spans }] of marks.entries()) {
     // A line the user said was wrong, which the model no longer writes, has
     // nothing to show; one left without words has nothing to say.
@@ -1119,6 +1536,7 @@ export function loadJournalItems(
       voices: {},
       language: null,
       brief: null,
+      doneHint: null,
     });
   }
   return out.toSorted((a, b) => a.startMs - b.startMs || a.episodeId - b.episodeId);

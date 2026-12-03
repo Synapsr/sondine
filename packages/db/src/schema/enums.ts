@@ -188,7 +188,17 @@ export const journalMarkStatuses = ["open", "done", "dismissed"] as const;
  * `failed`, the answer was not the shape asked for: the title stays.
  */
 export const journalBriefStatuses = ["written", "unsaid", "refused", "failed"] as const;
+/**
+ * Whether a done line keeps an open commitment (« Fait ? »), as the model
+ * read it: `same` is offered to the user, `other` is not. The user's « Non »
+ * is `journal_done_declines`, anchored to the audio.
+ */
+export const journalDoneVerdicts = ["same", "other"] as const;
+/** The two sides of a declined « Fait ? »: the promise's sentences, the done line's. */
+export const journalDoneSides = ["promise", "done"] as const;
 
+export type JournalDoneSide = (typeof journalDoneSides)[number];
+export type JournalDoneVerdict = (typeof journalDoneVerdicts)[number];
 export type JournalBriefStatus = (typeof journalBriefStatuses)[number];
 export type TrackSourceKind = (typeof trackSourceKinds)[number];
 export type TrackRunState = (typeof trackRunStates)[number];

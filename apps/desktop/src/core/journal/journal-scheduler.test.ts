@@ -5,6 +5,7 @@ import {
   addVocabularyWord,
   journalRewrites,
   noteJournalRewrite,
+  setJournalMark,
   setJournalSettings,
   type JournalWriter,
 } from "@sondine/db";
@@ -24,6 +25,7 @@ import { revokeWithChat } from "./journal-layer";
 import { AnalysisScheduler, HEAVY_ENGINE_BYTES } from "../analysis/scheduler";
 import { runEpisodePass } from "../episodes/episode-pass";
 import {
+  doneSignature,
   FALLBACK_REWRITES_PER_HOUR,
   fallbackRoom,
   JournalWork,
@@ -319,6 +321,108 @@ const metrics = () =>
   JSON.parse(
     String(scalar(temp.db, "SELECT metrics FROM journal_runs WHERE status = 'published'")),
   );
+
+/**
+ * A second closed moment, 3 min after the first; both calls, so the
+ * microphone's voice is the user, and a promise and its done line have a
+ * person to pair on (unknown voices never pair, ADR 012).
+ */
+const secondConversation = () => {
+  boot.chunks(mic, 120, 300);
+  boot.region(mic, 200, 210);
+  runEpisodePass(temp.db, { nowMs: boot.wallMs(300), fullScan: true });
+  temp.db.client.exec("UPDATE episodes SET context = 'call'");
+};
+const checks = () => scalar(temp.db, "SELECT count(*) FROM journal_done_checks");
+const doneRequests = (engine: FakeTextEngine) =>
+  engine.requests.filter((request) => request.id.startsWith("journal-done-"));
+
+describe("« Fait ? » in the analysis scheduler", () => {
+  it("looks for pairs again when the user's voice read is replaced, the count unchanged", () => {
+    temp.db.client.exec(
+      `INSERT INTO people (id, name, is_self, created_at_ms, updated_at_ms) VALUES (1, 'Moi', 1, 1, 1);
+       INSERT INTO voice_reads (person_id, embedder_version, vector, speech_ms, created_at_ms)
+         VALUES (1, 'e1', zeroblob(1024), 1000, 1)`,
+    );
+    const before = doneSignature(temp.db, BOOT);
+    // Reading again replaces the row, as storeVoiceRead does: the same count.
+    temp.db.client.exec(
+      `DELETE FROM voice_reads;
+       INSERT INTO voice_reads (person_id, embedder_version, vector, speech_ms, created_at_ms)
+         VALUES (1, 'e1', zeroblob(1024), 2000, 2)`,
+    );
+    expect(doneSignature(temp.db, BOOT)).not.toBe(before);
+  });
+
+  it("asks once whether a later conversation keeps an earlier promise, by the same person", async () => {
+    secondConversation();
+    const text = fakeTextEngine({ saysDone: true, doneAnswer: "same" });
+    const { scheduler: running } = scheduled(fakeEngine(), text);
+    await running.recover();
+    running.start();
+    await waitUntil(() => checks() === 1, { label: "pair answered" });
+    const request = doneRequests(text)[0];
+    expect(request?.user).toContain("Pair 1:");
+    expect(request?.user).not.toMatch(/\{P\d\}/u);
+    expect(scalar(temp.db, "SELECT verdict FROM journal_done_checks")).toBe("same");
+    // The same sides: never asked again.
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    expect(doneRequests(text)).toHaveLength(1);
+  });
+
+  it("reads « Fait ? » on commitments older than 30 days only for the user's sort", async () => {
+    secondConversation();
+    const claude = fakeTextEngine({ provider: true, saysDone: true, doneAnswer: "same" });
+    const { scheduler: running, work } = scheduled(fakeEngine(), fakeTextEngine(), fakeSignals(), {
+      writer: () => "claude",
+      claude,
+      // Two months later: both conversations are out of the 30 days.
+      now: () => Date.now() + 60 * 86_400_000,
+    });
+    await running.recover();
+    running.start();
+    await waitUntil(() => published() === 2, { label: "both written" });
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    expect(doneRequests(claude)).toHaveLength(0);
+    // The sort reads them, counts them, and is done once they are answered.
+    work.setSweep("start");
+    running.wake();
+    await waitUntil(() => checks() === 1, { label: "pair answered for the sort" });
+    await waitUntil(() => work.sweepStatus().state === "done", { label: "sort done" });
+    expect(work.sweepStatus()).toMatchObject({ doneChecks: 0, briefs: 0 });
+  });
+
+  it("never takes a failed answer for a no, and stops after a few", async () => {
+    secondConversation();
+    const text = fakeTextEngine({ saysDone: true, doneAnswer: "broken" });
+    const { scheduler: running } = scheduled(fakeEngine(), text);
+    await running.recover();
+    running.start();
+    await waitUntil(() => doneRequests(text).length === 3, { label: "asked three times" });
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    expect(doneRequests(text)).toHaveLength(3);
+    expect(checks()).toBe(0);
+  });
+
+  it("asks again once the user wrote their own words for the commitment", async () => {
+    secondConversation();
+    const text = fakeTextEngine({ saysDone: true, doneAnswer: "other" });
+    const { scheduler: running } = scheduled(fakeEngine(), text);
+    await running.recover();
+    running.start();
+    await waitUntil(() => checks() === 1, { label: "pair answered" });
+    const itemId = Number(
+      scalar(
+        temp.db,
+        `SELECT i.id FROM journal_items i JOIN episodes e ON e.id = i.episode_id
+         WHERE i.kind = 'commitment' ORDER BY e.started_at_ms LIMIT 1`,
+      ),
+    );
+    setJournalMark(temp.db, { itemId, markId: null }, { text: "envoyer le devis signé" }, BOOT);
+    running.wake();
+    await waitUntil(() => doneRequests(text).length === 2, { label: "asked again" });
+  });
+});
 
 describe("who writes the journal", () => {
   const day = { fromMs: BOOT - 3_600_000, toMs: BOOT + 3_600_000 * 4 };

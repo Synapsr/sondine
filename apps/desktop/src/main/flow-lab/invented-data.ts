@@ -12,6 +12,12 @@ import {
   publishAnalysis,
   publishJournalRun,
   saveJournalBriefs,
+  saveJournalDoneChecks,
+  loadJournalDone,
+  loadJournalItems,
+  doneFingerprint,
+  commitmentDoneSide,
+  doneLineSide,
   setEpisodeTag,
   setJournalMark,
   setPersonProfile,
@@ -58,6 +64,8 @@ interface Episode {
   readonly names?: Readonly<Record<string, string>>;
   readonly lines: readonly Line[];
   readonly journal?: readonly Item[];
+  /** What a voice says it already did (`done`), for « Fait ? » (ADR 028). */
+  readonly done?: readonly { readonly text: string; readonly line: number; readonly who: string }[];
 }
 
 /** An episode lasts about its voiced time, and at least its lines (seconds from the day's base). */
@@ -284,6 +292,12 @@ export function seedInvented(db: Database, { now, askUsage = false }: InventedOp
         dueText: item.dueText ?? null,
         segmentIds: [source.input.lines[item.line]?.segmentId ?? -1],
       })),
+      done: (ep.done ?? []).map((line) => ({
+        text: line.text,
+        whoRef: refOf(line.who),
+        toRef: null,
+        segmentIds: [source.input.lines[line.line]?.segmentId ?? -1],
+      })),
       metrics: {},
       timeZone: ZONE,
       nowMs: now,
@@ -346,8 +360,9 @@ export function seedInvented(db: Database, { now, askUsage = false }: InventedOp
         ["B", "Et pour les horaires d'été, on ouvre à sept heures ?"],
         ["A", "Sept heures trente, sinon l'équipe ne suit pas."],
         ["B", "D'accord. Tu envoies le planning à tout le monde vendredi ?"],
-        ["A", "Promis, vendredi avant midi."],
+        ["A", "Promis, vendredi avant midi. Et j'ai envoyé le menu du groupe à Jules hier soir."],
       ],
+      done: [{ text: "envoyer le menu du groupe à Jules", line: 7, who: "A" }],
       journal: [
         { kind: "event", text: "Ouverture à 7 h 30 cet été", line: 5 },
         {
@@ -546,6 +561,22 @@ export function seedInvented(db: Database, { now, askUsage = false }: InventedOp
       lines: [
         ["B", "On a combien de couverts prévus pour samedi ?"],
         ["A", "Une quarantaine, plus le groupe de dix à midi."],
+        ["B", "Tu m'envoies le menu du groupe pour que je commande ?"],
+        ["A", "Oui, je t'envoie le menu ce soir."],
+      ],
+      journal: [
+        {
+          kind: "commitment",
+          text: "Envoyer le menu du groupe",
+          line: 3,
+          who: "A",
+          to: "B",
+          brief: {
+            title: "Envoyer à {P1} le menu du groupe de samedi",
+            context: "Pour commander, une quarantaine de couverts plus un groupe de dix.",
+            lines: [0, 1, 2],
+          },
+        },
       ],
     },
     {
@@ -922,13 +953,40 @@ export function seedInvented(db: Database, { now, askUsage = false }: InventedOp
 
   // What the user ticked off: every commitment of the days before, so Today
   // lists today's few (the site's demo keeps it simple, Téo, 2026-11-27).
+  // Except the menu promised yesterday, which today's first conversation says
+  // is sent: « Fait ? » (ADR 028), as the model would have read it.
   for (const row of db
     .statement(
       `SELECT i.id FROM journal_items i JOIN episodes e ON e.id = i.episode_id
-     WHERE i.kind = 'commitment' AND e.started_at_ms < ? ORDER BY i.id`,
+     WHERE i.kind = 'commitment' AND e.started_at_ms < ? AND i.text <> 'Envoyer le menu du groupe'
+     ORDER BY i.id`,
     )
     .all(base)) {
     setJournalMark(db, { itemId: Number(row["id"]), markId: null }, { status: "done" }, now);
+  }
+  const menu = db
+    .statement(
+      `SELECT (SELECT id FROM journal_items WHERE text = 'Envoyer le menu du groupe') AS item,
+         (SELECT id FROM journal_done WHERE text = 'envoyer le menu du groupe à Jules') AS done`,
+    )
+    .get();
+  if (menu?.["item"] != null && menu["done"] != null) {
+    const itemId = Number(menu["item"]);
+    const doneId = Number(menu["done"]);
+    const range = { fromMs: base - 2 * 24 * H * 1000, toMs: now + 1 };
+    const item = loadJournalItems(db, { ...range, kind: "commitment" }).find(
+      (one) => one.itemId === itemId,
+    );
+    const line = loadJournalDone(db, range).find((one) => one.doneId === doneId);
+    if (item !== undefined && line !== undefined) {
+      const fingerprint = doneFingerprint(commitmentDoneSide(item), doneLineSide(line));
+      // As the user's Claude would have answered: offered.
+      saveJournalDoneChecks(
+        db,
+        [{ doneId, itemId, verdict: "same", fingerprint, byProvider: true }],
+        now,
+      );
+    }
   }
 
   // Tags (ADR 039): the first conversation, every dictation that is an idea, some others.

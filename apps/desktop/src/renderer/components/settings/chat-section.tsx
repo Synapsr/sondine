@@ -232,6 +232,9 @@ function SweepRow() {
           {data.state !== "idle" && data.state !== "done" && data.briefs > 0 ? (
             <span>{m.sweep_briefs({ briefs: String(data.briefs) })}</span>
           ) : null}
+          {data.state !== "idle" && data.state !== "done" && data.doneChecks > 0 ? (
+            <span>{m.sweep_done_checks({ pairs: String(data.doneChecks) })}</span>
+          ) : null}
           {data.state !== "idle" && data.failed > 0 ? (
             <span>{m.sweep_failed({ failed: String(data.failed) })}</span>
           ) : null}

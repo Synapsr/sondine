@@ -241,13 +241,15 @@ export function DayView({
                 "flex flex-col gap-l @min-[52rem]:sticky @min-[52rem]:top-zero @min-[52rem]:col-start-2 @min-[52rem]:row-span-2 @min-[52rem]:row-start-1"
               }
             >
+              {/* Today opens on its point: what to do, what others owe (ADR 028). */}
+              {shown === today ? <DayCommitments day={shown} today={today} /> : null}
               <DayCalendar
                 shown={shown}
                 today={today}
                 onPick={goTo}
                 className="hidden @min-[52rem]:flex"
               />
-              <DayCommitments day={shown} today={today} />
+              {shown === today ? null : <DayCommitments day={shown} today={today} />}
               <DayPeople
                 conversations={current?.conversations.episodes ?? []}
                 className="hidden @min-[52rem]:flex"

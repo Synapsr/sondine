@@ -28,6 +28,7 @@ import { firstRunRedirect } from "../components/welcome/welcome-steps";
 import {
   CalendarSearch,
   ChatSearch,
+  CommitmentsSearch,
   EpisodeSearch,
   JournalSearch,
   pageOfTab,
@@ -169,6 +170,7 @@ const calendarRoute = createRoute({
 const commitmentsRoute = createRoute({
   getParentRoute: () => shellRoute,
   path: "/commitments",
+  validateSearch: CommitmentsSearch,
   component: CommitmentsScreen,
 });
 

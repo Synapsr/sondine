@@ -132,6 +132,8 @@ export const USAGE_RULES = {
   health_viewed: "never",
   imports_listed: "never",
   journal_claude_viewed: "never",
+  // « Non » to a « Fait ? »: not in the report the user said yes to (ADR 042).
+  journal_done_declined: "never",
   journal_marked: "action",
   journal_requested: "action",
   // The window also calls it alone, when its language is not the journal's.

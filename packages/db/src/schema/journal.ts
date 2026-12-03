@@ -6,6 +6,8 @@ import { episodes } from "./episodes";
 import { oneOf } from "./check";
 import {
   journalBriefStatuses,
+  journalDoneSides,
+  journalDoneVerdicts,
   journalItemKinds,
   journalMarkStatuses,
   journalRunStatuses,
@@ -148,6 +150,113 @@ export const journalBriefCitations = sqliteTable(
   (t) => [
     primaryKey({ columns: [t.itemId, t.ord] }),
     index("journal_brief_citations_segment_idx").on(t.segmentId),
+  ],
+);
+
+/**
+ * What a voice said it already did, as the journal's model sorted it
+ * (`done`), kept apart from the journal's lines and commitments to ask
+ * whether it keeps an open commitment (« Fait ? », ADR 028). It goes with
+ * its run, so with any sentence of its conversation.
+ */
+export const journalDone = sqliteTable(
+  "journal_done",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    runId: integer("run_id")
+      .notNull()
+      .references(() => journalRuns.id, { onDelete: "cascade" }),
+    episodeId: integer("episode_id")
+      .notNull()
+      .references(() => episodes.id, { onDelete: "cascade" }),
+    /** What was done, voices as `{P2}`. */
+    text: text("text").notNull(),
+    whoRef: text("who_ref"),
+    toRef: text("to_ref"),
+    /** When its first cited sentence starts. */
+    startMs: integer("start_ms").notNull(),
+  },
+  (t) => [index("journal_done_run_idx").on(t.runId), index("journal_done_start_idx").on(t.startMs)],
+);
+
+/** The sentences a done line cites; gone with it. */
+export const journalDoneCitations = sqliteTable(
+  "journal_done_citations",
+  {
+    doneId: integer("done_id")
+      .notNull()
+      .references(() => journalDone.id, { onDelete: "cascade" }),
+    ord: integer("ord").notNull(),
+    segmentId: integer("segment_id").notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.doneId, t.ord] }),
+    index("journal_done_citations_segment_idx").on(t.segmentId),
+  ],
+);
+
+/**
+ * Whether a done line keeps an open commitment, as the model read it, with
+ * the fingerprint of what it read (both sides' words, sentences and people):
+ * an answer whose sides changed since is neither shown nor kept. Goes with
+ * either side, so a journal written again asks again.
+ */
+export const journalDoneChecks = sqliteTable(
+  "journal_done_checks",
+  {
+    doneId: integer("done_id")
+      .notNull()
+      .references(() => journalDone.id, { onDelete: "cascade" }),
+    itemId: integer("item_id")
+      .notNull()
+      .references(() => journalItems.id, { onDelete: "cascade" }),
+    verdict: text("verdict", { enum: journalDoneVerdicts }).notNull(),
+    /** `doneFingerprint` of the two sides the model read. */
+    fingerprint: text("fingerprint").notNull(),
+    /**
+     * Answered by the user's Claude: offered to the user. This Mac's answer
+     * is kept, not offered, until it measures reliable (Téo, 2026-12-03).
+     */
+    byProvider: integer("by_provider", { mode: "boolean" }).notNull().default(false),
+    madeAtMs: integer("made_at_ms").notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.doneId, t.itemId] }),
+    index("journal_done_checks_item_idx").on(t.itemId),
+    check("journal_done_checks_verdict_check", oneOf(t.verdict, journalDoneVerdicts)),
+  ],
+);
+
+/**
+ * The user's « Non » to a « Fait ? »: anchored, like a mark, to the audio of
+ * both sides' sentences, so it holds through regeneration; a tombstone over
+ * any of them deletes it (`journal-triggers.ts`).
+ */
+export const journalDoneDeclines = sqliteTable("journal_done_declines", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  createdAtMs: integer("created_at_ms").notNull(),
+});
+
+export const journalDoneDeclineSpans = sqliteTable(
+  "journal_done_decline_spans",
+  {
+    declineId: integer("decline_id")
+      .notNull()
+      .references(() => journalDoneDeclines.id, { onDelete: "cascade" }),
+    side: text("side", { enum: journalDoneSides }).notNull(),
+    trackRunId: integer("track_run_id")
+      .notNull()
+      .references(() => trackRuns.id),
+    sampleStart: integer("sample_start").notNull(),
+    sampleEnd: integer("sample_end").notNull(),
+    wallStartMs: integer("wall_start_ms").notNull(),
+    wallEndMs: integer("wall_end_ms").notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.declineId, t.side, t.trackRunId, t.sampleStart] }),
+    index("journal_done_decline_spans_anchor_idx").on(t.trackRunId, t.sampleStart),
+    index("journal_done_decline_spans_wall_idx").on(t.wallStartMs),
+    check("journal_done_decline_spans_side_check", oneOf(t.side, journalDoneSides)),
   ],
 );
 

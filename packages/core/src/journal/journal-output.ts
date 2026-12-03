@@ -34,6 +34,20 @@ export interface JournalCommitmentDraft {
 
 export type JournalDraft = JournalEventDraft | JournalCommitmentDraft;
 
+/**
+ * What a voice says it already did (`done`, set aside as not a commitment):
+ * kept apart, to ask whether it keeps an open commitment of another
+ * conversation (ADR 028, « Fait ? »). Never a commitment, never a line.
+ */
+export interface JournalDoneDraft {
+  readonly kind: "done";
+  /** What was done, voices as `{P2}`. */
+  readonly text: string;
+  readonly who: string | null;
+  readonly to: string | null;
+  readonly segmentIds: readonly number[];
+}
+
 /** An entry the model set aside as not a commitment, by its kind. */
 export type SetAsideKind = Exclude<CommitmentKind, "promise" | "accepted">;
 
@@ -50,6 +64,8 @@ export type JournalAnswer =
   | {
       readonly ok: true;
       readonly items: readonly JournalDraft[];
+      /** What voices say they already did. */
+      readonly done: readonly JournalDoneDraft[];
       readonly dropped: Readonly<Partial<Record<DropReason, number>>>;
       /** Entries the model itself sorted out of the commitments, by kind. */
       readonly setAside: Readonly<Partial<Record<SetAsideKind, number>>>;
@@ -222,6 +238,7 @@ export function readJournalAnswer(request: JournalRequest, text: string): Journa
     return unique.toSorted((a, b) => a - b).map((n) => request.lineSegments[n - 1] ?? -1);
   };
   const items: JournalDraft[] = [];
+  const done: JournalDoneDraft[] = [];
   const seen = new Set<string>();
   for (const event of answer.journal) {
     const body = tidy(event.text);
@@ -256,6 +273,25 @@ export function readJournalAnswer(request: JournalRequest, text: string): Journa
     const { kind } = commitment;
     if (kind !== "promise" && kind !== "accepted") {
       setAside[kind] = (setAside[kind] ?? 0) + 1;
+      if (kind === "done") {
+        const what = tidy(commitment.what);
+        const withVoices = what === "" ? null : voicesIn(what, request.refs);
+        const who = commitment.who;
+        const to = commitment.to === who ? null : commitment.to;
+        const segments = cited(commitment.cite);
+        const id = `d:${who ?? ""}:${key(withVoices ?? "")}`;
+        if (
+          withVoices !== null &&
+          what.length <= MAX_WHAT_CHARS &&
+          (who === null || request.refs.has(who)) &&
+          (to === null || request.refs.has(to)) &&
+          typeof segments !== "string" &&
+          !seen.has(id)
+        ) {
+          seen.add(id);
+          done.push({ kind: "done", text: withVoices, who, to, segmentIds: segments });
+        }
+      }
       continue;
     }
     const what = tidy(commitment.what);
@@ -307,7 +343,7 @@ export function readJournalAnswer(request: JournalRequest, text: string): Journa
       segmentIds: segments,
     });
   }
-  return { ok: true, items, dropped, setAside };
+  return { ok: true, items, done, dropped, setAside };
 }
 
 /**
@@ -334,6 +370,21 @@ export function mergeWindowItems(windows: readonly (readonly JournalDraft[])[]):
         );
       });
       if (!repeat) out.push(item);
+    }
+  }
+  return out;
+}
+
+/** The windows' done lines as one list: one a later window repeats is kept once. */
+export function mergeWindowDone(
+  windows: readonly (readonly JournalDoneDraft[])[],
+): JournalDoneDraft[] {
+  const out: JournalDoneDraft[] = [];
+  for (const lines of windows) {
+    for (const line of lines) {
+      if (!out.some((kept) => kept.who === line.who && key(kept.text) === key(line.text))) {
+        out.push(line);
+      }
     }
   }
   return out;

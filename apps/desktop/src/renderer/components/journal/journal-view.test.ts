@@ -5,6 +5,8 @@ import {
   commitmentCitations,
   commitmentPeople,
   commitmentWords,
+  daysWaited,
+  thePoint,
   commitmentPieces,
   journalPieces,
   journalReading,
@@ -105,6 +107,7 @@ describe("today's commitments", () => {
     due: null,
     dueText: null,
     brief: null,
+    doneHint: null,
     ...extra,
   });
 
@@ -142,6 +145,25 @@ describe("today's commitments", () => {
         commitment(me, marie, "2026-11-09", { brief: { ...brief, status: "unsaid", title: null } }),
       ),
     ).toBe("envoyer le devis");
+  });
+
+  it("puts today's point in order: late first, the longest waited first, whom things are open with", () => {
+    const today = "2026-11-10";
+    const late = commitment(me, jean, "2026-11-09", { due: "2026-11-08" });
+    const soon = commitment(me, jean, "2026-11-09", { due: "2026-11-11" });
+    const undated = commitment(me, marie, "2026-11-09");
+    const owedOld = commitment(jean, me, "2026-11-03");
+    const owedNew = commitment(marie, me, "2026-11-09");
+    const point = thePoint([undated, soon, owedNew, late, owedOld], today);
+    expect(point.todo).toEqual([late, soon, undated]);
+    expect(point.waiting).toEqual([owedOld, owedNew]);
+    // Only the people the user named: Marie here is a guess to confirm.
+    expect(point.people).toEqual([["Jean", 3]]);
+  });
+
+  it("counts whole days waited, in the Mac's days", () => {
+    expect(daysWaited(noon("2026-11-10"), "2026-11-10")).toBe(0);
+    expect(daysWaited(noon("2026-11-03"), "2026-11-10")).toBe(7);
   });
 
   it("keeps the user's and those made to them, folds the others' and the old ones", () => {
@@ -183,6 +205,7 @@ describe("the Commitments page's columns and people", () => {
     due: null,
     dueText: null,
     brief: null,
+    doneHint: null,
   });
 
   it("splits what the user has to do from what is owed to them", () => {

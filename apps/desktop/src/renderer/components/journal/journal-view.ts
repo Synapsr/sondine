@@ -305,3 +305,41 @@ export function journalBusy(state: {
 }): boolean {
   return state.requested || state.writing;
 }
+
+/** Today's point (ADR 028): what to do, what others owe, whom things are open with. */
+export interface ThePoint {
+  /** The user's own: late first, then by date, then the undated, newest first. */
+  readonly todo: JournalCommitment[];
+  /** What others promised the user, the longest waited first. */
+  readonly waiting: JournalCommitment[];
+  /** People the open ones name, most first, at most four. */
+  readonly people: [string, number][];
+}
+
+export function thePoint(commitments: readonly JournalCommitment[], today: string): ThePoint {
+  const sides = commitmentSides(commitments);
+  const board = commitmentBoard(sides.owe, today);
+  const counts = new Map<string, number>();
+  for (const commitment of commitments) {
+    for (const name of new Set(commitmentNames(commitment))) {
+      counts.set(name, (counts.get(name) ?? 0) + 1);
+    }
+  }
+  return {
+    todo: [...board.late, ...board.soon, ...board.later, ...board.undated],
+    waiting: sides.owed.toSorted((a, b) => a.startMs - b.startMs),
+    people: [...counts.entries()]
+      .toSorted((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], getLocale()))
+      .slice(0, 4),
+  };
+}
+
+/** Whole days from the day `ms` falls on to `today`, in the Mac's time zone. */
+export function daysWaited(ms: number, today: string): number {
+  return Math.max(0, Math.round((noonOf(today) - noonOf(dayOf(ms))) / 86_400_000));
+}
+
+const noonOf = (day: string) => {
+  const [year = 1970, month = 1, date = 1] = day.split("-").map(Number);
+  return new Date(year, month - 1, date, 12).getTime();
+};

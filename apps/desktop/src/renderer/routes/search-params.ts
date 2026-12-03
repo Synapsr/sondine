@@ -18,6 +18,13 @@ export const TodaySearch = z.object({
 });
 export type TodaySearch = z.output<typeof TodaySearch>;
 
+/** The Commitments page opened on one person's (Today's « Avec … », ADR 028). */
+export const CommitmentsSearch = z.object({
+  /** A name, or `@self`, as the page's people filter keys them. */
+  person: lenient(z.string().min(1).max(200)),
+});
+export type CommitmentsSearch = z.output<typeof CommitmentsSearch>;
+
 /** The calendar's zoom (Téo, 2026-11-19): its day is Today's view, kept in the calendar. */
 export const CalendarZoom = z.enum(["day", "week", "month"]);
 export type CalendarZoom = z.output<typeof CalendarZoom>;

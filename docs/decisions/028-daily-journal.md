@@ -10,6 +10,7 @@ this Mac writes while Claude does not answer (§ "Who writes it, since
 2026-12-03").
 Amended the same day: a commitment's brief, in place of the sentence that
 carried it (§ "A commitment's brief").
+Amended the same day: Today's point with « Fait ? » (§ "Today's point").
 
 ## Context
 
@@ -303,13 +304,23 @@ Settings ▸ Journal:
   - Its end is recorded apart from its result (`finishedAtMs`): the result
     shows until « Fermer », but from its end on nothing reaches past the
     usual horizons again. « Réessayer » opens it again.
+  - Then « Fait ? » on its commitments: while it runs, the pairs are read
+    since its first conversation, not only the last 30 days; paused, or
+    while Claude does not answer, none of its conversations' pairs goes,
+    and this Mac never answers them; a request about one of its
+    commitments is read again before it sends. The sort counts the pairs
+    Claude has not answered over its range, paused or not, and is done
+    once none is left; a pause keeps « Reprendre », never « done ». Nothing
+    closes on its own: a yes is offered, as any « Fait ? ».
   - What the user marked or wrote keeps its mark, anchored to the audio as
     always.
   - Cost on Téo's base (counts only, from Claude's 84 passes already
     published there, not a run of the whole sort): about 491 conversations,
     760 requests and 86 minutes of Claude for the journal; the summaries add
     about 70 requests and 5 minutes (140 commitments, two a request, 4.6 s
-    each with Sonnet).
+    each with Sonnet), and « Fait ? » at most about 55 requests and 4 minutes
+    (no done line was written on that base yet: three pairs per commitment
+    at most, eight a request).
 - **Cost, for a day like Téo's** (his base, counts only, 2026-12-03: about
   45 journal passes a day, moments included; Claude's 84 published passes
   took 10.5 s each with 1.35 requests, its check on the passes with
@@ -559,6 +570,65 @@ says what the commitment is about.
 - **Cost.** One request per conversation with commitments, a few hundred
   tokens of lines per commitment; no memory beyond the journal's model.
   Measured below.
+
+### Today's point (2026-12-03)
+
+Téo wants the journal to go further, to « être vraiment l'agent qui aide à
+s'organiser ». The commitments were there; nothing told what to do first,
+what others still owed, or that something promised was since done: of 140
+commitments in his first twenty days, one was ticked.
+
+- **What Today opens on.** On today, the day's column starts with its point,
+  above the calendar: « À faire », the user's own (late first, then by date,
+  then the undated, newest first); « En attente », what others promised the
+  user, the longest waited first, each with « depuis 3 j »; and « Avec
+  Camille 2 · Jules 1 », the people the open ones name, each a link to the
+  Commitments page on that person (`/commitments?person=`). Other days keep
+  their own list. Between others, older and done stay folded as before.
+- **« Fait ? ».** The journal's model already sorts out `done` (« je t'ai
+  envoyé le devis »); those lines are now kept apart (`journal_done`, its
+  sentences in `journal_done_citations`, with the run, so with any sentence
+  of their conversation) instead of only counted. Each side is read as the
+  window shows it: a commitment's words are the user's, else its brief's,
+  else the journal's, with the sentences they rest on. An open commitment of
+  the last 30 days and a done line make a pair when the line comes later, in
+  another conversation, said by the same person, to the same one when both
+  are known, and they share words. A person is the user, someone named or
+  someone Sondine recognized, by their stable id (two Alex stay two). Pairs
+  already answered on the same sides, or declined, are left out before the
+  closest few are kept. The journal's engine then reads both sides
+  (`journal-done/1`): the voices as roles (X promised, Y was owed), the
+  quoted sentences as they are, on the model the user chose for the journal
+  (this Mac's by default). Requests hold a few pairs within a budget that
+  fits the model, each side's sentences cut. The user's Claude's yes shows
+  under the commitment: « Fait ? », the sentence and its time, « Fait » or
+  « Non »; this Mac's answer is kept (`by_provider` false), not shown, until
+  it measures reliable, and a pair it answered is asked of Claude once
+  Claude writes. Nothing is ever marked done without the click.
+- **Answers.** `journal_done_checks` keeps the model's `same` or `other`
+  with the fingerprint of the two sides it read (words, sentences, people).
+  An answer is stored only if both sides still read so, and shown only while
+  they do, the commitment open and its journal current, the done line's
+  journal current and its episode shown: a correction (« je ne te l'ai pas
+  envoyé »), the user's own words for the commitment, or a voice named
+  otherwise asks again. A request that fails (no answer, not the shape
+  asked for) is no answer: its pairs are asked again, three times at most
+  until core restarts, never stored as a no. The search for pairs runs
+  again only when the journal's store, the people or the day moved.
+- **« Non ».** The user's « Non » is anchored, like a mark, to the audio of
+  both sides' sentences (`journal_done_declines`, `journal_done_decline_spans`):
+  it holds when either journal is written again, and a tombstone over any of
+  that audio deletes it.
+- **Procedures.** « Fait » and « repousser » are `journal.mark` (`status:
+  done`, `due`), unchanged, for the window and for the agent that will offer
+  them (another branch); « Non » is `journal.declineDone`, window only, not
+  in the anonymous report (`never`).
+- **Third parties (ADR 012).** Pairs need a person both sides name: the user,
+  someone named, or someone recognized, never a guess to confirm; an episode
+  under « Ne pas identifier » names nobody and pairs nothing. Nothing is
+  stored about a voice: only whether two of the journal's lines say the same.
+- **Cost.** No memory beyond the journal's model; one short request per few
+  pairs, when there are any.
 
 ## Measurements
 

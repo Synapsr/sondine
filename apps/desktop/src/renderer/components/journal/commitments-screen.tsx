@@ -9,7 +9,7 @@ import {
 } from "@sondine/ui/components/collapsible";
 import { CheckIcon, CircleCheckIcon, XIcon } from "@sondine/ui/icon";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
+import { Link, useSearch } from "@tanstack/react-router";
 import { createContext, use, useState } from "react";
 import { errorMessage, orpc } from "../../core/orpc";
 import { dayOf } from "../../lib/day";
@@ -47,7 +47,9 @@ const segmentClassName = cn(
 export function CommitmentsScreen() {
   const today = dayOf(Date.now());
   const [shown, setShown] = useState<"open" | "done">("open");
-  const [people, setPeople] = useState<string[]>([]);
+  // Opened from Today's « Avec … »: that person's, the filter left to the user.
+  const person = useSearch({ from: "/shell/commitments" }).person;
+  const [people, setPeople] = useState<string[]>(person === undefined ? [] : [person]);
   const [choosing, setChoosing] = useState(false);
   const [chosen, setChosen] = useState<ReadonlySet<string>>(new Set());
   const toggle = (key: string) =>

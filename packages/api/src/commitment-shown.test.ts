@@ -27,6 +27,7 @@ const commitment = (fields: Partial<JournalCommitment> = {}): JournalCommitment 
   due: null,
   dueText: null,
   brief: null,
+  doneHint: null,
   ...fields,
 });
 
