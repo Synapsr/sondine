@@ -6,8 +6,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./tags": "./src/text/tags.ts",
-    "./organize": "./src/journal/organize.ts"
+    "./tags": "./src/text/tags.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",

@@ -247,7 +247,6 @@ const chatStatus = {
   canRead: true,
   journalAccepted: false,
 };
-const proactiveState = { enabled: false, notify: false, note: null };
 const journalState = {
   installed: true,
   enabled: true,
@@ -561,21 +560,6 @@ function fakeServices(overrides: Partial<ApiServices> = {}) {
       setLimited: async (input) => {
         calls.push({ method: "chat.setLimited", input });
         return {};
-      },
-      async *proactive() {
-        yield proactiveState;
-      },
-      setProactive: async (input) => {
-        calls.push({ method: "chat.setProactive", input });
-        return {
-          ...proactiveState,
-          enabled: input.enabled ?? proactiveState.enabled,
-          notify: input.notify ?? proactiveState.notify,
-        };
-      },
-      readNote: async (input) => {
-        calls.push({ method: "chat.readNote", input });
-        return proactiveState;
       },
     },
     agents: {
@@ -1124,13 +1108,10 @@ describe("contract metadata", () => {
       "calls.notch",
       "calls.setNotch",
       "calls.watch",
-      "chat.proactive",
-      "chat.readNote",
       "chat.remove",
       "chat.send",
       "chat.setEnabled",
       "chat.setLimited",
-      "chat.setProactive",
       "chat.status",
       "chat.stop",
       "chat.watch",

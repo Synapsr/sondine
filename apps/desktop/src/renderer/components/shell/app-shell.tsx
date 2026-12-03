@@ -1,6 +1,5 @@
 import { largeTransition, smallTransition, useTheme } from "@sondine/ui";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { useQuery } from "@tanstack/react-query";
 import { Outlet, useNavigate, useRouter } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { useShortcut } from "../../shortcuts/shortcuts-provider";
@@ -11,7 +10,6 @@ import { AgentPanelProvider, useAgentPanel } from "../chat/agent-panel-state";
 import { ChatPanel } from "../chat/chat-panel";
 import { PANEL_OVER_SCREEN } from "../chat/panel-size";
 import { RestoredNote } from "../backup/restored-note";
-import { orpc } from "../../core/orpc";
 import { useMediaQuery } from "../../lib/media-query";
 import { useImportDrop } from "../imports/import-actions";
 import { VocabularyDialogHost } from "../vocabulary/vocabulary-dialog";
@@ -37,12 +35,8 @@ import { SCREEN_OVERLAY_ID } from "./screen";
 // edits.
 
 export function AppShell() {
-  // The agent's note (ADR 027, amended 2026-12-03): the dot on « Demander », and where ⌘J opens.
-  const proactive = useQuery(
-    orpc.chat.proactive.experimental_liveOptions({ input: {}, retry: true }),
-  );
   return (
-    <AgentPanelProvider note={proactive.data?.note ?? null}>
+    <AgentPanelProvider>
       <ShellLayout />
     </AgentPanelProvider>
   );

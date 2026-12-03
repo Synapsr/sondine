@@ -2,8 +2,9 @@
 
 Status: Accepted — 2026-11-09. Amended 2026-12-03: the agent may speak
 first, and the user's click may act on their own commitments (§ "The agent
-that speaks first"); and turning the discussion on makes the user's Claude
-write every text the journal holds (§ "For the daily journal").
+that speaks first"), withdrawn in 0.19 (§ "Withdrawn"); and turning the
+discussion on makes the user's Claude write every text the journal holds
+(§ "For the daily journal").
 
 ## Context
 
@@ -272,6 +273,21 @@ the journal's settings too:
   use he accepts for himself.
 
 ## The agent that speaks first (2026-12-03)
+
+### Withdrawn in 0.19 (2026-12-03)
+
+Shipped in 0.18.0, then withdrawn. Téo, after trying it in the flow lab:
+« je crois que j'aime pas cette feature… peut-être plus tard, quand j'aurai
+plus de monde dessus et qu'on voit que cette feature est demandée. Autant
+que je puisse parler à un agent directement et qu'il puisse me dire :
+tiens, voici les commitments à faire récemment », and again: « je trouve ça
+mal fait et pas utile ». The question in Settings, the note « Votre journée », its dot
+on « Demander », its notification and its procedures (`chat.proactive`,
+`chat.setProactive`, `chat.readNote`) are gone. The settings row
+`chat.proactive` stays in a database that had it (counts and days, no text):
+nothing reads it. What comes next, not decided here: the agent answering
+with small pieces to act on (commitments as cards), when asked. The record
+below stays as the decision was taken.
 
 Téo, choosing direction C of the study « agent qui aide à s'organiser »
 beside A and B (commitment summaries, « Le point »): « faire C aussi en même

@@ -51,7 +51,6 @@ import { AgentsSection } from "./agents-section";
 import { BrowserSection } from "./browser-section";
 import { CallOffersSection } from "./call-offers-section";
 import { ChatSection } from "./chat-section";
-import { ProactiveSection } from "./proactive-section";
 import { CloudSection } from "./cloud-section";
 import { useCompute } from "./compute-section";
 import { TranscriptionSettings } from "./transcription-settings";
@@ -410,9 +409,6 @@ const PAGES: Record<SettingsPage, Page> = {
         {/* Its row says what it is: no title above it. */}
         <SettingAnchor id="chat">
           <ChatSection />
-        </SettingAnchor>
-        <SettingAnchor id="proactive">
-          <ProactiveSection />
         </SettingAnchor>
       </>
     ),

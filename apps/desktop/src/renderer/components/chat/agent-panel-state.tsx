@@ -1,4 +1,4 @@
-import type { ChatFocus, ProactiveNote } from "@sondine/api";
+import type { ChatFocus } from "@sondine/api";
 import { useRouterState } from "@tanstack/react-router";
 import { createContext, use, useMemo, useState, type ReactNode } from "react";
 import { dayOf } from "../../lib/day";
@@ -10,9 +10,7 @@ import { dayOf } from "../../lib/day";
 // set it before sending; once it exists, core keeps both with the discussion.
 // Opened (⌘J, « Demander ») from a conversation the discussion shown is not
 // about, the panel starts a new one there. It shows one discussion, or every
-// one (the overview), from which one opens. When the agent spoke first
-// (« Votre journée », ADR 027 amended 2026-12-03), a dot says so on
-// « Demander », and the panel opens on its note until it is read.
+// one (the overview), from which one opens.
 
 export interface AgentPanelState {
   readonly open: boolean;
@@ -20,12 +18,6 @@ export interface AgentPanelState {
   readonly discussionId: number | null;
   /** Every discussion, in place of the one shown. */
   readonly overview: boolean;
-  /** « Votre journée », in place of the discussion. */
-  readonly noteShown: boolean;
-  /** The agent's latest note, while the user wants one; null otherwise. */
-  readonly note: ProactiveNote | null;
-  /** A note the user has not opened: the dot on « Demander ». */
-  readonly unread: boolean;
   /** The conversation, day or person on screen: where a new discussion starts. */
   readonly screenFocus: ChatFocus | null;
   /** « Limiter » for the new discussion, before its first message. */
@@ -40,8 +32,6 @@ export interface AgentPanelState {
   show(discussionId: number | null, focus?: ChatFocus | null): void;
   /** Opens the panel on every discussion. */
   showOverview(): void;
-  /** Opens the panel on the agent's note. */
-  showNote(): void;
 }
 
 const AgentPanelContext = createContext<AgentPanelState | null>(null);
@@ -62,11 +52,6 @@ export const focusKey = (focus: ChatFocus | null): string =>
  */
 export const limitedByDefault = (focus: ChatFocus | null): boolean => focus?.kind === "episode";
 
-/** What ⌘J opens on: an unread note first, then as before. */
-export function opensOnNote(note: ProactiveNote | null): boolean {
-  return note !== null && !note.read;
-}
-
 /**
  * The discussion the panel opens on: a new one when it opens on a
  * conversation and the discussion shown started elsewhere (or nobody knows
@@ -81,17 +66,9 @@ export function discussionOnOpen(
   return shown.focus === focusKey(screenFocus) ? shown.id : null;
 }
 
-export function AgentPanelProvider({
-  children,
-  note,
-}: {
-  children: ReactNode;
-  /** The agent's latest note, from `chat.proactive` (the shell reads it). */
-  note: ProactiveNote | null;
-}) {
+export function AgentPanelProvider({ children }: { children: ReactNode }) {
   const [open, setOpen] = useState(false);
   const [overview, setOverview] = useState(false);
-  const [noteShown, setNoteShown] = useState(false);
   /** The discussion shown, with its focus's key when known. */
   const [shown, setShown] = useState<{ id: number; focus: string | null } | null>(null);
   /** « Limiter » as the user set it for a new discussion, on the focus they set it on. */
@@ -102,9 +79,6 @@ export function AgentPanelProvider({
     return {
       open,
       overview,
-      noteShown: noteShown && note !== null,
-      note,
-      unread: opensOnNote(note),
       discussionId: shown?.id ?? null,
       screenFocus,
       newLimited: limitChoice?.focus === key ? limitChoice.limited : limitedByDefault(screenFocus),
@@ -117,7 +91,6 @@ export function AgentPanelProvider({
         const id = discussionOnOpen(shown, screenFocus);
         if (id === null) setShown(null);
         setOverview(false);
-        setNoteShown(opensOnNote(note));
         setOpen(true);
       },
       close: () => setOpen(false),
@@ -126,21 +99,14 @@ export function AgentPanelProvider({
         // The next new discussion starts from the default again.
         if (id !== null) setLimitChoice(null);
         setOverview(false);
-        setNoteShown(false);
         setOpen(true);
       },
       showOverview: () => {
         setOverview(true);
-        setNoteShown(false);
-        setOpen(true);
-      },
-      showNote: () => {
-        setOverview(false);
-        setNoteShown(true);
         setOpen(true);
       },
     };
-  }, [open, overview, noteShown, note, shown, screenFocus, limitChoice]);
+  }, [open, overview, shown, screenFocus, limitChoice]);
   return <AgentPanelContext value={value}>{children}</AgentPanelContext>;
 }
 

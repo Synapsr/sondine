@@ -284,20 +284,6 @@ export const CoreToMain = z.discriminatedUnion("type", [
       .max(2048)
       .regex(/^https?:\/\/[^\s]+$/),
   }),
-  /**
-   * « Votre journée » was just posted and the user asked for a notification
-   * (ADR 027, amended 2026-12-03): once per note, from core, which keeps
-   * the note; counts only, no text.
-   */
-  z.strictObject({
-    type: z.literal("proactive-note"),
-    day: z.iso.date(),
-    counts: z.strictObject({
-      today: z.int().min(0),
-      overdue: z.int().min(0),
-      waiting: z.int().min(0),
-    }),
-  }),
   /** `browser.showExtension`: the unpacked extension's folder, shown in the Finder. */
   z.strictObject({ type: z.literal("reveal-folder"), path: z.string().min(1).max(1024) }),
   /**

@@ -200,9 +200,6 @@ import type {
   StatisticsMonth,
   StatisticsMonthInput,
   ChatLimitInput,
-  ProactiveReadInput,
-  ProactiveSetInput,
-  ProactiveState,
   TagDeleteInput,
   TagDeleteResult,
   TagList,
@@ -530,11 +527,6 @@ export interface ApiServices {
     stop(input: z.output<typeof ChatDiscussionInput>): Promise<Record<string, never>>;
     remove(input: z.output<typeof ChatDiscussionInput>): Promise<Record<string, never>>;
     setLimited(input: z.output<typeof ChatLimitInput>): Promise<Record<string, never>>;
-    /** Yields the agent that speaks first's state at once, then at every change, until `signal` aborts. */
-    proactive(signal?: AbortSignal): AsyncIterable<ProactiveState>;
-    /** Off forgets the note: nothing of it is left. */
-    setProactive(input: z.output<typeof ProactiveSetInput>): Promise<ProactiveState>;
-    readNote(input: z.output<typeof ProactiveReadInput>): Promise<ProactiveState>;
   };
   /**
    * Model artifacts (ADR 016 "Models"). Starting what already runs, or what is

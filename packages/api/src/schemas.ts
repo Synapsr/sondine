@@ -3369,40 +3369,6 @@ export type ChatSendResult = z.output<typeof ChatSendResult>;
 
 export const ChatDiscussionInput = z.strictObject({ discussionId: z.int().positive() });
 export type ChatDiscussionInput = z.input<typeof ChatDiscussionInput>;
-
-/**
- * The agent that speaks first (ADR 027, amended 2026-12-03): off until the
- * user says yes. Its note is worked out on the Mac with no model, from the
- * open commitments; it holds a day, two times and three counts, never text:
- * the window reads the commitments when it shows it.
- */
-export const ProactiveNote = z.strictObject({
-  day: z.iso.date(),
-  postedAtMs: WallMs,
-  /** The user opened it. */
-  read: z.boolean(),
-  /** Its cards when it was posted, for the notification: numbers, no text. */
-  counts: z.strictObject({ today: Count, overdue: Count, waiting: Count }),
-});
-export type ProactiveNote = z.output<typeof ProactiveNote>;
-
-export const ProactiveState = z.strictObject({
-  enabled: z.boolean(),
-  /** A macOS notification says a note came, within what macOS lets through. */
-  notify: z.boolean(),
-  /** The latest note, until a newer one. */
-  note: ProactiveNote.nullable(),
-});
-export type ProactiveState = z.output<typeof ProactiveState>;
-
-export const ProactiveSetInput = z.strictObject({
-  enabled: z.boolean().optional(),
-  notify: z.boolean().optional(),
-});
-export type ProactiveSetInput = z.input<typeof ProactiveSetInput>;
-
-export const ProactiveReadInput = z.strictObject({ day: z.iso.date() });
-export type ProactiveReadInput = z.input<typeof ProactiveReadInput>;
 // The daily journal and commitments (ADR 028).
 
 /** A voice of a journal line, named as the transcript names it now. */

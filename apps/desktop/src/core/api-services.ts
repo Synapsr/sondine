@@ -180,7 +180,6 @@ import { BrowserLink } from "./browser/browser-link";
 import { PhoneSync } from "./phone/phone-layer";
 import { AgentAccess } from "./agents/agent-access";
 import { Chat } from "./chat/chat-layer";
-import { ProactiveAgent } from "./chat/proactive-layer";
 import { makeAgentServices } from "./agents/agent-services";
 import { AnalysisQueue } from "./analysis/analysis-layer";
 import { Compute } from "./compute/compute-layer";
@@ -926,7 +925,6 @@ export const apiLayer = Layer.effect(
     const callOffers = yield* CallOffers;
     const store = yield* ContextStore;
     const chat = yield* Chat;
-    const proactive = yield* ProactiveAgent;
     /** The episodes a person is heard in (ADR 027: a discussion that read them holds the name). */
     /** Where the person's name reaches, and where Sondine only recognized their voice (ADR 030). */
     const episodesOfPerson = (personId: number): number[] => [
@@ -3413,17 +3411,6 @@ export const apiLayer = Layer.effect(
               },
               catch: (error) => error,
             }),
-          ),
-        proactive: (signal) => proactive.watch(signal),
-        setProactive: (input) =>
-          call(
-            "chat.setProactive",
-            Effect.tryPromise({ try: () => proactive.set(input), catch: (error) => error }),
-          ),
-        readNote: (input) =>
-          call(
-            "chat.readNote",
-            Effect.try({ try: () => proactive.read(input.day), catch: (error) => error }),
           ),
       },
       agents: {

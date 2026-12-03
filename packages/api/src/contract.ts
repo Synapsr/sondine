@@ -204,9 +204,6 @@ import {
   StatisticsMonth,
   StatisticsMonthInput,
   ChatLimitInput,
-  ProactiveReadInput,
-  ProactiveSetInput,
-  ProactiveState,
   TagDeleteInput,
   TagDeleteResult,
   TagList,
@@ -1112,21 +1109,6 @@ export const contract = {
       .meta({ event: "chat_limit_set", mcp: null })
       .input(ChatLimitInput)
       .output(NoOutput),
-    /** The agent that speaks first: its setting and its note, now and at every change. */
-    proactive: base
-      .meta({ event: "chat_proactive_watched", mcp: null })
-      .input(NoInput)
-      .output(eventIterator(ProactiveState)),
-    /** « Voulez-vous que l'agent vous parle le premier ? », and its notification. */
-    setProactive: base
-      .meta({ event: "chat_proactive_set", mcp: null })
-      .input(ProactiveSetInput)
-      .output(ProactiveState),
-    /** The note was opened: the dot on « Demander » goes. */
-    readNote: base
-      .meta({ event: "chat_note_read", mcp: null })
-      .input(ProactiveReadInput)
-      .output(ProactiveState),
   },
   // Models and the first run stay in the app: an agent never starts a 19 GB
   // download or changes what the user agreed to.

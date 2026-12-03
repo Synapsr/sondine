@@ -30,8 +30,7 @@ export function useFollowDeletions(): void {
         // So may a discussion's answers: core erased those that read Sondine (ADR 027).
         orpc.chat.watch.key(),
       ],
-      // The journal's lines and commitments, « Votre journée »'s cards with them,
-      // even on a screen open on them.
+      // The journal's lines and commitments, even on a screen open on them.
       reset: [orpc.journal.key()],
       refetched: [
         orpc.episodes.key(),

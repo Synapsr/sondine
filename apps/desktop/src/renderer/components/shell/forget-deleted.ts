@@ -3,8 +3,7 @@ import type { QueryClient, QueryKey } from "@tanstack/react-query";
 // What a window forgets when something is deleted (`Status.deletions`), apart
 // from the hook that watches for it, so it reads without a window: the
 // queries that may hold deleted words go at once (nothing of them shows,
-// not even « Votre journée »'s cards and their follow-up to copy, ADR 027
-// amended 2026-12-03), and lists are read again.
+// not even on a screen open on them), and lists are read again.
 
 export interface DeletionKeys {
   /** Dropped: shown again only once read again. */

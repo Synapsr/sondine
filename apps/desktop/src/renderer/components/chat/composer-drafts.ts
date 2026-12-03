@@ -71,8 +71,3 @@ export function useDraft(key: string, drafts: Drafts = windowDrafts) {
       setHeld((current) => ({ ...draftFor(current, key, drafts), picked })),
   };
 }
-
-/** Puts words in a box before it shows (« Demander à Claude » from the agent's note); nothing is sent. */
-export function prefillDraft(key: string, text: string, drafts: Drafts = windowDrafts): void {
-  drafts.write(key, { ...drafts.read(key), text });
-}

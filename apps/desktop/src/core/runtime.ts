@@ -18,7 +18,6 @@ import { apiLayer } from "./api-services";
 import { backupLayer } from "./backup/backup-layer";
 import { chatKeysLayer } from "./chat/chat-keys";
 import { chatLayer } from "./chat/chat-layer";
-import { proactiveLayer } from "./chat/proactive-layer";
 import { browserLinkLayer } from "./browser/browser-link";
 import { contextLayer } from "./context/context-layer";
 import { exportsLayer } from "./exports";
@@ -239,7 +238,6 @@ export function coreLayer(
   ).pipe(Layer.provideMerge(callEcho));
   const assistants = Layer.mergeAll(
     chatLayer,
-    proactiveLayer,
     phoneSyncLayer(options.phone),
     voiceReadLayer,
     goingOnActionsLayer,
