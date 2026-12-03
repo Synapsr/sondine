@@ -116,7 +116,7 @@ export function followUpDraft(
   voices: readonly DraftVoice[],
   whoRef: string | null,
   language: DraftLanguage,
-): string {
+): string | null {
   const who = voices.find((voice) => voice.ref === whoRef) ?? null;
   const name = who === null || who.self ? null : who.name;
   const named = action.replace(/\{(P\d+)\}/gu, (_whole, ref: string) => {
@@ -133,10 +133,9 @@ export function followUpDraft(
   if (language === "en") {
     return `${name === null ? "Hi" : `Hi ${name}`}, did you get a chance to ${lowered}?`;
   }
-  const hello = name === null ? "Bonjour" : `Bonjour ${name}`;
-  // Not an action in the infinitive (« Camille fait les fiches »): quoted, never conjugated.
-  if (!startsWithInfinitive(lowered)) return `${hello}, des nouvelles pour « ${trimmed} » ?`;
-  return `${hello}, tu as pu ${secondPerson(lowered)} ?`;
+  // Not an action in the infinitive (« Camille fait les fiches »): no follow-up rather than a stiff one.
+  if (!startsWithInfinitive(lowered)) return null;
+  return `${name === null ? "Bonjour" : `Bonjour ${name}`}, tu as pu ${secondPerson(lowered)} ?`;
 }
 
 /** « envoyer… », « me tenir… », « s'occuper… », « le rendre… »: an action as the journal writes it. */

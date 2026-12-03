@@ -176,20 +176,22 @@ function NoteCard({
         </p>
       )}
       <div className="flex flex-wrap items-center gap-xs">
-        {draft === null ? (
-          <PostponeMenu today={today} disabled={mark.isPending} onPick={(due) => change({ due })} />
+        {kind === "waiting" ? (
+          draft === null ? null : (
+            <Button
+              variant="secondary"
+              onClick={() =>
+                void navigator.clipboard.writeText(draft).then(() => {
+                  setCopied(true);
+                  setTimeout(() => setCopied(false), 1500);
+                })
+              }
+            >
+              {copied ? m.proactive_copied() : m.proactive_copy()}
+            </Button>
+          )
         ) : (
-          <Button
-            variant="secondary"
-            onClick={() =>
-              void navigator.clipboard.writeText(draft).then(() => {
-                setCopied(true);
-                setTimeout(() => setCopied(false), 1500);
-              })
-            }
-          >
-            {copied ? m.proactive_copied() : m.proactive_copy()}
-          </Button>
+          <PostponeMenu today={today} disabled={mark.isPending} onPick={(due) => change({ due })} />
         )}
         <Button
           variant="ghost"
