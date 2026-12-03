@@ -1,5 +1,35 @@
 # Changelog
 
+## 0.18.0 — 2026-12-03
+
+Your day: the agent can speak first, a transcript that waits says why, and the player shows only when you need it.
+
+### New
+
+#### The agent can speak first
+
+Say yes in Settings › Agents, and each morning “Ask” shows “Your day”: what is due today, what is late, and what someone has owed you for a week. Mark it done, push it back, or copy a follow-up, in one click. It is worked out on your Mac with no AI model, and nothing is sent. A dot on “Ask” says a note is waiting, and a notification can say so too.
+
+### Improved
+
+#### The player when you need it
+
+The player now shows only where listening is the point, on a conversation or a person, or while something plays, so you can always pause it. It rises from the bottom of the window and moves the page up instead of covering it; leaving a conversation stops its audio. Its line shows every voice up to six, each in its person's colour when there are many, and a click lands exactly where you point.
+
+#### Traces hidden unless you want them
+
+The very short sounds, under 1.5 s of voice, no longer show in your day. Turn on Settings › General › Show traces to see them all at the end of each day, in a quiet part of their own.
+
+### Fixed
+
+#### Why a transcript waits, and until when
+
+When a moment's final transcript is not there yet, the mark beside “Transcript” now says why: it is waiting for the server, for your Mac, or for a new try at a set time, or it failed, with “Try again”. A cloud server that fails on everything no longer uses up a conversation's tries: Sondine waits for it and tries again.
+
+#### Commitments owed to you read naturally
+
+A commitment someone made to you reads “Keep me posted”, or “Me tenir au courant” in French, no longer “Tenir Moi au courant”. Those already written read right too.
+
 ## 0.17.1 — 2026-12-02
 
 Choose your shortcuts, correct a transcript with a double-click, search Settings, calls from any app, and Sondine in your Mac's language.
