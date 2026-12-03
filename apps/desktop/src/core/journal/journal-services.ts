@@ -21,7 +21,7 @@ import {
   type StoredJournalItem,
 } from "@sondine/db";
 import { lineLanguage, selfAsPronoun, selfLabelAsRef } from "@sondine/core";
-import type { JournalWork } from "./journal-work";
+import { SweepRefused, type JournalWork } from "./journal-work";
 
 // The journal's procedures (ADR 028): a day, the open commitments, and the
 // user's word on a line. Agents read the first two through MCP; nothing
@@ -244,6 +244,19 @@ export function makeJournalServices(deps: JournalServiceDeps): ApiServices["jour
       }
       deps.contentChanged();
       return { markId: result.markId };
+    },
+    sweep: async () => work.sweepStatus(),
+    setSweep: async (input) => {
+      try {
+        const status = work.setSweep(input.action);
+        if (input.action !== "pause") deps.wake();
+        return status;
+      } catch (error) {
+        if (error instanceof SweepRefused) {
+          throw new ServiceFailure("invalid-input", "turn on the discussion with Claude first");
+        }
+        throw error;
+      }
     },
     request: async (input) => {
       const range = deps.dayRange(input.day);

@@ -15,12 +15,16 @@ import {
 } from "@sondine/core";
 import {
   finishJournalRun,
+  journalEpisodesBetween,
+  journalFirstMs,
   journalPending,
+  journalSweep,
   loadJournalSource,
   nextJournalEpisode,
   nextJournalFallback,
   publishJournalRun,
   recoverJournalRuns,
+  setJournalSweep,
   startJournalRun,
   type Database,
   type JournalRange,
@@ -81,6 +85,37 @@ const keptAfterFailure: ReadonlySet<string> = new Set(["invalid_output", "reject
 
 /** After Claude did not answer (signed out, offline, its limits), how long before it is asked again. */
 export const CLAUDE_RETRY_MS = 10 * 60_000;
+
+/** Where the sort of every commitment by Claude stands, and what it costs. */
+export interface JournalSweepStatus {
+  /** `waiting`: Claude does not answer, the sort waits for it. */
+  readonly state: "idle" | "running" | "paused" | "waiting" | "done";
+  /** Conversations it writes again, and those done. */
+  readonly total: number;
+  readonly done: number;
+  /** About how many requests to Claude, and minutes, for `total`. */
+  readonly requests: number;
+  readonly minutes: number;
+}
+
+/**
+ * Claude's passes on Téo's base (2026-12-03, counts only): 1.35 requests a
+ * conversation for its windows, its check on one in five, 10.5 s each.
+ */
+const SWEEP_REQUESTS_PER_EPISODE = 1.55;
+const SWEEP_SECONDS_PER_EPISODE = 10.5;
+
+export function sweepEstimate(episodes: number): { requests: number; minutes: number } {
+  return {
+    requests: Math.round(episodes * SWEEP_REQUESTS_PER_EPISODE),
+    minutes: Math.round((episodes * SWEEP_SECONDS_PER_EPISODE) / 60),
+  };
+}
+
+/** The sort cannot start: the user's Claude is not the writer. */
+export class SweepRefused extends Error {
+  override readonly name = "SweepRefused";
+}
 
 /**
  * Journals this Mac wrote while Claude did not answer, written again by
@@ -207,7 +242,9 @@ export class JournalWork {
     const engine = this.engine();
     if (engine === null) return null;
     const next =
-      nextJournalEpisode(this.deps.db, this.configKey(), this.requested) ?? this.nextFallback();
+      nextJournalEpisode(this.deps.db, this.configKey(), this.requested) ??
+      this.nextSweep() ??
+      this.nextFallback();
     // A day asked for is done once nothing in it is left; a rewrite that
     // failed stays, so the day still says so (until core restarts).
     if (next === null || !next.requested) {
@@ -234,6 +271,71 @@ export class JournalWork {
     // Counted when chosen: a pass the Mac refuses counts too, which only slows them.
     this.fallbackRewrites.push(this.now());
     return { episodeId: next.episodeId, requested: false };
+  }
+
+  /**
+   * The user's sort of every commitment by Claude, while it runs: every
+   * conversation since the journal's first, written again by Claude, newest
+   * first, after what the user asked for and what is new. Only Claude
+   * writes it: while it does not answer, the sort waits rather than have
+   * this Mac write it again.
+   */
+  private nextSweep(): { readonly episodeId: number; readonly requested: false } | null {
+    const sweep = journalSweep(this.deps.db);
+    if (sweep === null || sweep.paused || this.deps.writer() !== "claude" || this.fallback()) {
+      return null;
+    }
+    const range = {
+      fromMs: sweep.fromMs,
+      toMs: sweep.startedAtMs,
+      rewriteBeforeMs: sweep.startedAtMs,
+    };
+    const next = nextJournalEpisode(this.deps.db, this.configKey(), [range]);
+    // After what is new, waiting for idle and power as any automatic pass: never ahead of a transcription.
+    return next === null ? null : { episodeId: next.episodeId, requested: false };
+  }
+
+  /** Where the sort stands, with what it costs, measured on Téo's base. */
+  sweepStatus(): JournalSweepStatus {
+    const { db } = this.deps;
+    const sweep = journalSweep(db);
+    const fromMs = sweep?.fromMs ?? journalFirstMs(db);
+    const toMs = sweep?.startedAtMs ?? this.now();
+    const episodes = fromMs === null ? 0 : journalEpisodesBetween(db, fromMs, toMs).length;
+    const estimate = sweepEstimate(episodes);
+    if (sweep === null) return { state: "idle", total: episodes, done: 0, ...estimate };
+    const range = {
+      fromMs: sweep.fromMs,
+      toMs: sweep.startedAtMs,
+      rewriteBeforeMs: sweep.startedAtMs,
+    };
+    const pending = journalPending(db, this.configKey(), range);
+    const done = Math.max(0, episodes - pending.pending - pending.failed);
+    if (pending.pending === 0) return { state: "done", total: episodes, done, ...estimate };
+    return {
+      state: sweep.paused ? "paused" : this.fallback() ? "waiting" : "running",
+      total: episodes,
+      done,
+      ...estimate,
+    };
+  }
+
+  /** Starts, pauses, resumes or ends the sort: only with Claude as the writer. */
+  setSweep(action: "start" | "pause" | "resume" | "end"): JournalSweepStatus {
+    const { db } = this.deps;
+    const now = this.now();
+    const sweep = journalSweep(db);
+    if (action === "end") setJournalSweep(db, null, now);
+    else if (action === "start") {
+      const fromMs = journalFirstMs(db);
+      if (this.deps.writer() !== "claude") throw new SweepRefused("claude-not-chosen");
+      if (fromMs !== null) setJournalSweep(db, { fromMs, startedAtMs: now, paused: false }, now);
+    } else if (sweep !== null) {
+      setJournalSweep(db, { ...sweep, paused: action === "pause" }, now);
+    }
+    // The user asked: Claude is asked again at once.
+    if (action !== "pause") this.claudePausedUntil = 0;
+    return this.sweepStatus();
   }
 
   /**

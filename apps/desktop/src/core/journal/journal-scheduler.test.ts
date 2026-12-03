@@ -12,7 +12,12 @@ import { waitUntil } from "../../../test/support";
 import { EngineError } from "@sondine/engines";
 import { AnalysisScheduler, HEAVY_ENGINE_BYTES } from "../analysis/scheduler";
 import { runEpisodePass } from "../episodes/episode-pass";
-import { FALLBACK_REWRITES_PER_HOUR, fallbackRoom, JournalWork } from "./journal-work";
+import {
+  FALLBACK_REWRITES_PER_HOUR,
+  fallbackRoom,
+  JournalWork,
+  SweepRefused,
+} from "./journal-work";
 import { VocabularyWork } from "./vocabulary-work";
 
 // The journal in the analysis scheduler (ADR 028): after transcription, on
@@ -249,6 +254,33 @@ describe("who writes the journal", () => {
     // An hour later, room again.
     expect(fallbackRoom(full, now + 3_600_000).free).toBe(true);
     expect(fallbackRoom([], now).free).toBe(true);
+  });
+
+  it("sorts every commitment again with Claude when the user asks, pausing and resuming", async () => {
+    let writer: JournalWriter = "device";
+    const claude = fakeTextEngine({ provider: true });
+    const { scheduler: running, work } = scheduled(fakeEngine(), fakeTextEngine(), fakeSignals(), {
+      writer: () => writer,
+      claude,
+    });
+    await running.recover();
+    running.start();
+    await waitUntil(() => published() === 1, { label: "written by the Mac" });
+    // Only with Claude as the writer.
+    expect(() => work.setSweep("start")).toThrow(SweepRefused);
+    expect(work.sweepStatus()).toMatchObject({ state: "idle", total: 1, done: 0 });
+    writer = "claude";
+    expect(work.setSweep("pause").state).toBe("idle");
+    // Paused at once: nothing goes to Claude.
+    work.setSweep("start");
+    expect(work.setSweep("pause").state).toBe("paused");
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    expect(claude.requests.filter((request) => !request.id.includes("-brief-"))).toHaveLength(0);
+    work.setSweep("resume");
+    running.wake();
+    await waitUntil(() => metrics().writer === "claude", { label: "written again by Claude" });
+    expect(work.sweepStatus()).toMatchObject({ state: "done", total: 1, done: 1 });
+    expect(work.setSweep("end").state).toBe("idle");
   });
 
   it("sends nothing more to Claude once the user went back to this Mac mid-pass", async () => {

@@ -3542,6 +3542,27 @@ export const JournalRequestInput = z.strictObject({
 });
 export type JournalRequestInput = z.input<typeof JournalRequestInput>;
 
+/**
+ * The user's one sort of every commitment by their Claude (Téo, 2026-12-03):
+ * every conversation since the journal's first, written again by Claude.
+ * `waiting`: Claude does not answer, the sort waits for it.
+ */
+export const JournalSweep = z.strictObject({
+  state: z.enum(["idle", "running", "paused", "waiting", "done"]),
+  /** Conversations it writes again, and those done. */
+  total: Count,
+  done: Count,
+  /** About how many requests to Claude, and minutes, measured on Téo's base. */
+  requests: Count,
+  minutes: Count,
+});
+export type JournalSweep = z.output<typeof JournalSweep>;
+
+export const JournalSweepInput = z.strictObject({
+  action: z.enum(["start", "pause", "resume", "end"]),
+});
+export type JournalSweepInput = z.input<typeof JournalSweepInput>;
+
 export const JournalSettingsInput = z.strictObject({
   enabled: z.boolean().optional(),
   language: z.enum(["fr", "en"]).optional(),

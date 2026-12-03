@@ -133,6 +133,9 @@ export const USAGE_RULES = {
   journal_requested: "action",
   // The window also calls it alone, when its language is not the journal's.
   journal_settings_changed: "never",
+  // The sort of every commitment by Claude: not in the report the user said yes to (ADR 042).
+  journal_sweep_set: "never",
+  journal_sweep_viewed: "never",
   journal_viewed: "remote",
   listening_paused: "action",
   listening_resumed: "action",
