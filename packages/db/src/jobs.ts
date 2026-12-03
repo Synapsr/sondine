@@ -196,8 +196,8 @@ export function runnableDictations(db: Database, nowMs: number, limit = 20): Run
 }
 
 /**
- * The next job to run: lowest priority value, then oldest. Trace jobs are
- * left out unless `traces`.
+ * The next job to run: lowest priority value, then the ones no engine failed
+ * on, then oldest. Trace jobs are left out unless `traces`.
  */
 export function nextRunnableJob(
   db: Database,
@@ -214,7 +214,12 @@ export function nextRunnableJob(
        WHERE j.kind = 'analysis' AND j.state = 'queued' AND j.episode_id IS NOT NULL
          AND (j.not_before_ms IS NULL OR j.not_before_ms <= ?) AND j.priority <= ?
          AND (? = 'all' OR (? = 'dictations') = coalesce(e.context = 'dictation', 0))
-       ORDER BY j.priority, j.created_at_ms, j.id
+       -- A job whose engine failed goes after those not tried yet, the longest
+       -- untried first: two that keep failing never hold back a third.
+       ORDER BY j.priority,
+         (SELECT max(a.finished_at_ms) FROM job_attempts a
+          WHERE a.job_id = j.id AND (a.outcome = 'failed' OR a.error_code = 'crashed')),
+         j.created_at_ms, j.id
        LIMIT 1`,
     )
     .get(nowMs, options.traces ? analysisPriorities.trace : analysisPriorities.media, jobs, jobs);

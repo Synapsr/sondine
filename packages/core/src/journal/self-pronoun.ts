@@ -8,14 +8,82 @@ import type { JournalLanguage } from "./journal-prompt";
 // (« Keep me posted »). Applied when the journal is written and when a
 // commitment written before is read, so neither needs the other (ADR 028).
 
-const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-
-/** An infinitive, as the model writes the action (« tenir », « rendre », « voir »). */
-const INFINITIVE = /^[\p{L}-]+(?:er|ir|re)$/u;
+/**
+ * Verbs the user goes before as « me » (« Me tenir au courant », « Me donner
+ * 50 euros », « M'aider »). Another verb keeps « moi » where it is (« Penser
+ * à moi »): moving the pronoun there would change what is said.
+ */
+const TAKES_ME = new Set([
+  "accompagner",
+  "aider",
+  "amener",
+  "apporter",
+  "appeler",
+  "attendre",
+  "avertir",
+  "chercher",
+  "communiquer",
+  "conduire",
+  "confirmer",
+  "contacter",
+  "demander",
+  "déposer",
+  "dire",
+  "donner",
+  "écrire",
+  "emmener",
+  "envoyer",
+  "expliquer",
+  "fournir",
+  "garder",
+  "indiquer",
+  "informer",
+  "inviter",
+  "joindre",
+  "laisser",
+  "louer",
+  "montrer",
+  "offrir",
+  "parler",
+  "partager",
+  "passer",
+  "payer",
+  "prêter",
+  "présenter",
+  "prévenir",
+  "raconter",
+  "ramener",
+  "rappeler",
+  "rapporter",
+  "recontacter",
+  "récupérer",
+  "redire",
+  "redonner",
+  "rejoindre",
+  "relancer",
+  "remercier",
+  "rembourser",
+  "rendre",
+  "renvoyer",
+  "répondre",
+  "retourner",
+  "retrouver",
+  "revoir",
+  "signaler",
+  "tenir",
+  "transférer",
+  "transmettre",
+  "vendre",
+  "voir",
+]);
+/** Verbs of coming that another verb follows: « Venir me chercher », « Passer me voir ». */
+const COMING = new Set(["aller", "passer", "repasser", "revenir", "venir"]);
 /** Object pronouns that come between « me » and the verb: « me le rendre ». */
-const OBJECT = /^(?:le|la|les|l['’])$/iu;
+const OBJECT = /^(?:le|la|les)$/iu;
 /** « me » elides before a vowel or a mute h. */
 const ELIDES = /^[aeiouyhàâäéèêëîïôöùûüœæ]/iu;
+/** A past participle: « le devis envoyé à {P1} » is the devis sent to the user. */
+const PARTICIPLE = /é(?:e|s|es)?$/iu;
 
 export function selfAsPronoun(
   text: string,
@@ -29,70 +97,124 @@ export function selfAsPronoun(
   return inFrench(text, self);
 }
 
+interface Word {
+  readonly text: string;
+  readonly start: number;
+  readonly end: number;
+}
+
 function inFrench(text: string, self: string): string {
-  const ref = escape(self);
-  const end = "(?=[\\s,.;:!?)]|$)";
-  const verb = verbStart(text);
+  const words: Word[] = [...text.matchAll(/\S+/gu)].map((match) => ({
+    text: match[0],
+    start: match.index,
+    end: match.index + match[0].length,
+  }));
+  const verb = headVerb(words);
   if (verb !== null) {
-    // « à {P1} »: an indirect object, before the action's verb.
-    const indirect = new RegExp(`\\s+(?:à|a)\\s+${ref}${end}`, "u");
-    if (indirect.test(text)) return withMe(text.replace(indirect, ""), 0, self);
-    // « Tenir {P1} au courant »: a direct one, right after the verb.
-    const after = new RegExp(`^\\s+${ref}${end}`, "u");
-    if (after.test(text.slice(verb.end))) {
-      return withMe(text.slice(0, verb.end) + text.slice(verb.end).replace(after, ""), 0, self);
+    const at = words.indexOf(verb.word);
+    // « Tenir {P1} au courant »: the user right after the verb.
+    const next = words[at + 1];
+    if (next !== undefined && bare(next.text) === self) {
+      return withMe(cut(text, next, words[at + 2]), verb.before, self);
     }
-    // « Venir chercher {P1} »: the second verb's.
-    const second = /^(\s+)([\p{L}-]+)/u.exec(text.slice(verb.end));
-    if (second !== null && INFINITIVE.test(second[2] ?? "")) {
-      const at = verb.end + (second[1] ?? "").length;
-      const tail = text.slice(at + (second[2] ?? "").length);
-      if (after.test(tail))
-        return withMe(
-          text.slice(0, at + (second[2] ?? "").length) + tail.replace(after, ""),
-          at,
-          self,
-        );
+    // « Donner 50 euros à {P1} »: the user the only one it goes to, after
+    // a thing rather than a participle (« le devis envoyé à {P1} » stays).
+    const to = words.findIndex(
+      (word, index) =>
+        index > at && bare(word.text) === self && words[index - 1]?.text.toLowerCase() === "à",
+    );
+    const previous = words[to - 2];
+    if (
+      to !== -1 &&
+      previous !== undefined &&
+      !PARTICIPLE.test(previous.text) &&
+      !otherRecipient(words, to)
+    ) {
+      const toWord = words[to - 1];
+      if (toWord !== undefined) {
+        const without = text.slice(0, toWord.start).trimEnd() + text.slice(words[to]?.end ?? 0);
+        return withMe(without, verb.before, self);
+      }
     }
   }
   return text.replaceAll(self, "moi");
 }
 
-/** « me » (or « m' ») put at `at`, before the verb it goes with; the user's other mentions read « moi ». */
-function withMe(text: string, at: number, self: string): string {
-  const before = text.slice(0, at);
-  const rest = text.slice(at).replaceAll(self, "moi");
-  const head = before.replaceAll(self, "moi");
-  const upper = at === 0 && rest.charAt(0) !== rest.charAt(0).toLocaleLowerCase("fr");
-  const lowered = at === 0 ? rest.charAt(0).toLocaleLowerCase("fr") + rest.slice(1) : rest;
-  const joined = `${ELIDES.test(lowered) ? "m'" : "me "}${lowered}`;
-  return head + (upper ? joined.charAt(0).toLocaleUpperCase("fr") + joined.slice(1) : joined);
+/** The word without the punctuation after it. */
+const bare = (word: string) => word.replace(/[,.;:!?)]+$/u, "");
+
+/** The text without `word`, the space after it going too. */
+function cut(text: string, word: Word, following: Word | undefined): string {
+  const punctuation = word.text.slice(bare(word.text).length);
+  return (
+    text.slice(0, word.start).trimEnd() +
+    punctuation +
+    (following === undefined ? "" : " " + text.slice(following.start))
+  );
 }
 
-/** Where the leading infinitive ends, after « le », « la », « les » or « l' »; null when it does not start with one. */
-function verbStart(text: string): { readonly end: number } | null {
-  const words = /^(\S+)(\s+)?(\S+)?/u.exec(text);
-  if (words === null) return null;
-  const [, first = "", gap = "", second = ""] = words;
-  if (INFINITIVE.test(first)) return { end: first.length };
-  // « l'envoyer » is one word.
-  const elided = /^(l['’])([\p{L}-]+)$/iu.exec(first);
-  if (elided !== null && INFINITIVE.test(elided[2] ?? "")) return { end: first.length };
-  if (OBJECT.test(first) && INFINITIVE.test(second)) {
-    return { end: first.length + gap.length + second.length };
+/** Another « à » that names whom it goes to: « à {P2} », « à la banque », « au comptable ». */
+function otherRecipient(words: readonly Word[], selfAt: number): boolean {
+  return words.some((word, index) => {
+    if (index === selfAt - 1) return false;
+    const lower = word.text.toLowerCase();
+    if (lower === "au" || lower === "aux") return true;
+    if (lower !== "à") return false;
+    const after = words[index + 1]?.text ?? "";
+    return (
+      /^\{P\d+\}/u.test(after) ||
+      /^(?:la|le|les|l['’]|un|une|mon|ma|mes|ton|ta|tes|son|sa|ses|notre|nos|votre|vos|leur|leurs)$/iu.test(
+        after,
+      )
+    );
+  });
+}
+
+/**
+ * The verb « me » goes before, and where « me » goes: the first word
+ * (« Tenir »), after « le », « la », « les » (« Le rendre » → « Me le
+ * rendre »), within « l'envoyer », or the second after a verb of coming
+ * (« Venir parler » → « Venir me parler »); null when it is none of these.
+ */
+function headVerb(words: readonly Word[]): { word: Word; before: number } | null {
+  const [first, second] = words;
+  if (first === undefined) return null;
+  const lower = first.text.toLowerCase();
+  const next = second?.text.toLowerCase() ?? "";
+  if (second !== undefined && COMING.has(lower) && TAKES_ME.has(next)) {
+    return { word: second, before: second.start };
+  }
+  if (TAKES_ME.has(lower)) return { word: first, before: first.start };
+  const elided = /^l['’](.+)$/iu.exec(first.text);
+  if (elided !== null && TAKES_ME.has((elided[1] ?? "").toLowerCase())) {
+    return { word: first, before: first.start };
+  }
+  if (second !== undefined && OBJECT.test(lower) && TAKES_ME.has(next)) {
+    return { word: second, before: first.start };
   }
   return null;
+}
+
+/** « me » (or « m' ») put at `at`; the user's other mentions read « moi ». */
+function withMe(text: string, at: number, self: string): string {
+  const head = text.slice(0, at).replaceAll(self, "moi");
+  const rest = text.slice(at).replaceAll(self, "moi");
+  const upper = at === 0 && rest.charAt(0) !== rest.charAt(0).toLocaleLowerCase("fr");
+  const lowered = rest.charAt(0).toLocaleLowerCase("fr") + rest.slice(1);
+  const joined = `${ELIDES.test(lowered) ? "m'" : "me "}${lowered}`;
+  return head + (upper ? joined.charAt(0).toLocaleUpperCase("fr") + joined.slice(1) : joined);
 }
 
 const FRENCH = /(?:^|\s)(?:le|la|les|de|des|du|au|aux|à|et|un|une|en|pour|avec|chez|sur)(?=\s|$)/iu;
 const ENGLISH = /(?:^|\s)(?:the|to|and|for|with|of|a|an|on|back|up|about)(?=\s|$)/iu;
 
 /**
- * The language a stored line was written in, from its own small words, for
- * one read after the app's language changed; `fallback` when they say nothing.
+ * The language a line was written in, from its own small words, when the
+ * pass that wrote it did not say; null when they do not tell: the app's
+ * language today is no proof of the one the line was written in.
  */
-export function lineLanguage(text: string, fallback: JournalLanguage): JournalLanguage {
+export function lineLanguage(text: string): JournalLanguage | null {
   const saysFrench = FRENCH.test(text);
   const saysEnglish = ENGLISH.test(text);
-  return saysFrench === saysEnglish ? fallback : saysFrench ? "fr" : "en";
+  return saysFrench === saysEnglish ? null : saysFrench ? "fr" : "en";
 }

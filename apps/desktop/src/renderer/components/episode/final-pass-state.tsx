@@ -40,17 +40,17 @@ export function finalPassWords(pass: FinalPass, live: boolean): { title: string;
           .join(" "),
       };
     case "waiting": {
-      const why =
-        pass.failure !== null
-          ? failureText(pass.failure)
-          : pass.reason === null
-            ? null
-            : m.final_waiting_because({ reason: pass.reason });
+      // What failed last, then what holds it now, then when it goes again.
+      const failed = pass.failure === null ? null : failureText(pass.failure);
+      const why = pass.reason === null ? null : m.final_waiting_because({ reason: pass.reason });
       const when =
         pass.retryAtMs === null ? null : m.final_retry_at({ time: retryTimeText(pass.retryAtMs) });
       return {
-        title: why === null && when === null ? m.live_final_soon() : m.final_waiting_title(),
-        text: [provisional, why, when].filter((part) => part !== null).join(" "),
+        title:
+          failed === null && why === null && when === null
+            ? m.live_final_soon()
+            : m.final_waiting_title(),
+        text: [provisional, failed, why, when].filter((part) => part !== null).join(" "),
       };
     }
   }

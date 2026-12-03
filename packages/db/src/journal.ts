@@ -335,6 +335,8 @@ export interface StoredJournalItem {
   readonly stale: boolean;
   readonly citations: readonly JournalCitation[];
   readonly voices: Readonly<Record<string, JournalVoice>>;
+  /** The language the pass wrote it in (`fr`, `en`); null for the user's words alone, or when unknown. */
+  readonly language: string | null;
 }
 
 interface ItemRow {
@@ -350,10 +352,12 @@ interface ItemRow {
   readonly startMs: number;
   readonly stale: boolean;
   readonly speakerRefs: Readonly<Record<string, string>>;
+  readonly language: string | null;
 }
 
 const itemColumns = `i.id, i.episode_id, r.asr_run_id, i.kind, i.text, i.who_ref, i.to_ref, i.due,
-  i.due_text, i.start_ms, r.stale, r.speaker_refs`;
+  i.due_text, i.start_ms, r.stale, r.speaker_refs,
+  json_extract(r.metrics, '$.language') AS language`;
 
 function itemRow(row: Row): ItemRow {
   const refs: unknown = JSON.parse(str(row, "speaker_refs"));
@@ -376,6 +380,7 @@ function itemRow(row: Row): ItemRow {
     startMs: int(row, "start_ms"),
     stale: int(row, "stale") === 1,
     speakerRefs,
+    language: typeof row["language"] === "string" ? row["language"] : null,
   };
 }
 
@@ -729,6 +734,7 @@ export function loadJournalItems(
       stale: row.stale,
       citations: citationsOf(db, row.itemId),
       voices: voicesOf(db, row.episodeId, row.asrRunId, row.speakerRefs, voices, references),
+      language: row.language,
     };
   });
   for (const [index, { mark, spans }] of marks.entries()) {
@@ -756,6 +762,7 @@ export function loadJournalItems(
       stale: false,
       citations,
       voices: {},
+      language: null,
     });
   }
   return out.toSorted((a, b) => a.startMs - b.startMs || a.episodeId - b.episodeId);

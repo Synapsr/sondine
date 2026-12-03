@@ -20,7 +20,7 @@ import {
   type JournalRange,
   type StoredJournalItem,
 } from "@sondine/db";
-import { lineLanguage, selfAsPronoun, type JournalLanguage } from "@sondine/core";
+import { lineLanguage, selfAsPronoun } from "@sondine/core";
 import type { JournalWork } from "./journal-work";
 
 // The journal's procedures (ADR 028): a day, the open commitments, and the
@@ -98,18 +98,20 @@ function lineOf(item: StoredJournalItem): JournalLine {
  * A commitment as every reader gets it: the window, the iPhone, an agent. The
  * model's words with the user as a pronoun, never « Moi » as a name (Téo,
  * 2026-12-03: « Tenir Moi au courant »): the journal writes them so since,
- * and one written before reads so too (ADR 028). The user's own words stay.
+ * and one written before reads so too (ADR 028), in the language its pass
+ * wrote it in, or its own words say; a line neither tells stays as written.
+ * The user's own words stay.
  */
-function commitmentOf(item: StoredJournalItem, language: JournalLanguage): JournalCommitment {
+export function commitmentOf(item: StoredJournalItem): JournalCommitment {
   const line = lineOf(item);
   const voice = (ref: string | null) =>
     ref === null ? null : (line.voices.find((candidate) => candidate.ref === ref) ?? null);
   const self = line.voices.find((candidate) => candidate.self)?.ref ?? null;
+  const language =
+    item.language === "fr" || item.language === "en" ? item.language : lineLanguage(line.text);
   return {
     ...line,
-    text: line.edited
-      ? line.text
-      : selfAsPronoun(line.text, self, lineLanguage(line.text, language)),
+    text: line.edited || language === null ? line.text : selfAsPronoun(line.text, self, language),
     who: voice(item.whoRef),
     to: voice(item.toRef),
     due: item.due,
@@ -190,13 +192,10 @@ export function makeJournalServices(deps: JournalServiceDeps): ApiServices["jour
         day: range.day,
         state: stateOf(range),
         conversations: listed,
-        commitments: items
-          .filter((item) => item.kind === "commitment")
-          .map((item) => commitmentOf(item, journalSettings(db).language)),
+        commitments: items.filter((item) => item.kind === "commitment").map(commitmentOf),
       };
     },
     commitments: async (input) => {
-      const { language } = journalSettings(db);
       const beforeMs = input.beforeMs ?? now();
       const fromMs = beforeMs - input.days * DAY_MS;
       const items = loadJournalItems(db, { fromMs, toMs: beforeMs, kind: "commitment" }).filter(
@@ -216,19 +215,13 @@ export function makeJournalServices(deps: JournalServiceDeps): ApiServices["jour
       );
       const last = input.limit === undefined ? undefined : ordered[input.limit - 1];
       if (last === undefined || ordered.length === input.limit) {
-        return {
-          commitments: ordered.map((item) => commitmentOf(item, language)),
-          nextBeforeMs: fromMs,
-        };
+        return { commitments: ordered.map(commitmentOf), nextBeforeMs: fromMs };
       }
       // Cut after the conversations that start in the last kept one's
       // millisecond: the next page, before it, skips none and repeats none.
       const boundary = startOf(last);
       const kept = ordered.filter((item) => startOf(item) >= boundary);
-      return {
-        commitments: kept.map((item) => commitmentOf(item, language)),
-        nextBeforeMs: boundary,
-      };
+      return { commitments: kept.map(commitmentOf), nextBeforeMs: boundary };
     },
     mark: async (input) => {
       const result = setJournalMark(

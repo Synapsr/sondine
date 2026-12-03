@@ -165,6 +165,12 @@ export {
   type DeletedRange,
 } from "./deleted-ranges";
 export { setWaitFor, WAIT_FOR_ALL, waitFor, type WaitFor } from "./admission-rules";
+export {
+  NO_REMOTE_TROUBLE,
+  remoteTrouble,
+  setRemoteTrouble,
+  type RemoteTrouble,
+} from "./remote-trouble";
 export { ownsStretch, stretchCaptured, type TrackStretch } from "./dictated-stretch";
 export {
   DEFAULT_DICTATION_APPS,

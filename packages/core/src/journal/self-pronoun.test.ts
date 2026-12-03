@@ -13,7 +13,7 @@ describe("the user in a commitment's action", () => {
     ["Envoyer le devis à {P1} avant vendredi", "M'envoyer le devis avant vendredi"],
     ["Rappeler {P1}", "Me rappeler"],
     ["Prévenir {P1}, puis réserver", "Me prévenir, puis réserver"],
-    ["Habiller {P1}", "M'habiller"],
+    ["Aider {P1} à déménager", "M'aider à déménager"],
     ["Le rendre à {P1}", "Me le rendre"],
     ["l'envoyer à {P1}", "me l'envoyer"],
     ["Venir chercher {P1} à la gare", "Venir me chercher à la gare"],
@@ -22,6 +22,21 @@ describe("the user in a commitment's action", () => {
     ["Présenter {P1} à {P2}", "Me présenter à {P2}"],
     ["Envoyer le dossier à {P2}", "Envoyer le dossier à {P2}"],
   ])("« %s » reads « %s » in French", (text, read) => {
+    expect(selfAsPronoun(text, "P1", "fr")).toBe(read);
+  });
+
+  it.each([
+    // A verb inside the action: the pronoun goes before it, never before the first.
+    ["Venir parler à {P1}", "Venir me parler"],
+    ["Passer voir {P1} demain", "Passer me voir demain"],
+    // The user complements a word in the middle: moving it would change who gets it.
+    ["Transmettre le devis envoyé à {P1} à {P2}", "Transmettre le devis envoyé à moi à {P2}"],
+    ["Transmettre le devis envoyé à {P1}", "Transmettre le devis envoyé à moi"],
+    ["Envoyer à {P2} le mail adressé à {P1}", "Envoyer à {P2} le mail adressé à moi"],
+    // A verb not known to take the user before it: « à moi », as said.
+    ["Penser à {P1}", "Penser à moi"],
+    ["Réfléchir à {P1}", "Réfléchir à moi"],
+  ])("« %s » keeps its meaning: « %s »", (text, read) => {
     expect(selfAsPronoun(text, "P1", "fr")).toBe(read);
   });
 
@@ -44,10 +59,11 @@ describe("the user in a commitment's action", () => {
 });
 
 describe("a stored line's language", () => {
-  it("reads it from its small words, else the app's", () => {
-    expect(lineLanguage("Tenir {P1} au courant", "en")).toBe("fr");
-    expect(lineLanguage("Send the quote to {P1}", "fr")).toBe("en");
-    expect(lineLanguage("Rappeler {P1}", "fr")).toBe("fr");
-    expect(lineLanguage("Keep {P1} posted", "en")).toBe("en");
+  it("reads it from its small words, and says nothing when they do not tell", () => {
+    expect(lineLanguage("Tenir {P1} au courant")).toBe("fr");
+    expect(lineLanguage("Send the quote to {P1}")).toBe("en");
+    // After a change of the app's language, the day's setting must not decide.
+    expect(lineLanguage("Rappeler {P1}")).toBeNull();
+    expect(lineLanguage("Keep {P1} posted")).toBeNull();
   });
 });
