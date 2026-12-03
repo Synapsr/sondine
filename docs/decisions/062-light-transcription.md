@@ -108,6 +108,11 @@ engine; Parakeet's light pass, whose worker stays, takes them as before.
   change. The engine provider reads one more setting (one SQLite row) when
   the queue asks which engine to use; Parakeet's provider holds a fourth
   handle, which spawns nothing until a light pass runs.
+- While a local transcription job runs, the queue checks once a second that
+  its engine is still the chosen one: a timer at 1 Hz that reads the compute
+  setting's SQLite row twice (where, then which mode) and looks up the
+  installed models in memory. None when idle: the timer lives and dies with
+  the job. Deduced from the code, not measured.
 - The app's cycle on Téo's M5 (a load, then two meetings of 37 min in all,
   load 6): every child process summed, 2.41 GB at the peak, the diarizer
   and Qwen3-ASR never running together; 7.7× real time.

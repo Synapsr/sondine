@@ -1635,9 +1635,12 @@ export class AnalysisScheduler {
     if (signal.aborted) controller.abort();
     signal.addEventListener("abort", forward, { once: true });
     // Written by the admission timer below when it cancels the job: why, for the log.
-    const cancel: { refusal: { readonly reasons: string; readonly fields: Fields } | null } = {
-      refusal: null,
-    };
+    // `engineChanged`: stopped because the user chose another engine, kept even
+    // if they chose this one again before the request ended (ADR 062).
+    const cancel: {
+      refusal: { readonly reasons: string; readonly fields: Fields } | null;
+      engineChanged: boolean;
+    } = { refusal: null, engineChanged: false };
     let progress: number | null = null;
     let computeStartedAt: number | null = null;
     let recordedPid: number | null = null;
@@ -1740,7 +1743,14 @@ export class AnalysisScheduler {
     // Here, an engine the user replaced stops at once, or within a second
     // for a new file: it is never loaded again for this job (ADR 062).
     const stopSuperseded = () => {
-      if (!finished && this.superseded(engine, job.dictation)) controller.abort();
+      if (finished || remote || !this.superseded(engine, job.dictation)) return;
+      cancel.engineChanged = true;
+      controller.abort();
+    };
+    /** Before anything that would run the engine or keep its text: still the chosen one? */
+    const stillChosen = () => {
+      stopSuperseded();
+      controller.signal.throwIfAborted();
     };
     if (!remote) this.stopSuperseded = stopSuperseded;
     const sendTimer = setInterval(remote ? stopSending : stopSuperseded, 1_000);
@@ -1845,8 +1855,9 @@ export class AnalysisScheduler {
           await transcribe(first, samples.subarray(0, split.at), offset, depth + 1);
           await transcribe(second, samples.subarray(split.at), offset + split.at, depth + 1);
         };
-        const send = (speakers: boolean) =>
-          engine.transcribe(
+        const send = (speakers: boolean) => {
+          stillChosen();
+          return engine.transcribe(
             {
               id: `attempt-${claim.attemptId}-${pass.sent}`,
               samples,
@@ -1864,6 +1875,7 @@ export class AnalysisScheduler {
               },
             },
           );
+        };
         let result: AsrResult;
         try {
           result = await send(!oneVoice);
@@ -2010,6 +2022,8 @@ export class AnalysisScheduler {
           this.tracesThisLoad = 0;
         }
       }
+      // No text of an engine the user replaced meanwhile: the job runs again.
+      stillChosen();
       this.publish(
         claim.episodeId,
         claim.inputGeneration,
@@ -2045,7 +2059,7 @@ export class AnalysisScheduler {
       // Core is stopping: the attempt stays running and the next start recovers it.
       if (signal.aborted) return;
       const nowMs = this.now();
-      if (!remote && this.superseded(engine, job.dictation)) {
+      if (!remote && (cancel.engineChanged || this.superseded(engine, job.dictation))) {
         // Not the episode's failure: the next look runs it on the engine chosen now.
         const state = cancelAttempt(db, { ...ref, nowMs, reason: "engine_changed" });
         if (state !== "queued") this.carried.delete(claim.jobId);
