@@ -1074,6 +1074,48 @@ export const EpisodeApp = z.strictObject({
 });
 export type EpisodeApp = z.output<typeof EpisodeApp>;
 
+/** One page of the dictations' history (ADR 056): `cursor` from the page before. */
+export const DictationHistoryInput = z.strictObject({
+  cursor: z
+    .string()
+    .regex(/^\d{1,16}:\d{1,12}$/)
+    .optional(),
+  /** Words the text holds. */
+  query: z.string().max(100).optional(),
+  /** Only those dictated by this app (a bundle id). */
+  app: z.string().min(1).max(255).optional(),
+  limit: z.int().min(1).max(100).default(40),
+});
+export type DictationHistoryInput = z.input<typeof DictationHistoryInput>;
+
+export const DictationHistoryItem = z.strictObject({
+  episodeId: z.int().positive(),
+  startedAtMs: z.int(),
+  endedAtMs: z.int().nullable(),
+  /** The app that dictated it: Sondine, Hex… */
+  dictatedBy: EpisodeApp.nullable(),
+  /** The app in front when it was said, where its text went; null when unknown. */
+  saidTo: EpisodeApp.nullable(),
+  /** Its whole transcript; empty until it is transcribed. */
+  text: z.string(),
+  /** Its audio is gone (retention, a private zone): it cannot be heard again. */
+  audioGone: z.boolean(),
+});
+export type DictationHistoryItem = z.output<typeof DictationHistoryItem>;
+
+export const DictationHistory = z.strictObject({
+  items: z.array(DictationHistoryItem).max(100),
+  /** The next page's cursor; null on the last. */
+  nextCursor: z.string().nullable(),
+  /** The apps that dictated something kept, for the filter. */
+  apps: z.array(EpisodeApp).max(200),
+});
+export type DictationHistory = z.output<typeof DictationHistory>;
+
+/** « Recoller » a dictation of the history: its text at the cursor of the app in front. */
+export const DictationPasteInput = z.strictObject({ episodeId: z.int().positive() });
+export type DictationPasteInput = z.input<typeof DictationPasteInput>;
+
 export const EpisodeSize = z.enum(["trace", "moment", "conversation"]);
 export type EpisodeSize = z.output<typeof EpisodeSize>;
 

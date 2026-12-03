@@ -435,6 +435,17 @@ export class DictationController {
     return { text: last.text };
   }
 
+  /** A text of the history at the cursor of the app in front, as « Recoller » does. */
+  pasteText(text: string): { text: string } {
+    this.#deps.post({
+      kind: "deliver",
+      id: randomUUID(),
+      text,
+      output: this.#deps.settings().output,
+    });
+    return { text };
+  }
+
   async redo(episodeId: number, model: string | undefined): Promise<{ text: string | null }> {
     const settings = this.#deps.settings();
     const chosen = model ?? settings.model;

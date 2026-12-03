@@ -44,8 +44,12 @@ interface Episode {
   readonly size: "conversation" | "moment" | "trace";
   readonly context: "in_person" | "call" | "media" | "dictation";
   readonly voicedMin: number;
-  /** The app it was heard from (a call, what played it) or said to (a dictation). */
+  /** The app it was heard from (a call, what played it), or that dictated it (Sondine, Hex). */
   readonly app?: { readonly bundleId: string; readonly name: string };
+  /** A dictation's: the app in front, where its text went (ADR 022). */
+  readonly saidTo?: { readonly bundleId: string; readonly name: string };
+  /** Retention took its audio: it cannot be heard again. */
+  readonly audioGone?: boolean;
   /** The page a browser played it from: the tab's address and title, as the extension reports them (ADR 023). */
   readonly page?: { readonly url: string; readonly title: string };
   readonly names?: Readonly<Record<string, string>>;
@@ -64,6 +68,10 @@ function localDay(ms: number): string {
   const at = new Date(ms);
   return `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())}`;
 }
+
+/** The apps that dictate: Sondine itself (ADR 056) and Hex (ADR 020). */
+const SONDINE = { bundleId: "app.sondine", name: "Sondine" };
+const HEX = { bundleId: "anomaly.hex", name: "Hex" };
 
 export interface InventedOptions {
   /** The clock every day is placed from. */
@@ -168,6 +176,30 @@ export function seedInvented(db: Database, { now, askUsage = false }: InventedOp
         endWebPlay(db, play, base + end * 1000, base + end * 1000);
         db.statement(`UPDATE episodes SET page_key = ? WHERE id = ?`).run(page.pageKey, episodeId);
       }
+    }
+    if (ep.saidTo !== undefined) {
+      db.statement(
+        `INSERT INTO apps (bundle_id, name, first_seen_ms, last_seen_ms) VALUES (?, ?, ?, ?)
+       ON CONFLICT (bundle_id) DO NOTHING`,
+      ).run(ep.saidTo.bundleId, ep.saidTo.name, base, base);
+      const saidToId = Number(
+        db.statement(`SELECT id FROM apps WHERE bundle_id = ?`).get(ep.saidTo.bundleId)?.["id"],
+      );
+      db.statement(
+        `INSERT INTO foreground_spans (speech_region_id, track_run_id, sample_start, sample_end,
+           wall_start_ms, wall_end_ms, app_id) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      ).run(
+        opened.speechRegionId,
+        trackRunId,
+        ep.at * RATE,
+        end * RATE,
+        base + ep.at * 1000,
+        base + end * 1000,
+        saidToId,
+      );
+    }
+    if (ep.audioGone === true) {
+      db.statement(`UPDATE episodes SET audio_gone_at_ms = ? WHERE id = ?`).run(now, episodeId);
     }
     if (ep.lines.length === 0) return;
     const runId = Number(
@@ -319,12 +351,45 @@ export function seedInvented(db: Database, { now, askUsage = false }: InventedOp
       ],
     },
     {
+      at: 30 * M,
+      size: "moment",
+      context: "dictation",
+      app: SONDINE,
+      saidTo: { bundleId: "com.tinyspeck.slackmacgap", name: "Slack" },
+      voicedMin: 1,
+      lines: [["A", "Je serai là dans dix minutes, commencez sans moi."]],
+    },
+    {
       at: 3 * H + 30 * M,
       size: "moment",
       context: "dictation",
-      app: { bundleId: "com.apple.Notes", name: "Notes" },
+      app: SONDINE,
+      saidTo: { bundleId: "com.apple.Notes", name: "Notes" },
       voicedMin: 1,
       lines: [["A", "Penser à commander les gobelets compostables et le sirop d'érable."]],
+    },
+    {
+      at: 3 * H + 45 * M,
+      size: "moment",
+      context: "dictation",
+      app: SONDINE,
+      saidTo: { bundleId: "com.apple.mail", name: "Mail" },
+      voicedMin: 1,
+      lines: [
+        [
+          "A",
+          "Bonjour Camille, je vous envoie le devis signé demain matin. Pour la livraison, jeudi nous convient très bien. Belle journée.",
+        ],
+      ],
+    },
+    {
+      at: 5 * H + 30 * M,
+      size: "moment",
+      context: "dictation",
+      app: HEX,
+      saidTo: { bundleId: "com.apple.MobileSMS", name: "Messages" },
+      voicedMin: 1,
+      lines: [["A", "On se retrouve au marché à six heures ?"]],
     },
     {
       at: 4 * H + 5 * M,
@@ -440,7 +505,8 @@ export function seedInvented(db: Database, { now, askUsage = false }: InventedOp
       at: 5 * H,
       size: "moment",
       context: "dictation",
-      app: { bundleId: "com.apple.Notes", name: "Notes" },
+      app: HEX,
+      saidTo: { bundleId: "com.apple.Notes", name: "Notes" },
       voicedMin: 1,
       lines: [["A", "Idée : une formule goûter pour les enfants le mercredi."]],
     },
@@ -766,7 +832,10 @@ export function seedInvented(db: Database, { now, askUsage = false }: InventedOp
         at: (1 + Math.floor(random() * 9)) * H + 20 * M,
         size: "moment",
         context: "dictation",
-        app: notes,
+        app: random() < 0.5 ? SONDINE : HEX,
+        saidTo: notes,
+        // Audio is kept 30 days (ADR 015): the older ones can no longer be heard.
+        audioGone: daysAgo > 30,
         voicedMin: 1,
         lines: [["A", pick(dictations)]],
       });

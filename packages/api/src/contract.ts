@@ -70,6 +70,9 @@ import {
   DictationIdInput,
   DictationNative,
   DictationPermissionInput,
+  DictationHistory,
+  DictationHistoryInput,
+  DictationPasteInput,
   DictationRedoInput,
   DictationSettings,
   DictationStatus,
@@ -984,6 +987,16 @@ export const contract = {
     redo: base
       .meta({ event: "dictation_redone", mcp: null })
       .input(DictationRedoInput)
+      .output(DictationText),
+    /** The dictations kept, newest first across days (ADR 056); in the app only. */
+    history: base
+      .meta({ event: "dictation_history_viewed", mcp: null })
+      .input(DictationHistoryInput)
+      .output(DictationHistory),
+    /** A dictation's text again at the cursor of the app in front. */
+    paste: base
+      .meta({ event: "dictation_history_pasted", mcp: null })
+      .input(DictationPasteInput)
       .output(DictationText),
   },
   // Updates (ADR 045): the user's yes, a check they ask for, the restart they
