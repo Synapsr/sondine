@@ -4,6 +4,7 @@ import type {
   ComputeConnectOutcome,
   ComputeDestination,
   ComputeJoinOutcome,
+  DeviceMode,
   ComputeQuota,
   ComputeStatus,
   ComputeWave,
@@ -42,8 +43,10 @@ export interface ComputeService {
   status(): ComputeStatus;
   /** The chosen server's engine; null while transcription runs on this Mac. */
   engine(): AsrEngine | null;
-  /** False: that destination is not set up. */
-  choose(destination: ComputeDestination): boolean;
+  /** False: that destination is not set up. `deviceMode` goes with `device`. */
+  choose(destination: ComputeDestination, deviceMode?: DeviceMode): boolean;
+  /** Which transcription this Mac makes when it makes one. */
+  deviceMode(): DeviceMode;
   /** Checks the link's server, then keeps it and sends transcription there. */
   connect(link: string): Promise<ComputeConnectOutcome>;
   /** Forgets the user's machine. */
@@ -97,15 +100,19 @@ export const computeLayer = (options: ComputeOptions = {}) =>
         const before = computeSettings(db);
         const next = { ...before, ...change };
         setComputeSettings(db, next, now());
-        log.info("compute.changed", { destination: next.destination });
+        log.info("compute.changed", {
+          destination: next.destination,
+          deviceMode: next.deviceMode,
+        });
         for (const listener of listeners) listener();
       };
 
       return Compute.of({
         status: () => {
-          const { destination, own, beta: place } = computeSettings(db);
+          const { destination, deviceMode, own, beta: place } = computeSettings(db);
           return {
             destination,
+            deviceMode,
             own: own === null ? null : { name: own.name, host: new URL(own.endpoint).host },
             beta: {
               available: beta !== null,
@@ -132,12 +139,17 @@ export const computeLayer = (options: ComputeOptions = {}) =>
           }
           return engine.engine;
         },
-        choose: (destination) => {
+        choose: (destination, deviceMode) => {
           const settings = computeSettings(db);
           if (destination !== "device" && settings[destination] === null) return false;
-          save({ destination });
+          save(
+            destination === "device" && deviceMode !== undefined
+              ? { destination, deviceMode }
+              : { destination },
+          );
           return true;
         },
+        deviceMode: () => computeSettings(db).deviceMode,
         connect: async (text) => {
           const link = parseServerLink(text);
           if (link === null) return "bad-link";

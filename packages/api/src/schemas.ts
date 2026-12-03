@@ -1849,8 +1849,13 @@ export type AnalysisRequestOutcome = z.output<typeof AnalysisRequestOutcome>;
 export const ComputeDestination = z.enum(["device", "own", "beta"]);
 export type ComputeDestination = z.output<typeof ComputeDestination>;
 
+/** On this Mac: Nemotron's complete transcription, or the light one (ADR 062). */
+export const DeviceMode = z.enum(["full", "light"]);
+export type DeviceMode = z.output<typeof DeviceMode>;
+
 export const ComputeStatus = z.strictObject({
   destination: ComputeDestination,
+  deviceMode: DeviceMode,
   /** The user's machine, once connected: never its token. */
   own: z.strictObject({ name: z.string(), host: z.string() }).nullable(),
   /**
@@ -1870,7 +1875,11 @@ export const ComputeStatus = z.strictObject({
 });
 export type ComputeStatus = z.output<typeof ComputeStatus>;
 
-export const ComputeChooseInput = z.strictObject({ destination: ComputeDestination });
+export const ComputeChooseInput = z.strictObject({
+  destination: ComputeDestination,
+  /** With `device`: which transcription; left out, the one chosen before. */
+  deviceMode: DeviceMode.optional(),
+});
 export type ComputeChooseInput = z.input<typeof ComputeChooseInput>;
 
 /** The line `sondine-compute add` prints; it holds a token, so it is never shown again. */
@@ -2180,9 +2189,10 @@ export const ModelArtifactStatus = z.strictObject({
   /**
    * `final`: the transcript, which onboarding asks for; `live`: near-live
    * text, from its setting; `journal`: the daily journal's model (ADR 028);
-   * `dictation`: a dictation model besides Parakeet, on demand (ADR 056).
+   * `dictation`: a dictation model besides Parakeet, on demand (ADR 056);
+   * `light`: the light final transcription of a Mac under 32 GB (ADR 062).
    */
-  role: z.enum(["final", "live", "journal", "dictation"]),
+  role: z.enum(["final", "live", "journal", "dictation", "light"]),
   phase: ModelPhase,
   /** 0 to 1 within the current phase (importing by copy, downloading, verifying); null otherwise. */
   progress: z.number().min(0).max(1).nullable(),
@@ -2211,6 +2221,11 @@ export const ModelsStatus = z.strictObject({
   freeDiskBytes: Count,
   /** This Mac's memory. */
   memoryBytes: Count,
+  /**
+   * The artifacts the light final transcription needs on this Mac (ADR 062):
+   * Qwen3-ASR and the diarizer from 16 GB, Parakeet and the diarizer below.
+   */
+  light: z.array(z.string()),
 });
 export type ModelsStatus = z.output<typeof ModelsStatus>;
 

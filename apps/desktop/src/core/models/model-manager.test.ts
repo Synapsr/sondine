@@ -207,6 +207,8 @@ describe("model manager", () => {
       ],
       freeDiskBytes: 50 * 1024 ** 3,
       memoryBytes: 32 * 1024 ** 3,
+      // From 16 GB, the light transcription writes with Qwen3-ASR (ADR 062).
+      light: ["qwen3-asr-1.7b-q8", "nemotron-3-diarization-99m-q8"],
     });
   });
 

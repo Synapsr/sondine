@@ -1,4 +1,4 @@
-import type { ComputeDestination, ComputeStatus } from "@sondine/api";
+import type { ComputeStatus } from "@sondine/api";
 import { Button } from "@sondine/ui/components/button";
 import {
   Dialog,
@@ -26,13 +26,22 @@ import { useLocale } from "../../i18n/locale";
 import { Loading } from "../shell/loading-screen";
 import { m } from "../../paraglide/messages.js";
 import { ModelPanel, useModels } from "../models/model-panel";
-import { memoryAsked, modelsBusy, modelsReady, modelsTooBig } from "../models/model-view";
+import {
+  lightModels,
+  lightReady,
+  memoryAsked,
+  modelsBusy,
+  modelsReady,
+  modelsTooBig,
+} from "../models/model-view";
 import { setSmallMac, useSmallMac } from "../models/small-mac";
 import { useWaveFull, WaveGauge } from "../settings/cloud-section";
 import {
   BetaInviteField,
+  choiceOf,
   CloudOption,
   destinationOption,
+  type ComputeChoice,
   OwnLinkForm,
   useChoose,
   useCompute,
@@ -54,8 +63,9 @@ import { startWelcomeTransition, type StepDirection } from "./welcome-transition
 // This Mac shows what the model needs and its download; a server shows what
 // leaves and who could read it, as Settings' dialogs say it, and nothing
 // leaves before its button. « Retour » goes back to the choice. A Mac too
-// small for the model shows « Ce Mac » unavailable, and why on demand. The
-// Cloud is a card of its own, its terms in it (Téo, 2026-11-28).
+// small for the model shows « Ce Mac » unavailable, and why on demand, and
+// offers the light transcription below it, never picked for the user
+// (ADR 062). The Cloud is a card of its own, its terms in it (Téo, 2026-11-28).
 
 export function TranscriptionStep({
   onBack,
@@ -100,6 +110,8 @@ export function TranscriptionStep({
       );
     case "device":
       return <DeviceScreen key="device" onBack={choice} onNext={onNext} />;
+    case "light":
+      return <DeviceScreen key="light" light onBack={choice} onNext={onNext} />;
     case "own":
       return <OwnScreen key="own" status={status} onBack={choice} onNext={onNext} />;
     case "beta":
@@ -116,14 +128,15 @@ function ChoiceScreen({
 }: {
   status: ComputeStatus;
   onBack: () => void;
-  onOpen: (screen: ComputeDestination) => void;
+  onOpen: (screen: ComputeChoice) => void;
   onSkip: () => void;
 }) {
   const models = useModels();
   const choose = useChoose();
   const tooBig = models.data !== undefined && modelsTooBig(models.data);
-  const [picked, setPicked] = useState<ComputeDestination | null>(null);
-  const shown = picked ?? firstPick(status.destination, tooBig);
+  const [picked, setPicked] = useState<ComputeChoice | null>(null);
+  const inForce = choiceOf(status);
+  const shown = picked ?? firstPick(inForce, tooBig);
   const { own, beta } = status;
   return (
     <Step
@@ -138,8 +151,11 @@ function ChoiceScreen({
           <Button
             onClick={() => {
               // This Mac sends nothing: no consent to ask.
-              if (shown === "device" && status.destination !== "device") {
-                choose.mutate({ destination: "device" });
+              if ((shown === "device" || shown === "light") && shown !== inForce) {
+                choose.mutate({
+                  destination: "device",
+                  deviceMode: shown === "light" ? "light" : "full",
+                });
               }
               onOpen(shown);
             }}
@@ -149,7 +165,7 @@ function ChoiceScreen({
         )
       }
     >
-      <RadioGroup<ComputeDestination | null>
+      <RadioGroup<ComputeChoice | null>
         aria-labelledby="welcome-title"
         className="w-full"
         value={shown}
@@ -158,13 +174,16 @@ function ChoiceScreen({
         {tooBig && models.data !== undefined ? (
           <div className="flex items-center">
             <span className="min-w-0 flex-1">
-              {destinationOption("device", m.compute_device(), m.welcome_cloud_title(), true)}
+              {destinationOption("device", m.compute_device_full(), m.welcome_cloud_title(), true)}
             </span>
             <DeviceWhy {...memoryAsked(models.data)} />
           </div>
         ) : (
           destinationOption("device", m.compute_device(), m.compute_device_detail())
         )}
+        {tooBig || inForce === "light"
+          ? destinationOption("light", m.compute_device_light(), m.compute_device_light_detail())
+          : null}
         {destinationOption(
           "own",
           m.compute_own(),
@@ -179,15 +198,25 @@ function ChoiceScreen({
   );
 }
 
-/** What the model needs on this Mac, and its download. */
-function DeviceScreen({ onBack, onNext }: { onBack: () => void; onNext: () => void }) {
+/** What the model needs on this Mac, and its download; the light transcription's with `light`. */
+function DeviceScreen({
+  light = false,
+  onBack,
+  onNext,
+}: {
+  light?: boolean;
+  onBack: () => void;
+  onNext: () => void;
+}) {
   const models = useModels();
-  const ready = models.data !== undefined && modelsReady(models.data);
-  const busy = models.data !== undefined && modelsBusy(models.data);
+  const status = models.data;
+  const ready = status !== undefined && (light ? lightReady(status) : modelsReady(status));
+  const busy =
+    status !== undefined && (light ? modelsBusy(status, lightModels(status)) : modelsBusy(status));
   const continues = modelStepContinues(ready, busy);
   return (
     <Step
-      title={m.compute_device()}
+      title={light ? m.compute_device_light() : m.compute_device()}
       onBack={onBack}
       next={
         // In the button that leaves, not under the panel: nothing moves once it starts (Téo, 2026-11-28).
@@ -199,8 +228,10 @@ function DeviceScreen({ onBack, onNext }: { onBack: () => void; onNext: () => vo
         </Button>
       }
     >
-      <p className="text-cte-text-muted">{m.welcome_model_intro()}</p>
-      <ModelPanel compact />
+      <p className="text-cte-text-muted">
+        {light ? m.welcome_light_intro() : m.welcome_model_intro()}
+      </p>
+      <ModelPanel compact {...(light && status !== undefined ? { only: status.light } : {})} />
     </Step>
   );
 }

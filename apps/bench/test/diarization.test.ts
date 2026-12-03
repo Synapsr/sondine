@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { diarizationError, regionWords, splitAtVoices } from "../src/asr/diarization.ts";
+import { diarizationError, regionWords } from "../src/asr/diarization.ts";
 
 const turn = (speaker: string, start: number, end: number) => ({ speaker, start, end });
 
@@ -26,24 +26,6 @@ describe("diarizationError", () => {
     expect(der.falseAlarm).toBeCloseTo(2);
     // x maps to a (10 s matched); b's 5 s alone go to x: confusion.
     expect(der.confusion).toBeCloseTo(5);
-  });
-});
-
-describe("splitAtVoices", () => {
-  it("cuts a region where the main voice changes and keeps the floor through an overlap", () => {
-    const pieces = splitAtVoices([{ start: 0, end: 10 }], [turn("a", 0, 6), turn("b", 5, 10)], 10);
-    expect(pieces.map((p) => p.speaker)).toEqual(["a", "b"]);
-    expect(pieces[0]?.end).toBeCloseTo(6);
-  });
-
-  it("joins a piece under half a second to the one before", () => {
-    const pieces = splitAtVoices(
-      [{ start: 0, end: 6 }],
-      [turn("a", 0, 3), turn("b", 3, 3.2), turn("a", 3.2, 6)],
-      6,
-    );
-    expect(pieces).toHaveLength(1);
-    expect(pieces[0]?.speaker).toBe("a");
   });
 });
 

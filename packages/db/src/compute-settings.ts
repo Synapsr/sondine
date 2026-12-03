@@ -8,6 +8,13 @@ import { str } from "./rows";
 export const COMPUTE_DESTINATIONS = ["device", "own", "beta"] as const;
 export type ComputeDestination = (typeof COMPUTE_DESTINATIONS)[number];
 
+/**
+ * On this Mac: Nemotron's complete transcription, or the light one of a Mac
+ * under 32 GB (ADR 062), which the user picks; never chosen for them.
+ */
+export const DEVICE_MODES = ["full", "light"] as const;
+export type DeviceMode = (typeof DEVICE_MODES)[number];
+
 export interface ComputeServer {
   readonly endpoint: string;
   /** Its public key, base64url. */
@@ -20,12 +27,19 @@ export interface ComputeServer {
 
 export interface ComputeSettings {
   readonly destination: ComputeDestination;
+  /** Which transcription "this Mac" makes; kept while a server takes its place. */
+  readonly deviceMode: DeviceMode;
   readonly own: ComputeServer | null;
   readonly beta: ComputeServer | null;
 }
 
 const KEY = "compute";
-const ON_DEVICE: ComputeSettings = { destination: "device", own: null, beta: null };
+const ON_DEVICE: ComputeSettings = {
+  destination: "device",
+  deviceMode: "full",
+  own: null,
+  beta: null,
+};
 
 function server(value: unknown): ComputeServer | null {
   if (typeof value !== "object" || value === null) return null;
@@ -57,7 +71,8 @@ export function computeSettings(db: Database): ComputeSettings {
     (stored["destination"] === "beta" && beta !== null)
       ? (stored["destination"] as ComputeDestination)
       : "device";
-  return { destination, own, beta };
+  const deviceMode: DeviceMode = stored["deviceMode"] === "light" ? "light" : "full";
+  return { destination, deviceMode, own, beta };
 }
 
 export function setComputeSettings(db: Database, settings: ComputeSettings, nowMs: number): void {

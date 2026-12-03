@@ -11,6 +11,9 @@ this Mac writes while Claude does not answer (§ "Who writes it, since
 Amended the same day: a commitment's brief, in place of the sentence that
 carried it (§ "A commitment's brief").
 Amended the same day: Today's point with « Fait ? » (§ "Today's point").
+Amended 2026-12-03 by ADR 062: the light transcription, under 4 GB, counts
+as heavy (`exclusive`), so the journal's model never sits beside it on a
+small Mac.
 
 ## Context
 

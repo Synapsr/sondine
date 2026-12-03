@@ -90,6 +90,7 @@ import {
   mapResult,
   MAX_SPLIT_DEPTH,
   planRequests,
+  speechSecondsIn,
   splitRequest,
   type RequestPlan,
 } from "./requests";
@@ -159,6 +160,10 @@ const MAX_CARRIED_JOBS = 4;
 
 /** A model this large or larger is never loaded beside another one (Nemotron, the journal's). */
 export const HEAVY_ENGINE_BYTES = 4 * 1024 ** 3;
+
+/** Never beside another heavy model: that large, or `exclusive` (the light transcription, ADR 062). */
+const isHeavy = (engine: ResidentEngine) =>
+  engine.resources.peakBytesBase >= HEAVY_ENGINE_BYTES || engine.resources.exclusive === true;
 
 /** After the journal's model failed to load, how long before the queue tries it again. */
 export const JOURNAL_LOAD_RETRY_MS = 10 * 60_000;
@@ -667,13 +672,9 @@ export class AnalysisScheduler {
    * when one is still there.
    */
   private async makeRoomFor(engine: ResidentEngine): Promise<boolean> {
-    if (engine.resources.peakBytesBase < HEAVY_ENGINE_BYTES) return true;
+    if (!isHeavy(engine)) return true;
     for (const other of this.engines()) {
-      if (
-        other === engine ||
-        other.resources.peakBytesBase < HEAVY_ENGINE_BYTES ||
-        other.state() === "absent"
-      ) {
+      if (other === engine || !isHeavy(other) || other.state() === "absent") {
         continue;
       }
       await this.unload(other, "exclusive", { for: engine.manifest.id });
@@ -1825,6 +1826,7 @@ export class AnalysisScheduler {
               sampleRate: 16_000,
               speakers,
               timestamps: true,
+              speech: speechSecondsIn(plan),
             },
             {
               signal: controller.signal,

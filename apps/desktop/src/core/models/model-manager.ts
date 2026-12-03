@@ -18,6 +18,7 @@ import {
   downloadedBytes,
   findArtifactFile,
   importArtifact,
+  lightArtifactsFor,
   verifyArtifact,
   type CatalogArtifact,
   type DownloadPolicy,
@@ -249,6 +250,7 @@ export class ModelManager {
       artifacts: [...this.entries.values()].map((entry) => this.artifactStatus(entry)),
       freeDiskBytes,
       memoryBytes: this.deps.memoryBytes,
+      light: lightArtifactsFor(this.deps.memoryBytes).map((artifact) => artifact.artifactId),
     };
   }
 

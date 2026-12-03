@@ -26,8 +26,8 @@ import { Loading } from "../shell/loading-screen";
 import { m } from "../../paraglide/messages.js";
 import { SkySurface } from "../welcome/sky-surface";
 
-// Where transcription runs (ADR 040): this Mac, a machine of the user's, or
-// the beta in one click. Each server asks first, saying what leaves and who
+// Where transcription runs (ADR 040): this Mac, completely or lightly
+// (ADR 062), a machine of the user's, or the beta in one click. Each server asks first, saying what leaves and who
 // could read it. The beta shows only in a build that knows one. Settings asks
 // in a dialog; the first run shows the same words and the same calls in its
 // page (welcome/transcription-step.tsx).
@@ -52,6 +52,12 @@ const joinText: Record<Exclude<ComputeJoinOutcome, "joined" | "cancelled">, () =
   offline: () => m.compute_offline(),
   mismatch: () => m.compute_mismatch(),
 };
+
+/** A place in the list: a destination, this Mac's light transcription apart (ADR 062). */
+export type ComputeChoice = ComputeDestination | "light";
+
+export const choiceOf = (status: ComputeStatus): ComputeChoice =>
+  status.destination === "device" && status.deviceMode === "light" ? "light" : status.destination;
 
 export function useCompute() {
   return useQuery(orpc.compute.get.queryOptions());
@@ -85,7 +91,7 @@ export function useChoose() {
 }
 
 export function destinationOption(
-  value: ComputeDestination,
+  value: ComputeChoice,
   label: string,
   detail: string,
   disabled = false,
@@ -151,22 +157,28 @@ export function ComputeSection({
     );
   }
   const { destination, own, beta } = status;
+  const choice = choiceOf(status);
   const error = choose.error ?? disconnect.error ?? leave.error;
   return (
     <div className="flex max-w-[40rem] flex-col gap-s">
-      <RadioGroup<ComputeDestination>
+      <RadioGroup<ComputeChoice>
         className="w-full gap-xs"
         aria-label={m.compute_title()}
-        value={destination}
+        value={choice}
         disabled={choose.isPending || disconnect.isPending || leave.isPending}
         onValueChange={(next) => {
-          if (next === destination) return;
-          if (next === "device") choose.mutate({ destination: next });
-          else if (onOpen !== undefined) onOpen(next);
+          if (next === choice) return;
+          if (next === "device" || next === "light") {
+            choose.mutate({
+              destination: "device",
+              deviceMode: next === "light" ? "light" : "full",
+            });
+          } else if (onOpen !== undefined) onOpen(next);
           else setAsking(next);
         }}
       >
-        {destinationOption("device", m.compute_device(), m.compute_device_detail())}
+        {destinationOption("device", m.compute_device_full(), m.compute_device_detail())}
+        {destinationOption("light", m.compute_device_light(), m.compute_device_light_detail())}
         {destinationOption(
           "own",
           m.compute_own(),

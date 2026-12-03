@@ -436,6 +436,15 @@ function EpisodeAside({ detail }: { detail: EpisodeDetail }) {
             </TooltipPopup>
           </Tooltip>
         )}
+        {analysis !== null && isLightTranscript(analysis.engineId) ? (
+          // Said where the text is read (ADR 062): less precise than the complete one.
+          <Tooltip>
+            <TooltipTrigger render={<span tabIndex={0} className="corner-full focus-ring" />}>
+              <Badge>{m.episode_light()}</Badge>
+            </TooltipTrigger>
+            <TooltipPopup className="max-w-[20rem]">{m.episode_light_detail()}</TooltipPopup>
+          </Tooltip>
+        ) : null}
         {episode.state === "open" ? <EndButton episode={episode} /> : null}
       </span>
     </div>
@@ -496,6 +505,9 @@ function Provisional({ detail, status }: { detail: EpisodeDetail; status: Status
   };
   return <FinalPassState episode={episode} pass={pass} />;
 }
+
+/** The light transcription's engines are named `light-…` (ADR 062, `lightManifest`). */
+const isLightTranscript = (engineId: string) => engineId.startsWith("light-");
 
 /** « nemotron-3.5-transcribe-iq4nl » as « Nemotron 3.5 transcribe iq4nl ». */
 function engineName(engineId: string): string {

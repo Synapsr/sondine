@@ -54,6 +54,7 @@ describe("where transcription runs", () => {
     const service = await compute({ beta: { endpoint, serverKey }, fetch: server.fetch });
     expect(service.status()).toEqual({
       destination: "device",
+      deviceMode: "full",
       own: null,
       beta: { available: true, joined: false, invited: false, reference: null },
     });
@@ -194,6 +195,7 @@ describe("where transcription runs", () => {
       temp.db,
       {
         destination: "beta",
+        deviceMode: "full",
         own: null,
         beta: { endpoint, serverKey, token: oldToken, name: "Sondine" },
       },
@@ -241,12 +243,30 @@ describe("where transcription runs", () => {
 
   it("reads anything unclear as this Mac", () => {
     const stored = { endpoint, serverKey, token, name: "a" };
-    setComputeSettings(temp.db, { destination: "own", own: stored, beta: null }, 1);
+    setComputeSettings(
+      temp.db,
+      { destination: "own", deviceMode: "full", own: stored, beta: null },
+      1,
+    );
     expect(computeSettings(temp.db).destination).toBe("own");
     for (const value of ['{"destination":"own","own":null}', '{"destination":"moon"}', "[]"]) {
       temp.db.statement("UPDATE settings SET value = ? WHERE key = 'compute'").run(value);
       expect(computeSettings(temp.db).destination).toBe("device");
     }
+  });
+
+  it("keeps the light transcription the user picked for this Mac, and only that (ADR 062)", async () => {
+    const service = await compute({ beta: null });
+    expect(service.deviceMode()).toBe("full");
+    expect(service.choose("device", "light")).toBe(true);
+    expect(service.status()).toMatchObject({ destination: "device", deviceMode: "light" });
+    // Choosing this Mac again without a mode keeps the one chosen.
+    expect(service.choose("device")).toBe(true);
+    expect(service.deviceMode()).toBe("light");
+    temp.db
+      .statement("UPDATE settings SET value = ? WHERE key = 'compute'")
+      .run('{"destination":"device","deviceMode":"tiny"}');
+    expect(service.deviceMode()).toBe("full");
   });
 });
 

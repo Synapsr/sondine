@@ -52,6 +52,12 @@ export interface EngineResources {
   /** Time from closing stdin (or cancel) to exit, memory released. */
   readonly unloadLatencyMs: number;
   readonly computeUnits: readonly ("cpu" | "gpu" | "ane")[];
+  /**
+   * Never loaded beside another heavy model, though lighter than
+   * `HEAVY_ENGINE_BYTES` (the light final transcription on a small Mac,
+   * ADR 062); a model at least that large always is.
+   */
+  readonly exclusive?: boolean;
 }
 
 export function peakBytesFor(resources: EngineResources, audioSeconds: number): number {
@@ -68,6 +74,11 @@ export interface AsrRequest {
   readonly language?: string;
   readonly speakers: boolean;
   readonly timestamps: boolean;
+  /**
+   * Where speech is in the audio sent (Silero's regions, without roll), for
+   * an engine that cuts it (ADR 062); omitted: the engine finds it.
+   */
+  readonly speech?: readonly { readonly startSec: number; readonly endSec: number }[];
 }
 
 export interface AsrToken {
