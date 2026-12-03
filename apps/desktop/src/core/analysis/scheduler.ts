@@ -721,7 +721,7 @@ export class AnalysisScheduler {
       now < warm.until &&
       this.tracesThisLoad < (this.deps.tracesPerWarmSession ?? TRACES_PER_WARM_SESSION);
     const traces = follows || this.traceBatch || this.tracesMakeBatch();
-    // While the server fails, a job it never failed on gets its chance first.
+    // While the server fails, each job has its turn: never failed on first, then the oldest failure.
     const untriedFirst = this.failingOn().length > 0;
     const job = nextRunnableJob(this.deps.db, now, { traces, jobs: "others", untriedFirst });
     return job === null ? null : { job, engine };

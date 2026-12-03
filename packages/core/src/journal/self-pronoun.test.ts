@@ -8,12 +8,12 @@ describe("the user in a commitment's action", () => {
     // « Verbe {P1} … » at the head: the pronoun goes before the verb.
     ["Tenir {P1} au courant", "Me tenir au courant"],
     ["Rappeler {P1}", "Me rappeler"],
-    ["Prévenir {P1}, puis réserver", "Me prévenir, puis réserver"],
     ["Aider {P1} à déménager", "M'aider à déménager"],
-    ["Présenter {P1} à {P2}", "Me présenter à {P2}"],
     // « Verbe à {P1} … » right after the head verb, nobody else with the user.
     ["Envoyer à {P1} le devis", "M'envoyer le devis"],
     ["Écrire à {P1} demain", "M'écrire demain"],
+    ["Présenter à {P1} le projet", "Me présenter le projet"],
+    ["Rembourser à {P1} les billets", "Me rembourser les billets"],
     // A second infinitive after a verb of coming: « me » before the second.
     ["Venir chercher {P1}", "Venir me chercher"],
     ["Passer voir {P1} demain", "Passer me voir demain"],
@@ -45,6 +45,15 @@ describe("the user in a commitment's action", () => {
     ["Passer chez {P1} samedi", "Passer chez moi samedi"],
     ["S'occuper de {P1}", "S'occuper de moi"],
     ["Envoyer le dossier à {P2}", "Envoyer le dossier à {P2}"],
+    // Verbs whose « à » or object is not the user as a person: nothing moves.
+    ["Tenir à {P1}", "Tenir à moi"],
+    ["Penser à {P1}", "Penser à moi"],
+    ["Recourir à {P1} pour la traduction", "Recourir à moi pour la traduction"],
+    ["Présenter {P1} à {P2}", "Présenter moi à {P2}"],
+    // A comma, « et » or « ou » after the user: others are there too, nothing moves.
+    ["Prévenir {P1}, puis réserver", "Prévenir moi, puis réserver"],
+    ["Présenter {P1}, {P2} et {P3} au client", "Présenter moi, {P2} et {P3} au client"],
+    ["Venir chercher {P1}, {P2} et {P3}", "Venir chercher moi, {P2} et {P3}"],
   ])("« %s » keeps who gets it: « %s »", (text, read) => {
     expect(selfAsPronoun(text, "P1", "fr")).toBe(read);
   });

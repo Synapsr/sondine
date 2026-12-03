@@ -172,8 +172,9 @@ export interface RunnableJobOptions {
   /** Which jobs: every one, a dictation's only, or every other one. */
   readonly jobs?: "all" | "dictations" | "others";
   /**
-   * During an engine's outage: a job never failed on goes first, whatever
-   * its priority, so asked-for jobs that keep failing never hold back a sound one.
+   * During an engine's outage: a job never failed on goes first, then the
+   * one whose last failure is the oldest, whatever their priority, so
+   * asked-for jobs that keep failing never hold back another one.
    */
   readonly untriedFirst?: boolean;
 }
@@ -202,8 +203,8 @@ export function runnableDictations(db: Database, nowMs: number, limit = 20): Run
 
 /**
  * The next job to run: lowest priority value, then the ones no engine failed
- * on, then oldest; with `untriedFirst`, the ones no engine failed on before
- * any priority. Trace jobs are left out unless `traces`.
+ * on, then oldest; with `untriedFirst`, the ones no engine failed on, then
+ * the oldest failure, before any priority. Trace jobs are left out unless `traces`.
  */
 export function nextRunnableJob(
   db: Database,
@@ -225,8 +226,10 @@ export function nextRunnableJob(
          AND (j.not_before_ms IS NULL OR j.not_before_ms <= ?) AND j.priority <= ?
          AND (? = 'all' OR (? = 'dictations') = coalesce(e.context = 'dictation', 0))
        -- A job whose engine failed goes after those not tried yet, the longest
-       -- untried first: two that keep failing never hold back a third.
-       ORDER BY CASE WHEN ? = 1 AND j.failed_at IS NOT NULL THEN 1 ELSE 0 END,
+       -- untried first: two that keep failing never hold back a third. During
+       -- an outage, before any priority: the ones never failed on, then the
+       -- oldest failure, so each job has its turn.
+       ORDER BY CASE WHEN ? = 1 THEN coalesce(j.failed_at, 0) ELSE 0 END,
          j.priority, j.failed_at, j.created_at_ms, j.id
        LIMIT 1`,
     )
