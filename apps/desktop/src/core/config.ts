@@ -20,7 +20,12 @@ export interface CoreConfigShape {
   /** Where the anonymous statistics go (ADR 042); null but in a packaged release. */
   readonly statsEndpoint: string | null;
   /** Why this app cannot replace itself, and a test build's own feed (ADR 045). */
-  readonly updates: { readonly blocked: UpdateBlock | null; readonly testFeed: string | null };
+  readonly updates: {
+    readonly blocked: UpdateBlock | null;
+    readonly testFeed: string | null;
+    /** Development only: the update card shows, as after an update (showsUpdateNote). */
+    readonly note: boolean;
+  };
   /** `~/Library/Application Support/Sondine/models` (packages/engines model store). */
   readonly modelsDir: string;
   /** The speech.cpp worker executable, or null: analysis then waits for one. */
@@ -75,7 +80,7 @@ export function coreConfigFrom(args: CoreArguments): CoreConfigShape {
     appVersion: args.appVersion,
     macosVersion: args.macosVersion,
     statsEndpoint: args.statsEndpoint,
-    updates: { blocked: args.updateBlock, testFeed: args.updateTestFeed },
+    updates: { blocked: args.updateBlock, testFeed: args.updateTestFeed, note: args.updateNote },
     modelsDir: args.modelsDir,
     speechBinary: args.speechBinary,
     transcribeBinary: args.transcribeBinary,
@@ -134,6 +139,7 @@ export function parseCoreArguments(argv: readonly string[]): CoreArguments {
       "stats-endpoint": { type: "string" },
       "update-block": { type: "string" },
       "update-test-feed": { type: "string" },
+      "update-note": { type: "boolean" },
       "models-dir": { type: "string" },
       "speech-binary": { type: "string" },
       "transcribe-binary": { type: "string" },
@@ -162,6 +168,7 @@ export function parseCoreArguments(argv: readonly string[]): CoreArguments {
     statsEndpoint: values["stats-endpoint"] ?? null,
     updateBlock: values["update-block"] ?? null,
     updateTestFeed: values["update-test-feed"] ?? null,
+    updateNote: values["update-note"] === true,
     modelsDir: values["models-dir"],
     speechBinary: values["speech-binary"] ?? null,
     transcribeBinary: values["transcribe-binary"] ?? null,

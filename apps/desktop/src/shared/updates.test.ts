@@ -8,6 +8,7 @@ import {
   relaunchArgument,
   relaunchFrom,
   releasePage,
+  showsUpdateNote,
   testUpdateFeed,
   TEST_UPDATE_FEED,
   updateArchiveUrl,
@@ -75,6 +76,16 @@ describe("releases", () => {
     }
     expect(testUpdateFeed()).toBeNull();
     expect(isReleaseBuild()).toBe(false);
+  });
+});
+
+describe("the update card in development", () => {
+  it("shows with SONDINE_DEV_UPDATE_NOTE=1 in development, never in a packaged app", () => {
+    expect(showsUpdateNote(false, { SONDINE_DEV_UPDATE_NOTE: "1" })).toBe(true);
+    expect(showsUpdateNote(true, { SONDINE_DEV_UPDATE_NOTE: "1" })).toBe(false);
+    for (const value of [undefined, "", "0", "true"]) {
+      expect(showsUpdateNote(false, { SONDINE_DEV_UPDATE_NOTE: value })).toBe(false);
+    }
   });
 });
 

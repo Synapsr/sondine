@@ -423,6 +423,8 @@ export const CoreArguments = z.strictObject({
   updateBlock: z.enum(UPDATE_BLOCKS).nullable(),
   /** A test build's own update feed; null in any other build. */
   updateTestFeed: z.string().regex(TEST_UPDATE_FEED).nullable(),
+  /** Development only (shared/updates.ts, showsUpdateNote): the update card, as after an update. */
+  updateNote: z.boolean(),
   /** The model store, outside the group container (ADR 013). */
   modelsDir: z.string().min(1),
   /** The speech.cpp executable; null when this build has none (see main/paths.ts). */
@@ -473,6 +475,7 @@ export function coreArgv(args: CoreArguments): string[] {
     ...(args.statsEndpoint === null ? [] : [`--stats-endpoint=${args.statsEndpoint}`]),
     ...(args.updateBlock === null ? [] : [`--update-block=${args.updateBlock}`]),
     ...(args.updateTestFeed === null ? [] : [`--update-test-feed=${args.updateTestFeed}`]),
+    ...(args.updateNote ? ["--update-note"] : []),
     `--models-dir=${args.modelsDir}`,
     ...(args.speechBinary === null ? [] : [`--speech-binary=${args.speechBinary}`]),
     ...(args.transcribeBinary === null ? [] : [`--transcribe-binary=${args.transcribeBinary}`]),

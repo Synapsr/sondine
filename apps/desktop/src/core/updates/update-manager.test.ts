@@ -66,11 +66,14 @@ afterEach(async () => {
   temp.cleanup();
 });
 
-function manager(options: { current?: string; blocked?: UpdateBlock | null } = {}) {
+function manager(
+  options: { current?: string; blocked?: UpdateBlock | null; showNote?: boolean } = {},
+) {
   const created = new UpdateManager({
     db: temp.db,
     current: options.current ?? "0.7.0",
     blocked: options.blocked ?? null,
+    ...(options.showNote === undefined ? {} : { showNote: options.showNote }),
     ask: async () => {
       asks += 1;
       return answer;
@@ -574,6 +577,15 @@ describe("after", () => {
     expect(installs).toEqual(["0.8.0"]);
     manager();
     expect(last().updated).toBeNull();
+  });
+
+  it("says its own version in development when asked, until the note is closed", () => {
+    const shown = manager({ current: "0.8.0", showNote: true });
+    expect(last().updated).toBe("0.8.0");
+    shown.closeNote();
+    expect(last().updated).toBeNull();
+    manager({ current: "0.8.0", showNote: true });
+    expect(last().updated).toBe("0.8.0");
   });
 
   it("says nothing of a version the user installed by hand", () => {
