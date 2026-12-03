@@ -6,8 +6,12 @@ import { proactiveSettings, setProactiveSettings, type Database } from "@sondine
 // the first look from 7 h, core reads the open commitments and posts
 // « Votre journée » when something is new since the last note: a date that
 // is today, a date passed since, something owed for a week. No model runs,
-// nothing leaves the Mac, and the note keeps a day and two times: the window
-// lays out its cards from the commitments when it shows them.
+// nothing leaves the Mac, and the note keeps a day, two times and three
+// counts: the window lays out its cards from the commitments when it shows
+// them. Days only move forward: a clock set back, or a time zone behind,
+// never posts again for a day already looked at. A note is announced (a
+// notification, when the user asked for one) once, when it is posted, so a
+// restart never says it again.
 
 export interface ProactiveDeps {
   readonly db: Database;
@@ -16,6 +20,11 @@ export interface ProactiveDeps {
   /** Today in the Mac's time zone, `YYYY-MM-DD`, and the local hour. */
   readonly clock: (nowMs: number) => { readonly day: string; readonly hour: number };
   readonly now?: () => number;
+  /** A note was just posted and the user wants a notification: main shows it. */
+  readonly announce?: (note: {
+    readonly day: string;
+    readonly counts: { readonly today: number; readonly overdue: number; readonly waiting: number };
+  }) => void;
   readonly log?: (event: string, fields: Record<string, string | number | boolean>) => void;
 }
 
@@ -62,13 +71,19 @@ export function makeProactive(deps: ProactiveDeps): Proactive {
     const row = proactiveSettings(db);
     const nowMs = now();
     const { day, hour } = deps.clock(nowMs);
-    if (!row.enabled || hour < NOTE_HOUR || row.checkedDay === day) return;
+    // One look a day, and never for a day already looked at or noted (a clock set back).
+    const looked = [row.checkedDay, row.note?.day ?? null].some(
+      (seen) => seen !== null && day <= seen,
+    );
+    if (!row.enabled || hour < NOTE_HOUR || looked) return;
     const started = performance.now();
-    const lists = organize(await deps.commitments(), day, nowMs);
+    const commitments = await deps.commitments();
+    const lists = organize(commitments, day, nowMs);
     const last = row.note === null ? null : { day: row.note.day, atMs: row.note.postedAtMs };
-    const post = hasNews(lists, last);
+    const post = hasNews(commitments, day, nowMs, last);
     // Turned off while it read: nothing is posted.
-    if (!proactiveSettings(db).enabled) return;
+    const current = proactiveSettings(db);
+    if (!current.enabled) return;
     setProactiveSettings(
       db,
       {
@@ -97,7 +112,18 @@ export function makeProactive(deps: ProactiveDeps): Proactive {
       waiting: lists.waiting.length,
       ms: Math.round(performance.now() - started),
     });
-    if (post) changed();
+    if (!post) return;
+    changed();
+    if (current.notify) {
+      deps.announce?.({
+        day,
+        counts: {
+          today: lists.today.length,
+          overdue: lists.overdue.length,
+          waiting: lists.waiting.length,
+        },
+      });
+    }
   };
 
   return {

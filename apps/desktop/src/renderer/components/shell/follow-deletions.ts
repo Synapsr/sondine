@@ -2,6 +2,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 import { orpc } from "../../core/orpc";
 import { usePlayer } from "../player/player-provider";
+import { forgetDeleted } from "./forget-deleted";
 
 /**
  * Something was deleted, here or from the menu bar (`Status.deletions`): the
@@ -20,14 +21,19 @@ export function useFollowDeletions(): void {
     const previous = seen.current;
     seen.current = deletions;
     if (previous === undefined || previous === deletions) return;
-    queryClient.removeQueries({ queryKey: orpc.episodes.get.key() });
-    // The sentence being said may hold what was just deleted.
-    queryClient.removeQueries({ queryKey: orpc.live.partial.key() });
-    // So may a discussion's answers: core erased those that read Sondine (ADR 027).
-    queryClient.removeQueries({ queryKey: orpc.chat.watch.key() });
-    void queryClient.invalidateQueries({ queryKey: orpc.episodes.key() });
-    void queryClient.invalidateQueries({ queryKey: orpc.search.key() });
-    void queryClient.invalidateQueries({ queryKey: orpc.people.key() });
+    forgetDeleted(queryClient, {
+      removed: [
+        orpc.episodes.get.key(),
+        // The sentence being said may hold what was just deleted.
+        orpc.live.partial.key(),
+        // So may a discussion's answers: core erased those that read Sondine (ADR 027).
+        orpc.chat.watch.key(),
+      ],
+      // The journal's lines and commitments, « Votre journée »'s cards with them,
+      // even on a screen open on them.
+      reset: [orpc.journal.key()],
+      refetched: [orpc.episodes.key(), orpc.search.key(), orpc.people.key()],
+    });
     // Gone, it stops; shorter (a passage deleted), it drops its buffer.
     void player.revalidate();
   }, [deletions, player, queryClient]);
@@ -56,5 +62,7 @@ export function useFollowEpisodeChanges(): void {
     void queryClient.invalidateQueries({ queryKey: orpc.episodes.key() });
     void queryClient.invalidateQueries({ queryKey: orpc.search.key() });
     void queryClient.invalidateQueries({ queryKey: orpc.tags.key() });
+    // A voice named on the phone renames the journal's lines.
+    void queryClient.invalidateQueries({ queryKey: orpc.journal.key() });
   }, [revision, queryClient]);
 }

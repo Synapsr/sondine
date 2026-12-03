@@ -255,13 +255,17 @@ over 20 days on his Mac, one marked done: the list is read, not acted on.
   `settings-index.ts` (ADR 059).
 - **One note a day at most, only when something is new.** At the first look
   from 7 h local (core compares a date every 10 minutes, and reads the
-  commitments once a day), core posts « Votre journée » when, since the last
-  note, one of the user's commitments falls today, one passed its date, or
-  something owed to the user crossed 7 days without being done (open, no
-  date still ahead). The last note already said the rest: a late commitment
-  does not come back every morning. Nothing older than 30 days is brought
-  up, a list shows 5 cards and leads to Commitments for the others, and no
-  other note comes during the day. Nothing new, no note.
+  commitments once a day), core posts « Votre journée » when a commitment
+  is in one of its lists now that was not in that list when the last note
+  was posted (its day and time): one of the user's falls today, one passed
+  its date, something owed to the user crossed 7 days, or something already
+  owed for a week had its date pass. The last note already said the rest: a
+  late commitment does not come back every morning. Nothing older than 30
+  days is brought up, a list shows 5 cards and leads to Commitments for the
+  others, and no other note comes during the day. Nothing new, no note.
+  Days only move forward: a clock set back or a time zone behind never
+  looks again at a day already looked at or noted, and never replaces a
+  note.
 - **What leaves: nothing.** The note is an SQL read of `journal_items` and
   sentences from templates, in the window's language: no model, not the
   journal's Qwen either: the journal's own read of 30 days of commitments
@@ -294,16 +298,23 @@ over 20 days on his Mac, one marked done: the list is read, not acted on.
   s'occuper de la salle ? » was tried); the user edits it before sending. A
   reflexive verb takes the second person (« s'occuper » gives
   « t'occuper »), the user's « me » stays (« me tenir au courant »), and a
-  voice the action names reads by its name, or « … » to fill in. A line that
-  is not an action in the infinitive (« Camille fait les fiches ») gets no
-  draft: a quoted line is true but nobody would send it, so the card keeps
-  « Fait » alone.
+  voice the action names reads by its name, eliding before a vowel
+  (« parler d'Alice », « dire qu'Émile »), or « … » to fill in. A line that
+  is not an action gets no draft: in French one not in the infinitive
+  (« Camille fait les fiches »), in English one with a subject or an
+  auxiliary (« Paul will send the invoice »), in both one that opens on a
+  person, the user's own words included. A quoted line is true but nobody
+  would send it, so the card keeps « Fait » alone.
 - **Knowing the agent spoke.** A dot on « Demander » (the sidebar and the
   window bar) while the note is unread; ⌘J then opens the panel on it, and
   opening it reads it. The panel's header keeps a way back to it. Under the
   switch, « Prévenir par une notification », off by default: a macOS
-  notification once per note, only just after it is posted, within the
+  notification once per note: core asks main for it as it posts the note
+  (`proactive-note`, counts only), so no restart says it again, within the
   permission Settings ▸ Écoute already shows; read, it goes.
+- **What is deleted goes from the note at once.** A deletion empties the
+  window's journal queries, even under the open note, and reads them again;
+  the note also reads the commitments again on focus and every minute.
 - **Not counted.** `chat.proactive`, `chat.setProactive` and `chat.readNote`
   are `never` in `USAGE_RULES`: the anonymous report gains no field and no
   name (ADR 042).

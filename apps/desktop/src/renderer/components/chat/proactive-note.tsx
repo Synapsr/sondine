@@ -41,9 +41,12 @@ export function ProactiveNote({ chatReady }: { chatReady: boolean }) {
   const note = agent.note;
   const now = Date.now();
   const today = dayOf(now);
-  const commitments = useQuery(
-    orpc.journal.commitments.queryOptions({ input: { status: "open", days: 30 } }),
-  );
+  // Read again on focus and every minute: a mark from another window, a new journal pass.
+  const commitments = useQuery({
+    ...orpc.journal.commitments.queryOptions({ input: { status: "open", days: 30 } }),
+    refetchOnWindowFocus: true,
+    refetchInterval: 60_000,
+  });
   // The state comes back through `chat.proactive`'s stream.
   const read = useMutation(orpc.chat.readNote.mutationOptions());
   const unreadDay = note !== null && !note.read ? note.day : null;

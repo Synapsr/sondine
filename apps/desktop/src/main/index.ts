@@ -447,8 +447,8 @@ function start(): void {
     onStreamEnd: (message) => log.info("tray.call-stream-ended", { message }),
     clearOnEnd: true,
   });
-  // « Votre journée » (ADR 027, amended 2026-12-03): a notification when the
-  // user asked for one, once per note, only while core says so.
+  // « Votre journée » (ADR 027, amended 2026-12-03): a notification when core
+  // posts a note the user asked to hear of, gone once it is read.
   const proactiveNotice = createProactiveNotice({
     supported: () => Notification.isSupported(),
     create: (options) => {
@@ -789,6 +789,9 @@ function start(): void {
         return;
       // The page an episode came from (ADR 023): core vouches for it, main
       // opens only http(s), in the default browser, never in the window.
+      case "proactive-note":
+        proactiveNotice.announce(message);
+        return;
       case "open-page":
         // The captures' runs and the flow lab (development only) open no browser.
         if (opensNoBrowser()) {
