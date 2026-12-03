@@ -327,6 +327,19 @@ const metrics = () =>
  * microphone's voice is the user, and a promise and its done line have a
  * person to pair on (unknown voices never pair, ADR 012).
  */
+/** A clock a day after the recordings, running: « Fait ? » reads the last 30 days. */
+const SHIFT = Date.now() - (BOOT + 86_400_000);
+const nearBoot = () => Date.now() - SHIFT;
+/** Two months later, running: every conversation is out of the 30 days. */
+const later = () => Date.now() - SHIFT + 60 * 86_400_000;
+
+const thirdConversation = () => {
+  boot.chunks(mic, 300, 500);
+  boot.region(mic, 400, 410);
+  runEpisodePass(temp.db, { nowMs: boot.wallMs(500), fullScan: true });
+  temp.db.client.exec("UPDATE episodes SET context = 'call'");
+};
+
 const secondConversation = () => {
   boot.chunks(mic, 120, 300);
   boot.region(mic, 200, 210);
@@ -357,7 +370,7 @@ describe("« Fait ? » in the analysis scheduler", () => {
   it("asks once whether a later conversation keeps an earlier promise, by the same person", async () => {
     secondConversation();
     const text = fakeTextEngine({ saysDone: true, doneAnswer: "same" });
-    const { scheduler: running } = scheduled(fakeEngine(), text);
+    const { scheduler: running } = scheduled(fakeEngine(), text, fakeSignals(), { now: nearBoot });
     await running.recover();
     running.start();
     await waitUntil(() => checks() === 1, { label: "pair answered" });
@@ -377,7 +390,7 @@ describe("« Fait ? » in the analysis scheduler", () => {
       writer: () => "claude",
       claude,
       // Two months later: both conversations are out of the 30 days.
-      now: () => Date.now() + 60 * 86_400_000,
+      now: later,
     });
     await running.recover();
     running.start();
@@ -390,12 +403,123 @@ describe("« Fait ? » in the analysis scheduler", () => {
     await waitUntil(() => checks() === 1, { label: "pair answered for the sort" });
     await waitUntil(() => work.sweepStatus().state === "done", { label: "sort done" });
     expect(work.sweepStatus()).toMatchObject({ doneChecks: 0, briefs: 0 });
+    // Finished, though its result still shows: a conversation after it reaches back no more.
+    thirdConversation();
+    running.wake();
+    await waitUntil(() => published() === 3, { label: "a new conversation written" });
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(doneRequests(claude)).toHaveLength(1);
+    // Nor after a restart.
+    await running.stop(200);
+    scheduler = null;
+    const again = scheduled(fakeEngine(), fakeTextEngine(), fakeSignals(), {
+      writer: () => "claude",
+      claude,
+      now: later,
+    });
+    await again.scheduler.recover();
+    again.scheduler.start();
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(doneRequests(claude)).toHaveLength(1);
+    expect(again.work.sweepStatus().state).toBe("done");
+  });
+
+  it("stays paused, with its last « Fait ? » waiting, when paused before it goes", async () => {
+    secondConversation();
+    const claude = fakeTextEngine({ provider: true, saysDone: true, doneAnswer: "same" });
+    const generate = claude.generate.bind(claude);
+    claude.generate = async (request, options) => {
+      if (!request.id.startsWith("journal-done-")) return await generate(request, options);
+      claude.requests.push(request);
+      // It never answers: the pass is stopped from outside, before anything is kept.
+      return await new Promise<never>((_, reject) =>
+        options?.signal?.addEventListener(
+          "abort",
+          () => reject(new EngineError("cancelled", "stopped")),
+          { once: true },
+        ),
+      );
+    };
+    const { scheduler: running, work } = scheduled(fakeEngine(), fakeTextEngine(), fakeSignals(), {
+      writer: () => "claude",
+      claude,
+      now: later,
+    });
+    await running.recover();
+    running.start();
+    await waitUntil(() => published() === 2, { label: "both written" });
+    work.setSweep("start");
+    running.wake();
+    await waitUntil(() => doneRequests(claude).length === 1, { label: "its last check" });
+    await running.stop(200);
+    scheduler = null;
+    expect(checks()).toBe(0);
+    expect(work.setSweep("pause")).toMatchObject({ state: "paused", doneChecks: 1 });
+    expect(work.sweepStatus()).toMatchObject({ state: "paused", doneChecks: 1 });
+  });
+
+  it("stays paused when paused during its last « Fait ? », and answers it on resume", async () => {
+    secondConversation();
+    const claude = fakeTextEngine({ provider: true, saysDone: true, doneAnswer: "same" });
+    const generate = claude.generate.bind(claude);
+    let pause: (() => void) | null = null;
+    claude.generate = async (request, options) => {
+      if (request.id.startsWith("journal-done-")) {
+        pause?.();
+        pause = null;
+      }
+      return await generate(request, options);
+    };
+    const { scheduler: running, work } = scheduled(fakeEngine(), fakeTextEngine(), fakeSignals(), {
+      writer: () => "claude",
+      claude,
+      now: later,
+    });
+    await running.recover();
+    running.start();
+    await waitUntil(() => published() === 2, { label: "both written" });
+    pause = () => work.setSweep("pause");
+    work.setSweep("start");
+    running.wake();
+    await waitUntil(() => doneRequests(claude).length === 1, { label: "its last check" });
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    // Its answer came after the pause: not kept, and « Reprendre » stays.
+    expect(checks()).toBe(0);
+    expect(work.sweepStatus()).toMatchObject({ state: "paused", doneChecks: 1 });
+    work.setSweep("resume");
+    running.wake();
+    await waitUntil(() => checks() === 1, { label: "answered on resume" });
+    await waitUntil(() => work.sweepStatus().state === "done", { label: "sort done" });
+  });
+
+  it("asks Claude what this Mac answered once it writes, with no new journal", async () => {
+    secondConversation();
+    let writer: JournalWriter = "device";
+    const device = fakeTextEngine({ saysDone: true, doneAnswer: "same" });
+    const claude = fakeTextEngine({ provider: true, saysDone: true, doneAnswer: "same" });
+    const { scheduler: running } = scheduled(fakeEngine(), device, fakeSignals(), {
+      writer: () => writer,
+      claude,
+      now: nearBoot,
+    });
+    await running.recover();
+    running.start();
+    await waitUntil(() => checks() === 1, { label: "answered by this Mac" });
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    expect(scalar(temp.db, "SELECT by_provider FROM journal_done_checks")).toBe(0);
+    // Claude becomes the writer: nothing new is published for « Fait ? », which asks it anyway.
+    writer = "claude";
+    running.wake();
+    await waitUntil(() => doneRequests(claude).length === 1, { label: "asked of Claude" });
+    await waitUntil(() => scalar(temp.db, "SELECT by_provider FROM journal_done_checks") === 1, {
+      label: "Claude's answer kept",
+    });
   });
 
   it("never takes a failed answer for a no, and stops after a few", async () => {
     secondConversation();
     const text = fakeTextEngine({ saysDone: true, doneAnswer: "broken" });
-    const { scheduler: running } = scheduled(fakeEngine(), text);
+    const { scheduler: running } = scheduled(fakeEngine(), text, fakeSignals(), { now: nearBoot });
     await running.recover();
     running.start();
     await waitUntil(() => doneRequests(text).length === 3, { label: "asked three times" });
@@ -407,7 +531,7 @@ describe("« Fait ? » in the analysis scheduler", () => {
   it("asks again once the user wrote their own words for the commitment", async () => {
     secondConversation();
     const text = fakeTextEngine({ saysDone: true, doneAnswer: "other" });
-    const { scheduler: running } = scheduled(fakeEngine(), text);
+    const { scheduler: running } = scheduled(fakeEngine(), text, fakeSignals(), { now: nearBoot });
     await running.recover();
     running.start();
     await waitUntil(() => checks() === 1, { label: "pair answered" });

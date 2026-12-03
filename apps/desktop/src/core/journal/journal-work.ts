@@ -427,6 +427,8 @@ export class JournalWork {
    */
   private nextDone(): JournalUnit | null {
     if (!this.deps.enabled()) return null;
+    // Claude is the writer but does not answer: its « Fait ? » waits for it.
+    if (this.fallback()) return null;
     const { db } = this.deps;
     const sweep = this.openSweep();
     const locality = this.engine()?.capabilities.locality ?? "none";
@@ -451,15 +453,15 @@ export class JournalWork {
   /**
    * The open commitments « Fait ? » reads now: the last 30 days; with the
    * user's sort running, every one since its first conversation; while it
-   * is paused or Claude does not answer, none of its conversations (this
-   * Mac never answers for it). A finished sort reaches back no more.
+   * is paused, none of its conversations. A finished sort reaches back no
+   * more.
    */
   private doneRange(): { fromMs: number; toMs: number; sweep: number | null } {
     const nowMs = this.now();
     const recent = nowMs - DONE_DAYS * 86_400_000;
     const sweep = this.openSweep();
     if (sweep === null) return { fromMs: recent, toMs: nowMs + 1, sweep: null };
-    if (sweep.paused || this.fallback()) {
+    if (sweep.paused) {
       return { fromMs: Math.max(recent, sweep.startedAtMs), toMs: nowMs + 1, sweep: null };
     }
     return { fromMs: Math.min(recent, sweep.fromMs), toMs: nowMs + 1, sweep: sweep.startedAtMs };
@@ -697,7 +699,7 @@ export class JournalWork {
     // pause counts them too): pairs Claude has not answered over its range.
     const recent = this.now() - DONE_DAYS * 86_400_000;
     const doneChecks =
-      this.deps.writer() !== "claude"
+      this.deps.writer() !== "claude" || sweep.finishedAtMs !== null
         ? 0
         : (this.donePairsNow(
             Number.POSITIVE_INFINITY,
