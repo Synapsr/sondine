@@ -41,6 +41,23 @@ describe("a commitment owed to the user", () => {
     expect(commitmentOf(owed("Keep {P1} posted", null)).text).toBe("Keep {P1} posted");
   });
 
+  it("reads « Moi » an older model wrote out as the user, and leaves the rest", () => {
+    // Invented, like two real titles: « Moi » where `{P1}` belongs.
+    expect(commitmentOf(owed("Tenir Moi au courant des projets", "fr")).text).toBe(
+      "Me tenir au courant des projets",
+    );
+    expect(commitmentOf(owed("Donner de l'argent à Moi pour le loyer", "fr")).text).toBe(
+      "Donner de l'argent à moi pour le loyer",
+    );
+    expect(commitmentOf(owed("Moi aussi passer au marché", "fr")).text).toBe(
+      "Moi aussi passer au marché",
+    );
+    expect(commitmentOf(owed("Tenir moi au courant", "fr")).text).toBe("Tenir moi au courant");
+    expect(commitmentOf(owed("Tenir Moi au courant", "fr", true)).text).toBe(
+      "Tenir Moi au courant",
+    );
+  });
+
   it("keeps the user's own words", () => {
     expect(commitmentOf(owed("Tenir {P1} au courant", "fr", true)).text).toBe(
       "Tenir {P1} au courant",

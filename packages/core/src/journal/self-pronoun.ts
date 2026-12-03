@@ -119,3 +119,22 @@ export function lineLanguage(text: string): JournalLanguage | null {
   const saysEnglish = ENGLISH.test(text);
   return saysFrench === saysEnglish ? null : saysFrench ? "fr" : "en";
 }
+
+/** The user's label as the app wrote it into a line, by language (`voice_self`). */
+const SELF_LABEL: Record<JournalLanguage, string> = { fr: "Moi", en: "Me" };
+
+/**
+ * A line where an older model wrote the user's label out (« Tenir Moi au
+ * courant », Téo's journal, 2026-12-03) read as one with `{P1}`, for
+ * `selfAsPronoun` to take. Only the label with its capital, inside a
+ * sentence: « moi » in lower case and « Moi » that opens a sentence
+ * (« Moi aussi… ») stay as written.
+ */
+export function selfLabelAsRef(text: string, selfRef: string, language: JournalLanguage): string {
+  const label = SELF_LABEL[language];
+  const pattern = new RegExp(`(?<=^|[\\s(])${label}(?![\\p{L}\\p{M}'’-])`, "gu");
+  return text.replace(pattern, (match, offset: number) => {
+    const before = text.slice(0, offset).trimEnd();
+    return before === "" || /[.!?…:]$/u.test(before) ? match : `{${selfRef}}`;
+  });
+}
