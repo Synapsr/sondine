@@ -501,6 +501,43 @@ describe("who writes the journal", () => {
     expect(work.sweepStatus()).toMatchObject({ total: 1, done: 1, failed: 0 });
   });
 
+  it("holds the summaries of the sort's conversations when it is paused mid-request, and writes them on resume", async () => {
+    let writer: JournalWriter = "device";
+    const claude = fakeTextEngine({ provider: true });
+    const generate = claude.generate.bind(claude);
+    let pauseOnBrief: (() => void) | null = null;
+    claude.generate = async (request, options) => {
+      if (request.id.includes("-brief-")) {
+        pauseOnBrief?.();
+        pauseOnBrief = null;
+      }
+      return await generate(request, options);
+    };
+    const { scheduler: running, work } = scheduled(fakeEngine(), fakeTextEngine(), fakeSignals(), {
+      writer: () => writer,
+      claude,
+    });
+    await running.recover();
+    running.start();
+    await waitUntil(() => published() === 1, { label: "written by the Mac" });
+    writer = "claude";
+    pauseOnBrief = () => work.setSweep("pause");
+    work.setSweep("start");
+    running.wake();
+    await waitUntil(() => work.sweepStatus().state === "paused" && metrics().writer === "claude", {
+      label: "paused during its summary",
+    });
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    // The summary was neither saved nor given up: it still waits.
+    expect(work.sweepStatus()).toMatchObject({ done: 1, briefs: 1 });
+    work.setSweep("resume");
+    running.wake();
+    await waitUntil(() => work.sweepStatus().state === "done", {
+      label: "summary written on resume",
+    });
+    expect(work.sweepStatus()).toMatchObject({ briefs: 0 });
+  });
+
   it("counts as sorted only what Claude itself wrote again, and tells failures apart for « Réessayer »", async () => {
     let writer: JournalWriter = "device";
     let failing = false;

@@ -625,7 +625,15 @@ export class JournalWork {
       if (outcome === "published") this.deps.onChanged?.(unit.episodeId);
       return outcome;
     } catch (error) {
-      if (signal.aborted || revoked.aborted || error instanceof WriterChanged) return "cancelled";
+      // Paused or ended meanwhile, the sort's summaries wait for it: nothing is skipped.
+      if (
+        signal.aborted ||
+        revoked.aborted ||
+        error instanceof WriterChanged ||
+        error instanceof SweepStopped
+      ) {
+        return "cancelled";
+      }
       if (error instanceof ClaudeUnavailable) {
         this.claudePausedUntil = this.now() + CLAUDE_RETRY_MS;
         this.deps.log.warn("journal.claude-unavailable", {
