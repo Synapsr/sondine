@@ -1,27 +1,20 @@
 import { cn } from "@sondine/ui";
 import { Button } from "@sondine/ui/components/button";
-import { CheckIcon } from "@sondine/ui/icon";
+import { CheckIcon, XIcon } from "@sondine/ui/icon";
 import { Switch } from "@sondine/ui/components/switch";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "@sondine/ui/components/tooltip";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { useState } from "react";
 import { errorMessage, orpc } from "../../core/orpc";
 import { m } from "../../paraglide/messages.js";
-import { CHANGELOG_PAGE } from "../../../shared/updates";
+import { getLocale } from "../../paraglide/runtime.js";
+import { changelogPage } from "../../../shared/updates";
 import { InfoLabel, SettingsRow } from "../settings/settings-rows";
 import { SkySurface, SKY_VIOLET } from "../welcome/sky-surface";
-import { readReleaseNotes } from "./release-notes";
 import { asksForUpdates, updateView } from "./update-view";
-import { WhatsNew } from "./whats-new";
 
 // Updates (ADR 045): the question, asked once (the first run, or the sidebar),
 // with « Oui » the primary button (ADR 045 amended); the switch in Settings with what is going on; and
 // the note once Sondine was updated.
-
-declare const RELEASE_NOTES: string | undefined;
-
-/** This version's section of the CHANGELOG, as the build put it in (electron.vite.config.ts). */
-const releaseNotes = typeof RELEASE_NOTES === "string" ? RELEASE_NOTES : "";
 
 export function useUpdates() {
   return useQuery(orpc.status.watch.experimental_liveOptions({ retry: true })).data?.updates;
@@ -92,22 +85,17 @@ export function SidebarUpdateQuestion() {
   );
 }
 
-/** This version's notes, read once (release-notes.ts). */
-const notes = readReleaseNotes(releaseNotes);
-
 /**
- * « Sondine a été mise à jour », until the user closes it: on the violet sky
- * of the site's changelog, the version and its name in the site's display
- * type, « Fermer » on the left and « Nouveautés » on the right (Téo,
- * 2026-12-03: « reprendre la DA du changelog du site »).
+ * « Sondine 0.19.0 », until the user closes it: on the violet sky of the
+ * site's changelog, its cross in the corner as the app's other crosses, and
+ * « Nouveautés » across the card, to the version on the site's changelog in
+ * the window's language (Téo, 2026-12-03).
  */
 export function SidebarUpdateNote() {
   const updates = useUpdates();
   const close = useMutation(orpc.updates.closeNote.mutationOptions());
-  const [open, setOpen] = useState(false);
   const version = updates?.updated ?? null;
   if (version === null) return null;
-  const hasNotes = notes.groups.length > 0 || notes.summary !== null;
   return (
     <section
       aria-labelledby="update-note-title"
@@ -115,37 +103,31 @@ export function SidebarUpdateNote() {
     >
       <SkySurface colors={SKY_VIOLET} className="absolute inset-zero" />
       <div className="relative flex flex-col gap-s p-s">
-        <div className="flex flex-col gap-xxs">
-          <p className="text-body-xs tabular-nums opacity-80">
-            {m.update_card_version({ version })}
-          </p>
-          <h2
-            id="update-note-title"
-            className="font-display font-medium text-balance text-display-xxs"
-          >
-            {notes.title ?? m.update_card_updated()}
-          </h2>
-        </div>
-        <div className="flex gap-xs">
-          <Button
-            variant="ghost"
-            className={cn("sky-glass", hasNotes ? "shrink-0" : "flex-1")}
-            disabled={close.isPending}
-            onClick={() => close.mutate({})}
-          >
-            {m.update_close()}
-          </Button>
-          {hasNotes ? (
-            // The ghost's inset, so both labels hold on the sidebar's width.
-            <Button className="min-w-0 flex-1 px-s" onClick={() => setOpen(true)}>
-              {m.update_whats_new()}
-            </Button>
-          ) : null}
-        </div>
+        <h2
+          id="update-note-title"
+          className="pe-xl font-display font-medium tabular-nums text-body-xl"
+        >
+          {m.update_card_version({ version })}
+        </h2>
+        {/* Opened in the browser by main (isChangelogPage), never in Sondine. */}
+        <Button
+          nativeButton={false}
+          className="w-full"
+          render={<a href={changelogPage(getLocale(), version)} target="_blank" rel="noreferrer" />}
+        >
+          {m.update_whats_new()}
+        </Button>
       </div>
-      {hasNotes ? (
-        <WhatsNew version={version} notes={notes} open={open} onOpenChange={setOpen} />
-      ) : null}
+      <Button
+        variant="ghost"
+        size="icon"
+        aria-label={m.update_close()}
+        disabled={close.isPending}
+        onClick={() => close.mutate({})}
+        className="absolute end-xs top-xs text-current"
+      >
+        <XIcon />
+      </Button>
     </section>
   );
 }
@@ -217,7 +199,9 @@ export function UpdatesRows() {
                   <Button
                     variant="ghost"
                     nativeButton={false}
-                    render={<a href={CHANGELOG_PAGE} target="_blank" rel="noreferrer" />}
+                    render={
+                      <a href={changelogPage(getLocale())} target="_blank" rel="noreferrer" />
+                    }
                   >
                     {m.update_all_news()}
                   </Button>

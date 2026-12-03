@@ -1992,7 +1992,6 @@
   "update_blocked_development": "Une version de développement ne se met pas à jour seule.",
   "update_close": "Fermer",
   "update_card_version": "Sondine {version}",
-  "update_card_updated": "Mise à jour",
   "update_not_started_title": "Sondine {version} n’a pas démarré",
   "update_not_started_body": "Sondine n’écoute pas. Téléchargez cette version depuis sa page et replacez-la dans Applications : vos données n’ont pas bougé.",
   "update_not_started_close": "Fermer",

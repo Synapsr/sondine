@@ -3,14 +3,10 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { m } from "../../paraglide/messages.js";
+import { getLocale, overwriteGetLocale } from "../../paraglide/runtime.js";
 
-// The card once Sondine was updated (Téo, 2026-12-03): the version and its
-// name, « Fermer » on the left, a real button to the notes on the right.
-
-vi.stubGlobal(
-  "RELEASE_NOTES",
-  "Hear it: listen to a conversation again.\n\n### New\n\n#### Listen again\n\nPlay it from its page.",
-);
+// The card once Sondine was updated (Téo, 2026-12-03): the version, a cross
+// to close it, and « Nouveautés » to the version on the site's changelog.
 
 vi.mock("../../core/orpc", () => ({
   errorMessage: String,
@@ -41,14 +37,22 @@ function card(updated: string | null) {
 }
 
 describe("the update card", () => {
-  it("shows the version, its name, then « Fermer » before the notes' button", () => {
+  it("names the version, closes with a cross, and leads to the site's changelog at that version", () => {
     const html = card("0.20.0");
-    expect(html).toContain(m.update_card_version({ version: "0.20.0" }));
-    expect(html).toContain(">Hear it</h2>");
-    const buttons = [...html.matchAll(/<button[^>]*>(.*?)<\/button>/gu)].map(([, inner = ""]) =>
-      inner.replace(/<[^>]+>/gu, ""),
-    );
-    expect(buttons).toEqual([m.update_close(), m.update_whats_new()]);
+    expect(html).toContain(`>${m.update_card_version({ version: "0.20.0" })}</h2>`);
+    expect(html).toContain(`aria-label="${m.update_close()}"`);
+    expect(html).toContain('href="https://sondine.app/changelog#v0.20.0"');
+    expect(html).toContain(m.update_whats_new());
+  });
+
+  it("leads to the French changelog in French", () => {
+    const base = getLocale;
+    try {
+      overwriteGetLocale(() => "fr");
+      expect(card("0.20.0")).toContain('href="https://sondine.app/fr/changelog#v0.20.0"');
+    } finally {
+      overwriteGetLocale(base);
+    }
   });
 
   it("is not there once closed", () => {

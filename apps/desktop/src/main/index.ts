@@ -52,11 +52,11 @@ import { keepFeedback } from "../shared/keep-recent";
 import { mainAccelerators, type MainAccelerators } from "../shared/main-shortcuts";
 import {
   ackFrom,
-  CHANGELOG_PAGE,
   isReleaseBuild,
   isReleasePage,
   relaunchFrom,
   releasePage,
+  isChangelogPage,
   showsUpdateNote,
   testUpdateFeed,
   type Relaunch,
@@ -322,7 +322,7 @@ function start(): void {
     !opensNoBrowser() &&
     (licenses(url) ||
       isReleasePage(url) ||
-      url === CHANGELOG_PAGE ||
+      isChangelogPage(url) ||
       isContactMail(url) ||
       url === ISSUES_PAGE ||
       isCloudWaitlist(url) ||
