@@ -3,6 +3,7 @@ import { loadJournalItems } from "@sondine/db";
 import { Context, Effect, Layer } from "effect";
 import { Database } from "../database";
 import { log } from "../log";
+import { MainChannel } from "../main-channel";
 import { CHECK_INTERVAL_MS, makeProactive, type Proactive } from "./proactive";
 
 // The agent that speaks first in core (ADR 027, amended 2026-12-03): a timer
@@ -20,6 +21,7 @@ export const proactiveLayer = Layer.effect(
   ProactiveAgent,
   Effect.gen(function* () {
     const db = yield* Database;
+    const main = yield* MainChannel;
     const proactive = makeProactive({
       db,
       commitments: async () => {
@@ -47,6 +49,7 @@ export const proactiveLayer = Layer.effect(
           hour: at.getHours(),
         };
       },
+      announce: (note) => main.post({ type: "proactive-note", ...note }),
       log: (event, fields) => log.info(event, fields),
     });
     const look = () =>

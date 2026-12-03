@@ -75,17 +75,29 @@ export interface LastNote {
 }
 
 /**
- * Whether the lists hold something new since the last note: a date that is
- * today, a date passed since, or a wait that crossed `WAITING_DAYS` since.
- * What the last note already said is not said again, so the same late
- * commitment does not come back every morning.
+ * Whether something is new since the last note: a commitment in one of the
+ * lists now that was not in that list when the last note was posted (its
+ * day and time), whatever made it enter: a date that is today, a date passed,
+ * a wait that crossed `WAITING_DAYS`, or a date ahead that passed for
+ * something already owed. What the last note already said is not said
+ * again, so the same late commitment does not come back every morning.
  */
-export function hasNews(lists: Organized<OrganizedCommitment>, last: LastNote | null): boolean {
-  if (last === null) return lists.today.length + lists.overdue.length + lists.waiting.length > 0;
-  if (lists.today.length > 0) return true;
-  if (lists.overdue.some((c) => c.due !== null && c.due >= last.day)) return true;
-  return lists.waiting.some((c) => c.startMs > last.atMs - WAITING_DAYS * DAY_MS);
+export function hasNews<T extends OrganizedCommitment>(
+  commitments: readonly T[],
+  today: string,
+  nowMs: number,
+  last: LastNote | null,
+): boolean {
+  const now = organize(commitments, today, nowMs);
+  if (last === null) return now.today.length + now.overdue.length + now.waiting.length > 0;
+  const before = organize(commitments, last.day, last.atMs);
+  return LISTS.some((list) => {
+    const said = new Set<T>(before[list]);
+    return now[list].some((commitment) => !said.has(commitment));
+  });
 }
+
+const LISTS = ["today", "overdue", "waiting"] as const;
 
 /** Days since a commitment was said, counted on local calendar days. */
 export function daysWaiting(startDay: string, today: string): number {
@@ -109,7 +121,10 @@ export interface DraftVoice {
  * reads naturally (ADR 027, 2026-12-03); the user edits it before sending.
  * A reflexive verb takes the second person (« s'occuper » gives « t'occuper »),
  * the user's « me » stays (« me tenir au courant »), and a voice the
- * action names reads by its name, or « … » to fill in.
+ * action names reads by its name (« parler d'Alice »), or « … » to fill in.
+ * A line that is not an action (a French line not in the infinitive, an
+ * English one with a subject, any line that opens on a person) gets no
+ * draft (null): the card offers « Fait » alone.
  */
 export function followUpDraft(
   action: string,
@@ -119,23 +134,71 @@ export function followUpDraft(
 ): string | null {
   const who = voices.find((voice) => voice.ref === whoRef) ?? null;
   const name = who === null || who.self ? null : who.name;
-  const named = action.replace(/\{(P\d+)\}/gu, (_whole, ref: string) => {
-    const voice = voices.find((candidate) => candidate.ref === ref);
-    if (voice === undefined) return "…";
-    if (voice.self) return language === "fr" ? "moi" : "me";
-    return voice.name ?? "…";
-  });
+  const named = withVoices(action, voices, language);
   const trimmed = named
     .trim()
-    .replace(/[.!?…]+$/u, "")
+    // « … » stays: it is where a voice without a name goes.
+    .replace(/[.!?]+$/u, "")
     .trim();
+  // A line that opens on a person (« Paul will send », « {P2} envoie ») is a sentence, not an action.
+  const opening = /^\S+/u.exec(trimmed)?.[0] ?? "";
+  if (/^\{P\d+\}/u.test(action.trim()) || voices.some((voice) => voice.name === opening)) {
+    return null;
+  }
   const lowered = lowerFirst(trimmed);
   if (language === "en") {
+    if (!startsWithEnglishAction(lowered)) return null;
     return `${name === null ? "Hi" : `Hi ${name}`}, did you get a chance to ${lowered}?`;
   }
   // Not an action in the infinitive (« Camille fait les fiches »): no follow-up rather than a stiff one.
   if (!startsWithInfinitive(lowered)) return null;
   return `${name === null ? "Bonjour" : `Bonjour ${name}`}, tu as pu ${secondPerson(lowered)} ?`;
+}
+
+/**
+ * `{P3}` by the voice's name, « … » without one, « moi » or « me » for the
+ * user; in French, « de », « que », « le » and « la » elide before a name
+ * that starts with a vowel (« parler d'Alice », « dire qu'Émile »).
+ */
+function withVoices(
+  action: string,
+  voices: readonly DraftVoice[],
+  language: DraftLanguage,
+): string {
+  return action.replace(
+    /(?:(^|[\s(])(de|que|le|la)\s+)?\{(P\d+)\}/giu,
+    (_whole, space: string | undefined, word: string | undefined, ref: string) => {
+      const voice = voices.find((candidate) => candidate.ref === ref);
+      const said =
+        voice === undefined || (!voice.self && voice.name === null)
+          ? "…"
+          : voice.self
+            ? language === "fr"
+              ? "moi"
+              : "me"
+            : (voice.name ?? "…");
+      if (word === undefined) return said;
+      const elides = language === "fr" && said !== "…" && !voice?.self && VOWEL.test(said);
+      return `${space ?? ""}${elides ? `${word.slice(0, -1)}'` : `${word} `}${said}`;
+    },
+  );
+}
+
+/** A name that takes « d' » or « qu' » (« Alice », « Émile »). */
+const VOWEL = /^[aeiouyàâäéèêëîïôöùûüœæ]/iu;
+
+/** English words that make a line a sentence about someone rather than an action. */
+const ENGLISH_SUBJECTS = /^(?:i|you|he|she|it|we|they|someone|everyone|nobody)$/iu;
+const ENGLISH_AUXILIARIES =
+  /^(?:will|would|shall|should|can|could|may|might|must|is|are|was|were|has|have|had|does|did|'s|'ll|'d)$/iu;
+
+/** « send the invoice », not « she is sending » nor « Paul will send ». */
+function startsWithEnglishAction(text: string): boolean {
+  const [first = "", second = ""] = text.split(/\s+/u);
+  if (first === "" || ENGLISH_SUBJECTS.test(first) || ENGLISH_AUXILIARIES.test(second)) {
+    return false;
+  }
+  return !/['’]s$/u.test(first);
 }
 
 /** « envoyer… », « me tenir… », « s'occuper… », « le rendre… »: an action as the journal writes it. */

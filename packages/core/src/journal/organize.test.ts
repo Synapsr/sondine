@@ -46,21 +46,17 @@ describe("the note's lists", () => {
   });
 
   it("posts when something is new since the last note, and only then", () => {
-    expect(hasNews(lists, null)).toBe(true);
-    expect(hasNews(lists, { day: "2026-12-02", atMs: NOW - DAY })).toBe(true);
-    const quiet = organize(
-      [
-        commitment({ id: "late", due: "2026-11-28" }),
-        commitment({ id: "owed", who: them, to: me, startMs: NOW - 12 * DAY }),
-      ],
-      TODAY,
-      NOW,
-    );
+    expect(hasNews(all, TODAY, NOW, null)).toBe(true);
+    expect(hasNews(all, TODAY, NOW, { day: "2026-12-02", atMs: NOW - DAY })).toBe(true);
+    const quiet = [
+      commitment({ id: "late", due: "2026-11-28" }),
+      commitment({ id: "owed", who: them, to: me, startMs: NOW - 12 * DAY }),
+    ];
     // The last note, yesterday, already said both.
-    expect(hasNews(quiet, { day: "2026-12-02", atMs: NOW - DAY })).toBe(false);
+    expect(hasNews(quiet, TODAY, NOW, { day: "2026-12-02", atMs: NOW - DAY })).toBe(false);
     // A date passed since the last note is news.
-    expect(hasNews(quiet, { day: "2026-11-27", atMs: NOW - 6 * DAY })).toBe(true);
-    expect(hasNews(organize([], TODAY, NOW), null)).toBe(false);
+    expect(hasNews(quiet, TODAY, NOW, { day: "2026-11-27", atMs: NOW - 6 * DAY })).toBe(true);
+    expect(hasNews([], TODAY, NOW, null)).toBe(false);
   });
 
   it("counts days on the calendar", () => {
@@ -112,5 +108,70 @@ describe("the follow-up draft", () => {
     expect(followUpDraft("Keep me posted", voices, "P2", "en")).toBe(
       "Hi Paul, did you get a chance to keep me posted?",
     );
+  });
+});
+
+describe("review of #67", () => {
+  const voices = [
+    { ref: "P1", name: null, self: true },
+    { ref: "P2", name: "Paul", self: false },
+    { ref: "P3", name: "Alice", self: false },
+    { ref: "P4", name: null, self: false },
+    { ref: "P5", name: "Pierre", self: false },
+  ];
+
+  it("posts when something owed enters « En attente » once its date passed (P2)", () => {
+    // Promised ten days before the 3rd, due the 2nd: the note of the 2nd left it out.
+    const owed = commitment({
+      id: "owed-due",
+      who: them,
+      to: me,
+      startMs: NOW - 10 * DAY,
+      due: "2026-12-02",
+    });
+    expect(organize([owed], "2026-12-02", NOW - DAY).waiting).toEqual([]);
+    expect(organize([owed], TODAY, NOW).waiting.map((c) => c.id)).toEqual(["owed-due"]);
+    expect(hasNews([owed], TODAY, NOW, { day: "2026-12-02", atMs: NOW - DAY })).toBe(true);
+  });
+
+  it("elides before a name that starts with a vowel, accented ones too (P3)", () => {
+    expect(followUpDraft("Parler de {P3} à l'équipe", voices, "P2", "fr")).toBe(
+      "Bonjour Paul, tu as pu parler d'Alice à l'équipe ?",
+    );
+    expect(
+      followUpDraft(
+        "Dire que {P3} vient",
+        [...voices, { ref: "P6", name: "Émile", self: false }],
+        "P2",
+        "fr",
+      ),
+    ).toBe("Bonjour Paul, tu as pu dire qu'Alice vient ?");
+    expect(
+      followUpDraft(
+        "Parler de {P6}",
+        [...voices, { ref: "P6", name: "Émile", self: false }],
+        "P2",
+        "fr",
+      ),
+    ).toBe("Bonjour Paul, tu as pu parler d'Émile ?");
+    expect(followUpDraft("Parler de {P4}", voices, "P2", "fr")).toBe(
+      "Bonjour Paul, tu as pu parler de … ?",
+    );
+    expect(followUpDraft("Parler de {P2}", voices, "P3", "fr")).toBe(
+      "Bonjour Alice, tu as pu parler de Paul ?",
+    );
+  });
+
+  it("offers no draft for a full sentence, in English as in French (P3)", () => {
+    expect(followUpDraft("Paul will send the invoice", voices, "P2", "en")).toBeNull();
+    expect(followUpDraft("{P2} sends the invoice", voices, "P2", "en")).toBeNull();
+    expect(followUpDraft("She is sending the invoice", voices, "P2", "en")).toBeNull();
+    expect(followUpDraft("Pierre envoie le devis", voices, "P5", "fr")).toBeNull();
+    expect(followUpDraft("{P5} envoie le devis", voices, "P5", "fr")).toBeNull();
+    // A line the user rewrote reads by the same rules.
+    expect(followUpDraft("Send me the signed quote", voices, "P2", "en")).toBe(
+      "Hi Paul, did you get a chance to send me the signed quote?",
+    );
+    expect(followUpDraft("Il doit rappeler le garage", voices, "P2", "fr")).toBeNull();
   });
 });

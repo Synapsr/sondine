@@ -1,19 +1,18 @@
 import type { ProactiveState } from "@sondine/api";
 import { describe, expect, it } from "vitest";
-import { createProactiveNotice, NOTICE_FRESH_MS, noticeBody } from "./proactive-notice";
+import { createProactiveNotice, noticeBody } from "./proactive-notice";
 
-// « Votre journée » as a notification: once per note, only when asked, gone once read.
+// « Votre journée » as a notification: shown when core announces it, gone once read.
 
-const NOW = Date.UTC(2026, 11, 3, 7, 5);
 const note = {
   day: "2026-12-03",
-  postedAtMs: NOW,
+  postedAtMs: 1,
   read: false,
   counts: { today: 1, overdue: 2, waiting: 0 },
 };
 const on: ProactiveState = { enabled: true, notify: true, note };
 
-function harness(now = NOW) {
+function harness() {
   const shown: { id: string; title: string; body: string; closed: boolean }[] = [];
   let opened = 0;
   const notice = createProactiveNotice({
@@ -35,15 +34,16 @@ function harness(now = NOW) {
     open: () => {
       opened += 1;
     },
-    now: () => now,
   });
   return { notice, shown, opened: () => opened };
 }
 
 describe("the agent's note as a notification", () => {
-  it("shows once per note, and goes once read", () => {
+  it("shows what core announces, and goes once read", () => {
     const { notice, shown } = harness();
     notice.update(on);
+    expect(shown).toHaveLength(0);
+    notice.announce(note);
     notice.update(on);
     expect(shown).toHaveLength(1);
     expect(shown[0]?.title).toBe("Votre journée");
@@ -52,13 +52,19 @@ describe("the agent's note as a notification", () => {
     expect(shown[0]?.closed).toBe(true);
   });
 
-  it("says nothing unless asked, nor for a note posted while main was away", () => {
-    const quiet = harness();
-    quiet.notice.update({ ...on, notify: false });
-    expect(quiet.shown).toHaveLength(0);
-    const late = harness(NOW + NOTICE_FRESH_MS + 1);
-    late.notice.update(on);
-    expect(late.shown).toHaveLength(0);
+  it("says nothing after a restart: only core's announcement shows one (P2 of #67)", () => {
+    // Main started again at 07:06 with the note of 07:05 still unread.
+    const restarted = harness();
+    restarted.notice.update(on);
+    restarted.notice.update(on);
+    expect(restarted.shown).toHaveLength(0);
+  });
+
+  it("goes when the notification is switched off", () => {
+    const { notice, shown } = harness();
+    notice.announce(note);
+    notice.update({ ...on, notify: false });
+    expect(shown[0]?.closed).toBe(true);
   });
 
   it("writes the counts in the window's language", () => {
