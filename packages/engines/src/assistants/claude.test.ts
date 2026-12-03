@@ -160,6 +160,38 @@ describe("Claude adapter", { timeout: 30_000 }, () => {
     expect(status.models.map((model) => model.id)).toEqual(["gpt-5.5", "gpt-5.5-mini"]);
   });
 
+  it("runs detection confined, and the sessions only when asked (ADR 063)", async () => {
+    const confined: string[] = [];
+    const confine = (command: {
+      executable: string;
+      args: readonly string[];
+      env: Readonly<Record<string, string>>;
+    }) => {
+      confined.push(command.args.includes("--include-partial-messages") ? "session" : "detect");
+      return { executable: command.executable, args: command.args, env: command.env };
+    };
+    const make = (sessions: boolean) =>
+      createClaudeProvider({
+        locate: async () => ({
+          executable: launcher,
+          env: { PATH: process.env["PATH"] ?? "", HOME: dir, FAKE_CLAUDE_MODE: "normal" },
+        }),
+        detectTimeoutMs: 5_000,
+        confine,
+        confineSessions: sessions,
+        detectDirectory: dir,
+      });
+    await make(false).detect();
+    const unconfinedSession = make(false).open(session(false), () => {});
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    await unconfinedSession.close();
+    expect(confined).toEqual(["detect"]);
+    const confinedSession = make(true).open(session(false), () => {});
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    await confinedSession.close();
+    expect(confined).toEqual(["detect", "session"]);
+  });
+
   it("tells the kind of account, which decides what the consent says (ADR 063)", () => {
     const kind = (account: Record<string, unknown>) => accountOf({ account })?.kind ?? null;
     expect(

@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createClaudeProvider } from "@sondine/engines";
 import { claudeLocator, devProviders, otherProviders } from "../flow-lab";
+import { claudeConfine } from "./egress";
 import { Context, Effect, Layer, Stream, SubscriptionRef } from "effect";
 import { CoreConfig } from "../config";
 import { Database } from "../database";
@@ -36,12 +37,20 @@ export const chatLayer = Layer.effect(
     const workDirectory = join(tmpdir(), `app.sondine.chat-${tag}`);
     prepareWorkDirectory(workDirectory);
     const locator = claudeLocator(config);
+    const confine = claudeConfine(config);
     const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
     const service = makeChatService({
       db,
       keys,
       providers: [
-        createClaudeProvider({ locate: locator.locate, log: providerLog }),
+        createClaudeProvider({
+          locate: locator.locate,
+          log: providerLog,
+          // Detection confined (ADR 063); the sessions too once they reach
+          // Sondine without the stdio relay, whose App Sandbox cannot nest.
+          ...(confine === undefined ? {} : { confine, confineSessions: false }),
+          detectDirectory: workDirectory,
+        }),
         // « Codex (labo) », the fake CLI, in a development build that asked for it.
         ...devProviders(config).map((dev) =>
           createClaudeProvider({

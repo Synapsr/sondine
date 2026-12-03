@@ -296,6 +296,22 @@ removed (Téo, 2026-12-03):
 4. A CLI that cannot run confined, or cannot be pointed at an imitation for
    the check, stays « Pas encore pris en charge », and the change says why.
 
+Claude, confined (2026-12-03): the profile (`confine.ts`) allows by default
+and denies writes outside the session's folder and the keychain, reads
+under the home folder beyond the CLI's configuration, install and keychain,
+every connection but to this Mac, and name lookups (a lookup can itself
+carry what was read out). Core's egress proxy (`egress-proxy.ts`) is the one
+way out, to `CLAUDE_HOSTS` on 443. Measured: Claude Code 2.1.322 starts
+confined with the real sign-in (`initialize`), and with no host allowed its
+first request is a CONNECT to `api.anthropic.com`, refused, nothing sent.
+The journal and every detection run confined. « Demander »'s sessions do
+not yet: Claude starts Sondine's stdio relay as a child, and the packaged
+relay's App Sandbox crashes inside another sandbox (measured: a binary with
+the entitlement exits 133 under `sandbox-exec`, 0 outside). They will reach
+Sondine through a local HTTP MCP endpoint in core instead (127.0.0.1 only,
+a key per session from the environment), the stdio relay staying for
+outside agents (ADR 011).
+
 ### The tool-list check (`pnpm test:providers`)
 
 `packages/engines/src/assistants/claude.cli.test.ts`, opt-in like `pnpm

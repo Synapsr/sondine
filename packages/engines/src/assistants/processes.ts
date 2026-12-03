@@ -113,6 +113,27 @@ export async function findExecutable(name: string, env: Environment): Promise<st
 }
 
 /** Starts a CLI in its own process group, with exactly `env`. */
+/**
+ * How a CLI runs confined (ADR 063, confine.ts): the command that wraps it
+ * and what its environment gains (the egress proxy, a private temporary
+ * folder), for a session working in `workDirectory`.
+ */
+export type Confine = (command: {
+  readonly executable: string;
+  readonly args: readonly string[];
+  readonly workDirectory: string;
+  readonly env: Environment;
+}) => ConfinedCommand | Promise<ConfinedCommand>;
+
+export interface ConfinedCommand {
+  readonly executable: string;
+  readonly args: readonly string[];
+  readonly env: Environment;
+}
+
+/** Not confined: the command as it is (tests, the flow lab's fake CLI). */
+export const unconfined: Confine = ({ executable, args, env }) => ({ executable, args, env });
+
 export function startProcess(
   command: string,
   args: readonly string[],

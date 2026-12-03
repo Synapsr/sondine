@@ -969,6 +969,22 @@ See [ADR 012](decisions/012-third-parties-and-biometrics.md).
   read (`chat_reads`: episodes at their input generation, people, items of
   context); a deletion erases the discussions with a read since gone or
   changed.
+- Confinement (ADR 063): Claude's CLI runs under a macOS sandbox profile of
+  Sondine's own (`packages/engines/src/assistants/confine.ts`, through
+  `sandbox-exec`), whatever its own flags promise: it writes only its
+  session's empty folder (its temporary files there too) and the login
+  keychain (its sign-in's refresh); under the home folder it reads only its
+  configuration (`CLAUDE_CONFIG_DIR`, else `~/.claude`, `~/.claude.json`), its
+  install and the keychain; it resolves no name and connects only to this
+  Mac. Its one way out is core's egress proxy (`egress-proxy.ts`, started
+  in core at the first confined start): an HTTPS CONNECT tunnel on
+  127.0.0.1 to Anthropic's hosts on port 443 (`CLAUDE_HOSTS`), which reads
+  no content and logs only a refused host. The journal's requests and
+  every detection run confined; « Demander »'s sessions follow once they
+  reach Sondine without the stdio relay, whose App Sandbox macOS refuses to
+  nest inside another sandbox. `pnpm test:providers` and `confine.test.ts`
+  prove what the profile refuses: writes outside the folder, `~/.ssh`,
+  `~/Documents`, the network around the proxy, name lookups.
 - Undo (M2, ADR 017): Édition ▸ Annuler / Rétablir (⌘Z, ⇧⌘Z) reach the
   page from main; outside a text field it calls `history.undo` / `redo`.
   Core captures what each window edit may change, in its transaction, and
