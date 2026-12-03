@@ -76,6 +76,109 @@ export const CLAUDE_LOCKED_ARGUMENTS: readonly string[] = [
 ];
 
 const DETECT_TIMEOUT_MS = 20_000;
+
+/** How long the sign-in's refresh may take before Sondine goes on without waiting for it. */
+const REFRESH_WAIT_MS = 60_000;
+
+/**
+ * Before a confined start (ADR 063): Claude Code, unconfined, with the
+ * locked options and nothing of the user's text, asked only `initialize`.
+ * It renews its sign-in there when less than 5 minutes are left (its own
+ * threshold, measured with 2.1.322), and saves it in the keychain, which a
+ * confined CLI cannot write. Its input then closes and it exits by itself;
+ * it is never stopped, so a refresh it began always ends with the new
+ * token saved: Claude's refresh token is single-use (ADR 063).
+ *
+ * Resolves when it exited, or after `waitMs` (left to end on its own).
+ */
+export function refreshClaudeSignIn(
+  command: {
+    readonly executable: string;
+    readonly env: Environment;
+    readonly workDirectory: string;
+  },
+  waitMs = REFRESH_WAIT_MS,
+): Promise<"exited" | "waiting"> {
+  const child = startProcess(command.executable, CLAUDE_LOCKED_ARGUMENTS, {
+    env: { ...command.env, ...QUIET_ENV },
+    cwd: command.workDirectory,
+  });
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = (how: "exited" | "waiting") => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve(how);
+    };
+    const timer = setTimeout(() => {
+      child.unref();
+      finish("waiting");
+    }, waitMs);
+    child.stderr.resume();
+    readJsonLines(
+      child.stdout,
+      (message) => {
+        if (message["type"] === "control_response") child.stdin.end();
+      },
+      () => child.stdin.end(),
+    );
+    child.on("error", () => finish("exited"));
+    child.on("exit", () => finish("exited"));
+    child.stdin.on("error", () => {});
+    child.stdin.write(
+      `${JSON.stringify({ type: "control_request", request_id: randomUUID(), request: { subtype: "initialize" } })}\n`,
+    );
+  });
+}
+
+/**
+ * A refresh that ended this recently left more than 4 minutes to the token
+ * (Claude Code renews it under 5): the next confined start skips its own.
+ */
+export const REFRESH_REUSE_MS = 60_000;
+
+/**
+ * The sign-in's refresh before confined starts (ADR 063), one at a time:
+ * starts close together share one, and one that ended within a minute
+ * serves the next. A refresh that fails or is slow never holds a start
+ * back: a confined CLI cannot spend the token, only fail to use it.
+ */
+export function signInRefresher(options: {
+  readonly refresh?: typeof refreshClaudeSignIn;
+  readonly now?: () => number;
+  /** `refresh-failed` or `refresh-slow`: a fixed word, for the log. */
+  readonly problem?: (what: "refresh-failed" | "refresh-slow") => void;
+}): (command: {
+  readonly executable: string;
+  readonly env: Environment;
+  readonly workDirectory: string;
+}) => Promise<void> {
+  const refresh = options.refresh ?? refreshClaudeSignIn;
+  const now = options.now ?? Date.now;
+  let running: Promise<void> | null = null;
+  let endedAt = Number.NEGATIVE_INFINITY;
+  return (command) => {
+    if (running !== null) return running;
+    if (now() - endedAt < REFRESH_REUSE_MS) return Promise.resolve();
+    const done = refresh(command)
+      .then(
+        (how) => {
+          if (how === "waiting") options.problem?.("refresh-slow");
+        },
+        () => {
+          options.problem?.("refresh-failed");
+        },
+      )
+      .finally(() => {
+        endedAt = now();
+        running = null;
+      });
+    running = done;
+    return done;
+  };
+}
+
 /** After an interrupt, the turn's end; then the process is ended. */
 const INTERRUPT_GRACE_MS = 5_000;
 /** The oldest version these flags and control messages were checked with (`--restricted`: 2.1.322). */
@@ -274,6 +377,10 @@ export function createClaudeProvider(options: ClaudeProviderOptions): AssistantP
       workDirectory: options.detectDirectory ?? tmpdir(),
       env: { ...env, ...QUIET_ENV },
     });
+    if (signal?.aborted === true) {
+      command.release?.();
+      return { ...base, state: "failed", problem: "Claude Code did not answer." };
+    }
     const child = startProcess(command.executable, command.args, {
       env: command.env,
       ...(options.detectDirectory === undefined ? {} : { cwd: options.detectDirectory }),
@@ -338,6 +445,7 @@ export function createClaudeProvider(options: ClaudeProviderOptions): AssistantP
         : { ...base, state: "failed", problem: "Claude Code did not answer." };
     } finally {
       await endProcess(child, 500);
+      command.release?.();
     }
   };
 
@@ -503,7 +611,10 @@ export function createClaudeProvider(options: ClaudeProviderOptions): AssistantP
         workDirectory: session.workingDirectory,
         env: { ...env, ...QUIET_ENV, ...session.tools?.server.env },
       });
-      if (ended) return;
+      if (ended) {
+        command.release?.();
+        return;
+      }
       const spawned = startProcess(command.executable, command.args, {
         env: command.env,
         cwd: session.workingDirectory,
@@ -516,6 +627,8 @@ export function createClaudeProvider(options: ClaudeProviderOptions): AssistantP
       spawned.on("error", () =>
         fail({ code: "crashed", message: "Claude Code could not be started." }),
       );
+      // The proxy's key ends with the process, however it ends.
+      spawned.once("close", () => command.release?.());
       spawned.on("exit", (code, signal) => {
         if (closing || ended) return;
         log("assistants.claude-exited", { code, signal, stderr: tail().length });

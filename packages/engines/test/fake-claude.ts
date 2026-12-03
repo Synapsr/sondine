@@ -11,7 +11,9 @@
 // With --json-schema (the journal's text engine), a message gets one
 // structured answer: the schema's first property, holding the message's
 // length; `rogue` also offers Bash, `server` lists an MCP server, `odd-block`
-// answers with an unknown block, `signed-out` fails, `stubborn` never answers.
+// answers with an unknown block, `signed-out` fails, `expired` fails with the
+// API's 401 (the sign-in expired, and a confined CLI cannot renew it, ADR
+// 063), `stubborn` never answers.
 //
 // FAKE_CLAUDE_RECORD names a file that gets its arguments and whether it
 // received SONDINE_TOKEN.
@@ -115,7 +117,22 @@ function structured(text: string) {
     setInterval(() => undefined, 1_000);
     return;
   }
+  if (mode === "expired") {
+    send({
+      type: "result",
+      subtype: "success",
+      is_error: true,
+      api_error_status: 401,
+      result: "Failed to authenticate. API Error: 401 OAuth token has expired.",
+    });
+    return;
+  }
   if (mode === "signed-out") {
+    send({
+      type: "assistant",
+      message: { content: [{ type: "text", text: "Not logged in" }] },
+      error: "authentication_failed",
+    });
     send({ type: "result", subtype: "success", is_error: true, result: "Not logged in" });
     return;
   }

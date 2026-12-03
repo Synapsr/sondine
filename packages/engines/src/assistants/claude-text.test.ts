@@ -147,6 +147,75 @@ describe("the journal on the user's Claude", () => {
     expect(existsSync(record)).toBe(false);
   });
 
+  it("starts nothing when cancelled or unloaded while the confinement is being made (ADR 063)", async () => {
+    const record = join(dir, "record-confining.json");
+    let release = () => undefined as void;
+    let released = 0;
+    const slow = createClaudeTextEngine({
+      locate: async () => ({
+        executable: launcher,
+        env: {
+          PATH: process.env["PATH"] ?? "",
+          HOME: dir,
+          FAKE_CLAUDE_MODE: "text",
+          FAKE_CLAUDE_RECORD: record,
+        },
+      }),
+      model: "haiku",
+      effort: null,
+      workDirectory: dir,
+      // The sign-in's refresh before a confined start takes a moment.
+      confine: async ({ executable, args, env }) => {
+        await new Promise<void>((resolve) => {
+          release = resolve;
+        });
+        return { executable, args, env, release: () => (released += 1) };
+      },
+    });
+    const controller = new AbortController();
+    const pending = slow.generate(request, { signal: controller.signal });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    controller.abort();
+    release();
+    await expect(pending).rejects.toMatchObject({ code: "cancelled" });
+    const unloaded = slow.generate(request);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    await slow.unload();
+    release();
+    await expect(unloaded).rejects.toMatchObject({ code: "cancelled" });
+    expect(existsSync(record)).toBe(false);
+    // The proxy's key of each start that never was is given back.
+    expect(released).toBe(2);
+  });
+
+  it("tells an expired sign-in apart, and never sends the request again itself (ADR 063)", async () => {
+    let confined = 0;
+    let released = 0;
+    const expired = createClaudeTextEngine({
+      locate: async () => ({
+        executable: launcher,
+        env: { PATH: process.env["PATH"] ?? "", HOME: dir, FAKE_CLAUDE_MODE: "expired" },
+      }),
+      model: "haiku",
+      effort: null,
+      workDirectory: dir,
+      confine: ({ executable, args, env }) => {
+        confined += 1;
+        return { executable, args, env, release: () => (released += 1) };
+      },
+    });
+    await expect(expired.generate(request)).rejects.toMatchObject({
+      code: "rejected",
+      reason: "sign-in",
+    });
+    // One start, confined; its key given back. The journal writes on this Mac meanwhile.
+    expect(confined).toBe(1);
+    expect(released).toBe(1);
+    await expect(engine("signed-out").generate(request)).rejects.toMatchObject({
+      reason: "sign-in",
+    });
+  });
+
   it("ends the CLI when the request is cancelled", async () => {
     const stubborn = engine("stubborn");
     const controller = new AbortController();

@@ -173,6 +173,8 @@ export {
   CLAUDE_MIN_VERSION,
   claudeSessionArguments,
   createClaudeProvider,
+  refreshClaudeSignIn,
+  signInRefresher,
   type ClaudeProviderOptions,
 } from "./assistants/claude.ts";
 export {
@@ -194,9 +196,14 @@ export {
   claudeConfinement,
   confinementProfile,
   confinedCommand,
+  installOf,
   type Confinement,
 } from "./assistants/confine.ts";
-export { startEgressProxy, type EgressProxy } from "./assistants/egress-proxy.ts";
+export {
+  startEgressProxy,
+  type EgressProxy,
+  type EgressRefusal,
+} from "./assistants/egress-proxy.ts";
 export {
   detectOtherProviders,
   OTHER_CLIS,
