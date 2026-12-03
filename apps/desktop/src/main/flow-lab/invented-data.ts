@@ -305,7 +305,18 @@ export function seedInvented(db: Database, { now, askUsage = false }: InventedOp
         ["A", "On peut prendre celle de la terrasse au printemps."],
         ["B", "Parfait. Je t'envoie les textes d'ici lundi."],
       ],
-      journal: [{ kind: "event", text: "Maquette du site : garder la page des horaires", line: 2 }],
+      journal: [
+        { kind: "event", text: "Maquette du site : garder la page des horaires", line: 2 },
+        // Owed to the user, who reads « M'envoyer les textes », not « Moi » as a name.
+        {
+          kind: "commitment",
+          text: "Envoyer les textes du site à {P2}",
+          who: "B",
+          to: "A",
+          line: 4,
+          dueText: "lundi",
+        },
+      ],
     },
     {
       at: 3 * H + 30 * M,

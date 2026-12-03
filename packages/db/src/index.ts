@@ -583,6 +583,7 @@ export {
   analysisPriorities,
   analysisPriorityClass,
   analysisQueueCounts,
+  analysisJobOf,
   analysisRequested,
   analysisRequests,
   analysisRetryDelaysMs,

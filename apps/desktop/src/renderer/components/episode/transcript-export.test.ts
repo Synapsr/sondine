@@ -47,6 +47,7 @@ const detail = (segments: EpisodeDetail["segments"]): EpisodeDetail => ({
   },
   kindOverride: null,
   requested: false,
+  job: null,
   recognized: true,
   neighbours: { previous: null, next: null },
   tracks: [],

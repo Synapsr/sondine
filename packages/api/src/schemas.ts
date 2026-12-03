@@ -468,6 +468,8 @@ export const AnalysisWaitReason = z.enum([
   /** It does not know this Mac any more, or runs another version. */
   "server-refused",
   "server-quota",
+  /** Its engine failed on two jobs in a row without transcribing anything between. */
+  "server-failing",
 ]);
 export type AnalysisWaitReason = z.output<typeof AnalysisWaitReason>;
 
@@ -1454,6 +1456,19 @@ export const EpisodeDetail = z.strictObject({
    */
   requested: z.boolean(),
   /**
+   * Its transcription job while it waits or runs, or once it failed and
+   * nothing replaced it: what « Transcription » says of it; null otherwise.
+   */
+  job: z
+    .strictObject({
+      state: z.enum(["queued", "running", "failed"]),
+      /** The last failed attempt's code (`server_engine`, `model_limit`…); null before any failed. */
+      failure: z.string().nullable(),
+      /** Queued after a failure: not before then. Null when it may start now. */
+      notBeforeMs: WallMs.nullable(),
+    })
+    .nullable(),
+  /**
    * Whether its voices may be recognised and named (ADR 012): never in media
    * or a dictation, and not where a « ne pas reconnaître » rule applies.
    */
@@ -2098,6 +2113,11 @@ export const DisplaySettings = z.strictObject({
   media: z.boolean().nullable(),
   /** The day's filter menu: dictations in the thread. */
   dictations: z.boolean().nullable(),
+  /**
+   * Traces in the window (Settings ▸ Général): off by default, they show
+   * nowhere; on, a day ends with the least visible part, « Traces ».
+   */
+  traces: z.boolean(),
 });
 export type DisplaySettings = z.output<typeof DisplaySettings>;
 

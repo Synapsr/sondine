@@ -252,6 +252,50 @@ export function nextRetryEpisodeId(db: Database, nowMs: number): number | null {
   return row === undefined ? null : intOrNull(row, "episode_id");
 }
 
+/**
+ * A job's last failed attempt's code; `server_engine` when a compute server's
+ * own engine failed (ADR 040), which the attempt stores as `crashed`.
+ */
+const LAST_FAILURE = `(SELECT CASE WHEN a.error_code = 'crashed' AND a.error_message = 'server-engine'
+    THEN 'server_engine' ELSE a.error_code END
+  FROM job_attempts a WHERE a.job_id = j.id AND a.outcome = 'failed'
+  ORDER BY a.attempt DESC LIMIT 1)`;
+
+export interface AnalysisJobRow {
+  readonly state: "queued" | "running" | "failed";
+  /** The last failed attempt's code; null before any failed. */
+  readonly failure: string | null;
+  /** While queued: not before then (a retry's delay); null when it may run now. */
+  readonly notBeforeMs: number | null;
+}
+
+/**
+ * An episode's latest analysis job, while it waits or runs, or once it failed
+ * and nothing replaced its transcript; null otherwise.
+ */
+export function analysisJobOf(
+  db: Database,
+  episodeId: number,
+  nowMs: number,
+): AnalysisJobRow | null {
+  const row = db
+    .statement(
+      `SELECT j.state, j.not_before_ms, ${LAST_FAILURE} AS failure
+       FROM jobs j JOIN episodes e ON e.id = j.episode_id
+       WHERE j.kind = 'analysis' AND j.episode_id = ?
+         AND (j.state IN ('queued', 'running') OR (j.state = 'failed' AND e.analysis_state = 'failed'))
+         AND j.id = (SELECT max(k.id) FROM jobs k WHERE k.episode_id = j.episode_id AND k.kind = 'analysis')`,
+    )
+    .get(episodeId);
+  if (row === undefined) return null;
+  const notBeforeMs = intOrNull(row, "not_before_ms");
+  return {
+    state: oneOfValues(row, "state", ["queued", "running", "failed"] as const),
+    failure: strOrNull(row, "failure"),
+    notBeforeMs: notBeforeMs !== null && notBeforeMs > nowMs ? notBeforeMs : null,
+  };
+}
+
 export interface AnalysisRequestRow {
   readonly episodeId: number;
   readonly state: "queued" | "running" | "failed";
@@ -269,9 +313,7 @@ export const FAILED_REQUEST_SHOWN_MS = 7 * 24 * 3_600_000;
 export function analysisRequests(db: Database, nowMs: number, limit = 20): AnalysisRequestRow[] {
   return db
     .statement(
-      `SELECT j.episode_id, j.state,
-         (SELECT a.error_code FROM job_attempts a WHERE a.job_id = j.id AND a.outcome = 'failed'
-          ORDER BY a.attempt DESC LIMIT 1) AS failure
+      `SELECT j.episode_id, j.state, ${LAST_FAILURE} AS failure
        FROM jobs j JOIN episodes e ON e.id = j.episode_id
        WHERE j.kind = 'analysis' AND coalesce(json_extract(j.payload, '$.requested'), 0) = 1
          AND (j.state IN ('queued', 'running')
@@ -548,6 +590,8 @@ export function failAttempt(db: Database, input: FailAttemptInput): FailAttemptR
 export interface CancelAttemptInput extends AttemptRef {
   /** Why: `admission`, `stale_generation`, `shutdown`… Stored as the error code. */
   readonly reason: string;
+  /** Not before then: the other jobs go first meanwhile. */
+  readonly notBeforeMs?: number;
 }
 
 /**
@@ -572,7 +616,7 @@ export function cancelAttempt(db: Database, input: CancelAttemptInput): JobState
       ).run(input.nowMs, input.nowMs, input.jobId);
       return "cancelled";
     }
-    requeue(db, input.jobId, episodeId, null, input.nowMs);
+    requeue(db, input.jobId, episodeId, input.notBeforeMs ?? null, input.nowMs);
     return "queued";
   });
 }

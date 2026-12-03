@@ -447,7 +447,13 @@ export function MomentHourRow({
   );
 }
 
-export function TracesLine({
+/**
+ * The day's traces, once « Afficher les traces » is on (Téo, 2026-12-03: « une
+ * petite section traces, et dedans toutes les traces, le moins important
+ * visuellement »): last, under a title like the parts' and quieter, the rows
+ * small and muted.
+ */
+export function TracesPart({
   day,
   count,
   kinds,
@@ -456,30 +462,23 @@ export function TracesLine({
 }: {
   day: string;
   count: number;
-  /** The kinds of trace counted, and listed when opened. */
+  /** The kinds of trace counted and listed. */
   kinds: readonly TraceKind[];
   revision: string;
   nowMs: number;
 }) {
-  const [shown, setShown] = useState(false);
   return (
-    <section aria-label={m.episode_size_trace()} className="flex flex-col gap-xs pt-s">
-      <div className="flex items-center gap-s">
+    <section aria-label={m.episodes_traces({ count })} className="flex flex-col gap-xxs pt-s">
+      <h2 className="flex items-baseline gap-xs font-body font-medium text-body-xs text-cte-text-muted">
         <Tooltip>
-          <TooltipTrigger
-            render={<p tabIndex={0} className="corner-xs text-cte-text-muted focus-ring" />}
-          >
-            {m.episodes_traces({ count })}
+          <TooltipTrigger render={<span tabIndex={0} className="corner-xs focus-ring" />}>
+            {m.episodes_traces_title()}
           </TooltipTrigger>
           <TooltipPopup>{m.episodes_traces_what()}</TooltipPopup>
         </Tooltip>
-        <Button variant="ghost" aria-expanded={shown} onClick={() => setShown((value) => !value)}>
-          {shown ? m.episodes_traces_hide() : m.episodes_traces_show()}
-        </Button>
-      </div>
-      {shown ? (
-        <EpisodeList day={day} lane="traces" kinds={kinds} revision={revision} nowMs={nowMs} />
-      ) : null}
+        <span className="font-data tabular-nums">{count}</span>
+      </h2>
+      <EpisodeList day={day} lane="traces" kinds={kinds} revision={revision} nowMs={nowMs} quiet />
     </section>
   );
 }
@@ -492,6 +491,7 @@ export function EpisodeList({
   kinds,
   revision,
   nowMs,
+  quiet = false,
 }: {
   day: string;
   lane: TimelineLane;
@@ -499,6 +499,8 @@ export function EpisodeList({
   kinds?: readonly TraceKind[];
   revision: string;
   nowMs: number;
+  /** The words muted too: the traces, the day's least important part. */
+  quiet?: boolean;
 }) {
   const pages = useEpisodePages(
     {
@@ -524,7 +526,7 @@ export function EpisodeList({
     <div className="flex flex-col gap-xs">
       <ul className="flex flex-col">
         {episodes.map((episode) => (
-          <ShortRow key={episode.id} episode={episode} nowMs={nowMs} />
+          <ShortRow key={episode.id} episode={episode} nowMs={nowMs} quiet={quiet} />
         ))}
       </ul>
       {pages.hasNextPage ? (
@@ -542,7 +544,15 @@ export function EpisodeList({
 }
 
 /** A moment or a trace: its time, its words, its length, play. */
-export function ShortRow({ episode, nowMs }: { episode: EpisodeSummary; nowMs: number }) {
+export function ShortRow({
+  episode,
+  nowMs,
+  quiet = false,
+}: {
+  episode: EpisodeSummary;
+  nowMs: number;
+  quiet?: boolean;
+}) {
   const time = clock(episode.startedAtMs);
   const kept = keptLabel(episode);
   return (
@@ -560,7 +570,7 @@ export function ShortRow({ episode, nowMs }: { episode: EpisodeSummary; nowMs: n
         </span>
         <span
           className={
-            episode.firstWords === null
+            quiet || episode.firstWords === null
               ? "min-w-0 flex-1 truncate text-cte-text-muted"
               : "min-w-0 flex-1 truncate text-cte-text"
           }

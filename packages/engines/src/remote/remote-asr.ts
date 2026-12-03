@@ -209,7 +209,7 @@ export function createRemoteAsrEngine(options: RemoteAsrOptions): AsrEngine {
           return state.result;
         case "failed":
           throw state.code === "failed"
-            ? new EngineError("crashed", "the server's engine failed")
+            ? new EngineError("crashed", "the server's engine failed", { reason: "server-engine" })
             : new EngineError(
                 state.code,
                 "the server's engine refused",

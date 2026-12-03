@@ -1,7 +1,5 @@
 import type { EpisodeDetail } from "@sondine/api";
 import { Button } from "@sondine/ui/components/button";
-import { Tooltip, TooltipPopup, TooltipTrigger } from "@sondine/ui/components/tooltip";
-import { ClockIcon } from "@sondine/ui/icon";
 import { Tabs, TabsList, TabsPanel, TabsTab } from "@sondine/ui/components/tabs";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
@@ -84,8 +82,8 @@ export function EpisodeTabs({
   aside: ReactNode;
   /** The conversation goes on: the transcript's tab breathes. */
   live: boolean;
-  /** Near-live text waiting for its final pass: why, under the tab's clock. */
-  provisional: string | null;
+  /** Near-live text waiting for its final pass: its state, beside the tab's name. */
+  provisional: ReactNode;
   contextCount: number;
   transcript: ReactNode;
   summary: ReactNode;
@@ -102,15 +100,8 @@ export function EpisodeTabs({
                 <span aria-hidden className="live-dot size-xs corner-full bg-success" />
                 <span className="sr-only">{m.live_on()}</span>
               </span>
-            ) : provisional === null ? null : (
-              <Tooltip>
-                <TooltipTrigger render={<span className="flex items-center text-cte-text-muted" />}>
-                  <ClockIcon aria-label={provisional} />
-                </TooltipTrigger>
-                <TooltipPopup side="bottom" className="max-w-[20rem]">
-                  {provisional}
-                </TooltipPopup>
-              </Tooltip>
+            ) : (
+              provisional
             )}
           </TabsTab>
           <TabsTab value="summary">{m.episode_tab_summary()}</TabsTab>

@@ -28,6 +28,7 @@ export function useDisplaySettings(): {
           commitmentsFolded: patch.commitmentsFolded ?? current.commitmentsFolded,
           media: patch.media === undefined ? current.media : patch.media,
           dictations: patch.dictations === undefined ? current.dictations : patch.dictations,
+          traces: patch.traces ?? current.traces,
         });
       },
       onSuccess: (next) => {

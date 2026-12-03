@@ -1,3 +1,4 @@
+import { TracesSwitch } from "./traces-switch";
 import { cn, resetSeen } from "@sondine/ui";
 import { Button } from "@sondine/ui/components/button";
 import { ScrollFade } from "@sondine/ui/components/scroll-fade";
@@ -190,6 +191,7 @@ const PAGES: Record<SettingsPage, Page> = {
         <SettingsGroup>
           <SettingsRow anchor="language" label={m.language_label()} control={<LanguageSwitch />} />
           <SettingsRow anchor="theme" label={m.theme_label()} control={<ThemeSwitch />} />
+          <TracesSwitch />
           <SettingAnchor id="login-item">
             <LoginItemRow />
           </SettingAnchor>
