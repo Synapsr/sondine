@@ -42,6 +42,7 @@ import {
   type BetaOptions,
 } from "../src/server.ts";
 import { Sessions, type ServerLog, type SessionLimits } from "../src/sessions.ts";
+import { workerExitFields } from "../src/worker-failure.ts";
 
 const RATE = 16_000;
 let state: string;
@@ -256,40 +257,96 @@ describe("a transcription", () => {
     ]);
   });
 
-  it("logs how the engine failed to load or crashed, without a path, so its operator knows why", async () => {
-    const errors = [
-      new EngineError(
-        "load_failed",
-        "the worker exited (code 134) before ready\nggml_cuda_init: found 1 CUDA devices\nfailed to allocate 2.1 GiB in /srv/sondine/model/model.gguf\nAborted",
-      ),
-      new EngineError(
-        "crashed",
-        `the worker exited (signal SIGKILL) during request attempt-7-0\n${"x".repeat(2_000)}\nkilled`,
-      ),
-    ];
-    const logged: Readonly<Record<string, string | number>>[] = [];
-    const { link } = await serve(
-      async () => {
-        throw errors.shift() ?? new Error("none left");
-      },
-      { log: (event, fields) => logged.push({ event, ...fields }) },
-    );
-    const engine = remote(link());
-    await expect(engine.transcribe(request(audio(RATE)))).rejects.toMatchObject({
-      code: "crashed",
+  describe("how the speech worker failed, in its log", () => {
+    const STDERR = "\n--- speech worker stderr (last 8 KiB) ---\n";
+    async function loggedFor(error: EngineError) {
+      const logged: Readonly<Record<string, string | number>>[] = [];
+      const { link } = await serve(
+        async () => {
+          throw error;
+        },
+        { log: (event, fields) => logged.push({ event, ...fields }) },
+      );
+      await expect(remote(link()).transcribe(request(audio(RATE)))).rejects.toMatchObject({
+        code: "crashed",
+      });
+      return logged;
+    }
+
+    it("says the phase, the exit and a known cause, never the worker's words", async () => {
+      const logged = await loggedFor(
+        new EngineError(
+          "load_failed",
+          `the worker exited (exit 134) before ready${STDERR}ggml_cuda_init: found 1 CUDA devices\nfailed to allocate 2.1 GiB in /srv/sondine/model/model.gguf\nAborted`,
+        ),
+      );
+      expect(logged.filter((entry) => entry["event"] === "failed")).toEqual([
+        { event: "failed", code: "load_failed", phase: "load", exit: "exit 134", cause: "memory" },
+      ]);
     });
-    await expect(engine.transcribe(request(audio(RATE)))).rejects.toMatchObject({
-      code: "crashed",
+
+    it.each([
+      ["a path relative to a home", "Alice/model.gguf: failed to load model"],
+      ["a file name alone", "private-model.gguf: CUDA error 700"],
+      ["a path with a space", '"/tmp/Alice Smith/model.gguf": out of memory'],
+      ["a Windows path", "C:\\Users\\Alice\\private-model.gguf: vk::DeviceLostError"],
+      ["a tail cut in the middle of a path", "ice Smith/private-model.gguf\nSegmentation fault"],
+    ])("keeps no name from %s", async (_, stderr) => {
+      const logged = await loggedFor(
+        new EngineError(
+          "crashed",
+          `the worker exited (signal SIGSEGV) during request s3cr3t-s3ss10n${STDERR}${stderr}`,
+        ),
+      );
+      const line = JSON.stringify(logged);
+      for (const word of ["Alice", "Smith", "private", "model.gguf", "Users", "tmp", "ice"]) {
+        expect(line).not.toContain(word);
+      }
+      expect(logged.find((entry) => entry["event"] === "failed")).toMatchObject({
+        code: "crashed",
+        phase: "request",
+        exit: "signal SIGSEGV",
+      });
     });
-    const [loadFailed, crashed] = logged.filter((entry) => entry["event"] === "failed");
-    expect(loadFailed).toMatchObject({ code: "load_failed" });
-    expect(loadFailed?.["detail"]).toContain("exited (code 134) before ready");
-    expect(loadFailed?.["detail"]).toContain("failed to allocate 2.1 GiB in <path>");
-    expect(loadFailed?.["detail"]).toContain("Aborted");
-    expect(JSON.stringify(logged)).not.toContain("/srv/sondine");
-    expect(crashed).toMatchObject({ code: "crashed" });
-    expect(crashed?.["detail"]).toContain("killed");
-    expect(String(crashed?.["detail"]).length).toBeLessThanOrEqual(600);
+
+    it("never keeps the session's id from a crash with a short stderr", async () => {
+      const logged = await loggedFor(
+        new EngineError(
+          "crashed",
+          `the worker exited (signal SIGKILL) during request s3cr3t-s3ss10n${STDERR}Killed`,
+        ),
+      );
+      expect(JSON.stringify(logged)).not.toContain("s3cr3t");
+      expect(logged.find((entry) => entry["event"] === "failed")).toEqual({
+        event: "failed",
+        code: "crashed",
+        phase: "request",
+        exit: "signal SIGKILL",
+      });
+    });
+
+    it("says a worker that died unasked how it ended and why, and nothing of one asked to stop", () => {
+      expect(
+        workerExitFields({
+          pid: 12,
+          code: null,
+          signal: "SIGKILL",
+          during: "busy",
+          expected: false,
+          stderrTail: "C:\\Users\\Alice\\x.gguf\nggml_vulkan: Device lost",
+        }),
+      ).toEqual({ code: -1, signal: "SIGKILL", during: "busy", cause: "vulkan" });
+      expect(
+        workerExitFields({
+          pid: 12,
+          code: 0,
+          signal: null,
+          during: "ready",
+          expected: true,
+          stderrTail: "out of memory",
+        }),
+      ).toBeNull();
+    });
   });
 
   it("refuses times outside the audio it sent", async () => {

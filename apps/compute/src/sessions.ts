@@ -13,6 +13,7 @@ import {
   type Channel,
   type SessionState,
 } from "@sondine/engines/remote";
+import { workerFailureFields } from "./worker-failure.ts";
 
 // The requests a server holds, in memory only: their audio as it arrives, one
 // at a time on the engine, taking turns between clients, and the result until
@@ -363,13 +364,9 @@ export class Sessions {
       const reason = reasonOf(error);
       this.setState(session, { state: "failed", code: own ? code : "failed", reason });
       // A fixed code (`untimed`…), never the engine's message, which may quote its text;
-      // but how the worker failed to load or died, for the operator (Téo, 2026-12-03).
-      const detail = error instanceof EngineError ? workerFailure(error) : null;
-      this.log("failed", {
-        code,
-        ...(reason === null ? {} : { reason }),
-        ...(detail === null ? {} : { detail }),
-      });
+      // how the worker failed to load or died, in fixed words (Téo, 2026-12-03).
+      const worker = error instanceof EngineError ? workerFailureFields(error) : null;
+      this.log("failed", { code, ...(reason === null ? {} : { reason }), ...worker });
     } finally {
       samples.fill(0);
       session.touchedAt = this.now();
@@ -406,32 +403,6 @@ function missingOf(session: Session): number[] {
     if (chunk === null && missing.length < MAX_MISSING) missing.push(index);
   });
   return missing;
-}
-
-/** The longest `detail` logged: the end of the message, where the worker's last words are. */
-const MAX_DETAIL_CHARS = 600;
-
-/**
- * How the speech worker failed to load or died: its exit, its signal and the
- * last lines it wrote to stderr, from the end of the engine's message. Paths
- * read `<path>`. Never for the other codes, whose message may quote what the
- * model wrote; audio never reaches a message.
- */
-export function workerFailure(error: EngineError): string | null {
-  if (error.code !== "load_failed" && error.code !== "crashed") return null;
-  return workerDetail(error.message);
-}
-
-/** A worker's words for the log: paths out, one line, its end kept. */
-export function workerDetail(text: string): string | null {
-  const flat = text
-    .replace(/(?:~|\.{1,2})?\/[^\s:'"]+/gu, "<path>")
-    .split(/\r?\n/u)
-    .map((line) => line.trim())
-    .filter((line) => line !== "")
-    .join(" | ");
-  if (flat === "") return null;
-  return flat.length <= MAX_DETAIL_CHARS ? flat : `…${flat.slice(-(MAX_DETAIL_CHARS - 1))}`;
 }
 
 function reasonOf(error: unknown) {
