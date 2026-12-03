@@ -8,7 +8,8 @@ import type { JournalLanguage } from "./journal-prompt";
 // - « Verbe à {P1} … » at the head, for a verb of giving or telling
 //   (« M'envoyer le devis », « Me présenter le projet »);
 // - « Venir chercher {P1} » after a verb of coming (« Venir me chercher »);
-// never when a comma, « et » or « ou » follows the user. Anywhere else
+// never when a comma, « et » or « ou » brings another person after the user
+// (« Prévenir {P1}, Paul et Léa »). Anywhere else
 // « moi », where it stands (« Donner 200 euros en liquide à moi »). In
 // English, « me » (« Keep me posted »). Applied when the journal is written
 // and when a commitment written before is read (ADR 028).
@@ -55,8 +56,8 @@ const COMING = new Set(["aller", "venir", "revenir", "passer", "repasser"]);
 const AFTER_COMING = new Set([...PERSON_OBJECT, "prendre"]);
 /** « me » elides before a vowel or a mute h. */
 const ELIDES = /^[aeiouyhàâäéèêëîïôöùûüœæ]/iu;
-/** What may follow the user and leave them alone: the end, a full stop, or a word but « et » and « ou ». */
-const ALONE_AFTER = /^(?:$|[.;:!?)]|\s+(?!(?:et|ou)(?:\s|$)))/iu;
+/** Another person after the user: « , {P2} », « , Paul », « et {P2} », « ou à Paul ». */
+const WITH_OTHERS = /^(?:\s*,\s*|\s+(?:et|ou)\s+(?:à\s+)?)(?:\{P\d+\}|\p{Lu})/u;
 
 export function selfAsPronoun(
   text: string,
@@ -72,7 +73,7 @@ export function selfAsPronoun(
 
 function inFrench(text: string, self: string): string {
   const alone = (at: number) =>
-    text.startsWith(self, at) && ALONE_AFTER.test(text.slice(at + self.length));
+    text.startsWith(self, at) && !WITH_OTHERS.test(text.slice(at + self.length));
   const without = (at: number) => text.slice(at + self.length);
   // « Tenir {P1} au courant », « Envoyer à {P1} le devis ».
   const head = /^(\S+)\s+(à\s+)?/u.exec(text);
