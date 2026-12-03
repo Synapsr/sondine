@@ -15,6 +15,7 @@ import {
   chatJournalAccepted,
   providerEnabled,
   journalChoice,
+  journalProviderOf,
   journalSettings,
   carryAiSettings,
   type Database as Db,
@@ -48,22 +49,13 @@ import { UsageStatistics } from "../usage/usage-layer";
 const CLAUDE_DEFAULT_MODEL = "sonnet";
 
 /**
- * The provider chosen for the journal (Settings ▸ IA, ADR 063): Claude until
- * another is; and whether this build drives it (`known`).
- */
-function journalProvider(db: Db, known: readonly string[]): string | null {
-  const provider = journalChoice(db)?.provider ?? "claude";
-  return known.includes(provider) ? provider : null;
-}
-
-/**
  * Who writes the journal's text: the user's AI provider when it is on
  * (Settings ▸ IA) and they agreed to what the journal sends, this Mac
  * otherwise. `claude` names any provider, the value the journal kept from
  * when Claude was the only one.
  */
 export function journalWriterOf(db: Db, known: readonly string[] = ["claude"]): JournalWriter {
-  const provider = journalProvider(db, known);
+  const provider = journalProviderOf(db, known);
   return provider !== null && providerEnabled(db, provider) && chatJournalAccepted(db, provider)
     ? "claude"
     : "device";
@@ -71,7 +63,7 @@ export function journalWriterOf(db: Db, known: readonly string[] = ["claude"]): 
 
 /** The journal's provider is on, but the user has not yet agreed the journal goes with it. */
 export function journalAwaitsYes(db: Db, known: readonly string[] = ["claude"]): boolean {
-  const provider = journalProvider(db, known);
+  const provider = journalProviderOf(db, known);
   return provider !== null && providerEnabled(db, provider) && !chatJournalAccepted(db, provider);
 }
 
@@ -119,14 +111,13 @@ export const journalEngineLayer = Layer.effect(
 );
 
 /**
- * The discussion turned off takes Claude back from the journal at once: a
- * request still finding the CLI never starts it (ADR 027). Returns the
+ * A provider turned off, or another chosen for the journal, takes the
+ * journal from the one before at once, whatever else stays on: a request
+ * still finding its CLI never starts it (ADR 027, ADR 063). Returns the
  * unsubscription.
  */
 export function revokeWithChat(keys: ChatKeysService, work: JournalWork): () => void {
-  return keys.onChange(() => {
-    if (!keys.enabled()) work.revoke();
-  });
+  return keys.onChange(() => work.notice());
 }
 
 export interface JournalService {
@@ -162,8 +153,8 @@ export const journalLayer = Layer.effect(
     let claude: { readonly key: string; readonly engine: TextEngine } | null = null;
     const claudeEngine = (): TextEngine => {
       const choice = journalChoice(db);
-      const provider =
-        choice !== null && known.includes(choice.provider) ? choice.provider : "claude";
+      // The same provider the writer is for: the one chosen, else the first on and agreed to.
+      const provider = journalProviderOf(db, known) ?? "claude";
       const model = choice?.provider === provider ? choice.model : CLAUDE_DEFAULT_MODEL;
       const effort = choice?.provider === provider ? choice.effort : null;
       const key = `${provider}|${model}|${effort ?? ""}`;
@@ -186,6 +177,7 @@ export const journalLayer = Layer.effect(
       device: engines.current,
       claude: claudeEngine,
       writer: () => journalWriterOf(db, known),
+      provider: () => journalProviderOf(db, known) ?? "claude",
       awaitsYes: () => journalAwaitsYes(db, known),
       enabled: () => journalSettings(db).enabled,
       language: () => journalSettings(db).language,

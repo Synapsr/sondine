@@ -70,12 +70,27 @@ function heavyAsr(): { engine: FakeEngine; counters: FakeEngine } {
   return { engine, counters };
 }
 
+/** The one episode the tests seed. */
+const seededEpisode = () => Number(scalar(temp.db, "SELECT id FROM episodes"));
+
+/** The seeded episode transcribed and written once by this Mac, the scheduler then stopped. */
+async function writtenOnce(): Promise<void> {
+  const { scheduler: running } = scheduled(fakeEngine(), fakeTextEngine(), fakeSignals());
+  await running.recover();
+  running.start();
+  await waitUntil(() => published() === 1, { label: "written by the Mac" });
+  await running.stop(200);
+  scheduler = null;
+}
+
 function scheduled(
   asr: FakeEngine,
   text: FakeTextEngine,
   signals = fakeSignals(),
   writing: {
     writer?: () => JournalWriter;
+    /** Which provider writes while `writer` is `claude` (ADR 063). */
+    provider?: () => string;
     claude?: FakeTextEngine;
     /** A real engine in Claude's place. */
     claudeEngine?: TextEngine;
@@ -90,6 +105,7 @@ function scheduled(
     device: writing.device ?? (() => text),
     claude: () => writing.claudeEngine ?? writing.claude ?? null,
     writer: writing.writer ?? (() => "device"),
+    ...(writing.provider === undefined ? {} : { provider: writing.provider }),
     enabled: writing.enabled ?? (() => true),
     ...(writing.now === undefined ? {} : { now: writing.now }),
     language: () => "fr",
@@ -969,6 +985,72 @@ touch "${mark}"
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+
+  it("sends nothing once the journal's provider is turned off while its CLI is found, another provider still on (ADR 063)", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "sondine-journal-revoke-two-"));
+    try {
+      const mark = join(dir, "started");
+      const cli = join(dir, "claude");
+      writeFileSync(cli, `#!/bin/sh\ntouch "${mark}"\n`);
+      chmodSync(cli, 0o755);
+      let found: (located: { executable: string; env: Record<string, string> }) => void = () =>
+        undefined;
+      const claude = createClaudeTextEngine({
+        locate: () =>
+          new Promise((resolve) => {
+            found = resolve;
+          }),
+        model: "sonnet",
+        effort: null,
+        workDirectory: dir,
+      });
+      await writtenOnce();
+      let writer: JournalWriter = "claude";
+      // Codex stays on: the keys stay on, whatever happens to Claude.
+      const keys = makeChatKeys(true);
+      const { work } = scheduled(fakeEngine(), fakeTextEngine(), fakeSignals(), {
+        writer: () => writer,
+        provider: () => "claude",
+        claudeEngine: claude,
+      });
+      revokeWithChat(keys, work);
+      const unit = { kind: "journal" as const, episodeId: seededEpisode(), requested: true };
+      const pass = work.run(claude, unit, new AbortController().signal);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      // Claude off, the journal back on this Mac; Codex still on.
+      writer = "device";
+      keys.providersChanged();
+      expect(keys.enabled()).toBe(true);
+      found({ executable: cli, env: { PATH: process.env["PATH"] ?? "" } });
+      expect(await pass).toBe("cancelled");
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      expect(existsSync(mark)).toBe(false);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("sends nothing more to the provider the journal left mid-pass, the writer still an AI (ADR 063)", async () => {
+    await writtenOnce();
+    let provider = "claude";
+    const claude = fakeTextEngine({ provider: true });
+    const generate = claude.generate.bind(claude);
+    claude.generate = async (request, options) => {
+      // The user chooses Codex for the journal while Claude writes the first window.
+      provider = "codex";
+      return await generate(request, options);
+    };
+    const { work } = scheduled(fakeEngine(), fakeTextEngine(), fakeSignals(), {
+      writer: () => "claude",
+      provider: () => provider,
+      claude,
+    });
+    const unit = { kind: "journal" as const, episodeId: seededEpisode(), requested: true };
+    expect(await work.run(claude, unit, new AbortController().signal)).toBe("cancelled");
+    // Claude's window was answered; neither its check nor a publication followed.
+    expect(claude.requests).toHaveLength(1);
+    expect(published()).toBe(1);
   });
 
   it("sends nothing more to Claude once the user went back to this Mac mid-pass", async () => {

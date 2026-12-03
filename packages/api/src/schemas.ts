@@ -3232,6 +3232,8 @@ export const ChatAvailableProvider = z.strictObject({
   enabled: z.boolean(),
   /** A development build's fake (« Codex (labo) »): nothing it is sent leaves the Mac. */
   lab: z.boolean(),
+  /** The user agreed that the journal's text goes to it: it may be chosen for the journal. */
+  journalAccepted: z.boolean(),
 });
 export type ChatAvailableProvider = z.output<typeof ChatAvailableProvider>;
 

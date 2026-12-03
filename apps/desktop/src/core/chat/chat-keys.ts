@@ -51,6 +51,11 @@ export interface ChatKeysService {
   /** The live MCP session of a key; at most one. Returns its unregistration, or null when one exists. */
   readonly registerSession: (id: symbol, close: () => void) => (() => void) | null;
   readonly onChange: (listener: () => void) => () => void;
+  /**
+   * A provider was turned on or off, or another chosen for the journal: the
+   * journal looks at who writes again, whatever the keys' own state (ADR 063).
+   */
+  readonly providersChanged: () => void;
   /** The host says whether it listens; a relay started before it would find no socket. */
   readonly setListening: (listening: boolean) => void;
   /** Resolves once the host listens, false after `timeoutMs`. */
@@ -120,6 +125,7 @@ export function makeChatKeys(initiallyEnabled: boolean): ChatKeysService {
       listeners.add(listener);
       return () => listeners.delete(listener);
     },
+    providersChanged: changed,
     setListening(next) {
       listening = next;
       if (!next) return;

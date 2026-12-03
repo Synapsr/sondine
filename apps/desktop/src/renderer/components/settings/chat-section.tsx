@@ -407,10 +407,17 @@ function ModelRows({
   const setJournal = useMutation(orpc.chat.setJournalChoice.mutationOptions(store));
   const setAsk = useMutation(orpc.chat.setChoice.mutationOptions(store));
   // The journal's own choice, else the recommended model; « Demander »'s last, else the same.
-  const journal = initialChoice(providers, status.journalChoice);
+  // The journal's choice among the providers agreed to for it: the one chosen is
+  // never one without that yes (ADR 063).
+  const journalProviders = providers.filter(
+    (provider) =>
+      status.available.find((candidate) => candidate.id === provider.id)?.journalAccepted === true,
+  );
+  const journal = initialChoice(journalProviders, status.journalChoice);
   const ask = initialChoice(providers, status.choice);
   const error = setJournal.error ?? setAsk.error;
   const picker = (
+    among: readonly ChatProvider[],
     choice: ChatChoice | null,
     mutate: (input: { choice: ChatChoice }) => void,
     pending: boolean,
@@ -418,7 +425,7 @@ function ModelRows({
     choice === null ? null : (
       <ModelPicker
         place="row"
-        providers={providers}
+        providers={among}
         choice={choice}
         disabled={pending}
         onChange={(next) => mutate({ choice: next })}
@@ -426,12 +433,12 @@ function ModelRows({
     );
   return (
     <>
-      {status.journalAccepted ? (
+      {journalProviders.length > 0 ? (
         <SettingsRow
           anchor="journal-model"
           label={m.ai_journal_model()}
           description={m.ai_journal_fallback()}
-          control={picker(journal, setJournal.mutate, setJournal.isPending)}
+          control={picker(journalProviders, journal, setJournal.mutate, setJournal.isPending)}
         />
       ) : null}
       <SettingsRow
@@ -444,7 +451,7 @@ function ModelRows({
             </span>
           )
         }
-        control={picker(ask, setAsk.mutate, setAsk.isPending)}
+        control={picker(providers, ask, setAsk.mutate, setAsk.isPending)}
       />
     </>
   );

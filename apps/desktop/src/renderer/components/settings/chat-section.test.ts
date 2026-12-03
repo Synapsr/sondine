@@ -115,7 +115,7 @@ async function render(status: ChatStatus) {
 
 const on: ChatStatus = {
   enabled: true,
-  available: [{ id: "claude", name: "Claude", enabled: true, lab: false }],
+  available: [{ id: "claude", name: "Claude", enabled: true, lab: false, journalAccepted: true }],
   providers: [provider],
   choice: { provider: "claude", model: "opus", effort: "low" },
   canRead: true,
@@ -151,7 +151,13 @@ describe("Settings ▸ IA", () => {
   });
 
   it("shows no journal's model before the user agreed the journal goes, only the way to agree", async () => {
-    await render({ ...on, journalAccepted: false });
+    await render({
+      ...on,
+      journalAccepted: false,
+      available: [
+        { id: "claude", name: "Claude", enabled: true, lab: false, journalAccepted: false },
+      ],
+    });
     expect(text()).toContain(m.chat_journal_accept());
     expect(text()).not.toContain(m.ai_journal_fallback());
     expect(text()).toContain(m.ai_ask_model());
@@ -195,8 +201,8 @@ describe("Settings ▸ IA", () => {
     await render({
       ...on,
       available: [
-        { id: "claude", name: "Claude", enabled: true, lab: false },
-        { id: "codex", name: "Codex (labo)", enabled: true, lab: true },
+        { id: "claude", name: "Claude", enabled: true, lab: false, journalAccepted: true },
+        { id: "codex", name: "Codex (labo)", enabled: true, lab: true, journalAccepted: true },
       ],
       providers: [provider, codex],
     });
@@ -212,6 +218,29 @@ describe("Settings ▸ IA", () => {
     ).not.toBeNull();
     // Codex's « Bientôt » row gives way to its own.
     expect(text().split(m.ai_soon()).length - 1).toBe(2);
+  });
+
+  it("offers the journal to Codex when it alone was agreed to, Claude never asked (ADR 063)", async () => {
+    const codex: ChatProvider = {
+      ...provider,
+      id: "codex",
+      name: "Codex (labo)",
+      models: [model("gpt-5.5", "GPT-5.5 (labo)", null)],
+    };
+    await render({
+      ...on,
+      available: [
+        { id: "claude", name: "Claude", enabled: false, lab: false, journalAccepted: false },
+        { id: "codex", name: "Codex (labo)", enabled: true, lab: true, journalAccepted: true },
+      ],
+      providers: [codex],
+      // The page reads each provider's own yes, not this one (for Claude, never asked).
+      journalAccepted: false,
+      journalChoice: null,
+      choice: null,
+    });
+    expect(text()).toContain(m.ai_journal_fallback());
+    expect(text()).toContain("GPT-5.5 (labo)");
   });
 
   it("says what another CLI says of itself, in a few words", () => {

@@ -177,6 +177,21 @@ export function chatJournalAccepted(db: Database, provider = "claude"): boolean 
   return providerConsent(db, provider) >= CHAT_CONSENT_VERSION;
 }
 
+/**
+ * The provider chosen for the journal (Settings ▸ IA, ADR 063); before one
+ * is, the first this build drives (`known`, Claude first) that is on and
+ * agreed to for the journal, as Settings shows it; else Claude. Null when
+ * the one chosen is not driven by this build.
+ */
+export function journalProviderOf(db: Database, known: readonly string[]): string | null {
+  const chosen = journalChoice(db)?.provider;
+  if (chosen !== undefined) return known.includes(chosen) ? chosen : null;
+  return (
+    known.find((provider) => providerEnabled(db, provider) && chatJournalAccepted(db, provider)) ??
+    "claude"
+  );
+}
+
 /** The model and effort the journal uses, null until the user chose one (ADR 063). */
 export function journalChoice(db: Database): ChatChoice | null {
   return choiceOf(read(db, JOURNAL_CHOICE_KEY));

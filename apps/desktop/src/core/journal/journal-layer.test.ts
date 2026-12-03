@@ -3,6 +3,7 @@ import {
   setChatChoice,
   setChatEnabled,
   setJournalChoice,
+  journalProviderOf,
   setProviderEnabled,
 } from "@sondine/db";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -68,6 +69,18 @@ describe("who writes the journal after an update", () => {
     setChatEnabled(temp.db, true, 4);
     setProviderEnabled(temp.db, "codex", false, 5);
     expect(journalWriterOf(temp.db, ["claude", "codex"])).toBe("device");
+  });
+
+  it("on a new install with Codex alone on and agreed to, writes with Codex before any choice (ADR 063)", () => {
+    before("journal.settings", { enabled: true, language: "fr", writer: "device" });
+    setProviderEnabled(temp.db, "codex", true, 2);
+    // No journal choice yet: Claude was never on, so it is not the default.
+    expect(journalWriterOf(temp.db, ["claude", "codex"])).toBe("claude");
+    expect(journalProviderOf(temp.db, ["claude", "codex"])).toBe("codex");
+    expect(journalAwaitsYes(temp.db, ["claude", "codex"])).toBe(false);
+    // Claude turned on and agreed to as well: Claude first.
+    setChatEnabled(temp.db, true, 3);
+    expect(journalProviderOf(temp.db, ["claude", "codex"])).toBe("claude");
   });
 
   it("writes on this Mac while the discussion is off, and asks nothing then", () => {

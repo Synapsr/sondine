@@ -42,7 +42,9 @@ vi.mock("../../core/orpc", () => ({
           queryFn: (): Promise<Pick<ChatStatus, "journalChoice" | "providers" | "available">> =>
             Promise.resolve({
               journalChoice: core.journalChoice,
-              available: [{ id: "claude", name: "Claude", enabled: true, lab: false }],
+              available: [
+                { id: "claude", name: "Claude", enabled: true, lab: false, journalAccepted: true },
+              ],
               providers: [
                 {
                   id: "claude",

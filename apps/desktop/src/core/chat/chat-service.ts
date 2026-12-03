@@ -11,7 +11,7 @@ import {
   type ChatDiscussionSummary,
   type ChatMessage,
   type ChatProvider,
-  type ChatProviderId,
+  ChatProviderId,
   type ChatOthers,
   type ChatStatus,
   type ChatView,
@@ -26,6 +26,7 @@ import {
   deleteChatDiscussion,
   anyProviderEnabled,
   carryAiSettings,
+  journalProviderOf,
   chatJournalAccepted,
   providerConsent,
   providerEnabled,
@@ -186,7 +187,7 @@ interface Live {
   answer: Answer | null;
   idle: NodeJS.Timeout | null;
   /** A session is starting (waiting for the socket); Stop meanwhile cancels the message. */
-  starting: { stopped: boolean } | null;
+  starting: { stopped: boolean; readonly provider: string } | null;
   /** When the session was last used, for the cap. */
   usedAtMs: number;
   /** When the provider last said anything of the answer. */
@@ -265,7 +266,11 @@ export function makeChatService(options: ChatServiceOptions) {
   let revision = 0;
   let erased = 0;
   let detected: { atMs: number; providers: ChatProvider[] } | null = null;
-  let detecting: Promise<ChatProvider[]> | null = null;
+  /** The detection under way, and the set of providers it was asked for. */
+  let detecting: { readonly generation: number; readonly promise: Promise<ChatProvider[]> } | null =
+    null;
+  /** Bumped when a provider is turned on or off: a detection begun before is stale. */
+  let generation = 0;
   /** Sessions starting: they count against the cap before they exist. */
   let opening = 0;
   const listeners = new Set<() => void>();
@@ -295,11 +300,12 @@ export function makeChatService(options: ChatServiceOptions) {
       name: provider.name,
       enabled: providerEnabled(db, provider.id),
       lab: provider.lab,
+      journalAccepted: chatJournalAccepted(db, provider.id),
     })),
     providers,
     choice: known(chatChoice(db)),
     canRead: options.relay !== null,
-    journalAccepted: chatJournalAccepted(db, journalChoice(db)?.provider ?? "claude"),
+    journalAccepted: chatJournalAccepted(db, journalProviderOf(db, [...byId.keys()]) ?? "claude"),
     journalChoice: known(journalChoice(db)),
   });
 
@@ -337,13 +343,17 @@ export function makeChatService(options: ChatServiceOptions) {
   };
 
   const detect = (): Promise<ChatProvider[]> => {
+    if (detecting !== null && detecting.generation === generation) return detecting.promise;
+    const asked = generation;
     // Only the providers turned on are asked: a CLI never runs for one that is off.
-    detecting ??= Promise.all(
+    const promise: Promise<ChatProvider[]> = Promise.all(
       options.providers
         .filter((provider) => providerEnabled(db, provider.id))
         .map((provider) => provider.detect()),
     )
       .then((statuses) => {
+        // A switch moved meanwhile: this answer is for another set, never kept.
+        if (asked !== generation) return detect();
         const providers = statuses.map(providerOf);
         detected = { atMs: now(), providers };
         log.info("chat.providers", {
@@ -352,9 +362,10 @@ export function makeChatService(options: ChatServiceOptions) {
         return providers;
       })
       .finally(() => {
-        detecting = null;
+        if (detecting?.promise === promise) detecting = null;
       });
-    return detecting;
+    detecting = { generation: asked, promise };
+    return promise;
   };
 
   const providers = async (refresh: boolean): Promise<ChatProvider[]> => {
@@ -559,7 +570,7 @@ export function makeChatService(options: ChatServiceOptions) {
   const openSession = async (entry: Live, choice: ChatChoice): Promise<boolean> => {
     const provider = byId.get(choice.provider);
     if (provider === undefined) throw new ServiceFailure("invalid-input", "Unknown provider.");
-    const starting = { stopped: false };
+    const starting = { stopped: false, provider: choice.provider };
     entry.starting = starting;
     // Counted from here: no await separates this from `makeRoom`'s check.
     opening += 1;
@@ -667,9 +678,9 @@ export function makeChatService(options: ChatServiceOptions) {
   const summaryOf = (stored: StoredChatDiscussion): ChatDiscussionSummary => ({
     id: stored.id,
     title: stored.title,
-    provider: (byId.has(stored.provider as ChatProviderId)
-      ? stored.provider
-      : "claude") as ChatProviderId,
+    // The provider it was held with, even one this build no longer drives:
+    // the window then starts a new discussion rather than continue it elsewhere.
+    provider: ChatProviderId.safeParse(stored.provider).data ?? "claude",
     model: stored.model,
     startedAtMs: stored.startedAtMs,
     updatedAtMs: stored.updatedAtMs,
@@ -713,11 +724,17 @@ export function makeChatService(options: ChatServiceOptions) {
       if (!byId.has(provider)) throw new ServiceFailure("invalid-input", "Unknown provider.");
       setProviderEnabled(db, provider, input.enabled, now());
       keys.setEnabled(anyProviderEnabled(db));
+      // The journal's provider may be the one just turned off, other ones still on.
+      keys.providersChanged();
+      generation += 1;
       detected = null;
       if (!input.enabled) {
         // Off ends that provider's sessions at once; the discussions stay on this Mac.
         for (const [discussionId, entry] of live) {
-          if (entry.session?.choice.provider === provider || entry.starting !== null) {
+          if (
+            entry.session?.choice.provider === provider ||
+            entry.starting?.provider === provider
+          ) {
             forget(discussionId, false);
           }
         }
@@ -751,6 +768,7 @@ export function makeChatService(options: ChatServiceOptions) {
     async setJournalChoice(input: { choice: ChatChoice }): Promise<ChatStatus> {
       if (!keys.enabled()) throw new ServiceFailure("invalid-input", "Discussions are off.");
       setJournalChoice(db, await offered(input.choice), now());
+      keys.providersChanged();
       changed();
       return status(await providers(false));
     },
@@ -766,7 +784,17 @@ export function makeChatService(options: ChatServiceOptions) {
       const choice = await offered(input.choice);
       // Asked again after the wait: the switch turned off meanwhile stops it here.
       assertMayLeave(choice.provider);
-      if (input.discussionId !== null) existing(input.discussionId);
+      // What was said stays with the provider it was said to (ADR 063): never
+      // replayed to another, whatever the window sent.
+      if (
+        input.discussionId !== null &&
+        existing(input.discussionId).provider !== choice.provider
+      ) {
+        throw new ServiceFailure(
+          "invalid-input",
+          "This discussion is with another provider: start a new one.",
+        );
+      }
       const current = input.discussionId === null ? undefined : live.get(input.discussionId);
       if (current?.answer != null || current?.starting != null) {
         throw new ServiceFailure("invalid-input", "The agent is still answering.");

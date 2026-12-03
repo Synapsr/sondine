@@ -772,6 +772,7 @@ export {
   setProviderEnabled,
   chatJournalAccepted,
   journalChoice,
+  journalProviderOf,
   carryAiSettings,
   setJournalChoice,
   chatEnabled,

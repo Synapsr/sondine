@@ -385,7 +385,19 @@ dans les défauts on puisse changer le provider aussi. »
   discussion's starts a new discussion.
 - The journal writes with the provider chosen for it, when that provider is
   on and the user agreed for it; this Mac otherwise.
-- Turning a provider off ends its sessions; the others go on.
+- Turning a provider off ends its sessions, and those starting for it;
+  the others go on. A detection begun before a switch moved is asked
+  again, never kept.
+- A journal pass keeps the provider it began with (its writer, its
+  provider, the revocations so far): any change stops it before its next
+  request and before it publishes, and its commitments' check goes to the
+  same engine as its windows. Turning the journal's provider off, or
+  choosing another, aborts its requests at once, one still finding its CLI
+  included, whatever else stays on.
+- Before a choice, the journal goes to the first provider on and agreed to
+  for it, Claude first, as Settings shows it.
+- A discussion stays with the provider it was held with: sent to another,
+  core refuses it before reading anything, and the window starts a new one.
 
 **« Codex (labo) »**, so this can be tried before the real Codex comes
 confined: the engines' fake CLI (`packages/engines/test/fake-claude.ts`,

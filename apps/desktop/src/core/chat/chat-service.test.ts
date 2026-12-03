@@ -9,7 +9,7 @@ import type {
   AssistantSessionOptions,
   AssistantStatus,
 } from "@sondine/engines";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { migrationsDir, tempDataDir, type TempDataDir } from "../../../test/support";
 import { makeChatKeys, type ChatKeysService } from "./chat-keys";
 import {
@@ -149,7 +149,9 @@ describe("chat service", () => {
   it("asks no CLI and refuses messages while discussions are off", async () => {
     expect(await service.status(undefined)).toEqual({
       enabled: false,
-      available: [{ id: "claude", name: "Claude", enabled: false, lab: false }],
+      available: [
+        { id: "claude", name: "Claude", enabled: false, lab: false, journalAccepted: false },
+      ],
       providers: null,
       choice: null,
       canRead: true,
@@ -230,7 +232,8 @@ describe("chat service", () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
     await service.setEnabled({ enabled: false });
     release();
-    await expect(sending).rejects.toThrow("Discussions are off.");
+    // Refused: the stale detection is asked again with nothing on, and the switch is off.
+    await expect(sending).rejects.toThrow();
     expect(sessions).toHaveLength(0);
   });
 
@@ -292,8 +295,8 @@ describe("chat service", () => {
     // Codex alone: Claude is never asked.
     const on = await service.setEnabled({ enabled: true, provider: "codex" });
     expect(on.available).toEqual([
-      { id: "claude", name: "Claude", enabled: false, lab: false },
-      { id: "codex", name: "Codex (labo)", enabled: true, lab: true },
+      { id: "claude", name: "Claude", enabled: false, lab: false, journalAccepted: false },
+      { id: "codex", name: "Codex (labo)", enabled: true, lab: true, journalAccepted: true },
     ]);
     expect(on.providers?.map((provider) => provider.id)).toEqual(["codex"]);
     expect(detections).toBe(0);
@@ -310,6 +313,101 @@ describe("chat service", () => {
     const off = await service.setEnabled({ enabled: false, provider: "codex" });
     expect(off.enabled).toBe(false);
     expect(sessions[0]?.closed).toBe(true);
+  });
+
+  /** A service with Claude and « Codex (labo) », each a fake; Codex's detection can be held. */
+  function twoProviders(options: { relay?: boolean; holdClaude?: () => Promise<void> } = {}) {
+    const claude = fakeProvider();
+    const codex: AssistantProvider = {
+      ...fakeProvider(),
+      id: "codex",
+      name: "Codex (labo)",
+      lab: true,
+      detect: async () => ({ ...READY, provider: "codex", name: "Codex (labo)" }),
+    };
+    const held: AssistantProvider = {
+      ...claude,
+      detect: async () => {
+        await options.holdClaude?.();
+        return claude.detect();
+      },
+    };
+    return makeChatService({
+      db,
+      keys,
+      providers: [held, codex],
+      relay: options.relay === true ? { command: "/A/sondine-mcp", args: [] } : null,
+      workDirectory: join(data.dir, "chat"),
+      instructions: () => "instructions",
+    });
+  }
+
+  it("never replays a discussion to another provider than the one it was held with (ADR 063)", async () => {
+    await service.close();
+    service = twoProviders();
+    await service.setEnabled({ enabled: true, provider: "codex" });
+    const codexChoice = { provider: "codex" as const, model: "default", effort: "low" };
+    const { discussionId } = await service.send({
+      discussionId: null,
+      text: "Un secret dit à Codex",
+      choice: codexChoice,
+    });
+    // Later, Claude on: the same discussion sent to Claude is refused before anything is read.
+    await service.setEnabled({ enabled: true, provider: "claude" });
+    const before = sessions.length;
+    await expect(service.send({ discussionId, text: "Et maintenant ?", choice })).rejects.toThrow(
+      "another provider",
+    );
+    expect(sessions).toHaveLength(before);
+    // The window is told the discussion's own provider, never Claude in its place.
+    const view = await viewOf(discussionId);
+    expect(view.discussion?.provider).toBe("codex");
+  });
+
+  it("turning one provider off leaves the other's starting session alone (ADR 063)", async () => {
+    await service.close();
+    service = twoProviders({ relay: true });
+    await service.setEnabled({ enabled: true, provider: "claude" });
+    await service.setEnabled({ enabled: true, provider: "codex" });
+    // Codex's session waits for the socket.
+    keys.setListening(false);
+    const sending = service.send({
+      discussionId: null,
+      text: "Bonjour",
+      choice: { provider: "codex", model: "default", effort: "low" },
+    });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    await service.setEnabled({ enabled: false, provider: "claude" });
+    keys.setListening(true);
+    await sending;
+    await vi.waitFor(() => expect(sessions).toHaveLength(1));
+    expect(sessions[0]?.closed).toBe(false);
+  });
+
+  it("never keeps a detection begun before a switch moved: both providers on are listed (ADR 063)", async () => {
+    await service.close();
+    const releases: (() => void)[] = [];
+    let hold = false;
+    service = twoProviders({
+      holdClaude: () =>
+        hold ? new Promise<void>((resolve) => void releases.push(resolve)) : Promise.resolve(),
+    });
+    await service.setEnabled({ enabled: true, provider: "claude" });
+    // A refresh asks Claude alone, and waits.
+    hold = true;
+    const early = service.status({ refresh: true });
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    // Codex turned on meanwhile: its own detection, Claude's still held.
+    const turning = service.setEnabled({ enabled: true, provider: "codex" });
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    hold = false;
+    for (const release of releases) release();
+    await early;
+    const after = await turning;
+    expect(after.providers?.map((provider) => provider.id)).toEqual(["claude", "codex"]);
+    // What is kept for the next five minutes is the same.
+    const cached = await service.status(undefined);
+    expect(cached.providers?.map((provider) => provider.id)).toEqual(["claude", "codex"]);
   });
 
   it("carries the yes kept before ADR 063 at start: nobody is asked again", async () => {

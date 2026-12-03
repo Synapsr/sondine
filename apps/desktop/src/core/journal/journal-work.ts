@@ -128,6 +128,17 @@ export type JournalTextUnit = Extract<JournalUnit, { readonly kind: "journal" | 
 
 export type JournalOutcome = "published" | "discarded" | "failed" | "cancelled";
 
+/**
+ * Who a pass writes for, taken when it starts (ADR 063): this Mac or a
+ * provider, which one, and the revocation it began under. Any change
+ * stops the pass before its next request and before it publishes.
+ */
+export interface JournalSeat {
+  readonly writer: JournalWriter;
+  readonly provider: string | null;
+  readonly generation: number;
+}
+
 export interface JournalWorkDeps {
   readonly db: Database;
   /** The model on this Mac; null while none is installed. */
@@ -136,8 +147,13 @@ export interface JournalWorkDeps {
   readonly claude: () => TextEngine | null;
   /** The setting: off, nothing is written. */
   readonly enabled: () => boolean;
-  /** Who writes what comes next: the user's Claude, chosen in Settings ▸ Agents, or this Mac. */
+  /** Who writes what comes next: the user's AI provider, chosen in Settings ▸ IA, or this Mac. */
   readonly writer: () => JournalWriter;
+  /**
+   * Which provider writes while `writer` is `claude` (« claude », « codex »,
+   * ADR 063): a pass that began with one never goes on with another.
+   */
+  readonly provider?: () => string;
   /** The discussion is on with Claude, the user's yes to the journal going with it still missing. */
   readonly awaitsYes?: () => boolean;
   readonly language: () => JournalLanguage;
@@ -254,9 +270,14 @@ export class JournalWork {
    * provider): every request of a pass, even one still finding the CLI.
    */
   private revocation = new AbortController();
+  /** Bumped by each revocation: a pass that began before it stops. */
+  private generation = 0;
+  /** Who wrote when `notice` last looked. */
+  private seen: JournalSeat;
 
   constructor(private readonly deps: JournalWorkDeps) {
     this.now = deps.now ?? Date.now;
+    this.seen = this.seat();
   }
 
   /**
@@ -280,14 +301,35 @@ export class JournalWork {
     return this.deps.awaitsYes?.() ?? false;
   }
 
+  /** Who a pass begins writing for: what `notice` compares a change with. */
+  private begin(): JournalSeat {
+    const seat = this.seat();
+    this.seen = seat;
+    return seat;
+  }
+
+  /** Who writes now: the writer, its provider, the revocations so far. */
+  seat(): JournalSeat {
+    const writer = this.deps.writer();
+    return {
+      writer,
+      provider: writer === "claude" ? (this.deps.provider?.() ?? "claude") : null,
+      generation: this.generation,
+    };
+  }
+
   /**
-   * The user took Claude back: nothing more goes, not even a request that
-   * waits for the CLI to be found. The passes on this Mac go on.
+   * A provider was turned on or off, or another chosen for the journal: when
+   * who writes changed, nothing more goes to the one before, not even a
+   * request that waits for its CLI to be found. The passes on this Mac go on.
    */
-  revoke(): void {
-    if (this.deps.writer() === "claude") return;
+  notice(): void {
+    const now = this.seat();
+    if (now.writer === this.seen.writer && now.provider === this.seen.provider) return;
     this.revocation.abort();
     this.revocation = new AbortController();
+    this.generation += 1;
+    this.seen = this.seat();
   }
 
   /** This Mac writes in Claude's place: what it writes is written again by Claude later. */
@@ -807,8 +849,16 @@ export class JournalWork {
    * A pass of the sort stops as well once the user paused or ended it: the
    * conversation stays for when it resumes.
    */
-  private assertWriter(writer: JournalWriter, unit: JournalUnit): void {
-    if (!this.deps.enabled() || this.deps.writer() !== writer) throw new WriterChanged();
+  private assertWriter(seat: JournalSeat, unit: JournalUnit): void {
+    const now = this.seat();
+    if (
+      !this.deps.enabled() ||
+      now.writer !== seat.writer ||
+      now.provider !== seat.provider ||
+      now.generation !== seat.generation
+    ) {
+      throw new WriterChanged();
+    }
     if (unit.rewrite?.of === "sweep") {
       const sweep = journalSweep(this.deps.db);
       if (sweep === null || sweep.paused || sweep.startedAtMs !== unit.rewrite.sweep) {
@@ -823,9 +873,11 @@ export class JournalWork {
    * broadcast goes, nothing is rewritten. Lines of the journal are not checked.
    */
   private async check(
+    /** The pass's own engine: the check never goes to another provider than the windows did. */
+    claude: TextEngine,
     input: JournalInput,
     drafts: readonly JournalDraft[],
-    writer: JournalWriter,
+    seat: JournalSeat,
     unit: JournalUnit,
     runId: number,
     signal: AbortSignal,
@@ -841,9 +893,7 @@ export class JournalWork {
       (draft): draft is JournalCommitmentDraft => draft.kind === "commitment",
     );
     if (commitments.length === 0) return [...drafts];
-    const claude = this.deps.claude();
-    if (claude === null) throw new ClaudeUnavailable("claude-missing");
-    this.assertWriter(writer, unit);
+    this.assertWriter(seat, unit);
     const request = buildCommitmentCheck(input, commitments);
     const result = await generate(
       claude,
@@ -882,7 +932,7 @@ export class JournalWork {
     signal: AbortSignal,
   ): Promise<JournalOutcome> {
     if (engine !== this.engine()) return "discarded";
-    const writer = this.deps.writer();
+    const seat = this.begin();
     // Taking Claude back aborts its requests, even one finding the CLI.
     const revoked = this.revocation.signal;
     const passSignal = AbortSignal.any([signal, revoked]);
@@ -898,7 +948,7 @@ export class JournalWork {
     try {
       for (const request of buildDoneChecks(unit.pairs.map((entry) => entry.pair))) {
         passSignal.throwIfAborted();
-        this.assertWriter(writer, unit);
+        this.assertWriter(seat, unit);
         const entries = request.pairs.flatMap((index) => unit.pairs[index] ?? []);
         let answers: boolean[] | null = null;
         try {
@@ -921,7 +971,7 @@ export class JournalWork {
             throw error;
           }
         }
-        this.assertWriter(writer, unit);
+        this.assertWriter(seat, unit);
         if (answers === null) {
           failure(entries);
           continue;
@@ -989,7 +1039,8 @@ export class JournalWork {
         {
           deps: this.deps,
           now: this.now,
-          assertWriter: (writer) => this.assertWriter(writer, unit),
+          seat: () => this.begin(),
+          assertWriter: (seat) => this.assertWriter(seat, unit),
           keys: (each) => this.briefKeys(each),
         },
         engine,
@@ -1074,7 +1125,8 @@ export class JournalWork {
     });
     this.writing = unit.episodeId;
     const language = this.deps.language();
-    const writer = this.deps.writer();
+    const seat = this.begin();
+    const writer = seat.writer;
     // This Mac in Claude's place: written again by Claude once it answers.
     const fallback = writer === "claude" && engine === this.deps.device();
     // Taking Claude back aborts every request of the pass, even one finding the CLI.
@@ -1099,7 +1151,7 @@ export class JournalWork {
       const doneWindows: JournalDoneDraft[][] = [];
       for (const window of planWindows(source.input.lines)) {
         passSignal.throwIfAborted();
-        this.assertWriter(writer, unit);
+        this.assertWriter(seat, unit);
         const request = buildJournalRequest(source.input, window, language);
         const result = await generate(
           engine,
@@ -1128,16 +1180,17 @@ export class JournalWork {
       const drafts =
         writer === "claude" && !fallback
           ? await this.check(
+              engine,
               source.input,
               mergeWindowItems(perWindow),
-              writer,
+              seat,
               unit,
               runId,
               passSignal,
               metrics,
             )
           : mergeWindowItems(perWindow);
-      this.assertWriter(writer, unit);
+      this.assertWriter(seat, unit);
       const items = drafts.map((item) => ({
         kind: item.kind,
         text: item.text,
@@ -1316,7 +1369,8 @@ async function writeBriefs(
   work: {
     readonly deps: JournalWorkDeps;
     readonly now: () => number;
-    readonly assertWriter: (writer: JournalWriter) => void;
+    readonly seat: () => JournalSeat;
+    readonly assertWriter: (seat: JournalSeat) => void;
     readonly keys: (engine: TextEngine) => BriefKeys;
   },
   engine: TextEngine,
@@ -1327,7 +1381,7 @@ async function writeBriefs(
   const counts: BriefCounts = {};
   const metrics: BriefMetrics = { requests: 0, promptTokens: 0, outputTokens: 0, computeMs: 0 };
   // A unit of the sort that was paused since it was chosen reads nothing.
-  work.assertWriter(work.deps.writer());
+  work.assertWriter(work.seat());
   const keys = work.keys(engine);
   const read = journalBriefTargets(db, unit.runId, keys);
   const source = loadJournalSource(db, unit.episodeId, work.deps.timeZone(), work.now());
@@ -1338,7 +1392,7 @@ async function writeBriefs(
     counts["skipped"] = skipJournalBriefs(db, unit.runId, keys);
     return { outcome: "discarded", counts, metrics };
   }
-  const writer = work.deps.writer();
+  const seat = work.seat();
   const requests = buildBriefRequests(
     source.input,
     read.targets.map((target) => ({
@@ -1354,7 +1408,7 @@ async function writeBriefs(
   const asked = new Set<number>();
   for (const [index, request] of requests.entries()) {
     signal.throwIfAborted();
-    work.assertWriter(writer);
+    work.assertWriter(seat);
     const result = await generate(
       engine,
       {
@@ -1407,7 +1461,7 @@ async function writeBriefs(
   for (const target of read.targets) {
     if (!asked.has(target.itemId)) briefs.push({ itemId: target.itemId, status: "failed" });
   }
-  work.assertWriter(writer);
+  work.assertWriter(seat);
   const saved = saveJournalBriefs(db, {
     runId: unit.runId,
     keys,
