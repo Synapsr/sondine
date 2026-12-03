@@ -120,15 +120,32 @@ describe("chat settings", () => {
     expect(chatJournalAccepted(temp.db)).toBe(true);
   });
 
-  it("carries nothing for whoever never said yes, and carries once", () => {
+  it("carries nothing for whoever never said yes, and never lowers a yes", () => {
     carryAiSettings(temp.db, t0);
     expect(claudeConsent(temp.db)).toBe(0);
     expect(row("ai.consent")).toBeUndefined();
     setChatEnabled(temp.db, true, t0 + 1);
-    // An old key written after (an older Sondine run meanwhile) changes nothing here.
+    // A lower old key (an older Sondine run meanwhile) changes nothing here.
     setting("chat.consent", "1");
     carryAiSettings(temp.db, t0 + 2);
     expect(claudeConsent(temp.db)).toBe(2);
+  });
+
+  it("finds again a yes given in 0.19 after going back to it, without turning anything on", () => {
+    // Here first: a switch turned on before versions were kept, carried as version 1.
+    setting("chat.enabled", "true");
+    carryAiSettings(temp.db, t0);
+    expect(claudeConsent(temp.db)).toBe(1);
+    expect(chatJournalAccepted(temp.db)).toBe(false);
+    // Back in 0.19, the user agrees to the journal; 0.19 writes its own key.
+    temp.db.client.prepare("DELETE FROM settings WHERE key = 'chat.enabled'").run();
+    setting("chat.enabled", "false");
+    setting("chat.consent", "2");
+    // Here again: the yes is found, the switch stays as 0.19 left it.
+    carryAiSettings(temp.db, t0 + 1);
+    expect(claudeConsent(temp.db)).toBe(2);
+    expect(chatJournalAccepted(temp.db)).toBe(true);
+    expect(chatEnabled(temp.db)).toBe(false);
   });
 
   it("writes the row an older Sondine reads: turned off here stays off there", () => {

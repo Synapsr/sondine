@@ -81,7 +81,7 @@ for (const name of [
 }
 const { createRoot } = await import("react-dom/client");
 const { m } = await import("../../paraglide/messages.js");
-const { ChatSection, trainingPoint } = await import("./chat-section");
+const { ChatSection, leavesPoint, trainingPoint } = await import("./chat-section");
 
 let root: Root;
 const text = () => dom.document.body.textContent ?? "";
@@ -138,5 +138,18 @@ describe("Settings ▸ IA", () => {
     expect(trainingPoint(withKind("business"))).toBe(m.chat_point_training_business());
     expect(trainingPoint(withKind("api-key"))).toBe(m.chat_point_training_business());
     expect(trainingPoint(withKind("cloud"))).toBe(m.chat_point_training_cloud());
+  });
+
+  it("says where it leaves for the kind of account: Anthropic, or the cloud platform (ADR 063)", () => {
+    const withKind = (kind: "personal" | "business" | "api-key" | "cloud") => ({
+      ...provider,
+      account: { ...provider.account!, kind },
+    });
+    expect(leavesPoint(null)).toBe(m.chat_point_leaves_unknown());
+    expect(leavesPoint({ ...provider, state: "signed-out" })).toBe(m.chat_point_leaves_unknown());
+    expect(leavesPoint(withKind("personal"))).toBe(m.chat_point_leaves());
+    expect(leavesPoint(withKind("business"))).toBe(m.chat_point_leaves());
+    expect(leavesPoint(withKind("api-key"))).toBe(m.chat_point_leaves_api_key());
+    expect(leavesPoint(withKind("cloud"))).toBe(m.chat_point_leaves_cloud());
   });
 });

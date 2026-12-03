@@ -17,6 +17,7 @@ import {
   makeChatService,
   MAX_LIVE_SESSIONS,
   prepareWorkDirectory,
+  PROVIDERS_FRESH_MS,
   type ChatService,
 } from "./chat-service";
 
@@ -187,6 +188,41 @@ describe("chat service", () => {
     await service.setEnabled(true);
     await service.send({ discussionId: null, text: "Bonjour", choice });
     expect(sessions).toHaveLength(1);
+  });
+
+  it("sends nothing when the switch turned off while detection was answering, even without a relay", async () => {
+    await service.close();
+    let clock = 1_000_000;
+    let release: () => void = () => {};
+    let held = false;
+    const slow = fakeProvider();
+    const provider = {
+      ...slow,
+      detect: async () => {
+        if (held) await new Promise<void>((resolve) => (release = resolve));
+        return slow.detect();
+      },
+    };
+    service = makeChatService({
+      db,
+      keys,
+      providers: [provider],
+      // No relay: no key is asked for, so nothing else would refuse.
+      relay: null,
+      workDirectory: join(data.dir, "chat"),
+      instructions: () => "instructions",
+      now: () => clock,
+    });
+    await service.setEnabled(true);
+    // The providers' answer is old: the message waits for a new one.
+    clock += PROVIDERS_FRESH_MS + 1;
+    held = true;
+    const sending = service.send({ discussionId: null, text: "Bonjour", choice });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    await service.setEnabled(false);
+    release();
+    await expect(sending).rejects.toThrow("Discussions are off.");
+    expect(sessions).toHaveLength(0);
   });
 
   it("carries the yes kept before ADR 063 at start: nobody is asked again", async () => {

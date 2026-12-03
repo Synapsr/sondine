@@ -70,24 +70,32 @@ export function claudeConsent(db: Database): number {
 }
 
 /**
- * Once, at core's start: the yes kept before ADR 063 into `ai.consent`, so
- * nobody who said yes is asked again (`chat.consent`; version 1 for a switch
- * turned on before versions were kept; version 2 for whoever had chosen
- * Claude for the journal before it moved to Agents, as ADR 027 kept it); and
- * the journal's model from the one last used in « Demander », which it
- * followed until then. Afterwards the two choices are apart.
+ * At core's start: the yes kept by an older Sondine into `ai.consent`, so
+ * nobody who said yes is asked again; and, once, the journal's model from
+ * the one last used in « Demander », which it followed until then
+ * (afterwards the two choices are apart).
+ *
+ * The first time, the whole yes is carried: `chat.consent`, version 1 for a
+ * switch turned on before versions were kept, version 2 for whoever had
+ * chosen Claude for the journal before it moved to Agents (ADR 027). Every
+ * time, an explicit `chat.consent` above the yes kept here is taken too:
+ * someone back from 0.19, where they agreed to the journal, finds that yes
+ * again. Nothing is ever lowered, and `chat.enabled` is never touched.
  */
 export function carryAiSettings(db: Database, nowMs: number): void {
   transaction(db, () => {
-    if (consents(db)?.["claude"] === undefined) {
-      const old = read(db, OLD_CONSENT_KEY);
-      const kept = typeof old === "number" && Number.isInteger(old) && old > 0 ? old : 0;
-      const version = Math.max(
-        kept,
-        chatEnabled(db) ? 1 : 0,
-        journalSettings(db).claudeBefore ? CHAT_CONSENT_VERSION : 0,
-      );
-      if (version > 0) write(db, CONSENT_KEY, { ...consents(db), claude: { version } }, nowMs);
+    const old = read(db, OLD_CONSENT_KEY);
+    const explicit = typeof old === "number" && Number.isInteger(old) && old > 0 ? old : 0;
+    const first = consents(db)?.["claude"] === undefined;
+    const version = first
+      ? Math.max(
+          explicit,
+          chatEnabled(db) ? 1 : 0,
+          journalSettings(db).claudeBefore ? CHAT_CONSENT_VERSION : 0,
+        )
+      : explicit;
+    if (version > claudeConsent(db)) {
+      write(db, CONSENT_KEY, { ...consents(db), claude: { version } }, nowMs);
     }
     // `null` once carried: a later choice in « Demander » never reaches the journal.
     if (read(db, JOURNAL_CHOICE_KEY) === undefined) {

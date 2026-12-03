@@ -73,6 +73,25 @@ function useSetChatEnabled(onDone: () => void = () => {}) {
 }
 
 /**
+ * Where what leaves goes, for the kind of account detection found (ADR 063):
+ * Anthropic with a subscription or an API key, the cloud platform that runs
+ * Claude otherwise; both while detection has not answered.
+ */
+export function leavesPoint(provider: ChatProvider | null): string {
+  switch (provider?.state === "ready" ? provider.account?.kind : undefined) {
+    case "personal":
+    case "business":
+      return m.chat_point_leaves();
+    case "api-key":
+      return m.chat_point_leaves_api_key();
+    case "cloud":
+      return m.chat_point_leaves_cloud();
+    default:
+      return m.chat_point_leaves_unknown();
+  }
+}
+
+/**
  * What Anthropic does with what leaves, for the kind of account detection
  * found (ADR 063); every case while it has not answered. Told, not bound:
  * the yes is to the dialog's version, whatever the account.
@@ -113,7 +132,7 @@ export function ChatConfirmDialog({
           render={
             <ConsentPoints
               points={[
-                m.chat_point_leaves(),
+                leavesPoint(provider),
                 trainingPoint(provider),
                 m.chat_point_journal(),
                 m.chat_point_limits(),

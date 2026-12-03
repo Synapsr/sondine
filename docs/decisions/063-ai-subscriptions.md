@@ -372,16 +372,24 @@ to. Changing the **model** keeps the discussion (ADR 027).
   Claude on writes `{ claude: { version: 2 } }`; it is what every request
   that leaves checks, the journal's passes, the sort, the summaries,
   « Fait ? » and « Demander » alike: without it, nothing leaves.
-- **Nobody is asked again.** Once, at core's start, the yes kept before is
-  copied into `ai.consent`: `chat.consent` (version 2), or version 1 for a
-  switch turned on before versions were kept (no journal, ADR 027), or
-  version 2 for whoever had chosen Claude for the journal before it moved
-  to Agents.
-- **The account's kind is told, not bound.** The dialog names the kind of
-  account detection found, and says what Anthropic does with the data for
-  it: a personal subscription, as its Claude privacy setting says; a team,
-  company or API account, no training by default; a cloud platform, under
-  its terms. Before detection has answered, it says every case.
+- **Nobody is asked again.** At core's start, the yes kept before is
+  copied into `ai.consent`: the first time, `chat.consent` (version 2), or
+  version 1 for a switch turned on before versions were kept (no journal,
+  ADR 027), or version 2 for whoever had chosen Claude for the journal
+  before it moved to Agents; every time, an explicit `chat.consent` above
+  the yes kept here, so a yes given in 0.19 after going back to it is found
+  again. Nothing is lowered, and `chat.enabled` is not touched.
+- **Checked after every wait.** « Demander » checks the switch and the yes
+  before and after waiting for detection, and again before the CLI starts:
+  a switch turned off meanwhile sends nothing, with or without the relay.
+- **The account's kind is told, not bound.** The dialog says, for the kind
+  of account detection found, where what leaves goes (Anthropic with a
+  subscription or an API key billed by use; the cloud platform that runs
+  Claude, AWS or Google, under its terms) and what is done with it for
+  training (a personal subscription, as its Claude privacy setting says; a
+  team, company or API account, not by default). Before detection has
+  answered, it says every case; the other texts name « the provider of
+  your Claude account ».
 - Turning the switch off writes `chat.enabled`, the row 0.19 reads too:
   going back to 0.19 turns nothing back on.
 

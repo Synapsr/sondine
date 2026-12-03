@@ -290,6 +290,19 @@ export function makeChatService(options: ChatServiceOptions) {
     journalChoice: known(journalChoice(db)),
   });
 
+  /**
+   * Nothing leaves while the switch is off or without the user's yes in
+   * `ai.consent` (ADR 063): checked before and after every wait that comes
+   * before a message leaves, relay or not.
+   */
+  const mayLeave = () => keys.enabled() && claudeConsent(db) > 0;
+  const assertMayLeave = () => {
+    if (!keys.enabled()) throw new ServiceFailure("invalid-input", "Discussions are off.");
+    if (claudeConsent(db) === 0) {
+      throw new ServiceFailure("invalid-input", "Say yes to what leaves in Settings › AI first.");
+    }
+  };
+
   /** A choice the signed-in CLI offers, its effort one the model takes (else the model's default). */
   const offered = async (choice: ChatChoice): Promise<ChatChoice> => {
     const provider = (await providers(false)).find((candidate) => candidate.id === choice.provider);
@@ -547,7 +560,7 @@ export function makeChatService(options: ChatServiceOptions) {
           "Sondine could not open its socket for the agent.",
         );
       }
-      if (starting.stopped || live.get(entry.id) !== entry) {
+      if (starting.stopped || live.get(entry.id) !== entry || !mayLeave()) {
         key?.revoke();
         return false;
       }
@@ -706,12 +719,10 @@ export function makeChatService(options: ChatServiceOptions) {
       focus?: ChatFocus | null | undefined;
       limited?: boolean | undefined;
     }): Promise<{ discussionId: number }> {
-      if (!keys.enabled()) throw new ServiceFailure("invalid-input", "Discussions are off.");
-      // Nothing leaves without the user's yes in `ai.consent` (ADR 063).
-      if (claudeConsent(db) === 0) {
-        throw new ServiceFailure("invalid-input", "Say yes to what leaves in Settings › AI first.");
-      }
+      assertMayLeave();
       const choice = await offered(input.choice);
+      // Asked again after the wait: the switch turned off meanwhile stops it here.
+      assertMayLeave();
       if (input.discussionId !== null) existing(input.discussionId);
       const current = input.discussionId === null ? undefined : live.get(input.discussionId);
       if (current?.answer != null || current?.starting != null) {
