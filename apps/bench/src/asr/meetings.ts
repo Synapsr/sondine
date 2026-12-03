@@ -52,7 +52,7 @@ export interface Meeting {
 export const meetingsDirectory = () => cachePath("corpora/summre-test");
 
 /** The meeting's mix, checked against its reference (prepared here or on another Mac). */
-function mixBytes(meeting: Meeting): Buffer {
+export function mixBytes(meeting: Meeting): Buffer {
   const bytes = readFileSync(join(meeting.directory, meeting.reference.mix.pcm));
   if (createHash("sha256").update(bytes).digest("hex") !== meeting.reference.mix.sha256) {
     throw new Error(`${meeting.reference.meeting}: mix.pcm does not match its reference`);
@@ -102,7 +102,7 @@ export function scoringWords(text: string): string[] {
   );
 }
 
-function wavFile(directory: string, pcm: Buffer): string {
+export function wavFile(directory: string, pcm: Buffer): string {
   const path = join(directory, "mix.wav");
   if (existsSync(path)) return path;
   const header = Buffer.alloc(44);
@@ -123,7 +123,7 @@ function wavFile(directory: string, pcm: Buffer): string {
 }
 
 /** The process's physical footprint, as in run.ts. */
-async function footprintBytes(pid: number): Promise<number | null> {
+export async function footprintBytes(pid: number): Promise<number | null> {
   try {
     const { stdout } = await run("footprint", ["-p", String(pid)], { timeout: 10_000 });
     const match = stdout.match(/Footprint:\s+([\d.]+)\s+(KB|MB|GB)/);
@@ -206,14 +206,14 @@ async function compositeSegments(
   return { segments, peak };
 }
 
-interface MeetEvalScore {
+export interface MeetEvalScore {
   readonly errorRate: number;
   readonly errors: number;
   readonly length: number;
 }
 
 /** Runs MeetEval (pinned, through uv) on SegLST files; per meeting and averaged. */
-async function meeteval(
+export async function meeteval(
   metric: "tcpwer" | "cpwer",
   reference: string,
   hypothesis: string,
@@ -256,7 +256,7 @@ async function meeteval(
   };
 }
 
-const segLst = (session: string, segments: readonly HypothesisSegment[]) =>
+export const segLst = (session: string, segments: readonly HypothesisSegment[]) =>
   segments
     .map((segment) => ({
       session_id: session,
