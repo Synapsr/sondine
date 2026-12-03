@@ -81,6 +81,8 @@ interface Current {
   level: number;
   text: string;
   stopped: boolean;
+  /** Cancelled, or its time forgotten: its text, when it comes, goes nowhere. */
+  dropped: boolean;
   stopTimer: ReturnType<typeof setTimeout> | null;
 }
 
@@ -100,6 +102,8 @@ interface Delivered {
 export class DictationController {
   #current: Current | null = null;
   #last: Delivered | null = null;
+  /** Dictations stopped, their text still being made: still cancelled or forgotten. */
+  readonly #finishing = new Set<Current>();
   /** Engines used beside the dictation's own (the language guess): let go with it. */
   readonly #aux = new Set<AsrEngine>();
   #native: DictationNative | null = null;
@@ -203,6 +207,7 @@ export class DictationController {
       level: 0,
       text: "",
       stopped: false,
+      dropped: false,
       stopTimer: null,
     };
     this.#current = current;
@@ -314,8 +319,14 @@ export class DictationController {
       this.#deps.post({ kind: "flash", id, flash: "nothing-heard" });
       return;
     }
+    this.#finishing.add(current);
     try {
       const result = await current.session.finish(samples);
+      // Cancelled (⎋, its helper gone) or its time forgotten meanwhile: nothing goes out.
+      if (current.dropped) {
+        this.#deps.post({ kind: "indicator", id, phase: "hidden" });
+        return;
+      }
       const text = dictationOutput(result.text, this.#deps.vocabulary());
       this.#log("dictation.done", {
         model: current.settings.model,
@@ -346,6 +357,7 @@ export class DictationController {
       // The longest dictation reached: what was said went, and the capsule says why.
       if (reason === "limit") this.#deps.post({ kind: "flash", id, flash: "limit" });
     } catch (error) {
+      if (current.dropped) return;
       this.#log("dictation.failed", {
         model: current.settings.model,
         code: error instanceof Error ? error.name : "error",
@@ -353,17 +365,29 @@ export class DictationController {
       this.#deps.post({ kind: "indicator", id, phase: "hidden" });
       this.#deps.post({ kind: "flash", id, flash: "error" });
     } finally {
+      this.#finishing.delete(current);
       done();
       this.#keep(current.engine);
     }
   }
 
   async cancel(id: string): Promise<void> {
+    const finishing = [...this.#finishing].find((entry) => entry.id === id);
+    if (finishing !== undefined) {
+      // Its text is being made: dropped when it comes, and nothing is pasted.
+      finishing.dropped = true;
+      finishing.session.cancel();
+      this.#deps.post({ kind: "indicator", id, phase: "hidden" });
+      return;
+    }
     const current = this.#current;
     if (current?.id !== id) return;
     this.#current = null;
+    current.dropped = true;
     if (current.stopTimer !== null) clearTimeout(current.stopTimer);
     current.session.cancel();
+    // Its engine goes after the usual wait, as after a dictation.
+    this.#keep(current.engine);
     this.#deps.post({ kind: "indicator", id, phase: "hidden" });
     try {
       await this.#deps.helper.cancel(id);
@@ -450,16 +474,32 @@ export class DictationController {
     return kept ? last : null;
   }
 
-  /** What the user deleted over `[fromMs, toMs)`: the last text goes too if it was said there. */
+  /**
+   * What the user deleted over `[fromMs, toMs)`: the last text goes too if it
+   * was said there, and a dictation recording or being transcribed then is
+   * dropped, so its text reaches neither the database nor « Recoller ».
+   */
   forget(fromMs: number, toMs: number): void {
     const last = this.#last;
     if (last !== null && last.endedWallMs >= fromMs && last.startedWallMs < toMs) this.#last = null;
+    const said = (entry: Current) => this.#now() >= fromMs && entry.startedWallMs < toMs;
+    for (const entry of this.#finishing) {
+      if (said(entry)) void this.cancel(entry.id);
+    }
+    const current = this.#current;
+    if (current !== null && said(current)) void this.cancel(current.id);
   }
 
   /** Stops whatever goes on and lets the engine go: core is closing. */
   async close(): Promise<void> {
     const current = this.#current;
     if (current !== null) await this.cancel(current.id);
+    // Core is closing: what was being made goes nowhere, and every engine goes now.
+    for (const entry of this.#finishing) {
+      entry.dropped = true;
+      entry.session.cancel();
+    }
+    this.#finishing.clear();
     this.#unloadNow();
   }
 
@@ -474,7 +514,12 @@ export class DictationController {
   #unloadNow(): void {
     if (this.#unloadTimer !== null) clearTimeout(this.#unloadTimer);
     this.#unloadTimer = null;
-    if (this.#current !== null) return;
+    // A dictation uses it now: asked again after the usual wait.
+    if (this.#current !== null || this.#finishing.size > 0) {
+      this.#unloadTimer = setTimeout(() => this.#unloadNow(), KEEP_LOADED_MS);
+      this.#unloadTimer.unref?.();
+      return;
+    }
     const engine = this.#loaded;
     this.#loaded = null;
     if (engine !== null) void engine.unload().catch(() => undefined);

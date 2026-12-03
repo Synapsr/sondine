@@ -14,7 +14,7 @@ import {
   PARAKEET_RESOURCES,
   type AsrEngine,
 } from "@sondine/engines";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { DictationToMain } from "../../shared/core-messages";
 import { DictationController, readSamples } from "./controller";
 import { synthetic } from "./synthetic-audio";
@@ -47,6 +47,25 @@ function engine(text: string): AsrEngine {
       },
       metrics: { audioMs: 0, computeMs: 0 },
     }),
+  };
+}
+
+/** An engine whose answers wait until the test releases them. */
+function held(text: string) {
+  let release = () => undefined as void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const base = engine(text);
+  return {
+    engine: {
+      ...base,
+      transcribe: async (...args: Parameters<AsrEngine["transcribe"]>) => {
+        await gate;
+        return base.transcribe(...args);
+      },
+    } satisfies AsrEngine,
+    release: () => release(),
   };
 }
 
@@ -277,6 +296,56 @@ describe("readSamples", () => {
     await controller.stopped(ID, audio.length, true, "stop", false);
     await controller.close();
     expect(unloaded.toSorted()).toEqual(["cohere", "parakeet"]);
+  });
+
+  it("keeps nothing of a dictation whose time was forgotten while it was transcribed", async () => {
+    const slow = held("Le code de la porte.");
+    const { controller, posted, recorded, audio } = setup({}, "", { engineFor: () => slow.engine });
+    await controller.start(ID);
+    controller.started(ID, false);
+    const finishing = controller.stopped(ID, audio.length, true, "stop", false);
+    // The user forgets the last minutes while the release's transcription runs.
+    controller.forget(0, Date.now() + 60_000);
+    slow.release();
+    await finishing;
+    expect(posted.some((message) => message.kind === "deliver")).toBe(false);
+    controller.delivered(ID, "pasted", null);
+    expect(recorded).toEqual([]);
+    expect(controller.pasteLast().text).toBeNull();
+  });
+
+  it("cancels a dictation still being transcribed: nothing is pasted", async () => {
+    const slow = held("Bonjour.");
+    const { controller, posted, audio } = setup({}, "", { engineFor: () => slow.engine });
+    await controller.start(ID);
+    controller.started(ID, false);
+    const finishing = controller.stopped(ID, audio.length, true, "limit", false);
+    await controller.cancel(ID);
+    slow.release();
+    await finishing;
+    expect(posted.some((message) => message.kind === "deliver")).toBe(false);
+  });
+
+  it("lets its engine go after a cancel, even when the wait ran out during the recording", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      let unloads = 0;
+      const tracked: AsrEngine = { ...engine("Bonjour."), unload: async () => void unloads++ };
+      const first = setup({}, "", { engineFor: () => tracked });
+      await first.controller.start(ID);
+      first.controller.started(ID, false);
+      await first.controller.stopped(ID, first.audio.length, true, "stop", false);
+      // A second dictation records when the 5 minutes run out: the engine stays for it.
+      await first.controller.start(OTHER);
+      first.controller.started(OTHER, false);
+      vi.advanceTimersByTime(5 * 60_000 + 1);
+      expect(unloads).toBe(0);
+      await first.controller.cancel(OTHER);
+      vi.advanceTimersByTime(5 * 60_000 + 1);
+      expect(unloads).toBe(1);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("reads what the file holds, little-endian, and nothing past its end", () => {

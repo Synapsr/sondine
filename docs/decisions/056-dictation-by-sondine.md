@@ -321,7 +321,9 @@ streaming stays a challenger behind `streaming: native`.
   passage or a range deletes the dictation texts said in it, and core
   forgets them after a day on its own, hourly. « Recoller » follows that
   row; a private text stays in memory 10 minutes at most, and goes with a
-  forgotten range.
+  forgotten range. A dictation still recording or being transcribed in the
+  deleted time, or cancelled (⎋, its helper gone) while its text is made,
+  gives nothing: no paste, no row, nothing for « Recoller ».
 - No file outlives its dictation: core removes `run/dictation/` when it
   starts (a crash leaves none behind, private or not) and cancels a
   dictation the helper records that it never asked for; the helper cancels

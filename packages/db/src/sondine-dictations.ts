@@ -130,3 +130,15 @@ export function sondineDictationKept(db: Database, uid: string): boolean {
     db.statement("SELECT 1 AS kept FROM sondine_dictations WHERE uid = ?").get(uid) !== undefined
   );
 }
+
+/** An episode's wall time, its end now while it is open; null when there is no such episode. */
+export function episodeWallTime(
+  db: Database,
+  episodeId: number,
+  nowMs: number,
+): { readonly fromMs: number; readonly toMs: number } | null {
+  const row = db
+    .statement("SELECT started_at_ms, coalesce(ended_at_ms, ?) AS ended FROM episodes WHERE id = ?")
+    .get(nowMs, episodeId);
+  return row === undefined ? null : { fromMs: int(row, "started_at_ms"), toMs: int(row, "ended") };
+}

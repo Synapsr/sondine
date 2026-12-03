@@ -39,6 +39,7 @@ import {
   listVocabulary,
   setShortcutOverrides,
   dictationSettings,
+  episodeWallTime,
   shortcutOverrides,
   removeVocabularyWord,
   segmentHeard,
@@ -1255,8 +1256,11 @@ export const apiLayer = Layer.effect(
      */
     const deleteWhole = (episodeId: number, origin: "app" | "phone") =>
       Effect.gen(function* () {
+        const span = episodeWallTime(db, episodeId, Date.now());
         const result = deleteEpisode(db, episodeId, { origin });
         if (!result.deleted) return false;
+        // A dictation said in it and still being made keeps none of its text (ADR 056).
+        if (span !== null) dictate.forget(span.fromMs, span.toMs + 1);
         // ⌘Z keeps no text of it, and its id may come back as another episode.
         history.clear();
         // No agent answer, and no export waiting for its save panel, read
@@ -1773,6 +1777,7 @@ export const apiLayer = Layer.effect(
             Effect.gen(function* () {
               // One transaction erases the text and marks the audio; the bytes go right after.
               const result = deletePassage(db, { ...input, origin: "app", nowMs: Date.now() });
+              if (result.deleted) dictate.forget(input.fromMs, input.toMs);
               if (!result.deleted) {
                 return yield* Effect.fail(
                   result.reason === "missing"

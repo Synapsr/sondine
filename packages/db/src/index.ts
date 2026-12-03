@@ -891,6 +891,7 @@ export {
 } from "./dictation-settings";
 export {
   forgetSondineDictationsBetween,
+  episodeWallTime,
   pruneSondineDictations,
   sondineDictationKept,
   recordSondineDictation,
