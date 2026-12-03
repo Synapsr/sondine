@@ -794,6 +794,18 @@ export function seedInvented(db: Database, { now, askUsage = false }: InventedOp
     "Rappel : commander du sucre de canne et des gobelets.",
     "Idée : un brunch le premier dimanche du mois.",
     "Penser à renouveler l'assurance du local.",
+    "Merci pour la livraison de ce matin, tout est arrivé en bon état.",
+    "Je passe récupérer les clés vers dix-huit heures.",
+    "Liste : farine, beurre demi-sel, œufs, chocolat noir.",
+    "Bonjour, pouvez-vous me rappeler au sujet de la facture de novembre ?",
+    "Idée : une carte de fidélité, le dixième café offert.",
+    "On décale la réunion à jeudi même heure, ça vous va ?",
+  ];
+  const dictatedTo = [
+    notes,
+    { bundleId: "com.apple.mail", name: "Mail" },
+    { bundleId: "com.tinyspeck.slackmacgap", name: "Slack" },
+    { bundleId: "com.apple.MobileSMS", name: "Messages" },
   ];
   const media = [
     { app: safari, text: "Dans cette vidéo, on apprend à faire une pâte feuilletée maison." },
@@ -827,13 +839,15 @@ export function seedInvented(db: Database, { now, askUsage = false }: InventedOp
         lines: pick(moments),
       });
     }
-    if (random() < 0.35) {
+    // Up to two dictations a day, enough for the history to page (ADR 056).
+    for (const hour of [1, 6]) {
+      if (random() >= 0.6) continue;
       list.push({
-        at: (1 + Math.floor(random() * 9)) * H + 20 * M,
+        at: (hour + Math.floor(random() * 3)) * H + 20 * M,
         size: "moment",
         context: "dictation",
         app: random() < 0.5 ? SONDINE : HEX,
-        saidTo: notes,
+        saidTo: pick(dictatedTo),
         // Audio is kept 30 days (ADR 015): the older ones can no longer be heard.
         audioGone: daysAgo > 30,
         voicedMin: 1,

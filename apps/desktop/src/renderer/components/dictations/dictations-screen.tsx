@@ -11,9 +11,11 @@ import {
   SelectValue,
 } from "@sondine/ui/components/select";
 import { useToastManager } from "@sondine/ui/components/toast";
-import { EllipsisIcon } from "@sondine/ui/icon";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "@sondine/ui/components/tooltip";
+import { EllipsisIcon, SettingsIcon } from "@sondine/ui/icon";
 import { useInfiniteQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { useDeferredValue, useState } from "react";
+import { Link } from "@tanstack/react-router";
+import { useDeferredValue, useEffect, useRef, useState } from "react";
 import { errorMessage, orpc } from "../../core/orpc";
 import { dayOf } from "../../lib/day";
 import { clock, dayTitle, formatDuration } from "../../lib/labels";
@@ -29,7 +31,9 @@ import { rowDivider } from "../today/today-rows";
 // the dictation apps' (Hex…), newest first across days, as Hex shows its
 // history: when, where it went, the text, how long; copy it, paste it again,
 // hear it while its audio is kept, redo it with another model, delete it.
-// A dictation made during a pause was never kept: the ⓘ says so.
+// A dictation made during a pause was never kept: the ⓘ says so. The next
+// page comes on its own near the bottom, after the last one's cursor, so days
+// run on from page to page.
 
 const ALL = "all";
 const PAGE = 40;
@@ -54,18 +58,53 @@ export function DictationsScreen() {
     }),
   );
   const items = pages.data?.pages.flatMap((page) => page.items) ?? [];
+  // The next page, once the bottom comes near.
+  const end = useRef<HTMLDivElement>(null);
+  const { hasNextPage, isFetchingNextPage, fetchNextPage } = pages;
+  useEffect(() => {
+    const target = end.current;
+    if (target === null || !hasNextPage) return;
+    const watcher = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting) && !isFetchingNextPage) {
+          void fetchNextPage();
+        }
+      },
+      { rootMargin: "0px 0px 600px 0px" },
+    );
+    watcher.observe(target);
+    return () => watcher.disconnect();
+  }, [hasNextPage, isFetchingNextPage, fetchNextPage]);
   const apps = pages.data?.pages[0]?.apps ?? [];
   const today = dayOf(Date.now());
   const days = groupByDay(items);
   const filtering = search !== "" || app !== ALL;
   return (
     <div className={screenClassName}>
-      <h1 className={cn(titleClassName, "flex items-center gap-xs")}>
-        {m.nav_dictations()}
-        <span className="text-body-m">
-          <InfoTip info={m.dictations_pause_info()} />
-        </span>
-      </h1>
+      <header className="flex items-center justify-between gap-s">
+        <h1 className={cn(titleClassName, "flex items-center gap-xs")}>
+          {m.nav_dictations()}
+          <span className="text-body-m">
+            <InfoTip info={m.dictations_pause_info()} />
+          </span>
+        </h1>
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <Button
+                variant="ghost"
+                size="icon"
+                aria-label={m.dictations_settings()}
+                nativeButton={false}
+                render={<Link to="/settings/$page" params={{ page: "dictation" }} />}
+              />
+            }
+          >
+            <SettingsIcon />
+          </TooltipTrigger>
+          <TooltipPopup>{m.dictations_settings()}</TooltipPopup>
+        </Tooltip>
+      </header>
       {items.length === 0 && !filtering ? null : (
         <div className="flex flex-wrap items-center gap-s">
           <Input
@@ -106,16 +145,7 @@ export function DictationsScreen() {
           </section>
         ))
       )}
-      {pages.hasNextPage ? (
-        <Button
-          variant="secondary"
-          className="self-center"
-          isPending={pages.isFetchingNextPage}
-          onClick={() => void pages.fetchNextPage()}
-        >
-          {m.dictations_more()}
-        </Button>
-      ) : null}
+      {hasNextPage ? <div ref={end} aria-hidden className="h-px" /> : null}
     </div>
   );
 }
