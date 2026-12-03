@@ -2247,6 +2247,7 @@
   "dictate_nothing_heard": "Nothing heard",
   "dictate_no_microphone": "No microphone",
   "dictate_no_model": "Model needed",
+  "dictate_limit": "10 min max",
   "tray_dictate_paste_last": "Paste last dictation",
   "settings_dictate_title": "Dictation",
   "settings_dictate_switch": "Dictate with Sondine",

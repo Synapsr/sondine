@@ -97,6 +97,7 @@ struct DictationTests {
         dictating.feedUntilStopped(seconds: 2, amplitude: 0)
         let stopped = try #require(dictating.stopped.first)
         #expect(stopped.reason == .stop)
+        #expect(!stopped.isPrivate)
         #expect(!stopped.speechHeard)
         // 200 ms of silence after the stop, to the next 10 ms frame.
         #expect((3_200..<3_360).contains(stopped.samples - atStop))
@@ -178,6 +179,8 @@ struct DictationTests {
         dictating.feedUntilStopped(seconds: 2, amplitude: 0)
         let stopped = try #require(dictating.stopped.first)
         #expect(stopped.reason == .stop)
+        #expect(stopped.isPrivate)
+        #expect(dictating.progress.allSatisfy { $0.isPrivate })
         #expect(stopped.speechHeard)
         #expect(stopped.samples > 15_000)
         #expect(try dictating.samples().count == Int(stopped.samples))
@@ -199,23 +202,85 @@ struct DictationTests {
         harness.feedMicrophone(seconds: 1)
         dictating.start()
         harness.feedMicrophone(seconds: 0.5)
+        #expect(dictating.progressAfterTick().last?.isPrivate == false)
         harness.send(.pause(id: "p", scope: .microphone))
         // The run ends; the microphone stays open for the dictation.
         #expect(harness.recorder.trackCloses.last?.reason == .paused)
         #expect(!harness.hal.inputMuted)
         let spooled = harness.recorder.trackCloses.last?.endSample ?? 0
-        harness.feedMicrophone(seconds: 0.5)
-        harness.send(.dictationStop(id: "d2", dictationId: Self.id))
-        dictating.feedUntilStopped(seconds: 2, amplitude: 0)
-        let stopped = try #require(dictating.stopped.first)
-        #expect(stopped.reason == .stop)
-        #expect(stopped.samples > 8_000 + spooled - 16_000 + 8_000)
-        #expect(harness.hal.inputMuted)
-        // The listen span ends with the last sample the spool got.
+        // The listen span ends at the pause, with the last sample the spool got.
         let ended = try #require(dictating.listens.last)
         #expect(ended.state == .ended)
         let close = try #require(harness.recorder.trackCloses.last)
         #expect(ended.at.continuousNs.value <= close.at.continuousNs.value)
+        // Private from the pause on, for good.
+        harness.feedMicrophone(seconds: 0.5)
+        #expect(dictating.progressAfterTick().last?.isPrivate == true)
+        harness.send(.dictationStop(id: "d2", dictationId: Self.id))
+        dictating.feedUntilStopped(seconds: 2, amplitude: 0)
+        let stopped = try #require(dictating.stopped.first)
+        #expect(stopped.reason == .stop)
+        #expect(stopped.isPrivate)
+        #expect(stopped.samples > 8_000 + spooled - 16_000 + 8_000)
+        #expect(harness.hal.inputMuted)
+        #expect(dictating.listens.count == 2)
+        harness.engine.stop()
+    }
+
+    @Test func aResumeBeforeTheStopLeavesTheDictationPrivateAndItsListenSpanEnded() throws {
+        let harness = try EngineHarness()
+        let dictating = Dictating(harness: harness)
+        harness.start()
+        harness.feedMicrophone(seconds: 1)
+        dictating.start()
+        harness.feedMicrophone(seconds: 0.5)
+        harness.send(.pause(id: "p", scope: .microphone))
+        harness.feedMicrophone(seconds: 0.5)
+        let ended = try #require(dictating.listens.last)
+        #expect(ended.state == .ended)
+        // Listening again while the dictation goes on: the spool takes the microphone again,
+        // the dictation stays private and its span stays where the pause put it.
+        harness.send(.resume(id: "r", scope: .microphone))
+        harness.feedMicrophone(seconds: 0.5)
+        #expect(harness.engine.state.microphoneRunId != nil)
+        #expect(dictating.progressAfterTick().last?.isPrivate == true)
+        harness.send(.snapshot(id: "s"))
+        #expect(!harness.recorder.all.contains { if case .listen(let event) = $0 { event.replyTo == "s" } else { false } })
+        harness.send(.dictationStop(id: "d2", dictationId: Self.id))
+        dictating.feedUntilStopped(seconds: 2, amplitude: 0)
+        let stopped = try #require(dictating.stopped.first)
+        #expect(stopped.isPrivate)
+        #expect(dictating.listens.count == 2)
+        #expect(dictating.listens.last == ended)
+        harness.engine.stop()
+    }
+
+    @Test func aHoldDuringADictationMakesItPrivateAndEndsItsSpanAtTheCut() throws {
+        let zoom = AppBundle(bundleId: "us.zoom.xos", name: "Zoom")
+        let harness = try EngineHarness(introspection: FixtureIntrospection(rows: [7_001: .init(app: zoom)]))
+        let dictating = Dictating(harness: harness)
+        var config = CaptureConfig()
+        config.excludedBundleIds = ["us.zoom.xos"]
+        harness.start(config)
+        harness.feedMicrophone(seconds: 1)
+        dictating.start()
+        harness.feedMicrophone(seconds: 0.5)
+        let zoomProcess = harness.hal.addProcess(pid: 7_001, bundleID: "us.zoom.xos")
+        harness.settle()
+        harness.hal.setProcessIO(zoomProcess, input: true, output: false, inputDevices: [Self.mic], outputDevices: [])
+        harness.settle()
+        #expect(harness.engine.state.heldMicrophone)
+        #expect(harness.recorder.trackCloses.last?.reason == .held)
+        let ended = try #require(dictating.listens.last)
+        #expect(ended.state == .ended)
+        let close = try #require(harness.recorder.trackCloses.last)
+        #expect(ended.at.continuousNs.value <= close.at.continuousNs.value)
+        harness.feedMicrophone(seconds: 0.5)
+        #expect(dictating.progressAfterTick().last?.isPrivate == true)
+        harness.send(.dictationStop(id: "d2", dictationId: Self.id))
+        dictating.feedUntilStopped(seconds: 2, amplitude: 0)
+        #expect(dictating.stopped.first?.isPrivate == true)
+        #expect(dictating.listens.count == 2)
         harness.engine.stop()
     }
 
@@ -272,7 +337,7 @@ struct DictationTests {
         harness.start()
         dictating.start()
         #expect(dictating.started.isEmpty)
-        #expect(dictating.stopped == [DictationStoppedEvent(dictationId: Self.id, samples: 0, speechHeard: false, reason: .noMicrophone)])
+        #expect(dictating.stopped == [DictationStoppedEvent(dictationId: Self.id, samples: 0, speechHeard: false, reason: .noMicrophone, isPrivate: true)])
         #expect(harness.recorder.acks("d1") == 1)
         #expect(!FileManager.default.fileExists(atPath: dictating.path()))
         harness.engine.stop()
@@ -340,7 +405,7 @@ struct DictationTests {
         harness.engine.stop()
         // The helper stopping ends the dictation.
         #expect(dictating.stopped.last == DictationStoppedEvent(
-            dictationId: Self.other, samples: dictating.stopped.last?.samples ?? 0, speechHeard: false, reason: .error
+            dictationId: Self.other, samples: dictating.stopped.last?.samples ?? 0, speechHeard: false, reason: .error, isPrivate: false
         ))
     }
 
@@ -354,6 +419,73 @@ struct DictationTests {
         let replayed = harness.recorder.all.filter { $0.replyTo == "s" }
         #expect(replayed.contains { if case .dictationStarted(let event) = $0 { event.dictationId == Self.id && event.preRollSamples == 8_000 } else { false } })
         #expect(replayed.contains { if case .listen(let event) = $0 { event.listenId == Self.id && event.state == .active } else { false } })
+        harness.engine.stop()
+    }
+
+    // MARK: The longest dictation
+
+    @Test func theLongestDictationIs600SecondsAsTheProtocolSays() {
+        // packages/protocol: DICTATION_MAX_SECONDS.
+        #expect(CaptureOptions().dictationMaxSeconds == 600)
+    }
+
+    @Test func aDictationThatReachesTheLimitEndsOnItsOwnAfterItsTail() throws {
+        let harness = try EngineHarness { $0.dictationMaxSeconds = 1 }
+        let dictating = Dictating(harness: harness)
+        harness.start()
+        harness.feedMicrophone(seconds: 0.5)
+        dictating.start()
+        // The tenth tick reaches 1 s: the tail starts.
+        for _ in 0..<10 {
+            harness.feedMicrophone(seconds: 0.1)
+            harness.engine.dictationTickNow()
+        }
+        #expect(dictating.stopped.isEmpty)
+        let atLimit = try #require(dictating.progress.last).samples
+        dictating.feedUntilStopped(seconds: 2, amplitude: 0)
+        let stopped = try #require(dictating.stopped.first)
+        #expect(stopped.reason == .limit)
+        // Its 200 ms tail, to the next 10 ms frame.
+        #expect((3_200..<3_360).contains(stopped.samples - atLimit))
+        // Core's stop after the limit changes nothing.
+        harness.send(.dictationStop(id: "late", dictationId: Self.id))
+        #expect(dictating.stopped.count == 1)
+        harness.engine.stop()
+    }
+
+    @Test func aStopBeforeTheLimitIsAStop() throws {
+        let harness = try EngineHarness { $0.dictationMaxSeconds = 1 }
+        let dictating = Dictating(harness: harness)
+        harness.start()
+        harness.feedMicrophone(seconds: 0.5)
+        dictating.start()
+        harness.feedMicrophone(seconds: 0.5)
+        harness.send(.dictationStop(id: "d2", dictationId: Self.id))
+        for _ in 0..<20 where dictating.stopped.isEmpty {
+            harness.feedMicrophone(seconds: 0.1, amplitude: 0)
+            harness.engine.dictationTickNow()
+        }
+        #expect(dictating.stopped.first?.reason == .stop)
+        harness.engine.stop()
+    }
+
+    // MARK: Core goes away
+
+    @Test func coreGoneCancelsTheDictationAndRemovesItsFile() throws {
+        let harness = try EngineHarness()
+        let dictating = Dictating(harness: harness)
+        harness.start()
+        harness.feedMicrophone(seconds: 0.5)
+        dictating.start()
+        harness.feedMicrophone(seconds: 0.3)
+        #expect(FileManager.default.fileExists(atPath: dictating.path()))
+        harness.engine.clientDisconnected()
+        harness.settle()
+        #expect(dictating.stopped.first?.reason == .cancel)
+        #expect(!FileManager.default.fileExists(atPath: dictating.path()))
+        #expect(dictating.listens.last?.state == .ended)
+        // The microphone goes on for the spool.
+        #expect(harness.engine.state.microphoneRunId != nil)
         harness.engine.stop()
     }
 

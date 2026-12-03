@@ -1,3 +1,4 @@
+import { DICTATION_MAX_SECONDS } from "@sondine/protocol";
 import type { AsrEngine } from "@sondine/engines";
 import { hasSpeech, joinPieces, pieceEnd, PIECE_MIN_MS, SAMPLE_RATE } from "./pieces";
 
@@ -19,8 +20,11 @@ const TAIL_MIN_MS = 120;
 export const WHOLE_MAX_MS = 60_000;
 /** The audio a language is guessed from, at most. */
 const GUESS_MAX_MS = 8_000;
-/** The longest dictation (the engines' longest request). */
-export const DICTATION_MAX_MS = 10 * 60_000;
+/**
+ * The longest dictation: the helper's one limit (DICTATION_MAX_SECONDS, then
+ * it stops the dictation itself, reason `limit`), and a second for its tail.
+ */
+export const DICTATION_MAX_MS = DICTATION_MAX_SECONDS * 1_000 + 1_000;
 
 export interface SessionDeps {
   readonly engine: AsrEngine;

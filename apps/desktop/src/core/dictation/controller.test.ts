@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync, existsSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { buildVocabulary } from "@sondine/core";
@@ -19,6 +19,7 @@ import type { DictationToMain } from "../../shared/core-messages";
 import { DictationController, readSamples } from "./controller";
 import { synthetic } from "./synthetic-audio";
 
+const OTHER = "0a1b2c3d-0000-4000-8000-000000000001";
 const ID = "6f1d6c1e-2f6b-4d61-9d0e-5c3a0f2b1a10";
 
 function engine(text: string): AsrEngine {
@@ -55,7 +56,11 @@ beforeEach(() => {
 });
 afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
-function setup(overrides: Partial<DictationSettings> = {}, text = " Dis à Théo que le pr part. ") {
+function setup(
+  overrides: Partial<DictationSettings> = {},
+  text = " Dis à Théo que le pr part. ",
+  deps: Partial<ConstructorParameters<typeof DictationController>[0]> = {},
+) {
   let settings: DictationSettings = { ...DEFAULT_DICTATION_SETTINGS, enabled: true, ...overrides };
   const posted: DictationToMain[] = [];
   const recorded: SondineDictationInput[] = [];
@@ -100,7 +105,9 @@ function setup(overrides: Partial<DictationSettings> = {}, text = " Dis à Théo
     ],
     vocabulary: () => buildVocabulary({ names: ["Téo"], corrections: [] }),
     record: (input) => recorded.push(input),
+    isKept: (uid) => recorded.some((entry) => entry.uid === uid),
     episodeAudio: () => audio,
+    ...deps,
   });
   return { controller, posted, recorded, helper, audio };
 }
@@ -184,6 +191,94 @@ describe("DictationController", () => {
 });
 
 describe("readSamples", () => {
+  it("keeps nothing once a pause began during the dictation, whatever the end says", async () => {
+    const { controller, recorded, audio } = setup();
+    await controller.start(ID);
+    controller.started(ID, false);
+    // The user paused while speaking: private for good from there.
+    controller.progress(ID, audio.length / 2, 0.5, true);
+    controller.progress(ID, audio.length, 0.5, false);
+    await controller.stop(ID);
+    await controller.stopped(ID, audio.length, true, "stop", false);
+    controller.delivered(ID, "pasted", null);
+    expect(recorded).toEqual([]);
+  });
+
+  it("sweeps the files a dictation left when core stopped, and cancels one it does not know", async () => {
+    const left = join(dir, "run", "dictation", "0a1b2c3d-0000-4000-8000-000000000000.pcm");
+    mkdirSync(join(dir, "run", "dictation"), { recursive: true });
+    writeFileSync(left, Buffer.alloc(32));
+    const { controller, helper } = setup();
+    expect(existsSync(left)).toBe(false);
+    // The helper still records a dictation of the core that died.
+    controller.started(OTHER, false);
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    expect(helper).toContain(`cancel ${OTHER}`);
+  });
+
+  it("pastes again nothing that was deleted since, and forgets a range", async () => {
+    const { controller, recorded, audio } = setup();
+    await controller.start(ID);
+    controller.started(ID, false);
+    await controller.stop(ID);
+    await controller.stopped(ID, audio.length, true, "stop", false);
+    controller.delivered(ID, "pasted", null);
+    expect(controller.pasteLast().text).not.toBeNull();
+    // The user deleted the episode: its kept text went with it.
+    recorded.length = 0;
+    expect(controller.pasteLast().text).toBeNull();
+    expect(controller.status().hasLast).toBe(false);
+  });
+
+  it("stops at the longest dictation, delivers what was said and says why", async () => {
+    const { controller, posted, audio } = setup();
+    await controller.start(ID);
+    controller.started(ID, false);
+    await controller.stopped(ID, audio.length, true, "limit", false);
+    expect(posted.some((message) => message.kind === "deliver")).toBe(true);
+    expect(posted.at(-1)).toMatchObject({ kind: "flash", id: ID, flash: "limit" });
+  });
+
+  it("lets go of the engine that told the language, with the dictation's own", async () => {
+    const unloaded: string[] = [];
+    const tracked = (name: string, said: string): AsrEngine => ({
+      ...engine(said),
+      unload: async () => {
+        unloaded.push(name);
+      },
+    });
+    const parakeet = tracked("parakeet", "Bonjour, je voudrais dicter un message pour demain.");
+    const cohere = tracked("cohere", "Bonjour.");
+    const { controller, audio } = setup({ model: "cohere", language: "auto" }, "", {
+      engineFor: (model) => (model === "cohere" ? cohere : parakeet),
+      models: () => [
+        {
+          artifactId: "parakeet",
+          runtime: "speech.cpp",
+          available: true,
+          languages: ["fr", "en"],
+          detectsLanguage: true,
+          waitMs: 160,
+          highlight: "hears-language",
+        },
+        {
+          artifactId: "cohere",
+          runtime: "transcribe.cpp",
+          available: true,
+          languages: ["fr", "en"],
+          detectsLanguage: false,
+          waitMs: 400,
+          highlight: "fewest-errors",
+        },
+      ],
+    });
+    await controller.start(ID);
+    controller.started(ID, false);
+    await controller.stopped(ID, audio.length, true, "stop", false);
+    await controller.close();
+    expect(unloaded.toSorted()).toEqual(["cohere", "parakeet"]);
+  });
+
   it("reads what the file holds, little-endian, and nothing past its end", () => {
     const path = join(dir, "a.pcm");
     writeFileSync(path, Buffer.from([1, 0, 255, 255, 7]));

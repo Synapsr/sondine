@@ -359,10 +359,12 @@ while a zone at « Rien » applies, from the zones in its `config`:
   writes that pre-roll then the live track to the file, PCM16 16 kHz mono,
   from the drain worker, without `fsync`; while it records the microphone is
   drained every 100 ms and `dictation.progress` says the samples written, the
-  RMS since the previous one and whether the dictation's own energy gate (the
-  capture gate with a 100 ms hangover, the same in every mode) is open.
+  RMS since the previous one, whether the dictation's own energy gate (the
+  capture gate with a 100 ms hangover, the same in every mode) is open, and
+  `private`: a pause or a hold that begins during it makes it private for
+  good, its `listen` span ending there.
   `dictation.stop` adds a tail of 200 ms, up to 600 ms while that gate stays
-  open, then `dictation.stopped {samples, speechHeard, reason}`;
+  open, then `dictation.stopped {samples, speechHeard, reason, private}`;
   `dictation.cancel` closes at once. The spool, regions and VAD go on
   unchanged, and a dictation made while Sondine listens is also a `listen`
   span of `app.sondine` with the dictation's id, from the pre-roll's first
@@ -373,7 +375,9 @@ while a zone at « Rien » applies, from the zones in its `config`:
   with no pre-roll and no `listen` span (`private`), and muted or closed
   again at its end. A device change, sleep or a coreaudiod restart ends it
   (`device-lost`); nothing to open: `no-microphone` right after the request,
-  without a file. One at a time; 15 min at most.
+  without a file. One at a time; `DICTATION_MAX_SECONDS` (10 min) at most,
+  then the helper ends it itself (`limit`). Core's connection gone, it
+  cancels it and deletes its file.
 - Every request ends with exactly one reply carrying `replyTo`: `ready` for
   `hello`, `ack` otherwise, or `error`. `snapshot` replays the current state
   (permissions, devices, processes, activity, open tracks with their first

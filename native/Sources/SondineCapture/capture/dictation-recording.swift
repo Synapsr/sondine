@@ -130,8 +130,14 @@ final class DictationRecording {
 
     let id: String
     let trackKey: String
-    let isPrivate: Bool
+    /// Private from the start: a pause, a hold or the microphone off (`dictation.started`).
+    let startedPrivate: Bool
+    /// Private now: from the start, or since a pause or a hold began while it recorded. Never
+    /// back to false.
+    private(set) var isPrivate: Bool
     let source: Source
+    /// The file's path, removed when core goes away while it records.
+    let path: String
     let startedNs: UInt64
     private let file: DictationFile
     private(set) var samples: Int64 = 0
@@ -144,8 +150,11 @@ final class DictationRecording {
     /// last one that also reached the spool.
     var listenStart: ClockPoint?
     var listenEnd: ClockPoint?
-    /// `dictation.stop` came: the samples written then, and when.
+    /// `dictation.stop` came, or the longest dictation was reached: the samples written then,
+    /// and when.
     private(set) var stopRequested: (samples: Int64, ns: UInt64)?
+    /// The helper started the tail itself, at the longest dictation.
+    private(set) var reachedLimit = false
     /// The tail is complete: nothing more is written.
     private(set) var tailDone = false
     var timer: DispatchSourceTimer?
@@ -157,13 +166,22 @@ final class DictationRecording {
     private var levelSquares: Double = 0
     private var levelCount = 0
 
-    init(id: String, trackKey: String, isPrivate: Bool, source: Source, file: DictationFile, startedNs: UInt64) {
+    init(id: String, trackKey: String, isPrivate: Bool, source: Source, file: DictationFile, path: String, startedNs: UInt64) {
         self.id = id
         self.trackKey = trackKey
+        startedPrivate = isPrivate
         self.isPrivate = isPrivate
         self.source = source
         self.file = file
+        self.path = path
         self.startedNs = startedNs
+    }
+
+    /// A pause or a hold began while it records: private for good, its `listen` span over.
+    func becomePrivate() {
+        isPrivate = true
+        listenStart = nil
+        listenEnd = nil
     }
 
     func reads(_ processor: TrackProcessor) -> Bool {
@@ -205,10 +223,11 @@ final class DictationRecording {
         }
     }
 
-    /// Starts the tail.
-    func requestStop(nowNs: UInt64) {
+    /// Starts the tail; `limit` when the helper ends it at the longest dictation.
+    func requestStop(nowNs: UInt64, limit: Bool = false) {
         guard stopRequested == nil else { return }
         stopRequested = (samples, nowNs)
+        reachedLimit = limit
     }
 
     /// RMS of the samples written since the last call, 0 to 1.

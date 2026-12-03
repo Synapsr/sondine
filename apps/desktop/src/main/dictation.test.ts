@@ -57,6 +57,7 @@ function setup() {
       nothingHeard: "Rien entendu",
       noMicrophone: "Aucun micro",
       noModel: "Modèle à installer",
+      limit: "10 min max",
     }),
     onPid: (pid) => pids.push(pid),
     log: () => undefined,
@@ -142,6 +143,29 @@ describe("createDictation", () => {
     expect(pids.at(-1)).toBeNull();
     expect(calls.at(-1)).toBe("native gone");
     expect(dictation.on()).toBe(false);
+  });
+
+  it("cancels the dictation its helper was recording when the helper dies, before starting another", async () => {
+    const { dictation, helpers, calls } = setup();
+    dictation.apply(config);
+    const helper = helpers[0];
+    if (helper === undefined) throw new Error("started");
+    helper.say({ type: "start", id: ID });
+    await tick();
+    helper.kill();
+    await tick();
+    // Nobody can stop it any more: ⎋ and the release went with the helper.
+    expect(calls).toContain(`cancel ${ID}`);
+    dictation.apply({ ...config, enabled: false });
+  });
+
+  it("does not start the helper again once turned off while a restart waited", async () => {
+    const { dictation, helpers } = setup();
+    dictation.apply(config);
+    helpers[0]?.kill();
+    dictation.apply({ ...config, enabled: false });
+    await new Promise((resolve) => setTimeout(resolve, 1_100));
+    expect(helpers).toHaveLength(1);
   });
 
   it("refuses a delivery without a helper", () => {

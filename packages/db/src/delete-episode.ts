@@ -214,6 +214,13 @@ export function deleteEpisode(
          WHERE e.id = ? AND p.started_wall_ms <= coalesce(e.ended_at_ms, ?)
            AND coalesce(p.ended_wall_ms, ?) >= e.started_at_ms)`,
     ).run(episodeId, nowMs, nowMs);
+    // Sondine's own dictations said in it: their kept text goes too (ADR 056).
+    db.statement(
+      `DELETE FROM sondine_dictations WHERE id IN (
+         SELECT d.id FROM episodes e JOIN sondine_dictations d
+           ON d.started_wall_ms <= coalesce(e.ended_at_ms, ?) AND d.ended_wall_ms >= e.started_at_ms
+         WHERE e.id = ?)`,
+    ).run(nowMs, episodeId);
     db.statement("DELETE FROM episodes WHERE id = ?").run(episodeId);
     const deleteRegion = db.statement("DELETE FROM speech_regions WHERE id = ?");
     for (const region of regions) {

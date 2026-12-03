@@ -8,7 +8,8 @@ import {
 import { describe, expect, it } from "vitest";
 import { synthetic } from "./synthetic-audio";
 import { SAMPLE_RATE } from "./pieces";
-import { DictationSession } from "./session";
+import { DICTATION_MAX_SECONDS } from "@sondine/protocol";
+import { DICTATION_MAX_MS, DictationSession } from "./session";
 
 /** An engine that writes how long each request was, in tenths of a second. */
 function fakeEngine() {
@@ -161,5 +162,10 @@ describe("DictationSession", () => {
     await settle();
     expect(requests).toHaveLength(0);
     await expect(session.finish(audio.length)).rejects.toThrow(/cancelled/u);
+  });
+
+  it("hears a dictation as long as the helper records it, its tail included", () => {
+    // The helper stops at DICTATION_MAX_SECONDS, then writes its tail (up to 600 ms).
+    expect(DICTATION_MAX_MS).toBeGreaterThanOrEqual(DICTATION_MAX_SECONDS * 1_000 + 600);
   });
 });

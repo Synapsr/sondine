@@ -189,13 +189,14 @@ click:
 
 - `sondine-audio` keeps the last 0.5 s of the microphone track, resampled, in
   memory (16 000 bytes), written by the drain worker already running.
-- `dictation.start {id, path}` (core → helper, protocol 8): the helper writes
+- `dictation.start {id, path}` (core → helper, protocol 9): the helper writes
   that pre-roll and then the live track as PCM16 16 kHz mono to `path`
   (`<data>/run/dictation/<id>.pcm`, mode 0600, no `fsync`), and sends
-  `dictation.progress {id, samples, level, speech}` every 100 ms while it
+  `dictation.progress {id, samples, level, speech, private}` every 100 ms while it
   records. `dictation.stop {id}` adds the tail (200 ms, up to 600 ms while
   the VAD still hears speech), closes the file and sends
-  `dictation.stopped {id, samples, speechHeard, reason}`. `dictation.cancel`
+  `dictation.stopped {id, samples, speechHeard, reason, private}`; at 10
+  minutes (`DICTATION_MAX_SECONDS`) the helper ends it itself (`limit`). `dictation.cancel`
   closes without the tail. Audio never travels through JSON. Core removes
   the file once the dictation is delivered.
 - While Sondine listens, the same audio also goes to the spool as usual.
@@ -233,6 +234,18 @@ click:
   catalog's known locations, and « Reprendre de Hex » imports by APFS clone
   (`cp -c`), which reads Hex's file and changes nothing of it.
 
+- **Audio to the workers: base64, the one exception to AGENTS.md's rule.**
+  The helper writes the dictation to a file (PCM16 16 kHz, `run/dictation/`)
+  and core reads it from there: audio never crosses oRPC, the helper's socket
+  or main. Core then hands it to the speech worker as speech.cpp's protocol 3
+  wants it: base64 PCM16 `chunk` lines of at most 10 s on the worker's stdin,
+  as ADR 016 already does for every transcription. It is that worker's
+  existing wire, not a new one: a local pipe between core and its own
+  sandboxed child, nothing in a log, a database or a network message, and
+  sondine-transcribe-worker speaks it too so one adapter drives both. A
+  dictation of 10 s is 427 KB of base64, decoded in under a millisecond; a
+  binary framing would gain nothing measurable and would fork the worker
+  protocol. Should speech.cpp's worker take binary frames, both move to them.
 - Every model is an `AsrEngine` (ADR 005); the dictation code knows none of
   them by name. The worker is started at the press and kept 5 minutes after
   the last dictation.
@@ -299,7 +312,26 @@ streaming stays a challenger behind `streaming: native`.
   transcribed again, with the model chosen in the menu (the current one
   first), through the same steps; the text is copied. The transcript stays
   as it is: what was pasted is what was said to the app.
-- During a pause, nothing is kept.
+- During a pause, nothing is kept. A pause or a hold that begins during a
+  dictation makes it private for good: the helper ends its `listen` span
+  there and says `private` in the next progress and at its end; core
+  records nothing of it, so no text joins a transcript (Codex's review of
+  #72).
+- What is kept goes with what the user deletes: deleting an episode, a
+  passage or a range deletes the dictation texts said in it, and core
+  forgets them after a day on its own, hourly. « Recoller » follows that
+  row; a private text stays in memory 10 minutes at most, and goes with a
+  forgotten range.
+- No file outlives its dictation: core removes `run/dictation/` when it
+  starts (a crash leaves none behind, private or not) and cancels a
+  dictation the helper records that it never asked for; the helper cancels
+  a dictation and deletes its file when core's connection goes. When
+  `sondine-dictation` dies, main cancels the dictation it was recording
+  before starting it again, and a restart waiting when the dictation is
+  turned off does not happen.
+- One limit, `DICTATION_MAX_SECONDS` (10 minutes): the helper stops the
+  dictation itself (reason `limit`), core delivers what was said and the
+  capsule says « 10 min max ».
 
 ### Procedures and privacy
 

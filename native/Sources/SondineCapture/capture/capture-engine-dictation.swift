@@ -7,7 +7,8 @@ import SondineKit
 /// core reads as it grows, with the 0.5 s before the request and a tail after the release.
 /// While Sondine listens the spool goes on unchanged and the dictation is also a `listen` span
 /// of `app.sondine`; during a pause or a hold the microphone opens for the dictation alone and
-/// nothing reaches the spool. Queue-confined.
+/// nothing reaches the spool. A pause or a hold that begins while it records makes it private
+/// for good and ends its span there. Queue-confined.
 extension CaptureEngine {
     static let dictationBundleId = "app.sondine"
 
@@ -40,7 +41,7 @@ extension CaptureEngine {
                 callFollow: callFollow.map { CallFollowCandidate(deviceUid: $0.uid) }
             )
             guard let choice = decision.choice else {
-                emit(.dictationStopped(DictationStoppedEvent(dictationId: dictationId, samples: 0, speechHeard: false, reason: .noMicrophone)))
+                emit(.dictationStopped(DictationStoppedEvent(dictationId: dictationId, samples: 0, speechHeard: false, reason: .noMicrophone, isPrivate: true)))
                 emit(.ack(requestId))
                 return
             }
@@ -93,7 +94,10 @@ extension CaptureEngine {
             preRoll = processor.preRoll?.contents ?? []
             listenStart = processor.preRollStart ?? ClockPoint(hostTicks: anchor.hostTicks, continuousNs: anchor.continuousNs)
         }
-        let recording = DictationRecording(id: dictationId, trackKey: trackKey, isPrivate: isPrivate, source: source, file: file, startedNs: anchor.continuousNs)
+        let recording = DictationRecording(
+            id: dictationId, trackKey: trackKey, isPrivate: isPrivate, source: source, file: file,
+            path: target.directory + "/" + target.name, startedNs: anchor.continuousNs
+        )
         recording.unmutedInput = unmuted
         recording.preRollSamples = preRoll.count
         recording.listenStart = listenStart
@@ -104,7 +108,9 @@ extension CaptureEngine {
             processor.dictationSink = { [weak self, weak processor] samples, liveEnd in
                 guard let self, let recording = self.dictation else { return }
                 recording.append(samples)
-                if let liveEnd, recording.listenStart != nil, let processor { recording.listenEnd = processor.clockPoint(sample: liveEnd) }
+                if let liveEnd, !recording.isPrivate, recording.listenStart != nil, let processor {
+                    recording.listenEnd = processor.clockPoint(sample: liveEnd)
+                }
             }
         }
         do { try recording.flush() } catch { return finishDictation(.error) }
@@ -130,6 +136,30 @@ extension CaptureEngine {
         }
         finishDictation(.cancel)
         emit(.ack(requestId))
+    }
+
+    /// Core's connection went away: nobody will read or delete the file, so the dictation is
+    /// cancelled and its file removed. The next core learns it from `dictation.stopped`.
+    func abandonDictation() {
+        guard let recording = dictation else { return }
+        finishDictation(.cancel)
+        _ = unlink(recording.path)
+    }
+
+    /// A pause or a hold begins on the microphone a dictation reads (before the run closes):
+    /// the dictation is private from now on, and its `listen` span ends at the last sample the
+    /// spool got, or at a hold's cut when that comes first.
+    func dictationTurnsPrivate(cutNs: UInt64?) {
+        guard let recording = dictation, !recording.isPrivate else { return }
+        let span = recording.listenStart.map { start in (start: start, end: recording.listenEnd ?? start) }
+        recording.becomePrivate()
+        guard let span else { return }
+        var end = span.end
+        if let cutNs, case .track(let processor) = recording.source, let cut = processor.clockPoint(sample: processor.sampleIndex(atNs: cutNs)),
+           cut.continuousNs.value < end.continuousNs.value {
+            end = cut.continuousNs.value < span.start.continuousNs.value ? span.start : cut
+        }
+        emit(.listen(dictationListen(recording.id, .ended, at: end)))
     }
 
     // MARK: Recording
@@ -161,16 +191,18 @@ extension CaptureEngine {
         do { try recording.flush() } catch { return finishDictation(.error) }
         if progress {
             emit(.dictationProgress(DictationProgressEvent(
-                dictationId: recording.id, samples: recording.samples, level: (recording.takeLevel() * 1_000).rounded() / 1_000, speech: recording.speechNow
+                dictationId: recording.id, samples: recording.samples, level: (recording.takeLevel() * 1_000).rounded() / 1_000, speech: recording.speechNow,
+                isPrivate: recording.isPrivate
             )))
         }
         let now = env.clock.anchor().continuousNs
-        if recording.tailDone { return finishDictation(.stop) }
+        let ended: DictationStopReason = recording.reachedLimit ? .limit : .stop
+        if recording.tailDone { return finishDictation(ended) }
         if let stop = recording.stopRequested {
             // No audio came for the tail (a stalled microphone): end with what there is.
-            if now > stop.ns, now - stop.ns > 1_500_000_000 { finishDictation(.stop) }
+            if now > stop.ns, now - stop.ns > 1_500_000_000 { finishDictation(ended) }
         } else if now > recording.startedNs, Double(now - recording.startedNs) / 1e9 >= options.dictationMaxSeconds {
-            recording.requestStop(nowNs: now)
+            recording.requestStop(nowNs: now, limit: true)
         }
     }
 
@@ -195,7 +227,7 @@ extension CaptureEngine {
             emit(.listen(dictationListen(recording.id, .ended, at: recording.listenEnd ?? start)))
         }
         emit(.dictationStopped(DictationStoppedEvent(
-            dictationId: recording.id, samples: recording.samples, speechHeard: recording.speechHeard, reason: reason
+            dictationId: recording.id, samples: recording.samples, speechHeard: recording.speechHeard, reason: reason, isPrivate: recording.isPrivate
         )))
     }
 
@@ -221,8 +253,9 @@ extension CaptureEngine {
     /// A snapshot replays the dictation recording now and its `listen` span.
     func replayDictation(replyTo id: String) {
         guard let recording = dictation else { return }
+        // As it started (its file's pre-roll); the progress says whether it is private now.
         emit(HelperEvent.dictationStarted(DictationStartedEvent(
-            dictationId: recording.id, trackKey: recording.trackKey, preRollSamples: recording.preRollSamples, isPrivate: recording.isPrivate
+            dictationId: recording.id, trackKey: recording.trackKey, preRollSamples: recording.preRollSamples, isPrivate: recording.startedPrivate
         )).replying(to: id))
         if let start = recording.listenStart { emit(HelperEvent.listen(dictationListen(recording.id, .active, at: start)).replying(to: id)) }
     }

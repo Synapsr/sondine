@@ -2238,6 +2238,7 @@
   "dictate_nothing_heard": "Rien entendu",
   "dictate_no_microphone": "Aucun micro",
   "dictate_no_model": "Modèle à installer",
+  "dictate_limit": "10 min max",
   "tray_dictate_paste_last": "Recoller la dernière dictée",
   "settings_dictate_title": "Dictée",
   "settings_dictate_switch": "Dicter avec Sondine",

@@ -785,9 +785,17 @@ export type SelfEnvelopeEvent = z.output<typeof SelfEnvelopeEvent>;
 /** The pre-roll the helper keeps: 0.5 s of the microphone track at 16 kHz. */
 export const MAX_DICTATION_PRE_ROLL_SAMPLES = 8_000;
 
+/** The longest dictation: the helper ends one this long itself, after its tail (reason `limit`). */
+export const DICTATION_MAX_SECONDS = 600;
+
+const dictationPrivate = described(
+  "The dictation is private: it started during a pause, a private zone's hold or with the microphone off, or one of these began while it recorded. Once true it stays true; nothing said after that point reaches the spool or its `listen` span, and core keeps nothing of the dictation.",
+  z.boolean(),
+);
+
 export const DictationStartedEvent = named(
   "DictationStartedEvent",
-  "A dictation records (ADR 056): its file holds `preRollSamples` of the microphone from before the request, then the live track. `private`: the microphone was paused by the user, held by a private zone, or off, and was opened for the dictation alone; nothing of it reaches the spool, a region or an episode, so core keeps nothing of it. A dictation that is not private is also reported as a `listen` span of `app.sondine` with the dictation's id, from its first sample to its last. Replayed in snapshots while it records.",
+  "A dictation records (ADR 056): its file holds `preRollSamples` of the microphone from before the request, then the live track. `private`: the microphone was paused by the user, held by a private zone, or off, and was opened for the dictation alone; nothing of it reaches the spool, a region or an episode, so core keeps nothing of it. A dictation that is not private is also reported as a `listen` span of `app.sondine` with the dictation's id, from its first sample to its last, or to where a pause or a hold made it private (`dictation.progress`). Replayed in snapshots while it records, as it started, with its `listen` span while the span lasts.",
   z
     .strictObject({
       type: z.literal("dictation.started"),
@@ -835,14 +843,15 @@ export const DictationProgressEvent = named(
       "The dictation's energy gate (an adaptive noise floor, 100 ms hangover) is open now.",
       z.boolean(),
     ),
+    private: dictationPrivate,
   }),
 );
 export type DictationProgressEvent = z.output<typeof DictationProgressEvent>;
 
 export const DictationStopReason = named(
   "DictationStopReason",
-  "Why a dictation ended: `stop` after its tail (or after 15 min), `cancel`, `device-lost` (the microphone changed, went away or stopped: a pause on a Bluetooth microphone, sleep), `no-microphone` (nothing to open; sent right after the request, with no `dictation.started` and no file), `error` (the file could not be written, or the helper stops).",
-  z.enum(["stop", "cancel", "device-lost", "no-microphone", "error"]),
+  "Why a dictation ended: `stop` after its tail, `limit` after its tail once it reached `DICTATION_MAX_SECONDS` (the helper stopped it on its own), `cancel`, `device-lost` (the microphone changed, went away or stopped: a pause on a Bluetooth microphone, sleep), `no-microphone` (nothing to open; sent right after the request, with no `dictation.started` and no file), `error` (the file could not be written, or the helper stops).",
+  z.enum(["stop", "limit", "cancel", "device-lost", "no-microphone", "error"]),
 );
 
 export const DictationStoppedEvent = named(
@@ -856,6 +865,7 @@ export const DictationStoppedEvent = named(
       samples: described("Samples in the file, pre-roll and tail included.", Count),
       speechHeard: described("The energy gate opened at least once in the file.", z.boolean()),
       reason: DictationStopReason,
+      private: dictationPrivate,
     })
     .superRefine((event, ctx) => {
       if (event.reason === "no-microphone" && (event.samples > 0 || event.speechHeard)) {

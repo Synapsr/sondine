@@ -263,7 +263,7 @@ export const DictationToMain = z.discriminatedUnion("kind", [
   z.strictObject({
     kind: z.literal("flash"),
     id: z.uuid(),
-    flash: z.enum(["nothing-heard", "no-microphone", "no-model", "error"]),
+    flash: z.enum(["nothing-heard", "no-microphone", "no-model", "error", "limit"]),
   }),
   z.strictObject({
     kind: z.literal("permission"),

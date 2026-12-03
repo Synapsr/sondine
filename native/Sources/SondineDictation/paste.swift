@@ -40,7 +40,8 @@ public protocol PasteEnvironment: AnyObject {
 /// The paste (ADR 056): the user's clipboard saved, the text written as one
 /// item marked transient and generated (clipboard managers skip it), ⌘V
 /// posted, then the clipboard put back 500 ms later unless something else
-/// wrote it meanwhile.
+/// wrote it meanwhile. A paste while the previous one waits to restore (« Recoller »
+/// at once) keeps the clipboard saved first, and only the last paste restores it.
 @MainActor
 public final class DictationPaster {
     nonisolated public static let plainText = "public.utf8-plain-text"
@@ -66,6 +67,10 @@ public final class DictationPaster {
 
     private let pasteboard: DictationPasteboard
     private let environment: PasteEnvironment
+    /// The restore waiting: the user's clipboard, the change count of our last write, and
+    /// which paste scheduled it (an earlier one's timer does nothing).
+    private var pending: (saved: [PasteboardItem], written: Int, paste: Int)?
+    private var pastes = 0
 
     public init(pasteboard: DictationPasteboard, environment: PasteEnvironment) {
         self.pasteboard = pasteboard
@@ -88,7 +93,9 @@ public final class DictationPaster {
             guard environment.canPost else {
                 return pasteboard.replace(with: [plain]) ? .notAllowed : .failed
             }
-            let saved = snapshot()
+            // Our previous paste still on the pasteboard: what it saved is the user's clipboard.
+            let saved = pending.flatMap { $0.written == pasteboard.changeCount ? $0.saved : nil } ?? snapshot()
+            pending = nil
             let marked = PasteboardItem([
                 (Self.plainText, Data(text.utf8)),
                 (Self.transientType, Data()),
@@ -100,8 +107,13 @@ public final class DictationPaster {
                 restore(saved, ifStill: written)
                 return .failed
             }
+            pastes += 1
+            let paste = pastes
+            pending = (saved, written, paste)
             environment.after(Self.restoreDelay) { [weak self] in
-                self?.restore(saved, ifStill: written)
+                guard let self, let pending = self.pending, pending.paste == paste else { return }
+                self.pending = nil
+                self.restore(pending.saved, ifStill: pending.written)
             }
             return .pasted
         }

@@ -168,6 +168,11 @@ public final class CaptureEngine: @unchecked Sendable {
     /// One dictation tick now: drain, write, progress (tests drive it by hand).
     public func dictationTickNow() { queue.sync { dictationTick() } }
 
+    /// Core's connection closed: a dictation it started is cancelled and its file removed.
+    public func clientDisconnected() {
+        queue.async { self.abandonDictation() }
+    }
+
     public func emitClockNow(reason: ClockReason = .periodic) { queue.sync { emitClock(reason: reason) } }
 
     public var state: CaptureState { queue.sync { currentState() } }
@@ -613,17 +618,19 @@ public final class CaptureEngine: @unchecked Sendable {
     /// Pause or hold: built-in and USB microphones are muted for the process (instant, and the
     /// recording indicator goes off); Bluetooth IO is stopped, because a muted headset stays in
     /// call mode. A dictation on the microphone keeps it unmuted until it ends (ADR 056): only
-    /// the run stops.
+    /// the run stops, and the dictation becomes private.
     func muteMicrophone(reason: TrackEndReason, cutNs: UInt64? = nil) {
         guard let capture = mic else { return }
         let dictating = dictation?.reads(capture.processor) == true
         if capture.choice.device.transport.isBluetooth || (!dictating && (try? hal.setProcessInputMute(true)) == nil) {
+            if dictating { dictationTurnsPrivate(cutNs: cutNs) }
             stopMicrophone(reason: reason, cutNs: cutNs)
             return
         }
         micMuted = true
         if dictating { dictation?.unmutedInput = true }
         _ = capture.processor.drain(cutNs: cutNs)
+        if dictating { dictationTurnsPrivate(cutNs: cutNs) }
         capture.processor.close(reason: reason, silenceFromNs: cutNs)
         capture.processor.discardInput = true
     }

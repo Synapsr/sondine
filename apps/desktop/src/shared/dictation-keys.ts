@@ -121,3 +121,17 @@ export function isDictationKey(binding: string, chords: readonly DictationChord[
     })
   );
 }
+
+/**
+ * The app's action whose key, as it would answer once these choices are kept
+ * (its own, or its default given back by « Rétablir »), is one of the
+ * dictation's chords; null when none is.
+ */
+export function registryActionOnDictation(
+  overrides: Readonly<Partial<Record<ShortcutId, string | null>>>,
+  chords: readonly DictationChord[],
+): ShortcutId | null {
+  return (
+    effectiveBindings(overrides).find(([, binding]) => isDictationKey(binding, chords))?.[0] ?? null
+  );
+}

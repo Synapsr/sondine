@@ -158,6 +158,37 @@ struct HelperServerTests {
         server.stop()
     }
 
+    @Test func coreGoneDuringADictationCancelsItAndRemovesItsFile() throws {
+        let harness = try EngineHarness()
+        let server = try makeServer(harness)
+        let path = harness.directory.url.appending(path: "run/dictation/5d2e8f4a-1b3c-4d6e-9f70-8a9b0c1d2e3f.pcm").path(percentEncoded: false)
+        do {
+            let client = try SocketClient(path: server.socketPath)
+            client.send(Self.hello)
+            _ = try client.next()
+            harness.engine.handle(.config(id: "c", CaptureConfig()))
+            _ = try client.until(ack: "c")
+            harness.feedMicrophone(seconds: 0.5)
+            client.send(#"{"type":"dictation.start","id":"d1","dictationId":"5d2e8f4a-1b3c-4d6e-9f70-8a9b0c1d2e3f","path":"\#(path)"}"#)
+            _ = try client.until(ack: "d1")
+            harness.feedMicrophone(seconds: 0.3)
+            #expect(access(path, F_OK) == 0)
+        }
+        try waitUntil { !server.isClientConnected }
+        // Nobody will read or delete it: the helper ends it and removes the file.
+        try waitUntil { access(path, F_OK) != 0 }
+        // The next core learns it was cancelled.
+        let client = try SocketClient(path: server.socketPath)
+        client.send(#"{"type":"hello","id":"h2","protocol":\#(HelperProtocol.version),"client":{"name":"sondine-core","version":"0.1.0"}}"#)
+        _ = try client.next()
+        harness.engine.handle(.snapshot(id: "s"))
+        let events = try client.until(ack: "s")
+        let stopped = events.compactMap { if case .dictationStopped(let event) = $0 { event } else { nil } }
+        #expect(stopped.map(\.reason) == [.cancel])
+        harness.engine.stop()
+        server.stop()
+    }
+
     /// The index carried by a numbered test warning.
     private static func index(_ event: HelperEvent) -> Int? {
         guard case .warning(let warning) = event, warning.code == "test.buffered" else { return nil }

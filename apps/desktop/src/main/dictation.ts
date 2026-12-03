@@ -22,6 +22,8 @@ export interface DictationLabels {
   readonly nothingHeard: string;
   readonly noMicrophone: string;
   readonly noModel: string;
+  /** « 10 min max »: the longest dictation was reached. */
+  readonly limit: string;
 }
 
 /** What main tells core, through its own oRPC client. */
@@ -84,6 +86,10 @@ export function createDictation(options: DictationOptions): Dictation {
   let stopping = false;
   let restarts: number[] = [];
   let gaveUp = false;
+  /** A restart waiting after a crash: dropped when the dictation is turned off or stopped. */
+  let restartTimer: ReturnType<typeof setTimeout> | null = null;
+  /** The dictation the helper said it started and has not ended: cancelled if the helper dies. */
+  let recording: string | null = null;
   let native: DictationNative = {
     shortcut: null,
     pasteLast: null,
@@ -136,12 +142,15 @@ export function createDictation(options: DictationOptions): Dictation {
         core.native(native);
         return;
       case "start":
+        recording = event.id;
         core.start(event.id);
         return;
       case "stop":
+        if (recording === event.id) recording = null;
         core.stop(event.id);
         return;
       case "cancel":
+        if (recording === event.id) recording = null;
         core.cancel(event.id);
         return;
       case "delivered": {
@@ -160,7 +169,10 @@ export function createDictation(options: DictationOptions): Dictation {
   };
 
   const launch = () => {
-    if (options.binary === null || child !== null || gaveUp) return;
+    restartTimer = null;
+    // Asked again: the settings may have changed since (turned off, stopped).
+    if (options.binary === null || child !== null || gaveUp || stopping) return;
+    if (config === null || !config.enabled) return;
     let process: ChildProcess;
     try {
       process = start(options.binary);
@@ -185,6 +197,11 @@ export function createDictation(options: DictationOptions): Dictation {
       options.onPid(null);
       core.native(null);
       log("dictation.exit", { code, signal });
+      // Its key and ⎋ went with it: nothing could end that recording any more.
+      if (recording !== null) {
+        core.cancel(recording);
+        recording = null;
+      }
       if (stopping || config === null || !config.enabled) return;
       const at = now();
       restarts = [...restarts.filter((time) => at - time < 60_000), at];
@@ -193,11 +210,14 @@ export function createDictation(options: DictationOptions): Dictation {
         log("dictation.gave-up");
         return;
       }
-      setTimeout(launch, 1_000).unref();
+      restartTimer = setTimeout(launch, 1_000);
+      restartTimer.unref();
     });
   };
 
   const close = () => {
+    if (restartTimer !== null) clearTimeout(restartTimer);
+    restartTimer = null;
     const process = child;
     if (process === null) return Promise.resolve();
     return new Promise<void>((resolve) => {
@@ -241,6 +261,7 @@ export function createDictation(options: DictationOptions): Dictation {
             "nothing-heard": labels.nothingHeard,
             "no-microphone": labels.noMicrophone,
             "no-model": labels.noModel,
+            limit: labels.limit,
             error: labels.error,
           }[message.flash];
           send({

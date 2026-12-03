@@ -99,10 +99,12 @@ pnpm --filter @sondine/protocol typecheck
     track to that file, PCM16 16 kHz mono; the audio never travels as JSON.
     Replies: `dictation.started` then `ack` (or `dictation.stopped` with
     `no-microphone` then `ack`, or `error`). `dictation.progress` follows every
-    100 ms (samples written, linear RMS, the energy gate's state).
+    100 ms (samples written, linear RMS, the energy gate's state, and
+    `private`, sticky once a pause or a hold began during it).
     `dictation.stop` is acknowledged at once and ends after the tail (200 ms,
     up to 600 ms while the gate stays open) with `dictation.stopped`;
-    `dictation.cancel` sends `dictation.stopped` then its `ack`. One at a time.
+    `dictation.cancel` sends `dictation.stopped` then its `ack`. One at a time,
+    `DICTATION_MAX_SECONDS` at most (`limit`); core gone, the helper cancels it.
     A dictation while Sondine listens is also a `listen` span of `app.sondine`
     whose `listenId` is the dictation's id; a `private` one (pause, hold, or
     microphone off) reaches neither the spool nor a span.

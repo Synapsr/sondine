@@ -43,8 +43,9 @@ public struct CaptureOptions: Sendable {
     /// While a dictation records (ADR 056), the microphone is drained and its progress said this
     /// often.
     public var dictationTickMs = 100
-    /// A dictation nobody stops (core gone) ends after this long, with its tail.
-    public var dictationMaxSeconds = 900.0
+    /// The longest dictation: the helper ends it after this long, with its tail (reason `limit`).
+    /// `DICTATION_MAX_SECONDS` in packages/protocol, the one limit core uses too.
+    public var dictationMaxSeconds = 600.0
 
     public init() {}
 
