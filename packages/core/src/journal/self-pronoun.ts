@@ -4,7 +4,8 @@ import type { JournalLanguage } from "./journal-prompt";
 // au courant »): the user reads as a pronoun, never as a name. One simple,
 // safe rule (Codex, 2026-12-03, after heuristics changed who got what):
 // « Verbe {P1} … » and « Verbe à {P1} … » at the head put « me » before the
-// verb (« Me tenir au courant », « M'envoyer le devis »), unless « et » or
+// verb (« Me tenir au courant », « M'envoyer le devis »), and « Venir
+// chercher {P1} » before the second (« Venir me chercher »), unless « et » or
 // « ou » joins someone else; anywhere else « moi », where it stands
 // (« Donner 200 euros en liquide à moi »). In English, « me » (« Keep me
 // posted »). Applied when the journal is written and when a commitment
@@ -12,6 +13,8 @@ import type { JournalLanguage } from "./journal-prompt";
 
 /** A French infinitive, as the model writes the action (« tenir », « rendre », « voir »). */
 const INFINITIVE = /^\p{L}[\p{L}-]*(?:er|ir|re)$/u;
+/** Verbs of coming another infinitive may follow: « Venir me chercher », « Passer me voir ». */
+const COMING = /^(?:aller|venir|revenir|passer|repasser)$/iu;
 /** « me » elides before a vowel or a mute h. */
 const ELIDES = /^[aeiouyhàâäéèêëîïôöùûüœæ]/iu;
 /** What may follow the user and still leave them alone: the end, or punctuation. */
@@ -35,6 +38,20 @@ function inFrench(text: string, self: string): string {
   if (head !== null && INFINITIVE.test(verb) && text.startsWith(self, head[0].length)) {
     const rest = text.slice(head[0].length + self.length);
     if (ALONE_AFTER.test(rest)) return withMe(verb + rest, self);
+  }
+  // « Venir chercher {P1} »: the second infinitive's object, « me » before it.
+  const coming = /^(\S+\s+)(\S+)\s+/u.exec(text);
+  if (
+    coming !== null &&
+    COMING.test((coming[1] ?? "").trim()) &&
+    INFINITIVE.test(coming[2] ?? "") &&
+    text.startsWith(self, coming[0].length)
+  ) {
+    const rest = text.slice(coming[0].length + self.length);
+    if (ALONE_AFTER.test(rest)) {
+      const first = coming[1] ?? "";
+      return first + withMe((coming[2] ?? "") + rest, self);
+    }
   }
   return text.replaceAll(self, "moi");
 }
