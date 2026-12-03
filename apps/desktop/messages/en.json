@@ -2005,6 +2005,7 @@
   "update_blocked_development": "A development build does not update itself.",
   "update_close": "Close",
   "update_card_version": "Sondine {version}",
+  "update_card_app": "Sondine",
   "update_not_started_title": "Sondine {version} did not start",
   "update_not_started_body": "Sondine is not listening. Download this version from its page and put it back in Applications: your data has not moved.",
   "update_not_started_close": "Close",
