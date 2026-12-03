@@ -24,8 +24,32 @@ export {
   type TranscribeOptions,
 } from "./contract.ts";
 export {
+  createLightEngine,
+  lightManifest,
+  parseDiarization,
+  speechDiarizer,
+  splitAtVoices,
+  waveFile,
+  type Diarize,
+  type LightEngineOptions,
+  type VoicePiece,
+  type VoiceTurn,
+} from "./light.ts";
+export {
+  createLightParakeetEngine,
+  createLightQwen3Engine,
+  LIGHT_ASR_CAPABILITIES,
+  LIGHT_ASR_MANIFEST,
+  LIGHT_PARAKEET_RESOURCES,
+  LIGHT_QWEN3_RESOURCES,
+  lightArtifactsFor,
+  lightTextFor,
+} from "./light-engines.ts";
+export {
   COHERE_TRANSCRIBE_ARTIFACT,
+  DIARIZER_ARTIFACT,
   JOURNAL_ARTIFACT,
+  LIGHT_ASR_ARTIFACT,
   MODEL_CATALOG,
   NEMOTRON_ARTIFACT,
   NEMOTRON_STREAMING_ARTIFACT,

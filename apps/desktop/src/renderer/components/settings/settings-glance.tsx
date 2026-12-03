@@ -38,7 +38,9 @@ export function useSummaries(): Partial<Record<SettingsPage, string>> {
     compute === undefined
       ? undefined
       : compute.destination === "device"
-        ? m.compute_device()
+        ? compute.deviceMode === "light"
+          ? m.compute_device_light()
+          : m.compute_device()
         : compute.destination === "beta"
           ? m.compute_beta()
           : (compute.own?.name ?? m.compute_own()),

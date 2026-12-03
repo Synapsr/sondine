@@ -44,8 +44,9 @@ export interface CatalogArtifact extends ArtifactRef {
    * `live`: near-live text, only for the setting that turns it on.
    * `journal`: the daily journal's language model (ADR 028), from Settings ▸ Journal.
    * `dictation`: a model of Sondine's dictation (ADR 056) besides Parakeet, on demand.
+   * `light`: the light final transcription of a Mac under 32 GB (ADR 062), when the user picks it.
    */
-  readonly role: "final" | "live" | "journal" | "dictation";
+  readonly role: "final" | "live" | "journal" | "dictation" | "light";
 }
 
 export const NEMOTRON_ARTIFACT: CatalogArtifact = {
@@ -285,9 +286,93 @@ https://huggingface.co/handy-computer/whisper-large-v3-turbo-gguf
   role: "dictation",
 };
 
+/**
+ * The light final transcription's text on a Mac of 16 GB or more under 32 GB
+ * (ADR 062): Qwen3-ASR 1.7B, given each voice's turns one at a time. 30.2 %
+ * tcpWER on SUMM-RE against Nemotron's 17.9 %
+ * (`bench/results/diarization-coreml-2026-12-03.md`).
+ */
+export const LIGHT_ASR_ARTIFACT: CatalogArtifact = {
+  artifactId: "qwen3-asr-1.7b-q8",
+  // The GGUF repository's revision, shortened.
+  version: "81e2423",
+  label: "Qwen3-ASR 1.7B (Q8_0)",
+  fileName: "model.gguf",
+  url: "https://huggingface.co/sakasegawa/Qwen3-ASR-1.7B-GGUF/resolve/81e2423d24073cdeeccb5951df16accc89e075a2/Qwen3-ASR-1.7B-Q8_0.gguf",
+  sizeBytes: 2_176_109_216,
+  sha256: "5f219b78a1d9c3b9e97da27708b36f8a0bc1bfc1650b541c0a6dbaf87c9a62d0",
+  license: {
+    // Neither repository holds a license file; both cards name Apache-2.0.
+    id: "Apache-2.0",
+    text: APACHE_2_0_LICENSE,
+    sha256: "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+    url: "https://www.apache.org/licenses/LICENSE-2.0.txt",
+  },
+  notices: `Qwen3-ASR-1.7B
+Copyright (c) Alibaba Cloud, the Qwen team.
+Licensed under the Apache License, Version 2.0 (LICENSE.txt), as its model card states.
+
+Source model: https://huggingface.co/Qwen/Qwen3-ASR-1.7B
+(revision 7278e1e70fe206f11671096ffdd38061171dd6e5).
+GGUF conversion for speech.cpp, Q8_0 weights, by Sakasegawa:
+https://huggingface.co/sakasegawa/Qwen3-ASR-1.7B-GGUF
+(revision 81e2423d24073cdeeccb5951df16accc89e075a2). Sondine uses the file unchanged.
+`,
+  distribution: "user-download",
+  minimumMemoryBytes: 16 * 1024 ** 3,
+  knownLocations: [
+    // The bench's pinned copy (apps/bench/src/asr/assets.ts).
+    "Library/Caches/sondine-bench/models/qwen3-asr-1.7b/Qwen3-ASR-1.7B-Q8_0.gguf",
+    "Library/Application Support/sondine-bench/models/qwen3-asr-1.7b/Qwen3-ASR-1.7B-Q8_0.gguf",
+  ],
+  role: "light",
+};
+
+/**
+ * Who speaks when, for the light final transcription (ADR 062): NVIDIA's
+ * Nemotron 3 Diarization, a Streaming Sortformer of 99M parameters, in
+ * speech.cpp. 13.6 % DER on SUMM-RE, the right number of voices in 8 of 8.
+ */
+export const DIARIZER_ARTIFACT: CatalogArtifact = {
+  artifactId: "nemotron-3-diarization-99m-q8",
+  // The GGUF repository's revision, shortened.
+  version: "9096d41",
+  label: "Nemotron 3 Diarization 99M (Q8_0)",
+  fileName: "model.gguf",
+  url: "https://huggingface.co/sakasegawa/Nemotron-3-Diarization-GGUF/resolve/9096d41cb78bba7ac882b96d453e25239eac692b/Nemotron-3-Diarization-99M-Q8_0.gguf",
+  sizeBytes: 106_179_488,
+  sha256: "336df6350dce2ea5ff06aa6e2b249d331a859ced13305fbb45c44bdb3c0abe20",
+  license: {
+    id: "OpenMDW-1.1",
+    // The same text as Nemotron 3.5 ASR Streaming's, byte for byte.
+    text: NEMOTRON_STREAMING_OPENMDW_LICENSE,
+    sha256: "2ab44b68365473c112f5092211a38f231cb23e50de68b75a13369adbd76a74df",
+    url: "https://huggingface.co/sakasegawa/Nemotron-3-Diarization-GGUF/blob/9096d41cb78bba7ac882b96d453e25239eac692b/LICENSE.OpenMDW-1.1",
+  },
+  notices: `Nemotron-3-Diarization
+Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+Licensed under the OpenMDW License Agreement, version 1.1 (LICENSE.txt).
+
+Source model: https://huggingface.co/nvidia/Nemotron-3-Diarization
+GGUF conversion for speech.cpp, Q8_0 weights, by Sakasegawa:
+https://huggingface.co/sakasegawa/Nemotron-3-Diarization-GGUF
+(revision 9096d41cb78bba7ac882b96d453e25239eac692b). Sondine uses the file unchanged.
+`,
+  // ADR 005: OpenMDW weights are a download the user starts.
+  distribution: "user-download",
+  minimumMemoryBytes: 8 * 1024 ** 3,
+  knownLocations: [
+    "Library/Caches/sondine-bench/models/nemotron-3-diarization/Nemotron-3-Diarization-99M-Q8_0.gguf",
+    "Library/Application Support/sondine-bench/models/nemotron-3-diarization/Nemotron-3-Diarization-99M-Q8_0.gguf",
+  ],
+  role: "light",
+};
+
 export const MODEL_CATALOG: readonly CatalogArtifact[] = [
   NEMOTRON_ARTIFACT,
   PARAKEET_ARTIFACT,
+  LIGHT_ASR_ARTIFACT,
+  DIARIZER_ARTIFACT,
   JOURNAL_ARTIFACT,
   COHERE_TRANSCRIBE_ARTIFACT,
   NEMOTRON_STREAMING_ARTIFACT,

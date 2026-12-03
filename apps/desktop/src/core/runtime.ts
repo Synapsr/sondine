@@ -2,7 +2,7 @@ import { Context, Effect, Layer, ManagedRuntime } from "effect";
 import {
   analysisQueueLayer,
   AnalysisQueue,
-  nemotronEngineLayer,
+  finalEngineLayer,
   parakeetEngineLayer,
   systemSignalsLayer,
   trackAudioLayer,
@@ -96,7 +96,12 @@ export interface CoreLayerOptions {
    * archive), and the Mac's signals; tests replace them.
    */
   readonly analysis?: AnalysisOptions & {
-    readonly engine?: Layer.Layer<EngineProvider, never, AnalysisInputDeps>;
+    /** May use Parakeet's provider: its worker serves the light transcription (ADR 062). */
+    readonly engine?: Layer.Layer<
+      EngineProvider,
+      never,
+      AnalysisInputDeps | ParakeetEngineProvider
+    >;
     readonly parakeet?: Layer.Layer<ParakeetEngineProvider, never, AnalysisInputDeps>;
     readonly audio?: Layer.Layer<TrackAudioSource, never, AnalysisInputDeps>;
     readonly signals?: Layer.Layer<SystemSignals, never, AnalysisInputDeps>;
@@ -206,9 +211,10 @@ export function coreLayer(
   const onboarding = onboardingLayer(options.onboarding).pipe(Layer.provideMerge(domain));
   // Retention follows the importer's reconciliations.
   const retention = retentionLayer.pipe(Layer.provideMerge(onboarding));
+  // Parakeet's one worker serves the light final transcription too (ADR 062).
+  const parakeet = options.analysis?.parakeet ?? parakeetEngineLayer;
   const analysisInputs = Layer.mergeAll(
-    options.analysis?.engine ?? nemotronEngineLayer,
-    options.analysis?.parakeet ?? parakeetEngineLayer,
+    (options.analysis?.engine ?? finalEngineLayer).pipe(Layer.provideMerge(parakeet)),
     options.analysis?.audio ?? trackAudioLayer,
     options.analysis?.signals ?? systemSignalsLayer,
     options.analysis?.journal ?? journalEngineLayer,

@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { sumErrorCounts, wordErrorRate, type ErrorCounts } from "@sondine/core";
+import { splitAtVoices } from "@sondine/engines";
 import { SORTFORMER_MODEL } from "../golden/tools.ts";
 import { cachePath, fetchPinned, PROBE_WEIGHTS, SILERO_VAD, speechExecutable } from "./assets.ts";
 import {
@@ -502,69 +503,6 @@ async function regionsPass(engine: DiarizedEngine, wav: string, log: (line: stri
     load1Start: result.load1Start,
     load1Max: result.load1Max,
   };
-}
-
-/**
- * Cuts each speech region where the main voice changes: a frame keeps the
- * voice of the frame before while that voice still speaks (so an overlap goes
- * to whoever held the floor), else takes the voice that speaks most in the
- * second around it; frames with no voice stay with their neighbours, and
- * pieces under half a second join the piece before.
- */
-export function splitAtVoices(
-  regions: readonly { start: number; end: number }[],
-  turns: readonly Turn[],
-  durationS: number,
-  minPieceS = 0.5,
-): { start: number; end: number; speaker: string }[] {
-  const frames = Math.ceil(durationS / FRAME_S) + 1;
-  const rows = [...activity(turns, frames).entries()];
-  const near = (row: Uint8Array, f: number) => {
-    let sum = 0;
-    for (let g = Math.max(0, f - 50); g < Math.min(frames, f + 50); g += 1) sum += row[g] ?? 0;
-    return sum;
-  };
-  const pieces: { start: number; end: number; speaker: string }[] = [];
-  for (const region of regions) {
-    const from = Math.max(0, Math.round(region.start / FRAME_S));
-    const to = Math.min(frames, Math.round(region.end / FRAME_S));
-    const labels: (string | null)[] = [];
-    let current: string | null = null;
-    for (let f = from; f < to; f += 1) {
-      const active = rows.filter(([, row]) => row[f] === 1);
-      if (current !== null && active.some(([speaker]) => speaker === current)) {
-        labels.push(current);
-        continue;
-      }
-      if (active.length > 0) {
-        current = active.toSorted((a, b) => near(b[1], f) - near(a[1], f))[0]?.[0] ?? null;
-      }
-      labels.push(current);
-    }
-    const first = labels.find((label) => label !== null) ?? "?";
-    const runs: { start: number; end: number; speaker: string }[] = [];
-    labels.forEach((label, i) => {
-      const speaker = label ?? first;
-      const last = runs.at(-1);
-      if (last !== undefined && last.speaker === speaker) last.end = (from + i + 1) * FRAME_S;
-      else runs.push({ start: (from + i) * FRAME_S, end: (from + i + 1) * FRAME_S, speaker });
-    });
-    const merged: typeof runs = [];
-    for (const piece of runs) {
-      const last = merged.at(-1);
-      if (
-        last !== undefined &&
-        (piece.end - piece.start < minPieceS || last.speaker === piece.speaker)
-      ) {
-        last.end = piece.end;
-      } else if (last !== undefined && last.end - last.start < minPieceS) {
-        last.end = piece.end;
-        last.speaker = piece.speaker;
-      } else merged.push({ ...piece });
-    }
-    pieces.push(...merged);
-  }
-  return pieces;
 }
 
 function pieceWav(pcm: Buffer, start: number, end: number): Buffer {

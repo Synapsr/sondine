@@ -64,9 +64,12 @@ export function modelsReady(status: ModelsStatus): boolean {
   return models.length > 0 && models.every((artifact) => artifact.phase === "ready");
 }
 
-/** Whether a job runs on a model the transcript needs. */
-export function modelsBusy(status: ModelsStatus): boolean {
-  return finalModels(status).some(
+/** Whether a job runs on a model the transcript needs (by default, the complete one's). */
+export function modelsBusy(
+  status: ModelsStatus,
+  models: readonly ModelArtifactStatus[] = finalModels(status),
+): boolean {
+  return models.some(
     (artifact) =>
       artifact.phase === "importing" ||
       artifact.phase === "downloading" ||
@@ -83,4 +86,18 @@ export function modelsTooBig(status: ModelsStatus): boolean {
   return finalModels(status).some(
     (artifact) => artifact.phase !== "ready" && status.memoryBytes < artifact.minimumMemoryBytes,
   );
+}
+
+/**
+ * The light final transcription's models on this Mac (ADR 062), as core
+ * names them: Qwen3-ASR and the diarizer from 16 GB, Parakeet and the
+ * diarizer below.
+ */
+export const lightModels = (status: ModelsStatus): ModelArtifactStatus[] =>
+  status.artifacts.filter((artifact) => status.light.includes(artifact.artifactId));
+
+/** Whether every model of the light transcription is installed and verified. */
+export function lightReady(status: ModelsStatus): boolean {
+  const models = lightModels(status);
+  return models.length > 0 && models.every((artifact) => artifact.phase === "ready");
 }

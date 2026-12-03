@@ -72,6 +72,7 @@ const listening: ListeningStatus = {
 
 const computeStatus: ComputeStatus = {
   destination: "device",
+  deviceMode: "full",
   own: null,
   beta: { available: true, joined: false, invited: false, reference: null },
 };
@@ -143,6 +144,7 @@ const models: ModelsStatus = {
   ],
   freeDiskBytes: 100 * 1024 ** 3,
   memoryBytes: 32 * 1024 ** 3,
+  light: [],
 };
 
 const voiceRead: VoiceReadStatus = {

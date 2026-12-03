@@ -2445,7 +2445,7 @@ export const apiLayer = Layer.effect(
           call(
             "compute.choose",
             Effect.suspend(() =>
-              compute.choose(input.destination)
+              compute.choose(input.destination, input.deviceMode)
                 ? Effect.succeed(compute.status())
                 : Effect.fail(
                     new ServiceFailure("invalid-input", "This destination is not set up."),

@@ -907,8 +907,10 @@ export { phoneNotes } from "./phone-notes";
 export {
   COMPUTE_DESTINATIONS,
   computeSettings,
+  DEVICE_MODES,
   setComputeSettings,
   type ComputeDestination,
+  type DeviceMode,
   type ComputeServer,
   type ComputeSettings,
 } from "./compute-settings";

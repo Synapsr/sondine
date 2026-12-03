@@ -22,7 +22,7 @@ import { CLOUD_WAITLIST_URL, COMPUTE_GUIDE_URL } from "../../../shared/cloud";
 import { WhereHint } from "./settings-hints";
 import { m } from "../../paraglide/messages.js";
 import { ModelPanel, useModels } from "../models/model-panel";
-import { modelsBusy, modelsReady } from "../models/model-view";
+import { lightModels, lightReady, modelsBusy, modelsReady } from "../models/model-view";
 import { ConsentPoints } from "../shell/consent-points";
 import { useWaveFull, WaveGauge } from "./cloud-section";
 import {
@@ -58,12 +58,15 @@ export function TranscriptionSettings({
   if (status !== undefined && step === "beta") {
     return <BetaStep current={status.destination} joined={status.beta.joined} onDone={back} />;
   }
+  const light = status?.deviceMode === "light";
   if (step === "model" && status?.destination === "device") {
     return (
-      <StepFrame title={m.compute_device()} onBack={back}>
-        <p className="text-cte-text-muted">{m.welcome_model_intro()}</p>
+      <StepFrame title={light ? m.compute_device_light() : m.compute_device()} onBack={back}>
+        <p className="text-cte-text-muted">
+          {light ? m.welcome_light_intro() : m.welcome_model_intro()}
+        </p>
         <div className="w-full">
-          <ModelPanel compact />
+          <LightOrFullPanel light={light} />
         </div>
       </StepFrame>
     );
@@ -71,7 +74,9 @@ export function TranscriptionSettings({
   return (
     <>
       {part(m.compute_title(), <ComputeSection onOpen={setStep} />, <WhereHint />)}
-      {status?.destination === "device" ? <ModelStepRow onOpen={() => setStep("model")} /> : null}
+      {status?.destination === "device" ? (
+        <ModelStepRow light={light} onOpen={() => setStep("model")} />
+      ) : null}
     </>
   );
 }
@@ -288,15 +293,23 @@ function BetaStep({
   );
 }
 
-/** This Mac's model in one line, ready or to get, opening its step. */
-function ModelStepRow({ onOpen }: { onOpen: () => void }) {
+/** The complete transcription's model, or the light one's models as core names them (ADR 062). */
+function LightOrFullPanel({ light }: { light: boolean }) {
   const models = useModels();
+  if (!light) return <ModelPanel compact />;
+  return models.data === undefined ? null : <ModelPanel compact only={models.data.light} />;
+}
+
+/** This Mac's model in one line, ready or to get, opening its step. */
+function ModelStepRow({ light, onOpen }: { light: boolean; onOpen: () => void }) {
+  const models = useModels();
+  const status = models.data;
   const state =
-    models.data === undefined
+    status === undefined
       ? null
-      : modelsReady(models.data)
+      : (light ? lightReady(status) : modelsReady(status))
         ? m.settings_model_ready()
-        : modelsBusy(models.data)
+        : modelsBusy(status, light ? lightModels(status) : undefined)
           ? m.settings_model_busy()
           : m.settings_model_missing();
   return (

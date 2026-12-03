@@ -12,7 +12,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 /** Core's side: the last choice wins over a server's late answer. */
 const core = vi.hoisted(() => {
-  const initial = { destination: "device", own: false, joined: false, invited: false };
+  const initial = {
+    destination: "device",
+    deviceMode: "full",
+    own: false,
+    joined: false,
+    invited: false,
+  };
   return {
     state: { ...initial },
     choices: 0,
@@ -40,17 +46,19 @@ const core = vi.hoisted(() => {
       this.answer = Promise.resolve();
     },
     status() {
-      const { destination, own, joined, invited } = this.state;
+      const { destination, deviceMode, own, joined, invited } = this.state;
       return {
         destination,
+        deviceMode,
         own: own ? { name: "atelier", host: "10.0.0.1:8443" } : null,
         beta: { available: true, joined, invited, reference: joined ? "0123456789ab" : null },
       };
     },
-    choose(destination: string) {
+    choose(destination: string, deviceMode?: string) {
       this.choices += 1;
-      this.chosen.push(destination);
+      this.chosen.push(deviceMode === undefined ? destination : `${destination}:${deviceMode}`);
       this.state.destination = destination;
+      if (deviceMode !== undefined) this.state.deviceMode = deviceMode;
       return this.status();
     },
     async joinBeta(input: { link?: string } = {}) {
@@ -83,10 +91,11 @@ const core = vi.hoisted(() => {
 });
 
 vi.mock("../../core/orpc", () => {
-  const mutation = (run: (input: { destination: string }) => unknown) => ({
+  type Input = { destination: string; deviceMode?: string };
+  const mutation = (run: (input: Input) => unknown) => ({
     mutationOptions: (options: object = {}) => ({
       ...options,
-      mutationFn: async (input: { destination: string }) => {
+      mutationFn: async (input: Input) => {
         const answer = await run(input);
         // Back over the port: meanwhile the page shows that it waits.
         await new Promise((resolve) => setTimeout(resolve, 15));
@@ -105,7 +114,7 @@ vi.mock("../../core/orpc", () => {
             queryFn: () => Promise.resolve(core.status()),
           }),
         },
-        choose: mutation(({ destination }) => core.choose(destination)),
+        choose: mutation(({ destination, deviceMode }) => core.choose(destination, deviceMode)),
         connect: mutation(() => core.connect()),
         joinBeta: mutation((input) => core.joinBeta(input as { link?: string })),
         disconnect: mutation(() => core.status()),
@@ -297,6 +306,15 @@ async function reread(): Promise<ComputeStatus["destination"] | null | undefined
 }
 
 describe("choosing where transcription runs", () => {
+  it("chooses this Mac's light transcription, and its complete one again, with no dialog (ADR 062)", async () => {
+    click("#radio-light");
+    await vi.waitFor(() => expect(shown()).toBe("light"));
+    expect(dialog()).toBeNull();
+    click("#radio-device");
+    await vi.waitFor(() => expect(shown()).toBe("device"));
+    expect(core.chosen).toEqual(["device:light", "device:full"]);
+  });
+
   it("keeps the cloud once a place is taken", async () => {
     const answer = held();
     await ask("beta");

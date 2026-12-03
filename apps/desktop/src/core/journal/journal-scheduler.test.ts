@@ -282,6 +282,22 @@ describe("the journal in the analysis scheduler", () => {
     ).toBeNull();
   });
 
+  it("never keeps the light transcription loaded beside the journal's model (ADR 062)", async () => {
+    // Under 4 GB, but `exclusive`: a Mac under 32 GB has no room for both.
+    const counters = fakeEngine();
+    const light: FakeEngine = {
+      ...counters,
+      resources: { ...counters.resources, peakBytesBase: 2.3e9, exclusive: true },
+    };
+    const text = fakeTextEngine();
+    const { scheduler: running } = scheduled(light, text);
+    await running.recover();
+    running.start();
+    await waitUntil(() => published() === 1, { label: "journal published" });
+    expect(counters.unloads).toBeGreaterThanOrEqual(1);
+    expect(events.indexOf("analysis.unloaded")).toBeLessThan(events.indexOf("journal.loaded"));
+  });
+
   it("waits for idle and power like transcription, unless the user asked for the day", async () => {
     const asr = fakeEngine();
     const text = fakeTextEngine();
