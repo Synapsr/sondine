@@ -254,8 +254,9 @@ Settings ▸ Journal:
   model Agents proposes when the CLI offers it, never in place of one the
   user chose.
 - **What leaves**: as ADR 027 and `docs/network.md` say, after each
-  conversation, its whole transcript, voices as P1, P2, never their names,
-  with the user's words on the people named in it.
+  conversation, its whole transcript, with P1, P2 and so on in place of the
+  names the user gave its voices (names said aloud stay), and the user's
+  words on the people named in it.
 - **The old choice** was a property of the journal's settings (`writer` in
   the `journal.settings` JSON, no column of its own): nothing is migrated.
   It is read where it is: whoever had chosen Claude or « relu par Claude »

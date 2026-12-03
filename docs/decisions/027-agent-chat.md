@@ -226,8 +226,9 @@ the journal's settings too:
   supported by what was said, in half the time.
 - **What leaves, and when** (the dialog, the switch's « i »,
   `docs/network.md` say the same): automatically, after each conversation
-  ends, its whole transcript leaves for Anthropic, the voices as P1, P2,
-  never their names, with what the user wrote about the people named in it
+  ends, its whole transcript leaves for Anthropic, with P1, P2 and so on in
+  place of the names the user gave its voices (names said aloud stay), and
+  what the user wrote about the people named in it
   (ADR 050); for a commitment's summary or a « Fait ? », only the sentences
   it cites and those around them. Never audio, people's photos or colors.
 - This is the one use of the switch that does not wait for a message from
