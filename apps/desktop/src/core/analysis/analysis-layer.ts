@@ -42,8 +42,38 @@ export class EngineProvider extends Context.Service<
     readonly current: () => AsrEngine | null;
     /** This Mac's engine, also while a compute server takes its place. */
     readonly local?: () => AsrEngine | null;
+    /** Engines this Mac used before, still unloading: the queue keeps cleaning them up. */
+    readonly retiring?: () => readonly AsrEngine[];
   }
 >()("sondine/core/EngineProvider") {}
+
+/**
+ * This Mac's one engine, made once per set of files and mode. One it
+ * replaces (a change of mode, a new file) is unloaded, which stops its
+ * request and waits for its processes, and stays listed in `retiring` until
+ * then: never a worker left resident that nobody unloads.
+ */
+export function engineSlot() {
+  let current: { readonly key: string; readonly engine: AsrEngine } | null = null;
+  const retiring = new Set<AsrEngine>();
+  return {
+    keep(key: string, make: () => AsrEngine): AsrEngine {
+      if (current?.key !== key) {
+        const replaced = current?.engine;
+        current = { key, engine: make() };
+        if (replaced !== undefined) {
+          retiring.add(replaced);
+          void replaced
+            .unload()
+            .catch(() => undefined)
+            .finally(() => retiring.delete(replaced));
+        }
+      }
+      return current.engine;
+    },
+    retiring: (): readonly AsrEngine[] => [...retiring],
+  };
+}
 
 /**
  * The compute server the user chose (ADR 040), or this Mac's engine: the
@@ -63,16 +93,8 @@ export const finalEngineLayer = Layer.effect(
     const parakeet = yield* ParakeetEngineProvider;
     const speechBinary = config.speechBinary;
     const memoryBytes = totalmem();
-    let engine: { readonly key: string; readonly engine: AsrEngine } | null = null;
-    /** The engine for `key`, made once; the one it replaces lets its worker go. */
-    const keep = (key: string, make: () => AsrEngine): AsrEngine => {
-      if (engine?.key !== key) {
-        const replaced = engine?.engine;
-        engine = { key, engine: make() };
-        if (replaced !== undefined) void replaced.unload();
-      }
-      return engine.engine;
-    };
+    const slot = engineSlot();
+    const keep = (key: string, make: () => AsrEngine) => slot.keep(key, make);
     const full = (binary: string): AsrEngine | null => {
       const installed = models.installed(NEMOTRON_ARTIFACT.artifactId);
       if (installed === null) return null;
@@ -106,7 +128,11 @@ export const finalEngineLayer = Layer.effect(
       if (speechBinary === null) return null;
       return compute.deviceMode() === "light" ? light(speechBinary) : full(speechBinary);
     };
-    return EngineProvider.of({ current: () => compute.engine() ?? local(), local });
+    return EngineProvider.of({
+      current: () => compute.engine() ?? local(),
+      local,
+      retiring: slot.retiring,
+    });
   }),
 );
 
@@ -266,6 +292,7 @@ export const analysisQueueLayer = (options: AnalysisOptions = {}) =>
         db,
         engine: engines.current,
         ...(engines.local === undefined ? {} : { idleEngine: engines.local }),
+        ...(engines.retiring === undefined ? {} : { retiringEngines: engines.retiring }),
         dictationEngine: parakeet.dictation,
         dictated: (input) => texts?.of(input) ?? null,
         models: () => models.installedModels(),

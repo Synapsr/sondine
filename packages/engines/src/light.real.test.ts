@@ -76,6 +76,8 @@ describe.skipIf(process.env.SONDINE_REAL_ENGINE !== "1")("the light transcriptio
       samples.set(first, 0);
       samples.set(second, first.length + silence.length);
       const end = samples.length / 16_000;
+      // As the scheduler does: a load, then the requests.
+      await engine.load();
       const result = await engine.transcribe({
         id: "real-light-1",
         samples,
@@ -92,6 +94,24 @@ describe.skipIf(process.env.SONDINE_REAL_ENGINE !== "1")("the light transcriptio
       expect(result.text.toLowerCase()).toContain("thomas");
       expect(result.text.toLowerCase()).toContain("montréal");
       expect(result.provenance.engineId).toBe("light-qwen3-asr-1.7b");
+      // The next request stops Qwen3-ASR's worker before the diarization.
+      const worker = engine.pid();
+      let alive = true;
+      const again = engine.transcribe({
+        id: "real-light-2",
+        samples,
+        sampleRate: 16_000,
+        speakers: true,
+        timestamps: true,
+      });
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      try {
+        if (worker !== undefined) process.kill(worker, 0);
+      } catch {
+        alive = false;
+      }
+      expect(alive).toBe(false);
+      expect((await again).segments.length).toBeGreaterThan(0);
     } finally {
       await engine.unload();
       rmSync(dir, { recursive: true, force: true });

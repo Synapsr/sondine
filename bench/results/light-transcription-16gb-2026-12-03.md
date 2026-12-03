@@ -40,3 +40,19 @@ this run measures only time and memory.
 In the app, Silero's regions come from the helper, which runs anyway: the
 light pass is the Sortformer and Qwen3-ASR steps, about 4.3× real time, so
 some 14 min per hour of conversation on this Mac under this load.
+
+## The app's cycle (M5, after ADR 062's review)
+
+The engine as the app runs it: a load, then two requests in a row
+(`047a_EDRH`, `093c_EBPZ`, 37 min), Qwen3-ASR's worker stopped before each
+diarization. Every child process of the engine sampled together every
+200 ms. MacBook Air M5, 32 GB, load 5.9 (1 min) at the start, Sondine
+running.
+
+| Measure                              | Value   |
+| ------------------------------------ | ------- |
+| Peak, every child process summed     | 2.41 GB |
+| Peak of the diarizer                 | 0.60 GB |
+| Peak of Qwen3-ASR's worker           | 2.40 GB |
+| Samples with both processes alive    | 0       |
+| Real time, the cycle (load included) | 7.7×    |

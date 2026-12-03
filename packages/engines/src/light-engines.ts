@@ -37,12 +37,14 @@ export const LIGHT_ASR_CAPABILITIES: AsrCapabilities = {
 };
 
 /**
- * The light pass on Téo's M5 (2026-12-03, a Mac in use): Qwen3-ASR peaked at
- * 2.26 GB, Sortformer at 0.59 GB, one after the other. Never beside the
+ * The app's cycle (a load, then requests), every child process summed
+ * (2026-12-03, `bench/results/light-transcription-16gb-2026-12-03.md`):
+ * 2.41 GB at the peak, Sortformer 0.6 GB and Qwen3-ASR 2.4 GB never both, as
+ * Qwen3-ASR's worker stops before each diarization. Never beside the
  * journal's model, on a Mac where the two would not fit (`exclusive`).
  */
 export const LIGHT_QWEN3_RESOURCES: EngineResources = {
-  peakBytesBase: 2_300_000_000,
+  peakBytesBase: 2_410_000_000,
   peakBytesPerAudioHour: 0,
   coldLoadMs: 3_000,
   unloadLatencyMs: 1_000,
@@ -50,13 +52,18 @@ export const LIGHT_QWEN3_RESOURCES: EngineResources = {
   exclusive: true,
 };
 
-/** Parakeet's own worker (2 GB, shared with near-live text) and Sortformer's 0.6 GB after it. */
+/**
+ * Parakeet's worker (2 GB, shared with near-live text, which may keep it
+ * loaded) beside Sortformer's 0.6 GB. Never beside the journal's model
+ * either: the light engine gives back its hold when the journal loads.
+ */
 export const LIGHT_PARAKEET_RESOURCES: EngineResources = {
-  peakBytesBase: 2_000_000_000,
+  peakBytesBase: 2_600_000_000,
   peakBytesPerAudioHour: 0,
   coldLoadMs: 1_000,
   unloadLatencyMs: 1_000,
   computeUnits: ["gpu"],
+  exclusive: true,
 };
 
 function checkArtifact(artifact: InstalledArtifact, expected: typeof DIARIZER_ARTIFACT): void {
@@ -99,6 +106,7 @@ export function createLightQwen3Engine(options: LightQwen3Options): AsrEngine {
     text: worker,
     diarize: speechDiarizer(speechBinary, diarizer),
     diarizerSha256: diarizer.sha256,
+    dedicated: true,
     textSha256: text.sha256,
     resources: LIGHT_QWEN3_RESOURCES,
   });
@@ -123,6 +131,7 @@ export function createLightParakeetEngine(options: LightParakeetOptions): AsrEng
     text: options.parakeet,
     diarize: speechDiarizer(options.speechBinary, options.diarizer),
     diarizerSha256: options.diarizer.sha256,
+    dedicated: false,
     textSha256: options.parakeetSha256,
     resources: LIGHT_PARAKEET_RESOURCES,
   });

@@ -200,6 +200,8 @@ export interface SchedulerDeps {
   readonly engine: () => AsrEngine | null;
   /** This Mac's final engine while a compute server takes its place: it still unloads when idle. */
   readonly idleEngine?: () => AsrEngine | null;
+  /** Engines the user's choice replaced, until their unload ends (ADR 062): still cleaned up. */
+  readonly retiringEngines?: () => readonly ResidentEngine[];
   /** Dictations' engine (Parakeet, shared with near-live text); null until it is installed. */
   readonly dictationEngine?: () => AsrEngine | null;
   /** A dictation's text as its app kept it, in place of a transcription (ADR 020); null: transcribe. */
@@ -596,6 +598,7 @@ export class AnalysisScheduler {
       this.deps.idleEngine?.() ?? null,
       this.deps.dictationEngine?.() ?? null,
       ...(this.deps.journal?.engines() ?? []),
+      ...(this.deps.retiringEngines?.() ?? []),
     ];
     return [...new Set(engines)].filter((engine): engine is ResidentEngine => engine !== null);
   }

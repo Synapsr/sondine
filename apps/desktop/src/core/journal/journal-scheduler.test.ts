@@ -23,8 +23,14 @@ import { fakeTextEngine, type FakeTextEngine } from "../../../test/fake-text-eng
 import { waitUntil } from "../../../test/support";
 import {
   createClaudeTextEngine,
+  createLightEngine,
   EngineError,
+  LIGHT_PARAKEET_RESOURCES,
+  LIGHT_QWEN3_RESOURCES,
+  lightManifest,
   type AssistantProvider,
+  type AsrEngine,
+  type ResidentEngine,
   type TextEngine,
 } from "@sondine/engines";
 import { makeChatKeys } from "../chat/chat-keys";
@@ -92,7 +98,7 @@ async function writtenOnce(): Promise<void> {
 }
 
 function scheduled(
-  asr: FakeEngine,
+  asr: AsrEngine,
   text: FakeTextEngine,
   signals = fakeSignals(),
   writing: {
@@ -108,6 +114,8 @@ function scheduled(
     now?: () => number;
     device?: () => FakeTextEngine | null;
     dictation?: FakeEngine;
+    /** Engines the user's choice replaced, still unloading. */
+    retiring?: readonly ResidentEngine[];
   } = {},
 ): { scheduler: AnalysisScheduler; work: JournalWork } {
   const work = new JournalWork({
@@ -130,6 +138,7 @@ function scheduled(
   const created = new AnalysisScheduler({
     db: temp.db,
     engine: () => asr,
+    ...(writing.retiring === undefined ? {} : { retiringEngines: () => writing.retiring ?? [] }),
     ...(writing.dictation === undefined
       ? {}
       : { dictationEngine: () => writing.dictation ?? null }),
@@ -282,20 +291,47 @@ describe("the journal in the analysis scheduler", () => {
     ).toBeNull();
   });
 
-  it("never keeps the light transcription loaded beside the journal's model (ADR 062)", async () => {
-    // Under 4 GB, but `exclusive`: a Mac under 32 GB has no room for both.
-    const counters = fakeEngine();
-    const light: FakeEngine = {
-      ...counters,
-      resources: { ...counters.resources, peakBytesBase: 2.3e9, exclusive: true },
-    };
+  it.each([
+    ["Qwen3-ASR's", LIGHT_QWEN3_RESOURCES, true],
+    ["Parakeet's", LIGHT_PARAKEET_RESOURCES, false],
+  ] as const)(
+    "never keeps %s light transcription loaded beside the journal's model (ADR 062)",
+    async (_name, resources, dedicated) => {
+      // As production declares it: under 4 GB, but `exclusive`.
+      const worker = fakeEngine({ speakers: false });
+      const light = createLightEngine({
+        manifest: lightManifest(worker.manifest),
+        text: worker,
+        diarize: () => Promise.resolve([{ speaker: "0", start: 0, end: 3600 }]),
+        diarizerSha256: "diarizer",
+        dedicated,
+        textSha256: "text",
+        resources,
+      });
+      const text = fakeTextEngine();
+      const { scheduler: running } = scheduled(light, text);
+      await running.recover();
+      running.start();
+      await waitUntil(() => published() === 1, { label: "journal published" });
+      expect(worker.requests.length).toBeGreaterThan(0);
+      expect(light.state()).toBe("absent");
+      expect(events.indexOf("analysis.unloaded")).toBeLessThan(events.indexOf("journal.loaded"));
+    },
+  );
+
+  it("unloads an engine the user's choice replaced, before the journal's model loads", async () => {
+    // Nemotron, loaded when the user switched to the light transcription.
+    const { engine: replaced, counters } = heavyAsr();
+    await replaced.load();
     const text = fakeTextEngine();
-    const { scheduler: running } = scheduled(light, text);
+    const { scheduler: running } = scheduled(fakeEngine(), text, fakeSignals(), {
+      retiring: [replaced],
+    });
     await running.recover();
     running.start();
     await waitUntil(() => published() === 1, { label: "journal published" });
     expect(counters.unloads).toBeGreaterThanOrEqual(1);
-    expect(events.indexOf("analysis.unloaded")).toBeLessThan(events.indexOf("journal.loaded"));
+    expect(replaced.state()).toBe("absent");
   });
 
   it("waits for idle and power like transcription, unless the user asked for the day", async () => {
