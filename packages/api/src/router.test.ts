@@ -543,6 +543,7 @@ function fakeServices(overrides: Partial<ApiServices> = {}) {
         calls.push({ method: "chat.setEnabled", input });
         return { ...chatStatus, enabled: input.enabled };
       },
+      others: async () => ({ providers: [] }),
       setChoice: async (input) => {
         calls.push({ method: "chat.setChoice", input });
         return { ...chatStatus, choice: input.choice };
@@ -1118,6 +1119,7 @@ describe("contract metadata", () => {
       "calls.notch",
       "calls.setNotch",
       "calls.watch",
+      "chat.others",
       "chat.remove",
       "chat.send",
       "chat.setChoice",

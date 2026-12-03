@@ -1,4 +1,10 @@
-import { makeLocator, type Located } from "@sondine/engines";
+import {
+  detectOtherProviders,
+  makeLocator,
+  OTHER_CLIS,
+  type Located,
+  type OtherProviderStatus,
+} from "@sondine/engines";
 import { LabCoreSettings } from "../shared/flow-lab";
 import type { CoreConfigShape } from "./config";
 import { log } from "./log";
@@ -96,6 +102,32 @@ const labUpdate: UpdateRehearsal = {
   },
   install: (feed) => log.info("flow-lab.update-installed", { version: feed.version }),
 };
+
+/**
+ * The other AI CLIs Settings ▸ IA lists (ADR 063): found through the login
+ * shell outside the lab; in the lab, an invented Mac with Codex signed in
+ * and nothing else, so the user's own CLIs are never started.
+ */
+export function otherProviders(config: CoreConfigShape): () => Promise<OtherProviderStatus[]> {
+  const lab = import.meta.env.DEV ? labSettings(config) : null;
+  if (lab !== null) {
+    return () =>
+      Promise.resolve(
+        OTHER_CLIS.map((cli) => ({
+          id: cli.id,
+          always: cli.always,
+          executable: cli.id === "codex" ? "/opt/lab/bin/codex" : null,
+          version: cli.id === "codex" ? "0.171.0" : null,
+          signedIn: cli.id === "codex" ? true : null,
+        })),
+      );
+  }
+  const locator = makeLocator({
+    names: OTHER_CLIS.map((cli) => cli.name),
+    inherited: process.env,
+  });
+  return () => detectOtherProviders((name) => locator.locate(name));
+}
 
 /**
  * The `claude` chat and the journal start: the real one outside the lab; in

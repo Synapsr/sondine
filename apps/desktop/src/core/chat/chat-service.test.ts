@@ -225,6 +225,39 @@ describe("chat service", () => {
     expect(sessions).toHaveLength(0);
   });
 
+  it("lists the other AI CLIs as they are, the absent ones only when they always show (ADR 063)", async () => {
+    await service.close();
+    service = makeChatService({
+      db,
+      keys,
+      providers: [fakeProvider()],
+      relay: null,
+      workDirectory: join(data.dir, "chat"),
+      instructions: () => "instructions",
+      others: async () => [
+        { id: "codex", always: true, executable: "/A/codex", version: "0.171.0", signedIn: true },
+        { id: "antigravity", always: true, executable: null, version: null, signedIn: null },
+        { id: "gemini", always: false, executable: null, version: null, signedIn: null },
+        {
+          id: "opencode",
+          always: false,
+          executable: "/A/opencode",
+          version: "2.3.2",
+          signedIn: null,
+        },
+      ],
+    });
+    // Asked while Claude is off too: nothing of theirs is started beyond `--version`.
+    expect(await service.others()).toEqual({
+      providers: [
+        { id: "codex", installed: true, version: "0.171.0", signedIn: true },
+        { id: "antigravity", installed: false, version: null, signedIn: null },
+        { id: "opencode", installed: true, version: "2.3.2", signedIn: null },
+      ],
+    });
+    expect(sessions).toHaveLength(0);
+  });
+
   it("carries the yes kept before ADR 063 at start: nobody is asked again", async () => {
     await service.close();
     db.client

@@ -3,7 +3,7 @@ import { rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createClaudeProvider } from "@sondine/engines";
-import { claudeLocator } from "../flow-lab";
+import { claudeLocator, otherProviders } from "../flow-lab";
 import { Context, Effect, Layer, Stream, SubscriptionRef } from "effect";
 import { CoreConfig } from "../config";
 import { Database } from "../database";
@@ -51,6 +51,7 @@ export const chatLayer = Layer.effect(
       workDirectory,
       instructions: (nowMs) => chatInstructions(timeZone, nowMs),
       relocate: () => locator.refresh(),
+      others: otherProviders(config),
     });
     // Anything deleted erases the discussions that read Sondine before it.
     let deletions = (yield* SubscriptionRef.get(state.status)).deletions;

@@ -243,6 +243,9 @@ export const router = os.router({
     setEnabled: os.chat.setEnabled.handler(({ context, input, errors }) =>
       guard(errors, () => context.services.chat.setEnabled(input)),
     ),
+    others: os.chat.others.handler(({ context, errors }) =>
+      guard(errors, () => context.services.chat.others()),
+    ),
     setChoice: os.chat.setChoice.handler(({ context, input, errors }) =>
       guard(errors, () => context.services.chat.setChoice(input)),
     ),

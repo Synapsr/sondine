@@ -3376,6 +3376,11 @@ export const apiLayer = Layer.effect(
             "chat.setEnabled",
             Effect.promise(() => chat.setEnabled(input.enabled)),
           ),
+        others: () =>
+          call(
+            "chat.others",
+            Effect.promise(() => chat.others()),
+          ),
         setChoice: (input) =>
           call(
             "chat.setChoice",

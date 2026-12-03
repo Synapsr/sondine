@@ -1,4 +1,4 @@
-import type { ChatChoice, ChatProvider, ChatStatus } from "@sondine/api";
+import type { ChatChoice, ChatOtherProvider, ChatProvider, ChatStatus } from "@sondine/api";
 import {
   AlertDialog,
   AlertDialogClose,
@@ -8,13 +8,15 @@ import {
   AlertDialogTitle,
 } from "@sondine/ui/components/alert-dialog";
 import { Button } from "@sondine/ui/components/button";
+import { Separator } from "@sondine/ui/components/separator";
+import { Switch } from "@sondine/ui/components/switch";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { errorMessage, orpc } from "../../core/orpc";
 import { m } from "../../paraglide/messages.js";
 import { initialChoice, ModelPicker } from "../chat/model-picker";
 import { ConsentPoints } from "../shell/consent-points";
-import { InfoLabel, SettingsGroup, SettingsRow, SettingsSwitchRow } from "./settings-rows";
+import { InfoLabel, InfoTip, SettingsGroup, SettingsRow } from "./settings-rows";
 
 // Settings ▸ IA (ADR 063), Claude working for Sondine (ADR 027): the user's
 // Claude answering in « Demander » and writing the journal, off until Téo
@@ -176,57 +178,66 @@ export function ChatSection() {
   const error = status.error ?? setEnabled.error ?? refresh.error;
 
   return (
-    <div className="flex max-w-[40rem] flex-col gap-m">
-      <SettingsGroup title={m.chat_part_title()}>
-        <SettingsSwitchRow
-          label={m.chat_access()}
-          info={m.chat_access_info()}
+    <div className="flex max-w-[40rem] flex-col gap-l">
+      {/* The providers as T3 Code lists them (Téo, 2026-12-03): Claude, then the others found. */}
+      <SettingsGroup title={m.ai_providers_title()}>
+        <SettingsRow
+          label={<InfoLabel info={m.chat_access_info()}>Claude</InfoLabel>}
           description={
-            enabled === undefined ? undefined : enabled ? m.chat_access_on() : m.chat_access_off()
+            enabled !== true ? (
+              m.chat_access_off()
+            ) : provider === null ? undefined : (
+              // Who answers, what keeps it from answering, and a build without the relay.
+              <span className="flex flex-col">
+                {accountLine(provider) === null ? null : (
+                  <span>
+                    {provider.home === null ? (
+                      accountLine(provider)
+                    ) : (
+                      <InfoLabel info={m.chat_home({ home: provider.home })}>
+                        {accountLine(provider) ?? ""}
+                      </InfoLabel>
+                    )}
+                  </span>
+                )}
+                {problemLine(provider) === null ? null : (
+                  <span className="text-error">{problemLine(provider)}</span>
+                )}
+                {status.data?.canRead === false ? (
+                  <span className="text-error">{m.chat_no_relay()}</span>
+                ) : null}
+              </span>
+            )
           }
-          checked={enabled}
-          disabled={setEnabled.isPending}
-          onCheckedChange={(checked) =>
-            checked ? setConfirming(true) : setEnabled.mutate({ enabled: false })
+          control={
+            <span className="flex items-center gap-s">
+              {enabled === true && provider !== null && provider.state !== "ready" ? (
+                <Button
+                  variant="secondary"
+                  isPending={refresh.isPending}
+                  onClick={() => refresh.mutate()}
+                >
+                  {m.chat_refresh()}
+                </Button>
+              ) : null}
+              <Switch
+                aria-label={m.chat_access()}
+                checked={enabled ?? false}
+                disabled={enabled === undefined || setEnabled.isPending}
+                onCheckedChange={(checked) =>
+                  checked ? setConfirming(true) : setEnabled.mutate({ enabled: false })
+                }
+              />
+            </span>
           }
         />
-        {enabled !== true || provider === null ? null : (
-          // Who answers, as Settings' rows are (Téo, 2026-12-03): the account, what keeps it
-          // from answering if anything, and the folder it was read from behind its « i ».
-          <SettingsRow
-            label={
-              provider.home === null ? (
-                (accountLine(provider) ?? m.chat_account_unknown())
-              ) : (
-                <InfoLabel info={m.chat_home({ home: provider.home })}>
-                  {accountLine(provider) ?? m.chat_account_unknown()}
-                </InfoLabel>
-              )
-            }
-            description={
-              // Each on its own condition: Claude's problem, and a build without the relay.
-              problemLine(provider) === null && status.data?.canRead !== false ? undefined : (
-                <span className="flex flex-col text-error">
-                  {problemLine(provider) === null ? null : <span>{problemLine(provider)}</span>}
-                  {status.data?.canRead === false ? <span>{m.chat_no_relay()}</span> : null}
-                </span>
-              )
-            }
-            control={
-              <Button
-                variant="secondary"
-                isPending={refresh.isPending}
-                onClick={() => refresh.mutate()}
-              >
-                {m.chat_refresh()}
-              </Button>
-            }
-          />
-        )}
-        {enabled === true && provider?.state === "ready" && status.data !== undefined ? (
-          <ModelRows provider={provider} status={status.data} />
-        ) : null}
+        <OtherProviderRows />
       </SettingsGroup>
+      {enabled === true && provider?.state === "ready" && status.data !== undefined ? (
+        <SettingsGroup title={m.ai_defaults_title()} hint={<InfoTip info={m.ai_defaults_info()} />}>
+          <ModelRows provider={provider} status={status.data} />
+        </SettingsGroup>
+      ) : null}
       {enabled === true && status.data?.journalAccepted === false ? (
         // Turned on before the journal went with it: nothing goes until the user agrees.
         <div className="flex flex-col items-start gap-xs text-body-s">
@@ -243,6 +254,69 @@ export function ChatSection() {
       )}
       <ChatConfirmDialog open={confirming} onOpenChange={setConfirming} />
     </div>
+  );
+}
+
+/** The other CLIs' names: their own, untranslated. */
+const OTHER_NAMES: Record<ChatOtherProvider["id"], string> = {
+  codex: "Codex",
+  antigravity: "Antigravity",
+  cursor: "Cursor",
+  gemini: "Gemini CLI",
+  opencode: "OpenCode",
+};
+
+/** Coming each in a change of its own, confined (Téo, 2026-12-03); the others not supported, and why. */
+const NOT_SUPPORTED: Partial<Record<ChatOtherProvider["id"], () => string>> = {
+  gemini: m.ai_reason_gemini,
+  opencode: m.ai_reason_opencode,
+};
+
+/** What a CLI says of itself, in a few words: found or not, its version, signed in or not. */
+export function otherStatusLine(other: ChatOtherProvider): string {
+  if (!other.installed) return m.ai_other_missing();
+  return [
+    m.ai_other_installed(),
+    other.version,
+    other.signedIn === null
+      ? null
+      : other.signedIn
+        ? m.ai_other_signed_in()
+        : m.ai_other_signed_out(),
+  ]
+    .filter((part) => part !== null)
+    .join(" · ");
+}
+
+/**
+ * The other AI CLIs on this Mac (ADR 063): their state, never a switch.
+ * Codex, Antigravity and Cursor « Bientôt »; the rest not supported, the
+ * reason behind the « i ».
+ */
+function OtherProviderRows() {
+  const others = useQuery(orpc.chat.others.queryOptions());
+  return (
+    <>
+      {(others.data?.providers ?? []).map((other) => {
+        const reason = NOT_SUPPORTED[other.id];
+        return (
+          <SettingsRow
+            key={other.id}
+            label={OTHER_NAMES[other.id]}
+            description={otherStatusLine(other)}
+            control={
+              <span className="text-body-s text-cte-text-muted">
+                {reason === undefined ? (
+                  m.ai_soon()
+                ) : (
+                  <InfoLabel info={reason()}>{m.ai_not_supported()}</InfoLabel>
+                )}
+              </span>
+            }
+          />
+        );
+      })}
+    </>
   );
 }
 
@@ -307,7 +381,9 @@ export function SortAgainSection() {
   const status = useQuery(orpc.chat.status.queryOptions());
   if (status.data?.enabled !== true || status.data.journalAccepted !== true) return null;
   return (
-    <div className="flex max-w-[40rem] flex-col">
+    // Apart from the defaults above it (Téo, 2026-12-03), and last.
+    <div className="flex max-w-[40rem] flex-col gap-m">
+      <Separator decorative />
       <SweepRow />
     </div>
   );

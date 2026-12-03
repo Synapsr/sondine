@@ -57,6 +57,20 @@ vi.mock("../../core/orpc", () => ({
           queryFn: () => Promise.resolve(core.status),
         }),
       },
+      others: {
+        queryOptions: () => ({
+          queryKey: ["chat", "others"],
+          queryFn: () =>
+            Promise.resolve({
+              providers: [
+                { id: "codex", installed: true, version: "0.171.0", signedIn: true },
+                { id: "antigravity", installed: true, version: "1.5.16", signedIn: null },
+                { id: "cursor", installed: false, version: null, signedIn: null },
+                { id: "gemini", installed: true, version: "0.40.0", signedIn: null },
+              ],
+            }),
+        }),
+      },
       setEnabled: { mutationOptions: (options: object) => ({ ...options, mutationFn: vi.fn() }) },
       setChoice: { mutationOptions: (options: object) => ({ ...options, mutationFn: vi.fn() }) },
       setJournalChoice: {
@@ -81,7 +95,7 @@ for (const name of [
 }
 const { createRoot } = await import("react-dom/client");
 const { m } = await import("../../paraglide/messages.js");
-const { ChatSection, leavesPoint, trainingPoint } = await import("./chat-section");
+const { ChatSection, leavesPoint, otherStatusLine, trainingPoint } = await import("./chat-section");
 
 let root: Root;
 const text = () => dom.document.body.textContent ?? "";
@@ -110,8 +124,23 @@ const on: ChatStatus = {
 afterEach(() => act(() => root.unmount()));
 
 describe("Settings ▸ IA", () => {
-  it("proposes Sonnet ★ for the journal until the user chose, and keeps « Demander »'s choice", async () => {
+  it("lists the providers as T3 Code does: Claude with its switch, the others with their state, none to turn on", async () => {
     await render(on);
+    expect(text()).toContain(m.ai_providers_title());
+    await vi.waitFor(() => expect(text()).toContain("Codex"));
+    expect(text()).toContain(`${m.ai_other_installed()} · 0.171.0 · ${m.ai_other_signed_in()}`);
+    expect(text()).toContain("Antigravity");
+    expect(text()).toContain("Cursor");
+    expect(text()).toContain(m.ai_other_missing());
+    expect(text()).toContain(m.ai_soon());
+    expect(text()).toContain(m.ai_not_supported());
+    // One switch only: Claude's.
+    expect(dom.document.querySelectorAll('[role="switch"]').length).toBe(1);
+  });
+
+  it("proposes Sonnet ★ for the journal until the user chose, under « Par défaut », and keeps « Demander »'s choice", async () => {
+    await render(on);
+    expect(text()).toContain(m.ai_defaults_title());
     expect(text()).toContain(m.ai_journal_model());
     expect(text()).toContain(m.ai_journal_fallback());
     expect(text()).toContain("Sonnet ★");
@@ -151,5 +180,16 @@ describe("Settings ▸ IA", () => {
     expect(leavesPoint(withKind("business"))).toBe(m.chat_point_leaves());
     expect(leavesPoint(withKind("api-key"))).toBe(m.chat_point_leaves_api_key());
     expect(leavesPoint(withKind("cloud"))).toBe(m.chat_point_leaves_cloud());
+  });
+
+  it("says what another CLI says of itself, in a few words", () => {
+    const codex = { id: "codex" as const, installed: true, version: "0.171.0", signedIn: false };
+    expect(otherStatusLine(codex)).toBe(
+      `${m.ai_other_installed()} · 0.171.0 · ${m.ai_other_signed_out()}`,
+    );
+    expect(otherStatusLine({ ...codex, version: null, signedIn: null })).toBe(
+      m.ai_other_installed(),
+    );
+    expect(otherStatusLine({ ...codex, installed: false })).toBe(m.ai_other_missing());
   });
 });

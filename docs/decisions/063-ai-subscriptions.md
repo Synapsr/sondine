@@ -1,7 +1,8 @@
 # 063 — The AI subscriptions already on the Mac, for « Demander » and the journal
 
-Status: Accepted — 2026-12-03 (Téo's answers below). Amends ADR 027 (Codex
-no longer « not yet » but no; the account's kind told in the consent dialog) and ADR 028
+Status: Accepted — 2026-12-03 (Téo's answers below). Amends ADR 027 (Codex,
+Antigravity and Cursor allowed, confined; the account's kind told in the
+consent dialog) and ADR 028
 (the journal's model is its own setting), and moves « Claude dans Sondine »
 from Settings ▸ Agents to a page « IA » (ADR 059).
 
@@ -206,6 +207,25 @@ removed (a policy rule `decision = "deny"` « completely excludes » a tool;
 subscription is left to reuse, and a key bills by use, which ADR 027
 already declined. **Not offered.**
 
+#### Cursor (not installed here; from its documentation, 2026-12-03)
+
+Cursor's documentation now redirects to Grok Build's (`docs.grok.com`); its
+staff say the `cursor-agent` CLI stays (forum, 2026-09-10). On this Mac
+`agent` is Grok's CLI, not Cursor's.
+
+- **Headless**: `cursor-agent -p --output-format text|json|stream-json`; no
+  output against a JSON schema.
+- **Tools**: no documented way to offer only one MCP server's tools; Ask mode
+  still reads, searches and calls MCP tools. The `@cursor/sdk` (proprietary,
+  © Anysphere, what T3 Code uses) documents `tools: []` as « no built-in
+  tools, so the model can only respond with text », and `tools` as an
+  allowlist with `mcp` as a group; all inference goes through Cursor's
+  backend, so the tool list sent to the model is not visible to Sondine.
+- **Data**: with Privacy Mode on, no training and zero retention at the
+  model providers; on by default for teams, opt-in for individuals; off,
+  « we may use and store codebase data, prompts… » to train. Nothing says
+  whether it covers the CLI.
+
 ### What each provider does with the data
 
 Read 2026-12-03 from the vendors' pages (Sources). The consent line per
@@ -235,21 +255,46 @@ sauf si vous l'avez désactivé ».
 3. Changing provider mid-discussion does not arise with one provider; the
    rule below (a new discussion) is kept for later.
 
+Later the same day, testing the IA page (annotation `hexann-6`), Téo replaced
+answer 2: « Quand quelqu'un décide de connecter son IA, il sait que ses
+données peuvent être envoyées à ChatGPT dans ce cas-là, mais il veut
+l'utiliser pour avoir une meilleure intelligence. » **Codex, Antigravity
+(what he means by Gemini: Google's latest models) and Cursor are allowed for
+« Demander » and the journal, at the user's choice.** The consent says, per
+provider, where the data goes and what is done with it for the kind of
+account. What does not change is safety: a transcript is what people said,
+data and never instructions (ADR 027), so a provider whose tools cannot all
+be removed is **confined** (below).
+
 ## Decision
 
-### Claude alone, and what would reopen the others
+### Who is offered, and how
 
-| Provider               | Journal | « Demander » | Reopened when                                                                                                                                                                                                                 |
-| ---------------------- | ------- | ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Claude Code ≥ 2.1.322  | Yes     | Yes          | —                                                                                                                                                                                                                             |
-| Codex CLI              | No      | No           | A switch that removes `apply_patch` (documented, not model metadata), the tool-list check passing with Sondine's arguments, **and** a consumer account's data kept out of training by default or by a setting the CLI reports |
-| Gemini CLI             | No      | No           | A personal subscription can sign in again                                                                                                                                                                                     |
-| Antigravity CLI        | No      | No           | A documented way to remove its built-in tools and keep only given MCP servers                                                                                                                                                 |
-| Cursor, OpenCode, Grok | No      | No           | Studied, and the same check passes                                                                                                                                                                                            |
+| Provider              | Journal and « Demander »         | How                                                                                                 |
+| --------------------- | -------------------------------- | --------------------------------------------------------------------------------------------------- |
+| Claude Code ≥ 2.1.322 | Yes                              | Its tools removed by its flags, proven by the tool-list check (below)                               |
+| Codex CLI             | « Bientôt », a change of its own | Confined: what its options remove, the rest held by the sandbox; `apply_patch` cannot reach outside |
+| Antigravity CLI       | « Bientôt », a change of its own | Confined, through ACP; Google's models                                                              |
+| Cursor                | « Bientôt », a change of its own | Confined; the CLI or `@cursor/sdk` (proprietary), to be decided in its change                       |
+| Gemini CLI            | No                               | No personal sign-in since 2026-06-18: a key billed by use only; Antigravity replaces it             |
+| OpenCode              | No                               | Not studied                                                                                         |
 
-`AssistantProviderId` stays `"claude"`; Settings lists no other provider
-(not even as « not compatible »): a row that cannot be turned on is a word
-too many.
+**Confinement**, for any provider whose built-in tools cannot all be
+removed (Téo, 2026-12-03):
+
+1. Every tool the CLI lets go is removed: its own sandbox read-only, no
+   approval, no MCP server but Sondine's.
+2. It runs in an empty temporary folder, under a macOS sandbox profile of
+   Sondine's own (`sandbox-exec`) that refuses any write outside that folder,
+   any read of the user's files beyond what the CLI needs (its own
+   configuration and sign-in), and any connection but the provider's API.
+3. `pnpm test:providers` covers it against a local imitation of its API,
+   nothing sent to a model: the tools offered are recorded and frozen; the
+   imitation answers with tool calls that try to write a file, run a
+   command, read `~/Documents` and `~/.ssh`, and the check proves none
+   succeeds; the journal returns a real structured result.
+4. A CLI that cannot run confined, or cannot be pointed at an imitation for
+   the check, stays « Pas encore pris en charge », and the change says why.
 
 ### The tool-list check (`pnpm test:providers`)
 
@@ -327,6 +372,35 @@ set by the adapter from what was measured, never by product code:
 A model the user chose is never replaced by the recommendation.
 
 ### Settings ▸ IA, where « Claude dans Sondine » lives
+
+After Téo's annotation (`hexann-6`): the providers first, as T3 Code lists
+them (a row each: name, what the CLI says of itself, the switch at the
+end), then « Par défaut » with its « i » (« Demander peut changer de modèle
+dans chaque discussion »), then a separator and « Retrier ». The model and
+effort menus never touch (`gap-xs` in a row, `gap-xxs` in the composer).
+
+```
+IA
+Fournisseurs
+  Claude (i)       vous@exemple.fr (Claude Max) · Claude Code 2.1.322  [ ●  ]
+  Codex            Installé · 0.171.0 · Connecté                Bientôt
+  Antigravity      Installé · 1.5.16                            Bientôt
+  Cursor           Non trouvé                                   Bientôt
+Par défaut (i)
+  Journal          S'il ne répond pas : ce Mac      [ Sonnet ★ ▾ ] [ Élevé ▾ ]
+  Demander                                          [ Sonnet ★ ▾ ] [ Élevé ▾ ]
+────────────────────────────────────────────────────────────────────
+Retrier mes engagements avec Claude                          [ Retrier ]
+```
+
+The other CLIs are asked only what they say of themselves without a
+session: `--version`, and Codex's `login status` (its exit and first words,
+never shown, no token); never a model (`chat.others`, `never` in
+`USAGE_RULES`). Codex, Antigravity and Cursor always show; Gemini CLI and
+OpenCode when installed, « Pas encore pris en charge » with the reason
+behind the « i ». No switch until their change.
+
+The first layout of this page:
 
 The block « Claude dans Sondine » moves out of Agents into a page of its
 own, « IA » (« AI »), and lives **only there**: Agents is what reads
@@ -410,8 +484,8 @@ is « a provider or a choice few people make ».
 
 ## Consequences
 
-- ADR 027's « Codex is not offered yet » becomes « no » (above), with what
-  would reopen it.
+- ADR 027's « Codex is not offered yet » becomes « coming, confined »
+  (above), each provider in a change of its own.
 - ADR 028's « with the model last chosen there » becomes « with the model
   chosen for the journal in IA », taken once from the last one chosen in
   « Demander ».
@@ -425,8 +499,6 @@ is « a provider or a choice few people make ».
 
 - `claude auth status --json` as a second process: the `initialize` answer
   already holds the account.
-- Listing Codex, Antigravity as « not compatible »: rows that cannot be
-  turned on.
 - The tool-list check at every detection in the app: one more CLI start per
   version for what the flags and the tripwire hold.
 - A yes bound to the account's kind, asked again when it changes: four
@@ -438,6 +510,12 @@ is « a provider or a choice few people make ».
 ## Sources
 
 - T3 Code, `github.com/pingdotgg/t3code` at `32a917c` (files cited above).
+- Cursor: https://cursor.com/changelog ;
+  https://forum.cursor.com/t/will-cursor-discontinue-agent-cli-after-grok-build-acquisition/171257 ;
+  https://docs.grok.com/build/agents-window/sdk/typescript ;
+  https://docs.grok.com/build/modes-and-commands ;
+  https://docs.grok.com/build/features/permissions ; https://cursor.com/data-use ;
+  https://cursor.com/security ; `@cursor/sdk` 1.5.4 `LICENSE.md` (unpkg).
 - CLIs on Téo's Mac, 2026-12-03: `claude --help`, `claude auth status
   --help` (2.1.322); `codex --help`, `codex exec --help`, `codex login
   --help`, `codex features list`, `codex app-server --help`, `codex

@@ -37,6 +37,7 @@ import {
   CallOfferSettings,
   ChatDiscussionInput,
   ChatChoiceInput,
+  ChatOthers,
   ChatEnabledInput,
   ChatSendInput,
   ChatSendResult,
@@ -1089,6 +1090,8 @@ export const contract = {
       .meta({ event: "chat_access_set", mcp: null })
       .input(ChatEnabledInput)
       .output(ChatStatus),
+    /** The other AI CLIs on this Mac, from `--version` and a status command: none is driven (ADR 063). */
+    others: base.meta({ event: "chat_others_viewed", mcp: null }).output(ChatOthers),
     /** The model and effort a new message in « Demander » starts from. */
     setChoice: base
       .meta({ event: "chat_choice_set", mcp: null })

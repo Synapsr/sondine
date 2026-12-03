@@ -1,4 +1,5 @@
 import type { ChatChoice, ChatProvider } from "@sondine/api";
+import { cn } from "@sondine/ui";
 import { Button } from "@sondine/ui/components/button";
 import {
   Menu,
@@ -118,7 +119,8 @@ export function ModelPicker({
     />
   );
   return (
-    <div className="flex min-w-0 items-center gap-zero">
+    // Apart, never touching (Téo, 2026-12-03): wider in a settings row than in the box.
+    <div className={cn("flex min-w-0 items-center", place === "row" ? "gap-xs" : "gap-xxs")}>
       <Menu>
         <MenuTrigger
           disabled={disabled}

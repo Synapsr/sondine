@@ -3245,6 +3245,23 @@ export type ChatStatusInput = z.input<typeof ChatStatusInput>;
 export const ChatEnabledInput = z.strictObject({ enabled: z.boolean() });
 export type ChatEnabledInput = z.input<typeof ChatEnabledInput>;
 
+/**
+ * Another AI CLI found on this Mac (ADR 063), shown beside Claude in
+ * Settings ▸ IA but not driven yet: Codex, Antigravity and Cursor « Bientôt »
+ * (always shown), Gemini CLI and OpenCode not supported (when installed).
+ */
+export const ChatOtherProvider = z.strictObject({
+  id: z.enum(["codex", "gemini", "cursor", "antigravity", "opencode"]),
+  installed: z.boolean(),
+  version: z.string().nullable(),
+  /** What its status command says without a session; null when it has none. */
+  signedIn: z.boolean().nullable(),
+});
+export type ChatOtherProvider = z.output<typeof ChatOtherProvider>;
+
+export const ChatOthers = z.strictObject({ providers: z.array(ChatOtherProvider) });
+export type ChatOthers = z.output<typeof ChatOthers>;
+
 /** « Demander »'s default or the journal's model, chosen in Settings ▸ IA (ADR 063). */
 export const ChatChoiceInput = z.strictObject({ choice: ChatChoice });
 export type ChatChoiceInput = z.input<typeof ChatChoiceInput>;

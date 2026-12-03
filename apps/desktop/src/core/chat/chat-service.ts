@@ -12,6 +12,7 @@ import {
   type ChatMessage,
   type ChatProvider,
   type ChatProviderId,
+  type ChatOthers,
   type ChatStatus,
   type ChatView,
 } from "@sondine/api";
@@ -46,6 +47,7 @@ import type {
   AssistantProvider,
   AssistantSession,
   AssistantStatus,
+  OtherProviderStatus,
 } from "@sondine/engines";
 import * as z from "zod";
 import { log } from "../log";
@@ -85,6 +87,8 @@ export interface ChatServiceOptions {
   /** A private folder outside the app group container: each session's empty working folder. */
   readonly workDirectory: string;
   readonly instructions: (nowMs: number) => string;
+  /** The other AI CLIs on this Mac, never driven (ADR 063); none when absent. */
+  readonly others?: () => Promise<readonly OtherProviderStatus[]>;
   /** Forget where the CLIs are, so a refresh finds one installed meanwhile. */
   readonly relocate?: () => void;
   readonly now?: () => number;
@@ -696,6 +700,21 @@ export function makeChatService(options: ChatServiceOptions) {
       }
       changed();
       return status(await providers(true));
+    },
+
+    /** What each other CLI says of itself: installed, version, signed in; the absent ones that always show. */
+    async others(): Promise<ChatOthers> {
+      const found = (await options.others?.()) ?? [];
+      return {
+        providers: found
+          .filter((other) => other.always || other.executable !== null)
+          .map((other) => ({
+            id: other.id,
+            installed: other.executable !== null,
+            version: other.version,
+            signedIn: other.signedIn,
+          })),
+      };
     },
 
     async setChoice(input: { choice: ChatChoice }): Promise<ChatStatus> {

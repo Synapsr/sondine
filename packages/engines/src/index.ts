@@ -158,6 +158,12 @@ export {
   type ClaudeTextEngineOptions,
 } from "./assistants/claude-text.ts";
 export { makeLocator, type Environment, type Located } from "./assistants/processes.ts";
+export {
+  detectOtherProviders,
+  OTHER_CLIS,
+  type OtherProviderId,
+  type OtherProviderStatus,
+} from "./assistants/others.ts";
 export { LLAMA_CPP_RUNTIME } from "./llama-cpp/runtime.ts";
 export {
   LLAMA_SERVER_DEADLINES,
