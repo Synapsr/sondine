@@ -38,6 +38,9 @@ import {
   listTags,
   listVocabulary,
   setShortcutOverrides,
+  dictationEpisodeText,
+  dictationHistory,
+  dictationHistoryApps,
   dictationSettings,
   episodeWallTime,
   shortcutOverrides,
@@ -2940,6 +2943,40 @@ export const apiLayer = Layer.effect(
           call(
             "dictation.redo",
             Effect.promise(() => dictate.redo(input.episodeId, input.model)),
+          ),
+        history: (input) =>
+          call(
+            "dictation.history",
+            Effect.sync(() => {
+              const [startedAtMs, episodeId] = (input.cursor ?? "").split(":").map(Number);
+              const page = dictationHistory(db, {
+                limit: input.limit,
+                ...(startedAtMs === undefined ||
+                episodeId === undefined ||
+                input.cursor === undefined
+                  ? {}
+                  : { before: { startedAtMs, episodeId } }),
+                ...(input.query === undefined ? {} : { query: input.query }),
+                ...(input.app === undefined ? {} : { dictatedBy: input.app }),
+              });
+              const last = page.items.at(-1);
+              return {
+                items: page.items.map((item) => ({ ...item })),
+                nextCursor:
+                  page.more && last !== undefined ? `${last.startedAtMs}:${last.episodeId}` : null,
+                apps: dictationHistoryApps(db),
+              };
+            }),
+          ),
+        paste: (input) =>
+          call(
+            "dictation.paste",
+            Effect.suspend(() => {
+              const text = dictationEpisodeText(db, input.episodeId);
+              return text === null
+                ? Effect.fail(notFound(input.episodeId))
+                : Effect.sync(() => dictate.pasteText(text));
+            }),
           ),
       },
       updates: {

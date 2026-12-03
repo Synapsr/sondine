@@ -335,6 +335,25 @@ streaming stays a challenger behind `streaming: native`.
   dictation itself (reason `limit`), core delivers what was said and the
   capsule says « 10 min max ».
 
+### The history (Téo, 2026-12-03)
+
+- « Dictées », a page of the sidebar under « Personnes », shown once the
+  dictation is on or a dictation was kept: every dictation episode,
+  Sondine's and the dictation apps' (Hex…), newest first across days,
+  grouped by day, with a search in their text and, when more than one app
+  dictated, a filter by app. Hex keeps its history in its own window; ours
+  is content, so it is a page, not a tab of Settings.
+- A row: the time, the text (two lines, whole on a click), the app it was
+  said to (ADR 022) or else the one that dictated it, and how long it
+  lasted. On hover: « Copier », the play button while its audio is kept,
+  and « … »: « Recoller » (`dictation.paste`, at the cursor of the app in
+  front, as « Recoller la dernière dictée »), « Refaire ▸ » while its audio
+  is kept, « Supprimer… » (the episode's deletion, confirmed).
+- A dictation made during a pause was never kept, so it is never there: the
+  title's ⓘ says so.
+- `dictation.history` and `dictation.paste` are in the window only; both
+  « never » in `USAGE_RULES`.
+
 ### Procedures and privacy
 
 - The window: `dictation.status`, `dictation.setSettings`,

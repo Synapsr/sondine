@@ -105,6 +105,8 @@ export const USAGE_RULES = {
   dictation_native_reported: "never",
   dictation_pasted_again: "never",
   dictation_redone: "never",
+  dictation_history_viewed: "never",
+  dictation_history_pasted: "never",
   display_changed: "action",
   display_viewed: "never",
   doubted_names_listed: "never",

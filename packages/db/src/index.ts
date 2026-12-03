@@ -914,3 +914,10 @@ export {
   type SondineDictationInput,
   type SondineDictationOutcome,
 } from "./sondine-dictations";
+export {
+  dictationEpisodeText,
+  dictationHistory,
+  dictationHistoryApps,
+  type DictationHistoryItem,
+  type DictationHistoryOptions,
+} from "./dictation-history";

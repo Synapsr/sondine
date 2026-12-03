@@ -67,6 +67,9 @@ import type {
   DictationIdInput,
   DictationNative,
   DictationPermissionInput,
+  DictationHistory,
+  DictationHistoryInput,
+  DictationPasteInput,
   DictationRedoInput,
   DictationSettings,
   DictationStatus,
@@ -464,6 +467,8 @@ export interface ApiServices {
     native(input: z.output<typeof DictationNative> | null): Promise<void>;
     pasteLast(): Promise<DictationText>;
     redo(input: z.output<typeof DictationRedoInput>): Promise<DictationText>;
+    history(input: z.output<typeof DictationHistoryInput>): Promise<DictationHistory>;
+    paste(input: z.output<typeof DictationPasteInput>): Promise<DictationText>;
   };
   readonly updates: {
     setAutomatic(input: z.output<typeof UpdatesAutomaticInput>): Promise<UpdatesStatus>;

@@ -467,7 +467,7 @@ export function useDeleteEpisode(episodeId: number, onDeleted: () => void) {
   );
 }
 
-function DeleteDialog({
+export function DeleteDialog({
   episodeId,
   open,
   onOpenChange,
@@ -512,7 +512,7 @@ function DeleteDialog({
  * of the dictation models installed, the current one first; the text is
  * copied.
  */
-function RedoMenu({ episodeId }: { episodeId: number }) {
+export function RedoMenu({ episodeId }: { episodeId: number }) {
   const toasts = useToastManager();
   const status = useQuery(orpc.dictation.status.queryOptions());
   const models = useQuery(orpc.models.status.queryOptions());
