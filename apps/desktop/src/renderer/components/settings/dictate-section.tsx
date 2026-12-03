@@ -249,8 +249,7 @@ function ShortcutRow({
   const shortcut = status.settings.shortcut;
   const openKeyboard = useMutation(orpc.dictation.openKeyboardSettings.mutationOptions());
   const taken = status.native?.shortcut === "taken" || status.native?.shortcut === "refused";
-  const fnNote =
-    shortcut.kind === "key" && shortcut.key === "fn" ? fnKeyNote(status.fnKey) : null;
+  const fnNote = shortcut.kind === "key" && shortcut.key === "fn" ? fnKeyNote(status.fnKey) : null;
   return (
     <SettingsRow
       anchor="dictate-shortcut"
