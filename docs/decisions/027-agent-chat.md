@@ -1,6 +1,8 @@
 # 027 — Talking with an agent in Sondine
 
-Status: Accepted — 2026-11-09
+Status: Accepted — 2026-11-09. Amended 2026-12-03: the agent may speak
+first, and the user's click may act on their own commitments (§ "The agent
+that speaks first").
 
 ## Context
 
@@ -233,6 +235,93 @@ then.
   ChatGPT sign-in.
 - Driving his own Claude Code CLI with his subscription from Sondine is a
   use he accepts for himself.
+
+## The agent that speaks first (2026-12-03)
+
+Téo, choosing direction C of the study « agent qui aide à s'organiser »
+beside A and B (commitment summaries, « Le point »): « faire C aussi en même
+temps, mais en faire un setting : voulez-vous être un agent proactif ? Du
+coup, il faut penser à un petit système de notification côté agent. Pour
+être au courant que l'agent nous parle. » The study counted 140 commitments
+over 20 days on his Mac, one marked done: the list is read, not acted on.
+
+### Decision
+
+- **A question, off by default.** Settings ▸ Agents: « Voulez-vous que
+  l'agent vous parle le premier ? ». Its « i » says what is true of it:
+  each morning this Mac reads the commitments, with no AI model, and writes
+  in « Demander » when something is new; nothing is sent. It does not need
+  the discussion with Claude on, and its search entry is in
+  `settings-index.ts` (ADR 059).
+- **One note a day at most, only when something is new.** At the first look
+  from 7 h local (core compares a date every 10 minutes, and reads the
+  commitments once a day), core posts « Votre journée » when, since the last
+  note, one of the user's commitments falls today, one passed its date, or
+  something owed to the user crossed 7 days without being done (open, no
+  date still ahead). The last note already said the rest: a late commitment
+  does not come back every morning. Nothing older than 30 days is brought
+  up, a list shows 5 cards and leads to Commitments for the others, and no
+  other note comes during the day. Nothing new, no note.
+- **What leaves: nothing.** The note is an SQL read of `journal_items` and
+  sentences from templates, in the window's language: no model, not the
+  journal's Qwen either: the journal's own read of 30 days of commitments
+  (`loadJournalItems`), timed in core's log (`proactive.looked`), 0 MB, no
+  load and no admission (ADR 016's rules are not reached). Qwen would only rephrase, for 3 to 6 s a draft warm or a 6.3 GB
+  load cold, and could invent. Claude writes no note: « Demander à
+  Claude », shown on the note while the discussion is on, puts a question
+  in the box, and the user sends it or not; what leaves is then what this
+  ADR already says.
+- **A note keeps no text.** The `settings` row `chat.proactive` holds the
+  switch, the notification's, the day last looked at, and the note: its
+  day, when it was posted and read, and three counts for the notification.
+  No commitment's text or id: the window lays out the cards from
+  `journal.commitments` when it shows them, so a commitment deleted,
+  rewritten or marked meanwhile shows as it is now, or not at all. Off
+  forgets the note.
+- **Actions, on the user's click, on the user's commitments.** This amends
+  « The agent only reads, for now: no action, even confirmed » (Téo,
+  2026-11-10) for the note's cards: « Fait », « Repousser » (to tomorrow, to
+  Monday, by a week), and « Copier la relance » for what is owed. They go
+  through `journal.mark` (`status: done`, or `due`, which sets
+  `due_edited`), the procedure the journal and « Le point » use; nothing
+  changes without the click, and only Sondine's data changes. No new write
+  procedure, and Claude still gets no tool that writes.
+- **The follow-up draft.** « Bonjour Paul, tu as pu envoyer les photos du
+  chantier ? »: the commitment's action, an infinitive as the journal writes
+  it, after the name the user gave the voice (none without one). French
+  says « tu »: whether the user says « tu » or « vous » to the person is
+  not known, and no neutral question read naturally (« Petite relance :
+  s'occuper de la salle ? » was tried); the user edits it before sending. A
+  reflexive verb takes the second person (« s'occuper » gives
+  « t'occuper »), the user's « me » stays (« me tenir au courant »), and a
+  voice the action names reads by its name, or « … » to fill in. A line that
+  is not an action in the infinitive (« Camille fait les fiches ») is
+  quoted, never conjugated: « Bonjour Camille, des nouvelles pour « … » ? ».
+- **Knowing the agent spoke.** A dot on « Demander » (the sidebar and the
+  window bar) while the note is unread; ⌘J then opens the panel on it, and
+  opening it reads it. The panel's header keeps a way back to it. Under the
+  switch, « Prévenir par une notification », off by default: a macOS
+  notification once per note, only just after it is posted, within the
+  permission Settings ▸ Écoute already shows; read, it goes.
+- **Not counted.** `chat.proactive`, `chat.setProactive` and `chat.readNote`
+  are `never` in `USAGE_RULES`: the anonymous report gains no field and no
+  name (ADR 042).
+
+### Proposed, not built
+
+- « Ajouter aux Rappels »: a card's commitment as a reminder in Apple's
+  Reminders, through EventKit in `native/`. It needs a new permission
+  (Reminders), asked on the first click, and writes outside Sondine: a
+  decision of its own, with Téo's word on what the reminder holds (the
+  action and the date, no transcript).
+
+### Consequences
+
+- The note reads only what the journal wrote: without the journal's model,
+  or with the journal off, there is never a note.
+- The agent's state is one more stream main follows, for the notification.
+- A note posted while the Mac slept comes at the first look after it wakes,
+  even in the afternoon: it is still « Votre journée ».
 
 ## Rejected
 

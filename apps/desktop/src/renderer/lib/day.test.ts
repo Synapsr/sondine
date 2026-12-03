@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addDays, dayNoonMs, dayOf, isDay, relativeDay } from "./day";
+import { addDays, dayNoonMs, dayOf, isDay, nextMonday, relativeDay } from "./day";
 
 describe("days", () => {
   it("names the local day of a time", () => {
@@ -32,5 +32,13 @@ describe("days", () => {
     expect(relativeDay("2026-11-05", "2026-11-06")).toBe("yesterday");
     expect(relativeDay("2026-11-04", "2026-11-06")).toBe("other");
     expect(relativeDay("2026-11-07", "2026-11-06")).toBe("other");
+  });
+});
+
+describe("« Repousser à lundi »", () => {
+  it("is the next Monday, a week on from a Monday", () => {
+    expect(nextMonday("2026-12-03")).toBe("2026-12-07");
+    expect(nextMonday("2026-12-06")).toBe("2026-12-07");
+    expect(nextMonday("2026-12-07")).toBe("2026-12-14");
   });
 });
