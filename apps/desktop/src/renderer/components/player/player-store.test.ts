@@ -190,6 +190,31 @@ describe("player", () => {
     expect(player.getSnapshot().episodeId).toBe(8);
   });
 
+  it("never lets a page left behind cut a playback asked for since", async () => {
+    // Back to the conversation by a search hit's link, at once: it plays.
+    const { audio, player } = setup([plan(1), plan(1)]);
+    await player.enterPage(7);
+    audio.fire("loadedmetadata");
+    await flush();
+    player.leavePage(7);
+    await player.play(7, T0 + 30_000);
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    expect(player.getSnapshot()).toMatchObject({ episodeId: 7, status: "playing" });
+  });
+
+  it("never lets a page left behind cut a playback asked for after another page", async () => {
+    const { audio, player } = setup([plan(1), plan(1), plan(1)]);
+    await player.enterPage(7);
+    audio.fire("loadedmetadata");
+    await flush();
+    player.leavePage(7);
+    await player.enterPage(8);
+    await player.play(7);
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    expect(player.getSnapshot().episodeId).toBe(7);
+    expect(player.getSnapshot().status).not.toBe("idle");
+  });
+
   it("plays an ended episode again from its start", async () => {
     const { audio, player } = setup([plan(1)]);
     await player.play(7);

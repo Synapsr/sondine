@@ -127,6 +127,8 @@ export class Player {
    * start), else from where it is (its start for a new episode).
    */
   async play(episodeId: number, atWallMs?: number): Promise<void> {
+    // Asked to play: no page left behind stops it now.
+    this.#cancelLeaving();
     const current = this.#session;
     if (current?.episodeId === episodeId && current.plan !== null) {
       current.wantsPlay = true;
@@ -144,10 +146,7 @@ export class Player {
    * its start, unless it is the one already loaded, which goes on.
    */
   async enterPage(episodeId: number): Promise<void> {
-    if (this.#leaving?.episodeId === episodeId) {
-      clearTimeout(this.#leaving.timer);
-      this.#leaving = null;
-    }
+    if (this.#leaving?.episodeId === episodeId) this.#cancelLeaving();
     if (this.#session?.episodeId === episodeId) return;
     await this.#open(episodeId, undefined, false);
   }
@@ -158,13 +157,21 @@ export class Player {
    * keeps it.
    */
   leavePage(episodeId: number): void {
-    if (this.#session?.episodeId !== episodeId) return;
-    if (this.#leaving !== null) clearTimeout(this.#leaving.timer);
+    const session = this.#session;
+    if (session?.episodeId !== episodeId) return;
+    this.#cancelLeaving();
+    // Only the audio this page held: an episode opened again since is another session.
     const timer = setTimeout(() => {
       this.#leaving = null;
-      if (this.#session?.episodeId === episodeId) this.stop();
+      if (this.#session === session) this.stop();
     }, 0);
     this.#leaving = { episodeId, timer };
+  }
+
+  #cancelLeaving(): void {
+    if (this.#leaving === null) return;
+    clearTimeout(this.#leaving.timer);
+    this.#leaving = null;
   }
 
   async #open(episodeId: number, atWallMs: number | undefined, wantsPlay: boolean): Promise<void> {

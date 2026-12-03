@@ -149,7 +149,9 @@ function LoadedEpisode({ episodeId, snapshot }: { episodeId: number; snapshot: P
   // Never taller than the play button (Téo, 2026-12-03): many voices share its height
   // in thin lanes, without their names.
   const manyVoices = lanes.length > 2;
-  const scrubberHeight = manyVoices ? 40 : 34;
+  const scrubberHeight = manyVoices
+    ? "calc(var(--space-xl) + var(--space-xxs))"
+    : "var(--space-xl)";
   const durationSeconds = (timeline?.durationMs ?? 0) / 1000;
   const endText = formatOffset(atMs(durationSeconds));
   return (
