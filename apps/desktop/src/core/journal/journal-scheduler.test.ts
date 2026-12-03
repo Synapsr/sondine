@@ -12,7 +12,7 @@ import { waitUntil } from "../../../test/support";
 import { EngineError } from "@sondine/engines";
 import { AnalysisScheduler, HEAVY_ENGINE_BYTES } from "../analysis/scheduler";
 import { runEpisodePass } from "../episodes/episode-pass";
-import { JournalWork } from "./journal-work";
+import { FALLBACK_REWRITES_PER_HOUR, fallbackRoom, JournalWork } from "./journal-work";
 import { VocabularyWork } from "./vocabulary-work";
 
 // The journal in the analysis scheduler (ADR 028): after transcription, on
@@ -196,25 +196,6 @@ const metrics = () =>
 describe("who writes the journal", () => {
   const day = { fromMs: BOOT - 3_600_000, toMs: BOOT + 3_600_000 * 4 };
 
-  it("lets the user's Claude read each commitment again, and drops what it says was asked", async () => {
-    const text = fakeTextEngine();
-    const claude = fakeTextEngine({
-      provider: true,
-      check: { says: "asks-someone", when: "later" },
-    });
-    const { scheduler: running } = scheduled(fakeEngine(), text, fakeSignals(), {
-      writer: () => "device-checked",
-      claude,
-    });
-    await running.recover();
-    running.start();
-    await waitUntil(() => published() === 1, { label: "journal published" });
-    expect(commitments()).toBe(0);
-    expect(scalar(temp.db, "SELECT count(*) FROM journal_items WHERE kind = 'event'")).toBe(1);
-    expect(claude.requests.map((request) => request.id.endsWith("-check"))).toEqual([true]);
-    expect(metrics()).toMatchObject({ writer: "device-checked", checked: 1, checkDropped: 1 });
-  });
-
   it("writes with the user's Claude, nothing loaded here, keeping what it says is promised", async () => {
     const text = fakeTextEngine();
     const claude = fakeTextEngine({ provider: true, check: { says: "will-do", when: "later" } });
@@ -231,10 +212,11 @@ describe("who writes the journal", () => {
     expect(metrics()).toMatchObject({ writer: "claude", checked: 1, checkDropped: 0 });
   });
 
-  it("waits when Claude does not answer, never counting it against the conversation", async () => {
+  it("writes on this Mac while Claude does not answer, and lets Claude write it again once it does", async () => {
+    let failing = true;
     const claude = fakeTextEngine({
       provider: true,
-      fail: () => new EngineError("rejected", "refused", { reason: "http-401" }),
+      fail: () => (failing ? new EngineError("rejected", "refused", { reason: "http-401" }) : null),
     });
     const { scheduler: running, work } = scheduled(fakeEngine(), fakeTextEngine(), fakeSignals(), {
       writer: () => "claude",
@@ -242,17 +224,31 @@ describe("who writes the journal", () => {
     });
     await running.recover();
     running.start();
-    await waitUntil(
-      () => scalar(temp.db, "SELECT count(*) FROM journal_runs WHERE status = 'cancelled'") === 1,
-      { label: "journal cancelled" },
-    );
-    expect(scalar(temp.db, "SELECT error_code FROM journal_runs")).toBe("claude-http-401");
+    // Claude did not answer: its pass is cancelled, never a failure, and this Mac writes meanwhile.
+    await waitUntil(() => published() === 1, { label: "written by the Mac meanwhile" });
+    // Its cancelled attempt went with the Mac's publication, as every older attempt does.
+    expect(events).toContain("journal.claude-unavailable");
     expect(scalar(temp.db, "SELECT count(*) FROM journal_runs WHERE status = 'failed'")).toBe(0);
+    expect(metrics()).toMatchObject({ writer: "claude", fallback: true });
     expect(work.claudePaused()).toBe(true);
-    expect(work.next()).toBeNull();
-    // The user asking for the day asks Claude again.
+    // Claude answers again (the user asking for the day asks it at once): it writes it again.
+    failing = false;
     work.request(day);
-    expect(work.claudePaused()).toBe(false);
+    running.wake();
+    await waitUntil(() => metrics().fallback === false, { label: "written again by Claude" });
+    expect(published()).toBe(1);
+  });
+
+  it("lets Claude write again what this Mac wrote meanwhile at most a few an hour", () => {
+    const now = 10 * 3_600_000;
+    const full = Array.from(
+      { length: FALLBACK_REWRITES_PER_HOUR },
+      (_, index) => now - index * 1_000,
+    );
+    expect(fallbackRoom(full, now).free).toBe(false);
+    // An hour later, room again.
+    expect(fallbackRoom(full, now + 3_600_000).free).toBe(true);
+    expect(fallbackRoom([], now).free).toBe(true);
   });
 
   it("sends nothing more to Claude once the user went back to this Mac mid-pass", async () => {

@@ -256,21 +256,6 @@ const LISTED: readonly SettingEntry[] = [
     words: ["résumé", "summary", "engagement", "commitment", "tâche", "todo", "ia", "ai"],
   },
   {
-    id: "journal-writer",
-    page: "journal",
-    label: m.settings_journal_writer,
-    words: ["rédacteur", "writer", "claude", "modèle", "model", "ia", "ai", "llm"],
-    related: ["chat"],
-    requires: {
-      id: "journal",
-      line: () =>
-        m.settings_requires_on({
-          setting: m.settings_journal_writer(),
-          needed: m.settings_journal(),
-        }),
-    },
-  },
-  {
     id: "call-offers",
     page: "listening",
     label: m.settings_call_offers,
@@ -415,8 +400,21 @@ const LISTED: readonly SettingEntry[] = [
     id: "chat",
     page: "agents",
     label: m.chat_access,
-    words: ["discuter", "discussion", "chat", "assistant", "question"],
-    related: ["journal-writer"],
+    words: [
+      "discuter",
+      "discussion",
+      "chat",
+      "assistant",
+      "question",
+      "qui écrit le journal",
+      "rédacteur",
+      "writer",
+      "claude",
+      "modèle",
+      "model",
+      "llm",
+    ],
+    related: ["journal"],
   },
   {
     id: "proactive",
@@ -441,7 +439,7 @@ const LISTED: readonly SettingEntry[] = [
       "relance",
       "follow-up",
     ],
-    related: ["journal-writer"],
+    related: ["journal"],
   },
   {
     id: "proactive-notify",

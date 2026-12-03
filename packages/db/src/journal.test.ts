@@ -8,6 +8,7 @@ import {
   journalPending,
   loadJournalItems,
   nextJournalEpisode,
+  nextJournalFallback,
   publishJournalRun,
   recoverJournalRuns,
   setJournalMark,
@@ -271,6 +272,31 @@ describe("the journal's queue", () => {
       episodeId: older.episodeId,
       requested: true,
     });
+  });
+});
+
+describe("a journal this Mac wrote in Claude's place", () => {
+  it("is offered to be written again once Claude answers, and only that one", () => {
+    const { episodeId, segmentIds } = seedConversation();
+    const runId = start(episodeId);
+    publishJournalRun(temp.db, {
+      runId,
+      items: items(segmentIds),
+      metrics: { writer: "claude", fallback: true },
+      timeZone: zone,
+      nowMs: s(110),
+    });
+    expect(nextJournalFallback(temp.db, key)).toEqual({ episodeId });
+    // Written again by Claude: no longer a fallback.
+    const again = start(episodeId);
+    publishJournalRun(temp.db, {
+      runId: again,
+      items: items(segmentIds),
+      metrics: { writer: "claude", fallback: false },
+      timeZone: zone,
+      nowMs: s(120),
+    });
+    expect(nextJournalFallback(temp.db, key)).toBeNull();
   });
 });
 

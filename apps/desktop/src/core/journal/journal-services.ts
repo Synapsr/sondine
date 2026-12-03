@@ -154,7 +154,8 @@ export function makeJournalServices(deps: JournalServiceDeps): ApiServices["jour
           )
           .get(writing, range.fromMs, range.toMs) !== undefined,
       requested: work.isRequested(range),
-      writer: settings.writer,
+      writer: work.writer(),
+      writerMoved: settings.writerMoved,
       claudePaused: work.claudePaused(),
     };
   };
@@ -256,11 +257,11 @@ export function makeJournalServices(deps: JournalServiceDeps): ApiServices["jour
         {
           ...(input.enabled === undefined ? {} : { enabled: input.enabled }),
           ...(input.language === undefined ? {} : { language: input.language }),
-          ...(input.writer === undefined ? {} : { writer: input.writer }),
+          ...(input.writerMovedSeen === true ? { writerMoved: false } : {}),
         },
         now(),
       );
-      if (input.enabled === true || input.writer !== undefined) deps.wake();
+      if (input.enabled === true) deps.wake();
       return settings;
     },
     claude: () => deps.claudeStatus(),

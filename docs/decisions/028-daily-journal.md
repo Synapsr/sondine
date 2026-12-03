@@ -5,6 +5,9 @@ Amended 2026-11-10: what a commitment is, sorted by kind (`journal-prompt/2`),
 what « Aujourd'hui » lists (§ "Commitments, measured on Téo's days"), and who
 writes it: the Mac, the Mac read again by the user's Claude, or their Claude
 (§ "Who writes it"). Amended 2026-11-25: the memory its model asks for.
+Amended 2026-12-03: who writes it is the discussion's choice in Agents, and
+this Mac writes while Claude does not answer (§ "Who writes it, since
+2026-12-03").
 
 ## Context
 
@@ -224,7 +227,43 @@ citing its transcript span.
   engagement » or « Pas juste » brings the line back, and the checkbox
   undoes « Fait ».
 
-### Who writes it (2026-11-10)
+### Who writes it, since 2026-12-03
+
+Téo: « si c'est en local uniquement, garder ce qu'on a actuellement et
+essayer de l'améliorer le plus possible ; si on est avec Claude, faire les
+choses clean parce que le modèle est plus intelligent ». The three-way choice
+below (« Ce Mac », « relu par Claude », « Claude ») is gone, with its page in
+Settings ▸ Journal:
+
+- **The writer is the discussion's choice (ADR 027).** With the discussion
+  with Claude on in Settings ▸ Agents, Claude writes, with the model last
+  chosen there, and reads its own commitments again (the « timing » rule:
+  only what is done meanwhile, already done, or heard from a broadcast
+  drops). Otherwise this Mac writes, as before. « Ce Mac, relu par Claude »
+  goes: its strict check served only to hold Qwen's commitments back.
+- **What leaves**: as ADR 027 and `docs/network.md` say, after each
+  conversation, its whole transcript, voices as P1, P2, never their names,
+  with the user's words on the people named in it.
+- **Whoever had chosen Claude here**, without the discussion, writes on this
+  Mac now: the safe side for privacy. The Journal page says it once (« Le
+  journal par Claude se règle maintenant dans Agents »), until they read it,
+  and the change's note says it too.
+- **Claude not answering** (not installed, signed out, offline, its limits):
+  its pass is cancelled, never a failure, and for 10 minutes this Mac writes
+  in its place (`fallback` in the run's metrics), so nothing waits on
+  Claude; the Journal view says « Claude ne répond pas · ce Mac écrit en
+  attendant ». Once Claude answers again, what this Mac wrote meanwhile is
+  written again by Claude, newest first, at most 20 conversations an hour.
+- **Changing the writer writes nothing again**, as before: only what comes
+  next, and the fallbacks.
+- **Cost, for a day like Téo's** (his base, counts only, 2026-12-03: about
+  45 journal passes a day, moments included; Claude's 84 published passes
+  took 10.5 s each with 1.35 requests, its check on the passes with
+  commitments): about 60 requests to Claude a day and 8 minutes of its time,
+  nothing loaded on the Mac. The summaries and « Fait ? » add their own
+  (measured with them).
+
+### Who writes it (2026-11-10, replaced 2026-12-03)
 
 Téo, measuring Claude Haiku on his days: whoever uses their subscription
 chooses what leaves, as long as local choices remain; he will try each for

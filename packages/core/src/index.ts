@@ -186,7 +186,6 @@ export {
   buildCommitmentCheck,
   keptByCheck,
   readCommitmentCheck,
-  type CommitmentCheckRule,
   type CommitmentCheckVerdict,
 } from "./journal/journal-check";
 export { TAG_NAME_MAX, TAGS_PER_RECORDING_MAX, tagKey, tagName } from "./text/tags";

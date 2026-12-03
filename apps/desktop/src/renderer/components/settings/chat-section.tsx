@@ -83,7 +83,12 @@ export function ChatConfirmDialog({
         <AlertDialogDescription
           render={
             <ConsentPoints
-              points={[m.chat_point_leaves(), m.chat_point_limits(), m.chat_point_back()]}
+              points={[
+                m.chat_point_leaves(),
+                m.chat_point_journal(),
+                m.chat_point_limits(),
+                m.chat_point_back(),
+              ]}
               details={<p>{m.chat_confirm_description()}</p>}
             />
           }
@@ -125,6 +130,7 @@ export function ChatSection() {
     <div className="flex max-w-[40rem] flex-col gap-m">
       <SettingsSwitchRow
         label={m.chat_access()}
+        info={m.chat_access_info()}
         description={
           enabled === undefined ? undefined : enabled ? m.chat_access_on() : m.chat_access_off()
         }
