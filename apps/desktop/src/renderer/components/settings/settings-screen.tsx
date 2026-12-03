@@ -17,6 +17,7 @@ import {
   PhoneIcon,
   ShieldIcon,
   SlidersIcon,
+  SparkleIcon,
   UsersIcon,
   WaveformIcon,
   BookOpenOutlineIcon,
@@ -94,8 +95,9 @@ import { UpdatesRows } from "../updates/updates";
 // and near-live text. « Confidentialité »: what Sondine keeps (private
 // zones, ADR 029), dictation apps, the sites a browser plays. « Voix »:
 // recognition, the user's voice read (ADR 034), dictations, the notch.
-// « iPhone » (ADR 008). « Agents »: the agents that read Sondine and the
-// discussion with one (ADR 027). « Statistiques ». « Données »: a whole
+// « iPhone » (ADR 008). « IA »: the user's Claude answering in « Demander »
+// and writing the journal, its models (ADR 027, ADR 063). « Agents »: the
+// apps that read Sondine (ADR 011). « Statistiques ». « Données »: a whole
 // backup and its restore (ADR 048). « Avancé »: capture health, as the
 // Status screen showed it.
 
@@ -396,23 +398,32 @@ const PAGES: Record<SettingsPage, Page> = {
       </SettingAnchor>
     ),
   },
+  ai: {
+    id: "ai",
+    // No outline sparkle in the committed subset (ADR 009): the filled mark in the column too.
+    icon: <SparkleIcon />,
+    line: <SparkleIcon />,
+    title: () => m.ai_title(),
+    content: () => (
+      <>
+        {/* Claude working for Sondine, here only (ADR 063), and the rare « Sort again » last. */}
+        <SettingAnchor id="chat">
+          <ChatSection />
+        </SettingAnchor>
+        <SortAgainSection />
+      </>
+    ),
+  },
   agents: {
     id: "agents",
     icon: <ChatIcon />,
     line: <ChatOutlineIcon />,
     title: () => m.agents_title(),
     content: () => (
-      <>
-        {/* Two parts, who works for Sondine then who reads it (Téo, 2026-12-03), and
-            the rare « Sort again » last. */}
-        <SettingAnchor id="chat">
-          <ChatSection />
-        </SettingAnchor>
-        <SettingAnchor id="agents">
-          <AgentsSection />
-        </SettingAnchor>
-        <SortAgainSection />
-      </>
+      // The apps that read Sondine from outside (ADR 011); Claude for Sondine is on IA.
+      <SettingAnchor id="agents">
+        <AgentsSection />
+      </SettingAnchor>
     ),
   },
   statistics: {
@@ -477,7 +488,7 @@ const GROUPS: readonly (readonly SettingsPage[])[] = [
   ["general", "shortcuts"],
   ["listening", "privacy", "transcription", "vocabulary"],
   ["voices", "journal", "dictation"],
-  ["phone", "agents"],
+  ["phone", "ai", "agents"],
   ["subscription"],
   ["data", "statistics", "advanced"],
 ];

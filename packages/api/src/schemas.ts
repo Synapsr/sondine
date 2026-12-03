@@ -3234,6 +3234,14 @@ export const ChatStatus = z.strictObject({
    * a yes given before: the journal stays on this Mac until they agree.
    */
   journalAccepted: z.boolean(),
+  /**
+   * The user said yes for another kind of account than the one signed in
+   * now (a personal subscription, then a team one, a key, a cloud platform):
+   * nothing leaves until they say yes again (ADR 063).
+   */
+  accountChanged: z.boolean(),
+  /** The model and effort the journal uses; null until the user chose one (the recommended model meanwhile). */
+  journalChoice: ChatChoice.nullable(),
 });
 export type ChatStatus = z.output<typeof ChatStatus>;
 
@@ -3242,6 +3250,10 @@ export type ChatStatusInput = z.input<typeof ChatStatusInput>;
 
 export const ChatEnabledInput = z.strictObject({ enabled: z.boolean() });
 export type ChatEnabledInput = z.input<typeof ChatEnabledInput>;
+
+/** « Demander »'s default or the journal's model, chosen in Settings ▸ IA (ADR 063). */
+export const ChatChoiceInput = z.strictObject({ choice: ChatChoice });
+export type ChatChoiceInput = z.input<typeof ChatChoiceInput>;
 
 export const ChatFailure = z.strictObject({
   code: z.enum([

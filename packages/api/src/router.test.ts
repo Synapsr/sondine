@@ -247,6 +247,8 @@ const chatStatus = {
   choice: null,
   canRead: true,
   journalAccepted: false,
+  accountChanged: false,
+  journalChoice: null,
 };
 const journalState = {
   installed: true,
@@ -541,6 +543,14 @@ function fakeServices(overrides: Partial<ApiServices> = {}) {
       setEnabled: async (input) => {
         calls.push({ method: "chat.setEnabled", input });
         return { ...chatStatus, enabled: input.enabled };
+      },
+      setChoice: async (input) => {
+        calls.push({ method: "chat.setChoice", input });
+        return { ...chatStatus, choice: input.choice };
+      },
+      setJournalChoice: async (input) => {
+        calls.push({ method: "chat.setJournalChoice", input });
+        return { ...chatStatus, journalChoice: input.choice };
       },
       async *watch(input) {
         yield { revision: 1, discussions: [], discussion: null, erased: 0 };
@@ -1111,7 +1121,9 @@ describe("contract metadata", () => {
       "calls.watch",
       "chat.remove",
       "chat.send",
+      "chat.setChoice",
       "chat.setEnabled",
+      "chat.setJournalChoice",
       "chat.setLimited",
       "chat.status",
       "chat.stop",

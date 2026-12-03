@@ -243,6 +243,12 @@ export const router = os.router({
     setEnabled: os.chat.setEnabled.handler(({ context, input, errors }) =>
       guard(errors, () => context.services.chat.setEnabled(input)),
     ),
+    setChoice: os.chat.setChoice.handler(({ context, input, errors }) =>
+      guard(errors, () => context.services.chat.setChoice(input)),
+    ),
+    setJournalChoice: os.chat.setJournalChoice.handler(({ context, input, errors }) =>
+      guard(errors, () => context.services.chat.setJournalChoice(input)),
+    ),
     watch: os.chat.watch.handler(async function* ({ context, input, signal }) {
       for await (const view of context.services.chat.watch(input, signal)) yield view;
     }),

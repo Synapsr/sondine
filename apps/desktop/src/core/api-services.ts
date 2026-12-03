@@ -3376,6 +3376,16 @@ export const apiLayer = Layer.effect(
             "chat.setEnabled",
             Effect.promise(() => chat.setEnabled(input.enabled)),
           ),
+        setChoice: (input) =>
+          call(
+            "chat.setChoice",
+            Effect.tryPromise({ try: () => chat.setChoice(input), catch: (error) => error }),
+          ),
+        setJournalChoice: (input) =>
+          call(
+            "chat.setJournalChoice",
+            Effect.tryPromise({ try: () => chat.setJournalChoice(input), catch: (error) => error }),
+          ),
         watch: (input, signal) => chat.watch(input.discussionId, signal),
         send: (input) =>
           call(

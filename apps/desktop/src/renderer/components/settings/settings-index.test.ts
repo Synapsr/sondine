@@ -19,6 +19,7 @@ const TITLES: Record<SettingsPage, string> = {
   subscription: "Abonnement",
   voices: "Voix",
   phone: "iPhone",
+  ai: "IA",
   agents: "Agents",
   statistics: "Statistiques",
   data: "Données",
@@ -35,7 +36,7 @@ describe("findSettings", () => {
 
   it("finds by the words people use, in both languages", () => {
     expect(ids("micro")).toEqual(expect.arrayContaining(["call-offers", "live"]));
-    expect(ids("IA")).toEqual(expect.arrayContaining(["agents", "chat", "journal"]));
+    expect(ids("IA")).toEqual(expect.arrayContaining(["chat", "journal-model", "ask-model"]));
     expect(ids("mise à jour")[0]).toBe("updates");
     expect(ids("update")[0]).toBe("updates");
     expect(ids("dark")).toEqual(["theme", "shortcut-theme.toggle"]);
@@ -117,10 +118,16 @@ describe("fold and matchRange", () => {
   });
 });
 
-describe("Agents' two parts", () => {
-  it("finds Claude in Sondine by « demander » and « journal », and the apps by « mcp »", () => {
+describe("IA and Agents, apart (ADR 063)", () => {
+  it("finds Claude for Sondine on IA by « demander » and « sonnet », and the apps on Agents by « mcp »", () => {
     expect(ids("demander")).toContain("chat");
     expect(ids("ask")).toContain("chat");
+    expect(ids("sonnet")).toEqual(expect.arrayContaining(["journal-model", "ask-model"]));
+    expect(
+      SETTINGS.filter((entry) => ["chat", "journal-model", "ask-model"].includes(entry.id)).map(
+        (entry) => entry.page,
+      ),
+    ).toEqual(["ai", "ai", "ai"]);
     expect(ids("mcp")[0]).toBe("agents");
     expect(ids("grok")).toContain("agents");
   });

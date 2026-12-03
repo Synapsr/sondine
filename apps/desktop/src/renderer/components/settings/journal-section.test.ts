@@ -11,7 +11,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 const core = vi.hoisted(() => ({
   writer: "device" as "device" | "claude",
-  choice: null as { provider: "claude"; model: string; effort: string | null } | null,
+  journalChoice: null as { provider: "claude"; model: string; effort: string | null } | null,
 }));
 
 vi.mock("../../core/orpc", () => ({
@@ -39,9 +39,9 @@ vi.mock("../../core/orpc", () => ({
       status: {
         queryOptions: () => ({
           queryKey: ["chat", "status"],
-          queryFn: (): Promise<Pick<ChatStatus, "choice" | "providers">> =>
+          queryFn: (): Promise<Pick<ChatStatus, "journalChoice" | "providers">> =>
             Promise.resolve({
-              choice: core.choice,
+              journalChoice: core.journalChoice,
               providers: [
                 {
                   id: "claude",
@@ -124,7 +124,7 @@ afterEach(() => act(() => root.unmount()));
 describe("who writes the journal", () => {
   it("names Claude with the model chosen, and this Mac's model as the fallback", async () => {
     core.writer = "claude";
-    core.choice = { provider: "claude", model: "opus", effort: null };
+    core.journalChoice = { provider: "claude", model: "opus", effort: null };
     await render();
     await vi.waitFor(() =>
       expect(text()).toContain(m.settings_journal_written_claude({ model: "Opus 4.7" })),
@@ -135,7 +135,7 @@ describe("who writes the journal", () => {
 
   it("names the model proposed when none was chosen yet", async () => {
     core.writer = "claude";
-    core.choice = null;
+    core.journalChoice = null;
     await render();
     await vi.waitFor(() =>
       expect(text()).toContain(m.settings_journal_written_claude({ model: "Sonnet 4.6" })),
@@ -144,7 +144,7 @@ describe("who writes the journal", () => {
 
   it("says this Mac writes, its model the writer, no fallback", async () => {
     core.writer = "device";
-    core.choice = null;
+    core.journalChoice = null;
     await render();
     await vi.waitFor(() => expect(text()).toContain(m.settings_journal_written_device()));
     expect(text()).not.toContain(m.settings_journal_fallback());

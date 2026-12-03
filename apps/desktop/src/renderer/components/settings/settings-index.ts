@@ -40,7 +40,17 @@ export const PAGE_WORDS: Record<SettingsPage, readonly string[]> = {
   retention: ["conservation", "retention", "durée", "duration", "confidentialité", "privacy"],
   voices: ["voix", "voices", "personnes", "people"],
   phone: ["iphone", "téléphone", "phone", "mobile"],
-  agents: ["agents", "ia", "ai", "intelligence artificielle", "llm", "mcp"],
+  ai: [
+    "ia",
+    "ai",
+    "intelligence artificielle",
+    "claude",
+    "abonnement ia",
+    "llm",
+    "modèle",
+    "model",
+  ],
+  agents: ["agents", "apps", "mcp"],
   statistics: ["statistiques", "statistics", "stats"],
   data: ["données", "data", "sauvegarde", "backup"],
   advanced: ["avancé", "advanced", "état", "status", "diagnostic"],
@@ -412,7 +422,7 @@ const LISTED: readonly SettingEntry[] = [
   },
   {
     id: "chat",
-    page: "agents",
+    page: "ai",
     label: m.chat_access,
     words: [
       "demander",
@@ -432,6 +442,18 @@ const LISTED: readonly SettingEntry[] = [
       "llm",
     ],
     related: ["journal"],
+  },
+  {
+    id: "journal-model",
+    page: "ai",
+    label: m.ai_journal_model,
+    words: ["sonnet", "opus", "haiku", "modèle du journal", "journal model", "qui écrit", "writer"],
+  },
+  {
+    id: "ask-model",
+    page: "ai",
+    label: m.ai_ask_model,
+    words: ["sonnet", "opus", "haiku", "effort", "réflexion", "thinking", "modèle", "model"],
   },
   {
     id: "statistics",

@@ -24,13 +24,17 @@ import {
   createChatDiscussion,
   deleteChatDiscussion,
   chatJournalAccepted,
+  claudeConsentState,
   finishChatMessage,
+  journalChoice,
+  noteClaudeAccount,
   listChatDiscussions,
   recordChatReads,
   setChatChoice,
   setChatDiscussionLimited,
   setChatDiscussionChoice,
   setChatEnabled,
+  setJournalChoice,
   settleInterruptedChatMessages,
   staleChatDiscussions,
   type Database,
@@ -268,24 +272,48 @@ export function makeChatService(options: ChatServiceOptions) {
     for (const listener of listeners) listener();
   };
 
-  const status = (providers: ChatProvider[] | null): ChatStatus => {
-    const choice = chatChoice(db);
-    return {
-      enabled: keys.enabled(),
-      providers,
-      choice:
-        choice !== null && byId.has(choice.provider as ChatProviderId)
-          ? { ...choice, provider: choice.provider as ChatProviderId }
-          : null,
-      canRead: options.relay !== null,
-      journalAccepted: chatJournalAccepted(db),
-    };
+  /** A stored choice whose provider this build still offers. */
+  const known = (choice: ReturnType<typeof chatChoice>): ChatChoice | null =>
+    choice !== null && byId.has(choice.provider as ChatProviderId)
+      ? { ...choice, provider: choice.provider as ChatProviderId }
+      : null;
+
+  const status = (providers: ChatProvider[] | null): ChatStatus => ({
+    enabled: keys.enabled(),
+    providers,
+    choice: known(chatChoice(db)),
+    canRead: options.relay !== null,
+    journalAccepted: chatJournalAccepted(db),
+    accountChanged: claudeConsentState(db) === "account-changed",
+    journalChoice: known(journalChoice(db)),
+  });
+
+  /** A choice the signed-in CLI offers, its effort one the model takes (else the model's default). */
+  const offered = async (choice: ChatChoice): Promise<ChatChoice> => {
+    const provider = (await providers(false)).find((candidate) => candidate.id === choice.provider);
+    if (provider === undefined || provider.state !== "ready") {
+      throw new ServiceFailure("invalid-input", provider?.problem ?? "This provider is not ready.");
+    }
+    const model = provider.models.find((candidate) => candidate.id === choice.model);
+    if (model === undefined) {
+      throw new ServiceFailure("invalid-input", "This model is not offered any more.");
+    }
+    const effort =
+      choice.effort !== null && model.efforts.includes(choice.effort)
+        ? choice.effort
+        : model.defaultEffort;
+    return { ...choice, effort };
   };
 
   const detect = (): Promise<ChatProvider[]> => {
     detecting ??= Promise.all(options.providers.map((provider) => provider.detect()))
       .then((statuses) => {
         const providers = statuses.map(providerOf);
+        // The kind of account signed in, against the one the user said yes for (ADR 063).
+        const claude = providers.find((provider) => provider.id === "claude");
+        if (claude?.state === "ready" && claude.account !== null) {
+          noteClaudeAccount(db, claude.account.kind, now());
+        }
         detected = { atMs: now(), providers };
         log.info("chat.providers", {
           states: providers.map((p) => `${p.id}:${p.state}`).join(","),
@@ -660,6 +688,20 @@ export function makeChatService(options: ChatServiceOptions) {
       return status(await providers(true));
     },
 
+    async setChoice(input: { choice: ChatChoice }): Promise<ChatStatus> {
+      if (!keys.enabled()) throw new ServiceFailure("invalid-input", "Discussions are off.");
+      setChatChoice(db, await offered(input.choice), now());
+      changed();
+      return status(await providers(false));
+    },
+
+    async setJournalChoice(input: { choice: ChatChoice }): Promise<ChatStatus> {
+      if (!keys.enabled()) throw new ServiceFailure("invalid-input", "Discussions are off.");
+      setJournalChoice(db, await offered(input.choice), now());
+      changed();
+      return status(await providers(false));
+    },
+
     async send(input: {
       discussionId: number | null;
       text: string;
@@ -668,23 +710,14 @@ export function makeChatService(options: ChatServiceOptions) {
       limited?: boolean | undefined;
     }): Promise<{ discussionId: number }> {
       if (!keys.enabled()) throw new ServiceFailure("invalid-input", "Discussions are off.");
-      const known = await providers(false);
-      const provider = known.find((candidate) => candidate.id === input.choice.provider);
-      if (provider === undefined || provider.state !== "ready") {
+      const choice = await offered(input.choice);
+      // Asked after detection, which notes the account signed in now.
+      if (claudeConsentState(db) === "account-changed") {
         throw new ServiceFailure(
           "invalid-input",
-          provider?.problem ?? "This provider is not ready.",
+          "Your Claude account changed: say yes again in Settings › AI.",
         );
       }
-      const model = provider.models.find((candidate) => candidate.id === input.choice.model);
-      if (model === undefined) {
-        throw new ServiceFailure("invalid-input", "This model is not offered any more.");
-      }
-      const effort =
-        input.choice.effort !== null && model.efforts.includes(input.choice.effort)
-          ? input.choice.effort
-          : model.defaultEffort;
-      const choice: ChatChoice = { ...input.choice, effort };
       if (input.discussionId !== null) existing(input.discussionId);
       const current = input.discussionId === null ? undefined : live.get(input.discussionId);
       if (current?.answer != null || current?.starting != null) {

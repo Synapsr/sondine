@@ -34,6 +34,7 @@ import type {
   CallOfferInput,
   CallOfferSettings,
   ChatDiscussionInput,
+  ChatChoiceInput,
   ChatEnabledInput,
   ChatSendInput,
   ChatSendResult,
@@ -522,6 +523,9 @@ export interface ApiServices {
     status(input: z.output<typeof ChatStatusInput>): Promise<ChatStatus>;
     /** Off ends every discussion and its processes at once. */
     setEnabled(input: z.output<typeof ChatEnabledInput>): Promise<ChatStatus>;
+    /** Throws `invalid-input` for a provider or model the CLI does not offer. */
+    setChoice(input: z.output<typeof ChatChoiceInput>): Promise<ChatStatus>;
+    setJournalChoice(input: z.output<typeof ChatChoiceInput>): Promise<ChatStatus>;
     watch(input: z.output<typeof ChatWatchInput>, signal?: AbortSignal): AsyncIterable<ChatView>;
     send(input: z.output<typeof ChatSendInput>): Promise<ChatSendResult>;
     stop(input: z.output<typeof ChatDiscussionInput>): Promise<Record<string, never>>;

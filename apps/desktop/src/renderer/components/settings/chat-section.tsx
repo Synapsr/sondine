@@ -1,4 +1,4 @@
-import type { ChatProvider, ChatStatus } from "@sondine/api";
+import type { ChatChoice, ChatProvider, ChatStatus } from "@sondine/api";
 import {
   AlertDialog,
   AlertDialogClose,
@@ -12,15 +12,18 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { errorMessage, orpc } from "../../core/orpc";
 import { m } from "../../paraglide/messages.js";
+import { initialChoice, ModelPicker } from "../chat/model-picker";
 import { ConsentPoints } from "../shell/consent-points";
 import { InfoLabel, SettingsGroup, SettingsRow, SettingsSwitchRow } from "./settings-rows";
 
-// Settings ▸ Agents, « Claude dans Sondine » (ADR 027): the user's Claude
-// answering in « Demander » and writing the journal, off until Téo agrees to
-// what leaves the Mac; then who is signed in to Claude Code, from which
-// folder behind its « i », and a way to check again after signing in or
-// updating. « Retrier mes engagements avec Claude » is its own section, the
-// page's last (Téo, 2026-12-03: rare).
+// Settings ▸ IA (ADR 063), Claude working for Sondine (ADR 027): the user's
+// Claude answering in « Demander » and writing the journal, off until Téo
+// agrees to what leaves the Mac; then who is signed in to Claude Code, from
+// which folder behind its « i », a way to check again after signing in or
+// updating, the journal's model and the one « Demander » starts from.
+// « Retrier mes engagements avec Claude » is its own section, the page's
+// last (Téo, 2026-12-03: rare). It lives on this page only: Agents is what
+// reads Sondine from outside.
 
 /** Who is signed in to Claude Code, as the discussions and the journal show it. */
 export function accountLine(provider: ChatProvider): string | null {
@@ -70,6 +73,23 @@ function useSetChatEnabled(onDone: () => void = () => {}) {
 }
 
 /**
+ * What Anthropic does with what leaves, for the kind of account signed in
+ * (ADR 063); before Sondine knows it, what a personal subscription allows,
+ * the widest.
+ */
+export function trainingPoint(provider: ChatProvider | null): string {
+  switch (provider?.account?.kind) {
+    case "business":
+    case "api-key":
+      return m.chat_point_training_business();
+    case "cloud":
+      return m.chat_point_training_cloud();
+    default:
+      return m.chat_point_training_personal();
+  }
+}
+
+/**
  * What leaves the Mac, said before the discussion turns on (ADR 027): from
  * Settings and from the agent panel's empty state alike.
  */
@@ -81,6 +101,8 @@ export function ChatConfirmDialog({
   onOpenChange: (open: boolean) => void;
 }) {
   const setEnabled = useSetChatEnabled(() => onOpenChange(false));
+  const status = useQuery(orpc.chat.status.queryOptions());
+  const provider = status.data?.providers?.[0] ?? null;
   return (
     <AlertDialog open={open} onOpenChange={onOpenChange}>
       <AlertDialogPopup>
@@ -90,6 +112,7 @@ export function ChatConfirmDialog({
             <ConsentPoints
               points={[
                 m.chat_point_leaves(),
+                trainingPoint(provider),
                 m.chat_point_journal(),
                 m.chat_point_limits(),
                 m.chat_point_back(),
@@ -179,8 +202,19 @@ export function ChatSection() {
             }
           />
         )}
+        {enabled === true && provider?.state === "ready" && status.data !== undefined ? (
+          <ModelRows provider={provider} status={status.data} />
+        ) : null}
       </SettingsGroup>
-      {enabled === true && status.data?.journalAccepted === false ? (
+      {enabled === true && status.data?.accountChanged === true ? (
+        // Signed in with another kind of account than the yes was for (ADR 063).
+        <div className="flex flex-col items-start gap-xs text-body-s">
+          <p>{m.chat_account_changed()}</p>
+          <Button variant="secondary" onClick={() => setConfirming(true)}>
+            {m.chat_journal_accept()}
+          </Button>
+        </div>
+      ) : enabled === true && status.data?.journalAccepted === false ? (
         // Turned on before the journal went with it: nothing goes until the user agrees.
         <div className="flex flex-col items-start gap-xs text-body-s">
           <p>{m.chat_journal_awaits()}</p>
@@ -196,6 +230,62 @@ export function ChatSection() {
       )}
       <ChatConfirmDialog open={confirming} onOpenChange={setConfirming} />
     </div>
+  );
+}
+
+/**
+ * The journal's model, while Claude writes it, and the one « Demander »
+ * starts from (ADR 063): the models the CLI offers, Sonnet ★ until the user
+ * chose. « S'il ne répond pas : ce Mac » under the journal's, the fallback.
+ */
+function ModelRows({ provider, status }: { provider: ChatProvider; status: ChatStatus }) {
+  const queryClient = useQueryClient();
+  const store = {
+    onSuccess: (next: ChatStatus) => queryClient.setQueryData(orpc.chat.status.queryKey(), next),
+  };
+  const setJournal = useMutation(orpc.chat.setJournalChoice.mutationOptions(store));
+  const setAsk = useMutation(orpc.chat.setChoice.mutationOptions(store));
+  // The journal's own choice, else the recommended model; « Demander »'s last, else the same.
+  const journal = initialChoice(provider, status.journalChoice);
+  const ask = initialChoice(provider, status.choice);
+  const error = setJournal.error ?? setAsk.error;
+  const picker = (
+    choice: ChatChoice | null,
+    mutate: (input: { choice: ChatChoice }) => void,
+    pending: boolean,
+  ) =>
+    choice === null ? null : (
+      <ModelPicker
+        place="row"
+        provider={provider}
+        choice={choice}
+        disabled={pending}
+        onChange={(next) => mutate({ choice: next })}
+      />
+    );
+  return (
+    <>
+      {status.journalAccepted && !status.accountChanged ? (
+        <SettingsRow
+          anchor="journal-model"
+          label={m.ai_journal_model()}
+          description={m.ai_journal_fallback()}
+          control={picker(journal, setJournal.mutate, setJournal.isPending)}
+        />
+      ) : null}
+      <SettingsRow
+        anchor="ask-model"
+        label={m.ai_ask_model()}
+        description={
+          error === null ? undefined : (
+            <span role="alert" className="text-error">
+              {errorMessage(error)}
+            </span>
+          )
+        }
+        control={picker(ask, setAsk.mutate, setAsk.isPending)}
+      />
+    </>
   );
 }
 

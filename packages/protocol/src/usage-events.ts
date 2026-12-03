@@ -51,6 +51,9 @@ export const USAGE_RULES = {
   call_offer_settings_viewed: "never",
   call_offer_skipped: "action",
   chat_access_set: "action",
+  // A model chosen in Settings ▸ IA names a provider's model: never counted (ADR 042, ADR 063).
+  chat_choice_set: "never",
+  chat_journal_choice_set: "never",
   chat_discussion_removed: "action",
   chat_limit_set: "action",
   chat_message_sent: "action",

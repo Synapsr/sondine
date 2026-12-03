@@ -69,9 +69,7 @@ export function useSummaries(): Partial<Record<SettingsPage, string>> {
         ? m.settings_summary_phones({ count: phone.phones.length })
         : on(phone.enabled),
   );
-  put(
-    "agents",
-    agents === undefined || chat === undefined ? undefined : on(agents.enabled || chat.enabled),
-  );
+  put("ai", on(chat?.enabled));
+  put("agents", on(agents?.enabled));
   return summaries;
 }

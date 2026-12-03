@@ -72,30 +72,60 @@ export function withModel(choice: ChatChoice, model: Model): ChatChoice {
   return { ...choice, model: model.id, effort };
 }
 
-/** A compact trigger at the foot of the box: muted, one line, its chevron. */
-const triggerClassName = "gap-xxs px-xs py-xxs text-body-s text-cte-text-muted";
+/** Sondine's word on a model, beside its version in the menu (ADR 063). */
+function modelDetail(model: Model): string | undefined {
+  const mark =
+    model.recommendation === "recommended"
+      ? `★ ${m.chat_model_recommended()}`
+      : model.recommendation === "not-recommended"
+        ? m.chat_model_not_recommended()
+        : null;
+  const parts = [modelVersion(model), mark].filter((part) => part !== null);
+  return parts.length === 0 ? undefined : parts.join(" · ");
+}
+
+/** A model's name, with the star when Sondine recommends it. */
+export const modelName = (model: Pick<Model, "name" | "recommendation">) =>
+  model.recommendation === "recommended" ? `${model.name} ★` : model.name;
+
+/**
+ * The composer's triggers: compact at the foot of the box, muted, one line,
+ * their chevron; in Settings ▸ IA, the rows' secondary buttons.
+ */
+const triggerClassName = {
+  composer: "gap-xxs px-xs py-xxs text-body-s text-cte-text-muted",
+  row: "gap-xxs",
+} as const;
 
 export function ModelPicker({
   provider,
   choice,
   onChange,
   disabled,
+  place = "composer",
 }: {
   provider: ChatProvider;
   choice: ChatChoice;
   onChange: (choice: ChatChoice) => void;
   disabled: boolean;
+  place?: "composer" | "row";
 }) {
   const model = provider.models.find((candidate) => candidate.id === choice.model);
+  const trigger = (
+    <Button
+      variant={place === "composer" ? "ghost" : "secondary"}
+      className={triggerClassName[place]}
+    />
+  );
   return (
     <div className="flex min-w-0 items-center gap-zero">
       <Menu>
         <MenuTrigger
           disabled={disabled}
           aria-label={m.chat_model_trigger({ model: model?.name ?? choice.model })}
-          render={<Button variant="ghost" className={triggerClassName} />}
+          render={trigger}
         >
-          <span className="truncate">{model?.name ?? choice.model}</span>
+          <span className="truncate">{model === undefined ? choice.model : modelName(model)}</span>
           <ChevronDownIcon className="shrink-0" />
         </MenuTrigger>
         <MenuPopup align="start" side="top">
@@ -113,7 +143,7 @@ export function ModelPicker({
                   key={candidate.id}
                   value={candidate.id}
                   label={candidate.name}
-                  detail={modelVersion(candidate) ?? undefined}
+                  detail={modelDetail(candidate)}
                 >
                   {candidate.name}
                 </MenuRadioItem>
@@ -127,7 +157,7 @@ export function ModelPicker({
           <MenuTrigger
             disabled={disabled}
             aria-label={m.chat_effort_trigger({ effort: effortLabel(choice.effort) })}
-            render={<Button variant="ghost" className={triggerClassName} />}
+            render={trigger}
           >
             <span className="truncate">{effortLabel(choice.effort)}</span>
             <ChevronDownIcon className="shrink-0" />

@@ -12,10 +12,11 @@ import {
   type TextEngine,
 } from "@sondine/engines";
 import {
-  chatChoice,
   chatEnabled,
   chatJournalAccepted,
+  journalChoice,
   journalSettings,
+  noteClaudeAccount,
   type Database as Db,
   type JournalWriter,
 } from "@sondine/db";
@@ -40,9 +41,9 @@ import { UsageStatistics } from "../usage/usage-layer";
 // work the analysis scheduler runs.
 
 /**
- * The model when Agents has none chosen yet, as Agents proposes it (the
- * model the adapter marks `recommended`): Sonnet, measured on Téo's days
- * (ADR 028).
+ * The journal's model until the user chose one in Settings ▸ IA, as IA
+ * proposes it (the model the adapter marks `recommended`): Sonnet, measured
+ * on Téo's days (ADR 028, ADR 063).
  */
 const CLAUDE_DEFAULT_MODEL = "sonnet";
 
@@ -61,13 +62,17 @@ export function journalWriter(
 
 /** Who writes the journal now, read from the settings. */
 export function journalWriterOf(db: Db): JournalWriter {
-  return journalWriter(chatEnabled(db), chatChoice(db)?.provider ?? null, chatJournalAccepted(db));
+  return journalWriter(
+    chatEnabled(db),
+    journalChoice(db)?.provider ?? null,
+    chatJournalAccepted(db),
+  );
 }
 
 /** The discussion is on with Claude, but the user has not yet agreed the journal goes with it. */
 export function journalAwaitsYes(db: Db): boolean {
   return (
-    journalWriter(chatEnabled(db), chatChoice(db)?.provider ?? null, true) === "claude" &&
+    journalWriter(chatEnabled(db), journalChoice(db)?.provider ?? null, true) === "claude" &&
     !chatJournalAccepted(db)
   );
 }
@@ -150,10 +155,10 @@ export const journalLayer = Layer.effect(
     prepareWorkDirectory(workDirectory);
     const locator = claudeLocator(config);
     const locate = locator.locate;
-    // One engine per model and effort chosen in Agents: a new choice takes the next pass.
+    // One engine per model and effort chosen for the journal in IA: a new choice takes the next pass.
     let claude: { readonly key: string; readonly engine: TextEngine } | null = null;
     const claudeEngine = (): TextEngine => {
-      const choice = chatChoice(db);
+      const choice = journalChoice(db);
       const model = choice?.provider === "claude" ? choice.model : CLAUDE_DEFAULT_MODEL;
       const effort = choice?.provider === "claude" ? choice.effort : null;
       const key = `${model}|${effort ?? ""}`;
@@ -193,6 +198,9 @@ export const journalLayer = Layer.effect(
         if (claudeState !== "ready") locator.refresh();
         const status = providerOf(await provider.detect());
         claudeState = status.state;
+        if (status.state === "ready" && status.account !== null) {
+          noteClaudeAccount(db, status.account.kind, Date.now());
+        }
         return status;
       },
       stopServers: () =>

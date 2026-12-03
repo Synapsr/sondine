@@ -9,10 +9,10 @@ import { SettingsGroup, SettingsRow } from "./settings-rows";
 
 // « Journal du jour » (ADR 028): the switch, what it does and where it runs;
 // who writes it, in one line (Téo, 2026-12-03: « pas très clair »): « Écrit
-// par Claude · <the model it uses> » when the user turned Claude on in
-// Agents (ADR 027, amended 2026-12-03), with this Mac's model below as the
-// fallback, or « Écrit par ce Mac » with that model as the writer; « Changer »
-// leads to Agents; once, for whoever had chosen
+// par Claude · <the model it uses> » when the user turned Claude on in IA
+// (ADR 027, ADR 063), with this Mac's model below as the fallback, or
+// « Écrit par ce Mac » with that model as the writer; « Changer » leads to
+// IA; once, for whoever had chosen
 // Claude here before that choice moved, that it did; and the Mac's model,
 // downloaded only when the user starts it, which writes too while Claude
 // does not answer.
@@ -26,9 +26,9 @@ export function JournalSection() {
     }),
   );
   const state = day.data?.state;
-  // The model core writes with: the one last chosen for Claude, else the one proposed (journal-layer.ts).
+  // The model core writes with: the one chosen for the journal in IA, else the one recommended (journal-layer.ts).
   const chat = useQuery(orpc.chat.status.queryOptions());
-  const choice = chat.data?.choice;
+  const choice = chat.data?.journalChoice;
   const models = chat.data?.providers?.[0]?.models ?? [];
   const modelId =
     choice?.provider === "claude"
@@ -39,10 +39,10 @@ export function JournalSection() {
     modelId.charAt(0).toUpperCase() + modelId.slice(1);
   const byClaude = state?.writer === "claude";
   const on = state?.enabled;
-  const agents = (children: string) => (
+  const aiPage = (children: string) => (
     <Link
       to="/settings/$page"
-      params={{ page: "agents" }}
+      params={{ page: "ai" }}
       className="corner-xs underline underline-offset-4 focus-ring"
     >
       {children}
@@ -79,7 +79,7 @@ export function JournalSection() {
             <div role="status" className="flex flex-col gap-xs corner-s bg-neutral-2 p-s">
               <p>{m.settings_journal_writer_moved()}</p>
               <div className="flex items-center gap-s">
-                {agents(m.settings_journal_open_agents())}
+                {aiPage(m.settings_journal_open_ai())}
                 <Button
                   variant="ghost"
                   className="px-xs py-zero"
@@ -93,7 +93,7 @@ export function JournalSection() {
           ) : null}
           {state.writerAwaitsYes && !byClaude ? (
             <p className="text-cte-text-muted">
-              {m.settings_journal_awaits()} {agents(m.settings_journal_open_agents())}
+              {m.settings_journal_awaits()} {aiPage(m.settings_journal_open_ai())}
             </p>
           ) : (
             <div className="flex flex-col">
@@ -101,7 +101,7 @@ export function JournalSection() {
                 {byClaude
                   ? m.settings_journal_written_claude({ model: modelName })
                   : m.settings_journal_written_device()}{" "}
-                {agents(m.settings_journal_change())}
+                {aiPage(m.settings_journal_change())}
               </p>
               {byClaude ? (
                 <p className="text-cte-text-muted">{m.settings_journal_meanwhile()}</p>

@@ -4,6 +4,7 @@ import { join } from "node:path";
 import type { ChatView } from "@sondine/api";
 import { chatChoice, chatReadCount, openDatabase, type OpenedDatabase } from "@sondine/db";
 import type {
+  AssistantAccountKind,
   AssistantListener,
   AssistantProvider,
   AssistantSessionOptions,
@@ -67,6 +68,8 @@ let keys: ChatKeysService;
 let service: ChatService;
 let sessions: FakeSession[];
 let detections: number;
+/** The kind of account the fake CLI is signed in with. */
+let accountKind: AssistantAccountKind;
 /** When set, `open` throws (a CLI that cannot start). */
 let openFails: boolean;
 
@@ -75,7 +78,7 @@ function fakeProvider(): AssistantProvider {
     id: "claude",
     detect: async () => {
       detections += 1;
-      return READY;
+      return { ...READY, account: { ...READY.account!, kind: accountKind } };
     },
     open(options, listener) {
       if (openFails) throw new Error("spawn failed");
@@ -110,6 +113,7 @@ beforeEach(() => {
   keys.setListening(true);
   sessions = [];
   detections = 0;
+  accountKind = "personal";
   openFails = false;
   const workDirectory = join(data.dir, "chat");
   prepareWorkDirectory(workDirectory);
@@ -148,11 +152,48 @@ describe("chat service", () => {
       choice: null,
       canRead: true,
       journalAccepted: false,
+      accountChanged: false,
+      journalChoice: null,
     });
     expect(detections).toBe(0);
     await expect(service.send({ discussionId: null, text: "Bonjour", choice })).rejects.toThrow(
       "Discussions are off.",
     );
+  });
+
+  it("keeps « Demander »'s default and the journal's model apart, only models the CLI offers (ADR 063)", async () => {
+    await service.setEnabled(true);
+    const journal = await service.setJournalChoice({
+      choice: { provider: "claude", model: "haiku", effort: "max" },
+    });
+    // Haiku takes no effort: its default.
+    expect(journal.journalChoice).toEqual({ provider: "claude", model: "haiku", effort: null });
+    expect(journal.choice).toBeNull();
+    const ask = await service.setChoice({
+      choice: { provider: "claude", model: "default", effort: "low" },
+    });
+    expect(ask.choice).toEqual({ provider: "claude", model: "default", effort: "low" });
+    expect(ask.journalChoice?.model).toBe("haiku");
+    await expect(
+      service.setJournalChoice({ choice: { provider: "claude", model: "gone", effort: null } }),
+    ).rejects.toThrow("This model is not offered any more.");
+  });
+
+  it("asks again when the kind of account changes: no message leaves, the journal stays here (ADR 063)", async () => {
+    await service.setEnabled(true);
+    expect((await service.status(undefined)).accountChanged).toBe(false);
+    accountKind = "business";
+    const changed = await service.status({ refresh: true });
+    expect(changed.accountChanged).toBe(true);
+    expect(changed.journalAccepted).toBe(false);
+    await expect(service.send({ discussionId: null, text: "Bonjour", choice })).rejects.toThrow(
+      "Your Claude account changed",
+    );
+    expect(sessions).toHaveLength(0);
+    // A yes again, for the team account.
+    const again = await service.setEnabled(true);
+    expect(again.accountChanged).toBe(false);
+    expect(again.journalAccepted).toBe(true);
   });
 
   it("holds updates while an agent answers, not once it has said nothing for ten minutes", async () => {

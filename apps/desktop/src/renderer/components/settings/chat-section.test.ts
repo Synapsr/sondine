@@ -1,0 +1,143 @@
+import type { ChatProvider, ChatStatus } from "@sondine/api";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { parseHTML } from "linkedom";
+import { act, createElement } from "react";
+import type { Root } from "react-dom/client";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+// Settings ▸ IA (ADR 063): Claude's switch and account, the journal's model
+// and the one « Demander » starts from, Sonnet ★ until the user chose; and,
+// when the account's kind changed, nothing but the way to say yes again.
+// Invented state.
+
+const model = (
+  id: string,
+  name: string,
+  recommendation: "recommended" | "not-recommended" | null,
+) => ({
+  id,
+  name,
+  description: null,
+  efforts: ["low", "high"],
+  defaultEffort: "high",
+  isDefault: false,
+  recommendation,
+});
+
+const provider: ChatProvider = {
+  id: "claude",
+  state: "ready",
+  executable: "/A/claude",
+  version: "2.1.322",
+  home: null,
+  account: { email: "vous@exemple.fr", plan: "Claude Max", kind: "personal" },
+  models: [
+    model("opus", "Opus", null),
+    model("sonnet", "Sonnet", "recommended"),
+    model("haiku", "Haiku", "not-recommended"),
+  ],
+  problem: null,
+};
+
+const core = vi.hoisted(() => ({
+  status: null as ChatStatus | null,
+}));
+
+vi.mock("../../core/orpc", () => ({
+  errorMessage: String,
+  orpc: {
+    chat: {
+      key: () => ["chat"],
+      watch: { key: () => ["chat", "watch"] },
+      status: {
+        key: () => ["chat", "status"],
+        queryKey: () => ["chat", "status"],
+        call: vi.fn(),
+        queryOptions: () => ({
+          queryKey: ["chat", "status"],
+          queryFn: () => Promise.resolve(core.status),
+        }),
+      },
+      setEnabled: { mutationOptions: (options: object) => ({ ...options, mutationFn: vi.fn() }) },
+      setChoice: { mutationOptions: (options: object) => ({ ...options, mutationFn: vi.fn() }) },
+      setJournalChoice: {
+        mutationOptions: (options: object) => ({ ...options, mutationFn: vi.fn() }),
+      },
+    },
+  },
+}));
+
+const dom = parseHTML("<!doctype html><html><body></body></html>");
+vi.stubGlobal("window", dom.window);
+vi.stubGlobal("document", dom.document);
+vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+for (const name of [
+  "Node",
+  "Element",
+  "HTMLElement",
+  "HTMLInputElement",
+  "HTMLButtonElement",
+] as const) {
+  vi.stubGlobal(name, dom[name]);
+}
+const { createRoot } = await import("react-dom/client");
+const { m } = await import("../../paraglide/messages.js");
+const { ChatSection, trainingPoint } = await import("./chat-section");
+
+let root: Root;
+const text = () => dom.document.body.textContent ?? "";
+
+async function render(status: ChatStatus) {
+  core.status = status;
+  const container = dom.document.createElement("div");
+  dom.document.body.replaceChildren(container);
+  root = createRoot(container);
+  const client = new QueryClient();
+  act(() =>
+    root.render(createElement(QueryClientProvider, { client }, createElement(ChatSection))),
+  );
+  await vi.waitFor(() => expect(text()).toContain("vous@exemple.fr"));
+}
+
+const on: ChatStatus = {
+  enabled: true,
+  providers: [provider],
+  choice: { provider: "claude", model: "opus", effort: "low" },
+  canRead: true,
+  journalAccepted: true,
+  accountChanged: false,
+  journalChoice: null,
+};
+
+afterEach(() => act(() => root.unmount()));
+
+describe("Settings ▸ IA", () => {
+  it("proposes Sonnet ★ for the journal until the user chose, and keeps « Demander »'s choice", async () => {
+    await render(on);
+    expect(text()).toContain(m.ai_journal_model());
+    expect(text()).toContain(m.ai_journal_fallback());
+    expect(text()).toContain("Sonnet ★");
+    expect(text()).toContain(m.ai_ask_model());
+    expect(text()).toContain("Opus");
+    expect(text()).not.toContain(m.chat_account_changed());
+  });
+
+  it("says the account changed, and shows no journal's model until the user says yes again", async () => {
+    await render({ ...on, accountChanged: true, journalAccepted: false });
+    expect(text()).toContain(m.chat_account_changed());
+    expect(text()).toContain(m.chat_journal_accept());
+    expect(text()).not.toContain(m.ai_journal_fallback());
+  });
+
+  it("tells what Anthropic does with the data for the kind of account (ADR 063)", () => {
+    const withKind = (kind: "personal" | "business" | "api-key" | "cloud") => ({
+      ...provider,
+      account: { ...provider.account!, kind },
+    });
+    expect(trainingPoint(null)).toBe(m.chat_point_training_personal());
+    expect(trainingPoint(withKind("personal"))).toBe(m.chat_point_training_personal());
+    expect(trainingPoint(withKind("business"))).toBe(m.chat_point_training_business());
+    expect(trainingPoint(withKind("api-key"))).toBe(m.chat_point_training_business());
+    expect(trainingPoint(withKind("cloud"))).toBe(m.chat_point_training_cloud());
+  });
+});

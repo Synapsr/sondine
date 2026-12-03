@@ -130,6 +130,7 @@ export {
 export { shareEngine } from "./shared-engine.ts";
 export {
   type AssistantAccount,
+  type AssistantAccountKind,
   type AssistantErrorCode,
   type AssistantEvent,
   type AssistantFailure,

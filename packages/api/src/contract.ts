@@ -36,6 +36,7 @@ import {
   CallOfferInput,
   CallOfferSettings,
   ChatDiscussionInput,
+  ChatChoiceInput,
   ChatEnabledInput,
   ChatSendInput,
   ChatSendResult,
@@ -1087,6 +1088,16 @@ export const contract = {
     setEnabled: base
       .meta({ event: "chat_access_set", mcp: null })
       .input(ChatEnabledInput)
+      .output(ChatStatus),
+    /** The model and effort a new message in « Demander » starts from. */
+    setChoice: base
+      .meta({ event: "chat_choice_set", mcp: null })
+      .input(ChatChoiceInput)
+      .output(ChatStatus),
+    /** The model and effort the journal's passes use (ADR 063). */
+    setJournalChoice: base
+      .meta({ event: "chat_journal_choice_set", mcp: null })
+      .input(ChatChoiceInput)
       .output(ChatStatus),
     watch: base
       .meta({ event: "chat_watched", mcp: null })
