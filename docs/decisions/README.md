@@ -67,3 +67,4 @@ and link the replacement.
 | [059](059-settings-redesign.md)             | Settings: a search, a sidebar, each setting found and lit           | Accepted |
 | [060](060-shortcuts-in-settings.md)         | Every shortcut of the app in one registry, chosen in Settings       | Accepted |
 | [061](061-calls-from-any-app.md)            | A call is any app that listens while it plays, and keeps its speech | Accepted |
+| [063](063-ai-subscriptions.md)              | AI subscriptions on the Mac, for « Demander » and the journal       | Proposed |
