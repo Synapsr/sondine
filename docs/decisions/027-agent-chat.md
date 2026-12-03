@@ -212,7 +212,7 @@ the journal's settings too:
 
 - Turning the discussion on (Settings ▸ Agents) makes the user's Claude the
   writer of the journal's text: the journal and its commitments with their
-  check (ADR 028), each a request with no tool and the request's schema,
+  check, and the commitments' summaries (ADR 028), each a request with no tool and the request's schema,
   through the same CLI, flags and tripwire as a discussion, with the model
   and effort last chosen in the agent panel. Turning it off gives the
   writing back to this Mac at once, and aborts every request of the
@@ -227,7 +227,8 @@ the journal's settings too:
   `docs/network.md` say the same): automatically, after each conversation
   ends, its whole transcript leaves for Anthropic, the voices as P1, P2,
   never their names, with what the user wrote about the people named in it
-  (ADR 050). Never audio, people's photos or colors.
+  (ADR 050); for a commitment's summary, only the sentences it cites and
+  those around them. Never audio, people's photos or colors.
 - This is the one use of the switch that does not wait for a message from
   the user: the dialog says so, and no longer says « nothing leaves without
   a message from you ». Nothing more in the anonymous report (ADR 042).

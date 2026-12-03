@@ -4,7 +4,12 @@ import { analysisRuns } from "./analysis";
 import { trackRuns } from "./capture";
 import { episodes } from "./episodes";
 import { oneOf } from "./check";
-import { journalItemKinds, journalMarkStatuses, journalRunStatuses } from "./enums";
+import {
+  journalBriefStatuses,
+  journalItemKinds,
+  journalMarkStatuses,
+  journalRunStatuses,
+} from "./enums";
 
 export type JournalRunMetrics = Record<string, string | number | boolean | null>;
 
@@ -84,6 +89,20 @@ export const journalItems = sqliteTable(
     dueText: text("due_text"),
     /** When its first cited sentence starts: the journal's order. */
     startMs: integer("start_ms").notNull(),
+    /**
+     * A commitment's brief (`journal-brief/1`): null until one was asked for.
+     * It goes with its item, so with its run: a sentence deleted takes it.
+     * No CHECK: adding one rebuilds the table, and a rebuilt table's
+     * `AUTOINCREMENT` would start again from the highest id left, reusing
+     * ids. Read through `oneOfValues`.
+     */
+    briefStatus: text("brief_status", { enum: journalBriefStatuses }),
+    /** The action with what it is about, voices as `{P2}`; when `written`. */
+    briefTitle: text("brief_title"),
+    /** What its lines say around it that the title leaves out; may be null. */
+    briefContext: text("brief_context"),
+    /** The brief's version (`journal-brief/1`): another one is written again. */
+    briefConfig: text("brief_config"),
   },
   (t) => [
     index("journal_items_run_idx").on(t.runId),
@@ -110,6 +129,25 @@ export const journalCitations = sqliteTable(
   (t) => [
     primaryKey({ columns: [t.itemId, t.ord] }),
     index("journal_citations_segment_idx").on(t.segmentId),
+  ],
+);
+
+/**
+ * The sentences a commitment's brief rests on: its own cited ones and those
+ * around them it drew on. Gone with its item, as `journal_citations`.
+ */
+export const journalBriefCitations = sqliteTable(
+  "journal_brief_citations",
+  {
+    itemId: integer("item_id")
+      .notNull()
+      .references(() => journalItems.id, { onDelete: "cascade" }),
+    ord: integer("ord").notNull(),
+    segmentId: integer("segment_id").notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.itemId, t.ord] }),
+    index("journal_brief_citations_segment_idx").on(t.segmentId),
   ],
 );
 

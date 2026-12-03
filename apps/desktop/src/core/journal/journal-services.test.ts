@@ -26,6 +26,7 @@ function owed(text: string, language: string | null, edited = false): StoredJour
       P2: { label: "mic/0/1", name: "Jules", self: false, ordinal: 1, guess: null },
     },
     language,
+    brief: null,
   };
 }
 
@@ -62,5 +63,26 @@ describe("a commitment owed to the user", () => {
     expect(commitmentOf(owed("Tenir {P1} au courant", "fr", true)).text).toBe(
       "Tenir {P1} au courant",
     );
+  });
+});
+
+describe("a commitment's brief", () => {
+  const brief = (byProvider: boolean) => ({
+    ...owed("Rappeler {P1}", "fr"),
+    brief: {
+      status: "written" as const,
+      byProvider,
+      title: "Me rappeler pour le devis de la cuisine",
+      context: "Jules attend la réponse de la banque.",
+      citations: [],
+    },
+  });
+
+  it("shows the one the user's Claude wrote", () => {
+    expect(commitmentOf(brief(true)).brief?.title).toBe("Me rappeler pour le devis de la cuisine");
+  });
+
+  it("keeps this Mac's to itself until it measures reliable", () => {
+    expect(commitmentOf(brief(false)).brief).toBeNull();
   });
 });

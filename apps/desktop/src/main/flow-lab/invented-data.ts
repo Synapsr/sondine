@@ -11,6 +11,7 @@ import {
   openSpeechRegion,
   publishAnalysis,
   publishJournalRun,
+  saveJournalBriefs,
   setEpisodeTag,
   setJournalMark,
   setPersonProfile,
@@ -20,7 +21,7 @@ import {
   upsertTrackRun,
   type Database,
 } from "@sondine/db";
-import { cleanTitle, webPageOf } from "@sondine/core";
+import { JOURNAL_BRIEF_VERSION, cleanTitle, webPageOf } from "@sondine/core";
 import { USAGE_REPORT_VERSION } from "@sondine/protocol";
 
 const RATE = 16_000;
@@ -38,6 +39,8 @@ interface Item {
   readonly dueText?: string;
   /** Days after the conversation it is due; none when absent. */
   readonly dueIn?: number;
+  /** A commitment's brief (ADR 028), resting on these lines with its own. */
+  readonly brief?: { readonly title: string; readonly context?: string; readonly lines: number[] };
 }
 interface Episode {
   readonly at: number;
@@ -286,11 +289,44 @@ export function seedInvented(db: Database, { now, askUsage = false }: InventedOp
       nowMs: now,
     });
     if (!result.published) throw new Error(`journal not published: ${JSON.stringify(result)}`);
+    const itemIds = db
+      .statement("SELECT id FROM journal_items WHERE run_id = ? ORDER BY seq")
+      .all(runId)
+      .map((row) => Number(row["id"]));
+    const segmentOf = (line: number) => source.input.lines[line]?.segmentId ?? -1;
+    const briefs = (ep.journal ?? []).flatMap((item, index) =>
+      item.brief === undefined
+        ? []
+        : [
+            {
+              itemId: itemIds[index] ?? -1,
+              status: "written" as const,
+              title: item.brief.title,
+              context: item.brief.context ?? null,
+              segmentIds: [...new Set([...item.brief.lines, item.line])]
+                .toSorted((a, b) => a - b)
+                .map(segmentOf),
+            },
+          ],
+    );
+    if (briefs.length === 0) return;
+    const saved = saveJournalBriefs(db, {
+      runId,
+      // As the user's Claude would write them: those are the briefs shown.
+      keys: { journal: "ux-seed", brief: `${JOURNAL_BRIEF_VERSION}|provider`, sinceMs: 0 },
+      briefs,
+      timeZone: ZONE,
+      nowMs: now,
+    });
+    if (!saved.saved) throw new Error(`briefs not saved: ${JSON.stringify(saved)}`);
   }
 
   const today = new Date();
   today.setHours(8, 0, 0, 0);
   const base = today.getTime();
+
+  /** Days from today to the next `weekday` (0 Sunday … 6 Saturday), for a due date said as a day's name. */
+  const untilWeekday = (weekday: number): number => (weekday - new Date(now).getDay() + 7) % 7 || 7;
 
   seedDay(base, "ux-today", [
     {
@@ -320,6 +356,11 @@ export function seedInvented(db: Database, { now, askUsage = false }: InventedOp
           line: 3,
           who: "A",
           dueText: "demain",
+          brief: {
+            title: "Rappeler le fournisseur du four pour négocier la livraison",
+            context: "Le devis le moins cher dépasse le budget prévu.",
+            lines: [1, 2],
+          },
         },
       ],
     },
@@ -347,6 +388,12 @@ export function seedInvented(db: Database, { now, askUsage = false }: InventedOp
           to: "A",
           line: 4,
           dueText: "lundi",
+          dueIn: untilWeekday(1),
+          brief: {
+            title: "M'envoyer les textes du site",
+            context: "Pour la maquette, avec la photo de la terrasse à l'accueil.",
+            lines: [1, 3],
+          },
         },
       ],
     },
@@ -511,9 +558,6 @@ export function seedInvented(db: Database, { now, askUsage = false }: InventedOp
       lines: [["A", "Idée : une formule goûter pour les enfants le mercredi."]],
     },
   ]);
-
-  /** Days from today to the next `weekday` (0 Sunday … 6 Saturday), for a due date said as a day's name. */
-  const untilWeekday = (weekday: number): number => (weekday - new Date(now).getDay() + 7) % 7 || 7;
 
   // The site's demos (sondine.app's hero film and pictures): a FaceTime call of
   // four named voices with its commitments, and an idea recorded on the iPhone

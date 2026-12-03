@@ -1,4 +1,9 @@
-import { voiceNumber, type JournalCommitment, type JournalVoice } from "@sondine/api";
+import {
+  commitmentShown,
+  voiceNumber,
+  type JournalCommitment,
+  type JournalVoice,
+} from "@sondine/api";
 import { addDays, dayOf } from "../../lib/day";
 import { unconfirmed } from "../../lib/labels";
 import { m } from "../../paraglide/messages.js";
@@ -69,14 +74,27 @@ export function journalPieces(text: string, voices: readonly JournalVoice[]): Jo
 
 const capitalized = (text: string) => text.charAt(0).toLocaleUpperCase(getLocale()) + text.slice(1);
 
+/**
+ * The words a commitment reads as: the user's own, else its brief's once
+ * written (the action with what it is about, ADR 028), else the journal's.
+ */
+export function commitmentWords(commitment: JournalCommitment): string {
+  return commitmentShown(commitment).text;
+}
+
+/** The sentences a commitment's words rest on: its brief's when they are shown, else its own. */
+export function commitmentCitations(commitment: JournalCommitment) {
+  return commitmentShown(commitment).citations;
+}
+
 /** A commitment's text, starting with a capital as a line does. */
 export function commitmentText(commitment: JournalCommitment): string {
-  return capitalized(journalText(commitment.text, commitment.voices));
+  return capitalized(journalText(commitmentWords(commitment), commitment.voices));
 }
 
 /** A commitment's text in pieces, starting with a capital as a line does. */
 export function commitmentPieces(commitment: JournalCommitment): JournalPiece[] {
-  const [first, ...rest] = journalPieces(commitment.text, commitment.voices);
+  const [first, ...rest] = journalPieces(commitmentWords(commitment), commitment.voices);
   return typeof first === "string"
     ? [capitalized(first), ...rest]
     : first === undefined

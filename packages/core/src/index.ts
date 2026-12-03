@@ -188,4 +188,19 @@ export {
   readCommitmentCheck,
   type CommitmentCheckVerdict,
 } from "./journal/journal-check";
+export {
+  BRIEF_AFTER,
+  BRIEF_BEFORE,
+  JOURNAL_BRIEF_VERSION,
+  briefProblem,
+  buildBriefRequests,
+  readBriefAnswer,
+  type BriefAnswer,
+  type BriefDraft,
+  type BriefProblem,
+  type BriefRefusal,
+  type BriefWordRule,
+  type BriefTarget,
+  type JournalBriefRequest,
+} from "./journal/journal-brief";
 export { TAG_NAME_MAX, TAGS_PER_RECORDING_MAX, tagKey, tagName } from "./text/tags";

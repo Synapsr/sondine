@@ -147,6 +147,23 @@ const shots: readonly Shot[] = [
     },
   },
   { name: "statistics", route: "/settings?tab=statistics" },
+  // ADR 028: a commitment's brief, opened in place; then what is owed to the user.
+  {
+    name: "today-commitment-brief",
+    route: "/",
+    prepare: (page) =>
+      page.eval(
+        "[...document.querySelectorAll('section[aria-labelledby=journal-commitments] p[title]')].find((p) => p.textContent.includes('fournisseur'))?.click()",
+      ),
+  },
+  {
+    name: "today-commitments-owed",
+    route: "/",
+    prepare: (page) =>
+      page.eval(
+        "[...document.querySelectorAll('section[aria-labelledby=journal-commitments] [role=tab]')][1]?.click()",
+      ),
+  },
   // Last: core keeps the fold for the shots after it.
   {
     name: "today-commitments-folded",

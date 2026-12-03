@@ -39,6 +39,26 @@ describe("agent output", () => {
     expect(JSON.stringify(picture)).not.toContain("sondine-media");
   });
 
+  it("gives agents a commitment's brief as its title, never its context", () => {
+    const brief = {
+      status: "written",
+      title: "Envoyer le devis de la cuisine",
+      context: "Le devis attendu depuis lundi.",
+      citations: [],
+    };
+    for (const name of ["get_journal", "list_commitments"] as const) {
+      const { json } = agentOutput(tool(name), {
+        conversations: [{ commitments: [{ id: 1, brief }] }],
+        commitments: [
+          { id: 2, brief },
+          { id: 3, brief: null },
+        ],
+      });
+      expect(JSON.stringify(json)).toContain("Envoyer le devis de la cuisine");
+      expect(JSON.stringify(json)).not.toContain("attendu depuis lundi");
+    }
+  });
+
   it("sends get_context_item's image apart from its JSON, within its budget", () => {
     const output = {
       episodeId: 4,

@@ -64,7 +64,11 @@ function voicesOf(item: StoredJournalItem): JournalVoice[] {
   }));
 }
 
-function lineOf(item: StoredJournalItem): JournalLine {
+/** Sentences as the window shows them, each speaker as the item's voices name it. */
+function citationsOf(
+  item: StoredJournalItem,
+  sentences: StoredJournalItem["citations"],
+): JournalCitation[] {
   const voices = voicesOf(item);
   const byLabel = new Map(
     Object.entries(item.voices).map(([ref, voice]) => [
@@ -72,7 +76,7 @@ function lineOf(item: StoredJournalItem): JournalLine {
       voices.find((v) => v.ref === ref),
     ]),
   );
-  const citations: JournalCitation[] = item.citations.map((citation) => ({
+  return sentences.map((citation) => ({
     episodeId: citation.episodeId,
     segmentId: citation.segmentId,
     startMs: citation.startMs,
@@ -80,6 +84,11 @@ function lineOf(item: StoredJournalItem): JournalLine {
     speaker: citation.speakerLabel === null ? null : (byLabel.get(citation.speakerLabel) ?? null),
     text: citation.text,
   }));
+}
+
+function lineOf(item: StoredJournalItem): JournalLine {
+  const voices = voicesOf(item);
+  const citations = citationsOf(item, item.citations);
   return {
     itemId: item.itemId,
     markId: item.markId,
@@ -120,6 +129,16 @@ export function commitmentOf(item: StoredJournalItem): JournalCommitment {
         ? line.text
         : // « Moi » an older model wrote out reads as the user too (Téo's journal, 2026-12-03).
           selfAsPronoun(selfLabelAsRef(line.text, self ?? SELF, language), self ?? SELF, language),
+    // Only the user's Claude's brief shows; this Mac's waits until it measures reliable.
+    brief:
+      item.brief === null || !item.brief.byProvider
+        ? null
+        : {
+            status: item.brief.status,
+            title: item.brief.title,
+            context: item.brief.context,
+            citations: citationsOf(item, item.brief.citations),
+          },
     who: voice(item.whoRef),
     to: voice(item.toRef),
     due: item.due,

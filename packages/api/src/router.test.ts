@@ -767,11 +767,19 @@ function fakeServices(overrides: Partial<ApiServices> = {}) {
       },
       sweep: async () => {
         calls.push({ method: "journal.sweep", input: null });
-        return { state: "idle", total: 0, done: 0, failed: 0, requests: 0, minutes: 0 };
+        return { state: "idle", total: 0, done: 0, failed: 0, briefs: 0, requests: 0, minutes: 0 };
       },
       setSweep: async (input) => {
         calls.push({ method: "journal.setSweep", input });
-        return { state: "running", total: 1, done: 0, failed: 0, requests: 2, minutes: 1 };
+        return {
+          state: "running",
+          total: 1,
+          done: 0,
+          failed: 0,
+          briefs: 0,
+          requests: 2,
+          minutes: 1,
+        };
       },
       mark: async (input) => {
         calls.push({ method: "journal.mark", input });

@@ -182,7 +182,14 @@ export const journalRunStatuses = [
 ] as const;
 /** The user's word on an item: a line `dismissed` is wrong; a commitment is open, done or not one. */
 export const journalMarkStatuses = ["open", "done", "dismissed"] as const;
+/**
+ * A commitment's brief (ADR 028): `written`; `unsaid`, its lines never say
+ * what it is about; `refused`, it said what its lines do not hold, or
+ * `failed`, the answer was not the shape asked for: the title stays.
+ */
+export const journalBriefStatuses = ["written", "unsaid", "refused", "failed"] as const;
 
+export type JournalBriefStatus = (typeof journalBriefStatuses)[number];
 export type TrackSourceKind = (typeof trackSourceKinds)[number];
 export type TrackRunState = (typeof trackRunStates)[number];
 export type TrackRunEndReason = (typeof trackRunEndReasons)[number];

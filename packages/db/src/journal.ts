@@ -6,8 +6,10 @@ import { resolveSpeakers, type Person } from "./people";
 import { int, intOrNull, oneOfValues, str, strOrNull, type Row } from "./rows";
 import { knownVoices, readsAsPerson, shownSelf, voiceMatches, type KnownVoices } from "./voices";
 import {
+  journalBriefStatuses,
   journalItemKinds,
   journalMarkStatuses,
+  type JournalBriefStatus,
   type JournalItemKind,
   type JournalMarkStatus,
 } from "./schema/enums";
@@ -298,6 +300,293 @@ export function publishJournalRun(
   });
 }
 
+// A commitment's brief (ADR 028, "A commitment's brief").
+
+/**
+ * A published, current journal with commitments no brief was asked for: in
+ * an episode the journal still shows. `:since` is 0, or a day's rewrite.
+ */
+/**
+ * What a brief is written with, and how far back one of another version or
+ * writer is written again: a commitment without one gets one, however old;
+ * a change of model or of writer reaches only the recent ones (`sinceMs`).
+ */
+export interface BriefKeys {
+  /** The journal's version: only a current journal's commitments get briefs. */
+  readonly journal: string;
+  /** The brief's version and writer (`journal-brief/1|provider`). */
+  readonly brief: string;
+  readonly sinceMs: number;
+}
+
+/** A commitment with no brief, or a recent one with a brief of another version or writer. */
+const wantsBrief = (alias: string) =>
+  `(${alias}.brief_status IS NULL OR (${alias}.brief_config IS NOT :briefKey
+    AND ${alias}.start_ms >= :since))`;
+
+const needsBrief = `r.status = 'published' AND r.stale = 0 AND ${sameKey}
+  AND EXISTS (SELECT 1 FROM journal_items i
+    WHERE i.run_id = r.id AND i.kind = 'commitment' AND ${wantsBrief("i")})
+  AND ${journalEpisodeSql}`;
+
+/**
+ * The next journal whose commitments want a brief: in a day the user asked
+ * for first, then the newest. Null when none does.
+ */
+export function nextJournalBrief(
+  db: Database,
+  keys: BriefKeys,
+  requested: readonly JournalRange[] = [],
+  options: {
+    /** Conversations left aside (the user's sort, paused). */
+    readonly skip?: { readonly fromMs: number; readonly toMs: number } | null;
+  } = {},
+): {
+  readonly episodeId: number;
+  readonly runId: number;
+  readonly startedAtMs: number;
+  readonly requested: boolean;
+} | null {
+  const pick = (range: JournalRange | null) =>
+    db
+      .statement(
+        `SELECT r.id AS run_id, e.id, e.started_at_ms FROM journal_runs r
+         JOIN episodes e ON e.id = r.episode_id
+         WHERE ${needsBrief} AND (:from IS NULL OR (e.started_at_ms >= :from AND e.started_at_ms < :to))
+           AND (:skipFrom IS NULL OR e.started_at_ms < :skipFrom OR e.started_at_ms >= :skipTo)
+         ORDER BY e.started_at_ms DESC, e.id DESC LIMIT 1`,
+      )
+      .get({
+        key: keys.journal,
+        briefKey: keys.brief,
+        since: keys.sinceMs,
+        from: range?.fromMs ?? null,
+        to: range?.toMs ?? null,
+        skipFrom: options.skip?.fromMs ?? null,
+        skipTo: options.skip?.toMs ?? null,
+      });
+  const found = (row: Row, asked: boolean) => ({
+    episodeId: int(row, "id"),
+    runId: int(row, "run_id"),
+    startedAtMs: int(row, "started_at_ms"),
+    requested: asked,
+  });
+  for (const range of requested) {
+    const row = pick(range);
+    if (row !== undefined) return found(row, true);
+  }
+  const row = pick(null);
+  return row === undefined ? null : found(row, false);
+}
+
+/** Commitments of `[fromMs, toMs)` still waiting for a brief. */
+export function journalBriefPending(db: Database, keys: BriefKeys, range: JournalRange): number {
+  const row = db
+    .statement(
+      `SELECT count(*) AS n FROM journal_runs r JOIN episodes e ON e.id = r.episode_id
+       JOIN journal_items w ON w.run_id = r.id AND w.kind = 'commitment' AND ${wantsBrief("w")}
+       WHERE ${needsBrief} AND e.started_at_ms >= :from AND e.started_at_ms < :to`,
+    )
+    .get({
+      key: keys.journal,
+      briefKey: keys.brief,
+      since: keys.sinceMs,
+      from: range.fromMs,
+      to: range.toMs,
+    });
+  return row === undefined ? 0 : int(row, "n");
+}
+
+export interface JournalBriefTarget {
+  readonly itemId: number;
+  /** The journal's words for it, voices as `{P2}`. */
+  readonly text: string;
+  readonly whoRef: string | null;
+  readonly toRef: string | null;
+  readonly segmentIds: readonly number[];
+}
+
+/**
+ * A published run's commitments that want a brief, and the hash of the
+ * transcript it read; null when the run is no longer published.
+ */
+export function journalBriefTargets(
+  db: Database,
+  runId: number,
+  keys: BriefKeys,
+): { readonly inputHash: string; readonly targets: readonly JournalBriefTarget[] } | null {
+  const run = db
+    .statement(`SELECT input_hash FROM journal_runs WHERE id = ? AND status = 'published'`)
+    .get(runId);
+  if (run === undefined) return null;
+  const citations = db.statement(
+    "SELECT segment_id FROM journal_citations WHERE item_id = ? ORDER BY ord",
+  );
+  const targets = db
+    .statement(
+      `SELECT id, text, who_ref, to_ref FROM journal_items i
+       WHERE run_id = :run AND kind = 'commitment' AND ${wantsBrief("i")} ORDER BY seq`,
+    )
+    .all({ run: runId, briefKey: keys.brief, since: keys.sinceMs })
+    .map((row) => ({
+      itemId: int(row, "id"),
+      text: str(row, "text"),
+      whoRef: strOrNull(row, "who_ref"),
+      toRef: strOrNull(row, "to_ref"),
+      segmentIds: citations.all(int(row, "id")).map((citation) => int(citation, "segment_id")),
+    }));
+  return { inputHash: str(run, "input_hash"), targets };
+}
+
+export type JournalBriefInput =
+  | {
+      readonly itemId: number;
+      readonly status: "written";
+      readonly title: string;
+      readonly context: string | null;
+      readonly segmentIds: readonly number[];
+    }
+  | { readonly itemId: number; readonly status: "unsaid"; readonly segmentIds: readonly number[] }
+  | { readonly itemId: number; readonly status: "refused" | "failed" };
+
+export type JournalBriefSaveResult =
+  | { readonly saved: true; readonly items: number }
+  | { readonly saved: false; readonly reason: "run_missing" | "stale_input" | "bad_citation" };
+
+/**
+ * Stores briefs in one transaction, only while what they read still holds:
+ * the run is published, not stale, its items are there, and the episode's
+ * transcript hashes as the run read it. Every citation names a sentence of
+ * that transcript. An item that has a brief keeps it.
+ */
+export function saveJournalBriefs(
+  db: Database,
+  input: {
+    readonly runId: number;
+    /** The version and writer that wrote them, and how far back they replace others. */
+    readonly keys: BriefKeys;
+    readonly briefs: readonly JournalBriefInput[];
+    readonly timeZone: string;
+    readonly nowMs: number;
+  },
+): JournalBriefSaveResult {
+  return transaction(db, (): JournalBriefSaveResult => {
+    const run = db
+      .statement(
+        `SELECT episode_id, asr_run_id, input_hash FROM journal_runs
+         WHERE id = ? AND status = 'published' AND stale = 0`,
+      )
+      .get(input.runId);
+    if (run === undefined) return { saved: false, reason: "run_missing" };
+    const source = loadJournalSource(db, int(run, "episode_id"), input.timeZone, input.nowMs);
+    if (
+      source === null ||
+      source.asrRunId !== int(run, "asr_run_id") ||
+      source.inputHash !== str(run, "input_hash")
+    ) {
+      return { saved: false, reason: "stale_input" };
+    }
+    const sentences = new Set(source.input.lines.map((line) => line.segmentId));
+    if (
+      input.briefs.some(
+        (brief) =>
+          "segmentIds" in brief &&
+          (brief.segmentIds.length === 0 || brief.segmentIds.some((id) => !sentences.has(id))),
+      )
+    ) {
+      return { saved: false, reason: "bad_citation" };
+    }
+    const update = db.statement(
+      `UPDATE journal_items SET brief_status = :status, brief_title = :title,
+         brief_context = :context, brief_config = :briefKey
+       WHERE id = :item AND run_id = :run AND kind = 'commitment' AND ${wantsBrief("journal_items")}`,
+    );
+    const forget = db.statement("DELETE FROM journal_brief_citations WHERE item_id = ?");
+    const cite = db.statement(
+      "INSERT INTO journal_brief_citations (item_id, ord, segment_id) VALUES (?, ?, ?)",
+    );
+    let items = 0;
+    for (const brief of input.briefs) {
+      const title = brief.status === "written" ? brief.title : null;
+      const context = brief.status === "written" ? brief.context : null;
+      const changed = update.run({
+        status: brief.status,
+        title,
+        context,
+        briefKey: input.keys.brief,
+        since: input.keys.sinceMs,
+        item: brief.itemId,
+        run: input.runId,
+      }).changes;
+      if (Number(changed) === 0) continue;
+      items += 1;
+      // A brief of another version goes with the sentences it rested on.
+      forget.run(brief.itemId);
+      if ("segmentIds" in brief) {
+        for (const [ord, segmentId] of brief.segmentIds.entries()) {
+          cite.run(brief.itemId, ord, segmentId);
+        }
+      }
+    }
+    return { saved: true, items };
+  });
+}
+
+/**
+ * A run's commitments still without a brief keep their title for good
+ * (`failed`): what the brief would read changed (a person's words, ADR
+ * 050), or the model failed on them. Asked again only when the journal is
+ * written again.
+ */
+export function skipJournalBriefs(db: Database, runId: number, keys: BriefKeys): number {
+  return transaction(db, () => {
+    const items = db
+      .statement(
+        `SELECT id FROM journal_items i
+         WHERE run_id = :run AND kind = 'commitment' AND ${wantsBrief("i")}`,
+      )
+      .all({ run: runId, briefKey: keys.brief, since: keys.sinceMs })
+      .map((row) => int(row, "id"));
+    const skip = db.statement(
+      `UPDATE journal_items SET brief_status = 'failed', brief_title = NULL,
+         brief_context = NULL, brief_config = ? WHERE id = ?`,
+    );
+    const forget = db.statement("DELETE FROM journal_brief_citations WHERE item_id = ?");
+    for (const id of items) {
+      skip.run(keys.brief, id);
+      forget.run(id);
+    }
+    return items.length;
+  });
+}
+
+/**
+ * Briefs of every status stored, by status: the bench's and the logs'
+ * counts, never a word.
+ */
+export function journalBriefCounts(
+  db: Database,
+): Readonly<Record<JournalBriefStatus | "none", number>> {
+  const counts: Record<JournalBriefStatus | "none", number> = {
+    written: 0,
+    unsaid: 0,
+    refused: 0,
+    failed: 0,
+    none: 0,
+  };
+  for (const row of db
+    .statement(
+      `SELECT coalesce(brief_status, 'none') AS status, count(*) AS n FROM journal_items
+       WHERE kind = 'commitment' GROUP BY 1`,
+    )
+    .all()) {
+    const status = str(row, "status");
+    if (status === "none") counts.none = int(row, "n");
+    else counts[oneOfValues(row, "status", journalBriefStatuses)] = int(row, "n");
+  }
+  return counts;
+}
+
 // Reading.
 
 export interface JournalCitation {
@@ -357,6 +646,24 @@ export interface StoredJournalItem {
   readonly voices: Readonly<Record<string, JournalVoice>>;
   /** The language the pass wrote it in (`fr`, `en`); null for the user's words alone, or when unknown. */
   readonly language: string | null;
+  /** A commitment's brief, when one was written; null otherwise. */
+  readonly brief: StoredJournalBrief | null;
+}
+
+/**
+ * A commitment in a few words of its own (`written`), or the word that its
+ * lines never say what it is about (`unsaid`); voices as `{P2}`.
+ */
+export interface StoredJournalBrief {
+  readonly status: "written" | "unsaid";
+  /**
+   * Written by the user's Claude: shown. One written on this Mac is kept,
+   * not shown, until it measures reliable (Téo, 2026-12-03).
+   */
+  readonly byProvider: boolean;
+  readonly title: string | null;
+  readonly context: string | null;
+  readonly citations: readonly JournalCitation[];
 }
 
 interface ItemRow {
@@ -373,11 +680,16 @@ interface ItemRow {
   readonly stale: boolean;
   readonly speakerRefs: Readonly<Record<string, string>>;
   readonly language: string | null;
+  readonly briefStatus: JournalBriefStatus | null;
+  readonly briefTitle: string | null;
+  readonly briefContext: string | null;
+  readonly briefConfig: string | null;
 }
 
 const itemColumns = `i.id, i.episode_id, r.asr_run_id, i.kind, i.text, i.who_ref, i.to_ref, i.due,
   i.due_text, i.start_ms, r.stale, r.speaker_refs,
-  json_extract(r.metrics, '$.language') AS language`;
+  json_extract(r.metrics, '$.language') AS language, i.brief_status, i.brief_title, i.brief_context,
+  i.brief_config`;
 
 function itemRow(row: Row): ItemRow {
   const refs: unknown = JSON.parse(str(row, "speaker_refs"));
@@ -401,14 +713,25 @@ function itemRow(row: Row): ItemRow {
     stale: int(row, "stale") === 1,
     speakerRefs,
     language: typeof row["language"] === "string" ? row["language"] : null,
+    briefStatus:
+      strOrNull(row, "brief_status") === null
+        ? null
+        : oneOfValues(row, "brief_status", journalBriefStatuses),
+    briefTitle: strOrNull(row, "brief_title"),
+    briefContext: strOrNull(row, "brief_context"),
+    briefConfig: strOrNull(row, "brief_config"),
   };
 }
 
-function citationsOf(db: Database, itemId: number): JournalCitation[] {
+function citationsOf(
+  db: Database,
+  itemId: number,
+  table: "journal_citations" | "journal_brief_citations" = "journal_citations",
+): JournalCitation[] {
   return db
     .statement(
       `SELECT s.id, s.episode_id, s.start_ms, s.end_ms, s.speaker_label, s.text
-       FROM journal_citations c JOIN segments s ON s.id = c.segment_id
+       FROM ${table} c JOIN segments s ON s.id = c.segment_id
        WHERE c.item_id = ? ORDER BY c.ord`,
     )
     .all(itemId)
@@ -647,6 +970,17 @@ function voicesOf(
   return out;
 }
 
+function briefOf(db: Database, row: ItemRow): StoredJournalBrief | null {
+  if (row.briefStatus !== "written" && row.briefStatus !== "unsaid") return null;
+  return {
+    status: row.briefStatus,
+    byProvider: row.briefConfig?.endsWith("|provider") === true,
+    title: row.briefStatus === "written" ? row.briefTitle : null,
+    context: row.briefStatus === "written" ? row.briefContext : null,
+    citations: citationsOf(db, row.itemId, "journal_brief_citations"),
+  };
+}
+
 /** Sentences of current transcripts over a mark's spans: an orphan mark's citations. */
 function sentencesOver(db: Database, spans: readonly MarkSpan[]): JournalCitation[] {
   const out = new Map<number, JournalCitation>();
@@ -755,6 +1089,7 @@ export function loadJournalItems(
       citations: citationsOf(db, row.itemId),
       voices: voicesOf(db, row.episodeId, row.asrRunId, row.speakerRefs, voices, references),
       language: row.language,
+      brief: briefOf(db, row),
     };
   });
   for (const [index, { mark, spans }] of marks.entries()) {
@@ -783,6 +1118,7 @@ export function loadJournalItems(
       citations,
       voices: {},
       language: null,
+      brief: null,
     });
   }
   return out.toSorted((a, b) => a.startMs - b.startMs || a.episodeId - b.episodeId);

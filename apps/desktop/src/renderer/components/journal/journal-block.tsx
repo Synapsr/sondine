@@ -21,6 +21,7 @@ import {
   PreviewCardTrigger,
 } from "@sondine/ui/components/preview-card";
 import { Popover, PopoverPopup, PopoverTrigger } from "@sondine/ui/components/popover";
+import { Tabs, TabsList, TabsPanel, TabsTab } from "@sondine/ui/components/tabs";
 import { useToastManager } from "@sondine/ui/components/toast";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "@sondine/ui/components/tooltip";
 import {
@@ -43,8 +44,10 @@ import { m } from "../../paraglide/messages.js";
 import { getLocale } from "../../paraglide/runtime.js";
 import { useDisplaySettings } from "../today/display-settings";
 import {
+  commitmentCitations,
   commitmentGroups,
   commitmentPeople,
+  commitmentSides,
   commitmentPieces,
   commitmentText,
   dueLabel,
@@ -206,8 +209,10 @@ function CommitmentsView({
       </h2>
       {folded ? null : commitments.length === 0 ? (
         <p className="text-body-s text-cte-text-muted">{m.journal_no_commitments_mine()}</p>
-      ) : (
+      ) : groups === null ? (
         <ul className="flex flex-col">{commitments.map(row)}</ul>
+      ) : (
+        <OweOwed commitments={commitments} row={row} />
       )}
       {folded || groups === null ? null : (
         <>
@@ -228,6 +233,51 @@ function CommitmentsView({
         </>
       )}
     </section>
+  );
+}
+
+/**
+ * Today's own commitments on two sides (Téo, 2026-12-03, as the Commitments
+ * page): what I have to do, and what is owed to me; the side with any first.
+ */
+function OweOwed({
+  commitments,
+  row,
+}: {
+  commitments: readonly JournalCommitment[];
+  row: (commitment: JournalCommitment) => ReactNode;
+}) {
+  const sides = commitmentSides(commitments);
+  const [side, setSide] = useState<"owe" | "owed">(
+    sides.owe.length === 0 && sides.owed.length > 0 ? "owed" : "owe",
+  );
+  const tab = (value: "owe" | "owed", label: string, count: number) => (
+    <TabsTab value={value}>
+      {label}
+      <span className="font-data text-body-xs tabular-nums text-cte-text-muted">{count}</span>
+    </TabsTab>
+  );
+  return (
+    <Tabs value={side} onValueChange={(value: "owe" | "owed") => setSide(value)}>
+      <TabsList aria-label={m.journal_commitments()}>
+        {tab("owe", m.commitments_owe(), sides.owe.length)}
+        {tab("owed", m.commitments_owed(), sides.owed.length)}
+      </TabsList>
+      <TabsPanel value="owe" className="pt-xxs">
+        {sides.owe.length === 0 ? (
+          <p className="text-body-s text-cte-text-muted">{m.commitments_side_none()}</p>
+        ) : (
+          <ul className="flex flex-col">{sides.owe.map(row)}</ul>
+        )}
+      </TabsPanel>
+      <TabsPanel value="owed" className="pt-xxs">
+        {sides.owed.length === 0 ? (
+          <p className="text-body-s text-cte-text-muted">{m.commitments_side_none()}</p>
+        ) : (
+          <ul className="flex flex-col">{sides.owed.map(row)}</ul>
+        )}
+      </TabsPanel>
+    </Tabs>
   );
 }
 
@@ -561,14 +611,12 @@ export function CommitmentRow({
                 <span className={due.tone === "past" && !done ? "text-error" : ""}>{due.text}</span>
               )}
               <Citations
-                citations={commitment.citations}
+                citations={commitmentCitations(commitment)}
                 voices={commitment.voices}
                 label={showDay ? dayAndTime(commitment.startMs, today) : undefined}
               />
             </p>
-            {context ? (
-              <CommitmentContext citations={commitment.citations} voices={commitment.voices} />
-            ) : null}
+            {context ? <CommitmentContext commitment={commitment} /> : null}
           </div>
           {/*
            * Its actions in one click each, under the pointer (Téo, 2026-12-02):
@@ -700,35 +748,58 @@ function RemoveConfirm({ onConfirm }: { onConfirm: () => void }) {
   );
 }
 
-/** What was said around a commitment: the sentences it cites, who said them, and the way there. */
-function CommitmentContext({
-  citations,
-  voices,
-}: {
-  citations: readonly JournalCitation[];
-  voices: JournalLine["voices"];
-}) {
+/**
+ * What a commitment is about, opened in place: its brief's context, or that
+ * the conversation never says (Téo, 2026-12-03: a precise summary, not the
+ * words said), and the way there at the first sentence it rests on. Without
+ * a brief, the sentences it cites. The sentences stay behind its time.
+ */
+function CommitmentContext({ commitment }: { commitment: JournalCommitment }) {
+  const { brief, voices } = commitment;
+  const citations = brief?.citations ?? commitment.citations;
   const [first] = citations;
   if (first === undefined) return null;
+  const about =
+    brief === null ? null : brief.status === "unsaid" ? m.journal_brief_unsaid() : brief.context;
   return (
     <div className="chat-step-in mt-xs flex flex-col gap-xs corner-s bg-neutral-2 p-s">
-      {citations.map((citation) => (
-        <blockquote key={citation.segmentId} className="flex flex-col">
-          <span className="text-body-xs text-cte-text-muted">
-            {clock(citation.startMs)}
-            {citation.speaker === null ? "" : ` · ${journalVoiceHeard(citation.speaker, voices)}`}
-          </span>
-          <span className="text-body-s">« {citation.text} »</span>
-        </blockquote>
-      ))}
-      <Link
-        to="/episode/$id"
-        params={{ id: String(first.episodeId) }}
-        search={{ t: first.startMs }}
-        className="self-start corner-xs text-body-s underline underline-offset-4 focus-ring"
-      >
-        {m.journal_open_conversation()}
-      </Link>
+      {brief === null ? (
+        citations.map((citation) => (
+          <blockquote key={citation.segmentId} className="flex flex-col">
+            <span className="text-body-xs text-cte-text-muted">
+              {clock(citation.startMs)}
+              {citation.speaker === null ? "" : ` · ${journalVoiceHeard(citation.speaker, voices)}`}
+            </span>
+            <span className="text-body-s">« {citation.text} »</span>
+          </blockquote>
+        ))
+      ) : about === null ? null : (
+        <p className={cn("text-body-s", brief.status === "unsaid" && "text-cte-text-muted")}>
+          <JournalWords
+            pieces={journalPieces(about, voices)}
+            voices={voices}
+            citations={citations}
+          />
+        </p>
+      )}
+      {brief === null ? (
+        <Link
+          to="/episode/$id"
+          params={{ id: String(first.episodeId) }}
+          search={{ t: first.startMs }}
+          className="self-start corner-xs text-body-s underline underline-offset-4 focus-ring"
+        >
+          {m.journal_open_conversation()}
+        </Link>
+      ) : (
+        // The sentences the brief rests on behind the way there, as behind the time.
+        <Citations
+          citations={citations}
+          voices={voices}
+          label={m.journal_open_at({ time: clock(first.startMs) })}
+          className="self-start text-cte-text underline underline-offset-4"
+        />
+      )}
     </div>
   );
 }
@@ -814,10 +885,12 @@ function Citations({
   citations,
   voices,
   label,
+  className,
 }: {
   citations: readonly JournalCitation[];
   voices: JournalLine["voices"];
   label?: string | undefined;
+  className?: string | undefined;
 }) {
   const [first] = citations;
   if (first === undefined) return null;
@@ -825,7 +898,7 @@ function Citations({
     <PreviewCard>
       <PreviewCardTrigger
         aria-label={m.journal_cited_at({ time: clock(first.startMs) })}
-        className="font-regular text-body-s tabular-nums text-cte-text-muted"
+        className={cn("font-regular text-body-s tabular-nums text-cte-text-muted", className)}
         render={
           <Link
             to="/episode/$id"

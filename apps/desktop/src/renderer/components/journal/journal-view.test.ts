@@ -2,7 +2,9 @@ import type { JournalCommitment, JournalVoice } from "@sondine/api";
 import { describe, expect, it } from "vitest";
 import {
   commitmentGroups,
+  commitmentCitations,
   commitmentPeople,
+  commitmentWords,
   commitmentPieces,
   journalPieces,
   journalReading,
@@ -60,7 +62,14 @@ describe("the journal's voices", () => {
 
   it("puts the voices of a commitment where its sentence names them", () => {
     const commitment = (who: JournalVoice | null, to: JournalVoice | null) =>
-      ({ text: "{P1} envoie le devis", who, to, voices: [marie, jean] }) as JournalCommitment;
+      ({
+        text: "{P1} envoie le devis",
+        who,
+        to,
+        voices: [marie, jean],
+        edited: false,
+        brief: null,
+      }) as JournalCommitment;
     expect(commitmentPeople(commitment(marie, jean))).toEqual([marie, " → ", jean]);
     expect(commitmentPeople(commitment(null, marie))).toEqual(["to ", marie]);
     expect(commitmentPieces(commitment(marie, null))).toEqual([marie, " envoie le devis"]);
@@ -95,7 +104,44 @@ describe("today's commitments", () => {
     to,
     due: null,
     dueText: null,
+    brief: null,
     ...extra,
+  });
+
+  it("reads as its brief once written, unless the user wrote their own words", () => {
+    const brief = {
+      status: "written" as const,
+      title: "Envoyer à {P2} le devis signé",
+      context: null,
+      citations: [
+        { episodeId: 1, segmentId: 6, startMs: 0, endMs: 1, speaker: null, text: "Le devis ?" },
+      ],
+    };
+    expect(commitmentWords(commitment(me, marie, "2026-11-09", { brief }))).toBe(brief.title);
+    // Its hover and its way there show the sentences the brief rests on.
+    const cited = [
+      {
+        episodeId: 1,
+        segmentId: 7,
+        startMs: 0,
+        endMs: 1,
+        speaker: null,
+        text: "Tu as reçu le devis signé ?",
+      },
+    ];
+    expect(
+      commitmentCitations(
+        commitment(me, marie, "2026-11-09", { brief: { ...brief, citations: cited } }),
+      ),
+    ).toEqual(cited);
+    expect(
+      commitmentWords(commitment(me, marie, "2026-11-09", { brief, edited: true, text: "Mien" })),
+    ).toBe("Mien");
+    expect(
+      commitmentWords(
+        commitment(me, marie, "2026-11-09", { brief: { ...brief, status: "unsaid", title: null } }),
+      ),
+    ).toBe("envoyer le devis");
   });
 
   it("keeps the user's and those made to them, folds the others' and the old ones", () => {
@@ -136,6 +182,7 @@ describe("the Commitments page's columns and people", () => {
     to,
     due: null,
     dueText: null,
+    brief: null,
   });
 
   it("splits what the user has to do from what is owed to them", () => {

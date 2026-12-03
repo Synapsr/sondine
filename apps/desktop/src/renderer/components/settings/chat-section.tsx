@@ -229,6 +229,9 @@ function SweepRow() {
         <span className="flex flex-col gap-xxs">
           <span>{line}</span>
           {data.state === "waiting" ? <span>{m.sweep_waiting()}</span> : null}
+          {data.state !== "idle" && data.state !== "done" && data.briefs > 0 ? (
+            <span>{m.sweep_briefs({ briefs: String(data.briefs) })}</span>
+          ) : null}
           {data.state !== "idle" && data.failed > 0 ? (
             <span>{m.sweep_failed({ failed: String(data.failed) })}</span>
           ) : null}

@@ -3,6 +3,7 @@ import { createRouterClient, ORPCError } from "@orpc/server";
 import {
   EPISODE_WINDOW_MAX_MS,
   router,
+  withoutBriefContext,
   type AgentTool,
   type ApiServices,
   type ChatToolFailure,
@@ -205,6 +206,10 @@ export function agentOutput(
   output: unknown,
 ): { json: unknown; attachment: AgentAttachment | null } {
   if (typeof output !== "object" || output === null) return { json: output, attachment: null };
+  // A commitment's brief goes as its title, never its context (ADR 028).
+  if (tool.name === "get_journal" || tool.name === "list_commitments") {
+    return { json: withoutBriefContext(output), attachment: null };
+  }
   const record = output as Record<string, unknown>;
   if (tool.name === "get_episode" && Array.isArray(record["context"])) {
     const context = (record["context"] as Record<string, unknown>[]).map((item) => {

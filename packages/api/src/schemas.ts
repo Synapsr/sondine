@@ -3467,8 +3467,27 @@ const journalLineFields = {
 export const JournalLine = z.strictObject(journalLineFields);
 export type JournalLine = z.output<typeof JournalLine>;
 
+/**
+ * A commitment in a few words of its own, from the lines around it (ADR
+ * 028, `journal-brief/1`): `written`, the action with what it is about and
+ * what the lines say around it; `unsaid`, the lines never say what it is
+ * about. Voices as `{P2}`, named in the commitment's `voices`.
+ */
+export const JournalBrief = z.strictObject({
+  status: z.enum(["written", "unsaid"]),
+  /** The action with what it is about; null when `unsaid`. */
+  title: z.string().nullable(),
+  /** What the lines around it say that the title leaves out; null when nothing. */
+  context: z.string().nullable(),
+  /** The sentences it rests on, in order: its commitment's and those around it. */
+  citations: z.array(JournalCitation),
+});
+export type JournalBrief = z.output<typeof JournalBrief>;
+
 export const JournalCommitment = z.strictObject({
   ...journalLineFields,
+  /** Its brief, once written; null before, or when it said what its lines do not hold. */
+  brief: JournalBrief.nullable(),
   /** Who committed and to whom; null when not said. */
   who: JournalVoice.nullable(),
   to: JournalVoice.nullable(),
@@ -3617,7 +3636,9 @@ export const JournalSweep = z.strictObject({
   total: Count,
   done: Count,
   failed: Count,
-  /** About how many requests to Claude, and minutes, measured on Téo's base. */
+  /** Commitments of its conversations still waiting for their summary, written after them. */
+  briefs: Count,
+  /** About how many requests to Claude, and minutes, summaries included, measured on Téo's base. */
   requests: Count,
   minutes: Count,
 });

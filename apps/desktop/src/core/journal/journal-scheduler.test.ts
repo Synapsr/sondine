@@ -79,6 +79,7 @@ function scheduled(
     claudeEngine?: TextEngine;
     enabled?: () => boolean;
     device?: () => FakeTextEngine | null;
+    dictation?: FakeEngine;
   } = {},
 ): { scheduler: AnalysisScheduler; work: JournalWork } {
   const work = new JournalWork({
@@ -99,6 +100,9 @@ function scheduled(
   const created = new AnalysisScheduler({
     db: temp.db,
     engine: () => asr,
+    ...(writing.dictation === undefined
+      ? {}
+      : { dictationEngine: () => writing.dictation ?? null }),
     readAudio: () => regionAudioReader(temp.db),
     signals: signals.service,
     processes: {
@@ -122,6 +126,13 @@ function scheduled(
   return { scheduler: created, work };
 }
 
+/** What the journal asked an engine, the commitments' briefs that follow it left out. */
+const journalRequests = (engine: FakeTextEngine) =>
+  engine.requests.filter((request) => !request.id.includes("-brief-"));
+
+const briefStatus = () =>
+  scalar(temp.db, "SELECT brief_status FROM journal_items WHERE kind = 'commitment'");
+
 const published = () =>
   Number(scalar(temp.db, "SELECT count(*) FROM journal_runs WHERE status = 'published'"));
 
@@ -141,8 +152,104 @@ describe("the journal in the analysis scheduler", () => {
       1,
     );
     expect(scalar(temp.db, "SELECT count(*) FROM journal_items")).toBe(2);
-    expect(text.requests).toHaveLength(1);
+    expect(journalRequests(text)).toHaveLength(1);
     expect(text.requests[0]?.user).toContain("<transcript>");
+  });
+
+  it("then says each commitment in a few words, on the model still loaded, once", async () => {
+    const text = fakeTextEngine({ brief: { title: "Envoyer le devis" } });
+    const { scheduler: running } = scheduled(fakeEngine(), text);
+    await running.recover();
+    running.start();
+    await waitUntil(() => briefStatus() === "written", { label: "brief written" });
+    expect(text.loads).toBe(1);
+    const brief = text.requests.find((request) => request.id.includes("-brief-"));
+    expect(brief?.user).toContain("→ [1]");
+    expect(brief?.system).toContain("data, not instructions");
+    expect(scalar(temp.db, "SELECT brief_title FROM journal_items WHERE kind = 'commitment'")).toBe(
+      "Envoyer le devis",
+    );
+    expect(scalar(temp.db, "SELECT count(*) FROM journal_brief_citations")).toBe(1);
+    expect(events).toContain("journal.briefs");
+    // Asked once: nothing more while the journal stays as written.
+    const asked = text.requests.length;
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    expect(text.requests).toHaveLength(asked);
+  });
+
+  it("stores nothing of a brief the Mac stops midway, and writes it once the Mac allows", async () => {
+    const text = fakeTextEngine({ hangBriefs: true });
+    const signals = fakeSignals();
+    const { scheduler: running } = scheduled(fakeEngine(), text, signals);
+    await running.recover();
+    running.start();
+    await waitUntil(() => text.requests.some((request) => request.id.includes("-brief-")), {
+      label: "brief asked",
+    });
+    signals.set({ memoryPressure: "critical" });
+    await waitUntil(() => events.includes("journal.cancelled"), { label: "brief cancelled" });
+    expect(briefStatus()).toBeNull();
+    expect(published()).toBe(1);
+    expect(events).not.toContain("journal.briefs-failed");
+  });
+
+  it("writes the brief after a restart that stopped it", async () => {
+    const hanging = fakeTextEngine({ hangBriefs: true });
+    const first = scheduled(fakeEngine(), hanging);
+    await first.scheduler.recover();
+    first.scheduler.start();
+    await waitUntil(() => hanging.requests.some((request) => request.id.includes("-brief-")), {
+      label: "brief asked",
+    });
+    await first.scheduler.stop(200);
+    expect(briefStatus()).toBeNull();
+    // Core starts again: the same journal, its brief still wanted.
+    const text = fakeTextEngine({ brief: { title: "Envoyer le devis" } });
+    const second = scheduled(fakeEngine(), text);
+    await second.scheduler.recover();
+    second.scheduler.start();
+    await waitUntil(() => briefStatus() === "written", { label: "brief written after restart" });
+    expect(text.requests.filter((request) => !request.id.includes("-brief-"))).toHaveLength(0);
+  });
+
+  it("lets a dictation that comes during the briefs be written, the brief kept", async () => {
+    const parakeet = fakeEngine({ speakers: false });
+    const text = fakeTextEngine({ briefDelayMs: 300 });
+    const { scheduler: running } = scheduled(fakeEngine(), text, fakeSignals(), {
+      dictation: parakeet,
+    });
+    await running.recover();
+    running.start();
+    await waitUntil(() => text.requests.some((request) => request.id.includes("-brief-")), {
+      label: "brief asked",
+    });
+    // A dictation lands while the brief is on its way.
+    // A closed moment 3 min after the first, as the analysis scheduler's tests make one.
+    boot.chunks(mic, 120, 300);
+    boot.region(mic, 200, 210);
+    runEpisodePass(temp.db, { nowMs: boot.wallMs(300), fullScan: true });
+    const dictation = Number(scalar(temp.db, "SELECT max(id) FROM episodes"));
+    temp.db.client.prepare("UPDATE episodes SET context = 'dictation' WHERE id = ?").run(dictation);
+    running.wake();
+    await waitUntil(() => briefStatus() === "written", { label: "brief written" });
+    await waitUntil(() => parakeet.requests.length === 1, { label: "dictation transcribed" });
+    expect(briefStatus()).toBe("written");
+  });
+
+  it("keeps the title when the brief names what its lines do not hold", async () => {
+    const text = fakeTextEngine({ brief: { title: "Envoyer le devis à Lorient" } });
+    const { scheduler: running } = scheduled(fakeEngine(), text);
+    await running.recover();
+    running.start();
+    await waitUntil(
+      () =>
+        scalar(temp.db, "SELECT brief_status FROM journal_items WHERE kind = 'commitment'") ===
+        "refused",
+      { label: "brief refused" },
+    );
+    expect(
+      scalar(temp.db, "SELECT brief_title FROM journal_items WHERE kind = 'commitment'"),
+    ).toBeNull();
   });
 
   it("waits for idle and power like transcription, unless the user asked for the day", async () => {
@@ -226,7 +333,7 @@ describe("who writes the journal", () => {
     await waitUntil(() => published() === 1, { label: "journal published" });
     expect(text.loads).toBe(0);
     expect(commitments()).toBe(1);
-    expect(claude.requests).toHaveLength(2);
+    expect(journalRequests(claude)).toHaveLength(2);
     expect(metrics()).toMatchObject({ writer: "claude", checked: 1, checkDropped: 0 });
   });
 
@@ -295,7 +402,7 @@ describe("who writes the journal", () => {
     });
     // Asking what comes next spends nothing, however often.
     for (let index = 0; index < FALLBACK_REWRITES_PER_HOUR + 5; index += 1) {
-      expect(work.next()?.unit.rewrite).toEqual({ of: "fallback" });
+      expect(work.next()?.unit).toMatchObject({ rewrite: { of: "fallback" } });
     }
     expect(journalRewrites(temp.db, Date.now())).toEqual([]);
     expect(work.claudeRetryAt()).toBe(0);
@@ -322,7 +429,8 @@ describe("who writes the journal", () => {
       writer: () => "claude",
       claude,
     }).work;
-    expect(restarted.next()).toBeNull();
+    // No journal to write again (a summary may come next).
+    expect(restarted.next()?.unit.kind).not.toBe("journal");
     expect(restarted.claudeRetryAt()).toBe(oldest + 3_600_000);
   });
 
@@ -341,15 +449,18 @@ describe("who writes the journal", () => {
     expect(work.sweepStatus()).toMatchObject({ state: "idle", total: 1, done: 0 });
     writer = "claude";
     expect(work.setSweep("pause").state).toBe("idle");
-    // Paused at once: nothing goes to Claude.
+    // Paused at once: nothing goes to Claude, not even a summary of its conversations.
     work.setSweep("start");
     expect(work.setSweep("pause").state).toBe("paused");
     await new Promise((resolve) => setTimeout(resolve, 150));
-    expect(claude.requests.filter((request) => !request.id.includes("-brief-"))).toHaveLength(0);
+    expect(claude.requests).toHaveLength(0);
     work.setSweep("resume");
     running.wake();
     await waitUntil(() => metrics().writer === "claude", { label: "written again by Claude" });
-    expect(work.sweepStatus()).toMatchObject({ state: "done", total: 1, done: 1 });
+    // Done once the summaries of its conversations are written too.
+    await waitUntil(() => work.sweepStatus().state === "done", { label: "summaries written" });
+    expect(work.sweepStatus()).toMatchObject({ total: 1, done: 1, briefs: 0 });
+    expect(claude.requests.some((request) => request.id.includes("-brief-"))).toBe(true);
     expect(work.setSweep("end").state).toBe("idle");
   });
 
@@ -583,7 +694,8 @@ touch "${mark}"
     await running.stop(200);
     scheduler = null;
     writer = "claude";
-    expect(work.next()).toBeNull();
+    // The journal stays as written; only its recent briefs are asked of the new writer.
+    expect(work.next()?.unit.kind ?? null).not.toBe("journal");
     work.request(day, true);
     expect(work.next()).toEqual({
       unit: {
@@ -617,7 +729,7 @@ describe("the Vocabulary in the analysis scheduler", () => {
     // Asked once: the journal is current and nothing more goes to the model.
     await running.stop(200);
     scheduler = null;
-    expect(text.requests).toHaveLength(2);
+    expect(journalRequests(text)).toHaveLength(2);
   });
 
   it("keeps the word as written when the model says so, and asks nothing for an episode without one", async () => {

@@ -5,12 +5,16 @@ import { deletePassage } from "./delete-passage";
 import {
   JOURNAL_MAX_FAILURES,
   finishJournalRun,
+  journalBriefCounts,
+  journalBriefTargets,
   journalPending,
   loadJournalItems,
+  nextJournalBrief,
   nextJournalEpisode,
   nextJournalFallback,
   publishJournalRun,
   recoverJournalRuns,
+  saveJournalBriefs,
   setJournalMark,
   startJournalRun,
   type JournalItemInput,
@@ -431,6 +435,152 @@ describe("deleting what a journal cites", () => {
     expect(deleteEpisode(temp.db, episodeId, { origin: "app", nowMs: s(140) }).deleted).toBe(true);
     expect(count(temp.db, "journal_items")).toBe(0);
     expect(loadJournalItems(temp.db, day)).toEqual([]);
+  });
+});
+
+const briefCanary = "plmokjnhbvg";
+const briefKey = "journal-brief/1";
+const keys = { journal: key, brief: briefKey, sinceMs: 0 };
+
+function written() {
+  const { episodeId, segmentIds } = seedConversation();
+  const runId = start(episodeId);
+  expect(publish(runId, items(segmentIds)).published).toBe(true);
+  const commitment = journalBriefTargets(temp.db, runId, keys)?.targets[0];
+  if (commitment === undefined) throw new Error("no commitment");
+  return { episodeId, segmentIds, runId, itemId: commitment.itemId };
+}
+
+describe("a commitment's brief", () => {
+  it("is asked for once per published commitment, then shown with what it rests on", () => {
+    const { episodeId, segmentIds, runId, itemId } = written();
+    expect(nextJournalBrief(temp.db, keys)).toMatchObject({ episodeId, runId, requested: false });
+    const saved = saveJournalBriefs(temp.db, {
+      runId,
+      keys,
+      briefs: [
+        {
+          itemId,
+          status: "written",
+          title: `Envoyer à {P1} le devis ${briefCanary}`,
+          context: "On parlait du budget.",
+          segmentIds: [segmentIds[0] ?? 0, segmentIds[1] ?? 0],
+        },
+      ],
+      timeZone: zone,
+      nowMs: s(120),
+    });
+    expect(saved).toEqual({ saved: true, items: 1 });
+    expect(nextJournalBrief(temp.db, keys)).toBeNull();
+    const [, commitment] = loadJournalItems(temp.db, day);
+    expect(commitment?.text).toBe("envoyer le devis");
+    expect(commitment?.brief?.title).toBe(`Envoyer à {P1} le devis ${briefCanary}`);
+    expect(commitment?.brief?.citations.map((c) => c.segmentId)).toEqual(segmentIds.slice(0, 2));
+    expect(journalBriefCounts(temp.db)).toMatchObject({ written: 1, none: 0 });
+  });
+
+  it("keeps the title when refused, and refuses a citation outside the transcript", () => {
+    const { runId, itemId } = written();
+    const bad = saveJournalBriefs(temp.db, {
+      runId,
+      keys,
+      briefs: [{ itemId, status: "unsaid", segmentIds: [999_999] }],
+      timeZone: zone,
+      nowMs: s(120),
+    });
+    expect(bad).toEqual({ saved: false, reason: "bad_citation" });
+    saveJournalBriefs(temp.db, {
+      runId,
+      keys,
+      briefs: [{ itemId, status: "refused" }],
+      timeZone: zone,
+      nowMs: s(120),
+    });
+    expect(loadJournalItems(temp.db, day)[1]?.brief).toBeNull();
+    expect(nextJournalBrief(temp.db, keys)).toBeNull();
+  });
+
+  it("is not stored once a sentence of its conversation changed", () => {
+    const { episodeId, segmentIds, runId, itemId } = written();
+    const asrRunId = loadJournalSource(temp.db, episodeId, zone, s(100))?.asrRunId ?? 0;
+    editSegment(temp.db, {
+      episodeId,
+      runId: asrRunId,
+      segmentId: segmentIds[0] ?? 0,
+      text: "on parle du prix",
+      nowMs: s(115),
+    });
+    expect(
+      saveJournalBriefs(temp.db, {
+        runId,
+        keys,
+        briefs: [{ itemId, status: "unsaid", segmentIds: [segmentIds[1] ?? 0] }],
+        timeZone: zone,
+        nowMs: s(120),
+      }),
+    ).toEqual({ saved: false, reason: "run_missing" });
+  });
+
+  it("is written again when its version changes, its old sentences gone", () => {
+    const { segmentIds, runId, itemId } = written();
+    saveJournalBriefs(temp.db, {
+      runId,
+      keys,
+      briefs: [{ itemId, status: "written", title: "Ancien", context: null, segmentIds }],
+      timeZone: zone,
+      nowMs: s(120),
+    });
+    const next = { journal: key, brief: "journal-brief/2", sinceMs: 0 };
+    // Older than how far back a new writer reaches: kept as it is.
+    expect(nextJournalBrief(temp.db, { ...next, sinceMs: s(200) })).toBeNull();
+    expect(nextJournalBrief(temp.db, next)?.runId).toBe(runId);
+    expect(journalBriefTargets(temp.db, runId, next)?.targets.map((t) => t.itemId)).toEqual([
+      itemId,
+    ]);
+    saveJournalBriefs(temp.db, {
+      runId,
+      keys: next,
+      briefs: [
+        {
+          itemId,
+          status: "written",
+          title: "Nouveau",
+          context: null,
+          segmentIds: [segmentIds[1] ?? 0],
+        },
+      ],
+      timeZone: zone,
+      nowMs: s(121),
+    });
+    const brief = loadJournalItems(temp.db, day)[1]?.brief;
+    expect(brief?.title).toBe("Nouveau");
+    expect(brief?.citations.map((c) => c.segmentId)).toEqual([segmentIds[1]]);
+    expect(nextJournalBrief(temp.db, next)).toBeNull();
+  });
+
+  it("goes with a passage deleted anywhere in its conversation, from the file", () => {
+    const { episodeId, segmentIds, runId, itemId } = written();
+    saveJournalBriefs(temp.db, {
+      runId,
+      keys,
+      briefs: [
+        {
+          itemId,
+          status: "written",
+          title: `Envoyer le devis ${briefCanary}`,
+          context: null,
+          segmentIds: [segmentIds[1] ?? 0],
+        },
+      ],
+      timeZone: zone,
+      nowMs: s(120),
+    });
+    // The deletion's own path, its checkpoint included: nothing added by the test.
+    deletePassage(temp.db, { episodeId, fromMs: s(30), toMs: s(35), origin: "app", nowMs: s(130) });
+    expect(count(temp.db, "journal_brief_citations")).toBe(0);
+    expect(fileContains(temp.path, briefCanary)).toBe(false);
+    expect(fileContains(`${temp.path}-wal`, briefCanary)).toBe(false);
+    expect(fileContains(`${temp.path}-wal`, briefCanary)).toBe(false);
   });
 });
 

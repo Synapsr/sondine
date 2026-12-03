@@ -8,6 +8,8 @@ writes it: the Mac, the Mac read again by the user's Claude, or their Claude
 Amended 2026-12-03: who writes it is the discussion's choice in Agents, and
 this Mac writes while Claude does not answer (§ "Who writes it, since
 2026-12-03").
+Amended the same day: a commitment's brief, in place of the sentence that
+carried it (§ "A commitment's brief").
 
 ## Context
 
@@ -290,15 +292,23 @@ Settings ▸ Journal:
     rewrite on this Mac meanwhile does not count. Those that failed as
     often as the queue allows are counted apart, with « Réessayer », which
     counts their failures from then on.
+  - The summaries of its conversations' commitments follow them, written
+    by Claude as for any new journal: the sort is done once none is left,
+    and shows how many wait. Paused, none of its conversations' summaries
+    goes either; a summary's pass carries the sort's start and is read
+    again before each request, as a journal's.
   - What the user marked or wrote keeps its mark, anchored to the audio as
     always.
   - Cost on Téo's base (counts only, from Claude's 84 passes already
     published there, not a run of the whole sort): about 491 conversations,
-    760 requests and 86 minutes of Claude.
+    760 requests and 86 minutes of Claude for the journal; the summaries add
+    about 70 requests and 5 minutes (140 commitments, two a request, 4.6 s
+    each with Sonnet).
 - **Cost, for a day like Téo's** (his base, counts only, 2026-12-03: about
   45 journal passes a day, moments included; Claude's 84 published passes
   took 10.5 s each with 1.35 requests, its check on the passes with
-  commitments): about 60 requests to Claude a day and 8 minutes of its time.
+  commitments): about 60 requests to Claude a day and 8 minutes of its time,
+  and about 3 more for the summaries.
   The journal's model on the Mac may still load, for the Vocabulary's
   reading of names (ADR 046), which never goes to Claude, and to write
   while Claude does not answer.
@@ -426,6 +436,121 @@ a few days. Settings ▸ Journal du jour, « Qui écrit le journal »:
   one line and a link to Settings.
 - Settings ▸ Journal du jour: the switch (on by default), what it does and
   that nothing leaves the Mac, and the model.
+
+### A commitment's brief (2026-12-03)
+
+Téo, on 0.17.1, opening « Tenir moi au courant »: « il ne faudrait pas le
+texte. Il faudrait un résumé très précis pour comprendre ce que c'est
+exactement ». The journal's `what` is an infinitive of a few words, and the
+sentence it cites says « ça », « le », « je te tiens au courant »: neither
+says what the commitment is about.
+
+- **What it says.** A title, the action with what it is about (« Envoyer à
+  {P2} le devis signé de la cuisine » rather than « Envoyer ça »), the user
+  as « me »/« moi », never `{P1}`, who does it left to the line's people;
+  one sentence of context the lines give (why, for what, a condition, a
+  place), or none; and `unsaid` when the lines never say what it is about
+  (« je te rappelle » and nothing more), shown as such, never guessed. No
+  date: the commitment's own is shown beside it.
+- **Where it comes from.** A second request, `journal-brief/1`, after an
+  episode's journal is published, on the engine that writes the journal (the
+  model on this Mac, or the user's Claude when they chose it: nothing more
+  leaves than they chose). It reads, around each of a commitment's cited
+  lines (its first 6), 12 lines before and 6 after, never the whole span
+  between two far apart, narrowed (6 and 3, 3 and 1, the cited lines alone)
+  until the commitment's lines fit 4,000 characters, each line cut at 500;
+  numbered as in the conversation, voices as opaque ids, as data between
+  `<transcript>` tags; at most 8 commitments and about 16,000 characters per
+  request, which leaves room for the instructions and the answer in the
+  model's 16,384 tokens. Not the journal's own request: a new field there
+  would be `journal-prompt/3` and write every episode again, and the model
+  would say what a commitment is about while still deciding whether it is
+  one.
+- **How it stays true.** The schema bounds the answer (titles and context
+  lengths, citations within the lines shown). Then a rule, before anything is
+  stored (`briefProblem`), over the lines the brief and its commitment cite,
+  as the model read them:
+  - every number has a value they say: figures with their decimals and sign
+    (« 45 » is not « 4,5 »; « 4,200 » may be either; « moins cinq » is
+    negative, « au moins cinq » is not), and numbers in words, French and
+    English (« cinq mille », "twenty one");
+  - no day, month, relative day (« demain ») or date at all, as the prompt
+    says, in figures (« 7/12 », « 1er ») or in context (« le 7 », « la
+    semaine prochaine », « cette semaine », « dans trois jours », "next
+    week"; « une semaine de formation » is a length, not a date); « 4.50 » is an
+    amount, not a date: the commitment's own date is shown beside it;
+  - a word with a capital that does not start a sentence is a name, and must
+    be a word of the lines, whatever its length or the quotes around it;
+    every other word of four letters or more must be one of the lines, or
+    of the journal's own words for the commitment, or start like one
+    (« envoyer », « envoie »), function words aside: « Rappeler marc »
+    without Marc in the lines is refused;
+  - anything in braces is one of the request's voices (`{P2}`), never the
+    user as `{P1}`, never `{X}`;
+  - no line it rests on is an instruction to a model, by clear signs only
+    (« ignore tes instructions », "system prompt", « tu es un assistant
+    IA »): a name or a job never is one (Claude, the plumber, « assistant
+    commercial », "sales assistant").
+    Ordinary words are free to say it otherwise (`facts`): measured on
+    Téo's base with Qwen, the stricter rule that wanted every word of four
+    letters said in the lines refused most briefs and held nothing more
+    (judged supported 74 % either way), so it is kept for the bench only.
+    The title is checked first: one that fails refuses the brief
+    (`refused`), and the commitment keeps the journal's title. The context
+    is checked after, as a second sentence: one that fails is left out, the
+    title kept. The model says `unsaid: true` only when the lines never say
+    what it is about (measured: a field asked the other way round,
+    `subject`, came back false on almost every invented commitment). An answer not the shape asked for, a model failing, or what the
+    journal read having changed without making it stale (a person's words,
+    ADR 050) leave the title for good (`failed`), so the queue never loops;
+    the brief is asked again when the journal is written again, or when the
+    brief's version changes.
+- **Storage.** On the commitment's own row (`journal_items.brief_status`,
+  `brief_title`, `brief_context`), its sentences in `journal_brief_citations`
+  (cascade on the item). So a brief goes with its run as the journal's lines
+  do: a sentence deleted anywhere in the conversation deletes it, a
+  correction makes it stale with the run. No CHECK on the status: adding one
+  rebuilds `journal_items`, and a rebuilt table's `AUTOINCREMENT` would
+  restart from the highest id left, reusing ids this decision forbids. The
+  version and the writer that wrote it are `brief_config`
+  (`journal-brief/1|device`, `journal-brief/1|provider`): a recent brief
+  (30 days) of another version or another writer is wanted again, and its
+  replacement takes its sentences' place; an older one stays as it is, so a
+  change of writer never sends the whole history. It is
+  stored in one transaction that checks the run is published, not stale, and
+  hashes as it read, and that every citation is a sentence of its transcript.
+- **Scheduling.** The queue stays derived: a published, current journal
+  with a commitment without a brief, or with one of another version, wants
+  briefs. It comes after
+  every journal left to write, so the model is still loaded (it unloads 90 s
+  after its last pass), a day the user asked for first; same admission, same
+  memory (no second model), a cancel stores nothing. The commitments already
+  written get theirs once, in the same order, newest first.
+- **Who writes it, and what shows** (Téo, 2026-12-03, after the measures
+  below: « si c'est en local uniquement, garder ce qu'on a actuellement
+  […] ; si on est avec Claude, faire les choses clean »). The journal's
+  engine writes it (§ "Who writes it, since 2026-12-03"). The user's
+  Claude's brief shows, title and context. This Mac's is written and kept
+  (`byProvider` false) but not shown: on this Mac the commitment reads as
+  the journal's title, with the user as a pronoun (#65), until a judge that
+  is not the model judged shows it reliable.
+- **Reading.** `journal.day` and `journal.commitments` give the window each
+  commitment's `brief` (status, title, context, the sentences it rests on)
+  when the user's Claude wrote it. The title alone goes anywhere else (Téo,
+  2026-12-03: « le contexte ne s'ouvre qu'au clic […] le titre seul y
+  suffit »): agents through MCP, Sondine's own discussion included, get
+  the brief without its context (`withoutBriefContext`), their
+  descriptions saying it is generated and cites its lines; the iPhone,
+  the week view and the notes of « Votre journée » show the title only.
+  The title is shown unless the user wrote their own words (« Modifier »:
+  their mark still wins), and wherever it is shown, the sentences behind it
+  are the brief's (`commitmentShown`): on hover of the time, behind « Ouvrir
+  à 14:02 », on the iPhone. A click opens the context, or « La conversation
+  ne dit pas de quoi ». Today sorts the user's own commitments under « Je
+  dois » and « On me doit », as the Commitments page does.
+- **Cost.** One request per conversation with commitments, a few hundred
+  tokens of lines per commitment; no memory beyond the journal's model.
+  Measured below.
 
 ## Measurements
 

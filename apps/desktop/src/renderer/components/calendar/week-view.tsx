@@ -9,7 +9,7 @@ import { HOUR_PX, placeDay, zoomTransition, type Placed } from "./calendar-view"
 import { clock, contextLabel, longDate, voicesLabel } from "../../lib/labels";
 import { m } from "../../paraglide/messages.js";
 import { getLocale } from "../../paraglide/runtime.js";
-import { journalReading } from "../journal/journal-view";
+import { commitmentWords, journalReading } from "../journal/journal-view";
 import {
   Dialog,
   DialogCornerClose,
@@ -257,7 +257,7 @@ function DayHighlights({
                   key={`${commitment.itemId ?? "m"}-${commitment.markId ?? "i"}`}
                   className={commitment.status === "done" ? "text-cte-text-muted line-through" : ""}
                 >
-                  {journalReading(commitment.text, commitment.voices)}
+                  {journalReading(commitmentWords(commitment), commitment.voices)}
                 </li>
               ))}
             </ul>

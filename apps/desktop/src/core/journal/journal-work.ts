@@ -1,10 +1,13 @@
 import {
+  buildBriefRequests,
   buildCommitmentCheck,
   buildJournalRequest,
+  JOURNAL_BRIEF_VERSION,
   JOURNAL_PROMPT_VERSION,
   keptByCheck,
   mergeWindowItems,
   planWindows,
+  readBriefAnswer,
   readCommitmentCheck,
   readJournalAnswer,
   speakerRefs,
@@ -16,6 +19,8 @@ import {
 import {
   finishJournalRun,
   JOURNAL_MAX_FAILURES,
+  journalBriefPending,
+  journalBriefTargets,
   journalEpisodesBetween,
   journalFirstMs,
   journalPending,
@@ -23,14 +28,19 @@ import {
   journalSweep,
   journalSweepProgress,
   loadJournalSource,
+  nextJournalBrief,
   nextJournalEpisode,
   nextJournalFallback,
   nextJournalSweepEpisode,
   noteJournalRewrite,
   publishJournalRun,
   recoverJournalRuns,
+  saveJournalBriefs,
+  skipJournalBriefs,
   setJournalSweep,
   startJournalRun,
+  type BriefKeys,
+  type JournalBriefInput,
   type Database,
   type JournalRange,
   type JournalWriter,
@@ -47,22 +57,37 @@ import type { VocabularyWork } from "./vocabulary-work";
 
 type Fields = Readonly<Record<string, string | number | boolean | null | undefined>>;
 
-export interface JournalUnit {
-  /**
-   * `vocabulary`: the episode's names that look like the user's words,
-   * read by the model on this Mac before its journal (ADR 046).
-   */
-  readonly kind: "journal" | "vocabulary";
-  readonly episodeId: number;
-  /** The user asked for its day: idle and power are not waited for. */
-  readonly requested: boolean;
-  /**
-   * Why Claude writes it again: a journal this Mac wrote in its place
-   * (counted under `FALLBACK_REWRITES_PER_HOUR` when it starts), or the
-   * user's sort (`sweep`, the time it started), checked before each request.
-   */
-  readonly rewrite?: { readonly of: "fallback" } | { readonly of: "sweep"; readonly sweep: number };
-}
+export type JournalUnit =
+  | {
+      /**
+       * `vocabulary`: the episode's names that look like the user's words,
+       * read by the model on this Mac before its journal (ADR 046).
+       */
+      readonly kind: "journal" | "vocabulary";
+      readonly episodeId: number;
+      /** The user asked for its day: idle and power are not waited for. */
+      readonly requested: boolean;
+      /**
+       * Why Claude writes it again: a journal this Mac wrote in its place
+       * (counted under `FALLBACK_REWRITES_PER_HOUR` when it starts), or the
+       * user's sort (`sweep`, the time it started), checked before each request.
+       */
+      readonly rewrite?:
+        | { readonly of: "fallback" }
+        | { readonly of: "sweep"; readonly sweep: number };
+    }
+  | {
+      /** The briefs of a published journal's commitments (`journal-brief/1`), after it. */
+      readonly kind: "brief";
+      readonly episodeId: number;
+      readonly runId: number;
+      readonly requested: boolean;
+      /** One of the sort's conversations: read again before each request. */
+      readonly rewrite?: { readonly of: "sweep"; readonly sweep: number };
+    };
+
+/** A unit that writes a journal, or reads its names for the Vocabulary. */
+export type JournalTextUnit = Extract<JournalUnit, { readonly kind: "journal" | "vocabulary" }>;
 
 export type JournalOutcome = "published" | "discarded" | "failed" | "cancelled";
 
@@ -107,7 +132,9 @@ export interface JournalSweepStatus {
   readonly total: number;
   readonly done: number;
   readonly failed: number;
-  /** About how many requests to Claude, and minutes, for `total`. */
+  /** Commitments of its conversations still waiting for their summary, written after them. */
+  readonly briefs: number;
+  /** About how many requests to Claude, and minutes, for `total`, summaries included. */
   readonly requests: number;
   readonly minutes: number;
 }
@@ -118,11 +145,21 @@ export interface JournalSweepStatus {
  */
 const SWEEP_REQUESTS_PER_EPISODE = 1.55;
 const SWEEP_SECONDS_PER_EPISODE = 10.5;
+/**
+ * The summaries, on the same base: 140 commitments in 491 conversations,
+ * two a request, 4.6 s each with Sonnet (its 70 requests took 324 s).
+ */
+const SWEEP_BRIEF_REQUESTS_PER_EPISODE = 0.14;
+const SWEEP_BRIEF_SECONDS_PER_EPISODE = 0.66;
 
 export function sweepEstimate(episodes: number): { requests: number; minutes: number } {
   return {
-    requests: Math.round(episodes * SWEEP_REQUESTS_PER_EPISODE),
-    minutes: Math.round((episodes * SWEEP_SECONDS_PER_EPISODE) / 60),
+    requests: Math.round(
+      episodes * (SWEEP_REQUESTS_PER_EPISODE + SWEEP_BRIEF_REQUESTS_PER_EPISODE),
+    ),
+    minutes: Math.round(
+      (episodes * (SWEEP_SECONDS_PER_EPISODE + SWEEP_BRIEF_SECONDS_PER_EPISODE)) / 60,
+    ),
   };
 }
 
@@ -250,6 +287,15 @@ export class JournalWork {
     return JOURNAL_PROMPT_VERSION;
   }
 
+  /** The journal's version, and the briefs': a brief of another version is written again. */
+  private briefKeys(engine: TextEngine | null = this.engine()): BriefKeys {
+    return {
+      journal: this.configKey(),
+      brief: briefKeyOf(engine),
+      sinceMs: this.now() - REBRIEF_DAYS * 86_400_000,
+    };
+  }
+
   /**
    * The next unit and the engine for it, or null. The Vocabulary's reading
    * of an episode comes before its journal, on the model on this Mac only,
@@ -276,7 +322,39 @@ export class JournalWork {
       }
     }
     const engine = this.engine();
-    return journal === null || engine === null ? null : { unit: journal, engine };
+    if (engine === null) return null;
+    if (journal !== null) return { unit: journal, engine };
+    const brief = this.nextBrief();
+    return brief === null ? null : { unit: brief, engine };
+  }
+
+  /**
+   * The next journal whose commitments want their brief, once no journal is
+   * left to write: a day the user asked for first. Written by whoever writes
+   * the journal, so nothing more leaves than the user chose: the model on
+   * this Mac, or their Claude.
+   */
+  private nextBrief(): JournalUnit | null {
+    if (!this.deps.enabled()) return null;
+    // The sort's conversations: none while it is paused, and its own identity while it runs.
+    const sweep = this.deps.writer() === "claude" ? journalSweep(this.deps.db) : null;
+    const range = sweep === null ? null : { fromMs: sweep.fromMs, toMs: sweep.startedAtMs };
+    const next = nextJournalBrief(this.deps.db, this.briefKeys(), this.requested, {
+      skip: sweep?.paused === true ? range : null,
+    });
+    if (next === null) return null;
+    const inSweep =
+      sweep !== null &&
+      range !== null &&
+      next.startedAtMs >= range.fromMs &&
+      next.startedAtMs < range.toMs;
+    return {
+      kind: "brief",
+      episodeId: next.episodeId,
+      runId: next.runId,
+      requested: next.requested,
+      ...(inSweep ? { rewrite: { of: "sweep" as const, sweep: sweep.startedAtMs } } : {}),
+    };
   }
 
   /**
@@ -296,8 +374,9 @@ export class JournalWork {
     if (next === null || !next.requested) {
       this.requested = this.requested.filter(
         (range) =>
-          range.rewriteBeforeMs !== undefined &&
-          journalPending(this.deps.db, this.configKey(), range).failed > 0,
+          (range.rewriteBeforeMs !== undefined &&
+            journalPending(this.deps.db, this.configKey(), range).failed > 0) ||
+          journalBriefPending(this.deps.db, this.briefKeys(), range) > 0,
       );
     }
     return next === null ? null : { kind: "journal", ...next };
@@ -308,7 +387,7 @@ export class JournalWork {
    * Claude answers: at most `FALLBACK_REWRITES_PER_HOUR` started, newest
    * first. Choosing one counts nothing: its pass counts when it sends.
    */
-  private nextFallback(): Omit<JournalUnit, "kind"> | null {
+  private nextFallback(): Omit<JournalTextUnit, "kind"> | null {
     if (this.deps.writer() !== "claude" || this.fallback()) return null;
     if (!fallbackRoom(journalRewrites(this.deps.db, this.now()), this.now()).free) return null;
     const next = nextJournalFallback(this.deps.db, this.configKey());
@@ -323,7 +402,7 @@ export class JournalWork {
    * writes it: while it does not answer, the sort waits rather than have
    * this Mac write it again.
    */
-  private nextSweep(): Omit<JournalUnit, "kind"> | null {
+  private nextSweep(): Omit<JournalTextUnit, "kind"> | null {
     const sweep = journalSweep(this.deps.db);
     if (sweep === null || sweep.paused || this.deps.writer() !== "claude" || this.fallback()) {
       return null;
@@ -351,14 +430,26 @@ export class JournalWork {
     if (sweep === null) {
       const fromMs = journalFirstMs(db);
       const episodes = fromMs === null ? 0 : journalEpisodesBetween(db, fromMs, this.now()).length;
-      return { state: "idle", total: episodes, done: 0, failed: 0, ...sweepEstimate(episodes) };
+      return {
+        state: "idle",
+        total: episodes,
+        done: 0,
+        failed: 0,
+        briefs: 0,
+        ...sweepEstimate(episodes),
+      };
     }
     const progress = journalSweepProgress(db, sweep, this.configKey(), JOURNAL_MAX_FAILURES);
     const estimate = sweepEstimate(progress.total);
-    const left = progress.total - progress.done - progress.failed;
+    // The summaries of its conversations come after them, by Claude as well.
+    const briefs = journalBriefPending(db, this.briefKeys(), {
+      fromMs: sweep.fromMs,
+      toMs: sweep.startedAtMs,
+    });
+    const left = progress.total - progress.done - progress.failed + briefs;
     const state =
       left <= 0 ? "done" : sweep.paused ? "paused" : this.fallback() ? "waiting" : "running";
-    return { state, ...progress, ...estimate };
+    return { state, ...progress, briefs, ...estimate };
   }
 
   /**
@@ -415,7 +506,7 @@ export class JournalWork {
    * feeds, ADR 032) needs no model.
    */
   hasText(unit: JournalUnit): boolean {
-    if (unit.kind === "vocabulary") return true;
+    if (unit.kind !== "journal") return true;
     const source = loadJournalSource(
       this.deps.db,
       unit.episodeId,
@@ -499,6 +590,68 @@ export class JournalWork {
   }
 
   /**
+   * The briefs of one published journal (`journal-brief/1`), by the engine
+   * the journal is written with. A cancel stores nothing; Claude not
+   * answering pauses the journal as for a pass.
+   */
+  private async runBrief(
+    engine: TextEngine,
+    unit: Extract<JournalUnit, { kind: "brief" }>,
+    signal: AbortSignal,
+  ): Promise<JournalOutcome> {
+    if (engine !== this.engine()) return "discarded";
+    this.writing = unit.episodeId;
+    // Taking Claude back aborts its requests, even one finding the CLI.
+    const revoked = this.revocation.signal;
+    const passSignal = AbortSignal.any([signal, revoked]);
+    try {
+      const { outcome, counts, metrics } = await writeBriefs(
+        {
+          deps: this.deps,
+          now: this.now,
+          assertWriter: (writer) => this.assertWriter(writer, unit),
+          keys: (each) => this.briefKeys(each),
+        },
+        engine,
+        unit,
+        passSignal,
+      );
+      this.deps.log.info(outcome === "published" ? "journal.briefs" : "journal.briefs-discarded", {
+        episodeId: unit.episodeId,
+        version: JOURNAL_BRIEF_VERSION,
+        ...counts,
+        ...metrics,
+      });
+      if (outcome === "published") this.deps.onChanged?.(unit.episodeId);
+      return outcome;
+    } catch (error) {
+      if (signal.aborted || revoked.aborted || error instanceof WriterChanged) return "cancelled";
+      if (error instanceof ClaudeUnavailable) {
+        this.claudePausedUntil = this.now() + CLAUDE_RETRY_MS;
+        this.deps.log.warn("journal.claude-unavailable", {
+          episodeId: unit.episodeId,
+          code: error.code,
+        });
+        return "cancelled";
+      }
+      const code = error instanceof EngineError ? (error.reason ?? error.code) : "internal";
+      // Never asked again for this journal: a failure that comes back every time ends.
+      const skipped = skipJournalBriefs(this.deps.db, unit.runId, this.briefKeys(engine));
+      this.deps.log.warn("journal.briefs-failed", { episodeId: unit.episodeId, code, skipped });
+      if (
+        error instanceof EngineError &&
+        !keptAfterFailure.has(error.code) &&
+        engine.state() !== "absent"
+      ) {
+        throw error;
+      }
+      return "failed";
+    } finally {
+      this.writing = null;
+    }
+  }
+
+  /**
    * Writes one episode with a loaded `engine`: every window, then one
    * publication. A signal that aborts (admission, core stopping) cancels
    * the pass, which is not a failure.
@@ -511,6 +664,7 @@ export class JournalWork {
       const outcome = await vocabulary.run(engine, unit.episodeId, signal);
       return outcome === "done" ? "published" : outcome;
     }
+    if (unit.kind === "brief") return this.runBrief(engine, unit, signal);
     const { db, log } = this.deps;
     // The scheduler chose the engine before admission: the user may have
     // chosen another writer since. Nothing goes to an engine they left.
@@ -697,6 +851,142 @@ export class JournalWork {
       this.writing = null;
     }
   }
+}
+
+/**
+ * A brief's key: its version and who wrote it (`device`, this Mac; `provider`,
+ * the user's Claude). Only a provider's brief is shown; a brief written by
+ * another than the journal's engine now is written again.
+ */
+/** How far back a brief of another version or writer is written again. */
+const REBRIEF_DAYS = 30;
+
+export function briefKeyOf(engine: TextEngine | null): string {
+  return `${JOURNAL_BRIEF_VERSION}|${engine?.capabilities.locality ?? "device"}`;
+}
+
+/** Briefs refused, by reason, and their outcomes: the logs' counts, never a word. */
+type BriefCounts = Record<string, number>;
+
+/**
+ * The briefs of one published journal's commitments: one request per few
+ * commitments, then one transaction. A brief that says what its lines do
+ * not hold is refused, and the commitment keeps its title; an answer not
+ * the shape asked for leaves them as they are, once (`failed`), never
+ * asked again until the journal is written again.
+ */
+async function writeBriefs(
+  work: {
+    readonly deps: JournalWorkDeps;
+    readonly now: () => number;
+    readonly assertWriter: (writer: JournalWriter) => void;
+    readonly keys: (engine: TextEngine) => BriefKeys;
+  },
+  engine: TextEngine,
+  unit: Extract<JournalUnit, { kind: "brief" }>,
+  signal: AbortSignal,
+): Promise<{ outcome: JournalOutcome; counts: BriefCounts; metrics: BriefMetrics }> {
+  const { db } = work.deps;
+  const counts: BriefCounts = {};
+  const metrics: BriefMetrics = { requests: 0, promptTokens: 0, outputTokens: 0, computeMs: 0 };
+  const keys = work.keys(engine);
+  const read = journalBriefTargets(db, unit.runId, keys);
+  const source = loadJournalSource(db, unit.episodeId, work.deps.timeZone(), work.now());
+  if (read === null || source === null) return { outcome: "discarded", counts, metrics };
+  if (source.inputHash !== read.inputHash || read.targets.length === 0) {
+    // What the journal read changed without making it stale (a person's
+    // words): its briefs would rest on other lines. The titles stay.
+    counts["skipped"] = skipJournalBriefs(db, unit.runId, keys);
+    return { outcome: "discarded", counts, metrics };
+  }
+  const writer = work.deps.writer();
+  const requests = buildBriefRequests(
+    source.input,
+    read.targets.map((target) => ({
+      itemId: target.itemId,
+      text: target.text,
+      who: target.whoRef,
+      to: target.toRef,
+      segmentIds: target.segmentIds,
+    })),
+    work.deps.language(),
+  );
+  const briefs: JournalBriefInput[] = [];
+  const asked = new Set<number>();
+  for (const [index, request] of requests.entries()) {
+    signal.throwIfAborted();
+    work.assertWriter(writer);
+    const result = await generate(
+      engine,
+      {
+        id: `journal-${unit.runId}-brief-${index}`,
+        system: request.system,
+        user: request.user,
+        schema: request.schema,
+        maxOutputTokens: request.maxOutputTokens,
+      },
+      signal,
+    );
+    metrics.requests += 1;
+    metrics.promptTokens += result.metrics.promptTokens;
+    metrics.outputTokens += result.metrics.outputTokens;
+    metrics.computeMs += result.metrics.computeMs;
+    // Facts held, the words free to say it (Téo, 2026-12-03): on this Mac the
+    // brief is kept but not shown until it measures reliable; Claude's shows.
+    const answer =
+      result.stop === "complete" ? readBriefAnswer(request, result.text, "facts") : null;
+    for (const target of request.targets) asked.add(target.itemId);
+    if (answer === null || !answer.ok) {
+      for (const target of request.targets)
+        briefs.push({ itemId: target.itemId, status: "failed" });
+      counts["failed"] = (counts["failed"] ?? 0) + request.targets.length;
+      continue;
+    }
+    for (const brief of answer.briefs) {
+      const key = brief.outcome === "refused" ? `refused-${brief.reason}` : brief.outcome;
+      counts[key] = (counts[key] ?? 0) + 1;
+      if (brief.outcome === "written" && brief.contextDropped !== undefined) {
+        const dropped = `context-dropped-${brief.contextDropped}`;
+        counts[dropped] = (counts[dropped] ?? 0) + 1;
+      }
+      briefs.push(
+        brief.outcome === "written"
+          ? {
+              itemId: brief.itemId,
+              status: "written",
+              title: brief.title,
+              context: brief.context,
+              segmentIds: brief.segmentIds,
+            }
+          : brief.outcome === "unsaid"
+            ? { itemId: brief.itemId, status: "unsaid", segmentIds: brief.segmentIds }
+            : { itemId: brief.itemId, status: "refused" },
+      );
+    }
+  }
+  // A commitment whose citations were not in the transcript read is left as it is.
+  for (const target of read.targets) {
+    if (!asked.has(target.itemId)) briefs.push({ itemId: target.itemId, status: "failed" });
+  }
+  work.assertWriter(writer);
+  const saved = saveJournalBriefs(db, {
+    runId: unit.runId,
+    keys,
+    briefs,
+    timeZone: work.deps.timeZone(),
+    nowMs: work.now(),
+  });
+  if (!saved.saved && saved.reason !== "run_missing") {
+    counts["skipped"] = skipJournalBriefs(db, unit.runId, keys);
+  }
+  return { outcome: saved.saved ? "published" : "discarded", counts, metrics };
+}
+
+interface BriefMetrics {
+  requests: number;
+  promptTokens: number;
+  outputTokens: number;
+  computeMs: number;
 }
 
 const modelOf = (engine: TextEngine) =>

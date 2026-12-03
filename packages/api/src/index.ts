@@ -9,6 +9,7 @@ export {
 export { router, type AppClient, type AppRouter } from "./router";
 export * from "./schemas";
 export type { ApiContext, ApiServices, UsageCounter } from "./services";
+export { commitmentShown, withoutBriefContext } from "./commitment-shown";
 export { AGENT_TOOLS, agentTools, type AgentTool, type AgentToolName } from "./agent-tools";
 export { PHONE_MEMORY_READS, PHONE_PROCEDURES, type PhoneProcedure } from "./phone-procedures";
 export {
