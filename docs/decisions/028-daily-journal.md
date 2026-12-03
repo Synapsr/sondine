@@ -559,8 +559,8 @@ says what the commitment is about.
   2026-12-03: « le contexte ne s'ouvre qu'au clic […] le titre seul y
   suffit »): agents through MCP, Sondine's own discussion included, get
   the brief without its context (`withoutBriefContext`), their
-  descriptions saying it is generated and cites its lines; the iPhone,
-  the week view and the notes of « Votre journée » show the title only.
+  descriptions saying it is generated and cites its lines; the iPhone and
+  the week view show the title only.
   The title is shown unless the user wrote their own words (« Modifier »:
   their mark still wins), and wherever it is shown, the sentences behind it
   are the brief's (`commitmentShown`): on hover of the time, behind « Ouvrir

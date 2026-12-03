@@ -95,12 +95,7 @@ import { createDictation } from "./dictation";
 import { addFromNotch } from "./notch-context";
 import { loadHaptic } from "./haptic";
 import { loadNotificationPermission } from "./notification-permission";
-import {
-  createCallOfferNotice,
-  NOTICE_ID_PREFIX,
-  noticeId,
-  type CallOfferAnswer,
-} from "./call-offer-notice";
+import { createCallOfferNotice, noticeId, type CallOfferAnswer } from "./call-offer-notice";
 import { installVadModel, modelsDirectory } from "./models-directory";
 import { ownProcessIds, sameIds } from "./own-processes";
 import { refreshPidsOnPlayback } from "./playback-refresh";
@@ -142,6 +137,7 @@ import {
   removeSharedFiles,
 } from "./exports";
 import { applyStagedRestore } from "./restore-swap";
+import { staleNotices } from "./stale-notices";
 import { confirmAndForget } from "./forget";
 import { createSondineTray, trayLabel } from "./tray";
 import { pasteFeedback } from "./paste-context";
@@ -565,16 +561,18 @@ function start(): void {
     },
     log: (event, fields) => log.info(event, fields),
   });
-  // An offer left in Notification Center by an earlier run has no one to
-  // answer it: the current offer, if any, is shown again.
+  // What an earlier run left in Notification Center with nothing behind it
+  // (stale-notices.ts): an offer no one answers (the current one, if any, is
+  // shown again), and 0.18's « Votre journée » notes, a note withdrawn.
   if (Notification.isSupported()) {
     void Notification.getHistory()
       .then((delivered) => {
         const offer = coreStatus.current()?.listening.callOffer;
         const current = offer === undefined || offer === null ? null : noticeId(offer);
-        const stale = delivered
-          .map((n) => n.id)
-          .filter((id) => id.startsWith(NOTICE_ID_PREFIX) && id !== current);
+        const stale = staleNotices(
+          delivered.map((n) => n.id),
+          current,
+        );
         if (stale.length > 0) Notification.remove(stale);
       })
       .catch(logFailure("call-offer.history"));
