@@ -1,9 +1,10 @@
-import { smallTransition, useTheme } from "@sondine/ui";
+import { largeTransition, smallTransition, useTheme } from "@sondine/ui";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { Outlet, useNavigate, useRouter } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { useShortcut } from "../../shortcuts/shortcuts-provider";
-import { PlayerBar } from "../player/player-bar";
+import { PlayerBar, PlayerKeys } from "../player/player-bar";
+import { usePlayerShown } from "../player/player-place";
 import { focusSearchField } from "../search/search-field";
 import { AgentPanelProvider, useAgentPanel } from "../chat/agent-panel-state";
 import { ChatPanel } from "../chat/chat-panel";
@@ -23,7 +24,8 @@ import { SCREEN_OVERLAY_ID } from "./screen";
 
 // The window once the first run is done: the sidebar (with search and
 // « Demander »), a banner when audio is not stored, the screen, and the
-// player at the screen's foot while an episode is loaded. ⌘K opens Search
+// player at the screen's foot on a page where listening is the point, or
+// anywhere while something plays (player-place-rule.ts). ⌘K opens Search
 // with its field focused from anywhere; ⌘J the agent panel, beside the
 // screen; ⇧⌘P the command palette; ⌘Z and ⇧⌘Z undo and redo the user's
 // edits.
@@ -66,18 +68,22 @@ function ShellLayout() {
       {/* Relative: the agent panel lies over the screen within this row, below the title bar. */}
       <div className="relative flex min-h-0 flex-1">
         <AppSidebar />
-        <div className="relative mb-xs me-xs flex min-w-0 flex-1 flex-col overflow-hidden corner-xs bg-cte-canvas ring-[1px] ring-neutral-4">
-          <ListeningBanner />
-          {/* Hints laid over the screen, at its edges (the calendar's swipe). */}
-          <div
-            id={SCREEN_OVERLAY_ID}
-            className="pointer-events-none absolute inset-0 z-20 overflow-hidden"
-          />
-          <main id="main" className="min-h-0 flex-1 overflow-y-auto p-l">
-            <Outlet />
-          </main>
+        {/* The screen, and under it on the window's ground the player, as wide as the screen
+            (Téo, 2026-12-03): it is not part of the page. */}
+        <div className="mb-xs me-xs flex min-w-0 flex-1 flex-col">
+          <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden corner-xs bg-cte-canvas ring-[1px] ring-neutral-4">
+            <ListeningBanner />
+            {/* Hints laid over the screen, at its edges (the calendar's swipe). */}
+            <div
+              id={SCREEN_OVERLAY_ID}
+              className="pointer-events-none absolute inset-0 z-20 overflow-hidden"
+            />
+            <main id="main" className="min-h-0 flex-1 overflow-y-auto p-l">
+              <Outlet />
+            </main>
+          </div>
           {/* Below the screen, not over it: the end of a screen never hides under the player. */}
-          <PlayerBar />
+          <PlayerFoot />
         </div>
         {/* The agent panel sits beside the screen, over it in a window too narrow for both; it is not modal.
             It comes in quickly from the right, pushing the screen to the left, and goes the same way
@@ -122,6 +128,38 @@ function ShellLayout() {
       <CommandMenu open={paletteOpen} onOpenChange={setPaletteOpen} />
       <VocabularyDialogHost />
     </div>
+  );
+}
+
+/**
+ * The player under the screen when it is useful (player-place-rule.ts), on
+ * the window's ground and as wide as the screen: it comes up quickly from the
+ * bottom, pushing the screen up, as the agent panel comes from the right, and
+ * goes back down the same way (Téo, 2026-12-03). Under reduced motion it only
+ * fades.
+ */
+function PlayerFoot() {
+  const shown = usePlayerShown();
+  const reduceMotion = useReducedMotion() === true;
+  return (
+    <>
+      <PlayerKeys enabled={shown} />
+      <AnimatePresence initial={false}>
+        {shown ? (
+          <motion.div
+            key="player"
+            className="shrink-0 overflow-hidden"
+            // Height and opacity only, at a drawer's pace: the screen gives way smoothly.
+            initial={reduceMotion ? { opacity: 0 } : { height: 0, opacity: 0 }}
+            animate={reduceMotion ? { opacity: 1 } : { height: "auto", opacity: 1 }}
+            exit={reduceMotion ? { opacity: 0 } : { height: 0, opacity: 0 }}
+            transition={largeTransition}
+          >
+            <PlayerBar />
+          </motion.div>
+        ) : null}
+      </AnimatePresence>
+    </>
   );
 }
 

@@ -2,6 +2,7 @@ import { Slider } from "@base-ui/react/slider";
 import { cn } from "@sondine/ui";
 import { useState } from "react";
 import type { Voice } from "../../lib/voices";
+import { useVoiceTint } from "../people/person-looks";
 import type { SpeechLane } from "./player-time";
 
 // The player's position control: an accessible slider (the thumb is a native
@@ -35,6 +36,11 @@ export interface SpeechScrubberProps {
   readonly height?: number | undefined;
   /** Search matches, as fractions of the timeline. */
   readonly marks?: readonly number[];
+  /**
+   * Each person's lane in their avatar's colours, when their faces are not
+   * beside the lanes (many voices, Téo, 2026-12-03).
+   */
+  readonly tinted?: boolean;
   readonly onSeek: (seconds: number) => void;
   readonly label: string;
   readonly valueText: (seconds: number) => string;
@@ -46,6 +52,7 @@ export function SpeechScrubber({
   lanes,
   height,
   marks = [],
+  tinted = false,
   onSeek,
   label,
   valueText,
@@ -67,38 +74,30 @@ export function SpeechScrubber({
       className="min-w-0 flex-1"
     >
       <Slider.Control
-        className="relative flex h-xl w-full cursor-pointer touch-none items-center select-none"
-        // Taller with many voices, so each keeps a readable line (Téo, 2026-12-02).
+        // The track's ground and its side inset are the control's: Base UI measures a click
+        // or a drag inside the control's padding, and the thumb across the track, so both
+        // span the voices' marks exactly, from the first to the last (Téo, 2026-12-03).
+        className="relative flex h-xl w-full cursor-pointer touch-none items-center corner-s bg-neutral-3 px-xxs select-none"
+        // A little taller with many voices, never more than the play button beside it (Téo, 2026-12-03).
         style={height === undefined ? undefined : { height }}
       >
-        {marks.map((mark, index) => (
-          <span
-            key={index}
-            aria-hidden
-            className="pointer-events-none absolute -top-xxs size-xxs -translate-x-1/2 corner-full bg-color-1"
-            style={{ left: `${mark * 100}%` }}
-          />
-        ))}
         <Slider.Track
           className={cn(
-            "relative flex h-full w-full flex-col justify-center gap-xxs overflow-visible",
-            "corner-s px-zero py-xxs",
-            "bg-neutral-3",
+            "relative flex h-full w-full flex-col justify-center overflow-visible py-xxs",
+            // Many voices: thin lanes close together, about 4 px each.
+            lanes.length > 2 ? "gap-[calc(var(--space-xxs)/2)]" : "gap-xxs",
           )}
         >
+          {marks.map((mark, index) => (
+            <span
+              key={index}
+              aria-hidden
+              className="pointer-events-none absolute -top-xxs size-xxs -translate-x-1/2 corner-full bg-color-1"
+              style={{ left: `${mark * 100}%` }}
+            />
+          ))}
           {lanes.map((lane, index) => (
-            <span key={index} aria-hidden className="relative min-h-xxs flex-1">
-              {lane.spans.map((span, spanIndex) => (
-                <span
-                  key={spanIndex}
-                  className={cn("absolute inset-y-0 min-w-px corner-full", laneColor(lane.voice))}
-                  style={{
-                    left: `${span.start * 100}%`,
-                    width: `${(span.end - span.start) * 100}%`,
-                  }}
-                />
-              ))}
-            </span>
+            <Lane key={index} lane={lane} tinted={tinted} />
           ))}
           <Slider.Thumb
             aria-label={label}
@@ -111,5 +110,31 @@ export function SpeechScrubber({
         </Slider.Track>
       </Slider.Control>
     </Slider.Root>
+  );
+}
+
+function Lane({ lane, tinted }: { lane: SpeechLane; tinted: boolean }) {
+  const tint = useVoiceTint(lane.voice);
+  // The avatar's own colour, flat: its gradient and grain do not read on a thin line.
+  const avatar = tinted && tint !== null;
+  const color = avatar ? tint.avatar : laneColor(lane.voice);
+  return (
+    <span aria-hidden className="relative min-h-[calc(var(--space-xxs)/2)] flex-1">
+      {lane.spans.map((span, spanIndex) => (
+        <span
+          key={spanIndex}
+          // The track's corner less its inset: the marks at its ends follow its curve.
+          className={cn(
+            "absolute inset-y-0 min-w-px rounded-[calc(var(--radius-s)-var(--space-xxs))]",
+            color,
+          )}
+          style={{
+            left: `${span.start * 100}%`,
+            width: `${(span.end - span.start) * 100}%`,
+            ...(avatar ? { background: "var(--sky-mid)" } : {}),
+          }}
+        />
+      ))}
+    </span>
   );
 }

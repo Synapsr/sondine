@@ -13,7 +13,7 @@ import {
 import { PauseIcon, PlayIcon, XIcon } from "@sondine/ui/icon";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useParams, useSearch } from "@tanstack/react-router";
-import { useMemo } from "react";
+import { useMemo, useRef } from "react";
 import { orpc } from "../../core/orpc";
 import { clock, contextLabel, rateLabel, voiceName } from "../../lib/labels";
 import { formatOffset } from "../../lib/time";
@@ -32,11 +32,12 @@ import { SpeechScrubber } from "./speech-scrubber";
 import { EpisodeAppIcon } from "../shell/app-icon";
 import { VoiceAvatar } from "../episode/voice-badge";
 
-// The player at the foot of the screen while an episode is loaded, below the
-// screen's scroll so nothing passes under it (Téo, 2026-11-20): play or
-// pause, the position over where each voice speaks, the length, the speed,
-// and, away from the episode's own page, a link to it. Space plays or
-// pauses and ←/→ move 5 s from anywhere but a text field.
+// The player at the foot of the screen, below the screen's scroll so nothing
+// passes under it (Téo, 2026-11-20), where and when it is useful
+// (player-place-rule.ts): play or pause, the position over where each voice
+// speaks, the length, the speed, and, away from the episode's own page, a
+// link to it. Space plays or pauses and ←/→ move 5 s from anywhere but a
+// text field, while it shows (`PlayerKeys`).
 
 const SEEK_STEP_SECONDS = 5;
 
@@ -48,22 +49,37 @@ const problemText: Record<PlayerProblem, () => string> = {
 
 const whole = (snapshot: PlayerSnapshot) => snapshot;
 
-export function PlayerBar() {
+/** The player's keys while it shows: never for a player out of sight. */
+export function PlayerKeys({ enabled }: { enabled: boolean }) {
   const player = usePlayer();
-  const snapshot = usePlayerState(whole);
-  const active = snapshot.episodeId !== null && snapshot.status !== "error";
+  const usable = usePlayerState(
+    (snapshot) => snapshot.episodeId !== null && snapshot.status !== "error",
+  );
+  const active = enabled && usable;
   useShortcut("player.toggle", () => player.toggle(), { enabled: active });
   useShortcut("player.back", () => player.seekBy(-SEEK_STEP_SECONDS), { enabled: active });
   useShortcut("player.forward", () => player.seekBy(SEEK_STEP_SECONDS), { enabled: active });
+  return null;
+}
+
+export function PlayerBar() {
+  const player = usePlayer();
+  const live = usePlayerState(whole);
+  // Closed, it still shows what it held while it goes down (app-shell.tsx).
+  const held = useRef(live);
+  if (live.episodeId !== null) held.current = live;
+  const snapshot = live.episodeId === null ? held.current : live;
   if (snapshot.episodeId === null) return null;
   return (
-    <div className="flex shrink-0 justify-center px-l pt-xs pb-m">
+    // Apart from the screen by the same gap as the screen from the window's edge.
+    <div className="pt-xs">
       <section
         data-slot="player"
         aria-label={m.player_label()}
-        // The app's corners, not a pill (Téo, 2026-12-02): the buttons' own corner plus
-        // the bar's inset, so each button follows the bar's edge at the same distance.
-        className="flex w-full max-w-[48rem] items-center gap-m rounded-[calc(var(--radius-s)+var(--space-xs))] bg-cte-surface p-xs shadow-m ring-[1px] ring-neutral-4"
+        // A card like the screen above it: as wide, on the same ground, with its corners
+        // (Téo, 2026-12-03); a little room around its buttons, whose corners, the play
+        // button's too, stay a touch softer than square (6 px) for the feel.
+        className="flex w-full items-center gap-m corner-xs bg-cte-canvas p-xs ring-[1px] ring-neutral-4 ring-inset [&_button]:rounded-[calc(var(--radius-xs)-var(--space-xxs)/2)]"
       >
         {snapshot.status === "error" ? (
           <p role="alert" className="flex-1 text-error">
@@ -130,8 +146,10 @@ function LoadedEpisode({ episodeId, snapshot }: { episodeId: number; snapshot: P
   );
 
   const playing = snapshot.status === "playing" || snapshot.status === "loading";
-  // A line for each voice past two, so many voices keep their names readable.
-  const scrubberHeight = Math.max(34, lanes.length * 18 + 8);
+  // Never taller than the play button (Téo, 2026-12-03): many voices share its height
+  // in thin lanes, without their names.
+  const manyVoices = lanes.length > 2;
+  const scrubberHeight = manyVoices ? 40 : 34;
   const durationSeconds = (timeline?.durationMs ?? 0) / 1000;
   const endText = formatOffset(atMs(durationSeconds));
   return (
@@ -158,16 +176,14 @@ function LoadedEpisode({ episodeId, snapshot }: { episodeId: number; snapshot: P
           params={{ id: String(episodeId) }}
           className="flex max-w-[12rem] shrink-0 items-center gap-xxs corner-xs font-body font-medium text-body-s focus-ring"
         >
-          <EpisodeAppIcon episode={episode} />
+          {/* As tall as the words beside it (Téo, 2026-12-03). */}
+          <EpisodeAppIcon episode={episode} className="size-[1.3em]" />
           <span className="truncate">
             {[clock(episode.startedAtMs), contextLabel(episode)].filter(Boolean).join(" · ")}
           </span>
         </Link>
       )}
-      <span className="shrink-0 font-data text-body-s tabular-nums">
-        {formatOffset(atMs(snapshot.seconds))}
-      </span>
-      {lanes.length > 0 && lanes.every((lane) => lane.others !== true) ? (
+      {lanes.length > 0 && !manyVoices && lanes.every((lane) => lane.others !== true) ? (
         // Who speaks on each lane: a face and a name, level with its lane (Téo, 2026-12-02).
         <span className="flex shrink-0 flex-col justify-around" style={{ height: scrubberHeight }}>
           {lanes.map((lane, index) => (
@@ -194,14 +210,17 @@ function LoadedEpisode({ episodeId, snapshot }: { episodeId: number; snapshot: P
         durationSeconds={durationSeconds}
         lanes={lanes}
         marks={marks}
+        tinted={manyVoices}
         onSeek={(seconds) => player.seek(seconds)}
         label={m.player_position()}
         valueText={(seconds) =>
           m.player_position_value({ position: formatOffset(atMs(seconds)), length: endText })
         }
       />
-      <span className="shrink-0 font-data text-body-s tabular-nums text-cte-text-muted">
-        {endText}
+      {/* Where it is, then how long it lasts, together after the line (Téo, 2026-12-03). */}
+      <span className="flex shrink-0 gap-xxs font-data text-body-s tabular-nums">
+        <span>{formatOffset(atMs(snapshot.seconds))}</span>
+        <span className="text-cte-text-muted">/ {endText}</span>
       </span>
       {/* The speed in one place, as a video player has it (Téo, 2026-12-02): « 1× », then the list. */}
       <Menu>
