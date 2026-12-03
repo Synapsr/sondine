@@ -8,13 +8,13 @@ Your day: the agent can speak first, a transcript that waits says why, and the p
 
 #### The agent can speak first
 
-Say yes in Settings › Agents, and each morning “Ask” shows “Your day”: what is due today, what is late, and what someone has owed you for a week. Mark it done, push it back, or copy a follow-up, in one click. It is worked out on your Mac with no AI model, and nothing is sent. A dot on “Ask” says a note is waiting, and a notification can say so too.
+Say yes in Settings › Agents, and on a morning when something is new, “Ask” shows “Your day”: what is due today, what is late, and what someone has owed you for a week. Mark it done, push it back, or copy a follow-up, in one click. It is worked out on your Mac with no AI model, and nothing is sent. A dot on “Ask” says a note is waiting, and a notification can say so too.
 
 ### Improved
 
 #### The player when you need it
 
-The player now shows only where listening is the point, on a conversation or a person, or while something plays, so you can always pause it. It rises from the bottom of the window and moves the page up instead of covering it; leaving a conversation stops its audio. Its line shows every voice up to six, each in its person's colour when there are many, and a click lands exactly where you point.
+The player now shows only where listening is the point, on a conversation or a person, or while something plays, so you can always pause it. It rises from the bottom of the window and moves the page up instead of covering it. Its line shows every voice up to six, each in its person's colour when there are many, and a click lands exactly where you point.
 
 #### Traces hidden unless you want them
 
@@ -28,7 +28,7 @@ When a moment's final transcript is not there yet, the mark beside “Transcript
 
 #### Commitments owed to you read naturally
 
-A commitment someone made to you reads “Keep me posted”, or “Me tenir au courant” in French, no longer “Tenir Moi au courant”. Those already written read right too.
+A commitment someone made to you reads “Keep me posted”, or “Me tenir au courant” in French, no longer “Tenir Moi au courant”. Most of those already written are corrected too.
 
 ## 0.17.1 — 2026-12-02
 
