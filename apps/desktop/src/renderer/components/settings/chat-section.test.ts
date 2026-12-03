@@ -25,6 +25,7 @@ const model = (
 
 const provider: ChatProvider = {
   id: "claude",
+  name: "Claude",
   state: "ready",
   executable: "/A/claude",
   version: "2.1.322",
@@ -114,6 +115,7 @@ async function render(status: ChatStatus) {
 
 const on: ChatStatus = {
   enabled: true,
+  available: [{ id: "claude", name: "Claude", enabled: true, lab: false }],
   providers: [provider],
   choice: { provider: "claude", model: "opus", effort: "low" },
   canRead: true,
@@ -180,6 +182,36 @@ describe("Settings ▸ IA", () => {
     expect(leavesPoint(withKind("business"))).toBe(m.chat_point_leaves());
     expect(leavesPoint(withKind("api-key"))).toBe(m.chat_point_leaves_api_key());
     expect(leavesPoint(withKind("cloud"))).toBe(m.chat_point_leaves_cloud());
+  });
+
+  it("with « Codex (labo) » on: two switches, a provider menu in the defaults, Codex no longer « Bientôt » (ADR 063)", async () => {
+    const codex: ChatProvider = {
+      ...provider,
+      id: "codex",
+      name: "Codex (labo)",
+      account: { email: "labo@exemple.fr", plan: "ChatGPT (labo)", kind: "personal" },
+      models: [model("gpt-5.5", "GPT-5.5 (labo)", null)],
+    };
+    await render({
+      ...on,
+      available: [
+        { id: "claude", name: "Claude", enabled: true, lab: false },
+        { id: "codex", name: "Codex (labo)", enabled: true, lab: true },
+      ],
+      providers: [provider, codex],
+    });
+    await vi.waitFor(() => expect(text()).toContain("Antigravity"));
+    expect(dom.document.querySelectorAll('[role="switch"]').length).toBe(2);
+    expect(text()).toContain("Codex (labo)");
+    expect(text()).toContain("labo@exemple.fr");
+    // The provider's own menu, before the model's.
+    expect(
+      dom.document.querySelector(
+        `[aria-label="${m.chat_provider_trigger({ provider: "Claude" })}"]`,
+      ),
+    ).not.toBeNull();
+    // Codex's « Bientôt » row gives way to its own.
+    expect(text().split(m.ai_soon()).length - 1).toBe(2);
   });
 
   it("says what another CLI says of itself, in a few words", () => {

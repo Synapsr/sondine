@@ -16,6 +16,8 @@ const OLD_CONSENT_KEY = "chat.consent";
 const CONSENT_KEY = "ai.consent";
 /** The model and effort the journal's passes use (ADR 063), apart from « Demander »'s. */
 const JOURNAL_CHOICE_KEY = "ai.journalChoice";
+/** The providers turned on besides Claude, whose switch stays `chat.enabled` (the row 0.19 reads). */
+const PROVIDERS_KEY = "ai.enabled";
 
 /**
  * The version of what the user agreed leaves the Mac when they turned the
@@ -58,12 +60,12 @@ function consents(db: Database): Record<string, unknown> | null {
 }
 
 /**
- * The version of the dialog the user said yes to for Claude (ADR 063), 0
- * when none: read from `ai.consent` alone, which every request that leaves
- * depends on.
+ * The version of the dialog the user said yes to for a provider (ADR 063),
+ * 0 when none: read from `ai.consent` alone, which every request that
+ * leaves depends on.
  */
-export function claudeConsent(db: Database): number {
-  const entry = consents(db)?.["claude"];
+export function providerConsent(db: Database, provider: string): number {
+  const entry = consents(db)?.[provider];
   if (typeof entry !== "object" || entry === null) return 0;
   const { version } = entry as Record<string, unknown>;
   return typeof version === "number" && Number.isInteger(version) && version > 0 ? version : 0;
@@ -82,6 +84,54 @@ export function claudeConsent(db: Database): number {
  * someone back from 0.19, where they agreed to the journal, finds that yes
  * again. Nothing is ever lowered, and `chat.enabled` is never touched.
  */
+export const claudeConsent = (db: Database): number => providerConsent(db, "claude");
+
+/** The other providers' switches, as stored. */
+function switches(db: Database): Record<string, unknown> {
+  const all = read(db, PROVIDERS_KEY);
+  return typeof all === "object" && all !== null && !Array.isArray(all)
+    ? (all as Record<string, unknown>)
+    : {};
+}
+
+/** Whether a provider is turned on: Claude by `chat.enabled`, the others by `ai.enabled`. */
+export function providerEnabled(db: Database, provider: string): boolean {
+  return provider === "claude" ? chatEnabled(db) : switches(db)[provider] === true;
+}
+
+/** Whether any provider is on: discussions, and the keys the relay takes, exist then. */
+export function anyProviderEnabled(db: Database): boolean {
+  return chatEnabled(db) || Object.values(switches(db)).some((on) => on === true);
+}
+
+/**
+ * Turning a provider on is a yes to what its dialog says now
+ * (`CHAT_CONSENT_VERSION`); off keeps the yes. Claude's switch is
+ * `chat.enabled` (`setChatEnabled`).
+ */
+export function setProviderEnabled(
+  db: Database,
+  provider: string,
+  enabled: boolean,
+  nowMs: number,
+): void {
+  if (provider === "claude") {
+    setChatEnabled(db, enabled, nowMs);
+    return;
+  }
+  transaction(db, () => {
+    write(db, PROVIDERS_KEY, { ...switches(db), [provider]: enabled }, nowMs);
+    if (enabled) {
+      write(
+        db,
+        CONSENT_KEY,
+        { ...consents(db), [provider]: { version: CHAT_CONSENT_VERSION } },
+        nowMs,
+      );
+    }
+  });
+}
+
 export function carryAiSettings(db: Database, nowMs: number): void {
   transaction(db, () => {
     const old = read(db, OLD_CONSENT_KEY);
@@ -119,12 +169,12 @@ export function setChatEnabled(db: Database, enabled: boolean, nowMs: number): v
 }
 
 /**
- * Whether the user agreed that the journal's text goes to their Claude on
- * its own: the dialog that says so (`CHAT_CONSENT_VERSION`), in
- * `ai.consent`. A yes to the discussion alone, given before, is not one.
+ * Whether the user agreed that the journal's text goes to a provider on its
+ * own: the dialog that says so (`CHAT_CONSENT_VERSION`), in `ai.consent`. A
+ * yes to Claude's discussion alone, given before, is not one.
  */
-export function chatJournalAccepted(db: Database): boolean {
-  return claudeConsent(db) >= CHAT_CONSENT_VERSION;
+export function chatJournalAccepted(db: Database, provider = "claude"): boolean {
+  return providerConsent(db, provider) >= CHAT_CONSENT_VERSION;
 }
 
 /** The model and effort the journal uses, null until the user chose one (ADR 063). */

@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import type { ChatFocus, ChatToolFailure } from "@sondine/api";
 import type { AgentCallDetail, ChatReads } from "@sondine/db";
-import { chatEnabled } from "@sondine/db";
+import { anyProviderEnabled } from "@sondine/db";
 import { Context, Effect, Layer } from "effect";
 import { Database } from "../database";
 
@@ -144,6 +144,7 @@ export const chatKeysLayer = Layer.effect(
   ChatKeys,
   Effect.gen(function* () {
     const db = yield* Database;
-    return ChatKeys.of(makeChatKeys(chatEnabled(db)));
+    // Keys exist while any provider is on (ADR 063).
+    return ChatKeys.of(makeChatKeys(anyProviderEnabled(db)));
   }),
 );

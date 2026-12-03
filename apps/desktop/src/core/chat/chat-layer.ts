@@ -3,7 +3,7 @@ import { rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createClaudeProvider } from "@sondine/engines";
-import { claudeLocator, otherProviders } from "../flow-lab";
+import { claudeLocator, devProviders, otherProviders } from "../flow-lab";
 import { Context, Effect, Layer, Stream, SubscriptionRef } from "effect";
 import { CoreConfig } from "../config";
 import { Database } from "../database";
@@ -40,7 +40,19 @@ export const chatLayer = Layer.effect(
     const service = makeChatService({
       db,
       keys,
-      providers: [createClaudeProvider({ locate: locator.locate, log: providerLog })],
+      providers: [
+        createClaudeProvider({ locate: locator.locate, log: providerLog }),
+        // « Codex (labo) », the fake CLI, in a development build that asked for it.
+        ...devProviders(config).map((dev) =>
+          createClaudeProvider({
+            id: dev.id,
+            name: dev.name,
+            lab: true,
+            locate: dev.locate,
+            log: providerLog,
+          }),
+        ),
+      ],
       relay:
         config.agentRelay === null
           ? null

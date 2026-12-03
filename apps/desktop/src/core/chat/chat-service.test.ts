@@ -26,6 +26,7 @@ import {
 
 const READY: AssistantStatus = {
   provider: "claude",
+  name: "Claude",
   state: "ready",
   executable: "/A/claude",
   version: "2.1.400",
@@ -75,6 +76,8 @@ let openFails: boolean;
 function fakeProvider(): AssistantProvider {
   return {
     id: "claude",
+    name: "Claude",
+    lab: false,
     detect: async () => {
       detections += 1;
       return READY;
@@ -146,6 +149,7 @@ describe("chat service", () => {
   it("asks no CLI and refuses messages while discussions are off", async () => {
     expect(await service.status(undefined)).toEqual({
       enabled: false,
+      available: [{ id: "claude", name: "Claude", enabled: false, lab: false }],
       providers: null,
       choice: null,
       canRead: true,
@@ -159,7 +163,7 @@ describe("chat service", () => {
   });
 
   it("keeps « Demander »'s default and the journal's model apart, only models the CLI offers (ADR 063)", async () => {
-    await service.setEnabled(true);
+    await service.setEnabled({ enabled: true });
     const journal = await service.setJournalChoice({
       choice: { provider: "claude", model: "haiku", effort: "max" },
     });
@@ -178,6 +182,11 @@ describe("chat service", () => {
 
   it("sends no message without a yes in ai.consent, whatever the switch says (ADR 063)", async () => {
     // The switch on (an older Sondine wrote it), and no yes anywhere.
+    db.client
+      .prepare(
+        "INSERT INTO settings (key, value, updated_at_ms) VALUES ('chat.enabled', 'true', 1)",
+      )
+      .run();
     keys.setEnabled(true);
     await expect(service.send({ discussionId: null, text: "Bonjour", choice })).rejects.toThrow(
       "Say yes to what leaves",
@@ -185,7 +194,7 @@ describe("chat service", () => {
     expect(sessions).toHaveLength(0);
     expect((await service.status(undefined)).journalAccepted).toBe(false);
     // The yes, through the dialog: it goes.
-    await service.setEnabled(true);
+    await service.setEnabled({ enabled: true });
     await service.send({ discussionId: null, text: "Bonjour", choice });
     expect(sessions).toHaveLength(1);
   });
@@ -213,13 +222,13 @@ describe("chat service", () => {
       instructions: () => "instructions",
       now: () => clock,
     });
-    await service.setEnabled(true);
+    await service.setEnabled({ enabled: true });
     // The providers' answer is old: the message waits for a new one.
     clock += PROVIDERS_FRESH_MS + 1;
     held = true;
     const sending = service.send({ discussionId: null, text: "Bonjour", choice });
     await new Promise((resolve) => setTimeout(resolve, 0));
-    await service.setEnabled(false);
+    await service.setEnabled({ enabled: false });
     release();
     await expect(sending).rejects.toThrow("Discussions are off.");
     expect(sessions).toHaveLength(0);
@@ -258,6 +267,51 @@ describe("chat service", () => {
     expect(sessions).toHaveLength(0);
   });
 
+  it("turns providers on one by one: a second one asked only when on, its sessions ended with it (ADR 063)", async () => {
+    await service.close();
+    const codexDetections: number[] = [];
+    const claude = fakeProvider();
+    const codex: AssistantProvider = {
+      ...fakeProvider(),
+      id: "codex",
+      name: "Codex (labo)",
+      lab: true,
+      detect: async () => {
+        codexDetections.push(1);
+        return { ...READY, provider: "codex", name: "Codex (labo)" };
+      },
+    };
+    service = makeChatService({
+      db,
+      keys,
+      providers: [claude, codex],
+      relay: null,
+      workDirectory: join(data.dir, "chat"),
+      instructions: () => "instructions",
+    });
+    // Codex alone: Claude is never asked.
+    const on = await service.setEnabled({ enabled: true, provider: "codex" });
+    expect(on.available).toEqual([
+      { id: "claude", name: "Claude", enabled: false, lab: false },
+      { id: "codex", name: "Codex (labo)", enabled: true, lab: true },
+    ]);
+    expect(on.providers?.map((provider) => provider.id)).toEqual(["codex"]);
+    expect(detections).toBe(0);
+    await expect(service.send({ discussionId: null, text: "Bonjour", choice })).rejects.toThrow(
+      "Discussions are off.",
+    );
+    await service.send({
+      discussionId: null,
+      text: "Bonjour",
+      choice: { provider: "codex", model: "default", effort: "low" },
+    });
+    expect(sessions).toHaveLength(1);
+    // Codex off: its session ends, and nothing is on any more.
+    const off = await service.setEnabled({ enabled: false, provider: "codex" });
+    expect(off.enabled).toBe(false);
+    expect(sessions[0]?.closed).toBe(true);
+  });
+
   it("carries the yes kept before ADR 063 at start: nobody is asked again", async () => {
     await service.close();
     db.client
@@ -294,7 +348,7 @@ describe("chat service", () => {
       instructions: () => "instructions",
       now: () => clock,
     });
-    await service.setEnabled(true);
+    await service.setEnabled({ enabled: true });
     expect(service.answering()).toBe(false);
     await service.send({ discussionId: null, text: "Quand rappeler ?", choice });
     const session = sessions.at(-1);
@@ -312,7 +366,7 @@ describe("chat service", () => {
   });
 
   it("streams an answer, with Sondine's tools behind a key of the discussion's own", async () => {
-    const status = await service.setEnabled(true);
+    const status = await service.setEnabled({ enabled: true });
     expect(status.providers?.[0]).toMatchObject({
       id: "claude",
       state: "ready",
@@ -379,7 +433,7 @@ describe("chat service", () => {
   });
 
   it("says why each read failed: the edge's reason, the provider's alone, or an answer that ended first", async () => {
-    await service.setEnabled(true);
+    await service.setEnabled({ enabled: true });
     const { discussionId } = await service.send({ discussionId: null, text: "Résume", choice });
     const [session] = sessions;
     if (session === undefined) throw new Error("no session");
@@ -429,7 +483,7 @@ describe("chat service", () => {
 
   describe("which line a report of the edge is about", () => {
     const setup = async () => {
-      await service.setEnabled(true);
+      await service.setEnabled({ enabled: true });
       const { discussionId } = await service.send({ discussionId: null, text: "Lis", choice });
       const [session] = sessions;
       if (session === undefined) throw new Error("no session");
@@ -587,7 +641,7 @@ describe("chat service", () => {
   });
 
   it("starts a new session with what was said when the model changes", async () => {
-    await service.setEnabled(true);
+    await service.setEnabled({ enabled: true });
     const { discussionId } = await service.send({ discussionId: null, text: "Premier", choice });
     sessions[0]!.listener({ type: "text", delta: "Réponse" });
     sessions[0]!.listener({ type: "turn-ended", reason: "complete" });
@@ -606,7 +660,7 @@ describe("chat service", () => {
   });
 
   it("refuses a second message while the agent answers, and stops on request", async () => {
-    await service.setEnabled(true);
+    await service.setEnabled({ enabled: true });
     const { discussionId } = await service.send({ discussionId: null, text: "Un", choice });
     await expect(service.send({ discussionId, text: "Deux", choice })).rejects.toThrow(
       "still answering",
@@ -618,7 +672,7 @@ describe("chat service", () => {
   });
 
   it("erases the discussions that read what is deleted, and only them", async () => {
-    await service.setEnabled(true);
+    await service.setEnabled({ enabled: true });
     const episode = Number(
       db.client
         .prepare(
@@ -678,7 +732,7 @@ describe("chat service", () => {
   });
 
   it("erases the discussions that read a person's episodes when that person goes, and catches up at start", async () => {
-    await service.setEnabled(true);
+    await service.setEnabled({ enabled: true });
     const episode = Number(
       db.client
         .prepare(
@@ -742,9 +796,9 @@ describe("chat service", () => {
   });
 
   it("ends every session when turned off, and keeps the discussions", async () => {
-    await service.setEnabled(true);
+    await service.setEnabled({ enabled: true });
     const { discussionId } = await service.send({ discussionId: null, text: "Un", choice });
-    await service.setEnabled(false);
+    await service.setEnabled({ enabled: false });
     expect(sessions[0]!.closed).toBe(true);
     expect(keys.count()).toBe(0);
     const view = await viewOf(discussionId);
@@ -753,7 +807,7 @@ describe("chat service", () => {
   });
 
   it("keeps discussions across launches, and stops an answer a stopped core left streaming", async () => {
-    await service.setEnabled(true);
+    await service.setEnabled({ enabled: true });
     const { discussionId } = await service.send({ discussionId: null, text: "Un", choice });
     sessions[0]!.listener({ type: "text", delta: "Une réponse" });
     sessions[0]!.listener({ type: "turn-ended", reason: "complete" });
@@ -787,7 +841,7 @@ describe("chat service", () => {
   });
 
   it(`keeps at most ${MAX_LIVE_SESSIONS} sessions, ending the oldest idle one`, async () => {
-    await service.setEnabled(true);
+    await service.setEnabled({ enabled: true });
     for (let n = 0; n < MAX_LIVE_SESSIONS; n += 1) {
       await service.send({ discussionId: null, text: `D${n}`, choice });
     }
@@ -802,7 +856,7 @@ describe("chat service", () => {
   });
 
   it("counts sessions still starting against the cap, so concurrent messages cannot pass it", async () => {
-    await service.setEnabled(true);
+    await service.setEnabled({ enabled: true });
     keys.setListening(false);
     const sends = Array.from({ length: MAX_LIVE_SESSIONS + 1 }, (_, n) =>
       service.send({ discussionId: null, text: `D${n}`, choice }),
@@ -816,7 +870,7 @@ describe("chat service", () => {
   });
 
   it("cancels a message stopped while its session starts: nothing is sent", async () => {
-    await service.setEnabled(true);
+    await service.setEnabled({ enabled: true });
     keys.setListening(false);
     const pending = service.send({ discussionId: null, text: "Un", choice });
     let summary: ChatView["discussions"][number] | undefined;
@@ -833,7 +887,7 @@ describe("chat service", () => {
   });
 
   it("releases the key when the CLI cannot start", async () => {
-    await service.setEnabled(true);
+    await service.setEnabled({ enabled: true });
     openFails = true;
     const { discussionId } = await service.send({ discussionId: null, text: "Un", choice });
     expect(keys.count()).toBe(0);

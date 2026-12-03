@@ -29,9 +29,14 @@ export function JournalSection() {
   // The model core writes with: the one chosen for the journal in IA, else the one recommended (journal-layer.ts).
   const chat = useQuery(orpc.chat.status.queryOptions());
   const choice = chat.data?.journalChoice;
-  const models = chat.data?.providers?.[0]?.models ?? [];
+  // The journal's provider: the one chosen in IA, else Claude (ADR 063).
+  const providerId = choice?.provider ?? "claude";
+  const journalProvider = chat.data?.providers?.find((provider) => provider.id === providerId);
+  const providerName =
+    chat.data?.available.find((provider) => provider.id === providerId)?.name ?? "Claude";
+  const models = journalProvider?.models ?? [];
   const modelId =
-    choice?.provider === "claude"
+    choice !== null && choice !== undefined
       ? choice.model
       : (models.find((model) => model.recommendation === "recommended")?.id ?? "sonnet");
   const modelName =
@@ -99,7 +104,7 @@ export function JournalSection() {
             <div className="flex flex-col">
               <p>
                 {byClaude
-                  ? m.settings_journal_written_claude({ model: modelName })
+                  ? m.settings_journal_written_by({ provider: providerName, model: modelName })
                   : m.settings_journal_written_device()}{" "}
                 {aiPage(m.settings_journal_change())}
               </p>

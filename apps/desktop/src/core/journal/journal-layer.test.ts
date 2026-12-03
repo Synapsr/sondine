@@ -1,4 +1,10 @@
-import { carryAiSettings, setChatChoice, setChatEnabled, setJournalChoice } from "@sondine/db";
+import {
+  carryAiSettings,
+  setChatChoice,
+  setChatEnabled,
+  setJournalChoice,
+  setProviderEnabled,
+} from "@sondine/db";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { tempDb, type TempDb } from "../../../test/capture-fixture";
 import { journalAwaitsYes, journalWriterOf } from "./journal-layer";
@@ -49,6 +55,19 @@ describe("who writes the journal after an update", () => {
     expect(journalWriterOf(temp.db)).toBe("device");
     carryAiSettings(temp.db, 3);
     expect(journalWriterOf(temp.db)).toBe("claude");
+  });
+
+  it("writes with the provider chosen for the journal, when this build drives it and it is on (ADR 063)", () => {
+    before("journal.settings", { enabled: true, language: "fr", writer: "device" });
+    setJournalChoice(temp.db, { provider: "codex", model: "gpt-5.5", effort: null }, 2);
+    setProviderEnabled(temp.db, "codex", true, 3);
+    expect(journalWriterOf(temp.db, ["claude", "codex"])).toBe("claude");
+    // A build without it (a release): this Mac writes.
+    expect(journalWriterOf(temp.db, ["claude"])).toBe("device");
+    // Claude on does not make Codex's journal go: it follows Codex's own switch.
+    setChatEnabled(temp.db, true, 4);
+    setProviderEnabled(temp.db, "codex", false, 5);
+    expect(journalWriterOf(temp.db, ["claude", "codex"])).toBe("device");
   });
 
   it("writes on this Mac while the discussion is off, and asks nothing then", () => {

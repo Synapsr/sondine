@@ -1,4 +1,10 @@
-import type { ChatChoice, ChatOtherProvider, ChatProvider, ChatStatus } from "@sondine/api";
+import type {
+  ChatChoice,
+  ChatOtherProvider,
+  ChatProvider,
+  ChatProviderId,
+  ChatStatus,
+} from "@sondine/api";
 import {
   AlertDialog,
   AlertDialogClose,
@@ -119,31 +125,45 @@ export function trainingPoint(provider: ChatProvider | null): string {
 export function ChatConfirmDialog({
   open,
   onOpenChange,
+  provider: id = "claude",
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  /** The provider turned on: Claude unless another is named. */
+  provider?: ChatProviderId;
 }) {
   const setEnabled = useSetChatEnabled(() => onOpenChange(false));
   const status = useQuery(orpc.chat.status.queryOptions());
-  const provider = status.data?.providers?.[0] ?? null;
+  const provider = status.data?.providers?.find((candidate) => candidate.id === id) ?? null;
+  const available = status.data?.available.find((candidate) => candidate.id === id);
   return (
     <AlertDialog open={open} onOpenChange={onOpenChange}>
       <AlertDialogPopup>
-        <AlertDialogTitle>{m.chat_confirm_title()}</AlertDialogTitle>
-        <AlertDialogDescription
-          render={
-            <ConsentPoints
-              points={[
-                leavesPoint(provider),
-                trainingPoint(provider),
-                m.chat_point_journal(),
-                m.chat_point_limits(),
-                m.chat_point_back(),
-              ]}
-              details={<p>{m.chat_confirm_description()}</p>}
+        {available?.lab === true ? (
+          // A development build's fake: its own few words, nothing leaves.
+          <>
+            <AlertDialogTitle>{m.ai_lab_confirm_title({ name: available.name })}</AlertDialogTitle>
+            <AlertDialogDescription>{m.ai_lab_point()}</AlertDialogDescription>
+          </>
+        ) : (
+          <>
+            <AlertDialogTitle>{m.chat_confirm_title()}</AlertDialogTitle>
+            <AlertDialogDescription
+              render={
+                <ConsentPoints
+                  points={[
+                    leavesPoint(provider),
+                    trainingPoint(provider),
+                    m.chat_point_journal(),
+                    m.chat_point_limits(),
+                    m.chat_point_back(),
+                  ]}
+                  details={<p>{m.chat_confirm_description()}</p>}
+                />
+              }
             />
-          }
-        />
+          </>
+        )}
         {setEnabled.error === null ? null : (
           <p role="alert" className="text-body-s text-error">
             {errorMessage(setEnabled.error)}
@@ -153,7 +173,7 @@ export function ChatConfirmDialog({
           <AlertDialogClose>{m.cancel()}</AlertDialogClose>
           <Button
             isPending={setEnabled.isPending}
-            onClick={() => setEnabled.mutate({ enabled: true })}
+            onClick={() => setEnabled.mutate({ enabled: true, provider: id })}
           >
             {m.chat_confirm()}
           </Button>
@@ -166,15 +186,17 @@ export function ChatConfirmDialog({
 export function ChatSection() {
   const queryClient = useQueryClient();
   const status = useQuery(orpc.chat.status.queryOptions());
-  const [confirming, setConfirming] = useState(false);
+  /** The provider whose dialog is open. */
+  const [confirming, setConfirming] = useState<ChatProviderId | null>(null);
   const store = (next: ChatStatus) => queryClient.setQueryData(orpc.chat.status.queryKey(), next);
   const setEnabled = useSetChatEnabled();
   const refresh = useMutation({
     mutationFn: () => orpc.chat.status.call({ refresh: true }),
     onSuccess: store,
   });
-  const enabled = status.data?.enabled;
-  const provider = status.data?.providers?.[0] ?? null;
+  const enabled = status.data?.available.find((candidate) => candidate.id === "claude")?.enabled;
+  const provider = status.data?.providers?.find((candidate) => candidate.id === "claude") ?? null;
+  const ready = (status.data?.providers ?? []).filter((candidate) => candidate.state === "ready");
   const error = status.error ?? setEnabled.error ?? refresh.error;
 
   return (
@@ -225,24 +247,61 @@ export function ChatSection() {
                 checked={enabled ?? false}
                 disabled={enabled === undefined || setEnabled.isPending}
                 onCheckedChange={(checked) =>
-                  checked ? setConfirming(true) : setEnabled.mutate({ enabled: false })
+                  checked
+                    ? setConfirming("claude")
+                    : setEnabled.mutate({ enabled: false, provider: "claude" })
                 }
               />
             </span>
           }
         />
-        <OtherProviderRows />
+        {(status.data?.available ?? [])
+          .filter((candidate) => candidate.id !== "claude")
+          .map((candidate) => {
+            const detected = status.data?.providers?.find((one) => one.id === candidate.id);
+            return (
+              <SettingsRow
+                key={candidate.id}
+                label={candidate.name}
+                description={
+                  !candidate.enabled
+                    ? m.ai_provider_off()
+                    : detected === undefined
+                      ? undefined
+                      : (accountLine(detected) ?? problemLine(detected) ?? undefined)
+                }
+                control={
+                  <Switch
+                    aria-label={candidate.name}
+                    checked={candidate.enabled}
+                    disabled={setEnabled.isPending}
+                    onCheckedChange={(checked) =>
+                      checked
+                        ? setConfirming(candidate.id)
+                        : setEnabled.mutate({ enabled: false, provider: candidate.id })
+                    }
+                  />
+                }
+              />
+            );
+          })}
+        <OtherProviderRows
+          driven={(status.data?.available ?? []).map((candidate) => candidate.id)}
+        />
       </SettingsGroup>
-      {enabled === true && provider?.state === "ready" && status.data !== undefined ? (
+      {ready.length > 0 && status.data !== undefined ? (
         <SettingsGroup title={m.ai_defaults_title()} hint={<InfoTip info={m.ai_defaults_info()} />}>
-          <ModelRows provider={provider} status={status.data} />
+          <ModelRows providers={ready} status={status.data} />
         </SettingsGroup>
       ) : null}
-      {enabled === true && status.data?.journalAccepted === false ? (
+      {status.data?.enabled === true && status.data.journalAccepted === false ? (
         // Turned on before the journal went with it: nothing goes until the user agrees.
         <div className="flex flex-col items-start gap-xs text-body-s">
           <p>{m.chat_journal_awaits()}</p>
-          <Button variant="secondary" onClick={() => setConfirming(true)}>
+          <Button
+            variant="secondary"
+            onClick={() => setConfirming(status.data?.journalChoice?.provider ?? "claude")}
+          >
             {m.chat_journal_accept()}
           </Button>
         </div>
@@ -252,7 +311,13 @@ export function ChatSection() {
           {errorMessage(error)}
         </p>
       )}
-      <ChatConfirmDialog open={confirming} onOpenChange={setConfirming} />
+      <ChatConfirmDialog
+        open={confirming !== null}
+        onOpenChange={(open) => {
+          if (!open) setConfirming(null);
+        }}
+        provider={confirming ?? "claude"}
+      />
     </div>
   );
 }
@@ -293,29 +358,32 @@ export function otherStatusLine(other: ChatOtherProvider): string {
  * Codex, Antigravity and Cursor « Bientôt »; the rest not supported, the
  * reason behind the « i ».
  */
-function OtherProviderRows() {
+function OtherProviderRows({ driven }: { driven: readonly string[] }) {
   const others = useQuery(orpc.chat.others.queryOptions());
   return (
     <>
-      {(others.data?.providers ?? []).map((other) => {
-        const reason = NOT_SUPPORTED[other.id];
-        return (
-          <SettingsRow
-            key={other.id}
-            label={OTHER_NAMES[other.id]}
-            description={otherStatusLine(other)}
-            control={
-              <span className="text-body-s text-cte-text-muted">
-                {reason === undefined ? (
-                  m.ai_soon()
-                ) : (
-                  <InfoLabel info={reason()}>{m.ai_not_supported()}</InfoLabel>
-                )}
-              </span>
-            }
-          />
-        );
-      })}
+      {(others.data?.providers ?? [])
+        // A provider this build drives has its own row, with its switch.
+        .filter((other) => !driven.includes(other.id))
+        .map((other) => {
+          const reason = NOT_SUPPORTED[other.id];
+          return (
+            <SettingsRow
+              key={other.id}
+              label={OTHER_NAMES[other.id]}
+              description={otherStatusLine(other)}
+              control={
+                <span className="text-body-s text-cte-text-muted">
+                  {reason === undefined ? (
+                    m.ai_soon()
+                  ) : (
+                    <InfoLabel info={reason()}>{m.ai_not_supported()}</InfoLabel>
+                  )}
+                </span>
+              }
+            />
+          );
+        })}
     </>
   );
 }
@@ -325,7 +393,13 @@ function OtherProviderRows() {
  * starts from (ADR 063): the models the CLI offers, Sonnet ★ until the user
  * chose. « S'il ne répond pas : ce Mac » under the journal's, the fallback.
  */
-function ModelRows({ provider, status }: { provider: ChatProvider; status: ChatStatus }) {
+function ModelRows({
+  providers,
+  status,
+}: {
+  providers: readonly ChatProvider[];
+  status: ChatStatus;
+}) {
   const queryClient = useQueryClient();
   const store = {
     onSuccess: (next: ChatStatus) => queryClient.setQueryData(orpc.chat.status.queryKey(), next),
@@ -333,8 +407,8 @@ function ModelRows({ provider, status }: { provider: ChatProvider; status: ChatS
   const setJournal = useMutation(orpc.chat.setJournalChoice.mutationOptions(store));
   const setAsk = useMutation(orpc.chat.setChoice.mutationOptions(store));
   // The journal's own choice, else the recommended model; « Demander »'s last, else the same.
-  const journal = initialChoice(provider, status.journalChoice);
-  const ask = initialChoice(provider, status.choice);
+  const journal = initialChoice(providers, status.journalChoice);
+  const ask = initialChoice(providers, status.choice);
   const error = setJournal.error ?? setAsk.error;
   const picker = (
     choice: ChatChoice | null,
@@ -344,7 +418,7 @@ function ModelRows({ provider, status }: { provider: ChatProvider; status: ChatS
     choice === null ? null : (
       <ModelPicker
         place="row"
-        provider={provider}
+        providers={providers}
         choice={choice}
         disabled={pending}
         onChange={(next) => mutate({ choice: next })}

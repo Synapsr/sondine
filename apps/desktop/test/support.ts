@@ -46,6 +46,7 @@ export function tempDataDir(): TempDataDir {
       aecBinary: null,
       agentSocket: join(dir, DATA_LAYOUT.agentSocket),
       agentRelay: null,
+      devFakeCodex: null,
       browserSocket: join(dir, DATA_LAYOUT.browserSocket),
       browserRelay: null,
       browserExtension: null,

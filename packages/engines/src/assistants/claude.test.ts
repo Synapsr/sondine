@@ -134,6 +134,32 @@ describe("Claude adapter", { timeout: 30_000 }, () => {
     expect((await missing.detect()).state).toBe("missing");
   });
 
+  it("speaks as « Codex (labo) » when a development build asks for the fake second provider (ADR 063)", async () => {
+    const codex = createClaudeProvider({
+      id: "codex",
+      name: "Codex (labo)",
+      lab: true,
+      locate: async () => ({
+        executable: launcher,
+        env: { PATH: process.env["PATH"] ?? "", HOME: dir, FAKE_CLAUDE_FLAVOR: "codex" },
+      }),
+      detectTimeoutMs: 5_000,
+    });
+    expect({ id: codex.id, name: codex.name, lab: codex.lab }).toEqual({
+      id: "codex",
+      name: "Codex (labo)",
+      lab: true,
+    });
+    const status = await codex.detect();
+    expect(status).toMatchObject({
+      provider: "codex",
+      name: "Codex (labo)",
+      state: "ready",
+      account: { email: "labo@exemple.fr", plan: "ChatGPT (labo)" },
+    });
+    expect(status.models.map((model) => model.id)).toEqual(["gpt-5.5", "gpt-5.5-mini"]);
+  });
+
   it("tells the kind of account, which decides what the consent says (ADR 063)", () => {
     const kind = (account: Record<string, unknown>) => accountOf({ account })?.kind ?? null;
     expect(

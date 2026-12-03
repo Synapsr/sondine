@@ -12,8 +12,8 @@ import {
   type TextEngine,
 } from "@sondine/engines";
 import {
-  chatEnabled,
   chatJournalAccepted,
+  providerEnabled,
   journalChoice,
   journalSettings,
   carryAiSettings,
@@ -23,7 +23,7 @@ import {
 import { usageError } from "@sondine/protocol";
 import { Context, Effect, Layer } from "effect";
 import { CoreConfig } from "../config";
-import { claudeLocator } from "../flow-lab";
+import { claudeLocator, devProviders } from "../flow-lab";
 import { Database } from "../database";
 import { log } from "../log";
 import { Models } from "../models/models-layer";
@@ -48,33 +48,31 @@ import { UsageStatistics } from "../usage/usage-layer";
 const CLAUDE_DEFAULT_MODEL = "sonnet";
 
 /**
- * Who writes the journal's text: the user's Claude when the discussion with
- * it is on (Settings ▸ Agents) and they agreed to what the journal sends
- * (`accepted`), this Mac otherwise.
+ * The provider chosen for the journal (Settings ▸ IA, ADR 063): Claude until
+ * another is; and whether this build drives it (`known`).
  */
-export function journalWriter(
-  enabled: boolean,
-  provider: string | null,
-  accepted: boolean,
-): JournalWriter {
-  return enabled && accepted && (provider === null || provider === "claude") ? "claude" : "device";
+function journalProvider(db: Db, known: readonly string[]): string | null {
+  const provider = journalChoice(db)?.provider ?? "claude";
+  return known.includes(provider) ? provider : null;
 }
 
-/** Who writes the journal now, read from the settings. */
-export function journalWriterOf(db: Db): JournalWriter {
-  return journalWriter(
-    chatEnabled(db),
-    journalChoice(db)?.provider ?? null,
-    chatJournalAccepted(db),
-  );
+/**
+ * Who writes the journal's text: the user's AI provider when it is on
+ * (Settings ▸ IA) and they agreed to what the journal sends, this Mac
+ * otherwise. `claude` names any provider, the value the journal kept from
+ * when Claude was the only one.
+ */
+export function journalWriterOf(db: Db, known: readonly string[] = ["claude"]): JournalWriter {
+  const provider = journalProvider(db, known);
+  return provider !== null && providerEnabled(db, provider) && chatJournalAccepted(db, provider)
+    ? "claude"
+    : "device";
 }
 
-/** The discussion is on with Claude, but the user has not yet agreed the journal goes with it. */
-export function journalAwaitsYes(db: Db): boolean {
-  return (
-    journalWriter(chatEnabled(db), journalChoice(db)?.provider ?? null, true) === "claude" &&
-    !chatJournalAccepted(db)
-  );
+/** The journal's provider is on, but the user has not yet agreed the journal goes with it. */
+export function journalAwaitsYes(db: Db, known: readonly string[] = ["claude"]): boolean {
+  const provider = journalProvider(db, known);
+  return provider !== null && providerEnabled(db, provider) && !chatJournalAccepted(db, provider);
 }
 
 export class JournalEngineProvider extends Context.Service<
@@ -157,15 +155,24 @@ export const journalLayer = Layer.effect(
     prepareWorkDirectory(workDirectory);
     const locator = claudeLocator(config);
     const locate = locator.locate;
-    // One engine per model and effort chosen for the journal in IA: a new choice takes the next pass.
+    // « Codex (labo) » in a development build that asked for it (ADR 063).
+    const dev = devProviders(config);
+    const known = ["claude", ...dev.map((provider) => provider.id)];
+    // One engine per provider, model and effort chosen for the journal in IA: a new choice takes the next pass.
     let claude: { readonly key: string; readonly engine: TextEngine } | null = null;
     const claudeEngine = (): TextEngine => {
       const choice = journalChoice(db);
-      const model = choice?.provider === "claude" ? choice.model : CLAUDE_DEFAULT_MODEL;
-      const effort = choice?.provider === "claude" ? choice.effort : null;
-      const key = `${model}|${effort ?? ""}`;
+      const provider =
+        choice !== null && known.includes(choice.provider) ? choice.provider : "claude";
+      const model = choice?.provider === provider ? choice.model : CLAUDE_DEFAULT_MODEL;
+      const effort = choice?.provider === provider ? choice.effort : null;
+      const key = `${provider}|${model}|${effort ?? ""}`;
       if (claude?.key !== key) {
-        claude = { key, engine: createClaudeTextEngine({ locate, model, effort, workDirectory }) };
+        const located = dev.find((candidate) => candidate.id === provider)?.locate ?? locate;
+        claude = {
+          key,
+          engine: createClaudeTextEngine({ locate: located, model, effort, workDirectory }),
+        };
       }
       return claude.engine;
     };
@@ -178,8 +185,8 @@ export const journalLayer = Layer.effect(
       db,
       device: engines.current,
       claude: claudeEngine,
-      writer: () => journalWriterOf(db),
-      awaitsYes: () => journalAwaitsYes(db),
+      writer: () => journalWriterOf(db, known),
+      awaitsYes: () => journalAwaitsYes(db, known),
       enabled: () => journalSettings(db).enabled,
       language: () => journalSettings(db).language,
       timeZone: () => Intl.DateTimeFormat().resolvedOptions().timeZone,

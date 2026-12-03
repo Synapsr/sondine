@@ -371,6 +371,32 @@ set by the adapter from what was measured, never by product code:
 
 A model the user chose is never replaced by the recommendation.
 
+### Several providers at once (Téo, 2026-12-03)
+
+« Il faudrait que je puisse tester avec deux providers activés, pour que
+dans les défauts on puisse changer le provider aussi. »
+
+- Each provider has its switch in « Fournisseurs », its yes in `ai.consent`
+  (`setProviderEnabled`); Claude's stays `chat.enabled`, the row 0.19 reads.
+  The other switches are `ai.enabled`. Discussions, and the relay's keys,
+  exist while any is on; detection asks only the providers that are on.
+- « Par défaut » and the composer read provider → model → effort; the
+  provider's menu shows only when two are on. Another provider than the
+  discussion's starts a new discussion.
+- The journal writes with the provider chosen for it, when that provider is
+  on and the user agreed for it; this Mac otherwise.
+- Turning a provider off ends its sessions; the others go on.
+
+**« Codex (labo) »**, so this can be tried before the real Codex comes
+confined: the engines' fake CLI (`packages/engines/test/fake-claude.ts`,
+`FAKE_CLAUDE_FLAVOR=codex`) as a second provider, with fixed answers, an
+instance of the journal's schema whose strings say « (labo) », no network
+and no tool. Only a development build whose environment says
+`SONDINE_DEV_FAKE_PROVIDERS=codex` has it: main writes its launcher (Electron
+as Node) and passes it to core (`--dev-fake-codex`), core drops it outside
+development, and a test checks a packaged build ignores the variable. It is
+named « Codex (labo) » everywhere, and its dialog says nothing leaves.
+
 ### Settings ▸ IA, where « Claude dans Sondine » lives
 
 After Téo's annotation (`hexann-6`): the providers first, as T3 Code lists

@@ -3172,8 +3172,11 @@ export type ContextOngoingResult = z.output<typeof ContextOngoingResult>;
 // Discussions with an agent (ADR 027): Téo's own subscriptions, through the
 // CLIs he signed in to; the agent reads Sondine with the agent tools only.
 
-/** Claude only (ADR 063): no other provider's built-in tools can all be removed. */
-export const ChatProviderId = z.enum(["claude"]);
+/**
+ * Claude, and Codex (ADR 063): Codex comes confined in a change of its own;
+ * until then only development builds offer « Codex (labo) », a fake CLI.
+ */
+export const ChatProviderId = z.enum(["claude", "codex"]);
 export type ChatProviderId = z.output<typeof ChatProviderId>;
 
 export const ChatModel = z.strictObject({
@@ -3191,6 +3194,8 @@ export type ChatModel = z.output<typeof ChatModel>;
 
 export const ChatProvider = z.strictObject({
   id: ChatProviderId,
+  /** « Claude », « Codex (labo) ». */
+  name: z.string(),
   state: z.enum(["ready", "missing", "unsupported", "signed-out", "failed"]),
   executable: z.string().nullable(),
   version: z.string().nullable(),
@@ -3220,18 +3225,32 @@ export const ChatChoice = z.strictObject({
 });
 export type ChatChoice = z.output<typeof ChatChoice>;
 
-export const ChatStatus = z.strictObject({
+/** A provider this build can drive, and whether the user turned it on (Settings ▸ IA). */
+export const ChatAvailableProvider = z.strictObject({
+  id: ChatProviderId,
+  name: z.string(),
   enabled: z.boolean(),
-  /** Null until the providers were asked, which happens only while discussions are on. */
+  /** A development build's fake (« Codex (labo) »): nothing it is sent leaves the Mac. */
+  lab: z.boolean(),
+});
+export type ChatAvailableProvider = z.output<typeof ChatAvailableProvider>;
+
+export const ChatStatus = z.strictObject({
+  /** Any provider is on: discussions exist. */
+  enabled: z.boolean(),
+  /** The providers this build can drive, in Settings' order: Claude first. */
+  available: z.array(ChatAvailableProvider),
+  /** The providers turned on, as their CLI answered; null until asked, which happens only while one is on. */
   providers: z.array(ChatProvider).nullable(),
   /** The last provider, model and effort used. */
   choice: ChatChoice.nullable(),
   /** False when this build has no relay: an agent could not read Sondine. */
   canRead: z.boolean(),
   /**
-   * The user agreed, when turning the discussion on, that the journal's text
-   * goes to their Claude on its own (ADR 027, amended 2026-12-03). False for
-   * a yes given before: the journal stays on this Mac until they agree.
+   * The user agreed, when turning the journal's provider on (Claude until
+   * another is chosen), that the journal's text goes to it on its own (ADR
+   * 027, amended 2026-12-03; ADR 063). False for a yes given before: the
+   * journal stays on this Mac until they agree.
    */
   journalAccepted: z.boolean(),
   /** The model and effort the journal uses; null until the user chose one (the recommended model meanwhile). */
@@ -3242,7 +3261,11 @@ export type ChatStatus = z.output<typeof ChatStatus>;
 export const ChatStatusInput = z.strictObject({ refresh: z.boolean().optional() }).optional();
 export type ChatStatusInput = z.input<typeof ChatStatusInput>;
 
-export const ChatEnabledInput = z.strictObject({ enabled: z.boolean() });
+/** A provider turned on or off; Claude when none is named. */
+export const ChatEnabledInput = z.strictObject({
+  enabled: z.boolean(),
+  provider: ChatProviderId.optional(),
+});
 export type ChatEnabledInput = z.input<typeof ChatEnabledInput>;
 
 /**

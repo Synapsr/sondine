@@ -37,6 +37,8 @@ export interface CoreConfigShape {
   readonly agentSocket: string;
   /** The relay agents start, and whether they must pass it `--socket`; null when none reaches the data. */
   readonly agentRelay: { readonly path: string; readonly socketArgument: boolean } | null;
+  /** « Codex (labo) », the fake second AI provider of a development build that asked for it (ADR 063). */
+  readonly devFakeCodex: string | null;
   /** Where the browser extension's link arrives (ADR 023). */
   readonly browserSocket: string;
   /** The relay browsers start, and whether it needs `--socket`; null when none reaches the data. */
@@ -91,6 +93,8 @@ export function coreConfigFrom(args: CoreArguments): CoreConfigShape {
       args.agentRelay === null
         ? null
         : { path: args.agentRelay, socketArgument: args.agentRelaySocketArgument },
+    // Never in a packaged build, whatever main was given.
+    devFakeCodex: import.meta.env.DEV ? args.devFakeCodex : null,
     browserSocket: join(args.dataDir, DATA_LAYOUT.browserSocket),
     browserRelay:
       args.browserRelay === null
@@ -140,6 +144,7 @@ export function parseCoreArguments(argv: readonly string[]): CoreArguments {
       "text-socket": { type: "string" },
       "agent-relay": { type: "string" },
       "agent-relay-socket-argument": { type: "boolean" },
+      "dev-fake-codex": { type: "string" },
       "browser-relay": { type: "string" },
       "browser-relay-socket-argument": { type: "boolean" },
       "browser-extension": { type: "string" },
@@ -167,6 +172,7 @@ export function parseCoreArguments(argv: readonly string[]): CoreArguments {
     textSocket: values["text-socket"] ?? null,
     agentRelay: values["agent-relay"] ?? null,
     agentRelaySocketArgument: values["agent-relay-socket-argument"] === true,
+    devFakeCodex: values["dev-fake-codex"] ?? null,
     browserRelay: values["browser-relay"] ?? null,
     browserRelaySocketArgument: values["browser-relay-socket-argument"] === true,
     browserExtension: values["browser-extension"] ?? null,

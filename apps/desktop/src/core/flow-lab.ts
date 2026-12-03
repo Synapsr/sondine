@@ -103,6 +103,30 @@ const labUpdate: UpdateRehearsal = {
   install: (feed) => log.info("flow-lab.update-installed", { version: feed.version }),
 };
 
+/** A provider besides Claude this build drives, and how to find its CLI. */
+export interface DevProvider {
+  readonly id: "codex";
+  readonly name: string;
+  readonly locate: () => Promise<Located>;
+}
+
+/**
+ * « Codex (labo) » (ADR 063): the engines' fake CLI as a second provider, in
+ * a development build whose main was asked for it; none otherwise (the
+ * configuration drops it outside development). Claude stays the real one.
+ */
+export function devProviders(config: CoreConfigShape): readonly DevProvider[] {
+  const executable = config.devFakeCodex;
+  if (executable === null) return [];
+  const env: Record<string, string> = {};
+  for (const [key, value] of Object.entries(process.env)) {
+    if (value !== undefined) env[key] = value;
+  }
+  return [
+    { id: "codex", name: "Codex (labo)", locate: () => Promise.resolve({ executable, env }) },
+  ];
+}
+
 /**
  * The other AI CLIs Settings ▸ IA lists (ADR 063): found through the login
  * shell outside the lab; in the lab, an invented Mac with Codex signed in

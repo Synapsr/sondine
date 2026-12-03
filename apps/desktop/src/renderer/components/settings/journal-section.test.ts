@@ -39,12 +39,14 @@ vi.mock("../../core/orpc", () => ({
       status: {
         queryOptions: () => ({
           queryKey: ["chat", "status"],
-          queryFn: (): Promise<Pick<ChatStatus, "journalChoice" | "providers">> =>
+          queryFn: (): Promise<Pick<ChatStatus, "journalChoice" | "providers" | "available">> =>
             Promise.resolve({
               journalChoice: core.journalChoice,
+              available: [{ id: "claude", name: "Claude", enabled: true, lab: false }],
               providers: [
                 {
                   id: "claude",
+                  name: "Claude",
                   state: "ready",
                   executable: null,
                   version: "2.1.322",
@@ -127,7 +129,9 @@ describe("who writes the journal", () => {
     core.journalChoice = { provider: "claude", model: "opus", effort: null };
     await render();
     await vi.waitFor(() =>
-      expect(text()).toContain(m.settings_journal_written_claude({ model: "Opus 4.7" })),
+      expect(text()).toContain(
+        m.settings_journal_written_by({ provider: "Claude", model: "Opus 4.7" }),
+      ),
     );
     expect(text()).toContain(m.settings_journal_meanwhile());
     expect(text()).toContain(m.settings_journal_fallback());
@@ -138,7 +142,9 @@ describe("who writes the journal", () => {
     core.journalChoice = null;
     await render();
     await vi.waitFor(() =>
-      expect(text()).toContain(m.settings_journal_written_claude({ model: "Sonnet 4.6" })),
+      expect(text()).toContain(
+        m.settings_journal_written_by({ provider: "Claude", model: "Sonnet 4.6" }),
+      ),
     );
   });
 

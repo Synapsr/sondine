@@ -442,6 +442,12 @@ export const CoreArguments = z.strictObject({
   agentRelay: z.string().min(1).nullable(),
   /** Whether agents must give the relay `--socket` (development data lives outside the group container). */
   agentRelaySocketArgument: z.boolean(),
+  /**
+   * « Codex (labo) »: the engines' fake CLI as a second AI provider, in a
+   * development build that asked for it (`SONDINE_DEV_FAKE_PROVIDERS=codex`,
+   * ADR 063); null otherwise, and always in a packaged one.
+   */
+  devFakeCodex: z.string().min(1).nullable(),
   /** sondine-browser, the native messaging host browsers start (ADR 023); null when none reaches the data. */
   browserRelay: z.string().min(1).nullable(),
   /** Whether the browser's relay needs `--socket` (given by a wrapper script in development). */
@@ -477,6 +483,7 @@ export function coreArgv(args: CoreArguments): string[] {
     ...(args.textSocket === null ? [] : [`--text-socket=${args.textSocket}`]),
     ...(args.agentRelay === null ? [] : [`--agent-relay=${args.agentRelay}`]),
     ...(args.agentRelaySocketArgument ? ["--agent-relay-socket-argument"] : []),
+    ...(args.devFakeCodex === null ? [] : [`--dev-fake-codex=${args.devFakeCodex}`]),
     ...(args.browserRelay === null ? [] : [`--browser-relay=${args.browserRelay}`]),
     ...(args.browserRelaySocketArgument ? ["--browser-relay-socket-argument"] : []),
     ...(args.browserExtension === null ? [] : [`--browser-extension=${args.browserExtension}`]),

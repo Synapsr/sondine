@@ -43,11 +43,26 @@ export function modelVersion(model: Pick<Model, "name" | "description">): string
 }
 
 /**
- * The choice to start from: the last one when the model still exists, else
- * the one Sondine recommends when the CLI offers it (Sonnet, ADR 028), else
- * the provider's default. A choice the user made is never replaced.
+ * The choice to start from: the provider last chosen when it is still on
+ * (else Claude, else the first one on), then its last model when it still
+ * exists, else the one Sondine recommends when the CLI offers it (Sonnet,
+ * ADR 028), else the provider's default. A choice the user made is never
+ * replaced.
  */
-export function initialChoice(provider: ChatProvider, last: ChatChoice | null): ChatChoice | null {
+export function initialChoice(
+  providers: readonly ChatProvider[],
+  last: ChatChoice | null,
+): ChatChoice | null {
+  const provider =
+    providers.find((candidate) => candidate.id === last?.provider) ??
+    providers.find((candidate) => candidate.id === "claude") ??
+    providers[0];
+  if (provider === undefined) return null;
+  return choiceFor(provider, last?.provider === provider.id ? last : null);
+}
+
+/** A provider's choice: its last model when it still exists, else the recommended, else its default. */
+function choiceFor(provider: ChatProvider, last: ChatChoice | null): ChatChoice | null {
   const model =
     provider.models.find((candidate) => candidate.id === last?.model) ??
     provider.models.find((candidate) => candidate.recommendation === "recommended") ??
@@ -98,19 +113,27 @@ const triggerClassName = {
   row: "gap-xxs",
 } as const;
 
+/**
+ * Provider, then model, then effort (ADR 063, as T3 Code's composer): the
+ * provider's menu only when more than one is on; another provider starts
+ * from its own recommended model.
+ */
 export function ModelPicker({
-  provider,
+  providers,
   choice,
   onChange,
   disabled,
   place = "composer",
 }: {
-  provider: ChatProvider;
+  /** The providers turned on and ready. */
+  providers: readonly ChatProvider[];
   choice: ChatChoice;
   onChange: (choice: ChatChoice) => void;
   disabled: boolean;
   place?: "composer" | "row";
 }) {
+  const provider = providers.find((candidate) => candidate.id === choice.provider) ?? providers[0];
+  if (provider === undefined) return null;
   const model = provider.models.find((candidate) => candidate.id === choice.model);
   const trigger = (
     <Button
@@ -121,6 +144,37 @@ export function ModelPicker({
   return (
     // Apart, never touching (Téo, 2026-12-03): wider in a settings row than in the box.
     <div className={cn("flex min-w-0 items-center", place === "row" ? "gap-xs" : "gap-xxs")}>
+      {providers.length < 2 ? null : (
+        <Menu>
+          <MenuTrigger
+            disabled={disabled}
+            aria-label={m.chat_provider_trigger({ provider: provider.name })}
+            render={trigger}
+          >
+            <span className="truncate">{provider.name}</span>
+            <ChevronDownIcon className="shrink-0" />
+          </MenuTrigger>
+          <MenuPopup align="start" side="top">
+            <MenuGroup>
+              <MenuGroupLabel>{m.chat_provider_group()}</MenuGroupLabel>
+              <MenuRadioGroup
+                value={provider.id}
+                onValueChange={(id: string) => {
+                  const next = providers.find((candidate) => candidate.id === id);
+                  const fresh = next === undefined ? null : choiceFor(next, null);
+                  if (fresh !== null) onChange(fresh);
+                }}
+              >
+                {providers.map((candidate) => (
+                  <MenuRadioItem key={candidate.id} value={candidate.id} label={candidate.name}>
+                    {candidate.name}
+                  </MenuRadioItem>
+                ))}
+              </MenuRadioGroup>
+            </MenuGroup>
+          </MenuPopup>
+        </Menu>
+      )}
       <Menu>
         <MenuTrigger
           disabled={disabled}

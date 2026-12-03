@@ -6,6 +6,7 @@ import type {
   AssistantListener,
   AssistantModel,
   AssistantProvider,
+  AssistantProviderId,
   AssistantSession,
   AssistantSessionOptions,
   AssistantStatus,
@@ -221,6 +222,14 @@ const unsupported = (tail: string) =>
   /unknown option|unrecognized|invalid value|error: option/iu.test(tail);
 
 export interface ClaudeProviderOptions {
+  /**
+   * Who it is in Sondine: Claude by default; « Codex (labo) » for the
+   * development builds' fake second provider, which speaks this protocol.
+   */
+  readonly id?: AssistantProviderId;
+  readonly name?: string;
+  /** The development builds' fake: nothing it is sent leaves the Mac. */
+  readonly lab?: boolean;
   /** The `claude` executable and the environment to start it with; null when it is not installed. */
   readonly locate: () => Promise<{ readonly executable: string | null; readonly env: Environment }>;
   readonly detectTimeoutMs?: number;
@@ -229,11 +238,14 @@ export interface ClaudeProviderOptions {
 
 export function createClaudeProvider(options: ClaudeProviderOptions): AssistantProvider {
   const log = options.log ?? (() => {});
+  const id = options.id ?? "claude";
+  const name = options.name ?? "Claude";
 
   const detect = async (signal?: AbortSignal): Promise<AssistantStatus> => {
     const { executable, env } = await options.locate();
     const base = {
-      provider: "claude" as const,
+      provider: id,
+      name,
       executable,
       version: null,
       home:
@@ -540,7 +552,7 @@ export function createClaudeProvider(options: ClaudeProviderOptions): AssistantP
     };
   };
 
-  return { id: "claude", detect, open };
+  return { id, name, lab: options.lab === true, detect, open };
 }
 
 function resultFailure(message: Record<string, unknown>, failedAuth: boolean): AssistantFailure {

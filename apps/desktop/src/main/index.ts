@@ -46,6 +46,7 @@ import {
 } from "../shared/bridge";
 import { islandCard, islandView, type IslandCardAction } from "../shared/call-island";
 import { systemLanguage, type Language } from "../shared/language";
+import { devFakeCodex } from "../shared/dev-providers";
 import { callMenu, callView } from "../shared/call-menu";
 import { keepFeedback } from "../shared/keep-recent";
 import { mainAccelerators, type MainAccelerators } from "../shared/main-shortcuts";
@@ -102,6 +103,7 @@ import { refreshPidsOnPlayback } from "./playback-refresh";
 import {
   aecTool,
   agentRelay,
+  writeFakeCodexLauncher,
   browserExtension,
   browserRelay,
   bundledVadModel,
@@ -699,6 +701,15 @@ function start(): void {
   log.info("text.server", { path: text?.binary ?? null });
   const relay = agentRelay(sandboxedHelperCanReach(dataDirectory));
   log.info("agents.relay", { path: relay?.path ?? null });
+  // « Codex (labo) », only in a development build that asked for it (ADR 063).
+  const fakeCodex = devFakeCodex({
+    packaged: app.isPackaged,
+    dev: import.meta.env.DEV,
+    env: process.env,
+  })
+    ? writeFakeCodexLauncher(join(dataDirectory.path, "run", "dev"))
+    : null;
+  if (fakeCodex !== null) log.info("agents.dev-fake-codex", { path: fakeCodex });
   const browserHost = browserRelay(sandboxedHelperCanReach(dataDirectory));
   const extension = browserExtension();
   log.info("browser.relay", { path: browserHost?.path ?? null, extension: extension !== null });
@@ -753,6 +764,7 @@ function start(): void {
       textSocket: text?.socket ?? null,
       agentRelay: relay?.path ?? null,
       agentRelaySocketArgument: relay?.socketArgument ?? false,
+      devFakeCodex: fakeCodex,
       browserRelay: browserHost?.path ?? null,
       browserRelaySocketArgument: browserHost?.socketArgument ?? false,
       browserExtension: extension,

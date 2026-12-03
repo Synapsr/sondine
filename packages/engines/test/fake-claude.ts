@@ -15,10 +15,69 @@
 //
 // FAKE_CLAUDE_RECORD names a file that gets its arguments and whether it
 // received SONDINE_TOKEN.
+//
+// FAKE_CLAUDE_FLAVOR=codex makes it « Codex (labo) », the development
+// builds' second provider (ADR 063, SONDINE_DEV_FAKE_PROVIDERS): GPT-like
+// models, a lab account, fixed answers marked « (labo) », and for the journal
+// an instance of the request's whole schema whose strings say « (labo) ».
 import { writeFileSync } from "node:fs";
 import { createInterface } from "node:readline";
 
 const mode = process.env["FAKE_CLAUDE_MODE"] ?? "normal";
+const codex = process.env["FAKE_CLAUDE_FLAVOR"] === "codex";
+const REPLY = codex ? "Réponse fixe de Codex (labo)." : "Vous devez rappeler jeudi.";
+const WORDS = codex
+  ? ["Réponse ", "fixe ", "de ", "Codex ", "(labo)."]
+  : ["Vous ", "devez ", "rappeler ", "jeudi."];
+
+/**
+ * An instance of a JSON schema, its strings « (labo) »: a journal the lab
+ * can read. One item per array (the journal's lines show), the last line
+ * cited (`maximum`, past the overlap the journal ignores), null where a
+ * value may be null (a date, a voice).
+ */
+function instance(schema: unknown): unknown {
+  if (typeof schema !== "object" || schema === null) return null;
+  const node = schema as Record<string, unknown>;
+  if (Array.isArray(node["enum"])) return node["enum"][0];
+  if ("const" in node) return node["const"];
+  for (const key of ["anyOf", "oneOf"]) {
+    const options = node[key];
+    if (Array.isArray(options) && options.length > 0) {
+      const empty = options.some(
+        (option) => typeof option === "object" && option !== null && option.type === "null",
+      );
+      return empty ? null : instance(options[0]);
+    }
+  }
+  const type = Array.isArray(node["type"]) ? node["type"][0] : node["type"];
+  switch (type) {
+    case "object": {
+      const properties = (node["properties"] ?? {}) as Record<string, unknown>;
+      const required = Array.isArray(node["required"]) ? (node["required"] as string[]) : [];
+      return Object.fromEntries(required.map((key) => [key, instance(properties[key])]));
+    }
+    case "array": {
+      const least = typeof node["minItems"] === "number" ? node["minItems"] : 0;
+      const most = typeof node["maxItems"] === "number" ? node["maxItems"] : 1;
+      const count = Math.min(Math.max(least, 1), most);
+      return Array.from({ length: count }, () => instance(node["items"]));
+    }
+    case "string":
+      return "(labo)".padEnd(typeof node["minLength"] === "number" ? node["minLength"] : 0, ".");
+    case "integer":
+    case "number":
+      return typeof node["maximum"] === "number"
+        ? node["maximum"]
+        : typeof node["minimum"] === "number"
+          ? node["minimum"]
+          : 0;
+    case "boolean":
+      return false;
+    default:
+      return null;
+  }
+}
 const args = process.argv.slice(2);
 const record = process.env["FAKE_CLAUDE_RECORD"];
 if (record !== undefined) {
@@ -60,7 +119,9 @@ function structured(text: string) {
     send({ type: "result", subtype: "success", is_error: true, result: "Not logged in" });
     return;
   }
-  const output = { [Object.keys(schema.properties ?? {})[0] ?? "value"]: text.length };
+  const output = codex
+    ? (instance(schema) as Record<string, unknown>)
+    : { [Object.keys(schema.properties ?? {})[0] ?? "value"]: text.length };
   send({
     type: "assistant",
     message: {
@@ -142,7 +203,7 @@ function answer(text: string) {
   }
   const id2 = `msg_${turn}b`;
   send({ type: "stream_event", event: { type: "message_start", message: { id: id2 } } });
-  for (const word of ["Vous ", "devez ", "rappeler ", "jeudi."]) {
+  for (const word of WORDS) {
     later(mode === "stubborn" ? 300 : 5, () => {
       if (interrupted) return;
       send({
@@ -155,16 +216,36 @@ function answer(text: string) {
     if (interrupted) return;
     send({
       type: "assistant",
-      message: { id: id2, content: [{ type: "text", text: "Vous devez rappeler jeudi." }] },
+      message: { id: id2, content: [{ type: "text", text: REPLY }] },
     });
     send({
       type: "result",
       subtype: "success",
       is_error: false,
-      result: "Vous devez rappeler jeudi.",
+      result: REPLY,
     });
   });
 }
+
+/** « Codex (labo) »'s models: names like OpenAI's, nothing behind them. */
+const CODEX_MODELS = [
+  {
+    value: "gpt-5.5",
+    resolvedModel: "gpt-5.5",
+    displayName: "GPT-5.5 (labo)",
+    description: "GPT-5.5 (labo)",
+    supportsEffort: true,
+    supportedEffortLevels: ["low", "medium", "high"],
+  },
+  {
+    value: "gpt-5.5-mini",
+    resolvedModel: "gpt-5.5-mini",
+    displayName: "GPT-5.5 mini (labo)",
+    description: "GPT-5.5 mini (labo)",
+    supportsEffort: true,
+    supportedEffortLevels: ["low", "medium"],
+  },
+];
 
 createInterface({ input: process.stdin }).on("line", (line) => {
   const message = JSON.parse(line) as {
@@ -184,36 +265,44 @@ createInterface({ input: process.stdin }).on("line", (line) => {
           account:
             mode === "signed-out"
               ? {}
-              : {
-                  email: "teo@example.com",
-                  subscriptionType: "Claude Max",
-                  apiProvider: "firstParty",
+              : codex
+                ? {
+                    email: "labo@exemple.fr",
+                    subscriptionType: "ChatGPT (labo)",
+                    apiProvider: "firstParty",
+                  }
+                : {
+                    email: "teo@example.com",
+                    subscriptionType: "Claude Max",
+                    apiProvider: "firstParty",
+                  },
+          models: codex
+            ? CODEX_MODELS
+            : [
+                {
+                  value: "default",
+                  resolvedModel: "claude-opus",
+                  displayName: "Default (recommended)",
+                  description: "Opus",
+                  supportsEffort: true,
+                  supportedEffortLevels: ["low", "medium", "high"],
                 },
-          models: [
-            {
-              value: "default",
-              resolvedModel: "claude-opus",
-              displayName: "Default (recommended)",
-              description: "Opus",
-              supportsEffort: true,
-              supportedEffortLevels: ["low", "medium", "high"],
-            },
-            {
-              value: "opus",
-              resolvedModel: "claude-opus",
-              displayName: "Opus",
-              description: "Opus",
-              supportsEffort: true,
-              supportedEffortLevels: ["low", "medium", "high"],
-            },
-            {
-              value: "haiku",
-              resolvedModel: "claude-haiku",
-              displayName: "Haiku",
-              description: "Fast",
-              supportsEffort: false,
-            },
-          ],
+                {
+                  value: "opus",
+                  resolvedModel: "claude-opus",
+                  displayName: "Opus",
+                  description: "Opus",
+                  supportsEffort: true,
+                  supportedEffortLevels: ["low", "medium", "high"],
+                },
+                {
+                  value: "haiku",
+                  resolvedModel: "claude-haiku",
+                  displayName: "Haiku",
+                  description: "Fast",
+                  supportsEffort: false,
+                },
+              ],
         },
       },
     });

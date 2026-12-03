@@ -62,6 +62,33 @@ describe("the journal on the user's Claude", () => {
     expect(args.join(" ")).not.toContain("devis");
   });
 
+  it("as « Codex (labo) », answers a whole instance of the schema, its strings marked « (labo) » (ADR 063)", async () => {
+    const result = await engine("normal", { FAKE_CLAUDE_FLAVOR: "codex" }).generate({
+      ...request,
+      schema: {
+        type: "object",
+        properties: {
+          title: { type: "string" },
+          lines: {
+            type: "array",
+            minItems: 1,
+            items: {
+              type: "object",
+              properties: { text: { type: "string" }, kind: { enum: ["fact", "promise"] } },
+              required: ["text", "kind"],
+            },
+          },
+          note: { type: "string" },
+        },
+        required: ["title", "lines"],
+      },
+    });
+    expect(JSON.parse(result.text)).toEqual({
+      title: "(labo)",
+      lines: [{ text: "(labo)", kind: "fact" }],
+    });
+  });
+
   it("answers with the structured output, its tokens and the model that wrote it", async () => {
     const record = join(dir, "record.json");
     const result = await engine("text", { FAKE_CLAUDE_RECORD: record }).generate(request);

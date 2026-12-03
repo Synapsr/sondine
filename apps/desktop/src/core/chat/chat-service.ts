@@ -24,9 +24,11 @@ import {
   chatMessages,
   createChatDiscussion,
   deleteChatDiscussion,
+  anyProviderEnabled,
   carryAiSettings,
   chatJournalAccepted,
-  claudeConsent,
+  providerConsent,
+  providerEnabled,
   finishChatMessage,
   journalChoice,
   listChatDiscussions,
@@ -34,7 +36,7 @@ import {
   setChatChoice,
   setChatDiscussionLimited,
   setChatDiscussionChoice,
-  setChatEnabled,
+  setProviderEnabled,
   setJournalChoice,
   settleInterruptedChatMessages,
   staleChatDiscussions,
@@ -194,6 +196,7 @@ interface Live {
 /** A provider as the window shows it. */
 export const providerOf = (status: AssistantStatus): ChatProvider => ({
   id: status.provider,
+  name: status.name,
   state: status.state,
   executable: status.executable,
   version: status.version,
@@ -287,10 +290,16 @@ export function makeChatService(options: ChatServiceOptions) {
 
   const status = (providers: ChatProvider[] | null): ChatStatus => ({
     enabled: keys.enabled(),
+    available: options.providers.map((provider) => ({
+      id: provider.id,
+      name: provider.name,
+      enabled: providerEnabled(db, provider.id),
+      lab: provider.lab,
+    })),
     providers,
     choice: known(chatChoice(db)),
     canRead: options.relay !== null,
-    journalAccepted: chatJournalAccepted(db),
+    journalAccepted: chatJournalAccepted(db, journalChoice(db)?.provider ?? "claude"),
     journalChoice: known(journalChoice(db)),
   });
 
@@ -299,10 +308,13 @@ export function makeChatService(options: ChatServiceOptions) {
    * `ai.consent` (ADR 063): checked before and after every wait that comes
    * before a message leaves, relay or not.
    */
-  const mayLeave = () => keys.enabled() && claudeConsent(db) > 0;
-  const assertMayLeave = () => {
-    if (!keys.enabled()) throw new ServiceFailure("invalid-input", "Discussions are off.");
-    if (claudeConsent(db) === 0) {
+  const mayLeave = (provider: string) =>
+    keys.enabled() && providerEnabled(db, provider) && providerConsent(db, provider) > 0;
+  const assertMayLeave = (provider: string) => {
+    if (!keys.enabled() || !providerEnabled(db, provider)) {
+      throw new ServiceFailure("invalid-input", "Discussions are off.");
+    }
+    if (providerConsent(db, provider) === 0) {
       throw new ServiceFailure("invalid-input", "Say yes to what leaves in Settings › AI first.");
     }
   };
@@ -325,7 +337,12 @@ export function makeChatService(options: ChatServiceOptions) {
   };
 
   const detect = (): Promise<ChatProvider[]> => {
-    detecting ??= Promise.all(options.providers.map((provider) => provider.detect()))
+    // Only the providers turned on are asked: a CLI never runs for one that is off.
+    detecting ??= Promise.all(
+      options.providers
+        .filter((provider) => providerEnabled(db, provider.id))
+        .map((provider) => provider.detect()),
+    )
       .then((statuses) => {
         const providers = statuses.map(providerOf);
         detected = { atMs: now(), providers };
@@ -564,7 +581,7 @@ export function makeChatService(options: ChatServiceOptions) {
           "Sondine could not open its socket for the agent.",
         );
       }
-      if (starting.stopped || live.get(entry.id) !== entry || !mayLeave()) {
+      if (starting.stopped || live.get(entry.id) !== entry || !mayLeave(choice.provider)) {
         key?.revoke();
         return false;
       }
@@ -688,18 +705,25 @@ export function makeChatService(options: ChatServiceOptions) {
       return status(await providers(input?.refresh === true));
     },
 
-    async setEnabled(enabled: boolean): Promise<ChatStatus> {
-      setChatEnabled(db, enabled, now());
-      keys.setEnabled(enabled);
-      if (!enabled) {
-        // Off ends every session at once; the discussions stay on this Mac.
-        for (const discussionId of live.keys()) forget(discussionId, false);
-        detected = null;
-        changed();
-        return status(null);
+    async setEnabled(input: {
+      enabled: boolean;
+      provider?: ChatProviderId | undefined;
+    }): Promise<ChatStatus> {
+      const provider = input.provider ?? "claude";
+      if (!byId.has(provider)) throw new ServiceFailure("invalid-input", "Unknown provider.");
+      setProviderEnabled(db, provider, input.enabled, now());
+      keys.setEnabled(anyProviderEnabled(db));
+      detected = null;
+      if (!input.enabled) {
+        // Off ends that provider's sessions at once; the discussions stay on this Mac.
+        for (const [discussionId, entry] of live) {
+          if (entry.session?.choice.provider === provider || entry.starting !== null) {
+            forget(discussionId, false);
+          }
+        }
       }
       changed();
-      return status(await providers(true));
+      return status(keys.enabled() ? await providers(true) : null);
     },
 
     /** What each other CLI says of itself: installed, version, signed in; the absent ones that always show. */
@@ -738,10 +762,10 @@ export function makeChatService(options: ChatServiceOptions) {
       focus?: ChatFocus | null | undefined;
       limited?: boolean | undefined;
     }): Promise<{ discussionId: number }> {
-      assertMayLeave();
+      assertMayLeave(input.choice.provider);
       const choice = await offered(input.choice);
       // Asked again after the wait: the switch turned off meanwhile stops it here.
-      assertMayLeave();
+      assertMayLeave(choice.provider);
       if (input.discussionId !== null) existing(input.discussionId);
       const current = input.discussionId === null ? undefined : live.get(input.discussionId);
       if (current?.answer != null || current?.starting != null) {

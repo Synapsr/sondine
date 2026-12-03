@@ -6,11 +6,10 @@
  */
 
 /**
- * Claude only (ADR 063): Codex keeps `apply_patch` and its data trains
- * OpenAI's models by default, Gemini CLI has no personal sign-in left,
- * Antigravity cannot remove its built-in tools.
+ * Claude, and Codex (ADR 063): Codex comes confined, in a change of its own;
+ * until then only development builds offer « Codex (labo) », a fake CLI.
  */
-export type AssistantProviderId = "claude";
+export type AssistantProviderId = "claude" | "codex";
 
 export interface AssistantModel {
   /** What the CLI takes as its model. */
@@ -58,6 +57,8 @@ export interface AssistantAccount {
 
 export interface AssistantStatus {
   readonly provider: AssistantProviderId;
+  /** How Settings and the composer name it (« Claude », « Codex (labo) »). */
+  readonly name: string;
   readonly state: AssistantState;
   readonly executable: string | null;
   readonly version: string | null;
@@ -139,6 +140,10 @@ export interface AssistantSession {
 
 export interface AssistantProvider {
   readonly id: AssistantProviderId;
+  /** How Settings and the composer name it. */
+  readonly name: string;
+  /** A fake of a development build (« Codex (labo) »): nothing it is sent leaves the Mac. */
+  readonly lab: boolean;
   /** Asks the CLI who is signed in and which models it offers; reaches no model. */
   readonly detect: (signal?: AbortSignal) => Promise<AssistantStatus>;
   readonly open: (

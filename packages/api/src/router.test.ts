@@ -243,6 +243,7 @@ const noExport = { bytes: null, neededBytes: null, freeBytes: null };
 
 const chatStatus = {
   enabled: false,
+  available: [{ id: "claude" as const, name: "Claude", enabled: false, lab: false }],
   providers: null,
   choice: null,
   canRead: true,
@@ -809,6 +810,7 @@ function fakeServices(overrides: Partial<ApiServices> = {}) {
         calls.push({ method: "journal.claude", input: null });
         return {
           id: "claude",
+          name: "Claude",
           state: "missing",
           executable: null,
           version: null,
