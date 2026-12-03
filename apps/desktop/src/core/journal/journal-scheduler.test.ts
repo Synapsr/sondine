@@ -540,6 +540,44 @@ describe("who writes the journal", () => {
     expect(work.sweepStatus()).toMatchObject({ briefs: 0 });
   });
 
+  it("leaves the summaries to Claude while it does not answer, and lets it write them on its return", async () => {
+    let briefsFail = true;
+    const device = fakeTextEngine();
+    const claude = fakeTextEngine({ provider: true });
+    const generate = claude.generate.bind(claude);
+    claude.generate = async (request, options) => {
+      if (briefsFail && request.id.includes("-brief-")) {
+        claude.requests.push(request);
+        throw new EngineError("rejected", "refused", { reason: "http-401" });
+      }
+      return await generate(request, options);
+    };
+    const { scheduler: running, work } = scheduled(fakeEngine(), device, fakeSignals(), {
+      writer: () => "claude",
+      claude,
+    });
+    await running.recover();
+    running.start();
+    await waitUntil(() => published() === 1 && work.claudePaused(), {
+      label: "written by Claude, which then stops answering",
+    });
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    // This Mac writes no summary in Claude's place.
+    expect(device.requests.filter((request) => request.id.includes("-brief-"))).toHaveLength(0);
+    briefsFail = false;
+    work.request(day);
+    running.wake();
+    await waitUntil(
+      () =>
+        scalar(
+          temp.db,
+          `SELECT count(*) FROM journal_items WHERE kind = 'commitment' AND brief_config LIKE '%|provider'`,
+        ) === 1,
+      { label: "summary by Claude on its return" },
+    );
+    expect(device.requests.filter((request) => request.id.includes("-brief-"))).toHaveLength(0);
+  });
+
   it("keeps a 45-day-old conversation's summary for Claude through an outage, never written here", async () => {
     let writer: JournalWriter = "device";
     let briefsFail = false;

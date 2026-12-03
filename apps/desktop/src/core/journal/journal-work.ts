@@ -361,11 +361,13 @@ export class JournalWork {
    */
   private nextBrief(): JournalUnit | null {
     if (!this.deps.enabled()) return null;
-    // The sort's conversations: by Claude only, with its own identity; none
-    // while it is paused or Claude does not answer (this Mac never writes them).
+    // Claude is the writer but does not answer: its summaries wait for it.
+    // This Mac's would be hidden, and would replace Claude's in the meantime.
+    if (this.fallback()) return null;
+    // The sort's conversations: with its own identity; none while it is paused.
     const sweep = this.openSweep();
     const range = sweep === null ? null : { fromMs: sweep.fromMs, toMs: sweep.startedAtMs };
-    const held = sweep !== null && (sweep.paused || this.fallback());
+    const held = sweep?.paused === true;
     const next = nextJournalBrief(this.deps.db, this.briefKeys(), this.requested, {
       skip: held ? range : null,
     });

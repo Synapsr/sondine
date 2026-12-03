@@ -536,7 +536,9 @@ says what the commitment is about.
   below: « si c'est en local uniquement, garder ce qu'on a actuellement
   […] ; si on est avec Claude, faire les choses clean »). The journal's
   engine writes it (§ "Who writes it, since 2026-12-03"). The user's
-  Claude's brief shows, title and context. This Mac's is written and kept
+  Claude's brief shows, title and context; while Claude does not answer,
+  its briefs wait for it (this Mac's would be hidden, and would replace
+  Claude's meanwhile). This Mac's is written and kept
   (`byProvider` false) but not shown: on this Mac the commitment reads as
   the journal's title, with the user as a pronoun (#65), until a judge that
   is not the model judged shows it reliable.
