@@ -32,8 +32,8 @@ export interface SpeechScrubberProps {
   readonly seconds: number;
   readonly durationSeconds: number;
   readonly lanes: readonly SpeechLane[];
-  /** The scrubber's height in pixels; the default line when absent. */
-  readonly height?: number | undefined;
+  /** The scrubber's height, a CSS length of the theme's tokens; the default line when absent. */
+  readonly height?: string | undefined;
   /** Search matches, as fractions of the timeline. */
   readonly marks?: readonly number[];
   /**
