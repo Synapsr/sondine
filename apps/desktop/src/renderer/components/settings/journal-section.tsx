@@ -80,7 +80,9 @@ export function JournalSection() {
           <p className="text-cte-text-muted">
             {state.writer === "claude"
               ? m.settings_journal_by_claude()
-              : m.settings_journal_by_device()}{" "}
+              : state.writerAwaitsYes
+                ? m.settings_journal_awaits()
+                : m.settings_journal_by_device()}{" "}
             {agents(m.settings_journal_open_agents())}
           </p>
         </div>

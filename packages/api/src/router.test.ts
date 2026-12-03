@@ -239,7 +239,13 @@ const backupStatus: BackupStatus = {
 };
 const noExport = { bytes: null, neededBytes: null, freeBytes: null };
 
-const chatStatus = { enabled: false, providers: null, choice: null, canRead: true };
+const chatStatus = {
+  enabled: false,
+  providers: null,
+  choice: null,
+  canRead: true,
+  journalAccepted: false,
+};
 const proactiveState = { enabled: false, notify: false, note: null };
 const journalState = {
   installed: true,
@@ -251,6 +257,7 @@ const journalState = {
   requested: false,
   writer: "device" as const,
   writerMoved: false,
+  writerAwaitsYes: false,
   claudePaused: false,
 };
 
@@ -759,11 +766,11 @@ function fakeServices(overrides: Partial<ApiServices> = {}) {
       },
       sweep: async () => {
         calls.push({ method: "journal.sweep", input: null });
-        return { state: "idle", total: 0, done: 0, requests: 0, minutes: 0 };
+        return { state: "idle", total: 0, done: 0, failed: 0, requests: 0, minutes: 0 };
       },
       setSweep: async (input) => {
         calls.push({ method: "journal.setSweep", input });
-        return { state: "running", total: 1, done: 0, requests: 2, minutes: 1 };
+        return { state: "running", total: 1, done: 0, failed: 0, requests: 2, minutes: 1 };
       },
       mark: async (input) => {
         calls.push({ method: "journal.mark", input });

@@ -53,3 +53,27 @@ describe("the model and effort pickers", () => {
     expect(withModel({ ...low, model: "custom" }, provider.models[0]!).effort).toBe("low");
   });
 });
+
+describe("the model proposed first", () => {
+  const withSonnet: ChatProvider = {
+    ...provider,
+    models: [
+      ...provider.models,
+      model("sonnet", "Sonnet", "Sonnet 5.5 · Smart and fast", ["low", "high"]),
+    ],
+  };
+
+  it("proposes Sonnet when the CLI offers it, else the CLI's default", () => {
+    expect(initialChoice(withSonnet, null)).toEqual({
+      provider: "claude",
+      model: "sonnet",
+      effort: "high",
+    });
+    expect(initialChoice(provider, null)?.model).toBe("opus");
+  });
+
+  it("never replaces a model the user chose", () => {
+    const chosen = { provider: "claude" as const, model: "haiku", effort: null };
+    expect(initialChoice(withSonnet, chosen)).toEqual(chosen);
+  });
+});

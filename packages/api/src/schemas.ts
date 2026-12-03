@@ -3161,6 +3161,12 @@ export const ChatStatus = z.strictObject({
   choice: ChatChoice.nullable(),
   /** False when this build has no relay: an agent could not read Sondine. */
   canRead: z.boolean(),
+  /**
+   * The user agreed, when turning the discussion on, that the journal's text
+   * goes to their Claude on its own (ADR 027, amended 2026-12-03). False for
+   * a yes given before: the journal stays on this Mac until they agree.
+   */
+  journalAccepted: z.boolean(),
 });
 export type ChatStatus = z.output<typeof ChatStatus>;
 
@@ -3461,6 +3467,12 @@ export const JournalState = z.strictObject({
   /** The user had chosen their Claude for the journal here, a choice now made in Agents: said once. */
   writerMoved: z.boolean(),
   /**
+   * The discussion is on with Claude, but the user turned it on before it
+   * wrote the journal: this Mac writes until they agree, in Agents, to what
+   * the journal sends.
+   */
+  writerAwaitsYes: z.boolean(),
+  /**
    * The user's Claude did not answer (signed out, offline, limits): this Mac
    * writes meanwhile, and Claude writes it again once it answers.
    */
@@ -3548,10 +3560,12 @@ export type JournalRequestInput = z.input<typeof JournalRequestInput>;
  * `waiting`: Claude does not answer, the sort waits for it.
  */
 export const JournalSweep = z.strictObject({
+  /** `done`: nothing is left to try; some may have failed. */
   state: z.enum(["idle", "running", "paused", "waiting", "done"]),
-  /** Conversations it writes again, and those done. */
+  /** Conversations it writes again, those Claude itself wrote, and those that failed. */
   total: Count,
   done: Count,
+  failed: Count,
   /** About how many requests to Claude, and minutes, measured on Téo's base. */
   requests: Count,
   minutes: Count,
@@ -3559,7 +3573,8 @@ export const JournalSweep = z.strictObject({
 export type JournalSweep = z.output<typeof JournalSweep>;
 
 export const JournalSweepInput = z.strictObject({
-  action: z.enum(["start", "pause", "resume", "end"]),
+  /** `retry`: the conversations that failed are tried again. */
+  action: z.enum(["start", "pause", "resume", "retry", "end"]),
 });
 export type JournalSweepInput = z.input<typeof JournalSweepInput>;
 

@@ -20,10 +20,21 @@ export interface JournalSettingsRow {
    * choice moved to Agents: the Journal page says so once.
    */
   readonly writerMoved: boolean;
+  /**
+   * The user had chosen their Claude for the journal alone (`writer` in
+   * these settings, until 2026-12-03), after a dialog saying its text
+   * leaves: that yes still holds for the journal by Claude.
+   */
+  readonly claudeBefore: boolean;
 }
 
 const KEY = "journal.settings";
-const DEFAULTS: JournalSettingsRow = { enabled: true, language: "fr", writerMoved: false };
+const DEFAULTS: JournalSettingsRow = {
+  enabled: true,
+  language: "fr",
+  writerMoved: false,
+  claudeBefore: false,
+};
 
 export function journalSettings(db: Database): JournalSettingsRow {
   const row = db.statement("SELECT value FROM settings WHERE key = ?").get(KEY);
@@ -35,11 +46,14 @@ export function journalSettings(db: Database): JournalSettingsRow {
   // The choice the journal had before Agents held it (ADR 028, until 2026-12-03).
   const writer = "writer" in value ? value.writer : undefined;
   const moved = "writerMoved" in value ? value.writerMoved : undefined;
+  const before = "claudeBefore" in value ? value.claudeBefore : undefined;
+  // Both sent the journal's text to Claude: its writing, or its check.
+  const chose = writer === "claude" || writer === "device-checked";
   return {
     enabled: enabled !== false,
     language: language === "en" ? "en" : "fr",
-    writerMoved:
-      typeof moved === "boolean" ? moved : writer === "claude" || writer === "device-checked",
+    writerMoved: typeof moved === "boolean" ? moved : chose,
+    claudeBefore: typeof before === "boolean" ? before : chose,
   };
 }
 

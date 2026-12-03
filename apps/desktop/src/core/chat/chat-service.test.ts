@@ -145,6 +145,7 @@ describe("chat service", () => {
       providers: null,
       choice: null,
       canRead: true,
+      journalAccepted: false,
     });
     expect(detections).toBe(0);
     await expect(service.send({ discussionId: null, text: "Bonjour", choice })).rejects.toThrow(

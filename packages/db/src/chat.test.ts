@@ -4,6 +4,8 @@ import {
   chatChoice,
   chatDiscussion,
   chatDiscussionsReading,
+  chatConsent,
+  chatJournalAccepted,
   chatEnabled,
   chatMessages,
   chatReadCount,
@@ -68,6 +70,39 @@ describe("chat settings", () => {
     expect(chatEnabled(temp.db)).toBe(true);
     setChatEnabled(temp.db, false, t0 + 1);
     expect(chatEnabled(temp.db)).toBe(false);
+  });
+
+  it("counts a yes given before the journal was in it as a yes to the discussion alone", () => {
+    expect(chatConsent(temp.db)).toBe(0);
+    // Turned on before the version was kept: the dialog said nothing leaves without a message.
+    temp.db.client
+      .prepare(
+        "INSERT INTO settings (key, value, updated_at_ms) VALUES ('chat.enabled', 'true', 1)",
+      )
+      .run();
+    expect(chatConsent(temp.db)).toBe(1);
+    expect(chatJournalAccepted(temp.db)).toBe(false);
+    // Turned on again, after the dialog that says what the journal sends.
+    setChatEnabled(temp.db, true, t0);
+    expect(chatConsent(temp.db)).toBe(2);
+    expect(chatJournalAccepted(temp.db)).toBe(true);
+    setChatEnabled(temp.db, false, t0 + 1);
+    expect(chatConsent(temp.db)).toBe(2);
+  });
+
+  it("keeps the yes of whoever had chosen Claude for the journal before it moved to Agents", () => {
+    temp.db.client
+      .prepare(
+        "INSERT INTO settings (key, value, updated_at_ms) VALUES ('chat.enabled', 'true', 1)",
+      )
+      .run();
+    temp.db.client
+      .prepare(
+        `INSERT INTO settings (key, value, updated_at_ms)
+         VALUES ('journal.settings', '{"enabled":true,"writer":"claude"}', 1)`,
+      )
+      .run();
+    expect(chatJournalAccepted(temp.db)).toBe(true);
   });
 
   it("keeps the last choice of provider, model and effort", () => {
