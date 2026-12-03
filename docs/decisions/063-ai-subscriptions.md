@@ -1,7 +1,7 @@
 # 063 — The AI subscriptions already on the Mac, for « Demander » and the journal
 
 Status: Accepted — 2026-12-03 (Téo's answers below). Amends ADR 027 (Codex
-no longer « not yet » but no; the account's kind in the consent) and ADR 028
+no longer « not yet » but no; the account's kind told in the consent dialog) and ADR 028
 (the journal's model is its own setting), and moves « Claude dans Sondine »
 from Settings ▸ Agents to a page « IA » (ADR 059).
 
@@ -254,36 +254,44 @@ too many.
 ### The tool-list check (`pnpm test:providers`)
 
 `packages/engines/src/assistants/claude.cli.test.ts`, opt-in like `pnpm
-test:native` (it needs the user's CLI): the installed `claude`, started with
-`claudeSessionArguments` and `claudeTextArguments` exactly as the app does,
-in an empty home with a dummy API key and `ANTHROPIC_BASE_URL` on a local
-imitation of the Messages API, inside a macOS sandbox profile that refuses
-every connection but to this Mac. It reads the `tools` of each request the
-CLI sends, and the CLI's own `init`. Traps sit where the CLI would look for
-the user's setup (an MCP server in `.claude.json`, hooks and permissions in
-`settings.json`, `CLAUDE.md`, a skill, a project `.mcp.json` and
-`CLAUDE.md`): none may start or show. Nothing reaches Anthropic, no model
-runs, the user's sign-in is never read.
+test:native` (it needs the user's CLI): the installed `claude`, started by
+Sondine's own adapters (the journal's `createClaudeTextEngine`, « Demander »'s
+`createClaudeProvider().open`) or with their exact arguments, in an empty
+home with a dummy API key and `ANTHROPIC_BASE_URL` on a local imitation of
+the Messages API, inside a macOS sandbox profile that refuses every
+connection but to this Mac. The imitation answers as the model would, with
+synthetic content: through `StructuredOutput` for a schema, then in text. The
+check reads the `tools`, the model and the effort of each request the CLI
+sends, the CLI's own `init`, and what the adapter returns. Traps sit where
+the CLI would look for the user's setup (an MCP server in `.claude.json`,
+hooks and permissions in `settings.json`, `CLAUDE.md`, a skill, a project
+`.mcp.json` and `CLAUDE.md`): none may start or show. Nothing reaches
+Anthropic, no model runs, the user's sign-in is never read.
 
-Measured 2026-12-03 on Claude Code 2.1.322 (7 checks, about 3 s):
+Measured 2026-12-03 on Claude Code 2.1.322 (9 checks, about 2 s):
 
-- « Demander »: every request offers exactly `mcp__sondine__*`; `init` lists
-  those tools and the one `sondine` server.
-- The journal: no tool but `StructuredOutput`; `init` lists only it, no
-  server.
-- Every request also carries `DeferredToolPlaceholder`: deferred
-  (`defer_loading`), no input, « never call this tool », absent from `init`.
-  It does nothing; the check accepts it under exactly that shape, and the
-  tripwire stops a session that calls it.
+- The journal, through its engine: the requests offer `StructuredOutput`
+  alone, with the model (`claude-sonnet-…`) and the effort asked; the engine
+  returns the synthetic answer.
+- « Demander », through its session: every request offers exactly
+  `mcp__sondine__*`, with the model and effort asked; the turn ends
+  complete with the imitation's text.
+- Every request also carries `DeferredToolPlaceholder`, deferred, with no
+  input, « never call this tool », absent from `init`. It does nothing, and
+  the tripwire stops a session that calls it. The check lets through only
+  its exact shape: name, description, `{ type: "object", properties: {} }`
+  as its schema, `defer_loading`. Any other shape under its name counts as a
+  tool (those cases run in `pnpm check`).
 - No trap started or showed; no session file; no request but
   `/v1/messages`.
-- The same with `--restricted`, which is now in `CLAUDE_LOCKED_ARGUMENTS`
-  (a second lock: no tool that runs code, no settings file, whatever
-  `--tools` says). `CLAUDE_MIN_VERSION` moves to 2.1.322, the version this
-  was measured with; an older CLI shows « unsupported », as before.
-- Each lock holds alone: with `--tools ""` taken off, `--restricted` still
-  leaves no `Bash`; with both taken off, the check sees `Bash`, so it can
-  fail.
+- Each lock is taken off by name from the app's exact arguments, never
+  kept through `CLAUDE_LOCKED_ARGUMENTS`: `--tools ""` alone leaves no
+  built-in tool; `--restricted` alone leaves no `Bash`; with neither, the
+  check sees `Bash`, so it can fail. Every case needs a captured request.
+- `--restricted` is now in `CLAUDE_LOCKED_ARGUMENTS` (a second lock: no tool
+  that runs code, no settings file, whatever `--tools` says).
+  `CLAUDE_MIN_VERSION` moves to 2.1.322, the version this was measured with;
+  an older CLI shows « unsupported », as before.
 
 The check does not run in the app at detection: it would start the CLI
 once more per version, for what the flags and the tripwire already hold.
@@ -296,7 +304,7 @@ starts for the models, holds what `claude auth status --json` holds:
 `email`, `subscriptionType`, `apiProvider`, `organization`. Sondine reads
 it once instead of starting a second process. From it, the **kind** of
 account (`AssistantAccountKind`), which decides what Anthropic does with the
-data and so what the consent says:
+data, and so what the consent dialog says (below):
 
 - `personal`: a Pro, Max or Ultra subscription;
 - `business`: a Team or Enterprise one;
@@ -327,7 +335,7 @@ page, and the search word « IA » lands on one place.
 
 ```
 IA
-Claude
+Claude dans Sondine
   vous@exemple.fr (Claude Max) · Claude Code 2.1.322  (i) [ ●  ]
 Journal          Sonnet ★                              [ ▾ ]
                  S'il ne répond pas : ce Mac (Qwen)
@@ -339,8 +347,9 @@ Retrier mes engagements avec Claude              [ Retrier ]
   dialog; « (i) » holds what leaves and the folder the sign-in was read
   from; « Vérifier à nouveau » when the CLI is missing or signed out.
 - **Journal**: the model (and effort) the journal's passes use, its own
-  setting (`ai.journalChoice`), no longer the one last used in « Demander »;
-  Sonnet ★ until the user picks one.
+  setting (`ai.journalChoice`). It is taken **once** from the model last
+  used in « Demander » (`chat.choice`), which the journal followed until
+  then; afterwards the two are apart. Without either, Sonnet ★.
 - **Demander**: the model and effort a new message starts from: the
   discussion's choice (`chat.choice`), the same one the composer changes.
 - Agents keeps « Apps qui lisent Sondine », and nothing of Claude.
@@ -359,18 +368,31 @@ to. Changing the **model** keeps the discussion (ADR 027).
 
 ### Consent per provider
 
-- `ai.consent` in `settings`: one entry per provider, `{ version, kind }`.
-  Turning Claude on writes `{ claude: { version: 2, kind: <the account's
-  kind> } }`.
-- **Nobody is asked again.** Without `ai.consent`, `chat.consent` is read as
-  `{ claude: { version, kind: null } }`. A `null` kind takes the account's
-  kind the first time detection sees one. Only a later change asks again.
-- **A change of kind asks again**: a personal sign-in replaced by a team one,
-  an API key, a cloud platform. Until the user says yes, the journal stays
-  on this Mac and a message is refused, and IA says « Votre compte Claude a
-  changé » with « Voir et accepter ».
-- A version 1 yes stays as ADR 027 says (no journal until « Voir et
-  accepter »).
+- `ai.consent` in `settings`: one entry per provider, `{ version }`. Turning
+  Claude on writes `{ claude: { version: 2 } }`; it is what every request
+  that leaves checks, the journal's passes, the sort, the summaries,
+  « Fait ? » and « Demander » alike: without it, nothing leaves.
+- **Nobody is asked again.** Once, at core's start, the yes kept before is
+  copied into `ai.consent`: `chat.consent` (version 2), or version 1 for a
+  switch turned on before versions were kept (no journal, ADR 027), or
+  version 2 for whoever had chosen Claude for the journal before it moved
+  to Agents.
+- **The account's kind is told, not bound.** The dialog names the kind of
+  account detection found, and says what Anthropic does with the data for
+  it: a personal subscription, as its Claude privacy setting says; a team,
+  company or API account, no training by default; a cloud platform, under
+  its terms. Before detection has answered, it says every case.
+- Turning the switch off writes `chat.enabled`, the row 0.19 reads too:
+  going back to 0.19 turns nothing back on.
+
+A first version bound the yes to the account's kind and asked again when
+it changed. Codex's review found four holes in it (2026-12-03): the journal
+went without the detection that would have noticed a change; a discussion
+checked a kind kept in a cache; a yes given again took, silently, the kind
+seen last, whatever the dialog had said; going back to 0.19 sent again
+after a refusal. A binding that leaks four ways promises more than it
+keeps. Reopened when the CLI reports the account's training setting
+itself, so that the dialog can say what is true for that account.
 
 ### The anonymous report (ADR 042)
 
@@ -383,7 +405,8 @@ is « a provider or a choice few people make ».
 - ADR 027's « Codex is not offered yet » becomes « no » (above), with what
   would reopen it.
 - ADR 028's « with the model last chosen there » becomes « with the model
-  chosen for the journal in IA ».
+  chosen for the journal in IA », taken once from the last one chosen in
+  « Demander ».
 - A Claude Code update that adds a tool fails `pnpm test:providers` before
   a release, and trips the tripwire in the app.
 - The bench (`sondine-bench journal`) keeps `--engine llama|claude`; a
@@ -398,6 +421,8 @@ is « a provider or a choice few people make ».
   turned on.
 - The tool-list check at every detection in the app: one more CLI start per
   version for what the flags and the tripwire hold.
+- A yes bound to the account's kind, asked again when it changes: four
+  holes found in review (« Consent per provider »).
 - A « Ce Mac » choice in the journal's menu: the journal by Claude is the
   discussion's switch (ADR 027); this Mac writes when it is off or Claude
   does not answer.

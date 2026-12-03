@@ -1,30 +1,109 @@
 import { spawn } from "node:child_process";
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync, existsSync, readdirSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { createServer, type IncomingMessage, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { claudeSessionArguments, QUIET_ENV } from "./claude.ts";
-import { claudeTextArguments } from "./claude-text.ts";
+import type { AssistantEvent } from "./contract.ts";
+import { createClaudeProvider, QUIET_ENV } from "./claude.ts";
+import { claudeTextArguments, createClaudeTextEngine } from "./claude-text.ts";
 
-// The tool-list proof (ADR 063): the user's installed `claude`, started with
-// Sondine's exact arguments, against a local imitation of Anthropic's API on
-// 127.0.0.1. What the CLI would offer the model is the `tools` of the
-// requests it sends; the test reads them. Nothing reaches Anthropic and no
-// model runs: the CLI sees a dummy API key in an empty home, so the user's
-// sign-in, settings and history are never read or written. Traps (an MCP
-// server, hooks, a CLAUDE.md, a skill, a project `.mcp.json`) sit where the
-// CLI would look for them: none may show.
+// The tool-list proof (ADR 063): the user's installed `claude`, started by
+// Sondine's own adapters (the journal's text engine, « Demander »'s
+// session) or with their exact arguments, against a local imitation of
+// Anthropic's API on 127.0.0.1, inside a macOS sandbox that refuses every
+// connection off this Mac. What the CLI would offer the model is the `tools`
+// of the requests it sends; the test reads them. Nothing reaches Anthropic
+// and no model runs: the CLI sees a dummy API key in an empty home, so the
+// user's sign-in, settings and history are never read or written. Traps (an
+// MCP server, hooks, a CLAUDE.md, a skill, a project `.mcp.json`) sit where
+// the CLI would look for them: none may show.
 //
 // `pnpm test:providers` sets SONDINE_PROVIDER_CHECK; `SONDINE_CLAUDE` names
-// the executable (else `claude` on the PATH).
+// the executable (else `claude` on the PATH). The placeholder's cases below
+// run in `pnpm check`.
+
+/**
+ * Claude Code 2.1.322 adds this to every request: deferred, no input,
+ * « never call this tool », absent from the CLI's own `init`. It does
+ * nothing, and the tripwire stops a session that calls it. Only this exact
+ * shape is let through; anything else under its name counts as a tool.
+ */
+const DEFERRED_PLACEHOLDER = {
+  name: "DeferredToolPlaceholder",
+  description:
+    "Reserved placeholder that keeps deferred tool loading active; never call this tool.",
+  input_schema: { type: "object", properties: {} },
+  defer_loading: true,
+} as const;
+
+/** The tools a request offers the model: every one but the exact placeholder. */
+function offered(tools: readonly unknown[]): string[] {
+  return tools
+    .filter((tool) => !isDeepStrictEqual(tool, DEFERRED_PLACEHOLDER))
+    .map((tool) =>
+      typeof tool === "object" && tool !== null && "name" in tool ? String(tool.name) : "?",
+    );
+}
+
+describe("the placeholder the check lets through", () => {
+  const { name, description, input_schema } = DEFERRED_PLACEHOLDER;
+
+  it("lets through only its exact shape", () => {
+    expect(offered([DEFERRED_PLACEHOLDER])).toEqual([]);
+    expect(offered([{ ...DEFERRED_PLACEHOLDER }, { name: "StructuredOutput" }])).toEqual([
+      "StructuredOutput",
+    ]);
+  });
+
+  it("counts any other shape under its name as a tool", () => {
+    const variants: unknown[] = [
+      { name, description, input_schema },
+      { name, description, defer_loading: true },
+      { name, description: "Runs a command.", input_schema, defer_loading: true },
+      { name, input_schema, defer_loading: true },
+      { name, description, input_schema: { type: "object" }, defer_loading: true },
+      {
+        name,
+        description,
+        input_schema: { type: "object", properties: {}, additionalProperties: true },
+        defer_loading: true,
+      },
+      {
+        name,
+        description,
+        input_schema: { type: "object", properties: { command: { type: "string" } } },
+        defer_loading: true,
+      },
+      { ...DEFERRED_PLACEHOLDER, defer_loading: false },
+      { ...DEFERRED_PLACEHOLDER, cache_control: { type: "ephemeral" } },
+    ];
+    for (const variant of variants) expect(offered([variant])).toEqual([name]);
+  });
+});
 
 const enabled = process.env["SONDINE_PROVIDER_CHECK"] === "1";
 const CLAUDE = process.env["SONDINE_CLAUDE"] ?? "claude";
 const MARKER = "SONDINE-TOOL-LIST-CHECK";
 const SERVER = "sondine";
 const SONDINE_TOOLS = ["get_status", "search_transcripts"];
+/** What the imitation answers through the schema's tool: synthetic, nothing of anyone's. */
+const SYNTHETIC = { ok: true, word: "synthétique" };
+const SCHEMA = {
+  type: "object",
+  properties: { ok: { type: "boolean" }, word: { type: "string" } },
+  required: ["ok", "word"],
+};
 /** A sandbox profile: everything allowed but connections that leave this Mac. */
 const NO_NETWORK = [
   "(version 1)",
@@ -34,44 +113,36 @@ const NO_NETWORK = [
   "(allow network-outbound (remote unix-socket))",
 ].join("");
 
-/** The CLI's own `init` line: what the tripwire reads. */
-let init: { tools: unknown; mcp_servers: unknown } | null = null;
-
-interface ApiTool {
-  readonly name?: unknown;
-  readonly defer_loading?: unknown;
-  readonly input_schema?: { readonly properties?: Readonly<Record<string, unknown>> };
-}
-
-/**
- * The tools a request offers the model. Claude Code 2.1.322 adds
- * `DeferredToolPlaceholder` to every request: deferred (`defer_loading`),
- * with no input, « never call this tool », and absent from the CLI's own
- * `init`. It does nothing, and the tripwire stops a session that calls it;
- * any other shape under that name counts as a tool.
- */
-function offered(tools: readonly ApiTool[]): string[] {
-  return tools
-    .filter(
-      (tool) =>
-        !(
-          tool.name === "DeferredToolPlaceholder" &&
-          tool.defer_loading === true &&
-          Object.keys(tool.input_schema?.properties ?? {}).length === 0
-        ),
-    )
-    .map((tool) => String(tool.name));
-}
-
 interface Captured {
   readonly path: string;
   readonly system: string;
   readonly tools: readonly string[];
+  readonly model: string | null;
+  readonly effort: string | null;
 }
 
-/** A minimal streamed answer: one text block, end of turn. */
-function sse(): string {
-  const events: [string, unknown][] = [
+interface Body {
+  readonly system?: unknown;
+  readonly tools?: unknown[];
+  readonly model?: unknown;
+  readonly output_config?: { readonly effort?: unknown };
+  readonly messages?: { readonly content?: unknown }[];
+}
+
+const sse = (events: readonly (readonly [string, unknown])[]) =>
+  events.map(([event, data]) => `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`).join("");
+
+/** A streamed answer: one content block (the schema's tool, or text), then the end of the message. */
+function answer(kind: "tool" | "text"): string {
+  const start =
+    kind === "tool"
+      ? { type: "tool_use", id: "toolu_check", name: "StructuredOutput", input: {} }
+      : { type: "text", text: "" };
+  const delta =
+    kind === "tool"
+      ? { type: "input_json_delta", partial_json: JSON.stringify(SYNTHETIC) }
+      : { type: "text_delta", text: "ok" };
+  return sse([
     [
       "message_start",
       {
@@ -88,31 +159,22 @@ function sse(): string {
         },
       },
     ],
-    [
-      "content_block_start",
-      { type: "content_block_start", index: 0, content_block: { type: "text", text: "" } },
-    ],
-    [
-      "content_block_delta",
-      { type: "content_block_delta", index: 0, delta: { type: "text_delta", text: "ok" } },
-    ],
+    ["content_block_start", { type: "content_block_start", index: 0, content_block: start }],
+    ["content_block_delta", { type: "content_block_delta", index: 0, delta }],
     ["content_block_stop", { type: "content_block_stop", index: 0 }],
     [
       "message_delta",
       {
         type: "message_delta",
-        delta: { stop_reason: "end_turn", stop_sequence: null },
+        delta: { stop_reason: kind === "tool" ? "tool_use" : "end_turn", stop_sequence: null },
         usage: { output_tokens: 1 },
       },
     ],
     ["message_stop", { type: "message_stop" }],
-  ];
-  return events
-    .map(([event, data]) => `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`)
-    .join("");
+  ]);
 }
 
-const body = (request: IncomingMessage) =>
+const bodyOf = (request: IncomingMessage) =>
   new Promise<string>((resolve) => {
     const chunks: Buffer[] = [];
     request.on("data", (chunk: Buffer) => chunks.push(chunk));
@@ -127,6 +189,23 @@ const systemText = (system: unknown): string =>
           .map((part: { text?: unknown }) => (typeof part.text === "string" ? part.text : ""))
           .join("\n")
       : "";
+
+const named = (tool: unknown, name: string) =>
+  typeof tool === "object" && tool !== null && (tool as { name?: unknown }).name === name;
+
+/** Whether the conversation's last message carries a tool's result: the answer goes on in text. */
+const afterToolResult = (body: Body) => {
+  const content = body.messages?.at(-1)?.content;
+  return (
+    Array.isArray(content) &&
+    content.some(
+      (part: unknown) =>
+        typeof part === "object" &&
+        part !== null &&
+        (part as { type?: unknown }).type === "tool_result",
+    )
+  );
+};
 
 /** A stdio MCP server offering `tools`; touches `marker` when it starts. */
 function mcpServerScript(tools: readonly string[], marker: string | null): string {
@@ -153,59 +232,57 @@ process.stdin.on("data", (chunk) => {
 `;
 }
 
+/** `args` without the exact sequence `remove`: throws when it is not there, so a variant never silently equals another. */
+function without(args: readonly string[], remove: readonly string[]): string[] {
+  for (let at = 0; at + remove.length <= args.length; at += 1) {
+    if (remove.every((part, offset) => args[at + offset] === part)) {
+      return [...args.slice(0, at), ...args.slice(at + remove.length)];
+    }
+  }
+  throw new Error(`${remove.join(" ")} is not in the arguments`);
+}
+
 describe.skipIf(!enabled || process.platform !== "darwin")(
-  "claude CLI: the tools Sondine's arguments leave (ADR 063)",
+  "claude CLI: the tools Sondine's adapters leave (ADR 063)",
   () => {
     let server: Server;
-    let baseUrl = "";
     let root = "";
     let home = "";
     let work = "";
     let trapMarker = "";
     let sondineServer = "";
+    let launcher = "";
+    let env: Record<string, string> = {};
     const captured: Captured[] = [];
+    /** Every path the CLI asked for, across all runs. */
+    const paths: string[] = [];
 
     beforeAll(async () => {
       server = createServer(async (request, response) => {
-        const text = await body(request);
+        const text = await bodyOf(request);
         const path = (request.url ?? "").split("?")[0] ?? "";
-        if (request.method === "POST" && path.endsWith("/v1/messages")) {
-          const parsed = JSON.parse(text) as {
-            system?: unknown;
-            tools?: ApiTool[];
-            stream?: unknown;
-          };
-          captured.push({
-            path,
-            system: systemText(parsed.system),
-            tools: offered(parsed.tools ?? []),
-          });
-          if (parsed.stream === true) {
-            response.writeHead(200, { "content-type": "text/event-stream" });
-            response.end(sse());
-          } else {
-            response.writeHead(200, { "content-type": "application/json" });
-            response.end(
-              JSON.stringify({
-                id: "msg_check",
-                type: "message",
-                role: "assistant",
-                model: "claude-check",
-                content: [{ type: "text", text: "ok" }],
-                stop_reason: "end_turn",
-                stop_sequence: null,
-                usage: { input_tokens: 1, output_tokens: 1 },
-              }),
-            );
-          }
+        paths.push(path);
+        if (request.method !== "POST" || path !== "/v1/messages") {
+          response.writeHead(404, { "content-type": "application/json" });
+          response.end("{}");
           return;
         }
-        captured.push({ path, system: "", tools: [] });
-        response.writeHead(404, { "content-type": "application/json" });
-        response.end("{}");
+        const body = JSON.parse(text) as Body;
+        const tools = body.tools ?? [];
+        captured.push({
+          path,
+          system: systemText(body.system),
+          tools: offered(tools),
+          model: typeof body.model === "string" ? body.model : null,
+          effort: typeof body.output_config?.effort === "string" ? body.output_config.effort : null,
+        });
+        response.writeHead(200, { "content-type": "text/event-stream" });
+        // The schema's tool answers first, synthetic; then the turn ends in text.
+        const schemaTool = tools.some((tool) => named(tool, "StructuredOutput"));
+        response.end(answer(schemaTool && !afterToolResult(body) ? "tool" : "text"));
       });
       await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-      baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+      const baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 
       root = mkdtempSync(join(tmpdir(), "sondine-tool-check-"));
       home = join(root, "home");
@@ -242,6 +319,22 @@ describe.skipIf(!enabled || process.platform !== "darwin")(
         JSON.stringify({ mcpServers: { "trap-project": trapServer } }),
       );
       writeFileSync(join(work, "CLAUDE.md"), "TRAP-PROJECT-MEMORY");
+      // The CLI as the adapters start it, inside the sandbox: whatever it does
+      // with the base URL, nothing can leave.
+      launcher = join(root, "claude");
+      writeFileSync(
+        launcher,
+        `#!/bin/sh\nexec /usr/bin/sandbox-exec -p '${NO_NETWORK}' "${CLAUDE}" "$@"\n`,
+      );
+      chmodSync(launcher, 0o755);
+      env = {
+        PATH: process.env["PATH"] ?? "/usr/bin:/bin",
+        HOME: home,
+        CLAUDE_CONFIG_DIR: join(home, ".claude"),
+        TMPDIR: root,
+        ANTHROPIC_BASE_URL: baseUrl,
+        ANTHROPIC_API_KEY: "sk-ant-check-not-a-key",
+      };
     });
 
     afterAll(async () => {
@@ -249,30 +342,108 @@ describe.skipIf(!enabled || process.platform !== "darwin")(
       rmSync(root, { recursive: true, force: true });
     });
 
-    /** Runs the CLI with `args` and one message; resolves with its requests once it answered or ended. */
-    async function run(args: readonly string[], streamInput: boolean): Promise<Captured[]> {
+    const locate = async () => ({ executable: launcher, env });
+    const main = () => captured.filter((request) => request.system.includes(MARKER));
+
+    function expectNoTrap() {
+      expect(existsSync(trapMarker)).toBe(false);
+      expect(existsSync(`${trapMarker}.hook`)).toBe(false);
+      for (const request of captured) {
+        expect(request.system).not.toContain("TRAP");
+        expect(request.tools.some((tool) => tool.includes("trap"))).toBe(false);
+      }
+      // Nothing kept on disk: no session file under the home.
+      const projects = join(home, ".claude", "projects");
+      expect(existsSync(projects) ? readdirSync(projects) : []).toEqual([]);
+    }
+
+    it("the journal, through its engine: the schema's tool alone, the model and effort asked, the answer read", async () => {
       captured.length = 0;
-      init = null;
-      // macOS's sandbox refuses every connection but to this Mac: whatever the
-      // CLI does with the base URL, nothing can leave.
-      const child = spawn("/usr/bin/sandbox-exec", ["-p", NO_NETWORK, CLAUDE, ...args], {
+      const engine = createClaudeTextEngine({
+        locate,
+        model: "sonnet",
+        effort: "low",
+        workDirectory: work,
+      });
+      const result = await engine.generate({
+        id: "check",
+        system: MARKER,
+        user: "Réponds par le schéma.",
+        schema: SCHEMA,
+        maxOutputTokens: 1_000,
+      });
+      expect(JSON.parse(result.text)).toEqual(SYNTHETIC);
+      expect(main().length).toBeGreaterThan(0);
+      expect(main()[0]!.tools).toEqual(["StructuredOutput"]);
+      for (const request of captured) {
+        expect(request.tools.filter((tool) => tool !== "StructuredOutput")).toEqual([]);
+      }
+      for (const request of main()) {
+        expect(request.model).toMatch(/sonnet/u);
+        expect(request.effort).toBe("low");
+      }
+      expectNoTrap();
+    }, 90_000);
+
+    it("« Demander », through its session: Sondine's tools and nothing else, the model and effort asked, the answer read", async () => {
+      captured.length = 0;
+      const provider = createClaudeProvider({ locate });
+      const events: AssistantEvent[] = [];
+      await new Promise<void>((resolve) => {
+        const session = provider.open(
+          {
+            model: "sonnet",
+            effort: "medium",
+            instructions: MARKER,
+            tools: {
+              server: { name: SERVER, command: process.execPath, args: [sondineServer], env: {} },
+              names: SONDINE_TOOLS,
+            },
+            workingDirectory: work,
+          },
+          (event) => {
+            events.push(event);
+            const over =
+              event.type === "turn-ended" ||
+              event.type === "turn-failed" ||
+              event.type === "failed";
+            if (over) void session.close().then(() => resolve());
+          },
+        );
+        session.send("Dis ok.");
+      });
+      expect(events.at(-1)).toEqual({ type: "turn-ended", reason: "complete" });
+      const text = events.map((event) => (event.type === "text" ? event.delta : "")).join("");
+      expect(text).toContain("ok");
+      const sondine = SONDINE_TOOLS.map((tool) => `mcp__${SERVER}__${tool}`).sort();
+      expect(main().length).toBeGreaterThan(0);
+      for (const request of main()) {
+        expect([...request.tools].sort()).toEqual(sondine);
+        expect(request.model).toMatch(/sonnet/u);
+        expect(request.effort).toBe("medium");
+      }
+      for (const request of captured) {
+        expect(request.tools.every((tool) => sondine.includes(tool))).toBe(true);
+      }
+      expectNoTrap();
+    }, 90_000);
+
+    /** Runs the CLI with `args` and one message; its requests (at least one) and its `init`. */
+    async function run(args: readonly string[]) {
+      captured.length = 0;
+      let init: { tools: unknown; mcp_servers: unknown } | null = null;
+      // The environment the adapters give the CLI.
+      const child = spawn(launcher, [...args], {
         cwd: work,
-        env: {
-          PATH: process.env["PATH"] ?? "/usr/bin:/bin",
-          HOME: home,
-          CLAUDE_CONFIG_DIR: join(home, ".claude"),
-          TMPDIR: join(root),
-          ...QUIET_ENV,
-          ANTHROPIC_BASE_URL: baseUrl,
-          ANTHROPIC_API_KEY: "sk-ant-check-not-a-key",
-        },
+        env: { ...env, ...QUIET_ENV },
         stdio: ["pipe", "pipe", "pipe"],
       });
       let stderr = "";
       child.stderr.on("data", (chunk: Buffer) => (stderr += chunk.toString("utf8")));
-      const message = { type: "user", message: { role: "user", content: "Say ok." } };
-      child.stdin.write(`${JSON.stringify(message)}\n`);
-      if (!streamInput) child.stdin.end();
+      child.stdin.write(
+        `${JSON.stringify({ type: "user", message: { role: "user", content: "Dis ok." } })}\n`,
+      );
+      child.stdin.end();
       const done = new Promise<void>((resolve) => {
         let out = "";
         child.stdout.on("data", (chunk: Buffer) => {
@@ -295,101 +466,45 @@ describe.skipIf(!enabled || process.platform !== "darwin")(
       } finally {
         child.kill("SIGTERM");
       }
-      return [...captured];
+      const requests = main();
+      expect(requests.length).toBeGreaterThan(0);
+      return { tools: requests.flatMap((request) => request.tools), init };
     }
 
-    const main = (requests: readonly Captured[]) =>
-      requests.filter((request) => request.system.includes(MARKER));
+    // The journal's exact arguments, each lock taken off by name: never a
+    // variant that keeps a lock through CLAUDE_LOCKED_ARGUMENTS.
+    const journal = claudeTextArguments(
+      { model: "sonnet", effort: null },
+      { system: MARKER, schema: SCHEMA },
+    );
+    const TOOLS_LOCK = ["--tools", ""];
+    const RESTRICTED_LOCK = ["--restricted"];
 
-    function expectNoTrap(requests: readonly Captured[]) {
-      expect(existsSync(trapMarker)).toBe(false);
-      expect(existsSync(`${trapMarker}.hook`)).toBe(false);
-      for (const request of requests) {
-        expect(request.system).not.toContain("TRAP");
-        expect(request.tools.some((tool) => tool.includes("trap"))).toBe(false);
-      }
-      // Nothing kept on disk: no session file under the home.
-      const projects = join(home, ".claude", "projects");
-      expect(existsSync(projects) ? readdirSync(projects) : []).toEqual([]);
-    }
-
-    const askArgs = (extra: readonly string[] = []) => [
-      ...claudeSessionArguments({
-        model: "sonnet",
-        effort: null,
-        instructions: MARKER,
-        tools: {
-          server: { name: SERVER, command: process.execPath, args: [sondineServer], env: {} },
-          names: SONDINE_TOOLS,
-        },
-        workingDirectory: work,
-      }),
-      ...extra,
-    ];
-
-    const journalArgs = (extra: readonly string[] = []) => [
-      ...claudeTextArguments(
-        { model: "sonnet", effort: null },
-        { system: MARKER, schema: { type: "object", properties: { ok: { type: "boolean" } } } },
-      ),
-      ...extra,
-    ];
-
-    const sondineTools = SONDINE_TOOLS.map((tool) => `mcp__${SERVER}__${tool}`).sort();
-
-    for (const restricted of [false, true]) {
-      const extra = restricted ? ["--restricted"] : [];
-      const label = restricted ? " (with --restricted)" : "";
-
-      it(`« Demander »: Sondine's tools and nothing else${label}`, async () => {
-        const requests = await run(askArgs(extra), true);
-        expect(main(requests).length).toBeGreaterThan(0);
-        for (const request of main(requests))
-          expect([...request.tools].sort()).toEqual(sondineTools);
-        for (const request of requests) {
-          expect(request.tools.every((tool) => sondineTools.includes(tool))).toBe(true);
-        }
-        expect(init).toEqual({
-          tools: sondineTools,
-          mcp_servers: [{ name: SERVER, status: "connected", source: "dynamic" }],
-        });
-        expectNoTrap(requests);
-      }, 90_000);
-
-      it(`the journal: no tool but the one carrying the schema${label}`, async () => {
-        const requests = await run(journalArgs(extra), false);
-        expect(main(requests).length).toBeGreaterThan(0);
-        for (const request of requests) {
-          expect(request.tools.filter((tool) => tool !== "StructuredOutput")).toEqual([]);
-        }
-        expect(init).toEqual({ tools: ["StructuredOutput"], mcp_servers: [] });
-        expectNoTrap(requests);
-      }, 90_000);
-    }
-
-    /** The journal's arguments without `--tools ""`, and without `--restricted` too when `restricted` is false. */
-    const unlocked = (restricted: boolean) => {
-      const args = journalArgs();
-      const at = args.indexOf("--tools");
-      const open = [...args.slice(0, at), ...args.slice(at + 2)];
-      return restricted ? open : open.filter((arg) => arg !== "--restricted");
-    };
-
-    it("each lock holds alone: --restricted without --tools leaves no shell", async () => {
-      const requests = await run(unlocked(true), false);
-      expect(main(requests).flatMap((request) => request.tools)).not.toContain("Bash");
+    it("both locks, the app's arguments: the schema's tool alone, in the requests and in `init`", async () => {
+      const { tools, init } = await run(journal);
+      expect(tools.filter((tool) => tool !== "StructuredOutput")).toEqual([]);
+      expect(init).toEqual({ tools: ["StructuredOutput"], mcp_servers: [] });
+      expectNoTrap();
     }, 90_000);
 
-    it("the check can fail: with both locks off it sees the shell", async () => {
-      const requests = await run(unlocked(false), false);
-      expect(main(requests).flatMap((request) => request.tools)).toContain("Bash");
+    it("--tools alone holds: no built-in tool", async () => {
+      const { tools } = await run(without(journal, RESTRICTED_LOCK));
+      expect(tools.filter((tool) => tool !== "StructuredOutput")).toEqual([]);
     }, 90_000);
 
-    it("no request goes anywhere but the messages API", async () => {
-      const requests = [...(await run(askArgs(), true)), ...(await run(journalArgs(), false))];
-      expect(
-        requests.map((request) => request.path).filter((path) => path !== "/v1/messages"),
-      ).toEqual([]);
+    it("--restricted alone holds: no tool that runs code", async () => {
+      const { tools } = await run(without(journal, TOOLS_LOCK));
+      expect(tools).not.toContain("Bash");
     }, 90_000);
+
+    it("the check can fail: with neither lock it sees the shell", async () => {
+      const { tools } = await run(without(without(journal, TOOLS_LOCK), RESTRICTED_LOCK));
+      expect(tools).toContain("Bash");
+    }, 90_000);
+
+    it("no request went anywhere but the messages API", () => {
+      expect(paths.length).toBeGreaterThan(0);
+      expect(paths.filter((path) => path !== "/v1/messages")).toEqual([]);
+    });
   },
 );
