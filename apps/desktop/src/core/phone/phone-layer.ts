@@ -359,7 +359,18 @@ export const phoneSyncLayer = (options: PhoneOptions = {}) =>
                   deviceName: view.phase === "asked" ? view.deviceName : null,
                   digits: view.phase === "asked" ? view.digits : null,
                 },
-          phones: listPhoneDevices(db).map((device) => ({ ...device })),
+          // The schema's fields only (`PhoneDeviceState` is strict): the sync version stays in core.
+          phones: listPhoneDevices(db).map((device) => ({
+            deviceId: device.deviceId,
+            name: device.name,
+            pairedAtMs: device.pairedAtMs,
+            lastContactAtMs: device.lastContactAtMs,
+            lastVia: device.lastVia,
+            revokedAtMs: device.revokedAtMs,
+            uploads: device.uploads,
+            reads: device.reads,
+            deletions: device.deletions,
+          })),
         };
       };
 
