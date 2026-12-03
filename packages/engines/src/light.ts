@@ -225,10 +225,12 @@ export function speechDiarizer(
         stopped = error;
         child.kill("SIGKILL");
       }
+      let grace: ReturnType<typeof setTimeout> | undefined;
       function settle(): boolean {
         if (settled) return true;
         settled = true;
         clearTimeout(deadline);
+        clearTimeout(grace);
         signal?.removeEventListener("abort", onAbort);
         onPid?.(undefined);
         if (stopped === null) return false;
@@ -247,8 +249,14 @@ export function speechDiarizer(
       });
       // Exited, but `close` waits for its pipes: bounded, so no request hangs on them.
       child.on("exit", (code) => {
-        setTimeout(() => {
+        grace = setTimeout(() => {
           if (settled) return;
+          // What a leftover process still holds is ours no longer: closed, nothing read.
+          child.stdout.removeAllListeners("data");
+          child.stderr.removeAllListeners("data");
+          child.stdout.destroy();
+          child.stderr.destroy();
+          child.stdin.destroy();
           stopped ??=
             code === 0
               ? new EngineError("crashed", "the diarizer's output never closed", {

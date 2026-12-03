@@ -361,6 +361,73 @@ describe("the journal in the analysis scheduler", () => {
     expect(scalar(temp.db, "SELECT count(*) FROM job_attempts WHERE outcome = 'failed'")).toBe(0);
   });
 
+  it("never runs a replaced engine after its load: checked again before each request (ADR 062)", async () => {
+    const old = fakeEngine();
+    const next = fakeEngine();
+    let current: AsrEngine = old;
+    const signals = fakeSignals();
+    // The swap read after the load waits; a new file replaces the engine meanwhile.
+    const memory = signals.service.memory.bind(signals.service);
+    let gate = () => undefined as void;
+    const held = new Promise<void>((resolve) => (gate = resolve));
+    let holding = false;
+    signals.service.memory = async () => {
+      if (old.loads === 1 && !holding) {
+        holding = true;
+        await held;
+      }
+      return memory();
+    };
+    const { scheduler: running } = scheduled(old, fakeTextEngine(), signals, {
+      current: () => current,
+    });
+    await running.recover();
+    running.start();
+    await waitUntil(() => holding, { label: "the read after the load" });
+    current = next;
+    gate();
+    await waitUntil(() => events.includes("analysis.published"), { label: "published on the new" });
+    expect(old.requests).toHaveLength(0);
+    expect(next.requests.length).toBeGreaterThan(0);
+    expect(
+      scalar(temp.db, "SELECT count(*) FROM job_attempts WHERE error_code = 'engine_changed'"),
+    ).toBe(1);
+  });
+
+  it("keeps a stop for another engine as such, when the user comes back before it ends (ADR 062)", async () => {
+    const local = fakeEngine();
+    // It honours a cancel only after a while, as a worker does.
+    const transcribe = local.transcribe.bind(local);
+    let first = true;
+    local.transcribe = (request, options) => {
+      if (!first) return transcribe(request, options);
+      first = false;
+      return new Promise((_resolve, reject) => {
+        options?.signal?.addEventListener("abort", () =>
+          setTimeout(() => reject(new EngineError("cancelled", "cancelled")), 50),
+        );
+      });
+    };
+    const server = fakeEngine();
+    let current: AsrEngine = local;
+    const { scheduler: running } = scheduled(local, fakeTextEngine(), fakeSignals(), {
+      current: () => current,
+    });
+    await running.recover();
+    running.start();
+    await waitUntil(() => !first, { label: "the request running" });
+    // To a server, then back to this Mac while the cancel is on its way.
+    current = server;
+    running.placeChanged();
+    current = local;
+    await waitUntil(() => events.includes("analysis.published"), { label: "published here" });
+    expect(
+      scalar(temp.db, "SELECT count(*) FROM job_attempts WHERE error_code = 'engine_changed'"),
+    ).toBe(1);
+    expect(scalar(temp.db, "SELECT count(*) FROM job_attempts WHERE outcome = 'failed'")).toBe(0);
+    expect(events).not.toContain("analysis.failed");
+  });
+
   it("unloads an engine the user's choice replaced, before the journal's model loads", async () => {
     // Nemotron, loaded when the user switched to the light transcription.
     const { engine: replaced, counters } = heavyAsr();

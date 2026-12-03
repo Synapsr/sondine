@@ -1,4 +1,4 @@
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -371,12 +371,18 @@ describe("the light engine's unload", () => {
 });
 
 describe("speechDiarizer", () => {
-  it("settles a stopped request even when a process it left keeps its output open", async () => {
+  it("settles a stopped request when a process it left keeps writing, and closes the pipes on it", async () => {
     const dir = mkdtempSync(join(tmpdir(), "sondine-diarizer-"));
+    const pidFile = join(dir, "writer.pid");
+    let writer: number | undefined;
     try {
-      // The process exits at once when killed; its child holds stdout for 2 s.
+      // Killed, the process exits at once; the one it left writes on its stdout
+      // until the pipe is closed on it (SIGPIPE), or for 5 s at most.
       const binary = join(dir, "speech");
-      writeFileSync(binary, "#!/bin/sh\nsleep 2 &\ncat >/dev/null\nsleep 2\n");
+      writeFileSync(
+        binary,
+        `#!/bin/sh\nsh -c 'echo $$ > "${pidFile}"; i=0; while [ $i -lt 100 ]; do echo x; sleep 0.05; i=$((i+1)); done' &\ncat >/dev/null\nsleep 5\n`,
+      );
       chmodSync(binary, 0o755);
       const model = {
         artifactId: "diarizer",
@@ -388,14 +394,28 @@ describe("speechDiarizer", () => {
         licenseId: "test",
       };
       const controller = new AbortController();
-      const started = performance.now();
       const turns = speechDiarizer(binary, model, { closeGraceMs: 100 })(new Int16Array(16_000), {
         signal: controller.signal,
       });
-      setTimeout(() => controller.abort(), 100);
+      // Stopped once the writer runs, which the pid file says.
+      while (!existsSync(pidFile) || readFileSync(pidFile, "utf8").trim() === "") {
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      }
+      writer = Number(readFileSync(pidFile, "utf8"));
+      const stopped = performance.now();
+      controller.abort();
       await expect(turns).rejects.toMatchObject({ code: "cancelled" });
-      expect(performance.now() - started).toBeLessThan(1_500);
+      expect(performance.now() - stopped).toBeLessThan(1_500);
+      // Its next write finds the pipe closed: it is gone, nothing left reading for it.
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      expect(() => process.kill(writer ?? 0, 0)).toThrow();
     } finally {
+      // Only the writer this test started, by its own pid.
+      try {
+        if (writer !== undefined) process.kill(writer, "SIGKILL");
+      } catch {
+        // Already gone.
+      }
       rmSync(dir, { recursive: true, force: true });
     }
   });
