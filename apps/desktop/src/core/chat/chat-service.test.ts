@@ -4,7 +4,6 @@ import { join } from "node:path";
 import type { ChatView } from "@sondine/api";
 import { chatChoice, chatReadCount, openDatabase, type OpenedDatabase } from "@sondine/db";
 import type {
-  AssistantAccountKind,
   AssistantListener,
   AssistantProvider,
   AssistantSessionOptions,
@@ -68,8 +67,7 @@ let keys: ChatKeysService;
 let service: ChatService;
 let sessions: FakeSession[];
 let detections: number;
-/** The kind of account the fake CLI is signed in with. */
-let accountKind: AssistantAccountKind;
+
 /** When set, `open` throws (a CLI that cannot start). */
 let openFails: boolean;
 
@@ -78,7 +76,7 @@ function fakeProvider(): AssistantProvider {
     id: "claude",
     detect: async () => {
       detections += 1;
-      return { ...READY, account: { ...READY.account!, kind: accountKind } };
+      return READY;
     },
     open(options, listener) {
       if (openFails) throw new Error("spawn failed");
@@ -113,7 +111,6 @@ beforeEach(() => {
   keys.setListening(true);
   sessions = [];
   detections = 0;
-  accountKind = "personal";
   openFails = false;
   const workDirectory = join(data.dir, "chat");
   prepareWorkDirectory(workDirectory);
@@ -152,7 +149,6 @@ describe("chat service", () => {
       choice: null,
       canRead: true,
       journalAccepted: false,
-      accountChanged: false,
       journalChoice: null,
     });
     expect(detections).toBe(0);
@@ -179,21 +175,42 @@ describe("chat service", () => {
     ).rejects.toThrow("This model is not offered any more.");
   });
 
-  it("asks again when the kind of account changes: no message leaves, the journal stays here (ADR 063)", async () => {
-    await service.setEnabled(true);
-    expect((await service.status(undefined)).accountChanged).toBe(false);
-    accountKind = "business";
-    const changed = await service.status({ refresh: true });
-    expect(changed.accountChanged).toBe(true);
-    expect(changed.journalAccepted).toBe(false);
+  it("sends no message without a yes in ai.consent, whatever the switch says (ADR 063)", async () => {
+    // The switch on (an older Sondine wrote it), and no yes anywhere.
+    keys.setEnabled(true);
     await expect(service.send({ discussionId: null, text: "Bonjour", choice })).rejects.toThrow(
-      "Your Claude account changed",
+      "Say yes to what leaves",
     );
     expect(sessions).toHaveLength(0);
-    // A yes again, for the team account.
-    const again = await service.setEnabled(true);
-    expect(again.accountChanged).toBe(false);
-    expect(again.journalAccepted).toBe(true);
+    expect((await service.status(undefined)).journalAccepted).toBe(false);
+    // The yes, through the dialog: it goes.
+    await service.setEnabled(true);
+    await service.send({ discussionId: null, text: "Bonjour", choice });
+    expect(sessions).toHaveLength(1);
+  });
+
+  it("carries the yes kept before ADR 063 at start: nobody is asked again", async () => {
+    await service.close();
+    db.client
+      .prepare("INSERT INTO settings (key, value, updated_at_ms) VALUES ('chat.consent', '2', 1)")
+      .run();
+    db.client
+      .prepare(
+        "INSERT INTO settings (key, value, updated_at_ms) VALUES ('chat.enabled', 'true', 1)",
+      )
+      .run();
+    keys.setEnabled(true);
+    service = makeChatService({
+      db,
+      keys,
+      providers: [fakeProvider()],
+      relay: { command: "/A/sondine-mcp", args: [] },
+      workDirectory: join(data.dir, "chat"),
+      instructions: () => "instructions",
+    });
+    expect((await service.status(undefined)).journalAccepted).toBe(true);
+    await service.send({ discussionId: null, text: "Bonjour", choice });
+    expect(sessions).toHaveLength(1);
   });
 
   it("holds updates while an agent answers, not once it has said nothing for ten minutes", async () => {

@@ -3234,12 +3234,6 @@ export const ChatStatus = z.strictObject({
    * a yes given before: the journal stays on this Mac until they agree.
    */
   journalAccepted: z.boolean(),
-  /**
-   * The user said yes for another kind of account than the one signed in
-   * now (a personal subscription, then a team one, a key, a cloud platform):
-   * nothing leaves until they say yes again (ADR 063).
-   */
-  accountChanged: z.boolean(),
   /** The model and effort the journal uses; null until the user chose one (the recommended model meanwhile). */
   journalChoice: ChatChoice.nullable(),
 });

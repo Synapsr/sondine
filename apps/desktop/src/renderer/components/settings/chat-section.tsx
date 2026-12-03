@@ -73,19 +73,21 @@ function useSetChatEnabled(onDone: () => void = () => {}) {
 }
 
 /**
- * What Anthropic does with what leaves, for the kind of account signed in
- * (ADR 063); before Sondine knows it, what a personal subscription allows,
- * the widest.
+ * What Anthropic does with what leaves, for the kind of account detection
+ * found (ADR 063); every case while it has not answered. Told, not bound:
+ * the yes is to the dialog's version, whatever the account.
  */
 export function trainingPoint(provider: ChatProvider | null): string {
-  switch (provider?.account?.kind) {
+  switch (provider?.state === "ready" ? provider.account?.kind : undefined) {
+    case "personal":
+      return m.chat_point_training_personal();
     case "business":
     case "api-key":
       return m.chat_point_training_business();
     case "cloud":
       return m.chat_point_training_cloud();
     default:
-      return m.chat_point_training_personal();
+      return m.chat_point_training_all();
   }
 }
 
@@ -206,15 +208,7 @@ export function ChatSection() {
           <ModelRows provider={provider} status={status.data} />
         ) : null}
       </SettingsGroup>
-      {enabled === true && status.data?.accountChanged === true ? (
-        // Signed in with another kind of account than the yes was for (ADR 063).
-        <div className="flex flex-col items-start gap-xs text-body-s">
-          <p>{m.chat_account_changed()}</p>
-          <Button variant="secondary" onClick={() => setConfirming(true)}>
-            {m.chat_journal_accept()}
-          </Button>
-        </div>
-      ) : enabled === true && status.data?.journalAccepted === false ? (
+      {enabled === true && status.data?.journalAccepted === false ? (
         // Turned on before the journal went with it: nothing goes until the user agrees.
         <div className="flex flex-col items-start gap-xs text-body-s">
           <p>{m.chat_journal_awaits()}</p>
@@ -265,7 +259,7 @@ function ModelRows({ provider, status }: { provider: ChatProvider; status: ChatS
     );
   return (
     <>
-      {status.journalAccepted && !status.accountChanged ? (
+      {status.journalAccepted ? (
         <SettingsRow
           anchor="journal-model"
           label={m.ai_journal_model()}

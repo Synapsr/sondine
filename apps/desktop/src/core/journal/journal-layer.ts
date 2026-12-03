@@ -16,7 +16,7 @@ import {
   chatJournalAccepted,
   journalChoice,
   journalSettings,
-  noteClaudeAccount,
+  carryAiSettings,
   type Database as Db,
   type JournalWriter,
 } from "@sondine/db";
@@ -149,6 +149,8 @@ export const journalLayer = Layer.effect(
     const usage = yield* UsageStatistics;
     const config = yield* CoreConfig;
     const keys = yield* ChatKeys;
+    // The yes and the journal's model kept before ADR 063, carried once, before any pass reads them.
+    carryAiSettings(db, Date.now());
     // One folder per data directory, so a development build never empties the installed app's.
     const tag = createHash("sha256").update(config.dataDir).digest("hex").slice(0, 12);
     const workDirectory = join(tmpdir(), `app.sondine.journal-${tag}`);
@@ -198,9 +200,6 @@ export const journalLayer = Layer.effect(
         if (claudeState !== "ready") locator.refresh();
         const status = providerOf(await provider.detect());
         claudeState = status.state;
-        if (status.state === "ready" && status.account !== null) {
-          noteClaudeAccount(db, status.account.kind, Date.now());
-        }
         return status;
       },
       stopServers: () =>

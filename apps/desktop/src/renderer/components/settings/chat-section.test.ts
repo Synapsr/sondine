@@ -6,9 +6,8 @@ import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 // Settings ▸ IA (ADR 063): Claude's switch and account, the journal's model
-// and the one « Demander » starts from, Sonnet ★ until the user chose; and,
-// when the account's kind changed, nothing but the way to say yes again.
-// Invented state.
+// and the one « Demander » starts from, Sonnet ★ until the user chose; and
+// what the dialog says of the data for the kind of account. Invented state.
 
 const model = (
   id: string,
@@ -105,7 +104,6 @@ const on: ChatStatus = {
   choice: { provider: "claude", model: "opus", effort: "low" },
   canRead: true,
   journalAccepted: true,
-  accountChanged: false,
   journalChoice: null,
 };
 
@@ -119,14 +117,13 @@ describe("Settings ▸ IA", () => {
     expect(text()).toContain("Sonnet ★");
     expect(text()).toContain(m.ai_ask_model());
     expect(text()).toContain("Opus");
-    expect(text()).not.toContain(m.chat_account_changed());
   });
 
-  it("says the account changed, and shows no journal's model until the user says yes again", async () => {
-    await render({ ...on, accountChanged: true, journalAccepted: false });
-    expect(text()).toContain(m.chat_account_changed());
+  it("shows no journal's model before the user agreed the journal goes, only the way to agree", async () => {
+    await render({ ...on, journalAccepted: false });
     expect(text()).toContain(m.chat_journal_accept());
     expect(text()).not.toContain(m.ai_journal_fallback());
+    expect(text()).toContain(m.ai_ask_model());
   });
 
   it("tells what Anthropic does with the data for the kind of account (ADR 063)", () => {
@@ -134,7 +131,9 @@ describe("Settings ▸ IA", () => {
       ...provider,
       account: { ...provider.account!, kind },
     });
-    expect(trainingPoint(null)).toBe(m.chat_point_training_personal());
+    // Before detection answered: every case.
+    expect(trainingPoint(null)).toBe(m.chat_point_training_all());
+    expect(trainingPoint({ ...provider, state: "signed-out" })).toBe(m.chat_point_training_all());
     expect(trainingPoint(withKind("personal"))).toBe(m.chat_point_training_personal());
     expect(trainingPoint(withKind("business"))).toBe(m.chat_point_training_business());
     expect(trainingPoint(withKind("api-key"))).toBe(m.chat_point_training_business());

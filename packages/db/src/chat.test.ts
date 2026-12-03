@@ -4,10 +4,9 @@ import {
   chatChoice,
   chatDiscussion,
   chatDiscussionsReading,
+  carryAiSettings,
   claudeConsent,
-  claudeConsentState,
   journalChoice,
-  noteClaudeAccount,
   setJournalChoice,
   chatJournalAccepted,
   chatEnabled,
@@ -76,80 +75,88 @@ describe("chat settings", () => {
     expect(chatEnabled(temp.db)).toBe(false);
   });
 
-  it("counts a yes given before the journal was in it as a yes to the discussion alone", () => {
-    expect(claudeConsentState(temp.db)).toBe("none");
-    // Turned on before the version was kept: the dialog said nothing leaves without a message.
+  const setting = (key: string, value: string) =>
     temp.db.client
-      .prepare(
-        "INSERT INTO settings (key, value, updated_at_ms) VALUES ('chat.enabled', 'true', 1)",
-      )
-      .run();
-    expect(claudeConsentState(temp.db)).toBe("discussion");
+      .prepare("INSERT INTO settings (key, value, updated_at_ms) VALUES (?, ?, 1)")
+      .run(key, value);
+  const row = (key: string) =>
+    (
+      temp.db.client.prepare("SELECT value FROM settings WHERE key = ?").get(key) as
+        | { value: string }
+        | undefined
+    )?.value;
+
+  it("lets nothing leave without a yes in ai.consent (ADR 063)", () => {
+    // The switch on, yet no yes anywhere: no journal by Claude.
+    setting("chat.enabled", "true");
+    expect(claudeConsent(temp.db)).toBe(0);
+    expect(chatJournalAccepted(temp.db)).toBe(false);
+    // A yes kept only in the old key counts once carried, not before.
+    setting("chat.consent", "2");
+    expect(chatJournalAccepted(temp.db)).toBe(false);
+    carryAiSettings(temp.db, t0);
+    expect(claudeConsent(temp.db)).toBe(2);
+    expect(chatJournalAccepted(temp.db)).toBe(true);
+  });
+
+  it("counts a yes given before the journal was in it as a yes to the discussion alone", () => {
+    // Turned on before the version was kept: the dialog said nothing leaves without a message.
+    setting("chat.enabled", "true");
+    carryAiSettings(temp.db, t0);
+    expect(claudeConsent(temp.db)).toBe(1);
     expect(chatJournalAccepted(temp.db)).toBe(false);
     // Turned on again, after the dialog that says what the journal sends.
     setChatEnabled(temp.db, true, t0);
-    expect(claudeConsentState(temp.db)).toBe("accepted");
+    expect(claudeConsent(temp.db)).toBe(2);
     expect(chatJournalAccepted(temp.db)).toBe(true);
     setChatEnabled(temp.db, false, t0 + 1);
-    expect(claudeConsentState(temp.db)).toBe("accepted");
-  });
-
-  it("keeps a yes given before ADR 063 without asking again, and asks again when the account's kind changes", () => {
-    // 0.19's yes: the old key alone.
-    temp.db.client
-      .prepare("INSERT INTO settings (key, value, updated_at_ms) VALUES ('chat.consent', '2', 1)")
-      .run();
-    expect(claudeConsent(temp.db)).toEqual({ version: 2, kind: null, seen: null });
-    expect(claudeConsentState(temp.db)).toBe("accepted");
-    // Detection sees a personal subscription: the yes takes that kind.
-    noteClaudeAccount(temp.db, "personal", t0);
-    expect(claudeConsent(temp.db)).toEqual({ version: 2, kind: "personal", seen: "personal" });
-    expect(claudeConsentState(temp.db)).toBe("accepted");
-    // Signed in with a team account since: the yes no longer holds.
-    noteClaudeAccount(temp.db, "business", t0 + 1);
-    expect(claudeConsentState(temp.db)).toBe("account-changed");
-    expect(chatJournalAccepted(temp.db)).toBe(false);
-    // Back to the personal account: it holds again.
-    noteClaudeAccount(temp.db, "personal", t0 + 2);
-    expect(claudeConsentState(temp.db)).toBe("accepted");
-    // A yes again, while the team account is signed in, is a yes for it.
-    noteClaudeAccount(temp.db, "business", t0 + 3);
-    setChatEnabled(temp.db, true, t0 + 4);
-    expect(claudeConsent(temp.db)).toEqual({ version: 2, kind: "business", seen: "business" });
-    expect(claudeConsentState(temp.db)).toBe("accepted");
-  });
-
-  it("notes no account for whoever never said yes", () => {
-    noteClaudeAccount(temp.db, "personal", t0);
-    expect(claudeConsent(temp.db)).toBeNull();
-    expect(claudeConsentState(temp.db)).toBe("none");
-  });
-
-  it("keeps the journal's model apart from « Demander »'s", () => {
-    expect(journalChoice(temp.db)).toBeNull();
-    setJournalChoice(temp.db, { provider: "claude", model: "sonnet", effort: "medium" }, t0);
-    setChatChoice(temp.db, { provider: "claude", model: "opus", effort: "high" }, t0);
-    expect(journalChoice(temp.db)).toEqual({
-      provider: "claude",
-      model: "sonnet",
-      effort: "medium",
-    });
-    expect(chatChoice(temp.db)?.model).toBe("opus");
+    expect(claudeConsent(temp.db)).toBe(2);
   });
 
   it("keeps the yes of whoever had chosen Claude for the journal before it moved to Agents", () => {
-    temp.db.client
-      .prepare(
-        "INSERT INTO settings (key, value, updated_at_ms) VALUES ('chat.enabled', 'true', 1)",
-      )
-      .run();
-    temp.db.client
-      .prepare(
-        `INSERT INTO settings (key, value, updated_at_ms)
-         VALUES ('journal.settings', '{"enabled":true,"writer":"claude"}', 1)`,
-      )
-      .run();
+    setting("chat.enabled", "true");
+    setting("journal.settings", '{"enabled":true,"writer":"claude"}');
+    carryAiSettings(temp.db, t0);
     expect(chatJournalAccepted(temp.db)).toBe(true);
+  });
+
+  it("carries nothing for whoever never said yes, and carries once", () => {
+    carryAiSettings(temp.db, t0);
+    expect(claudeConsent(temp.db)).toBe(0);
+    expect(row("ai.consent")).toBeUndefined();
+    setChatEnabled(temp.db, true, t0 + 1);
+    // An old key written after (an older Sondine run meanwhile) changes nothing here.
+    setting("chat.consent", "1");
+    carryAiSettings(temp.db, t0 + 2);
+    expect(claudeConsent(temp.db)).toBe(2);
+  });
+
+  it("writes the row an older Sondine reads: turned off here stays off there", () => {
+    setChatEnabled(temp.db, true, t0);
+    setChatEnabled(temp.db, false, t0 + 1);
+    expect(row("chat.enabled")).toBe("false");
+    expect(chatEnabled(temp.db)).toBe(false);
+  });
+
+  it("takes the journal's model once from « Demander »'s, then keeps them apart", () => {
+    setChatChoice(temp.db, { provider: "claude", model: "opus", effort: "high" }, t0);
+    carryAiSettings(temp.db, t0);
+    expect(journalChoice(temp.db)).toEqual({ provider: "claude", model: "opus", effort: "high" });
+    // A later choice in « Demander » no longer reaches the journal.
+    setChatChoice(temp.db, { provider: "claude", model: "haiku", effort: null }, t0 + 1);
+    carryAiSettings(temp.db, t0 + 2);
+    expect(journalChoice(temp.db)?.model).toBe("opus");
+    setJournalChoice(temp.db, { provider: "claude", model: "sonnet", effort: "medium" }, t0 + 3);
+    expect(journalChoice(temp.db)?.model).toBe("sonnet");
+    expect(chatChoice(temp.db)?.model).toBe("haiku");
+  });
+
+  it("leaves the journal on the recommended model when « Demander » had none, even once one is chosen", () => {
+    carryAiSettings(temp.db, t0);
+    expect(journalChoice(temp.db)).toBeNull();
+    setChatChoice(temp.db, { provider: "claude", model: "opus", effort: "high" }, t0 + 1);
+    carryAiSettings(temp.db, t0 + 2);
+    expect(journalChoice(temp.db)).toBeNull();
   });
 
   it("keeps the last choice of provider, model and effort", () => {

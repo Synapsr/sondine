@@ -23,11 +23,11 @@ import {
   chatMessages,
   createChatDiscussion,
   deleteChatDiscussion,
+  carryAiSettings,
   chatJournalAccepted,
-  claudeConsentState,
+  claudeConsent,
   finishChatMessage,
   journalChoice,
-  noteClaudeAccount,
   listChatDiscussions,
   recordChatReads,
   setChatChoice,
@@ -263,6 +263,9 @@ export function makeChatService(options: ChatServiceOptions) {
   let opening = 0;
   const listeners = new Set<() => void>();
 
+  // The yes and the journal's model kept before ADR 063, carried once.
+  carryAiSettings(db, now());
+
   // Answers a stopped core left streaming end as stopped.
   const interrupted = settleInterruptedChatMessages(db);
   if (interrupted > 0) log.info("chat.interrupted-answers", { messages: interrupted });
@@ -284,7 +287,6 @@ export function makeChatService(options: ChatServiceOptions) {
     choice: known(chatChoice(db)),
     canRead: options.relay !== null,
     journalAccepted: chatJournalAccepted(db),
-    accountChanged: claudeConsentState(db) === "account-changed",
     journalChoice: known(journalChoice(db)),
   });
 
@@ -309,11 +311,6 @@ export function makeChatService(options: ChatServiceOptions) {
     detecting ??= Promise.all(options.providers.map((provider) => provider.detect()))
       .then((statuses) => {
         const providers = statuses.map(providerOf);
-        // The kind of account signed in, against the one the user said yes for (ADR 063).
-        const claude = providers.find((provider) => provider.id === "claude");
-        if (claude?.state === "ready" && claude.account !== null) {
-          noteClaudeAccount(db, claude.account.kind, now());
-        }
         detected = { atMs: now(), providers };
         log.info("chat.providers", {
           states: providers.map((p) => `${p.id}:${p.state}`).join(","),
@@ -710,14 +707,11 @@ export function makeChatService(options: ChatServiceOptions) {
       limited?: boolean | undefined;
     }): Promise<{ discussionId: number }> {
       if (!keys.enabled()) throw new ServiceFailure("invalid-input", "Discussions are off.");
-      const choice = await offered(input.choice);
-      // Asked after detection, which notes the account signed in now.
-      if (claudeConsentState(db) === "account-changed") {
-        throw new ServiceFailure(
-          "invalid-input",
-          "Your Claude account changed: say yes again in Settings › AI.",
-        );
+      // Nothing leaves without the user's yes in `ai.consent` (ADR 063).
+      if (claudeConsent(db) === 0) {
+        throw new ServiceFailure("invalid-input", "Say yes to what leaves in Settings › AI first.");
       }
+      const choice = await offered(input.choice);
       if (input.discussionId !== null) existing(input.discussionId);
       const current = input.discussionId === null ? undefined : live.get(input.discussionId);
       if (current?.answer != null || current?.starting != null) {

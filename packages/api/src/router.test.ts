@@ -247,7 +247,6 @@ const chatStatus = {
   choice: null,
   canRead: true,
   journalAccepted: false,
-  accountChanged: false,
   journalChoice: null,
 };
 const journalState = {
