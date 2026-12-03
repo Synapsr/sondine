@@ -1,3 +1,4 @@
+import { selfAsPronoun } from "./self-pronoun";
 // The agent that speaks first (ADR 027, amended 2026-12-03): « Votre
 // journée », worked out on the Mac from the open commitments, with no model.
 // Core decides with it whether a note is worth posting; the window lays out
@@ -134,7 +135,9 @@ export function followUpDraft(
 ): string | null {
   const who = voices.find((voice) => voice.ref === whoRef) ?? null;
   const name = who === null || who.self ? null : who.name;
-  const named = withVoices(action, voices, language);
+  // The user as the journal writes them (« M'envoyer le devis », ADR 028), then the others by name.
+  const selfRef = voices.find((voice) => voice.self)?.ref ?? null;
+  const named = withVoices(selfAsPronoun(action, selfRef, language), voices, language);
   const trimmed = named
     .trim()
     // « … » stays: it is where a voice without a name goes.
@@ -152,12 +155,14 @@ export function followUpDraft(
   }
   // Not an action in the infinitive (« Camille fait les fiches »): no follow-up rather than a stiff one.
   if (!startsWithInfinitive(lowered)) return null;
+  // « tu as pu envoyer le devis à moi ? »: where `selfAsPronoun` keeps « à moi », nobody would say it.
+  if (/(?:^|\s)à\s+moi(?=[\s,.;:!?)]|$)/iu.test(lowered)) return null;
   return `${name === null ? "Bonjour" : `Bonjour ${name}`}, tu as pu ${secondPerson(lowered)} ?`;
 }
 
 /**
- * `{P3}` by the voice's name, « … » without one, « moi » or « me » for the
- * user; in French, « de », « que », « le » and « la » elide before a name
+ * `{P3}` by the voice's name, « … » without one (the user is already a
+ * pronoun, `selfAsPronoun`); in French, « de », « que », « le » and « la » elide before a name
  * that starts with a vowel (« parler d'Alice », « dire qu'Émile »).
  */
 function withVoices(
@@ -169,16 +174,9 @@ function withVoices(
     /(?:(^|[\s(])(de|que|le|la)\s+)?\{(P\d+)\}/giu,
     (_whole, space: string | undefined, word: string | undefined, ref: string) => {
       const voice = voices.find((candidate) => candidate.ref === ref);
-      const said =
-        voice === undefined || (!voice.self && voice.name === null)
-          ? "…"
-          : voice.self
-            ? language === "fr"
-              ? "moi"
-              : "me"
-            : (voice.name ?? "…");
+      const said = voice?.name ?? "…";
       if (word === undefined) return said;
-      const elides = language === "fr" && said !== "…" && !voice?.self && VOWEL.test(said);
+      const elides = language === "fr" && said !== "…" && VOWEL.test(said);
       return `${space ?? ""}${elides ? `${word.slice(0, -1)}'` : `${word} `}${said}`;
     },
   );
