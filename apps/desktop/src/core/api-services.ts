@@ -197,6 +197,7 @@ import { VoicePass } from "./voices/voice-pass";
 import { EpisodeMedia } from "./audio/episode-media";
 import { EpisodeBuilder } from "./episodes/episode-builder";
 import { Dictate, DictationNotes } from "./dictation/dictate-layer";
+import { withFnKey } from "./dictation/fn-key";
 import { CoreConfig } from "./config";
 import { Importer } from "./capture/importer";
 import { installedApps } from "./installed-apps";
@@ -2884,7 +2885,7 @@ export const apiLayer = Layer.effect(
         status: () =>
           call(
             "dictation.status",
-            Effect.sync(() => dictate.status()),
+            Effect.promise(() => withFnKey(dictate.status())),
           ),
         setSettings: (input) =>
           call(
@@ -2894,14 +2895,14 @@ export const apiLayer = Layer.effect(
               // holds (ADR 060), nor one key for both.
               const taken = dictationKeysProblem(input, shortcutOverrides(db));
               return taken === null
-                ? Effect.sync(() => dictate.setSettings(input))
+                ? Effect.promise(() => withFnKey(dictate.setSettings(input)))
                 : Effect.fail(new ServiceFailure("invalid-input", taken));
             }),
           ),
         requestPermission: (input) =>
           call(
             "dictation.requestPermission",
-            Effect.sync(() => dictate.requestPermission(input.which)),
+            Effect.promise(() => withFnKey(dictate.requestPermission(input.which))),
           ),
         openKeyboardSettings: () =>
           call(

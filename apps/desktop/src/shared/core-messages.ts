@@ -205,7 +205,7 @@ export type MainToCore = z.output<typeof MainToCore>;
 export const PrivacyPane = z.enum([
   "microphone",
   "system-audio",
-  /** Keyboard, where 🌐 gets its action (ADR 056). */
+  /** Keyboard, where Fn gets its action (ADR 056). */
   "keyboard",
 ]);
 export type PrivacyPane = z.output<typeof PrivacyPane>;

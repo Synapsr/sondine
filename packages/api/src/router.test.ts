@@ -119,6 +119,7 @@ const dictationStatus = {
     },
   ],
   native: null,
+  fnKey: null,
   hasLast: false,
 };
 

@@ -764,11 +764,20 @@ export const DictationModel = z.strictObject({
   highlight: z.enum(["hears-language", "fewest-errors", "writes-while-speaking", "most-languages"]),
 });
 
+/**
+ * What macOS does with Fn (System Settings ▸ Keyboard, « Press 🌐 key to »):
+ * `nothing` leaves it to Sondine; the others start their own action as well.
+ */
+export const DictationFnKey = z.enum(["nothing", "input-source", "emoji", "dictation"]);
+export type DictationFnKey = z.output<typeof DictationFnKey>;
+
 export const DictationStatus = z.strictObject({
   settings: DictationSettings,
   /** The models a dictation may use, the default first; their state is in `models.status`. */
   models: z.array(DictationModel).max(20),
   native: DictationNative.nullable(),
+  /** Fn's action in macOS, read while Fn is the shortcut; null otherwise, or never set or unreadable. */
+  fnKey: DictationFnKey.nullable(),
   /** The last text delivered, for « Recoller la dernière dictée ». */
   hasLast: z.boolean(),
 });

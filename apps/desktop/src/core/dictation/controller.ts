@@ -127,6 +127,8 @@ export class DictationController {
       settings: toApi(this.#deps.settings()),
       models: this.#deps.models().map((model) => ({ ...model, languages: [...model.languages] })),
       native: this.#native,
+      // Read by the service, while Fn is the shortcut (`withFnKey`).
+      fnKey: null,
       hasLast: this.#lastKept() !== null,
     };
   }

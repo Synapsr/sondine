@@ -166,10 +166,17 @@ click:
   trusted for Accessibility passes too. A press counts only when that key
   alone is down and no other key comes before its release (a chord such as
   ⌥A is typing, not a dictation).
-- **Fn / 🌐**: macOS gives it an action of its own (emoji, Apple's dictation,
-  input source). Settings says so in one line with « Ouvrir Clavier »
-  (`x-apple.systempreferences:com.apple.Keyboard-Settings.extension`), where
-  « Appuyer sur 🌐 » is set to « Ne rien faire ». Sondine never changes it.
+- **Fn / 🌐**: macOS may give it an action of its own (emoji, Apple's
+  dictation, input source). Core reads it while Fn is the shortcut, in
+  `dictation.status` (`fnKey`): `defaults read com.apple.HIToolbox
+  AppleFnUsageType` through cfprefsd, a few milliseconds, again each time
+  the window comes back to the front. 0 is « Ne rien faire », 1 « Changer la
+  source de saisie », 2 « Afficher les emoji et symboles », 3 « Lancer la
+  dictée » (the two dictations would start); never set is macOS's default.
+  Settings says what Fn does in one line with « Ouvrir Clavier »
+  (`x-apple.systempreferences:com.apple.Keyboard-Settings.extension`), and
+  no line once it is « Ne rien faire ». The key is written « Fn », never 🌐.
+  Sondine never changes the setting.
 - Gestures, by mode: a press under 300 ms is nothing. « Maintenir ou
   double appui »: held, it records until the release; a second press within
   300 ms of a tap's release locks (hands-free), and the next press ends.

@@ -961,7 +961,7 @@ export const contract = {
       .meta({ event: "dictation_permission_requested", mcp: null })
       .input(DictationPermissionInput)
       .output(DictationStatus),
-    /** Opens System Settings ▸ Keyboard, where 🌐 gets its action. */
+    /** Opens System Settings ▸ Keyboard, where Fn gets its action. */
     openKeyboardSettings: base
       .meta({ event: "dictation_keyboard_opened", mcp: null })
       .input(NoInput)

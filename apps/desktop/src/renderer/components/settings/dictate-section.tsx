@@ -27,6 +27,7 @@ import { errorMessage, orpc } from "../../core/orpc";
 import { m } from "../../paraglide/messages.js";
 import { Loading } from "../shell/loading-screen";
 import { dictationLanguages, languageName, ModelChooser, speaks } from "./dictate-models";
+import { fnKeyNote } from "./dictate-fn-note";
 import { ModeChooser } from "./dictate-modes";
 import { ShortcutRecorder, shortcutLabel } from "./dictate-recorder";
 import { SettingsGroup, SettingsRow } from "./settings-rows";
@@ -63,6 +64,8 @@ export function DictateSection() {
     // while System Settings is in front: read again while the page is open.
     refetchInterval: 2_000,
     refetchIntervalInBackground: true,
+    // Back from System Settings ▸ Keyboard: Fn's action, read again at once.
+    refetchOnWindowFocus: "always",
   });
   const set = useMutation(
     orpc.dictation.setSettings.mutationOptions({
@@ -246,6 +249,8 @@ function ShortcutRow({
   const shortcut = status.settings.shortcut;
   const openKeyboard = useMutation(orpc.dictation.openKeyboardSettings.mutationOptions());
   const taken = status.native?.shortcut === "taken" || status.native?.shortcut === "refused";
+  const fnNote =
+    shortcut.kind === "key" && shortcut.key === "fn" ? fnKeyNote(status.fnKey) : null;
   return (
     <SettingsRow
       anchor="dictate-shortcut"
@@ -255,9 +260,9 @@ function ShortcutRow({
           <span role="alert" className="text-error">
             {m.settings_dictate_shortcut_taken()}
           </span>
-        ) : shortcut.kind === "key" && shortcut.key === "fn" ? (
+        ) : fnNote !== null ? (
           <span className="flex flex-wrap items-center gap-xs">
-            {m.settings_dictate_fn_note()}
+            {fnNote}
             <Button variant="ghost" onClick={() => openKeyboard.mutate({})}>
               {m.settings_dictate_fn_open()}
             </Button>
