@@ -971,24 +971,28 @@ See [ADR 012](decisions/012-third-parties-and-biometrics.md).
   changed.
 - Confinement (ADR 063): Claude's CLI runs under a macOS sandbox profile of
   Sondine's own (`packages/engines/src/assistants/confine.ts`, through
-  `sandbox-exec`), whatever its own flags promise. The profile refuses by
-  default; it allows starting the CLI and `security`, reading the system's
-  few measured folders, the CLI's install, its configuration
-  (`CLAUDE_CONFIG_DIR`, else `~/.claude`, `~/.claude.json`) and the login
-  keychain's file, writing only its session's empty folder (its temporary
-  files there too), asking securityd alone, and connecting only to core's
-  egress proxy (`egress-proxy.ts`, started in core at the first confined
-  start): an HTTPS CONNECT tunnel on 127.0.0.1 to Anthropic's hosts on port
-  443 (`CLAUDE_HOSTS`), for a key of the process's own, bounded, which reads
-  no content and logs a refusal's reason and count. Before each confined
-  start, `refreshClaudeSignIn` runs the CLI unconfined (`initialize` only)
-  so it renews its single-use refresh token where it can save it. The
-  journal's requests, every detection, the other CLIs' detection and the
-  bench run confined; « Demander »'s sessions follow once they reach
-  Sondine without the stdio relay, whose App Sandbox macOS refuses to nest
-  inside another sandbox. `confine.test.ts` proves each rule both ways (a
-  refusal, and the same probe succeeding with the profile opened), and
-  `pnpm test:providers` the real CLI inside it.
+  `sandbox-exec`), whatever its own flags promise. The profile starts from
+  `(deny default)` and denies by name what that leaves open (another
+  process's information, sysctl, the IORegistry); it allows starting the CLI
+  alone, reading the system's few measured folders, the CLI's install and
+  its configuration (`CLAUDE_CONFIG_DIR`, else `~/.claude`,
+  `~/.claude.json`), one sysctl name, its own process information, writing
+  only its session's empty folder (its temporary files there too), and
+  connecting only to core's egress proxy (`egress-proxy.ts`, started in core
+  at the first confined start): an HTTPS CONNECT tunnel on 127.0.0.1 to
+  Anthropic's hosts on port 443 (`CLAUDE_HOSTS`), for a bearer key of the
+  process's own, bounded from a connection's first byte, which reads no
+  content and logs a refusal's reason and count. No keychain inside: before
+  each confined start, `refreshClaudeSignIn` runs the CLI unconfined
+  (`initialize` only, a new empty folder) so it renews its single-use
+  refresh token where it can save it, then `readClaudeAccessToken` reads
+  Claude Code's item and hands the confined CLI the access token alone
+  (`CLAUDE_CODE_OAUTH_TOKEN`). The journal's requests, every detection, the
+  other CLIs' detection and the bench run confined; « Demander »'s sessions
+  follow once they reach Sondine without the stdio relay, whose App Sandbox
+  macOS refuses to nest inside another sandbox. `confine.test.ts` proves
+  each rule both ways (a refusal, and the same probe succeeding with the
+  profile opened), and `pnpm test:providers` the real CLI inside it.
 - Undo (M2, ADR 017): Édition ▸ Annuler / Rétablir (⌘Z, ⇧⌘Z) reach the
   page from main; outside a text field it calls `history.undo` / `redo`.
   Core captures what each window edit may change, in its transaction, and

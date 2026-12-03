@@ -296,79 +296,102 @@ removed (Téo, 2026-12-03):
 4. A CLI that cannot run confined, or cannot be pointed at an imitation for
    the check, stays « Pas encore pris en charge », and the change says why.
 
-Claude, confined (2026-12-03; deny by default after Codex's security
-review): the profile (`confine.ts`) refuses everything, then allows only
-what was measured with Claude Code 2.1.322, each allowance taken away in
-turn (`initialize` with the real sign-in, a turn against the imitation):
+Claude, confined (2026-12-03; deny by default after Codex's two security
+reviews): the profile (`confine.ts`) starts from `(deny default)`, then
+allows only what was measured with Claude Code 2.1.322, each allowance
+taken away in turn (`initialize` with the real sign-in, a turn against the
+imitation). `(deny default)` alone is not the whole refusal: measured, it
+left another process's arguments and environment (`sysctl`
+`KERN_PROCARGS2`) and the IORegistry (`IOPlatformUUID`) readable, so the
+profile also denies `process-info*`, `sysctl-read`, `iokit-get-properties`
+and `iokit-open` by name before allowing parts of them back:
 
-- Programs: the CLI itself and `/usr/bin/security`, by exact path (it reads
-  its sign-in with `security find-generic-password`); a script's
-  interpreter for an npm install. A shell, `curl`, anything a steered tool
-  starts is refused at `exec` (Claude Code then says it found no shell).
+- Programs: the CLI itself, by exact path; a script's interpreter for an
+  npm install (its install read only if at least two levels deep, never
+  `/`). No fork: a shell, `curl`, anything a steered tool starts is
+  refused (Claude Code then says it found no shell).
 - Reads: the root folder's entry, `/System`, `/usr/share`,
-  `/private/var/db/timezone` (without any of them, no answer or no
-  account); the CLI's install, its configuration (`CLAUDE_CONFIG_DIR`, else
-  `~/.claude` and `~/.claude.json`), `/usr/bin/security` and
-  `~/Library/Keychains` (the login keychain's file, encrypted; without it,
-  no account). Metadata (a name, a size) everywhere; contents and folder
-  lists nowhere else, inside the home or out of it.
+  `/private/var/db/timezone` (without any of them, no answer); the CLI's
+  install and its configuration (`CLAUDE_CONFIG_DIR`, else `~/.claude` and
+  `~/.claude.json`). Metadata (a name, a size) everywhere; contents and
+  folder lists nowhere else, inside the home or out of it.
 - Writes: the session's empty folder (temporary files too,
   `CLAUDE_CODE_TMPDIR`), `/dev/null`, the process's own descriptors.
-  Nothing else, the keychain included.
-- System services (Mach): `com.apple.SecurityServer` (securityd) alone:
-  without it `security` cannot search the keychain. No other lookup, no
-  Apple Event, no name resolution.
+- System settings: `sysctl` `hw.pagesize_compat` alone (without it, no
+  answer; Apple's own container profile lists some 80 names); process
+  information on itself alone (without it, no answer); nothing of the
+  IORegistry.
+- System services (Mach): none. No Apple Event, no name resolution, and no
+  keychain (below).
 - Network: `localhost:<port>` of the egress proxy alone; no other address,
   numeric or named, no other port of this Mac, no bind, no local socket.
 
+**No keychain inside.** With `/usr/bin/security`, the keychain's files and
+securityd, a steered CLI could read any keychain item whose access list
+trusts `security` without a prompt, and send it out through the allowed
+tunnel (Codex's review, on a throwaway keychain). Sondine is the broker
+instead: outside the confinement, after the refresh below, it reads Claude
+Code's own item (`Claude Code-credentials`, with `-<8 hex of the
+configuration folder's SHA-256>` when `CLAUDE_CONFIG_DIR` is set, account
+`$USER`; else `.credentials.json` in that folder) and hands the confined
+CLI the **access token alone** as `CLAUDE_CODE_OAUTH_TOKEN` (measured: 2.1.322
+accepts it confined, `tokenSource: CLAUDE_CODE_OAUTH_TOKEN`, and sends it as
+`Authorization: Bearer`). Never the refresh token; never logged, never
+written; an expired one is not handed. Given a token alone, the CLI cannot
+say who is signed in: the e-mail and plan Settings ▸ IA show come from
+the unconfined refresh's own `initialize`.
+
 Core's egress proxy (`egress-proxy.ts`) is the one way out, to
-`CLAUDE_HOSTS` on 443, for a key of the session's own (`Proxy-Authorization`
-from the `HTTPS_PROXY` URL, revoked with the process, its tunnels closed);
-at most 32 tunnels open and 8 waiting, 10 s to connect, 5 minutes of
-silence. It logs a refusal as a fixed reason (`key`, `host`, `busy`,
-`unreachable`, `not-a-tunnel`) and its count, never the host asked for. The
-journal, every detection and the bench run confined; « Demander »'s sessions
-do not yet: Claude starts Sondine's stdio relay as a child, and the
-packaged relay's App Sandbox crashes inside another sandbox (measured: a
-binary with the entitlement exits 133 under `sandbox-exec`, 0 outside).
-They will reach Sondine through a local HTTP MCP endpoint in core instead
-(127.0.0.1 only, a key per session from the environment), the stdio relay
-staying for outside agents (ADR 011). The other CLIs' detection (`--version`,
-Codex's `login status`) runs confined the same way, tighter: no network, no
-service, its own folder read for Codex's sign-in, nothing written but an
-empty folder (measured with codex 0.171.0, agy 1.5.16, opencode 2.3.2).
+`CLAUDE_HOSTS` on 443. Each process gets a key (`Proxy-Authorization`
+from the `HTTPS_PROXY` URL), revoked with it, its tunnels closed. The key
+is a **bearer token**, not a binding to the process: another program of
+the user's can read it (`ps eww`) and use it while the process runs, and
+gets no more than the process could, a tunnel to Anthropic's hosts. A
+channel bound to the process (a Unix socket checked by the peer's pid)
+would need the CLI to speak to a proxy over a Unix socket, which it does
+not; not pursued. Limits: at most 48 connections counted from their first
+byte, 5 s to send the whole CONNECT and its key, 32 tunnels open and 8
+waiting for their host, 10 s to connect, 5 minutes of silence. It logs a
+refusal as a fixed reason (`key`, `host`, `busy`, `unreachable`,
+`not-a-tunnel`) and its count, never the host asked for. The journal,
+every detection and the bench run confined; « Demander »'s sessions do not
+yet: Claude starts Sondine's stdio relay as a child, and the packaged
+relay's App Sandbox crashes inside another sandbox (measured: a binary with
+the entitlement exits 133 under `sandbox-exec`, 0 outside). They will reach
+Sondine through a local HTTP MCP endpoint in core instead (127.0.0.1 only,
+a key per session from the environment), the stdio relay staying for
+outside agents (ADR 011). The other CLIs' detection (`--version`, Codex's
+`login status`) runs confined the same way, tighter: no network, its own
+folder read for Codex's sign-in, nothing written but an empty folder
+(measured with codex 0.171.0, agy 1.5.16, opencode 2.3.2).
 
 **The sign-in's refresh.** Claude's OAuth refresh token is single-use: a
 refresh sends it and gets the next one, which the CLI saves in the login
 keychain, comparing with the one it sent (`2.1.322`, its token code); users
 report that presenting a superseded one revokes the whole chain and signs
-every session out. Writing the keychain needs writing its file (measured on
-a throwaway keychain: `security add-generic-password` writes the file and a
-lock beside it from the client, not through securityd), so a confined CLI
-cannot save a refresh. It does not spend the token either: its refresh
-first takes a lock in the configuration folder, which the profile refuses,
-and stops there (measured with a fake sign-in in a throwaway configuration
-and a proxy refusing everything: expired or not, a confined CLI never
-connects to `platform.claude.com`, the token's host; unconfined, it does).
-The rule:
+every session out. A confined CLI holds no refresh token at all, so it can
+neither renew nor spend one (before the broker, measured with a fake
+sign-in and a proxy refusing everything: its refresh stopped at a lock in
+the configuration folder the profile refuses, and never reached
+`platform.claude.com`, the token's host). The rule:
 
 1. Before each confined start, Sondine runs the CLI unconfined with the
-   locked options, asked only `initialize`, nothing of the user's text
-   (`refreshClaudeSignIn`). It renews the token when less than 5 minutes
-   are left (its own threshold, measured: at 4 minutes it connects to
-   `platform.claude.com`, at 6 it does not; `claude auth status` never
-   does), and saves it. Its input then closes and it exits by itself, in
-   about half a second; it is never stopped, so a refresh it began ends
-   with the new token saved. Starts within a minute of one share it.
-2. A confined CLI whose token expires during a long session cannot renew
-   it: its request fails with a 401 (`sign-in`). The journal writes that
-   window on this Mac (its fallback) and never sends it again unconfined;
-   the next start's step 1 renews the token.
+   locked options, asked only `initialize`, nothing of the user's text, in
+   a new empty folder removed after (`refreshClaudeSignIn`). It renews the
+   token when less than 5 minutes are left (its own threshold, measured: at
+   4 minutes it connects to `platform.claude.com`, at 6 it does not;
+   `claude auth status` never does), and saves it. Its input then closes and
+   it exits by itself, in about half a second; it is never stopped, so a
+   refresh it began ends with the new token saved. One runs at a time, until
+   its process really exits: a start waits for it 60 s at most, then goes on
+   without starting another; one that ended within a minute serves the next.
+2. A confined CLI whose access token expires during a long session fails
+   with a 401 (`sign-in`). The journal writes that window on this Mac (its
+   fallback) and never sends it again unconfined; the next start's step 1
+   renews the token.
 
-What remains: a session that outlives its token fails instead of renewing
-it; nothing is spent, nobody is signed out. If a CLI version ever refreshed
-without the lock first, step 1 still leaves it at least 4 minutes; the
-opt-in check would not see it, a new version's measurement would.
+What remains: a session that outlives its access token fails instead of
+renewing it; nothing is spent, nobody is signed out.
 
 ### The tool-list check (`pnpm test:providers`)
 
