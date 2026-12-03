@@ -173,6 +173,7 @@ export {
   CLAUDE_MIN_VERSION,
   claudeSessionArguments,
   createClaudeProvider,
+  readClaudeAccessToken,
   refreshClaudeSignIn,
   signInRefresher,
   type ClaudeProviderOptions,

@@ -7,6 +7,8 @@
 //   stubborn    ignores interrupts
 //   signed-out  initialize reports no account; a message fails to authenticate
 //   old         reports an old version
+//   token-only  initialize says only that a token was given, not who (as
+//               Claude Code confined with CLAUDE_CODE_OAUTH_TOKEN)
 //
 // With --json-schema (the journal's text engine), a message gets one
 // structured answer: the schema's first property, holding the message's
@@ -282,17 +284,20 @@ createInterface({ input: process.stdin }).on("line", (line) => {
           account:
             mode === "signed-out"
               ? {}
-              : codex
-                ? {
-                    email: "labo@exemple.fr",
-                    subscriptionType: "ChatGPT (labo)",
-                    apiProvider: "firstParty",
-                  }
-                : {
-                    email: "teo@example.com",
-                    subscriptionType: "Claude Max",
-                    apiProvider: "firstParty",
-                  },
+              : mode === "token-only"
+                ? // Given CLAUDE_CODE_OAUTH_TOKEN alone, as when confined (ADR 063).
+                  { tokenSource: "CLAUDE_CODE_OAUTH_TOKEN", apiProvider: "firstParty" }
+                : codex
+                  ? {
+                      email: "labo@exemple.fr",
+                      subscriptionType: "ChatGPT (labo)",
+                      apiProvider: "firstParty",
+                    }
+                  : {
+                      email: "teo@example.com",
+                      subscriptionType: "Claude Max",
+                      apiProvider: "firstParty",
+                    },
           models: codex
             ? CODEX_MODELS
             : [

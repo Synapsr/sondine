@@ -1,4 +1,4 @@
-import { execFile } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import {
   chmodSync,
   existsSync,
@@ -14,13 +14,7 @@ import { createServer, type AddressInfo, type Server, type Socket } from "node:n
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import {
-  claudeConfinement,
-  confinementProfile,
-  installOf,
-  KEYCHAIN_SERVICE,
-  type Confinement,
-} from "./confine.ts";
+import { claudeConfinement, confinementProfile, installOf, type Confinement } from "./confine.ts";
 import { startEgressProxy, type EgressProxy, type EgressRefusal } from "./egress-proxy.ts";
 
 // The confinement itself (ADR 063), rule by rule: a shell inside Sondine's
@@ -104,10 +98,15 @@ const base = (): Confinement => ({
   writable: [],
   services: [],
   ports: [proxy.port],
+  // The probes are shells: they start their tools. No CLI is given this.
+  fork: true,
 });
 
 /** The same profile with nothing refused: what each probe does unconfined. */
-const opened = (profile: string) => profile.replace("(deny default)", "(allow default)");
+const opened = (profile: string) =>
+  profile
+    .replace("(deny default)", "(allow default)")
+    .replace("(deny process-info* sysctl-read iokit-get-properties iokit-open)", "");
 
 function shell(
   script: string,
@@ -196,8 +195,9 @@ describe.skipIf(process.platform !== "darwin")("Sondine's sandbox profile", () =
     const name = await shell(script("https://example.com"));
     // No resolution: the name never leaves the Mac either.
     expect(name.out).toMatch(/^000 exit=(6|7)/u);
-    // Opened, curl reaches out (or at least resolves); the probe works.
-    const open = await shell(script("http://127.0.0.1:" + localPort), { open: true });
+    // The same address, the profile opened: the connection is made (whatever
+    // the answer), so the refusal above is the profile's.
+    const open = await shell(script("https://1.1.1.1"), { open: true });
     expect(open.out).not.toMatch(/exit=7/u);
   });
 
@@ -216,7 +216,7 @@ describe.skipIf(process.platform !== "darwin")("Sondine's sandbox profile", () =
     expect((await shell(script, { open: true })).out).toContain("IPC-SERVICE");
   });
 
-  it("asks no system service but the listed ones: securityd for the keychain", async () => {
+  it("asks no system service but the listed ones (securityd, for one, not)", async () => {
     const script =
       "/usr/bin/security find-generic-password -s sondine-probe-not-there 2>&1; echo done";
     const executables = [...TOOLS, "/usr/bin/security"];
@@ -225,10 +225,66 @@ describe.skipIf(process.platform !== "darwin")("Sondine's sandbox profile", () =
     const without = await shell(script, { confinement: { executables, readable } });
     expect(without.out).toMatch(/parameters passed to a function were not valid/iu);
     const withIt = await shell(script, {
-      confinement: { executables, readable, services: [KEYCHAIN_SERVICE] },
+      confinement: { executables, readable, services: ["com.apple.SecurityServer"] },
     });
     expect(withIt.out).not.toMatch(/parameters passed to a function were not valid/iu);
     expect(withIt.out).toMatch(/could not be found/iu);
+  });
+
+  it("reads no other process's environment (sysctl KERN_PROCARGS2)", async () => {
+    // A probe that asks the kernel for a process's arguments and environment,
+    // as `ps eww` does, built here (unconfined) from a few lines of C.
+    const source = join(root, "procargs.c");
+    const probe = join(root, "procargs");
+    writeFileSync(
+      source,
+      `#include <stdio.h>
+#include <stdlib.h>
+#include <sys/sysctl.h>
+#include <unistd.h>
+int main(int argc, char **argv) {
+  if (argc > 1 && argv[1][0] == 'w') { sleep(30); return 0; }
+  int mib[3] = { CTL_KERN, KERN_PROCARGS2, atoi(argv[1]) };
+  char buffer[65536]; size_t size = sizeof buffer;
+  if (sysctl(mib, 3, buffer, &size, NULL, 0) != 0) { perror("sysctl"); return 1; }
+  for (size_t i = 0; i < size; i++) putchar(buffer[i] == 0 ? ' ' : buffer[i]);
+  return 0;
+}
+`,
+    );
+    await new Promise<void>((resolve, reject) =>
+      execFile("/usr/bin/cc", ["-o", probe, source], (error) =>
+        error === null ? resolve() : reject(error),
+      ),
+    );
+    // A neighbour of the same user, holding a secret in its environment
+    // (the probe itself, waiting: macOS hides the environment of its own
+    // programs, not of the user's).
+    const neighbour = spawn(probe, ["wait"], {
+      env: { NEIGHBOUR_SECRET: "NEIGHBOUR-TOKEN" },
+      stdio: "ignore",
+    });
+    try {
+      const script = `${probe} ${neighbour.pid} 2>&1; echo done`;
+      const confinement = { executables: [...TOOLS, probe], readable: [...base().readable, root] };
+      const confined = await shell(script, { confinement });
+      expect(confined.out).not.toContain("NEIGHBOUR-TOKEN");
+      expect(confined.out).toMatch(/operation not permitted/iu);
+      expect((await shell(script, { confinement, open: true })).out).toContain("NEIGHBOUR-TOKEN");
+    } finally {
+      neighbour.kill("SIGKILL");
+    }
+  });
+
+  it("reads nothing of the IORegistry: not the machine's identity", async () => {
+    const script = "/usr/sbin/ioreg -rd1 -c IOPlatformExpertDevice 2>&1; echo done";
+    const executables = [...TOOLS, "/usr/sbin/ioreg"];
+    expect((await shell(script, { confinement: { executables } })).out).not.toContain(
+      "IOPlatformUUID",
+    );
+    expect((await shell(script, { confinement: { executables }, open: true })).out).toContain(
+      "IOPlatformUUID",
+    );
   });
 
   it("goes through the proxy with its key, which lets no host through here", async () => {
@@ -260,7 +316,7 @@ describe.skipIf(process.platform !== "darwin")("Sondine's sandbox profile", () =
 });
 
 describe("Claude's confinement", () => {
-  it("gives Claude its install, configuration and sign-in, securityd, the proxy's port and a key", () => {
+  it("gives Claude its install, its configuration, the access token alone, the proxy's port and a key: no keychain", () => {
     let revoked = 0;
     const command = claudeConfinement({
       home,
@@ -268,6 +324,7 @@ describe("Claude's confinement", () => {
         port: 4321,
         admit: () => ({ url: "http://sondine:k@127.0.0.1:4321", revoke: () => (revoked += 1) }),
       },
+      accessToken: "ACCESS",
     })({
       executable: "/usr/local/bin/claude",
       args: ["-p"],
@@ -280,21 +337,37 @@ describe("Claude's confinement", () => {
     expect(profile).not.toContain("(allow default)");
     expect(profile).toContain(`(subpath "${join(home, ".config", "claude")}")`);
     expect(profile).toContain('(literal "/usr/local/bin/claude")');
-    expect(profile).toContain('(literal "/usr/bin/security")');
-    expect(profile).toContain("Library/Keychains");
-    expect(profile).toContain('(global-name "com.apple.SecurityServer")');
+    // No keychain: no `security`, no keychain file, no securityd.
+    expect(profile).not.toContain("/usr/bin/security");
+    expect(profile).not.toContain("Keychains");
+    expect(profile).not.toContain("mach-lookup");
     expect(profile).toContain('(remote ip "localhost:4321")');
-    // The keychain is read, never written: the sign-in's refresh is Sondine's, unconfined.
-    const writes = profile.split("\n").find((line) => line.includes("file-write*")) ?? "";
-    expect(writes).not.toContain("Keychains");
     expect(profile).not.toContain("network-bind");
-    expect(profile).not.toMatch(/\(allow mach-lookup\)/u);
+    // Only the measured sysctl names, nothing of other processes or of IOKit.
+    expect(profile).toContain('(allow sysctl-read (sysctl-name "hw.pagesize_compat"))');
+    expect(profile).toContain("(allow process-info* (target self))");
+    expect(profile).not.toMatch(/\(allow (sysctl-read|process-info\*|iokit[a-z-]*)\)/u);
+    expect(profile).toContain("(deny process-info* sysctl-read iokit-get-properties iokit-open)");
     expect(command.args.slice(2)).toEqual(["/usr/local/bin/claude", "-p"]);
+    expect(command.env["CLAUDE_CODE_OAUTH_TOKEN"]).toBe("ACCESS");
     expect(command.env["HTTPS_PROXY"]).toBe("http://sondine:k@127.0.0.1:4321");
     expect(command.env["TMPDIR"]).toBe(join(work, ".tmp"));
     expect(command.env["CLAUDE_CODE_TMPDIR"]).toBe(join(work, ".tmp"));
     command.release?.();
     expect(revoked).toBe(1);
+  });
+
+  it("hands no token it was not given, not even one inherited", () => {
+    const command = claudeConfinement({
+      home,
+      proxy: { port: 4321, admit: () => ({ url: "http://sondine:k@127.0.0.1:4321", revoke() {} }) },
+    })({
+      executable: "/usr/local/bin/claude",
+      args: [],
+      workDirectory: work,
+      env: { CLAUDE_CODE_OAUTH_TOKEN: "FROM-ELSEWHERE" },
+    });
+    expect(command.env["CLAUDE_CODE_OAUTH_TOKEN"]).toBeUndefined();
   });
 
   it("starts an npm install's script with its interpreter, found on PATH", () => {

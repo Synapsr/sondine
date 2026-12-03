@@ -31,6 +31,7 @@ import {
   createClaudeTextEngine,
   createLlamaServerEngine,
   LLAMA_CPP_RUNTIME,
+  readClaudeAccessToken,
   signInRefresher,
   startEgressProxy,
   type EgressProxy,
@@ -508,7 +509,10 @@ export function benchTextEngine(options: {
       confine: async (command) => {
         await refresh(command);
         proxy ??= startEgressProxy({ hosts: CLAUDE_HOSTS });
-        return claudeConfinement({ home: env["HOME"] ?? "", proxy: await proxy })(command);
+        const accessToken = await readClaudeAccessToken(command.env);
+        return claudeConfinement({ home: env["HOME"] ?? "", proxy: await proxy, accessToken })(
+          command,
+        );
       },
     });
     return {

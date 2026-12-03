@@ -1,4 +1,13 @@
-import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import {
+  chmodSync,
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -8,6 +17,9 @@ import {
   claudeSessionArguments,
   createClaudeProvider,
   modelsOf,
+  accessTokenOf,
+  claudeKeychainItem,
+  readClaudeAccessToken,
   refreshClaudeSignIn,
   signInRefresher,
   versionAtLeast,
@@ -284,9 +296,9 @@ describe("Claude adapter", { timeout: 30_000 }, () => {
 });
 
 describe("the sign-in's refresh before a confined start (ADR 063)", () => {
-  it("asks only initialize, with the locked options and no text, and waits for the CLI to exit by itself", async () => {
+  it("asks only initialize, with the locked options and no text, in a new empty folder, and waits for the CLI to exit", async () => {
     const record = join(dir, "record-refresh.json");
-    const how = await refreshClaudeSignIn({
+    await refreshClaudeSignIn({
       executable: launcher,
       env: {
         PATH: process.env["PATH"] ?? "",
@@ -294,67 +306,156 @@ describe("the sign-in's refresh before a confined start (ADR 063)", () => {
         FAKE_CLAUDE_MODE: "normal",
         FAKE_CLAUDE_RECORD: record,
       },
-      workDirectory: dir,
     });
-    expect(how).toBe("exited");
-    expect(JSON.parse(readFileSync(record, "utf8")).args).toEqual([...CLAUDE_LOCKED_ARGUMENTS]);
+    const recorded = JSON.parse(readFileSync(record, "utf8")) as { args: string[]; cwd: string };
+    expect(recorded.args).toEqual([...CLAUDE_LOCKED_ARGUMENTS]);
+    // Never the journal's folder, where a confined run may have left files; gone after.
+    expect(recorded.cwd).toContain("sondine-claude-refresh-");
+    expect(recorded.cwd).not.toContain(realpathSync(dir));
+    expect(existsSync(recorded.cwd)).toBe(false);
   });
 
-  it("never stops a CLI that is still at it: Sondine goes on, and it ends on its own", async () => {
+  it("never stops a CLI that is still at it: it resolves when the CLI ends on its own", async () => {
     const slow = join(dir, "slow-claude");
     const ended = join(dir, "slow-ended");
     writeFileSync(slow, `#!/bin/sh\nsleep 1\ntouch "${ended}"\n`);
     chmodSync(slow, 0o755);
-    const how = await refreshClaudeSignIn(
-      { executable: slow, env: { PATH: "/usr/bin:/bin" }, workDirectory: dir },
-      100,
-    );
-    expect(how).toBe("waiting");
-    await new Promise((resolve) => setTimeout(resolve, 1_500));
+    await refreshClaudeSignIn({ executable: slow, env: { PATH: "/usr/bin:/bin" } });
     expect(existsSync(ended)).toBe(true);
   });
 
-  const command = { executable: "/A/claude", env: {}, workDirectory: "/tmp/w" };
+  const command = { executable: "/A/claude", env: {} };
 
-  it("runs once for starts close together, and again after a minute", async () => {
+  it("keeps one refresh running until it exits, however long the starts waited", async () => {
     let now = 0;
     let runs = 0;
     let finish = () => undefined as void;
+    const problems: string[] = [];
+    const account = { email: "vous@exemple.fr", subscriptionType: "max" };
     const refresh = signInRefresher({
       refresh: () =>
         new Promise((resolve) => {
           runs += 1;
-          finish = () => resolve("exited");
+          finish = () => resolve(account);
         }),
       now: () => now,
+      waitMs: 30,
+      problem: (what) => problems.push(what),
     });
-    const first = refresh(command);
-    const second = refresh(command);
-    expect(runs).toBe(1);
-    finish();
-    await Promise.all([first, second]);
-    now = 30_000;
+    // Three starts, each past its wait: each goes on, none starts another refresh.
+    expect(await refresh(command)).toBeNull();
+    now = 120_000;
+    await refresh(command);
+    now = 240_000;
     await refresh(command);
     expect(runs).toBe(1);
-    now = 61_000;
-    const third = refresh(command);
+    expect(problems).toEqual(["refresh-slow", "refresh-slow", "refresh-slow"]);
+    finish();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    // Ended now: it serves the next minute, with the sign-in it described; after it, a new one.
+    now = 250_000;
+    expect(await refresh(command)).toEqual(account);
+    expect(runs).toBe(1);
+    now = 320_000;
+    const next = refresh(command);
     expect(runs).toBe(2);
     finish();
-    await third;
+    await next;
   });
 
-  it("lets the start go on when the refresh failed or is slow: a confined CLI never spends the token", async () => {
+  it("lets the start go on when the refresh failed", async () => {
     const problems: string[] = [];
     const failing = signInRefresher({
       refresh: () => Promise.reject(new Error("no")),
       problem: (what) => problems.push(what),
     });
-    await expect(failing(command)).resolves.toBeUndefined();
-    const slow = signInRefresher({
-      refresh: () => Promise.resolve("waiting"),
-      problem: (what) => problems.push(what),
+    await expect(failing(command)).resolves.toBeNull();
+    expect(problems).toEqual(["refresh-failed"]);
+  });
+});
+
+describe("the sign-in's broker (ADR 063)", () => {
+  it("tells who is signed in from the refresh when the confined CLI, given a token alone, cannot", async () => {
+    const detect = (signIn: Record<string, unknown> | null) =>
+      createClaudeProvider({
+        locate: async () => ({
+          executable: launcher,
+          env: { PATH: process.env["PATH"] ?? "", HOME: dir, FAKE_CLAUDE_MODE: "token-only" },
+        }),
+        detectTimeoutMs: 5_000,
+        confine: ({ executable, args, env }) => ({ executable, args, env, signIn }),
+      }).detect();
+    expect((await detect(null)).state).toBe("signed-out");
+    const ready = await detect({
+      email: "vous@exemple.fr",
+      subscriptionType: "Claude Max",
+      apiProvider: "firstParty",
     });
-    await expect(slow(command)).resolves.toBeUndefined();
-    expect(problems).toEqual(["refresh-failed", "refresh-slow"]);
+    expect(ready.state).toBe("ready");
+    expect(ready.account).toEqual({
+      email: "vous@exemple.fr",
+      plan: "Claude Max",
+      kind: "personal",
+    });
+  });
+
+  const stored = (expiresAt: number) =>
+    JSON.stringify({
+      claudeAiOauth: { accessToken: "ACCESS", refreshToken: "REFRESH", expiresAt },
+    });
+
+  it("finds Claude Code's own keychain item, as it names it", () => {
+    expect(claudeKeychainItem({ USER: "teo" })).toEqual({
+      service: "Claude Code-credentials",
+      account: "teo",
+    });
+    expect(
+      claudeKeychainItem({ USER: "teo", CLAUDE_CONFIG_DIR: "/Users/teo/.opai/claude" }),
+    ).toEqual({
+      service: `Claude Code-credentials-${createHash("sha256").update("/Users/teo/.opai/claude").digest("hex").slice(0, 8)}`,
+      account: "teo",
+    });
+    expect(claudeKeychainItem({ USER: "a b" }).account).toBe("claude-code-user");
+  });
+
+  it("keeps the access token alone, never the refresh token, and none expired", async () => {
+    const asked: (readonly string[])[] = [];
+    const token = await readClaudeAccessToken(
+      { USER: "teo", HOME: "/Users/teo" },
+      {
+        now: () => 1_000,
+        security: async (args) => {
+          asked.push(args);
+          return `${stored(2_000)}\n`;
+        },
+      },
+    );
+    expect(token).toBe("ACCESS");
+    expect(asked).toEqual([
+      ["find-generic-password", "-a", "teo", "-w", "-s", "Claude Code-credentials"],
+    ]);
+    expect(accessTokenOf(stored(500), 1_000)).toBeNull();
+    // `security -w` prints what it cannot show as hex.
+    expect(accessTokenOf(Buffer.from(stored(2_000)).toString("hex"), 1_000)).toBe("ACCESS");
+    expect(accessTokenOf("not json", 1_000)).toBeNull();
+  });
+
+  it("falls back on the configuration folder's file, and has none when nothing is kept", async () => {
+    const env = { USER: "teo", CLAUDE_CONFIG_DIR: "/cfg" };
+    const read: string[] = [];
+    expect(
+      await readClaudeAccessToken(env, {
+        now: () => 1_000,
+        security: async () => null,
+        readFile: async (path) => {
+          read.push(path);
+          return stored(2_000);
+        },
+      }),
+    ).toBe("ACCESS");
+    expect(read).toEqual(["/cfg/.credentials.json"]);
+    expect(
+      await readClaudeAccessToken(env, { security: async () => null, readFile: async () => null }),
+    ).toBeNull();
   });
 });

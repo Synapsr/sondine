@@ -2,6 +2,7 @@ import { homedir } from "node:os";
 import {
   CLAUDE_HOSTS,
   claudeConfinement,
+  readClaudeAccessToken,
   signInRefresher,
   startEgressProxy,
   type Confine,
@@ -41,12 +42,20 @@ const refreshSignIn = signInRefresher({
 /**
  * How the core starts Claude: confined outside the flow lab (whose fake is
  * no CLI of the user's), else as it is. Each confined start is preceded by
- * the sign-in's refresh, unconfined and with nothing of the user's text.
+ * the sign-in's refresh, unconfined and with nothing of the user's text;
+ * then Sondine hands the confined CLI the access token alone.
  */
 export function claudeConfine(config: CoreConfigShape): Confine | undefined {
   if (import.meta.env.DEV && labSettings(config) !== null) return undefined;
   return async (command) => {
-    await refreshSignIn(command);
-    return claudeConfinement({ home: homedir(), proxy: await egressProxy() })(command);
+    // Who is signed in, as the unconfined refresh said it.
+    const signIn = await refreshSignIn(command);
+    // Sondine reads the access token, outside; the CLI never reaches a keychain.
+    const accessToken = await readClaudeAccessToken(command.env);
+    const egress = await egressProxy();
+    return {
+      ...claudeConfinement({ home: homedir(), proxy: egress, accessToken })(command),
+      signIn,
+    };
   };
 }
