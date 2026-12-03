@@ -27,6 +27,7 @@ import {
   anyProviderEnabled,
   carryAiSettings,
   journalProviderOf,
+  journalWriterOf,
   chatJournalAccepted,
   providerConsent,
   providerEnabled,
@@ -306,6 +307,8 @@ export function makeChatService(options: ChatServiceOptions) {
     choice: known(chatChoice(db)),
     canRead: options.relay !== null,
     journalAccepted: chatJournalAccepted(db, journalProviderOf(db, [...byId.keys()]) ?? "claude"),
+    journalProvider: ChatProviderId.safeParse(journalProviderOf(db, [...byId.keys()])).data ?? null,
+    journalByProvider: journalWriterOf(db, [...byId.keys()]) === "claude",
     journalChoice: known(journalChoice(db)),
   });
 

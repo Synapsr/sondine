@@ -121,6 +121,8 @@ const on: ChatStatus = {
   canRead: true,
   journalAccepted: true,
   journalChoice: null,
+  journalProvider: "claude",
+  journalByProvider: true,
 };
 
 afterEach(() => act(() => root.unmount()));
@@ -237,10 +239,55 @@ describe("Settings ▸ IA", () => {
       // The page reads each provider's own yes, not this one (for Claude, never asked).
       journalAccepted: false,
       journalChoice: null,
+      // As core resolves it: Codex, the first on and agreed to.
+      journalProvider: "codex",
+      journalByProvider: true,
       choice: null,
     });
     expect(text()).toContain(m.ai_journal_fallback());
     expect(text()).toContain("GPT-5.5 (labo)");
+  });
+
+  const labCodex = (): ChatProvider => ({
+    ...provider,
+    id: "codex",
+    name: "Codex (labo)",
+    models: [model("gpt-5.5", "GPT-5.5 (labo)", null)],
+  });
+  const providerTrigger = (name: string) =>
+    dom.document.querySelector(`[aria-label="${m.chat_provider_trigger({ provider: name })}"]`);
+
+  it("shows the journal on Claude as core keeps it, Claude off and Codex on: never Codex in its place (ADR 063)", async () => {
+    await render({
+      ...on,
+      available: [
+        { id: "claude", name: "Claude", enabled: false, lab: false, journalAccepted: true },
+        { id: "codex", name: "Codex (labo)", enabled: true, lab: true, journalAccepted: true },
+      ],
+      providers: [labCodex()],
+      journalChoice: { provider: "claude", model: "sonnet", effort: null },
+      journalProvider: "claude",
+      journalByProvider: false,
+    });
+    expect(text()).toContain(m.ai_journal_unavailable({ provider: "Claude" }));
+    expect(text()).not.toContain(m.ai_journal_fallback());
+    expect(providerTrigger("Claude")).not.toBeNull();
+  });
+
+  it("shows Claude for the journal when core takes it, on but not answering, Codex ready (ADR 063)", async () => {
+    await render({
+      ...on,
+      available: [
+        { id: "claude", name: "Claude", enabled: true, lab: false, journalAccepted: true },
+        { id: "codex", name: "Codex (labo)", enabled: true, lab: true, journalAccepted: true },
+      ],
+      providers: [{ ...provider, state: "signed-out" }, labCodex()],
+      journalChoice: null,
+      journalProvider: "claude",
+      journalByProvider: true,
+    });
+    expect(text()).toContain(m.ai_journal_unavailable({ provider: "Claude" }));
+    expect(providerTrigger("Claude")).not.toBeNull();
   });
 
   it("says what another CLI says of itself, in a few words", () => {

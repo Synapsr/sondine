@@ -251,6 +251,8 @@ const chatStatus = {
   canRead: true,
   journalAccepted: false,
   journalChoice: null,
+  journalProvider: "claude" as const,
+  journalByProvider: false,
 };
 const journalState = {
   installed: true,

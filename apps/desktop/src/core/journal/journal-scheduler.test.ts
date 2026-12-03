@@ -6,6 +6,8 @@ import {
   journalRewrites,
   noteJournalRewrite,
   setJournalMark,
+  journalProviderOf,
+  journalWriterOf,
   setJournalSettings,
   type JournalWriter,
 } from "@sondine/db";
@@ -19,8 +21,14 @@ import {
 } from "../../../test/fake-engine";
 import { fakeTextEngine, type FakeTextEngine } from "../../../test/fake-text-engine";
 import { waitUntil } from "../../../test/support";
-import { createClaudeTextEngine, EngineError, type TextEngine } from "@sondine/engines";
+import {
+  createClaudeTextEngine,
+  EngineError,
+  type AssistantProvider,
+  type TextEngine,
+} from "@sondine/engines";
 import { makeChatKeys } from "../chat/chat-keys";
+import { makeChatService } from "../chat/chat-service";
 import { revokeWithChat } from "./journal-layer";
 import { AnalysisScheduler, HEAVY_ENGINE_BYTES } from "../analysis/scheduler";
 import { runEpisodePass } from "../episodes/episode-pass";
@@ -94,6 +102,8 @@ function scheduled(
     claude?: FakeTextEngine;
     /** A real engine in Claude's place. */
     claudeEngine?: TextEngine;
+    /** The provider's engine as it is asked for now (another model chosen meanwhile). */
+    claudeNow?: () => TextEngine | null;
     enabled?: () => boolean;
     now?: () => number;
     device?: () => FakeTextEngine | null;
@@ -103,7 +113,7 @@ function scheduled(
   const work = new JournalWork({
     db: temp.db,
     device: writing.device ?? (() => text),
-    claude: () => writing.claudeEngine ?? writing.claude ?? null,
+    claude: writing.claudeNow ?? (() => writing.claudeEngine ?? writing.claude ?? null),
     writer: writing.writer ?? (() => "device"),
     ...(writing.provider === undefined ? {} : { provider: writing.provider }),
     enabled: writing.enabled ?? (() => true),
@@ -1006,22 +1016,52 @@ touch "${mark}"
         workDirectory: dir,
       });
       await writtenOnce();
-      let writer: JournalWriter = "claude";
-      // Codex stays on: the keys stay on, whatever happens to Claude.
-      const keys = makeChatKeys(true);
+      // The real switches: Claude and Codex on through the chat service, as Settings does.
+      const keys = makeChatKeys(false);
+      const ready = (id: "claude" | "codex"): AssistantProvider => ({
+        id,
+        name: id,
+        lab: id === "codex",
+        detect: async () => ({
+          provider: id,
+          name: id,
+          state: "ready",
+          executable: "/A/cli",
+          version: "2.1.400",
+          home: null,
+          account: { email: "t@example.com", plan: null, kind: "personal" },
+          models: [],
+          problem: null,
+        }),
+        open: () => {
+          throw new Error("no discussion here");
+        },
+      });
+      const chat = makeChatService({
+        db: temp.db,
+        keys,
+        providers: [ready("claude"), ready("codex")],
+        relay: null,
+        workDirectory: join(dir, "chat"),
+        instructions: () => "",
+      });
+      await chat.setEnabled({ enabled: true, provider: "claude" });
+      await chat.setEnabled({ enabled: true, provider: "codex" });
+      const known = ["claude", "codex"];
       const { work } = scheduled(fakeEngine(), fakeTextEngine(), fakeSignals(), {
-        writer: () => writer,
-        provider: () => "claude",
+        writer: () => journalWriterOf(temp.db, known),
+        provider: () => journalProviderOf(temp.db, known) ?? "claude",
         claudeEngine: claude,
       });
       revokeWithChat(keys, work);
+      expect(work.seat()).toMatchObject({ writer: "claude", provider: "claude" });
       const unit = { kind: "journal" as const, episodeId: seededEpisode(), requested: true };
       const pass = work.run(claude, unit, new AbortController().signal);
       await new Promise((resolve) => setTimeout(resolve, 20));
-      // Claude off, the journal back on this Mac; Codex still on.
-      writer = "device";
-      keys.providersChanged();
+      // Claude off, as Settings turns it off; Codex still on, the keys too.
+      await chat.setEnabled({ enabled: false, provider: "claude" });
       expect(keys.enabled()).toBe(true);
+      await chat.close();
       found({ executable: cli, env: { PATH: process.env["PATH"] ?? "" } });
       expect(await pass).toBe("cancelled");
       await new Promise((resolve) => setTimeout(resolve, 100));
@@ -1051,6 +1091,29 @@ touch "${mark}"
     // Claude's window was answered; neither its check nor a publication followed.
     expect(claude.requests).toHaveLength(1);
     expect(published()).toBe(1);
+  });
+
+  it("checks a pass's commitments with the engine that wrote its windows, another one asked for meanwhile (ADR 063)", async () => {
+    await writtenOnce();
+    const first = fakeTextEngine({ provider: true });
+    const second = fakeTextEngine({ provider: true });
+    let now: FakeTextEngine = first;
+    const generate = first.generate.bind(first);
+    first.generate = async (request, options) => {
+      // Another model chosen for the journal while the first writes: a new engine.
+      now = second;
+      return await generate(request, options);
+    };
+    const { work } = scheduled(fakeEngine(), fakeTextEngine(), fakeSignals(), {
+      writer: () => "claude",
+      provider: () => "claude",
+      claudeNow: () => now,
+    });
+    const unit = { kind: "journal" as const, episodeId: seededEpisode(), requested: true };
+    await work.run(first, unit, new AbortController().signal);
+    // The window and its check both went to the first; the second was never asked.
+    expect(first.requests.length).toBeGreaterThan(1);
+    expect(second.requests).toHaveLength(0);
   });
 
   it("sends nothing more to Claude once the user went back to this Mac mid-pass", async () => {

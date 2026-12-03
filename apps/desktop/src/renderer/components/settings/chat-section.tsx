@@ -406,14 +406,23 @@ function ModelRows({
   };
   const setJournal = useMutation(orpc.chat.setJournalChoice.mutationOptions(store));
   const setAsk = useMutation(orpc.chat.setChoice.mutationOptions(store));
-  // The journal's own choice, else the recommended model; « Demander »'s last, else the same.
   // The journal's choice among the providers agreed to for it: the one chosen is
   // never one without that yes (ADR 063).
   const journalProviders = providers.filter(
     (provider) =>
       status.available.find((candidate) => candidate.id === provider.id)?.journalAccepted === true,
   );
-  const journal = initialChoice(journalProviders, status.journalChoice);
+  // The provider core writes with, as it resolves it: shown as it is, never another in its place.
+  const resolved = status.journalProvider;
+  const writing = journalProviders.find((provider) => provider.id === resolved);
+  const resolvedName =
+    status.available.find((candidate) => candidate.id === resolved)?.name ?? resolved ?? "";
+  const journal =
+    writing === undefined
+      ? resolved === null
+        ? null
+        : { provider: resolved, model: status.journalChoice?.model ?? "", effort: null }
+      : initialChoice([writing], status.journalChoice);
   const ask = initialChoice(providers, status.choice);
   const error = setJournal.error ?? setAsk.error;
   const picker = (
@@ -427,17 +436,24 @@ function ModelRows({
         place="row"
         providers={among}
         choice={choice}
+        unavailable={
+          among.some((provider) => provider.id === choice.provider) ? null : resolvedName
+        }
         disabled={pending}
         onChange={(next) => mutate({ choice: next })}
       />
     );
   return (
     <>
-      {journalProviders.length > 0 ? (
+      {resolved !== null && (writing !== undefined || journalProviders.length > 0) ? (
         <SettingsRow
           anchor="journal-model"
-          label={m.ai_journal_model()}
-          description={m.ai_journal_fallback()}
+          label={<InfoLabel info={m.ai_journal_default_info()}>{m.ai_journal_model()}</InfoLabel>}
+          description={
+            writing !== undefined && status.journalByProvider
+              ? m.ai_journal_fallback()
+              : m.ai_journal_unavailable({ provider: resolvedName })
+          }
           control={picker(journalProviders, journal, setJournal.mutate, setJournal.isPending)}
         />
       ) : null}

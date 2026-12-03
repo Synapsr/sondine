@@ -124,6 +124,7 @@ export function ModelPicker({
   onChange,
   disabled,
   place = "composer",
+  unavailable = null,
 }: {
   /** The providers turned on and ready. */
   providers: readonly ChatProvider[];
@@ -131,10 +132,17 @@ export function ModelPicker({
   onChange: (choice: ChatChoice) => void;
   disabled: boolean;
   place?: "composer" | "row";
+  /**
+   * The name of the choice's provider when it is not among `providers` (off,
+   * not answering): shown as it is, never another in its place; its menu
+   * offers the others. Null hides the picker then.
+   */
+  unavailable?: string | null;
 }) {
-  const provider = providers.find((candidate) => candidate.id === choice.provider) ?? providers[0];
-  if (provider === undefined) return null;
-  const model = provider.models.find((candidate) => candidate.id === choice.model);
+  const provider = providers.find((candidate) => candidate.id === choice.provider);
+  if (provider === undefined && unavailable === null) return null;
+  const name = provider?.name ?? unavailable ?? "";
+  const model = provider?.models.find((candidate) => candidate.id === choice.model);
   const trigger = (
     <Button
       variant={place === "composer" ? "ghost" : "secondary"}
@@ -144,21 +152,21 @@ export function ModelPicker({
   return (
     // Apart, never touching (Téo, 2026-12-03): wider in a settings row than in the box.
     <div className={cn("flex min-w-0 items-center", place === "row" ? "gap-xs" : "gap-xxs")}>
-      {providers.length < 2 ? null : (
+      {providers.length < 2 && provider !== undefined ? null : (
         <Menu>
           <MenuTrigger
             disabled={disabled}
-            aria-label={m.chat_provider_trigger({ provider: provider.name })}
+            aria-label={m.chat_provider_trigger({ provider: name })}
             render={trigger}
           >
-            <span className="truncate">{provider.name}</span>
+            <span className="truncate">{name}</span>
             <ChevronDownIcon className="shrink-0" />
           </MenuTrigger>
           <MenuPopup align="start" side="top">
             <MenuGroup>
               <MenuGroupLabel>{m.chat_provider_group()}</MenuGroupLabel>
               <MenuRadioGroup
-                value={provider.id}
+                value={choice.provider}
                 onValueChange={(id: string) => {
                   const next = providers.find((candidate) => candidate.id === id);
                   const fresh = next === undefined ? null : choiceFor(next, null);
@@ -175,39 +183,43 @@ export function ModelPicker({
           </MenuPopup>
         </Menu>
       )}
-      <Menu>
-        <MenuTrigger
-          disabled={disabled}
-          aria-label={m.chat_model_trigger({ model: model?.name ?? choice.model })}
-          render={trigger}
-        >
-          <span className="truncate">{model === undefined ? choice.model : modelName(model)}</span>
-          <ChevronDownIcon className="shrink-0" />
-        </MenuTrigger>
-        <MenuPopup align="start" side="top">
-          <MenuGroup>
-            <MenuGroupLabel>{m.chat_model_group()}</MenuGroupLabel>
-            <MenuRadioGroup
-              value={choice.model}
-              onValueChange={(id: string) => {
-                const next = provider.models.find((candidate) => candidate.id === id);
-                if (next !== undefined) onChange(withModel(choice, next));
-              }}
-            >
-              {provider.models.map((candidate) => (
-                <MenuRadioItem
-                  key={candidate.id}
-                  value={candidate.id}
-                  label={candidate.name}
-                  detail={modelDetail(candidate)}
-                >
-                  {candidate.name}
-                </MenuRadioItem>
-              ))}
-            </MenuRadioGroup>
-          </MenuGroup>
-        </MenuPopup>
-      </Menu>
+      {provider === undefined ? null : (
+        <Menu>
+          <MenuTrigger
+            disabled={disabled}
+            aria-label={m.chat_model_trigger({ model: model?.name ?? choice.model })}
+            render={trigger}
+          >
+            <span className="truncate">
+              {model === undefined ? choice.model : modelName(model)}
+            </span>
+            <ChevronDownIcon className="shrink-0" />
+          </MenuTrigger>
+          <MenuPopup align="start" side="top">
+            <MenuGroup>
+              <MenuGroupLabel>{m.chat_model_group()}</MenuGroupLabel>
+              <MenuRadioGroup
+                value={choice.model}
+                onValueChange={(id: string) => {
+                  const next = provider.models.find((candidate) => candidate.id === id);
+                  if (next !== undefined) onChange(withModel(choice, next));
+                }}
+              >
+                {provider.models.map((candidate) => (
+                  <MenuRadioItem
+                    key={candidate.id}
+                    value={candidate.id}
+                    label={candidate.name}
+                    detail={modelDetail(candidate)}
+                  >
+                    {candidate.name}
+                  </MenuRadioItem>
+                ))}
+              </MenuRadioGroup>
+            </MenuGroup>
+          </MenuPopup>
+        </Menu>
+      )}
       {model === undefined || model.efforts.length === 0 || choice.effort === null ? null : (
         <Menu>
           <MenuTrigger

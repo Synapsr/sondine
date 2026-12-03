@@ -834,6 +834,8 @@
   "ai_other_signed_out": "Not signed in",
   "ai_reason_gemini": "No personal Google account since June 2026: only an API key billed by use. Antigravity replaces it.",
   "ai_reason_opencode": "To be studied.",
+  "ai_journal_unavailable": "{provider}, unavailable: this Mac writes meanwhile",
+  "ai_journal_default_info": "With no choice, the journal takes the first provider on and agreed to, Claude first.",
   "ai_title": "AI",
   "ai_journal_model": "Journal",
   "ai_ask_model": "Ask",

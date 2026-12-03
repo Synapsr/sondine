@@ -773,6 +773,8 @@ export {
   chatJournalAccepted,
   journalChoice,
   journalProviderOf,
+  journalWriterOf,
+  journalAwaitsYes,
   carryAiSettings,
   setJournalChoice,
   chatEnabled,

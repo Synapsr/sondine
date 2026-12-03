@@ -12,14 +12,12 @@ import {
   type TextEngine,
 } from "@sondine/engines";
 import {
-  chatJournalAccepted,
-  providerEnabled,
+  journalAwaitsYes,
   journalChoice,
   journalProviderOf,
+  journalWriterOf,
   journalSettings,
   carryAiSettings,
-  type Database as Db,
-  type JournalWriter,
 } from "@sondine/db";
 import { usageError } from "@sondine/protocol";
 import { Context, Effect, Layer } from "effect";
@@ -47,25 +45,6 @@ import { UsageStatistics } from "../usage/usage-layer";
  * on Téo's days (ADR 028, ADR 063).
  */
 const CLAUDE_DEFAULT_MODEL = "sonnet";
-
-/**
- * Who writes the journal's text: the user's AI provider when it is on
- * (Settings ▸ IA) and they agreed to what the journal sends, this Mac
- * otherwise. `claude` names any provider, the value the journal kept from
- * when Claude was the only one.
- */
-export function journalWriterOf(db: Db, known: readonly string[] = ["claude"]): JournalWriter {
-  const provider = journalProviderOf(db, known);
-  return provider !== null && providerEnabled(db, provider) && chatJournalAccepted(db, provider)
-    ? "claude"
-    : "device";
-}
-
-/** The journal's provider is on, but the user has not yet agreed the journal goes with it. */
-export function journalAwaitsYes(db: Db, known: readonly string[] = ["claude"]): boolean {
-  const provider = journalProviderOf(db, known);
-  return provider !== null && providerEnabled(db, provider) && !chatJournalAccepted(db, provider);
-}
 
 export class JournalEngineProvider extends Context.Service<
   JournalEngineProvider,

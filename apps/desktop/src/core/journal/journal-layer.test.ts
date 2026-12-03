@@ -3,12 +3,13 @@ import {
   setChatChoice,
   setChatEnabled,
   setJournalChoice,
+  journalAwaitsYes,
   journalProviderOf,
+  journalWriterOf,
   setProviderEnabled,
 } from "@sondine/db";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { tempDb, type TempDb } from "../../../test/capture-fixture";
-import { journalAwaitsYes, journalWriterOf } from "./journal-layer";
 
 // Who writes the journal after an update (ADR 027, 028): a yes to the
 // discussion alone, given before the journal went with it, sends nothing.

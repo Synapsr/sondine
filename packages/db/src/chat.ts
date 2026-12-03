@@ -1,5 +1,5 @@
 import { transaction, type Database } from "./database";
-import { journalSettings } from "./journal-settings";
+import { journalSettings, type JournalWriter } from "./journal-settings";
 import { int, intOrNull, str, strOrNull, type Row } from "./rows";
 import type { ChatRole } from "./schema/enums";
 
@@ -190,6 +190,28 @@ export function journalProviderOf(db: Database, known: readonly string[]): strin
     known.find((provider) => providerEnabled(db, provider) && chatJournalAccepted(db, provider)) ??
     "claude"
   );
+}
+
+/**
+ * Who writes the journal's text: the user's AI provider when it is on
+ * (Settings ▸ IA) and they agreed to what the journal sends, this Mac
+ * otherwise. `claude` names any provider, the value the journal kept from
+ * when Claude was the only one.
+ */
+export function journalWriterOf(
+  db: Database,
+  known: readonly string[] = ["claude"],
+): JournalWriter {
+  const provider = journalProviderOf(db, known);
+  return provider !== null && providerEnabled(db, provider) && chatJournalAccepted(db, provider)
+    ? "claude"
+    : "device";
+}
+
+/** The journal's provider is on, but the user has not yet agreed the journal goes with it. */
+export function journalAwaitsYes(db: Database, known: readonly string[] = ["claude"]): boolean {
+  const provider = journalProviderOf(db, known);
+  return provider !== null && providerEnabled(db, provider) && !chatJournalAccepted(db, provider);
 }
 
 /** The model and effort the journal uses, null until the user chose one (ADR 063). */

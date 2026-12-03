@@ -3257,6 +3257,14 @@ export const ChatStatus = z.strictObject({
   journalAccepted: z.boolean(),
   /** The model and effort the journal uses; null until the user chose one (the recommended model meanwhile). */
   journalChoice: ChatChoice.nullable(),
+  /**
+   * The journal's provider as core resolves it: the one chosen, else the
+   * first on and agreed to (Claude first); null when the one chosen is not
+   * driven by this build. Settings shows this one, never another in its place.
+   */
+  journalProvider: ChatProviderId.nullable(),
+  /** That provider writes the journal now (on, agreed to); false: this Mac does. */
+  journalByProvider: z.boolean(),
 });
 export type ChatStatus = z.output<typeof ChatStatus>;
 

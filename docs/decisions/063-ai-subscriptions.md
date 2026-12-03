@@ -395,7 +395,10 @@ dans les défauts on puisse changer le provider aussi. »
   choosing another, aborts its requests at once, one still finding its CLI
   included, whatever else stays on.
 - Before a choice, the journal goes to the first provider on and agreed to
-  for it, Claude first, as Settings shows it.
+  for it, Claude first (its « i » says so). Settings shows the journal's
+  provider as core resolves it (`journalProvider`, `journalByProvider` in
+  the status), never another in its place: one chosen but off or not
+  answering reads « Claude, indisponible : ce Mac écrit en attendant ».
 - A discussion stays with the provider it was held with: sent to another,
   core refuses it before reading anything, and the window starts a new one.
 

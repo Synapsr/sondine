@@ -157,6 +157,8 @@ describe("chat service", () => {
       canRead: true,
       journalAccepted: false,
       journalChoice: null,
+      journalProvider: "claude",
+      journalByProvider: false,
     });
     expect(detections).toBe(0);
     await expect(service.send({ discussionId: null, text: "Bonjour", choice })).rejects.toThrow(
@@ -362,6 +364,35 @@ describe("chat service", () => {
     // The window is told the discussion's own provider, never Claude in its place.
     const view = await viewOf(discussionId);
     expect(view.discussion?.provider).toBe("codex");
+  });
+
+  it("reopened by a build that drives only Claude, a Codex discussion stays Codex's: never sent to Claude (ADR 063)", async () => {
+    await service.close();
+    service = twoProviders();
+    await service.setEnabled({ enabled: true, provider: "codex" });
+    const { discussionId } = await service.send({
+      discussionId: null,
+      text: "Un secret dit à Codex",
+      choice: { provider: "codex", model: "default", effort: "low" },
+    });
+    await service.close();
+    // Relaunched without the variable: Claude alone.
+    service = makeChatService({
+      db,
+      keys,
+      providers: [fakeProvider()],
+      relay: null,
+      workDirectory: join(data.dir, "chat"),
+      instructions: () => "instructions",
+    });
+    await service.setEnabled({ enabled: true, provider: "claude" });
+    // The window is told it was Codex's, so it starts a new discussion for Claude.
+    expect((await viewOf(discussionId)).discussion?.provider).toBe("codex");
+    const before = sessions.length;
+    await expect(service.send({ discussionId, text: "Et maintenant ?", choice })).rejects.toThrow(
+      "another provider",
+    );
+    expect(sessions).toHaveLength(before);
   });
 
   it("turning one provider off leaves the other's starting session alone (ADR 063)", async () => {
