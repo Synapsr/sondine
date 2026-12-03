@@ -1,9 +1,9 @@
 {
   "version": "7",
   "dialect": "sqlite",
-  "id": "3eeb422b-66de-41ee-a930-22303e313709",
+  "id": "83a637b5-a9ab-42fc-a4ca-2bb86d391011",
   "prevIds": [
-    "ff55d4d1-0007-44c9-9b3f-f3c1bce0c26c"
+    "532e264b-1aa5-4d4d-92fe-3eecd4b37a9c"
   ],
   "ddl": [
     {
@@ -40,6 +40,10 @@
     },
     {
       "name": "user_assertions",
+      "entityType": "tables"
+    },
+    {
+      "name": "call_echoes",
       "entityType": "tables"
     },
     {
@@ -80,6 +84,10 @@
     },
     {
       "name": "listens",
+      "entityType": "tables"
+    },
+    {
+      "name": "output_routes",
       "entityType": "tables"
     },
     {
@@ -1167,6 +1175,146 @@
       "entityType": "columns"
     },
     {
+      "table": "call_echoes",
+      "name": "episode_id",
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "call_echoes",
+      "name": "mic_track_run_id",
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "call_echoes",
+      "name": "input_generation",
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "call_echoes",
+      "name": "decision",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "call_echoes",
+      "name": "check_lag_ms",
+      "type": "integer",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "call_echoes",
+      "name": "check_correlation",
+      "type": "real",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "call_echoes",
+      "name": "check_speech_ms",
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": "0",
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "call_echoes",
+      "name": "check_ms",
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": "0",
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "call_echoes",
+      "name": "derived_track_run_id",
+      "type": "integer",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "call_echoes",
+      "name": "cancelled_audio_ms",
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": "0",
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "call_echoes",
+      "name": "cancel_wall_ms",
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": "0",
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "call_echoes",
+      "name": "cancel_cpu_ms",
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": "0",
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "call_echoes",
+      "name": "tool_version",
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "call_echoes",
+      "name": "made_at_ms",
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
       "table": "web_play_marks",
       "name": "play_id",
       "type": "integer",
@@ -2187,6 +2335,46 @@
       "entityType": "columns"
     },
     {
+      "table": "output_routes",
+      "name": "id",
+      "type": "integer",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "output_routes",
+      "name": "route",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "output_routes",
+      "name": "started_wall_ms",
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "output_routes",
+      "name": "ended_wall_ms",
+      "type": "integer",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
       "table": "process_incarnations",
       "name": "id",
       "type": "integer",
@@ -2801,6 +2989,16 @@
       "name": "updated_at_ms",
       "type": "integer",
       "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "track_runs",
+      "name": "derived_from_run_id",
+      "type": "integer",
+      "notNull": false,
       "autoincrement": false,
       "default": null,
       "generated": null,
@@ -5498,6 +5696,16 @@
     },
     {
       "table": "vocabulary_words",
+      "name": "heard_as",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": "'[]'",
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "vocabulary_words",
       "name": "created_at_ms",
       "type": "integer",
       "notNull": true,
@@ -5905,6 +6113,20 @@
       "entityType": "indexes"
     },
     {
+      "table": "call_echoes",
+      "name": "call_echoes_derived_idx",
+      "columns": [
+        {
+          "value": "derived_track_run_id",
+          "isExpression": false
+        }
+      ],
+      "isUnique": false,
+      "where": null,
+      "origin": "manual",
+      "entityType": "indexes"
+    },
+    {
       "table": "web_plays",
       "name": "web_plays_started_idx",
       "columns": [
@@ -6087,6 +6309,20 @@
       "entityType": "indexes"
     },
     {
+      "table": "output_routes",
+      "name": "output_routes_started_idx",
+      "columns": [
+        {
+          "value": "started_wall_ms",
+          "isExpression": false
+        }
+      ],
+      "isUnique": false,
+      "where": null,
+      "origin": "manual",
+      "entityType": "indexes"
+    },
+    {
       "table": "self_playbacks",
       "name": "self_playbacks_started_idx",
       "columns": [
@@ -6124,6 +6360,20 @@
         },
         {
           "value": "started_wall_ms",
+          "isExpression": false
+        }
+      ],
+      "isUnique": false,
+      "where": null,
+      "origin": "manual",
+      "entityType": "indexes"
+    },
+    {
+      "table": "track_runs",
+      "name": "track_runs_derived_from_idx",
+      "columns": [
+        {
+          "value": "derived_from_run_id",
           "isExpression": false
         }
       ],
@@ -7033,6 +7283,51 @@
       "entityType": "fks"
     },
     {
+      "table": "call_echoes",
+      "name": "fk_call_echoes_episode_id_episodes_id_fk",
+      "columns": [
+        "episode_id"
+      ],
+      "tableTo": "episodes",
+      "columnsTo": [
+        "id"
+      ],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
+      "nameExplicit": false,
+      "entityType": "fks"
+    },
+    {
+      "table": "call_echoes",
+      "name": "fk_call_echoes_mic_track_run_id_track_runs_id_fk",
+      "columns": [
+        "mic_track_run_id"
+      ],
+      "tableTo": "track_runs",
+      "columnsTo": [
+        "id"
+      ],
+      "onUpdate": "NO ACTION",
+      "onDelete": "NO ACTION",
+      "nameExplicit": false,
+      "entityType": "fks"
+    },
+    {
+      "table": "call_echoes",
+      "name": "fk_call_echoes_derived_track_run_id_track_runs_id_fk",
+      "columns": [
+        "derived_track_run_id"
+      ],
+      "tableTo": "track_runs",
+      "columnsTo": [
+        "id"
+      ],
+      "onUpdate": "NO ACTION",
+      "onDelete": "NO ACTION",
+      "nameExplicit": false,
+      "entityType": "fks"
+    },
+    {
       "table": "web_play_marks",
       "name": "fk_web_play_marks_play_id_web_plays_id_fk",
       "columns": [
@@ -7294,6 +7589,21 @@
         "app_id"
       ],
       "tableTo": "apps",
+      "columnsTo": [
+        "id"
+      ],
+      "onUpdate": "NO ACTION",
+      "onDelete": "NO ACTION",
+      "nameExplicit": false,
+      "entityType": "fks"
+    },
+    {
+      "table": "track_runs",
+      "name": "fk_track_runs_derived_from_run_id_track_runs_id_fk",
+      "columns": [
+        "derived_from_run_id"
+      ],
+      "tableTo": "track_runs",
       "columnsTo": [
         "id"
       ],
@@ -7853,6 +8163,16 @@
       "entityType": "pks"
     },
     {
+      "table": "call_echoes",
+      "name": "call_echoes_pk",
+      "columns": [
+        "episode_id",
+        "mic_track_run_id"
+      ],
+      "nameExplicit": false,
+      "entityType": "pks"
+    },
+    {
       "table": "web_play_marks",
       "name": "web_play_marks_pk",
       "columns": [
@@ -8092,6 +8412,15 @@
     {
       "table": "listens",
       "name": "listens_pk",
+      "columns": [
+        "id"
+      ],
+      "nameExplicit": false,
+      "entityType": "pks"
+    },
+    {
+      "table": "output_routes",
+      "name": "output_routes_pk",
       "columns": [
         "id"
       ],
@@ -8764,6 +9093,18 @@
       "entityType": "checks"
     },
     {
+      "table": "call_echoes",
+      "name": "call_echoes_decision_check",
+      "value": "\"decision\" in ('headphones', 'no_leak', 'cancelled', 'no_audio', 'failed')",
+      "entityType": "checks"
+    },
+    {
+      "table": "call_echoes",
+      "name": "call_echoes_derived_check",
+      "value": "(\"decision\" = 'cancelled') = (\"derived_track_run_id\" is not null)",
+      "entityType": "checks"
+    },
+    {
       "table": "web_play_marks",
       "name": "web_play_marks_position_check",
       "value": "\"position_ms\" >= 0 and \"rate\" >= 0",
@@ -8893,6 +9234,18 @@
       "table": "listens",
       "name": "listens_last_seen_check",
       "value": "\"last_seen_continuous_us\" >= \"started_continuous_us\"",
+      "entityType": "checks"
+    },
+    {
+      "table": "output_routes",
+      "name": "output_routes_route_check",
+      "value": "\"route\" in ('speakers', 'headphones')",
+      "entityType": "checks"
+    },
+    {
+      "table": "output_routes",
+      "name": "output_routes_span_check",
+      "value": "\"ended_wall_ms\" is null or \"ended_wall_ms\" >= \"started_wall_ms\"",
       "entityType": "checks"
     },
     {
@@ -9451,6 +9804,12 @@
       "table": "vocabulary_words",
       "name": "vocabulary_words_note_check",
       "value": "\"note\" is null or length(\"note\") <= 200",
+      "entityType": "checks"
+    },
+    {
+      "table": "vocabulary_words",
+      "name": "vocabulary_words_heard_as_check",
+      "value": "json_valid(\"heard_as\") and json_type(\"heard_as\") = 'array' and json_array_length(\"heard_as\") <= 10",
       "entityType": "checks"
     },
     {

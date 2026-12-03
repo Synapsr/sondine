@@ -807,6 +807,9 @@ html:active-view-transition-type(welcome-done) * {
     color: var(--cte-text-muted);
     background: none;
   }
+}
+
+/*
  * A popup over the window's top band (a list that opens upward, a menu)
  * takes its clicks: the band moves the window and would swallow them.
  */
