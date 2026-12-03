@@ -34,10 +34,20 @@ export const SYSTEM_READABLE: readonly string[] = [
 /** The root folder's own entry: without it, Claude Code never answers. */
 const SYSTEM_FILES: readonly string[] = ["/"];
 
+/**
+ * The system settings (sysctl) a CLI may read, by name (a trailing `*`, by
+ * prefix): never another process's (`kern.procargs2`, `kern.proc.*`: its
+ * arguments and environment), never the machine's identity. Measured with
+ * Claude Code 2.1.322, from the 80 or so names of Apple's own container
+ * profile taken away one by one: it needs the page size alone; codex
+ * 0.171.0, agy 1.5.16 and opencode 2.3.2 none more.
+ */
+export const SYSCTL_READABLE: readonly string[] = ["hw.pagesize_compat"];
+
 export interface Confinement {
   /** The session's empty folder: the only place written to, with `writable`. */
   readonly workDirectory: string;
-  /** The programs the CLI may start: itself, and what it runs (its interpreter, `security`). */
+  /** The programs the CLI may start: itself, and for a script its interpreter. */
   readonly executables: readonly string[];
   /** Folders and files to read besides the system's: the CLI's install, configuration, sign-in. */
   readonly readable: readonly string[];
@@ -47,6 +57,8 @@ export interface Confinement {
   readonly services: readonly string[];
   /** The ports on this Mac it may connect to: Sondine's proxy, nothing else. */
   readonly ports: readonly number[];
+  /** Whether it may start a process of its own (fork): no CLI needs it; a probe's shell does. */
+  readonly fork?: boolean;
 }
 
 /** A path as the kernel sees it (`/tmp` is `/private/tmp`), so the profile's rules match. */
@@ -78,13 +90,20 @@ export function confinementProfile(confinement: Confinement): string {
   const rules = [
     "(version 1)",
     "(deny default)",
+    // Said again, as these are the ways to another process's environment or
+    // the machine's identity: what follows allows only parts of them.
+    "(deny process-info* sysctl-read iokit-get-properties iokit-open)",
     // Programs: the CLI and what it runs, by exact path. A shell, curl, or
     // anything a steered tool would start is refused before it runs.
     `(allow process-exec ${confinement.executables.flatMap(literals).join(" ")})`,
-    // It runs `security` (fork, then exec); it reads the system's settings
-    // (sysctl): without either, no account, or no answer.
-    "(allow process-fork)",
-    "(allow sysctl-read)",
+    ...(confinement.fork === true ? ["(allow process-fork)"] : []),
+    // Its own process alone (without it, Claude Code never answers).
+    "(allow process-info* (target self))",
+    `(allow sysctl-read ${SYSCTL_READABLE.map((name) =>
+      name.endsWith("*")
+        ? `(sysctl-name-prefix ${quoted(name.slice(0, -1))})`
+        : `(sysctl-name ${quoted(name)})`,
+    ).join(" ")})`,
     // A name or a size is readable everywhere (a path's metadata: without it,
     // no answer); a file's content, a folder's list, only below.
     "(allow file-read-metadata)",
@@ -196,11 +215,6 @@ export const CLAUDE_HOSTS: readonly string[] = [
   "platform.claude.com",
 ];
 
-/** The program Claude Code reads its sign-in with, from the login keychain. */
-export const KEYCHAIN_TOOL = "/usr/bin/security";
-/** securityd, which `security` asks to open the keychain: the one service Claude needs. */
-export const KEYCHAIN_SERVICE = "com.apple.SecurityServer";
-
 /** A key for one session at Sondine's proxy (egress-proxy.ts `admit`). */
 export interface ProxyAdmission {
   /** `http://sondine:<key>@127.0.0.1:<port>`, for the CLI's `HTTPS_PROXY`. */
@@ -215,21 +229,26 @@ export interface ClaudeConfinementOptions {
   readonly proxy: { readonly port: number; readonly admit: () => ProxyAdmission };
   /** Other ports of this Mac it may connect to: Sondine's MCP endpoint for « Demander ». */
   readonly ports?: readonly number[];
+  /**
+   * The sign-in's access token, read by Sondine outside the confinement
+   * (`readClaudeAccessToken`), never its refresh token: the CLI gets it as
+   * `CLAUDE_CODE_OAUTH_TOKEN` and reaches no keychain. Absent, it has none.
+   */
+  readonly accessToken?: string | null;
 }
 
 /**
- * Claude Code confined (ADR 063). It starts itself and `security`, which
- * reads its sign-in from the login keychain through securityd; it reads its
- * install, its configuration folder (`CLAUDE_CONFIG_DIR`, else `~/.claude`
- * and `~/.claude.json`) and the keychain files; it writes nothing but the
- * session's folder, where its temporary files go too; it reaches Anthropic
- * only through the proxy, with a key of this session's.
+ * Claude Code confined (ADR 063). It starts itself alone; it reads its
+ * install and its configuration folder (`CLAUDE_CONFIG_DIR`, else
+ * `~/.claude` and `~/.claude.json`); it writes nothing but the session's
+ * folder, where its temporary files go too; it asks no system service; it
+ * reaches Anthropic only through the proxy, with a key of this session's.
  *
- * Writing nothing outside the folder includes its sign-in: the refresh of an
- * expiring token needs a lock in the configuration folder, which fails
- * before the old token is sent, so a confined CLI never spends the
- * single-use refresh token without saving its successor (ADR 063). Sondine
- * refreshes it unconfined beforehand (`refreshClaudeSignIn`).
+ * Its sign-in comes from Sondine: the access token alone, in its
+ * environment. It reaches no keychain (where `security` would hand a
+ * steered tool any item that trusts it), holds no refresh token, and so
+ * never renews or spends one: Sondine refreshes it unconfined beforehand
+ * (`refreshClaudeSignIn`).
  */
 export function claudeConfinement(
   options: ClaudeConfinementOptions,
@@ -242,23 +261,23 @@ export function claudeConfinement(
     const admission = options.proxy.admit();
     const command = confinedCommand(executable, args, {
       workDirectory,
-      executables: [...install.executables, KEYCHAIN_TOOL],
+      executables: install.executables,
       readable: [
         ...install.readable,
         ...(configuration === undefined
           ? [join(options.home, ".claude"), join(options.home, ".claude.json")]
           : [configuration]),
-        KEYCHAIN_TOOL,
-        join(options.home, "Library", "Keychains"),
       ],
       writable: [],
-      services: [KEYCHAIN_SERVICE],
+      services: [],
       ports: [options.proxy.port, ...(options.ports ?? [])],
     });
+    const { CLAUDE_CODE_OAUTH_TOKEN: _inherited, ...rest } = env;
     return {
       ...command,
       env: {
-        ...env,
+        ...rest,
+        ...(options.accessToken ? { CLAUDE_CODE_OAUTH_TOKEN: options.accessToken } : {}),
         TMPDIR: temporary,
         CLAUDE_CODE_TMPDIR: temporary,
         HTTPS_PROXY: admission.url,

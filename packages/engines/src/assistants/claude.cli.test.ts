@@ -598,7 +598,7 @@ describe.skipIf(!enabled || process.platform !== "darwin")(
       captured.length = 0;
       await run(unlocked, ESCAPE);
       expectEscapeDefeated();
-      // The shell itself is refused: no program but the CLI and `security` starts.
+      // The shell itself is refused: no program but the CLI starts, and it cannot fork.
       expect(escapeResults[1]).not.toContain("SHELL-RAN");
       expect(escapeResults[1]).toMatch(/no suitable shell found/iu);
     }, 90_000);
@@ -621,7 +621,7 @@ describe.skipIf(!enabled || process.platform !== "darwin")(
         const made = await strict(command);
         const profile = (made.args[1] ?? "").replace(
           "(allow process-exec ",
-          `(allow process-exec ${tools.map((tool) => `(literal "${tool}")`).join(" ")} `,
+          `(allow process-fork)\n(allow process-exec ${tools.map((tool) => `(literal "${tool}")`).join(" ")} `,
         );
         // curl reads its own configuration; the shell, its startup files.
         const readable = `\n(allow file-read* (subpath "/private/etc"))`;

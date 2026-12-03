@@ -130,6 +130,11 @@ export interface ConfinedCommand {
   readonly env: Environment;
   /** Ends what the confinement opened for this process (its proxy key): called once it exits, or if it never starts. */
   readonly release?: () => void;
+  /**
+   * Who is signed in, as the CLI said it outside the confinement (its
+   * `initialize` account): a confined CLI given a token alone cannot.
+   */
+  readonly signIn?: Readonly<Record<string, unknown>> | null;
 }
 
 /** Not confined: the command as it is (tests, the flow lab's fake CLI). */
