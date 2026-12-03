@@ -58,11 +58,14 @@ let boot: Boot;
 let mic: Run;
 let scheduler: AnalysisScheduler | null;
 let events: string[];
+/** Why each engine was unloaded, in order: `analysis.unloaded`'s reason. */
+let unloadReasons: string[];
 
 beforeEach(() => {
   temp = tempDb();
   boot = new Boot(temp.db, BOOT);
   events = [];
+  unloadReasons = [];
   scheduler = null;
   mic = boot.run({ startSec: 0 });
   boot.chunks(mic, 0, 120);
@@ -153,7 +156,13 @@ function scheduled(
       residentBytes: async () => null,
     },
     onStatus: () => undefined,
-    log: { info: (event) => events.push(event), warn: (event) => events.push(event) },
+    log: {
+      info: (event, fields) => {
+        events.push(event);
+        if (event === "analysis.unloaded") unloadReasons.push(String(fields?.["reason"]));
+      },
+      warn: (event) => events.push(event),
+    },
     journal: work,
     textProcesses: { stopAll: async () => ({ stopped: [], survivors: [] }) },
     timing: {
@@ -426,6 +435,52 @@ describe("the journal in the analysis scheduler", () => {
     ).toBe(1);
     expect(scalar(temp.db, "SELECT count(*) FROM job_attempts WHERE outcome = 'failed'")).toBe(0);
     expect(events).not.toContain("analysis.failed");
+  });
+
+  /** Qwen3-ASR's light engine as production declares it, over a fake worker. */
+  const qwenLight = () =>
+    createLightEngine({
+      manifest: lightManifest(fakeEngine().manifest),
+      text: fakeEngine({ speakers: false }),
+      diarize: () => Promise.resolve([{ speaker: "0", start: 0, end: 3600 }]),
+      diarizerSha256: "diarizer",
+      dedicated: true,
+      textSha256: "text",
+      resources: LIGHT_QWEN3_RESOURCES,
+    });
+
+  it("keeps the light transcription loaded while an AI provider writes the journal (ADR 062, 063)", async () => {
+    const device = fakeTextEngine();
+    const provider = fakeTextEngine({ provider: true });
+    const { scheduler: running } = scheduled(qwenLight(), device, fakeSignals(), {
+      writer: () => "claude",
+      claude: provider,
+    });
+    await running.recover();
+    running.start();
+    // The provider writes: nothing loads here, so nothing makes room for it.
+    await waitUntil(() => published() === 1, { label: "written by the provider" });
+    expect(device.loads).toBe(0);
+    expect(unloadReasons).not.toContain("exclusive");
+  });
+
+  it("never loads the Mac's fallback beside the light transcription when the provider does not answer (ADR 062, 063)", async () => {
+    const light = qwenLight();
+    const device = fakeTextEngine();
+    const provider = fakeTextEngine({
+      provider: true,
+      fail: () => new EngineError("rejected", "refused", { reason: "http-401" }),
+    });
+    const { scheduler: running } = scheduled(light, device, fakeSignals(), {
+      writer: () => "claude",
+      claude: provider,
+    });
+    await running.recover();
+    running.start();
+    await waitUntil(() => published() === 1, { label: "written by the Mac meanwhile" });
+    expect(device.loads).toBeGreaterThan(0);
+    expect(unloadReasons).toContain("exclusive");
+    expect(events.indexOf("analysis.unloaded")).toBeLessThan(events.indexOf("journal.loaded"));
   });
 
   it("unloads an engine the user's choice replaced, before the journal's model loads", async () => {
