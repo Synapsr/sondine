@@ -92,8 +92,20 @@ export function versionOfTag(tag: string): string | null {
 
 const RELEASE_PAGES = `https://github.com/${RELEASES_REPO}/releases/tag/`;
 
-/** Every version's notes, on the site; it leads to the releases while the site has no page of its own. */
-export const CHANGELOG_PAGE = "https://sondine.app/changelog";
+/**
+ * Every version's notes, on the site, in the window's language (the site's
+ * French is under `/fr/`); with a version, at that version (its `#v0.19.0`).
+ */
+export function changelogPage(language: "en" | "fr", version?: string): string {
+  const page = `https://sondine.app/${language === "fr" ? "fr/" : ""}changelog`;
+  return version === undefined ? page : `${page}#v${version}`;
+}
+
+const CHANGELOG_LINK =
+  /^https:\/\/sondine\.app\/(?:fr\/)?changelog(?:#v\d{1,4}\.\d{1,4}\.\d{1,4})?$/u;
+
+/** A link main opens in the browser: the site's changelog, in a language, at a version or not. */
+export const isChangelogPage = (url: string): boolean => CHANGELOG_LINK.test(url);
 
 export function releasePage(version: string): string {
   return `${RELEASE_PAGES}desktop-v${version}`;

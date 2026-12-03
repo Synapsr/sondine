@@ -8,6 +8,8 @@ import {
   relaunchArgument,
   relaunchFrom,
   releasePage,
+  changelogPage,
+  isChangelogPage,
   showsUpdateNote,
   testUpdateFeed,
   TEST_UPDATE_FEED,
@@ -76,6 +78,28 @@ describe("releases", () => {
     }
     expect(testUpdateFeed()).toBeNull();
     expect(isReleaseBuild()).toBe(false);
+  });
+});
+
+describe("the site's changelog", () => {
+  it("is in the window's language, at a version or not", () => {
+    expect(changelogPage("en")).toBe("https://sondine.app/changelog");
+    expect(changelogPage("fr", "0.19.0")).toBe("https://sondine.app/fr/changelog#v0.19.0");
+  });
+
+  it("is the only page of the site main opens from there", () => {
+    for (const url of [changelogPage("en"), changelogPage("fr"), changelogPage("en", "0.19.1")]) {
+      expect(isChangelogPage(url)).toBe(true);
+    }
+    for (const url of [
+      "https://sondine.app/changelog#top",
+      "https://sondine.app/de/changelog",
+      "https://sondine.app.evil.example/changelog",
+      "http://sondine.app/changelog",
+      "https://sondine.app/changelog?x=1",
+    ]) {
+      expect(isChangelogPage(url)).toBe(false);
+    }
   });
 });
 

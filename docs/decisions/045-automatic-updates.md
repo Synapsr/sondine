@@ -115,8 +115,10 @@ open a disk image and replace the app at each version.
 
 ## After
 
-- « Sondine a été mise à jour en X » in the sidebar, with this version's
-  section of the CHANGELOG, built into the app, until it is closed.
+- « Sondine X » in the sidebar until it is closed (its cross), with
+  « Nouveautés »: the version on the site's changelog, in the window's
+  language, opened in the browser (0.19.1; the notes were built into the app
+  before).
 - Not replaced: the same version starts again, says so, and does not try that
   archive again alone. The new version does not run its core: the shell opens it
   three times, a minute each, then shows an alert that Sondine does not listen,
