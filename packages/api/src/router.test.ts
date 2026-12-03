@@ -847,13 +847,14 @@ function fakeServices(overrides: Partial<ApiServices> = {}) {
       forget: async () => voiceRead,
     },
     display: {
-      get: async () => ({ commitmentsFolded: false, media: null, dictations: null }),
+      get: async () => ({ commitmentsFolded: false, media: null, dictations: null, traces: false }),
       update: async (input) => {
         calls.push({ method: "display.update", input });
         return {
           commitmentsFolded: input.commitmentsFolded ?? false,
           media: input.media ?? null,
           dictations: input.dictations ?? null,
+          traces: input.traces ?? false,
         };
       },
     },

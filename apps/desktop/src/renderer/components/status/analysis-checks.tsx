@@ -49,6 +49,8 @@ function detailText(detail: CheckDetail): string {
       return m.queue_reason_server_refused();
     case "server-quota":
       return m.queue_reason_server_quota();
+    case "server-failing":
+      return m.queue_reason_server_failing();
     case "on-battery":
       return m.analysis_check_on_battery();
     case "locked":

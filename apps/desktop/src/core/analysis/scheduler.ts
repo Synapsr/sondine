@@ -352,6 +352,11 @@ export class AnalysisScheduler {
   /** Pauses in a row since the server last answered with a transcript. */
   private remotePauses = 0;
   /**
+   * The server's engine failed, and the server has not transcribed anything
+   * since: the next failure is the server's, not the episode's.
+   */
+  private remoteFailing = false;
+  /**
    * Swap in use once each engine finished loading. Loading pushes other apps
    * to swap, so growth counts from here, across jobs, while the engine stays
    * loaded; forgotten when it unloads, whatever the reason.
@@ -576,6 +581,7 @@ export class AnalysisScheduler {
   /** The user changed where transcription runs: what leaves for the old place stops now. */
   placeChanged(): void {
     this.stopSending?.();
+    this.remoteFailing = false;
     this.resumeRemote();
   }
 
@@ -968,8 +974,15 @@ export class AnalysisScheduler {
     };
     if (picked === null) {
       this.traceBatch = false;
-      const retryAt = isRemote(this.deps.engine()) ? nextRetryAtMs(this.deps.db, now) : null;
-      return wait([], retryAt === null ? Number.POSITIVE_INFINITY : Math.max(0, retryAt - now));
+      const engine = this.deps.engine();
+      const retryAt = isRemote(engine) ? nextRetryAtMs(this.deps.db, now) : null;
+      const untilMs = retryAt === null ? Number.POSITIVE_INFINITY : Math.max(0, retryAt - now);
+      // The job the server failed on waits past the pause: the pause still says why.
+      const paused = this.pauseOf(engine, now);
+      if (paused !== null && this.remotePause !== null) {
+        return wait([paused], Math.min(untilMs, this.remotePause.until - now));
+      }
+      return wait([], untilMs);
     }
     const { job, engine } = picked;
     // Once begun, down to the last one.
@@ -1904,6 +1917,7 @@ export class AnalysisScheduler {
       if (!remote) this.memoryRefusals = 0;
       else {
         this.remotePauses = 0;
+        this.remoteFailing = false;
         if (!trace) {
           this.serverWarm = { engine, until: this.now() + this.timing.idleUnloadMs };
           this.tracesThisLoad = 0;
@@ -1964,11 +1978,22 @@ export class AnalysisScheduler {
       }
       const code =
         error instanceof EngineError || error instanceof AnalysisFailure ? error.code : "internal";
-      const waits = remote ? REMOTE_WAITS.get(code) : undefined;
+      // The server's engine failed again before it transcribed anything else
+      // (Téo, 2026-12-03: a 15 s moment failed for good in 11 min, three
+      // attempts against a server that failed everything): the server's.
+      const serverFailing = remote && code === "crashed" && this.remoteFailing;
+      if (remote && code === "crashed") this.remoteFailing = true;
+      const waits = serverFailing ? "server-failing" : remote ? REMOTE_WAITS.get(code) : undefined;
       if (waits !== undefined) {
         // The server's trouble is not the episode's: its attempts are not counted.
         const retryInMs = this.pauseRemote(engine, waits);
-        cancelAttempt(db, { ...ref, nowMs, reason: code });
+        cancelAttempt(db, {
+          ...ref,
+          nowMs,
+          reason: code,
+          // Another job goes first after the pause: if it passes, the server is well.
+          ...(serverFailing ? { notBeforeMs: nowMs + 2 * retryInMs } : {}),
+        });
         this.deps.onFailed?.(code);
         each.waitingFor = [waits];
         each.waitingEpisodeId = job.episodeId;

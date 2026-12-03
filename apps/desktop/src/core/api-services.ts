@@ -19,6 +19,7 @@ import {
 } from "@sondine/api";
 import { correctionLessons, pageLinkAt, positionAt, siteName, webPageOf } from "@sondine/core";
 import {
+  analysisJobOf,
   analysisRequested,
   browseTag,
   compileSearch,
@@ -616,6 +617,7 @@ export function episodeDetail(
     episode,
     kindOverride: episodeKindOverride(db, episodeId),
     requested: analysisRequested(db, episodeId),
+    job: analysisJobOf(db, episodeId, nowMs),
     recognized: namingAllowed(db, episodeId),
     neighbours: { previous: neighbour(beside.previous), next: neighbour(beside.next) },
     tracks: detail.tracks.map((track) => ({

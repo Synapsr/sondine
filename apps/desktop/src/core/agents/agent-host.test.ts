@@ -49,6 +49,7 @@ const detail: EpisodeDetail = {
   episode: summary,
   kindOverride: null,
   requested: false,
+  job: null,
   recognized: true,
   neighbours: { previous: null, next: null },
   tracks: [],

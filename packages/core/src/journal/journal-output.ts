@@ -1,3 +1,4 @@
+import { selfAsPronoun } from "./self-pronoun";
 import {
   COMMITMENT_KINDS,
   MAX_TEXT_CHARS,
@@ -270,7 +271,10 @@ export function readJournalAnswer(request: JournalRequest, text: string): Journa
       drop("too-long");
       continue;
     }
-    const withVoices = voicesIn(what, request.refs);
+    const braced = voicesIn(what, request.refs);
+    // « Tenir {P1} au courant » reads « Me tenir au courant » (Téo, 2026-12-03).
+    const withVoices =
+      braced === null ? null : selfAsPronoun(braced, request.selfRef, request.language);
     const who = commitment.who;
     const to = commitment.to === who ? null : commitment.to;
     if (

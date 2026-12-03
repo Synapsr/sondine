@@ -195,6 +195,43 @@ describe("a compute server", () => {
     expect(jobState()).toBe("queued");
   });
 
+  it("does not let a server whose engine fails on everything use up an episode's attempts", async () => {
+    let clock = Date.now();
+    const failing = { on: true };
+    const base = remoteEngine();
+    const engine: FakeEngine = {
+      ...base,
+      transcribe: (request, options) =>
+        failing.on
+          ? Promise.reject(
+              new EngineError("crashed", "the server's engine failed", { reason: "server-engine" }),
+            )
+          : base.transcribe(request, options),
+    };
+    const started = start(engine, { now: () => clock });
+    // The first failure may be the episode's: it counts, and a try follows in a minute.
+    await waitUntil(() => attempts().length === 1 && jobState() === "queued", { label: "first" });
+    expect(attempts()).toEqual([{ outcome: "failed", error_code: "crashed" }]);
+    // Again, with nothing transcribed between: the server's, never counted.
+    for (let index = 0; index < 4; index += 1) {
+      clock += 3_600_000;
+      started.wake();
+      await waitUntil(() => attempts().length === 2 + index, { label: `try ${index}` });
+      await waitUntil(() => last()?.waitingFor.includes("server-failing") === true, {
+        label: "server-failing",
+      });
+      expect(last()?.retryAtMs).toBeGreaterThan(clock);
+    }
+    expect(attempts().slice(1)).toEqual(
+      Array.from({ length: 4 }, () => ({ outcome: "cancelled", error_code: "crashed" })),
+    );
+    expect(jobState()).toBe("queued");
+    failing.on = false;
+    clock += 3_600_000;
+    started.wake();
+    await waitUntil(() => jobState() === "succeeded", { label: "published" });
+  });
+
   it("counts the model's own failures as before", async () => {
     start(remoteEngine({ fail: new EngineError("invalid_output", "no", { reason: "x" }) }));
     await waitUntil(() => attempts().length > 0 && attempts()[0]?.["outcome"] === "failed", {

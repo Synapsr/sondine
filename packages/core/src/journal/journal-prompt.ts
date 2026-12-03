@@ -116,6 +116,10 @@ export interface JournalRequest {
   readonly contextLines: number;
   /** Speaker ref (`P2`) to transcript label. */
   readonly refs: ReadonlyMap<string, string>;
+  /** The user's ref (`P1`), when the transcript marks the user; null otherwise. */
+  readonly selfRef: string | null;
+  /** The answer's language, for the user's pronoun in a commitment (`selfAsPronoun`). */
+  readonly language: JournalLanguage;
 }
 
 const LANGUAGE_NAMES: Record<JournalLanguage, string> = { fr: "French", en: "English" };
@@ -269,6 +273,8 @@ export function buildJournalRequest(
     lineSegments: window.lines.map((line) => line.segmentId),
     contextLines: window.overlap,
     refs: new Map([...refs.entries()].map(([label, ref]) => [ref, label])),
+    selfRef: selfKnown ? "P1" : null,
+    language,
   };
 }
 

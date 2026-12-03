@@ -187,6 +187,30 @@ describe("reading an answer", () => {
     });
   });
 
+  it("writes the user in a commitment as a pronoun, never as a name", () => {
+    const read = answer({
+      journal: [],
+      commitments: [
+        { ...entry("promise", "Tenir {P1} au courant"), to: "P1" },
+        { ...entry("promise", "Donner 50 euros à P1"), to: "P1" },
+      ],
+    });
+    expect(read).toMatchObject({
+      ok: true,
+      items: [
+        { kind: "commitment", text: "Me tenir au courant" },
+        { kind: "commitment", text: "Me donner 50 euros" },
+      ],
+    });
+    const english = buildJournalRequest(conversation, window, "en");
+    expect(
+      readJournalAnswer(
+        english,
+        JSON.stringify({ journal: [], commitments: [entry("promise", "Keep {P1} posted")] }),
+      ),
+    ).toMatchObject({ ok: true, items: [{ text: "Keep me posted" }] });
+  });
+
   it("drops a commitment that says no action, and keeps a verb alone", () => {
     expect(isVagueAction("Préparer quelque chose")).toBe(true);
     expect(isVagueAction("faire des trucs")).toBe(true);

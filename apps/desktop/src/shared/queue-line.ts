@@ -72,6 +72,7 @@ const reasonText: Record<
   "server-busy": (options) => m.queue_reason_server_busy({}, options),
   "server-refused": (options) => m.queue_reason_server_refused({}, options),
   "server-quota": (options) => m.queue_reason_server_quota({}, options),
+  "server-failing": (options) => m.queue_reason_server_failing({}, options),
 };
 
 type Waiting = Pick<EpisodeSummary, "context" | "size">;

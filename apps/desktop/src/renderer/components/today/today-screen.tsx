@@ -18,7 +18,7 @@ import { DayPeople } from "./day-people";
 import { EmptyDay } from "./empty-day";
 import { useDisplaySettings } from "./display-settings";
 import { useEpisodePages } from "./episode-pages";
-import { ConversationRow, LaneRow, MomentHourRow, TracesLine } from "./today-rows";
+import { ConversationRow, LaneRow, MomentHourRow, TracesPart } from "./today-rows";
 import {
   dayTags,
   filteredItems,
@@ -27,6 +27,7 @@ import {
   mergePages,
   NO_FILTER,
   shownTraces,
+  type DayShows,
   timelineItems,
   timelineParts,
   type DayFilter,
@@ -262,7 +263,11 @@ export function DayView({
                 analysis={status.data?.analysis}
                 summaries={summaries}
                 filter={filter}
-                shows={{ media: showMedia, dictations: showDictations }}
+                shows={{
+                  media: showMedia,
+                  dictations: showDictations,
+                  traces: display.settings?.traces === true,
+                }}
                 // A filter on media or dictations shows them, whatever the menu hides.
                 shorts={[
                   ...(showMedia || filter.kinds.includes("media") ? current.media.episodes : []),
@@ -296,8 +301,8 @@ function Timeline({
   /** The journal's line for each conversation that has one. */
   summaries: ReadonlyMap<number, string>;
   filter: DayFilter;
-  /** The menu's choice of media and dictations, for the traces' line. */
-  shows: { media: boolean; dictations: boolean };
+  /** The menu's choice of media and dictations, and whether traces show, for their part. */
+  shows: DayShows;
   /** The media and dictations shown in the thread. */
   shorts: readonly EpisodeSummary[];
 }) {
@@ -368,7 +373,7 @@ function Timeline({
         </Button>
       )}
       {traces.count > 0 ? (
-        <TracesLine
+        <TracesPart
           day={day.day}
           count={traces.count}
           kinds={traces.kinds}
