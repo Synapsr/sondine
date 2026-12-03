@@ -42,7 +42,7 @@ export const COREML_DIARIZER = {
 export const DIARIZER_IDS = ["coreml-ane", "sortformer-offline", "sortformer-low-latency"] as const;
 export type DiarizerId = (typeof DIARIZER_IDS)[number];
 
-export const PASS_IDS = ["regions", "split"] as const;
+export const PASS_IDS = ["regions", "split", "timed"] as const;
 export type PassId = (typeof PASS_IDS)[number];
 
 export type DiarizedEngine = "qwen3-asr-1.7b" | "parakeet-tdt-0.6b-v3";
@@ -97,13 +97,17 @@ async function availableBytes(): Promise<number> {
   return (pages("free") + pages("inactive") + pages("purgeable")) * page;
 }
 
-/** No warn or critical in `memory_pressure -Q`, nor in the kernel's level (1 is normal). */
-async function pressureNormal(): Promise<boolean> {
+/**
+ * No critical in `memory_pressure -Q` nor in the kernel's level (1 normal, 2
+ * warn, 4 critical); warn too when `allowWarn` is false.
+ */
+async function pressureFits(allowWarn: boolean): Promise<boolean> {
   const [{ stdout }, level] = await Promise.all([
     run("memory_pressure", ["-Q"]),
     run("sysctl", ["-n", "kern.memorystatus_vm_pressure_level"]),
   ]);
-  return !/warn|critical/iu.test(stdout) && Number(level.stdout.trim()) <= 1;
+  const worst = allowWarn ? /critical/iu : /warn|critical/iu;
+  return !worst.test(stdout) && Number(level.stdout.trim()) <= (allowWarn ? 2 : 1);
 }
 
 async function idleSeconds(): Promise<number> {
@@ -132,28 +136,41 @@ async function load1(): Promise<number> {
 export interface Gate {
   readonly minIdleS: number;
   readonly minAvailableBytes: number;
+  /** A running pass stops only below this, so a start at the edge does not flap. */
+  readonly keepAvailableBytes: number;
   readonly maxLoad1: number;
+  readonly allowPressureWarn: boolean;
 }
 
 /**
- * Téo's rule for every pass that loads a model or gives a cost: 10 min
- * without input, 4 GB available (vm_stat), memory pressure normal, and a
- * 1-minute load under 10.
+ * Téo's rule for every pass that loads a model or gives a cost. His Mac is
+ * always in use, so neither idle time nor load is required: 4 GB available
+ * (vm_stat) to start, 2 GB to go on, and memory pressure not critical. Each
+ * cost keeps its load and swap growth, which say how noisy it is.
  */
-export const HEAVY_GATE: Gate = { minIdleS: 600, minAvailableBytes: 4e9, maxLoad1: 10 };
+export const HEAVY_GATE: Gate = {
+  minIdleS: 0,
+  minAvailableBytes: 4e9,
+  keepAvailableBytes: 2e9,
+  maxLoad1: Number.POSITIVE_INFINITY,
+  allowPressureWarn: true,
+};
 
 /** Swap that grows by more than this during a run marks its cost noisy. */
 const NOISY_SWAP_GROWTH_BYTES = 1e9;
 
-async function gateHolds(gate: Gate): Promise<boolean> {
+async function gateHolds(gate: Gate, running = false): Promise<boolean> {
   const [idle, available, normal, load] = await Promise.all([
     idleSeconds(),
     availableBytes(),
-    pressureNormal(),
+    pressureFits(gate.allowPressureWarn),
     load1(),
   ]);
   return (
-    idle >= gate.minIdleS && available >= gate.minAvailableBytes && normal && load < gate.maxLoad1
+    idle >= gate.minIdleS &&
+    available >= (running ? gate.keepAvailableBytes : gate.minAvailableBytes) &&
+    normal &&
+    load < gate.maxLoad1
   );
 }
 
@@ -162,7 +179,7 @@ async function waitForGate(gate: Gate, log: (line: string) => void): Promise<voi
   while (!(await gateHolds(gate))) {
     if (!told)
       log(
-        `waiting: ${gate.minIdleS} s idle, ${gate.minAvailableBytes / 1e9} GB available, pressure normal, load under ${gate.maxLoad1}`,
+        `waiting: ${gate.minIdleS} s idle, ${gate.minAvailableBytes / 1e9} GB available, pressure ${gate.allowPressureWarn ? "not critical" : "normal"}, load under ${gate.maxLoad1}`,
       );
     told = true;
     await new Promise((resolve) => setTimeout(resolve, 60_000));
@@ -211,7 +228,7 @@ async function measured(
         if (bytes !== null) peak = Math.max(peak ?? 0, bytes);
         if (tick % 5 === 4 && !done) {
           load1Max = Math.max(load1Max, await load1());
-          if (gate !== null && !(await gateHolds(gate))) {
+          if (gate !== null && !(await gateHolds(gate, true))) {
             fell = true;
             child.kill("SIGTERM");
             return;
@@ -451,7 +468,11 @@ interface PassFile {
 const weightsPath = (engine: DiarizedEngine, log: (line: string) => void) =>
   fetchPinned(PROBE_WEIGHTS[engine], log);
 
-/** speech.cpp's region pipeline, as `asr meetings` runs it, with token times asked for. */
+/**
+ * speech.cpp's region pipeline, as `asr meetings` runs it. Its regions carry
+ * no token times (speech.cpp 0.9.3 gives tokens only for whole files), so
+ * the timed pass gives them.
+ */
 async function regionsPass(engine: DiarizedEngine, wav: string, log: (line: string) => void) {
   const result = await measured(
     await speechExecutable(),
@@ -462,7 +483,6 @@ async function regionsPass(engine: DiarizedEngine, wav: string, log: (line: stri
       await fetchPinned(SILERO_VAD, log),
       "--diarize",
       await fetchPinned(SORTFORMER_MODEL, log),
-      "--timestamps",
       "--format",
       "json",
       wav,
@@ -567,17 +587,25 @@ function pieceWav(pcm: Buffer, start: number, end: number): Buffer {
   return Buffer.concat([header, data]);
 }
 
-/** Silero's regions, cut at the Core ML diarizer's voice changes, each piece transcribed alone. */
-async function splitPass(
+/**
+ * Silero's regions, each transcribed alone as a file. Cut at a diarizer's
+ * voice changes (the split pass), or whole with the engine's token times
+ * (the timed pass, which only Parakeet can give: Qwen3-ASR refuses
+ * `--timestamps`).
+ */
+async function piecesPass(
   engine: DiarizedEngine,
-  diarizer: DiarizerId,
+  cutBy: DiarizerId | null,
   meeting: Meeting,
   wav: string,
   log: (line: string) => void,
 ) {
-  const turnsPath = store(diarizer, `${meeting.reference.meeting}.json`);
-  if (!existsSync(turnsPath)) throw new Error(`run \`asr diarize --diarizer ${diarizer}\` first`);
-  const { turns } = readJson<DiarizationFile>(turnsPath);
+  let turns: readonly Turn[] = [];
+  if (cutBy !== null) {
+    const turnsPath = store(cutBy, `${meeting.reference.meeting}.json`);
+    if (!existsSync(turnsPath)) throw new Error(`run \`asr diarize --diarizer ${cutBy}\` first`);
+    turns = readJson<DiarizationFile>(turnsPath).turns;
+  }
   const speech = await speechExecutable();
   const vad = await measured(
     speech,
@@ -588,7 +616,10 @@ async function splitPass(
     (JSON.parse(vad.stdout.trim().split("\n").at(-1) ?? "{}") as { regions?: Region[] }).regions ??
     [];
   const durationS = meeting.reference.durationMs / 1000;
-  const pieces = splitAtVoices(vadRegions, turns, durationS);
+  const pieces =
+    cutBy === null
+      ? vadRegions.map((region) => ({ start: region.start, end: region.end, speaker: "?" }))
+      : splitAtVoices(vadRegions, turns, durationS);
   // Pieces of the meeting's mix, in a temporary folder removed at once.
   const work = mkdtempSync(cachePath("tmp-pieces-"));
   try {
@@ -600,24 +631,42 @@ async function splitPass(
     });
     const asr = await measured(
       speech,
-      ["asr", await weightsPath(engine, log), "--format", "json", ...files],
+      [
+        "asr",
+        await weightsPath(engine, log),
+        ...(cutBy === null ? ["--timestamps"] : []),
+        "--format",
+        "json",
+        ...files,
+      ],
       HEAVY_GATE,
       [0, 3],
     );
-    const texts = new Map<string, string>();
+    const answers = new Map<string, { text?: string; tokens?: Token[] }>();
     for (const line of asr.stdout.trim().split("\n")) {
       if (line.trim() === "") continue;
-      const object = JSON.parse(line) as { file?: string; text?: string };
-      if (object.file !== undefined) texts.set(object.file, object.text ?? "");
+      const object = JSON.parse(line) as { file?: string; text?: string; tokens?: Token[] };
+      if (object.file !== undefined) answers.set(object.file, object);
     }
-    return {
-      regions: pieces.map((piece, i) => ({
+    const regions: Region[] = pieces.map((piece, i) => {
+      const answer = answers.get(files[i] ?? "");
+      // Token times are relative to the piece; the meeting's clock adds its start.
+      const tokens = answer?.tokens?.map((token) => ({
+        text: token.text,
+        start: piece.start + token.start,
+        end: piece.start + token.end,
+      }));
+      return {
         start: piece.start,
         end: piece.end,
-        text: texts.get(files[i] ?? "") ?? "",
-      })),
-      pieceSpeakers: pieces.map((piece) => piece.speaker),
-      timed: false,
+        text: answer?.text ?? "",
+        ...(tokens === undefined ? {} : { tokens }),
+      };
+    });
+    return {
+      regions,
+      ...(cutBy === null ? {} : { pieceSpeakers: pieces.map((piece) => piece.speaker) }),
+      timed: regions.some((region) => (region.tokens?.length ?? 0) > 0),
       wallS: vad.wallS + asr.wallS,
       peakBytes: Math.max(vad.peakBytes ?? 0, asr.peakBytes ?? 0) || null,
       load1Start: vad.load1Start,
@@ -630,7 +679,7 @@ async function splitPass(
 
 /** Where a pass keeps each meeting: the split pass once per diarizer. */
 const passStore = (engine: DiarizedEngine, pass: PassId, diarizer: DiarizerId) =>
-  pass === "regions" ? `${engine}-regions` : `${engine}-split-${diarizer}`;
+  pass === "split" ? `${engine}-split-${diarizer}` : `${engine}-${pass}`;
 
 export async function runPass(options: {
   readonly engine: DiarizedEngine;
@@ -640,6 +689,9 @@ export async function runPass(options: {
   readonly log: (line: string) => void;
 }): Promise<void> {
   const { engine, pass, diarizer, log } = options;
+  if (pass === "timed" && engine === "qwen3-asr-1.7b") {
+    throw new Error("Qwen3-ASR gives no token times (speech.cpp refuses --timestamps for it)");
+  }
   for (const meeting of loadMeetings()) {
     const out = store(passStore(engine, pass, diarizer), `${meeting.reference.meeting}.json`);
     if (existsSync(out)) continue;
@@ -653,7 +705,7 @@ export async function runPass(options: {
         const result =
           pass === "regions"
             ? await regionsPass(engine, wav, log)
-            : await splitPass(engine, diarizer, meeting, wav, log);
+            : await piecesPass(engine, pass === "split" ? diarizer : null, meeting, wav, log);
         writeJson(out, {
           regions: result.regions,
           ...("pieceSpeakers" in result ? { pieceSpeakers: result.pieceSpeakers } : {}),
@@ -964,10 +1016,19 @@ export async function diarizationReport(log: (line: string) => void): Promise<st
     for (const engine of DIARIZED_ENGINES) {
       for (const variant of VARIANT_IDS) {
         const [kind, diarizer] = variant.split(":") as [string, DiarizerId];
-        const pass: PassId = kind === "split" ? "split" : "regions";
-        const files = meetings.map((meeting) =>
-          store(passStore(engine, pass, diarizer), `${meeting.reference.meeting}.json`),
-        );
+        const passFiles = (pass: PassId) =>
+          meetings.map((meeting) =>
+            store(passStore(engine, pass, diarizer), `${meeting.reference.meeting}.json`),
+          );
+        // Word times come from the timed pass where the engine gives them,
+        // else from the regions pass, spread by length (flagged).
+        const timedFiles = passFiles("timed");
+        const files =
+          kind === "split"
+            ? passFiles("split")
+            : kind === "word-time" && timedFiles.every((file) => existsSync(file))
+              ? timedFiles
+              : passFiles("regions");
         if (!files.every((file) => existsSync(file))) continue;
         log(`scoring ${engine} ${variant}`);
         const hypotheses = meetings.map((meeting, i) => {
@@ -1022,6 +1083,7 @@ export async function diarizationReport(log: (line: string) => void): Promise<st
       }
       for (const [pass, diarizer] of [
         ["regions", null],
+        ["timed", null],
         ["split", "sortformer-offline"],
         ["split", "coreml-ane"],
       ] as const) {
