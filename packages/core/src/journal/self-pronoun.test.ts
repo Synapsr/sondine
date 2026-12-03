@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { lineLanguage, selfAsPronoun } from "./self-pronoun";
+import { lineLanguage, selfAsPronoun, selfLabelAsRef } from "./self-pronoun";
 
 // Invented actions, none from a real transcript.
 
@@ -88,5 +88,35 @@ describe("a stored line's language", () => {
     // After a change of the app's language, the day's setting must not decide.
     expect(lineLanguage("Rappeler {P1}")).toBeNull();
     expect(lineLanguage("Keep {P1} posted")).toBeNull();
+  });
+});
+
+describe("the user's label written out by an older model", () => {
+  // Invented titles, like two real ones: « Moi » written where `{P1}` belongs.
+  it.each([
+    ["Tenir Moi au courant des projets", "{P1}", "Tenir {P1} au courant des projets"],
+    ["Donner de l'argent à Moi pour le loyer", "{P1}", "Donner de l'argent à {P1} pour le loyer"],
+    ["Envoyer à Moi, puis à {P2}, le plan", "{P1}", "Envoyer à {P1}, puis à {P2}, le plan"],
+  ])("« %s » reads the user where « Moi » stands", (text, _, read) => {
+    expect(selfLabelAsRef(text, "P1", "fr")).toBe(read);
+  });
+
+  it("leaves « moi » in lower case, and « Moi » that opens a sentence", () => {
+    expect(selfLabelAsRef("Tenir moi au courant", "P1", "fr")).toBe("Tenir moi au courant");
+    expect(selfLabelAsRef("Moi aussi passer au marché", "P1", "fr")).toBe(
+      "Moi aussi passer au marché",
+    );
+    expect(selfLabelAsRef("Réserver. Moi aussi venir", "P1", "fr")).toBe(
+      "Réserver. Moi aussi venir",
+    );
+    expect(selfLabelAsRef("Appeler Moïse", "P1", "fr")).toBe("Appeler Moïse");
+  });
+
+  it("reads the label of the line's language: « Me » in English", () => {
+    expect(selfLabelAsRef("Keep Me posted", "P1", "en")).toBe("Keep {P1} posted");
+    expect(selfLabelAsRef("Keep Moi posted", "P1", "en")).toBe("Keep Moi posted");
+    expect(selfLabelAsRef("Me first, then the others", "P1", "en")).toBe(
+      "Me first, then the others",
+    );
   });
 });

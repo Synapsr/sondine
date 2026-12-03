@@ -20,7 +20,7 @@ import {
   type JournalRange,
   type StoredJournalItem,
 } from "@sondine/db";
-import { lineLanguage, selfAsPronoun } from "@sondine/core";
+import { lineLanguage, selfAsPronoun, selfLabelAsRef } from "@sondine/core";
 import type { JournalWork } from "./journal-work";
 
 // The journal's procedures (ADR 028): a day, the open commitments, and the
@@ -94,13 +94,17 @@ function lineOf(item: StoredJournalItem): JournalLine {
   };
 }
 
+/** The user's ref in a line without one: a label written out is still the user. */
+const SELF = "self";
+
 /**
  * A commitment as every reader gets it: the window, the iPhone, an agent. The
  * model's words with the user as a pronoun, never « Moi » as a name (Téo,
  * 2026-12-03: « Tenir Moi au courant »): the journal writes them so since,
  * and one written before reads so too (ADR 028), in the language its pass
  * wrote it in, or its own words say; a line neither tells stays as written.
- * The user's own words stay.
+ * « Moi » an older model wrote out, inside a sentence, reads as the user
+ * too. The user's own words stay.
  */
 export function commitmentOf(item: StoredJournalItem): JournalCommitment {
   const line = lineOf(item);
@@ -111,7 +115,11 @@ export function commitmentOf(item: StoredJournalItem): JournalCommitment {
     item.language === "fr" || item.language === "en" ? item.language : lineLanguage(line.text);
   return {
     ...line,
-    text: line.edited || language === null ? line.text : selfAsPronoun(line.text, self, language),
+    text:
+      line.edited || language === null
+        ? line.text
+        : // « Moi » an older model wrote out reads as the user too (Téo's journal, 2026-12-03).
+          selfAsPronoun(selfLabelAsRef(line.text, self ?? SELF, language), self ?? SELF, language),
     who: voice(item.whoRef),
     to: voice(item.toRef),
     due: item.due,

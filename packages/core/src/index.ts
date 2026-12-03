@@ -179,7 +179,7 @@ export {
   type JournalDraft,
   type JournalEventDraft,
 } from "./journal/journal-output";
-export { lineLanguage, selfAsPronoun } from "./journal/self-pronoun";
+export { lineLanguage, selfAsPronoun, selfLabelAsRef } from "./journal/self-pronoun";
 export {
   buildCommitmentCheck,
   keptByCheck,
