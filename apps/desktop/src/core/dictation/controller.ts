@@ -83,6 +83,8 @@ interface Current {
   stopped: boolean;
   /** Cancelled, or its time forgotten: its text, when it comes, goes nowhere. */
   dropped: boolean;
+  /** When its recording ended; null while it records. */
+  endedWallMs: number | null;
   stopTimer: ReturnType<typeof setTimeout> | null;
 }
 
@@ -208,6 +210,7 @@ export class DictationController {
       text: "",
       stopped: false,
       dropped: false,
+      endedWallMs: null,
       stopTimer: null,
     };
     this.#current = current;
@@ -291,6 +294,7 @@ export class DictationController {
     if (current?.id !== id) return;
     this.#current = null;
     current.private ||= isPrivate;
+    current.endedWallMs = this.#now();
     if (current.stopTimer !== null) clearTimeout(current.stopTimer);
     current.stopped = true;
     const done = () => rmSync(current.path, { force: true });
@@ -348,7 +352,7 @@ export class DictationController {
         engineText: result.text,
         model: current.settings.model,
         startedWallMs: current.startedWallMs,
-        endedWallMs: this.#now(),
+        endedWallMs: current.endedWallMs ?? this.#now(),
         private: current.private,
         recorded: false,
         deliveredAtMs: this.#now(),
@@ -482,7 +486,9 @@ export class DictationController {
   forget(fromMs: number, toMs: number): void {
     const last = this.#last;
     if (last !== null && last.endedWallMs >= fromMs && last.startedWallMs < toMs) this.#last = null;
-    const said = (entry: Current) => this.#now() >= fromMs && entry.startedWallMs < toMs;
+    // Its own time: from its start to its recording's end, or now while it records.
+    const said = (entry: Current) =>
+      (entry.endedWallMs ?? this.#now()) >= fromMs && entry.startedWallMs < toMs;
     for (const entry of this.#finishing) {
       if (said(entry)) void this.cancel(entry.id);
     }
@@ -495,9 +501,11 @@ export class DictationController {
     const current = this.#current;
     if (current !== null) await this.cancel(current.id);
     // Core is closing: what was being made goes nowhere, and every engine goes now.
+    // Their transcription may still run: their files go now, not when it ends.
     for (const entry of this.#finishing) {
       entry.dropped = true;
       entry.session.cancel();
+      rmSync(entry.path, { force: true });
     }
     this.#finishing.clear();
     this.#unloadNow();

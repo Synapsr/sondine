@@ -348,6 +348,36 @@ describe("readSamples", () => {
     }
   });
 
+  it("removes the file of a dictation being transcribed when core closes", async () => {
+    const slow = held("Bonjour.");
+    const { controller, audio } = setup({}, "", { engineFor: () => slow.engine });
+    await controller.start(ID);
+    controller.started(ID, false);
+    const finishing = controller.stopped(ID, audio.length, true, "stop", false);
+    await controller.close();
+    expect(existsSync(join(dir, "run", "dictation", `${ID}.pcm`))).toBe(false);
+    slow.release();
+    await finishing;
+  });
+
+  it("forgets a range without touching a dictation said before it, still being transcribed", async () => {
+    let clock = 1_000;
+    const slow = held("Bonjour.");
+    const { controller, posted, audio } = setup({}, "", {
+      engineFor: () => slow.engine,
+      now: () => clock,
+    });
+    await controller.start(ID);
+    controller.started(ID, false);
+    clock = 2_000;
+    const finishing = controller.stopped(ID, audio.length, true, "stop", false);
+    clock = 5_000;
+    controller.forget(3_000, 4_000);
+    slow.release();
+    await finishing;
+    expect(posted.some((message) => message.kind === "deliver")).toBe(true);
+  });
+
   it("reads what the file holds, little-endian, and nothing past its end", () => {
     const path = join(dir, "a.pcm");
     writeFileSync(path, Buffer.from([1, 0, 255, 255, 7]));
