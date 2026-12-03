@@ -2,12 +2,12 @@ import type { EpisodeApp } from "@sondine/api";
 import type { QueryClient, QueryKey } from "@tanstack/react-query";
 
 // The history follows what changes elsewhere (ADR 056), without a window:
-// a dictation kept, transcribed or changed moves `dictation.historyApps`'s
-// revision, and every history query reads again, each page already loaded
-// included; a deletion empties them at once, so no deleted text stays shown
-// nor copyable, then they read again.
+// a dictation kept, transcribed or changed grows `Status.dictations`, and
+// every history query reads again, each page already loaded included; a
+// deletion empties them at once, so no deleted text stays shown nor
+// copyable, then they read again.
 
-/** The revision moved since the one last seen: the history reads again. */
+/** The count moved since the one last seen: the queries under `history` read again. */
 export function followDictationRevision(
   client: QueryClient,
   history: QueryKey,

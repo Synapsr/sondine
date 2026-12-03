@@ -949,6 +949,11 @@ export const Status = z.strictObject({
    * read their recordings, searches and tags again.
    */
   changes: Count,
+  /**
+   * Grows when a dictation is kept, transcribed or changed (ADR 056):
+   * windows read the dictations' history again.
+   */
+  dictations: Count,
   updatedAtMs: WallMs,
 });
 export type Status = z.output<typeof Status>;
@@ -1110,12 +1115,9 @@ export const DictationHistory = z.strictObject({
 });
 export type DictationHistory = z.output<typeof DictationHistory>;
 
-/** What the history's filter and the sidebar need, and when to read the history again. */
+/** The apps that dictated something kept: the history's filter, and the sidebar's « Dictées ». */
 export const DictationHistoryApps = z.strictObject({
-  /** The apps that dictated something kept. */
   apps: z.array(EpisodeApp).max(200),
-  /** Changes whenever a dictation is kept, transcribed, changed or deleted. */
-  revision: z.string().max(100),
 });
 export type DictationHistoryApps = z.output<typeof DictationHistoryApps>;
 

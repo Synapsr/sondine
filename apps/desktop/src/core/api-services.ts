@@ -41,7 +41,6 @@ import {
   dictationEpisodeText,
   dictationHistory,
   dictationHistoryApps,
-  dictationHistoryRevision,
   dictationSettings,
   episodeWallTime,
   shortcutOverrides,
@@ -2971,10 +2970,7 @@ export const apiLayer = Layer.effect(
         historyApps: () =>
           call(
             "dictation.historyApps",
-            Effect.sync(() => ({
-              apps: dictationHistoryApps(db),
-              revision: dictationHistoryRevision(db),
-            })),
+            Effect.sync(() => ({ apps: dictationHistoryApps(db) })),
           ),
         // Read again at each copy: a dictation deleted meanwhile gives nothing.
         text: (input) =>

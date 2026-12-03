@@ -1,4 +1,5 @@
 import {
+  dictationHistoryRevision,
   dictationSettings,
   pruneSondineDictations,
   sondineDictationKept,
@@ -21,6 +22,10 @@ import { HelperClient } from "../helper/helper-client";
 import { log } from "../log";
 import { MainChannel } from "../main-channel";
 import { Models } from "../models/models-layer";
+import { AnalysisQueue } from "../analysis/analysis-layer";
+import { EpisodeBuilder } from "../episodes/episode-builder";
+import { CoreState } from "../status/core-state";
+import { dictationChanges } from "./dictation-changes";
 import { DictationController, type DictationModelInfo } from "./controller";
 
 // Sondine's own dictation (ADR 056) in core's runtime: the controller, the
@@ -178,6 +183,23 @@ export const dictateLayer = Layer.effect(
       Effect.forkScoped,
     );
     controller.announce();
+    // A dictation kept, transcribed or changed: windows read the history again
+    // (`Status.dictations`), after the pass or the publication that did it.
+    const state = yield* CoreState;
+    const builder = yield* EpisodeBuilder;
+    const queue = yield* AnalysisQueue;
+    const note = dictationChanges(
+      () => dictationHistoryRevision(db),
+      () =>
+        state.publish((status, updatedAtMs) => ({
+          ...status,
+          dictations: status.dictations + 1,
+          updatedAtMs,
+        })),
+    );
+    queue.onPublished(note);
+    const offPassed = builder.onPassed(note);
+    yield* Effect.addFinalizer(() => Effect.sync(offPassed));
     // A dictation's kept text goes after a day, whether another dictation comes or not.
     const prune = () => pruneSondineDictations(db, Date.now());
     prune();

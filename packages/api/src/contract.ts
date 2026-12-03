@@ -994,7 +994,7 @@ export const contract = {
       .meta({ event: "dictation_history_viewed", mcp: null })
       .input(DictationHistoryInput)
       .output(DictationHistory),
-    /** The apps of the history, and its revision. */
+    /** The apps of the history. */
     historyApps: base
       .meta({ event: "dictation_history_apps_viewed", mcp: null })
       .input(NoInput)

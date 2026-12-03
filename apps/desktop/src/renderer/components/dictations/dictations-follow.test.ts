@@ -2,7 +2,8 @@ import { InfiniteQueryObserver, QueryClient, QueryObserver } from "@tanstack/rea
 import { describe, expect, it, vi } from "vitest";
 import { followDictationRevision, forgetDictations } from "./dictations-follow";
 
-// The history open while dictations come and go (Codex's review of #75).
+// The history open while dictations come and go (Codex's review of #75):
+// `Status.dictations` grows, the queries under the history read again.
 // Keys shaped as oRPC's: the procedure's path, then its input.
 
 const history = [["dictation", "history"]];
@@ -49,7 +50,7 @@ describe("the history open while dictations come and go", () => {
     const off = [list.subscribe(() => undefined), page.subscribe(() => undefined)];
     await vi.waitFor(() => expect(list.getCurrentResult().data?.items).toEqual([]));
     source.all.unshift("hex-1");
-    followDictationRevision(client, history, "0:0:0", "1:5:1");
+    followDictationRevision(client, history, "0", "1");
     await vi.waitFor(() => expect(list.getCurrentResult().data?.items).toEqual(["hex-1"]));
     await vi.waitFor(() => expect(shown(page)).toEqual(["hex-1"]));
     for (const stop of off) stop();
@@ -64,11 +65,11 @@ describe("the history open while dictations come and go", () => {
     await page.fetchNextPage();
     expect(shown(page)).toEqual(["d", "c", "b", "a"]);
     source.all.unshift("e");
-    followDictationRevision(client, history, "4:1:4", "5:2:5");
+    followDictationRevision(client, history, "3", "4");
     await vi.waitFor(() => expect(shown(page)).toEqual(["e", "d", "c", "b"]));
-    // The same revision again reads nothing.
+    // The same count again reads nothing.
     const reads = client.getQueryCache().find({ queryKey: pageKey })?.state.dataUpdateCount;
-    followDictationRevision(client, history, "5:2:5", "5:2:5");
+    followDictationRevision(client, history, "4", "4");
     expect(client.getQueryCache().find({ queryKey: pageKey })?.state.dataUpdateCount).toBe(reads);
     off();
   });
