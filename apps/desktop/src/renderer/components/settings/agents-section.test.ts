@@ -9,7 +9,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 // with invented agents: connected agents as rows, revoked keys folded away,
 // one button to connect another, and the reads only behind « Show ».
 
-const core = vi.hoisted(() => ({ status: null as AgentsStatus | null }));
+const core = vi.hoisted(() => ({
+  status: null as AgentsStatus | null,
+  /** The status read fails while set. */
+  failing: false,
+  calls: { create: [] as unknown[], revoke: [] as unknown[], remove: [] as unknown[] },
+}));
 
 vi.mock("../../core/orpc", () => ({
   errorMessage: String,
@@ -20,14 +25,70 @@ vi.mock("../../core/orpc", () => ({
         queryKey: () => ["agents", "status"],
         queryOptions: () => ({
           queryKey: ["agents", "status"],
-          queryFn: () => Promise.resolve(core.status),
+          queryFn: () =>
+            core.failing ? Promise.reject(new Error("core is away")) : Promise.resolve(core.status),
         }),
       },
       setEnabled: { mutationOptions: (options: object) => ({ ...options, mutationFn: vi.fn() }) },
-      revoke: { mutationOptions: (options: object) => ({ ...options, mutationFn: vi.fn() }) },
-      remove: { mutationOptions: (options: object) => ({ ...options, mutationFn: vi.fn() }) },
+      // Core's answers: revoking marks the key, removing drops it, creating gives the key's setup.
+      revoke: {
+        mutationOptions: (options: object) => ({
+          ...options,
+          mutationFn: async (input: { agentId: number }) => {
+            core.calls.revoke.push(input);
+            const status = core.status;
+            if (status === null) throw new Error("no status");
+            core.status = {
+              ...status,
+              agents: status.agents.map((agent) =>
+                agent.id === input.agentId ? { ...agent, revokedAtMs: Date.now() } : agent,
+              ),
+            };
+            return { status: core.status, removedFrom: [], failed: [] };
+          },
+        }),
+      },
+      remove: {
+        mutationOptions: (options: object) => ({
+          ...options,
+          mutationFn: async (input: { agentId: number }) => {
+            core.calls.remove.push(input);
+            const status = core.status;
+            if (status === null) throw new Error("no status");
+            core.status = {
+              ...status,
+              agents: status.agents.filter((agent) => agent.id !== input.agentId),
+            };
+            return core.status;
+          },
+        }),
+      },
       connectApp: { mutationOptions: (options: object) => ({ ...options, mutationFn: vi.fn() }) },
-      create: { mutationOptions: (options: object) => ({ ...options, mutationFn: vi.fn() }) },
+      create: {
+        mutationOptions: (options: object) => ({
+          ...options,
+          mutationFn: async (input: { name: string }) => {
+            core.calls.create.push(input);
+            return {
+              agent: {
+                id: 9,
+                name: input.name,
+                createdAtMs: Date.now(),
+                lastUsedAtMs: null,
+                revokedAtMs: null,
+                connected: false,
+              },
+              token: "invented-token",
+              setup: {
+                claudeCode: "claude mcp add sondine -- invented",
+                codex: "codex mcp add sondine -- invented",
+                json: "{}",
+                toml: "",
+              },
+            };
+          },
+        }),
+      },
     },
   },
 }));
@@ -131,12 +192,22 @@ const button = (label: string) => {
   return found;
 };
 
+const inDialog = () => dom.document.querySelector("[data-dialog]");
+const dialogButton = (label: string) => {
+  const found = [...(inDialog()?.querySelectorAll("button") ?? [])].find(
+    (b) => b.textContent === label,
+  );
+  if (found === undefined) throw new Error(`no button ${label} in the dialog`);
+  return found;
+};
+
+let client: QueryClient;
 async function render(next: AgentsStatus) {
   core.status = next;
   const container = dom.document.createElement("div");
   dom.document.body.replaceChildren(container);
   root = createRoot(container);
-  const client = new QueryClient();
+  client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   act(() =>
     root.render(createElement(QueryClientProvider, { client }, createElement(AgentsSection))),
   );
@@ -145,6 +216,8 @@ async function render(next: AgentsStatus) {
 
 beforeEach(() => {
   core.status = null;
+  core.failing = false;
+  core.calls = { create: [], revoke: [], remove: [] };
 });
 afterEach(() => act(() => root.unmount()));
 
@@ -182,5 +255,63 @@ describe("Settings ▸ Agents", () => {
     await render(status(null));
     expect(text()).toContain(m.agents_no_relay());
     expect(button(m.agents_connect_button()).disabled).toBe(true);
+  });
+
+  it("connects Claude Code again through its consent: the key is made with its name, its command shown", async () => {
+    await render(status("/Applications/Sondine.app/sondine-mcp"));
+    act(() => button(m.agents_connect_button()).click());
+    // Codex is connected already: the first choice offered is Claude Code, whose key was revoked.
+    act(() => dialogButton(m.agents_connect_button()).click());
+    await vi.waitFor(() => expect(inDialog()?.textContent).toContain(m.agents_create_key()));
+    // The consent is a form: linkedom does not submit it on its button's click, as a browser would.
+    act(() => {
+      inDialog()
+        ?.querySelector("form")
+        ?.dispatchEvent(new dom.window.Event("submit", { bubbles: true, cancelable: true }));
+    });
+    await vi.waitFor(() => expect(core.calls.create).toEqual([{ name: "Claude Code" }]));
+    await vi.waitFor(() =>
+      expect(inDialog()?.textContent).toContain("claude mcp add sondine -- invented"),
+    );
+  });
+
+  it("revokes an agent, then removes its key, each by its id", async () => {
+    await render(status("/Applications/Sondine.app/sondine-mcp"));
+    act(() => button(m.agents_revoke()).click());
+    // The first row is Grok's.
+    await vi.waitFor(() => expect(core.calls.revoke).toEqual([{ agentId: 1 }]));
+    // Grok leaves the list: two keys revoked now.
+    await vi.waitFor(() => expect(text()).toContain(m.agents_revoked_keys({ count: 2 })));
+    act(() => button(m.agents_show()).click());
+    act(() => button(m.agents_remove()).click());
+    await vi.waitFor(() => expect(core.calls.remove).toHaveLength(1));
+    expect(core.calls.remove[0]).toMatchObject({ agentId: expect.any(Number) });
+    await vi.waitFor(() => expect(text()).toContain(m.agents_revoked_keys({ count: 1 })));
+  });
+
+  it("keeps the reads' row before any read: the drawer says there is none", async () => {
+    await render({ ...status("/Applications/Sondine.app/sondine-mcp"), calls: [] });
+    const show = [...dom.document.querySelectorAll("button")].filter(
+      (b) => b.textContent === m.agents_show(),
+    );
+    act(() => show.at(-1)?.click());
+    expect(dom.document.querySelector('[data-side="end"]')?.textContent).toContain(
+      m.agents_log_empty(),
+    );
+  });
+
+  it("says in the drawer that the reads could not be read again, keeping the last ones", async () => {
+    await render(status("/Applications/Sondine.app/sondine-mcp"));
+    const show = [...dom.document.querySelectorAll("button")].filter(
+      (b) => b.textContent === m.agents_show(),
+    );
+    act(() => show.at(-1)?.click());
+    core.failing = true;
+    await act(() => client.refetchQueries({ queryKey: ["agents", "status"] }));
+    const drawer = dom.document.querySelector('[data-side="end"]');
+    await vi.waitFor(() =>
+      expect(drawer?.querySelector('[role="alert"]')?.textContent).toContain("core is away"),
+    );
+    expect(drawer?.textContent).toContain(m.agents_read_status());
   });
 });

@@ -492,15 +492,23 @@ function ReadsDrawer({
   open,
   onOpenChange,
   calls,
+  error,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   calls: readonly AgentCallEntry[];
+  /** The list failed to read again: said here, the reads kept below it are the last ones read. */
+  error: unknown;
 }) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogPopup side="end">
         <DialogTitle>{m.agents_log_title()}</DialogTitle>
+        {error === null ? null : (
+          <p role="alert" className="text-body-s text-error">
+            {errorMessage(error)}
+          </p>
+        )}
         {calls.length === 0 ? (
           <p className="text-body-s text-cte-text-muted">{m.agents_log_empty()}</p>
         ) : (
@@ -689,7 +697,8 @@ export function AgentsSection() {
         </SettingsGroup>
       )}
       {revokeNote === null ? null : <RevokeNote note={revokeNote} />}
-      {data === undefined || data.calls.length === 0 ? null : (
+      {/* There once the status is read, even before any read: the drawer then says so. */}
+      {data === undefined ? null : (
         <SettingsRow
           label={m.agents_log_title()}
           control={
@@ -741,7 +750,12 @@ export function AgentsSection() {
         />
       )}
       <ConnectDialog target={target} onClose={() => setTarget(null)} />
-      <ReadsDrawer open={reading} onOpenChange={setReading} calls={data?.calls ?? []} />
+      <ReadsDrawer
+        open={reading}
+        onOpenChange={setReading}
+        calls={data?.calls ?? []}
+        error={status.error}
+      />
     </div>
   );
 }

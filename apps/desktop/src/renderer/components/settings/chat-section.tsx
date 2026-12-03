@@ -154,8 +154,12 @@ export function ChatSection() {
             )
           }
           description={
+            // Each on its own condition: Claude's problem, and a build without the relay.
             problemLine(provider) === null && status.data?.canRead !== false ? undefined : (
-              <span className="text-error">{problemLine(provider) ?? m.chat_no_relay()}</span>
+              <span className="flex flex-col text-error">
+                {problemLine(provider) === null ? null : <span>{problemLine(provider)}</span>}
+                {status.data?.canRead === false ? <span>{m.chat_no_relay()}</span> : null}
+              </span>
             )
           }
           control={
