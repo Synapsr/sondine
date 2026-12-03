@@ -7,7 +7,15 @@ import {
   finishJournalRun,
   journalBriefCounts,
   journalBriefTargets,
+  commitmentDoneSide,
+  declineJournalDone,
+  doneFingerprint,
+  doneLineSide,
+  journalDoneChecks,
+  journalDoneDeclined,
+  journalPersonKey,
   journalPending,
+  loadJournalDone,
   loadJournalItems,
   nextJournalBrief,
   nextJournalEpisode,
@@ -15,6 +23,7 @@ import {
   publishJournalRun,
   recoverJournalRuns,
   saveJournalBriefs,
+  saveJournalDoneChecks,
   setJournalMark,
   startJournalRun,
   type JournalItemInput,
@@ -580,6 +589,175 @@ describe("a commitment's brief", () => {
     expect(count(temp.db, "journal_brief_citations")).toBe(0);
     expect(fileContains(temp.path, briefCanary)).toBe(false);
     expect(fileContains(`${temp.path}-wal`, briefCanary)).toBe(false);
+    expect(fileContains(`${temp.path}-wal`, briefCanary)).toBe(false);
+  });
+});
+
+/** The conversation's promise, and in the same run a done line citing its last sentence. */
+function withDone() {
+  const { episodeId, segmentIds } = seedConversation();
+  const runId = start(episodeId);
+  const published = publishJournalRun(temp.db, {
+    runId,
+    items: items(segmentIds),
+    done: [
+      {
+        text: `envoyé le devis ${briefCanary}`,
+        whoRef: "P2",
+        toRef: null,
+        segmentIds: [segmentIds[2] ?? 0],
+      },
+    ],
+    metrics: {},
+    timeZone: zone,
+    nowMs: s(110),
+  });
+  expect(published.published).toBe(true);
+  const [line] = loadJournalDone(temp.db, day);
+  const itemId = journalBriefTargets(temp.db, runId, keys)?.targets[0]?.itemId ?? 0;
+  return { episodeId, line, itemId, segmentIds };
+}
+
+/** The model's answer on a pair, with the fingerprint of the sides as they read now. */
+function answer(
+  itemId: number,
+  doneId: number,
+  verdict: "same" | "other",
+  nowMs = s(120),
+  byProvider = true,
+) {
+  const item = loadJournalItems(temp.db, day).find((one) => one.itemId === itemId);
+  const line = loadJournalDone(temp.db, day).find((one) => one.doneId === doneId);
+  if (item === undefined || line === undefined) throw new Error("no side");
+  const fingerprint = doneFingerprint(commitmentDoneSide(item), doneLineSide(line));
+  return saveJournalDoneChecks(
+    temp.db,
+    [{ doneId, itemId, verdict, fingerprint, byProvider }],
+    nowMs,
+  );
+}
+
+const hintOf = (itemId: number) =>
+  loadJournalItems(temp.db, day).find((one) => one.itemId === itemId)?.doneHint ?? null;
+
+/** A voice named Alex, as one person or another. */
+const alex = (personId: number) => ({
+  label: "x",
+  name: "Alex",
+  personId,
+  self: false,
+  ordinal: 1,
+  guess: null,
+});
+
+describe("« Fait ? »", () => {
+  it("keeps what a voice says it did, and offers it on the commitment the model says it keeps", () => {
+    const { line, itemId } = withDone();
+    expect(line?.text).toBe(`envoyé le devis ${briefCanary}`);
+    expect(line?.voices["P2"]?.label).toBe("B");
+    const doneId = line?.doneId ?? 0;
+    expect(answer(itemId, doneId, "same")).toBe(1);
+    expect(journalDoneChecks(temp.db).has(`${doneId}:${itemId}`)).toBe(true);
+    expect(hintOf(itemId)?.doneId).toBe(doneId);
+  });
+
+  it("keeps this Mac's answer to itself; offers the user's Claude's", () => {
+    const { line, itemId } = withDone();
+    answer(itemId, line?.doneId ?? 0, "same", s(120), false);
+    expect(hintOf(itemId)).toBeNull();
+    answer(itemId, line?.doneId ?? 0, "same", s(121), true);
+    expect(hintOf(itemId)?.doneId).toBe(line?.doneId);
+  });
+
+  it("stores no answer on sides that changed since the model read them", () => {
+    const { line, itemId } = withDone();
+    const doneId = line?.doneId ?? 0;
+    expect(
+      saveJournalDoneChecks(
+        temp.db,
+        [{ doneId, itemId, verdict: "same", fingerprint: "old", byProvider: true }],
+        s(120),
+      ),
+    ).toBe(0);
+    expect(hintOf(itemId)).toBeNull();
+  });
+
+  it("stops offering it once a sentence is corrected (« je ne te l'ai pas envoyé »)", () => {
+    const { episodeId, line, itemId, segmentIds } = withDone();
+    answer(itemId, line?.doneId ?? 0, "same");
+    const asrRunId = loadJournalSource(temp.db, episodeId, zone, s(100))?.asrRunId ?? 0;
+    editSegment(temp.db, {
+      episodeId,
+      runId: asrRunId,
+      segmentId: segmentIds[2] ?? 0,
+      text: "je ne te l'ai pas envoyé",
+      nowMs: s(121),
+    });
+    expect(hintOf(itemId)).toBeNull();
+  });
+
+  it("stops offering it once the user wrote their own words for the commitment", () => {
+    const { line, itemId } = withDone();
+    answer(itemId, line?.doneId ?? 0, "same");
+    setJournalMark(temp.db, { itemId, markId: null }, { text: "payer le plombier" }, s(121));
+    expect(hintOf(itemId)).toBeNull();
+  });
+
+  it("offers nothing once the commitment is marked done", () => {
+    const { line, itemId } = withDone();
+    answer(itemId, line?.doneId ?? 0, "same");
+    setJournalMark(temp.db, { itemId, markId: null }, { status: "done" }, s(121));
+    expect(loadJournalItems(temp.db, day)[1]?.doneHint).toBeNull();
+  });
+
+  it("keeps the user's « Non » through a new journal, anchored to the audio", () => {
+    const { episodeId, line, itemId, segmentIds } = withDone();
+    answer(itemId, line?.doneId ?? 0, "same");
+    expect(declineJournalDone(temp.db, { itemId, doneId: line?.doneId ?? 0, nowMs: s(121) })).toBe(
+      true,
+    );
+    expect(hintOf(itemId)).toBeNull();
+    // The journal written again: new ids, the same sentences; the model says yes again.
+    const runId = start(episodeId);
+    publishJournalRun(temp.db, {
+      runId,
+      items: items(segmentIds),
+      done: [
+        { text: "envoyé le devis", whoRef: "P2", toRef: null, segmentIds: [segmentIds[2] ?? 0] },
+      ],
+      metrics: {},
+      timeZone: zone,
+      nowMs: s(130),
+    });
+    const next = journalBriefTargets(temp.db, runId, keys)?.targets[0]?.itemId ?? 0;
+    const nextLine = loadJournalDone(temp.db, day)[0]?.doneId ?? 0;
+    expect(next).not.toBe(itemId);
+    answer(next, nextLine, "same", s(131));
+    expect(journalDoneDeclined(temp.db, next, nextLine)).toBe(true);
+    expect(hintOf(next)).toBeNull();
+  });
+
+  it("forgets the « Non » with the audio it is anchored to", () => {
+    const { episodeId, line, itemId } = withDone();
+    declineJournalDone(temp.db, { itemId, doneId: line?.doneId ?? 0, nowMs: s(121) });
+    expect(count(temp.db, "journal_done_declines")).toBe(1);
+    deletePassage(temp.db, { episodeId, fromMs: s(30), toMs: s(35), origin: "app", nowMs: s(130) });
+    expect(count(temp.db, "journal_done_declines")).toBe(0);
+    expect(count(temp.db, "journal_done_decline_spans")).toBe(0);
+  });
+
+  it("tells two people of the same name apart", () => {
+    expect(journalPersonKey("P2", { P2: alex(1) })).not.toBe(
+      journalPersonKey("P2", { P2: alex(2) }),
+    );
+  });
+
+  it("goes with a passage deleted in its conversation, from the file", () => {
+    const { episodeId } = withDone();
+    deletePassage(temp.db, { episodeId, fromMs: s(10), toMs: s(15), origin: "app", nowMs: s(130) });
+    expect(count(temp.db, "journal_done")).toBe(0);
+    expect(count(temp.db, "journal_done_citations")).toBe(0);
+    expect(fileContains(temp.path, briefCanary)).toBe(false);
     expect(fileContains(`${temp.path}-wal`, briefCanary)).toBe(false);
   });
 });

@@ -68,6 +68,21 @@ export const JOURNAL_TRIGGERS: readonly string[] = [
               AND NOT EXISTS (SELECT 1 FROM track_runs t
                               WHERE t.id = s.track_run_id AND t.source_kind = 'phone')));
    END`,
+  // A « Non » to a « Fait ? » goes with any tombstone over the audio it is
+  // anchored to, with the marks' rules.
+  `CREATE TRIGGER IF NOT EXISTS journal_done_decline_tombstone AFTER INSERT ON deleted_ranges
+   BEGIN
+     DELETE FROM journal_done_declines WHERE id IN (
+       SELECT s.decline_id FROM journal_done_decline_spans s
+       WHERE (new.scope = 'track_run' AND s.track_run_id = new.track_run_id
+              AND s.sample_start < new.sample_end
+              AND max(s.sample_end, s.sample_start + 1) > new.sample_start)
+          OR (new.scope = 'all'
+              AND s.wall_start_ms < new.wall_end_ms
+              AND max(s.wall_end_ms, s.wall_start_ms + 1) > new.wall_start_ms
+              AND NOT EXISTS (SELECT 1 FROM track_runs t
+                              WHERE t.id = s.track_run_id AND t.source_kind = 'phone')));
+   END`,
   `CREATE TRIGGER IF NOT EXISTS journal_same_moment_linked AFTER INSERT ON same_moment_links
    WHEN new.linked = 1
    BEGIN

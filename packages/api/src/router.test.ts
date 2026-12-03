@@ -767,7 +767,16 @@ function fakeServices(overrides: Partial<ApiServices> = {}) {
       },
       sweep: async () => {
         calls.push({ method: "journal.sweep", input: null });
-        return { state: "idle", total: 0, done: 0, failed: 0, briefs: 0, requests: 0, minutes: 0 };
+        return {
+          state: "idle",
+          total: 0,
+          done: 0,
+          failed: 0,
+          briefs: 0,
+          doneChecks: 0,
+          requests: 0,
+          minutes: 0,
+        };
       },
       setSweep: async (input) => {
         calls.push({ method: "journal.setSweep", input });
@@ -777,9 +786,13 @@ function fakeServices(overrides: Partial<ApiServices> = {}) {
           done: 0,
           failed: 0,
           briefs: 0,
+          doneChecks: 0,
           requests: 2,
           minutes: 1,
         };
+      },
+      declineDone: async (input) => {
+        calls.push({ method: "journal.declineDone", input });
       },
       mark: async (input) => {
         calls.push({ method: "journal.mark", input });
@@ -1189,6 +1202,7 @@ describe("contract metadata", () => {
       "journal.claude",
       "journal.commitments",
       "journal.day",
+      "journal.declineDone",
       "journal.mark",
       "journal.request",
       "journal.setSweep",

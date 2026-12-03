@@ -437,6 +437,12 @@ export const router = os.router({
     setSweep: os.journal.setSweep.handler(({ context, input, errors }) =>
       guard(errors, () => context.services.journal.setSweep(input)),
     ),
+    declineDone: os.journal.declineDone.handler(({ context, input, errors }) =>
+      guard(errors, async () => {
+        await context.services.journal.declineDone(input);
+        return {};
+      }),
+    ),
     request: os.journal.request.handler(({ context, input, errors }) =>
       guard(errors, () => context.services.journal.request(input)),
     ),

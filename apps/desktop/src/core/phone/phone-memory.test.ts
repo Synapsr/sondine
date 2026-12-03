@@ -29,6 +29,7 @@ const commitment = (fields: Partial<JournalCommitment> = {}): JournalCommitment 
   due: "2026-12-04",
   dueText: "demain",
   brief: null,
+  doneHint: null,
   ...fields,
 });
 

@@ -14,6 +14,7 @@ import {
   journalPending,
   journalSettings,
   loadJournalItems,
+  declineJournalDone,
   setJournalMark,
   setJournalSettings,
   type Database,
@@ -129,6 +130,23 @@ export function commitmentOf(item: StoredJournalItem): JournalCommitment {
         ? line.text
         : // « Moi » an older model wrote out reads as the user too (Téo's journal, 2026-12-03).
           selfAsPronoun(selfLabelAsRef(line.text, self ?? SELF, language), self ?? SELF, language),
+    doneHint:
+      item.doneHint === null
+        ? null
+        : {
+            doneId: item.doneHint.doneId,
+            episodeId: item.doneHint.episodeId,
+            startMs: item.doneHint.startMs,
+            // Its own conversation's voices: named by the sentences' speakers, as read now.
+            citations: item.doneHint.citations.map((citation) => ({
+              episodeId: citation.episodeId,
+              segmentId: citation.segmentId,
+              startMs: citation.startMs,
+              endMs: citation.endMs,
+              speaker: null,
+              text: citation.text,
+            })),
+          },
     // Only the user's Claude's brief shows; this Mac's waits until it measures reliable.
     brief:
       item.brief === null || !item.brief.byProvider
@@ -277,6 +295,12 @@ export function makeJournalServices(deps: JournalServiceDeps): ApiServices["jour
         }
         throw error;
       }
+    },
+    declineDone: async (input) => {
+      if (!declineJournalDone(db, { itemId: input.itemId, doneId: input.doneId, nowMs: now() })) {
+        throw new ServiceFailure("not-found", "this line changed since: read the journal again");
+      }
+      deps.contentChanged();
     },
     request: async (input) => {
       const range = deps.dayRange(input.day);

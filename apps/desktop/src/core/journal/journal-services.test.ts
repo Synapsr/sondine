@@ -22,11 +22,12 @@ function owed(text: string, language: string | null, edited = false): StoredJour
     stale: false,
     citations: [],
     voices: {
-      P1: { label: "mic/0/0", name: null, self: true, ordinal: 0, guess: null },
-      P2: { label: "mic/0/1", name: "Jules", self: false, ordinal: 1, guess: null },
+      P1: { label: "mic/0/0", name: null, personId: null, self: true, ordinal: 0, guess: null },
+      P2: { label: "mic/0/1", name: "Jules", personId: 2, self: false, ordinal: 1, guess: null },
     },
     language,
     brief: null,
+    doneHint: null,
   };
 }
 

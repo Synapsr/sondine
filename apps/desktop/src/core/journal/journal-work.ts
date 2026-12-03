@@ -1,8 +1,15 @@
 import {
   buildBriefRequests,
   buildCommitmentCheck,
+  buildDoneChecks,
+  donePairs,
+  MAX_DONE_PAIRS,
+  mergeWindowDone,
+  readDoneCheck,
+  withRoles,
   buildJournalRequest,
   JOURNAL_BRIEF_VERSION,
+  JOURNAL_DONE_VERSION,
   JOURNAL_PROMPT_VERSION,
   keptByCheck,
   mergeWindowItems,
@@ -11,7 +18,9 @@ import {
   readCommitmentCheck,
   readJournalAnswer,
   speakerRefs,
+  type DonePair,
   type JournalCommitmentDraft,
+  type JournalDoneDraft,
   type JournalDraft,
   type JournalInput,
   type JournalLanguage,
@@ -27,6 +36,13 @@ import {
   journalRewrites,
   journalSweep,
   journalSweepProgress,
+  commitmentDoneSide,
+  doneFingerprint,
+  doneLineSide,
+  journalDoneChecks,
+  journalDoneDeclined,
+  loadJournalDone,
+  loadJournalItems,
   loadJournalSource,
   nextJournalBrief,
   nextJournalEpisode,
@@ -36,6 +52,7 @@ import {
   publishJournalRun,
   recoverJournalRuns,
   saveJournalBriefs,
+  saveJournalDoneChecks,
   skipJournalBriefs,
   setJournalSweep,
   startJournalRun,
@@ -84,6 +101,25 @@ export type JournalUnit =
       readonly runId: number;
       readonly requested: boolean;
       /** One of the sort's conversations: read again before each request. */
+      readonly rewrite?: { readonly of: "sweep"; readonly sweep: number };
+    }
+  | {
+      /**
+       * « Fait ? » (`journal-done/1`): whether what a later conversation says
+       * is done keeps an open commitment, a few pairs at a time.
+       */
+      readonly kind: "done";
+      /** The episode of the first done line, for the scheduler's status. */
+      readonly episodeId: number;
+      readonly pairs: readonly {
+        readonly doneId: number;
+        readonly itemId: number;
+        /** What the pair's sides read when it was chosen: the answer is kept only while they still do. */
+        readonly fingerprint: string;
+        readonly pair: DonePair;
+      }[];
+      readonly requested: false;
+      /** Asked for the user's sort: read again before each request. */
       readonly rewrite?: { readonly of: "sweep"; readonly sweep: number };
     };
 
@@ -135,7 +171,9 @@ export interface JournalSweepStatus {
   readonly failed: number;
   /** Commitments of its conversations still waiting for their summary, written after them. */
   readonly briefs: number;
-  /** About how many requests to Claude, and minutes, for `total`, summaries included. */
+  /** « Fait ? » pairs about its commitments still to ask about, after the summaries. */
+  readonly doneChecks: number;
+  /** About how many requests to Claude, and minutes, for `total`, summaries and « Fait ? » included. */
   readonly requests: number;
   readonly minutes: number;
 }
@@ -152,14 +190,28 @@ const SWEEP_SECONDS_PER_EPISODE = 10.5;
  */
 const SWEEP_BRIEF_REQUESTS_PER_EPISODE = 0.14;
 const SWEEP_BRIEF_SECONDS_PER_EPISODE = 0.66;
+/**
+ * « Fait ? », at most: no done line was written on that base yet, so its
+ * bound: three pairs per commitment (0.29 a conversation), eight a
+ * request, 4.6 s each as a summary's.
+ */
+const SWEEP_DONE_REQUESTS_PER_EPISODE = 0.11;
+const SWEEP_DONE_SECONDS_PER_EPISODE = 0.5;
 
 export function sweepEstimate(episodes: number): { requests: number; minutes: number } {
   return {
     requests: Math.round(
-      episodes * (SWEEP_REQUESTS_PER_EPISODE + SWEEP_BRIEF_REQUESTS_PER_EPISODE),
+      episodes *
+        (SWEEP_REQUESTS_PER_EPISODE +
+          SWEEP_BRIEF_REQUESTS_PER_EPISODE +
+          SWEEP_DONE_REQUESTS_PER_EPISODE),
     ),
     minutes: Math.round(
-      (episodes * (SWEEP_SECONDS_PER_EPISODE + SWEEP_BRIEF_SECONDS_PER_EPISODE)) / 60,
+      (episodes *
+        (SWEEP_SECONDS_PER_EPISODE +
+          SWEEP_BRIEF_SECONDS_PER_EPISODE +
+          SWEEP_DONE_SECONDS_PER_EPISODE)) /
+        60,
     ),
   };
 }
@@ -348,9 +400,168 @@ export class JournalWork {
     if (journal !== null) return { unit: journal, engine };
     const brief = this.nextBrief();
     if (brief !== null) return { unit: brief, engine };
+    const done = this.nextDone();
+    if (done !== null) return { unit: done, engine };
     // Nothing left to do: the sort, if it runs, may have just finished.
     if (this.runningSweep() !== null) this.sweepStatus();
     return null;
+  }
+
+  /** What the last look for « Fait ? » pairs found nothing for: the store as it was then. */
+  private doneIdle: string | null = null;
+
+  /**
+   * Pairs whose request failed (no answer, an answer not the shape asked
+   * for), by fingerprint: asked again a few times, never taken for a no.
+   * Forgotten at restart.
+   */
+  private doneFailures = new Map<string, number>();
+
+  /**
+   * « Fait ? » pairs not asked about yet, once no journal and no brief is
+   * left: open commitments of the last 30 days and what was said done since,
+   * by the same person, each side as the window shows it now. A pair the
+   * model answered on these same sides, or the user declined, is left out
+   * before the closest are kept. Looked for again only when the journal's
+   * store, the people or the day moved.
+   */
+  private nextDone(): JournalUnit | null {
+    if (!this.deps.enabled()) return null;
+    const { db } = this.deps;
+    const sweep = this.openSweep();
+    const locality = this.engine()?.capabilities.locality ?? "none";
+    // What was looked at, whoever answers now: Claude coming back, or the
+    // sort paused, resumed or ended, looks again with no new journal.
+    const signature = [
+      doneSignature(db, this.now()),
+      this.doneFailures.size,
+      this.deps.writer(),
+      locality,
+      sweep === null ? "" : `${sweep.startedAtMs}:${sweep.paused}`,
+    ].join("|");
+    if (signature === this.doneIdle) return null;
+    const built = this.donePairsNow(MAX_DONE_PAIRS, this.doneRange(), locality === "provider");
+    if (built === null) {
+      this.doneIdle = signature;
+      return null;
+    }
+    return built;
+  }
+
+  /**
+   * The open commitments « Fait ? » reads now: the last 30 days; with the
+   * user's sort running, every one since its first conversation; while it
+   * is paused or Claude does not answer, none of its conversations (this
+   * Mac never answers for it). A finished sort reaches back no more.
+   */
+  private doneRange(): { fromMs: number; toMs: number; sweep: number | null } {
+    const nowMs = this.now();
+    const recent = nowMs - DONE_DAYS * 86_400_000;
+    const sweep = this.openSweep();
+    if (sweep === null) return { fromMs: recent, toMs: nowMs + 1, sweep: null };
+    if (sweep.paused || this.fallback()) {
+      return { fromMs: Math.max(recent, sweep.startedAtMs), toMs: nowMs + 1, sweep: null };
+    }
+    return { fromMs: Math.min(recent, sweep.fromMs), toMs: nowMs + 1, sweep: sweep.startedAtMs };
+  }
+
+  /**
+   * « Fait ? » pairs within `window` still to ask about, at most `limit`,
+   * as one unit; null when none. `byProvider`: Claude asks, so a pair only
+   * this Mac answered is asked again.
+   */
+  private donePairsNow(
+    limit: number,
+    window: { fromMs: number; toMs: number; sweep: number | null },
+    byProvider: boolean,
+  ): Extract<JournalUnit, { kind: "done" }> | null {
+    // Claude's answer is offered; this Mac's is kept only: a pair it answered is asked of Claude again.
+    const { db } = this.deps;
+    const range = { fromMs: window.fromMs, toMs: window.toMs };
+    const open = new Map(
+      loadJournalItems(db, { ...range, kind: "commitment" })
+        .filter((item) => item.itemId !== null && item.status === "open" && !item.stale)
+        .map((item) => [item.itemId ?? 0, { item, side: commitmentDoneSide(item) }]),
+    );
+    const lines = new Map(
+      loadJournalDone(db, range).map((line) => [line.doneId, { line, side: doneLineSide(line) }]),
+    );
+    const checked = journalDoneChecks(db);
+    const fingerprintOf = (itemId: number, doneId: number) => {
+      const promise = open.get(itemId);
+      const done = lines.get(doneId);
+      return promise === undefined || done === undefined
+        ? null
+        : doneFingerprint(promise.side, done.side);
+    };
+    const pairs = donePairs(
+      [...open.values()].map(({ item, side }) => ({
+        id: item.itemId ?? 0,
+        episodeId: item.episodeId,
+        startMs: item.startMs,
+        doer: side.doer,
+        owed: side.owed,
+        words: side.words,
+      })),
+      [...lines.values()].map(({ line, side }) => ({
+        id: line.doneId,
+        episodeId: line.episodeId,
+        startMs: line.startMs,
+        doer: side.doer,
+        owed: side.owed,
+        words: side.words,
+      })),
+      {
+        skip: (itemId, doneId) => {
+          const fingerprint = fingerprintOf(itemId, doneId);
+          return (
+            fingerprint === null ||
+            (checked.get(`${doneId}:${itemId}`)?.fingerprint === fingerprint &&
+              (checked.get(`${doneId}:${itemId}`)?.byProvider === true || !byProvider)) ||
+            (this.doneFailures.get(fingerprint) ?? 0) >= DONE_MAX_FAILURES ||
+            journalDoneDeclined(db, itemId, doneId)
+          );
+        },
+      },
+    ).slice(0, limit);
+    if (pairs.length === 0) return null;
+    const day = dayIn(this.deps.timeZone());
+    const built = pairs.flatMap(({ doneId, itemId }) => {
+      const promise = open.get(itemId);
+      const done = lines.get(doneId);
+      const fingerprint = fingerprintOf(itemId, doneId);
+      if (promise === undefined || done === undefined || fingerprint === null) return [];
+      const pair: DonePair = {
+        promise: {
+          what: withRoles(promise.side.words, { x: promise.item.whoRef, y: promise.item.toRef }),
+          said: promise.side.sentences,
+          day: day(promise.item.startMs),
+        },
+        done: {
+          what: withRoles(done.side.words, { x: done.line.whoRef, y: done.line.toRef }),
+          said: done.side.sentences,
+          day: day(done.line.startMs),
+        },
+      };
+      return [{ doneId, itemId, fingerprint, pair }];
+    });
+    const first = built[0] === undefined ? undefined : lines.get(built[0].doneId);
+    if (first === undefined) return null;
+    // A pair about one of the sort's commitments goes as the sort's: read again before it sends.
+    const ofSweep =
+      window.sweep !== null &&
+      built.some(
+        ({ itemId }) => (open.get(itemId)?.item.startMs ?? Infinity) < (window.sweep ?? 0),
+      );
+    return {
+      kind: "done",
+      episodeId: first.line.episodeId,
+      pairs: built,
+      requested: false,
+      ...(ofSweep && window.sweep !== null
+        ? { rewrite: { of: "sweep" as const, sweep: window.sweep } }
+        : {}),
+    };
   }
 
   /**
@@ -464,6 +675,7 @@ export class JournalWork {
         done: 0,
         failed: 0,
         briefs: 0,
+        doneChecks: 0,
         ...sweepEstimate(episodes),
       };
     }
@@ -481,7 +693,22 @@ export class JournalWork {
       },
       range,
     );
-    const left = progress.total - progress.done - progress.failed + briefs;
+    // Then « Fait ? » on its commitments, counted whatever may go now (a
+    // pause counts them too): pairs Claude has not answered over its range.
+    const recent = this.now() - DONE_DAYS * 86_400_000;
+    const doneChecks =
+      this.deps.writer() !== "claude"
+        ? 0
+        : (this.donePairsNow(
+            Number.POSITIVE_INFINITY,
+            {
+              fromMs: Math.min(recent, sweep.fromMs),
+              toMs: this.now() + 1,
+              sweep: sweep.startedAtMs,
+            },
+            true,
+          )?.pairs.length ?? 0);
+    const left = progress.total - progress.done - progress.failed + briefs + doneChecks;
     // Its end is kept apart from its result, which shows until « Fermer ».
     let finishedAtMs = sweep.finishedAtMs;
     if (finishedAtMs === null && !sweep.paused && left <= 0 && this.deps.writer() === "claude") {
@@ -496,7 +723,7 @@ export class JournalWork {
           : this.fallback()
             ? "waiting"
             : "running";
-    return { state, ...progress, briefs, ...estimate };
+    return { state, ...progress, briefs, doneChecks, ...estimate };
   }
 
   /**
@@ -641,6 +868,106 @@ export class JournalWork {
   }
 
   /**
+   * The « Fait ? » requests for a few pairs, cut to the model's budget: each
+   * answer is stored with what the pair's sides read, `same` to offer the
+   * user, `other` never to ask again on these sides. A request that fails
+   * (no answer, or not the shape asked for) is no answer: its pairs are
+   * asked again a few times, never stored as a no. A cancel stores nothing.
+   */
+  private async runDone(
+    engine: TextEngine,
+    unit: Extract<JournalUnit, { kind: "done" }>,
+    signal: AbortSignal,
+  ): Promise<JournalOutcome> {
+    if (engine !== this.engine()) return "discarded";
+    const writer = this.deps.writer();
+    // Taking Claude back aborts its requests, even one finding the CLI.
+    const revoked = this.revocation.signal;
+    const passSignal = AbortSignal.any([signal, revoked]);
+    let same = 0;
+    let stored = 0;
+    let failed = 0;
+    const failure = (pairs: readonly { readonly fingerprint: string }[]) => {
+      failed += pairs.length;
+      for (const { fingerprint } of pairs) {
+        this.doneFailures.set(fingerprint, (this.doneFailures.get(fingerprint) ?? 0) + 1);
+      }
+    };
+    try {
+      for (const request of buildDoneChecks(unit.pairs.map((entry) => entry.pair))) {
+        passSignal.throwIfAborted();
+        this.assertWriter(writer, unit);
+        const entries = request.pairs.flatMap((index) => unit.pairs[index] ?? []);
+        let answers: boolean[] | null = null;
+        try {
+          const result = await generate(
+            engine,
+            {
+              id: `journal-done-${entries[0]?.doneId ?? 0}`,
+              system: request.system,
+              user: request.user,
+              schema: request.schema,
+              maxOutputTokens: request.maxOutputTokens,
+            },
+            passSignal,
+          );
+          answers = result.stop === "complete" ? readDoneCheck(request, result.text) : null;
+        } catch (error) {
+          if (passSignal.aborted || error instanceof ClaudeUnavailable) throw error;
+          if (error instanceof EngineError && !keptAfterFailure.has(error.code)) {
+            failure(entries);
+            throw error;
+          }
+        }
+        this.assertWriter(writer, unit);
+        if (answers === null) {
+          failure(entries);
+          continue;
+        }
+        same += answers.filter(Boolean).length;
+        stored += saveJournalDoneChecks(
+          this.deps.db,
+          entries.map((entry, index) => ({
+            doneId: entry.doneId,
+            itemId: entry.itemId,
+            verdict: answers?.[index] === true ? "same" : "other",
+            fingerprint: entry.fingerprint,
+            byProvider: engine.capabilities.locality === "provider",
+          })),
+          this.now(),
+        );
+      }
+      this.deps.log.info(failed > 0 ? "journal.done-failed" : "journal.done", {
+        version: JOURNAL_DONE_VERSION,
+        pairs: unit.pairs.length,
+        same,
+        stored,
+        failed,
+      });
+      if (same > 0) this.deps.onChanged?.(unit.episodeId);
+      return failed > 0 ? "failed" : "published";
+    } catch (error) {
+      // Paused or ended meanwhile, the sort's pairs wait for it: nothing counts as failed.
+      if (
+        signal.aborted ||
+        revoked.aborted ||
+        error instanceof WriterChanged ||
+        error instanceof SweepStopped
+      ) {
+        return "cancelled";
+      }
+      if (error instanceof ClaudeUnavailable) {
+        this.claudePausedUntil = this.now() + CLAUDE_RETRY_MS;
+        return "cancelled";
+      }
+      const code = error instanceof EngineError ? (error.reason ?? error.code) : "internal";
+      this.deps.log.warn("journal.done-failed", { code, pairs: unit.pairs.length });
+      if (error instanceof EngineError && engine.state() !== "absent") throw error;
+      return "failed";
+    }
+  }
+
+  /**
    * The briefs of one published journal (`journal-brief/1`), by the engine
    * the journal is written with. A cancel stores nothing; Claude not
    * answering pauses the journal as for a pass.
@@ -724,6 +1051,7 @@ export class JournalWork {
       return outcome === "done" ? "published" : outcome;
     }
     if (unit.kind === "brief") return this.runBrief(engine, unit, signal);
+    if (unit.kind === "done") return this.runDone(engine, unit, signal);
     const { db, log } = this.deps;
     // The scheduler chose the engine before admission: the user may have
     // chosen another writer since. Nothing goes to an engine they left.
@@ -766,6 +1094,7 @@ export class JournalWork {
     };
     try {
       const perWindow: JournalDraft[][] = [];
+      const doneWindows: JournalDoneDraft[][] = [];
       for (const window of planWindows(source.input.lines)) {
         passSignal.throwIfAborted();
         this.assertWriter(writer, unit);
@@ -791,6 +1120,7 @@ export class JournalWork {
         metrics.dropped += Object.values(answer.dropped).reduce((sum, n) => sum + (n ?? 0), 0);
         metrics.setAside += Object.values(answer.setAside).reduce((sum, n) => sum + (n ?? 0), 0);
         perWindow.push([...answer.items]);
+        doneWindows.push([...answer.done]);
       }
       // Claude's check reads Claude's commitments; this Mac's stay as written.
       const drafts =
@@ -818,6 +1148,12 @@ export class JournalWork {
       const published = publishJournalRun(db, {
         runId,
         items,
+        done: mergeWindowDone(doneWindows).map((line) => ({
+          text: line.text,
+          whoRef: line.who,
+          toRef: line.to,
+          segmentIds: line.segmentIds,
+        })),
         metrics: { ...metrics, language },
         timeZone: this.deps.timeZone(),
         nowMs: this.now(),
@@ -912,14 +1248,54 @@ export class JournalWork {
   }
 }
 
+/** How far back « Fait ? » looks for open commitments. */
+const DONE_DAYS = 30;
+/** Failed requests on the same sides before a pair is no longer asked about, until restart. */
+const DONE_MAX_FAILURES = 3;
+
+/** What « Fait ? » pairs depend on: the journal's store, and the day (old ones leave the window). */
+export function doneSignature(db: Database, nowMs: number): string {
+  const row = db
+    .statement(
+      `SELECT (SELECT max(id) FROM journal_done) AS done, (SELECT max(id) FROM journal_items) AS items,
+         (SELECT count(*) || ':' || coalesce(max(made_at_ms), 0) FROM journal_done_checks) AS checks,
+         (SELECT count(*) || ':' || coalesce(max(updated_at_ms), 0) FROM journal_marks) AS marks,
+         (SELECT count(*) || ':' || coalesce(max(id), 0) FROM journal_done_declines) AS declines,
+         (SELECT count(*) || ':' || coalesce(max(id), 0) || ':' || count(revoked_at_ms)
+            FROM user_assertions) AS assertions,
+         (SELECT count(*) || ':' || coalesce(max(updated_at_ms), 0) FROM people) AS people,
+         -- Reading again replaces the row: its time and id say so, its count does not.
+         (SELECT count(*) || ':' || coalesce(max(id), 0) || ':' || coalesce(max(created_at_ms), 0)
+            FROM voice_reads) AS voices,
+         (SELECT count(*) FROM journal_runs WHERE stale = 1) AS stale`,
+    )
+    .get();
+  // Who a voice is (named, unnamed, recognized) changes the pairs: so does a stale journal.
+  return ["done", "items", "checks", "marks", "declines", "assertions", "people", "voices", "stale"]
+    .map((name) => String(row?.[name]))
+    .concat(String(Math.floor(nowMs / 86_400_000)))
+    .join("|");
+}
+
+/** `YYYY-MM-DD` in the Mac's time zone. */
+function dayIn(timeZone: string): (ms: number) => string {
+  const format = new Intl.DateTimeFormat("en-CA", {
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  });
+  return (ms) => format.format(ms);
+}
+
+/** How far back a brief of another version or writer is written again. */
+const REBRIEF_DAYS = 30;
+
 /**
  * A brief's key: its version and who wrote it (`device`, this Mac; `provider`,
  * the user's Claude). Only a provider's brief is shown; a brief written by
  * another than the journal's engine now is written again.
  */
-/** How far back a brief of another version or writer is written again. */
-const REBRIEF_DAYS = 30;
-
 export function briefKeyOf(engine: TextEngine | null): string {
   return `${JOURNAL_BRIEF_VERSION}|${engine?.capabilities.locality ?? "device"}`;
 }

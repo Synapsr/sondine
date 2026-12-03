@@ -3484,8 +3484,24 @@ export const JournalBrief = z.strictObject({
 });
 export type JournalBrief = z.output<typeof JournalBrief>;
 
+/**
+ * « Fait ? » (ADR 028): a later conversation where the one who promised
+ * says it is done, as the journal's model read it. Offered to the user,
+ * never applied: « Fait » marks it done, « Non » declines it.
+ */
+export const JournalDoneHint = z.strictObject({
+  doneId: z.int().positive(),
+  episodeId: z.int().positive(),
+  startMs: WallMs,
+  /** The sentences that say it, in order. */
+  citations: z.array(JournalCitation),
+});
+export type JournalDoneHint = z.output<typeof JournalDoneHint>;
+
 export const JournalCommitment = z.strictObject({
   ...journalLineFields,
+  /** A later conversation that says it is done, while it is open; null otherwise. */
+  doneHint: JournalDoneHint.nullable(),
   /** Its brief, once written; null before, or when it said what its lines do not hold. */
   brief: JournalBrief.nullable(),
   /** Who committed and to whom; null when not said. */
@@ -3615,6 +3631,13 @@ export const JournalMarkInput = z.strictObject({
 export type JournalMarkInput = z.input<typeof JournalMarkInput>;
 
 export const JournalMarkResult = z.strictObject({ markId: z.int().positive().nullable() });
+
+/** « Non » to a « Fait ? »: that later conversation is not this commitment done. */
+export const JournalDeclineDoneInput = z.strictObject({
+  itemId: z.int().positive(),
+  doneId: z.int().positive(),
+});
+export type JournalDeclineDoneInput = z.input<typeof JournalDeclineDoneInput>;
 export type JournalMarkResult = z.output<typeof JournalMarkResult>;
 
 export const JournalRequestInput = z.strictObject({
@@ -3638,7 +3661,9 @@ export const JournalSweep = z.strictObject({
   failed: Count,
   /** Commitments of its conversations still waiting for their summary, written after them. */
   briefs: Count,
-  /** About how many requests to Claude, and minutes, summaries included, measured on Téo's base. */
+  /** « Fait ? » pairs about its commitments still to ask about, after the summaries. */
+  doneChecks: Count,
+  /** About how many requests to Claude, and minutes, summaries and « Fait ? » included, measured on Téo's base. */
   requests: Count,
   minutes: Count,
 });

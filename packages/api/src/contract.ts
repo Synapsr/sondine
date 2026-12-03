@@ -111,6 +111,7 @@ import {
   JournalCommitmentsOutput,
   JournalDay,
   JournalDayInput,
+  JournalDeclineDoneInput,
   JournalMarkInput,
   JournalSweep,
   JournalSweepInput,
@@ -608,7 +609,7 @@ export const contract = {
         mcp: {
           name: "list_commitments",
           description:
-            'Lists commitments heard in conversations, newest first: who promised what, to whom, by when (`due`, YYYY-MM-DD, or null), each citing the sentence it was said in, and its `brief` once written (the action with what it is about, citing the lines it rests on; its `context` is left to the window). Written by a language model from the transcripts (on this Mac, or the user\'s own Claude), so a generated interpretation: read the citations. Open ones by default; `status: "all"` adds those the user marked done or not a commitment. One page covers `days` days before `beforeMs` (now by default), newest conversation first, cut after about `limit` commitments when given; ask again with `nextBeforeMs` for older ones.',
+            'Lists commitments heard in conversations, newest first: who promised what, to whom, by when (`due`, YYYY-MM-DD, or null), each citing the sentence it was said in, its `doneHint` when a later conversation says it is done (offered to the user, unconfirmed), and its `brief` once written (the action with what it is about, citing the lines it rests on; its `context` is left to the window). Written by a language model from the transcripts (on this Mac, or the user\'s own Claude), so a generated interpretation: read the citations. Open ones by default; `status: "all"` adds those the user marked done or not a commitment. One page covers `days` days before `beforeMs` (now by default), newest conversation first, cut after about `limit` commitments when given; ask again with `nextBeforeMs` for older ones.',
           readOnlyHint: true,
           destructiveHint: false,
           idempotentHint: true,
@@ -628,6 +629,11 @@ export const contract = {
       .meta({ event: "journal_sweep_set", mcp: null })
       .input(JournalSweepInput)
       .output(JournalSweep),
+    /** « Non » to a « Fait ? »: the commitment stays open, that later conversation is not offered again. */
+    declineDone: base
+      .meta({ event: "journal_done_declined", mcp: null })
+      .input(JournalDeclineDoneInput)
+      .output(z.strictObject({})),
     /** « Écrire maintenant » (`rewrite`: « Réécrire ce jour »): the day first, without waiting for idle or power. */
     request: base
       .meta({ event: "journal_requested", mcp: null })

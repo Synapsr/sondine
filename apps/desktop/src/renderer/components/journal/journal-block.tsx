@@ -21,7 +21,6 @@ import {
   PreviewCardTrigger,
 } from "@sondine/ui/components/preview-card";
 import { Popover, PopoverPopup, PopoverTrigger } from "@sondine/ui/components/popover";
-import { Tabs, TabsList, TabsPanel, TabsTab } from "@sondine/ui/components/tabs";
 import { useToastManager } from "@sondine/ui/components/toast";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "@sondine/ui/components/tooltip";
 import {
@@ -47,14 +46,15 @@ import {
   commitmentCitations,
   commitmentGroups,
   commitmentPeople,
-  commitmentSides,
   commitmentPieces,
   commitmentText,
+  daysWaited,
   dueLabel,
   journalPieces,
   journalText,
   journalVoiceHeard,
   journalVoiceName,
+  thePoint,
   type JournalPiece,
 } from "./journal-view";
 
@@ -212,7 +212,7 @@ function CommitmentsView({
       ) : groups === null ? (
         <ul className="flex flex-col">{commitments.map(row)}</ul>
       ) : (
-        <OweOwed commitments={commitments} row={row} />
+        <ThePoint commitments={commitments} today={today} />
       )}
       {folded || groups === null ? null : (
         <>
@@ -237,47 +237,66 @@ function CommitmentsView({
 }
 
 /**
- * Today's own commitments on two sides (Téo, 2026-12-03, as the Commitments
- * page): what I have to do, and what is owed to me; the side with any first.
+ * Today's point (Téo, 2026-12-03: « l'agent qui aide à s'organiser »): what
+ * the user has to do, late first then by date, then the undated newest
+ * first; what others owe them, the longest waited first, with how long; and
+ * whom things are open with, each a way to the Commitments page on them.
  */
-function OweOwed({
+function ThePoint({
   commitments,
-  row,
+  today,
 }: {
   commitments: readonly JournalCommitment[];
-  row: (commitment: JournalCommitment) => ReactNode;
+  today: string;
 }) {
-  const sides = commitmentSides(commitments);
-  const [side, setSide] = useState<"owe" | "owed">(
-    sides.owe.length === 0 && sides.owed.length > 0 ? "owed" : "owe",
-  );
-  const tab = (value: "owe" | "owed", label: string, count: number) => (
-    <TabsTab value={value}>
-      {label}
-      <span className="font-data text-body-xs tabular-nums text-cte-text-muted">{count}</span>
-    </TabsTab>
+  const { todo, waiting, people } = thePoint(commitments, today);
+  const group = (
+    title: string,
+    items: readonly JournalCommitment[],
+    waited: boolean,
+  ): ReactNode => (
+    <div className="flex flex-col">
+      <h3 className="flex items-baseline gap-xxs text-body-s text-cte-text-muted">
+        {title}
+        <span className="font-data text-body-xs tabular-nums">{items.length}</span>
+      </h3>
+      {items.length === 0 ? (
+        <p className="text-body-s text-cte-text-muted">{m.commitments_side_none()}</p>
+      ) : (
+        <ul className="flex flex-col">
+          {items.map((commitment) => (
+            <CommitmentRow
+              key={`${commitment.itemId ?? "m"}-${commitment.markId ?? "i"}`}
+              commitment={commitment}
+              today={today}
+              showDay
+              waited={waited}
+            />
+          ))}
+        </ul>
+      )}
+    </div>
   );
   return (
-    <Tabs value={side} onValueChange={(value: "owe" | "owed") => setSide(value)}>
-      <TabsList aria-label={m.journal_commitments()}>
-        {tab("owe", m.commitments_owe(), sides.owe.length)}
-        {tab("owed", m.commitments_owed(), sides.owed.length)}
-      </TabsList>
-      <TabsPanel value="owe" className="pt-xxs">
-        {sides.owe.length === 0 ? (
-          <p className="text-body-s text-cte-text-muted">{m.commitments_side_none()}</p>
-        ) : (
-          <ul className="flex flex-col">{sides.owe.map(row)}</ul>
-        )}
-      </TabsPanel>
-      <TabsPanel value="owed" className="pt-xxs">
-        {sides.owed.length === 0 ? (
-          <p className="text-body-s text-cte-text-muted">{m.commitments_side_none()}</p>
-        ) : (
-          <ul className="flex flex-col">{sides.owed.map(row)}</ul>
-        )}
-      </TabsPanel>
-    </Tabs>
+    <div className="flex flex-col gap-s">
+      {group(m.point_todo(), todo, false)}
+      {group(m.point_waiting(), waiting, true)}
+      {people.length === 0 ? null : (
+        <p className="flex flex-wrap items-baseline gap-x-xs text-body-s text-cte-text-muted">
+          {m.point_with()}
+          {people.map(([name, count]) => (
+            <Link
+              key={name}
+              to="/commitments"
+              search={{ person: name }}
+              className="corner-xs text-cte-text underline-offset-4 hover:underline focus-ring"
+            >
+              {name} <span className="font-data tabular-nums text-cte-text-muted">{count}</span>
+            </Link>
+          ))}
+        </p>
+      )}
+    </div>
   );
 }
 
@@ -490,6 +509,7 @@ export function CommitmentRow({
   today,
   showDay,
   select,
+  waited = false,
 }: {
   commitment: JournalCommitment;
   today: string;
@@ -500,6 +520,8 @@ export function CommitmentRow({
    * chooses the row, a click on its words too, and its own actions wait.
    */
   select?: { readonly chosen: boolean; readonly onToggle: () => void } | undefined;
+  /** Owed to the user: say how long they have waited. */
+  waited?: boolean;
 }) {
   const mark = useMark();
   const toasts = useToastManager();
@@ -610,12 +632,23 @@ export function CommitmentRow({
               ) : due === null ? null : (
                 <span className={due.tone === "past" && !done ? "text-error" : ""}>{due.text}</span>
               )}
+              {waited && !done ? (
+                <span>{waitedFor(daysWaited(commitment.startMs, today))}</span>
+              ) : null}
               <Citations
                 citations={commitmentCitations(commitment)}
                 voices={commitment.voices}
                 label={showDay ? dayAndTime(commitment.startMs, today) : undefined}
               />
             </p>
+            {commitment.doneHint !== null && !done && select === undefined ? (
+              <DoneHint
+                commitment={commitment}
+                hint={commitment.doneHint}
+                today={today}
+                onDone={finish}
+              />
+            ) : null}
             {context ? <CommitmentContext commitment={commitment} /> : null}
           </div>
           {/*
@@ -665,6 +698,65 @@ export function CommitmentRow({
         </div>
       </div>
     </li>
+  );
+}
+
+/** « depuis aujourd'hui », « depuis 3 j ». */
+const waitedFor = (days: number) =>
+  days === 0 ? m.point_waiting_today() : m.point_waiting_days({ days: String(days) });
+
+/**
+ * « Fait ? »: a later conversation where the one who promised says it is
+ * done, as the journal's model read it; the user decides. « Fait » marks it
+ * done; « Non » leaves it open and that conversation is not offered again.
+ */
+function DoneHint({
+  commitment,
+  hint,
+  today,
+  onDone,
+}: {
+  commitment: JournalCommitment;
+  hint: NonNullable<JournalCommitment["doneHint"]>;
+  today: string;
+  onDone: () => void;
+}) {
+  const queryClient = useQueryClient();
+  const toasts = useToastManager();
+  const decline = useMutation(
+    orpc.journal.declineDone.mutationOptions({
+      onSettled: () => queryClient.invalidateQueries({ queryKey: orpc.journal.key() }),
+      onError: (error) => toasts.add({ title: errorMessage(error) }),
+    }),
+  );
+  const [first] = hint.citations;
+  if (first === undefined || commitment.itemId === null) return null;
+  const itemId = commitment.itemId;
+  return (
+    <div className="chat-step-in mt-xxs flex flex-col gap-xxs corner-s p-xs text-body-s ring-[1px] ring-neutral-4">
+      <p>
+        <span className="font-medium">{m.point_done_hint()}</span>{" "}
+        <Citations
+          citations={hint.citations}
+          voices={commitment.voices}
+          label={dayAndTime(hint.startMs, today)}
+        />{" "}
+        <span className="text-cte-text-muted">« {first.text} »</span>
+      </p>
+      <div className="flex gap-xxs">
+        <Button variant="secondary" className="px-xs py-zero" onClick={onDone}>
+          {m.point_done_yes()}
+        </Button>
+        <Button
+          variant="ghost"
+          className="px-xs py-zero"
+          isPending={decline.isPending}
+          onClick={() => decline.mutate({ itemId, doneId: hint.doneId })}
+        >
+          {m.point_done_no()}
+        </Button>
+      </div>
+    </div>
   );
 }
 

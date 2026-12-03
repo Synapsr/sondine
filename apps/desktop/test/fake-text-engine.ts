@@ -36,6 +36,10 @@ export function fakeTextEngine(
     readonly hangBriefs?: boolean;
     /** A brief's request takes this long before it answers. */
     readonly briefDelayMs?: number;
+    /** Each journal also says P1 already did it (`done`), for « Fait ? ». */
+    readonly saysDone?: boolean;
+    /** How it answers « Fait ? »: yes, no, or an answer not the shape asked for. */
+    readonly doneAnswer?: "same" | "other" | "broken";
   } = {},
 ): FakeTextEngine {
   const provider = options.provider === true;
@@ -116,6 +120,16 @@ export function fakeTextEngine(
                 cite: [Number(/→ \[(\d+)\]/u.exec(part)?.[1] ?? 1)],
               }))
           : null;
+        const doneChecks = request.id.startsWith("journal-done-")
+          ? options.doneAnswer === "broken"
+            ? "{"
+            : JSON.stringify({
+                pairs: (request.user.match(/^Pair \d+:/gmu) ?? []).map((_, index) => ({
+                  n: index + 1,
+                  same: (options.doneAnswer ?? "same") === "same",
+                })),
+              })
+          : null;
         const vocabulary = request.id.startsWith("vocabulary-")
           ? (request.user.match(/^Item \d+:/gmu) ?? []).map((_, index) => ({
               item: index + 1,
@@ -126,27 +140,42 @@ export function fakeTextEngine(
         return {
           requestId: request.id,
           text:
-            briefs !== null
-              ? JSON.stringify({ briefs })
-              : vocabulary !== null
-                ? JSON.stringify({ answers: vocabulary })
-                : checks !== null
-                  ? JSON.stringify({ checks })
-                  : (options.answer ??
-                    JSON.stringify({
-                      journal: [{ text: "On a parlé du budget.", cite: [1] }],
-                      commitments: [
-                        {
-                          cite: [1],
-                          who: "P1",
-                          kind: "promise",
-                          to: null,
-                          what: "envoyer le devis",
-                          due: null,
-                          dueText: null,
-                        },
-                      ],
-                    })),
+            doneChecks !== null
+              ? doneChecks
+              : briefs !== null
+                ? JSON.stringify({ briefs })
+                : vocabulary !== null
+                  ? JSON.stringify({ answers: vocabulary })
+                  : checks !== null
+                    ? JSON.stringify({ checks })
+                    : (options.answer ??
+                      JSON.stringify({
+                        journal: [{ text: "On a parlé du budget.", cite: [1] }],
+                        commitments: [
+                          {
+                            cite: [1],
+                            who: "P1",
+                            kind: "promise",
+                            to: null,
+                            what: "envoyer le devis",
+                            due: null,
+                            dueText: null,
+                          },
+                          ...(options.saysDone === true
+                            ? [
+                                {
+                                  cite: [1],
+                                  who: "P1",
+                                  kind: "done",
+                                  to: null,
+                                  what: "envoyé le devis",
+                                  due: null,
+                                  dueText: null,
+                                },
+                              ]
+                            : []),
+                        ],
+                      })),
           stop: "complete",
           provenance: {
             engineId: "fake-journal",

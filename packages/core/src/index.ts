@@ -172,12 +172,14 @@ export {
 } from "./journal/journal-prompt";
 export {
   journalTextSimilarity,
+  mergeWindowDone,
   mergeWindowItems,
   readJournalAnswer,
   renderVoices,
   type DropReason,
   type JournalAnswer,
   type JournalCommitmentDraft,
+  type JournalDoneDraft,
   type JournalDraft,
   type JournalEventDraft,
 } from "./journal/journal-output";
@@ -203,4 +205,17 @@ export {
   type BriefTarget,
   type JournalBriefRequest,
 } from "./journal/journal-brief";
+export {
+  JOURNAL_DONE_VERSION,
+  MAX_DONE_PAIRS,
+  buildDoneCheck,
+  buildDoneChecks,
+  donePairs,
+  readDoneCheck,
+  withRoles,
+  type DoneCandidate,
+  type DoneCheckRequest,
+  type DonePair,
+  type DoneSide,
+} from "./journal/journal-done";
 export { TAG_NAME_MAX, TAGS_PER_RECORDING_MAX, tagKey, tagName } from "./text/tags";
