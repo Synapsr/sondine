@@ -256,6 +256,42 @@ describe("a transcription", () => {
     ]);
   });
 
+  it("logs how the engine failed to load or crashed, without a path, so its operator knows why", async () => {
+    const errors = [
+      new EngineError(
+        "load_failed",
+        "the worker exited (code 134) before ready\nggml_cuda_init: found 1 CUDA devices\nfailed to allocate 2.1 GiB in /srv/sondine/model/model.gguf\nAborted",
+      ),
+      new EngineError(
+        "crashed",
+        `the worker exited (signal SIGKILL) during request attempt-7-0\n${"x".repeat(2_000)}\nkilled`,
+      ),
+    ];
+    const logged: Readonly<Record<string, string | number>>[] = [];
+    const { link } = await serve(
+      async () => {
+        throw errors.shift() ?? new Error("none left");
+      },
+      { log: (event, fields) => logged.push({ event, ...fields }) },
+    );
+    const engine = remote(link());
+    await expect(engine.transcribe(request(audio(RATE)))).rejects.toMatchObject({
+      code: "crashed",
+    });
+    await expect(engine.transcribe(request(audio(RATE)))).rejects.toMatchObject({
+      code: "crashed",
+    });
+    const [loadFailed, crashed] = logged.filter((entry) => entry["event"] === "failed");
+    expect(loadFailed).toMatchObject({ code: "load_failed" });
+    expect(loadFailed?.["detail"]).toContain("exited (code 134) before ready");
+    expect(loadFailed?.["detail"]).toContain("failed to allocate 2.1 GiB in <path>");
+    expect(loadFailed?.["detail"]).toContain("Aborted");
+    expect(JSON.stringify(logged)).not.toContain("/srv/sondine");
+    expect(crashed).toMatchObject({ code: "crashed" });
+    expect(crashed?.["detail"]).toContain("killed");
+    expect(String(crashed?.["detail"]).length).toBeLessThanOrEqual(600);
+  });
+
   it("refuses times outside the audio it sent", async () => {
     const { link } = await serve(async (asked) => {
       const result = heard(asked);
