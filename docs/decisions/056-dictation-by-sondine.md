@@ -357,9 +357,11 @@ streaming stays a challenger behind `streaming: native`.
 - « Copier » reads the text again from core (`dictation.text`), which has
   none of a dictation deleted. A deletion anywhere (an episode, a passage,
   a range, from the menu bar too) empties every history query at once, then
-  they read again; `dictation.historyApps`'s revision, read every 10 s,
-  moves when a dictation is kept, transcribed or changed, and the history
-  reads again, every page loaded, and the sidebar with it.
+  they read again. After an episode pass or a published transcript, core
+  reads the history's revision once and, when it moved (a dictation kept,
+  transcribed or changed), grows `Status.dictations` on the status stream
+  windows already follow: the history reads again, every page loaded, and
+  the sidebar with it. No timer: nothing runs while nothing is dictated.
 - A dictation made during a pause was never kept, so it is never there: the
   title's ⓘ says so.
 - `dictation.history`, `dictation.historyApps` and `dictation.text` are in

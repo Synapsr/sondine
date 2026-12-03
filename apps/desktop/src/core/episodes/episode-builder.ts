@@ -48,6 +48,8 @@ export interface EpisodeBuilderService {
    * (undo history, agents' answers, the audio's scrub) is the listener's.
    */
   readonly onDropped: (listener: (dropped: DroppedEpisodes) => void) => () => void;
+  /** Called after a pass that created, closed, changed or deleted episodes. */
+  readonly onPassed: (listener: () => void) => () => void;
 }
 
 export class EpisodeBuilder extends Context.Service<EpisodeBuilder, EpisodeBuilderService>()(
@@ -82,6 +84,7 @@ export const episodeBuilderLayer = (options: EpisodeBuilderOptions = {}) =>
       let lastReconciled = (yield* SubscriptionRef.get(importer.regionWrites)).reconciled;
       const droppedListeners = new Set<(dropped: DroppedEpisodes) => void>();
       const endedListeners = new Set<() => void>();
+      const passedListeners = new Set<() => void>();
       const scope = yield* Effect.scope;
 
       const pass = Effect.sync((): PassReport | null => {
@@ -107,6 +110,7 @@ export const episodeBuilderLayer = (options: EpisodeBuilderOptions = {}) =>
             report.deleted.length +
             report.repaired.length;
           if (changes > 0) {
+            for (const listener of passedListeners) listener();
             log.info("episodes.pass", {
               created: report.created.length,
               closed: report.closed.length,
@@ -198,6 +202,10 @@ export const episodeBuilderLayer = (options: EpisodeBuilderOptions = {}) =>
         onDropped(listener) {
           droppedListeners.add(listener);
           return () => droppedListeners.delete(listener);
+        },
+        onPassed(listener) {
+          passedListeners.add(listener);
+          return () => passedListeners.delete(listener);
         },
       });
     }),

@@ -228,6 +228,7 @@ const status: Status = {
   deletions: 0,
   kept: 0,
   changes: 0,
+  dictations: 0,
   updatedAtMs: 1_793_610_000_000,
 };
 
@@ -875,7 +876,7 @@ function fakeServices(overrides: Partial<ApiServices> = {}) {
       pasteLast: async () => ({ text: null }),
       redo: async () => ({ text: "Bonjour." }),
       history: async () => ({ items: [], nextCursor: null }),
-      historyApps: async () => ({ apps: [], revision: "0" }),
+      historyApps: async () => ({ apps: [] }),
       text: async () => ({ text: "Bonjour." }),
     },
     models: {

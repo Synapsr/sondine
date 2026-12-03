@@ -67,6 +67,7 @@ const status: Status = {
   deletions: 0,
   kept: 0,
   changes: 0,
+  dictations: 0,
   updatedAtMs: 1,
 };
 

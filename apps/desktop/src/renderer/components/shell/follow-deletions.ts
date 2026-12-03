@@ -75,24 +75,22 @@ export function useFollowEpisodeChanges(): void {
   }, [revision, queryClient]);
 }
 
-/** How often the dictations' revision is read: a dictation kept or transcribed shows soon. */
-const DICTATIONS_EVERY_MS = 10_000;
-
 /**
- * A dictation was kept, transcribed or changed (`dictation.historyApps`'s
- * revision, ADR 056): the history reads again, every page loaded, and the
- * sidebar's « Dictées » follows the same query.
+ * A dictation was kept, transcribed or changed (`Status.dictations`, grown by
+ * core after the pass or publication that did it, ADR 056): the history reads
+ * again, every page loaded, and so do the apps the sidebar's « Dictées » and
+ * the filter read. Nothing is asked of core while nothing is dictated.
  */
 export function useFollowDictations(): void {
   const queryClient = useQueryClient();
-  const revision = useQuery(
-    orpc.dictation.historyApps.queryOptions({ refetchInterval: DICTATIONS_EVERY_MS }),
-  ).data?.revision;
+  const status = useQuery(orpc.status.watch.experimental_liveOptions({ retry: true }));
+  const count = status.data === undefined ? undefined : String(status.data.dictations);
   const seen = useRef<string | undefined>(undefined);
   useEffect(() => {
-    if (revision === undefined) return;
+    if (count === undefined) return;
     const previous = seen.current;
-    seen.current = revision;
-    followDictationRevision(queryClient, orpc.dictation.history.key(), previous, revision);
-  }, [revision, queryClient]);
+    seen.current = count;
+    followDictationRevision(queryClient, orpc.dictation.history.key(), previous, count);
+    followDictationRevision(queryClient, orpc.dictation.historyApps.key(), previous, count);
+  }, [count, queryClient]);
 }
