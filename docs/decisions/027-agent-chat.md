@@ -297,8 +297,9 @@ over 20 days on his Mac, one marked done: the list is read, not acted on.
   not known, and no neutral question read naturally (« Petite relance :
   s'occuper de la salle ? » was tried); the user edits it before sending. A
   reflexive verb takes the second person (« s'occuper » gives
-  « t'occuper »), the user's « me » stays (« me tenir au courant »), and a
-  voice the action names reads by its name, eliding before a vowel
+  « t'occuper »), the user reads as the journal writes them (`selfAsPronoun`,
+  « tu as pu m'envoyer le devis ? »), with no draft where it keeps « à moi »,
+  and a voice the action names reads by its name, eliding before a vowel
   (« parler d'Alice », « dire qu'Émile »), or « … » to fill in. A line that
   is not an action gets no draft: in French one not in the infinitive
   (« Camille fait les fiches »), in English one with a subject or an

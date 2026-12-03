@@ -175,3 +175,31 @@ describe("review of #67", () => {
     expect(followUpDraft("Il doit rappeler le garage", voices, "P2", "fr")).toBeNull();
   });
 });
+
+describe("the user in a follow-up, as the journal writes it (#65)", () => {
+  const voices = [
+    { ref: "P1", name: null, self: true },
+    { ref: "P2", name: "Paul", self: false },
+  ];
+
+  it.each([
+    ["Envoyer à {P1} le devis", "Bonjour Paul, tu as pu m'envoyer le devis ?"],
+    ["Tenir {P1} au courant", "Bonjour Paul, tu as pu me tenir au courant ?"],
+    ["Venir chercher {P1} à la gare", "Bonjour Paul, tu as pu venir me chercher à la gare ?"],
+    // Already read with `selfAsPronoun`, as `journal.commitments` gives it.
+    ["M'envoyer le devis", "Bonjour Paul, tu as pu m'envoyer le devis ?"],
+  ])("« %s » gives « %s »", (action, draft) => {
+    expect(followUpDraft(action, voices, "P2", "fr")).toBe(draft);
+  });
+
+  it("offers none where the journal keeps « à moi », rather than « tu as pu envoyer le devis à moi ? »", () => {
+    expect(followUpDraft("Envoyer le devis à {P1}", voices, "P2", "fr")).toBeNull();
+    expect(followUpDraft("Envoyer le devis à {P1} avant vendredi", voices, "P2", "fr")).toBeNull();
+  });
+
+  it("says « me » in English", () => {
+    expect(followUpDraft("Send the quote to {P1}", voices, "P2", "en")).toBe(
+      "Hi Paul, did you get a chance to send the quote to me?",
+    );
+  });
+});
