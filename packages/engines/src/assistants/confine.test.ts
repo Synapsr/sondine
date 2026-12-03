@@ -274,7 +274,8 @@ int main(int argc, char **argv) {
     } finally {
       neighbour.kill("SIGKILL");
     }
-  });
+    // Building the probe takes a while on a fresh machine (the compiler's first run).
+  }, 60_000);
 
   it("reads nothing of the IORegistry: not the machine's identity", async () => {
     const script = "/usr/sbin/ioreg -rd1 -c IOPlatformExpertDevice 2>&1; echo done";
