@@ -1629,6 +1629,7 @@
   "shortcuts_conflict": "Already used by “{action}”",
   "shortcuts_invalid": "It needs a key besides ⌘, ⌥, ⌃ or ⇧",
   "shortcuts_reserved": "Your Mac keeps this key",
+  "shortcuts_taken_dictation": "That’s the dictation’s shortcut",
   "shortcuts_needs_modifier": "Add ⌘, ⌃ or ⌥: it works in every app",
   "shortcuts_reset": "Reset",
   "shortcuts_reset_all": "Reset all",

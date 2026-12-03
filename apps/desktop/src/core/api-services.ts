@@ -38,6 +38,7 @@ import {
   listTags,
   listVocabulary,
   setShortcutOverrides,
+  dictationSettings,
   shortcutOverrides,
   removeVocabularyWord,
   segmentHeard,
@@ -158,6 +159,7 @@ import {
 import type { PermissionsEvent } from "@sondine/protocol";
 import { Context, Effect, Layer, Ref, Stream, SubscriptionRef } from "effect";
 import { contextMediaUrl, episodeMediaUrl } from "../shared/media-url";
+import { actionOnChord, isDictationKey, type DictationChord } from "../shared/dictation-keys";
 import { overridesProblem } from "../shared/shortcut-rules";
 import { AGENT_DOCUMENT_TYPES, safeFileName } from "./context/context-files";
 import {
@@ -2874,7 +2876,14 @@ export const apiLayer = Layer.effect(
         setSettings: (input) =>
           call(
             "dictation.setSettings",
-            Effect.sync(() => dictate.setSettings(input)),
+            Effect.suspend(() => {
+              // Its keys are global to the Mac: never one the app's registry
+              // holds (ADR 060), nor one key for both.
+              const taken = dictationKeysProblem(input, shortcutOverrides(db));
+              return taken === null
+                ? Effect.sync(() => dictate.setSettings(input))
+                : Effect.fail(new ServiceFailure("invalid-input", taken));
+            }),
           ),
         requestPermission: (input) =>
           call(
@@ -3098,6 +3107,19 @@ export const apiLayer = Layer.effect(
             "shortcuts.set",
             Effect.suspend(() => {
               const problem = overridesProblem(input.overrides);
+              const dictation = dictationSettings(db);
+              const dictationKeys = dictation.enabled ? dictationChords(dictation) : [];
+              const onDictation = Object.entries(input.overrides).find(
+                ([, binding]) => binding !== null && isDictationKey(binding, dictationKeys),
+              );
+              if (problem === null && onDictation !== undefined) {
+                return Effect.fail(
+                  new ServiceFailure(
+                    "invalid-input",
+                    `Shortcut ${onDictation[0]}: the dictation's key.`,
+                  ),
+                );
+              }
               return problem === null
                 ? Effect.sync(() => ({
                     ...setShortcutOverrides(db, input.overrides, Date.now()),
@@ -3449,3 +3471,39 @@ export const apiLayer = Layer.effect(
     return Api.of(services);
   }),
 );
+
+/** The dictation's chords: its key when it is a chord, and « Recoller »'s. */
+function dictationChords(settings: {
+  readonly shortcut: { readonly kind: string } & Partial<DictationChord>;
+  readonly pasteLast: DictationChord | null;
+}): DictationChord[] {
+  const { shortcut, pasteLast } = settings;
+  const own =
+    shortcut.kind === "chord" && shortcut.keyCode !== undefined && shortcut.modifiers !== undefined
+      ? [{ keyCode: shortcut.keyCode, modifiers: shortcut.modifiers }]
+      : [];
+  return [...own, ...(pasteLast === null ? [] : [pasteLast])];
+}
+
+/** Why the dictation cannot take these keys, or null. */
+function dictationKeysProblem(
+  settings: Parameters<typeof dictationChords>[0] & { readonly enabled: boolean },
+  overrides: Readonly<Record<string, string | null>>,
+): string | null {
+  if (!settings.enabled) return null;
+  const chords = dictationChords(settings);
+  const [first, second] = chords;
+  if (
+    first !== undefined &&
+    second !== undefined &&
+    first.keyCode === second.keyCode &&
+    [...first.modifiers].sort().join() === [...second.modifiers].sort().join()
+  ) {
+    return "The dictation and « Recoller » cannot share a key.";
+  }
+  for (const chord of chords) {
+    const action = actionOnChord(chord, overrides);
+    if (action !== null) return `The key is the app's ${action}.`;
+  }
+  return null;
+}

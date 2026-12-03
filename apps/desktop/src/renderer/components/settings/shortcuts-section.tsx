@@ -1,8 +1,11 @@
 import { Button } from "@sondine/ui/components/button";
 import { Kbd, KbdGroup } from "@sondine/ui/components/kbd";
 import { useHotkeyRecorder } from "@tanstack/react-hotkeys";
+import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
+import { orpc } from "../../core/orpc";
 import { m } from "../../paraglide/messages.js";
+import { isDictationKey } from "../../../shared/dictation-keys";
 import {
   bindingFromPress,
   displayBinding,
@@ -15,6 +18,7 @@ import {
   type ShortcutId,
 } from "../../shortcuts/registry";
 import { useShortcuts } from "../../shortcuts/shortcuts-provider";
+import { DictateShortcutRows } from "./dictate-shortcut-row";
 import { shortcutAnchor } from "./settings-index";
 import { InfoTip, SettingsGroup, SettingsRow } from "./settings-rows";
 
@@ -62,6 +66,7 @@ export function ShortcutsSection() {
               }
             />
           ))}
+          {group === "system" ? <DictateShortcutRows /> : null}
         </SettingsGroup>
       ))}
       {changed ? (
@@ -111,8 +116,21 @@ function ShortcutRow({
 }) {
   const { bindings, overrides, platform, rebind, reset } = useShortcuts();
   const label = SHORTCUT_ACTIONS[id].label();
+  const dictation = useQuery(orpc.dictation.status.queryOptions()).data?.settings;
   const apply = (binding: string | null) => {
     onRecording(false);
+    // The dictation's keys are the Mac's while it is on (ADR 056).
+    const dictationKeys =
+      dictation?.enabled === true
+        ? [
+            ...(dictation.shortcut.kind === "chord" ? [dictation.shortcut] : []),
+            ...(dictation.pasteLast === null ? [] : [dictation.pasteLast]),
+          ]
+        : [];
+    if (binding !== null && isDictationKey(binding, dictationKeys)) {
+      onProblem(m.shortcuts_taken_dictation());
+      return;
+    }
     onProblem(problemOf(rebind(id, binding)));
   };
   // The key as it reads on the person's keyboard, from the press itself.
