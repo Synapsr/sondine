@@ -75,6 +75,8 @@ export {
   namesWrittenIn,
   respell,
   vocabularyCandidates,
+  vocabularyIsEmpty,
+  type HeardForm,
   type Vocabulary,
   type VocabularyCandidate,
   type VocabularyWord,

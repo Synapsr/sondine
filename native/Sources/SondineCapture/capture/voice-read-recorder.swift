@@ -35,16 +35,22 @@ public final class VoiceReadRecorder: @unchecked Sendable {
         self.write = write
     }
 
-    /// Opens the microphone and starts its IO. Returns the device it opened.
+    /// Opens the microphone and starts its IO: `chosen` (a dictation, ADR 056, opens the one
+    /// the helper chose), else the policy's default. Returns the device it opened.
     @discardableResult
-    public func start() throws -> CatalogDevice {
-        let devices = try hal.deviceIDs().compactMap { try? CatalogDevice(info: hal.deviceInfo($0)) }
-        let decision = MicrophonePolicy.decide(devices: devices, defaultInput: try hal.defaultDevice(.input), pin: nil)
-        guard let choice = decision.choice else {
-            if case .none(let reason) = decision { throw RecorderError(reason) }
-            throw RecorderError("No microphone is available.")
+    public func start(device chosen: CatalogDevice? = nil) throws -> CatalogDevice {
+        let device: CatalogDevice
+        if let chosen {
+            device = chosen
+        } else {
+            let devices = try hal.deviceIDs().compactMap { try? CatalogDevice(info: hal.deviceInfo($0)) }
+            let decision = MicrophonePolicy.decide(devices: devices, defaultInput: try hal.defaultDevice(.input), pin: nil)
+            guard let choice = decision.choice else {
+                if case .none(let reason) = decision { throw RecorderError(reason) }
+                throw RecorderError("No microphone is available.")
+            }
+            device = choice.device
         }
-        let device = choice.device
         rate = (try? hal.nominalSampleRate(device.id)) ?? device.info.nominalRate ?? 48_000
         let context = IOCaptureContext(rate: rate, ringSeconds: 10)
         let proc = try hal.createIOProc(device: device.id, inputOnly: true) { input, time in context.ingest(input, time) }

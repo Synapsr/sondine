@@ -69,3 +69,16 @@ voice model (CC-BY-4.0, converted by Fluid Inference) are fetched at build time
 from pinned URLs with their sha256 and bundled in the app with their licenses
 and notices. Every other model is downloaded by the user and keeps its own
 license and notices next to its files.
+
+Sondine Transcribe.app, the worker of the dictation models (ADR 056), is
+Sondine's own program (native/transcribe-worker) linked at build time against
+transcribe.cpp (https://github.com/anomalyco/transcribe.cpp at
+762cd9f9df42975a91a2690012fa12c3f34d2528; MIT, Copyright (c) 2026 The
+transcribe.cpp authors) and what it vendors: ggml (MIT, Copyright (c)
+2023-2026 The ggml authors), miniz (MIT) and Silero VAD (MIT). They are built
+from source by apps/desktop/scripts/transcribe-worker.mjs, are not in this
+repository, and ship with their license texts in the app's Contents/Resources.
+
+Sondine's own dictation (ADR 056) follows the behaviour of Hex
+(https://github.com/anomalyco/hex, MIT, Copyright (c) 2026 Christopher
+Langton), read at 1374f33: no source of Hex is copied.

@@ -40,6 +40,11 @@ public struct CaptureOptions: Sendable {
     public var networkLingerSeconds = 10.0
     /// ...and lasts at least this long after a wake, while the network comes back.
     public var networkWakeGraceSeconds = 60.0
+    /// While a dictation records (ADR 056), the microphone is drained and its progress said this
+    /// often.
+    public var dictationTickMs = 100
+    /// A dictation nobody stops (core gone) ends after this long, with its tail.
+    public var dictationMaxSeconds = 900.0
 
     public init() {}
 

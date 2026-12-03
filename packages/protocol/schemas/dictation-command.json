@@ -1,0 +1,244 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:sondine:dictation:1:dictation-command",
+  "$comment": "Generated from packages/protocol/src by `pnpm --filter @sondine/protocol run gen`. Do not edit.",
+  "title": "Sondine dictation command",
+  "description": "One JSON line main sends sondine-dictation: the shortcut, what the capsule shows, the text to deliver (ADR 056).",
+  "$ref": "#/$defs/DictationCommand",
+  "$defs": {
+    "DictationCommand": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "config"
+            },
+            "shortcut": {
+              "$ref": "#/$defs/DictationShortcut"
+            },
+            "mode": {
+              "type": "string",
+              "enum": ["hold-or-double-tap", "hold", "tap", "double-tap"]
+            },
+            "pasteLast": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/DictationChord"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "sounds": {
+              "type": "boolean"
+            },
+            "labels": {
+              "type": "object",
+              "properties": {
+                "copied": {
+                  "$ref": "#/$defs/DictationLabel"
+                },
+                "secureInput": {
+                  "$ref": "#/$defs/DictationLabel"
+                },
+                "error": {
+                  "$ref": "#/$defs/DictationLabel"
+                }
+              },
+              "required": ["copied", "secureInput", "error"],
+              "additionalProperties": false
+            }
+          },
+          "required": ["type", "shortcut", "mode", "pasteLast", "sounds", "labels"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "indicator"
+            },
+            "id": {
+              "$ref": "#/$defs/DictationId"
+            },
+            "phase": {
+              "type": "string",
+              "enum": ["recording", "transcribing", "hidden"]
+            },
+            "level": {
+              "anyOf": [
+                {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 1
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "text": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 2000
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": ["type", "id", "phase", "level", "text"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "flash"
+            },
+            "id": {
+              "$ref": "#/$defs/DictationId"
+            },
+            "label": {
+              "$ref": "#/$defs/DictationLabel"
+            },
+            "tone": {
+              "type": "string",
+              "enum": ["info", "error"]
+            }
+          },
+          "required": ["type", "id", "label", "tone"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "deliver"
+            },
+            "id": {
+              "$ref": "#/$defs/DictationId"
+            },
+            "text": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100000
+            },
+            "output": {
+              "type": "string",
+              "enum": ["paste", "copy"]
+            }
+          },
+          "required": ["type", "id", "text", "output"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "permissions.check"
+            }
+          },
+          "required": ["type"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "permissions.request"
+            },
+            "which": {
+              "type": "string",
+              "enum": ["accessibility", "post-events", "listen-events"]
+            }
+          },
+          "required": ["type", "which"],
+          "additionalProperties": false
+        }
+      ],
+      "description": "One line main sends sondine-dictation."
+    },
+    "DictationShortcut": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/DictationChord"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "key"
+            },
+            "key": {
+              "type": "string",
+              "enum": [
+                "fn",
+                "left-option",
+                "right-option",
+                "right-command",
+                "right-shift",
+                "right-control"
+              ]
+            }
+          },
+          "required": ["kind", "key"],
+          "additionalProperties": false
+        }
+      ],
+      "description": "What the user holds: a chord (a Carbon hot key, no permission) or one modifier key alone (a listen-only tap on modifier changes, Input Monitoring)."
+    },
+    "DictationChord": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "chord"
+        },
+        "keyCode": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 255
+        },
+        "modifiers": {
+          "maxItems": 4,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": ["command", "option", "control", "shift"]
+          }
+        }
+      },
+      "required": ["kind", "keyCode", "modifiers"],
+      "additionalProperties": false,
+      "description": "A key with its modifiers, taken as a Carbon hot key: no permission."
+    },
+    "DictationLabel": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200,
+      "description": "Text main translated, shown as is."
+    },
+    "DictationId": {
+      "description": "One dictation, from its `start`; the helper makes it (a lowercase UUID).",
+      "$ref": "#/$defs/Uuid"
+    },
+    "Uuid": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+      "description": "Lowercase canonical UUID."
+    }
+  }
+}

@@ -1,11 +1,11 @@
 import Foundation
 import SondineKit
 
-// Swift mirror of `packages/protocol` (helper socket, protocol 8). The zod schemas are the
+// Swift mirror of `packages/protocol` (helper socket, protocol 9). The zod schemas are the
 // source of truth; the golden fixtures in `packages/protocol/fixtures` are the contract.
 
 public enum HelperProtocol {
-    public static let version = 8
+    public static let version = 9
     /// Longest accepted line in bytes, newline excluded.
     public static let maxLineBytes = 1_048_576
 }
@@ -206,6 +206,15 @@ public enum WireText {
             guard let first = segment.utf8.first, (97...122).contains(first) else { return false }
             return segment.utf8.allSatisfy { (97...122).contains($0) || (48...57).contains($0) || $0 == 45 }
         }
+    }
+
+    /// `DictationPath`: absolute, `/`-separated non-empty segments without control characters,
+    /// none `.` or `..`, ending in `.pcm`, at most 1024 UTF-16 units.
+    public static func isDictationPath(_ text: String) -> Bool {
+        guard text.utf16.count <= 1_024, text.hasPrefix("/"), text.hasSuffix(".pcm"), text.utf8.count > 5 else { return false }
+        guard !text.unicodeScalars.contains(where: { $0.value < 0x20 || $0.value == 0x7f }) else { return false }
+        let segments = text.dropFirst().split(separator: "/", omittingEmptySubsequences: false)
+        return segments.allSatisfy { !$0.isEmpty && $0 != "." && $0 != ".." }
     }
 
     /// Replaces control characters and cuts to `maxUnits` UTF-16 units; nil when nothing is left.

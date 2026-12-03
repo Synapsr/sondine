@@ -2,6 +2,7 @@ export * from "./browser-messages";
 export * from "./constants";
 export * from "./control-messages";
 export * from "./crc32";
+export * from "./dictation-messages";
 export * from "./envelope";
 export * from "./helper-events";
 export * from "./json-lines";

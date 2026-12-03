@@ -780,6 +780,95 @@ export const SelfEnvelopeEvent = named(
 );
 export type SelfEnvelopeEvent = z.output<typeof SelfEnvelopeEvent>;
 
+// Dictation (ADR 056)
+
+/** The pre-roll the helper keeps: 0.5 s of the microphone track at 16 kHz. */
+export const MAX_DICTATION_PRE_ROLL_SAMPLES = 8_000;
+
+export const DictationStartedEvent = named(
+  "DictationStartedEvent",
+  "A dictation records (ADR 056): its file holds `preRollSamples` of the microphone from before the request, then the live track. `private`: the microphone was paused by the user, held by a private zone, or off, and was opened for the dictation alone; nothing of it reaches the spool, a region or an episode, so core keeps nothing of it. A dictation that is not private is also reported as a `listen` span of `app.sondine` with the dictation's id, from its first sample to its last. Replayed in snapshots while it records.",
+  z
+    .strictObject({
+      type: z.literal("dictation.started"),
+      replyTo,
+      dictationId: Uuid,
+      trackKey: described("The microphone track it records.", TrackKey),
+      preRollSamples: described(
+        "Samples at the start of the file captured before the request; 0 when private.",
+        z.int().min(0).max(MAX_DICTATION_PRE_ROLL_SAMPLES),
+      ),
+      private: z.boolean(),
+    })
+    .superRefine((event, ctx) => {
+      if (parseTrackKey(event.trackKey).kind !== "input") {
+        ctx.addIssue({
+          code: "custom",
+          path: ["trackKey"],
+          message: "a dictation records a microphone track",
+        });
+      }
+      if (event.private && event.preRollSamples > 0) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["preRollSamples"],
+          message: "a private dictation has no pre-roll",
+        });
+      }
+    }),
+);
+export type DictationStartedEvent = z.output<typeof DictationStartedEvent>;
+
+export const DictationProgressEvent = named(
+  "DictationProgressEvent",
+  "Every 100 ms while a dictation records, its tail included. Never replayed.",
+  z.strictObject({
+    type: z.literal("dictation.progress"),
+    replyTo,
+    dictationId: Uuid,
+    samples: described("Samples written to the file so far, pre-roll included.", Count),
+    level: described(
+      "RMS of the samples written since the previous progress, linear, full scale 1.",
+      z.number().min(0).max(1),
+    ),
+    speech: described(
+      "The dictation's energy gate (an adaptive noise floor, 100 ms hangover) is open now.",
+      z.boolean(),
+    ),
+  }),
+);
+export type DictationProgressEvent = z.output<typeof DictationProgressEvent>;
+
+export const DictationStopReason = named(
+  "DictationStopReason",
+  "Why a dictation ended: `stop` after its tail (or after 15 min), `cancel`, `device-lost` (the microphone changed, went away or stopped: a pause on a Bluetooth microphone, sleep), `no-microphone` (nothing to open; sent right after the request, with no `dictation.started` and no file), `error` (the file could not be written, or the helper stops).",
+  z.enum(["stop", "cancel", "device-lost", "no-microphone", "error"]),
+);
+
+export const DictationStoppedEvent = named(
+  "DictationStoppedEvent",
+  "A dictation ended and its file is closed (none exists for `no-microphone`).",
+  z
+    .strictObject({
+      type: z.literal("dictation.stopped"),
+      replyTo,
+      dictationId: Uuid,
+      samples: described("Samples in the file, pre-roll and tail included.", Count),
+      speechHeard: described("The energy gate opened at least once in the file.", z.boolean()),
+      reason: DictationStopReason,
+    })
+    .superRefine((event, ctx) => {
+      if (event.reason === "no-microphone" && (event.samples > 0 || event.speechHeard)) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["samples"],
+          message: "a dictation without a microphone recorded nothing",
+        });
+      }
+    }),
+);
+export type DictationStoppedEvent = z.output<typeof DictationStoppedEvent>;
+
 // Health
 
 export const HealthStage = named(
@@ -951,6 +1040,9 @@ export const HelperEvent = z.discriminatedUnion("type", [
   HoldsEvent,
   ClockEvent,
   SelfEnvelopeEvent,
+  DictationStartedEvent,
+  DictationProgressEvent,
+  DictationStoppedEvent,
   HealthEvent,
   WarningEvent,
   ErrorEvent,
@@ -977,4 +1069,7 @@ export const TERMINAL_REPLY = {
   snapshot: "ack",
   "request.permissions": "ack",
   shutdown: "ack",
+  "dictation.start": "ack",
+  "dictation.stop": "ack",
+  "dictation.cancel": "ack",
 } as const satisfies Record<ControlMessageType, HelperEventType>;

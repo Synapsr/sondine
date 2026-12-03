@@ -11,6 +11,7 @@ const TITLES: Record<SettingsPage, string> = {
   shortcuts: "Raccourcis",
   transcription: "Transcription",
   vocabulary: "Vocabulaire",
+  dictation: "Dictée",
   journal: "Journal du jour",
   listening: "Écoute",
   privacy: "Confidentialité",

@@ -9,9 +9,11 @@ import { app } from "electron";
 //
 //   Sondine.app/Contents/Helpers/sondine-audio       extraFiles (signed with its own entitlements)
 //   Sondine.app/Contents/Helpers/Sondine Speech.app  extraFiles (speech.cpp, sandboxed, its own signature)
+//   Sondine.app/Contents/Helpers/Sondine Transcribe.app extraFiles (transcribe.cpp's dictation worker, sandboxed)
 //   Sondine.app/Contents/Helpers/Sondine Text.app    extraFiles (llama.cpp's server for the journal, sandboxed)
 //   Sondine.app/Contents/Helpers/Sondine Voice.app   extraFiles (sondine-voice and its model, sandboxed)
 //   Sondine.app/Contents/Helpers/Sondine Notch.app   extraFiles (sondine-notch, call context beside the notch, sandboxed)
+//   Sondine.app/Contents/Helpers/Sondine Dictation.app extraFiles (sondine-dictation, the dictation key and paste, not sandboxed)
 //   Sondine.app/Contents/Helpers/sondine-mcp         extraFiles (agents' relay, sandboxed, its own signature)
 //   Sondine.app/Contents/Helpers/sondine-browser     extraFiles (browsers' native host, sandboxed, its own signature)
 //   Sondine.app/Contents/Helpers/sondine-lan         extraFiles (paired phones' relay, sandboxed, its own signature)
@@ -48,6 +50,42 @@ export function speechExecutable(): string | null {
     "Contents",
     "MacOS",
     "speech",
+  );
+  return existsSync(staged) ? staged : null;
+}
+
+const TRANSCRIBE_APP = "Sondine Transcribe.app";
+const TRANSCRIBE_WORKER = "sondine-transcribe-worker";
+
+/**
+ * The dictation models' worker on transcribe.cpp (ADR 056). Packaged: the
+ * sandboxed `Sondine Transcribe.app`. Development: `SONDINE_TRANSCRIBE_BINARY`
+ * when set, else the app staged by the last `pnpm build:mac` or
+ * `pnpm --filter @sondine/desktop build:transcribe`, else none and only
+ * Parakeet dictates.
+ */
+export function transcribeExecutable(): string | null {
+  if (app.isPackaged) {
+    return join(
+      process.resourcesPath,
+      "..",
+      "Helpers",
+      TRANSCRIBE_APP,
+      "Contents",
+      "MacOS",
+      TRANSCRIBE_WORKER,
+    );
+  }
+  const override = process.env.SONDINE_TRANSCRIBE_BINARY;
+  if (override !== undefined && override !== "") return override;
+  const staged = join(
+    app.getAppPath(),
+    "build",
+    "stage",
+    TRANSCRIBE_APP,
+    "Contents",
+    "MacOS",
+    TRANSCRIBE_WORKER,
   );
   return existsSync(staged) ? staged : null;
 }
@@ -154,6 +192,30 @@ export function notchTool(): string | null {
     );
   }
   const binary = resolve(app.getAppPath(), "../../native/.build/release/sondine-notch");
+  return existsSync(binary) ? binary : null;
+}
+
+const DICTATION_APP = "Sondine Dictation.app";
+
+/**
+ * sondine-dictation, the dictation key, paste and capsule (ADR 056).
+ * Packaged: `Sondine Dictation.app`, hardened but not sandboxed (it posts
+ * ⌘V). Development: native/'s release build, when it is there; without it
+ * dictation cannot be turned on.
+ */
+export function dictationTool(): string | null {
+  if (app.isPackaged) {
+    return join(
+      process.resourcesPath,
+      "..",
+      "Helpers",
+      DICTATION_APP,
+      "Contents",
+      "MacOS",
+      "sondine-dictation",
+    );
+  }
+  const binary = resolve(app.getAppPath(), "../../native/.build/release/sondine-dictation");
   return existsSync(binary) ? binary : null;
 }
 

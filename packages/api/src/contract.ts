@@ -66,6 +66,14 @@ import {
   DictationAppInput,
   DictationApps,
   DictationTextInput,
+  DictationDeliveredInput,
+  DictationIdInput,
+  DictationNative,
+  DictationPermissionInput,
+  DictationRedoInput,
+  DictationSettings,
+  DictationStatus,
+  DictationText,
   EpisodeDeleteResult,
   EpisodeDetail,
   EpisodeExportResult,
@@ -124,6 +132,7 @@ import {
   LiveStatus,
   ModelCancelInput,
   ModelImportInput,
+  ModelAddFileInput,
   ModelInput,
   ModelPickResult,
   ModelsStatus,
@@ -921,6 +930,61 @@ export const contract = {
       .meta({ event: "dictation_text_set", mcp: null })
       .input(DictationTextInput)
       .output(DictationApps),
+    // Sondine's own dictation (ADR 056): Settings ▸ « Dictée », then the key,
+    // through main's own client, and « Recoller », « Refaire ».
+    status: base
+      .meta({ event: "dictation_status_viewed", mcp: null })
+      .input(NoInput)
+      .output(DictationStatus),
+    setSettings: base
+      .meta({ event: "dictation_settings_set", mcp: null })
+      .input(DictationSettings)
+      .output(DictationStatus),
+    /** Asks macOS for one permission `sondine-dictation` needs. */
+    requestPermission: base
+      .meta({ event: "dictation_permission_requested", mcp: null })
+      .input(DictationPermissionInput)
+      .output(DictationStatus),
+    /** Opens System Settings ▸ Keyboard, where 🌐 gets its action. */
+    openKeyboardSettings: base
+      .meta({ event: "dictation_keyboard_opened", mcp: null })
+      .input(NoInput)
+      .output(z.void()),
+    /** The key went down: a dictation starts. Main's client only. */
+    start: base
+      .meta({ event: "dictation_started", mcp: null })
+      .input(DictationIdInput)
+      .output(z.void()),
+    /** The key came up (or the second press): its text comes. Main's client only. */
+    stop: base
+      .meta({ event: "dictation_stopped", mcp: null })
+      .input(DictationIdInput)
+      .output(z.void()),
+    /** ⎋, or a press too short: nothing is delivered. Main's client only. */
+    cancel: base
+      .meta({ event: "dictation_cancelled", mcp: null })
+      .input(DictationIdInput)
+      .output(z.void()),
+    /** What the paste did. Main's client only. */
+    delivered: base
+      .meta({ event: "dictation_delivered", mcp: null })
+      .input(DictationDeliveredInput)
+      .output(z.void()),
+    /** What `sondine-dictation` says of its key and permissions; null once it stopped. Main's client only. */
+    native: base
+      .meta({ event: "dictation_native_reported", mcp: null })
+      .input(DictationNative.nullable())
+      .output(z.void()),
+    /** Pastes the last dictation again (or copies it, as set). */
+    pasteLast: base
+      .meta({ event: "dictation_pasted_again", mcp: null })
+      .input(NoInput)
+      .output(DictationText),
+    /** Transcribes a dictation's audio again, with a model, and copies the text. */
+    redo: base
+      .meta({ event: "dictation_redone", mcp: null })
+      .input(DictationRedoInput)
+      .output(DictationText),
   },
   // Updates (ADR 045): the user's yes, a check they ask for, the restart they
   // do not wait for, and the note of the last update, closed.
@@ -1043,6 +1107,11 @@ export const contract = {
       .input(ModelImportInput)
       .output(ModelsStatus),
     pick: base.meta({ event: "model_picked", mcp: null }).input(ModelInput).output(ModelPickResult),
+    /** One open panel; the file is imported as the model of its size, its sha256 checked. */
+    addFile: base
+      .meta({ event: "model_file_added", mcp: null })
+      .input(ModelAddFileInput)
+      .output(ModelPickResult),
     download: base
       .meta({ event: "model_downloaded", mcp: null })
       .input(ModelInput)

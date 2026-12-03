@@ -80,6 +80,7 @@ export function EpisodeMenu({
   neighbours,
   kindOverride,
   kindFixed,
+  redo,
   recognition,
   keptAudio,
   site,
@@ -97,6 +98,8 @@ export function EpisodeMenu({
   kindOverride: EpisodeKind | null;
   /** An imported recording: its kind is not the user's to change. */
   kindFixed: boolean;
+  /** « Refaire » (ADR 056): a closed dictation whose audio is still there. */
+  redo: boolean;
   /** « Reconnaître les voix ici »: null where voices are never recognised (media). */
   recognition: boolean | null;
   /** « Garder l'audio » (ADR 029): null when no audio is left to keep. */
@@ -326,6 +329,7 @@ export function EpisodeMenu({
               </MenuSubmenuPopup>
             </MenuSubmenu>
           ) : null}
+          {redo ? <RedoMenu episodeId={episodeId} /> : null}
           {transcribed ? (
             <MenuItem onClick={() => retranscribe.mutate({ episodeId })}>
               {m.episode_retranscribe()}
@@ -500,5 +504,53 @@ function DeleteDialog({
         </AlertDialogFooter>
       </AlertDialogPopup>
     </AlertDialog>
+  );
+}
+
+/**
+ * « Refaire ▸ » on a dictation (ADR 056): its audio transcribed again with one
+ * of the dictation models installed, the current one first; the text is
+ * copied.
+ */
+function RedoMenu({ episodeId }: { episodeId: number }) {
+  const toasts = useToastManager();
+  const status = useQuery(orpc.dictation.status.queryOptions());
+  const models = useQuery(orpc.models.status.queryOptions());
+  const redo = useMutation(
+    orpc.dictation.redo.mutationOptions({
+      onSuccess: (result) =>
+        toasts.add({
+          title:
+            result.text === null ? m.episode_dictate_redo_failed() : m.episode_dictate_redone(),
+        }),
+      onError: (error) => toasts.add({ title: errorMessage(error), type: "error" }),
+    }),
+  );
+  const current = status.data?.settings.model;
+  const installed = (status.data?.models ?? [])
+    .filter((model) => model.available)
+    .flatMap((model) => {
+      const artifact = models.data?.artifacts.find(
+        (entry) => entry.artifactId === model.artifactId && entry.phase === "ready",
+      );
+      return artifact === undefined ? [] : [artifact];
+    })
+    .toSorted((a, b) => Number(b.artifactId === current) - Number(a.artifactId === current));
+  if (installed.length === 0) return null;
+  return (
+    <MenuSubmenu>
+      <MenuSubmenuTrigger>{m.episode_dictate_redo()}</MenuSubmenuTrigger>
+      <MenuSubmenuPopup>
+        {installed.map((artifact) => (
+          <MenuItem
+            key={artifact.artifactId}
+            disabled={redo.isPending}
+            onClick={() => redo.mutate({ episodeId, model: artifact.artifactId })}
+          >
+            {m.episode_dictate_redo_with({ model: artifact.displayName })}
+          </MenuItem>
+        ))}
+      </MenuSubmenuPopup>
+    </MenuSubmenu>
   );
 }

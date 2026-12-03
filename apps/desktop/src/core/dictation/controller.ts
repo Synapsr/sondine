@@ -1,0 +1,517 @@
+import { randomUUID } from "node:crypto";
+import { mkdirSync, openSync, readSync, closeSync, rmSync } from "node:fs";
+import { join } from "node:path";
+import type {
+  DictationNative,
+  DictationPermissionName,
+  DictationSettings,
+  DictationStatus,
+} from "@sondine/api";
+import type { Vocabulary } from "@sondine/core";
+import type { DictationSettings as StoredSettings, SondineDictationInput } from "@sondine/db";
+import type { AsrEngine } from "@sondine/engines";
+import type { DictationToMain } from "../../shared/core-messages";
+import { guessLanguage } from "./language-guess";
+import { dictationOutput } from "./output";
+import { SAMPLE_RATE } from "./pieces";
+import { DictationSession, type SessionDeps } from "./session";
+
+// Sondine's own dictation in core (ADR 056). The key's process says when the
+// user starts, stops or cancels (through main's client); the helper writes
+// the microphone to a file and says how far; a session turns it into text
+// while it is said; the text goes back to main to paste. A dictation made
+// while Sondine listens is recorded, so its episode takes that text (ADR 020).
+
+/** The engine stays loaded this long after the last dictation. */
+export const KEEP_LOADED_MS = 5 * 60_000;
+/** The helper's `dictation.stopped` comes within this after `stop`, or the text is made from what came. */
+const STOPPED_WITHIN_MS = 3_000;
+
+export interface DictationModelInfo {
+  readonly artifactId: string;
+  readonly runtime: "speech.cpp" | "transcribe.cpp";
+  readonly available: boolean;
+  readonly languages: readonly string[];
+  readonly detectsLanguage: boolean;
+  readonly waitMs: number;
+  readonly highlight:
+    | "hears-language"
+    | "fewest-errors"
+    | "writes-while-speaking"
+    | "most-languages";
+}
+
+export interface DictationHelper {
+  start(id: string, path: string): Promise<void>;
+  stop(id: string): Promise<void>;
+  cancel(id: string): Promise<void>;
+}
+
+export interface ControllerDeps {
+  readonly dataDir: string;
+  readonly settings: () => StoredSettings;
+  readonly saveSettings: (next: DictationSettings) => StoredSettings;
+  readonly post: (message: DictationToMain) => void;
+  readonly helper: DictationHelper;
+  readonly engineFor: (model: string) => AsrEngine | null;
+  readonly models: () => readonly DictationModelInfo[];
+  readonly vocabulary: () => Vocabulary;
+  readonly record: (input: SondineDictationInput) => void;
+  /** An episode's microphone audio, for « Refaire »; null when it has none any more. */
+  readonly episodeAudio: (episodeId: number) => Int16Array | null;
+  readonly now?: () => number;
+  readonly log?: (event: string, fields: Record<string, string | number | boolean | null>) => void;
+}
+
+interface Current {
+  readonly id: string;
+  readonly path: string;
+  readonly settings: StoredSettings;
+  readonly engine: AsrEngine;
+  readonly session: DictationSession;
+  readonly startedWallMs: number;
+  /** Paused or held: nothing of it is kept. */
+  private: boolean;
+  samples: number;
+  /** What the capsule shows: each message carries both, or it would shrink and grow by turns. */
+  level: number;
+  text: string;
+  stopped: boolean;
+  stopTimer: ReturnType<typeof setTimeout> | null;
+}
+
+interface Delivered {
+  readonly id: string;
+  readonly text: string;
+  readonly engineText: string;
+  readonly model: string;
+  readonly startedWallMs: number;
+  readonly endedWallMs: number;
+  readonly private: boolean;
+}
+
+export class DictationController {
+  #current: Current | null = null;
+  #last: Delivered | null = null;
+  #native: DictationNative | null = null;
+  #loaded: AsrEngine | null = null;
+  #unloadTimer: ReturnType<typeof setTimeout> | null = null;
+  readonly #deps: ControllerDeps;
+  readonly #now: () => number;
+
+  constructor(deps: ControllerDeps) {
+    this.#deps = deps;
+    this.#now = deps.now ?? Date.now;
+  }
+
+  status(): DictationStatus {
+    return {
+      settings: toApi(this.#deps.settings()),
+      models: this.#deps.models().map((model) => ({ ...model, languages: [...model.languages] })),
+      native: this.#native,
+      hasLast: this.#last !== null,
+    };
+  }
+
+  /** Tells main what to run with: at core's start, and after each change. */
+  announce(): void {
+    const settings = this.#deps.settings();
+    this.#deps.post({
+      kind: "config",
+      enabled: settings.enabled,
+      shortcut:
+        settings.shortcut.kind === "chord"
+          ? { ...settings.shortcut, modifiers: [...settings.shortcut.modifiers] }
+          : settings.shortcut,
+      mode: settings.mode,
+      sounds: settings.sounds,
+      pasteLast:
+        settings.pasteLast === null
+          ? null
+          : { ...settings.pasteLast, modifiers: [...settings.pasteLast.modifiers] },
+    });
+  }
+
+  setSettings(next: DictationSettings): DictationStatus {
+    const before = this.#deps.settings();
+    const saved = this.#deps.saveSettings(next);
+    if (!saved.enabled && this.#current !== null) void this.cancel(this.#current.id);
+    if (saved.model !== before.model || !saved.enabled) this.#unloadNow();
+    this.announce();
+    return this.status();
+  }
+
+  requestPermission(which: DictationPermissionName): DictationStatus {
+    this.#deps.post({ kind: "permission", which });
+    return this.status();
+  }
+
+  native(native: DictationNative | null): void {
+    this.#native = native;
+  }
+
+  async start(id: string): Promise<void> {
+    const settings = this.#deps.settings();
+    if (!settings.enabled) return;
+    if (this.#current !== null) {
+      this.#log("dictation.busy", {});
+      return;
+    }
+    const engine = this.#deps.engineFor(settings.model);
+    if (engine === null) {
+      this.#deps.post({ kind: "flash", id, flash: "no-model" });
+      return;
+    }
+    const dir = join(this.#deps.dataDir, "run", "dictation");
+    mkdirSync(dir, { recursive: true, mode: 0o700 });
+    const path = join(dir, `${id}.pcm`);
+    const session = new DictationSession(id, {
+      engine,
+      language: this.#language(settings.model, settings.language),
+      ...this.#guesser(settings.model, settings.language),
+      read: async (from, to) => readSamples(path, from, to),
+      onLive: (text) => {
+        const live = this.#current;
+        if (live?.id === id && !live.stopped) {
+          live.text = text;
+          this.#postRecording(live);
+        }
+      },
+      now: this.#now,
+    });
+    const current: Current = {
+      id,
+      path,
+      settings,
+      engine,
+      session,
+      startedWallMs: this.#now(),
+      private: false,
+      samples: 0,
+      level: 0,
+      text: "",
+      stopped: false,
+      stopTimer: null,
+    };
+    this.#current = current;
+    this.#keep(engine);
+    this.#deps.post({ kind: "indicator", id, phase: "recording", level: 0 });
+    // Loaded while the user speaks.
+    if (engine.state() === "absent") void engine.load().catch(() => undefined);
+    try {
+      await this.#deps.helper.start(id, path);
+    } catch (error) {
+      if (this.#current !== current) return;
+      this.#current = null;
+      rmSync(path, { force: true });
+      // The helper's `permission.denied`: no microphone access.
+      const noMicrophone =
+        error instanceof Error && /permission\.denied|micro/iu.test(error.message);
+      this.#log("dictation.start-failed", { noMicrophone });
+      this.#deps.post({ kind: "indicator", id, phase: "hidden" });
+      this.#deps.post({ kind: "flash", id, flash: noMicrophone ? "no-microphone" : "error" });
+    }
+  }
+
+  /** The helper started writing: whether it is private (a pause or a hold). */
+  started(id: string, isPrivate: boolean): void {
+    if (this.#current?.id === id) this.#current.private = isPrivate;
+  }
+
+  progress(id: string, samples: number, level: number): void {
+    const current = this.#current;
+    if (current?.id !== id || current.stopped) return;
+    current.samples = samples;
+    current.session.progress(samples);
+    current.level = Math.max(0, Math.min(1, level));
+    this.#postRecording(current);
+  }
+
+  #postRecording(current: Current): void {
+    this.#deps.post({
+      kind: "indicator",
+      id: current.id,
+      phase: "recording",
+      level: current.level,
+      ...(current.text === "" ? {} : { text: current.text }),
+    });
+  }
+
+  async stop(id: string): Promise<void> {
+    const current = this.#current;
+    if (current?.id !== id || current.stopped) return;
+    current.stopped = true;
+    this.#deps.post({ kind: "indicator", id, phase: "transcribing" });
+    // Without the helper's word in time, the text is made from what came.
+    current.stopTimer = setTimeout(() => {
+      void this.stopped(id, current.samples, true, "stop");
+    }, STOPPED_WITHIN_MS);
+    try {
+      await this.#deps.helper.stop(id);
+    } catch {
+      void this.stopped(id, current.samples, true, "stop");
+    }
+  }
+
+  async stopped(id: string, samples: number, speechHeard: boolean, reason: string): Promise<void> {
+    const current = this.#current;
+    if (current?.id !== id) return;
+    this.#current = null;
+    if (current.stopTimer !== null) clearTimeout(current.stopTimer);
+    current.stopped = true;
+    const done = () => rmSync(current.path, { force: true });
+    if (reason === "no-microphone" || reason === "error") {
+      current.session.cancel();
+      done();
+      this.#deps.post({ kind: "indicator", id, phase: "hidden" });
+      this.#deps.post({ kind: "flash", id, flash: reason === "error" ? "error" : "no-microphone" });
+      return;
+    }
+    if (reason === "cancel") {
+      current.session.cancel();
+      done();
+      this.#deps.post({ kind: "indicator", id, phase: "hidden" });
+      return;
+    }
+    if (!speechHeard || samples === 0) {
+      this.#log("dictation.nothing-heard", {
+        samples,
+        speechHeard,
+        ...levelsOf(current.path, samples),
+      });
+      current.session.cancel();
+      done();
+      this.#deps.post({ kind: "indicator", id, phase: "hidden" });
+      this.#deps.post({ kind: "flash", id, flash: "nothing-heard" });
+      return;
+    }
+    try {
+      const result = await current.session.finish(samples);
+      const text = dictationOutput(result.text, this.#deps.vocabulary());
+      this.#log("dictation.done", {
+        model: current.settings.model,
+        audioMs: result.audioMs,
+        releaseToTextMs: result.releaseToTextMs,
+        pieces: result.pieces,
+        reason,
+        private: current.private,
+        empty: text === "",
+      });
+      this.#deps.post({ kind: "indicator", id, phase: "hidden" });
+      if (text === "") {
+        this.#deps.post({ kind: "flash", id, flash: "nothing-heard" });
+        return;
+      }
+      this.#last = {
+        id,
+        text,
+        engineText: result.text,
+        model: current.settings.model,
+        startedWallMs: current.startedWallMs,
+        endedWallMs: this.#now(),
+        private: current.private,
+      };
+      this.#deps.post({ kind: "deliver", id, text, output: current.settings.output });
+    } catch (error) {
+      this.#log("dictation.failed", {
+        model: current.settings.model,
+        code: error instanceof Error ? error.name : "error",
+      });
+      this.#deps.post({ kind: "indicator", id, phase: "hidden" });
+      this.#deps.post({ kind: "flash", id, flash: "error" });
+    } finally {
+      done();
+      this.#keep(current.engine);
+    }
+  }
+
+  async cancel(id: string): Promise<void> {
+    const current = this.#current;
+    if (current?.id !== id) return;
+    this.#current = null;
+    if (current.stopTimer !== null) clearTimeout(current.stopTimer);
+    current.session.cancel();
+    this.#deps.post({ kind: "indicator", id, phase: "hidden" });
+    try {
+      await this.#deps.helper.cancel(id);
+    } catch {
+      // The file goes either way.
+    }
+    rmSync(current.path, { force: true });
+  }
+
+  delivered(
+    id: string,
+    outcome: "pasted" | "copied" | "secure-input" | "refused",
+    appBundleId: string | null,
+  ): void {
+    const last = this.#last;
+    if (last?.id !== id) return;
+    // During a pause nothing is kept (ADR 056).
+    if (last.private) return;
+    this.#deps.record({
+      uid: last.id,
+      startedWallMs: last.startedWallMs,
+      endedWallMs: last.endedWallMs,
+      engineText: last.engineText,
+      text: last.text,
+      model: last.model,
+      appBundleId,
+      outcome: outcome === "secure-input" ? "secure_input" : outcome,
+    });
+  }
+
+  pasteLast(): { text: string | null } {
+    const last = this.#last;
+    if (last === null) return { text: null };
+    this.#deps.post({
+      kind: "deliver",
+      id: randomUUID(),
+      text: last.text,
+      output: this.#deps.settings().output,
+    });
+    return { text: last.text };
+  }
+
+  async redo(episodeId: number, model: string | undefined): Promise<{ text: string | null }> {
+    const settings = this.#deps.settings();
+    const chosen = model ?? settings.model;
+    const engine = this.#deps.engineFor(chosen);
+    if (engine === null) return { text: null };
+    const audio = this.#deps.episodeAudio(episodeId);
+    if (audio === null || audio.length === 0) return { text: null };
+    this.#keep(engine);
+    const session = new DictationSession(`redo-${episodeId}-${randomUUID()}`, {
+      engine,
+      language: this.#language(chosen, settings.language),
+      ...this.#guesser(chosen, settings.language),
+      read: async (from, to) => audio.slice(from, to),
+      onLive: () => undefined,
+      now: this.#now,
+    });
+    const result = await session.finish(audio.length);
+    const text = dictationOutput(result.text, this.#deps.vocabulary());
+    this.#log("dictation.redone", {
+      model: chosen,
+      audioMs: Math.round((audio.length * 1000) / SAMPLE_RATE),
+      ms: result.releaseToTextMs,
+    });
+    if (text === "") return { text: null };
+    this.#deps.post({ kind: "deliver", id: randomUUID(), text, output: "copy" });
+    return { text };
+  }
+
+  /** Stops whatever goes on and lets the engine go: core is closing. */
+  async close(): Promise<void> {
+    const current = this.#current;
+    if (current !== null) await this.cancel(current.id);
+    this.#unloadNow();
+  }
+
+  #keep(engine: AsrEngine): void {
+    if (this.#loaded !== null && this.#loaded !== engine) void this.#loaded.unload();
+    this.#loaded = engine;
+    if (this.#unloadTimer !== null) clearTimeout(this.#unloadTimer);
+    this.#unloadTimer = setTimeout(() => this.#unloadNow(), KEEP_LOADED_MS);
+    this.#unloadTimer.unref?.();
+  }
+
+  #unloadNow(): void {
+    if (this.#unloadTimer !== null) clearTimeout(this.#unloadTimer);
+    this.#unloadTimer = null;
+    const engine = this.#loaded;
+    this.#loaded = null;
+    if (engine !== null && this.#current === null) void engine.unload().catch(() => undefined);
+  }
+
+  /** The language to ask `model` for: none for « auto », or for one it does not take. */
+  #language(model: string, language: string): string | undefined {
+    if (language === "auto") return undefined;
+    const info = this.#deps.models().find((entry) => entry.artifactId === model);
+    return info === undefined || info.languages.includes(language) ? language : undefined;
+  }
+
+  /**
+   * « Automatique » with a model that cannot find the language (Cohere
+   * Transcribe): a model that hears it (Parakeet) writes the first seconds,
+   * and the language is read from its words. Its result is never shown.
+   */
+  #guesser(model: string, language: string): Pick<SessionDeps, "guessLanguage"> {
+    if (language !== "auto") return {};
+    const models = this.#deps.models();
+    const target = models.find((entry) => entry.artifactId === model);
+    const hearer = models.find((entry) => entry.detectsLanguage && entry.available);
+    if (target === undefined || target.detectsLanguage || hearer === undefined) return {};
+    return {
+      guessLanguage: async (samples) => {
+        const engine = this.#deps.engineFor(hearer.artifactId);
+        if (engine === null) return undefined;
+        const result = await engine.transcribe({
+          id: `guess-${randomUUID()}`,
+          samples,
+          sampleRate: SAMPLE_RATE,
+          speakers: false,
+          timestamps: false,
+        });
+        const guessed = guessLanguage(result.text, target.languages);
+        this.#log("dictation.language-guessed", { language: guessed ?? null });
+        return guessed;
+      },
+    };
+  }
+
+  #log(event: string, fields: Record<string, string | number | boolean | null>): void {
+    this.#deps.log?.(event, fields);
+  }
+}
+
+function toApi(settings: StoredSettings): DictationSettings {
+  return {
+    ...settings,
+    shortcut:
+      settings.shortcut.kind === "chord"
+        ? { ...settings.shortcut, modifiers: [...settings.shortcut.modifiers] }
+        : settings.shortcut,
+    pasteLast:
+      settings.pasteLast === null
+        ? null
+        : { ...settings.pasteLast, modifiers: [...settings.pasteLast.modifiers] },
+  };
+}
+
+const dbfs = (meanSquare: number) =>
+  meanSquare > 0 ? Math.round(10 * Math.log10(meanSquare)) : -120;
+
+/** The loudest 10 ms and the whole file's level, in dBFS: why nothing was heard, in numbers. */
+function levelsOf(path: string, samples: number): { peakDb: number; rmsDb: number } {
+  const audio = readSamples(path, 0, samples);
+  let squares = 0;
+  let peak = 0;
+  for (let at = 0; at + 160 <= audio.length; at += 160) {
+    let frame = 0;
+    for (let i = at; i < at + 160; i += 1) frame += ((audio[i] ?? 0) / 32768) ** 2;
+    squares += frame;
+    peak = Math.max(peak, frame / 160);
+  }
+  return { peakDb: dbfs(peak), rmsDb: dbfs(audio.length === 0 ? 0 : squares / audio.length) };
+}
+
+/** Samples [from, to) of a PCM16 LE file the helper is writing; what is not there yet is left out. */
+export function readSamples(path: string, from: number, to: number): Int16Array {
+  const bytes = Buffer.alloc(Math.max(0, to - from) * 2);
+  let fd: number;
+  try {
+    fd = openSync(path, "r");
+  } catch {
+    return new Int16Array(0);
+  }
+  try {
+    const read = readSync(fd, bytes, 0, bytes.length, from * 2);
+    const whole = read - (read % 2);
+    const out = new Int16Array(whole / 2);
+    for (let i = 0; i < out.length; i += 1) out[i] = bytes.readInt16LE(i * 2);
+    return out;
+  } finally {
+    closeSync(fd);
+  }
+}

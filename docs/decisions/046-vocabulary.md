@@ -6,8 +6,10 @@ passé Sandrine » for « Téo » and « Sondine »; « ok » again, 2026-11-26,
 the model running with the journal off, the 7 days read again, and the
 People's names by sound only). Amended 2026-12-02 (Téo: a double-click
 on a sentence to correct it, and « Voir le vocabulaire » after a correction
-that taught or offered a name). Amends ADR 018's spelling
-row (`vocabulary/2` → `vocabulary/3`). Builds on ADR 006, ADR 016, ADR 028.
+that taught or offered a name), and again: heard forms, `vocabulary/4`, one
+list with the dictation (below). Amends ADR 018's spelling row
+(`vocabulary/2` → `vocabulary/3`, then `vocabulary/4`). Builds on ADR 006,
+ADR 016, ADR 028.
 
 ## Context
 
@@ -130,6 +132,34 @@ The list is plain words with notes, so it can become an engine's « context
 terms » (an `asr` capability, ADR 005), local or on the compute server
 (ADR 040). Nothing is sent now. Sending them to a server is text leaving
 the Mac and needs its own decision.
+
+### Amendment, 2026-12-02: what the engine writes for a word (`vocabulary/4`)
+
+Téo, after ADR 056's dictation: one Vocabulary for Sondine and its
+dictation, shown as Hex shows its own: a row a word, « Écrire » (the
+user's spelling) and « Entendu comme » (what the engine writes for it,
+optional, several forms between commas: « le Qualify, le Califeuil » for
+« Localify »). The dictation's own replacements go; the heard forms take
+their place, everywhere.
+
+- `vocabulary_words.heard_as`: a JSON array of up to 10 forms, 1 to 100
+  characters each, once each without case or accents, never the word
+  itself. `vocabulary.list`, `vocabulary.add` and `vocabulary.update` carry
+  `heardAs`; an update without it keeps the forms.
+- The rule (`vocabulary/4`): a heard form, matched as whole words one after
+  the other (spaces only between them), ignoring case and accents, is
+  replaced by the user's spelling, any word and not only names; the longest
+  form first; a form two words claim is neither's. At a sentence's start
+  the spelling takes the capital the engine wrote. Heard forms go before
+  the rest of `vocabulary/3`, which applies to the other words as before.
+- It runs where `vocabulary/3` runs: at publish, on the last 7 days when
+  the list changes (the forms are part of the names key), and on each
+  dictation (ADR 056, through `vocabularyOf`). Transcripts keep the
+  engine's text as `original_text`, so « Rétablir l'original » still
+  works. Not in media, as before.
+- The editor is one component, in Settings ▸ Vocabulaire and in a dialog
+  from the Dictée page. The note stays, behind a small button per row; the
+  People's names still count, by sound only.
 
 ## Measurements (Téo's week, 2026-11-19 to 26)
 

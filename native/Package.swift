@@ -27,6 +27,7 @@ let package = Package(
         .executable(name: "sondine-browser", targets: ["sondine-browser"]),
         .executable(name: "sondine-lan", targets: ["sondine-lan"]),
         .executable(name: "sondine-notch", targets: ["sondine-notch"]),
+        .executable(name: "sondine-dictation", targets: ["sondine-dictation"]),
     ],
     dependencies: [],
     targets: [
@@ -107,6 +108,19 @@ let package = Package(
             dependencies: ["SondineNotch"],
             linkerSettings: [.linkedFramework("AppKit"), .linkedFramework("SwiftUI"), .linkedFramework("Carbon")]
         ),
+        // Dictation (ADR 056): its wire, the gesture on the key, the paste behind a
+        // pasteboard protocol; then the unsandboxed helper main starts while the
+        // switch is on: Carbon hot keys, a modifier-only tap, ⌘V, the capsule.
+        // No audio, no model.
+        .target(name: "SondineDictation"),
+        .executableTarget(
+            name: "sondine-dictation",
+            dependencies: ["SondineDictation", "SondineNotch"],
+            linkerSettings: [
+                .linkedFramework("AppKit"), .linkedFramework("Carbon"),
+                .linkedFramework("ApplicationServices"), .linkedFramework("QuartzCore"),
+            ]
+        ),
         // The iPhone app's logic (ADR 031, ADR 032): the recorder behind protocols
         // (audio session, microphone, writer, disk), with scripted fakes, the
         // recording store and the header. iOS-only adapters sit under `#if os(iOS)`.
@@ -126,6 +140,7 @@ let package = Package(
         .testTarget(name: "SondineMeterTests", dependencies: ["sondine-meter"]),
         .testTarget(name: "SondineVoiceTests", dependencies: ["SondineVoice"]),
         .testTarget(name: "SondineNotchTests", dependencies: ["SondineNotch"]),
+        .testTarget(name: "SondineDictationTests", dependencies: ["SondineDictation"]),
         .testTarget(name: "SondineLanTests", dependencies: ["SondineLan", "sondine-lan"]),
     ]
 )

@@ -97,6 +97,7 @@ import { log } from "./log";
 import { createMediaRelay, handleMediaRequest } from "./media-protocol";
 import { createIslandIcons } from "./island-icons";
 import { createNotch } from "./notch";
+import { createDictation } from "./dictation";
 import { addFromNotch } from "./notch-context";
 import { loadHaptic } from "./haptic";
 import { loadNotificationPermission } from "./notification-permission";
@@ -119,6 +120,8 @@ import {
   helperExecutable,
   migrationsDirectory,
   notchTool,
+  dictationTool,
+  transcribeExecutable,
   phoneRelay,
   preloadScript,
   rendererDirectory,
@@ -225,10 +228,22 @@ if (app.requestSingleInstanceLock()) {
   app.quit();
 }
 
+/**
+ * The user's home. A development app follows HOME, as core's `homedir()`
+ * does, so a lab that gives itself a home of its own (scripts/dev-lab.mjs,
+ * scripts/dev-dictation-lab.mjs) never reads or writes the user's models;
+ * Electron's own answer ignores HOME.
+ */
+function homeFolder(): string {
+  const home = process.env.HOME;
+  return !app.isPackaged && home !== undefined && home !== "" ? home : app.getPath("home");
+}
+
 const privacyPanes: Record<PrivacyPane, string> = {
   microphone: "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone",
   // "Screen & System Audio Recording", which lists system audio capture.
   "system-audio": "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture",
+  keyboard: "x-apple.systempreferences:com.apple.Keyboard-Settings.extension",
 };
 
 /** The VAD model the packaged helper can read (ADR 013); null in development or on failure. */
@@ -353,6 +368,36 @@ function start(): void {
   /** Core's exits nobody asked for that no core has heard of yet. */
   let coreCrashes = 0;
 
+  // Sondine's own dictation (ADR 056): `sondine-dictation` while it is on.
+  const dictation = createDictation({
+    binary: dictationTool(),
+    core: {
+      start: (id) =>
+        void core.client()?.dictation.start({ id }).catch(logFailure("dictation.start")),
+      stop: (id) => void core.client()?.dictation.stop({ id }).catch(logFailure("dictation.stop")),
+      cancel: (id) =>
+        void core.client()?.dictation.cancel({ id }).catch(logFailure("dictation.cancel")),
+      delivered: (id, outcome, appBundleId) =>
+        void core
+          .client()
+          ?.dictation.delivered({ id, outcome, appBundleId })
+          .catch(logFailure("dictation.delivered")),
+      native: (native) =>
+        void core.client()?.dictation.native(native).catch(logFailure("dictation.native")),
+      pasteLast: () =>
+        void core.client()?.dictation.pasteLast().catch(logFailure("dictation.paste-last")),
+    },
+    labels: () => ({
+      copied: m.dictate_copied({}, { locale }),
+      secureInput: m.dictate_secure_input({}, { locale }),
+      error: m.dictate_error({}, { locale }),
+      nothingHeard: m.dictate_nothing_heard({}, { locale }),
+      noMicrophone: m.dictate_no_microphone({}, { locale }),
+      noModel: m.dictate_no_model({}, { locale }),
+    }),
+    onPid: () => refreshOwnPids(),
+    log: (event, fields) => log.info(event, fields),
+  });
   const tray = createSondineTray(trayIconDirectory(), () => locale, {
     pause: (untilMs) =>
       void core
@@ -383,6 +428,9 @@ function start(): void {
     pasteContext: () => void pasteContext(),
     keepRecent: () => void keepRecent(),
     accelerators: () => accelerators,
+    pasteLastDictation: () =>
+      void core.client()?.dictation.pasteLast().catch(logFailure("tray.dictation-paste-last")),
+    dictationOn: () => dictation.on(),
     quit: () => app.quit(),
   });
   /** ⌃⌥⌘V or the menu bar: the clipboard, to the conversation going on (ADR 024). */
@@ -675,11 +723,13 @@ function start(): void {
 
   const speechBinary = speechExecutable();
   log.info("speech.executable", { path: speechBinary });
+  const transcribeBinary = transcribeExecutable();
+  log.info("transcribe.executable", { path: transcribeBinary });
   // The flow lab reads a voice with its fakes (scripts/lab-fakes): no microphone, no model.
   const labVoice = flowLabRoot === undefined ? undefined : process.env["SONDINE_FLOW_LAB_VOICE"];
   const voice = labVoice === undefined ? voiceTool() : { binary: labVoice, model: "unused" };
   log.info("voice.tool", { path: voice?.binary ?? null });
-  const text = textServer(app.getPath("home"));
+  const text = textServer(homeFolder());
   log.info("text.server", { path: text?.binary ?? null });
   const relay = agentRelay(sandboxedHelperCanReach(dataDirectory));
   log.info("agents.relay", { path: relay?.path ?? null });
@@ -727,8 +777,9 @@ function start(): void {
       statsEndpoint: statsEndpoint(app.isPackaged),
       updateBlock: updateApp.blocked,
       updateTestFeed: testFeed,
-      modelsDir: modelsDirectory(app.getPath("home")),
+      modelsDir: modelsDirectory(homeFolder()),
       speechBinary,
+      transcribeBinary,
       voiceBinary: voice?.binary ?? null,
       voiceModel: voice?.model ?? null,
       aecBinary: aecTool(),
@@ -922,11 +973,18 @@ function start(): void {
         return;
       case "shutdown-complete":
         return;
+      case "dictation":
+        dictation.apply(message.message);
+        return;
     }
   }
 
   function refreshOwnPids(): void {
-    const pids = ownProcessIds(helperInfo?.pid ?? null);
+    const dictationPid = dictation.pid();
+    const pids = ownProcessIds(
+      helperInfo?.pid ?? null,
+      dictationPid === null ? [] : [dictationPid],
+    );
     if (sameIds(pids, reportedPids)) return;
     reportedPids = pids;
     core.post({ type: "exclude-pids", pids });
@@ -1327,10 +1385,12 @@ function start(): void {
     const notchStopped = notch.stop();
     // Destroying skips "close": the size and place are kept here (an update's relaunch too).
     if (window !== null) keepWindowState(window);
+    const dictationStopped = dictation.stop();
     window?.destroy();
     await core.stop();
     await helper.stop();
     await notchStopped;
+    await dictationStopped;
     await removeSharedFiles();
     tray.destroy();
     log.info("main.shutdown-complete");

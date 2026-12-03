@@ -1,3 +1,4 @@
+import { statSync } from "node:fs";
 import { extname } from "node:path";
 import type {
   InstalledModel,
@@ -337,6 +338,44 @@ export class ModelManager {
     if (path === null) return { outcome: "cancelled", models: this.status() };
     if (entry.job !== null) return { outcome: "busy", models: this.status() };
     return { outcome: "importing", models: await this.import(artifactId, path) };
+  }
+
+  /**
+   * One open panel for any of `artifactIds`: the chosen file is imported as
+   * the one whose size it has (the import checks its sha256).
+   */
+  async addFile(artifactIds: readonly string[]): Promise<ModelPickResult> {
+    const entries = artifactIds.map((artifactId) => this.entry(artifactId));
+    const open = entries.filter((entry) => entry.installed === null);
+    if (open.length === 0) return { outcome: "busy", models: this.status() };
+    if (open.some((entry) => entry.picking)) return { outcome: "busy", models: this.status() };
+    for (const entry of open) entry.picking = true;
+    let path: string | null;
+    try {
+      path = await this.deps.pickFile({
+        artifactId: open[0]?.artifact.artifactId ?? "",
+        label: open
+          .map((entry) => entry.artifact.label)
+          .join(", ")
+          .slice(0, 200),
+        extensions: [
+          ...new Set(open.map((entry) => extname(entry.artifact.fileName).slice(1) || "bin")),
+        ],
+      });
+    } finally {
+      for (const entry of open) entry.picking = false;
+    }
+    if (path === null) return { outcome: "cancelled", models: this.status() };
+    let size: number;
+    try {
+      size = statSync(path).size;
+    } catch {
+      return { outcome: "unknown-file", models: this.status() };
+    }
+    const match = open.find((entry) => entry.artifact.sizeBytes === size);
+    if (match === undefined) return { outcome: "unknown-file", models: this.status() };
+    if (match.job !== null) return { outcome: "busy", models: this.status() };
+    return { outcome: "importing", models: await this.import(match.artifact.artifactId, path) };
   }
 
   /** Downloads from the pinned URL, resuming kept bytes; retries what may pass on its own. */

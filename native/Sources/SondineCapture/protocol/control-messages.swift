@@ -100,15 +100,23 @@ public enum ControlMessage: Sendable, Equatable {
     /// Asks for the microphone prompt (`AVCaptureDevice.requestAccess`) or the system-audio
     /// prompt (a probe tap start).
     case requestPermissions(id: String, scope: PauseScope)
+    /// Records the microphone to `path` (ADR 056): its pre-roll, then the live track.
+    case dictationStart(id: String, dictationId: String, path: String)
+    /// Ends a dictation after its tail.
+    case dictationStop(id: String, dictationId: String)
+    /// Ends a dictation at once.
+    case dictationCancel(id: String, dictationId: String)
 
     public static let types = [
         "hello", "config", "exclude.pids", "pin.input", "pause", "resume", "snapshot", "shutdown", "request.permissions",
+        "dictation.start", "dictation.stop", "dictation.cancel",
     ]
 
     public var id: String {
         switch self {
         case .hello(let id, _), .config(let id, _), .excludePids(let id, _), .pinInput(let id, _, _),
-             .pause(let id, _), .resume(let id, _), .snapshot(let id), .shutdown(let id), .requestPermissions(let id, _):
+             .pause(let id, _), .resume(let id, _), .snapshot(let id), .shutdown(let id), .requestPermissions(let id, _),
+             .dictationStart(let id, _, _), .dictationStop(let id, _), .dictationCancel(let id, _):
             id
         }
     }
@@ -124,6 +132,9 @@ public enum ControlMessage: Sendable, Equatable {
         case .snapshot: "snapshot"
         case .shutdown: "shutdown"
         case .requestPermissions: "request.permissions"
+        case .dictationStart: "dictation.start"
+        case .dictationStop: "dictation.stop"
+        case .dictationCancel: "dictation.cancel"
         }
     }
 }
@@ -209,6 +220,16 @@ extension ControlMessage {
         case "shutdown":
             try object.only(["type", "id"])
             return .shutdown(id: try object.requestId())
+        case "dictation.start":
+            try object.only(["type", "id", "dictationId", "path"])
+            let path = try object.string("path")
+            guard WireText.isDictationPath(path) else { throw WireFailure("path is not an absolute .pcm path") }
+            return .dictationStart(id: try object.requestId(), dictationId: try object.uuid("dictationId"), path: path)
+        case "dictation.stop", "dictation.cancel":
+            try object.only(["type", "id", "dictationId"])
+            let id = try object.requestId()
+            let dictationId = try object.uuid("dictationId")
+            return type == "dictation.stop" ? .dictationStop(id: id, dictationId: dictationId) : .dictationCancel(id: id, dictationId: dictationId)
         default:
             throw WireFailure("unknown message type \"\(WireText.sanitized(type, maxUnits: 64) ?? "?")\"")
         }
@@ -349,6 +370,11 @@ extension ControlMessage {
             object["allowBluetooth"] = allowBluetooth
         case .pause(_, let scope), .resume(_, let scope), .requestPermissions(_, let scope):
             object["scope"] = scope.rawValue
+        case .dictationStart(_, let dictationId, let path):
+            object["dictationId"] = dictationId
+            object["path"] = path
+        case .dictationStop(_, let dictationId), .dictationCancel(_, let dictationId):
+            object["dictationId"] = dictationId
         case .snapshot, .shutdown:
             break
         }
@@ -398,6 +424,11 @@ struct WireObject {
     func requestId() throws -> String {
         guard let id = try value("id") as? String, WireText.isRequestId(id) else { throw WireFailure("id is not a request id") }
         return id
+    }
+
+    func uuid(_ key: String) throws -> String {
+        guard let text = try value(key) as? String, WireText.isUuid(text) else { throw WireFailure("\(name(key)) is not a uuid") }
+        return text
     }
 
     func string(_ key: String) throws -> String {

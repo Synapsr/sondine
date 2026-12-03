@@ -87,6 +87,29 @@ describe("shareEngine", () => {
     ]);
   });
 
+  it("puts a first user's request before those still waiting, never before the running one", async () => {
+    const { engine, log, finishNext } = oneAtATime();
+    const [live, scheduler, dictate] = shareEngine(engine, 3, { first: [2] });
+    if (live === undefined || scheduler === undefined || dictate === undefined) {
+      throw new Error("three handles");
+    }
+    await live.load();
+    const done = [
+      live.transcribe(request("live-1")),
+      scheduler.transcribe(request("job-1")),
+      live.transcribe(request("live-2")),
+      dictate.transcribe(request("dictate-1")),
+    ];
+    for (let i = 0; i < 4; i += 1) await finishNext();
+    await Promise.all(done);
+    expect(log.filter((line) => line.startsWith("start"))).toEqual([
+      "start live-1",
+      "start dictate-1",
+      "start job-1",
+      "start live-2",
+    ]);
+  });
+
   it("keeps the worker until every user that held it lets go", async () => {
     const { engine, log, finishNext } = oneAtATime();
     const [live, dictation] = shareEngine(engine, 2);
@@ -110,8 +133,9 @@ describe("shareEngine", () => {
     const controller = new AbortController();
     const waiting = dictation.transcribe(request("late"), { signal: controller.signal });
     controller.abort();
+    // It gives up at once, without waiting for the running request.
+    await expect(waiting).rejects.toMatchObject({ code: "cancelled" });
     await finishNext();
     await running;
-    await expect(waiting).rejects.toMatchObject({ code: "cancelled" });
   });
 });

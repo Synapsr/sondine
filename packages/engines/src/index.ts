@@ -24,10 +24,13 @@ export {
   type TranscribeOptions,
 } from "./contract.ts";
 export {
+  COHERE_TRANSCRIBE_ARTIFACT,
   JOURNAL_ARTIFACT,
   MODEL_CATALOG,
   NEMOTRON_ARTIFACT,
+  NEMOTRON_STREAMING_ARTIFACT,
   PARAKEET_ARTIFACT,
+  WHISPER_TURBO_ARTIFACT,
   catalogArtifact,
   type CatalogArtifact,
 } from "./models/catalog.ts";
@@ -91,6 +94,22 @@ export {
 export { nemotronProgress } from "./nemotron-progress.ts";
 export { repairWordTimes } from "./nemotron-times.ts";
 export { SPEECH_CPP_RUNTIME } from "./speech-cpp/runtime.ts";
+export { TRANSCRIBE_CPP_RUNTIME } from "./transcribe-cpp/runtime.ts";
+export {
+  TRANSCRIBE_MODELS,
+  createTranscribeEngine,
+  transcribeManifest,
+  transcribeModel,
+  type TranscribeEngineOptions,
+  type TranscribeModel,
+} from "./transcribe-cpp/engine.ts";
+export {
+  DEFAULT_DICTATION_MODEL,
+  DICTATION_MODELS,
+  dictationEngineFor,
+  type DictationEngineDeps,
+  type DictationModel,
+} from "./dictation-models.ts";
 export {
   assertNoWorkerProcess,
   findWorkerProcesses,

@@ -4,7 +4,8 @@ Wire formats shared by the Swift helper `sondine-audio` and the TypeScript
 core: the control socket (JSON lines) and the spool manifests the helper
 writes next to each PCM file; the browser link (ADR 023) between
 Sondine's browser extension, the relay `sondine-browser` and core; and the
-notch (ADR 025, ADR 036) between main and `sondine-notch`. The zod schemas in `src/` are the source; the
+notch (ADR 025, ADR 036) between main and `sondine-notch`; and dictation
+(ADR 056) between main and `sondine-dictation`. The zod schemas in `src/` are the source; the
 JSON Schemas in `schemas/` are generated from them, and the fixtures in
 `fixtures/` are the contract both sides test against.
 
@@ -16,22 +17,23 @@ pnpm --filter @sondine/protocol typecheck
 
 ## Layout
 
-| Path                         | Content                                                                                                                                                                                          |
-| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `src/control-messages.ts`    | Core → helper: `hello`, `config`, `exclude.pids`, `pin.input`, `pause`, `resume`, `snapshot`, `request.permissions`, `shutdown`                                                                  |
-| `src/helper-events.ts`       | Helper → core: `ready`, `ack`, `permissions`, `devices`, `processes`, `track.*`, `region.*`, `commit`, `activity`, `call`, `listen`, `situation`, `holds`, `clock`, `health`, `warning`, `error` |
-| `src/manifest.ts`            | Manifest records: `header`, `commit`, `gap`, `envelope`, `region`                                                                                                                                |
-| `src/browser-messages.ts`    | Browser link: the relay's `BrowserHello`, core's `BrowserAnswer`, and the extension's `hello`, `tabs`, `media`                                                                                   |
-| `src/notch-messages.ts`      | Notch: main's `show` (a call with its switch, people, a card), the helper's `ready`, `no-notch`, and clicks                                                                                      |
-| `src/phone-recording.ts`     | The iPhone app's recording header, in each file's comment tag (ADR 032)                                                                                                                          |
-| `src/usage-*.ts`             | The anonymous daily report and what it counts (ADR 042): core and `apps/stats`, not Swift                                                                                                        |
-| `src/json-lines.ts`          | Incremental decoder and encoder; typed errors, never throws                                                                                                                                      |
-| `schemas/*.json`             | Generated JSON Schema (draft 2020-12). Do not edit.                                                                                                                                              |
-| `fixtures/*.jsonl`           | Valid examples; every type appears at least once                                                                                                                                                 |
-| `fixtures/invalid/*.jsonl`   | Lines that must be rejected, one defect each                                                                                                                                                     |
-| `fixtures/vectors/*.jsonl`   | CRC-32, envelope decoding and network hash (HMAC-SHA256) vectors                                                                                                                                 |
-| `fixtures/handshake/*.jsonl` | Browser relay hellos and core's answers, valid and invalid                                                                                                                                       |
-| `fixtures/phone/*.jsonl`     | Phone recording headers, valid and invalid                                                                                                                                                       |
+| Path                         | Content                                                                                                                                                                                                                          |
+| ---------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `src/control-messages.ts`    | Core → helper: `hello`, `config`, `exclude.pids`, `pin.input`, `pause`, `resume`, `snapshot`, `request.permissions`, `shutdown`, `dictation.start`, `dictation.stop`, `dictation.cancel`                                         |
+| `src/helper-events.ts`       | Helper → core: `ready`, `ack`, `permissions`, `devices`, `processes`, `track.*`, `region.*`, `commit`, `activity`, `call`, `listen`, `situation`, `holds`, `clock`, `self.envelope`, `dictation.*`, `health`, `warning`, `error` |
+| `src/manifest.ts`            | Manifest records: `header`, `commit`, `gap`, `envelope`, `region`                                                                                                                                                                |
+| `src/browser-messages.ts`    | Browser link: the relay's `BrowserHello`, core's `BrowserAnswer`, and the extension's `hello`, `tabs`, `media`                                                                                                                   |
+| `src/notch-messages.ts`      | Notch: main's `show` (a call with its switch, people, a card), the helper's `ready`, `no-notch`, and clicks                                                                                                                      |
+| `src/dictation-messages.ts`  | Dictation (ADR 056): main's `config`, `indicator`, `flash`, `deliver`, `permissions.*`; the helper's `ready`, `shortcut`, `start`, `stop`, `cancel`, `delivered`, `permissions`                                                  |
+| `src/phone-recording.ts`     | The iPhone app's recording header, in each file's comment tag (ADR 032)                                                                                                                                                          |
+| `src/usage-*.ts`             | The anonymous daily report and what it counts (ADR 042): core and `apps/stats`, not Swift                                                                                                                                        |
+| `src/json-lines.ts`          | Incremental decoder and encoder; typed errors, never throws                                                                                                                                                                      |
+| `schemas/*.json`             | Generated JSON Schema (draft 2020-12). Do not edit.                                                                                                                                                                              |
+| `fixtures/*.jsonl`           | Valid examples; every type appears at least once                                                                                                                                                                                 |
+| `fixtures/invalid/*.jsonl`   | Lines that must be rejected, one defect each                                                                                                                                                                                     |
+| `fixtures/vectors/*.jsonl`   | CRC-32, envelope decoding and network hash (HMAC-SHA256) vectors                                                                                                                                                                 |
+| `fixtures/handshake/*.jsonl` | Browser relay hellos and core's answers, valid and invalid                                                                                                                                                                       |
+| `fixtures/phone/*.jsonl`     | Phone recording headers, valid and invalid                                                                                                                                                                                       |
 
 ## Wire rules
 
@@ -53,7 +55,7 @@ pnpm --filter @sondine/protocol typecheck
 
 ## Session
 
-1. Core connects and sends `hello` with `protocol: 8`. The helper answers
+1. Core connects and sends `hello` with `protocol: 9`. The helper answers
    `ready` (session id, timebase, capabilities), or `error` with code
    `protocol.unsupported` and closes the connection. It reads `type`, `id`,
    and `protocol` before validating the rest of a `hello`.
@@ -91,6 +93,19 @@ pnpm --filter @sondine/protocol typecheck
 9. Calls from any app (ADR 061, protocol 8): an app that plays sound while it
    listens is a call. `config.dictationBundleIds`, the apps the user counts
    as dictation, are never taken for one: they stay `listen` spans.
+10. Dictation by Sondine (ADR 056, protocol 9): `dictation.start` (core's
+    `dictationId`, a new `.pcm` file under `<data>/run/dictation/`) makes the
+    helper write the microphone's last 0.5 s (the pre-roll) then the live
+    track to that file, PCM16 16 kHz mono; the audio never travels as JSON.
+    Replies: `dictation.started` then `ack` (or `dictation.stopped` with
+    `no-microphone` then `ack`, or `error`). `dictation.progress` follows every
+    100 ms (samples written, linear RMS, the energy gate's state).
+    `dictation.stop` is acknowledged at once and ends after the tail (200 ms,
+    up to 600 ms while the gate stays open) with `dictation.stopped`;
+    `dictation.cancel` sends `dictation.stopped` then its `ack`. One at a time.
+    A dictation while Sondine listens is also a `listen` span of `app.sondine`
+    whose `listenId` is the dictation's id; a `private` one (pause, hold, or
+    microphone off) reaches neither the spool nor a span.
 
 ## Spool manifests
 

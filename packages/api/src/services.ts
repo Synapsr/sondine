@@ -63,6 +63,14 @@ import type {
   DictationAppInput,
   DictationApps,
   DictationTextInput,
+  DictationDeliveredInput,
+  DictationIdInput,
+  DictationNative,
+  DictationPermissionInput,
+  DictationRedoInput,
+  DictationSettings,
+  DictationStatus,
+  DictationText,
   EpisodeDeleteResult,
   EpisodeDetail,
   EpisodeExportResult,
@@ -121,6 +129,7 @@ import type {
   LiveStatus,
   ModelCancelInput,
   ModelImportInput,
+  ModelAddFileInput,
   ModelInput,
   ModelPickResult,
   ModelsStatus,
@@ -440,6 +449,17 @@ export interface ApiServices {
     apps(): Promise<DictationApps>;
     setApp(input: z.output<typeof DictationAppInput>): Promise<DictationApps>;
     setText(input: z.output<typeof DictationTextInput>): Promise<DictationApps>;
+    status(): Promise<DictationStatus>;
+    setSettings(input: z.output<typeof DictationSettings>): Promise<DictationStatus>;
+    requestPermission(input: z.output<typeof DictationPermissionInput>): Promise<DictationStatus>;
+    openKeyboardSettings(): Promise<void>;
+    start(input: z.output<typeof DictationIdInput>): Promise<void>;
+    stop(input: z.output<typeof DictationIdInput>): Promise<void>;
+    cancel(input: z.output<typeof DictationIdInput>): Promise<void>;
+    delivered(input: z.output<typeof DictationDeliveredInput>): Promise<void>;
+    native(input: z.output<typeof DictationNative> | null): Promise<void>;
+    pasteLast(): Promise<DictationText>;
+    redo(input: z.output<typeof DictationRedoInput>): Promise<DictationText>;
   };
   readonly updates: {
     setAutomatic(input: z.output<typeof UpdatesAutomaticInput>): Promise<UpdatesStatus>;
@@ -517,6 +537,7 @@ export interface ApiServices {
     import(input: z.output<typeof ModelImportInput>): Promise<ModelsStatus>;
     /** Asks main for an open panel limited to the artifact's extension, then imports the chosen file. */
     pick(input: z.output<typeof ModelInput>): Promise<ModelPickResult>;
+    addFile(input: z.output<typeof ModelAddFileInput>): Promise<ModelPickResult>;
     download(input: z.output<typeof ModelInput>): Promise<ModelsStatus>;
     /** Stops an import or a download; a download keeps its bytes for resume unless `discard`. */
     cancel(input: z.output<typeof ModelCancelInput>): Promise<ModelsStatus>;

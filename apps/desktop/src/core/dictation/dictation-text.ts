@@ -9,6 +9,8 @@ import {
   ownsStretch,
   pastDictations,
   setDictationTextPastTaken,
+  SONDINE_DICTATION_APP,
+  sondineDictationsSpoken,
   stretchCaptured,
   wallMsAtSample,
   type AnalysisInput,
@@ -16,7 +18,7 @@ import {
 } from "@sondine/db";
 import type { DictatedText } from "../analysis/scheduler";
 import { dictatedSegments } from "./dictated-text";
-import { dictationHistories } from "./histories";
+import { dictationHistories, type Typed } from "./histories";
 import { placeTyped } from "./place-typed";
 import { removeLeftCopies } from "./read-history";
 
@@ -50,7 +52,14 @@ export function dictationTexts(db: Database, home: string): DictationTexts {
   const of = (input: AnalysisInput): DictatedText | null => {
     const bundleId = dictationAppOf(db, input.episodeId);
     if (bundleId === null || dictationText(db, bundleId) !== true) return null;
-    const typed = histories.get(bundleId)?.() ?? null;
+    // Sondine's own (ADR 056): what it delivered, where its helper heard it.
+    const typed =
+      bundleId === SONDINE_DICTATION_APP
+        ? sondineDictationsSpoken(db, 0, Number.MAX_SAFE_INTEGER).map((entry): Typed => ({
+            kind: "spoken",
+            ...entry,
+          }))
+        : (histories.get(bundleId)?.() ?? null);
     if (typed === null || input.regions.length === 0) return null;
     const starts = input.regions.map((region) => region.wallStartMs);
     const fromMs = Math.min(...starts) - AROUND_MS;

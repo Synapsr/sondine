@@ -41,6 +41,7 @@ export { HeadphonesIcon } from "./headphones";
 export { ImageIcon } from "./image";
 export { InfoIcon } from "./info";
 export { KeyboardIcon } from "./keyboard";
+export { KeyboardOutlineIcon } from "./keyboard-outline";
 export { LaptopIcon } from "./laptop";
 export { LinkIcon } from "./link";
 export { LoaderIcon } from "./loader";

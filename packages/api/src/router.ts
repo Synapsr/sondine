@@ -513,6 +513,39 @@ export const router = os.router({
     setText: os.dictation.setText.handler(({ context, input, errors }) =>
       guard(errors, () => context.services.dictation.setText(input)),
     ),
+    status: os.dictation.status.handler(({ context, errors }) =>
+      guard(errors, () => context.services.dictation.status()),
+    ),
+    setSettings: os.dictation.setSettings.handler(({ context, input, errors }) =>
+      guard(errors, () => context.services.dictation.setSettings(input)),
+    ),
+    requestPermission: os.dictation.requestPermission.handler(({ context, input, errors }) =>
+      guard(errors, () => context.services.dictation.requestPermission(input)),
+    ),
+    openKeyboardSettings: os.dictation.openKeyboardSettings.handler(({ context, errors }) =>
+      guard(errors, () => context.services.dictation.openKeyboardSettings()),
+    ),
+    start: os.dictation.start.handler(({ context, input, errors }) =>
+      guard(errors, () => context.services.dictation.start(input)),
+    ),
+    stop: os.dictation.stop.handler(({ context, input, errors }) =>
+      guard(errors, () => context.services.dictation.stop(input)),
+    ),
+    cancel: os.dictation.cancel.handler(({ context, input, errors }) =>
+      guard(errors, () => context.services.dictation.cancel(input)),
+    ),
+    delivered: os.dictation.delivered.handler(({ context, input, errors }) =>
+      guard(errors, () => context.services.dictation.delivered(input)),
+    ),
+    native: os.dictation.native.handler(({ context, input, errors }) =>
+      guard(errors, () => context.services.dictation.native(input)),
+    ),
+    pasteLast: os.dictation.pasteLast.handler(({ context, errors }) =>
+      guard(errors, () => context.services.dictation.pasteLast()),
+    ),
+    redo: os.dictation.redo.handler(({ context, input, errors }) =>
+      guard(errors, () => context.services.dictation.redo(input)),
+    ),
   },
   updates: {
     setAutomatic: os.updates.setAutomatic.handler(({ context, input, errors }) =>
@@ -540,6 +573,9 @@ export const router = os.router({
     ),
     pick: os.models.pick.handler(({ context, input, errors }) =>
       guard(errors, () => context.services.models.pick(input)),
+    ),
+    addFile: os.models.addFile.handler(({ context, input, errors }) =>
+      guard(errors, () => context.services.models.addFile(input)),
     ),
     download: os.models.download.handler(({ context, input, errors }) =>
       guard(errors, () => context.services.models.download(input)),

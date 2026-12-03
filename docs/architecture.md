@@ -47,17 +47,18 @@ output stays provisional while the spool still holds the signal.
 
 ## 2. Processes
 
-| Process                               | Owns                                                                                                                                                                                                                             | Lifetime                                                                                                                                                                  |
-| ------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `sondine-audio`                       | Device and process discovery, taps and mic IO, resampling, full-signal spool, energy gate, VAD, speech regions, activity timeline, envelopes, health, power hold during in-person speech, the app in front over speech (ADR 022) | Always on while listening. Spawned by main so TCC credits Sondine.app. Exits on stdin EOF. `read-voice` (ADR 034): one short process per voice read, spawned by main too. |
-| Electron main                         | Dock icon, tray, windows, notifications, `powerMonitor`, login item, spawning `sondine-audio`, brokering the renderer↔core port, relaying playback byte ranges from core (§11)                                                   | App lifetime. No business logic, no database, not on the capture event path.                                                                                              |
-| `core` (utility process)              | Effect shell (supervision, scheduler, scopes, retries, spans), SQLite (single writer), grouping, publication, engine workers, oRPC router, MCP server on a socket, the phone's HTTP server on a socket (release 2)               | App lifetime. Connects to `sondine-audio`'s socket.                                                                                                                       |
-| Renderer                              | React UI only                                                                                                                                                                                                                    | Created when a window opens, destroyed when it closes.                                                                                                                    |
-| Engine workers                        | One engine family each; read audio files, write results                                                                                                                                                                          | Spawned by core for a queue, exit after 90 s idle. Kernel sandbox, no network (ADR 010).                                                                                  |
-| Chromium GPU, network, audio services | Owned by Electron, not configurable                                                                                                                                                                                              | Stay alive once spawned; budgeted, and excluded from capture.                                                                                                             |
-| `sondine-mcp`                         | stdio ⇄ core socket byte relay for local agents                                                                                                                                                                                  | Started by the agent client; no logic (ADR 011).                                                                                                                          |
-| `sondine-browser`                     | Native messaging ⇄ core socket relay for Sondine's browser extension; names the browser that started it                                                                                                                          | Started by a browser for the extension, while the user allows it (ADR 023).                                                                                               |
-| `sondine-lan` (release 2)             | The only TCP port: TLS 1.3 and the Bonjour advertisement for paired iPhones, relayed to core's socket; no logic (ADR 008)                                                                                                        | Started by core while a pairing is open or a phone is paired. Sandbox: incoming only.                                                                                     |
+| Process                               | Owns                                                                                                                                                                                                                                                                  | Lifetime                                                                                                                                                                  |
+| ------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `sondine-audio`                       | Device and process discovery, taps and mic IO, resampling, full-signal spool, energy gate, VAD, speech regions, activity timeline, envelopes, health, power hold during in-person speech, the app in front over speech (ADR 022)                                      | Always on while listening. Spawned by main so TCC credits Sondine.app. Exits on stdin EOF. `read-voice` (ADR 034): one short process per voice read, spawned by main too. |
+| Electron main                         | Dock icon, tray, windows, notifications, `powerMonitor`, login item, spawning `sondine-audio`, brokering the renderer↔core port, relaying playback byte ranges from core (§11)                                                                                        | App lifetime. No business logic, no database, not on the capture event path.                                                                                              |
+| `core` (utility process)              | Effect shell (supervision, scheduler, scopes, retries, spans), SQLite (single writer), grouping, publication, engine workers, oRPC router, MCP server on a socket, the phone's HTTP server on a socket (release 2)                                                    | App lifetime. Connects to `sondine-audio`'s socket.                                                                                                                       |
+| Renderer                              | React UI only                                                                                                                                                                                                                                                         | Created when a window opens, destroyed when it closes.                                                                                                                    |
+| Engine workers                        | One engine family each; read audio files, write results                                                                                                                                                                                                               | Spawned by core for a queue, exit after 90 s idle. Kernel sandbox, no network (ADR 010).                                                                                  |
+| Chromium GPU, network, audio services | Owned by Electron, not configurable                                                                                                                                                                                                                                   | Stay alive once spawned; budgeted, and excluded from capture.                                                                                                             |
+| `sondine-mcp`                         | stdio ⇄ core socket byte relay for local agents                                                                                                                                                                                                                       | Started by the agent client; no logic (ADR 011).                                                                                                                          |
+| `sondine-browser`                     | Native messaging ⇄ core socket relay for Sondine's browser extension; names the browser that started it                                                                                                                                                               | Started by a browser for the extension, while the user allows it (ADR 023).                                                                                               |
+| `sondine-dictation`                   | Sondine's own dictation (ADR 056): the key (a Carbon hot key, or one key alone through a tap on `flagsChanged` only), the paste and the pasteboard put back, the sounds, the capsule. No model, no audio, no database; JSON lines with main (`dictation-messages.ts`) | While the user has dictation on. Spawned by main so TCC credits Sondine.app; not sandboxed (it posts ⌘V). Exits on stdin EOF.                                             |
+| `sondine-lan` (release 2)             | The only TCP port: TLS 1.3 and the Bonjour advertisement for paired iPhones, relayed to core's socket; no logic (ADR 008)                                                                                                                                             | Started by core while a pairing is open or a phone is paired. Sandbox: incoming only.                                                                                     |
 
 Rules:
 
@@ -337,11 +338,11 @@ while a zone at « Rien » applies, from the zones in its `config`:
 `packages/protocol` owns JSON Schemas and golden fixtures shared with Swift.
 
 - Socket at `<data>/run/audio.sock` (mode 0600, path passed in argv, at most
-  103 bytes), JSON lines, one core client at a time, protocol 7. Core →
+  103 bytes), JSON lines, one core client at a time, protocol 9. Core →
   helper: `hello`, `config` (the whole policy, private zones' `holds`
   included; core sends it again whenever they change), `exclude.pids`,
   `pin.input`, `pause`, `resume`, `snapshot`, `request.permissions`,
-  `shutdown`. Helper → core: `ready`, `ack`, `permissions`, `devices`,
+  `shutdown`, `dictation.start|stop|cancel`. Helper → core: `ready`, `ack`, `permissions`, `devices`,
   `processes`, `track.open|update|close` (a close says why: `paused` for the
   user's pause, `held` for a hold), `region.open|close` (a close with the
   apps in front while it lasted), `commit` (spool), `activity`, `call`,
@@ -349,8 +350,30 @@ while a zone at « Rien » applies, from the zones in its `config`:
   `situation` (screen away, network hashes), `holds` (every active
   hold: occurrence id, reason, scope, start, lifted), `clock` (every 10 s and
   after wake), `self.envelope` (the `self:playback` reference, about once a
-  second while Sondine plays, never replayed), `health` (histograms every
-  60 s), `warning`, `error`.
+  second while Sondine plays, never replayed), `dictation.started|progress|stopped`,
+  `health` (histograms every 60 s), `warning`, `error`.
+- Dictation (ADR 056): the microphone track keeps its last 0.5 s, resampled,
+  in a 16 KB ring the drain worker writes (cleared when the run ends or loses
+  audio). `dictation.start {dictationId, path}` (path under
+  `<data>/run/dictation/`, created new, 0600; any other directory is refused)
+  writes that pre-roll then the live track to the file, PCM16 16 kHz mono,
+  from the drain worker, without `fsync`; while it records the microphone is
+  drained every 100 ms and `dictation.progress` says the samples written, the
+  RMS since the previous one and whether the dictation's own energy gate (the
+  capture gate with a 100 ms hangover, the same in every mode) is open.
+  `dictation.stop` adds a tail of 200 ms, up to 600 ms while that gate stays
+  open, then `dictation.stopped {samples, speechHeard, reason}`;
+  `dictation.cancel` closes at once. The spool, regions and VAD go on
+  unchanged, and a dictation made while Sondine listens is also a `listen`
+  span of `app.sondine` with the dictation's id, from the pre-roll's first
+  sample to the last one the spool got (replayed in snapshots): the one span
+  the helper reports for Sondine itself. During a pause or a hold the
+  microphone is unmuted for the dictation alone (its input still discarded
+  for the spool) or, when it is stopped, opened as the voice read opens it,
+  with no pre-roll and no `listen` span (`private`), and muted or closed
+  again at its end. A device change, sleep or a coreaudiod restart ends it
+  (`device-lost`); nothing to open: `no-microphone` right after the request,
+  without a file. One at a time; 15 min at most.
 - Every request ends with exactly one reply carrying `replyTo`: `ready` for
   `hello`, `ack` otherwise, or `error`. `snapshot` replays the current state
   (permissions, devices, processes, activity, open tracks with their first

@@ -28,10 +28,11 @@ electronFuses:
   loadBrowserProcessSpecificV8Snapshot: false
   grantFileProtocolExtraPrivileges: false
 # The capture helper, the agents', browsers' and iPhones' relays, the call
-# microphone's echo canceller, speech.cpp's worker
-# app, the journal's text server app, the voice app and the notch app are
-# staged and signed by scripts/build-mac.mjs with their own entitlements, so
-# electron-builder copies them and leaves their signatures alone.
+# microphone's echo canceller, speech.cpp's and transcribe.cpp's worker apps,
+# the journal's text server app, the voice app, the notch app and the
+# dictation app are staged and signed by scripts/build-mac.mjs with their own
+# entitlements, so electron-builder copies them and leaves their signatures
+# alone.
 extraFiles:
   - from: build/stage/sondine-audio
     to: Helpers/sondine-audio
@@ -45,12 +46,16 @@ extraFiles:
     to: Helpers/sondine-aec
   - from: build/stage/Sondine Speech.app
     to: Helpers/Sondine Speech.app
+  - from: build/stage/Sondine Transcribe.app
+    to: Helpers/Sondine Transcribe.app
   - from: build/stage/Sondine Text.app
     to: Helpers/Sondine Text.app
   - from: build/stage/Sondine Voice.app
     to: Helpers/Sondine Voice.app
   - from: build/stage/Sondine Notch.app
     to: Helpers/Sondine Notch.app
+  - from: build/stage/Sondine Dictation.app
+    to: Helpers/Sondine Dictation.app
 extraResources:
   - from: ../../packages/db/drizzle
     to: drizzle
@@ -96,9 +101,11 @@ mac:
     - Contents/Helpers/sondine-lan$
     - Contents/Helpers/sondine-aec$
     - Contents/Helpers/Sondine Speech\.app
+    - Contents/Helpers/Sondine Transcribe\.app
     - Contents/Helpers/Sondine Text\.app
     - Contents/Helpers/Sondine Voice\.app
     - Contents/Helpers/Sondine Notch\.app
+    - Contents/Helpers/Sondine Dictation\.app
   notarize: false
   # Only notarization needs a secure timestamp: `release:mac` sets both.
   timestamp: none

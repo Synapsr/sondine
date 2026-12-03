@@ -131,6 +131,8 @@ public final class CaptureEngine: @unchecked Sendable {
     var selfRetryAtNs: UInt64?
     /// Private zones: the Mac's situation and the holds it makes (ADR 029).
     var zones = ZoneState()
+    /// The dictation recording now, at most one (ADR 056).
+    var dictation: DictationRecording?
 
     public init(environment: CaptureEnvironment) {
         env = environment
@@ -162,6 +164,9 @@ public final class CaptureEngine: @unchecked Sendable {
     public func drainNow() { queue.sync { drainTick() } }
 
     public func emitHealthNow() { queue.sync { healthTick() } }
+
+    /// One dictation tick now: drain, write, progress (tests drive it by hand).
+    public func dictationTickNow() { queue.sync { dictationTick() } }
 
     public func emitClockNow(reason: ClockReason = .periodic) { queue.sync { emitClock(reason: reason) } }
 
@@ -252,6 +257,7 @@ public final class CaptureEngine: @unchecked Sendable {
     private func tearDown(reason: TrackEndReason) {
         guard started, !stopped else { return }
         stopped = true
+        finishDictation(.error)
         stopMicrophone(reason: reason)
         stopAppTaps(reason: reason)
         stopSystem(reason: reason)
@@ -339,6 +345,12 @@ public final class CaptureEngine: @unchecked Sendable {
             onShutdown?()
         case .requestPermissions(let id, let scope):
             requestPermissions(id: id, scope: scope)
+        case .dictationStart(let id, let dictationId, let path):
+            startDictation(requestId: id, dictationId: dictationId, path: path)
+        case .dictationStop(let id, let dictationId):
+            stopDictation(requestId: id, dictationId: dictationId)
+        case .dictationCancel(let id, let dictationId):
+            cancelDictation(requestId: id, dictationId: dictationId)
         }
     }
 
@@ -365,6 +377,7 @@ public final class CaptureEngine: @unchecked Sendable {
         for bundleId in listens.active.keys.sorted() {
             if let listen = listens.active[bundleId] { emit(HelperEvent.listen(listen.activeEvent).replying(to: id)) }
         }
+        replayDictation(replyTo: id)
         for bundleId in seenCalls.active.keys.sorted() {
             if let call = seenCalls.active[bundleId] { emit(HelperEvent.callSeen(seenEvent(call.activeEvent)).replying(to: id)) }
         }
@@ -594,18 +607,22 @@ public final class CaptureEngine: @unchecked Sendable {
         _ = capture.processor.drain(cutNs: cutNs)
         capture.processor.close(reason: reason, silenceFromNs: cutNs)
         if let proc = capture.ioProc { hal.destroyIOProc(proc) }
+        microphoneStopped(capture.processor)
     }
 
     /// Pause or hold: built-in and USB microphones are muted for the process (instant, and the
     /// recording indicator goes off); Bluetooth IO is stopped, because a muted headset stays in
-    /// call mode.
+    /// call mode. A dictation on the microphone keeps it unmuted until it ends (ADR 056): only
+    /// the run stops.
     func muteMicrophone(reason: TrackEndReason, cutNs: UInt64? = nil) {
         guard let capture = mic else { return }
-        if capture.choice.device.transport.isBluetooth || (try? hal.setProcessInputMute(true)) == nil {
+        let dictating = dictation?.reads(capture.processor) == true
+        if capture.choice.device.transport.isBluetooth || (!dictating && (try? hal.setProcessInputMute(true)) == nil) {
             stopMicrophone(reason: reason, cutNs: cutNs)
             return
         }
         micMuted = true
+        if dictating { dictation?.unmutedInput = true }
         _ = capture.processor.drain(cutNs: cutNs)
         capture.processor.close(reason: reason, silenceFromNs: cutNs)
         capture.processor.discardInput = true
@@ -830,6 +847,7 @@ public final class CaptureEngine: @unchecked Sendable {
             // A headset a call already reads may only now be listed.
             updateCallFollow(now: now)
             reconcileMicrophone(reason: .deviceChanged)
+            dictationDevicesChanged()
         case .defaultDevice(.output):
             // A new default output changes what the taps mix: full rebuild, new runs.
             if system != nil || !apps.isEmpty || selfPlayback != nil {
@@ -867,6 +885,7 @@ public final class CaptureEngine: @unchecked Sendable {
     /// everything again, and rebuild from UIDs and bundle ids.
     private func serviceRestarted() {
         guard !stopped else { return }
+        finishDictation(.deviceLost)
         stopMicrophone(reason: .serviceRestarted)
         stopAppTaps(reason: .serviceRestarted)
         stopSystem(reason: .serviceRestarted)
@@ -886,6 +905,7 @@ public final class CaptureEngine: @unchecked Sendable {
         let active = (try? hal.userSessionIsActive()) ?? true
         guard active != sessionActive else { return }
         sessionActive = active
+        if !active { finishDictation(.deviceLost) }
         updateHolds()
         // Another user's session must never be recorded.
         reconcile(reason: .disabled)
@@ -895,6 +915,7 @@ public final class CaptureEngine: @unchecked Sendable {
         switch event {
         case .willSleep:
             asleep = true
+            finishDictation(.deviceLost)
             stopMicrophone(reason: .sleep)
             stopAppTaps(reason: .sleep)
             stopSystem(reason: .sleep)
@@ -932,18 +953,22 @@ public final class CaptureEngine: @unchecked Sendable {
             if case .rebuild(let reason) = outcome.action { rebuildSystemIO(reason: reason, afterStall: true) }
             if case .rebuild(let reason) = system?.processor.checkStall(now: now) { rebuildSystemIO(reason: reason, afterStall: true) }
         }
-        if let capture = mic {
-            let outcome = capture.processor.drain()
-            if outcome.firstSignal, permissions.verify(.microphone) { emitPermissions() }
-            if case .rebuild(let reason) = outcome.action { restartMicrophoneIO(reason: reason) }
-            if case .rebuild(let reason) = mic?.processor.checkStall(now: now) { restartMicrophoneIO(reason: reason) }
-        }
+        drainMicrophone(now: now)
+        serviceDictation(progress: false)
         drainSelfPlayback()
         // Process changes start taps; the drain only runs their timers (releases, retries).
         if !apps.isEmpty || system != nil || !appBackoff.isEmpty { reconcileAppTaps(now: now) } else { reconcileSelfPlayback(now: now) }
         updateCallFollow(now: now)
         updateSpeechHold(now: now)
         forgetForeground(now: now)
+    }
+
+    func drainMicrophone(now: UInt64) {
+        guard let capture = mic else { return }
+        let outcome = capture.processor.drain()
+        if outcome.firstSignal, permissions.verify(.microphone) { emitPermissions() }
+        if case .rebuild(let reason) = outcome.action { restartMicrophoneIO(reason: reason) }
+        if case .rebuild(let reason) = mic?.processor.checkStall(now: now) { restartMicrophoneIO(reason: reason) }
     }
 
     // MARK: The app in front (ADR 022)
