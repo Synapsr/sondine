@@ -17,7 +17,8 @@ import { formatServerLink, parseEndpoint, QuotaPlan } from "@sondine/engines/rem
 import { BillingService } from "./billing.ts";
 import { ClientStore, planOf, SERVING_BEAT_MS, TOPUP_SECONDS } from "./clients.ts";
 import { createComputeServer } from "./server.ts";
-import { Sessions, workerDetail } from "./sessions.ts";
+import { Sessions } from "./sessions.ts";
+import { workerExitFields } from "./worker-failure.ts";
 import { createStripeHttp } from "./stripe.ts";
 
 export const USAGE = `sondine-compute: transcribes for Macs that cannot run Sondine's model.
@@ -221,16 +222,10 @@ export async function runCli(args: readonly string[], io: CliIo = {}): Promise<n
           threads: positive("THREADS", "8"),
           progress: nemotronProgress(),
           wordTimes: repairWordTimes,
-          onExit: ({ code, signal, expected, during, stderrTail }) => {
-            if (expected) return;
-            // Its last words say why (out of memory, a driver): paths out, no audio, no text.
-            const detail = workerDetail(stderrTail);
-            log("worker-exited", {
-              code: code ?? -1,
-              signal: signal ?? "",
-              during,
-              ...(detail === null ? {} : { detail }),
-            });
+          onExit: (exit) => {
+            // How it ended and a known cause: no path, no name, no text.
+            const fields = workerExitFields(exit);
+            if (fields !== null) log("worker-exited", fields);
           },
         });
         const idleUnloadSec = positive("IDLE_UNLOAD_SEC", "180");
