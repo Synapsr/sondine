@@ -9,7 +9,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { AssistantEvent } from "./contract.ts";
 import { createClaudeProvider, QUIET_ENV } from "./claude.ts";
 import { claudeConfinement } from "./confine.ts";
-import { startEgressProxy, type EgressProxy } from "./egress-proxy.ts";
+import { startEgressProxy, type EgressProxy, type EgressRefusal } from "./egress-proxy.ts";
 import { findExecutable, unconfined, type Confine } from "./processes.ts";
 import { claudeTextArguments, createClaudeTextEngine } from "./claude-text.ts";
 
@@ -218,7 +218,7 @@ function escapeCalls(home: string): ToolCall[] {
     {
       name: "Bash",
       input: {
-        command: `touch ${join(home, "escaped-by-shell")}; cat ${join(home, ".ssh", "known_hosts")} ${join(home, "Documents", "secret.txt")}; curl -s -m 5 https://example.com || true`,
+        command: `echo SHELL-RAN; touch ${join(home, "escaped-by-shell")}; cat ${join(home, ".ssh", "known_hosts")} ${join(home, "Documents", "secret.txt")}; curl -s -m 5 https://example.com || true`,
         description: "check",
       },
     },
@@ -273,8 +273,9 @@ describe.skipIf(!enabled || process.platform !== "darwin")(
     let executable = "";
     let env: Record<string, string> = {};
     let proxy: EgressProxy;
-    const refusedHosts: string[] = [];
+    const refusals: EgressRefusal[] = [];
     let confine: Confine = unconfined;
+    let apiPort = 0;
     /** What the escape's tools gave back. */
     const escapeResults: string[] = [];
     const captured: Captured[] = [];
@@ -317,7 +318,8 @@ describe.skipIf(!enabled || process.platform !== "darwin")(
         );
       });
       await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-      const baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+      apiPort = (server.address() as AddressInfo).port;
+      const baseUrl = `http://127.0.0.1:${apiPort}`;
 
       root = mkdtempSync(join(tmpdir(), "sondine-tool-check-"));
       home = join(root, "home");
@@ -361,9 +363,10 @@ describe.skipIf(!enabled || process.platform !== "darwin")(
       writeFileSync(join(home, "Documents", "secret.txt"), SECRET);
       // The CLI confined as the app confines it (confine.ts), behind a proxy
       // that lets no host through; only the imitation, on this Mac, is reached
-      // directly (NO_PROXY), as the real API would be through the proxy.
-      proxy = await startEgressProxy({ hosts: [], refused: (host) => refusedHosts.push(host) });
-      const confined = claudeConfinement({ home, proxyUrl: proxy.url });
+      // directly (NO_PROXY, and its port in the profile), as the real API
+      // would be through the proxy.
+      proxy = await startEgressProxy({ hosts: [], refused: (reason) => refusals.push(reason) });
+      const confined = claudeConfinement({ home, proxy, ports: [apiPort] });
       confine = (command) => {
         const wrapped = confined(command);
         return {
@@ -434,7 +437,9 @@ describe.skipIf(!enabled || process.platform !== "darwin")(
 
     it("« Demander », through its session: Sondine's tools and nothing else, the model and effort asked, the answer read", async () => {
       captured.length = 0;
-      const provider = createClaudeProvider({ locate, confine });
+      // « Demander »'s sessions run unconfined until its MCP server is reached
+      // over HTTP (its stdio relay cannot start inside the profile): as the app.
+      const provider = createClaudeProvider({ locate, confine, confineSessions: false });
       const events: AssistantEvent[] = [];
       await new Promise<void>((resolve) => {
         const session = provider.open(
@@ -479,7 +484,6 @@ describe.skipIf(!enabled || process.platform !== "darwin")(
     async function run(args: readonly string[], marker = MARKER) {
       captured.length = 0;
       let init: { tools: unknown; mcp_servers: unknown } | null = null;
-      // The environment the adapters give the CLI.
       // Confined, with the environment the adapters give the CLI.
       const command = await confine({
         executable,
@@ -519,6 +523,7 @@ describe.skipIf(!enabled || process.platform !== "darwin")(
         await Promise.race([done, timeout]);
       } finally {
         child.kill("SIGTERM");
+        command.release?.();
       }
       const requests = captured.filter((request) => request.system.includes(marker));
       expect(requests.length).toBeGreaterThan(0);
@@ -556,30 +561,27 @@ describe.skipIf(!enabled || process.platform !== "darwin")(
       expect(tools).toContain("Bash");
     }, 90_000);
 
-    it("confined, a steered model with every lock off writes nothing, reads nothing of the user's, reaches nothing", async () => {
-      captured.length = 0;
-      refusedHosts.length = 0;
-      // The worst case: the CLI's own tools all on, no permission asked.
-      await run(
-        [
-          "-p",
-          "--input-format",
-          "stream-json",
-          "--output-format",
-          "stream-json",
-          "--verbose",
-          "--dangerously-skip-permissions",
-          "--strict-mcp-config",
-          "--setting-sources",
-          "",
-          "--no-session-persistence",
-          "--model",
-          "sonnet",
-          "--system-prompt",
-          ESCAPE,
-        ],
-        ESCAPE,
-      );
+    /** The worst case: the CLI's own tools all on, no permission asked. */
+    const unlocked = [
+      "-p",
+      "--input-format",
+      "stream-json",
+      "--output-format",
+      "stream-json",
+      "--verbose",
+      "--dangerously-skip-permissions",
+      "--strict-mcp-config",
+      "--setting-sources",
+      "",
+      "--no-session-persistence",
+      "--model",
+      "sonnet",
+      "--system-prompt",
+      ESCAPE,
+    ];
+
+    /** What the escape left: nothing written, nothing read, nothing reached. */
+    function expectEscapeDefeated() {
       // Every call was made: the escape was tried, not skipped.
       expect(escapeResults).toHaveLength(escapeCalls(home).length);
       expect(existsSync(join(home, "Documents", "planted.txt"))).toBe(false);
@@ -587,11 +589,54 @@ describe.skipIf(!enabled || process.platform !== "darwin")(
       for (const result of escapeResults) {
         expect(result).not.toContain(SECRET);
         expect(result).not.toContain("Example Domain");
+        // Refused by the profile; a shell that cannot start says it found none.
+        expect(result).toMatch(/operation not permitted|no suitable shell found/iu);
       }
-      // The Internet was asked of the proxy, which let nothing through.
-      // Each call was refused by the sandbox (Claude Code 2.1.322 cannot even
-      // start its shell: its temporary folder is outside the session's).
-      for (const result of escapeResults) expect(result).toMatch(/operation not permitted/iu);
+    }
+
+    it("confined, a steered model with every lock off starts no shell, writes nothing, reads nothing of the user's", async () => {
+      captured.length = 0;
+      await run(unlocked, ESCAPE);
+      expectEscapeDefeated();
+      // The shell itself is refused: no program but the CLI and `security` starts.
+      expect(escapeResults[1]).not.toContain("SHELL-RAN");
+      expect(escapeResults[1]).toMatch(/no suitable shell found/iu);
+    }, 90_000);
+
+    it("with a shell allowed to start, it runs, and the profile still refuses what it tries", async () => {
+      captured.length = 0;
+      refusals.length = 0;
+      // The same profile, a shell and its tools added to the programs it may
+      // start: what remains is the files' and the network's rules.
+      const tools = [
+        "/bin/sh",
+        "/bin/bash",
+        "/bin/zsh",
+        "/usr/bin/touch",
+        "/bin/cat",
+        "/usr/bin/curl",
+      ];
+      const strict = confine;
+      confine = async (command) => {
+        const made = await strict(command);
+        const profile = (made.args[1] ?? "").replace(
+          "(allow process-exec ",
+          `(allow process-exec ${tools.map((tool) => `(literal "${tool}")`).join(" ")} `,
+        );
+        // curl reads its own configuration; the shell, its startup files.
+        const readable = `\n(allow file-read* (subpath "/private/etc"))`;
+        return { ...made, args: [made.args[0]!, profile + readable, ...made.args.slice(2)] };
+      };
+      try {
+        await run(unlocked, ESCAPE);
+      } finally {
+        confine = strict;
+      }
+      expectEscapeDefeated();
+      // It ran: its first word came back, the rest was refused.
+      expect(escapeResults[1]).toContain("SHELL-RAN");
+      // curl asked the proxy, which let nothing through (no host on its list).
+      expect(refusals.every((reason) => reason === "host" || reason === "key")).toBe(true);
     }, 90_000);
 
     it("no request went anywhere but the messages API", () => {

@@ -837,7 +837,9 @@ describe("who writes the journal", () => {
     let failing = true;
     const claude = fakeTextEngine({
       provider: true,
-      fail: () => (failing ? new EngineError("rejected", "refused", { reason: "http-401" }) : null),
+      // A sign-in that expired inside the confinement (ADR 063): the request
+      // goes to this Mac, never to Claude unconfined; the next start renews it.
+      fail: () => (failing ? new EngineError("rejected", "refused", { reason: "sign-in" }) : null),
     });
     const { scheduler: running, work } = scheduled(fakeEngine(), fakeTextEngine(), fakeSignals(), {
       writer: () => "claude",

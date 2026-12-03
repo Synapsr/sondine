@@ -129,12 +129,19 @@ export function createClaudeTextEngine(options: ClaudeTextEngineOptions): TextEn
       workDirectory: options.workDirectory,
       env: { ...env, ...QUIET_ENV },
     });
+    // Confining can take a moment too (the sign-in's refresh, the proxy):
+    // a cancel or an unload meanwhile still means nothing is started.
+    if (isAborted(signal) || started !== generation) {
+      command.release?.();
+      throw new EngineError("cancelled", `request ${request.id} was cancelled`);
+    }
     const child = startProcess(command.executable, command.args, {
       env: command.env,
       cwd: options.workDirectory,
     });
     running = child;
     const stderr = stderrTail(child.stderr);
+    let authenticationFailed = false;
     try {
       const result = await new Promise<Record<string, unknown>>((resolve, reject) => {
         const fail = (error: EngineError) => {
@@ -175,6 +182,9 @@ export function createClaudeTextEngine(options: ClaudeTextEngineOptions): TextEn
               if (field.array(message, "mcp_servers").length > 0) return trip();
               initialized = true;
             } else if (type === "assistant") {
+              if (field.string(message, "error") === "authentication_failed") {
+                authenticationFailed = true;
+              }
               for (const block of field.array(field.object(message, "message"), "content")) {
                 const kind = field.string(block, "type") ?? "";
                 if (!KNOWN_BLOCKS.has(kind)) return trip();
@@ -212,7 +222,17 @@ export function createClaudeTextEngine(options: ClaudeTextEngineOptions): TextEn
         // A fixed reason, never the CLI's words: they may quote what was sent.
         const status = field.number(result, "api_error_status");
         throw new EngineError("rejected", "claude refused the request", {
-          reason: status === null ? (field.string(result, "subtype") ?? "error") : `http-${status}`,
+          // Its sign-in failed (401, or an answer that says so): expired, and
+          // a confined CLI cannot renew it (ADR 063), or signed out. The
+          // journal writes on this Mac meanwhile; the next start's refresh,
+          // unconfined, renews it. The request is never sent again
+          // unconfined.
+          reason:
+            status === 401 || authenticationFailed
+              ? "sign-in"
+              : status === null
+                ? (field.string(result, "subtype") ?? "error")
+                : `http-${status}`,
         });
       }
       const output = field.object(result, "structured_output");
@@ -253,6 +273,7 @@ export function createClaudeTextEngine(options: ClaudeTextEngineOptions): TextEn
     } finally {
       running = null;
       await endProcess(child);
+      command.release?.();
     }
   };
 

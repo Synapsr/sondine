@@ -1,4 +1,4 @@
-import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -8,6 +8,8 @@ import {
   claudeSessionArguments,
   createClaudeProvider,
   modelsOf,
+  refreshClaudeSignIn,
+  signInRefresher,
   versionAtLeast,
 } from "./claude.ts";
 import type { AssistantEvent, AssistantSessionOptions } from "./contract.ts";
@@ -278,5 +280,81 @@ describe("Claude adapter", { timeout: 30_000 }, () => {
     expect(versionAtLeast("2.10.0", "2.1.319")).toBe(true);
     expect(versionAtLeast("2.1.300", "2.1.319")).toBe(false);
     expect(versionAtLeast("unknown", "2.1.319")).toBe(false);
+  });
+});
+
+describe("the sign-in's refresh before a confined start (ADR 063)", () => {
+  it("asks only initialize, with the locked options and no text, and waits for the CLI to exit by itself", async () => {
+    const record = join(dir, "record-refresh.json");
+    const how = await refreshClaudeSignIn({
+      executable: launcher,
+      env: {
+        PATH: process.env["PATH"] ?? "",
+        HOME: dir,
+        FAKE_CLAUDE_MODE: "normal",
+        FAKE_CLAUDE_RECORD: record,
+      },
+      workDirectory: dir,
+    });
+    expect(how).toBe("exited");
+    expect(JSON.parse(readFileSync(record, "utf8")).args).toEqual([...CLAUDE_LOCKED_ARGUMENTS]);
+  });
+
+  it("never stops a CLI that is still at it: Sondine goes on, and it ends on its own", async () => {
+    const slow = join(dir, "slow-claude");
+    const ended = join(dir, "slow-ended");
+    writeFileSync(slow, `#!/bin/sh\nsleep 1\ntouch "${ended}"\n`);
+    chmodSync(slow, 0o755);
+    const how = await refreshClaudeSignIn(
+      { executable: slow, env: { PATH: "/usr/bin:/bin" }, workDirectory: dir },
+      100,
+    );
+    expect(how).toBe("waiting");
+    await new Promise((resolve) => setTimeout(resolve, 1_500));
+    expect(existsSync(ended)).toBe(true);
+  });
+
+  const command = { executable: "/A/claude", env: {}, workDirectory: "/tmp/w" };
+
+  it("runs once for starts close together, and again after a minute", async () => {
+    let now = 0;
+    let runs = 0;
+    let finish = () => undefined as void;
+    const refresh = signInRefresher({
+      refresh: () =>
+        new Promise((resolve) => {
+          runs += 1;
+          finish = () => resolve("exited");
+        }),
+      now: () => now,
+    });
+    const first = refresh(command);
+    const second = refresh(command);
+    expect(runs).toBe(1);
+    finish();
+    await Promise.all([first, second]);
+    now = 30_000;
+    await refresh(command);
+    expect(runs).toBe(1);
+    now = 61_000;
+    const third = refresh(command);
+    expect(runs).toBe(2);
+    finish();
+    await third;
+  });
+
+  it("lets the start go on when the refresh failed or is slow: a confined CLI never spends the token", async () => {
+    const problems: string[] = [];
+    const failing = signInRefresher({
+      refresh: () => Promise.reject(new Error("no")),
+      problem: (what) => problems.push(what),
+    });
+    await expect(failing(command)).resolves.toBeUndefined();
+    const slow = signInRefresher({
+      refresh: () => Promise.resolve("waiting"),
+      problem: (what) => problems.push(what),
+    });
+    await expect(slow(command)).resolves.toBeUndefined();
+    expect(problems).toEqual(["refresh-failed", "refresh-slow"]);
   });
 });

@@ -1,3 +1,7 @@
+import { createHash } from "node:crypto";
+import { mkdirSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import {
   detectOtherProviders,
   makeLocator,
@@ -150,7 +154,14 @@ export function otherProviders(config: CoreConfigShape): () => Promise<OtherProv
     names: OTHER_CLIS.map((cli) => cli.name),
     inherited: process.env,
   });
-  return () => detectOtherProviders((name) => locator.locate(name));
+  // Each CLI asked confined (ADR 063), in an empty folder of this data directory's.
+  const tag = createHash("sha256").update(config.dataDir).digest("hex").slice(0, 12);
+  const workDirectory = join(tmpdir(), `app.sondine.others-${tag}`);
+  return () => {
+    rmSync(workDirectory, { recursive: true, force: true });
+    mkdirSync(workDirectory, { recursive: true, mode: 0o700 });
+    return detectOtherProviders((name) => locator.locate(name), { workDirectory });
+  };
 }
 
 /**

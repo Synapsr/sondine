@@ -1,27 +1,67 @@
+import { createHash, randomBytes } from "node:crypto";
 import { createServer, type IncomingMessage, type Server } from "node:http";
 import { connect, type AddressInfo, type Socket } from "node:net";
 
 // The only way out of a confined CLI (ADR 063): an HTTPS CONNECT proxy on
 // 127.0.0.1 that opens a tunnel to the provider's own hosts, on port 443,
 // and refuses everything else. The sandbox profile lets the CLI reach this
-// Mac alone (confine.ts), and macOS's sandbox cannot filter by host name:
-// the proxy does. It reads no content (the tunnel is TLS end to end), and
-// logs nothing but a refused host.
+// proxy's port alone (confine.ts), and macOS's sandbox cannot filter by host
+// name: the proxy does. Each session gets a key of its own, revoked when it
+// ends, so another program on the Mac cannot borrow the way out. Tunnels are
+// bounded in number, in time to connect and in silence. It reads no content
+// (the tunnel is TLS end to end), and reports a refusal as a fixed reason,
+// never the host asked for: a host name can carry what was read.
+
+export type EgressRefusal =
+  /** A request that is not a CONNECT, or not one to `host:port`. */
+  | "not-a-tunnel"
+  /** No key, or one not issued or already revoked. */
+  | "key"
+  /** A host or a port not on the list. */
+  | "host"
+  /** Too many tunnels open, or waiting to connect. */
+  | "busy"
+  /** The host did not answer in time, or refused. */
+  | "unreachable";
 
 export interface EgressProxy {
-  /** `http://127.0.0.1:<port>`, for the CLI's `HTTPS_PROXY`. */
-  readonly url: string;
+  /** The port on 127.0.0.1, for the sandbox profile. */
+  readonly port: number;
+  /** A key for one session: the URL its CLI uses as `HTTPS_PROXY`, and its revocation. */
+  readonly admit: () => { readonly url: string; readonly revoke: () => void };
   readonly close: () => Promise<void>;
 }
+
+export interface EgressLimits {
+  /** Tunnels open at once, all sessions together. */
+  readonly tunnels: number;
+  /** CONNECT requests waiting for their host at once. */
+  readonly pending: number;
+  /** Time for the host to accept the connection. */
+  readonly connectTimeoutMs: number;
+  /** A tunnel silent both ways this long is closed (a streamed answer pings far more often). */
+  readonly idleTimeoutMs: number;
+}
+
+export const EGRESS_LIMITS: EgressLimits = {
+  tunnels: 32,
+  pending: 8,
+  connectTimeoutMs: 10_000,
+  idleTimeoutMs: 5 * 60_000,
+};
 
 export interface EgressProxyOptions {
   /** Host names the tunnel may reach, lower case, port 443 only. */
   readonly hosts: readonly string[];
-  /** Called with a refused host (never a path, a header or a body). */
-  readonly refused?: (host: string) => void;
+  /** Called with each refusal's reason: never a host, a path, a header or a body. */
+  readonly refused?: (reason: EgressRefusal) => void;
   /** The port a tunnel may reach: 443, the providers' (another only in tests). */
   readonly port?: number;
+  readonly limits?: Partial<EgressLimits>;
 }
+
+/** The user name in a session's proxy URL; the key is its password. */
+const USER = "sondine";
 
 /** `host:port` of a CONNECT request, or null when it is not one. */
 export function tunnelTarget(
@@ -32,52 +72,107 @@ export function tunnelTarget(
   return { host: match[1]!.toLowerCase(), port: Number(match[2]) };
 }
 
+const digest = (key: string) => createHash("sha256").update(key).digest("hex");
+
+/** The key a `Proxy-Authorization: Basic` header carries, or null. */
+export function proxyKey(header: string | undefined): string | null {
+  const match = /^Basic ([A-Za-z0-9+/=]+)$/u.exec(header ?? "");
+  if (match === null) return null;
+  const decoded = Buffer.from(match[1]!, "base64").toString("utf8");
+  const colon = decoded.indexOf(":");
+  if (colon === -1 || decoded.slice(0, colon) !== USER) return null;
+  return decoded.slice(colon + 1);
+}
+
 export async function startEgressProxy(options: EgressProxyOptions): Promise<EgressProxy> {
   const allowed = new Set(options.hosts.map((host) => host.toLowerCase()));
   const port = options.port ?? 443;
-  /** Tunnels outlive the server's own connections: ended with it. */
-  const open = new Set<Socket>();
-  const refuse = (socket: Socket, status: string, host: string) => {
-    options.refused?.(host);
-    socket.end(`HTTP/1.1 ${status}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`);
+  const limits = { ...EGRESS_LIMITS, ...options.limits };
+  /** Each issued key's digest, with the tunnels it opened: revoking it closes them. */
+  const keys = new Map<string, Set<Socket>>();
+  let pending = 0;
+  let tunnels = 0;
+  const refuse = (socket: Socket, status: string, reason: EgressRefusal) => {
+    options.refused?.(reason);
+    const challenge = reason === "key" ? `Proxy-Authenticate: Basic realm="${USER}"\r\n` : "";
+    socket.end(`HTTP/1.1 ${status}\r\n${challenge}Connection: close\r\nContent-Length: 0\r\n\r\n`);
   };
   const server: Server = createServer((_request, response) => {
     // Only tunnels: a plain request would let the proxy read it.
+    options.refused?.("not-a-tunnel");
     response.writeHead(405, { connection: "close" }).end();
   });
   server.on("connect", (request: IncomingMessage, client: Socket, head: Buffer) => {
     const target = tunnelTarget(request.url);
-    if (target === null) return refuse(client, "400 Bad Request", "?");
+    if (target === null) return refuse(client, "400 Bad Request", "not-a-tunnel");
+    const key = proxyKey(request.headers["proxy-authorization"]);
+    const owned = key === null ? undefined : keys.get(digest(key));
+    if (owned === undefined) return refuse(client, "407 Proxy Authentication Required", "key");
     if (target.port !== port || !allowed.has(target.host)) {
-      return refuse(client, "403 Forbidden", target.host);
+      return refuse(client, "403 Forbidden", "host");
     }
-    open.add(client);
-    const upstream = connect(target.port, target.host, () => {
+    if (pending >= limits.pending || tunnels >= limits.tunnels) {
+      return refuse(client, "503 Service Unavailable", "busy");
+    }
+    pending += 1;
+    tunnels += 1;
+    owned.add(client);
+    let connected = false;
+    let ended = false;
+    const upstream = connect(target.port, target.host);
+    /** Closes the tunnel; before it opened, answers `status` first. */
+    const end = (status?: string) => {
+      if (ended) return;
+      ended = true;
+      clearTimeout(timer);
+      if (!connected) pending -= 1;
+      tunnels -= 1;
+      owned.delete(client);
+      upstream.destroy();
+      if (status === undefined) client.destroy();
+      else {
+        options.refused?.("unreachable");
+        client.end(`HTTP/1.1 ${status}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`);
+      }
+    };
+    const timer = setTimeout(() => end("504 Gateway Timeout"), limits.connectTimeoutMs);
+    upstream.once("connect", () => {
+      clearTimeout(timer);
+      connected = true;
+      pending -= 1;
       client.write("HTTP/1.1 200 Connection Established\r\n\r\n");
       if (head.length > 0) upstream.write(head);
       upstream.pipe(client);
       client.pipe(upstream);
+      // Silent both ways: each side's timer restarts with any byte on it.
+      upstream.setTimeout(limits.idleTimeoutMs, () => end());
+      client.setTimeout(limits.idleTimeoutMs, () => end());
     });
-    const end = () => {
-      upstream.destroy();
-      client.destroy();
-    };
-    upstream.on("error", end);
-    client.on("error", end);
-    open.add(upstream);
-    client.on("close", () => {
-      upstream.destroy();
-      open.delete(client);
-      open.delete(upstream);
-    });
+    upstream.on("error", () => end(connected ? undefined : "502 Bad Gateway"));
+    upstream.on("close", () => end());
+    client.on("error", () => end());
+    client.on("close", () => end());
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   const address = server.address() as AddressInfo;
   return {
-    url: `http://127.0.0.1:${address.port}`,
+    port: address.port,
+    admit: () => {
+      const key = randomBytes(32).toString("base64url");
+      const id = digest(key);
+      keys.set(id, new Set());
+      return {
+        url: `http://${USER}:${key}@127.0.0.1:${address.port}`,
+        revoke: () => {
+          for (const socket of keys.get(id) ?? []) socket.destroy();
+          keys.delete(id);
+        },
+      };
+    },
     close: () =>
       new Promise<void>((resolve) => {
-        for (const socket of open) socket.destroy();
+        for (const sockets of keys.values()) for (const socket of sockets) socket.destroy();
+        keys.clear();
         server.closeAllConnections();
         server.close(() => resolve());
       }),
