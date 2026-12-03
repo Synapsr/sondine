@@ -181,7 +181,22 @@ export {
   createClaudeTextEngine,
   type ClaudeTextEngineOptions,
 } from "./assistants/claude-text.ts";
-export { makeLocator, type Environment, type Located } from "./assistants/processes.ts";
+export {
+  makeLocator,
+  unconfined,
+  type Confine,
+  type ConfinedCommand,
+  type Environment,
+  type Located,
+} from "./assistants/processes.ts";
+export {
+  CLAUDE_HOSTS,
+  claudeConfinement,
+  confinementProfile,
+  confinedCommand,
+  type Confinement,
+} from "./assistants/confine.ts";
+export { startEgressProxy, type EgressProxy } from "./assistants/egress-proxy.ts";
 export {
   detectOtherProviders,
   OTHER_CLIS,

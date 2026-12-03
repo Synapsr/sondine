@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { tmpdir } from "node:os";
 import type {
   AssistantAccount,
   AssistantEvent,
@@ -17,6 +18,8 @@ import {
   readJsonLines,
   startProcess,
   stderrTail,
+  unconfined,
+  type Confine,
   type Environment,
 } from "./processes.ts";
 
@@ -234,12 +237,23 @@ export interface ClaudeProviderOptions {
   readonly locate: () => Promise<{ readonly executable: string | null; readonly env: Environment }>;
   readonly detectTimeoutMs?: number;
   readonly log?: (event: string, fields: Record<string, string | number | boolean | null>) => void;
+  /** How the CLI runs confined (ADR 063); unconfined when absent. */
+  readonly confine?: Confine;
+  /**
+   * Whether « Demander »'s sessions run confined too (true by default);
+   * false while their MCP relay cannot start inside the sandbox (a packaged
+   * relay has its own App Sandbox, which macOS refuses to nest).
+   */
+  readonly confineSessions?: boolean;
+  /** An empty private folder detection runs in, confined there. */
+  readonly detectDirectory?: string;
 }
 
 export function createClaudeProvider(options: ClaudeProviderOptions): AssistantProvider {
   const log = options.log ?? (() => {});
   const id = options.id ?? "claude";
   const name = options.name ?? "Claude";
+  const confine = options.confine ?? unconfined;
 
   const detect = async (signal?: AbortSignal): Promise<AssistantStatus> => {
     const { executable, env } = await options.locate();
@@ -254,8 +268,15 @@ export function createClaudeProvider(options: ClaudeProviderOptions): AssistantP
       models: [],
     };
     if (executable === null) return { ...base, state: "missing", problem: null };
-    const child = startProcess(executable, CLAUDE_LOCKED_ARGUMENTS, {
+    const command = await confine({
+      executable,
+      args: CLAUDE_LOCKED_ARGUMENTS,
+      workDirectory: options.detectDirectory ?? tmpdir(),
       env: { ...env, ...QUIET_ENV },
+    });
+    const child = startProcess(command.executable, command.args, {
+      env: command.env,
+      ...(options.detectDirectory === undefined ? {} : { cwd: options.detectDirectory }),
     });
     const tail = stderrTail(child.stderr);
     try {
@@ -476,8 +497,15 @@ export function createClaudeProvider(options: ClaudeProviderOptions): AssistantP
       }
       // The relay's key goes in the CLI's environment, which its MCP servers
       // inherit: never on a command line or in a file.
-      const spawned = startProcess(executable, claudeSessionArguments(session), {
+      const command = await (options.confineSessions === false ? unconfined : confine)({
+        executable,
+        args: claudeSessionArguments(session),
+        workDirectory: session.workingDirectory,
         env: { ...env, ...QUIET_ENV, ...session.tools?.server.env },
+      });
+      if (ended) return;
+      const spawned = startProcess(command.executable, command.args, {
+        env: command.env,
         cwd: session.workingDirectory,
       });
       child = spawned;

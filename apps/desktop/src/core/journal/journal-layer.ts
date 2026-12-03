@@ -23,6 +23,7 @@ import { usageError } from "@sondine/protocol";
 import { Context, Effect, Layer } from "effect";
 import { CoreConfig } from "../config";
 import { claudeLocator, devProviders } from "../flow-lab";
+import { claudeConfine } from "../chat/egress";
 import { Database } from "../database";
 import { log } from "../log";
 import { Models } from "../models/models-layer";
@@ -125,6 +126,7 @@ export const journalLayer = Layer.effect(
     prepareWorkDirectory(workDirectory);
     const locator = claudeLocator(config);
     const locate = locator.locate;
+    const confine = claudeConfine(config);
     // « Codex (labo) » in a development build that asked for it (ADR 063).
     const dev = devProviders(config);
     const known = ["claude", ...dev.map((provider) => provider.id)];
@@ -141,7 +143,14 @@ export const journalLayer = Layer.effect(
         const located = dev.find((candidate) => candidate.id === provider)?.locate ?? locate;
         claude = {
           key,
-          engine: createClaudeTextEngine({ locate: located, model, effort, workDirectory }),
+          engine: createClaudeTextEngine({
+            locate: located,
+            model,
+            effort,
+            workDirectory,
+            // Claude confined (ADR 063); the development builds' fake is a script of the repository.
+            ...(provider === "claude" && confine !== undefined ? { confine } : {}),
+          }),
         };
       }
       return claude.engine;
@@ -150,6 +159,8 @@ export const journalLayer = Layer.effect(
     const provider = createClaudeProvider({
       locate,
       log: (event, fields) => log.info(event, fields),
+      ...(confine === undefined ? {} : { confine }),
+      detectDirectory: workDirectory,
     });
     const work = new JournalWork({
       db,

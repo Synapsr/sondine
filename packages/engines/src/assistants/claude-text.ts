@@ -16,6 +16,8 @@ import {
   readJsonLines,
   startProcess,
   stderrTail,
+  unconfined,
+  type Confine,
   type Environment,
 } from "./processes.ts";
 
@@ -61,6 +63,8 @@ export interface ClaudeTextEngineOptions {
   /** An empty private folder to run in: never Sondine's container (ADR 027). */
   readonly workDirectory: string;
   readonly requestDeadlineMs?: number;
+  /** How the CLI runs confined (ADR 063); unconfined when absent. */
+  readonly confine?: Confine;
 }
 
 export function claudeTextArguments(
@@ -119,8 +123,14 @@ export function createClaudeTextEngine(options: ClaudeTextEngineOptions): TextEn
       throw new EngineError("load_failed", "claude is not installed", { reason: "missing" });
     }
     const startedAt = performance.now();
-    const child = startProcess(executable, claudeTextArguments(options, request), {
+    const command = await (options.confine ?? unconfined)({
+      executable,
+      args: claudeTextArguments(options, request),
+      workDirectory: options.workDirectory,
       env: { ...env, ...QUIET_ENV },
+    });
+    const child = startProcess(command.executable, command.args, {
+      env: command.env,
       cwd: options.workDirectory,
     });
     running = child;
