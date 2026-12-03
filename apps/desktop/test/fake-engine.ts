@@ -262,6 +262,15 @@ export function fakeSignals(
   };
 }
 
+/**
+ * One engine, the same at every call, as the app's provider keeps one per
+ * set of files: the queue stops a job whose engine is no longer the chosen one.
+ */
+export const oneEngine =
+  (engine: AsrEngine = fakeEngine()) =>
+  (): AsrEngine =>
+    engine;
+
 export function engineLayer(engine: () => AsrEngine | null) {
   return Layer.succeed(EngineProvider, EngineProvider.of({ current: engine }));
 }

@@ -29,7 +29,7 @@ import { spawnRelay } from "../src/core/phone/lan-relay";
 import { localDay } from "../src/core/phone/phone-results";
 import { makeCoreRuntime } from "../src/core/runtime";
 import { DATA_LAYOUT } from "../src/shared/data-layout";
-import { engineLayer, fakeEngine, fakeSignals } from "./fake-engine";
+import { engineLayer, fakeSignals, oneEngine } from "./fake-engine";
 import { writeJournal } from "./phone-support";
 import { captureOptions, recordingMain, tempDataDir, waitUntil } from "./support";
 
@@ -254,7 +254,7 @@ describe.skipIf(!ready)("iPhone sync from end to end", () => {
           },
         },
         analysis: {
-          engine: engineLayer(() => fakeEngine()),
+          engine: engineLayer(oneEngine()),
           signals: fakeSignals().layer,
           timing: {
             admissionIntervalMs: 30,

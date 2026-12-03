@@ -18,6 +18,7 @@ import { APP_ORIGIN } from "../src/main/url-guard";
 import { CoreToMain, MainToCore } from "../src/shared/core-messages";
 import {
   engineLayer,
+  oneEngine,
   fakeEngine,
   fakeSignals,
   regionAudioLayer,
@@ -290,7 +291,7 @@ describe("transcription pipeline in the core runtime", () => {
     const data = setup();
     const fake = await helper(data);
     const { runtime, posted } = startCore(data, fake, {
-      engine: engineLayer(() => fakeEngine()),
+      engine: engineLayer(oneEngine()),
       signals: fakeSignals().layer,
     });
     await connected(runtime);
@@ -327,7 +328,7 @@ describe("transcription pipeline in the core runtime", () => {
     const data = setup();
     const fake = await helper(data);
     const { runtime, posted } = startCore(data, fake, {
-      engine: engineLayer(() => fakeEngine()),
+      engine: engineLayer(oneEngine()),
       signals: fakeSignals().layer,
     });
     await connected(runtime);
@@ -408,7 +409,7 @@ describe("transcription pipeline in the core runtime", () => {
     const data = setup();
     const fake = await helper(data);
     const { runtime } = startCore(data, fake, {
-      engine: engineLayer(() => fakeEngine()),
+      engine: engineLayer(oneEngine()),
       signals: fakeSignals().layer,
     });
     await connected(runtime);
@@ -447,7 +448,7 @@ describe("transcription pipeline in the core runtime", () => {
     const data = setup();
     const fake = await helper(data);
     const { runtime } = startCore(data, fake, {
-      engine: engineLayer(() => fakeEngine()),
+      engine: engineLayer(oneEngine()),
       signals: fakeSignals().layer,
     });
     await connected(runtime);

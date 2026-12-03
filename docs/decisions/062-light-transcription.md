@@ -88,8 +88,19 @@ the cancellation of its whole request: its unload stops the diarizer and the
 text engine, and resolves once both processes have exited. Qwen3-ASR's worker
 starts only after the diarization and stops before the next, so the two
 models never share memory; while the diarizer runs, it is the process core
-samples. An engine replaced by a change of mode or of file stays listed for
-the queue (idle unload, the journal's exclusion) until its unload has ended.
+samples. Its unload is one for every caller: it says « unloading », with the
+text worker's pid, until that worker is gone, and a load begun before it
+never takes the hold back. A diarizer whose process exited but whose pipes a
+leftover process keeps open settles after 2 s. An engine replaced by a change
+of mode or of file stays listed for the queue (idle unload, the journal's
+exclusion) until its unload has ended; a job that held it stops (put back in
+the queue, not failed), checks the choice again after each wait, and unloads
+it as it ends, so nothing loads a replaced engine again.
+
+**No trace on Qwen3-ASR.** A trace never loads an engine (ADR 016); each
+light request on Qwen3-ASR starts its worker again after the diarization. Its
+resources say so (`tracesWhenWarm: false`), so traces wait for another
+engine; Parakeet's light pass, whose worker stays, takes them as before.
 
 ## Cost
 

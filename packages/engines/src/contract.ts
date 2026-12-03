@@ -58,6 +58,12 @@ export interface EngineResources {
    * ADR 062); a model at least that large always is.
    */
   readonly exclusive?: boolean;
+  /**
+   * False: a request loads part of the engine even when it says it is ready
+   * (the light transcription's Qwen3-ASR, stopped before each diarization,
+   * ADR 062), so a trace, which never loads anything, never runs on it.
+   */
+  readonly tracesWhenWarm?: boolean;
 }
 
 export function peakBytesFor(resources: EngineResources, audioSeconds: number): number {
