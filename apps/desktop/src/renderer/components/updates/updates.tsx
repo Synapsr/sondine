@@ -1,23 +1,18 @@
 import { cn } from "@sondine/ui";
 import { Button } from "@sondine/ui/components/button";
 import { CheckIcon } from "@sondine/ui/icon";
-import {
-  Dialog,
-  DialogClose,
-  DialogFooter,
-  DialogPopup,
-  DialogTitle,
-  DialogTrigger,
-} from "@sondine/ui/components/dialog";
 import { Switch } from "@sondine/ui/components/switch";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "@sondine/ui/components/tooltip";
 import { useMutation, useQuery } from "@tanstack/react-query";
+import { useState } from "react";
 import { errorMessage, orpc } from "../../core/orpc";
 import { m } from "../../paraglide/messages.js";
 import { CHANGELOG_PAGE } from "../../../shared/updates";
-import { AnswerText } from "../chat/answer-text";
 import { InfoLabel, SettingsRow } from "../settings/settings-rows";
+import { SkySurface, SKY_VIOLET } from "../welcome/sky-surface";
+import { readReleaseNotes } from "./release-notes";
 import { asksForUpdates, updateView } from "./update-view";
+import { WhatsNew } from "./whats-new";
 
 // Updates (ADR 045): the question, asked once (the first run, or the sidebar),
 // with « Oui » the primary button (ADR 045 amended); the switch in Settings with what is going on; and
@@ -97,53 +92,61 @@ export function SidebarUpdateQuestion() {
   );
 }
 
-/** « Sondine a été mise à jour », until the user closes it. */
+/** This version's notes, read once (release-notes.ts). */
+const notes = readReleaseNotes(releaseNotes);
+
+/**
+ * « Sondine a été mise à jour », until the user closes it: on the violet sky
+ * of the site's changelog, the version and its name in the site's display
+ * type, « Fermer » on the left and « Nouveautés » on the right (Téo,
+ * 2026-12-03: « reprendre la DA du changelog du site »).
+ */
 export function SidebarUpdateNote() {
   const updates = useUpdates();
   const close = useMutation(orpc.updates.closeNote.mutationOptions());
+  const [open, setOpen] = useState(false);
   const version = updates?.updated ?? null;
   if (version === null) return null;
+  const hasNotes = notes.groups.length > 0 || notes.summary !== null;
   return (
-    <section aria-label={m.settings_updates_title()} className={cardClassName}>
-      <p className="text-body-s">{m.update_done({ version })}</p>
-      <div className="flex flex-wrap items-center gap-xs">
-        {releaseNotes === "" ? null : <WhatsNew version={version} />}
-        <Button
-          variant="ghost"
-          className="ms-auto"
-          disabled={close.isPending}
-          onClick={() => close.mutate({})}
-        >
-          {m.update_close()}
-        </Button>
-      </div>
-    </section>
-  );
-}
-
-function WhatsNew({ version }: { version: string }) {
-  return (
-    <Dialog>
-      <DialogTrigger
-        render={
-          <button
-            type="button"
-            className="corner-xs text-body-s underline underline-offset-4 focus-ring"
-          />
-        }
-      >
-        {m.update_news()}
-      </DialogTrigger>
-      <DialogPopup className="w-[min(36rem,calc(100vw-var(--space-xl)))]">
-        <DialogTitle>{m.update_news_title({ version })}</DialogTitle>
-        <div className="max-h-[60vh] overflow-y-auto select-text">
-          <AnswerText text={releaseNotes} />
+    <section
+      aria-labelledby="update-note-title"
+      className="sondine-sky-ink relative overflow-hidden corner-m shadow-s ring-[1px] ring-neutral-4-transparent"
+    >
+      <SkySurface colors={SKY_VIOLET} className="absolute inset-zero" />
+      <div className="relative flex flex-col gap-s p-s">
+        <div className="flex flex-col gap-xxs">
+          <p className="text-body-xs tabular-nums opacity-80">
+            {m.update_card_version({ version })}
+          </p>
+          <h2
+            id="update-note-title"
+            className="font-display font-medium text-balance text-display-xxs"
+          >
+            {notes.title ?? m.update_card_updated()}
+          </h2>
         </div>
-        <DialogFooter>
-          <DialogClose>{m.update_close()}</DialogClose>
-        </DialogFooter>
-      </DialogPopup>
-    </Dialog>
+        <div className="flex gap-xs">
+          <Button
+            variant="ghost"
+            className={cn("sky-glass", hasNotes ? "shrink-0" : "flex-1")}
+            disabled={close.isPending}
+            onClick={() => close.mutate({})}
+          >
+            {m.update_close()}
+          </Button>
+          {hasNotes ? (
+            // The ghost's inset, so both labels hold on the sidebar's width.
+            <Button className="min-w-0 flex-1 px-s" onClick={() => setOpen(true)}>
+              {m.update_whats_new()}
+            </Button>
+          ) : null}
+        </div>
+      </div>
+      {hasNotes ? (
+        <WhatsNew version={version} notes={notes} open={open} onOpenChange={setOpen} />
+      ) : null}
+    </section>
   );
 }
 

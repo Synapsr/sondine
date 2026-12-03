@@ -68,6 +68,8 @@ export interface UpdateManagerDeps {
   /** This app's version. */
   readonly current: string;
   readonly blocked: UpdateBlock | null;
+  /** Development only (showsUpdateNote): starts as if just updated to `current`. */
+  readonly showNote?: boolean;
   readonly ask: (signal: AbortSignal) => Promise<ReleaseAnswer>;
   readonly network: () => Promise<NetworkKind>;
   /**
@@ -123,6 +125,7 @@ export class UpdateManager {
     const parsed = UpdateFeed.safeParse(answered?.feed);
     this.feed = parsed.success && parsed.data.version === answered?.version ? parsed.data : null;
     this.settleInstall();
+    if (deps.showNote === true) recordUpdatedNote(db, current, deps.now());
     const refused = updateRefused(db);
     const available = availableRelease(answered?.version ?? null, current);
     this.status = {

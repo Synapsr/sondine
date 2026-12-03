@@ -199,6 +199,7 @@ export const updatesLayer = (options: UpdatesOptions = {}) =>
         db,
         current: config.appVersion,
         blocked: rehearsal === undefined ? config.updates.blocked : null,
+        showNote: config.updates.note,
         ask: options.ask ?? ((signal) => latestRelease(fetch, { signal, testFeed })),
         network: rehearsal === undefined ? network : () => Promise.resolve("free"),
         prepare:

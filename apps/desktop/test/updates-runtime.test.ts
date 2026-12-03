@@ -115,7 +115,11 @@ async function setup(
       data.config({
         appVersion: "0.7.0",
         macosVersion: "27.0.1",
-        updates: { blocked: null, testFeed: `http://127.0.0.1:${port}/sondine-mac.json` },
+        updates: {
+          blocked: null,
+          testFeed: `http://127.0.0.1:${port}/sondine-mac.json`,
+          note: false,
+        },
       }),
       {
         // Main's side: the network and the idle time, answered at once.

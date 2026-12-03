@@ -56,6 +56,7 @@ import {
   isReleasePage,
   relaunchFrom,
   releasePage,
+  showsUpdateNote,
   testUpdateFeed,
   type Relaunch,
 } from "../shared/updates";
@@ -743,6 +744,7 @@ function start(): void {
       statsEndpoint: statsEndpoint(app.isPackaged),
       updateBlock: updateApp.blocked,
       updateTestFeed: testFeed,
+      updateNote: showsUpdateNote(app.isPackaged, process.env),
       modelsDir: modelsDirectory(homeFolder()),
       speechBinary,
       transcribeBinary,

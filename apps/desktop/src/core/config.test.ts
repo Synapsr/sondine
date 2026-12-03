@@ -10,6 +10,7 @@ const args: CoreArguments = {
   macosVersion: "27.0.1",
   updateBlock: null,
   updateTestFeed: null,
+  updateNote: false,
   statsEndpoint: "https://stats.sondine.app/v1/report",
   modelsDir: "/Users/t/Library/Application Support/Sondine/models",
   speechBinary:

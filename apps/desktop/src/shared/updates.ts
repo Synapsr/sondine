@@ -38,6 +38,16 @@ export function testUpdateFeed(): string | null {
     : null;
 }
 
+/**
+ * `SONDINE_DEV_UPDATE_NOTE=1`, development only: Sondine starts as if it had
+ * just been updated to its own version, so the « mise à jour » card shows
+ * until it is closed. A packaged app ignores it.
+ */
+export const showsUpdateNote = (
+  isPackaged: boolean,
+  env: Readonly<Record<string, string | undefined>>,
+): boolean => !isPackaged && env["SONDINE_DEV_UPDATE_NOTE"] === "1";
+
 /** Whether `release:mac` built this app. */
 export function isReleaseBuild(): boolean {
   return typeof COMPILED_RELEASE === "boolean" && COMPILED_RELEASE;
