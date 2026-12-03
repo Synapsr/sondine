@@ -822,6 +822,13 @@ export {
   type JournalWriter,
 } from "./journal-settings";
 export {
+  proactiveSettings,
+  setProactiveSettings,
+  type ProactiveCounts,
+  type ProactiveNoteRow,
+  type ProactiveRow,
+} from "./proactive-settings";
+export {
   parseShortcutOverrides,
   setShortcutOverrides,
   shortcutOverrides,

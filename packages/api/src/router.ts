@@ -258,6 +258,15 @@ export const router = os.router({
     setLimited: os.chat.setLimited.handler(({ context, input, errors }) =>
       guard(errors, () => context.services.chat.setLimited(input)),
     ),
+    proactive: os.chat.proactive.handler(async function* ({ context, signal }) {
+      for await (const state of context.services.chat.proactive(signal)) yield state;
+    }),
+    setProactive: os.chat.setProactive.handler(({ context, input, errors }) =>
+      guard(errors, () => context.services.chat.setProactive(input)),
+    ),
+    readNote: os.chat.readNote.handler(({ context, input, errors }) =>
+      guard(errors, () => context.services.chat.readNote(input)),
+    ),
   },
   agents: {
     status: os.agents.status.handler(({ context, errors }) =>

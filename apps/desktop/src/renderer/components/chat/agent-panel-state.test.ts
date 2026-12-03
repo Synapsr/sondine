@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { discussionOnOpen, focusKey, limitedByDefault, screenFocus } from "./agent-panel-state";
+import {
+  discussionOnOpen,
+  focusKey,
+  limitedByDefault,
+  opensOnNote,
+  screenFocus,
+} from "./agent-panel-state";
 
 describe("where ⌘J opens the agent", () => {
   const episode = (episodeId: number) => ({ kind: "episode" as const, episodeId });
@@ -35,5 +41,19 @@ describe("where ⌘J opens the agent", () => {
     expect(focusKey(episode(42))).toBe(focusKey({ kind: "episode", episodeId: 42 }));
     expect(focusKey(episode(42))).not.toBe(focusKey({ kind: "person", personId: 42 }));
     expect(focusKey({ kind: "day", day: "2026-11-30" })).toBe("day:2026-11-30");
+  });
+});
+
+describe("the agent's note", () => {
+  it("opens the panel on a note not read yet, and only then", () => {
+    const note = {
+      day: "2026-12-03",
+      postedAtMs: 1,
+      read: false,
+      counts: { today: 1, overdue: 0, waiting: 0 },
+    };
+    expect(opensOnNote(note)).toBe(true);
+    expect(opensOnNote({ ...note, read: true })).toBe(false);
+    expect(opensOnNote(null)).toBe(false);
   });
 });

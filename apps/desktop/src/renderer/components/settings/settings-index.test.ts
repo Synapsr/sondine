@@ -96,7 +96,7 @@ describe("the index", () => {
       SETTINGS.flatMap((entry) => (entry.requires === undefined ? [] : [[entry.id, entry]])),
     );
     expect(Object.keys(needs).sort()).toEqual(
-      ["backup-previous", "journal-writer", "model", "tailscale"].sort(),
+      ["backup-previous", "journal-writer", "model", "proactive-notify", "tailscale"].sort(),
     );
     for (const entry of Object.values(needs)) {
       const needed = SETTINGS.find((each) => each.id === entry.requires?.id);
@@ -115,5 +115,13 @@ describe("fold and matchRange", () => {
     expect(matchRange("Reconnaître les voix", "voi")).toEqual({ start: 16, end: 19 });
     expect(matchRange("Synchronisation avec l’iPhone", "iphone")).toEqual({ start: 23, end: 29 });
     expect(matchRange("Langue", "ngu")).toBeNull();
+  });
+});
+
+describe("the agent that speaks first", () => {
+  it("is found by what people call it, in both languages", () => {
+    expect(ids("proactif")).toContain("proactive");
+    expect(ids("speaks first")).toContain("proactive");
+    expect(ids("relance")).toContain("proactive");
   });
 });

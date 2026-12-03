@@ -17,7 +17,12 @@ import {
   type IpcMainInvokeEvent,
   type OpenDialogOptions,
 } from "electron";
-import type { CallContext, ContextOngoingResult, KeepRecentResult } from "@sondine/api";
+import type {
+  CallContext,
+  ContextOngoingResult,
+  KeepRecentResult,
+  ProactiveState,
+} from "@sondine/api";
 import { MODEL_CATALOG } from "@sondine/engines";
 // oxlint-disable-next-line import/default -- electron-vite turns `?modulePath` into the bundle's path.
 import coreModulePath from "../core/index?modulePath";
@@ -75,6 +80,7 @@ import { opensNoBrowser } from "./no-browser";
 import { pickApp } from "./pick-app";
 import { startCoreProcess } from "./core-process";
 import { createCoreStatusTracker } from "./core-status";
+import { createProactiveNotice } from "./proactive-notice";
 import {
   dataPaths,
   resolveDataDirectory,
@@ -441,6 +447,33 @@ function start(): void {
     onStreamEnd: (message) => log.info("tray.call-stream-ended", { message }),
     clearOnEnd: true,
   });
+  // « Votre journée » (ADR 027, amended 2026-12-03): a notification when the
+  // user asked for one, once per note, only while core says so.
+  const proactiveNotice = createProactiveNotice({
+    supported: () => Notification.isSupported(),
+    create: (options) => {
+      const notification = new Notification({
+        id: options.id,
+        title: options.title,
+        body: options.body,
+      });
+      return {
+        onClick: (listener) => notification.on("click", () => listener()),
+        show: () => notification.show(),
+        close: () => {
+          notification.close();
+          Notification.remove(options.id);
+        },
+      };
+    },
+    locale: () => locale,
+    open: () => openWindow(),
+  });
+  const proactive = createCoreStatusTracker<ProactiveState>({
+    onChange: () => proactiveNotice.update(proactive.current()),
+    onStreamEnd: (message) => log.info("proactive.stream-ended", { message }),
+    clearOnEnd: true,
+  });
   /** The island's cards already said (ADR 036). */
   const cardsDone = new Set<string>();
   const notch = createNotch({
@@ -719,6 +752,7 @@ function start(): void {
       refreshOwnPids();
       void coreStatus.follow(() => client.status.watch());
       void callContext.follow(() => client.calls.watch());
+      void proactive.follow(() => client.chat.proactive());
       // Core went away on its own: the next one hears each time (ADR 042).
       for (; coreCrashes > 0; coreCrashes -= 1) {
         void client.usage
@@ -738,6 +772,7 @@ function start(): void {
       voiceRecorder?.abort();
       coreStatus.stopped(crashLoop);
       callContext.stopped(false);
+      proactive.stopped(false);
       media.stop();
     },
   });

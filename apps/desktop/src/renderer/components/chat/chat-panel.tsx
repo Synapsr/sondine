@@ -33,6 +33,7 @@ import {
   PlusIcon,
   SparkleIcon,
   StopIcon,
+  SunIcon,
   XIcon,
 } from "@sondine/ui/icon";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -58,6 +59,7 @@ import {
   toggleWide,
   usePanelSize,
 } from "./panel-size";
+import { ProactiveNote } from "./proactive-note";
 import { toolTarget } from "./tool-target";
 import { ChatConfirmDialog } from "../settings/chat-section";
 import { NARROW_WINDOW } from "../shell/app-sidebar";
@@ -534,14 +536,20 @@ export function ChatPanel() {
   const provider = status.data?.providers?.[0] ?? null;
   const running = discussion?.running === true;
   const overview = agent.overview;
+  // The agent's note shows whether or not the discussion is on: nothing leaves for it.
+  const noteShown = agent.noteShown;
   const over = useMediaQuery(PANEL_OVER_SCREEN);
   const panel = usePanelSize({ over, compactSidebar: useMediaQuery(NARROW_WINDOW) });
   const [dragging, setDragging] = useState(false);
   // The sky from the panel's top: while off, and on a new discussion's opening
   // (Téo, 2026-12-01: the same as the off panel, not a card at the bottom).
   const greeting =
-    enabled && !overview && provider !== null && (discussion?.messages ?? []).length === 0;
-  const sky = (status.data !== undefined && !enabled) || greeting;
+    enabled &&
+    !overview &&
+    !noteShown &&
+    provider !== null &&
+    (discussion?.messages ?? []).length === 0;
+  const sky = !noteShown && ((status.data !== undefined && !enabled) || greeting);
 
   return (
     <aside
@@ -565,9 +573,9 @@ export function ChatPanel() {
           sky && "sondine-sky-ink **:data-[variant=ghost]:text-current",
         )}
       >
-        {overview ? (
+        {noteShown || overview ? (
           <h2 className="min-w-0 truncate px-s font-body font-medium text-body-m">
-            {m.chat_list_label()}
+            {noteShown ? m.proactive_title() : m.chat_list_label()}
           </h2>
         ) : status.data !== undefined && !enabled ? null : (
           // Off, the scope has nothing to act on (Téo, 2026-12-01).
@@ -583,6 +591,11 @@ export function ChatPanel() {
             {panel.wide ? <ChevronRightIcon /> : <ChevronLeftIcon />}
           </HeaderButton>
         ) : null}
+        {agent.note === null || noteShown ? null : (
+          <HeaderButton label={m.proactive_title()} onClick={agent.showNote}>
+            <SunIcon />
+          </HeaderButton>
+        )}
         {!enabled ? null : overview ? (
           <HeaderButton label={m.chat_new()} onClick={() => agent.show(null)}>
             <PlusIcon />
@@ -592,7 +605,7 @@ export function ChatPanel() {
             <ChatIcon />
           </HeaderButton>
         )}
-        {enabled && !overview && discussion !== null ? (
+        {enabled && !overview && !noteShown && discussion !== null ? (
           <DiscussionMenu current={discussion.id} />
         ) : null}
         <Button variant="ghost" size="icon" aria-label={m.close()} onClick={agent.close}>
@@ -600,7 +613,11 @@ export function ChatPanel() {
         </Button>
       </div>
       {status.error === null ? null : <Notice>{errorMessage(status.error)}</Notice>}
-      {status.data === undefined ? null : !enabled ? (
+      {noteShown ? (
+        <ProactiveNote
+          chatReady={enabled && provider?.state === "ready" && status.data?.canRead === true}
+        />
+      ) : status.data === undefined ? null : !enabled ? (
         <ChatOff />
       ) : overview ? (
         <ChatOverview

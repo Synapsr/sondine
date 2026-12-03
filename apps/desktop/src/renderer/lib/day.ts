@@ -41,6 +41,12 @@ export function addDays(day: string, count: number): string {
   return dayOf(new Date(year, month - 1, date + count, 12).getTime());
 }
 
+/** The next Monday after `day`, a week on when `day` is one. */
+export function nextMonday(day: string): string {
+  const weekday = new Date(dayNoonMs(day)).getDay();
+  return addDays(day, weekday === 1 ? 7 : (8 - weekday) % 7);
+}
+
 export type RelativeDay = "today" | "yesterday" | "other";
 
 export function relativeDay(day: string, today: string): RelativeDay {

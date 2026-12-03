@@ -5,7 +5,7 @@ import { useCanGoBack, useRouter } from "@tanstack/react-router";
 import { m } from "../../paraglide/messages.js";
 import { useMediaQuery } from "../../lib/media-query";
 import { useAgentPanel } from "../chat/agent-panel-state";
-import { NARROW_WINDOW } from "./app-sidebar";
+import { NARROW_WINDOW, UnreadDot } from "./app-sidebar";
 import { ListeningControl } from "./listening-control";
 
 // The window's top band (ADR 037), in place of the hidden title bar: the
@@ -55,12 +55,13 @@ export function WindowBar() {
       <Button
         variant="ghost"
         size="icon"
-        aria-label={m.nav_ask()}
+        aria-label={agent.unread ? m.proactive_unread({ label: m.nav_ask() }) : m.nav_ask()}
         aria-pressed={agent.open}
-        className={onGround}
+        className={cn(onGround, "relative")}
         onClick={agent.toggle}
       >
         <SidebarIcon />
+        {agent.unread ? <UnreadDot className="absolute top-xxs right-xxs" /> : null}
       </Button>
     </div>
   );

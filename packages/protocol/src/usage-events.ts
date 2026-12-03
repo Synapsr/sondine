@@ -54,6 +54,11 @@ export const USAGE_RULES = {
   chat_discussion_removed: "action",
   chat_limit_set: "action",
   chat_message_sent: "action",
+  // The agent that speaks first (ADR 027, 2026-12-03): not counted until the
+  // question the user answered names it (ADR 042).
+  chat_note_read: "never",
+  chat_proactive_set: "never",
+  chat_proactive_watched: "never",
   chat_turn_stopped: "action",
   chat_viewed: "never",
   chat_watched: "never",
