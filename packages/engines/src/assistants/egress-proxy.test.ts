@@ -1,4 +1,4 @@
-import { createServer, type Server, type Socket } from "node:net";
+import { connect, createServer, type Server, type Socket } from "node:net";
 import { request } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -232,4 +232,60 @@ describe("the egress proxy", () => {
       },
     );
   });
+
+  it("bounds connections before they say anything, and ends those too slow to ask", async () => {
+    await withProxy(
+      { limits: { connections: 2, requestTimeoutMs: 300 } },
+      async (other, reasons) => {
+        // Five connections that never finish their CONNECT, and carry no key.
+        const sockets = await Promise.all(
+          Array.from(
+            { length: 5 },
+            () =>
+              new Promise<Socket>((resolve) => {
+                const socket = connect(other.port, "127.0.0.1", () => {
+                  socket.write("CONNECT localhost:1 HTTP/1.1\r\n");
+                  resolve(socket);
+                });
+                socket.on("error", () => undefined);
+              }),
+          ),
+        );
+        await new Promise((resolve) => setTimeout(resolve, 100));
+        expect(
+          sockets.filter((socket) => !socket.destroyed && !socket.readableEnded).length,
+        ).toBeLessThanOrEqual(2);
+        expect(reasons.filter((reason) => reason === "busy").length).toBeGreaterThanOrEqual(3);
+        // The two kept are ended once their time to ask is out.
+        await Promise.all(sockets.map((socket) => closedOrEnded(socket)));
+        expect(reasons.filter((reason) => reason === "not-a-tunnel").length).toBe(2);
+      },
+    );
+  });
+
+  it("ends, when it closes, the connections still asking", async () => {
+    const other = await startEgressProxy({ hosts: [], limits: { requestTimeoutMs: 60_000 } });
+    const socket = await new Promise<Socket>((resolve) => {
+      const opened = connect(other.port, "127.0.0.1", () => {
+        opened.write("CONNECT localhost:1 HTTP/1.1\r\n");
+        resolve(opened);
+      });
+      opened.on("error", () => undefined);
+    });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    const started = Date.now();
+    await other.close();
+    await closedOrEnded(socket);
+    expect(Date.now() - started).toBeLessThan(1_000);
+  });
 });
+
+/** A socket the other side closed or ended. */
+function closedOrEnded(socket: Socket): Promise<void> {
+  return new Promise((resolve) => {
+    if (socket.destroyed || socket.readableEnded) return resolve();
+    socket.once("close", () => resolve());
+    socket.once("end", () => resolve());
+    socket.resume();
+  });
+}

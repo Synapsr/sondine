@@ -41,6 +41,13 @@ export interface EgressLimits {
   readonly connectTimeoutMs: number;
   /** A tunnel silent both ways this long is closed (a streamed answer pings far more often). */
   readonly idleTimeoutMs: number;
+  /**
+   * Connections to the proxy at once, counted from the moment one opens,
+   * before it says anything: tunnels, and those still sending their request.
+   */
+  readonly connections: number;
+  /** Time for a new connection to send its whole CONNECT, key included. */
+  readonly requestTimeoutMs: number;
 }
 
 export const EGRESS_LIMITS: EgressLimits = {
@@ -48,6 +55,8 @@ export const EGRESS_LIMITS: EgressLimits = {
   pending: 8,
   connectTimeoutMs: 10_000,
   idleTimeoutMs: 5 * 60_000,
+  connections: 48,
+  requestTimeoutMs: 5_000,
 };
 
 export interface EgressProxyOptions {
@@ -92,6 +101,14 @@ export async function startEgressProxy(options: EgressProxyOptions): Promise<Egr
   const keys = new Map<string, Set<Socket>>();
   let pending = 0;
   let tunnels = 0;
+  /** Every connection to the proxy, from its first byte: counted, timed, ended with it. */
+  const connections = new Set<Socket>();
+  /** Those still sending their request, with the timer that ends them. */
+  const unheard = new Map<Socket, NodeJS.Timeout>();
+  const heard = (socket: Socket) => {
+    clearTimeout(unheard.get(socket));
+    unheard.delete(socket);
+  };
   const refuse = (socket: Socket, status: string, reason: EgressRefusal) => {
     options.refused?.(reason);
     const challenge = reason === "key" ? `Proxy-Authenticate: Basic realm="${USER}"\r\n` : "";
@@ -102,7 +119,28 @@ export async function startEgressProxy(options: EgressProxyOptions): Promise<Egr
     options.refused?.("not-a-tunnel");
     response.writeHead(405, { connection: "close" }).end();
   });
+  server.on("connection", (socket: Socket) => {
+    if (connections.size >= limits.connections) {
+      options.refused?.("busy");
+      socket.destroy();
+      return;
+    }
+    connections.add(socket);
+    unheard.set(
+      socket,
+      setTimeout(() => {
+        options.refused?.("not-a-tunnel");
+        socket.destroy();
+      }, limits.requestTimeoutMs),
+    );
+    socket.once("close", () => {
+      heard(socket);
+      connections.delete(socket);
+    });
+  });
+  server.on("request", (request: IncomingMessage) => heard(request.socket));
   server.on("connect", (request: IncomingMessage, client: Socket, head: Buffer) => {
+    heard(client);
     const target = tunnelTarget(request.url);
     if (target === null) return refuse(client, "400 Bad Request", "not-a-tunnel");
     const key = proxyKey(request.headers["proxy-authorization"]);
@@ -173,6 +211,10 @@ export async function startEgressProxy(options: EgressProxyOptions): Promise<Egr
       new Promise<void>((resolve) => {
         for (const sockets of keys.values()) for (const socket of sockets) socket.destroy();
         keys.clear();
+        // Those still sending their request too, which no key holds.
+        for (const socket of connections) socket.destroy();
+        for (const timer of unheard.values()) clearTimeout(timer);
+        unheard.clear();
         server.closeAllConnections();
         server.close(() => resolve());
       }),
