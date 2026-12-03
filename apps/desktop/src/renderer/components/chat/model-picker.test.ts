@@ -8,6 +8,7 @@ const model = (
   description: string | null,
   efforts: string[],
   isDefault = false,
+  recommendation: "recommended" | "not-recommended" | null = null,
 ) => ({
   id,
   name,
@@ -15,6 +16,7 @@ const model = (
   efforts,
   defaultEffort: efforts.at(-1) ?? null,
   isDefault,
+  recommendation,
 });
 
 const provider: ChatProvider = {
@@ -26,7 +28,7 @@ const provider: ChatProvider = {
   account: null,
   models: [
     model("opus", "Opus", "Opus 5.5 · Best for everyday, complex tasks", ["low", "high"], true),
-    model("haiku", "Haiku", "Haiku 5.5 · Fastest for quick answers", []),
+    model("haiku", "Haiku", "Haiku 5.5 · Fastest for quick answers", [], false, "not-recommended"),
     model("custom", "Custom", "A model of your own", ["medium"]),
   ],
   problem: null,
@@ -59,11 +61,18 @@ describe("the model proposed first", () => {
     ...provider,
     models: [
       ...provider.models,
-      model("sonnet", "Sonnet", "Sonnet 5.5 · Smart and fast", ["low", "high"]),
+      model(
+        "sonnet",
+        "Sonnet",
+        "Sonnet 5.5 · Smart and fast",
+        ["low", "high"],
+        false,
+        "recommended",
+      ),
     ],
   };
 
-  it("proposes Sonnet when the CLI offers it, else the CLI's default", () => {
+  it("proposes the recommended model when the CLI offers it, else the CLI's default", () => {
     expect(initialChoice(withSonnet, null)).toEqual({
       provider: "claude",
       model: "sonnet",

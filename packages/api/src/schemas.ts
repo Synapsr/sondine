@@ -3172,7 +3172,7 @@ export type ContextOngoingResult = z.output<typeof ContextOngoingResult>;
 // Discussions with an agent (ADR 027): Téo's own subscriptions, through the
 // CLIs he signed in to; the agent reads Sondine with the agent tools only.
 
-/** Codex is not offered yet: its built-in tools cannot all be turned off (ADR 027). */
+/** Claude only (ADR 063): no other provider's built-in tools can all be removed. */
 export const ChatProviderId = z.enum(["claude"]);
 export type ChatProviderId = z.output<typeof ChatProviderId>;
 
@@ -3184,6 +3184,8 @@ export const ChatModel = z.strictObject({
   efforts: z.array(z.string()),
   defaultEffort: z.string().nullable(),
   isDefault: z.boolean(),
+  /** Sondine's word on it, from what was measured (ADR 028, ADR 063). */
+  recommendation: z.enum(["recommended", "not-recommended"]).nullable(),
 });
 export type ChatModel = z.output<typeof ChatModel>;
 
@@ -3198,7 +3200,12 @@ export const ChatProvider = z.strictObject({
     .strictObject({
       email: z.string().nullable(),
       plan: z.string().nullable(),
-      billing: z.enum(["subscription", "api-key"]),
+      /**
+       * A personal or a team subscription, an API key billed by use, or a
+       * cloud platform's account: what the provider does with the data
+       * depends on it, so the consent names it (ADR 063).
+       */
+      kind: z.enum(["personal", "business", "api-key", "cloud"]),
     })
     .nullable(),
   models: z.array(ChatModel),

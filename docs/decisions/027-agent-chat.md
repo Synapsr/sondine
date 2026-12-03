@@ -116,7 +116,8 @@ answered below.
   the SDKs send, not a documented CLI contract: a CLI that refuses them, or
   is older than 2.1.319, shows as "unsupported". The `default` model is an
   alias: Sondine lists the named model it resolves to.
-- **Codex is not offered yet.** Its built-in tools cannot all be turned off
+- **Codex is not offered** (ADR 063, 2026-12-03: no, for the journal and
+  « Demander », with what would reopen it). Its built-in tools cannot all be turned off
   (above). A Sondine-only Codex folder (`CODEX_HOME`) with its own ChatGPT
   sign-in would remove Téo's MCP servers and plugins but still leave
   `view_image`; Téo chose to wait for a Codex option that removes built-in

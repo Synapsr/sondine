@@ -59,6 +59,7 @@ vi.mock("../../core/orpc", () => ({
                       efforts: [],
                       defaultEffort: null,
                       isDefault: true,
+                      recommendation: null,
                     },
                     {
                       id: "opus",
@@ -67,6 +68,7 @@ vi.mock("../../core/orpc", () => ({
                       efforts: [],
                       defaultEffort: null,
                       isDefault: false,
+                      recommendation: null,
                     },
                   ],
                 },

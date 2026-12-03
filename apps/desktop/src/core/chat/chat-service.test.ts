@@ -29,7 +29,7 @@ const READY: AssistantStatus = {
   executable: "/A/claude",
   version: "2.1.400",
   home: "/Users/t/.claude",
-  account: { email: "t@example.com", plan: "Claude Max", billing: "subscription" },
+  account: { email: "t@example.com", plan: "Claude Max", kind: "personal" },
   models: [
     {
       id: "default",
@@ -38,6 +38,7 @@ const READY: AssistantStatus = {
       efforts: ["low", "high"],
       defaultEffort: "high",
       isDefault: true,
+      recommendation: null,
     },
     {
       id: "haiku",
@@ -46,6 +47,7 @@ const READY: AssistantStatus = {
       efforts: [],
       defaultEffort: null,
       isDefault: false,
+      recommendation: null,
     },
   ],
   problem: null,

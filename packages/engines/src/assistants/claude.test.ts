@@ -3,9 +3,11 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
+  accountOf,
   CLAUDE_LOCKED_ARGUMENTS,
   claudeSessionArguments,
   createClaudeProvider,
+  modelsOf,
   versionAtLeast,
 } from "./claude.ts";
 import type { AssistantEvent, AssistantSessionOptions } from "./contract.ts";
@@ -101,6 +103,7 @@ describe("Claude adapter", { timeout: 30_000 }, () => {
       mcpServers: { sondine: { type: "stdio", command: "/A/sondine-mcp", args: [] } },
     });
     expect(CLAUDE_LOCKED_ARGUMENTS).toContain("--no-session-persistence");
+    expect(CLAUDE_LOCKED_ARGUMENTS).toContain("--restricted");
   });
 
   it("says who is signed in and which models exist", async () => {
@@ -110,19 +113,53 @@ describe("Claude adapter", { timeout: 30_000 }, () => {
       state: "ready",
       version: "2.1.400",
       home: `${dir}/.claude`,
-      account: { email: "teo@example.com", plan: "Claude Max", billing: "subscription" },
+      account: { email: "teo@example.com", plan: "Claude Max", kind: "personal" },
     });
     // `default` is an alias of Opus: Opus is kept, as the default.
     expect(
-      status.models.map((model) => [model.id, model.efforts, model.defaultEffort, model.isDefault]),
+      status.models.map((model) => [
+        model.id,
+        model.efforts,
+        model.defaultEffort,
+        model.isDefault,
+        model.recommendation,
+      ]),
     ).toEqual([
-      ["opus", ["low", "medium", "high"], "high", true],
-      ["haiku", [], null, false],
+      ["opus", ["low", "medium", "high"], "high", true, null],
+      ["haiku", [], null, false, "not-recommended"],
     ]);
     expect((await provider("signed-out").detect()).state).toBe("signed-out");
     expect((await provider("old").detect()).state).toBe("unsupported");
     const missing = createClaudeProvider({ locate: async () => ({ executable: null, env: {} }) });
     expect((await missing.detect()).state).toBe("missing");
+  });
+
+  it("tells the kind of account, which decides what the consent says (ADR 063)", () => {
+    const kind = (account: Record<string, unknown>) => accountOf({ account })?.kind ?? null;
+    expect(
+      kind({ email: "a@b.c", subscriptionType: "Claude Max", apiProvider: "firstParty" }),
+    ).toBe("personal");
+    expect(kind({ email: "a@b.c", subscriptionType: "Claude Team" })).toBe("business");
+    expect(kind({ email: "a@b.c", subscriptionType: "enterprise" })).toBe("business");
+    expect(kind({ apiKeySource: "ANTHROPIC_API_KEY" })).toBe("api-key");
+    expect(kind({ subscriptionType: "Claude Max", apiProvider: "bedrock" })).toBe("cloud");
+    expect(kind({})).toBeNull();
+    expect(accountOf({})).toBeNull();
+  });
+
+  it("recommends Sonnet and advises against Haiku, by family (ADR 028)", () => {
+    const models = modelsOf({
+      models: ["sonnet", "claude-sonnet-5-5[1m]", "haiku", "opus", "claude-fable-5-2"].map(
+        (value) => ({ value, displayName: value }),
+      ),
+    });
+    expect(models.map((model) => [model.id, model.recommendation])).toEqual([
+      ["sonnet", "recommended"],
+      ["claude-sonnet-5-5[1m]", "recommended"],
+      ["haiku", "not-recommended"],
+      ["opus", null],
+      ["claude-fable-5-2", null],
+    ]);
   });
 
   it("streams an answer with its tool call, and hands the key to the CLI's environment only", async () => {

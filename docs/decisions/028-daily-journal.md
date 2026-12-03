@@ -241,7 +241,8 @@ Settings ▸ Journal:
 - **The writer is the discussion's choice (ADR 027).** With the discussion
   with Claude on in Settings ▸ Agents, and the user's yes to what the
   journal sends (ADR 027, "A yes counts for what it was told"), Claude
-  writes, with the model last chosen there, Sonnet until one is, and reads
+  writes, with the model chosen for the journal in Settings ▸ IA (ADR 063;
+  before, the one last chosen in « Demander »), Sonnet until one is, and reads
   its own commitments again (the « timing » rule: only what is done
   meanwhile, already done, or heard from a broadcast drops). Otherwise this
   Mac writes, as before. « Ce Mac, relu par Claude » goes: its strict check

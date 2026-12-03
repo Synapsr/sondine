@@ -4,7 +4,6 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { errorMessage, orpc } from "../../core/orpc";
 import { m } from "../../paraglide/messages.js";
-import { PROPOSED_MODEL } from "../chat/model-picker";
 import { ModelPanel } from "../models/model-panel";
 import { SettingsGroup, SettingsRow } from "./settings-rows";
 
@@ -30,9 +29,13 @@ export function JournalSection() {
   // The model core writes with: the one last chosen for Claude, else the one proposed (journal-layer.ts).
   const chat = useQuery(orpc.chat.status.queryOptions());
   const choice = chat.data?.choice;
-  const modelId = choice?.provider === "claude" ? choice.model : PROPOSED_MODEL;
+  const models = chat.data?.providers?.[0]?.models ?? [];
+  const modelId =
+    choice?.provider === "claude"
+      ? choice.model
+      : (models.find((model) => model.recommendation === "recommended")?.id ?? "sonnet");
   const modelName =
-    chat.data?.providers?.[0]?.models.find((model) => model.id === modelId)?.name ??
+    models.find((model) => model.id === modelId)?.name ??
     modelId.charAt(0).toUpperCase() + modelId.slice(1);
   const byClaude = state?.writer === "claude";
   const on = state?.enabled;

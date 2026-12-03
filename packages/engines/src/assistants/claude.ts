@@ -65,13 +65,36 @@ export const CLAUDE_LOCKED_ARGUMENTS: readonly string[] = [
   "dontAsk",
   "--permission-prompts",
   "none",
+  // A second lock (2.1.322): no built-in tool that runs code, and no
+  // settings file of the user's, whatever `--tools` says. Measured with the
+  // tool-list check (`pnpm test:providers`, ADR 063).
+  "--restricted",
 ];
 
 const DETECT_TIMEOUT_MS = 20_000;
 /** After an interrupt, the turn's end; then the process is ended. */
 const INTERRUPT_GRACE_MS = 5_000;
-/** The oldest version these flags and control messages were checked with. */
-export const CLAUDE_MIN_VERSION = "2.1.319";
+/** The oldest version these flags and control messages were checked with (`--restricted`: 2.1.322). */
+export const CLAUDE_MIN_VERSION = "2.1.322";
+
+/**
+ * Sondine's word on Claude's models (ADR 028, ADR 063): Sonnet, measured on
+ * Téo's days for the journal (more titles that say what a commitment is
+ * about than Haiku, as often supported, twice as fast); Haiku advised
+ * against, weaker on the journal's long transcripts.
+ */
+const CLAUDE_RECOMMENDED = "sonnet";
+const CLAUDE_NOT_RECOMMENDED = "haiku";
+
+/** The model family an id names: `sonnet`, `claude-sonnet-5-5`, `claude-sonnet-5-5[1m]` all give `sonnet`. */
+const family = (id: string) => /\b(sonnet|haiku|opus|fable)\b/u.exec(id)?.[1] ?? null;
+
+function recommendation(id: string): "recommended" | "not-recommended" | null {
+  const name = family(id);
+  if (name === CLAUDE_RECOMMENDED) return "recommended";
+  if (name === CLAUDE_NOT_RECOMMENDED) return "not-recommended";
+  return null;
+}
 /** Content blocks an answer may hold; anything else stops the session. */
 export const KNOWN_BLOCKS: ReadonlySet<string> = new Set([
   "text",
@@ -132,16 +155,26 @@ export function claudeSessionArguments(options: AssistantSessionOptions): string
   return args;
 }
 
-function accountOf(response: Record<string, unknown>): AssistantAccount | null {
+/**
+ * Who answers, from the `initialize` answer: the same sign-in `claude auth
+ * status` reads, in the process detection starts anyway for the models.
+ */
+export function accountOf(response: Record<string, unknown>): AssistantAccount | null {
   const account = field.object(response, "account");
   if (account === null) return null;
   const email = field.string(account, "email");
+  const provider = field.string(account, "apiProvider");
   const subscription = field.string(account, "subscriptionType");
+  // Bedrock, Vertex, Foundry: the cloud platform's terms, whatever the rest says.
+  if (provider !== null && provider !== "firstParty") {
+    return { email, plan: subscription === "" ? null : subscription, kind: "cloud" };
+  }
   if (subscription !== null && subscription !== "") {
-    return { email, plan: subscription, billing: "subscription" };
+    const business = /\b(team|enterprise)\b/iu.test(subscription);
+    return { email, plan: subscription, kind: business ? "business" : "personal" };
   }
   if (email !== null || field.string(account, "apiKeySource") !== null) {
-    return { email, plan: null, billing: "api-key" };
+    return { email, plan: null, kind: "api-key" };
   }
   return null;
 }
@@ -178,6 +211,7 @@ export function modelsOf(response: Record<string, unknown>): AssistantModel[] {
         // The CLI's own default effort is "high" for every model that takes one.
         defaultEffort: efforts.includes("high") ? "high" : (efforts[0] ?? null),
         isDefault: aliasDropped ? named(entry) : id === "default",
+        recommendation: recommendation(id),
       },
     ];
   });

@@ -1,8 +1,9 @@
 # 063 — The AI subscriptions already on the Mac, for « Demander » and the journal
 
-Status: Proposed — 2026-12-03, a study, not merged, no product code. Would
-amend ADR 027 (one provider) and ADR 028 (« Who writes it »), and rename a
-part of Settings ▸ Agents (ADR 011, ADR 059).
+Status: Accepted — 2026-12-03 (Téo's answers below). Amends ADR 027 (Codex
+no longer « not yet » but no; the account's kind in the consent) and ADR 028
+(the journal's model is its own setting), and moves « Claude dans Sondine »
+from Settings ▸ Agents to a page « IA » (ADR 059).
 
 ## Context
 
@@ -225,216 +226,181 @@ is for a given account, and no CLI reports it: the dialog can only say « si
 consumer accounts the honest line is « peut servir à entraîner leurs modèles,
 sauf si vous l'avez désactivé ».
 
-## Decision (proposed)
+## Téo's answers (2026-12-03)
 
-### Two things, two names
+1. Build the « IA » page and the model choice in « Demander » now, **for
+   Claude alone**.
+2. **Codex: no, anywhere**: neither the journal nor « Demander ». Gemini CLI
+   and Antigravity stay out for the reasons above.
+3. Changing provider mid-discussion does not arise with one provider; the
+   rule below (a new discussion) is kept for later.
 
-- **« IA » (« AI »)**, a new page in Settings: the subscriptions on this
-  Mac that work _for_ Sondine: which ones are on, who writes the journal,
-  who answers in « Demander » by default.
-- **« Apps connectées » (« Connected apps »)**, today's Agents page without
-  the discussion: apps that read Sondine from outside through MCP. « Laisser
-  des apps lire Sondine », « Connecter une app ». The settings search keeps
-  « agent », « MCP », « Claude Code », « Codex » as words for both pages
-  (`settings-index.ts`).
+## Decision
 
-### A provider is offered only if Sondine can prove what it may do
+### Claude alone, and what would reopen the others
 
-The ADR 027 rule, now per provider and per CLI version, and per use:
+| Provider               | Journal | « Demander » | Reopened when                                                                                                                                                                                                                 |
+| ---------------------- | ------- | ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Claude Code ≥ 2.1.322  | Yes     | Yes          | —                                                                                                                                                                                                                             |
+| Codex CLI              | No      | No           | A switch that removes `apply_patch` (documented, not model metadata), the tool-list check passing with Sondine's arguments, **and** a consumer account's data kept out of training by default or by a setting the CLI reports |
+| Gemini CLI             | No      | No           | A personal subscription can sign in again                                                                                                                                                                                     |
+| Antigravity CLI        | No      | No           | A documented way to remove its built-in tools and keep only given MCP servers                                                                                                                                                 |
+| Cursor, OpenCode, Grok | No      | No           | Studied, and the same check passes                                                                                                                                                                                            |
 
-| Use          | What must be true                                                                                         | How it is proven                         |
-| ------------ | --------------------------------------------------------------------------------------------------------- | ---------------------------------------- |
-| Journal      | The model is offered **no tool** but the one carrying the schema, if the CLI needs one                    | Tool-list test                           |
-| « Demander » | The model is offered **Sondine's read-only tools and nothing else**; no user MCP server, no built-in tool | Tool-list test                           |
-| Both         | Nothing written to the user's history or sessions; no API key used in place of the subscription           | File-list check, env allowlist (ADR 027) |
+`AssistantProviderId` stays `"claude"`; Settings lists no other provider
+(not even as « not compatible »): a row that cannot be turned on is a word
+too many.
 
-**The tool-list test**, which needs no model and sends nothing: start the CLI
-with Sondine's exact arguments, pointed at a local mock of the provider's API
-on 127.0.0.1 (`ANTHROPIC_BASE_URL` for Claude; for Codex a
-`model_providers.mock` with `base_url` and `wire_api`), and read the `tools` the CLI
-puts in its first request. The test passes when that list equals the
-expected one, name for name. It runs opt-in, like `pnpm test:native`,
-against the CLI found on the Mac (`pnpm test:providers`), and at detection
-time in the app, once per CLI version, before the provider can be turned
-on: a CLI update that brings a new tool shows the provider as
-« Non compatible avec cette version » until it passes again. The tripwire
-(ADR 027) stays in every session.
+### The tool-list check (`pnpm test:providers`)
 
-Limit of the test: a mock provider is reached through the API-key path, and
-a CLI may add tools only for a signed-in subscription (Codex's ChatGPT
-`apps`). Each such tool is turned off by name as well, and the tripwire
-watches for any tool call that is not Sondine's.
+`packages/engines/src/assistants/claude.cli.test.ts`, opt-in like `pnpm
+test:native` (it needs the user's CLI): the installed `claude`, started with
+`claudeSessionArguments` and `claudeTextArguments` exactly as the app does,
+in an empty home with a dummy API key and `ANTHROPIC_BASE_URL` on a local
+imitation of the Messages API, inside a macOS sandbox profile that refuses
+every connection but to this Mac. It reads the `tools` of each request the
+CLI sends, and the CLI's own `init`. Traps sit where the CLI would look for
+the user's setup (an MCP server in `.claude.json`, hooks and permissions in
+`settings.json`, `CLAUDE.md`, a skill, a project `.mcp.json` and
+`CLAUDE.md`): none may start or show. Nothing reaches Anthropic, no model
+runs, the user's sign-in is never read.
 
-| Provider               | Journal     | « Demander » | Why                                                      |
-| ---------------------- | ----------- | ------------ | -------------------------------------------------------- |
-| Claude Code ≥ 2.1.319  | Yes (built) | Yes (built)  | Measured (ADR 027)                                       |
-| Codex CLI 0.171        | Not yet     | Not yet      | Shell and images now removable; `apply_patch` is not     |
-| Gemini CLI             | No          | No           | No personal sign-in since 2026-06-18; a key bills by use |
-| Antigravity CLI        | No          | No           | No way to remove built-in tools                          |
-| Cursor, OpenCode, Grok | Later       | Later        | Same rule; not studied                                   |
+Measured 2026-12-03 on Claude Code 2.1.322 (7 checks, about 3 s):
 
-### Settings ▸ IA (mock-up)
+- « Demander »: every request offers exactly `mcp__sondine__*`; `init` lists
+  those tools and the one `sondine` server.
+- The journal: no tool but `StructuredOutput`; `init` lists only it, no
+  server.
+- Every request also carries `DeferredToolPlaceholder`: deferred
+  (`defer_loading`), no input, « never call this tool », absent from `init`.
+  It does nothing; the check accepts it under exactly that shape, and the
+  tripwire stops a session that calls it.
+- No trap started or showed; no session file; no request but
+  `/v1/messages`.
+- The same with `--restricted`, which is now in `CLAUDE_LOCKED_ARGUMENTS`
+  (a second lock: no tool that runs code, no settings file, whatever
+  `--tools` says). `CLAUDE_MIN_VERSION` moves to 2.1.322, the version this
+  was measured with; an older CLI shows « unsupported », as before.
+- Each lock holds alone: with `--tools ""` taken off, `--restricted` still
+  leaves no `Bash`; with both taken off, the check sees `Bash`, so it can
+  fail.
 
-```
-IA
+The check does not run in the app at detection: it would start the CLI
+once more per version, for what the flags and the tripwire already hold.
+It runs before each release, with `pnpm test:providers`.
 
-Vos abonnements
-  Claude Code   vous@exemple.fr · Max · 2.1.322     [ ●  ]
-  Codex         ChatGPT · 0.171.0         Pas encore  (i)
-  Antigravity   1.5.16                    Pas encore  (i)
+### The account, without a token
 
-Journal         Claude · Sonnet  ★                  [ ▾ ]
-                Sinon : ce Mac, Qwen 3.5 9B
-Demander        Claude · Sonnet · Moyen             [ ▾ ]
-```
+The CLI's `initialize` answer (ADR 027), in the process detection already
+starts for the models, holds what `claude auth status --json` holds:
+`email`, `subscriptionType`, `apiProvider`, `organization`. Sondine reads
+it once instead of starting a second process. From it, the **kind** of
+account (`AssistantAccountKind`), which decides what Anthropic does with the
+data and so what the consent says:
 
-- A provider's row: its name, the account and plan its CLI reports, the
-  version; its switch opens that provider's consent (below). « (i) » says
-  why one is not offered, in one sentence. Not installed: not listed;
-  « Vérifier à nouveau » at the end of the list.
-- « Journal »: a menu of the models of the providers that are on, plus
-  « Ce Mac »; ★ marks Sondine's recommendation, never chosen in place of the
-  user's choice. « Sinon : ce Mac » says who writes when the provider does
-  not answer (ADR 028).
-- « Demander »: the default for a new discussion. The composer can change
-  it per discussion.
+- `personal`: a Pro, Max or Ultra subscription;
+- `business`: a Team or Enterprise one;
+- `api-key`: billed by use;
+- `cloud`: Bedrock, Vertex or Foundry (`apiProvider` other than
+  `firstParty`), under that platform's terms.
 
-### Settings ▸ Journal du jour (mock-up)
-
-```
-Journal du jour                                   [ ●  ]
-Résumé et engagements, écrits quand le Mac est libre.
-
-Écrit par       Claude · Sonnet                [ Changer ]
-En secours      Qwen 3.5 9B · installé                (i)
-```
-
-One writer named on one line; the local model is « en secours », its card
-behind « (i) » or folded. « Changer » opens Settings ▸ IA on « Journal ».
-With no provider on: « Écrit par : ce Mac (Qwen 3.5 9B) » and the card as
-today.
-
-### Settings ▸ Apps connectées (today's Agents)
-
-```
-Apps connectées
-Laisser des apps lire Sondine (MCP)               [ ●  ]
-  opai          Lu hier, 18:09                  Révoquer
-  1 clé révoquée                                   Voir
-Connecter une app                              [ Connecter ]
-Lectures récentes                                  Voir
-```
-
-### « Demander »: the provider and the model in the composer
-
-```
-┌───────────────────────────────────────────────────────┐
-│ Posez une question…                                   │
-│                                                       │
-│ [ Claude · Sonnet ▾ ]  [ Moyen ▾ ]               (↑)  │
-└───────────────────────────────────────────────────────┘
-  ▾ Claude          Sonnet ★ · Opus · Haiku
-    Codex           <models from model/list>
-```
-
-- Grouped by provider, only those turned on; the models each CLI lists;
-  effort as the CLI offers it (`supportedReasoningEfforts`, Claude's
-  levels). ★ is the recommendation.
-- Changing the **model** keeps the discussion (ADR 027: a new session, told
-  what was said). Changing the **provider** starts a new discussion: the
-  earlier messages would otherwise leave for a second company the user did
-  not write to.
-
-### Consent: one per provider
-
-- `chat.consent` (version 2) becomes `ai.consent`, one entry per provider:
-  `{ provider, version, accountKind }`. A v2 yes is migrated as `{ claude,
-  2, <the kind its account had> }`: nobody who accepted Claude is asked
-  again. A v1 yes stays v1 (ADR 027: no journal until « Voir et accepter »).
-- Each provider's dialog says the same four points as today (what leaves,
-  the journal, the limits, how to turn it off), with that company's name and
-  one line on what it does with the data **for the kind of account the CLI
-  reports** (consumer, business, API key), from the table above. A change of
-  account kind (a Plus becoming a Business sign-in, a key in place of a
-  subscription) asks again, since that line is no longer true.
-- Turning a provider off ends its sessions and its journal requests at once,
-  as today for Claude.
-
-### The anonymous report (ADR 042)
-
-No field and no name. ADR 042 forbids a name that is « a provider or a
-choice few people make »: the new procedures (`ai.status`,
-`ai.setProvider`, `ai.setJournalModel`, `ai.setAskDefault`) are `never` in
-`USAGE_RULES`, and the existing `chat_*` names keep counting the same
-actions whatever the provider. Counting providers would be a new version of
-the question, and is not proposed.
+No token is read or shown; the email and the plan are shown as today.
 
 ### Recommended models
 
-- **Claude, journal: Sonnet** (ADR 028: 84 titles that say more against
-  Haiku's 49, as well supported, half the time; the commitments' summaries, 60 %
-  against 56 %, a measurement this study did not find written in ADR 028
-  on `main`). **Claude, « Demander »: Sonnet**, the same default; Opus
-  offered, never proposed in its place (a Max plan's limits go faster).
-  Haiku is not proposed: weaker on both, and the journal's long transcripts
-  are where it lost.
-- **Others: no ★ until measured.** A provider that passes the tool-list test
-  gets its recommendation from the bench, never from its default model.
-- **Measuring with the bench, on Téo's Mac only.** `sondine-bench journal
-  run` and `briefs` already take `--engine llama|claude`; a provider adapter
-  in `packages/engines` (the same one the app uses) adds `--engine codex`
-  etc. Same requests, same days, results under `--out` outside the
-  repository, judged by a model that did not write, as for Sonnet and Haiku
-  (ADR 028, « Who writes it »); only counts are committed
-  (`bench/results/`). It sends Téo's transcripts to that provider: one run per
-  provider, with his yes each time. The synthetic conversations of the
-  journal fixtures (`bench`'s ten) can be run first, with nothing of his.
+`AssistantModel.recommendation` (`recommended`, `not-recommended`, or none),
+set by the adapter from what was measured, never by product code:
 
-## For 0.19: clearer sections in less than an hour (in #80)
+- **Sonnet ★** for the journal and for « Demander » (ADR 028: 84 titles that
+  say more against Haiku's 49, as well supported, half the time).
+- **Haiku, not recommended**: weaker on the journal's long transcripts.
+- Opus and Fable offered without a mark.
 
-Words and order only, no new procedure, no new setting:
+A model the user chose is never replaced by the recommendation.
 
-1. Settings ▸ Agents, the discussion first, under a part title: « Claude
-   dans Sondine » (« Claude in Sondine »), with the switch renamed « Demander
-   et journal avec Claude », and the account line beside it.
-2. Then a part titled « Apps qui lisent Sondine (MCP) »: « Laisser des apps
-   lire Sondine », « Apps connectées », « Connecter une app », « Lectures
-   récentes ».
-3. Settings ▸ Journal du jour: « Écrit par Claude · Sonnet. S'il ne répond
-   pas, ce Mac écrit (Qwen). Changer dans Agents » when Claude writes, and
-   the Qwen card under a small title « En secours ».
+### Settings ▸ IA, where « Claude dans Sondine » lives
 
-About 45 minutes with the French and English strings, `settings-index.ts`,
-the existing tests' expected strings and a `changes/` note. It blocks
-nothing: the IA page later moves part 1 out of Agents.
+The block « Claude dans Sondine » moves out of Agents into a page of its
+own, « IA » (« AI »), and lives **only there**: Agents is what reads
+Sondine from outside (MCP); IA is what works for Sondine. One meaning per
+page, and the search word « IA » lands on one place.
 
-## Pull requests
+```
+IA
+Claude
+  vous@exemple.fr (Claude Max) · Claude Code 2.1.322  (i) [ ●  ]
+Journal          Sonnet ★                              [ ▾ ]
+                 S'il ne répond pas : ce Mac (Qwen)
+Demander         Sonnet · Élevé                        [ ▾ ]
+Retrier mes engagements avec Claude              [ Retrier ]
+```
 
-0.19 ships without this. Estimates are for one agent with review.
+- The switch is today's « Demander et journal avec Claude », with its
+  dialog; « (i) » holds what leaves and the folder the sign-in was read
+  from; « Vérifier à nouveau » when the CLI is missing or signed out.
+- **Journal**: the model (and effort) the journal's passes use, its own
+  setting (`ai.journalChoice`), no longer the one last used in « Demander »;
+  Sonnet ★ until the user picks one.
+- **Demander**: the model and effort a new message starts from: the
+  discussion's choice (`chat.choice`), the same one the composer changes.
+- Agents keeps « Apps qui lisent Sondine », and nothing of Claude.
+- Journal du jour keeps « Écrit par Claude · Sonnet », its « Changer » opens
+  IA.
 
-| #   | PR                    | What                                                                                                                                                                                                                            | Size                      |
-| --- | --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------- |
-| 0   | In #80                | The clearer sections above, words only                                                                                                                                                                                          | < 1 h                     |
-| 1   | `providers-contract`  | `AssistantProviderId` beyond `claude`; `detect` per provider (path, version, account kind, models, efforts); `claude auth status --json` for the account without a session; `--restricted` measured and added to Claude's locks | 1 day                     |
-| 2   | `providers-tool-test` | `pnpm test:providers`: each CLI against a local mock of its API, its first request's `tools` compared with Sondine's list; the same check in core at detection, once per CLI version                                            | 1 day                     |
-| 3   | `settings-ai-page`    | Settings ▸ IA (providers, journal writer, « Demander » default), Journal du jour's one line, Agents renamed « Apps connectées »; `ai.consent` per provider migrated from `chat.consent` v2; procedures `never` in `USAGE_RULES` | 1.5 days                  |
-| 4   | `ask-model-picker`    | The composer's provider, model and effort menu; a new discussion on a provider change                                                                                                                                           | 1 day                     |
-| 5   | `codex-provider`      | When PR 2 passes for Codex: the journal by `codex exec`, then « Demander » by `codex app-server` (from `t3/agent-chat-codex`); bench `--engine codex`                                                                           | 2-3 days, waits on OpenAI |
+### « Demander »: the model and the effort in the composer
 
-PRs 1 to 4 are worth doing with Claude alone: the page is clearer and the
-picker gives Sonnet, Opus and effort in « Demander ». About 4.5 days.
+The composer's two menus (ADR 027, `model-picker.tsx`) mark Sonnet ★ and
+Haiku « déconseillé »; nothing else changes with one provider.
 
-## Questions for Téo
+When a second provider passes the check: one menu grouped by provider, and
+changing the **provider** starts a new discussion, since the earlier
+messages would otherwise leave for a second company the user did not write
+to. Changing the **model** keeps the discussion (ADR 027).
 
-1. Only Claude passes the rule today (Codex keeps `apply_patch`, Gemini CLI
-   lost personal sign-in, Antigravity cannot remove its tools). Build the
-   IA page and the picker now for Claude alone, or wait for a second
-   provider?
-2. Codex for the journal only, with `apply_patch` still offered but
-   refused by a read-only sandbox in an empty folder: acceptable, or keep
-   « no other tool » strict?
-3. Changing provider in a discussion: a new discussion (proposed), or carry
-   the earlier messages to the second company after a warning?
+### Consent per provider
+
+- `ai.consent` in `settings`: one entry per provider, `{ version, kind }`.
+  Turning Claude on writes `{ claude: { version: 2, kind: <the account's
+  kind> } }`.
+- **Nobody is asked again.** Without `ai.consent`, `chat.consent` is read as
+  `{ claude: { version, kind: null } }`. A `null` kind takes the account's
+  kind the first time detection sees one. Only a later change asks again.
+- **A change of kind asks again**: a personal sign-in replaced by a team one,
+  an API key, a cloud platform. Until the user says yes, the journal stays
+  on this Mac and a message is refused, and IA says « Votre compte Claude a
+  changé » with « Voir et accepter ».
+- A version 1 yes stays as ADR 027 says (no journal until « Voir et
+  accepter »).
+
+### The anonymous report (ADR 042)
+
+No field and no name. The new procedures (`chat.setJournalChoice`,
+`chat.setChoice`) are `never` in `USAGE_RULES`. ADR 042 forbids a name that
+is « a provider or a choice few people make ».
+
+## Consequences
+
+- ADR 027's « Codex is not offered yet » becomes « no » (above), with what
+  would reopen it.
+- ADR 028's « with the model last chosen there » becomes « with the model
+  chosen for the journal in IA ».
+- A Claude Code update that adds a tool fails `pnpm test:providers` before
+  a release, and trips the tripwire in the app.
+- The bench (`sondine-bench journal`) keeps `--engine llama|claude`; a
+  provider that is reopened gets its engine there and is measured on Téo's
+  Mac only, with his yes for each run, before any ★.
+
+## Rejected
+
+- `claude auth status --json` as a second process: the `initialize` answer
+  already holds the account.
+- Listing Codex, Antigravity as « not compatible »: rows that cannot be
+  turned on.
+- The tool-list check at every detection in the app: one more CLI start per
+  version for what the flags and the tripwire hold.
+- A « Ce Mac » choice in the journal's menu: the journal by Claude is the
+  discussion's switch (ADR 027); this Mac writes when it is off or Claude
+  does not answer.
 
 ## Sources
 

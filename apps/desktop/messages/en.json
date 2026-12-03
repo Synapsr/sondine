@@ -1118,6 +1118,7 @@
   "chat_account": "{account} · Claude Code {version}",
   "chat_account_plan": "{email} ({plan})",
   "chat_api_key": "{email}, billed by use (API key)",
+  "chat_cloud_account": "{email}, through a cloud platform, billed by use",
   "chat_home": "Sign-in read from {home}",
   "chat_refresh": "Check again",
   "settings_privacy_title": "Privacy",

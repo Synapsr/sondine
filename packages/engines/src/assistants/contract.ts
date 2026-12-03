@@ -5,7 +5,11 @@
  * types, never on a provider.
  */
 
-/** Codex is not offered yet (ADR 027): its built-in tools cannot all be turned off. */
+/**
+ * Claude only (ADR 063): Codex keeps `apply_patch` and its data trains
+ * OpenAI's models by default, Gemini CLI has no personal sign-in left,
+ * Antigravity cannot remove its built-in tools.
+ */
 export type AssistantProviderId = "claude";
 
 export interface AssistantModel {
@@ -18,6 +22,11 @@ export interface AssistantModel {
   readonly defaultEffort: string | null;
   /** The provider's own default. */
   readonly isDefault: boolean;
+  /**
+   * Sondine's word on it, from what was measured (ADR 028, ADR 063): the one
+   * to propose, one to advise against, or none.
+   */
+  readonly recommendation: "recommended" | "not-recommended" | null;
 }
 
 export type AssistantState =
@@ -32,12 +41,19 @@ export type AssistantState =
   /** Could not be asked (it crashed, timed out). */
   | "failed";
 
+/**
+ * What kind of account answers, which decides what the provider does with
+ * the data (ADR 063) and so what the consent says: a personal subscription,
+ * a team or company one, an API key billed by use, or a cloud platform's
+ * (Bedrock, Vertex, Foundry) under that platform's terms.
+ */
+export type AssistantAccountKind = "personal" | "business" | "api-key" | "cloud";
+
 export interface AssistantAccount {
   readonly email: string | null;
-  /** The plan as the provider names it (`max`, `pro`, `plus`...), when it says. */
+  /** The plan as the provider names it (`Claude Max`, `pro`...), when it says. */
   readonly plan: string | null;
-  /** A subscription, or an API key billed by use. */
-  readonly billing: "subscription" | "api-key";
+  readonly kind: AssistantAccountKind;
 }
 
 export interface AssistantStatus {

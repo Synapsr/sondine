@@ -40,8 +40,9 @@ import { UsageStatistics } from "../usage/usage-layer";
 // work the analysis scheduler runs.
 
 /**
- * The model when Agents has none chosen yet, as Agents proposes it
- * (`PROPOSED_MODEL`): Sonnet, measured on Téo's days (ADR 028).
+ * The model when Agents has none chosen yet, as Agents proposes it (the
+ * model the adapter marks `recommended`): Sonnet, measured on Téo's days
+ * (ADR 028).
  */
 const CLAUDE_DEFAULT_MODEL = "sonnet";
 

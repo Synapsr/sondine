@@ -28,11 +28,13 @@ export function accountLine(provider: ChatProvider): string | null {
   if (provider.state !== "ready" || account === null) return null;
   const email = account.email ?? "—";
   const who =
-    account.billing === "api-key"
+    account.kind === "api-key"
       ? m.chat_api_key({ email })
-      : account.plan === null
-        ? email
-        : m.chat_account_plan({ email, plan: account.plan });
+      : account.kind === "cloud"
+        ? m.chat_cloud_account({ email })
+        : account.plan === null
+          ? email
+          : m.chat_account_plan({ email, plan: account.plan });
   return m.chat_account({ account: who, version: provider.version ?? "?" });
 }
 
