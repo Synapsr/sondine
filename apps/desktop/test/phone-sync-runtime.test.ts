@@ -10,6 +10,8 @@ import {
   PHONE_OFFSET_HEADER,
   PAIRING_ANSWER_MS,
 } from "@sondine/protocol";
+import { createRouterClient } from "@orpc/server";
+import { PhoneDeviceState, router } from "@sondine/api";
 import { Effect, SubscriptionRef } from "effect";
 import { afterEach, describe, expect, it } from "vitest";
 import * as z from "zod";
@@ -61,6 +63,18 @@ const stateOf = async (s: Setup, phone: Phone, recordingId: string) =>
   StatesBody.parse((await states(s, phone, [recordingId])).body).states[0]?.state;
 
 describe("phone sync in core", () => {
+  it("answers `phone.status` through the router, its output checked, once a phone is paired", async () => {
+    const s = setup();
+    await (await api(s)).phone.setEnabled({ enabled: true });
+    const phone = await pairPhone(s);
+    const client = createRouterClient(router, { context: { services: await api(s) } });
+    const { phones } = await client.phone.status();
+    expect(phones.map((entry) => entry.deviceId)).toEqual([phone.deviceId]);
+    expect(Object.keys(phones[0] ?? {}).toSorted()).toEqual(
+      Object.keys(PhoneDeviceState.shape).toSorted(),
+    );
+  });
+
   it("listens only while a pairing is open or a phone is paired, and the switch is on", async () => {
     const s = setup();
     const services = await api(s);
