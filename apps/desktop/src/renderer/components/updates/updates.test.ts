@@ -39,7 +39,8 @@ function card(updated: string | null) {
 describe("the update card", () => {
   it("names the version, closes with a cross, and leads to the site's changelog at that version", () => {
     const html = card("0.20.0");
-    expect(html).toContain(`>${m.update_card_version({ version: "0.20.0" })}</h2>`);
+    expect(html).toContain(`aria-label="${m.update_card_version({ version: "0.20.0" })}"`);
+    expect(html).toContain(">0.20.0</h2>");
     expect(html).toContain(`aria-label="${m.update_close()}"`);
     expect(html).toContain('href="https://sondine.app/changelog#v0.20.0"');
     expect(html).toContain(m.update_whats_new());

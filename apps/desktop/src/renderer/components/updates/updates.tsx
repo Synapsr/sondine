@@ -86,7 +86,7 @@ export function SidebarUpdateQuestion() {
 }
 
 /**
- * « Sondine 0.19.0 », until the user closes it: on the violet sky of the
+ * « Sondine » over « 0.19.0 », until the user closes it: on the violet sky of the
  * site's changelog, its cross in the corner as the app's other crosses, and
  * « Nouveautés » across the card, to the version on the site's changelog in
  * the window's language (Téo, 2026-12-03).
@@ -98,17 +98,16 @@ export function SidebarUpdateNote() {
   if (version === null) return null;
   return (
     <section
-      aria-labelledby="update-note-title"
+      aria-label={m.update_card_version({ version })}
       className="sondine-sky-ink relative overflow-hidden corner-m shadow-s ring-[1px] ring-neutral-4-transparent"
     >
       <SkySurface colors={SKY_VIOLET} className="absolute inset-zero" />
+      {/* Two lines, the version large, for the card's room (Téo, 2026-12-03). */}
       <div className="relative flex flex-col gap-s p-s">
-        <h2
-          id="update-note-title"
-          className="pe-xl font-display font-medium tabular-nums text-body-xl"
-        >
-          {m.update_card_version({ version })}
-        </h2>
+        <div className="flex flex-col gap-xxs pe-xl">
+          <p className="text-body-xs opacity-80">{m.update_card_app()}</p>
+          <h2 className="font-display font-medium tabular-nums text-display-xxs">{version}</h2>
+        </div>
         {/* Opened in the browser by main (isChangelogPage), never in Sondine. */}
         <Button
           nativeButton={false}
