@@ -1,27 +1,35 @@
-import type { AnalysisStatus, EpisodeDetail } from "@sondine/api";
+import type { AnalysisStatus, EpisodeDetail, EpisodeSummary } from "@sondine/api";
 import { waitingForOf, waitReasonText } from "../../shared/queue-line";
 
 // Where an episode's transcription stands, from its job and the queue
 // (Téo, 2026-12-03: « aucune indication de quand il va être transcrit ou
 // pourquoi il ne l'est pas encore »): running, waiting and why, the next try
-// when one is set, or failed and what failed. Never a time nobody set.
+// when one is set, or failed and what failed. Never a time nobody set, nor
+// one already past.
 
 export type FinalPass =
   | { readonly kind: "running"; readonly progress: number | null }
   | {
       readonly kind: "waiting";
-      /** Why it waits, in words; null when nothing holds it. */
+      /** Why it waits, in words; null when only its own delay holds it. */
       readonly reason: string | null;
       /** The last failure, while a try after it is set. */
       readonly failure: string | null;
-      /** When the next try may start: a retry's delay or the server's pause; null when unknown or now. */
+      /**
+       * When the next try may start: the later of the job's delay and the
+       * pause its queue is in; null when unknown or now.
+       */
       readonly retryAtMs: number | null;
     }
   | { readonly kind: "failed"; readonly failure: string | null };
 
 export function finalPass(
-  detail: Pick<EpisodeDetail, "episode" | "job">,
+  detail: {
+    readonly episode: Pick<EpisodeSummary, "id" | "state" | "analysisState" | "context" | "size">;
+    readonly job: EpisodeDetail["job"];
+  },
   analysis: AnalysisStatus | undefined,
+  nowMs = Date.now(),
 ): FinalPass | null {
   const { episode, job } = detail;
   if (episode.state !== "closed") return null;
@@ -36,21 +44,24 @@ export function finalPass(
     return { kind: "failed", failure: job?.failure ?? null };
   }
   if (job?.state !== "queued") return null;
-  // A try after a failure: its delay is the reason, and the failure the why.
-  if (job.notBeforeMs !== null) {
-    return { kind: "waiting", reason: null, failure: job.failure, retryAtMs: job.notBeforeMs };
-  }
-  if (analysis === undefined) {
-    return { kind: "waiting", reason: null, failure: null, retryAtMs: null };
-  }
-  const reason = waitReasonText(analysis, episode);
-  // The server's pause holds every job, this one too; `retry-later`'s time is in its words.
-  const reasons = waitingForOf(analysis, episode);
-  const timed = reasons.length > 0 && !reasons.includes("retry-later");
+  const ahead = (ms: number | null) => (ms !== null && ms > nowMs ? ms : null);
+  // A try after a failure waits for its delay: the failure says why.
+  const delayed = ahead(job.notBeforeMs);
+  const reasons = analysis === undefined ? [] : waitingForOf(analysis, episode);
+  const held = reasons.length > 0;
+  // The queue's pause holds every job, this one too (`retry-later`'s time is in its words).
+  const paused =
+    analysis !== undefined && held && !reasons.includes("retry-later")
+      ? ahead(analysis.retryAtMs)
+      : null;
+  const times = [delayed, paused].filter((ms) => ms !== null);
   return {
     kind: "waiting",
-    reason,
-    failure: null,
-    retryAtMs: timed ? analysis.retryAtMs : null,
+    reason:
+      analysis !== undefined && (held || delayed === null)
+        ? waitReasonText(analysis, episode)
+        : null,
+    failure: delayed === null ? null : job.failure,
+    retryAtMs: times.length === 0 ? null : Math.max(...times),
   };
 }

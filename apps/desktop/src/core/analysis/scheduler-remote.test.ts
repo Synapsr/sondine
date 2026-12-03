@@ -15,7 +15,7 @@ import { fakeTextEngine } from "../../../test/fake-text-engine";
 import { waitUntil } from "../../../test/support";
 import { runEpisodePass } from "../episodes/episode-pass";
 import { JournalWork } from "../journal/journal-work";
-import { AnalysisScheduler } from "./scheduler";
+import { AnalysisScheduler, REMOTE_RETRY_MS } from "./scheduler";
 
 // A compute server in the final engine's place (ADR 040).
 
@@ -195,41 +195,158 @@ describe("a compute server", () => {
     expect(jobState()).toBe("queued");
   });
 
-  it("does not let a server whose engine fails on everything use up an episode's attempts", async () => {
-    let clock = Date.now();
-    const failing = { on: true };
-    const base = remoteEngine();
-    const engine: FakeEngine = {
-      ...base,
-      transcribe: (request, options) =>
-        failing.on
-          ? Promise.reject(
-              new EngineError("crashed", "the server's engine failed", { reason: "server-engine" }),
-            )
-          : base.transcribe(request, options),
-    };
-    const started = start(engine, { now: () => clock });
-    // The first failure may be the episode's: it counts, and a try follows in a minute.
-    await waitUntil(() => attempts().length === 1 && jobState() === "queued", { label: "first" });
-    expect(attempts()).toEqual([{ outcome: "failed", error_code: "crashed" }]);
-    // Again, with nothing transcribed between: the server's, never counted.
-    for (let index = 0; index < 4; index += 1) {
-      clock += 3_600_000;
+  describe("when the server's engine fails", () => {
+    /** Two more episodes, at 200 s and 400 s: three in all, oldest first. */
+    function threeEpisodes(): [number, number, number] {
+      boot.chunks(mic, 120, 500);
+      boot.region(mic, 200, 210);
+      boot.region(mic, 400, 410);
+      runEpisodePass(temp.db, { nowMs: boot.wallMs(500), fullScan: true });
+      const ids = rows(temp.db, "SELECT id FROM episodes ORDER BY started_at_ms").map((row) =>
+        Number(row["id"]),
+      );
+      const [a, b, c] = ids;
+      if (a === undefined || b === undefined || c === undefined) throw new Error("three episodes");
+      return [a, b, c];
+    }
+    const episodeOf = (requestId: string) =>
+      Number(
+        scalar(
+          temp.db,
+          "SELECT j.episode_id FROM job_attempts a JOIN jobs j ON j.id = a.job_id WHERE a.id = ?",
+          Number(/attempt-(\d+)-/.exec(requestId)?.[1]),
+        ),
+      );
+    /** A server whose engine fails on the episodes `fails` names, and transcribes the others. */
+    function failingOn(fails: (episodeId: number) => boolean): FakeEngine {
+      const base = remoteEngine();
+      return {
+        ...base,
+        transcribe: (request, options) =>
+          fails(episodeOf(request.id))
+            ? Promise.reject(
+                new EngineError("crashed", "the server's engine failed", {
+                  reason: "server-engine",
+                }),
+              )
+            : base.transcribe(request, options),
+      };
+    }
+    const outcomesOf = (episodeId: number) =>
+      rows(
+        temp.db,
+        `SELECT a.outcome FROM job_attempts a JOIN jobs j ON j.id = a.job_id
+         WHERE j.episode_id = ? ORDER BY a.id`,
+        episodeId,
+      ).map((row) => row["outcome"]);
+    const stateOf = (episodeId: number) =>
+      scalar(
+        temp.db,
+        "SELECT state FROM jobs WHERE kind = 'analysis' AND episode_id = ?",
+        episodeId,
+      );
+    /** Moves the clock an hour on, past any pause or delay, and lets the queue look again. */
+    async function later(started: AnalysisScheduler, clock: { now: number }, tried: () => number) {
+      const before = tried();
+      clock.now += 3_600_000;
       started.wake();
-      await waitUntil(() => attempts().length === 2 + index, { label: `try ${index}` });
+      await waitUntil(() => tried() > before, { label: "next try" });
+    }
+
+    it("is the server's once two episodes fail with nothing transcribed between: neither is counted", async () => {
+      const [a, b] = threeEpisodes();
+      const clock = { now: Date.now() };
+      const tried = () => attempts().length;
+      const started = start(
+        failingOn(() => true),
+        { now: () => clock.now },
+      );
+      // The first failure may be its episode's: it counts.
+      await waitUntil(() => outcomesOf(a).length === 1, { label: "first" });
+      expect(outcomesOf(a)).toEqual(["failed"]);
+      // Another episode fails too: the server's trouble, not counted.
       await waitUntil(() => last()?.waitingFor.includes("server-failing") === true, {
         label: "server-failing",
       });
-      expect(last()?.retryAtMs).toBeGreaterThan(clock);
-    }
-    expect(attempts().slice(1)).toEqual(
-      Array.from({ length: 4 }, () => ({ outcome: "cancelled", error_code: "crashed" })),
-    );
-    expect(jobState()).toBe("queued");
-    failing.on = false;
-    clock += 3_600_000;
-    started.wake();
-    await waitUntil(() => jobState() === "succeeded", { label: "published" });
+      expect(outcomesOf(b)).toEqual(["cancelled"]);
+      for (let index = 0; index < 6; index += 1) await later(started, clock, tried);
+      expect(attempts().filter((row) => row["outcome"] === "failed")).toHaveLength(1);
+      expect([stateOf(a), stateOf(b)]).toEqual(["queued", "queued"]);
+    });
+
+    it("is the episode's when only its audio fails, the server transcribing the others: it fails for good", async () => {
+      const [a] = threeEpisodes();
+      const clock = { now: Date.now() };
+      const started = start(
+        failingOn((id) => id === a),
+        { now: () => clock.now },
+      );
+      // Tried again and again on the same audio: no proof the server is down.
+      for (let index = 0; index < 6 && stateOf(a) !== "failed"; index += 1) {
+        await later(started, clock, () => outcomesOf(a).length);
+      }
+      expect(stateOf(a)).toBe("failed");
+      expect(outcomesOf(a)).toEqual(["failed", "failed", "failed"]);
+      expect(scalar(temp.db, "SELECT analysis_state FROM episodes WHERE id = ?", a)).toBe("failed");
+    });
+
+    it("fails an episode alone in the queue on its own audio: the same audio again proves nothing", async () => {
+      const clock = { now: Date.now() };
+      const started = start(
+        failingOn(() => true),
+        { now: () => clock.now },
+      );
+      for (let index = 0; index < 6 && jobState() !== "failed"; index += 1) {
+        await later(started, clock, () => attempts().length);
+      }
+      expect(jobState()).toBe("failed");
+    });
+
+    it("never lets two episodes that keep failing hold back a newer one", async () => {
+      const [a, b, c] = threeEpisodes();
+      // The newest is asked for last: two old ones that fail, then a sound one.
+      temp.db.client
+        .prepare(
+          "UPDATE jobs SET created_at_ms = created_at_ms + 1000 * id WHERE kind = 'analysis'",
+        )
+        .run();
+      const clock = { now: Date.now() };
+      const started = start(
+        failingOn((id) => id === a || id === b),
+        { now: () => clock.now },
+      );
+      for (let index = 0; index < 8 && stateOf(c) !== "succeeded"; index += 1) {
+        await later(started, clock, () => attempts().length);
+      }
+      expect(stateOf(c)).toBe("succeeded");
+    });
+
+    it("keeps its failures, its pause and its pace across a restart of core", async () => {
+      const [a, b] = threeEpisodes();
+      const clock = { now: Date.now() };
+      const engine = failingOn(() => true);
+      start(engine, { now: () => clock.now });
+      await waitUntil(() => last()?.waitingFor.includes("server-failing") === true, {
+        label: "server-failing",
+      });
+      expect(outcomesOf(b)).toEqual(["cancelled"]);
+      await scheduler?.stop(200);
+      const sent = engine.requests.length;
+      statuses = [];
+      // Core starts again on the same data, the server still failing.
+      const again = start(engine, { now: () => clock.now });
+      await waitUntil(() => last()?.waitingFor.includes("server-failing") === true, {
+        label: "still paused",
+      });
+      // The pause holds: nothing goes to the server before it ends.
+      await new Promise((done) => setTimeout(done, 150));
+      expect(engine.requests.length).toBe(sent);
+      // Once it ends, the failure is still the server's: a's single count stays.
+      await later(again, clock, () => attempts().length);
+      expect(outcomesOf(a).filter((outcome) => outcome === "failed")).toHaveLength(1);
+      // And its pace goes on from where it was: the second pause, twice the first.
+      expect((last()?.retryAtMs ?? 0) - clock.now).toBe(2 * REMOTE_RETRY_MS.first);
+    });
   });
 
   it("counts the model's own failures as before", async () => {

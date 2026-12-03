@@ -209,6 +209,20 @@ describe("the journal's queue", () => {
     expect(nextJournalEpisode(temp.db, key)).toBeNull();
   });
 
+  it("says which language its pass wrote each line in, when the pass said", () => {
+    const { episodeId, segmentIds } = seedConversation();
+    publishJournalRun(temp.db, {
+      runId: start(episodeId),
+      items: items(segmentIds),
+      metrics: { language: "fr" },
+      timeZone: zone,
+      nowMs: s(110),
+    });
+    expect(loadJournalItems(temp.db, day).map((item) => item.language)).toEqual(["fr", "fr"]);
+    publish(start(episodeId), items(segmentIds));
+    expect(loadJournalItems(temp.db, day).map((item) => item.language)).toEqual([null, null]);
+  });
+
   it("leaves out a moment under 10 s of voice, and keeps a conversation of any length", () => {
     const { episodeId, segmentIds } = seedConversation();
     const setVoiced = (size: string, voicedMs: number) =>

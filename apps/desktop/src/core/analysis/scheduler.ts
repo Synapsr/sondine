@@ -1,11 +1,11 @@
 import { createHash } from "node:crypto";
-import type {
-  AnalysisCheck,
-  AnalysisJobSummary,
-  AnalysisStatus,
+import {
   AnalysisWaitReason,
-  InstalledModel,
-  Problem,
+  type AnalysisCheck,
+  type AnalysisJobSummary,
+  type AnalysisStatus,
+  type InstalledModel,
+  type Problem,
 } from "@sondine/api";
 import { decideSize, kindInputsOf, removeEcho, SIZE_TABLE_VERSION } from "@sondine/core";
 import {
@@ -34,6 +34,8 @@ import {
   publishAnalysis,
   recordRunOutcome,
   recoverInterruptedJobs,
+  remoteTrouble,
+  setRemoteTrouble,
   setAttemptWorkerPid,
   succeedAttempt,
   selfEchoStretches,
@@ -341,9 +343,13 @@ export class AnalysisScheduler {
    * swap every minute by a model that cannot stay loaded.
    */
   private memoryRefusals = 0;
-  /** The compute server's jobs wait until then, for this reason; null while they run. */
+  /**
+   * The compute server's jobs wait until then, for this reason; null while
+   * they run. `engine` null: kept from before a restart, for whichever server
+   * transcribes now.
+   */
   private remotePause: {
-    readonly engine: AsrEngine;
+    readonly engine: AsrEngine | null;
     readonly until: number;
     readonly reason: AnalysisWaitReason;
   } | null = null;
@@ -352,10 +358,11 @@ export class AnalysisScheduler {
   /** Pauses in a row since the server last answered with a transcript. */
   private remotePauses = 0;
   /**
-   * The server's engine failed, and the server has not transcribed anything
-   * since: the next failure is the server's, not the episode's.
+   * The episodes the server's engine failed on since it last transcribed
+   * anything. A failure is the server's once another episode is in it: the
+   * same audio failing again proves nothing (it may be the audio's).
    */
-  private remoteFailing = false;
+  private readonly remoteFailed = new Set<number>();
   /**
    * Swap in use once each engine finished loading. Loading pushes other apps
    * to swap, so growth counts from here, across jobs, while the engine stays
@@ -386,6 +393,28 @@ export class AnalysisScheduler {
     this.timing = { ...defaultSchedulerTiming, ...deps.timing };
     this.now = deps.now ?? Date.now;
     this.createdAt = this.now();
+    // A server's trouble outlives a restart: its failures, its pace, its pause.
+    const trouble = remoteTrouble(deps.db);
+    for (const episodeId of trouble.failedEpisodes) this.remoteFailed.add(episodeId);
+    this.remotePauses = trouble.pauses;
+    const reason = AnalysisWaitReason.safeParse(trouble.pause?.reason);
+    if (trouble.pause !== null && reason.success && this.createdAt < trouble.pause.untilMs) {
+      this.remotePause = { engine: null, until: trouble.pause.untilMs, reason: reason.data };
+    }
+  }
+
+  /** Keeps the server's trouble for the next start of core. */
+  private saveTrouble(): void {
+    const pause = this.remotePause;
+    setRemoteTrouble(
+      this.deps.db,
+      {
+        failedEpisodes: [...this.remoteFailed],
+        pauses: this.remotePauses,
+        pause: pause === null ? null : { untilMs: pause.until, reason: pause.reason },
+      },
+      this.now(),
+    );
   }
 
   private lastWorkOf(engine: ResidentEngine): number {
@@ -552,7 +581,10 @@ export class AnalysisScheduler {
   /** The pause a compute server's jobs are in; null when they may run. */
   private pauseOf(engine: AsrEngine | null, now: number): AnalysisWaitReason | null {
     const pause = this.remotePause;
-    return pause !== null && pause.engine === engine && now < pause.until ? pause.reason : null;
+    if (pause === null || now >= pause.until) return null;
+    return (pause.engine === null ? isRemote(engine) : pause.engine === engine)
+      ? pause.reason
+      : null;
   }
 
   /** The server did not take the work: its jobs wait, each time longer. */
@@ -563,6 +595,7 @@ export class AnalysisScheduler {
         : Math.min(REMOTE_RETRY_MS.first * 2 ** this.remotePauses, REMOTE_RETRY_MS.longest);
     this.remotePauses += 1;
     this.remotePause = { engine, until: this.now() + waitMs, reason };
+    this.saveTrouble();
     return waitMs;
   }
 
@@ -570,6 +603,7 @@ export class AnalysisScheduler {
   private resumeRemote(): void {
     this.remotePause = null;
     this.remotePauses = 0;
+    this.saveTrouble();
     this.wake();
   }
 
@@ -581,7 +615,7 @@ export class AnalysisScheduler {
   /** The user changed where transcription runs: what leaves for the old place stops now. */
   placeChanged(): void {
     this.stopSending?.();
-    this.remoteFailing = false;
+    this.remoteFailed.clear();
     this.resumeRemote();
   }
 
@@ -1916,8 +1950,13 @@ export class AnalysisScheduler {
       this.carried.delete(claim.jobId);
       if (!remote) this.memoryRefusals = 0;
       else {
-        this.remotePauses = 0;
-        this.remoteFailing = false;
+        // It transcribes: the failures behind it were not its own.
+        if (this.remotePauses > 0 || this.remoteFailed.size > 0 || this.remotePause !== null) {
+          this.remotePauses = 0;
+          this.remoteFailed.clear();
+          this.remotePause = null;
+          this.saveTrouble();
+        }
         if (!trace) {
           this.serverWarm = { engine, until: this.now() + this.timing.idleUnloadMs };
           this.tracesThisLoad = 0;
@@ -1978,11 +2017,17 @@ export class AnalysisScheduler {
       }
       const code =
         error instanceof EngineError || error instanceof AnalysisFailure ? error.code : "internal";
-      // The server's engine failed again before it transcribed anything else
-      // (Téo, 2026-12-03: a 15 s moment failed for good in 11 min, three
-      // attempts against a server that failed everything): the server's.
-      const serverFailing = remote && code === "crashed" && this.remoteFailing;
-      if (remote && code === "crashed") this.remoteFailing = true;
+      // The server's engine failed on another episode too, with nothing
+      // transcribed since (Téo, 2026-12-03: a 15 s moment failed for good in
+      // 11 min against a server that failed everything): the server's. The
+      // same audio failing again stays the episode's, and counts.
+      const crashed = remote && code === "crashed";
+      const serverFailing =
+        crashed && [...this.remoteFailed].some((episodeId) => episodeId !== job.episodeId);
+      if (crashed) {
+        this.remoteFailed.add(job.episodeId);
+        this.saveTrouble();
+      }
       const waits = serverFailing ? "server-failing" : remote ? REMOTE_WAITS.get(code) : undefined;
       if (waits !== undefined) {
         // The server's trouble is not the episode's: its attempts are not counted.
