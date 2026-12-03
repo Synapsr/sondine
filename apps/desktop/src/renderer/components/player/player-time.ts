@@ -121,8 +121,8 @@ function laneOrder(voice: Voice): number {
   return voice.kind === "other" || voice.kind === "person" ? voice.number : Number.MAX_SAFE_INTEGER;
 }
 
-/** Lanes the scrubber's height holds. */
-export const MAX_LANES = 3;
+/** Lanes the scrubber's height holds: six thin ones beside the play button (Téo, 2026-12-03). */
+export const MAX_LANES = 6;
 
 /**
  * Where each voice speaks, one lane per voice (the user's first, unknown

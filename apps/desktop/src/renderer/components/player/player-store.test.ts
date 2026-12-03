@@ -153,31 +153,41 @@ describe("player", () => {
     expect(audio.src).toBe("");
   });
 
-  it("cues an episode paused for its page, and forgets it if it never played", async () => {
+  it("loads a conversation paused for its page, and stops it when the page closes", async () => {
     const { audio, player } = setup([plan(1), plan(1)]);
-    await player.cue(7);
+    await player.enterPage(7);
     audio.fire("loadedmetadata");
     await flush();
     expect(player.getSnapshot()).toMatchObject({ episodeId: 7, status: "paused", seconds: 0 });
     expect(audio.paused).toBe(true);
-    player.releaseCue(7);
-    expect(player.getSnapshot().status).toBe("idle");
-
-    // Played once, it stays loaded when its page closes.
-    await player.cue(7);
-    audio.fire("loadedmetadata");
+    // Played, it still goes with its page.
     player.toggle();
     await flush();
-    player.pause();
-    player.releaseCue(7);
-    expect(player.getSnapshot()).toMatchObject({ episodeId: 7, status: "paused" });
+    player.leavePage(7);
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    expect(player.getSnapshot()).toMatchObject({ episodeId: null, status: "idle" });
   });
 
-  it("never cues over an episode already loaded", async () => {
-    const { player } = setup([plan(1)]);
+  it("keeps a page's audio when the same page shows again at once", async () => {
+    const { audio, player } = setup([plan(1)]);
     await player.play(7);
-    await player.cue(8);
-    expect(player.getSnapshot().episodeId).toBe(7);
+    audio.fire("loadedmetadata");
+    await flush();
+    player.leavePage(7);
+    await player.enterPage(7);
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    expect(player.getSnapshot()).toMatchObject({ episodeId: 7, status: "playing" });
+  });
+
+  it("gives the player to the conversation opened: another one playing stops", async () => {
+    const { player } = setup([plan(1), plan(1)]);
+    await player.play(7);
+    await player.enterPage(8);
+    expect(player.getSnapshot()).toMatchObject({ episodeId: 8, status: "paused" });
+    // The page left behind stops nothing of the new one.
+    player.leavePage(7);
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    expect(player.getSnapshot().episodeId).toBe(8);
   });
 
   it("plays an ended episode again from its start", async () => {

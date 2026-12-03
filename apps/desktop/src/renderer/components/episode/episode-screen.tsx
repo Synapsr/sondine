@@ -60,8 +60,9 @@ import { titleClassName } from "../shell/screen";
 // apps, the voices with their speaking time, the transcription state and the
 // engine (provisional until the engines are compared), then the transcript.
 // `t` starts playing at that wall-clock time (a search hit); `q` highlights
-// that search with previous and next. On arrival the episode is cued in the
-// player bar, paused, unless something else is loaded.
+// that search with previous and next. On arrival the player is this
+// conversation's: another one loaded stops, this one waits paused at its
+// start; leaving the page stops its audio.
 
 const route = getRouteApi("/shell/episode/$id");
 
@@ -119,8 +120,9 @@ function EpisodeView({ episodeId }: { episodeId: number }) {
       started.current = true;
       void player.play(episodeId, at);
       void navigate({ search: (previous) => ({ ...previous, t: undefined }), replace: true });
-    } else void player.cue(episodeId);
-    return () => player.releaseCue(episodeId);
+    } else void player.enterPage(episodeId);
+    // Its audio is this page's: leaving stops it (Téo, 2026-12-03).
+    return () => player.leavePage(episodeId);
   }, [episodeId, navigate, player]);
 
   // Coming back to something that was said, once a visit; never which (ADR 042).
