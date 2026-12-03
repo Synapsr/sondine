@@ -590,6 +590,7 @@ export {
   analysisPriorityClass,
   analysisQueueCounts,
   analysisJobOf,
+  episodesAwaitingAnalysis,
   analysisRequested,
   analysisRequests,
   analysisRetryDelaysMs,

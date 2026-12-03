@@ -199,7 +199,8 @@ describe("reading an answer", () => {
       ok: true,
       items: [
         { kind: "commitment", text: "Me tenir au courant" },
-        { kind: "commitment", text: "Me donner 50 euros" },
+        // Elsewhere than right after the verb, « moi » where it stands.
+        { kind: "commitment", text: "Donner 50 euros à moi" },
       ],
     });
     const english = buildJournalRequest(conversation, window, "en");

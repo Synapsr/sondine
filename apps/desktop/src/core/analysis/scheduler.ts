@@ -22,6 +22,7 @@ import {
   textlessZoneOn,
   enqueueAnalysisJob,
   enqueueMissingAnalysis,
+  episodesAwaitingAnalysis,
   failAttempt,
   interruptedWorkerPids,
   loadAnalysisInput,
@@ -403,6 +404,22 @@ export class AnalysisScheduler {
     }
   }
 
+  /**
+   * The episodes the server failed on that still wait for a transcript: one
+   * that failed for good, was transcribed or is gone proves no outage any
+   * more, and leaves the proof (Codex, 2026-12-03).
+   */
+  private failingOn(): number[] {
+    if (this.remoteFailed.size === 0) return [];
+    const waiting = episodesAwaitingAnalysis(this.deps.db, [...this.remoteFailed]);
+    const gone = [...this.remoteFailed].filter((episodeId) => !waiting.has(episodeId));
+    if (gone.length > 0) {
+      for (const episodeId of gone) this.remoteFailed.delete(episodeId);
+      this.saveTrouble();
+    }
+    return [...this.remoteFailed];
+  }
+
   /** Keeps the server's trouble for the next start of core. */
   private saveTrouble(): void {
     const pause = this.remotePause;
@@ -704,7 +721,9 @@ export class AnalysisScheduler {
       now < warm.until &&
       this.tracesThisLoad < (this.deps.tracesPerWarmSession ?? TRACES_PER_WARM_SESSION);
     const traces = follows || this.traceBatch || this.tracesMakeBatch();
-    const job = nextRunnableJob(this.deps.db, now, { traces, jobs: "others" });
+    // While the server fails, a job it never failed on gets its chance first.
+    const untriedFirst = this.failingOn().length > 0;
+    const job = nextRunnableJob(this.deps.db, now, { traces, jobs: "others", untriedFirst });
     return job === null ? null : { job, engine };
   }
 
@@ -2023,7 +2042,7 @@ export class AnalysisScheduler {
       // same audio failing again stays the episode's, and counts.
       const crashed = remote && code === "crashed";
       const serverFailing =
-        crashed && [...this.remoteFailed].some((episodeId) => episodeId !== job.episodeId);
+        crashed && this.failingOn().some((episodeId) => episodeId !== job.episodeId);
       if (crashed) {
         this.remoteFailed.add(job.episodeId);
         this.saveTrouble();

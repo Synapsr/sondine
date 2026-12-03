@@ -62,6 +62,28 @@ describe("where an episode's final transcript stands", () => {
     });
   });
 
+  it("gives one time, the later, when the Mac waits for memory until after the job's delay", () => {
+    // On this Mac: the job may go at 13:01, the queue tries again at 13:10.
+    const memory: AnalysisStatus = {
+      ...idle,
+      server: null,
+      waitingFor: ["retry-later"],
+      waitingEpisodeId: 7,
+      retryAtMs: NOW + 10 * MIN,
+    };
+    const pass = finalPass(
+      { episode, job: queued({ failure: "crashed", notBeforeMs: NOW + MIN }) },
+      memory,
+      NOW,
+    );
+    expect(pass).toEqual({
+      kind: "waiting",
+      reason: "trying again soon",
+      failure: "crashed",
+      retryAtMs: NOW + 10 * MIN,
+    });
+  });
+
   it("gives the job's delay when it is the later one", () => {
     const pass = finalPass(
       { episode, job: queued({ failure: "crashed", notBeforeMs: NOW + 20 * MIN }) },
