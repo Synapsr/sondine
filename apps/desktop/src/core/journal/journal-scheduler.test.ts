@@ -78,6 +78,7 @@ function scheduled(
     /** A real engine in Claude's place. */
     claudeEngine?: TextEngine;
     enabled?: () => boolean;
+    now?: () => number;
     device?: () => FakeTextEngine | null;
     dictation?: FakeEngine;
   } = {},
@@ -88,6 +89,7 @@ function scheduled(
     claude: () => writing.claudeEngine ?? writing.claude ?? null,
     writer: writing.writer ?? (() => "device"),
     enabled: writing.enabled ?? (() => true),
+    ...(writing.now === undefined ? {} : { now: writing.now }),
     language: () => "fr",
     timeZone: () => "Europe/Paris",
     log: { info: (event) => events.push(event), warn: (event) => events.push(event) },
@@ -536,6 +538,61 @@ describe("who writes the journal", () => {
       label: "summary written on resume",
     });
     expect(work.sweepStatus()).toMatchObject({ briefs: 0 });
+  });
+
+  it("keeps a 45-day-old conversation's summary for Claude through an outage, never written here", async () => {
+    let writer: JournalWriter = "device";
+    let briefsFail = false;
+    const device = fakeTextEngine();
+    const claude = fakeTextEngine({ provider: true });
+    const generate = claude.generate.bind(claude);
+    claude.generate = async (request, options) => {
+      // Claude rewrites the conversation, then stops answering before its summary.
+      if (briefsFail && request.id.includes("-brief-")) {
+        claude.requests.push(request);
+        throw new EngineError("rejected", "refused", { reason: "http-401" });
+      }
+      return await generate(request, options);
+    };
+    const { scheduler: running, work } = scheduled(fakeEngine(), device, fakeSignals(), {
+      writer: () => writer,
+      claude,
+      // The conversation is 45 days old.
+      now: () => BOOT + 45 * 86_400_000,
+    });
+    await running.recover();
+    running.start();
+    await waitUntil(() => published() === 1, { label: "written by the Mac" });
+    await waitUntil(() => device.requests.some((request) => request.id.includes("-brief-")), {
+      label: "the Mac's own summary",
+    });
+    writer = "claude";
+    briefsFail = true;
+    work.setSweep("start");
+    running.wake();
+    await waitUntil(() => work.claudePaused() && metrics().writer === "claude", {
+      label: "rewritten by Claude, then Claude gone",
+    });
+    const deviceBriefs = device.requests.filter((request) => request.id.includes("-brief-")).length;
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    // The Mac writes none of the sort's summaries meanwhile, and the sort still counts it.
+    expect(device.requests.filter((request) => request.id.includes("-brief-"))).toHaveLength(
+      deviceBriefs,
+    );
+    expect(work.sweepStatus()).toMatchObject({ state: "waiting", done: 1, briefs: 1 });
+    // Claude is back: it writes the summary, however old the conversation.
+    briefsFail = false;
+    work.setSweep("resume");
+    running.wake();
+    await waitUntil(() => work.sweepStatus().state === "done", { label: "summary by Claude" });
+    expect(work.sweepStatus()).toMatchObject({ briefs: 0 });
+    expect(
+      scalar(
+        temp.db,
+        `SELECT count(*) FROM journal_items i JOIN journal_runs r ON r.id = i.run_id
+         WHERE r.status = 'published' AND i.kind = 'commitment' AND i.brief_config LIKE '%|provider'`,
+      ),
+    ).toBe(1);
   });
 
   it("counts as sorted only what Claude itself wrote again, and tells failures apart for « Réessayer »", async () => {

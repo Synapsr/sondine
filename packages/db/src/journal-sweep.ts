@@ -16,6 +16,11 @@ export interface JournalSweepRow {
   readonly paused: boolean;
   /** « Réessayer »: failures before this time no longer count (`startedAtMs` until then). */
   readonly retryFromMs: number;
+  /**
+   * When nothing was left of it: from then on it no longer reaches back
+   * past the usual horizons, though its result shows until « Fermer ».
+   */
+  readonly finishedAtMs: number | null;
 }
 
 const KEY = "journal.sweep";
@@ -29,12 +34,14 @@ export function journalSweep(db: Database): JournalSweepRow | null {
   const startedAtMs = "startedAtMs" in value ? value.startedAtMs : undefined;
   const paused = "paused" in value ? value.paused : undefined;
   const retryFromMs = "retryFromMs" in value ? value.retryFromMs : undefined;
+  const finishedAtMs = "finishedAtMs" in value ? value.finishedAtMs : undefined;
   if (typeof fromMs !== "number" || typeof startedAtMs !== "number") return null;
   return {
     fromMs,
     startedAtMs,
     paused: paused === true,
     retryFromMs: typeof retryFromMs === "number" ? retryFromMs : startedAtMs,
+    finishedAtMs: typeof finishedAtMs === "number" ? finishedAtMs : null,
   };
 }
 

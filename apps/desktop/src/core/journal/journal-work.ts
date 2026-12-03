@@ -43,6 +43,7 @@ import {
   type JournalBriefInput,
   type Database,
   type JournalRange,
+  type JournalSweepRow,
   type JournalWriter,
 } from "@sondine/db";
 import { EngineError, type TextEngine, type TextRequest, type TextResult } from "@sondine/engines";
@@ -287,13 +288,34 @@ export class JournalWork {
     return JOURNAL_PROMPT_VERSION;
   }
 
-  /** The journal's version, and the briefs': a brief of another version is written again. */
+  /**
+   * The journal's version, and the briefs': a brief of another version or
+   * writer is written again for the last 30 days; by Claude while the
+   * user's sort runs, for every conversation since its first, so a summary
+   * this Mac wrote there is replaced.
+   */
   private briefKeys(engine: TextEngine | null = this.engine()): BriefKeys {
+    const recent = this.now() - REBRIEF_DAYS * 86_400_000;
+    const sweep = this.runningSweep();
+    const byClaude = engine?.capabilities.locality === "provider";
     return {
       journal: this.configKey(),
       brief: briefKeyOf(engine),
-      sinceMs: this.now() - REBRIEF_DAYS * 86_400_000,
+      sinceMs: sweep !== null && byClaude ? Math.min(recent, sweep.fromMs) : recent,
     };
+  }
+
+  /** The user's sort, with Claude as the writer, until it finished: paused or not. */
+  private openSweep(): JournalSweepRow | null {
+    if (this.deps.writer() !== "claude") return null;
+    const sweep = journalSweep(this.deps.db);
+    return sweep === null || sweep.finishedAtMs !== null ? null : sweep;
+  }
+
+  /** The user's sort while it is worked on: open, and not paused. */
+  private runningSweep(): JournalSweepRow | null {
+    const sweep = this.openSweep();
+    return sweep === null || sweep.paused ? null : sweep;
   }
 
   /**
@@ -325,7 +347,10 @@ export class JournalWork {
     if (engine === null) return null;
     if (journal !== null) return { unit: journal, engine };
     const brief = this.nextBrief();
-    return brief === null ? null : { unit: brief, engine };
+    if (brief !== null) return { unit: brief, engine };
+    // Nothing left to do: the sort, if it runs, may have just finished.
+    if (this.runningSweep() !== null) this.sweepStatus();
+    return null;
   }
 
   /**
@@ -336,16 +361,19 @@ export class JournalWork {
    */
   private nextBrief(): JournalUnit | null {
     if (!this.deps.enabled()) return null;
-    // The sort's conversations: none while it is paused, and its own identity while it runs.
-    const sweep = this.deps.writer() === "claude" ? journalSweep(this.deps.db) : null;
+    // The sort's conversations: by Claude only, with its own identity; none
+    // while it is paused or Claude does not answer (this Mac never writes them).
+    const sweep = this.openSweep();
     const range = sweep === null ? null : { fromMs: sweep.fromMs, toMs: sweep.startedAtMs };
+    const held = sweep !== null && (sweep.paused || this.fallback());
     const next = nextJournalBrief(this.deps.db, this.briefKeys(), this.requested, {
-      skip: sweep?.paused === true ? range : null,
+      skip: held ? range : null,
     });
     if (next === null) return null;
     const inSweep =
       sweep !== null &&
       range !== null &&
+      !held &&
       next.startedAtMs >= range.fromMs &&
       next.startedAtMs < range.toMs;
     return {
@@ -403,10 +431,8 @@ export class JournalWork {
    * this Mac write it again.
    */
   private nextSweep(): Omit<JournalTextUnit, "kind"> | null {
-    const sweep = journalSweep(this.deps.db);
-    if (sweep === null || sweep.paused || this.deps.writer() !== "claude" || this.fallback()) {
-      return null;
-    }
+    const sweep = this.runningSweep();
+    if (sweep === null || this.fallback()) return null;
     const episodeId = nextJournalSweepEpisode(
       this.deps.db,
       sweep,
@@ -441,14 +467,33 @@ export class JournalWork {
     }
     const progress = journalSweepProgress(db, sweep, this.configKey(), JOURNAL_MAX_FAILURES);
     const estimate = sweepEstimate(progress.total);
-    // The summaries of its conversations come after them, by Claude as well.
-    const briefs = journalBriefPending(db, this.briefKeys(), {
-      fromMs: sweep.fromMs,
-      toMs: sweep.startedAtMs,
-    });
+    // The summaries of its conversations come after them, by Claude: one this
+    // Mac wrote there still waits, however old.
+    const range = { fromMs: sweep.fromMs, toMs: sweep.startedAtMs };
+    const briefs = journalBriefPending(
+      db,
+      {
+        journal: this.configKey(),
+        brief: briefKeyOf(this.deps.claude() ?? this.engine()),
+        sinceMs: sweep.fromMs,
+      },
+      range,
+    );
     const left = progress.total - progress.done - progress.failed + briefs;
+    // Its end is kept apart from its result, which shows until « Fermer ».
+    let finishedAtMs = sweep.finishedAtMs;
+    if (finishedAtMs === null && !sweep.paused && left <= 0 && this.deps.writer() === "claude") {
+      finishedAtMs = this.now();
+      setJournalSweep(db, { ...sweep, finishedAtMs }, finishedAtMs);
+    }
     const state =
-      left <= 0 ? "done" : sweep.paused ? "paused" : this.fallback() ? "waiting" : "running";
+      finishedAtMs !== null
+        ? "done"
+        : sweep.paused
+          ? "paused"
+          : this.fallback()
+            ? "waiting"
+            : "running";
     return { state, ...progress, briefs, ...estimate };
   }
 
@@ -465,11 +510,15 @@ export class JournalWork {
       const fromMs = journalFirstMs(db);
       if (this.deps.writer() !== "claude") throw new SweepRefused("claude-not-chosen");
       if (fromMs !== null) {
-        setJournalSweep(db, { fromMs, startedAtMs: now, paused: false, retryFromMs: now }, now);
+        setJournalSweep(
+          db,
+          { fromMs, startedAtMs: now, paused: false, retryFromMs: now, finishedAtMs: null },
+          now,
+        );
       }
     } else if (sweep !== null && action === "retry") {
       if (this.deps.writer() !== "claude") throw new SweepRefused("claude-not-chosen");
-      setJournalSweep(db, { ...sweep, paused: false, retryFromMs: now }, now);
+      setJournalSweep(db, { ...sweep, paused: false, retryFromMs: now, finishedAtMs: null }, now);
     } else if (sweep !== null) {
       setJournalSweep(db, { ...sweep, paused: action === "pause" }, now);
     }
@@ -897,6 +946,8 @@ async function writeBriefs(
   const { db } = work.deps;
   const counts: BriefCounts = {};
   const metrics: BriefMetrics = { requests: 0, promptTokens: 0, outputTokens: 0, computeMs: 0 };
+  // A unit of the sort that was paused since it was chosen reads nothing.
+  work.assertWriter(work.deps.writer());
   const keys = work.keys(engine);
   const read = journalBriefTargets(db, unit.runId, keys);
   const source = loadJournalSource(db, unit.episodeId, work.deps.timeZone(), work.now());

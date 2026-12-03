@@ -292,11 +292,17 @@ Settings ▸ Journal:
     rewrite on this Mac meanwhile does not count. Those that failed as
     often as the queue allows are counted apart, with « Réessayer », which
     counts their failures from then on.
-  - The summaries of its conversations' commitments follow them, written
-    by Claude as for any new journal: the sort is done once none is left,
-    and shows how many wait. Paused, none of its conversations' summaries
-    goes either; a summary's pass carries the sort's start and is read
-    again before each request, as a journal's.
+  - The summaries of its conversations' commitments follow them, by
+    Claude only: while Claude does not answer they wait, this Mac never
+    writes them, and one this Mac wrote there before is written again by
+    Claude however old (the 30 days do not hold while the sort runs). The
+    sort counts what waits for Claude's summary, and is done once none is
+    left. Paused, none of its conversations' summaries goes either; a
+    summary's pass carries the sort's start and is read again before each
+    request, as a journal's.
+  - Its end is recorded apart from its result (`finishedAtMs`): the result
+    shows until « Fermer », but from its end on nothing reaches past the
+    usual horizons again. « Réessayer » opens it again.
   - What the user marked or wrote keeps its mark, anchored to the audio as
     always.
   - Cost on Téo's base (counts only, from Claude's 84 passes already
