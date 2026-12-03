@@ -104,12 +104,12 @@ describe("the commitments' check", () => {
     expect(readCommitmentCheck(request, "not json")).toBeNull();
   });
 
-  it("drops by the rule measured for each writer", () => {
-    expect(keptByCheck("commitment", "strict")).toBe(true);
-    expect(keptByCheck("plan", "strict")).toBe(false);
-    expect(keptByCheck("plan", "timing")).toBe(true);
-    expect(keptByCheck("request", "timing")).toBe(true);
-    expect(keptByCheck("now", "timing")).toBe(false);
-    expect(keptByCheck("media", "timing")).toBe(false);
+  it("drops only what is done meanwhile, already done, or heard from a broadcast", () => {
+    expect(keptByCheck("commitment")).toBe(true);
+    expect(keptByCheck("plan")).toBe(true);
+    expect(keptByCheck("request")).toBe(true);
+    expect(keptByCheck("now")).toBe(false);
+    expect(keptByCheck("done")).toBe(false);
+    expect(keptByCheck("media")).toBe(false);
   });
 });

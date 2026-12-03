@@ -3432,14 +3432,13 @@ export const JournalConversation = z.strictObject({
 });
 export type JournalConversation = z.output<typeof JournalConversation>;
 
-/** Whether the journal can be written, and what of the day is still to write. */
 /**
- * Who writes the journal (ADR 028): `device`, the model on this Mac, nothing
- * leaves; `device-checked`, then the user's Claude reads each commitment
- * again with the lines around it; `claude`, the user's Claude writes it, the
- * conversations leave the Mac. The user's choice, for what comes next.
+ * Who writes the journal's text (ADR 028, amended 2026-12-03): `device`, the
+ * model on this Mac, nothing leaves; `claude`, the user's Claude, when they
+ * turned on the discussion with it in Settings ▸ Agents: the quoted lines
+ * of each conversation leave the Mac after it ends.
  */
-export const JournalWriter = z.enum(["device", "device-checked", "claude"]);
+export const JournalWriter = z.enum(["device", "claude"]);
 export type JournalWriter = z.output<typeof JournalWriter>;
 
 export const JournalState = z.strictObject({
@@ -3457,9 +3456,14 @@ export const JournalState = z.strictObject({
   writing: z.boolean(),
   /** The user asked to write the day now. */
   requested: z.boolean(),
-  /** Who writes what comes next: this Mac, this Mac read again by the user's Claude, or their Claude. */
+  /** Who writes what comes next: this Mac, or the user's Claude (chosen in Agents). */
   writer: JournalWriter,
-  /** The user's Claude did not answer (signed out, offline, limits): the journal waits a few minutes. */
+  /** The user had chosen their Claude for the journal here, a choice now made in Agents: said once. */
+  writerMoved: z.boolean(),
+  /**
+   * The user's Claude did not answer (signed out, offline, limits): this Mac
+   * writes meanwhile, and Claude writes it again once it answers.
+   */
   claudePaused: z.boolean(),
 });
 export type JournalState = z.output<typeof JournalState>;
@@ -3541,14 +3545,20 @@ export type JournalRequestInput = z.input<typeof JournalRequestInput>;
 export const JournalSettingsInput = z.strictObject({
   enabled: z.boolean().optional(),
   language: z.enum(["fr", "en"]).optional(),
-  writer: JournalWriter.optional(),
+  /** The user read that their Claude for the journal is now chosen in Agents. */
+  writerMovedSeen: z.literal(true).optional(),
 });
 export type JournalSettingsInput = z.input<typeof JournalSettingsInput>;
 
 export const JournalSettings = z.strictObject({
   enabled: z.boolean(),
   language: z.enum(["fr", "en"]),
-  writer: JournalWriter,
+  /**
+   * The user had chosen their Claude for the journal alone, a choice now made
+   * in Agents (turning on the discussion with it): the Journal page says so
+   * until they read it.
+   */
+  writerMoved: z.boolean(),
 });
 export type JournalSettings = z.output<typeof JournalSettings>;
 

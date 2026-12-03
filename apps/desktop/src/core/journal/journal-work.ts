@@ -8,7 +8,6 @@ import {
   readCommitmentCheck,
   readJournalAnswer,
   speakerRefs,
-  type CommitmentCheckRule,
   type JournalCommitmentDraft,
   type JournalDraft,
   type JournalInput,
@@ -19,6 +18,7 @@ import {
   journalPending,
   loadJournalSource,
   nextJournalEpisode,
+  nextJournalFallback,
   publishJournalRun,
   recoverJournalRuns,
   startJournalRun,
@@ -82,12 +82,21 @@ const keptAfterFailure: ReadonlySet<string> = new Set(["invalid_output", "reject
 /** After Claude did not answer (signed out, offline, its limits), how long before it is asked again. */
 export const CLAUDE_RETRY_MS = 10 * 60_000;
 
-/** How the check reads Claude's verdicts, by writer, as measured on Téo's days. */
-const CHECK_RULES: Readonly<Record<JournalWriter, CommitmentCheckRule | null>> = {
-  device: null,
-  "device-checked": "strict",
-  claude: "timing",
-};
+/**
+ * Journals this Mac wrote while Claude did not answer, written again by
+ * Claude at most this many an hour once it answers: a long fallback never
+ * sends hundreds of conversations at once.
+ */
+export const FALLBACK_REWRITES_PER_HOUR = 20;
+
+/** The rewrites of the last hour, and whether one more fits under the cap. */
+export function fallbackRoom(
+  rewrites: readonly number[],
+  nowMs: number,
+): { readonly kept: number[]; readonly free: boolean } {
+  const kept = rewrites.filter((at) => at > nowMs - 3_600_000);
+  return { kept, free: kept.length < FALLBACK_REWRITES_PER_HOUR };
+}
 
 export class JournalWork {
   private readonly now: () => number;
@@ -96,14 +105,32 @@ export class JournalWork {
   private writing: number | null = null;
   /** Claude did not answer: not before this time again. */
   private claudePausedUntil = 0;
+  /** When the last fallback journals were written again by Claude, for their hourly cap. */
+  private fallbackRewrites: number[] = [];
 
   constructor(private readonly deps: JournalWorkDeps) {
     this.now = deps.now ?? Date.now;
   }
 
-  /** The engine that writes the windows now: the user's Claude when they chose it. */
+  /**
+   * The engine that writes the windows now: the user's Claude when they chose
+   * it in Agents and it answers; this Mac otherwise, and meanwhile (`fallback`),
+   * so nothing waits on Claude.
+   */
   engine(): TextEngine | null {
-    return this.deps.writer() === "claude" ? this.deps.claude() : this.deps.device();
+    if (this.deps.writer() === "device") return this.deps.device();
+    const claude = this.deps.claude();
+    return claude === null || this.claudePaused() ? this.deps.device() : claude;
+  }
+
+  /** Who writes the journal's text now: the user's Claude when they chose it in Agents. */
+  writer(): JournalWriter {
+    return this.deps.writer();
+  }
+
+  /** This Mac writes in Claude's place: what it writes is written again by Claude later. */
+  fallback(): boolean {
+    return this.deps.writer() === "claude" && this.engine() === this.deps.device();
   }
 
   /** Whether the model on this Mac reads the names that look like the user's words (ADR 046). */
@@ -118,9 +145,9 @@ export class JournalWork {
     );
   }
 
-  /** Claude did not answer lately: the journal waits while it needs it. */
+  /** Claude did not answer lately: this Mac writes meanwhile. */
   claudePaused(): boolean {
-    return this.deps.writer() !== "device" && this.now() < this.claudePausedUntil;
+    return this.deps.writer() === "claude" && this.now() < this.claudePausedUntil;
   }
 
   /** When Claude is asked again after it did not answer; 0 while it is not needed or not paused. */
@@ -178,9 +205,9 @@ export class JournalWork {
   private nextJournal(): JournalUnit | null {
     if (!this.deps.enabled()) return null;
     const engine = this.engine();
-    if (engine === null || this.claudePaused()) return null;
-    if (this.deps.writer() === "device-checked" && this.deps.claude() === null) return null;
-    const next = nextJournalEpisode(this.deps.db, this.configKey(), this.requested);
+    if (engine === null) return null;
+    const next =
+      nextJournalEpisode(this.deps.db, this.configKey(), this.requested) ?? this.nextFallback();
     // A day asked for is done once nothing in it is left; a rewrite that
     // failed stays, so the day still says so (until core restarts).
     if (next === null || !next.requested) {
@@ -191,6 +218,22 @@ export class JournalWork {
       );
     }
     return next === null ? null : { kind: "journal", ...next };
+  }
+
+  /**
+   * A journal this Mac wrote in Claude's place, to write again now that
+   * Claude answers: at most `FALLBACK_REWRITES_PER_HOUR`, newest first.
+   */
+  private nextFallback(): { readonly episodeId: number; readonly requested: false } | null {
+    if (this.deps.writer() !== "claude" || this.fallback()) return null;
+    const room = fallbackRoom(this.fallbackRewrites, this.now());
+    this.fallbackRewrites = room.kept;
+    if (!room.free) return null;
+    const next = nextJournalFallback(this.deps.db, this.configKey());
+    if (next === null) return null;
+    // Counted when chosen: a pass the Mac refuses counts too, which only slows them.
+    this.fallbackRewrites.push(this.now());
+    return { episodeId: next.episodeId, requested: false };
   }
 
   /**
@@ -245,15 +288,14 @@ export class JournalWork {
   }
 
   /**
-   * The user's Claude reads each commitment again with the lines around it
-   * (`device-checked`, `claude`): what `rule` drops goes, nothing is
-   * rewritten. Lines of the journal are not checked.
+   * The user's Claude reads each of its own commitments again with the lines
+   * around it: what it says is done meanwhile, already done, or heard from a
+   * broadcast goes, nothing is rewritten. Lines of the journal are not checked.
    */
   private async check(
     input: JournalInput,
     drafts: readonly JournalDraft[],
     writer: JournalWriter,
-    rule: CommitmentCheckRule,
     runId: number,
     signal: AbortSignal,
     metrics: {
@@ -290,7 +332,7 @@ export class JournalWork {
     if (verdicts === null) throw new JournalFailure("check-shape");
     metrics.checked += commitments.length;
     const dropped = new Set(
-      commitments.filter((_, index) => !keptByCheck(verdicts[index] ?? "commitment", rule)),
+      commitments.filter((_, index) => !keptByCheck(verdicts[index] ?? "commitment")),
     );
     metrics.checkDropped += dropped.size;
     return drafts.filter((draft) => draft.kind !== "commitment" || !dropped.has(draft));
@@ -330,8 +372,11 @@ export class JournalWork {
     this.writing = unit.episodeId;
     const language = this.deps.language();
     const writer = this.deps.writer();
+    // This Mac in Claude's place: written again by Claude once it answers.
+    const fallback = writer === "claude" && engine === this.deps.device();
     const metrics = {
       writer,
+      fallback,
       windows: 0,
       promptTokens: 0,
       outputTokens: 0,
@@ -369,19 +414,18 @@ export class JournalWork {
         metrics.setAside += Object.values(answer.setAside).reduce((sum, n) => sum + (n ?? 0), 0);
         perWindow.push([...answer.items]);
       }
-      const rule = CHECK_RULES[writer];
+      // Claude's check reads Claude's commitments; this Mac's stay as written.
       const drafts =
-        rule === null
-          ? mergeWindowItems(perWindow)
-          : await this.check(
+        writer === "claude" && !fallback
+          ? await this.check(
               source.input,
               mergeWindowItems(perWindow),
               writer,
-              rule,
               runId,
               signal,
               metrics,
-            );
+            )
+          : mergeWindowItems(perWindow);
       this.assertWriter(writer);
       const items = drafts.map((item) => ({
         kind: item.kind,

@@ -97,7 +97,7 @@ describe("the index", () => {
       SETTINGS.flatMap((entry) => (entry.requires === undefined ? [] : [[entry.id, entry]])),
     );
     expect(Object.keys(needs).sort()).toEqual(
-      ["backup-previous", "journal-writer", "model", "proactive-notify", "tailscale"].sort(),
+      ["backup-previous", "model", "proactive-notify", "tailscale"].sort(),
     );
     for (const entry of Object.values(needs)) {
       const needed = SETTINGS.find((each) => each.id === entry.requires?.id);

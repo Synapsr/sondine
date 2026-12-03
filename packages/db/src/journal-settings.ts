@@ -1,23 +1,29 @@
 import type { Database } from "./database";
 import { str } from "./rows";
 
-// The journal's settings (ADR 028): whether Sondine writes it, in which
-// language its next lines are written (the window's), and who writes them:
-// this Mac, this Mac read again by the user's Claude, or their Claude.
+// The journal's settings (ADR 028): whether Sondine writes it, and in which
+// language its next lines are written (the window's). Who writes it is no
+// longer the journal's own choice: the user's Claude when they turned on the
+// discussion with it (Settings ▸ Agents, ADR 027, amended 2026-12-03), this
+// Mac otherwise.
 
 export type JournalLanguageSetting = "fr" | "en";
 
-export const JOURNAL_WRITERS = ["device", "device-checked", "claude"] as const;
-export type JournalWriter = (typeof JOURNAL_WRITERS)[number];
+/** Who writes the journal's text: this Mac, or the user's Claude (chosen in Agents). */
+export type JournalWriter = "device" | "claude";
 
 export interface JournalSettingsRow {
   readonly enabled: boolean;
   readonly language: JournalLanguageSetting;
-  readonly writer: JournalWriter;
+  /**
+   * The user had chosen their Claude for the journal alone, before that
+   * choice moved to Agents: the Journal page says so once.
+   */
+  readonly writerMoved: boolean;
 }
 
 const KEY = "journal.settings";
-const DEFAULTS: JournalSettingsRow = { enabled: true, language: "fr", writer: "device" };
+const DEFAULTS: JournalSettingsRow = { enabled: true, language: "fr", writerMoved: false };
 
 export function journalSettings(db: Database): JournalSettingsRow {
   const row = db.statement("SELECT value FROM settings WHERE key = ?").get(KEY);
@@ -26,11 +32,14 @@ export function journalSettings(db: Database): JournalSettingsRow {
   if (typeof value !== "object" || value === null) return DEFAULTS;
   const enabled = "enabled" in value ? value.enabled : undefined;
   const language = "language" in value ? value.language : undefined;
+  // The choice the journal had before Agents held it (ADR 028, until 2026-12-03).
   const writer = "writer" in value ? value.writer : undefined;
+  const moved = "writerMoved" in value ? value.writerMoved : undefined;
   return {
     enabled: enabled !== false,
     language: language === "en" ? "en" : "fr",
-    writer: JOURNAL_WRITERS.find((candidate) => candidate === writer) ?? "device",
+    writerMoved:
+      typeof moved === "boolean" ? moved : writer === "claude" || writer === "device-checked",
   };
 }
 

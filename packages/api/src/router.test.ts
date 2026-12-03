@@ -250,6 +250,7 @@ const journalState = {
   writing: false,
   requested: false,
   writer: "device" as const,
+  writerMoved: false,
   claudePaused: false,
 };
 
@@ -769,7 +770,7 @@ function fakeServices(overrides: Partial<ApiServices> = {}) {
         return {
           enabled: input.enabled ?? true,
           language: input.language ?? "fr",
-          writer: input.writer ?? "device",
+          writerMoved: input.writerMovedSeen !== true,
         };
       },
       claude: async () => {

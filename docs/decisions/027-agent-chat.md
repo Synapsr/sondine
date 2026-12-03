@@ -2,7 +2,8 @@
 
 Status: Accepted — 2026-11-09. Amended 2026-12-03: the agent may speak
 first, and the user's click may act on their own commitments (§ "The agent
-that speaks first").
+that speaks first"); and turning the discussion on makes the user's Claude
+write every text the journal holds (§ "For the daily journal").
 
 ## Context
 
@@ -202,13 +203,29 @@ answered below.
   a key appeared meanwhile.
 - Turning the switch off, or quitting, ends every session.
 
-### For the daily journal (ADR 028)
+### For the daily journal (ADR 028, amended 2026-12-03)
 
-The journal runs a local text engine. Using a subscription instead would be
-a provider session with no tool and one prompt, under this decision's switch
-and dialog. ADR 028's `TextEngine` asks for output following a JSON schema;
-an adapter over `AssistantProvider` would add Claude's structured output
-then.
+Téo, 2026-12-03: « quand on sélectionne Claude dans la partie agent, il
+faudrait que tout passe par lui, qu'on ait des résultats clean : les
+résumés, les engagements, le journal ». One choice, here, no longer one in
+the journal's settings too:
+
+- Turning the discussion on (Settings ▸ Agents) makes the user's Claude the
+  writer of every text the journal holds: the journal and its commitments
+  with their check, the commitments' summaries, and « Fait ? » (ADR 028),
+  each a request with no tool and the request's schema, through the same
+  CLI, flags and tripwire as a discussion, with the model and effort last
+  chosen in the agent panel (`haiku` until one is). Turning it off gives
+  the writing back to this Mac at once.
+- **What leaves, and when** (the dialog, the switch's « i », `docs/network.md`
+  say the same): With the discussion on, the user's Claude also writes the journal, the commitments and their summaries: automatically, after each conversation ends, its whole transcript leaves for Anthropic, the voices as P1, P2, never their names, with what the user wrote about the people named in it (ADR 050); for a summary or a « Fait ? », only the sentences it cites and those around them. Never audio, people's photos or colors.
+- This is the one use of the switch that does not wait for a message from
+  the user: the dialog says so, and no longer says « nothing leaves without
+  a message from you ». Nothing more in the anonymous report (ADR 042).
+- When Claude does not answer (not installed, signed out, offline, limits),
+  this Mac writes meanwhile and nothing waits; what it wrote so is written
+  again by Claude once it answers, at most 20 conversations an hour, so a
+  long absence never sends hundreds at once (ADR 028, "Who writes it").
 
 ## Consequences
 

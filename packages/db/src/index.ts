@@ -798,6 +798,7 @@ export {
   journalPending,
   loadJournalItems,
   nextJournalEpisode,
+  nextJournalFallback,
   publishJournalRun,
   recoverJournalRuns,
   setJournalMark,
@@ -815,7 +816,6 @@ export {
 } from "./journal";
 export { JOURNAL_TRIGGERS, ensureJournalTriggers } from "./journal-triggers";
 export {
-  JOURNAL_WRITERS,
   journalSettings,
   setJournalSettings,
   type JournalLanguageSetting,

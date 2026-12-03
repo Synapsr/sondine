@@ -87,6 +87,26 @@ export function nextJournalEpisode(
   return row === undefined ? null : { episodeId: int(row, "id"), requested: false };
 }
 
+/**
+ * A journal this Mac wrote while the user's Claude, their chosen writer, did
+ * not answer (`fallback` in its metrics): written again by Claude once it
+ * answers, newest first. Null when none is left.
+ */
+export function nextJournalFallback(
+  db: Database,
+  configKey: string,
+): { readonly episodeId: number } | null {
+  const row = db
+    .statement(
+      `SELECT e.id FROM episodes e JOIN journal_runs r ON r.episode_id = e.id
+       WHERE r.status = 'published' AND r.stale = 0 AND ${sameKey}
+         AND json_extract(r.metrics, '$.fallback') = 1 AND ${journalEpisodeSql}
+       ORDER BY e.started_at_ms DESC, e.id DESC LIMIT 1`,
+    )
+    .get({ key: configKey });
+  return row === undefined ? null : { episodeId: int(row, "id") };
+}
+
 /** Episodes of `[fromMs, toMs)` still to write, and those that failed for good. */
 export function journalPending(
   db: Database,

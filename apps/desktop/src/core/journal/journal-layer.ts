@@ -11,7 +11,7 @@ import {
   type StopWorkersReport,
   type TextEngine,
 } from "@sondine/engines";
-import { journalSettings } from "@sondine/db";
+import { chatChoice, chatEnabled, journalSettings, type JournalWriter } from "@sondine/db";
 import { usageError } from "@sondine/protocol";
 import { Context, Effect, Layer } from "effect";
 import { CoreConfig } from "../config";
@@ -26,11 +26,21 @@ import { UsageStatistics } from "../usage/usage-layer";
 
 // The daily journal in core (ADR 028): its model, once Models has verified
 // it and the build has the server; the user's Claude, through their CLI,
-// for the writers that use it (run in a private empty folder, never the
-// app's container, ADR 027); and the work the analysis scheduler runs.
+// when they turned on the discussion with it in Agents (ADR 027, amended
+// 2026-12-03: then every pass of text goes to it, with the model chosen
+// there; run in a private empty folder, never the app's container); and the
+// work the analysis scheduler runs.
 
-/** The model the user's Claude writes with: the one measured on Téo's days. */
-const CLAUDE_JOURNAL_MODEL = "haiku";
+/** The model when Agents has none chosen yet: the one measured on Téo's days. */
+const CLAUDE_DEFAULT_MODEL = "haiku";
+
+/**
+ * Who writes the journal's text: the user's Claude when the discussion with
+ * it is on (Settings ▸ Agents), this Mac otherwise.
+ */
+export function journalWriter(enabled: boolean, provider: string | null): JournalWriter {
+  return enabled && (provider === null || provider === "claude") ? "claude" : "device";
+}
 
 export class JournalEngineProvider extends Context.Service<
   JournalEngineProvider,
@@ -98,12 +108,18 @@ export const journalLayer = Layer.effect(
     prepareWorkDirectory(workDirectory);
     const locator = claudeLocator(config);
     const locate = locator.locate;
-    const claude = createClaudeTextEngine({
-      locate,
-      model: CLAUDE_JOURNAL_MODEL,
-      effort: null,
-      workDirectory,
-    });
+    // One engine per model and effort chosen in Agents: a new choice takes the next pass.
+    let claude: { readonly key: string; readonly engine: TextEngine } | null = null;
+    const claudeEngine = (): TextEngine => {
+      const choice = chatChoice(db);
+      const model = choice?.provider === "claude" ? choice.model : CLAUDE_DEFAULT_MODEL;
+      const effort = choice?.provider === "claude" ? choice.effort : null;
+      const key = `${model}|${effort ?? ""}`;
+      if (claude?.key !== key) {
+        claude = { key, engine: createClaudeTextEngine({ locate, model, effort, workDirectory }) };
+      }
+      return claude.engine;
+    };
     let claudeState: ChatProvider["state"] | null = null;
     const provider = createClaudeProvider({
       locate,
@@ -112,8 +128,8 @@ export const journalLayer = Layer.effect(
     const work = new JournalWork({
       db,
       device: engines.current,
-      claude: () => claude,
-      writer: () => journalSettings(db).writer,
+      claude: claudeEngine,
+      writer: () => journalWriter(chatEnabled(db), chatChoice(db)?.provider ?? null),
       enabled: () => journalSettings(db).enabled,
       language: () => journalSettings(db).language,
       timeZone: () => Intl.DateTimeFormat().resolvedOptions().timeZone,

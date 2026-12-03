@@ -27,7 +27,8 @@ export function fakeTextEngine(
     readonly answer?: string;
     readonly provider?: boolean;
     readonly check?: FakeCheck;
-    readonly fail?: () => Error;
+    /** The error to fail with, or null to answer: a Claude that comes back. */
+    readonly fail?: () => Error | null;
     readonly vocabulary?: "user_word" | "as_written";
   } = {},
 ): FakeTextEngine {
@@ -70,7 +71,8 @@ export function fakeTextEngine(
     async generate(request, generateOptions = {}) {
       if (state === "absent") await engine.load(generateOptions.signal);
       engine.requests.push(request);
-      if (options.fail !== undefined) throw options.fail();
+      const failure = options.fail?.() ?? null;
+      if (failure !== null) throw failure;
       state = "busy";
       try {
         if (options.hang === true) {
