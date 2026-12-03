@@ -1,5 +1,43 @@
 # Changelog
 
+## 0.19.0 — 2026-12-03
+
+Say it: dictate with Sondine in any app, find your dictations on a page of their own, open Today on what to do, and let Claude write your journal when you chat with it.
+
+### New
+
+#### Dictate with Sondine
+
+Hold a shortcut, speak, let go: your words land where the cursor is, and your clipboard is put back right after. A small capsule shows them as you speak. Turn on “Dictate with Sondine” in Settings › Dictation, record your shortcut, pick how it works (hold, tap, double-tap, or hold or double-tap), choose a model for your language, or take it from Hex when Hex already downloaded it, and give “Paste last dictation” a shortcut of its own. Your Vocabulary applies to dictations too. Pasting needs your Mac's permission, which Settings › Dictation asks for; without it, the text is copied instead.
+
+#### Your dictations, all in one place
+
+A new “Dictations” page in the sidebar lists the dictations Sondine kept, its own and those of Hex and other dictation apps, newest first, loading more as you scroll. Search them, copy one, hear it while its audio is kept, or delete it. “Redo” transcribes one again with a model you installed and copies the new text. Dictations made while listening is paused are never kept.
+
+#### Today opens on what to do
+
+On Today, Commitments now starts with what you have to do this week, late ones first, and what others owe you, with the days since they promised; older ones stay folded below. Up to four of the people in them are one click from their list. When Claude writes your journal and a later conversation has the same person saying a promise was kept (“I sent you the quote”), “Done?” shows that sentence under it: tick it or say no. Nothing is marked done without you.
+
+### Improved
+
+#### Claude writes your journal when you chat with it
+
+With “Chat with an agent in Sondine” on in Settings › Agents and Claude as the agent, Claude also writes your journal and its commitments, with the model you last used in the chat: Sonnet until you pick another. Each conversation's transcript then goes to Anthropic, with P1, P2 and so on in place of the names you gave its voices (names said aloud stay), and what you wrote about those people. When Claude doesn't answer, your Mac writes in the meantime if it has the journal model, and Claude rewrites those once it answers again, about 20 conversations an hour. If you turned on the chat before this version, nothing of your journal leaves until you agree in Agents, unless you had already chosen Claude for the journal. The journal's own Claude setting is gone: with the chat off, your journal is written on your Mac. In Agents, “Sort my commitments again with Claude” rewrites every conversation since the journal's first day, after estimating how long it will take; you can pause and resume it, and try again the ones that failed.
+
+#### Commitments that say what they are about
+
+When Claude writes your journal, a commitment reads as what is to be done and what it is about, “Send Yanis the signed quote for the kitchen” rather than “Send it”. Click it for a sentence on what it is about, or “The conversation doesn’t say what about.” Hover its time to read the sentences it rests on. Agents and your iPhone get the title and those sentences, not the context. “Sort my commitments again with Claude” writes them for older conversations too. When your Mac writes the journal, commitments keep the journal's own words for now.
+
+#### Teach Sondine what it mishears
+
+In Settings › Vocabulary, write each word your way and, beside it under “Heard as”, what Sondine hears instead (“le Qualify” for “Localify”). Your new transcripts and dictations then use your spelling, and your conversations of the past seven days are respelled in the background, except the sentences you corrected yourself.
+
+### Fixed
+
+#### Older commitments say “me” too
+
+A few commitments written before 0.18 still showed “Tenir Moi au courant”. They now read “Me tenir au courant”, like the new ones. A “Moi” that opens a sentence, one in a line whose language is unknown, and anything you edited yourself stay as written.
+
 ## 0.18.0 — 2026-12-03
 
 Your day: the agent can speak first, a transcript that waits says why, and the player shows only when you need it.
