@@ -13,7 +13,7 @@ import { useState } from "react";
 import { errorMessage, orpc } from "../../core/orpc";
 import { m } from "../../paraglide/messages.js";
 import { ConsentPoints } from "../shell/consent-points";
-import { SettingsSwitchRow } from "./settings-rows";
+import { InfoLabel, SettingsRow, SettingsSwitchRow } from "./settings-rows";
 
 // Settings ▸ Discussion avec un agent (ADR 027): off until Téo agrees to
 // what leaves the Mac, then who is signed in to Claude Code, from which
@@ -164,7 +164,80 @@ export function ChatSection() {
           {errorMessage(error)}
         </p>
       )}
+      {enabled === true ? <SweepRow /> : null}
       <ChatConfirmDialog open={confirming} onOpenChange={setConfirming} />
     </div>
+  );
+}
+
+/**
+ * « Retrier mes engagements avec Claude » (Téo, 2026-12-03): every
+ * conversation since the journal's first, written again by the user's
+ * Claude, never on its own. Before, what it costs; then how far it is, to
+ * pause and resume; it waits while Claude does not answer.
+ */
+function SweepRow() {
+  const queryClient = useQueryClient();
+  const sweep = useQuery(
+    orpc.journal.sweep.queryOptions({
+      refetchInterval: (query) =>
+        query.state.data?.state === "running" || query.state.data?.state === "waiting"
+          ? 5_000
+          : false,
+    }),
+  );
+  const set = useMutation(
+    orpc.journal.setSweep.mutationOptions({
+      onSuccess: (next) => queryClient.setQueryData(orpc.journal.sweep.queryKey(), next),
+    }),
+  );
+  const data = sweep.data;
+  if (data === undefined) return null;
+  const action = (label: string, next: "start" | "pause" | "resume" | "end") => (
+    <Button
+      variant="secondary"
+      className="px-xs py-zero"
+      isPending={set.isPending}
+      onClick={() => set.mutate({ action: next })}
+    >
+      {label}
+    </Button>
+  );
+  const line =
+    data.state === "idle"
+      ? m.sweep_estimate({
+          total: String(data.total),
+          requests: String(data.requests),
+          minutes: String(data.minutes),
+        })
+      : data.state === "done"
+        ? m.sweep_done({ total: String(data.total) })
+        : m.sweep_progress({ done: String(data.done), total: String(data.total) });
+  return (
+    <SettingsRow
+      label={<InfoLabel info={m.sweep_info()}>{m.sweep_title()}</InfoLabel>}
+      description={
+        <span className="flex flex-col gap-xxs">
+          <span>{line}</span>
+          {data.state === "waiting" ? <span>{m.sweep_waiting()}</span> : null}
+          {set.error === null ? null : (
+            <span role="alert" className="text-error">
+              {errorMessage(set.error)}
+            </span>
+          )}
+        </span>
+      }
+      control={
+        <span className="flex gap-xxs">
+          {data.state === "idle"
+            ? action(m.sweep_start(), "start")
+            : data.state === "paused"
+              ? action(m.sweep_resume(), "resume")
+              : data.state === "done"
+                ? action(m.sweep_end(), "end")
+                : action(m.sweep_pause(), "pause")}
+        </span>
+      }
+    />
   );
 }

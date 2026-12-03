@@ -814,6 +814,12 @@ export {
   type StartJournalRunInput,
   type StoredJournalItem,
 } from "./journal";
+export {
+  journalFirstMs,
+  journalSweep,
+  setJournalSweep,
+  type JournalSweepRow,
+} from "./journal-sweep";
 export { JOURNAL_TRIGGERS, ensureJournalTriggers } from "./journal-triggers";
 export {
   journalSettings,

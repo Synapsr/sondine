@@ -105,6 +105,8 @@ import type {
   JournalDay,
   JournalDayInput,
   JournalMarkInput,
+  JournalSweep,
+  JournalSweepInput,
   JournalMarkResult,
   JournalRequestInput,
   JournalSettings,
@@ -413,6 +415,8 @@ export interface ApiServices {
     day(input: z.output<typeof JournalDayInput>): Promise<JournalDay>;
     commitments(input: z.output<typeof JournalCommitmentsInput>): Promise<JournalCommitmentsOutput>;
     mark(input: z.output<typeof JournalMarkInput>): Promise<JournalMarkResult>;
+    sweep(): Promise<JournalSweep>;
+    setSweep(input: z.output<typeof JournalSweepInput>): Promise<JournalSweep>;
     request(input: z.output<typeof JournalRequestInput>): Promise<JournalState>;
     settings(input: z.output<typeof JournalSettingsInput>): Promise<JournalSettings>;
     claude(): Promise<ChatProvider>;

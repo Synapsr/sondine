@@ -256,6 +256,21 @@ Settings ▸ Journal:
   written again by Claude, newest first, at most 20 conversations an hour.
 - **Changing the writer writes nothing again**, as before: only what comes
   next, and the fallbacks.
+- **One sort of every commitment by Claude** (Téo: « un tri unique par
+  Claude de tous ses engagements depuis le début »). Settings ▸ Agents, with
+  Claude as the writer: « Retrier mes engagements avec Claude ». Never on its
+  own. Before it starts, what it costs (conversations, requests, minutes);
+  then how far it is, with « Pause » and « Reprendre », kept in the settings
+  so a restart resumes it. Every conversation since the journal's first is
+  written again by Claude, newest first, after what is new and what the user
+  asked for, waiting for idle and power as any automatic pass, never ahead of
+  a transcription; while Claude does not answer the sort waits, this Mac
+  never writes it in its place. What the user marked or wrote keeps its
+  mark, anchored to the audio as always; « Fait ? » is offered afterwards,
+  nothing closes on its own. Cost on Téo's base (counts only, from Claude's
+  84 passes already published there, not a run of the whole sort): about 491
+  conversations, 760 requests and 86 minutes of Claude; the summaries and
+  « Fait ? » add theirs (measured with them).
 - **Cost, for a day like Téo's** (his base, counts only, 2026-12-03: about
   45 journal passes a day, moments included; Claude's 84 published passes
   took 10.5 s each with 1.35 requests, its check on the passes with

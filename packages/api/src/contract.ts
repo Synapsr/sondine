@@ -108,6 +108,8 @@ import {
   JournalDay,
   JournalDayInput,
   JournalMarkInput,
+  JournalSweep,
+  JournalSweepInput,
   JournalMarkResult,
   JournalRequestInput,
   JournalSettings,
@@ -615,6 +617,13 @@ export const contract = {
       .meta({ event: "journal_marked", mcp: null })
       .input(JournalMarkInput)
       .output(JournalMarkResult),
+    /** Where the sort of every commitment by Claude stands, and what it costs. */
+    sweep: base.meta({ event: "journal_sweep_viewed", mcp: null }).output(JournalSweep),
+    /** « Retrier mes engagements avec Claude »: start, pause, resume or end it. */
+    setSweep: base
+      .meta({ event: "journal_sweep_set", mcp: null })
+      .input(JournalSweepInput)
+      .output(JournalSweep),
     /** « Écrire maintenant » (`rewrite`: « Réécrire ce jour »): the day first, without waiting for idle or power. */
     request: base
       .meta({ event: "journal_requested", mcp: null })
