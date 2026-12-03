@@ -1,13 +1,21 @@
-import { createHash } from "node:crypto";
-import type { Server, Socket } from "node:net";
+import { createHash, randomUUID } from "node:crypto";
+import {
+  createServer as createHttpServer,
+  type IncomingMessage,
+  type Server as HttpServer,
+  type ServerResponse,
+} from "node:http";
+import type { AddressInfo, Server, Socket } from "node:net";
 import {
   isJSONRPCErrorResponse,
   isJSONRPCNotification,
   isJSONRPCRequest,
   isJSONRPCResultResponse,
   McpServer,
+  WebStandardStreamableHTTPServerTransport,
   type JSONRPCMessage,
   type RequestId,
+  type Transport,
 } from "@modelcontextprotocol/server";
 import {
   agentTools,
@@ -42,7 +50,13 @@ import { closePrivate, listenPrivate } from "../private-socket";
 import { AgentAccess, type AgentAccessService } from "./agent-access";
 import { makeToolRunner, serverInstructions } from "./agent-tools";
 import { UsageStatistics } from "../usage/usage-layer";
-import { SocketTransport, type PolicyReply } from "./socket-transport";
+import { PolicyTransport } from "./policy-transport";
+import {
+  MAX_INBOUND_BYTES,
+  SocketTransport,
+  type PolicyReply,
+  type TransportPolicy,
+} from "./socket-transport";
 
 // Core's side of agent access (ADR 011). While the user's switch is on, core
 // listens on `run/mcp.sock` (0600, in the 0700 run directory: only this user
@@ -263,8 +277,8 @@ export function makeAgentHost(options: AgentHostOptions): AgentHostHandle {
 
   const openSession = (
     caller: Caller,
-    socket: Socket,
-    rest: Buffer,
+    /** The transport carrying the session, the edge's policy around it. */
+    carry: (policy: TransportPolicy) => Transport,
     register: (close: () => void) => () => void,
   ) => {
     const mcp = new McpServer(
@@ -342,7 +356,7 @@ export function makeAgentHost(options: AgentHostOptions): AgentHostHandle {
       failure,
       call: identity,
     });
-    const transport = new SocketTransport(socket, rest, {
+    const transport = carry({
       inbound(message): PolicyReply | null {
         if (isJSONRPCNotification(message)) {
           // A cancelled call gets no answer: its slot frees now.
@@ -485,10 +499,14 @@ export function makeAgentHost(options: AgentHostOptions): AgentHostHandle {
       // One session per discussion key.
       if (unregister === null) return refuse(socket, "busy");
       socket.write(`${JSON.stringify({ ok: true })}\n`);
-      openSession(chatCaller(hash), socket, rest, (close) => {
-        closer = close;
-        return unregister;
-      });
+      openSession(
+        chatCaller(hash),
+        (policy) => new SocketTransport(socket, rest, policy),
+        (close) => {
+          closer = close;
+          return unregister;
+        },
+      );
       return;
     }
     if (typeof token !== "string" || !TOKEN_PATTERN.test(token)) return refuse(socket, "bad-hello");
@@ -497,8 +515,10 @@ export function makeAgentHost(options: AgentHostOptions): AgentHostHandle {
     if (agent === null) return refuse(socket, "unknown");
     if (agent.revokedAtMs !== null) return refuse(socket, "revoked");
     socket.write(`${JSON.stringify({ ok: true })}\n`);
-    openSession(agentCaller(agent.id), socket, rest, (close) =>
-      access.registerSession(agent.id, close),
+    openSession(
+      agentCaller(agent.id),
+      (policy) => new SocketTransport(socket, rest, policy),
+      (close) => access.registerSession(agent.id, close),
     );
   };
 
@@ -547,6 +567,144 @@ export function makeAgentHost(options: AgentHostOptions): AgentHostHandle {
     socket.on("close", () => finish());
   };
 
+  // The local HTTP endpoint (ADR 063): what a confined CLI reaches instead
+  // of starting the relay, whose App Sandbox cannot nest in Sondine's.
+  // 127.0.0.1 only, a random port, open while a discussion holds a key; a
+  // discussion's key in the Authorization header, the same caller and
+  // checks as on the socket. No CORS, no browser: a request with an Origin
+  // or another Host (DNS rebinding) is refused, and so is a large body.
+  let http: { readonly server: HttpServer; readonly port: number } | null = null;
+  /** One MCP session per discussion key, by its hash. */
+  const httpSessions = new Map<string, WebStandardStreamableHTTPServerTransport>();
+
+  const httpRefuse = (response: ServerResponse, status: number) => {
+    response.writeHead(status, { connection: "close", "content-length": "0" }).end();
+  };
+
+  /** The request's body, or null when it is larger than one message may be. */
+  const bodyOf = (request: IncomingMessage): Promise<Buffer | null> =>
+    new Promise((resolve) => {
+      const chunks: Buffer[] = [];
+      let size = 0;
+      let over = false;
+      request.on("data", (chunk: Buffer) => {
+        size += chunk.length;
+        if (size > MAX_INBOUND_BYTES) {
+          over = true;
+          request.resume();
+          return;
+        }
+        if (!over) chunks.push(chunk);
+      });
+      request.on("end", () => resolve(over ? null : Buffer.concat(chunks)));
+      request.on("error", () => resolve(null));
+    });
+
+  const httpSessionFor = (hash: Buffer, keyId: symbol) => {
+    const id = hash.toString("hex");
+    const known = httpSessions.get(id);
+    if (known !== undefined) return known;
+    const inner = new WebStandardStreamableHTTPServerTransport({
+      sessionIdGenerator: () => randomUUID(),
+      enableJsonResponse: true,
+    });
+    let closer: () => void = () => void inner.close();
+    const unregister = chat.registerSession(keyId, () => closer());
+    if (unregister === null) return null;
+    httpSessions.set(id, inner);
+    openSession(
+      chatCaller(hash),
+      (policy) => new PolicyTransport(inner, policy),
+      (close) => {
+        closer = close;
+        return () => {
+          unregister();
+          httpSessions.delete(id);
+        };
+      },
+    );
+    return inner;
+  };
+
+  const handleHttp = async (request: IncomingMessage, response: ServerResponse, port: number) => {
+    const host = request.headers.host;
+    if (host !== `127.0.0.1:${port}` && host !== `localhost:${port}`)
+      return httpRefuse(response, 403);
+    if (request.headers.origin !== undefined) return httpRefuse(response, 403);
+    if ((request.url ?? "").split("?")[0] !== "/mcp") return httpRefuse(response, 404);
+    const token = /^Bearer (\S+)$/u.exec(request.headers.authorization ?? "")?.[1];
+    // A key is compared by its SHA-256, never by its characters.
+    const hash = token !== undefined && CHAT_TOKEN_PATTERN.test(token) ? hashToken(token) : null;
+    const key = hash === null ? null : chat.lookup(hash);
+    if (hash === null || key === null) return httpRefuse(response, 401);
+    if (request.method !== "POST" && request.method !== "DELETE") return httpRefuse(response, 405);
+    const body = await bodyOf(request);
+    if (body === null) return httpRefuse(response, 413);
+    const transport = httpSessionFor(hash, key.id);
+    if (transport === null) return httpRefuse(response, 409);
+    const headers = new Headers();
+    for (const [name, value] of Object.entries(request.headers)) {
+      if (typeof value === "string") headers.set(name, value);
+    }
+    const answer = await transport.handleRequest(
+      new Request(`http://127.0.0.1:${port}/mcp`, {
+        method: request.method,
+        headers,
+        ...(request.method === "POST" ? { body: new Uint8Array(body) } : {}),
+      }),
+    );
+    response.writeHead(answer.status, Object.fromEntries(answer.headers.entries()));
+    response.end(Buffer.from(await answer.arrayBuffer()));
+  };
+
+  const startHttp = async () => {
+    if (http !== null) return;
+    const server = createHttpServer();
+    server.maxHeadersCount = 32;
+    server.headersTimeout = 10_000;
+    server.requestTimeout = 60_000;
+    await new Promise<void>((resolve, reject) => {
+      server.once("error", reject);
+      // The loopback address only: never 0.0.0.0 or ::.
+      server.listen(0, "127.0.0.1", () => resolve());
+    });
+    const port = (server.address() as AddressInfo).port;
+    server.on("request", (request: IncomingMessage, response: ServerResponse) => {
+      handleHttp(request, response, port).catch((error: unknown) => {
+        log.warn("agents.http-failed", {
+          message: error instanceof Error ? error.message : String(error),
+        });
+        if (!response.headersSent) httpRefuse(response, 500);
+      });
+    });
+    http = { server, port };
+    chat.setEndpoint(`http://127.0.0.1:${port}/mcp`);
+    log.info("agents.http-listening", {});
+  };
+
+  const stopHttp = async () => {
+    const current = http;
+    http = null;
+    chat.setEndpoint(null);
+    for (const transport of httpSessions.values()) void transport.close();
+    httpSessions.clear();
+    if (current === null) return;
+    current.server.closeAllConnections();
+    await new Promise<void>((resolve) => current.server.close(() => resolve()));
+    log.info("agents.http-stopped", {});
+  };
+
+  /** Open while a discussion holds a key; closed with the last one. */
+  const followHttp = () =>
+    serially(async () => {
+      if (chat.count() > 0) await startHttp();
+      else await stopHttp();
+    }).catch((error: unknown) => {
+      log.error("agents.http-listen-failed", {
+        message: error instanceof Error ? error.message : String(error),
+      });
+    });
+
   /** Agent access is on, or a discussion holds a key. */
   const wanted = () => access.enabled() || chat.count() > 0;
 
@@ -580,7 +738,11 @@ export function makeAgentHost(options: AgentHostOptions): AgentHostHandle {
     log.info("agents.stopped", {});
   };
 
-  const stop = () => serially(halt);
+  const stop = () =>
+    serially(async () => {
+      await stopHttp();
+      await halt();
+    });
 
   /**
    * Listens or stops as `wanted` says. A stop asked for, then overtaken by a
@@ -600,7 +762,10 @@ export function makeAgentHost(options: AgentHostOptions): AgentHostHandle {
         if (!enabled) access.closeSessions();
         void follow();
       });
-      chat.onChange(() => void follow());
+      chat.onChange(() => {
+        void follow();
+        void followHttp();
+      });
       if (wanted()) void start();
     },
     start,

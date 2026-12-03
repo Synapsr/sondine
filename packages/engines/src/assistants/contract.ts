@@ -72,11 +72,29 @@ export interface AssistantStatus {
 
 /** An MCP server the provider starts over stdio (Sondine's relay, ADR 011). */
 export interface McpStdioServer {
+  readonly kind: "stdio";
   readonly name: string;
   readonly command: string;
   readonly args: readonly string[];
   readonly env: Readonly<Record<string, string>>;
 }
+
+/**
+ * Sondine's local MCP endpoint over HTTP (ADR 063): what a confined CLI
+ * reaches instead of starting the relay. Its key travels in the CLI's
+ * environment (`env`), named in the configuration, never written in it.
+ */
+export interface McpHttpServer {
+  readonly kind: "http";
+  readonly name: string;
+  /** `http://127.0.0.1:<port>/mcp`. */
+  readonly url: string;
+  /** The variable that holds the key, and the key. */
+  readonly tokenVariable: string;
+  readonly env: Readonly<Record<string, string>>;
+}
+
+export type McpServerConfig = McpStdioServer | McpHttpServer;
 
 export interface AssistantSessionOptions {
   readonly model: string;
@@ -84,7 +102,7 @@ export interface AssistantSessionOptions {
   /** The system prompt; replaces the provider's own. */
   readonly instructions: string;
   /** Sondine's tools: the server and the tool names it offers. Null: no tool at all. */
-  readonly tools: { readonly server: McpStdioServer; readonly names: readonly string[] } | null;
+  readonly tools: { readonly server: McpServerConfig; readonly names: readonly string[] } | null;
   /** An empty folder the session starts in. */
   readonly workingDirectory: string;
 }

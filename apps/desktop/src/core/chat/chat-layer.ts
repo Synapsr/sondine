@@ -46,9 +46,9 @@ export const chatLayer = Layer.effect(
         createClaudeProvider({
           locate: locator.locate,
           log: providerLog,
-          // Detection confined (ADR 063); the sessions too once they reach
-          // Sondine without the stdio relay, whose App Sandbox cannot nest.
-          ...(confine === undefined ? {} : { confine, confineSessions: false }),
+          // Confined, detection and sessions (ADR 063): the sessions reach
+          // Sondine through the local HTTP endpoint, not the stdio relay.
+          ...(confine === undefined ? {} : { confine }),
           detectDirectory: workDirectory,
         }),
         // « Codex (labo) », the fake CLI, in a development build that asked for it.
@@ -72,6 +72,8 @@ export const chatLayer = Layer.effect(
       workDirectory,
       instructions: (nowMs) => chatInstructions(timeZone, nowMs),
       relocate: () => locator.refresh(),
+      // A confined CLI cannot start the relay: it reaches the endpoint.
+      endpoint: confine !== undefined,
       others: otherProviders(config),
     });
     // Anything deleted erases the discussions that read Sondine before it.

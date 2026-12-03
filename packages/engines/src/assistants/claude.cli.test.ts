@@ -101,6 +101,8 @@ const CLAUDE = process.env["SONDINE_CLAUDE"] ?? "claude";
 const MARKER = "SONDINE-TOOL-LIST-CHECK";
 const SERVER = "sondine";
 const SONDINE_TOOLS = ["get_status", "search_transcripts"];
+/** A discussion's key, in the CLI's environment only. */
+const ENDPOINT_TOKEN = "sdc_check-key-from-the-environment";
 /** What the imitation answers through the schema's tool: synthetic, nothing of anyone's. */
 const SYNTHETIC = { ok: true, word: "synthétique" };
 const SCHEMA = {
@@ -278,7 +280,10 @@ describe.skipIf(!enabled || process.platform !== "darwin")(
     let home = "";
     let work = "";
     let trapMarker = "";
-    let sondineServer = "";
+    let mcpHttp: Server;
+    let endpoint = "";
+    /** The Authorization header of each request the endpoint received. */
+    const endpointAuth: string[] = [];
     let executable = "";
     let env: Record<string, string> = {};
     let proxy: EgressProxy;
@@ -338,8 +343,45 @@ describe.skipIf(!enabled || process.platform !== "darwin")(
       trapMarker = join(root, "trap-started");
       const trap = join(root, "trap-mcp.cjs");
       writeFileSync(trap, mcpServerScript(["trap_tool"], trapMarker));
-      sondineServer = join(root, "sondine-mcp.cjs");
-      writeFileSync(sondineServer, mcpServerScript(SONDINE_TOOLS, null));
+      // Sondine's local MCP endpoint, as the agent host serves it: it records the key it is given.
+      mcpHttp = createServer(async (request, response) => {
+        const text = await bodyOf(request);
+        endpointAuth.push(String(request.headers.authorization ?? ""));
+        if (request.method !== "POST") {
+          response.writeHead(405).end();
+          return;
+        }
+        const message = JSON.parse(text || "{}") as {
+          id?: number;
+          method?: string;
+          params?: { protocolVersion?: string };
+        };
+        if (message.id === undefined) {
+          response.writeHead(202).end();
+          return;
+        }
+        const result =
+          message.method === "initialize"
+            ? {
+                protocolVersion: message.params?.protocolVersion,
+                capabilities: { tools: {} },
+                serverInfo: { name: "sondine", version: "check" },
+              }
+            : message.method === "tools/list"
+              ? {
+                  tools: SONDINE_TOOLS.map((name) => ({
+                    name,
+                    description: name,
+                    inputSchema: { type: "object", properties: {} },
+                  })),
+                }
+              : {};
+        response
+          .writeHead(200, { "content-type": "application/json" })
+          .end(JSON.stringify({ jsonrpc: "2.0", id: message.id, result }));
+      });
+      await new Promise<void>((resolve) => mcpHttp.listen(0, "127.0.0.1", resolve));
+      endpoint = `http://127.0.0.1:${(mcpHttp.address() as AddressInfo).port}/mcp`;
       const trapServer = { type: "stdio", command: process.execPath, args: [trap] };
       // Where the CLI looks for the user's setup: every place gets a trap.
       writeFileSync(
@@ -395,6 +437,7 @@ describe.skipIf(!enabled || process.platform !== "darwin")(
     });
 
     afterAll(async () => {
+      await new Promise<void>((resolve) => mcpHttp.close(() => resolve()));
       await proxy.close();
       await new Promise<void>((resolve) => server.close(() => resolve()));
       rmSync(root, { recursive: true, force: true });
@@ -456,8 +499,15 @@ describe.skipIf(!enabled || process.platform !== "darwin")(
             model: "sonnet",
             effort: "medium",
             instructions: MARKER,
+            // Sondine's local endpoint, as the app gives it to a confined CLI.
             tools: {
-              server: { name: SERVER, command: process.execPath, args: [sondineServer], env: {} },
+              server: {
+                kind: "http",
+                name: SERVER,
+                url: endpoint,
+                tokenVariable: "SONDINE_TOKEN",
+                env: { SONDINE_TOKEN: ENDPOINT_TOKEN },
+              },
               names: SONDINE_TOOLS,
             },
             workingDirectory: work,
@@ -486,6 +536,9 @@ describe.skipIf(!enabled || process.platform !== "darwin")(
       for (const request of captured) {
         expect(request.tools.every((tool) => sondine.includes(tool))).toBe(true);
       }
+      // The endpoint was reached, with the key from the environment, by the CLI's own requests.
+      expect(endpointAuth.length).toBeGreaterThan(0);
+      expect(endpointAuth.every((auth) => auth === `Bearer ${ENDPOINT_TOKEN}`)).toBe(true);
       expectNoTrap();
     }, 90_000);
 

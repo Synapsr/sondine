@@ -166,6 +166,8 @@ export {
   type AssistantSessionOptions,
   type AssistantState,
   type AssistantStatus,
+  type McpHttpServer,
+  type McpServerConfig,
   type McpStdioServer,
 } from "./assistants/contract.ts";
 export {

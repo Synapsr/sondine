@@ -351,18 +351,22 @@ export function versionAtLeast(version: string, minimum: string): boolean {
   return true;
 }
 
-/** The MCP configuration of a session: Sondine's relay only, and no secret (the key is in the environment). */
+/**
+ * The MCP configuration of a session: Sondine's relay or its local endpoint
+ * only, and no secret: the key is in the environment, the HTTP header names
+ * its variable, which the CLI expands (measured, 2.1.322).
+ */
 export function claudeMcpConfig(server: AssistantSessionOptions["tools"]): string {
   if (server === null) return JSON.stringify({ mcpServers: {} });
-  return JSON.stringify({
-    mcpServers: {
-      [server.server.name]: {
-        type: "stdio",
-        command: server.server.command,
-        args: [...server.server.args],
-      },
-    },
-  });
+  const config =
+    server.server.kind === "stdio"
+      ? { type: "stdio", command: server.server.command, args: [...server.server.args] }
+      : {
+          type: "http",
+          url: server.server.url,
+          headers: { Authorization: `Bearer \${${server.server.tokenVariable}}` },
+        };
+  return JSON.stringify({ mcpServers: { [server.server.name]: config } });
 }
 
 export const claudeToolName = (server: string, tool: string) => `mcp__${server}__${tool}`;
@@ -469,12 +473,7 @@ export interface ClaudeProviderOptions {
   readonly log?: (event: string, fields: Record<string, string | number | boolean | null>) => void;
   /** How the CLI runs confined (ADR 063); unconfined when absent. */
   readonly confine?: Confine;
-  /**
-   * Whether « Demander »'s sessions run confined too (true by default);
-   * false while their MCP relay cannot start inside the sandbox (a packaged
-   * relay has its own App Sandbox, which macOS refuses to nest).
-   */
-  readonly confineSessions?: boolean;
+
   /** An empty private folder detection runs in, confined there. */
   readonly detectDirectory?: string;
 }
@@ -748,7 +747,7 @@ export function createClaudeProvider(options: ClaudeProviderOptions): AssistantP
       }
       // The relay's key goes in the CLI's environment, which its MCP servers
       // inherit: never on a command line or in a file.
-      const command = await (options.confineSessions === false ? unconfined : confine)({
+      const command = await confine({
         executable,
         args: claudeSessionArguments(session),
         workDirectory: session.workingDirectory,

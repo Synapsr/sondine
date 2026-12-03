@@ -152,6 +152,22 @@ answered below.
 
 ### Tools reach Sondine through the MCP edge
 
+- **The local HTTP endpoint** (ADR 063, 2026-12-03): a confined CLI (one
+  Sondine starts under its sandbox profile) cannot start the relay, whose
+  App Sandbox macOS refuses to nest. Its discussions reach the same edge
+  through an MCP endpoint core serves over Streamable HTTP: `127.0.0.1`
+  only, never `0.0.0.0` or `::`, a random port, open while a discussion
+  holds a key and closed with the last one. The discussion's `sdc_` key is
+  the bearer, compared by its SHA-256; without a valid one, 401 and nothing
+  else. The CLI's MCP configuration names the variable
+  (`Authorization: Bearer ${SONDINE_TOKEN}`) and the CLI expands it from
+  its environment: the key is never on a command line, in a file or a log.
+  A `Host` other than `127.0.0.1:<port>` or `localhost:<port>` (DNS
+  rebinding), any `Origin` (a browser's request), a body over 1 MiB: refused.
+  No CORS. The same caller, limits, deletion checks and call report as on
+  the socket (one MCP session per key). The stdio relay stays, unchanged,
+  for outside agents.
+
 - Each session gets a key of its own (`sdc_` and 32 random bytes), held in
   core's memory only and revoked with the session. The CLI receives it in
   its environment and hands it to `sondine-mcp` (the ADR 011 relay): never

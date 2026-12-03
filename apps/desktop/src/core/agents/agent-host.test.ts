@@ -1,5 +1,6 @@
 import { spawn } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
+import { request as httpRequest } from "node:http";
 import { connect, type Socket } from "node:net";
 import { join, resolve } from "node:path";
 import { LATEST_PROTOCOL_VERSION } from "@modelcontextprotocol/server";
@@ -205,6 +206,14 @@ function holdGet(): { readonly entered: Promise<void>; readonly release: () => v
 }
 
 /** Until the host listens, or stops listening: a loaded machine takes its time. */
+/** Waits until `check` holds, five seconds at most. */
+async function waitFor(check: () => Promise<boolean>): Promise<void> {
+  const deadline = Date.now() + 5_000;
+  while (!(await check()) && Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+}
+
 async function listeningIs(expected: boolean): Promise<void> {
   const deadline = Date.now() + 5_000;
   while (access.listening() !== expected && Date.now() < deadline) {
@@ -662,5 +671,133 @@ describe.skipIf(!existsSync(relayPath))("agent host through the real relay", () 
     expect(await session.line(2)).toContain("2026-11-07 10:05:12");
     session.child.stdin.end();
     expect(await session.exited).toBe(0);
+  });
+});
+
+describe("agent host's local HTTP endpoint for confined CLIs (ADR 063)", () => {
+  /** A raw HTTP request, so Host and Origin can be anything. */
+  const raw = (
+    url: string,
+    options: { body?: string; headers?: Record<string, string>; method?: string } = {},
+  ) =>
+    new Promise<{ status: number; headers: Record<string, string>; body: string }>((done, fail) => {
+      const target = new URL(url);
+      const req = httpRequest(
+        {
+          host: "127.0.0.1",
+          port: Number(target.port),
+          path: target.pathname,
+          method: options.method ?? "POST",
+          headers: {
+            "content-type": "application/json",
+            accept: "application/json, text/event-stream",
+            ...options.headers,
+          },
+        },
+        (res) => {
+          let body = "";
+          res.on("data", (chunk: Buffer) => (body += chunk.toString("utf8")));
+          res.on("end", () =>
+            done({
+              status: res.statusCode ?? 0,
+              headers: Object.fromEntries(
+                Object.entries(res.headers).map(([k, v]) => [k, String(v)]),
+              ),
+              body,
+            }),
+          );
+        },
+      );
+      req.on("error", fail);
+      if (options.body !== undefined) req.write(options.body);
+      req.end();
+    });
+  const rpc = (id: number, method: string, params: unknown = {}) =>
+    JSON.stringify({ jsonrpc: "2.0", id, method, params });
+
+  it("listens on 127.0.0.1 only while a discussion holds a key, and closes with the last one", async () => {
+    expect(await chat.whenEndpoint(50)).toBeNull();
+    chat.setEnabled(true);
+    const key = chat.create(() => undefined);
+    const url = await chat.whenEndpoint(1_000);
+    expect(url).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/mcp$/u);
+    key.revoke();
+    await waitFor(async () => (await chat.whenEndpoint(10)) === null);
+    await expect(raw(url!, { body: rpc(1, "ping") })).rejects.toThrow();
+  });
+
+  it("refuses a request without the discussion's key, with another Host, an Origin, or a large body", async () => {
+    chat.setEnabled(true);
+    const key = chat.create(() => undefined);
+    const url = (await chat.whenEndpoint(1_000))!;
+    const port = new URL(url).port;
+    const auth = { authorization: `Bearer ${key.token}` };
+    expect((await raw(url, { body: rpc(1, "ping") })).status).toBe(401);
+    expect(
+      (await raw(url, { body: rpc(1, "ping"), headers: { authorization: "Bearer sdc_x" } })).status,
+    ).toBe(401);
+    const other = chat.create(() => undefined);
+    other.revoke();
+    expect(
+      (
+        await raw(url, {
+          body: rpc(1, "ping"),
+          headers: { authorization: `Bearer ${other.token}` },
+        })
+      ).status,
+    ).toBe(401);
+    // DNS rebinding: a page reaching 127.0.0.1 under its own name.
+    expect(
+      (await raw(url, { body: rpc(1, "ping"), headers: { ...auth, host: `evil.example:${port}` } }))
+        .status,
+    ).toBe(403);
+    // A browser's request carries an Origin; the CLI's never does.
+    expect(
+      (
+        await raw(url, {
+          body: rpc(1, "ping"),
+          headers: { ...auth, origin: "http://evil.example" },
+        })
+      ).status,
+    ).toBe(403);
+    expect((await raw(url, { body: "x".repeat(2 << 20), headers: auth })).status).toBe(413);
+    key.revoke();
+  });
+
+  it("serves the discussion's tools to its key, through the same checks and report", async () => {
+    chat.setEnabled(true);
+    const calls: ChatCall[] = [];
+    const key = chat.create((call) => calls.push(call));
+    const url = (await chat.whenEndpoint(1_000))!;
+    const auth = { authorization: `Bearer ${key.token}` };
+    const initialized = await raw(url, {
+      headers: auth,
+      body: rpc(1, "initialize", {
+        protocolVersion: LATEST_PROTOCOL_VERSION,
+        capabilities: {},
+        clientInfo: { name: "check", version: "1" },
+      }),
+    });
+    expect(initialized.status).toBe(200);
+    const session = initialized.headers["mcp-session-id"];
+    expect(session).toBeDefined();
+    const headers = {
+      ...auth,
+      "mcp-session-id": session!,
+      "mcp-protocol-version": LATEST_PROTOCOL_VERSION,
+    };
+    await raw(url, {
+      headers,
+      body: JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" }),
+    });
+    const listed = await raw(url, { headers, body: rpc(2, "tools/list") });
+    expect(listed.body).toContain("search_transcripts");
+    const found = await raw(url, {
+      headers,
+      body: rpc(3, "tools/call", { name: "search_transcripts", arguments: { text: "budget" } }),
+    });
+    expect(found.status).toBe(200);
+    expect(calls.map((call) => [call.tool, call.outcome])).toEqual([["search_transcripts", "ok"]]);
+    key.revoke();
   });
 });

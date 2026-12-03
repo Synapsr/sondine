@@ -88,6 +88,12 @@ export interface ChatServiceOptions {
   readonly providers: readonly AssistantProvider[];
   /** The relay a provider starts to read Sondine (`sondine-mcp`); null when this build has none. */
   readonly relay: { readonly command: string; readonly args: readonly string[] } | null;
+  /**
+   * The CLI reaches Sondine through the host's local HTTP endpoint instead
+   * of starting the relay (ADR 063): what a confined CLI needs, since the
+   * relay's App Sandbox cannot nest in Sondine's.
+   */
+  readonly endpoint?: boolean;
   /** A private folder outside the app group container: each session's empty working folder. */
   readonly workDirectory: string;
   readonly instructions: (nowMs: number) => string;
@@ -305,7 +311,7 @@ export function makeChatService(options: ChatServiceOptions) {
     })),
     providers,
     choice: known(chatChoice(db)),
-    canRead: options.relay !== null,
+    canRead: options.endpoint === true || options.relay !== null,
     journalAccepted: chatJournalAccepted(db, journalProviderOf(db, [...byId.keys()]) ?? "claude"),
     journalProvider: ChatProviderId.safeParse(journalProviderOf(db, [...byId.keys()])).data ?? null,
     journalByProvider: journalWriterOf(db, [...byId.keys()]) === "claude",
@@ -580,16 +586,24 @@ export function makeChatService(options: ChatServiceOptions) {
     let key: ChatKey | null = null;
     let workingDirectory: string | null = null;
     try {
+      const endpoint = options.endpoint === true;
       key =
-        options.relay === null
+        !endpoint && options.relay === null
           ? null
           : keys.create(
               (call) => onCall(entry, call),
               // Read at every call (ADR 037): « Limiter » applies to the answer under way.
               () => limitOf(entry.id),
             );
-      // The relay connects as soon as the CLI starts: the socket must listen first.
-      if (key !== null && !(await keys.whenListening(LISTEN_TIMEOUT_MS))) {
+      // The CLI reaches Sondine as soon as it starts: the endpoint, or the socket, must listen first.
+      const url = key !== null && endpoint ? await keys.whenEndpoint(LISTEN_TIMEOUT_MS) : null;
+      if (key !== null && endpoint && url === null) {
+        throw new ServiceFailure(
+          "invalid-input",
+          "Sondine could not open its endpoint for the agent.",
+        );
+      }
+      if (key !== null && !endpoint && !(await keys.whenListening(LISTEN_TIMEOUT_MS))) {
         throw new ServiceFailure(
           "invalid-input",
           "Sondine could not open its socket for the agent.",
@@ -609,17 +623,32 @@ export function makeChatService(options: ChatServiceOptions) {
           instructions: options.instructions(now()),
           workingDirectory: directory,
           tools:
-            options.relay === null || key === null
+            key === null
               ? null
-              : {
-                  server: {
-                    name: "sondine",
-                    command: options.relay.command,
-                    args: options.relay.args,
-                    env: { SONDINE_TOKEN: key.token },
-                  },
-                  names: AGENT_TOOLS,
-                },
+              : url !== null
+                ? {
+                    // The key in the CLI's environment, named in its configuration (ADR 027).
+                    server: {
+                      kind: "http",
+                      name: "sondine",
+                      url,
+                      tokenVariable: "SONDINE_TOKEN",
+                      env: { SONDINE_TOKEN: key.token },
+                    },
+                    names: AGENT_TOOLS,
+                  }
+                : options.relay === null
+                  ? null
+                  : {
+                      server: {
+                        kind: "stdio",
+                        name: "sondine",
+                        command: options.relay.command,
+                        args: options.relay.args,
+                        env: { SONDINE_TOKEN: key.token },
+                      },
+                      names: AGENT_TOOLS,
+                    },
         },
         (event) => onEvent(entry, event),
       );

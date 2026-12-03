@@ -14,6 +14,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   accountOf,
   CLAUDE_LOCKED_ARGUMENTS,
+  claudeMcpConfig,
   claudeSessionArguments,
   createClaudeProvider,
   modelsOf,
@@ -58,6 +59,7 @@ const session = (tools = true): AssistantSessionOptions => ({
   tools: tools
     ? {
         server: {
+          kind: "stdio",
           name: "sondine",
           command: "/A/sondine-mcp",
           args: [],
@@ -174,7 +176,7 @@ describe("Claude adapter", { timeout: 30_000 }, () => {
     expect(status.models.map((model) => model.id)).toEqual(["gpt-5.5", "gpt-5.5-mini"]);
   });
 
-  it("runs detection confined, and the sessions only when asked (ADR 063)", async () => {
+  it("runs detection and sessions confined (ADR 063)", async () => {
     const confined: string[] = [];
     const confine = (command: {
       executable: string;
@@ -184,26 +186,45 @@ describe("Claude adapter", { timeout: 30_000 }, () => {
       confined.push(command.args.includes("--include-partial-messages") ? "session" : "detect");
       return { executable: command.executable, args: command.args, env: command.env };
     };
-    const make = (sessions: boolean) =>
-      createClaudeProvider({
-        locate: async () => ({
-          executable: launcher,
-          env: { PATH: process.env["PATH"] ?? "", HOME: dir, FAKE_CLAUDE_MODE: "normal" },
-        }),
-        detectTimeoutMs: 5_000,
-        confine,
-        confineSessions: sessions,
-        detectDirectory: dir,
-      });
-    await make(false).detect();
-    const unconfinedSession = make(false).open(session(false), () => {});
+    const provider = createClaudeProvider({
+      locate: async () => ({
+        executable: launcher,
+        env: { PATH: process.env["PATH"] ?? "", HOME: dir, FAKE_CLAUDE_MODE: "normal" },
+      }),
+      detectTimeoutMs: 5_000,
+      confine,
+      detectDirectory: dir,
+    });
+    await provider.detect();
+    const opened = provider.open(session(false), () => {});
     await new Promise((resolve) => setTimeout(resolve, 50));
-    await unconfinedSession.close();
-    expect(confined).toEqual(["detect"]);
-    const confinedSession = make(true).open(session(false), () => {});
-    await new Promise((resolve) => setTimeout(resolve, 50));
-    await confinedSession.close();
+    await opened.close();
     expect(confined).toEqual(["detect", "session"]);
+  });
+
+  it("names the endpoint's key by its variable, never writes it in the configuration (ADR 063)", () => {
+    const config = JSON.parse(
+      claudeMcpConfig({
+        server: {
+          kind: "http",
+          name: "sondine",
+          url: "http://127.0.0.1:4321/mcp",
+          tokenVariable: "SONDINE_TOKEN",
+          env: { SONDINE_TOKEN: "sdc_secret" },
+        },
+        names: ["get_status"],
+      }),
+    );
+    expect(config).toEqual({
+      mcpServers: {
+        sondine: {
+          type: "http",
+          url: "http://127.0.0.1:4321/mcp",
+          headers: { Authorization: "Bearer ${SONDINE_TOKEN}" },
+        },
+      },
+    });
+    expect(JSON.stringify(config)).not.toContain("sdc_secret");
   });
 
   it("tells the kind of account, which decides what the consent says (ADR 063)", () => {

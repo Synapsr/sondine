@@ -60,6 +60,13 @@ export interface ChatKeysService {
   readonly setListening: (listening: boolean) => void;
   /** Resolves once the host listens, false after `timeoutMs`. */
   readonly whenListening: (timeoutMs: number) => Promise<boolean>;
+  /**
+   * The host's local MCP endpoint for confined CLIs (ADR 063), set while it
+   * listens: `http://127.0.0.1:<port>/mcp`, or null.
+   */
+  readonly setEndpoint: (url: string | null) => void;
+  /** Resolves with the endpoint once it listens, null after `timeoutMs`. */
+  readonly whenEndpoint: (timeoutMs: number) => Promise<string | null>;
 }
 
 export interface KeyEntry {
@@ -81,6 +88,8 @@ export function makeChatKeys(initiallyEnabled: boolean): ChatKeysService {
   const listeners = new Set<() => void>();
   let listening = false;
   const waiting = new Set<(listening: boolean) => void>();
+  let endpoint: string | null = null;
+  const awaitingEndpoint = new Set<(url: string | null) => void>();
   const changed = () => {
     for (const listener of listeners) listener();
   };
@@ -141,6 +150,23 @@ export function makeChatKeys(initiallyEnabled: boolean): ChatKeysService {
         };
         const timer = setTimeout(() => done(false), timeoutMs);
         waiting.add(done);
+      });
+    },
+    setEndpoint(url) {
+      endpoint = url;
+      if (url === null) return;
+      for (const resolve of awaitingEndpoint) resolve(url);
+    },
+    whenEndpoint(timeoutMs) {
+      if (endpoint !== null) return Promise.resolve(endpoint);
+      return new Promise((resolve) => {
+        const done = (url: string | null) => {
+          clearTimeout(timer);
+          awaitingEndpoint.delete(done);
+          resolve(url);
+        };
+        const timer = setTimeout(() => done(null), timeoutMs);
+        awaitingEndpoint.add(done);
       });
     },
   };

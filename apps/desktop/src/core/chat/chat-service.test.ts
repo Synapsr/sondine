@@ -441,6 +441,30 @@ describe("chat service", () => {
     expect(cached.providers?.map((provider) => provider.id)).toEqual(["claude", "codex"]);
   });
 
+  it("gives a confined CLI the local endpoint and its key in the environment, never the relay (ADR 063)", async () => {
+    await service.close();
+    service = makeChatService({
+      db,
+      keys,
+      providers: [fakeProvider()],
+      relay: { command: "/A/sondine-mcp", args: [] },
+      endpoint: true,
+      workDirectory: join(data.dir, "chat"),
+      instructions: () => "instructions",
+    });
+    await service.setEnabled({ enabled: true });
+    keys.setEndpoint("http://127.0.0.1:4321/mcp");
+    await service.send({ discussionId: null, text: "Bonjour", choice });
+    const server = sessions[0]?.options.tools?.server;
+    expect(server).toMatchObject({
+      kind: "http",
+      name: "sondine",
+      url: "http://127.0.0.1:4321/mcp",
+      tokenVariable: "SONDINE_TOKEN",
+    });
+    expect(server?.env["SONDINE_TOKEN"]).toMatch(/^sdc_/u);
+  });
+
   it("carries the yes kept before ADR 063 at start: nobody is asked again", async () => {
     await service.close();
     db.client
