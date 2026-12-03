@@ -75,6 +75,25 @@ describe("phone sync in core", () => {
     );
   });
 
+  it("answers `phone.status` through the router when the relay fails to start with a long error", async () => {
+    const s = setup({
+      spawn: () => {
+        throw new Error(`spawn ${"/a/very/long/path".repeat(40)}/sondine-lan ENOENT`);
+      },
+    });
+    const services = await api(s);
+    await services.phone.setEnabled({ enabled: true });
+    // The pairing waits for a relay that never listens: not awaited.
+    void services.phone.pair().catch(() => undefined);
+    await waitUntil(async () => (await services.phone.status()).relay.phase === "failed", {
+      label: "the relay failed",
+    });
+    const client = createRouterClient(router, { context: { services } });
+    const { relay } = await client.phone.status();
+    expect(relay.phase).toBe("failed");
+    expect(relay.problem).toHaveLength(300);
+  });
+
   it("listens only while a pairing is open or a phone is paired, and the switch is on", async () => {
     const s = setup();
     const services = await api(s);
