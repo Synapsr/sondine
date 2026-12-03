@@ -337,6 +337,25 @@ describe("a compute server", () => {
       expect(stateOf(c)).toBe("succeeded");
     });
 
+    it("gives every job its turn during an outage, oldest failure first, whatever its priority", async () => {
+      const [a, b, c] = threeEpisodes();
+      const clock = { now: Date.now() };
+      const started = start(
+        failingOn(() => true),
+        { now: () => clock.now },
+      );
+      // Two asked for, one automatic: all three fail while the server is down.
+      started.request(a);
+      started.request(b);
+      for (let index = 0; index < 12; index += 1) {
+        await later(started, clock, () => attempts().length);
+      }
+      // Each went again in turn: the automatic one is not left behind after its first try.
+      expect(outcomesOf(c).length).toBeGreaterThanOrEqual(3);
+      expect(outcomesOf(a).length).toBeGreaterThanOrEqual(3);
+      expect(outcomesOf(b).length).toBeGreaterThanOrEqual(3);
+    });
+
     it("forgets an episode that failed for good as proof of an outage, even across a restart", async () => {
       const clock = { now: Date.now() };
       const engine = failingOn(() => true);

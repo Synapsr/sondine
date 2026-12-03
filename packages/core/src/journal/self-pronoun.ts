@@ -1,24 +1,62 @@
 import type { JournalLanguage } from "./journal-prompt";
 
 // A commitment's action with the user in it (Téo, 2026-12-03: « Tenir Moi
-// au courant »): the user reads as a pronoun, never as a name. One simple,
-// safe rule (Codex, 2026-12-03, after heuristics changed who got what):
-// « Verbe {P1} … » and « Verbe à {P1} … » at the head put « me » before the
-// verb (« Me tenir au courant », « M'envoyer le devis »), and « Venir
-// chercher {P1} » before the second (« Venir me chercher »), unless « et » or
-// « ou » joins someone else; anywhere else « moi », where it stands
-// (« Donner 200 euros en liquide à moi »). In English, « me » (« Keep me
-// posted »). Applied when the journal is written and when a commitment
-// written before is read (ADR 028).
+// au courant »): the user reads as a pronoun, never as a name. Closed lists,
+// no guess (Codex, 2026-12-03, after general rules changed who got what):
+// - « Verbe {P1} … » at the head, for a verb whose object is a person
+//   (« Me tenir au courant », « Me rappeler »);
+// - « Verbe à {P1} … » at the head, for a verb of giving or telling
+//   (« M'envoyer le devis », « Me présenter le projet »);
+// - « Venir chercher {P1} » after a verb of coming (« Venir me chercher »);
+// never when a comma, « et » or « ou » follows the user. Anywhere else
+// « moi », where it stands (« Donner 200 euros en liquide à moi »). In
+// English, « me » (« Keep me posted »). Applied when the journal is written
+// and when a commitment written before is read (ADR 028).
 
-/** A French infinitive, as the model writes the action (« tenir », « rendre », « voir »). */
-const INFINITIVE = /^\p{L}[\p{L}-]*(?:er|ir|re)$/u;
-/** Verbs of coming another infinitive may follow: « Venir me chercher », « Passer me voir ». */
-const COMING = /^(?:aller|venir|revenir|passer|repasser)$/iu;
+/** Verbs whose direct object is a person: « Me rappeler », « M'aider ». */
+const PERSON_OBJECT = new Set([
+  "appeler",
+  "rappeler",
+  "prévenir",
+  "tenir",
+  "contacter",
+  "recontacter",
+  "informer",
+  "voir",
+  "aider",
+  "attendre",
+  "chercher",
+  "retrouver",
+  "rejoindre",
+]);
+/** Verbs whose « à » is whom it goes to: « M'envoyer », « Me dire ». */
+const GOES_TO = new Set([
+  "envoyer",
+  "renvoyer",
+  "donner",
+  "redonner",
+  "dire",
+  "écrire",
+  "transmettre",
+  "rendre",
+  "montrer",
+  "prêter",
+  "payer",
+  "rembourser",
+  "expliquer",
+  "répondre",
+  "demander",
+  "passer",
+  "confirmer",
+  "présenter",
+]);
+/** Verbs of coming, and what may follow them with the user: « Venir me chercher ». */
+const COMING = new Set(["aller", "venir", "revenir", "passer", "repasser"]);
+const AFTER_COMING = new Set([...PERSON_OBJECT, "prendre"]);
 /** « me » elides before a vowel or a mute h. */
 const ELIDES = /^[aeiouyhàâäéèêëîïôöùûüœæ]/iu;
-/** What may follow the user and still leave them alone: the end, or punctuation. */
-const ALONE_AFTER = /^(?:[,.;:!?)]|$|\s+(?!(?:et|ou)(?:\s|$)))/iu;
+/** What may follow the user and leave them alone: the end, a full stop, or a word but « et » and « ou ». */
+const ALONE_AFTER = /^(?:$|[.;:!?)]|\s+(?!(?:et|ou)(?:\s|$)))/iu;
 
 export function selfAsPronoun(
   text: string,
@@ -33,30 +71,32 @@ export function selfAsPronoun(
 }
 
 function inFrench(text: string, self: string): string {
-  const head = /^(\S+)(\s+)(à\s+)?/u.exec(text);
+  const alone = (at: number) =>
+    text.startsWith(self, at) && ALONE_AFTER.test(text.slice(at + self.length));
+  const without = (at: number) => text.slice(at + self.length);
+  // « Tenir {P1} au courant », « Envoyer à {P1} le devis ».
+  const head = /^(\S+)\s+(à\s+)?/u.exec(text);
   const verb = head?.[1] ?? "";
-  if (head !== null && INFINITIVE.test(verb) && text.startsWith(self, head[0].length)) {
-    const rest = text.slice(head[0].length + self.length);
-    if (ALONE_AFTER.test(rest)) return withMe(verb + rest, self);
+  const lower = verb.toLocaleLowerCase("fr");
+  if (head !== null && alone(head[0].length)) {
+    const known = head[2] === undefined ? PERSON_OBJECT.has(lower) : GOES_TO.has(lower);
+    if (known) return withMe(verb + without(head[0].length), self);
   }
-  // « Venir chercher {P1} »: the second infinitive's object, « me » before it.
+  // « Venir chercher {P1} »: « me » before the second verb.
   const coming = /^(\S+\s+)(\S+)\s+/u.exec(text);
+  const second = coming?.[2] ?? "";
   if (
     coming !== null &&
-    COMING.test((coming[1] ?? "").trim()) &&
-    INFINITIVE.test(coming[2] ?? "") &&
-    text.startsWith(self, coming[0].length)
+    COMING.has((coming[1] ?? "").trim().toLocaleLowerCase("fr")) &&
+    AFTER_COMING.has(second.toLocaleLowerCase("fr")) &&
+    alone(coming[0].length)
   ) {
-    const rest = text.slice(coming[0].length + self.length);
-    if (ALONE_AFTER.test(rest)) {
-      const first = coming[1] ?? "";
-      return first + withMe((coming[2] ?? "") + rest, self);
-    }
+    return (coming[1] ?? "") + withMe(second + without(coming[0].length), self);
   }
   return text.replaceAll(self, "moi");
 }
 
-/** « me » (or « m' ») before the verb at the head; the user's other mentions read « moi ». */
+/** « me » (or « m' ») before the verb; the user's other mentions read « moi ». */
 function withMe(text: string, self: string): string {
   const rest = text.replaceAll(self, "moi");
   const upper = rest.charAt(0) !== rest.charAt(0).toLocaleLowerCase("fr");
