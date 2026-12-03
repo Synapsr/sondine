@@ -102,6 +102,13 @@ export function splitAtVoices(
         last.end = piece.end;
       } else merged.push({ ...piece });
     }
+    // A short first piece has none before it: it joins the next one, so no
+    // sample of the region is lost (the bench's rule too).
+    const [head, next] = merged;
+    if (head !== undefined && next !== undefined && head.end - head.start < minPieceS) {
+      next.start = head.start;
+      merged.shift();
+    }
     pieces.push(...merged);
   }
   return pieces;
@@ -159,8 +166,17 @@ export function waveFile(samples: Int16Array): Buffer {
   return Buffer.concat([header, data]);
 }
 
-/** Finds who speaks when in `samples`; rejects with an `EngineError`. */
-export type Diarize = (samples: Int16Array, signal?: AbortSignal) => Promise<VoiceTurn[]>;
+export interface DiarizeOptions {
+  readonly signal?: AbortSignal;
+  /** The diarizer's process, while it runs: core samples its memory as the worker's. */
+  readonly onPid?: (pid: number | undefined) => void;
+}
+
+/**
+ * Finds who speaks when in `samples`; rejects with an `EngineError`, once
+ * its process has exited.
+ */
+export type Diarize = (samples: Int16Array, options?: DiarizeOptions) => Promise<VoiceTurn[]>;
 
 /**
  * `speech diarize` on the audio, offline, one process per request. The audio
@@ -170,7 +186,7 @@ export type Diarize = (samples: Int16Array, signal?: AbortSignal) => Promise<Voi
  * own pid when the request is cancelled.
  */
 export function speechDiarizer(speechBinary: string, model: InstalledArtifact): Diarize {
-  return (samples, signal) =>
+  return (samples, { signal, onPid } = {}) =>
     new Promise((resolve, reject) => {
       if (signal?.aborted === true) {
         reject(new EngineError("cancelled", "cancelled before the diarizer started"));
@@ -181,8 +197,11 @@ export function speechDiarizer(speechBinary: string, model: InstalledArtifact): 
         ["diarize", model.path, "--format", "json", "--device", "gpu", "/dev/stdin"],
         { stdio: ["pipe", "pipe", "pipe"] },
       );
+      onPid?.(child.pid);
       const out: Buffer[] = [];
       let errorTail = "";
+      /** Why it was stopped; the promise settles only once the process has exited. */
+      let stopped: EngineError | null = null;
       let settled = false;
       // Sortformer hears 30 min in about 15 s on an M5; a minute and a tenth of the audio's length.
       const deadline = setTimeout(
@@ -191,27 +210,33 @@ export function speechDiarizer(speechBinary: string, model: InstalledArtifact): 
       );
       const onAbort = () => stop(new EngineError("cancelled", "the request was cancelled"));
       signal?.addEventListener("abort", onAbort, { once: true });
-      function finish() {
+      function stop(error: EngineError) {
+        if (stopped !== null) return;
+        stopped = error;
+        child.kill("SIGKILL");
+      }
+      function settle(): boolean {
+        if (settled) return true;
         settled = true;
         clearTimeout(deadline);
         signal?.removeEventListener("abort", onAbort);
-      }
-      function stop(error: EngineError) {
-        if (settled) return;
-        finish();
-        child.kill("SIGKILL");
-        reject(error);
+        onPid?.(undefined);
+        if (stopped === null) return false;
+        reject(stopped);
+        return true;
       }
       child.stdout.on("data", (chunk: Buffer) => out.push(chunk));
       child.stderr.on("data", (chunk: Buffer) => {
         errorTail = (errorTail + chunk.toString("utf8")).slice(-500);
       });
-      child.on("error", (error) =>
-        stop(new EngineError("load_failed", "the diarizer did not start", { cause: error })),
-      );
+      child.on("error", (error) => {
+        // No process came: nothing to wait for.
+        if (child.pid !== undefined) return;
+        stopped ??= new EngineError("load_failed", "the diarizer did not start", { cause: error });
+        settle();
+      });
       child.on("close", (code) => {
-        if (settled) return;
-        finish();
+        if (settle()) return;
         if (code !== 0) {
           reject(
             new EngineError("crashed", `the diarizer exited with ${code}: ${errorTail.trim()}`, {
@@ -245,6 +270,12 @@ export interface LightEngineOptions {
   readonly text: AsrEngine;
   readonly diarize: Diarize;
   readonly diarizerSha256: string;
+  /**
+   * The text engine is this engine's alone (Qwen3-ASR): it is unloaded before
+   * each diarization, so the two models never share memory. False: a shared
+   * worker (Parakeet's), of which this engine only takes and gives back a hold.
+   */
+  readonly dedicated: boolean;
   /** The text engine's weights, which the transcript records as its model. */
   readonly textSha256: string;
   readonly resources: EngineResources;
@@ -266,13 +297,16 @@ export function lightManifest(text: EngineManifest): EngineManifest {
 }
 
 /**
- * The light engine: resident as its text engine is (load, unload and pid are
- * its), with the diarizer a short process per request. Speakers come with the
- * text, one per piece; no word times, so a segment is a piece and its words
- * carry none (`mapResult` keeps such a segment whole).
+ * The light engine. Loaded means it holds its text engine; a dedicated one is
+ * started only once the diarization is done, and stopped before the next.
+ * The diarizer is a short process per request. It owns the cancellation of a
+ * whole request: `unload` stops what runs, waits for the diarizer's process
+ * and the text engine to be gone, and only then resolves. Speakers come with
+ * the text, one per piece; no word times, so a segment is a piece and its
+ * words carry none (`mapResult` keeps such a segment whole).
  */
 export function createLightEngine(options: LightEngineOptions): AsrEngine {
-  const { text, diarize, manifest } = options;
+  const { text, diarize, manifest, dedicated } = options;
   const capabilities: AsrCapabilities = {
     streaming: "none",
     nativeSpeakers: true,
@@ -281,15 +315,67 @@ export function createLightEngine(options: LightEngineOptions): AsrEngine {
     maxRequestSeconds: 55 * 60,
     locality: "device",
   };
+  let holding = false;
+  let diarizerPid: number | undefined;
+  let active: { readonly controller: AbortController; readonly done: Promise<unknown> } | null =
+    null;
+
+  const cancelled = () => new EngineError("cancelled", "the request was cancelled");
+
+  async function load(signal?: AbortSignal): Promise<{ readonly loadMs: number }> {
+    if (holding) return { loadMs: 0 };
+    // A dedicated text engine starts after the diarization: holding it is enough.
+    const loaded = dedicated ? { loadMs: 0 } : await text.load(signal);
+    holding = true;
+    return loaded;
+  }
+
+  async function unload(): Promise<void> {
+    holding = false;
+    const running = active;
+    if (running !== null) {
+      running.controller.abort();
+      await running.done;
+    }
+    await text.unload();
+  }
 
   async function transcribe(request: AsrRequest, opts: TranscribeOptions = {}): Promise<AsrResult> {
+    if (active !== null) throw new EngineError("rejected", "one request at a time");
+    const controller = new AbortController();
+    const forward = () => controller.abort();
+    if (opts.signal?.aborted === true) controller.abort();
+    opts.signal?.addEventListener("abort", forward, { once: true });
+    const run = runRequest(request, opts, controller.signal);
+    active = { controller, done: run.catch(() => undefined) };
+    try {
+      return await run;
+    } finally {
+      active = null;
+      opts.signal?.removeEventListener("abort", forward);
+    }
+  }
+
+  async function runRequest(
+    request: AsrRequest,
+    opts: TranscribeOptions,
+    signal: AbortSignal,
+  ): Promise<AsrResult> {
     const started = performance.now();
     const { samples } = request;
-    const { signal } = opts;
     const durationS = samples.length / 16_000;
     const report = (done: number) => opts.onProgress?.(Math.min(1, Math.max(0, done)));
+    await load(signal);
+    // Never both models at once: the text worker of the last request goes first.
+    if (dedicated && text.state() !== "absent") await text.unload();
+    if (signal.aborted) throw cancelled();
     // Sortformer is a small part of the time: its tenth of the bar.
-    const turns = await diarize(samples, signal);
+    const turns = await diarize(samples, {
+      signal,
+      onPid: (pid) => {
+        diarizerPid = pid;
+      },
+    });
     report(0.1);
     const regions =
       request.speech === undefined || request.speech.length === 0
@@ -310,7 +396,8 @@ export function createLightEngine(options: LightEngineOptions): AsrEngine {
     let done = 0;
     const segments: AsrSegment[] = [];
     for (const [i, piece] of pieces.entries()) {
-      signal?.throwIfAborted();
+      // Stopped by `unload`: no text engine is started again for this request.
+      if (signal.aborted) throw cancelled();
       const from = Math.floor(piece.start * 16_000);
       const to = Math.min(samples.length, Math.ceil(piece.end * 16_000));
       const length = piece.end - piece.start;
@@ -324,7 +411,7 @@ export function createLightEngine(options: LightEngineOptions): AsrEngine {
           ...(request.language === undefined ? {} : { language: request.language }),
         },
         {
-          ...(signal === undefined ? {} : { signal }),
+          signal,
           onProgress: (fraction) => report(0.1 + (0.9 * (done + fraction * length)) / total),
         },
       );
@@ -376,10 +463,12 @@ export function createLightEngine(options: LightEngineOptions): AsrEngine {
     manifest,
     resources: options.resources,
     capabilities,
-    state: () => text.state(),
-    pid: () => text.pid(),
-    load: (signal) => text.load(signal),
-    unload: () => text.unload(),
+    // Its own hold, not the shared worker's: another user may keep that one loaded.
+    state: () => (active !== null ? "busy" : holding ? "ready" : "absent"),
+    // The diarizer while it runs, then the text worker: core samples both.
+    pid: () => diarizerPid ?? (holding || active !== null ? text.pid() : undefined),
+    load,
+    unload,
     transcribe,
   };
 }

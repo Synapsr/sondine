@@ -16,7 +16,7 @@ measured lighter pairs on the eight SUMM-RE meetings:
 | Path (speakers from speech.cpp's Sortformer)            | tcpWER | Peak, in a row |
 | ------------------------------------------------------- | ------ | -------------- |
 | Nemotron 30B, its own speakers                          | 17.9 % | 17–19 GB       |
-| Qwen3-ASR 1.7B, speech regions cut at voice changes     | 30.2 % | 2.3 GB         |
+| Qwen3-ASR 1.7B, speech regions cut at voice changes     | 30.2 % | 2.4 GB         |
 | Parakeet 0.6B, the same cut                             | 33.8 % | 1.3 GB         |
 | Qwen3-ASR 1.7B, each region to its majority voice (old) | 43.9 % | 2.8 GB         |
 
@@ -51,14 +51,16 @@ run does not show it; Settings does.
 
 **Models** (user downloads, pinned, sha256-checked, ADR 005 and 016):
 
-| Model                                       | Size    | License     | For             |
-| ------------------------------------------- | ------- | ----------- | --------------- |
-| Qwen3-ASR 1.7B Q8_0 (`81e2423`)             | 2.18 GB | Apache-2.0  | 16 GB and more  |
-| Nemotron-3-Diarization 99M Q8_0 (`9096d41`) | 0.11 GB | OpenMDW-1.1 | every light Mac |
-| Parakeet TDT 0.6B v3 (already there)        | 1.26 GB | CC-BY-4.0   | under 16 GB     |
+| Model                                            | Size    | License     | For             |
+| ------------------------------------------------ | ------- | ----------- | --------------- |
+| Qwen3-ASR 1.7B Q8_0 (`81e2423`)                  | 2.18 GB | Apache-2.0  | 16 GB and more  |
+| Nemotron-3-Diarization 99M Q8_0 (`9096d41`)      | 0.11 GB | OpenMDW-1.1 | every light Mac |
+| Parakeet TDT 0.6B v3 (live text's, if installed) | 1.26 GB | CC-BY-4.0   | under 16 GB     |
 
-Core names the models a Mac needs (`ModelsStatus.light`), from its memory:
-the window never guesses.
+Under 16 GB the download is 0.1 GB when the live text's Parakeet is
+already installed, about 1.4 GB otherwise: Parakeet is a download too, never
+bundled. Core names the models a Mac needs (`ModelsStatus.light`), from its
+memory: the window never guesses.
 
 **The sandbox.** `speech diarize` has no worker protocol; it runs once per
 request, its audio on stdin as a WAVE file (`/dev/stdin`). The speech
@@ -76,8 +78,18 @@ wrong voice, against one in five. An episode it transcribed carries a
 **Never beside the journal.** The light engine's resources are `exclusive`:
 under `HEAVY_ENGINE_BYTES`, it is still unloaded before the journal's model
 loads, and the other way round, as Nemotron is (ADR 028 « One heavy model »).
-On 16 GB the two would not fit together (2.3 GB and 6.3 GB, beside the user's
-apps).
+On 16 GB the two would not fit together (2.4 GB and 6.3 GB, beside the user's
+apps). With Qwen3-ASR and with Parakeet alike: the light engine's state is its
+own hold, so on 8 GB it gives back its hold on Parakeet's shared worker (which
+near-live text may keep loaded) and counts as unloaded.
+
+**One engine at a time, and its processes with it.** The light engine owns
+the cancellation of its whole request: its unload stops the diarizer and the
+text engine, and resolves once both processes have exited. Qwen3-ASR's worker
+starts only after the diarization and stops before the next, so the two
+models never share memory; while the diarizer runs, it is the process core
+samples. An engine replaced by a change of mode or of file stays listed for
+the queue (idle unload, the journal's exclusion) until its unload has ended.
 
 ## Cost
 
@@ -85,9 +97,9 @@ apps).
   change. The engine provider reads one more setting (one SQLite row) when
   the queue asks which engine to use; Parakeet's provider holds a fourth
   handle, which spawns nothing until a light pass runs.
-- The final pass, on Téo's M5 in use: Qwen3-ASR 2.26 GB at its peak,
-  Sortformer 0.59 GB, one after the other; 4.1× real time for both, under
-  a load of up to 478 with 4 GB of swap growth, so a lower bound.
+- The app's cycle on Téo's M5 (a load, then two meetings of 37 min in all,
+  load 6): every child process summed, 2.41 GB at the peak, the diarizer
+  and Qwen3-ASR never running together; 7.7× real time.
 - On a real 16 GB Mac (runner-mac-01, M2, load 8 to 19 from other apps):
   Sortformer 0.59 GB, then Qwen3-ASR 2.34 GB at its peak; 4.3× real time,
   some 14 min per hour of conversation; no swap growth, pressure normal

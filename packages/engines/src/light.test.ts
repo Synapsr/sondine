@@ -1,12 +1,18 @@
 import { describe, expect, it } from "vitest";
 import type { AsrEngine, AsrRequest, AsrResult } from "./contract.ts";
-import { LIGHT_QWEN3_RESOURCES, lightArtifactsFor, lightTextFor } from "./light-engines.ts";
+import {
+  LIGHT_PARAKEET_RESOURCES,
+  LIGHT_QWEN3_RESOURCES,
+  lightArtifactsFor,
+  lightTextFor,
+} from "./light-engines.ts";
 import {
   createLightEngine,
   lightManifest,
   parseDiarization,
   splitAtVoices,
   waveFile,
+  type Diarize,
   type VoiceTurn,
 } from "./light.ts";
 import { LIGHT_ASR_ARTIFACT, PARAKEET_ARTIFACT } from "./models/catalog.ts";
@@ -29,6 +35,15 @@ describe("splitAtVoices", () => {
     );
     expect(pieces).toHaveLength(1);
     expect(pieces[0]?.speaker).toBe("a");
+  });
+
+  it("joins a short first piece to the next one, so nothing of the region is lost", () => {
+    const pieces = splitAtVoices(
+      [{ start: 0, end: 2 }],
+      [turn("a", 0, 0.15), turn("b", 0.15, 2)],
+      2,
+    );
+    expect(pieces).toEqual([{ start: 0, end: 2, speaker: "b" }]);
   });
 
   it("names no voice in a region nobody was heard in", () => {
@@ -68,9 +83,18 @@ describe("waveFile", () => {
   });
 });
 
-/** A text engine that answers each piece with its length, or with `limit` once asked. */
-function fakeText(answer: (request: AsrRequest) => Partial<AsrResult> = () => ({})) {
+/**
+ * A text engine as a speech worker behaves: absent until a load or a
+ * request starts it, which answers each piece with its length. `events` says
+ * what happened to it, in order.
+ */
+function fakeText(
+  answer: (request: AsrRequest) => Partial<AsrResult> = () => ({}),
+  { warm = false }: { warm?: boolean } = {},
+) {
   const asked: AsrRequest[] = [];
+  const events: string[] = [];
+  let loaded = warm;
   const engine: AsrEngine = {
     manifest: PARAKEET_MANIFEST,
     resources: LIGHT_QWEN3_RESOURCES,
@@ -82,11 +106,23 @@ function fakeText(answer: (request: AsrRequest) => Partial<AsrResult> = () => ({
       maxRequestSeconds: 600,
       locality: "device",
     },
-    state: () => "ready",
-    pid: () => 42,
-    load: () => Promise.resolve({ loadMs: 0 }),
-    unload: () => Promise.resolve(),
-    transcribe: (request) => {
+    state: () => (loaded ? "ready" : "absent"),
+    pid: () => (loaded ? 42 : undefined),
+    load: () => {
+      events.push("text.load");
+      loaded = true;
+      return Promise.resolve({ loadMs: 0 });
+    },
+    unload: () => {
+      events.push("text.unload");
+      loaded = false;
+      return Promise.resolve();
+    },
+    transcribe: (request, opts) => {
+      if (opts?.signal?.aborted === true) return Promise.reject(new Error("cancelled"));
+      if (!loaded) events.push("text.load");
+      loaded = true;
+      events.push("text.transcribe");
       asked.push(request);
       return Promise.resolve({
         requestId: request.id,
@@ -107,7 +143,7 @@ function fakeText(answer: (request: AsrRequest) => Partial<AsrResult> = () => ({
       });
     },
   };
-  return { engine, asked };
+  return { engine, asked, events };
 }
 
 const request = (seconds: number, speech?: AsrRequest["speech"]): AsrRequest => ({
@@ -119,12 +155,17 @@ const request = (seconds: number, speech?: AsrRequest["speech"]): AsrRequest => 
   ...(speech === undefined ? {} : { speech }),
 });
 
-const light = (text: AsrEngine, turns: VoiceTurn[]) =>
+const light = (
+  text: AsrEngine,
+  turns: VoiceTurn[],
+  { dedicated = true, diarize }: { dedicated?: boolean; diarize?: Diarize } = {},
+) =>
   createLightEngine({
     manifest: lightManifest(PARAKEET_MANIFEST),
     text,
-    diarize: () => Promise.resolve(turns),
+    diarize: diarize ?? (() => Promise.resolve(turns)),
     diarizerSha256: "diarizer-sha",
+    dedicated,
     textSha256: "text-sha",
     resources: LIGHT_QWEN3_RESOURCES,
   });
@@ -173,10 +214,10 @@ describe("the light engine", () => {
     expect(result.segments).toEqual([]);
   });
 
-  it("is resident as its text engine is", () => {
+  it("names speakers, no word times, and the light id the badge reads", () => {
     const { engine } = fakeText();
     const made = light(engine, []);
-    expect(made.pid()).toBe(42);
+    expect(made.pid()).toBeUndefined();
     expect(made.capabilities).toMatchObject({ nativeSpeakers: true, wordTimestamps: false });
     // The episode's « Légère » badge reads this prefix.
     expect(made.manifest.id).toBe("light-parakeet-tdt-0.6b-v3");
@@ -190,5 +231,94 @@ describe("which light transcription a Mac gets", () => {
     expect(lightTextFor(8 * 1024 ** 3)).toBe("parakeet");
     expect(lightArtifactsFor(16 * 1024 ** 3)[0]).toBe(LIGHT_ASR_ARTIFACT);
     expect(lightArtifactsFor(8 * 1024 ** 3)[0]).toBe(PARAKEET_ARTIFACT);
+  });
+});
+
+describe("the light engine's cycle", () => {
+  /** Every sample of `request` the text engine was given, counted. */
+  const sent = (asked: AsrRequest[]) => asked.reduce((sum, r) => sum + r.samples.length, 0);
+
+  it("gives every sample of a region to the text engine, a short turn at its start or end", async () => {
+    for (const turns of [
+      [turn("a", 0, 0.15), turn("b", 0.15, 2)],
+      [turn("a", 0, 1.85), turn("b", 1.85, 2)],
+    ]) {
+      const { engine, asked } = fakeText();
+      await light(engine, turns).transcribe(request(2, [{ startSec: 0, endSec: 2 }]));
+      expect(sent(asked)).toBe(32_000);
+    }
+  });
+
+  it("starts Qwen3-ASR only after the diarization, and stops it before the next one", async () => {
+    const { engine, events } = fakeText();
+    let pidDuring: number | undefined;
+    const made = light(engine, [turn("0", 0, 4)], {
+      diarize: (_samples, options) => {
+        events.push("diarize");
+        options?.onPid?.(7);
+        pidDuring = made.pid();
+        options?.onPid?.(undefined);
+        return Promise.resolve([turn("0", 0, 4)]);
+      },
+    });
+    await made.load();
+    expect(engine.state()).toBe("absent");
+    expect(made.state()).toBe("ready");
+    await made.transcribe(request(4));
+    await made.transcribe(request(4));
+    expect(events).toEqual([
+      "diarize",
+      "text.load",
+      "text.transcribe",
+      "text.unload",
+      "diarize",
+      "text.load",
+      "text.transcribe",
+    ]);
+    // The diarizer's process is the one core samples while it runs.
+    expect(pidDuring).toBe(7);
+    expect(made.pid()).toBe(42);
+  });
+
+  it("stops its whole request on unload: the diarizer gone first, the text engine never started", async () => {
+    const { engine, events } = fakeText();
+    let exited = false;
+    const made = light(engine, [], {
+      diarize: (_samples, options) =>
+        new Promise((_resolve, reject) => {
+          options?.signal?.addEventListener("abort", () =>
+            // Its process takes a moment to exit; the request settles after.
+            setTimeout(() => {
+              exited = true;
+              reject(new Error("cancelled"));
+            }, 20),
+          );
+        }),
+    });
+    const running = made.transcribe(request(4)).catch((error: unknown) => error);
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    expect(made.state()).toBe("busy");
+    await made.unload();
+    expect(exited).toBe(true);
+    expect(await running).toBeInstanceOf(Error);
+    expect(made.state()).toBe("absent");
+    expect(events).not.toContain("text.transcribe");
+    expect(engine.state()).toBe("absent");
+  });
+
+  it("holds a shared worker as its own: absent until it takes it, absent once it gave it back", async () => {
+    // Parakeet's worker, warm for near-live text.
+    const { engine } = fakeText(() => ({}), { warm: true });
+    const made = light(engine, [turn("0", 0, 4)], { dedicated: false });
+    expect(made.state()).toBe("absent");
+    await made.transcribe(request(4));
+    expect(made.state()).toBe("ready");
+    await made.unload();
+    expect(made.state()).toBe("absent");
+  });
+
+  it("is never beside the journal's model, with Qwen3-ASR or Parakeet", () => {
+    expect(LIGHT_QWEN3_RESOURCES.exclusive).toBe(true);
+    expect(LIGHT_PARAKEET_RESOURCES.exclusive).toBe(true);
   });
 });

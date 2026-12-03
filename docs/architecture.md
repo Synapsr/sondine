@@ -495,7 +495,7 @@ ECAPA-TDNN). pyannote community-1 is kept only as a control.
 ## 5. Scheduling and resources
 
 - Release 1 assumes 32 GB of memory for the complete transcription. Under
-  32 GB the user may pick the light one (ADR 062): 2.3 GB at its peak,
+  32 GB the user may pick the light one (ADR 062): 2.4 GB at its peak,
   never loaded beside the journal's model (`exclusive`).
 - One accelerator-heavy job at a time. Admission uses the engine's measured
   peak for this input duration, the system memory-pressure level, swap
