@@ -15,13 +15,18 @@ import {
 } from "@sondine/core";
 import {
   finishJournalRun,
+  JOURNAL_MAX_FAILURES,
   journalEpisodesBetween,
   journalFirstMs,
   journalPending,
+  journalRewrites,
   journalSweep,
+  journalSweepProgress,
   loadJournalSource,
   nextJournalEpisode,
   nextJournalFallback,
+  nextJournalSweepEpisode,
+  noteJournalRewrite,
   publishJournalRun,
   recoverJournalRuns,
   setJournalSweep,
@@ -51,6 +56,12 @@ export interface JournalUnit {
   readonly episodeId: number;
   /** The user asked for its day: idle and power are not waited for. */
   readonly requested: boolean;
+  /**
+   * Why Claude writes it again: a journal this Mac wrote in its place
+   * (counted under `FALLBACK_REWRITES_PER_HOUR` when it starts), or the
+   * user's sort (`sweep`, the time it started), checked before each request.
+   */
+  readonly rewrite?: { readonly of: "fallback" } | { readonly of: "sweep"; readonly sweep: number };
 }
 
 export type JournalOutcome = "published" | "discarded" | "failed" | "cancelled";
@@ -63,8 +74,10 @@ export interface JournalWorkDeps {
   readonly claude: () => TextEngine | null;
   /** The setting: off, nothing is written. */
   readonly enabled: () => boolean;
-  /** Who writes what comes next (Settings ▸ Journal du jour). */
+  /** Who writes what comes next: the user's Claude, chosen in Settings ▸ Agents, or this Mac. */
   readonly writer: () => JournalWriter;
+  /** The discussion is on with Claude, the user's yes to the journal going with it still missing. */
+  readonly awaitsYes?: () => boolean;
   readonly language: () => JournalLanguage;
   readonly timeZone: () => string;
   readonly log: {
@@ -88,11 +101,12 @@ export const CLAUDE_RETRY_MS = 10 * 60_000;
 
 /** Where the sort of every commitment by Claude stands, and what it costs. */
 export interface JournalSweepStatus {
-  /** `waiting`: Claude does not answer, the sort waits for it. */
+  /** `waiting`: Claude does not answer, the sort waits for it. `done`: nothing is left to try. */
   readonly state: "idle" | "running" | "paused" | "waiting" | "done";
-  /** Conversations it writes again, and those done. */
+  /** Conversations it writes again, those Claude wrote, and those that failed (« Réessayer »). */
   readonly total: number;
   readonly done: number;
+  readonly failed: number;
   /** About how many requests to Claude, and minutes, for `total`. */
   readonly requests: number;
   readonly minutes: number;
@@ -124,13 +138,18 @@ export class SweepRefused extends Error {
  */
 export const FALLBACK_REWRITES_PER_HOUR = 20;
 
-/** The rewrites of the last hour, and whether one more fits under the cap. */
+/**
+ * Whether one more rewrite fits under the cap, given those started in the
+ * last hour; when not, the time it will.
+ */
 export function fallbackRoom(
   rewrites: readonly number[],
   nowMs: number,
-): { readonly kept: number[]; readonly free: boolean } {
-  const kept = rewrites.filter((at) => at > nowMs - 3_600_000);
-  return { kept, free: kept.length < FALLBACK_REWRITES_PER_HOUR };
+): { readonly free: boolean; readonly atMs: number } {
+  const kept = rewrites.filter((at) => at > nowMs - 3_600_000).toSorted((a, b) => a - b);
+  const free = kept.length < FALLBACK_REWRITES_PER_HOUR;
+  const oldest = kept[kept.length - FALLBACK_REWRITES_PER_HOUR] ?? nowMs;
+  return { free, atMs: free ? nowMs : oldest + 3_600_000 };
 }
 
 export class JournalWork {
@@ -140,8 +159,11 @@ export class JournalWork {
   private writing: number | null = null;
   /** Claude did not answer: not before this time again. */
   private claudePausedUntil = 0;
-  /** When the last fallback journals were written again by Claude, for their hourly cap. */
-  private fallbackRewrites: number[] = [];
+  /**
+   * Aborted when the user takes Claude back (the discussion off, another
+   * provider): every request of a pass, even one still finding the CLI.
+   */
+  private revocation = new AbortController();
 
   constructor(private readonly deps: JournalWorkDeps) {
     this.now = deps.now ?? Date.now;
@@ -161,6 +183,21 @@ export class JournalWork {
   /** Who writes the journal's text now: the user's Claude when they chose it in Agents. */
   writer(): JournalWriter {
     return this.deps.writer();
+  }
+
+  /** The discussion is on with Claude, and the journal waits for the user's yes to go with it. */
+  awaitsYes(): boolean {
+    return this.deps.awaitsYes?.() ?? false;
+  }
+
+  /**
+   * The user took Claude back: nothing more goes, not even a request that
+   * waits for the CLI to be found. The passes on this Mac go on.
+   */
+  revoke(): void {
+    if (this.deps.writer() === "claude") return;
+    this.revocation.abort();
+    this.revocation = new AbortController();
   }
 
   /** This Mac writes in Claude's place: what it writes is written again by Claude later. */
@@ -185,9 +222,18 @@ export class JournalWork {
     return this.deps.writer() === "claude" && this.now() < this.claudePausedUntil;
   }
 
-  /** When Claude is asked again after it did not answer; 0 while it is not needed or not paused. */
+  /**
+   * When Claude is next asked: after it did not answer, or once a journal
+   * this Mac wrote in its place fits under the hourly cap again; 0 while
+   * nothing waits for it.
+   */
   claudeRetryAt(): number {
-    return this.deps.writer() === "device" ? 0 : this.claudePausedUntil;
+    if (this.deps.writer() === "device" || !this.deps.enabled()) return 0;
+    if (this.claudePaused()) return this.claudePausedUntil;
+    const room = fallbackRoom(journalRewrites(this.deps.db, this.now()), this.now());
+    return room.free || nextJournalFallback(this.deps.db, this.configKey()) === null
+      ? 0
+      : room.atMs;
   }
 
   /** At start, before any server: attempts a stopped core left are abandoned. */
@@ -259,18 +305,15 @@ export class JournalWork {
 
   /**
    * A journal this Mac wrote in Claude's place, to write again now that
-   * Claude answers: at most `FALLBACK_REWRITES_PER_HOUR`, newest first.
+   * Claude answers: at most `FALLBACK_REWRITES_PER_HOUR` started, newest
+   * first. Choosing one counts nothing: its pass counts when it sends.
    */
-  private nextFallback(): { readonly episodeId: number; readonly requested: false } | null {
+  private nextFallback(): Omit<JournalUnit, "kind"> | null {
     if (this.deps.writer() !== "claude" || this.fallback()) return null;
-    const room = fallbackRoom(this.fallbackRewrites, this.now());
-    this.fallbackRewrites = room.kept;
-    if (!room.free) return null;
+    if (!fallbackRoom(journalRewrites(this.deps.db, this.now()), this.now()).free) return null;
     const next = nextJournalFallback(this.deps.db, this.configKey());
     if (next === null) return null;
-    // Counted when chosen: a pass the Mac refuses counts too, which only slows them.
-    this.fallbackRewrites.push(this.now());
-    return { episodeId: next.episodeId, requested: false };
+    return { episodeId: next.episodeId, requested: false, rewrite: { of: "fallback" } };
   }
 
   /**
@@ -280,48 +323,49 @@ export class JournalWork {
    * writes it: while it does not answer, the sort waits rather than have
    * this Mac write it again.
    */
-  private nextSweep(): { readonly episodeId: number; readonly requested: false } | null {
+  private nextSweep(): Omit<JournalUnit, "kind"> | null {
     const sweep = journalSweep(this.deps.db);
     if (sweep === null || sweep.paused || this.deps.writer() !== "claude" || this.fallback()) {
       return null;
     }
-    const range = {
-      fromMs: sweep.fromMs,
-      toMs: sweep.startedAtMs,
-      rewriteBeforeMs: sweep.startedAtMs,
-    };
-    const next = nextJournalEpisode(this.deps.db, this.configKey(), [range]);
+    const episodeId = nextJournalSweepEpisode(
+      this.deps.db,
+      sweep,
+      this.configKey(),
+      JOURNAL_MAX_FAILURES,
+    );
     // After what is new, waiting for idle and power as any automatic pass: never ahead of a transcription.
-    return next === null ? null : { episodeId: next.episodeId, requested: false };
+    return episodeId === null
+      ? null
+      : { episodeId, requested: false, rewrite: { of: "sweep", sweep: sweep.startedAtMs } };
   }
 
-  /** Where the sort stands, with what it costs, measured on Téo's base. */
+  /**
+   * Where the sort stands, with what it costs, measured on Téo's base. A
+   * conversation counts as done only once Claude itself wrote it again;
+   * those that failed are told apart, for « Réessayer ».
+   */
   sweepStatus(): JournalSweepStatus {
     const { db } = this.deps;
     const sweep = journalSweep(db);
-    const fromMs = sweep?.fromMs ?? journalFirstMs(db);
-    const toMs = sweep?.startedAtMs ?? this.now();
-    const episodes = fromMs === null ? 0 : journalEpisodesBetween(db, fromMs, toMs).length;
-    const estimate = sweepEstimate(episodes);
-    if (sweep === null) return { state: "idle", total: episodes, done: 0, ...estimate };
-    const range = {
-      fromMs: sweep.fromMs,
-      toMs: sweep.startedAtMs,
-      rewriteBeforeMs: sweep.startedAtMs,
-    };
-    const pending = journalPending(db, this.configKey(), range);
-    const done = Math.max(0, episodes - pending.pending - pending.failed);
-    if (pending.pending === 0) return { state: "done", total: episodes, done, ...estimate };
-    return {
-      state: sweep.paused ? "paused" : this.fallback() ? "waiting" : "running",
-      total: episodes,
-      done,
-      ...estimate,
-    };
+    if (sweep === null) {
+      const fromMs = journalFirstMs(db);
+      const episodes = fromMs === null ? 0 : journalEpisodesBetween(db, fromMs, this.now()).length;
+      return { state: "idle", total: episodes, done: 0, failed: 0, ...sweepEstimate(episodes) };
+    }
+    const progress = journalSweepProgress(db, sweep, this.configKey(), JOURNAL_MAX_FAILURES);
+    const estimate = sweepEstimate(progress.total);
+    const left = progress.total - progress.done - progress.failed;
+    const state =
+      left <= 0 ? "done" : sweep.paused ? "paused" : this.fallback() ? "waiting" : "running";
+    return { state, ...progress, ...estimate };
   }
 
-  /** Starts, pauses, resumes or ends the sort: only with Claude as the writer. */
-  setSweep(action: "start" | "pause" | "resume" | "end"): JournalSweepStatus {
+  /**
+   * Starts, pauses, resumes, retries what failed, or ends the sort: only
+   * with Claude as the writer.
+   */
+  setSweep(action: "start" | "pause" | "resume" | "retry" | "end"): JournalSweepStatus {
     const { db } = this.deps;
     const now = this.now();
     const sweep = journalSweep(db);
@@ -329,7 +373,12 @@ export class JournalWork {
     else if (action === "start") {
       const fromMs = journalFirstMs(db);
       if (this.deps.writer() !== "claude") throw new SweepRefused("claude-not-chosen");
-      if (fromMs !== null) setJournalSweep(db, { fromMs, startedAtMs: now, paused: false }, now);
+      if (fromMs !== null) {
+        setJournalSweep(db, { fromMs, startedAtMs: now, paused: false, retryFromMs: now }, now);
+      }
+    } else if (sweep !== null && action === "retry") {
+      if (this.deps.writer() !== "claude") throw new SweepRefused("claude-not-chosen");
+      setJournalSweep(db, { ...sweep, paused: false, retryFromMs: now }, now);
     } else if (sweep !== null) {
       setJournalSweep(db, { ...sweep, paused: action === "pause" }, now);
     }
@@ -384,9 +433,17 @@ export class JournalWork {
   /**
    * The user changed who writes, or turned the journal off, during the
    * pass: not one more request goes out, and nothing it wrote is published.
+   * A pass of the sort stops as well once the user paused or ended it: the
+   * conversation stays for when it resumes.
    */
-  private assertWriter(writer: JournalWriter): void {
+  private assertWriter(writer: JournalWriter, unit: JournalUnit): void {
     if (!this.deps.enabled() || this.deps.writer() !== writer) throw new WriterChanged();
+    if (unit.rewrite?.of === "sweep") {
+      const sweep = journalSweep(this.deps.db);
+      if (sweep === null || sweep.paused || sweep.startedAtMs !== unit.rewrite.sweep) {
+        throw new SweepStopped();
+      }
+    }
   }
 
   /**
@@ -398,6 +455,7 @@ export class JournalWork {
     input: JournalInput,
     drafts: readonly JournalDraft[],
     writer: JournalWriter,
+    unit: JournalUnit,
     runId: number,
     signal: AbortSignal,
     metrics: {
@@ -414,7 +472,7 @@ export class JournalWork {
     if (commitments.length === 0) return [...drafts];
     const claude = this.deps.claude();
     if (claude === null) throw new ClaudeUnavailable("claude-missing");
-    this.assertWriter(writer);
+    this.assertWriter(writer, unit);
     const request = buildCommitmentCheck(input, commitments);
     const result = await generate(
       claude,
@@ -476,6 +534,11 @@ export class JournalWork {
     const writer = this.deps.writer();
     // This Mac in Claude's place: written again by Claude once it answers.
     const fallback = writer === "claude" && engine === this.deps.device();
+    // Taking Claude back aborts every request of the pass, even one finding the CLI.
+    const revoked = this.revocation.signal;
+    const passSignal = AbortSignal.any([signal, revoked]);
+    // A rewrite of what this Mac wrote counts under the hourly cap once it is about to send.
+    if (unit.rewrite?.of === "fallback" && !fallback) noteJournalRewrite(db, nowMs);
     const metrics = {
       writer,
       fallback,
@@ -491,8 +554,8 @@ export class JournalWork {
     try {
       const perWindow: JournalDraft[][] = [];
       for (const window of planWindows(source.input.lines)) {
-        signal.throwIfAborted();
-        this.assertWriter(writer);
+        passSignal.throwIfAborted();
+        this.assertWriter(writer, unit);
         const request = buildJournalRequest(source.input, window, language);
         const result = await generate(
           engine,
@@ -503,7 +566,7 @@ export class JournalWork {
             schema: request.schema,
             maxOutputTokens: request.maxOutputTokens,
           },
-          signal,
+          passSignal,
         );
         metrics.windows += 1;
         metrics.promptTokens += result.metrics.promptTokens;
@@ -523,12 +586,13 @@ export class JournalWork {
               source.input,
               mergeWindowItems(perWindow),
               writer,
+              unit,
               runId,
-              signal,
+              passSignal,
               metrics,
             )
           : mergeWindowItems(perWindow);
-      this.assertWriter(writer);
+      this.assertWriter(writer, unit);
       const items = drafts.map((item) => ({
         kind: item.kind,
         text: item.text,
@@ -574,11 +638,21 @@ export class JournalWork {
         });
         return "cancelled";
       }
-      // The user chose another writer meanwhile: the next pass is theirs.
-      if (error instanceof WriterChanged) {
+      // The user chose another writer meanwhile, or took Claude back: the next pass is theirs.
+      if (error instanceof WriterChanged || revoked.aborted) {
         finishJournalRun(db, runId, {
           status: "cancelled",
           errorCode: "writer-changed",
+          metrics,
+          nowMs: this.now(),
+        });
+        return "cancelled";
+      }
+      // The user paused or ended the sort: the conversation waits for it.
+      if (error instanceof SweepStopped) {
+        finishJournalRun(db, runId, {
+          status: "cancelled",
+          errorCode: "sweep-paused",
           metrics,
           nowMs: this.now(),
         });
@@ -657,6 +731,11 @@ async function generate(
 /** The user chose another writer during a pass. */
 class WriterChanged extends Error {
   override readonly name = "WriterChanged";
+}
+
+/** The user paused or ended the sort during one of its passes. */
+class SweepStopped extends Error {
+  override readonly name = "SweepStopped";
 }
 
 /** The user's Claude did not answer: a fixed code, never its words. */

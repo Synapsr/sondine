@@ -1,4 +1,13 @@
-import { addVocabularyWord, setJournalSettings, type JournalWriter } from "@sondine/db";
+import { chmodSync, existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import {
+  addVocabularyWord,
+  journalRewrites,
+  noteJournalRewrite,
+  setJournalSettings,
+  type JournalWriter,
+} from "@sondine/db";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { Boot, scalar, tempDb, type Run, type TempDb } from "../../../test/capture-fixture";
 import {
@@ -9,7 +18,9 @@ import {
 } from "../../../test/fake-engine";
 import { fakeTextEngine, type FakeTextEngine } from "../../../test/fake-text-engine";
 import { waitUntil } from "../../../test/support";
-import { EngineError } from "@sondine/engines";
+import { createClaudeTextEngine, EngineError, type TextEngine } from "@sondine/engines";
+import { makeChatKeys } from "../chat/chat-keys";
+import { revokeWithChat } from "./journal-layer";
 import { AnalysisScheduler, HEAVY_ENGINE_BYTES } from "../analysis/scheduler";
 import { runEpisodePass } from "../episodes/episode-pass";
 import {
@@ -64,6 +75,8 @@ function scheduled(
   writing: {
     writer?: () => JournalWriter;
     claude?: FakeTextEngine;
+    /** A real engine in Claude's place. */
+    claudeEngine?: TextEngine;
     enabled?: () => boolean;
     device?: () => FakeTextEngine | null;
   } = {},
@@ -71,7 +84,7 @@ function scheduled(
   const work = new JournalWork({
     db: temp.db,
     device: writing.device ?? (() => text),
-    claude: () => writing.claude ?? null,
+    claude: () => writing.claudeEngine ?? writing.claude ?? null,
     writer: writing.writer ?? (() => "device"),
     enabled: writing.enabled ?? (() => true),
     language: () => "fr",
@@ -250,10 +263,67 @@ describe("who writes the journal", () => {
       { length: FALLBACK_REWRITES_PER_HOUR },
       (_, index) => now - index * 1_000,
     );
-    expect(fallbackRoom(full, now).free).toBe(false);
-    // An hour later, room again.
+    // Full: room again once the oldest is an hour old.
+    expect(fallbackRoom(full, now)).toEqual({
+      free: false,
+      atMs: now - (FALLBACK_REWRITES_PER_HOUR - 1) * 1_000 + 3_600_000,
+    });
     expect(fallbackRoom(full, now + 3_600_000).free).toBe(true);
-    expect(fallbackRoom([], now).free).toBe(true);
+    expect(fallbackRoom([], now)).toEqual({ free: true, atMs: now });
+  });
+
+  it("counts a rewrite when it sends, keeps the count across a restart, and says when room comes back", async () => {
+    let failing = true;
+    const claude = fakeTextEngine({
+      provider: true,
+      fail: () => (failing ? new EngineError("rejected", "refused", { reason: "http-401" }) : null),
+    });
+    const { scheduler: running } = scheduled(fakeEngine(), fakeTextEngine(), fakeSignals(), {
+      writer: () => "claude",
+      claude,
+    });
+    await running.recover();
+    running.start();
+    await waitUntil(() => published() === 1, { label: "written by the Mac meanwhile" });
+    await running.stop(200);
+    scheduler = null;
+    failing = false;
+    // Core started again: Claude answers, the Mac's journal is to write again.
+    const { work } = scheduled(fakeEngine(), fakeTextEngine(), fakeSignals(), {
+      writer: () => "claude",
+      claude,
+    });
+    // Asking what comes next spends nothing, however often.
+    for (let index = 0; index < FALLBACK_REWRITES_PER_HOUR + 5; index += 1) {
+      expect(work.next()?.unit.rewrite).toEqual({ of: "fallback" });
+    }
+    expect(journalRewrites(temp.db, Date.now())).toEqual([]);
+    expect(work.claudeRetryAt()).toBe(0);
+    // A pass that sends counts once.
+    const next = work.next();
+    expect(await work.run(next!.engine, next!.unit, new AbortController().signal)).toBe(
+      "published",
+    );
+    expect(journalRewrites(temp.db, Date.now())).toHaveLength(1);
+    // The hour's cap, reached before a restart, holds after it; the scheduler is told when room comes back.
+    const oldest = Date.now() - 60_000;
+    temp.db.client.prepare("DELETE FROM settings WHERE key = 'journal.rewrites'").run();
+    for (let index = 0; index < FALLBACK_REWRITES_PER_HOUR; index += 1) {
+      noteJournalRewrite(temp.db, oldest + index);
+    }
+    // A journal of the Mac's again, waiting to be written again.
+    temp.db.client
+      .prepare(
+        `UPDATE journal_runs SET metrics = json_set(metrics, '$.fallback', json('true'))
+         WHERE status = 'published'`,
+      )
+      .run();
+    const restarted = scheduled(fakeEngine(), fakeTextEngine(), fakeSignals(), {
+      writer: () => "claude",
+      claude,
+    }).work;
+    expect(restarted.next()).toBeNull();
+    expect(restarted.claudeRetryAt()).toBe(oldest + 3_600_000);
   });
 
   it("sorts every commitment again with Claude when the user asks, pausing and resuming", async () => {
@@ -281,6 +351,153 @@ describe("who writes the journal", () => {
     await waitUntil(() => metrics().writer === "claude", { label: "written again by Claude" });
     expect(work.sweepStatus()).toMatchObject({ state: "done", total: 1, done: 1 });
     expect(work.setSweep("end").state).toBe("idle");
+  });
+
+  it("stops the sort's pass when the user pauses it mid-pass, and finishes it on resume", async () => {
+    let writer: JournalWriter = "device";
+    const claude = fakeTextEngine({ provider: true });
+    const generate = claude.generate.bind(claude);
+    let pauseOnce: (() => void) | null = null;
+    claude.generate = async (request, options) => {
+      // The user pauses while Claude answers the first window.
+      pauseOnce?.();
+      pauseOnce = null;
+      return await generate(request, options);
+    };
+    const { scheduler: running, work } = scheduled(fakeEngine(), fakeTextEngine(), fakeSignals(), {
+      writer: () => writer,
+      claude,
+    });
+    await running.recover();
+    running.start();
+    await waitUntil(() => published() === 1, { label: "written by the Mac" });
+    writer = "claude";
+    pauseOnce = () => work.setSweep("pause");
+    work.setSweep("start");
+    running.wake();
+    await waitUntil(
+      () =>
+        scalar(temp.db, "SELECT count(*) FROM journal_runs WHERE error_code = 'sweep-paused'") ===
+        1,
+      { label: "the sort's pass stopped" },
+    );
+    // Its window went; its check did not, and nothing was published.
+    expect(claude.requests).toHaveLength(1);
+    expect(work.sweepStatus()).toMatchObject({ state: "paused", done: 0, failed: 0 });
+    work.setSweep("resume");
+    running.wake();
+    await waitUntil(() => work.sweepStatus().state === "done", { label: "sorted on resume" });
+    expect(work.sweepStatus()).toMatchObject({ total: 1, done: 1, failed: 0 });
+  });
+
+  it("counts as sorted only what Claude itself wrote again, and tells failures apart for « Réessayer »", async () => {
+    let writer: JournalWriter = "device";
+    let failing = false;
+    const claude = fakeTextEngine({
+      provider: true,
+      fail: () => (failing ? new EngineError("invalid_output", "not the shape") : null),
+    });
+    const { scheduler: running, work } = scheduled(fakeEngine(), fakeTextEngine(), fakeSignals(), {
+      writer: () => writer,
+      claude,
+    });
+    await running.recover();
+    running.start();
+    await waitUntil(() => published() === 1, { label: "written by the Mac" });
+    writer = "claude";
+    work.setSweep("start");
+    work.setSweep("pause");
+    // The user goes back to this Mac and rewrites the day: written after the start, but not by Claude.
+    writer = "device";
+    const rewritten = Date.now();
+    work.request(day, true);
+    running.wake();
+    await waitUntil(
+      () =>
+        Number(
+          scalar(
+            temp.db,
+            `SELECT count(*) FROM journal_runs WHERE status = 'published' AND started_at_ms >= ${rewritten}`,
+          ),
+        ) === 1,
+      { label: "rewritten by the Mac" },
+    );
+    expect(work.sweepStatus()).toMatchObject({ state: "paused", total: 1, done: 0 });
+    // Claude again, failing every time: the conversation fails for the sort, apart from what is done.
+    writer = "claude";
+    failing = true;
+    work.setSweep("resume");
+    running.wake();
+    await waitUntil(() => work.sweepStatus().state === "done", { label: "nothing left to try" });
+    expect(work.sweepStatus()).toMatchObject({ total: 1, done: 0, failed: 1 });
+    // « Réessayer »: tried again, and sorted this time.
+    failing = false;
+    expect(work.setSweep("retry")).toMatchObject({ state: "running", failed: 0 });
+    running.wake();
+    await waitUntil(() => work.sweepStatus().done === 1, { label: "sorted on retry" });
+    expect(work.sweepStatus()).toMatchObject({ state: "done", total: 1, done: 1, failed: 0 });
+  });
+
+  it("sends nothing once the discussion is turned off while the CLI is still being found", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "sondine-journal-revoke-"));
+    try {
+      // A CLI that leaves a mark if it is ever started.
+      const mark = join(dir, "started");
+      const cli = join(dir, "claude");
+      writeFileSync(
+        cli,
+        `#!/bin/sh
+touch "${mark}"
+`,
+      );
+      chmodSync(cli, 0o755);
+      let found: (located: { executable: string; env: Record<string, string> }) => void = () =>
+        undefined;
+      const claude = createClaudeTextEngine({
+        locate: () =>
+          new Promise((resolve) => {
+            found = resolve;
+          }),
+        model: "sonnet",
+        effort: null,
+        workDirectory: dir,
+      });
+      let writer: JournalWriter = "device";
+      const { scheduler: running } = scheduled(fakeEngine(), fakeTextEngine(), fakeSignals(), {
+        writer: () => writer,
+      });
+      await running.recover();
+      running.start();
+      await waitUntil(() => published() === 1, { label: "written by the Mac" });
+      await running.stop(200);
+      scheduler = null;
+      const keys = makeChatKeys(true);
+      const { work } = scheduled(fakeEngine(), fakeTextEngine(), fakeSignals(), {
+        writer: () => writer,
+        claudeEngine: claude,
+      });
+      revokeWithChat(keys, work);
+      writer = "claude";
+      const unit = {
+        kind: "journal" as const,
+        episodeId: Number(scalar(temp.db, "SELECT id FROM episodes")),
+        requested: true,
+      };
+      const pass = work.run(claude, unit, new AbortController().signal);
+      // The discussion goes off while the login shell still looks for the CLI.
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      writer = "device";
+      keys.setEnabled(false);
+      found({ executable: cli, env: { PATH: process.env["PATH"] ?? "" } });
+      expect(await pass).toBe("cancelled");
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      expect(existsSync(mark)).toBe(false);
+      expect(
+        scalar(temp.db, "SELECT count(*) FROM journal_runs WHERE error_code = 'writer-changed'"),
+      ).toBe(1);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it("sends nothing more to Claude once the user went back to this Mac mid-pass", async () => {

@@ -156,6 +156,7 @@ export function makeJournalServices(deps: JournalServiceDeps): ApiServices["jour
       requested: work.isRequested(range),
       writer: work.writer(),
       writerMoved: settings.writerMoved,
+      writerAwaitsYes: work.awaitsYes(),
       claudePaused: work.claudePaused(),
     };
   };

@@ -21,11 +21,19 @@ describe("the journal's settings", () => {
     setJournalSettings(temp.db, { language: "en" }, 2);
     expect(journalSettings(temp.db).writerMoved).toBe(true);
     setJournalSettings(temp.db, { writerMoved: false }, 3);
-    expect(journalSettings(temp.db)).toEqual({ enabled: true, language: "en", writerMoved: false });
+    // Their yes to the journal's text leaving still holds, through every change.
+    expect(journalSettings(temp.db)).toEqual({
+      enabled: true,
+      language: "en",
+      writerMoved: false,
+      claudeBefore: true,
+    });
   });
 
-  it("says nothing to whoever kept this Mac", () => {
+  it("says nothing to whoever kept this Mac, and takes no yes from them", () => {
     stored({ enabled: true, language: "fr", writer: "device" });
-    expect(journalSettings(temp.db).writerMoved).toBe(false);
+    expect(journalSettings(temp.db)).toMatchObject({ writerMoved: false, claudeBefore: false });
+    setJournalSettings(temp.db, { language: "en" }, 2);
+    expect(journalSettings(temp.db).claudeBefore).toBe(false);
   });
 });

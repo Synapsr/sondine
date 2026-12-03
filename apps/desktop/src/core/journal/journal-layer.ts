@@ -11,7 +11,14 @@ import {
   type StopWorkersReport,
   type TextEngine,
 } from "@sondine/engines";
-import { chatChoice, chatEnabled, journalSettings, type JournalWriter } from "@sondine/db";
+import {
+  chatChoice,
+  chatEnabled,
+  chatJournalAccepted,
+  journalSettings,
+  type Database as Db,
+  type JournalWriter,
+} from "@sondine/db";
 import { usageError } from "@sondine/protocol";
 import { Context, Effect, Layer } from "effect";
 import { CoreConfig } from "../config";
@@ -20,6 +27,7 @@ import { Database } from "../database";
 import { log } from "../log";
 import { Models } from "../models/models-layer";
 import { prepareWorkDirectory, providerOf } from "../chat/chat-service";
+import { ChatKeys, type ChatKeysService } from "../chat/chat-keys";
 import { JournalWork } from "./journal-work";
 import { VocabularyWork } from "./vocabulary-work";
 import { UsageStatistics } from "../usage/usage-layer";
@@ -31,15 +39,36 @@ import { UsageStatistics } from "../usage/usage-layer";
 // there; run in a private empty folder, never the app's container); and the
 // work the analysis scheduler runs.
 
-/** The model when Agents has none chosen yet: the one measured on Téo's days. */
-const CLAUDE_DEFAULT_MODEL = "haiku";
+/**
+ * The model when Agents has none chosen yet, as Agents proposes it
+ * (`PROPOSED_MODEL`): Sonnet, measured on Téo's days (ADR 028).
+ */
+const CLAUDE_DEFAULT_MODEL = "sonnet";
 
 /**
  * Who writes the journal's text: the user's Claude when the discussion with
- * it is on (Settings ▸ Agents), this Mac otherwise.
+ * it is on (Settings ▸ Agents) and they agreed to what the journal sends
+ * (`accepted`), this Mac otherwise.
  */
-export function journalWriter(enabled: boolean, provider: string | null): JournalWriter {
-  return enabled && (provider === null || provider === "claude") ? "claude" : "device";
+export function journalWriter(
+  enabled: boolean,
+  provider: string | null,
+  accepted: boolean,
+): JournalWriter {
+  return enabled && accepted && (provider === null || provider === "claude") ? "claude" : "device";
+}
+
+/** Who writes the journal now, read from the settings. */
+export function journalWriterOf(db: Db): JournalWriter {
+  return journalWriter(chatEnabled(db), chatChoice(db)?.provider ?? null, chatJournalAccepted(db));
+}
+
+/** The discussion is on with Claude, but the user has not yet agreed the journal goes with it. */
+export function journalAwaitsYes(db: Db): boolean {
+  return (
+    journalWriter(chatEnabled(db), chatChoice(db)?.provider ?? null, true) === "claude" &&
+    !chatJournalAccepted(db)
+  );
 }
 
 export class JournalEngineProvider extends Context.Service<
@@ -85,6 +114,17 @@ export const journalEngineLayer = Layer.effect(
   }),
 );
 
+/**
+ * The discussion turned off takes Claude back from the journal at once: a
+ * request still finding the CLI never starts it (ADR 027). Returns the
+ * unsubscription.
+ */
+export function revokeWithChat(keys: ChatKeysService, work: JournalWork): () => void {
+  return keys.onChange(() => {
+    if (!keys.enabled()) work.revoke();
+  });
+}
+
 export interface JournalService {
   readonly work: JournalWork;
   /** The user's Claude CLI as the journal would use it, asked now. */
@@ -102,6 +142,7 @@ export const journalLayer = Layer.effect(
     const engines = yield* JournalEngineProvider;
     const usage = yield* UsageStatistics;
     const config = yield* CoreConfig;
+    const keys = yield* ChatKeys;
     // One folder per data directory, so a development build never empties the installed app's.
     const tag = createHash("sha256").update(config.dataDir).digest("hex").slice(0, 12);
     const workDirectory = join(tmpdir(), `app.sondine.journal-${tag}`);
@@ -129,7 +170,8 @@ export const journalLayer = Layer.effect(
       db,
       device: engines.current,
       claude: claudeEngine,
-      writer: () => journalWriter(chatEnabled(db), chatChoice(db)?.provider ?? null),
+      writer: () => journalWriterOf(db),
+      awaitsYes: () => journalAwaitsYes(db),
       enabled: () => journalSettings(db).enabled,
       language: () => journalSettings(db).language,
       timeZone: () => Intl.DateTimeFormat().resolvedOptions().timeZone,
@@ -137,6 +179,10 @@ export const journalLayer = Layer.effect(
       vocabulary: new VocabularyWork({ db, log }),
       log,
     });
+    yield* Effect.acquireRelease(
+      Effect.sync(() => revokeWithChat(keys, work)),
+      (unsubscribe) => Effect.sync(unsubscribe),
+    );
     const server = config.textServer?.binary ?? null;
     return Journal.of({
       work,

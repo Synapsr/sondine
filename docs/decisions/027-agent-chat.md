@@ -211,21 +211,38 @@ résumés, les engagements, le journal ». One choice, here, no longer one in
 the journal's settings too:
 
 - Turning the discussion on (Settings ▸ Agents) makes the user's Claude the
-  writer of every text the journal holds: the journal and its commitments
-  with their check, the commitments' summaries, and « Fait ? » (ADR 028),
-  each a request with no tool and the request's schema, through the same
-  CLI, flags and tripwire as a discussion, with the model and effort last
-  chosen in the agent panel (`haiku` until one is). Turning it off gives
-  the writing back to this Mac at once.
-- **What leaves, and when** (the dialog, the switch's « i », `docs/network.md`
-  say the same): With the discussion on, the user's Claude also writes the journal, the commitments and their summaries: automatically, after each conversation ends, its whole transcript leaves for Anthropic, the voices as P1, P2, never their names, with what the user wrote about the people named in it (ADR 050); for a summary or a « Fait ? », only the sentences it cites and those around them. Never audio, people's photos or colors.
+  writer of the journal's text: the journal and its commitments with their
+  check (ADR 028), each a request with no tool and the request's schema,
+  through the same CLI, flags and tripwire as a discussion, with the model
+  and effort last chosen in the agent panel. Turning it off gives the
+  writing back to this Mac at once, and aborts every request of the
+  journal still on its way, one waiting for the CLI to be found included.
+- **The model proposed** (Téo, 2026-12-03): Sonnet, when the CLI offers it,
+  is the model the agent panel proposes before the user chose one, and the
+  journal's passes take it until then. A choice the user made is never
+  replaced. Measured on Téo's days (ADR 028, "Who writes it"): 84 titles
+  that say more than the journal's words against Haiku's 49, as often
+  supported by what was said, in half the time.
+- **What leaves, and when** (the dialog, the switch's « i »,
+  `docs/network.md` say the same): automatically, after each conversation
+  ends, its whole transcript leaves for Anthropic, the voices as P1, P2,
+  never their names, with what the user wrote about the people named in it
+  (ADR 050). Never audio, people's photos or colors.
 - This is the one use of the switch that does not wait for a message from
   the user: the dialog says so, and no longer says « nothing leaves without
   a message from you ». Nothing more in the anonymous report (ADR 042).
+- **A yes counts for what it was told.** The version of the dialog the user
+  agreed to is kept (`chat.consent`, 2 since the journal went with it). A
+  discussion turned on before (version 1, « nothing leaves without a
+  message ») sends no journal after an update: this Mac keeps writing it,
+  and Settings ▸ Agents says that Claude can now write it, with « Voir et
+  accepter », which opens the new dialog. Whoever had chosen Claude for the
+  journal alone before (its old setting, after a dialog that said the
+  journal's text leaves) keeps that yes.
 - When Claude does not answer (not installed, signed out, offline, limits),
   this Mac writes meanwhile and nothing waits; what it wrote so is written
-  again by Claude once it answers, at most 20 conversations an hour, so a
-  long absence never sends hundreds at once (ADR 028, "Who writes it").
+  again by Claude once it answers, at most 20 conversations started an hour,
+  so a long absence never sends hundreds at once (ADR 028, "Who writes it").
 
 ## Consequences
 

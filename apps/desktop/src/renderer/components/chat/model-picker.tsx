@@ -41,10 +41,23 @@ export function modelVersion(model: Pick<Model, "name" | "description">): string
   return /^\d[\w.-]*$/u.test(version) ? version : null;
 }
 
-/** The choice to start from: the last one when the model still exists, else the provider's default. */
+/**
+ * The model proposed before the user chose one, when the CLI offers it:
+ * Sonnet, which the journal's passes follow too (ADR 028, measured on
+ * Téo's days: more titles that say what a commitment is about, as often
+ * supported, twice as fast as Haiku).
+ */
+export const PROPOSED_MODEL = "sonnet";
+
+/**
+ * The choice to start from: the last one when the model still exists, else
+ * Sonnet when the CLI offers it, else the provider's default. A choice the
+ * user made is never replaced.
+ */
 export function initialChoice(provider: ChatProvider, last: ChatChoice | null): ChatChoice | null {
   const model =
     provider.models.find((candidate) => candidate.id === last?.model) ??
+    provider.models.find((candidate) => candidate.id === PROPOSED_MODEL) ??
     provider.models.find((candidate) => candidate.isDefault) ??
     provider.models[0];
   if (model === undefined) return null;

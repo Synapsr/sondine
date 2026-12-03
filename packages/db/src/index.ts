@@ -764,6 +764,8 @@ export {
   chatChoice,
   chatDiscussion,
   chatDiscussionsReading,
+  chatConsent,
+  chatJournalAccepted,
   chatEnabled,
   chatMessages,
   chatReadCount,
@@ -816,7 +818,11 @@ export {
 } from "./journal";
 export {
   journalFirstMs,
+  journalRewrites,
   journalSweep,
+  journalSweepProgress,
+  nextJournalSweepEpisode,
+  noteJournalRewrite,
   setJournalSweep,
   type JournalSweepRow,
 } from "./journal-sweep";

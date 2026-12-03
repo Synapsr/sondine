@@ -236,24 +236,40 @@ below (« Ce Mac », « relu par Claude », « Claude ») is gone, with its page
 Settings ▸ Journal:
 
 - **The writer is the discussion's choice (ADR 027).** With the discussion
-  with Claude on in Settings ▸ Agents, Claude writes, with the model last
-  chosen there, and reads its own commitments again (the « timing » rule:
-  only what is done meanwhile, already done, or heard from a broadcast
-  drops). Otherwise this Mac writes, as before. « Ce Mac, relu par Claude »
-  goes: its strict check served only to hold Qwen's commitments back.
+  with Claude on in Settings ▸ Agents, and the user's yes to what the
+  journal sends (ADR 027, "A yes counts for what it was told"), Claude
+  writes, with the model last chosen there, Sonnet until one is, and reads
+  its own commitments again (the « timing » rule: only what is done
+  meanwhile, already done, or heard from a broadcast drops). Otherwise this
+  Mac writes, as before. « Ce Mac, relu par Claude » goes: its strict check
+  served only to hold Qwen's commitments back.
+- **Sonnet, by default** (Téo, 2026-12-03). Measured on his base (counts
+  only: 140 commitments, the same requests; each writer judged by a model
+  that did not write): Sonnet wrote 84 titles that say more than the
+  journal's words, Haiku 49, supported by what was said as often (74 %
+  against 76 %); its 70 requests took 324 s, Haiku's 675 s. It is the
+  model Agents proposes when the CLI offers it, never in place of one the
+  user chose.
 - **What leaves**: as ADR 027 and `docs/network.md` say, after each
   conversation, its whole transcript, voices as P1, P2, never their names,
   with the user's words on the people named in it.
-- **Whoever had chosen Claude here**, without the discussion, writes on this
-  Mac now: the safe side for privacy. The Journal page says it once (« Le
-  journal par Claude se règle maintenant dans Agents »), until they read it,
-  and the change's note says it too.
+- **The old choice** was a property of the journal's settings (`writer` in
+  the `journal.settings` JSON, no column of its own): nothing is migrated.
+  It is read where it is: whoever had chosen Claude or « relu par Claude »
+  keeps that yes for the journal's text (`claudeBefore`), and without the
+  discussion writes on this Mac now, the safe side for privacy. The Journal
+  page says it once (« Le journal par Claude se règle maintenant dans
+  Agents »), until they read it, and the change's note says it too.
 - **Claude not answering** (not installed, signed out, offline, its limits):
   its pass is cancelled, never a failure, and for 10 minutes this Mac writes
   in its place (`fallback` in the run's metrics), so nothing waits on
   Claude; the Journal view says « Claude ne répond pas · ce Mac écrit en
   attendant ». Once Claude answers again, what this Mac wrote meanwhile is
   written again by Claude, newest first, at most 20 conversations an hour.
+  A rewrite counts when its pass is about to send, never when it is only
+  chosen; the count is kept in the settings (`journal.rewrites`), so a
+  restart does not reset it, and the scheduler is told when the next one
+  fits.
 - **Changing the writer writes nothing again**, as before: only what comes
   next, and the fallbacks.
 - **One sort of every commitment by Claude** (Téo: « un tri unique par
@@ -265,18 +281,27 @@ Settings ▸ Journal:
   written again by Claude, newest first, after what is new and what the user
   asked for, waiting for idle and power as any automatic pass, never ahead of
   a transcription; while Claude does not answer the sort waits, this Mac
-  never writes it in its place. What the user marked or wrote keeps its
-  mark, anchored to the audio as always; « Fait ? » is offered afterwards,
-  nothing closes on its own. Cost on Téo's base (counts only, from Claude's
-  84 passes already published there, not a run of the whole sort): about 491
-  conversations, 760 requests and 86 minutes of Claude; the summaries and
-  « Fait ? » add theirs (measured with them).
+  never writes it in its place.
+  - A pass of the sort carries the sort's start; before each of its
+    requests the sort is read again, and a pause or an end stops it there:
+    nothing it wrote is published, the conversation stays for the resume.
+  - A conversation counts as sorted only once Claude itself wrote it again
+    since the start (its run's metrics: `writer` Claude, no `fallback`); a
+    rewrite on this Mac meanwhile does not count. Those that failed as
+    often as the queue allows are counted apart, with « Réessayer », which
+    counts their failures from then on.
+  - What the user marked or wrote keeps its mark, anchored to the audio as
+    always.
+  - Cost on Téo's base (counts only, from Claude's 84 passes already
+    published there, not a run of the whole sort): about 491 conversations,
+    760 requests and 86 minutes of Claude.
 - **Cost, for a day like Téo's** (his base, counts only, 2026-12-03: about
   45 journal passes a day, moments included; Claude's 84 published passes
   took 10.5 s each with 1.35 requests, its check on the passes with
-  commitments): about 60 requests to Claude a day and 8 minutes of its time,
-  nothing loaded on the Mac. The summaries and « Fait ? » add their own
-  (measured with them).
+  commitments): about 60 requests to Claude a day and 8 minutes of its time.
+  The journal's model on the Mac may still load, for the Vocabulary's
+  reading of names (ADR 046), which never goes to Claude, and to write
+  while Claude does not answer.
 
 ### Who writes it (2026-11-10, replaced 2026-12-03)
 

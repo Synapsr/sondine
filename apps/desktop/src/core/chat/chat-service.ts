@@ -23,6 +23,7 @@ import {
   chatMessages,
   createChatDiscussion,
   deleteChatDiscussion,
+  chatJournalAccepted,
   finishChatMessage,
   listChatDiscussions,
   recordChatReads,
@@ -277,6 +278,7 @@ export function makeChatService(options: ChatServiceOptions) {
           ? { ...choice, provider: choice.provider as ChatProviderId }
           : null,
       canRead: options.relay !== null,
+      journalAccepted: chatJournalAccepted(db),
     };
   };
 

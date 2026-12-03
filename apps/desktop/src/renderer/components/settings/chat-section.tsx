@@ -159,12 +159,21 @@ export function ChatSection() {
           </div>
         </div>
       )}
+      {enabled === true && status.data?.journalAccepted === false ? (
+        // Turned on before the journal went with it: nothing goes until the user agrees.
+        <div className="flex flex-col items-start gap-xs text-body-s">
+          <p>{m.chat_journal_awaits()}</p>
+          <Button variant="secondary" onClick={() => setConfirming(true)}>
+            {m.chat_journal_accept()}
+          </Button>
+        </div>
+      ) : null}
       {error === null ? null : (
         <p role="alert" className="text-body-s text-error">
           {errorMessage(error)}
         </p>
       )}
-      {enabled === true ? <SweepRow /> : null}
+      {enabled === true && status.data?.journalAccepted === true ? <SweepRow /> : null}
       <ChatConfirmDialog open={confirming} onOpenChange={setConfirming} />
     </div>
   );
@@ -193,7 +202,7 @@ function SweepRow() {
   );
   const data = sweep.data;
   if (data === undefined) return null;
-  const action = (label: string, next: "start" | "pause" | "resume" | "end") => (
+  const action = (label: string, next: "start" | "pause" | "resume" | "retry" | "end") => (
     <Button
       variant="secondary"
       className="px-xs py-zero"
@@ -211,7 +220,7 @@ function SweepRow() {
           minutes: String(data.minutes),
         })
       : data.state === "done"
-        ? m.sweep_done({ total: String(data.total) })
+        ? m.sweep_done({ done: String(data.done) })
         : m.sweep_progress({ done: String(data.done), total: String(data.total) });
   return (
     <SettingsRow
@@ -220,6 +229,9 @@ function SweepRow() {
         <span className="flex flex-col gap-xxs">
           <span>{line}</span>
           {data.state === "waiting" ? <span>{m.sweep_waiting()}</span> : null}
+          {data.state !== "idle" && data.failed > 0 ? (
+            <span>{m.sweep_failed({ failed: String(data.failed) })}</span>
+          ) : null}
           {set.error === null ? null : (
             <span role="alert" className="text-error">
               {errorMessage(set.error)}
@@ -229,6 +241,7 @@ function SweepRow() {
       }
       control={
         <span className="flex gap-xxs">
+          {data.state !== "idle" && data.failed > 0 ? action(m.sweep_retry(), "retry") : null}
           {data.state === "idle"
             ? action(m.sweep_start(), "start")
             : data.state === "paused"

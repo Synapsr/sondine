@@ -1,4 +1,5 @@
 import { transaction, type Database } from "./database";
+import { journalSettings } from "./journal-settings";
 import { int, intOrNull, str, strOrNull, type Row } from "./rows";
 import type { ChatRole } from "./schema/enums";
 
@@ -9,6 +10,16 @@ import type { ChatRole } from "./schema/enums";
 
 const ENABLED_KEY = "chat.enabled";
 const CHOICE_KEY = "chat.choice";
+const CONSENT_KEY = "chat.consent";
+
+/**
+ * The version of what the user agreed leaves the Mac when they turned the
+ * discussion on (ADR 027). 1: what they write and what the agent reads,
+ * nothing without a message. 2 (2026-12-03): also, on its own after every
+ * conversation, its transcript for the journal written by their Claude
+ * (ADR 028). A yes to 1 never becomes a yes to 2.
+ */
+export const CHAT_CONSENT_VERSION = 2;
 
 export interface ChatChoice {
   readonly provider: string;
@@ -29,8 +40,35 @@ export function chatEnabled(db: Database): boolean {
   return row !== undefined && JSON.parse(str(row, "value")) === true;
 }
 
+/** Turning the discussion on is a yes to what the dialog says now: `CHAT_CONSENT_VERSION`. */
 export function setChatEnabled(db: Database, enabled: boolean, nowMs: number): void {
-  write(db, ENABLED_KEY, enabled, nowMs);
+  transaction(db, () => {
+    write(db, ENABLED_KEY, enabled, nowMs);
+    if (enabled) write(db, CONSENT_KEY, CHAT_CONSENT_VERSION, nowMs);
+  });
+}
+
+/**
+ * The version of what the user last agreed leaves (`CHAT_CONSENT_VERSION`);
+ * 1 when they turned the discussion on before it was counted, 0 when never.
+ */
+export function chatConsent(db: Database): number {
+  const row = db.statement("SELECT value FROM settings WHERE key = ?").get(CONSENT_KEY);
+  if (row !== undefined) {
+    const value: unknown = JSON.parse(str(row, "value"));
+    if (typeof value === "number" && Number.isInteger(value)) return value;
+  }
+  return chatEnabled(db) ? 1 : 0;
+}
+
+/**
+ * Whether the user agreed that the journal's text goes to their Claude on
+ * its own: the dialog that says so (`CHAT_CONSENT_VERSION`), or their choice
+ * of Claude for the journal before it moved to Agents. A yes to the
+ * discussion alone, given before, is not one.
+ */
+export function chatJournalAccepted(db: Database): boolean {
+  return chatConsent(db) >= CHAT_CONSENT_VERSION || journalSettings(db).claudeBefore;
 }
 
 export function chatChoice(db: Database): ChatChoice | null {
