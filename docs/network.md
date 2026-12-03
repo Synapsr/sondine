@@ -33,12 +33,16 @@ Graphical's site.
 | Export, share                       | A click                                                                                                                                                                                                                                                                                                                                                       | Where the user saves or shares it                                                                                                                                                                            | The text or the audio chosen; a backup (ADR 048): everything, encrypted unless the user chose no passphrase                                                                                                                                                                                                                                                                                                       | —                                                                                                                      |
 
 Claude's CLI, for the journal and its detection, runs confined (ADR 063):
-under a sandbox profile that lets it connect only to this Mac, and core's
-egress proxy (127.0.0.1, HTTPS CONNECT) opens tunnels only to
+under a sandbox profile that lets it connect only to core's egress proxy
+(127.0.0.1, HTTPS CONNECT, a key per process), which opens tunnels only to
 `api.anthropic.com`, `console.anthropic.com` and `platform.claude.com` on
 port 443. The proxy reads nothing of what passes (TLS end to end) and logs
-only a host it refused. « Demander »'s sessions are confined the same way
-once they no longer start the stdio relay.
+only why it refused and how many times, never the host. Before each
+confined start, the CLI runs once unconfined, with nothing of the user's,
+to renew its sign-in (Anthropic's hosts). « Demander »'s sessions are
+confined the same way once they no longer start the stdio relay. The other
+AI CLIs, asked their version and Codex its sign-in, run confined with no
+network at all.
 
 Not a network use: backups and their restore (ADR 048; a file saved in an iCloud Drive folder is sent by macOS), the browser extension (its only connection is the native
 port to Sondine on the same Mac), capture, live text, dictations, voice

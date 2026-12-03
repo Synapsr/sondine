@@ -296,21 +296,79 @@ removed (Téo, 2026-12-03):
 4. A CLI that cannot run confined, or cannot be pointed at an imitation for
    the check, stays « Pas encore pris en charge », and the change says why.
 
-Claude, confined (2026-12-03): the profile (`confine.ts`) allows by default
-and denies writes outside the session's folder and the keychain, reads
-under the home folder beyond the CLI's configuration, install and keychain,
-every connection but to this Mac, and name lookups (a lookup can itself
-carry what was read out). Core's egress proxy (`egress-proxy.ts`) is the one
-way out, to `CLAUDE_HOSTS` on 443. Measured: Claude Code 2.1.322 starts
-confined with the real sign-in (`initialize`), and with no host allowed its
-first request is a CONNECT to `api.anthropic.com`, refused, nothing sent.
-The journal and every detection run confined. « Demander »'s sessions do
-not yet: Claude starts Sondine's stdio relay as a child, and the packaged
-relay's App Sandbox crashes inside another sandbox (measured: a binary with
-the entitlement exits 133 under `sandbox-exec`, 0 outside). They will reach
-Sondine through a local HTTP MCP endpoint in core instead (127.0.0.1 only,
-a key per session from the environment), the stdio relay staying for
-outside agents (ADR 011).
+Claude, confined (2026-12-03; deny by default after Codex's security
+review): the profile (`confine.ts`) refuses everything, then allows only
+what was measured with Claude Code 2.1.322, each allowance taken away in
+turn (`initialize` with the real sign-in, a turn against the imitation):
+
+- Programs: the CLI itself and `/usr/bin/security`, by exact path (it reads
+  its sign-in with `security find-generic-password`); a script's
+  interpreter for an npm install. A shell, `curl`, anything a steered tool
+  starts is refused at `exec` (Claude Code then says it found no shell).
+- Reads: the root folder's entry, `/System`, `/usr/share`,
+  `/private/var/db/timezone` (without any of them, no answer or no
+  account); the CLI's install, its configuration (`CLAUDE_CONFIG_DIR`, else
+  `~/.claude` and `~/.claude.json`), `/usr/bin/security` and
+  `~/Library/Keychains` (the login keychain's file, encrypted; without it,
+  no account). Metadata (a name, a size) everywhere; contents and folder
+  lists nowhere else, inside the home or out of it.
+- Writes: the session's empty folder (temporary files too,
+  `CLAUDE_CODE_TMPDIR`), `/dev/null`, the process's own descriptors.
+  Nothing else, the keychain included.
+- System services (Mach): `com.apple.SecurityServer` (securityd) alone:
+  without it `security` cannot search the keychain. No other lookup, no
+  Apple Event, no name resolution.
+- Network: `localhost:<port>` of the egress proxy alone; no other address,
+  numeric or named, no other port of this Mac, no bind, no local socket.
+
+Core's egress proxy (`egress-proxy.ts`) is the one way out, to
+`CLAUDE_HOSTS` on 443, for a key of the session's own (`Proxy-Authorization`
+from the `HTTPS_PROXY` URL, revoked with the process, its tunnels closed);
+at most 32 tunnels open and 8 waiting, 10 s to connect, 5 minutes of
+silence. It logs a refusal as a fixed reason (`key`, `host`, `busy`,
+`unreachable`, `not-a-tunnel`) and its count, never the host asked for. The
+journal, every detection and the bench run confined; « Demander »'s sessions
+do not yet: Claude starts Sondine's stdio relay as a child, and the
+packaged relay's App Sandbox crashes inside another sandbox (measured: a
+binary with the entitlement exits 133 under `sandbox-exec`, 0 outside).
+They will reach Sondine through a local HTTP MCP endpoint in core instead
+(127.0.0.1 only, a key per session from the environment), the stdio relay
+staying for outside agents (ADR 011). The other CLIs' detection (`--version`,
+Codex's `login status`) runs confined the same way, tighter: no network, no
+service, its own folder read for Codex's sign-in, nothing written but an
+empty folder (measured with codex 0.171.0, agy 1.5.16, opencode 2.3.2).
+
+**The sign-in's refresh.** Claude's OAuth refresh token is single-use: a
+refresh sends it and gets the next one, which the CLI saves in the login
+keychain, comparing with the one it sent (`2.1.322`, its token code); users
+report that presenting a superseded one revokes the whole chain and signs
+every session out. Writing the keychain needs writing its file (measured on
+a throwaway keychain: `security add-generic-password` writes the file and a
+lock beside it from the client, not through securityd), so a confined CLI
+cannot save a refresh. It does not spend the token either: its refresh
+first takes a lock in the configuration folder, which the profile refuses,
+and stops there (measured with a fake sign-in in a throwaway configuration
+and a proxy refusing everything: expired or not, a confined CLI never
+connects to `platform.claude.com`, the token's host; unconfined, it does).
+The rule:
+
+1. Before each confined start, Sondine runs the CLI unconfined with the
+   locked options, asked only `initialize`, nothing of the user's text
+   (`refreshClaudeSignIn`). It renews the token when less than 5 minutes
+   are left (its own threshold, measured: at 4 minutes it connects to
+   `platform.claude.com`, at 6 it does not; `claude auth status` never
+   does), and saves it. Its input then closes and it exits by itself, in
+   about half a second; it is never stopped, so a refresh it began ends
+   with the new token saved. Starts within a minute of one share it.
+2. A confined CLI whose token expires during a long session cannot renew
+   it: its request fails with a 401 (`sign-in`). The journal writes that
+   window on this Mac (its fallback) and never sends it again unconfined;
+   the next start's step 1 renews the token.
+
+What remains: a session that outlives its token fails instead of renewing
+it; nothing is spent, nobody is signed out. If a CLI version ever refreshed
+without the lock first, step 1 still leaves it at least 4 minutes; the
+opt-in check would not see it, a new version's measurement would.
 
 ### The tool-list check (`pnpm test:providers`)
 
