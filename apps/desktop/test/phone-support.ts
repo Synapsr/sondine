@@ -86,7 +86,7 @@ export function fakeRelay() {
 
 /** Core with a fake relay; `core` adds layer options (an analysis engine, say). */
 export function setup(
-  phone: Omit<PhoneOptions, "spawn" | "clock"> = {},
+  phone: Omit<PhoneOptions, "clock"> = {},
   core: Omit<CoreLayerOptions, "phone"> = {},
 ) {
   const data = tempDataDir();
