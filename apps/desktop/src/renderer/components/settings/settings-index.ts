@@ -408,7 +408,7 @@ const LISTED: readonly SettingEntry[] = [
       "accès",
       "access",
     ],
-    related: ["chat"],
+    // No link to « Claude dans Sondine »: the two are apart on purpose (Téo, 2026-12-03).
   },
   {
     id: "chat",
