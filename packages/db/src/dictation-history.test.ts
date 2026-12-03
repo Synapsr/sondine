@@ -6,7 +6,7 @@ import {
   dictationEpisodeText,
   dictationHistory,
   dictationHistoryApps,
-  dictationHistoryRevision,
+  touchesDictations,
 } from "./dictation-history";
 import { forgetRange } from "./forget-range";
 import { publishAnalysis } from "./publish";
@@ -158,27 +158,24 @@ describe("the dictations' history", () => {
     );
   });
 
-  it("changes its revision with the first dictation kept, and again once it is transcribed", () => {
+  it("tells whether the episodes touched hold a dictation, by their keys only", () => {
     const run = seedTrackRun(temp.db);
-    const empty = dictationHistoryRevision(temp.db);
     const hex = app("anomaly.hex", "Hex");
-    const { episodeId } = seedEpisode(temp.db, [[10, 20]], run);
-    temp.db.client
+    const dictated = dictation(run, 10, 20, hex, ["Bonjour."]);
+    const { episodeId: talk } = seedEpisode(temp.db, [[100, 130]], run);
+    expect(touchesDictations(temp.db, [talk])).toBe(false);
+    expect(touchesDictations(temp.db, [talk, dictated])).toBe(true);
+    expect(touchesDictations(temp.db, [])).toBe(false);
+    const plan = temp.db.client
       .prepare(
-        "UPDATE episodes SET context = 'dictation', size = 'moment', primary_app_id = ? WHERE id = ?",
+        `EXPLAIN QUERY PLAN SELECT 1 FROM episodes
+         WHERE id IN (SELECT value FROM json_each(?)) AND context = 'dictation' LIMIT 1`,
       )
-      .run(hex, episodeId);
-    const kept = dictationHistoryRevision(temp.db);
-    expect(kept).not.toBe(empty);
-    publishAnalysis(temp.db, {
-      episodeId,
-      stage: "asr",
-      runId: startRun(temp.db, episodeId, "asr"),
-      inputGeneration: 1,
-      segments: [segment(run, 10, 19, "Bonjour.")],
-      turns: [turn(run, 10, 20, "S1")],
-    });
-    expect(dictationHistoryRevision(temp.db)).not.toBe(kept);
+      .all("[1]")
+      .map((row) => String((row as { detail: unknown }).detail))
+      .join("\n");
+    expect(plan).toMatch(/SEARCH episodes USING INTEGER PRIMARY KEY/);
+    expect(plan).not.toMatch(/SCAN episodes/);
   });
 
   it("gives no text of a dictation deleted, by itself, by a passage or by a range", () => {

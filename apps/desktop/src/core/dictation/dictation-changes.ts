@@ -1,15 +1,24 @@
 // The windows read the dictations' history again only when it changed (ADR
-// 056): after an episode pass and after a transcript is published, core reads
-// the history's revision once and, when it moved, grows `Status.dictations`.
-// No timer: nothing runs while nothing is dictated.
+// 056): what a pass, a publication or a transcript edit touched is checked by
+// its episodes' keys, and when one of them is a dictation, `Status.dictations`
+// grows. An undo or a redo grows it too: it may give a dictation its text
+// back. No timer, and never a scan of the whole history.
 
-/** What runs after each pass or publication: `bump` only when `read` gives a new revision. */
-export function dictationChanges(read: () => string, bump: () => void): () => void {
-  let seen = read();
-  return () => {
-    const next = read();
-    if (next === seen) return;
-    seen = next;
-    bump();
+export interface DictationNotes {
+  /** These episodes changed: a window reads the history again if one is a dictation. */
+  touched(episodeIds: readonly number[]): void;
+  /** Something changed that may be a dictation's (an undo, a pass that deleted episodes). */
+  maybe(): void;
+}
+
+export function dictationNotes(
+  touches: (episodeIds: readonly number[]) => boolean,
+  bump: () => void,
+): DictationNotes {
+  return {
+    touched: (episodeIds) => {
+      if (touches(episodeIds)) bump();
+    },
+    maybe: bump,
   };
 }

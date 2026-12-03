@@ -111,21 +111,19 @@ function saidToOf(db: Database, episodeIds: readonly number[]): Map<number, Epis
 }
 
 /**
- * Changes whenever a dictation is kept, transcribed, changed or deleted: the
- * window reads the history again when it moves.
+ * Whether any of these episodes is a dictation: what a pass, a publication or
+ * an edit touched, read by primary key, never the whole history.
  */
-export function dictationHistoryRevision(db: Database): string {
-  const row = db
-    .statement(
-      `SELECT count(*) AS n, coalesce(max(e.updated_at_ms), 0) AS updated,
-         (SELECT count(*) FROM segments s JOIN episodes x ON x.id = s.episode_id
-          WHERE x.context = 'dictation') AS sentences
-       FROM episodes e WHERE e.context = 'dictation'`,
-    )
-    .get();
-  return row === undefined
-    ? "0"
-    : `${int(row, "n")}:${int(row, "updated")}:${int(row, "sentences")}`;
+export function touchesDictations(db: Database, episodeIds: readonly number[]): boolean {
+  if (episodeIds.length === 0) return false;
+  return (
+    db
+      .statement(
+        `SELECT 1 AS touched FROM episodes
+         WHERE id IN (SELECT value FROM json_each(?)) AND context = 'dictation' LIMIT 1`,
+      )
+      .get(JSON.stringify(episodeIds)) !== undefined
+  );
 }
 
 /** The apps that dictated something kept, for the history's filter, by name. */
