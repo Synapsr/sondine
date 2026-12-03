@@ -37,7 +37,7 @@ import { dayOf } from "../../lib/day";
 import { dayClock, dayTitle } from "../../lib/labels";
 import { m } from "../../paraglide/messages.js";
 import { ConsentPoints } from "../shell/consent-points";
-import { SettingsGroup, SettingsRow, SettingsSwitchRow } from "./settings-rows";
+import { InfoTip, SettingsGroup, SettingsRow, SettingsSwitchRow } from "./settings-rows";
 
 // Settings ▸ Agents (ADR 011): whether agents may read Sondine (off until the
 // user agrees to what that means), the agents connected with their own key,
@@ -630,84 +630,91 @@ export function AgentsSection() {
 
   return (
     <div className="flex max-w-[40rem] flex-col gap-m">
-      <SettingsSwitchRow
-        label={m.agents_access()}
-        description={
-          enabled === undefined ? undefined : enabled ? m.agents_access_on() : m.agents_access_off()
-        }
-        checked={enabled}
-        disabled={setEnabled.isPending}
-        onCheckedChange={(checked) =>
-          checked ? setConfirming(true) : setEnabled.mutate({ enabled: false })
-        }
-      />
-
-      {/* Agents stay listed with access off, so a key can still be revoked. */}
-      {data === undefined || (!enabled && data.agents.length === 0) ? null : (
-        <SettingsGroup title={m.agents_connected_title()}>
-          {active.map((agent) => (
-            <AgentRow
-              key={agent.id}
-              agent={agent}
-              path={appOf.get(agent.id)?.path ?? null}
-              pending={revoke.isPending && revoke.variables?.agentId === agent.id}
-              onAct={() => revoke.mutate({ agentId: agent.id })}
-            />
-          ))}
-          {revoked.length === 0 ? null : (
-            <SettingsRow
-              label={m.agents_revoked_keys({ count: revoked.length })}
-              control={
-                <Button variant="ghost" onClick={() => setRevokedShown((shown) => !shown)}>
-                  {revokedShown ? m.agents_hide() : m.agents_show()}
-                </Button>
-              }
-            />
-          )}
-          {revokedShown
-            ? revoked.map((agent) => (
-                <AgentRow
-                  key={agent.id}
-                  agent={agent}
-                  path={null}
-                  pending={remove.isPending && remove.variables?.agentId === agent.id}
-                  onAct={() => remove.mutate({ agentId: agent.id })}
-                />
-              ))
-            : null}
-          {enabled ? (
-            // One way to add an agent, always in sight: a build without the relay says why it cannot.
-            <SettingsRow
-              label={m.agents_connect_title()}
-              description={data.relayPath === null ? m.agents_no_relay() : undefined}
-              control={
-                <Button
-                  variant="secondary"
-                  disabled={data.relayPath === null}
-                  onClick={() => {
-                    setRevokeNote(null);
-                    setPicking(true);
-                  }}
-                >
-                  {m.agents_connect_button()}
-                </Button>
-              }
-            />
-          ) : null}
-        </SettingsGroup>
-      )}
-      {revokeNote === null ? null : <RevokeNote note={revokeNote} />}
-      {/* There once the status is read, even before any read: the drawer then says so. */}
-      {data === undefined ? null : (
-        <SettingsRow
-          label={m.agents_log_title()}
-          control={
-            <Button variant="ghost" onClick={() => setReading(true)}>
-              {m.agents_show()}
-            </Button>
+      {/* Apps the user starts elsewhere, reading through MCP: said only behind the « i ». */}
+      <SettingsGroup title={m.agents_part_title()} hint={<InfoTip info={m.agents_part_info()} />}>
+        <SettingsSwitchRow
+          label={m.agents_access()}
+          description={
+            enabled === undefined
+              ? undefined
+              : enabled
+                ? m.agents_access_on()
+                : m.agents_access_off()
+          }
+          checked={enabled}
+          disabled={setEnabled.isPending}
+          onCheckedChange={(checked) =>
+            checked ? setConfirming(true) : setEnabled.mutate({ enabled: false })
           }
         />
-      )}
+
+        {/* Apps stay listed with access off, so a key can still be revoked. */}
+        {data === undefined || (!enabled && data.agents.length === 0) ? null : (
+          <>
+            {active.map((agent) => (
+              <AgentRow
+                key={agent.id}
+                agent={agent}
+                path={appOf.get(agent.id)?.path ?? null}
+                pending={revoke.isPending && revoke.variables?.agentId === agent.id}
+                onAct={() => revoke.mutate({ agentId: agent.id })}
+              />
+            ))}
+            {revoked.length === 0 ? null : (
+              <SettingsRow
+                label={m.agents_revoked_keys({ count: revoked.length })}
+                control={
+                  <Button variant="ghost" onClick={() => setRevokedShown((shown) => !shown)}>
+                    {revokedShown ? m.agents_hide() : m.agents_show()}
+                  </Button>
+                }
+              />
+            )}
+            {revokedShown
+              ? revoked.map((agent) => (
+                  <AgentRow
+                    key={agent.id}
+                    agent={agent}
+                    path={null}
+                    pending={remove.isPending && remove.variables?.agentId === agent.id}
+                    onAct={() => remove.mutate({ agentId: agent.id })}
+                  />
+                ))
+              : null}
+            {enabled ? (
+              // One way to add an agent, always in sight: a build without the relay says why it cannot.
+              <SettingsRow
+                label={m.agents_connect_title()}
+                description={data.relayPath === null ? m.agents_no_relay() : undefined}
+                control={
+                  <Button
+                    variant="secondary"
+                    disabled={data.relayPath === null}
+                    onClick={() => {
+                      setRevokeNote(null);
+                      setPicking(true);
+                    }}
+                  >
+                    {m.agents_connect_button()}
+                  </Button>
+                }
+              />
+            ) : null}
+          </>
+        )}
+        {/* There once the status is read, even before any read: the drawer then says so. */}
+        {data === undefined ? null : (
+          <SettingsRow
+            label={m.agents_log_title()}
+            control={
+              <Button variant="ghost" onClick={() => setReading(true)}>
+                {m.agents_show()}
+              </Button>
+            }
+          />
+        )}
+      </SettingsGroup>
+      {revokeNote === null ? null : <RevokeNote note={revokeNote} />}
 
       {error === null ? null : (
         <p role="alert" className="text-body-s text-error">

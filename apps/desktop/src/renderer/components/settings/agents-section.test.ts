@@ -224,7 +224,7 @@ afterEach(() => act(() => root.unmount()));
 describe("Settings ▸ Agents", () => {
   it("lists the connected agents, and folds the revoked keys away", async () => {
     await render(status("/Applications/Sondine.app/sondine-mcp"));
-    expect(text()).toContain(m.agents_connected_title());
+    expect(text()).toContain(m.agents_part_title());
     expect(text()).toContain("Grok");
     expect(text()).toContain(m.agents_revoked_keys({ count: 1 }));
     expect(text()).not.toContain("Claude Code");

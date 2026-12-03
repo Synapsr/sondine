@@ -116,3 +116,12 @@ describe("fold and matchRange", () => {
     expect(matchRange("Langue", "ngu")).toBeNull();
   });
 });
+
+describe("Agents' two parts", () => {
+  it("finds Claude in Sondine by « demander » and « journal », and the apps by « mcp »", () => {
+    expect(ids("demander")).toContain("chat");
+    expect(ids("ask")).toContain("chat");
+    expect(ids("mcp")[0]).toBe("agents");
+    expect(ids("grok")).toContain("agents");
+  });
+});

@@ -4,13 +4,16 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { errorMessage, orpc } from "../../core/orpc";
 import { m } from "../../paraglide/messages.js";
+import { PROPOSED_MODEL } from "../chat/model-picker";
 import { ModelPanel } from "../models/model-panel";
 import { SettingsGroup, SettingsRow } from "./settings-rows";
 
 // « Journal du jour » (ADR 028): the switch, what it does and where it runs;
-// who writes it, in one line: the user's Claude when they turned on the
-// discussion with it in Agents (ADR 027, amended 2026-12-03), this Mac
-// otherwise, a way to Agents to change it; once, for whoever had chosen
+// who writes it, in one line (Téo, 2026-12-03: « pas très clair »): « Écrit
+// par Claude · <the model it uses> » when the user turned Claude on in
+// Agents (ADR 027, amended 2026-12-03), with this Mac's model below as the
+// fallback, or « Écrit par ce Mac » with that model as the writer; « Changer »
+// leads to Agents; once, for whoever had chosen
 // Claude here before that choice moved, that it did; and the Mac's model,
 // downloaded only when the user starts it, which writes too while Claude
 // does not answer.
@@ -24,6 +27,14 @@ export function JournalSection() {
     }),
   );
   const state = day.data?.state;
+  // The model core writes with: the one last chosen for Claude, else the one proposed (journal-layer.ts).
+  const chat = useQuery(orpc.chat.status.queryOptions());
+  const choice = chat.data?.choice;
+  const modelId = choice?.provider === "claude" ? choice.model : PROPOSED_MODEL;
+  const modelName =
+    chat.data?.providers?.[0]?.models.find((model) => model.id === modelId)?.name ??
+    modelId.charAt(0).toUpperCase() + modelId.slice(1);
+  const byClaude = state?.writer === "claude";
   const on = state?.enabled;
   const agents = (children: string) => (
     <Link
@@ -77,18 +88,34 @@ export function JournalSection() {
               </div>
             </div>
           ) : null}
-          <p className="text-cte-text-muted">
-            {state.writer === "claude"
-              ? m.settings_journal_by_claude()
-              : state.writerAwaitsYes
-                ? m.settings_journal_awaits()
-                : m.settings_journal_by_device()}{" "}
-            {agents(m.settings_journal_open_agents())}
-          </p>
+          {state.writerAwaitsYes && !byClaude ? (
+            <p className="text-cte-text-muted">
+              {m.settings_journal_awaits()} {agents(m.settings_journal_open_agents())}
+            </p>
+          ) : (
+            <div className="flex flex-col">
+              <p>
+                {byClaude
+                  ? m.settings_journal_written_claude({ model: modelName })
+                  : m.settings_journal_written_device()}{" "}
+                {agents(m.settings_journal_change())}
+              </p>
+              {byClaude ? (
+                <p className="text-cte-text-muted">{m.settings_journal_meanwhile()}</p>
+              ) : null}
+            </div>
+          )}
         </div>
       )}
-      {/* This Mac's model writes when Claude is not chosen, and meanwhile when it does not answer. */}
-      {on === true ? <ModelPanel role="journal" compact /> : null}
+      {/* This Mac's model writes when Claude is not chosen; with Claude, it is the fallback. */}
+      {on !== true ? null : byClaude ? (
+        <section className="flex flex-col gap-xs">
+          <h3 className="text-body-s text-cte-text-muted">{m.settings_journal_fallback()}</h3>
+          <ModelPanel role="journal" compact />
+        </section>
+      ) : (
+        <ModelPanel role="journal" compact />
+      )}
     </div>
   );
 }

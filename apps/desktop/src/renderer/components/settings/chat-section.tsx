@@ -13,11 +13,14 @@ import { useState } from "react";
 import { errorMessage, orpc } from "../../core/orpc";
 import { m } from "../../paraglide/messages.js";
 import { ConsentPoints } from "../shell/consent-points";
-import { InfoLabel, SettingsRow, SettingsSwitchRow } from "./settings-rows";
+import { InfoLabel, SettingsGroup, SettingsRow, SettingsSwitchRow } from "./settings-rows";
 
-// Settings ▸ Discussion avec un agent (ADR 027): off until Téo agrees to
-// what leaves the Mac, then who is signed in to Claude Code, from which
-// folder, and a way to check again after signing in or updating.
+// Settings ▸ Agents, « Claude dans Sondine » (ADR 027): the user's Claude
+// answering in « Demander » and writing the journal, off until Téo agrees to
+// what leaves the Mac; then who is signed in to Claude Code, from which
+// folder behind its « i », and a way to check again after signing in or
+// updating. « Retrier mes engagements avec Claude » is its own section, the
+// page's last (Téo, 2026-12-03: rare).
 
 /** Who is signed in to Claude Code, as the discussions and the journal show it. */
 export function accountLine(provider: ChatProvider): string | null {
@@ -128,51 +131,53 @@ export function ChatSection() {
 
   return (
     <div className="flex max-w-[40rem] flex-col gap-m">
-      <SettingsSwitchRow
-        label={m.chat_access()}
-        info={m.chat_access_info()}
-        description={
-          enabled === undefined ? undefined : enabled ? m.chat_access_on() : m.chat_access_off()
-        }
-        checked={enabled}
-        disabled={setEnabled.isPending}
-        onCheckedChange={(checked) =>
-          checked ? setConfirming(true) : setEnabled.mutate({ enabled: false })
-        }
-      />
-      {enabled !== true || provider === null ? null : (
-        // Who answers, as Settings' rows are (Téo, 2026-12-03): the account, what keeps it
-        // from answering if anything, and the folder it was read from behind its « i ».
-        <SettingsRow
-          label={
-            provider.home === null ? (
-              (accountLine(provider) ?? m.chat_account_unknown())
-            ) : (
-              <InfoLabel info={m.chat_home({ home: provider.home })}>
-                {accountLine(provider) ?? m.chat_account_unknown()}
-              </InfoLabel>
-            )
-          }
+      <SettingsGroup title={m.chat_part_title()}>
+        <SettingsSwitchRow
+          label={m.chat_access()}
+          info={m.chat_access_info()}
           description={
-            // Each on its own condition: Claude's problem, and a build without the relay.
-            problemLine(provider) === null && status.data?.canRead !== false ? undefined : (
-              <span className="flex flex-col text-error">
-                {problemLine(provider) === null ? null : <span>{problemLine(provider)}</span>}
-                {status.data?.canRead === false ? <span>{m.chat_no_relay()}</span> : null}
-              </span>
-            )
+            enabled === undefined ? undefined : enabled ? m.chat_access_on() : m.chat_access_off()
           }
-          control={
-            <Button
-              variant="secondary"
-              isPending={refresh.isPending}
-              onClick={() => refresh.mutate()}
-            >
-              {m.chat_refresh()}
-            </Button>
+          checked={enabled}
+          disabled={setEnabled.isPending}
+          onCheckedChange={(checked) =>
+            checked ? setConfirming(true) : setEnabled.mutate({ enabled: false })
           }
         />
-      )}
+        {enabled !== true || provider === null ? null : (
+          // Who answers, as Settings' rows are (Téo, 2026-12-03): the account, what keeps it
+          // from answering if anything, and the folder it was read from behind its « i ».
+          <SettingsRow
+            label={
+              provider.home === null ? (
+                (accountLine(provider) ?? m.chat_account_unknown())
+              ) : (
+                <InfoLabel info={m.chat_home({ home: provider.home })}>
+                  {accountLine(provider) ?? m.chat_account_unknown()}
+                </InfoLabel>
+              )
+            }
+            description={
+              // Each on its own condition: Claude's problem, and a build without the relay.
+              problemLine(provider) === null && status.data?.canRead !== false ? undefined : (
+                <span className="flex flex-col text-error">
+                  {problemLine(provider) === null ? null : <span>{problemLine(provider)}</span>}
+                  {status.data?.canRead === false ? <span>{m.chat_no_relay()}</span> : null}
+                </span>
+              )
+            }
+            control={
+              <Button
+                variant="secondary"
+                isPending={refresh.isPending}
+                onClick={() => refresh.mutate()}
+              >
+                {m.chat_refresh()}
+              </Button>
+            }
+          />
+        )}
+      </SettingsGroup>
       {enabled === true && status.data?.journalAccepted === false ? (
         // Turned on before the journal went with it: nothing goes until the user agrees.
         <div className="flex flex-col items-start gap-xs text-body-s">
@@ -187,8 +192,18 @@ export function ChatSection() {
           {errorMessage(error)}
         </p>
       )}
-      {enabled === true && status.data?.journalAccepted === true ? <SweepRow /> : null}
       <ChatConfirmDialog open={confirming} onOpenChange={setConfirming} />
+    </div>
+  );
+}
+
+/** The page's last section: the sort, while Claude writes the journal. */
+export function SortAgainSection() {
+  const status = useQuery(orpc.chat.status.queryOptions());
+  if (status.data?.enabled !== true || status.data.journalAccepted !== true) return null;
+  return (
+    <div className="flex max-w-[40rem] flex-col">
+      <SweepRow />
     </div>
   );
 }

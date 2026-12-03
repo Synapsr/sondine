@@ -50,7 +50,7 @@ import { VoiceReadSection } from "../voice-read/voice-read-panel";
 import { AgentsSection } from "./agents-section";
 import { BrowserSection } from "./browser-section";
 import { CallOffersSection } from "./call-offers-section";
-import { ChatSection } from "./chat-section";
+import { ChatSection, SortAgainSection } from "./chat-section";
 import { CloudSection } from "./cloud-section";
 import { useCompute } from "./compute-section";
 import { TranscriptionSettings } from "./transcription-settings";
@@ -403,13 +403,15 @@ const PAGES: Record<SettingsPage, Page> = {
     title: () => m.agents_title(),
     content: () => (
       <>
-        <SettingAnchor id="agents">
-          <AgentsSection />
-        </SettingAnchor>
-        {/* Its row says what it is: no title above it. */}
+        {/* Two parts, who works for Sondine then who reads it (Téo, 2026-12-03), and
+            the rare « Sort again » last. */}
         <SettingAnchor id="chat">
           <ChatSection />
         </SettingAnchor>
+        <SettingAnchor id="agents">
+          <AgentsSection />
+        </SettingAnchor>
+        <SortAgainSection />
       </>
     ),
   },
