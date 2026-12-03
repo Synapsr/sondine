@@ -210,15 +210,18 @@ swift build -c release --product nemotron-diarize --package-path "$C/src/nemotro
 hf download predict-woo/Nemotron-3-Diarization-CoreML --revision 593ff026dde36ceed0492a1cba7b34a9afbb68c5 \
   --include "Nemotron3Diarization/*" --local-dir "$C/models/nemotron-3-diarization-coreml"
 node apps/bench/src/cli.ts asr diarize --diarizer coreml-ane   # also sortformer-offline, sortformer-low-latency
-node apps/bench/src/cli.ts asr diarized --engine qwen3-asr-1.7b --pass regions   # then --pass split
+node apps/bench/src/cli.ts asr diarized --engine qwen3-asr-1.7b --pass regions
+node apps/bench/src/cli.ts asr diarized --engine qwen3-asr-1.7b --pass split --diarizer coreml-ane   # or sortformer-offline
 node apps/bench/src/cli.ts asr diarization-report
 ```
 
 DER is counted on 10 ms frames, no collar, overlapped speech included, with
-the one-to-one speaker mapping that matches the most time. The passes run
-under `nice -n 19` and wait for 10 min without input and 4 GB of swap free;
-a pass whose condition falls is stopped by its PID and starts the meeting
-again later. What each meeting gave stays in `$C/diarization/`; the report
+the one-to-one speaker mapping that matches the most time. Every run
+that loads a model goes under `nice -n 19` and waits for 10 min without
+input, 4 GB available (`vm_stat`: free, inactive and purgeable), memory
+pressure normal and a 1-minute load under 10; a run whose condition falls is
+stopped by its PID and starts the meeting again later. Each cost carries the
+load and the swap growth; over 1 GB of growth marks it noisy. What each meeting gave stays in `$C/diarization/`; the report
 prints numbers only. A cleaner that empties `~/Library/Caches` empties the
 bench cache too: `SONDINE_BENCH_CACHE` moves it (for instance to
 `~/Library/Application Support/sondine-bench`).

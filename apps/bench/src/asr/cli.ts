@@ -108,7 +108,11 @@ export async function asrMain(
         throw error(`--engine must be one of ${DIARIZED_ENGINES.join(", ")}`);
       const pass = PASS_IDS.find((id) => id === values.pass);
       if (pass === undefined) throw error(`--pass must be one of ${PASS_IDS.join(", ")}`);
-      await runPass({ engine, pass, log });
+      const diarizer = DIARIZER_IDS.find((id) => id === (values.diarizer ?? "coreml-ane"));
+      if (diarizer === undefined) {
+        throw error(`--diarizer must be one of ${DIARIZER_IDS.join(", ")}`);
+      }
+      await runPass({ engine, pass, diarizer, log });
       return 0;
     }
     case "diarization-report": {
