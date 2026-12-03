@@ -301,9 +301,6 @@ Settings ▸ Journal:
     left. Paused, none of its conversations' summaries goes either; a
     summary's pass carries the sort's start and is read again before each
     request, as a journal's.
-  - Its end is recorded apart from its result (`finishedAtMs`): the result
-    shows until « Fermer », but from its end on nothing reaches past the
-    usual horizons again. « Réessayer » opens it again.
   - Then « Fait ? » on its commitments: while it runs, the pairs are read
     since its first conversation, not only the last 30 days; paused, or
     while Claude does not answer, none of its conversations' pairs goes,
@@ -312,6 +309,9 @@ Settings ▸ Journal:
     Claude has not answered over its range, paused or not, and is done
     once none is left; a pause keeps « Reprendre », never « done ». Nothing
     closes on its own: a yes is offered, as any « Fait ? ».
+  - Its end is recorded apart from its result (`finishedAtMs`): the result
+    shows until « Fermer », but from its end on nothing reaches past the
+    usual horizons again. « Réessayer » opens it again.
   - What the user marked or wrote keeps its mark, anchored to the audio as
     always.
   - Cost on Téo's base (counts only, from Claude's 84 passes already
@@ -604,7 +604,9 @@ commitments in his first twenty days, one was ticked.
   under the commitment: « Fait ? », the sentence and its time, « Fait » or
   « Non »; this Mac's answer is kept (`by_provider` false), not shown, until
   it measures reliable, and a pair it answered is asked of Claude once
-  Claude writes. Nothing is ever marked done without the click.
+  Claude writes. While Claude, the writer, does not answer, « Fait ? »
+  waits for it: this Mac does not answer in its place. Nothing is ever
+  marked done without the click.
 - **Answers.** `journal_done_checks` keeps the model's `same` or `other`
   with the fingerprint of the two sides it read (words, sentences, people).
   An answer is stored only if both sides still read so, and shown only while
@@ -614,7 +616,8 @@ commitments in his first twenty days, one was ticked.
   otherwise asks again. A request that fails (no answer, not the shape
   asked for) is no answer: its pairs are asked again, three times at most
   until core restarts, never stored as a no. The search for pairs runs
-  again only when the journal's store, the people or the day moved.
+  again only when the journal's store, the people or the day moved, or
+  who answers: the writer, this Mac or Claude, and the user's sort.
 - **« Non ».** The user's « Non » is anchored, like a mark, to the audio of
   both sides' sentences (`journal_done_declines`, `journal_done_decline_spans`):
   it holds when either journal is written again, and a tombstone over any of
