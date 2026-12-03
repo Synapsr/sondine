@@ -2,6 +2,7 @@ import * as z from "zod";
 import { BrowserAnswer, BrowserHello, BrowserMessage } from "./browser-messages";
 import { PROTOCOL_VERSION, SPOOL_FORMAT_VERSION } from "./constants";
 import { ControlMessage } from "./control-messages";
+import { DictationCommand, DictationEvent } from "./dictation-messages";
 import { HelperEvent } from "./helper-events";
 import { ManifestRecord } from "./manifest";
 import { NotchCommand, NotchEvent } from "./notch-messages";
@@ -63,6 +64,22 @@ const documents = [
     description: "One JSON line sondine-notch sends main: what the user clicked.",
     id: "urn:sondine:notch:1:notch-event",
     schema: NotchEvent,
+  },
+  {
+    file: "dictation-command.json",
+    title: "Sondine dictation command",
+    description:
+      "One JSON line main sends sondine-dictation: the shortcut, what the capsule shows, the text to deliver (ADR 056).",
+    id: "urn:sondine:dictation:1:dictation-command",
+    schema: DictationCommand,
+  },
+  {
+    file: "dictation-event.json",
+    title: "Sondine dictation event",
+    description:
+      "One JSON line sondine-dictation sends main: a dictation's start, stop or cancel, how its text went, the permissions (ADR 056).",
+    id: "urn:sondine:dictation:1:dictation-event",
+    schema: DictationEvent,
   },
   {
     file: "phone-recording-header.json",

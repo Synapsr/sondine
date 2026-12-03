@@ -25,6 +25,8 @@ export interface CoreConfigShape {
   readonly modelsDir: string;
   /** The speech.cpp worker executable, or null: analysis then waits for one. */
   readonly speechBinary: string | null;
+  /** Sondine Transcribe.app's worker (ADR 056), or null: its dictation models are not offered. */
+  readonly transcribeBinary: string | null;
   /** llama-server and its socket, or null: the journal then waits for one (ADR 028). */
   readonly textServer: { readonly binary: string; readonly socket: string } | null;
   /** sondine-voice and its model, or null: voices are named but never suggested. */
@@ -74,6 +76,7 @@ export function coreConfigFrom(args: CoreArguments): CoreConfigShape {
     updates: { blocked: args.updateBlock, testFeed: args.updateTestFeed },
     modelsDir: args.modelsDir,
     speechBinary: args.speechBinary,
+    transcribeBinary: args.transcribeBinary,
     textServer:
       args.textServer === null || args.textSocket === null
         ? null
@@ -129,6 +132,7 @@ export function parseCoreArguments(argv: readonly string[]): CoreArguments {
       "update-test-feed": { type: "string" },
       "models-dir": { type: "string" },
       "speech-binary": { type: "string" },
+      "transcribe-binary": { type: "string" },
       "voice-binary": { type: "string" },
       "aec-binary": { type: "string" },
       "voice-model": { type: "string" },
@@ -155,6 +159,7 @@ export function parseCoreArguments(argv: readonly string[]): CoreArguments {
     updateTestFeed: values["update-test-feed"] ?? null,
     modelsDir: values["models-dir"],
     speechBinary: values["speech-binary"] ?? null,
+    transcribeBinary: values["transcribe-binary"] ?? null,
     voiceBinary: values["voice-binary"] ?? null,
     voiceModel: values["voice-model"] ?? null,
     aecBinary: values["aec-binary"] ?? null,

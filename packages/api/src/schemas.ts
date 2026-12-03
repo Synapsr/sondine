@@ -681,6 +681,126 @@ export type DictationAppInput = z.input<typeof DictationAppInput>;
 export const DictationTextInput = z.strictObject({ bundleId: BundleId, on: z.boolean() });
 export type DictationTextInput = z.input<typeof DictationTextInput>;
 
+// Sondine's own dictation (ADR 056).
+
+export const DictationModifier = z.enum(["command", "option", "control", "shift"]);
+export const DictationKey = z.enum([
+  "fn",
+  "left-option",
+  "right-option",
+  "right-command",
+  "right-shift",
+  "right-control",
+]);
+
+export const DictationShortcut = z.discriminatedUnion("kind", [
+  /** A key with modifiers; `keyCode`: macOS's virtual key code. */
+  z.strictObject({
+    kind: z.literal("chord"),
+    keyCode: z.int().min(0).max(127),
+    modifiers: z.array(DictationModifier).min(1).max(4),
+  }),
+  z.strictObject({ kind: z.literal("key"), key: DictationKey }),
+]);
+export type DictationShortcut = z.output<typeof DictationShortcut>;
+
+export const DictationChord = z.strictObject({
+  kind: z.literal("chord"),
+  keyCode: z.int().min(0).max(127),
+  modifiers: z.array(DictationModifier).min(1).max(4),
+});
+export type DictationChord = z.output<typeof DictationChord>;
+
+export const DictationSettings = z.strictObject({
+  enabled: z.boolean(),
+  shortcut: DictationShortcut,
+  /**
+   * `hold-or-double-tap`: speak while the key is down, or double-tap to speak
+   * hands-free; `hold`: only held; `tap`: tap to start, tap to end;
+   * `double-tap`: double-tap to start, tap to end (a chord only).
+   */
+  mode: z.enum(["hold-or-double-tap", "hold", "tap", "double-tap"]),
+  /** A catalog artifact among `DictationStatus.models`. */
+  model: z.string().min(1).max(128),
+  /** `auto`, or a language tag among the models' (`fr`, `de`…). */
+  language: z.string().regex(/^(auto|[a-z]{2,3})$/),
+  sounds: z.boolean(),
+  output: z.enum(["paste", "copy"]),
+  /** « Recoller la dernière dictée »; null: no shortcut. */
+  pasteLast: DictationChord.nullable(),
+});
+export type DictationSettings = z.output<typeof DictationSettings>;
+
+export const DictationPermission = z.enum(["granted", "denied", "unknown"]);
+export const DictationPermissionName = z.enum(["accessibility", "post-events", "listen-events"]);
+export type DictationPermissionName = z.output<typeof DictationPermissionName>;
+
+/** What `sondine-dictation` last said, through main; null while it does not run. */
+export const DictationNative = z.strictObject({
+  shortcut: z.enum(["ok", "taken", "refused", "needs-permission"]).nullable(),
+  /** The « Recoller » chord's; null when there is none. */
+  pasteLast: z.enum(["ok", "taken", "refused"]).nullable(),
+  permissions: z.strictObject({
+    accessibility: DictationPermission,
+    postEvents: DictationPermission,
+    listenEvents: DictationPermission,
+  }),
+});
+export type DictationNative = z.output<typeof DictationNative>;
+
+export const DictationModel = z.strictObject({
+  artifactId: z.string().min(1).max(128),
+  /** Which worker runs it. */
+  runtime: z.enum(["speech.cpp", "transcribe.cpp"]),
+  /** Its worker is part of this build (a development app may lack one). */
+  available: z.boolean(),
+  /** The language tags it takes. */
+  languages: z.array(z.string().min(2).max(8)).max(200),
+  /** It hears the language itself (« auto » works). */
+  detectsLanguage: z.boolean(),
+  /** The usual wait between the release and the text, in ms. */
+  waitMs: z.int().min(0),
+  /** What it is best at. */
+  highlight: z.enum(["hears-language", "fewest-errors", "writes-while-speaking", "most-languages"]),
+});
+
+export const DictationStatus = z.strictObject({
+  settings: DictationSettings,
+  /** The models a dictation may use, the default first; their state is in `models.status`. */
+  models: z.array(DictationModel).max(20),
+  native: DictationNative.nullable(),
+  /** The last text delivered, for « Recoller la dernière dictée ». */
+  hasLast: z.boolean(),
+});
+export type DictationStatus = z.output<typeof DictationStatus>;
+
+export const DictationIdInput = z.strictObject({ id: z.uuid() });
+export type DictationIdInput = z.input<typeof DictationIdInput>;
+
+export const DictationDeliveredInput = z.strictObject({
+  id: z.uuid(),
+  outcome: z.enum(["pasted", "copied", "secure-input", "refused"]),
+  /** The app in front when it was delivered. */
+  appBundleId: BundleId.nullable(),
+});
+export type DictationDeliveredInput = z.input<typeof DictationDeliveredInput>;
+
+export const DictationPermissionInput = z.strictObject({ which: DictationPermissionName });
+export type DictationPermissionInput = z.input<typeof DictationPermissionInput>;
+
+export const DictationRedoInput = z.strictObject({
+  episodeId: z.int().positive(),
+  /** The current model when omitted. */
+  model: z.string().min(1).max(128).optional(),
+});
+export type DictationRedoInput = z.input<typeof DictationRedoInput>;
+
+export const DictationText = z.strictObject({
+  /** Null when there was nothing to give (no last dictation, nothing heard). */
+  text: z.string().max(100_000).nullable(),
+});
+export type DictationText = z.output<typeof DictationText>;
+
 /** The sentence an open episode is hearing now, transcribed again at each commit; never stored. */
 export const LivePartial = z.strictObject({ text: z.string().max(4000), atMs: WallMs }).nullable();
 export type LivePartial = z.output<typeof LivePartial>;
@@ -1999,9 +2119,10 @@ export const ModelArtifactStatus = z.strictObject({
   minimumMemoryBytes: Count,
   /**
    * `final`: the transcript, which onboarding asks for; `live`: near-live
-   * text, from its setting; `journal`: the daily journal's model (ADR 028).
+   * text, from its setting; `journal`: the daily journal's model (ADR 028);
+   * `dictation`: a dictation model besides Parakeet, on demand (ADR 056).
    */
-  role: z.enum(["final", "live", "journal"]),
+  role: z.enum(["final", "live", "journal", "dictation"]),
   phase: ModelPhase,
   /** 0 to 1 within the current phase (importing by copy, downloading, verifying); null otherwise. */
   progress: z.number().min(0).max(1).nullable(),
@@ -2057,10 +2178,18 @@ export const ModelPickOutcome = z.enum([
   "cancelled",
   /** A job or another panel for this artifact is already running; nothing started. */
   "busy",
+  /** `models.addFile`: the file is none of the models offered (its size is not theirs). */
+  "unknown-file",
 ]);
 export type ModelPickOutcome = z.output<typeof ModelPickOutcome>;
 
 export const ModelPickResult = z.strictObject({ outcome: ModelPickOutcome, models: ModelsStatus });
+
+/** « Ajouter un fichier de modèle… »: one open panel for any of these artifacts. */
+export const ModelAddFileInput = z.strictObject({
+  artifactIds: z.array(z.string().min(1).max(128)).min(1).max(20),
+});
+export type ModelAddFileInput = z.input<typeof ModelAddFileInput>;
 export type ModelPickResult = z.output<typeof ModelPickResult>;
 
 /**
@@ -3531,11 +3660,14 @@ export type TagDeleteResult = z.output<typeof TagDeleteResult>;
 
 const VocabularyWord = z.string().trim().min(1).max(60);
 const VocabularyNote = z.string().trim().max(200).nullable();
+/** What the engine writes for the word (« le Qualify » for « Localify »), put back as the word. */
+const VocabularyHeardAs = z.array(z.string().trim().min(1).max(100)).max(10);
 
 export const VocabularyEntry = z.strictObject({
   id: z.int().positive(),
   word: z.string().max(60),
   note: z.string().max(200).nullable(),
+  heardAs: z.array(z.string().max(100)).max(10),
 });
 export type VocabularyEntry = z.output<typeof VocabularyEntry>;
 
@@ -3552,6 +3684,7 @@ export type VocabularyList = z.output<typeof VocabularyList>;
 export const VocabularyAddInput = z.strictObject({
   word: VocabularyWord,
   note: VocabularyNote.optional(),
+  heardAs: VocabularyHeardAs.optional(),
 });
 export type VocabularyAddInput = z.input<typeof VocabularyAddInput>;
 
@@ -3559,6 +3692,8 @@ export const VocabularyUpdateInput = z.strictObject({
   id: z.int().positive(),
   word: VocabularyWord,
   note: VocabularyNote.optional(),
+  /** Kept as they are when not given. */
+  heardAs: VocabularyHeardAs.optional(),
 });
 export type VocabularyUpdateInput = z.input<typeof VocabularyUpdateInput>;
 

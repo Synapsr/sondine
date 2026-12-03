@@ -31,6 +31,15 @@
     },
     {
       "$ref": "#/$defs/ShutdownMessage"
+    },
+    {
+      "$ref": "#/$defs/DictationStartMessage"
+    },
+    {
+      "$ref": "#/$defs/DictationStopMessage"
+    },
+    {
+      "$ref": "#/$defs/DictationCancelMessage"
     }
   ],
   "$defs": {
@@ -482,6 +491,70 @@
       "required": ["type", "id"],
       "additionalProperties": false,
       "description": "Asks the helper to commit, close every run, and exit. Reply: `ack` after the last commit, then the helper closes the socket."
+    },
+    "DictationStartMessage": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "dictation.start"
+        },
+        "id": {
+          "$ref": "#/$defs/RequestId"
+        },
+        "dictationId": {
+          "description": "Id of this dictation, chosen by core.",
+          "$ref": "#/$defs/Uuid"
+        },
+        "path": {
+          "$ref": "#/$defs/DictationPath"
+        }
+      },
+      "required": ["type", "id", "dictationId", "path"],
+      "additionalProperties": false,
+      "description": "Starts a dictation (ADR 056): the helper writes the microphone's last 0.5 s (its pre-roll, while it listens) then the live microphone track to `path`, PCM16 little-endian mono 16 kHz, mode 0600, created new. At most one dictation at a time. Reply: `ack` after `dictation.started` (or after `dictation.stopped` with reason `no-microphone`), or `error`: `request.rejected` for another dictation still recording, a path outside the dictation directory or a file that exists, `permission.denied` without microphone access."
+    },
+    "DictationPath": {
+      "type": "string",
+      "maxLength": 1024,
+      "pattern": "^(?:\\/[^\\u0000-\\u001f\\u007f/]+)+\\.pcm$",
+      "description": "Absolute path of the dictation's PCM file to create, `<data>/run/dictation/<name>.pcm`; no `.` or `..` segment, no control character. The helper refuses any other directory."
+    },
+    "DictationStopMessage": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "dictation.stop"
+        },
+        "id": {
+          "$ref": "#/$defs/RequestId"
+        },
+        "dictationId": {
+          "$ref": "#/$defs/Uuid"
+        }
+      },
+      "required": ["type", "id", "dictationId"],
+      "additionalProperties": false,
+      "description": "Ends a dictation after its tail: 200 ms more, up to 600 ms while speech goes on. Reply: `ack` at once, then `dictation.stopped` once the file is closed; `error` with `request.rejected` for a dictation that is not recording."
+    },
+    "DictationCancelMessage": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "dictation.cancel"
+        },
+        "id": {
+          "$ref": "#/$defs/RequestId"
+        },
+        "dictationId": {
+          "$ref": "#/$defs/Uuid"
+        }
+      },
+      "required": ["type", "id", "dictationId"],
+      "additionalProperties": false,
+      "description": "Ends a dictation at once, without its tail; core deletes the file. Reply: `ack` after `dictation.stopped` with reason `cancel` (the file is closed); `error` with `request.rejected` for a dictation that is not recording."
     }
   }
 }

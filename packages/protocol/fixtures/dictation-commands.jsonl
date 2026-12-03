@@ -1,0 +1,16 @@
+{"type":"config","shortcut":{"kind":"chord","keyCode":49,"modifiers":["control","option"]},"mode":"hold-or-double-tap","pasteLast":{"kind":"chord","keyCode":9,"modifiers":["control","option"]},"sounds":true,"labels":{"copied":"Copié","secureInput":"Champ protégé","error":"Erreur"}}
+{"type":"config","shortcut":{"kind":"key","key":"fn"},"mode":"tap","pasteLast":null,"sounds":false,"labels":{"copied":"Copied","secureInput":"Password field","error":"Error"}}
+{"type":"config","shortcut":{"kind":"chord","keyCode":105,"modifiers":[]},"mode":"hold","pasteLast":null,"sounds":true,"labels":{"copied":"Copié","secureInput":"Champ protégé","error":"Erreur"}}
+{"type":"config","shortcut":{"kind":"chord","keyCode":49,"modifiers":["control","option"]},"mode":"double-tap","pasteLast":{"kind":"chord","keyCode":105,"modifiers":[]},"sounds":true,"labels":{"copied":"Copié","secureInput":"Champ protégé","error":"Erreur"}}
+{"type":"indicator","id":"3f1c2b9e-8d7a-4e6f-9a1b-2c3d4e5f6a7b","phase":"recording","level":0.42,"text":null}
+{"type":"indicator","id":"3f1c2b9e-8d7a-4e6f-9a1b-2c3d4e5f6a7b","phase":"recording","level":0,"text":"Bonjour, je voulais te dire que la réunion est décalée à jeudi"}
+{"type":"indicator","id":"3f1c2b9e-8d7a-4e6f-9a1b-2c3d4e5f6a7b","phase":"transcribing","level":null,"text":null}
+{"type":"indicator","id":"3f1c2b9e-8d7a-4e6f-9a1b-2c3d4e5f6a7b","phase":"hidden","level":null,"text":null}
+{"type":"flash","id":"3f1c2b9e-8d7a-4e6f-9a1b-2c3d4e5f6a7b","label":"Rien entendu","tone":"info"}
+{"type":"flash","id":"3f1c2b9e-8d7a-4e6f-9a1b-2c3d4e5f6a7b","label":"Aucun micro","tone":"error"}
+{"type":"deliver","id":"3f1c2b9e-8d7a-4e6f-9a1b-2c3d4e5f6a7b","text":"Bonjour, je voulais te dire que la réunion est décalée à jeudi.","output":"paste"}
+{"type":"deliver","id":"0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d","text":"Ship it 🚢","output":"copy"}
+{"type":"permissions.check"}
+{"type":"permissions.request","which":"accessibility"}
+{"type":"permissions.request","which":"post-events"}
+{"type":"permissions.request","which":"listen-events"}

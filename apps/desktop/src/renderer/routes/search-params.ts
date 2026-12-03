@@ -95,6 +95,7 @@ export const SettingsPage = z.enum([
   "shortcuts",
   "transcription",
   "vocabulary",
+  "dictation",
   "journal",
   "listening",
   "privacy",

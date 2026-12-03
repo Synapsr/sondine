@@ -351,6 +351,11 @@ function Header({
             neighbours={detail.neighbours}
             kindOverride={detail.kindOverride}
             kindFixed={episode.context === "imported"}
+            redo={
+              episode.context === "dictation" &&
+              episode.state === "closed" &&
+              !detail.privacy.audioGone
+            }
             keptAudio={
               detail.privacy.kept || !detail.privacy.audioGone ? detail.privacy.kept : null
             }

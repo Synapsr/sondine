@@ -1,6 +1,7 @@
 import { join } from "node:path";
 import type { Status } from "@sondine/api";
 import {
+  app,
   Menu,
   nativeImage,
   shell,
@@ -75,6 +76,10 @@ export interface TrayActions {
   keepRecent(): void;
   /** The keys the user chose for the items that work anywhere (Settings ▸ Raccourcis). */
   accelerators(): MainAccelerators;
+  /** « Recoller la dernière dictée » (ADR 056), while Sondine's dictation is on. */
+  pasteLastDictation(): void;
+  /** Whether Sondine's dictation is on, for that item. */
+  dictationOn(): boolean;
   quit(): void;
 }
 
@@ -149,6 +154,10 @@ export function createSondineTray(
     paused: loadTemplate(iconDirectory, "trayPaused"),
   };
   const tray = new Tray(icons.paused);
+  // A development lab says its name beside the icon (« Test dictée »), so it
+  // is not taken for the user's Sondine or another lab.
+  const labLabel = app.isPackaged ? "" : (process.env.SONDINE_LAB_LABEL ?? "");
+  tray.setTitle(labLabel);
   let last = "";
   // The call's name, or nothing; a flash shows over it for a moment.
   let title = "";
@@ -244,7 +253,7 @@ export function createSondineTray(
           ];
     tray.setImage(mayRecord(state) ? icons.listening : icons.paused);
     tray.setToolTip(`${m.app_name({}, options)} · ${label}`);
-    title = call?.title ?? "";
+    title = call?.title ?? labLabel;
     if (flashing === undefined) tray.setTitle(title);
     const callItems = (call?.items ?? []).map((item): MenuItemConstructorOptions => {
       switch (item.kind) {
@@ -277,6 +286,15 @@ export function createSondineTray(
           enabled: status !== null,
           click: actions.pasteContext,
         },
+        ...(actions.dictationOn()
+          ? [
+              {
+                label: m.tray_dictate_paste_last({}, options),
+                enabled: status !== null,
+                click: actions.pasteLastDictation,
+              },
+            ]
+          : []),
         ...(update === null
           ? []
           : [

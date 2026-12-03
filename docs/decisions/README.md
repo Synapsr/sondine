@@ -61,6 +61,7 @@ and link the replacement.
 | [053](053-context-through-the-notch.md)     | Context through the notch: drop files, or ⌘V on the island          | Accepted |
 | [054](054-playback-level-match.md)          | Playback levels: each track brought to its speech level             | Accepted |
 | [055](055-call-echo-cancellation.md)        | The far voice taken out of a call's microphone, after the call      | Accepted |
+| [056](056-dictation-by-sondine.md)          | Dictation by Sondine: hold a key, speak, the text at the cursor     | Proposed |
 | [057](057-landing-look-in-the-app.md)       | The landing's look in the app, less text, help behind a click       | Accepted |
 | [058](058-the-macs-language.md)             | Sondine speaks the Mac's language, unless the user chose one        | Accepted |
 | [059](059-settings-redesign.md)             | Settings: a search, a sidebar, each setting found and lit           | Accepted |

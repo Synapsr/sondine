@@ -90,6 +90,17 @@ final class TrackProcessor: @unchecked Sendable {
     /// What holds dropped (ADR 029): device frames left in the ring after a cut, and uncommitted
     /// 16 kHz samples silenced after it.
     private(set) var droppedAtHold = (ringFrames: 0, pendingSamples: Int64(0))
+    /// The microphone's last 0.5 s at 16 kHz while it records (ADR 056): a dictation's pre-roll.
+    /// Cleared when the run ends or loses audio.
+    private(set) var preRoll: PCM16Ring?
+    /// A dictation recording this track (ADR 056) receives its 16 kHz samples: `liveEnd` is the
+    /// run sample after them when they also reached the spool, nil while input is discarded
+    /// (they are then resampled for the dictation alone).
+    var dictationSink: ((UnsafeBufferPointer<Int16>, _ liveEnd: Int64?) -> Void)? {
+        didSet { if dictationSink == nil { dictationResampler = nil } }
+    }
+    private var dictationResampler: StreamResampler?
+    private var pcmScratch: [Int16] = []
 
     // Health window
     private var windowPower = 0.0
@@ -118,7 +129,11 @@ final class TrackProcessor: @unchecked Sendable {
         watchdog = CaptureWatchdog(settings: kind == .microphone ? .microphone : CaptureWatchdog.Settings())
         reportedRing = context.ring.statistics
         startedNs = services.clock.anchor().continuousNs
+        if kind == .microphone { preRoll = PCM16Ring(capacity: Self.preRollSamples) }
     }
+
+    /// 0.5 s at 16 kHz: 16 KB.
+    static let preRollSamples = 8_000
 
     var isOpen: Bool { runId != nil }
 
@@ -192,7 +207,10 @@ final class TrackProcessor: @unchecked Sendable {
     private func process(_ block: RingBlock, _ samples: UnsafeBufferPointer<Float>, now: UInt64, outcome: inout DrainOutcome) {
         adoptGeneration(block.generation)
         lastBlockNs = now
-        guard !discardInput else { return }
+        guard !discardInput else {
+            if dictationSink != nil { resampleForDictation(block, samples) }
+            return
+        }
         if stream != .running && stream != .zeroSuspect && isOpen { setStream(.running, at: block.hostTicks) }
         var peak: Float = 0
         if let base = samples.baseAddress { vDSP_maxmgv(base, 1, &peak, vDSP_Length(samples.count)) }
@@ -334,6 +352,7 @@ final class TrackProcessor: @unchecked Sendable {
         timeline.append((first, chunk.firstSampleHostTicks))
         if timeline.count > 512 { timeline.removeFirst(timeline.count - 512) }
         accumulate(samples)
+        if preRoll != nil || dictationSink != nil { pass(samples, liveEnd: first + Int64(samples.count)) }
 
         let appended = spool.append(floats: samples, firstSampleHostTicks: chunk.firstSampleHostTicks)
         handle(appended.events)
@@ -353,6 +372,7 @@ final class TrackProcessor: @unchecked Sendable {
 
     private func applyGap(lost: Int64, reason: GapReason) {
         guard let spool, let pipeline, lost > 0 else { return }
+        preRoll?.removeAll()
         handle(spool.markGap(lostSamples: lost, reason: reason))
         if let events = try? pipeline.gap(lostSamples: lost) { for event in events { handle(event) } }
         zeroRun = 0
@@ -371,6 +391,36 @@ final class TrackProcessor: @unchecked Sendable {
                 zeroRun = 0
             }
         }
+    }
+
+    // MARK: Dictation (ADR 056)
+
+    /// Converts once to PCM16 for the pre-roll and the dictation: live samples feed both, the
+    /// samples of a muted microphone only the dictation.
+    private func pass(_ samples: [Float], liveEnd: Int64?) {
+        if pcmScratch.count < samples.count { pcmScratch = [Int16](repeating: 0, count: samples.count) }
+        pcmScratch.withUnsafeMutableBufferPointer { buffer in
+            samples.withUnsafeBufferPointer { _ = PCM16.convert($0, into: buffer) }
+            let converted = UnsafeBufferPointer(rebasing: buffer.prefix(samples.count))
+            if liveEnd != nil { preRoll?.append(converted) }
+            dictationSink?(converted, liveEnd)
+        }
+    }
+
+    /// A muted microphone's block, resampled for the dictation only: no run, no spool, no gate.
+    private func resampleForDictation(_ block: RingBlock, _ samples: UnsafeBufferPointer<Float>) {
+        let resampler = dictationResampler ?? StreamResampler(firstOutputIndex: 0, timebase: services.clock.timebase)
+        dictationResampler = resampler
+        let chunks = (try? resampler.process(
+            interleaved: samples, channelCount: 1, inputRate: streamRate, hostTicks: block.hostTicks, droppedFramesBefore: block.droppedFramesBefore
+        )) ?? []
+        for chunk in chunks where !chunk.samples.isEmpty { pass(chunk.samples, liveEnd: nil) }
+    }
+
+    /// The clock of the pre-roll's first sample, while it holds any.
+    var preRollStart: ClockPoint? {
+        guard let preRoll, preRoll.count > 0, let spool else { return nil }
+        return clockPoint(sample: spool.nextSampleIndex - Int64(preRoll.count))
     }
 
     // MARK: Run lifecycle
@@ -455,6 +505,7 @@ final class TrackProcessor: @unchecked Sendable {
         self.spool = nil
         self.pipeline = nil
         self.resampler = nil
+        preRoll?.removeAll()
         openedEvent = nil
         epochChange = nil
         // A run that ends ends its outage; the next one reports its own.

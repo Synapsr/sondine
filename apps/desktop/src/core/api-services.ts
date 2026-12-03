@@ -187,6 +187,7 @@ import type { CallState } from "./voices/call-voices";
 import { VoicePass } from "./voices/voice-pass";
 import { EpisodeMedia } from "./audio/episode-media";
 import { EpisodeBuilder } from "./episodes/episode-builder";
+import { Dictate } from "./dictation/dictate-layer";
 import { CoreConfig } from "./config";
 import { Importer } from "./capture/importer";
 import { installedApps } from "./installed-apps";
@@ -904,6 +905,7 @@ export const apiLayer = Layer.effect(
     const backup = yield* Backup;
     const retention = yield* Retention;
     const builder = yield* EpisodeBuilder;
+    const dictate = yield* Dictate;
     const exports = yield* Exports;
     const voices = yield* VoicePass;
     const calls = yield* CallContext;
@@ -1070,6 +1072,12 @@ export const apiLayer = Layer.effect(
                 ? new ServiceFailure("invalid-input", "This word is already in the list.")
                 : new ServiceFailure("invalid-input", "The list is full."),
           );
+    /** A word of the Vocabulary list as stored, cleaned. */
+    const vocabularyEntry = (id: number) => {
+      const entry = listVocabulary(db).words.find((word) => word.id === id);
+      if (entry === undefined) throw new Error(`vocabulary word ${id} vanished`);
+      return { ...entry, heardAs: [...entry.heardAs] };
+    };
     /** A voice's name changed: an agent answer read before must not carry the old one. */
     const named = <T extends { readonly ok: boolean }>(change: T): T => {
       if (change.ok) access.contentChanged();
@@ -2858,6 +2866,61 @@ export const apiLayer = Layer.effect(
               return dictationAppsOf(db);
             }),
           ),
+        status: () =>
+          call(
+            "dictation.status",
+            Effect.sync(() => dictate.status()),
+          ),
+        setSettings: (input) =>
+          call(
+            "dictation.setSettings",
+            Effect.sync(() => dictate.setSettings(input)),
+          ),
+        requestPermission: (input) =>
+          call(
+            "dictation.requestPermission",
+            Effect.sync(() => dictate.requestPermission(input.which)),
+          ),
+        openKeyboardSettings: () =>
+          call(
+            "dictation.openKeyboardSettings",
+            Effect.sync(() => main.post({ type: "open-privacy-settings", pane: "keyboard" })),
+          ),
+        start: (input) =>
+          call(
+            "dictation.start",
+            Effect.promise(() => dictate.start(input.id)),
+          ),
+        stop: (input) =>
+          call(
+            "dictation.stop",
+            Effect.promise(() => dictate.stop(input.id)),
+          ),
+        cancel: (input) =>
+          call(
+            "dictation.cancel",
+            Effect.promise(() => dictate.cancel(input.id)),
+          ),
+        delivered: (input) =>
+          call(
+            "dictation.delivered",
+            Effect.sync(() => dictate.delivered(input.id, input.outcome, input.appBundleId)),
+          ),
+        native: (input) =>
+          call(
+            "dictation.native",
+            Effect.sync(() => dictate.native(input)),
+          ),
+        pasteLast: () =>
+          call(
+            "dictation.pasteLast",
+            Effect.sync(() => dictate.pasteLast()),
+          ),
+        redo: (input) =>
+          call(
+            "dictation.redo",
+            Effect.promise(() => dictate.redo(input.episodeId, input.model)),
+          ),
       },
       updates: {
         setAutomatic: (input) =>
@@ -2903,6 +2966,10 @@ export const apiLayer = Layer.effect(
         pick: (input) => {
           log.info("api.call", { procedure: "models.pick" });
           return modelCall(() => models.pick(input.artifactId));
+        },
+        addFile: (input) => {
+          log.info("api.call", { procedure: "models.addFile" });
+          return modelCall(() => models.addFile(input.artifactIds));
         },
         download: (input) => {
           log.info("api.call", { procedure: "models.download" });
@@ -3053,7 +3120,7 @@ export const apiLayer = Layer.effect(
             Effect.sync(() => {
               const { words, people } = listVocabulary(db);
               return {
-                words: [...words],
+                words: words.map((entry) => ({ ...entry, heardAs: [...entry.heardAs] })),
                 people: [...people],
                 modelReads: journal.work.readsVocabulary(),
               };
@@ -3065,10 +3132,13 @@ export const apiLayer = Layer.effect(
             Effect.suspend(() => {
               const note = input.note ?? null;
               return vocabularyChanged(
-                addVocabularyWord(db, { word: input.word, note, nowMs: Date.now() }),
-              ).pipe(
-                Effect.map(({ id }) => ({ id, word: input.word, note: note === "" ? null : note })),
-              );
+                addVocabularyWord(db, {
+                  word: input.word,
+                  note,
+                  heardAs: input.heardAs ?? [],
+                  nowMs: Date.now(),
+                }),
+              ).pipe(Effect.map(({ id }) => vocabularyEntry(id)));
             }),
           ),
         update: (input) =>
@@ -3078,9 +3148,7 @@ export const apiLayer = Layer.effect(
               const note = input.note ?? null;
               return vocabularyChanged(
                 updateVocabularyWord(db, { ...input, note, nowMs: Date.now() }),
-              ).pipe(
-                Effect.map(({ id }) => ({ id, word: input.word, note: note === "" ? null : note })),
-              );
+              ).pipe(Effect.map(({ id }) => vocabularyEntry(id)));
             }),
           ),
         remove: (input) =>

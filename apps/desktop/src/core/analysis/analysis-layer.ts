@@ -73,15 +73,18 @@ export const nemotronEngineLayer = Layer.effect(
 );
 
 /**
- * Parakeet, one worker for two users: near-live text (ADR 019) and the
- * dictations' final pass (ADR 020), each through its own handle that waits
- * its turn (`shareEngine`). Null until Models has verified its weights.
+ * Parakeet, one worker for three users: near-live text (ADR 019), the
+ * dictations' final pass (ADR 020) and Sondine's own dictation (ADR 056),
+ * each through its own handle that waits its turn (`shareEngine`); the last
+ * one goes before the others, as the user waits for its text. Null until
+ * Models has verified its weights.
  */
 export class ParakeetEngineProvider extends Context.Service<
   ParakeetEngineProvider,
   {
     readonly live: () => AsrEngine | null;
     readonly dictation: () => AsrEngine | null;
+    readonly dictate: () => AsrEngine | null;
   }
 >()("sondine/core/ParakeetEngineProvider") {}
 
@@ -98,11 +101,15 @@ export const parakeetEngineLayer = Layer.effect(
       if (installed === null) return shared?.handles[index] ?? null;
       if (shared?.path !== installed.path) {
         const engine = createParakeetEngine({ speechBinary, artifact: installed });
-        shared = { path: installed.path, handles: shareEngine(engine, 2) };
+        shared = { path: installed.path, handles: shareEngine(engine, 3, { first: [2] }) };
       }
       return shared.handles[index] ?? null;
     };
-    return ParakeetEngineProvider.of({ live: () => handle(0), dictation: () => handle(1) });
+    return ParakeetEngineProvider.of({
+      live: () => handle(0),
+      dictation: () => handle(1),
+      dictate: () => handle(2),
+    });
   }),
 );
 

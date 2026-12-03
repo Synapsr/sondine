@@ -21,6 +21,19 @@ describe("model catalog", () => {
     }
   });
 
+  it("knows where Hex keeps each dictation model, under its upstream name", () => {
+    const dictation = MODEL_CATALOG.filter((artifact) => artifact.role === "dictation");
+    expect(dictation).toHaveLength(3);
+    for (const artifact of dictation) {
+      const upstreamName = artifact.url.split("/").at(-1);
+      expect(artifact.knownLocations).toContain(
+        `Library/Application Support/hex/models/${upstreamName}`,
+      );
+      // ADR 056: nothing of dictation is bundled.
+      expect(artifact.distribution).toBe("user-download");
+    }
+  });
+
   it("finds an artifact by id, with or without its version", () => {
     expect(catalogArtifact(NEMOTRON_ARTIFACT.artifactId)).toBe(NEMOTRON_ARTIFACT);
     expect(catalogArtifact(NEMOTRON_ARTIFACT.artifactId, NEMOTRON_ARTIFACT.version)).toBe(

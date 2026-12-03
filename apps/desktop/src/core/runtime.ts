@@ -22,6 +22,7 @@ import { proactiveLayer } from "./chat/proactive-layer";
 import { browserLinkLayer } from "./browser/browser-link";
 import { contextLayer } from "./context/context-layer";
 import { exportsLayer } from "./exports";
+import { dictateLayer, dictationEnginesLayer } from "./dictation/dictate-layer";
 import { callContextLayer } from "./voices/call-context-layer";
 import { voicePassLayer, type VoicePass } from "./voices/voice-pass";
 import { voiceReadLayer } from "./voices/voice-read";
@@ -239,6 +240,8 @@ export function coreLayer(
     voiceReadLayer,
     goingOnActionsLayer,
     backupLayer,
+    // Sondine's own dictation (ADR 056).
+    dictateLayer.pipe(Layer.provide(dictationEnginesLayer)),
   ).pipe(Layer.provideMerge(media));
   // After everything an update would cut (ADR 045).
   const updates = updatesLayer(options.updates).pipe(Layer.provideMerge(assistants));

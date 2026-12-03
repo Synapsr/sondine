@@ -1,5 +1,5 @@
 /** Version of the helper socket protocol. Bump it on any breaking change (see README). */
-export const PROTOCOL_VERSION = 8;
+export const PROTOCOL_VERSION = 9;
 
 /** Name and version written in every spool manifest header. */
 export const SPOOL_FORMAT = "sondine-spool";

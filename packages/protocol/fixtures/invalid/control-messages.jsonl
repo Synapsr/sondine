@@ -1,6 +1,6 @@
 {"type":"hello","id":"c1","protocol":4,"client":{"name":"sondine-core","version":"0.1.0"}}
-{"type":"hello","protocol":8,"client":{"name":"sondine-core","version":"0.1.0"}}
-{"type":"hello","id":"has space","protocol":8,"client":{"name":"sondine-core","version":"0.1.0"}}
+{"type":"hello","protocol":9,"client":{"name":"sondine-core","version":"0.1.0"}}
+{"type":"hello","id":"has space","protocol":9,"client":{"name":"sondine-core","version":"0.1.0"}}
 {"type":"start","id":"x1"}
 {"type":"pause","id":"c6","scope":"all","extra":true}
 {"type":"pause","id":"c6","scope":"everything"}
@@ -36,3 +36,13 @@
 {"type":"config","id":"c2","microphone":{"enabled":true,"followCalls":true,"allowedTransports":["built-in","usb","thunderbolt","pci"]},"systemAudio":{"enabled":true,"appTaps":{"enabled":true,"max":8,"releaseAfterIdleMs":30000,"releaseAfterSilenceMs":120000}},"excludedBundleIds":["com.example.private-notes"],"dictationBundleIds":[],"holds":{"calls":1,"screen":true,"schedule":[{"days":[1,2,3,4,5],"startMinute":540,"endMinute":1080},{"days":[0,1,2,3,4,5,6],"startMinute":1380,"endMinute":420}],"networks":["156d3845f9cf77804e66d475ef0ed074","3b15e743933ce75589a8106d131b38a2"],"networkKey":"AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=","lifted":["9b2f4c1e-7d3a-4e8b-a1c2-d3e4f5a6b7c8"]},"vad":{"threshold":0.5,"minSpeechMs":250,"minSilenceMs":800},"healthIntervalMs":60000}
 {"type":"config","id":"c2","microphone":{"enabled":true,"followCalls":true,"allowedTransports":["built-in","usb","thunderbolt","pci"]},"systemAudio":{"enabled":true,"appTaps":{"enabled":true,"max":8,"releaseAfterIdleMs":30000,"releaseAfterSilenceMs":120000}},"excludedBundleIds":["com.example.private-notes"],"dictationBundleIds":["anomaly.hex","anomaly.hex"],"vad":{"threshold":0.5,"minSpeechMs":250,"minSilenceMs":800},"healthIntervalMs":60000}
 {"type":"config","id":"c2","microphone":{"enabled":true,"followCalls":true,"allowedTransports":["built-in","usb","thunderbolt","pci"]},"systemAudio":{"enabled":true,"appTaps":{"enabled":true,"max":8,"releaseAfterIdleMs":30000,"releaseAfterSilenceMs":120000}},"excludedBundleIds":["com.example.private-notes"],"dictationBundleIds":["not a bundle id"],"vad":{"threshold":0.5,"minSpeechMs":250,"minSilenceMs":800},"healthIntervalMs":60000}
+{"type":"dictation.start","id":"c15","dictationId":"5d2e8f4a-1b3c-4d6e-9f70-8a9b0c1d2e3f","path":"run/dictation/5d2e8f4a-1b3c-4d6e-9f70-8a9b0c1d2e3f.pcm"}
+{"type":"dictation.start","id":"c15","dictationId":"5d2e8f4a-1b3c-4d6e-9f70-8a9b0c1d2e3f","path":"/Users/someone/Sondine/run/dictation/../../spool/a.pcm"}
+{"type":"dictation.start","id":"c15","dictationId":"5d2e8f4a-1b3c-4d6e-9f70-8a9b0c1d2e3f","path":"/Users/someone/Sondine/run/dictation/a.wav"}
+{"type":"dictation.start","id":"c15","dictationId":"5d2e8f4a-1b3c-4d6e-9f70-8a9b0c1d2e3f","path":"/Users/someone/Sondine/run/dictation//a.pcm"}
+{"type":"dictation.start","id":"c15","dictationId":"5D2E8F4A-1B3C-4D6E-9F70-8A9B0C1D2E3F","path":"/Users/someone/Sondine/run/dictation/a.pcm"}
+{"type":"dictation.start","id":"c15","path":"/Users/someone/Sondine/run/dictation/a.pcm"}
+{"type":"dictation.start","id":"c15","dictationId":"5d2e8f4a-1b3c-4d6e-9f70-8a9b0c1d2e3f","path":"/Users/someone/Sondine/run/dictation/a.pcm","pre-roll":true}
+{"type":"dictation.stop","id":"c16"}
+{"type":"dictation.stop","id":"c16","dictationId":"5d2e8f4a-1b3c-4d6e-9f70-8a9b0c1d2e3f","tailMs":200}
+{"type":"dictation.cancel","dictationId":"5d2e8f4a-1b3c-4d6e-9f70-8a9b0c1d2e3f"}

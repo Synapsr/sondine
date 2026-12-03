@@ -40,6 +40,7 @@ export function tempDataDir(): TempDataDir {
       updates: { blocked: "development", testFeed: null },
       modelsDir: join(dir, "models"),
       speechBinary: null,
+      transcribeBinary: null,
       textServer: null,
       voiceTool: null,
       aecBinary: null,

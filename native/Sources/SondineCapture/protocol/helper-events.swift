@@ -427,6 +427,73 @@ public struct SelfEnvelopeEvent: Codable, Sendable, Equatable {
     }
 }
 
+/// A dictation records (ADR 056). `private`: the microphone was paused, held, or off, and was
+/// opened for the dictation alone; nothing of it reaches the spool.
+public struct DictationStartedEvent: Codable, Sendable, Equatable {
+    public static let maxPreRollSamples = 8_000
+
+    public var replyTo: String?
+    public var dictationId: String
+    public var trackKey: String
+    public var preRollSamples: Int
+    public var isPrivate: Bool
+
+    enum CodingKeys: String, CodingKey {
+        case replyTo, dictationId, trackKey, preRollSamples
+        case isPrivate = "private"
+    }
+
+    public init(replyTo: String? = nil, dictationId: String, trackKey: String, preRollSamples: Int, isPrivate: Bool) {
+        self.replyTo = replyTo
+        self.dictationId = dictationId
+        self.trackKey = trackKey
+        self.preRollSamples = preRollSamples
+        self.isPrivate = isPrivate
+    }
+}
+
+/// Every 100 ms while a dictation records: samples written, the RMS since the previous one, and
+/// whether its energy gate is open.
+public struct DictationProgressEvent: Codable, Sendable, Equatable {
+    public var replyTo: String?
+    public var dictationId: String
+    public var samples: Int64
+    public var level: Double
+    public var speech: Bool
+
+    public init(replyTo: String? = nil, dictationId: String, samples: Int64, level: Double, speech: Bool) {
+        self.replyTo = replyTo
+        self.dictationId = dictationId
+        self.samples = samples
+        self.level = level
+        self.speech = speech
+    }
+}
+
+public enum DictationStopReason: String, Codable, Sendable, Equatable, CaseIterable {
+    case stop, cancel
+    case deviceLost = "device-lost"
+    case noMicrophone = "no-microphone"
+    case error
+}
+
+/// A dictation ended and its file is closed (no file for `no-microphone`).
+public struct DictationStoppedEvent: Codable, Sendable, Equatable {
+    public var replyTo: String?
+    public var dictationId: String
+    public var samples: Int64
+    public var speechHeard: Bool
+    public var reason: DictationStopReason
+
+    public init(replyTo: String? = nil, dictationId: String, samples: Int64, speechHeard: Bool, reason: DictationStopReason) {
+        self.replyTo = replyTo
+        self.dictationId = dictationId
+        self.samples = samples
+        self.speechHeard = speechHeard
+        self.reason = reason
+    }
+}
+
 public struct ProcessCost: Codable, Sendable, Equatable {
     public var footprintBytes: UInt64
     public var cpuNs: UInt64
@@ -501,6 +568,9 @@ public enum HelperEvent: Codable, Sendable, Equatable {
     case holds(HoldsEvent)
     case clock(ClockEvent)
     case selfEnvelope(SelfEnvelopeEvent)
+    case dictationStarted(DictationStartedEvent)
+    case dictationProgress(DictationProgressEvent)
+    case dictationStopped(DictationStoppedEvent)
     case health(HealthEvent)
     case warning(WarningEvent)
     case error(ErrorEvent)
@@ -528,6 +598,9 @@ public enum HelperEvent: Codable, Sendable, Equatable {
         case .holds: "holds"
         case .clock: "clock"
         case .selfEnvelope: "self.envelope"
+        case .dictationStarted: "dictation.started"
+        case .dictationProgress: "dictation.progress"
+        case .dictationStopped: "dictation.stopped"
         case .health: "health"
         case .warning: "warning"
         case .error: "error"
@@ -555,6 +628,9 @@ public enum HelperEvent: Codable, Sendable, Equatable {
         case .holds(let event): event.replyTo
         case .clock(let event): event.replyTo
         case .selfEnvelope(let event): event.replyTo
+        case .dictationStarted(let event): event.replyTo
+        case .dictationProgress(let event): event.replyTo
+        case .dictationStopped(let event): event.replyTo
         case .health(let event): event.replyTo
         case .warning(let event): event.replyTo
         case .error(let event): event.replyTo
@@ -588,6 +664,9 @@ public enum HelperEvent: Codable, Sendable, Equatable {
         case .holds(let event): return .holds(with(event) { $0.replyTo = id })
         case .clock(let event): return .clock(with(event) { $0.replyTo = id })
         case .selfEnvelope(let event): return .selfEnvelope(with(event) { $0.replyTo = id })
+        case .dictationStarted(let event): return .dictationStarted(with(event) { $0.replyTo = id })
+        case .dictationProgress(let event): return .dictationProgress(with(event) { $0.replyTo = id })
+        case .dictationStopped(let event): return .dictationStopped(with(event) { $0.replyTo = id })
         case .health(let event): return .health(with(event) { $0.replyTo = id })
         case .warning(let event): return .warning(with(event) { $0.replyTo = id })
         case .error(let event): return .error(with(event) { $0.replyTo = id })
@@ -616,6 +695,9 @@ public enum HelperEvent: Codable, Sendable, Equatable {
         case "holds": self = .holds(try HoldsEvent(from: decoder))
         case "clock": self = .clock(try ClockEvent(from: decoder))
         case "self.envelope": self = .selfEnvelope(try SelfEnvelopeEvent(from: decoder))
+        case "dictation.started": self = .dictationStarted(try DictationStartedEvent(from: decoder))
+        case "dictation.progress": self = .dictationProgress(try DictationProgressEvent(from: decoder))
+        case "dictation.stopped": self = .dictationStopped(try DictationStoppedEvent(from: decoder))
         case "health": self = .health(try HealthEvent(from: decoder))
         case "warning": self = .warning(try WarningEvent(from: decoder))
         case "error": self = .error(try ErrorEvent(from: decoder))
@@ -644,6 +726,9 @@ public enum HelperEvent: Codable, Sendable, Equatable {
         case .holds(let event): try event.encode(to: encoder)
         case .clock(let event): try event.encode(to: encoder)
         case .selfEnvelope(let event): try event.encode(to: encoder)
+        case .dictationStarted(let event): try event.encode(to: encoder)
+        case .dictationProgress(let event): try event.encode(to: encoder)
+        case .dictationStopped(let event): try event.encode(to: encoder)
         case .health(let event): try event.encode(to: encoder)
         case .warning(let event): try event.encode(to: encoder)
         case .error(let event): try event.encode(to: encoder)

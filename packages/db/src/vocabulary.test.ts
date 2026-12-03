@@ -78,8 +78,8 @@ describe("the Vocabulary list", () => {
     person("Téo");
     expect(listVocabulary(temp.db)).toEqual({
       words: [
-        { id: added.id, word: "Sondine", note: "le nom de mon app" },
-        { id: teo.id, word: "Téo", note: null },
+        { id: added.id, word: "Sondine", note: "le nom de mon app", heardAs: [] },
+        { id: teo.id, word: "Téo", note: null, heardAs: [] },
       ],
       // A person whose name is in the list shows once, in the list.
       people: ["Hélène"],
@@ -117,6 +117,26 @@ describe("the Vocabulary list", () => {
       "ok",
     );
     expect(texts(episodeId)[0]).toEqual(["Ouais Théo t'as vu", false]);
+  });
+
+  it("keeps what the engine writes for a word, cleaned, and puts the word back at publish", () => {
+    const added = addVocabularyWord(temp.db, {
+      word: "Localify",
+      heardAs: [" le  Qualify ", "LE QUALIFY", "", "localify", "le Califeuil"],
+      nowMs: t0,
+    });
+    if (typeof added === "string") throw new Error(added);
+    expect(listVocabulary(temp.db).words[0]?.heardAs).toEqual(["le Qualify", "le Califeuil"]);
+    // Kept when an update does not give them.
+    updateVocabularyWord(temp.db, { id: added.id, word: "Localify", note: "mon outil", nowMs: t0 });
+    expect(listVocabulary(temp.db).words[0]?.heardAs).toEqual(["le Qualify", "le Califeuil"]);
+    const { episodeId } = conversation(10, (track) => [
+      segment(track, 10, 15, "j'ouvre le qualify"),
+    ]);
+    expect(texts(episodeId)).toEqual([["j'ouvre Localify", true]]);
+    const before = vocabularyNamesKey(temp.db, { model: false });
+    updateVocabularyWord(temp.db, { id: added.id, word: "Localify", heardAs: [], nowMs: t0 });
+    expect(vocabularyNamesKey(temp.db, { model: false })).not.toBe(before);
   });
 
   it("learns a name corrected at a sentence's start once it is the user's", () => {

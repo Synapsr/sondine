@@ -7,7 +7,11 @@ import { phoneticKey } from "./phonetic";
 //   same-sounding spelling, or only its accents (« Kamille », « Anais » →
 //   « Camille », « Anaïs »), is spelled their way from then on;
 // - the user's names, their Vocabulary list and their People: a name the
-//   engine wrote that sounds the same as one of them (« Théo » → « Téo »).
+//   engine wrote that sounds the same as one of them (« Théo » → « Téo »);
+// - what the user said the engine writes for a word of their list (« le
+//   Qualify » for « Localify »): whole words, one or several, without case
+//   or accents, any word, not only names (`vocabulary/4`). The dictation
+//   reads the same list (ADR 056).
 // Only names (a capital the user or the engine wrote, never at a sentence's
 // start unless the word is known as a name), never a word that could be a
 // common one in context (« verre » / « vert »). The engine's text is kept
@@ -15,7 +19,7 @@ import { phoneticKey } from "./phonetic";
 // only looks like one of the user's (« Sandrine », « Sondine ») is not
 // changed here: the journal's model reads the sentence (vocabulary-check.ts).
 
-export const VOCABULARY_VERSION = "vocabulary/3";
+export const VOCABULARY_VERSION = "vocabulary/4";
 
 export interface Vocabulary {
   /** Lower-cased, unaccented spellings the user corrected, and the name they wrote. */
@@ -24,6 +28,15 @@ export interface Vocabulary {
   readonly names: ReadonlyMap<string, readonly string[]>;
   /** Two words of one of the user's names in a row (« Marie-Anne Dupont »), as their two keys. */
   readonly fullNames: ReadonlySet<string>;
+  /** What the engine writes for a word of the list, by its first word folded: the longest first. */
+  readonly heard: ReadonlyMap<string, readonly HeardForm[]>;
+}
+
+/** A form the engine writes for one of the user's words (« le Qualify »), and that word. */
+export interface HeardForm {
+  /** Its words, folded. */
+  readonly words: readonly string[];
+  readonly spelling: string;
 }
 
 export interface VocabularyWord {
@@ -144,6 +157,8 @@ const teaches = ({ wrong, right }: Substitution) => {
 export function buildVocabulary(input: {
   readonly corrections: readonly { readonly text: string; readonly original: string }[];
   readonly names?: readonly string[];
+  /** The list's words with what the engine writes for them. */
+  readonly heard?: readonly { readonly word: string; readonly heardAs: readonly string[] }[];
 }): Vocabulary {
   const words = nameWords(input.names ?? []);
   const known = new Set(words.map(fold));
@@ -183,7 +198,78 @@ export function buildVocabulary(input: {
       }
     }
   }
-  return { corrections, names, fullNames };
+  return { corrections, names, fullNames, heard: heardForms(input.heard ?? []) };
+}
+
+/** The heard forms by first word, the longest first; a form two words claim is neither's. */
+function heardForms(
+  entries: readonly { readonly word: string; readonly heardAs: readonly string[] }[],
+): Map<string, HeardForm[]> {
+  const byForm = new Map<string, HeardForm | null>();
+  for (const { word, heardAs } of entries) {
+    const spelling = word.normalize("NFC").trim();
+    for (const form of heardAs) {
+      const words = wordsOf(form.normalize("NFC")).map(fold);
+      const key = words.join(" ");
+      if (words.length === 0 || key === wordsOf(spelling).map(fold).join(" ")) continue;
+      const already = byForm.get(key);
+      if (already === undefined) byForm.set(key, { words, spelling });
+      else if (already !== null && already.spelling !== spelling) byForm.set(key, null);
+    }
+  }
+  const out = new Map<string, HeardForm[]>();
+  for (const form of byForm.values()) {
+    const first = form?.words[0];
+    if (form === null || form === undefined || first === undefined) continue;
+    out.set(first, [...(out.get(first) ?? []), form]);
+  }
+  for (const forms of out.values()) forms.sort((a, b) => b.words.length - a.words.length);
+  return out;
+}
+
+/** Whether a vocabulary changes nothing. */
+export function vocabularyIsEmpty(vocabulary: Vocabulary): boolean {
+  return (
+    vocabulary.corrections.size === 0 && vocabulary.names.size === 0 && vocabulary.heard.size === 0
+  );
+}
+
+/**
+ * The heard form that starts at `matches[index]`, its words one after the
+ * other with only spaces between them; the longest first.
+ */
+function heardAt(
+  text: string,
+  matches: readonly RegExpExecArray[],
+  index: number,
+  vocabulary: Vocabulary,
+): { readonly form: HeardForm; readonly end: number } | null {
+  const first = matches[index];
+  if (first === undefined) return null;
+  for (const form of vocabulary.heard.get(fold(first[0])) ?? []) {
+    let end = first.index + first[0].length;
+    let fits = true;
+    for (let offset = 1; offset < form.words.length; offset += 1) {
+      const match = matches[index + offset];
+      if (
+        match === undefined ||
+        fold(match[0]) !== form.words[offset] ||
+        !/^\s+$/u.test(text.slice(end, match.index))
+      ) {
+        fits = false;
+        break;
+      }
+      end = match.index + match[0].length;
+    }
+    if (fits) return { form, end };
+  }
+  return null;
+}
+
+/** The user's spelling, with a capital where the engine started a sentence with one. */
+function spelledAt(text: string, start: number, spelling: string): string {
+  const capital = /^\p{Lu}/u.test(text.slice(start)) && startsSentence(text.slice(0, start));
+  return capital ? spelling.charAt(0).toLocaleUpperCase("fr") + spelling.slice(1) : spelling;
 }
 
 /**
@@ -274,11 +360,21 @@ export function applyVocabulary<
   vocabulary: Vocabulary,
   written: ReadonlySet<string> = new Set(),
 ): { readonly segment: T; readonly replaced: number } {
-  if (vocabulary.corrections.size === 0 && vocabulary.names.size === 0) {
-    return { segment, replaced: 0 };
-  }
+  if (vocabularyIsEmpty(vocabulary)) return { segment, replaced: 0 };
   const edits: { start: number; end: number; text: string }[] = [];
-  for (const match of segment.text.matchAll(WORD)) {
+  const matches = [...segment.text.matchAll(WORD)];
+  for (let index = 0; index < matches.length; index += 1) {
+    const match = matches[index];
+    if (match === undefined) continue;
+    const heard = heardAt(segment.text, matches, index, vocabulary);
+    if (heard !== null) {
+      const text = spelledAt(segment.text, match.index, heard.form.spelling);
+      if (segment.text.slice(match.index, heard.end) !== text) {
+        edits.push({ start: match.index, end: heard.end, text });
+      }
+      index += heard.form.words.length - 1;
+      continue;
+    }
     const word = match[0];
     const next =
       vocabulary.corrections.get(fold(word)) ??

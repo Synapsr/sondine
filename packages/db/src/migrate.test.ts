@@ -240,7 +240,9 @@ describe("migrations", () => {
     const runId = startRun(temp.db, episodeId, "asr");
     // Today's publish reads the Vocabulary (ADR 046), which that build had
     // not: an empty list for the publish, gone before the snapshot.
-    temp.db.client.exec("CREATE TABLE vocabulary_words (id integer, word text, note text)");
+    temp.db.client.exec(
+      "CREATE TABLE vocabulary_words (id integer, word text, note text, heard_as text)",
+    );
     publishAnalysis(temp.db, {
       episodeId,
       stage: "asr",

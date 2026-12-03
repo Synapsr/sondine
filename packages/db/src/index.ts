@@ -186,6 +186,7 @@ export {
   setDictationApp,
   setDictationText,
   setDictationTextPastTaken,
+  SONDINE_DICTATION_APP,
   type ListeningApp,
 } from "./dictation-apps";
 export {
@@ -871,3 +872,29 @@ export {
   type ComputeServer,
   type ComputeSettings,
 } from "./compute-settings";
+export {
+  DEFAULT_DICTATION_SETTINGS,
+  DEFAULT_DICTATION_SHORTCUT,
+  DICTATION_KEYS,
+  DICTATION_MODIFIERS,
+  DICTATION_LANGUAGE,
+  DICTATION_MODES,
+  dictationSettings,
+  parseDictationSettings,
+  setDictationSettings,
+  type DictationKey,
+  type DictationModifier,
+  type DictationChord,
+  type DictationMode,
+  type DictationSettings,
+  type DictationShortcut,
+} from "./dictation-settings";
+export {
+  recordSondineDictation,
+  SONDINE_DICTATION_KEEP_MS,
+  sondineDictationsBetween,
+  sondineDictationsSpoken,
+  type SondineDictation,
+  type SondineDictationInput,
+  type SondineDictationOutcome,
+} from "./sondine-dictations";

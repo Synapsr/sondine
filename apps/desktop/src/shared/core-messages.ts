@@ -202,8 +202,75 @@ export const MainToCore = z.discriminatedUnion("type", [
 ]);
 export type MainToCore = z.output<typeof MainToCore>;
 
-export const PrivacyPane = z.enum(["microphone", "system-audio"]);
+export const PrivacyPane = z.enum([
+  "microphone",
+  "system-audio",
+  /** Keyboard, where 🌐 gets its action (ADR 056). */
+  "keyboard",
+]);
 export type PrivacyPane = z.output<typeof PrivacyPane>;
+
+/**
+ * Sondine's own dictation (ADR 056): what main tells `sondine-dictation`.
+ * Main adds the words, translated; core never sends a label.
+ */
+const DictationChord = z.strictObject({
+  kind: z.literal("chord"),
+  keyCode: z.int().min(0).max(127),
+  modifiers: z
+    .array(z.enum(["command", "option", "control", "shift"]))
+    .min(1)
+    .max(4),
+});
+
+export const DictationToMain = z.discriminatedUnion("kind", [
+  /** The settings it runs with; `enabled: false` stops it. */
+  z.strictObject({
+    kind: z.literal("config"),
+    enabled: z.boolean(),
+    shortcut: z.discriminatedUnion("kind", [
+      DictationChord,
+      z.strictObject({
+        kind: z.literal("key"),
+        key: z.enum([
+          "fn",
+          "left-option",
+          "right-option",
+          "right-command",
+          "right-shift",
+          "right-control",
+        ]),
+      }),
+    ]),
+    mode: z.enum(["hold-or-double-tap", "hold", "tap", "double-tap"]),
+    sounds: z.boolean(),
+    /** « Recoller la dernière dictée »; null: none. */
+    pasteLast: DictationChord.nullable(),
+  }),
+  z.strictObject({
+    kind: z.literal("indicator"),
+    id: z.uuid(),
+    phase: z.enum(["recording", "transcribing", "hidden"]),
+    level: z.number().min(0).max(1).optional(),
+    text: z.string().max(100_000).optional(),
+  }),
+  z.strictObject({
+    kind: z.literal("deliver"),
+    id: z.uuid(),
+    text: z.string().min(1).max(100_000),
+    output: z.enum(["paste", "copy"]),
+  }),
+  z.strictObject({
+    kind: z.literal("flash"),
+    id: z.uuid(),
+    flash: z.enum(["nothing-heard", "no-microphone", "no-model", "error"]),
+  }),
+  z.strictObject({
+    kind: z.literal("permission"),
+    which: z.enum(["accessibility", "post-events", "listen-events"]),
+  }),
+]);
+export type DictationToMain = z.output<typeof DictationToMain>;
 
 export const CoreToMain = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("ready"), databasePath: z.string() }),
@@ -245,6 +312,7 @@ export const CoreToMain = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("read-clipboard"), requestId: z.string().min(1).max(64) }),
   /** Analysis admission asks for the idle state only while jobs wait (ADR 016). */
   z.strictObject({ type: z.literal("idle-query") }),
+  z.strictObject({ type: z.literal("dictation"), message: DictationToMain }),
   /**
    * One slice of a `media-read`: `bytes` are the WAV's bytes from `start`, at
    * most `MEDIA_SLICE_BYTES`; `end` is the last byte (inclusive) of the range
@@ -373,6 +441,8 @@ export const CoreArguments = z.strictObject({
   modelsDir: z.string().min(1),
   /** The speech.cpp executable; null when this build has none (see main/paths.ts). */
   speechBinary: z.string().min(1).nullable(),
+  /** Sondine Transcribe.app's worker, for the dictation models on transcribe.cpp (ADR 056); null without one. */
+  transcribeBinary: z.string().min(1).nullable().default(null),
   /** sondine-voice and its WeSpeaker model; null when this build has none (see main/paths.ts). */
   voiceBinary: z.string().min(1).nullable(),
   voiceModel: z.string().min(1).nullable(),
@@ -413,6 +483,7 @@ export function coreArgv(args: CoreArguments): string[] {
     ...(args.updateTestFeed === null ? [] : [`--update-test-feed=${args.updateTestFeed}`]),
     `--models-dir=${args.modelsDir}`,
     ...(args.speechBinary === null ? [] : [`--speech-binary=${args.speechBinary}`]),
+    ...(args.transcribeBinary === null ? [] : [`--transcribe-binary=${args.transcribeBinary}`]),
     ...(args.voiceBinary === null ? [] : [`--voice-binary=${args.voiceBinary}`]),
     ...(args.voiceModel === null ? [] : [`--voice-model=${args.voiceModel}`]),
     ...(args.aecBinary === null ? [] : [`--aec-binary=${args.aecBinary}`]),

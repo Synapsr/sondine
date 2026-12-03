@@ -1,4 +1,4 @@
-{"type":"ready","replyTo":"c1","protocol":8,"sessionId":"6f1c2a4e-8b3d-4c5e-9f10-2a3b4c5d6e7f","helper":{"version":"0.1.0","build":"1"},"os":{"version":"27.0.1","build":"26A434"},"timebase":{"numer":125,"denom":3},"paused":{"microphone":false,"systemAudio":false},"capabilities":{"appTaps":true,"maxAppTaps":8,"vad":{"engine":"silero","version":"6.2"}}}
+{"type":"ready","replyTo":"c1","protocol":9,"sessionId":"6f1c2a4e-8b3d-4c5e-9f10-2a3b4c5d6e7f","helper":{"version":"0.1.0","build":"1"},"os":{"version":"27.0.1","build":"26A434"},"timebase":{"numer":125,"denom":3},"paused":{"microphone":false,"systemAudio":false},"capabilities":{"appTaps":true,"maxAppTaps":8,"vad":{"engine":"silero","version":"6.2"}}}
 {"type":"ack","replyTo":"c2"}
 {"type":"permissions","microphone":{"status":"granted-verified","evidence":"first-signal"},"systemAudio":{"status":"granted","evidence":"tcc-preflight"}}
 {"type":"permissions","replyTo":"c9","microphone":{"status":"not-determined","evidence":"authorization-status"},"systemAudio":{"status":"unknown","evidence":"not-checked"}}
@@ -36,3 +36,12 @@
 {"type":"error","replyTo":"c4","code":"request.rejected","message":"No input device with this UID.","fatal":false}
 {"type":"error","code":"disk.full","message":"The spool volume is full; writing stopped.","fatal":false,"trackKey":"input:BuiltInMicrophoneDevice"}
 {"type":"error","replyTo":"c1","code":"protocol.unsupported","message":"This helper speaks protocol 3 only.","fatal":true}
+{"type":"dictation.started","dictationId":"5d2e8f4a-1b3c-4d6e-9f70-8a9b0c1d2e3f","trackKey":"input:BuiltInMicrophoneDevice","preRollSamples":8000,"private":false}
+{"type":"dictation.started","replyTo":"c18","dictationId":"7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d","trackKey":"input:BuiltInMicrophoneDevice","preRollSamples":0,"private":true}
+{"type":"listen","listenId":"5d2e8f4a-1b3c-4d6e-9f70-8a9b0c1d2e3f","state":"active","at":{"hostTicks":"124872789012","continuousNs":"12403032875500"},"bundleId":"app.sondine","via":"app"}
+{"type":"dictation.progress","dictationId":"5d2e8f4a-1b3c-4d6e-9f70-8a9b0c1d2e3f","samples":9600,"level":0.042,"speech":true}
+{"type":"dictation.progress","dictationId":"5d2e8f4a-1b3c-4d6e-9f70-8a9b0c1d2e3f","samples":11200,"level":0,"speech":false}
+{"type":"listen","listenId":"5d2e8f4a-1b3c-4d6e-9f70-8a9b0c1d2e3f","state":"ended","at":{"hostTicks":"124968789012","continuousNs":"12407032875500"},"bundleId":"app.sondine","via":"app"}
+{"type":"dictation.stopped","dictationId":"5d2e8f4a-1b3c-4d6e-9f70-8a9b0c1d2e3f","samples":64000,"speechHeard":true,"reason":"stop"}
+{"type":"dictation.stopped","dictationId":"7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d","samples":0,"speechHeard":false,"reason":"no-microphone"}
+{"type":"dictation.stopped","dictationId":"7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d","samples":3200,"speechHeard":false,"reason":"cancel"}

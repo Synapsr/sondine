@@ -7,6 +7,7 @@ import {
   respell,
   tagKey,
   VOCABULARY_CHECK_VERSION,
+  vocabularyIsEmpty,
   VOCABULARY_VERSION,
   vocabularyCandidates,
   type Vocabulary,
@@ -18,7 +19,9 @@ import { respellSegment, type ProjectedSegment } from "./transcript-edits";
 
 // Personal vocabulary (M4, ADR 046; core's vocabulary.ts): what the user's
 // corrections taught, read live, so a deleted correction teaches nothing,
-// and the user's names: their Vocabulary list and their People.
+// and the user's names: their Vocabulary list and their People, with what
+// the engine writes for a word of the list (« le Qualify » for « Localify »).
+// The dictation reads the same vocabulary (ADR 056).
 // - At publish, applied after their corrections are projected, to segments
 //   without one, with the engine's text kept as the original (« Rétablir
 //   l'original », which then records a correction keeping what was heard, so
@@ -37,6 +40,9 @@ export const VOCABULARY_WORDS_MAX = 500;
 export const VOCABULARY_MAX_ATTEMPTS = 3;
 const RETRY_MS = 10 * 60_000;
 
+/** What the engine writes for a word (« le Qualify » for « Localify »): this many forms at most. */
+export const VOCABULARY_HEARD_MAX = 10;
+
 /** Transcripts the model reads: those of the last 7 days. */
 export const VOCABULARY_CHECK_DAYS = 7;
 
@@ -44,6 +50,8 @@ export interface VocabularyEntry {
   readonly id: number;
   readonly word: string;
   readonly note: string | null;
+  /** What the engine writes for it, put back as `word` (`vocabulary/4`). */
+  readonly heardAs: readonly string[];
 }
 
 export interface VocabularyList {
@@ -57,9 +65,14 @@ const byName = (a: string, b: string) => a.localeCompare(b, "fr", { sensitivity:
 
 export function listVocabulary(db: Database): VocabularyList {
   const words = db
-    .statement("SELECT id, word, note FROM vocabulary_words")
+    .statement("SELECT id, word, note, heard_as FROM vocabulary_words")
     .all()
-    .map((row) => ({ id: int(row, "id"), word: str(row, "word"), note: strOrNull(row, "note") }))
+    .map((row) => ({
+      id: int(row, "id"),
+      word: str(row, "word"),
+      note: strOrNull(row, "note"),
+      heardAs: parseHeardAs(str(row, "heard_as")),
+    }))
     .sort((a, b) => byName(a.word, b.word));
   const listed = new Set(words.map((entry) => tagKey(entry.word)));
   const people = db
@@ -78,10 +91,39 @@ const cleanNote = (note: string | null | undefined) => {
   return trimmed === "" ? null : trimmed;
 };
 
+function parseHeardAs(json: string): string[] {
+  const value: unknown = JSON.parse(json);
+  return Array.isArray(value)
+    ? value.filter((form): form is string => typeof form === "string")
+    : [];
+}
+
+/**
+ * The heard forms as stored: trimmed, spaces folded, 1 to 100 characters,
+ * once each without case or accents, never the word itself, 10 at most.
+ */
+export function cleanHeardAs(word: string, heardAs: readonly string[] | undefined): string[] {
+  const seen = new Set([tagKey(word)]);
+  const out: string[] = [];
+  for (const form of heardAs ?? []) {
+    const clean = form.replace(/\s+/gu, " ").trim();
+    const key = tagKey(clean);
+    if (clean === "" || clean.length > 100 || seen.has(key)) continue;
+    seen.add(key);
+    out.push(clean);
+  }
+  return out.slice(0, VOCABULARY_HEARD_MAX);
+}
+
 /** Adds a word to the list; the same word without case or accents is already there. */
 export function addVocabularyWord(
   db: Database,
-  input: { readonly word: string; readonly note?: string | null; readonly nowMs: number },
+  input: {
+    readonly word: string;
+    readonly note?: string | null;
+    readonly heardAs?: readonly string[];
+    readonly nowMs: number;
+  },
 ): VocabularyChange {
   return transaction(db, () => {
     const word = input.word.trim();
@@ -93,22 +135,30 @@ export function addVocabularyWord(
     if (count >= VOCABULARY_WORDS_MAX) return "full";
     const row = db
       .statement(
-        `INSERT INTO vocabulary_words (word, key, note, created_at_ms, updated_at_ms)
-         VALUES (?, ?, ?, ?, ?) RETURNING id`,
+        `INSERT INTO vocabulary_words (word, key, note, heard_as, created_at_ms, updated_at_ms)
+         VALUES (?, ?, ?, ?, ?, ?) RETURNING id`,
       )
-      .get(word, key, cleanNote(input.note), input.nowMs, input.nowMs);
+      .get(
+        word,
+        key,
+        cleanNote(input.note),
+        JSON.stringify(cleanHeardAs(word, input.heardAs)),
+        input.nowMs,
+        input.nowMs,
+      );
     if (row === undefined) throw new Error("vocabulary_words insert returned no row");
     return { id: int(row, "id") };
   });
 }
 
-/** Changes a word of the list, its note, or both. */
+/** Changes a word of the list, its note, its heard forms (kept when not given). */
 export function updateVocabularyWord(
   db: Database,
   input: {
     readonly id: number;
     readonly word: string;
     readonly note?: string | null;
+    readonly heardAs?: readonly string[] | undefined;
     readonly nowMs: number;
   },
 ): VocabularyChange {
@@ -117,11 +167,17 @@ export function updateVocabularyWord(
     const key = tagKey(word);
     const other = db.statement("SELECT id FROM vocabulary_words WHERE key = ?").get(key);
     if (other !== undefined && int(other, "id") !== input.id) return "exists";
+    const current = db
+      .statement("SELECT heard_as FROM vocabulary_words WHERE id = ?")
+      .get(input.id);
+    if (current === undefined) return "missing";
+    const heardAs = cleanHeardAs(word, input.heardAs ?? parseHeardAs(str(current, "heard_as")));
     const changed = db
       .statement(
-        "UPDATE vocabulary_words SET word = ?, key = ?, note = ?, updated_at_ms = ? WHERE id = ?",
+        `UPDATE vocabulary_words SET word = ?, key = ?, note = ?, heard_as = ?, updated_at_ms = ?
+         WHERE id = ?`,
       )
-      .run(word, key, cleanNote(input.note), input.nowMs, input.id);
+      .run(word, key, cleanNote(input.note), JSON.stringify(heardAs), input.nowMs, input.id);
     return Number(changed.changes) === 0 ? "missing" : { id: input.id };
   });
 }
@@ -162,9 +218,11 @@ export function vocabularyOf(db: Database): Vocabulary {
       const original = "original" in payload ? payload.original : undefined;
       return typeof text === "string" && typeof original === "string" ? [{ text, original }] : [];
     });
+  const { words, people } = listVocabulary(db);
   return buildVocabulary({
     corrections,
-    names: vocabularyNames(db).map((entry) => entry.name),
+    names: [...words.map((entry) => entry.word), ...people],
+    heard: words.map((entry) => ({ word: entry.word, heardAs: entry.heardAs })),
   });
 }
 
@@ -185,7 +243,7 @@ export function spellAsTaught(
   const episode = db.statement("SELECT context FROM episodes WHERE id = ?").get(episodeId);
   if (episode === undefined || episode["context"] === "media") return [...segments];
   const vocabulary = vocabularyOf(db);
-  if (vocabulary.corrections.size === 0 && vocabulary.names.size === 0) return [...segments];
+  if (vocabularyIsEmpty(vocabulary)) return [...segments];
   const written = namesWrittenIn(segments.map((segment) => segment.text));
   return segments.map((segment) => {
     if (segment.editId !== null && segment.editId !== undefined) return segment;
@@ -215,6 +273,10 @@ export function vocabularyNamesKey(db: Database, input: { readonly model: boolea
   const taught = [...vocabulary.corrections.entries()]
     .map(([from, to]) => `${from}>${to}`)
     .toSorted();
+  const heard = [...vocabulary.heard.values()]
+    .flat()
+    .map((form) => `${form.words.join(" ")}>${form.spelling}`)
+    .toSorted();
   return createHash("sha256")
     .update(
       [
@@ -224,6 +286,8 @@ export function vocabularyNamesKey(db: Database, input: { readonly model: boolea
         ...words,
         "",
         ...taught,
+        "",
+        ...heard,
       ].join("\n"),
     )
     .digest("hex")
@@ -232,8 +296,9 @@ export function vocabularyNamesKey(db: Database, input: { readonly model: boolea
 
 /**
  * An episode's current transcript spelled with the rule that needs no model,
- * as publish spells a new one: names that sound like the user's, and names
- * their corrections taught. Sentences the user corrected are theirs. Returns
+ * as publish spells a new one: names that sound like the user's, names
+ * their corrections taught, and what the engine writes for a word of their
+ * list. Sentences the user corrected are theirs. Returns
  * the words rewritten.
  */
 export function respellEpisode(

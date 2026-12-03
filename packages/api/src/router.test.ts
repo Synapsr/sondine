@@ -92,6 +92,36 @@ const analysisCheck: AnalysisCheck = {
   memoryUse: null,
 };
 
+const dictationStatus = {
+  settings: {
+    enabled: false,
+    shortcut: {
+      kind: "chord" as const,
+      keyCode: 49,
+      modifiers: ["control" as const, "option" as const],
+    },
+    mode: "hold-or-double-tap" as const,
+    model: "parakeet-tdt-0.6b-v3-f16",
+    language: "auto",
+    sounds: true,
+    output: "paste" as const,
+    pasteLast: null,
+  },
+  models: [
+    {
+      artifactId: "parakeet-tdt-0.6b-v3-f16",
+      runtime: "speech.cpp" as const,
+      available: true,
+      languages: ["fr", "en"],
+      detectsLanguage: true,
+      waitMs: 160,
+      highlight: "hears-language" as const,
+    },
+  ],
+  native: null,
+  hasLast: false,
+};
+
 const models: ModelsStatus = {
   artifacts: [
     {
@@ -815,6 +845,19 @@ function fakeServices(overrides: Partial<ApiServices> = {}) {
         calls.push({ method: "dictation.setText", input });
         return { apps: [] };
       },
+      status: async () => dictationStatus,
+      setSettings: async (input) => ({ ...dictationStatus, settings: input }),
+      requestPermission: async () => dictationStatus,
+      openKeyboardSettings: async () => undefined,
+      start: async (input) => {
+        calls.push({ method: "dictation.start", input });
+      },
+      stop: async () => undefined,
+      cancel: async () => undefined,
+      delivered: async () => undefined,
+      native: async () => undefined,
+      pasteLast: async () => ({ text: null }),
+      redo: async () => ({ text: "Bonjour." }),
     },
     models: {
       status: async () => models,
@@ -831,6 +874,7 @@ function fakeServices(overrides: Partial<ApiServices> = {}) {
           };
         }
       },
+      addFile: async () => ({ outcome: "cancelled" as const, models }),
       import: async (input) => {
         calls.push({ method: "models.import", input });
         if (input.artifactId === "whisper") throw new ServiceFailure("not-found", "No whisper.");
@@ -906,9 +950,14 @@ function fakeServices(overrides: Partial<ApiServices> = {}) {
       list: async () => ({ words: [], people: [], modelReads: false }),
       add: async (input) => {
         calls.push({ method: "vocabulary.add", input });
-        return { id: 1, word: input.word, note: input.note ?? null };
+        return { id: 1, word: input.word, note: input.note ?? null, heardAs: input.heardAs ?? [] };
       },
-      update: async (input) => ({ id: input.id, word: input.word, note: input.note ?? null }),
+      update: async (input) => ({
+        id: input.id,
+        word: input.word,
+        note: input.note ?? null,
+        heardAs: input.heardAs ?? [],
+      }),
       remove: async () => ({}),
     },
     tags: {
@@ -1067,8 +1116,19 @@ describe("contract metadata", () => {
       "diagnostics.report",
       "diagnostics.spans",
       "dictation.apps",
+      "dictation.cancel",
+      "dictation.delivered",
+      "dictation.native",
+      "dictation.openKeyboardSettings",
+      "dictation.pasteLast",
+      "dictation.redo",
+      "dictation.requestPermission",
       "dictation.setApp",
+      "dictation.setSettings",
       "dictation.setText",
+      "dictation.start",
+      "dictation.status",
+      "dictation.stop",
       "display.get",
       "display.update",
       "episodes.day",
@@ -1105,6 +1165,7 @@ describe("contract metadata", () => {
       "listening.resume",
       "live.partial",
       "live.setEnabled",
+      "models.addFile",
       "models.cancel",
       "models.download",
       "models.import",
@@ -1293,6 +1354,31 @@ describe("router", () => {
       { method: "health", input: { limit: 60 } },
       { method: "spans", input: { limit: 200, name: "helper." } },
     ]);
+  });
+
+  it("carries what the engine writes for a Vocabulary word, trimmed, 10 at most", async () => {
+    const { services, calls } = fakeServices();
+    const client = createRouterClient(router, { context: { services } });
+    await expect(
+      client.vocabulary.add({ word: "Localify", heardAs: [" le Qualify ", "le Califeuil"] }),
+    ).resolves.toEqual({
+      id: 1,
+      word: "Localify",
+      note: null,
+      heardAs: ["le Qualify", "le Califeuil"],
+    });
+    expect(calls).toEqual([
+      {
+        method: "vocabulary.add",
+        input: { word: "Localify", heardAs: ["le Qualify", "le Califeuil"] },
+      },
+    ]);
+    const [tooMany] = await safe(
+      client.vocabulary.update({ id: 1, word: "Localify", heardAs: Array(11).fill("le Qualify") }),
+    );
+    expect(tooMany instanceof ORPCError && tooMany.code).toBe("BAD_REQUEST");
+    const [empty] = await safe(client.vocabulary.add({ word: "Localify", heardAs: [" "] }));
+    expect(empty instanceof ORPCError && empty.code).toBe("BAD_REQUEST");
   });
 
   it("rejects invalid input", async () => {

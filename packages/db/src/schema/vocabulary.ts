@@ -8,6 +8,9 @@ import { episodes } from "./episodes";
  * The user's Vocabulary (ADR 046): words Sondine writes their way, each with
  * an optional short note the journal's model reads (« le nom de mon app »).
  * `key` is the word without case or accents, so « Téo » and « teo » are one.
+ * `heard_as` holds what the engine writes for it (« le Qualify »), a JSON
+ * array of up to 10 forms, each put back as `word` (`vocabulary/4`); the
+ * dictation reads the same list (ADR 056).
  * Settings ▸ Vocabulaire also lists the People's names, read from `people`.
  */
 export const vocabularyWords = sqliteTable(
@@ -17,6 +20,7 @@ export const vocabularyWords = sqliteTable(
     word: text("word").notNull(),
     key: text("key").notNull().unique(),
     note: text("note"),
+    heardAs: text("heard_as").notNull().default("[]"),
     createdAtMs: integer("created_at_ms").notNull(),
     updatedAtMs: integer("updated_at_ms").notNull(),
   },
@@ -24,6 +28,10 @@ export const vocabularyWords = sqliteTable(
     check("vocabulary_words_word_check", sql`length(${t.word}) between 1 and 60`),
     check("vocabulary_words_key_check", sql`length(${t.key}) between 1 and 60`),
     check("vocabulary_words_note_check", sql`${t.note} is null or length(${t.note}) <= 200`),
+    check(
+      "vocabulary_words_heard_as_check",
+      sql`json_valid(${t.heardAs}) and json_type(${t.heardAs}) = 'array' and json_array_length(${t.heardAs}) <= 10`,
+    ),
   ],
 );
 

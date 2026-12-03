@@ -14,6 +14,8 @@ const args: CoreArguments = {
   modelsDir: "/Users/t/Library/Application Support/Sondine/models",
   speechBinary:
     "/Applications/Sondine.app/Contents/Helpers/Sondine Speech.app/Contents/MacOS/speech",
+  transcribeBinary:
+    "/Applications/Sondine.app/Contents/Helpers/Sondine Transcribe.app/Contents/MacOS/sondine-transcribe-worker",
   voiceBinary:
     "/Applications/Sondine.app/Contents/Helpers/Sondine Voice.app/Contents/MacOS/sondine-voice",
   voiceModel:

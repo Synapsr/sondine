@@ -1,0 +1,106 @@
+import { sondineDictationOutcomes } from "./schema/dictation";
+import type { Database } from "./database";
+import { int, str, strOrNull } from "./rows";
+
+// Sondine's own dictations (ADR 056): the text it delivered, kept a day so
+// the scheduler takes it as the dictation's transcript (ADR 020) once its
+// episode closes. Only dictations made while Sondine listened come here.
+
+export type SondineDictationOutcome = (typeof sondineDictationOutcomes)[number];
+
+/** How long a delivered text is kept: by then its episode has its transcript. */
+export const SONDINE_DICTATION_KEEP_MS = 24 * 3_600_000;
+
+export interface SondineDictationInput {
+  readonly uid: string;
+  readonly startedWallMs: number;
+  readonly endedWallMs: number;
+  readonly engineText: string;
+  readonly text: string;
+  readonly model: string;
+  readonly appBundleId: string | null;
+  readonly outcome: SondineDictationOutcome;
+}
+
+export interface SondineDictation extends SondineDictationInput {
+  readonly id: number;
+}
+
+/** Records a delivered dictation, and forgets those older than a day. */
+export function recordSondineDictation(
+  db: Database,
+  input: SondineDictationInput,
+  nowMs: number,
+): void {
+  db.statement(
+    `INSERT INTO sondine_dictations (uid, started_wall_ms, ended_wall_ms, engine_text, text, model,
+       app_bundle_id, outcome, created_at_ms)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+     ON CONFLICT (uid) DO UPDATE SET text = excluded.text, engine_text = excluded.engine_text,
+       model = excluded.model, outcome = excluded.outcome`,
+  ).run(
+    input.uid,
+    input.startedWallMs,
+    Math.max(input.startedWallMs, input.endedWallMs),
+    input.engineText,
+    input.text,
+    input.model,
+    input.appBundleId,
+    input.outcome,
+    nowMs,
+  );
+  db.statement("DELETE FROM sondine_dictations WHERE created_at_ms < ?").run(
+    nowMs - SONDINE_DICTATION_KEEP_MS,
+  );
+}
+
+/** The dictations spoken in a window of wall time, oldest first. */
+export function sondineDictationsBetween(
+  db: Database,
+  fromMs: number,
+  toMs: number,
+): SondineDictation[] {
+  return db
+    .statement(
+      `SELECT * FROM sondine_dictations WHERE ended_wall_ms >= ? AND started_wall_ms <= ?
+       ORDER BY started_wall_ms`,
+    )
+    .all(fromMs, toMs)
+    .map((row) => ({
+      id: int(row, "id"),
+      uid: str(row, "uid"),
+      startedWallMs: int(row, "started_wall_ms"),
+      endedWallMs: int(row, "ended_wall_ms"),
+      engineText: str(row, "engine_text"),
+      text: str(row, "text"),
+      model: str(row, "model"),
+      appBundleId: strOrNull(row, "app_bundle_id"),
+      outcome: sondineDictationOutcomes.find((known) => known === str(row, "outcome")) ?? "none",
+    }));
+}
+
+/**
+ * The dictations delivered, placed where the helper heard them: its `listen`
+ * span of `app.sondine` under the dictation's id, from the first sample (the
+ * pre-roll's) to the last. A dictation whose span is missing or still open is
+ * left out: its episode is transcribed instead.
+ */
+export function sondineDictationsSpoken(
+  db: Database,
+  fromMs: number,
+  toMs: number,
+): { readonly startMs: number; readonly endMs: number; readonly text: string }[] {
+  return db
+    .statement(
+      `SELECT l.started_wall_ms, l.ended_wall_ms, d.text FROM sondine_dictations d
+       JOIN listens l ON l.uid = d.uid AND l.bundle_id = 'app.sondine'
+       WHERE l.end_reason = 'ended' AND l.ended_wall_ms >= ? AND l.started_wall_ms <= ?
+       ORDER BY l.started_wall_ms`,
+    )
+    .all(fromMs, toMs)
+    .map((row) => ({
+      startMs: int(row, "started_wall_ms"),
+      endMs: int(row, "ended_wall_ms"),
+      text: str(row, "text"),
+    }));
+}

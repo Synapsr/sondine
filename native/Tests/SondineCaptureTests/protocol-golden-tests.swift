@@ -23,6 +23,7 @@ struct ProtocolGoldenTests {
         }
         #expect(types == Set(ControlMessage.types))
         #expect(types.contains("request.permissions"))
+        #expect(types.contains("dictation.start"))
     }
 
     @Test func invalidControlMessagesAreRejectedWithACode() throws {
@@ -72,6 +73,7 @@ struct ProtocolGoldenTests {
 enum HelperEventTypes {
     static let all = [
         "ready", "ack", "permissions", "devices", "processes", "track.open", "track.update", "track.close",
-        "region.open", "region.close", "commit", "activity", "call", "listen", "call.seen", "situation", "holds", "clock", "self.envelope", "health", "warning", "error",
+        "region.open", "region.close", "commit", "activity", "call", "listen", "call.seen", "situation", "holds", "clock", "self.envelope",
+        "dictation.started", "dictation.progress", "dictation.stopped", "health", "warning", "error",
     ]
 }

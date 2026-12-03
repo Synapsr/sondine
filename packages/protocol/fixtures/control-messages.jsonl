@@ -1,4 +1,4 @@
-{"type":"hello","id":"c1","protocol":8,"client":{"name":"sondine-core","version":"0.1.0"}}
+{"type":"hello","id":"c1","protocol":9,"client":{"name":"sondine-core","version":"0.1.0"}}
 {"type":"config","id":"c2","microphone":{"enabled":true,"followCalls":true,"allowedTransports":["built-in","usb","thunderbolt","pci"]},"systemAudio":{"enabled":true,"appTaps":{"enabled":true,"max":8,"releaseAfterIdleMs":30000,"releaseAfterSilenceMs":120000}},"excludedBundleIds":["com.example.private-notes"],"dictationBundleIds":["anomaly.hex"],"holds":{"calls":true,"screen":true,"schedule":[{"days":[1,2,3,4,5],"startMinute":540,"endMinute":1080},{"days":[0,1,2,3,4,5,6],"startMinute":1380,"endMinute":420}],"networks":["156d3845f9cf77804e66d475ef0ed074","3b15e743933ce75589a8106d131b38a2"],"networkKey":"AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=","lifted":["9b2f4c1e-7d3a-4e8b-a1c2-d3e4f5a6b7c8"]},"vad":{"threshold":0.5,"minSpeechMs":250,"minSilenceMs":800},"healthIntervalMs":60000}
 {"type":"config","id":"c14","microphone":{"enabled":true,"followCalls":true,"allowedTransports":["built-in","usb","thunderbolt","pci"]},"systemAudio":{"enabled":true,"appTaps":{"enabled":true,"max":8,"releaseAfterIdleMs":30000,"releaseAfterSilenceMs":120000}},"excludedBundleIds":[],"dictationBundleIds":[],"holds":{"calls":false,"screen":false,"schedule":[],"networks":[],"networkKey":"","lifted":[]},"vad":{"threshold":0.5,"minSpeechMs":250,"minSilenceMs":800},"healthIntervalMs":60000}
 {"type":"exclude.pids","id":"c3","pids":[4120,4121,4125,4130]}
@@ -12,3 +12,6 @@
 {"type":"request.permissions","id":"c12","scope":"microphone"}
 {"type":"request.permissions","id":"c13","scope":"system-audio"}
 {"type":"shutdown","id":"c10"}
+{"type":"dictation.start","id":"c15","dictationId":"5d2e8f4a-1b3c-4d6e-9f70-8a9b0c1d2e3f","path":"/Users/someone/Library/Application Support/Sondine/run/dictation/5d2e8f4a-1b3c-4d6e-9f70-8a9b0c1d2e3f.pcm"}
+{"type":"dictation.stop","id":"c16","dictationId":"5d2e8f4a-1b3c-4d6e-9f70-8a9b0c1d2e3f"}
+{"type":"dictation.cancel","id":"c17","dictationId":"5d2e8f4a-1b3c-4d6e-9f70-8a9b0c1d2e3f"}

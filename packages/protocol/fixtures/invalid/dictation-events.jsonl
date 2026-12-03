@@ -1,0 +1,17 @@
+{"type":"ready"}
+{"type":"ready","notch":"yes"}
+{"type":"shortcut","status":"busy","pasteLast":null}
+{"type":"shortcut","status":"ok"}
+{"type":"shortcut","status":"ok","pasteLast":"needs-permission"}
+{"type":"paste-last","id":"3f1c2b9e-8d7a-4e6f-9a1b-2c3d4e5f6a7b"}
+{"type":"start"}
+{"type":"start","id":"not-a-uuid"}
+{"type":"stop","id":"3f1c2b9e-8d7a-4e6f-9a1b-2c3d4e5f6a7b","samples":12}
+{"type":"cancel","id":"3f1c2b9e-8d7a-4e6f-9a1b-2c3d4e5f6a7b"}
+{"type":"cancel","id":"3f1c2b9e-8d7a-4e6f-9a1b-2c3d4e5f6a7b","reason":"timeout"}
+{"type":"delivered","id":"3f1c2b9e-8d7a-4e6f-9a1b-2c3d4e5f6a7b","outcome":"typed","app":null}
+{"type":"delivered","id":"3f1c2b9e-8d7a-4e6f-9a1b-2c3d4e5f6a7b","outcome":"pasted"}
+{"type":"delivered","id":"3f1c2b9e-8d7a-4e6f-9a1b-2c3d4e5f6a7b","outcome":"pasted","app":"com.apple Notes"}
+{"type":"permissions","accessibility":"granted","postEvents":"granted"}
+{"type":"permissions","accessibility":"unknown","postEvents":"granted","listenEvents":"denied"}
+{"type":"pressed"}

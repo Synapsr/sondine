@@ -163,3 +163,53 @@ describe("the user's names (vocabulary/3)", () => {
     ]);
   });
 });
+
+describe("heard forms (vocabulary/4)", () => {
+  const heard = (word: string, ...heardAs: string[]) =>
+    buildVocabulary({ corrections: [], names: [word], heard: [{ word, heardAs }] });
+
+  it("puts the user's word for a form of several words, without case or accents", () => {
+    const vocabulary = heard("Localify", "le Qualify", "le Califeuil");
+    const { segment, replaced } = applyVocabulary(
+      segmentOf("j'ouvre LE QUALIFY puis le califeuil, et le Câlifeuil"),
+      vocabulary,
+    );
+    expect(segment.text).toBe("j'ouvre Localify puis Localify, et Localify");
+    expect(replaced).toBe(3);
+    expect(segment.words.at(-1)).toMatchObject({ charStart: 35, charEnd: 43 });
+  });
+
+  it("matches whole words only, one after the other", () => {
+    const vocabulary = heard("Localify", "le Qualify");
+    expect(applyVocabulary({ text: "le Qualifying" }, vocabulary).replaced).toBe(0);
+    expect(applyVocabulary({ text: "le, Qualify" }, vocabulary).replaced).toBe(0);
+    expect(applyVocabulary({ text: "elle Qualify" }, vocabulary).replaced).toBe(0);
+  });
+
+  it("changes common words too, and capitalizes at a sentence's start", () => {
+    const vocabulary = heard("oxfmt", "ox format");
+    expect(applyVocabulary({ text: "Ox format passe. ox format aussi" }, vocabulary)).toEqual({
+      segment: { text: "Oxfmt passe. oxfmt aussi" },
+      replaced: 2,
+    });
+  });
+
+  it("takes the longest form, and leaves a form two words claim", () => {
+    const vocabulary = buildVocabulary({
+      corrections: [],
+      heard: [
+        { word: "Sondine", heardAs: ["son", "son dine", "Sandrine"] },
+        { word: "Sandra", heardAs: ["Sandrine"] },
+      ],
+    });
+    expect(applyVocabulary({ text: "son dine et Sandrine" }, vocabulary).segment.text).toBe(
+      "Sondine et Sandrine",
+    );
+  });
+
+  it("changes nothing for a form that is the word itself", () => {
+    const vocabulary = heard("Localify", "localify");
+    expect(vocabulary.heard.size).toBe(0);
+    expect(applyVocabulary({ text: "Localify" }, vocabulary).replaced).toBe(0);
+  });
+});

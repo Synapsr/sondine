@@ -54,9 +54,12 @@ export function useModels() {
 /** The models of one role: the transcript's (onboarding, Settings ▸ Modèle) or near-live text's. */
 export function ModelPanel({
   role = "final",
+  only,
   compact = false,
 }: {
   role?: ModelArtifactStatus["role"];
+  /** These artifacts, whatever their role (a dictation's models, ADR 056). */
+  only?: readonly string[];
   /** The first run: where it comes from, the free disk and the license in one line that never moves. */
   compact?: boolean;
 }) {
@@ -74,7 +77,9 @@ export function ModelPanel({
   return (
     <div className="flex flex-col gap-m">
       {status.artifacts
-        .filter((artifact) => artifact.role === role)
+        .filter((artifact) =>
+          only === undefined ? artifact.role === role : only.includes(artifact.artifactId),
+        )
         .map((artifact) => (
           <ArtifactPanel
             key={artifact.artifactId}

@@ -11,6 +11,7 @@ import {
   ClockIcon,
   FolderIcon,
   InfoIcon,
+  KeyboardIcon,
   MicrophoneIcon,
   PenIcon,
   PhoneIcon,
@@ -27,6 +28,7 @@ import {
   CreditCardIcon,
   CreditCardOutlineIcon,
   FolderOutlineIcon,
+  KeyboardOutlineIcon,
   MicrophoneOutlineIcon,
   PenOutlineIcon,
   PhoneOutlineIcon,
@@ -55,6 +57,7 @@ import { useCompute } from "./compute-section";
 import { TranscriptionSettings } from "./transcription-settings";
 import { DiagnosticSection } from "./diagnostic-section";
 import { DataSection } from "./data-section";
+import { DictateSection } from "./dictate-section";
 import { DictationSection } from "./dictation-section";
 import { DictationVoiceSwitch } from "./dictation-voice-switch";
 import { JournalSection } from "./journal-section";
@@ -280,6 +283,17 @@ const PAGES: Record<SettingsPage, Page> = {
       </SettingAnchor>
     ),
   },
+  dictation: {
+    id: "dictation",
+    icon: <KeyboardIcon />,
+    line: <KeyboardOutlineIcon />,
+    title: () => m.settings_dictate_title(),
+    content: () => (
+      <SettingAnchor id="dictate">
+        <DictateSection />
+      </SettingAnchor>
+    ),
+  },
   journal: {
     id: "journal",
     icon: <BookOpenIcon />,
@@ -464,7 +478,7 @@ export function settingsPagesForPalette() {
 const GROUPS: readonly (readonly SettingsPage[])[] = [
   ["general", "shortcuts"],
   ["listening", "privacy", "transcription", "vocabulary"],
-  ["voices", "journal"],
+  ["voices", "journal", "dictation"],
   ["phone", "agents"],
   ["subscription"],
   ["data", "statistics", "advanced"],
