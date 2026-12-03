@@ -37,11 +37,13 @@ import { dayOf } from "../../lib/day";
 import { dayClock, dayTitle } from "../../lib/labels";
 import { m } from "../../paraglide/messages.js";
 import { ConsentPoints } from "../shell/consent-points";
-import { SettingsSwitchRow } from "./settings-rows";
+import { SettingsGroup, SettingsRow, SettingsSwitchRow } from "./settings-rows";
 
 // Settings ▸ Agents (ADR 011): whether agents may read Sondine (off until the
 // user agrees to what that means), the agents connected with their own key,
-// and what each one read. Connecting an app found on this Mac writes Sondine's
+// as Settings' other lists are (Téo, 2026-12-03), revoked keys folded away,
+// one button to connect another, and what each one read behind « Voir », in a
+// drawer at the page's foot. Connecting an app found on this Mac writes Sondine's
 // server into the app's own file; Claude Code and Codex get a command, any
 // other app the server to paste. Each says first where what the agent reads
 // goes, and the key it holds is shown once.
@@ -417,13 +419,115 @@ function ConnectRow({
   onConnect: () => void;
 }) {
   return (
-    <li className="flex items-center gap-m py-xs">
-      <span className="font-body font-medium">{name}</span>
-      <span className="min-w-0 flex-1 truncate text-body-s text-cte-text-muted">{hint}</span>
-      <Button variant="ghost" disabled={disabled} onClick={onConnect}>
-        {m.agents_connect_button()}
-      </Button>
-    </li>
+    <SettingsRow
+      label={name}
+      description={hint}
+      control={
+        <Button variant="secondary" disabled={disabled} onClick={onConnect}>
+          {m.agents_connect_button()}
+        </Button>
+      }
+    />
+  );
+}
+
+/** Every way to connect an agent, to pick one: then its consent (ConnectDialog). */
+function ConnectPicker({
+  open,
+  onOpenChange,
+  data,
+  connectedNames,
+  onPick,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  data: AgentsStatus;
+  connectedNames: ReadonlySet<string>;
+  onPick: (target: Target) => void;
+}) {
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogPopup>
+        <DialogTitle>{m.agents_connect_title()}</DialogTitle>
+        <div className="flex flex-col [&>*+*]:border-t [&>*+*]:border-neutral-3">
+          {data.apps
+            .filter((app) => app.agentId === null)
+            .map((app) => (
+              <ConnectRow
+                key={app.id}
+                name={app.name}
+                hint={
+                  app.problem === null
+                    ? m.agents_app_writes({ path: app.path })
+                    : problemText(app.problem, app.path)
+                }
+                disabled={app.problem !== null}
+                onConnect={() => onPick({ kind: "app", app })}
+              />
+            ))}
+          {COMMAND_CLIENTS.filter((client) => !connectedNames.has(client.name)).map((client) => (
+            <ConnectRow
+              key={client.name}
+              name={client.name}
+              hint={m.agents_command_hint()}
+              onConnect={() => onPick({ kind: "command", client })}
+            />
+          ))}
+          <ConnectRow
+            name={m.agents_other()}
+            hint={m.agents_other_hint()}
+            onConnect={() => onPick({ kind: "other" })}
+          />
+        </div>
+        <DialogFooter>
+          <DialogClose>{m.cancel()}</DialogClose>
+        </DialogFooter>
+      </DialogPopup>
+    </Dialog>
+  );
+}
+
+/** What the agents read, newest first, in a drawer: kept off the page (Téo, 2026-12-03). */
+function ReadsDrawer({
+  open,
+  onOpenChange,
+  calls,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  calls: readonly AgentCallEntry[];
+}) {
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogPopup side="end">
+        <DialogTitle>{m.agents_log_title()}</DialogTitle>
+        {calls.length === 0 ? (
+          <p className="text-body-s text-cte-text-muted">{m.agents_log_empty()}</p>
+        ) : (
+          <ul className="flex min-h-0 flex-col gap-xs overflow-y-auto text-body-s">
+            {calls.map((call) => (
+              <li key={call.id} className="flex flex-col">
+                <span className="font-data tabular-nums text-cte-text-muted">
+                  {dayClock(call.atMs)}
+                </span>
+                <span className="min-w-0">
+                  <span className="font-medium">{call.agentName}</span> <CallSubject call={call} />
+                  {call.outcome === "ok" ? null : (
+                    <span className="text-error">
+                      {" "}
+                      · {call.outcome === "refused" ? m.agents_refused() : m.agents_failed()}
+                    </span>
+                  )}
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+        <DialogFooter>
+          <DialogClose>{m.close()}</DialogClose>
+        </DialogFooter>
+      </DialogPopup>
+    </Dialog>
   );
 }
 
@@ -446,12 +550,41 @@ function RevokeNote({ note }: { note: AgentRevokeResult }) {
   );
 }
 
+/** A connected agent, as Settings' rows are: its name, its state, and the one thing to do with it. */
+function AgentRow({
+  agent,
+  path,
+  pending,
+  onAct,
+}: {
+  agent: AgentSummary;
+  path: string | null;
+  pending: boolean;
+  onAct: () => void;
+}) {
+  const revoked = agent.revokedAtMs !== null;
+  return (
+    <SettingsRow
+      label={agent.name}
+      description={path === null ? agentState(agent) : `${agentState(agent)} · ${path}`}
+      control={
+        <Button variant="ghost" isPending={pending} onClick={onAct}>
+          {revoked ? m.agents_remove() : m.agents_revoke()}
+        </Button>
+      }
+    />
+  );
+}
+
 export function AgentsSection() {
   const queryClient = useQueryClient();
   const status = useQuery({ ...orpc.agents.status.queryOptions(), refetchInterval: REFRESH_MS });
   const [confirming, setConfirming] = useState(false);
   const [target, setTarget] = useState<Target | null>(null);
   const [revokeNote, setRevokeNote] = useState<AgentRevokeResult | null>(null);
+  const [picking, setPicking] = useState(false);
+  const [reading, setReading] = useState(false);
+  const [revokedShown, setRevokedShown] = useState(false);
   const store = (next: AgentsStatus) =>
     queryClient.setQueryData(orpc.agents.status.queryKey(), next);
   const setEnabled = useMutation(
@@ -484,10 +617,8 @@ export function AgentsSection() {
   const connectedNames = new Set(
     (data?.agents ?? []).filter((agent) => agent.revokedAtMs === null).map((agent) => agent.name),
   );
-  const open = (next: Target) => {
-    setRevokeNote(null);
-    setTarget(next);
-  };
+  const active = (data?.agents ?? []).filter((agent) => agent.revokedAtMs === null);
+  const revoked = (data?.agents ?? []).filter((agent) => agent.revokedAtMs !== null);
 
   return (
     <div className="flex max-w-[40rem] flex-col gap-m">
@@ -503,108 +634,70 @@ export function AgentsSection() {
         }
       />
 
-      {/* Agents and their reads stay listed with access off, so a key can still be revoked. */}
+      {/* Agents stay listed with access off, so a key can still be revoked. */}
       {data === undefined || (!enabled && data.agents.length === 0) ? null : (
-        <>
-          {data.agents.length === 0 ? null : (
-            <ul className="flex flex-col">
-              {data.agents.map((agent) => (
-                <li key={agent.id} className="flex items-center gap-m py-xs">
-                  <span className="font-body font-medium">{agent.name}</span>
-                  <span className="min-w-0 flex-1 truncate text-body-s text-cte-text-muted">
-                    {agentState(agent)}
-                    {appOf.has(agent.id) ? ` · ${appOf.get(agent.id)?.path ?? ""}` : null}
-                  </span>
-                  {agent.revokedAtMs === null ? (
-                    <Button
-                      variant="ghost"
-                      isPending={revoke.isPending && revoke.variables?.agentId === agent.id}
-                      onClick={() => revoke.mutate({ agentId: agent.id })}
-                    >
-                      {m.agents_revoke()}
-                    </Button>
-                  ) : (
-                    <Button
-                      variant="ghost"
-                      isPending={remove.isPending && remove.variables?.agentId === agent.id}
-                      onClick={() => remove.mutate({ agentId: agent.id })}
-                    >
-                      {m.agents_remove()}
-                    </Button>
-                  )}
-                </li>
-              ))}
-            </ul>
+        <SettingsGroup title={m.agents_connected_title()}>
+          {active.map((agent) => (
+            <AgentRow
+              key={agent.id}
+              agent={agent}
+              path={appOf.get(agent.id)?.path ?? null}
+              pending={revoke.isPending && revoke.variables?.agentId === agent.id}
+              onAct={() => revoke.mutate({ agentId: agent.id })}
+            />
+          ))}
+          {revoked.length === 0 ? null : (
+            <SettingsRow
+              label={m.agents_revoked_keys({ count: revoked.length })}
+              control={
+                <Button variant="ghost" onClick={() => setRevokedShown((shown) => !shown)}>
+                  {revokedShown ? m.agents_hide() : m.agents_show()}
+                </Button>
+              }
+            />
           )}
-          {revokeNote === null ? null : <RevokeNote note={revokeNote} />}
-          {!enabled ? null : data.relayPath === null ? (
-            <p className="text-body-s text-cte-text-muted">{m.agents_no_relay()}</p>
-          ) : (
-            <section className="flex flex-col gap-xs">
-              <h3 className="font-body font-medium text-body-s text-cte-text-muted">
-                {m.agents_connect_title()}
-              </h3>
-              <ul className="flex flex-col">
-                {data.apps
-                  .filter((app) => app.agentId === null)
-                  .map((app) => (
-                    <ConnectRow
-                      key={app.id}
-                      name={app.name}
-                      hint={
-                        app.problem === null
-                          ? m.agents_app_writes({ path: app.path })
-                          : problemText(app.problem, app.path)
-                      }
-                      disabled={app.problem !== null}
-                      onConnect={() => open({ kind: "app", app })}
-                    />
-                  ))}
-                {COMMAND_CLIENTS.filter((client) => !connectedNames.has(client.name)).map(
-                  (client) => (
-                    <ConnectRow
-                      key={client.name}
-                      name={client.name}
-                      hint={m.agents_command_hint()}
-                      onConnect={() => open({ kind: "command", client })}
-                    />
-                  ),
-                )}
-                <ConnectRow
-                  name={m.agents_other()}
-                  hint={m.agents_other_hint()}
-                  onConnect={() => open({ kind: "other" })}
+          {revokedShown
+            ? revoked.map((agent) => (
+                <AgentRow
+                  key={agent.id}
+                  agent={agent}
+                  path={null}
+                  pending={remove.isPending && remove.variables?.agentId === agent.id}
+                  onAct={() => remove.mutate({ agentId: agent.id })}
                 />
-              </ul>
-            </section>
-          )}
-          <section className="flex flex-col gap-xs">
-            <h3 className="font-body font-medium">{m.agents_log_title()}</h3>
-            {data.calls.length === 0 ? (
-              <p className="text-body-s text-cte-text-muted">{m.agents_log_empty()}</p>
-            ) : (
-              <ul className="flex flex-col gap-xxs text-body-s">
-                {data.calls.map((call) => (
-                  <li key={call.id} className="flex items-baseline gap-s">
-                    <span className="shrink-0 font-data tabular-nums text-cte-text-muted">
-                      {dayClock(call.atMs)}
-                    </span>
-                    <span className="min-w-0">
-                      <span className="font-medium">{call.agentName}</span>{" "}
-                      <CallSubject call={call} />
-                      {call.outcome === "ok" ? null : (
-                        <span className="text-error">
-                          {" "}
-                          · {call.outcome === "refused" ? m.agents_refused() : m.agents_failed()}
-                        </span>
-                      )}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </section>
-        </>
+              ))
+            : null}
+          {enabled ? (
+            // One way to add an agent, always in sight: a build without the relay says why it cannot.
+            <SettingsRow
+              label={m.agents_connect_title()}
+              description={data.relayPath === null ? m.agents_no_relay() : undefined}
+              control={
+                <Button
+                  variant="secondary"
+                  disabled={data.relayPath === null}
+                  onClick={() => {
+                    setRevokeNote(null);
+                    setPicking(true);
+                  }}
+                >
+                  {m.agents_connect_button()}
+                </Button>
+              }
+            />
+          ) : null}
+        </SettingsGroup>
+      )}
+      {revokeNote === null ? null : <RevokeNote note={revokeNote} />}
+      {data === undefined || data.calls.length === 0 ? null : (
+        <SettingsRow
+          label={m.agents_log_title()}
+          control={
+            <Button variant="ghost" onClick={() => setReading(true)}>
+              {m.agents_show()}
+            </Button>
+          }
+        />
       )}
 
       {error === null ? null : (
@@ -635,7 +728,20 @@ export function AgentsSection() {
           </AlertDialogFooter>
         </AlertDialogPopup>
       </AlertDialog>
+      {data === undefined ? null : (
+        <ConnectPicker
+          open={picking}
+          onOpenChange={setPicking}
+          data={data}
+          connectedNames={connectedNames}
+          onPick={(next) => {
+            setPicking(false);
+            setTarget(next);
+          }}
+        />
+      )}
       <ConnectDialog target={target} onClose={() => setTarget(null)} />
+      <ReadsDrawer open={reading} onOpenChange={setReading} calls={data?.calls ?? []} />
     </div>
   );
 }

@@ -141,23 +141,33 @@ export function ChatSection() {
         }
       />
       {enabled !== true || provider === null ? null : (
-        <div className="flex flex-col gap-xxs text-body-s">
-          {accountLine(provider) === null ? null : <p>{accountLine(provider)}</p>}
-          {problemLine(provider) === null ? null : (
-            <p className="text-error">{problemLine(provider)}</p>
-          )}
-          {provider.home === null ? null : (
-            <p className="text-cte-text-muted">{m.chat_home({ home: provider.home })}</p>
-          )}
-          {status.data?.canRead === false ? (
-            <p className="text-error">{m.chat_no_relay()}</p>
-          ) : null}
-          <div>
-            <Button variant="ghost" isPending={refresh.isPending} onClick={() => refresh.mutate()}>
+        // Who answers, as Settings' rows are (Téo, 2026-12-03): the account, what keeps it
+        // from answering if anything, and the folder it was read from behind its « i ».
+        <SettingsRow
+          label={
+            provider.home === null ? (
+              (accountLine(provider) ?? m.chat_account_unknown())
+            ) : (
+              <InfoLabel info={m.chat_home({ home: provider.home })}>
+                {accountLine(provider) ?? m.chat_account_unknown()}
+              </InfoLabel>
+            )
+          }
+          description={
+            problemLine(provider) === null && status.data?.canRead !== false ? undefined : (
+              <span className="text-error">{problemLine(provider) ?? m.chat_no_relay()}</span>
+            )
+          }
+          control={
+            <Button
+              variant="secondary"
+              isPending={refresh.isPending}
+              onClick={() => refresh.mutate()}
+            >
               {m.chat_refresh()}
             </Button>
-          </div>
-        </div>
+          }
+        />
       )}
       {enabled === true && status.data?.journalAccepted === false ? (
         // Turned on before the journal went with it: nothing goes until the user agrees.
@@ -205,7 +215,6 @@ function SweepRow() {
   const action = (label: string, next: "start" | "pause" | "resume" | "retry" | "end") => (
     <Button
       variant="secondary"
-      className="px-xs py-zero"
       isPending={set.isPending}
       onClick={() => set.mutate({ action: next })}
     >

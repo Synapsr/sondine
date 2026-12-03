@@ -814,6 +814,20 @@
   "agents_remove": "Retirer",
   "agents_log_title": "Lectures récentes",
   "agents_log_empty": "Aucune lecture pour l’instant.",
+  "agents_connected_title": "Agents connectés",
+  "agents_revoked_keys": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "{count} clé révoquée",
+        "countPlural=other": "{count} clés révoquées"
+      }
+    }
+  ],
+  "agents_show": "Afficher",
+  "agents_hide": "Masquer",
+  "chat_account_unknown": "Claude Code",
   "agents_read_search": [
     {
       "declarations": ["input words", "local wordsPlural = words: plural"],
