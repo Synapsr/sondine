@@ -27,7 +27,7 @@ import { pairingDigits } from "../src/core/phone/pairing-digits";
 import type { PhoneOptions } from "../src/core/phone/phone-layer";
 import { makeCoreRuntime, type CoreLayerOptions } from "../src/core/runtime";
 import { DATA_LAYOUT } from "../src/shared/data-layout";
-import { engineLayer, fakeEngine, fakeSignals } from "./fake-engine";
+import { engineLayer, fakeSignals, oneEngine } from "./fake-engine";
 import { captureOptions, recordingMain, tempDataDir, waitUntil } from "./support";
 
 // A phone talking to the real core (ADR 008), for the runtime tests: the
@@ -335,7 +335,7 @@ export async function sync(s: Setup, phone: Phone, recordingId: string, file: Bu
 /** Core's analysis with the fake engine, which hears « Bonjour Sondine » in each stretch of sound. */
 export const analysis = {
   analysis: {
-    engine: engineLayer(() => fakeEngine()),
+    engine: engineLayer(oneEngine()),
     signals: fakeSignals().layer,
     timing: { admissionIntervalMs: 30, idleUnloadMs: 150, rssIntervalMs: 30, noModelPollMs: 30 },
   },

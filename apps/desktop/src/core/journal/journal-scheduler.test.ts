@@ -28,6 +28,7 @@ import {
   LIGHT_PARAKEET_RESOURCES,
   LIGHT_QWEN3_RESOURCES,
   lightManifest,
+  shareEngine,
   type AssistantProvider,
   type AsrEngine,
   type ResidentEngine,
@@ -116,6 +117,8 @@ function scheduled(
     dictation?: FakeEngine;
     /** Engines the user's choice replaced, still unloading. */
     retiring?: readonly ResidentEngine[];
+    /** The final engine as the user's choice makes it now; `asr` without one. */
+    current?: () => AsrEngine;
   } = {},
 ): { scheduler: AnalysisScheduler; work: JournalWork } {
   const work = new JournalWork({
@@ -137,7 +140,7 @@ function scheduled(
   });
   const created = new AnalysisScheduler({
     db: temp.db,
-    engine: () => asr,
+    engine: writing.current ?? (() => asr),
     ...(writing.retiring === undefined ? {} : { retiringEngines: () => writing.retiring ?? [] }),
     ...(writing.dictation === undefined
       ? {}
@@ -318,6 +321,45 @@ describe("the journal in the analysis scheduler", () => {
       expect(events.indexOf("analysis.unloaded")).toBeLessThan(events.indexOf("journal.loaded"));
     },
   );
+
+  it("stops a job on the engine the user replaced, never loads it again, and runs it on the new one (ADR 062)", async () => {
+    // Parakeet's one worker, as on 8 GB: near-live text holds it, the light pass a handle.
+    const worker = fakeEngine({ speakers: false, hang: true });
+    const [live, handle] = shareEngine(worker, 2);
+    if (live === undefined || handle === undefined) throw new Error("no handles");
+    await live.load();
+    const old = createLightEngine({
+      manifest: lightManifest(worker.manifest),
+      text: handle,
+      diarize: () => Promise.resolve([{ speaker: "0", start: 0, end: 3600 }]),
+      diarizerSha256: "diarizer",
+      dedicated: false,
+      textSha256: "text",
+      resources: LIGHT_PARAKEET_RESOURCES,
+    });
+    const next = fakeEngine();
+    let current: AsrEngine = old;
+    const { scheduler: running } = scheduled(old, fakeTextEngine(), fakeSignals(), {
+      current: () => current,
+    });
+    await running.recover();
+    running.start();
+    await waitUntil(() => worker.requests.length > 0, { label: "the light pass running" });
+    const asked = worker.requests.length;
+    // The user picks the complete transcription mid-pass.
+    current = next;
+    running.placeChanged();
+    await waitUntil(() => events.includes("analysis.published"), { label: "published on the new" });
+    expect(next.requests.length).toBeGreaterThan(0);
+    expect(worker.requests).toHaveLength(asked);
+    expect(old.state()).toBe("absent");
+    // Near-live text still holds Parakeet: only the light pass gave its hold back.
+    expect(worker.state()).not.toBe("absent");
+    expect(
+      scalar(temp.db, "SELECT count(*) FROM job_attempts WHERE error_code = 'engine_changed'"),
+    ).toBe(1);
+    expect(scalar(temp.db, "SELECT count(*) FROM job_attempts WHERE outcome = 'failed'")).toBe(0);
+  });
 
   it("unloads an engine the user's choice replaced, before the journal's model loads", async () => {
     // Nemotron, loaded when the user switched to the light transcription.

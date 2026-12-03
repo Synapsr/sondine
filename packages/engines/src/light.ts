@@ -185,7 +185,17 @@ export type Diarize = (samples: Int16Array, options?: DiarizeOptions) => Promise
  * written to disk. The process ends with the request, or is killed by its
  * own pid when the request is cancelled.
  */
-export function speechDiarizer(speechBinary: string, model: InstalledArtifact): Diarize {
+/**
+ * How long after its process exited the diarizer's pipes may stay open (a
+ * process it left holds them) before the request settles anyway.
+ */
+export const DIARIZER_CLOSE_GRACE_MS = 2_000;
+
+export function speechDiarizer(
+  speechBinary: string,
+  model: InstalledArtifact,
+  { closeGraceMs = DIARIZER_CLOSE_GRACE_MS }: { readonly closeGraceMs?: number } = {},
+): Diarize {
   return (samples, { signal, onPid } = {}) =>
     new Promise((resolve, reject) => {
       if (signal?.aborted === true) {
@@ -234,6 +244,21 @@ export function speechDiarizer(speechBinary: string, model: InstalledArtifact): 
         if (child.pid !== undefined) return;
         stopped ??= new EngineError("load_failed", "the diarizer did not start", { cause: error });
         settle();
+      });
+      // Exited, but `close` waits for its pipes: bounded, so no request hangs on them.
+      child.on("exit", (code) => {
+        setTimeout(() => {
+          if (settled) return;
+          stopped ??=
+            code === 0
+              ? new EngineError("crashed", "the diarizer's output never closed", {
+                  reason: "diarizer-pipes",
+                })
+              : new EngineError("crashed", `the diarizer exited with ${code}`, {
+                  reason: "diarizer-exit",
+                });
+          settle();
+        }, closeGraceMs).unref();
       });
       child.on("close", (code) => {
         if (settle()) return;
@@ -316,6 +341,10 @@ export function createLightEngine(options: LightEngineOptions): AsrEngine {
     locality: "device",
   };
   let holding = false;
+  /** One unload at a time: every caller waits for the same one. */
+  let unloading: Promise<void> | null = null;
+  /** Counts unloads, so a load that began before one never takes the hold back after it. */
+  let unloads = 0;
   let diarizerPid: number | undefined;
   let active: { readonly controller: AbortController; readonly done: Promise<unknown> } | null =
     null;
@@ -323,21 +352,32 @@ export function createLightEngine(options: LightEngineOptions): AsrEngine {
   const cancelled = () => new EngineError("cancelled", "the request was cancelled");
 
   async function load(signal?: AbortSignal): Promise<{ readonly loadMs: number }> {
+    if (unloading !== null) await unloading;
     if (holding) return { loadMs: 0 };
+    const epoch = unloads;
     // A dedicated text engine starts after the diarization: holding it is enough.
     const loaded = dedicated ? { loadMs: 0 } : await text.load(signal);
+    // An unload began meanwhile: it wins, and the hold stays given back.
+    if (epoch !== unloads) throw cancelled();
     holding = true;
     return loaded;
   }
 
-  async function unload(): Promise<void> {
+  function unload(): Promise<void> {
+    if (unloading !== null) return unloading;
+    unloads += 1;
     holding = false;
-    const running = active;
-    if (running !== null) {
-      running.controller.abort();
-      await running.done;
-    }
-    await text.unload();
+    unloading = (async () => {
+      const running = active;
+      if (running !== null) {
+        running.controller.abort();
+        await running.done;
+      }
+      await text.unload();
+    })().finally(() => {
+      unloading = null;
+    });
+    return unloading;
   }
 
   async function transcribe(request: AsrRequest, opts: TranscribeOptions = {}): Promise<AsrResult> {
@@ -463,10 +503,13 @@ export function createLightEngine(options: LightEngineOptions): AsrEngine {
     manifest,
     resources: options.resources,
     capabilities,
-    // Its own hold, not the shared worker's: another user may keep that one loaded.
-    state: () => (active !== null ? "busy" : holding ? "ready" : "absent"),
+    // Its own hold, not the shared worker's: another user may keep that one
+    // loaded. Unloading until its processes are gone, never absent before.
+    state: () =>
+      unloading !== null ? "unloading" : active !== null ? "busy" : holding ? "ready" : "absent",
     // The diarizer while it runs, then the text worker: core samples both.
-    pid: () => diarizerPid ?? (holding || active !== null ? text.pid() : undefined),
+    pid: () =>
+      diarizerPid ?? (holding || active !== null || unloading !== null ? text.pid() : undefined),
     load,
     unload,
     transcribe,

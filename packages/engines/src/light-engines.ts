@@ -50,6 +50,8 @@ export const LIGHT_QWEN3_RESOURCES: EngineResources = {
   unloadLatencyMs: 1_000,
   computeUnits: ["gpu"],
   exclusive: true,
+  // Each request starts Qwen3-ASR again after its diarization: a trace would load it.
+  tracesWhenWarm: false,
 };
 
 /**

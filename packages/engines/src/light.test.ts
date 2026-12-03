@@ -1,3 +1,6 @@
+import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import type { AsrEngine, AsrRequest, AsrResult } from "./contract.ts";
 import {
@@ -10,6 +13,7 @@ import {
   createLightEngine,
   lightManifest,
   parseDiarization,
+  speechDiarizer,
   splitAtVoices,
   waveFile,
   type Diarize,
@@ -90,7 +94,11 @@ describe("waveFile", () => {
  */
 function fakeText(
   answer: (request: AsrRequest) => Partial<AsrResult> = () => ({}),
-  { warm = false }: { warm?: boolean } = {},
+  {
+    warm = false,
+    unloadGate,
+    loadGate,
+  }: { warm?: boolean; unloadGate?: Promise<void>; loadGate?: Promise<void> } = {},
 ) {
   const asked: AsrRequest[] = [];
   const events: string[] = [];
@@ -108,15 +116,17 @@ function fakeText(
     },
     state: () => (loaded ? "ready" : "absent"),
     pid: () => (loaded ? 42 : undefined),
-    load: () => {
+    load: async () => {
       events.push("text.load");
+      await loadGate;
       loaded = true;
-      return Promise.resolve({ loadMs: 0 });
+      return { loadMs: 0 };
     },
-    unload: () => {
+    unload: async () => {
       events.push("text.unload");
+      // Its process takes a while to exit: still there until then.
+      await unloadGate;
       loaded = false;
-      return Promise.resolve();
     },
     transcribe: (request, opts) => {
       if (opts?.signal?.aborted === true) return Promise.reject(new Error("cancelled"));
@@ -320,5 +330,73 @@ describe("the light engine's cycle", () => {
   it("is never beside the journal's model, with Qwen3-ASR or Parakeet", () => {
     expect(LIGHT_QWEN3_RESOURCES.exclusive).toBe(true);
     expect(LIGHT_PARAKEET_RESOURCES.exclusive).toBe(true);
+    // Each Qwen3-ASR request starts its worker again: no trace runs on it.
+    expect(LIGHT_QWEN3_RESOURCES.tracesWhenWarm).toBe(false);
+  });
+});
+
+describe("the light engine's unload", () => {
+  it("says it is unloading, with the worker's pid, until the worker is gone, one unload for all", async () => {
+    let exit = () => undefined as void;
+    const unloadGate = new Promise<void>((resolve) => (exit = resolve));
+    const { engine, events } = fakeText(() => ({}), { unloadGate });
+    const made = light(engine, [turn("0", 0, 4)]);
+    await made.transcribe(request(4));
+    const first = made.unload();
+    const second = made.unload();
+    expect(made.state()).toBe("unloading");
+    expect(made.pid()).toBe(42);
+    exit();
+    await Promise.all([first, second]);
+    expect(events.filter((event) => event === "text.unload")).toHaveLength(1);
+    expect(made.state()).toBe("absent");
+    expect(made.pid()).toBeUndefined();
+  });
+
+  it("never takes the hold back with a load that began before an unload", async () => {
+    let loaded = () => undefined as void;
+    const loadGate = new Promise<void>((resolve) => (loaded = resolve));
+    const { engine } = fakeText(() => ({}), { loadGate, warm: true });
+    const made = light(engine, [turn("0", 0, 4)], { dedicated: false });
+    const loading = made.load().then(
+      () => "loaded",
+      () => "refused",
+    );
+    const unloading = made.unload();
+    loaded();
+    await unloading;
+    expect(await loading).toBe("refused");
+    expect(made.state()).toBe("absent");
+  });
+});
+
+describe("speechDiarizer", () => {
+  it("settles a stopped request even when a process it left keeps its output open", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "sondine-diarizer-"));
+    try {
+      // The process exits at once when killed; its child holds stdout for 2 s.
+      const binary = join(dir, "speech");
+      writeFileSync(binary, "#!/bin/sh\nsleep 2 &\ncat >/dev/null\nsleep 2\n");
+      chmodSync(binary, 0o755);
+      const model = {
+        artifactId: "diarizer",
+        version: "1",
+        dir,
+        path: join(dir, "model.gguf"),
+        sizeBytes: 0,
+        sha256: "",
+        licenseId: "test",
+      };
+      const controller = new AbortController();
+      const started = performance.now();
+      const turns = speechDiarizer(binary, model, { closeGraceMs: 100 })(new Int16Array(16_000), {
+        signal: controller.signal,
+      });
+      setTimeout(() => controller.abort(), 100);
+      await expect(turns).rejects.toMatchObject({ code: "cancelled" });
+      expect(performance.now() - started).toBeLessThan(1_500);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
