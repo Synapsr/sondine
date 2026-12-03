@@ -22,7 +22,15 @@ On Today, Commitments now starts with what you have to do this week, late ones f
 
 #### Claude writes your journal when you chat with it
 
-With “Chat with an agent in Sondine” on in Settings › Agents and Claude as the agent, Claude also writes your journal and its commitments, with the model you last used in the chat: Sonnet until you pick another. Each conversation's transcript then goes to Anthropic, with P1, P2 and so on in place of the names you gave its voices (names said aloud stay), and what you wrote about those people. When Claude doesn't answer, your Mac writes in the meantime if it has the journal model, and Claude rewrites those once it answers again, about 20 conversations an hour. If you turned on the chat before this version, nothing of your journal leaves until you agree in Agents, unless you had already chosen Claude for the journal. The journal's own Claude setting is gone: with the chat off, your journal is written on your Mac. In Agents, “Sort my commitments again with Claude” rewrites every conversation since the journal's first day, after estimating how long it will take; you can pause and resume it, and try again the ones that failed.
+With “Ask and journal with Claude” on in Settings › Agents, Claude also writes your journal and its commitments, with the model you last used in the chat: Sonnet until you pick another. Each conversation's transcript then goes to Anthropic, with P1, P2 and so on in place of the names you gave its voices (names said aloud stay), and what you wrote about those people. When Claude doesn't answer, your Mac writes in the meantime if it has the journal model, and Claude rewrites those once it answers again, about 20 conversations an hour. If you turned on the chat before this version, nothing of your journal leaves until you agree in Agents, unless you had already chosen Claude for the journal. The journal's own Claude setting is gone: with the chat off, your journal is written on your Mac. In Agents, “Sort my commitments again with Claude” rewrites every conversation since the journal's first day, after estimating how long it will take; you can pause and resume it, and try again the ones that failed.
+
+#### Who does what, clearer in Settings
+
+Settings › Agents now has two parts: “Claude in Sondine”, your Claude answering in Ask and writing the journal, and “Apps that read Sondine”, the apps you connect with one “Connect” button, their reads in a side panel. Daily journal says who writes it: “Written by Claude ·” and its model, with this Mac's model as the fallback, or “Written on this Mac”.
+
+#### “Your day” is gone
+
+The note the agent wrote on mornings when something was new, added in 0.18, is withdrawn with its setting, its dot on Ask and its notification; those already delivered leave Notification Center. Your commitments stay where they were, and the agent still reads them when you ask it.
 
 #### Commitments that say what they are about
 
@@ -37,6 +45,10 @@ In Settings › Vocabulary, write each word your way and, beside it under “Hea
 #### Older commitments say “me” too
 
 A few commitments written before 0.18 still showed “Tenir Moi au courant”. They now read “Me tenir au courant”, like the new ones. A “Moi” that opens a sentence, one in a line whose language is unknown, and anything you edited yourself stay as written.
+
+#### Settings › iPhone shows your paired iPhones
+
+With an iPhone paired, the page showed “Something went wrong. Try again.” under a greyed-out switch, so you could not see your iPhone, revoke it or pair another. It now lists them. Syncing itself was not affected.
 
 ## 0.18.0 — 2026-12-03
 
