@@ -295,8 +295,9 @@ over 20 days on his Mac, one marked done: the list is read, not acted on.
   reflexive verb takes the second person (« s'occuper » gives
   « t'occuper »), the user's « me » stays (« me tenir au courant »), and a
   voice the action names reads by its name, or « … » to fill in. A line that
-  is not an action in the infinitive (« Camille fait les fiches ») is
-  quoted, never conjugated: « Bonjour Camille, des nouvelles pour « … » ? ».
+  is not an action in the infinitive (« Camille fait les fiches ») gets no
+  draft: a quoted line is true but nobody would send it, so the card keeps
+  « Fait » alone.
 - **Knowing the agent spoke.** A dot on « Demander » (the sidebar and the
   window bar) while the note is unread; ⌘J then opens the panel on it, and
   opening it reads it. The panel's header keeps a way back to it. Under the

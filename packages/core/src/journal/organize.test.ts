@@ -94,10 +94,9 @@ describe("the follow-up draft", () => {
     expect(followUpDraft(action, voices, "P2", "fr")).toBe(draft);
   });
 
-  it("quotes what is not an action in the infinitive, rather than conjugate it", () => {
-    expect(followUpDraft("Paul fait les fiches recettes", voices, "P2", "fr")).toBe(
-      "Bonjour Paul, des nouvelles pour « Paul fait les fiches recettes » ?",
-    );
+  it("offers no draft for what is not an action in the infinitive", () => {
+    expect(followUpDraft("Paul fait les fiches recettes", voices, "P2", "fr")).toBeNull();
+    expect(followUpDraft("Le devis est prêt", voices, "P2", "fr")).toBeNull();
   });
 
   it("names nobody for a voice without a name", () => {
