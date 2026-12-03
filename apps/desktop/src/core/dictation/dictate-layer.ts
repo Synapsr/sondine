@@ -1,5 +1,7 @@
 import {
   dictationSettings,
+  pruneSondineDictations,
+  sondineDictationKept,
   loadAnalysisInput,
   recordSondineDictation,
   setDictationSettings,
@@ -77,6 +79,8 @@ export const dictationEnginesLayer = Layer.effect(
   }),
 );
 
+const PRUNE_EVERY_MS = 3_600_000;
+
 export class Dictate extends Context.Service<Dictate, DictationController>()(
   "sondine/core/Dictate",
 ) {}
@@ -117,6 +121,7 @@ export const dictateLayer = Layer.effect(
       models: engines.models,
       vocabulary: () => vocabularyOf(db),
       record: (input) => recordSondineDictation(db, input, Date.now()),
+      isKept: (uid) => sondineDictationKept(db, uid),
       episodeAudio: (episodeId) => {
         const reader = audio.reader();
         const input = loadAnalysisInput(db, episodeId);
@@ -153,7 +158,7 @@ export const dictateLayer = Layer.effect(
               controller.started(event.dictationId, event.private);
               return;
             case "dictation.progress":
-              controller.progress(event.dictationId, event.samples, event.level);
+              controller.progress(event.dictationId, event.samples, event.level, event.private);
               return;
             case "dictation.stopped":
               void controller.stopped(
@@ -161,6 +166,7 @@ export const dictateLayer = Layer.effect(
                 event.samples,
                 event.speechHeard,
                 event.reason,
+                event.private,
               );
               return;
             default:
@@ -172,6 +178,12 @@ export const dictateLayer = Layer.effect(
       Effect.forkScoped,
     );
     controller.announce();
+    // A dictation's kept text goes after a day, whether another dictation comes or not.
+    const prune = () => pruneSondineDictations(db, Date.now());
+    prune();
+    const pruning = setInterval(prune, PRUNE_EVERY_MS);
+    pruning.unref();
+    yield* Effect.addFinalizer(() => Effect.sync(() => clearInterval(pruning)));
     yield* Effect.addFinalizer(() => Effect.promise(() => controller.close()));
     return Dictate.of(controller);
   }),

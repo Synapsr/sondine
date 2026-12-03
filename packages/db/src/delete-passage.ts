@@ -1,3 +1,4 @@
+import { forgetSondineDictationsBetween } from "./sondine-dictations";
 import {
   contextHomes,
   contextHomesIn,
@@ -233,6 +234,8 @@ export function deletePassage(
       const planned = tombstonesOf(members, fromMs, toMs);
       if (planned.length === 0) return { deleted: false, reason: "outside" };
       const passage = planned.map(({ stone }) => stone);
+      // Sondine's own dictations said in the passage: their kept text goes too (ADR 056).
+      forgetSondineDictationsBetween(db, fromMs, toMs);
       // Its context, and the context anchored in the passage, before anything moves (ADR 024).
       const homes = new Map([...contextHomesIn(db, passage), ...contextHomes(db, [episodeId])]);
       // Its tags too (ADR 039): what the passage took of their anchor moves to the audio left.

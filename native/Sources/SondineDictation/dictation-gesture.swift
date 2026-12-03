@@ -9,7 +9,9 @@ import Foundation
 /// - **Hold or double tap**: a chord starts at the press and ends at the
 ///   release; a release under 300 ms is nothing (`cancel short`). A second
 ///   press within 300 ms of such a tap locks: the dictation goes on hands-free
-///   and the next press ends it.
+///   and the next press ends it. With one key alone, both presses must be
+///   clean: a dirty second press locks nothing, and a dirty release of it
+///   cancels the lock (`cancel otherKey`).
 /// - **Hold**: the same, but nothing locks: a second press is a new hold.
 /// - **Tap**: a press starts, the next press ends; an end under 300 ms after
 ///   the start is nothing.
@@ -91,7 +93,11 @@ public struct DictationGesture: Equatable, Sendable {
         switch (behaviour, trigger, state) {
         case let (.holdOrDoubleTap, _, .idle(lastTap?)) where time - lastTap <= Self.threshold,
              let (.doubleTap, _, .idle(lastTap?)) where time - lastTap <= Self.threshold:
-            // The second half of a double tap: hands-free.
+            // The second half of a double tap: hands-free, if it is the key alone (⌥ then ⌥A is typing).
+            guard clean else {
+                state = .spoiled
+                return (nil, nil)
+            }
             state = .latched(since: time, held: true)
             return (.start, nil)
         case (.holdOrDoubleTap, .chord, .idle), (.hold, .chord, .idle):
@@ -160,6 +166,11 @@ public struct DictationGesture: Equatable, Sendable {
             state = .latched(since: time, held: false)
             return .start
         case let .latched(since, true):
+            // The press that locked came with another key or a click before its release.
+            guard clean else {
+                state = .idle(lastTap: nil)
+                return .cancel(.otherKey)
+            }
             state = .latched(since: since, held: false)
             return nil
         case let .ending(since):

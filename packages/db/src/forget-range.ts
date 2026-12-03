@@ -1,3 +1,4 @@
+import { forgetSondineDictationsBetween } from "./sondine-dictations";
 import { checkpointTruncate, transaction, type CheckpointResult, type Database } from "./database";
 import { deleteEpisode, deletedChunks, type DeletedChunk } from "./delete-episode";
 import { forgetForegroundBetween } from "./foreground";
@@ -93,6 +94,8 @@ export function forgetRange(db: Database, options: ForgetRangeOptions): ForgetRa
   const result = transaction(db, () => {
     const episodeIds: number[] = [];
     const chunks: DeletedChunk[] = [];
+    // Dictations said in the range, with or without an episode (ADR 056).
+    forgetSondineDictationsBetween(db, fromWallMs, toWallMs);
     for (const episode of episodesInRange(db, fromWallMs, toWallMs)) {
       const removed = deleteEpisode(db, episode.id, {
         origin: options.origin,

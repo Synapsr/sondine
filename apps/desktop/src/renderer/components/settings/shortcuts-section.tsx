@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from "react";
 import { orpc } from "../../core/orpc";
 import { m } from "../../paraglide/messages.js";
 import { isDictationKey } from "../../../shared/dictation-keys";
+import { SHORTCUT_RULES } from "../../../shared/shortcut-rules";
 import {
   bindingFromPress,
   displayBinding,
@@ -117,16 +118,16 @@ function ShortcutRow({
   const { bindings, overrides, platform, rebind, reset } = useShortcuts();
   const label = SHORTCUT_ACTIONS[id].label();
   const dictation = useQuery(orpc.dictation.status.queryOptions()).data?.settings;
+  // The dictation's keys are the Mac's while it is on (ADR 056).
+  const dictationKeys =
+    dictation?.enabled === true
+      ? [
+          ...(dictation.shortcut.kind === "chord" ? [dictation.shortcut] : []),
+          ...(dictation.pasteLast === null ? [] : [dictation.pasteLast]),
+        ]
+      : [];
   const apply = (binding: string | null) => {
     onRecording(false);
-    // The dictation's keys are the Mac's while it is on (ADR 056).
-    const dictationKeys =
-      dictation?.enabled === true
-        ? [
-            ...(dictation.shortcut.kind === "chord" ? [dictation.shortcut] : []),
-            ...(dictation.pasteLast === null ? [] : [dictation.pasteLast]),
-          ]
-        : [];
     if (binding !== null && isDictationKey(binding, dictationKeys)) {
       onProblem(m.shortcuts_taken_dictation());
       return;
@@ -171,7 +172,12 @@ function ShortcutRow({
             <Button
               variant="ghost"
               onClick={() => {
-                // Refused when another action took the default meanwhile: said on the row.
+                // Refused when another action, or the dictation, took the default meanwhile: said on the row.
+                const fallback = SHORTCUT_RULES[id].defaultBinding;
+                if (fallback !== null && isDictationKey(fallback, dictationKeys)) {
+                  onProblem(m.shortcuts_taken_dictation());
+                  return;
+                }
                 onProblem(problemOf(reset(id)));
               }}
             >

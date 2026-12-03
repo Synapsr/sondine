@@ -23,7 +23,9 @@ import { DictationSession, type SessionDeps } from "./session";
 // while Sondine listens is recorded, so its episode takes that text (ADR 020).
 
 /** The engine stays loaded this long after the last dictation. */
-export const KEEP_LOADED_MS = 5 * 60_000;
+export /** A text not kept (private, or not delivered yet) stays for « Recoller » this long. */
+const LAST_IN_MEMORY_MS = 10 * 60_000;
+const KEEP_LOADED_MS = 5 * 60_000;
 /** The helper's `dictation.stopped` comes within this after `stop`, or the text is made from what came. */
 const STOPPED_WITHIN_MS = 3_000;
 
@@ -57,6 +59,8 @@ export interface ControllerDeps {
   readonly models: () => readonly DictationModelInfo[];
   readonly vocabulary: () => Vocabulary;
   readonly record: (input: SondineDictationInput) => void;
+  /** Whether a recorded dictation's text is still kept: gone once the user deleted it. */
+  readonly isKept: (uid: string) => boolean;
   /** An episode's microphone audio, for « Refaire »; null when it has none any more. */
   readonly episodeAudio: (episodeId: number) => Int16Array | null;
   readonly now?: () => number;
@@ -88,11 +92,16 @@ interface Delivered {
   readonly startedWallMs: number;
   readonly endedWallMs: number;
   readonly private: boolean;
+  /** Its text went to the database: « Recoller » follows it there. */
+  recorded: boolean;
+  readonly deliveredAtMs: number;
 }
 
 export class DictationController {
   #current: Current | null = null;
   #last: Delivered | null = null;
+  /** Engines used beside the dictation's own (the language guess): let go with it. */
+  readonly #aux = new Set<AsrEngine>();
   #native: DictationNative | null = null;
   #loaded: AsrEngine | null = null;
   #unloadTimer: ReturnType<typeof setTimeout> | null = null;
@@ -102,6 +111,9 @@ export class DictationController {
   constructor(deps: ControllerDeps) {
     this.#deps = deps;
     this.#now = deps.now ?? Date.now;
+    // No dictation outlives the core that made it: what one left is gone (a
+    // crash), a private one's audio included.
+    rmSync(join(deps.dataDir, "run", "dictation"), { recursive: true, force: true });
   }
 
   status(): DictationStatus {
@@ -109,7 +121,7 @@ export class DictationController {
       settings: toApi(this.#deps.settings()),
       models: this.#deps.models().map((model) => ({ ...model, languages: [...model.languages] })),
       native: this.#native,
-      hasLast: this.#last !== null,
+      hasLast: this.#lastKept() !== null,
     };
   }
 
@@ -215,12 +227,22 @@ export class DictationController {
 
   /** The helper started writing: whether it is private (a pause or a hold). */
   started(id: string, isPrivate: boolean): void {
-    if (this.#current?.id === id) this.#current.private = isPrivate;
+    if (this.#current?.id === id) {
+      this.#current.private ||= isPrivate;
+      return;
+    }
+    // One this core never asked for (a core that died, a snapshot replayed):
+    // nobody would end it, so it ends now, its file with it.
+    this.#log("dictation.unknown", {});
+    void this.#deps.helper.cancel(id).catch(() => undefined);
+    rmSync(join(this.#deps.dataDir, "run", "dictation", `${id}.pcm`), { force: true });
   }
 
-  progress(id: string, samples: number, level: number): void {
+  /** `isPrivate`: a pause or a hold began during it; private for good from then (ADR 056). */
+  progress(id: string, samples: number, level: number, isPrivate = false): void {
     const current = this.#current;
     if (current?.id !== id || current.stopped) return;
+    current.private ||= isPrivate;
     current.samples = samples;
     current.session.progress(samples);
     current.level = Math.max(0, Math.min(1, level));
@@ -253,10 +275,17 @@ export class DictationController {
     }
   }
 
-  async stopped(id: string, samples: number, speechHeard: boolean, reason: string): Promise<void> {
+  async stopped(
+    id: string,
+    samples: number,
+    speechHeard: boolean,
+    reason: string,
+    isPrivate = false,
+  ): Promise<void> {
     const current = this.#current;
     if (current?.id !== id) return;
     this.#current = null;
+    current.private ||= isPrivate;
     if (current.stopTimer !== null) clearTimeout(current.stopTimer);
     current.stopped = true;
     const done = () => rmSync(current.path, { force: true });
@@ -310,8 +339,12 @@ export class DictationController {
         startedWallMs: current.startedWallMs,
         endedWallMs: this.#now(),
         private: current.private,
+        recorded: false,
+        deliveredAtMs: this.#now(),
       };
       this.#deps.post({ kind: "deliver", id, text, output: current.settings.output });
+      // The longest dictation reached: what was said went, and the capsule says why.
+      if (reason === "limit") this.#deps.post({ kind: "flash", id, flash: "limit" });
     } catch (error) {
       this.#log("dictation.failed", {
         model: current.settings.model,
@@ -349,6 +382,7 @@ export class DictationController {
     if (last?.id !== id) return;
     // During a pause nothing is kept (ADR 056).
     if (last.private) return;
+    last.recorded = true;
     this.#deps.record({
       uid: last.id,
       startedWallMs: last.startedWallMs,
@@ -362,7 +396,7 @@ export class DictationController {
   }
 
   pasteLast(): { text: string | null } {
-    const last = this.#last;
+    const last = this.#lastKept();
     if (last === null) return { text: null };
     this.#deps.post({
       kind: "deliver",
@@ -401,6 +435,27 @@ export class DictationController {
     return { text };
   }
 
+  /**
+   * The last text, while it may be pasted again: one kept follows its row
+   * (deleted with its episode, a passage, a range, or after a day); a private
+   * one stays in memory only, 10 minutes at most.
+   */
+  #lastKept(): Delivered | null {
+    const last = this.#last;
+    if (last === null) return null;
+    const kept = last.recorded
+      ? this.#deps.isKept(last.id)
+      : this.#now() - last.deliveredAtMs < LAST_IN_MEMORY_MS;
+    if (!kept) this.#last = null;
+    return kept ? last : null;
+  }
+
+  /** What the user deleted over `[fromMs, toMs)`: the last text goes too if it was said there. */
+  forget(fromMs: number, toMs: number): void {
+    const last = this.#last;
+    if (last !== null && last.endedWallMs >= fromMs && last.startedWallMs < toMs) this.#last = null;
+  }
+
   /** Stops whatever goes on and lets the engine go: core is closing. */
   async close(): Promise<void> {
     const current = this.#current;
@@ -419,9 +474,15 @@ export class DictationController {
   #unloadNow(): void {
     if (this.#unloadTimer !== null) clearTimeout(this.#unloadTimer);
     this.#unloadTimer = null;
+    if (this.#current !== null) return;
     const engine = this.#loaded;
     this.#loaded = null;
-    if (engine !== null && this.#current === null) void engine.unload().catch(() => undefined);
+    if (engine !== null) void engine.unload().catch(() => undefined);
+    // The engines that only told the language go with it.
+    for (const aux of this.#aux) {
+      if (aux !== engine) void aux.unload().catch(() => undefined);
+    }
+    this.#aux.clear();
   }
 
   /** The language to ask `model` for: none for « auto », or for one it does not take. */
@@ -446,6 +507,8 @@ export class DictationController {
       guessLanguage: async (samples) => {
         const engine = this.#deps.engineFor(hearer.artifactId);
         if (engine === null) return undefined;
+        // Let go with the dictation's own engine, not kept loaded on its own.
+        this.#aux.add(engine);
         const result = await engine.transcribe({
           id: `guess-${randomUUID()}`,
           samples,

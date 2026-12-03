@@ -402,6 +402,8 @@ public final class HelperServer: CaptureEventSink, @unchecked Sendable {
         backlog = unsent + backlog[backlogStart...].filter(\.durable)
         backlogStart = 0
         if self.client === client { self.client = nil }
+        // Only a greeted core starts dictations; one recording now has nobody left to end it.
+        if client.greeted { engine.clientDisconnected() }
         trimBacklog()
         if shutdownRequested { completeShutdown() }
     }

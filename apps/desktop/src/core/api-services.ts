@@ -159,7 +159,11 @@ import {
 import type { PermissionsEvent } from "@sondine/protocol";
 import { Context, Effect, Layer, Ref, Stream, SubscriptionRef } from "effect";
 import { contextMediaUrl, episodeMediaUrl } from "../shared/media-url";
-import { actionOnChord, isDictationKey, type DictationChord } from "../shared/dictation-keys";
+import {
+  actionOnChord,
+  registryActionOnDictation,
+  type DictationChord,
+} from "../shared/dictation-keys";
 import { overridesProblem } from "../shared/shortcut-rules";
 import { AGENT_DOCUMENT_TYPES, safeFileName } from "./context/context-files";
 import {
@@ -1830,6 +1834,8 @@ export const apiLayer = Layer.effect(
                 origin: "app",
                 nowMs,
               });
+              // A dictation said then, kept only for « Recoller », goes too (ADR 056).
+              dictate.forget(toWallMs - input.minutes * MINUTE_MS, toWallMs);
               history.clear();
               access.contentChanged();
               yield* deleted;
@@ -3109,14 +3115,13 @@ export const apiLayer = Layer.effect(
               const problem = overridesProblem(input.overrides);
               const dictation = dictationSettings(db);
               const dictationKeys = dictation.enabled ? dictationChords(dictation) : [];
-              const onDictation = Object.entries(input.overrides).find(
-                ([, binding]) => binding !== null && isDictationKey(binding, dictationKeys),
-              );
-              if (problem === null && onDictation !== undefined) {
+              // Every key as it will answer, a default given back by « Rétablir » too.
+              const onDictation = registryActionOnDictation(input.overrides, dictationKeys);
+              if (problem === null && onDictation !== null) {
                 return Effect.fail(
                   new ServiceFailure(
                     "invalid-input",
-                    `Shortcut ${onDictation[0]}: the dictation's key.`,
+                    `Shortcut ${onDictation}: the dictation's key.`,
                   ),
                 );
               }

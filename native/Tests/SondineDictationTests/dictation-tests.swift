@@ -212,6 +212,28 @@ struct DictationGestureTests {
         #expect(gesture.press(at: 12, clean: true).action == .stop)
     }
 
+    @Test func aDirtySecondPressNeverLocks() {
+        // ⌥ tapped, then ⌥A within 300 ms: typing, not a double tap.
+        var gesture = DictationGesture(mode: .holdOrDoubleTap, trigger: .key)
+        _ = gesture.press(at: 10, clean: true)
+        _ = gesture.release(at: 10.1, clean: true)
+        #expect(gesture.press(at: 10.3, clean: false) == (nil, nil))
+        #expect(!gesture.recording)
+        #expect(gesture.release(at: 10.5, clean: false) == nil)
+        #expect(gesture.state == .idle(lastTap: nil))
+    }
+
+    @Test func aDirtyReleaseCancelsTheLock() {
+        // The second press was clean, but a key or a click came before its release.
+        var gesture = DictationGesture(mode: .holdOrDoubleTap, trigger: .key)
+        _ = gesture.press(at: 10, clean: true)
+        _ = gesture.release(at: 10.1, clean: true)
+        #expect(gesture.press(at: 10.3, clean: true).action == .start)
+        #expect(gesture.release(at: 10.6, clean: false) == .cancel(.otherKey))
+        #expect(!gesture.recording)
+        #expect(gesture.state == .idle(lastTap: nil))
+    }
+
     @Test func oneKeyWithAnotherKeyIsTypingNotDictation() {
         // ⌥ then A before 300 ms: never starts.
         var typing = DictationGesture(mode: .holdOrDoubleTap, trigger: .key)
@@ -501,6 +523,43 @@ struct DictationPasterTests {
         board.copy("the user's own copy")
         environment.runWaiting()
         #expect(board.stored == [PasteboardItem([(DictationPaster.plainText, Data("the user's own copy".utf8))])])
+    }
+
+    @Test func aSecondPasteBeforeTheRestorePutsTheFirstClipboardBack() {
+        // « Recoller » within the 500 ms of a dictation's paste: the user's clipboard comes
+        // back, not the dictation.
+        let (board, environment, paster) = make([rich, image])
+        #expect(paster.deliver("Bonjour", output: .paste) == .pasted)
+        #expect(paster.deliver("Bonjour", output: .paste) == .pasted)
+        #expect(paster.deliver("Au revoir", output: .paste) == .pasted)
+        #expect(environment.posts == 3)
+        #expect(environment.waiting.count == 3)
+        environment.runWaiting()
+        #expect(board.stored == [rich, image])
+        // Over: the next paste saves the clipboard as it is then.
+        board.copy("later")
+        #expect(paster.deliver("Bonjour", output: .paste) == .pasted)
+        environment.runWaiting()
+        #expect(board.stored == [PasteboardItem([(DictationPaster.plainText, Data("later".utf8))])])
+    }
+
+    @Test func aCopyBetweenTwoPastesIsWhatComesBack() {
+        let (board, environment, paster) = make([rich])
+        #expect(paster.deliver("Bonjour", output: .paste) == .pasted)
+        board.copy("the user's own copy")
+        #expect(paster.deliver("Au revoir", output: .paste) == .pasted)
+        environment.runWaiting()
+        #expect(board.stored == [PasteboardItem([(DictationPaster.plainText, Data("the user's own copy".utf8))])])
+    }
+
+    @Test func aSecondPasteThatFailsPutsTheFirstClipboardBack() {
+        let (board, environment, paster) = make([rich])
+        #expect(paster.deliver("Bonjour", output: .paste) == .pasted)
+        environment.postFails = true
+        #expect(paster.deliver("Au revoir", output: .paste) == .failed)
+        #expect(board.stored == [rich])
+        environment.runWaiting()
+        #expect(board.stored == [rich])
     }
 
     @Test func anEmptyClipboardComesBackEmpty() {

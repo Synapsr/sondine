@@ -39,9 +39,10 @@
 {"type":"dictation.started","dictationId":"5d2e8f4a-1b3c-4d6e-9f70-8a9b0c1d2e3f","trackKey":"input:BuiltInMicrophoneDevice","preRollSamples":8000,"private":false}
 {"type":"dictation.started","replyTo":"c18","dictationId":"7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d","trackKey":"input:BuiltInMicrophoneDevice","preRollSamples":0,"private":true}
 {"type":"listen","listenId":"5d2e8f4a-1b3c-4d6e-9f70-8a9b0c1d2e3f","state":"active","at":{"hostTicks":"124872789012","continuousNs":"12403032875500"},"bundleId":"app.sondine","via":"app"}
-{"type":"dictation.progress","dictationId":"5d2e8f4a-1b3c-4d6e-9f70-8a9b0c1d2e3f","samples":9600,"level":0.042,"speech":true}
-{"type":"dictation.progress","dictationId":"5d2e8f4a-1b3c-4d6e-9f70-8a9b0c1d2e3f","samples":11200,"level":0,"speech":false}
+{"type":"dictation.progress","dictationId":"5d2e8f4a-1b3c-4d6e-9f70-8a9b0c1d2e3f","samples":9600,"level":0.042,"speech":true,"private":false}
+{"type":"dictation.progress","dictationId":"5d2e8f4a-1b3c-4d6e-9f70-8a9b0c1d2e3f","samples":11200,"level":0,"speech":false,"private":true}
 {"type":"listen","listenId":"5d2e8f4a-1b3c-4d6e-9f70-8a9b0c1d2e3f","state":"ended","at":{"hostTicks":"124968789012","continuousNs":"12407032875500"},"bundleId":"app.sondine","via":"app"}
-{"type":"dictation.stopped","dictationId":"5d2e8f4a-1b3c-4d6e-9f70-8a9b0c1d2e3f","samples":64000,"speechHeard":true,"reason":"stop"}
-{"type":"dictation.stopped","dictationId":"7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d","samples":0,"speechHeard":false,"reason":"no-microphone"}
-{"type":"dictation.stopped","dictationId":"7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d","samples":3200,"speechHeard":false,"reason":"cancel"}
+{"type":"dictation.stopped","dictationId":"5d2e8f4a-1b3c-4d6e-9f70-8a9b0c1d2e3f","samples":64000,"speechHeard":true,"reason":"stop","private":false}
+{"type":"dictation.stopped","dictationId":"7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d","samples":0,"speechHeard":false,"reason":"no-microphone","private":false}
+{"type":"dictation.stopped","dictationId":"7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d","samples":3200,"speechHeard":false,"reason":"cancel","private":true}
+{"type":"dictation.stopped","dictationId":"5d2e8f4a-1b3c-4d6e-9f70-8a9b0c1d2e3f","samples":9603200,"speechHeard":true,"reason":"limit","private":false}

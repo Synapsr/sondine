@@ -452,45 +452,63 @@ public struct DictationStartedEvent: Codable, Sendable, Equatable {
     }
 }
 
-/// Every 100 ms while a dictation records: samples written, the RMS since the previous one, and
-/// whether its energy gate is open.
+/// Every 100 ms while a dictation records: samples written, the RMS since the previous one,
+/// whether its energy gate is open, and whether it is private (once true, for good: a pause or
+/// a hold began while it recorded).
 public struct DictationProgressEvent: Codable, Sendable, Equatable {
     public var replyTo: String?
     public var dictationId: String
     public var samples: Int64
     public var level: Double
     public var speech: Bool
+    public var isPrivate: Bool
 
-    public init(replyTo: String? = nil, dictationId: String, samples: Int64, level: Double, speech: Bool) {
+    enum CodingKeys: String, CodingKey {
+        case replyTo, dictationId, samples, level, speech
+        case isPrivate = "private"
+    }
+
+    public init(replyTo: String? = nil, dictationId: String, samples: Int64, level: Double, speech: Bool, isPrivate: Bool) {
         self.replyTo = replyTo
         self.dictationId = dictationId
         self.samples = samples
         self.level = level
         self.speech = speech
+        self.isPrivate = isPrivate
     }
 }
 
+/// `limit`: the dictation reached `CaptureOptions.dictationMaxSeconds` and the helper ended it,
+/// after its tail.
 public enum DictationStopReason: String, Codable, Sendable, Equatable, CaseIterable {
-    case stop, cancel
+    case stop, limit, cancel
     case deviceLost = "device-lost"
     case noMicrophone = "no-microphone"
     case error
 }
 
-/// A dictation ended and its file is closed (no file for `no-microphone`).
+/// A dictation ended and its file is closed (no file for `no-microphone`); `isPrivate` is its
+/// final value.
 public struct DictationStoppedEvent: Codable, Sendable, Equatable {
     public var replyTo: String?
     public var dictationId: String
     public var samples: Int64
     public var speechHeard: Bool
     public var reason: DictationStopReason
+    public var isPrivate: Bool
 
-    public init(replyTo: String? = nil, dictationId: String, samples: Int64, speechHeard: Bool, reason: DictationStopReason) {
+    enum CodingKeys: String, CodingKey {
+        case replyTo, dictationId, samples, speechHeard, reason
+        case isPrivate = "private"
+    }
+
+    public init(replyTo: String? = nil, dictationId: String, samples: Int64, speechHeard: Bool, reason: DictationStopReason, isPrivate: Bool) {
         self.replyTo = replyTo
         self.dictationId = dictationId
         self.samples = samples
         self.speechHeard = speechHeard
         self.reason = reason
+        self.isPrivate = isPrivate
     }
 }
 

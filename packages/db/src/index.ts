@@ -890,6 +890,9 @@ export {
   type DictationShortcut,
 } from "./dictation-settings";
 export {
+  forgetSondineDictationsBetween,
+  pruneSondineDictations,
+  sondineDictationKept,
   recordSondineDictation,
   SONDINE_DICTATION_KEEP_MS,
   sondineDictationsBetween,

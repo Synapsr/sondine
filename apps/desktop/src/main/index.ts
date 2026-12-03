@@ -394,6 +394,7 @@ function start(): void {
       nothingHeard: m.dictate_nothing_heard({}, { locale }),
       noMicrophone: m.dictate_no_microphone({}, { locale }),
       noModel: m.dictate_no_model({}, { locale }),
+      limit: m.dictate_limit({}, { locale }),
     }),
     onPid: () => refreshOwnPids(),
     log: (event, fields) => log.info(event, fields),

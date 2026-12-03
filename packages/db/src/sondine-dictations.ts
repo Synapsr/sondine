@@ -49,8 +49,27 @@ export function recordSondineDictation(
     input.outcome,
     nowMs,
   );
-  db.statement("DELETE FROM sondine_dictations WHERE created_at_ms < ?").run(
-    nowMs - SONDINE_DICTATION_KEEP_MS,
+  pruneSondineDictations(db, nowMs);
+}
+
+/** Forgets the texts kept longer than a day; core also runs it on its own, hourly. */
+export function pruneSondineDictations(db: Database, nowMs: number): number {
+  return Number(
+    db
+      .statement("DELETE FROM sondine_dictations WHERE created_at_ms < ?")
+      .run(nowMs - SONDINE_DICTATION_KEEP_MS).changes,
+  );
+}
+
+/**
+ * Forgets the texts of dictations said over `[fromMs, toMs)`: what the user
+ * deleted (an episode, a passage, a range) takes its dictations' text too.
+ */
+export function forgetSondineDictationsBetween(db: Database, fromMs: number, toMs: number): number {
+  return Number(
+    db
+      .statement("DELETE FROM sondine_dictations WHERE ended_wall_ms >= ? AND started_wall_ms < ?")
+      .run(fromMs, toMs).changes,
   );
 }
 
@@ -103,4 +122,11 @@ export function sondineDictationsSpoken(
       endMs: int(row, "ended_wall_ms"),
       text: str(row, "text"),
     }));
+}
+
+/** Whether the text of dictation `uid` is still kept (not deleted, not a day old). */
+export function sondineDictationKept(db: Database, uid: string): boolean {
+  return (
+    db.statement("SELECT 1 AS kept FROM sondine_dictations WHERE uid = ?").get(uid) !== undefined
+  );
 }
