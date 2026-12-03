@@ -105,8 +105,8 @@ describe("request and reply rules", () => {
     expect(issuePaths(decodeJsonLine(ControlMessage, JSON.stringify(unscoped)))).toEqual(["scope"]);
   });
 
-  it("speaks protocol 8 in hello and ready", () => {
-    expect(PROTOCOL_VERSION).toBe(8);
+  it("speaks protocol 9 in hello and ready", () => {
+    expect(PROTOCOL_VERSION).toBe(9);
     const hello = { type: "hello", id: "c1", protocol: 1, client: { name: "core", version: "1" } };
     expect(issuePaths(decodeJsonLine(ControlMessage, JSON.stringify(hello)))).toEqual(["protocol"]);
   });
