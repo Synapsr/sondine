@@ -384,6 +384,51 @@ describe("rhythm", () => {
     }
   });
 
+  it("asks once the wake's minute is over, even when its look joined a download", async () => {
+    vi.useFakeTimers();
+    try {
+      let fail: () => void = () => undefined;
+      prepare = (signal) =>
+        new Promise((_resolve, reject) => {
+          fail = () => reject(new UpdateFailure("disk_full", false, "full"));
+          signal.addEventListener("abort", () => reject(signal.reason as Error));
+        });
+      const updates = manager();
+      updates.setAutomatic(true);
+      await updates.check();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(last().phase).toBe("downloading");
+      now += ASK_EVERY_MS;
+      updates.wake();
+      await vi.advanceTimersByTimeAsync(WAKE_LOOK_MS);
+      expect(asks).toBe(1);
+      // The download fails: an hour's wait for it, but the check due asks now.
+      fail();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(asks).toBe(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("asks again after the wake for a check that found no network, not for a download that did", async () => {
+    vi.useFakeTimers();
+    try {
+      const updates = await looking();
+      updates.wake();
+      await vi.advanceTimersByTimeAsync(2 * WAKE_LOOK_MS);
+      expect(asks).toBe(1);
+      answer = { ok: false, problem: "network" };
+      await updates.check();
+      answer = { ok: true, feed: feedOf("0.7.0") };
+      updates.wake();
+      await vi.advanceTimersByTimeAsync(WAKE_LOOK_MS);
+      expect(asks).toBe(3);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("asks nothing when the Mac wakes without the yes", async () => {
     vi.useFakeTimers();
     try {

@@ -123,11 +123,8 @@ export const updatesLayer = (options: UpdatesOptions = {}) =>
       const now = options.now ?? Date.now;
       const run = options.run ?? runTool;
       const { testFeed } = config.updates;
-      // The development flag: not with the flow lab's own update, never outside development.
-      const devReady =
-        options.rehearsal === undefined && config.updates.blocked === "development"
-          ? config.updates.ready
-          : null;
+      // The development flag, never outside development; it replaces the flow lab's update.
+      const devReady = config.updates.blocked === "development" ? config.updates.ready : null;
       const root = join(config.dataDir, DATA_LAYOUT.updatesDir);
       const keyOf = (feed: UpdateFeed) => `${feed.version}-${feed.archive.sha256.slice(0, 16)}`;
       const dirOf = (feed: UpdateFeed) => join(root, keyOf(feed));
@@ -216,7 +213,7 @@ export const updatesLayer = (options: UpdatesOptions = {}) =>
         }
       };
 
-      const rehearsal = options.rehearsal ?? (devReady === null ? undefined : devReadyRehearsal);
+      const rehearsal = devReady === null ? options.rehearsal : devReadyRehearsal;
       // The yes, on this development data, so the version found downloads.
       if (devReady !== null) setAutomaticUpdates(db, true, now());
       const devAsk = async (): Promise<ReleaseAnswer> => ({
@@ -234,7 +231,7 @@ export const updatesLayer = (options: UpdatesOptions = {}) =>
         current: config.appVersion,
         blocked: rehearsal === undefined ? config.updates.blocked : null,
         showNote: config.updates.note,
-        // The flag wins over the flow lab's answer, so its steps can show the card.
+        // The flag replaces the flow lab's answer: its steps show the card, nothing is asked.
         ask:
           devReady === null
             ? (options.ask ?? ((signal) => latestRelease(fetch, { signal, testFeed })))

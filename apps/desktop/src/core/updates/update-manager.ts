@@ -130,6 +130,8 @@ export class UpdateManager {
   private wakeTimer: ReturnType<typeof setTimeout> | null = null;
   /** That minute is over: the next look asks if a check is due or failed for the network. */
   private wakeAsks = false;
+  /** The last check found no network (a download's problem says nothing of it). */
+  private checkMissedNetwork = false;
   /** Closing core stops a request and a download, and nothing is written after. */
   private readonly closing = new AbortController();
 
@@ -231,13 +233,16 @@ export class UpdateManager {
    */
   wake(): void {
     if (this.closing.signal.aborted || this.handedOver || !this.status.searches) return;
-    const missed = this.checking !== null || this.status.problem === "network";
+    const missed = this.checking !== null || this.checkMissedNetwork;
     if (this.untilAskMs() > 0 && !missed) return;
     if (this.wakeTimer !== null) clearTimeout(this.wakeTimer);
     this.wakeTimer = setTimeout(() => {
       this.wakeTimer = null;
       this.wakeAsks = true;
-      void this.look().then(() => this.schedule(this.nextLookMs()));
+      // A look going on is joined: once it ends, one more asks if it did not.
+      void this.look()
+        .then(() => (this.wakeAsks ? this.look() : undefined))
+        .then(() => this.schedule(this.nextLookMs()));
     }, WAKE_LOOK_MS);
     this.wakeTimer.unref?.();
   }
@@ -248,7 +253,7 @@ export class UpdateManager {
     if (!this.wakeAsks) return this.askDue();
     this.wakeAsks = false;
     // What answered meanwhile counts: a refusal or an answer waits the interval.
-    return this.askDue() || this.status.problem === "network";
+    return this.askDue() || this.checkMissedNetwork;
   }
 
   setAutomatic(automatic: boolean): UpdatesStatus {
@@ -526,6 +531,7 @@ export class UpdateManager {
     if (this.closing.signal.aborted) return this.status;
     // A download or a ready update went on meanwhile: its phase is kept.
     const phase = this.status.phase === "checking" ? "idle" : this.status.phase;
+    this.checkMissedNetwork = !answer.ok && answer.problem === "network";
     if (!answer.ok) {
       // Nothing was asked of GitHub: the next check comes sooner.
       if (answer.problem === "network") recordUpdateAsk(db, now() - ASK_EVERY_MS + RETRY_MS);
