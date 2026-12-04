@@ -1,7 +1,6 @@
 import type { PersonLook } from "@sondine/api";
 import { cn } from "@sondine/ui";
 import { useQuery } from "@tanstack/react-query";
-import { useMemo } from "react";
 import { orpc } from "../../core/orpc";
 import { personTint, voiceTint, type Voice, type VoiceTint } from "../../lib/voices";
 
@@ -9,16 +8,23 @@ import { personTint, voiceTint, type Voice, type VoiceTint } from "../../lib/voi
 // once for everyone and shared by every name, avatar and highlighter.
 
 const NO_LOOKS: ReadonlyMap<number, PersonLook> = new Map();
+const looksMapCache = new WeakMap<readonly PersonLook[], ReadonlyMap<number, PersonLook>>();
+
+function toLooksMap(looks: readonly PersonLook[]): ReadonlyMap<number, PersonLook> {
+  let cached = looksMapCache.get(looks);
+  if (cached === undefined) {
+    cached = new Map(looks.map((look) => [look.personId, look] as const));
+    looksMapCache.set(looks, cached);
+  }
+  return cached;
+}
 
 export function usePersonLooks(): ReadonlyMap<number, PersonLook> {
-  const looks = useQuery(orpc.people.looks.queryOptions());
-  return useMemo(
-    () =>
-      looks.data === undefined
-        ? NO_LOOKS
-        : new Map(looks.data.looks.map((look) => [look.personId, look] as const)),
-    [looks.data],
-  );
+  const looks = useQuery({
+    ...orpc.people.looks.queryOptions(),
+    select: (data) => toLooksMap(data.looks),
+  });
+  return looks.data ?? NO_LOOKS;
 }
 
 /** A voice's highlighter, in the colour the user chose for its person. */
