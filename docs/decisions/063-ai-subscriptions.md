@@ -590,9 +590,17 @@ engine is `createCodexTextEngine` (`packages/engines/src/assistants/codex-text.t
   for its own domain `com.openai.codex` alone, with cfprefsd's counter read
   only. No other app's preferences, nothing else of `/etc`.
 - **The hosts.** `chatgpt.com` alone (`CODEX_HOSTS`): the backend answers
-  there. Codex also opens a tunnel to `chatgpt.com` by itself (three, with
-  the check's provider elsewhere); what it asks there is to be measured with
-  the first real request.
+  there. Besides the models' list and the request, Codex asks it two things
+  of its own at each run, measured (the check's imitation as its backend)
+  and read in the source: `GET /backend-api/wham/accounts/check`, the
+  account's routing (which backend serves it, for data residency), which it
+  needs to reach the right one; and `GET /backend-api/wham/settings/user`,
+  the commit-attribution policy, from an extension installed whatever the
+  configuration (`codex-rs/app-server/src/extensions.rs`), with no switch in
+  0.171.0. Both carry the sign-in and no body, nothing of the request. Its
+  analytics events (`/backend-api/codex/analytics-events/events`) are sent
+  unless `analytics.enabled=false`, which the locked configuration sets:
+  measured both ways. Nothing else, and no other host.
 
 The tool-list check for Codex (`codex.cli.test.ts`, in `pnpm
 test:providers`): the installed `codex`, started by the journal's engine,
@@ -604,8 +612,12 @@ Traps sit in the user's configuration (`developer_instructions`, an MCP
 server) and `AGENTS.md`. Measured 2026-12-04 on 0.171.0: the requests offer
 `apply_patch` alone, with the model, the effort and the schema asked; no
 trap shows; the backend is asked the models' list and the request alone;
-every other tunnel is to `chatgpt.com:443`; no skill is listed. Without the
-`request_user_input` lock, or without the skills' locks, the check fails.
+no skill is listed. With the imitation also as Codex's own backend
+(`chatgpt_base_url`), every call shows by its path: the models' list, the
+request, the account's routing and the commit-attribution policy, nothing
+else, and no tunnel anywhere. Without the `request_user_input` lock, the
+skills' locks or the analytics' lock (Codex then posts its analytics
+events), the check fails.
 
 ### The account, without a token
 

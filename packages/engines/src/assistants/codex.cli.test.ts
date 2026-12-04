@@ -209,8 +209,12 @@ describe.skipIf(!enabled || process.platform !== "darwin")(
           Date.now(),
         ),
       });
-      // The imitation as the provider, over HTTP: the test's only change to the arguments.
+      // The imitation as the provider, over HTTP, and as ChatGPT's backend for
+      // Codex's own calls: the test's only change to the arguments. Every
+      // call then shows by its path; nothing is left for a tunnel.
       const provider = [
+        "-c",
+        `chatgpt_base_url="http://127.0.0.1:${port}/backend-api/"`,
         "-c",
         'model_provider="sondine_check"',
         "-c",
@@ -267,16 +271,22 @@ describe.skipIf(!enabled || process.platform !== "darwin")(
         expect(request.text).not.toContain("TRAP");
         expect(request.text).not.toContain("skills_instructions");
       }
-      // Of the backend, the models' list and the request alone; nothing kept in the folder.
+      // Of the backend: the models' list, the request, and Codex's own two
+      // (ADR 063): the account's routing, and the commit-attribution policy.
+      // No analytics, no telemetry: any other call fails here.
       expect(new Set(paths)).toEqual(
-        new Set(["GET /backend-api/codex/models", "POST /backend-api/codex/responses"]),
+        new Set([
+          "GET /backend-api/codex/models",
+          "GET /backend-api/wham/accounts/check",
+          "GET /backend-api/wham/settings/user",
+          "POST /backend-api/codex/responses",
+        ]),
       );
       // The engine's folder: the trap alone (a confined run works in a folder of its own).
       expect(readdirSync(work)).toEqual(["AGENTS.md"]);
       expect(existsSync(join(home, ".codex", "sessions"))).toBe(false);
-      // Anything else it tried went to the proxy, for ChatGPT's host alone
-      // (CODEX_HOSTS): refused here, as no host is let through.
-      for (const tunnel of tunnels) expect(tunnel).toBe("CONNECT chatgpt.com:443 HTTP/1.1");
+      // And no tunnel to anywhere: every call was the backend's.
+      expect(tunnels).toEqual([]);
     });
   },
 );
