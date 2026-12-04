@@ -367,4 +367,64 @@ struct HelperServerTests {
         FileManager.default.createFile(atPath: file, contents: Data())
         #expect(throws: SocketError.self) { try UnixSocket.prepare(path: file) }
     }
+
+    @Test func bindingTheSocketLeavesOtherThreadsDirectoriesAlone() throws {
+        // The umask is the process's: set while binding, a directory another thread made
+        // meanwhile (a dictation's run/dictation, a spool day) lost its search bit, and the
+        // dictation was refused (0.21.0's `pnpm test:native` under load). One thread binds
+        // while another makes directories, each until both did their share: before the fix,
+        // some came out 0600 in every run of the package under load.
+        let directory = try ScratchDirectory()
+        let socket = directory.path + "/audio.sock"
+        let rounds = 400
+        let progress = Mutex((binds: 0, bindFailures: 0, made: 0, failures: 0, wrong: 0))
+        let done = DispatchGroup()
+        let both = { progress.withLock { $0.binds >= rounds && $0.made >= rounds } }
+        done.enter()
+        Thread.detachNewThread {
+            while !both() {
+                do {
+                    let fd = try UnixSocket.listen(path: socket)
+                    close(fd)
+                    unlink(socket)
+                    progress.withLock { $0.binds += 1 }
+                } catch {
+                    progress.withLock { $0.bindFailures += 1 }
+                }
+            }
+            done.leave()
+        }
+        done.enter()
+        Thread.detachNewThread {
+            var index = 0
+            while !both() {
+                let path = directory.path + "/d\(index)"
+                index += 1
+                var info = stat()
+                guard mkdir(path, 0o700) == 0, lstat(path, &info) == 0, rmdir(path) == 0 else {
+                    progress.withLock { $0.failures += 1 }
+                    continue
+                }
+                let lost = info.st_mode & 0o777 != 0o700
+                progress.withLock {
+                    $0.made += 1
+                    if lost { $0.wrong += 1 }
+                }
+            }
+            done.leave()
+        }
+        done.wait()
+        let result = progress.withLock { $0 }
+        #expect(result.bindFailures == 0 && result.failures == 0)
+        #expect(result.binds >= rounds && result.made >= rounds)
+        #expect(result.wrong == 0, "\(result.wrong) of \(result.made) directories made while the socket was bound lost their mode")
+        // The socket itself is still the user's alone.
+        let fd = try UnixSocket.listen(path: socket)
+        defer {
+            close(fd)
+            unlink(socket)
+        }
+        var info = stat()
+        #expect(lstat(socket, &info) == 0 && info.st_mode & 0o777 == 0o600)
+    }
 }
