@@ -82,22 +82,30 @@ async function prepare(data: string) {
        WHERE a.episode_id = ${episodeId} AND a.stage = 'asr' ORDER BY s.start_ms DESC LIMIT 1`,
     ),
   );
-  return { episodeId, lastTurnMs };
+  /** A sentence's start, by its segment id. */
+  const startOf = (segmentId: number) =>
+    Number(sql(`SELECT start_ms FROM segments WHERE id = ${segmentId}`));
+  return { episodeId, lastTurnMs, startOf };
 }
 
-const MEASURE = `(() => {
+/** `segmentId`: the sentence arrived at; else the last one. */
+const measure = (segmentId?: number) => `(() => {
   const main = document.getElementById("main");
   const above = [];
   for (let element = main.parentElement; element !== null; element = element.parentElement)
     if (element.scrollTop !== 0) above.push(element.tagName + " " + element.scrollTop);
-  const last = [...document.querySelectorAll("[data-segment-id]")].at(-1).getBoundingClientRect();
+  const last = ${
+    segmentId === undefined
+      ? `[...document.querySelectorAll("[data-segment-id]")].at(-1)`
+      : `document.querySelector('[data-segment-id="${segmentId}"]')`
+  }.getBoundingClientRect();
   const box = main.getBoundingClientRect();
   return {
     above,
     scrollable: main.scrollHeight > main.clientHeight,
     mainInCard: box.top >= main.parentElement.getBoundingClientRect().top - 1,
     gap: Math.round(box.bottom - last.bottom),
-    lastInView: last.top >= box.top && last.bottom <= box.bottom,
+    turnInView: last.top >= box.top && last.bottom <= box.bottom,
   };
 })()`;
 
@@ -106,25 +114,37 @@ interface Measure {
   readonly scrollable: boolean;
   readonly mainInCard: boolean;
   readonly gap: number;
-  readonly lastInView: boolean;
+  readonly turnInView: boolean;
 }
 
 const failures: string[] = [];
 const data = mkdtempSync(join(tmpdir(), "sls-"));
 try {
-  const { episodeId, lastTurnMs } = await prepare(data);
+  const { episodeId, lastTurnMs, startOf } = await prepare(data);
   const { page, stop } = await launch({ data });
   try {
     const center = await page.eval<{ x: number; y: number }>(`(() => {
       const box = document.getElementById("main").getBoundingClientRect();
       return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
     })()`);
+    // The lowest sentence wholly in view when the conversation opens plainly.
+    await page.go(`/episode/${episodeId}`);
+    await page.waitFor(`document.querySelectorAll("[data-segment-id]").length > 0`, 30_000);
+    await sleep(1_500);
+    const low = await page.eval<number>(`(() => {
+      const view = document.getElementById("main").getBoundingClientRect();
+      const seen = [...document.querySelectorAll("[data-segment-id]")].filter((row) => {
+        const box = row.getBoundingClientRect();
+        return box.top >= view.top && box.bottom <= view.bottom;
+      });
+      return Number(seen.at(-1).dataset.segmentId);
+    })()`);
     // The transcript pushed down twice, just after the arrival: a padding on
     // its list, an ancestor of every row, which suspends scroll anchoring.
     const late = () =>
       page.eval(`(async () => {
         const list = document.querySelector("[data-segment-id]").closest("ol");
-        await new Promise((done) => setTimeout(done, 200));
+        await new Promise((done) => setTimeout(done, 100));
         list.style.paddingTop = "1200px";
         await new Promise((done) => setTimeout(done, 500));
         list.style.paddingTop = "2400px";
@@ -138,6 +158,10 @@ try {
       readonly after?: () => Promise<unknown>;
       /** The user scrolled away: the last turn must stay out of sight. */
       readonly away?: boolean;
+      /** The sentence arrived at, when not the last. */
+      readonly segmentId?: number;
+      /** Once measured. */
+      readonly reset?: () => Promise<unknown>;
     }[] = [
       { name: "cited", route: `/episode/${episodeId}?t=${lastTurnMs}` },
       {
@@ -150,6 +174,30 @@ try {
           ),
       },
       { name: "cited-late-layout", route: `/episode/${episodeId}?t=${lastTurnMs}`, early: late },
+      // Already in view on arrival, low on the screen, then the screen made
+      // shorter from the bottom over it, as the player coming up does: held
+      // all the same.
+      {
+        name: "cited-in-view-shorter",
+        route: `/episode/${episodeId}?t=${startOf(low)}`,
+        early: () =>
+          page.eval(`(async () => {
+            await new Promise((done) => setTimeout(done, 100));
+            const main = document.getElementById("main");
+            const row = document.querySelector('[data-segment-id="${low}"]');
+            // Its last 30 px under the screen's new bottom.
+            const height = Math.round(row.getBoundingClientRect().bottom - main.getBoundingClientRect().top - 30);
+            main.style.flex = "none";
+            main.style.height = height + "px";
+          })()`),
+        reset: () =>
+          page.eval(`(() => {
+            const main = document.getElementById("main");
+            main.style.flex = "";
+            main.style.height = "";
+          })()`),
+        segmentId: low,
+      },
       {
         name: "cited-user-scrolled",
         route: `/episode/${episodeId}?t=${lastTurnMs}`,
@@ -169,18 +217,20 @@ try {
       await sleep(1_500);
       await way.after?.();
       await sleep(800);
-      const seen = await page.eval<Measure>(MEASURE);
+      const seen = await page.eval<Measure>(measure(way.segmentId));
       console.log(way.name, JSON.stringify(seen));
       if (values.out !== undefined)
         writeFileSync(join(values.out, `long-scroll-${way.name}.png`), await page.screenshot());
+      await way.reset?.();
       if (seen.above.length > 0) failures.push(`${way.name}: scrolled above main: ${seen.above}`);
       if (!seen.scrollable) failures.push(`${way.name}: main has nothing to scroll`);
       if (!seen.mainInCard) failures.push(`${way.name}: main moved out of its card`);
       if (way.away === true) {
-        if (seen.lastInView) failures.push(`${way.name}: brought back where the user left`);
+        if (seen.turnInView) failures.push(`${way.name}: brought back where the user left`);
         continue;
       }
-      if (!seen.lastInView) failures.push(`${way.name}: the last turn is out of sight`);
+      if (!seen.turnInView) failures.push(`${way.name}: the turn arrived at is out of sight`);
+      if (way.segmentId !== undefined) continue;
       if (seen.gap > MAX_GAP_PX) failures.push(`${way.name}: ${seen.gap} px blank under the end`);
     }
   } finally {

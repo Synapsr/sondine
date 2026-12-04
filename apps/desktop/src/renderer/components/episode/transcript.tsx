@@ -380,14 +380,14 @@ export function Transcript({
     releaseArrival.current?.();
     releaseArrival.current = null;
   }, []);
-  /** Brings a segment into view; true when it had to scroll. */
+  /** Brings a segment into view. */
   const scrollTo = useCallback(
     (
       index: number,
       { focus = false, instant = false }: { focus?: boolean; instant?: boolean } = {},
     ) => {
       const button = buttons.current.get(index);
-      if (button === undefined) return false;
+      if (button === undefined) return;
       const scrolls = !isInView(button);
       // Another place brought into view takes over from the arrival; the follow
       // of the sentence arrived at, already in view, does not.
@@ -396,15 +396,16 @@ export function Transcript({
         button.scrollIntoView({ block: "center", behavior: instant ? "auto" : scrollBehavior() });
       }
       if (focus) button.focus({ preventScroll: true });
-      return scrolls;
     },
     [release],
   );
-  /** Arriving at a segment: brought into view, and held there while the page settles. */
+  /** Arriving at a segment: brought into view, and held in sight while the page settles. */
   const arriveAt = useCallback(
     (index: number) => {
+      scrollTo(index, { instant: true });
       const container = scroller();
-      if (!scrollTo(index, { instant: true }) || container === null) return;
+      // Already in view (the follow of playback may have brought it), it is held all the same.
+      if (container === null || !buttons.current.has(index)) return;
       releaseArrival.current = holdInPlace(container, () => buttons.current.get(index), {
         observed: [container, ...container.children],
       });
