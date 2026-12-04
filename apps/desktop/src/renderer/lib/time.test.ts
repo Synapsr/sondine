@@ -27,3 +27,16 @@ describe("time", () => {
     expect(formatClock(at, "en").replace(/\s/gu, " ")).toBe("9:05 AM");
   });
 });
+
+describe("formatClock's formatters, one per locale", () => {
+  it("write what a new formatter would, locales taken in turns", () => {
+    const at = Date.UTC(2026, 11, 4, 16, 31);
+    for (const locale of ["fr", "en", "fr", "de", "en-GB", "en"]) {
+      for (const ms of [at, at + 3_600_000, at + 45_000_000]) {
+        expect(formatClock(ms, locale)).toBe(
+          new Intl.DateTimeFormat(locale, { timeStyle: "short" }).format(ms),
+        );
+      }
+    }
+  });
+});

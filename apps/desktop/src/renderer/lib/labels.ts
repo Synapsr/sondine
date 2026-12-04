@@ -144,14 +144,36 @@ export function voicesLabel(episode: EpisodeSummary): string | null {
   return others === 0 ? list : m.today_people_others({ names: list, count: others });
 }
 
+/** Intl formatters by locale and options: making one costs far more than using it. */
+const formatters = new Map<string, Intl.NumberFormat | Intl.DateTimeFormat>();
+
+function numberFormat(locale: string, options: Intl.NumberFormatOptions): Intl.NumberFormat {
+  const key = `number ${locale} ${JSON.stringify(options)}`;
+  const known = formatters.get(key);
+  if (known instanceof Intl.NumberFormat) return known;
+  const made = new Intl.NumberFormat(locale, options);
+  formatters.set(key, made);
+  return made;
+}
+
+function dateFormat(locale: string, options: Intl.DateTimeFormatOptions): Intl.DateTimeFormat {
+  const key = `date ${locale} ${JSON.stringify(options)}`;
+  const known = formatters.get(key);
+  if (known instanceof Intl.DateTimeFormat) return known;
+  const made = new Intl.DateTimeFormat(locale, options);
+  formatters.set(key, made);
+  return made;
+}
+
 /**
  * A voice's confidence (ADR 030) as a percentage, never rounded up: « 87 % »,
  * one decimal from 99 %, where « 100 % » would claim a certainty, and
  * « < 1 % » below one.
  */
 export function confidenceLabel(confidence: number): string {
+  const locale = getLocale();
   const format = (value: number) =>
-    new Intl.NumberFormat(getLocale(), {
+    numberFormat(locale, {
       style: "percent",
       maximumFractionDigits: value >= 0.99 ? 1 : 0,
       roundingMode: "floor",
@@ -197,7 +219,7 @@ const capitalize = (text: string) => text.charAt(0).toLocaleUpperCase() + text.s
 
 function dateText(day: string, withYear: boolean): string {
   return capitalize(
-    new Intl.DateTimeFormat(getLocale(), {
+    dateFormat(getLocale(), {
       weekday: "long",
       day: "numeric",
       month: "long",
@@ -237,5 +259,5 @@ export function dayClock(ms: number, nowMs: number = Date.now()): string {
 
 /** A playback rate as the speed control shows it: « 1,5× ». */
 export function rateLabel(rate: number): string {
-  return `${new Intl.NumberFormat(getLocale(), { maximumFractionDigits: 2 }).format(rate)}×`;
+  return `${numberFormat(getLocale(), { maximumFractionDigits: 2 }).format(rate)}×`;
 }
