@@ -275,6 +275,21 @@ export function publishJournalRun(
     ) {
       return { published: false, reason: "bad_citation" };
     }
+    // The commitments as the user sees them now, with their marks: a
+    // commitment said twice and written once below takes their word.
+    const episodeStart = db
+      .statement("SELECT started_at_ms FROM episodes WHERE id = ?")
+      .get(episodeId);
+    const before =
+      episodeStart === undefined
+        ? []
+        : readJournalItems(db, {
+            fromMs: int(episodeStart, "started_at_ms"),
+            toMs: int(episodeStart, "started_at_ms") + 1,
+            kind: "commitment",
+          })
+            .items.filter((item) => item.itemId !== null && item.episodeId === episodeId)
+            .map((item) => ({ item, spans: itemSpans(db, item.itemId ?? 0) }));
     db.statement("DELETE FROM journal_runs WHERE episode_id = ? AND id <> ?").run(
       episodeId,
       input.runId,
@@ -306,6 +321,7 @@ export function publishJournalRun(
       for (const [ord, segmentId] of item.segmentIds.entries()) {
         insertCitation.run(itemId, ord, segmentId);
       }
+      if (item.kind === "commitment") keepCopiesWord(db, itemId, item.text, before, input.nowMs);
     }
     const insertDone = db.statement(
       `INSERT INTO journal_done (run_id, episode_id, text, who_ref, to_ref, start_ms)
@@ -329,6 +345,41 @@ export function publishJournalRun(
     ).run(JSON.stringify(input.metrics), input.nowMs, input.runId);
     return { published: true, items: input.items.length };
   });
+}
+
+/**
+ * A commitment said twice, written as one now (ADR 028, « Un engagement dit
+ * deux fois »). A copy the user removed while keeping the other meant « this
+ * one is extra », not « no commitment »: once they are one, that removal is
+ * undone (its mark back to open, its other words kept). Removed copies only:
+ * the one stays removed.
+ */
+function keepCopiesWord(
+  db: Database,
+  itemId: number,
+  text: string,
+  before: readonly { readonly item: StoredJournalItem; readonly spans: readonly MarkSpan[] }[],
+  nowMs: number,
+): void {
+  const spans = itemSpans(db, itemId);
+  const copies = before.filter(
+    ({ item, spans: cited }) =>
+      cited.some((span) => spans.some((other) => overlaps(span, other))) &&
+      sameCommitmentWords(item.text, text),
+  );
+  if (copies.length < 2) return;
+  if (copies.every(({ item }) => item.status === "dismissed")) return;
+  for (const { item } of copies) {
+    if (item.status !== "dismissed" || item.markId === null) continue;
+    db.statement("UPDATE journal_marks SET status = 'open', updated_at_ms = ? WHERE id = ?").run(
+      nowMs,
+      item.markId,
+    );
+    db.statement(
+      `DELETE FROM journal_marks WHERE id = ? AND status = 'open' AND text IS NULL
+         AND due_edited = 0`,
+    ).run(item.markId);
+  }
 }
 
 // A commitment's brief (ADR 028, "A commitment's brief").
@@ -1436,7 +1487,8 @@ export function loadJournalItems(
 
 /**
  * The marks a commitment said twice, now written once, gathered from its
- * copies (ADR 028, « Un engagement dit deux fois »): each field from the
+ * copies (ADR 028, « Un engagement dit deux fois »): done once any copy
+ * was, removed only when every one was; its words and date from the
  * user's last word on any of them.
  */
 function joinedMark(marks: readonly JournalMark[]): JournalMark {
@@ -1448,7 +1500,12 @@ function joinedMark(marks: readonly JournalMark[]): JournalMark {
   const dated = byTime.filter((mark) => mark.dueEdited).at(-1);
   return {
     ...first,
-    status: last((mark) => (mark.status === "open" ? null : mark.status)) ?? "open",
+    // Done once any copy is; removed only when every copy was; else open.
+    status: marks.some((mark) => mark.status === "done")
+      ? "done"
+      : marks.every((mark) => mark.status === "dismissed")
+        ? "dismissed"
+        : "open",
     text: last((mark) => mark.text),
     due: dated?.due ?? null,
     dueEdited: dated !== undefined,
