@@ -203,27 +203,50 @@ export function vocabularyNames(db: Database): VocabularyName[] {
   ];
 }
 
+/**
+ * The vocabulary last built for a database, with the rows it was built from:
+ * built again only when one of them changed (a dictation's end reads it).
+ */
+const built = new WeakMap<Database, { readonly rows: string; readonly vocabulary: Vocabulary }>();
+
 /** The vocabulary as the user's corrections and names make it now. */
 export function vocabularyOf(db: Database): Vocabulary {
-  const corrections = db
+  // Every row it is made of, as written: the same rows make the same vocabulary.
+  const payloads = db
     .statement(
       `SELECT payload FROM user_assertions WHERE kind = 'transcript_edit' AND revoked_at_ms IS NULL
        ORDER BY created_at_ms DESC, id DESC LIMIT ?`,
     )
     .all(RECENT)
-    .flatMap((row) => {
-      const payload: unknown = JSON.parse(str(row, "payload"));
-      if (typeof payload !== "object" || payload === null) return [];
-      const text = "text" in payload ? payload.text : undefined;
-      const original = "original" in payload ? payload.original : undefined;
-      return typeof text === "string" && typeof original === "string" ? [{ text, original }] : [];
-    });
+    .map((row) => str(row, "payload"));
+  const rows = JSON.stringify([
+    payloads,
+    db
+      .statement("SELECT word, heard_as FROM vocabulary_words ORDER BY id")
+      .all()
+      .map((row) => [str(row, "word"), str(row, "heard_as")]),
+    db
+      .statement("SELECT name FROM people ORDER BY id")
+      .all()
+      .map((row) => str(row, "name")),
+  ]);
+  const cached = built.get(db);
+  if (cached?.rows === rows) return cached.vocabulary;
+  const corrections = payloads.flatMap((json) => {
+    const payload: unknown = JSON.parse(json);
+    if (typeof payload !== "object" || payload === null) return [];
+    const text = "text" in payload ? payload.text : undefined;
+    const original = "original" in payload ? payload.original : undefined;
+    return typeof text === "string" && typeof original === "string" ? [{ text, original }] : [];
+  });
   const { words, people } = listVocabulary(db);
-  return buildVocabulary({
+  const vocabulary = buildVocabulary({
     corrections,
     names: [...words.map((entry) => entry.word), ...people],
     heard: words.map((entry) => ({ word: entry.word, heardAs: entry.heardAs })),
   });
+  built.set(db, { rows, vocabulary });
+  return vocabulary;
 }
 
 /** What the engine wrote in a segment, before any correction or spelling: what a correction teaches from. */
