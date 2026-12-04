@@ -70,14 +70,14 @@ describe("formatClock when the Mac's time zone changes", () => {
     vi.setSystemTime(at - 172_800_000);
     vi.stubEnv("TZ", "UTC");
     expect(formatClock(at, "fr")).toBe(fresh(at, "fr"));
-    // The zone changes; within the second, an English clock is asked for the first time.
+    // The zone changes; within the second, a Spanish clock (asked nowhere else) is asked for the first time.
     vi.stubEnv("TZ", "Pacific/Auckland");
-    expect(formatClock(at, "en")).toBe(
-      new Intl.DateTimeFormat("en", { timeStyle: "short", timeZone: "UTC" }).format(at),
+    expect(formatClock(at, "es")).toBe(
+      new Intl.DateTimeFormat("es", { timeStyle: "short", timeZone: "UTC" }).format(at),
     );
-    // Back in UTC, read again: the English clock is UTC's.
+    // Back in UTC, read again: the Spanish clock is UTC's.
     vi.stubEnv("TZ", "UTC");
     vi.setSystemTime(at - 172_800_000 + 2_000);
-    expect(formatClock(at, "en")).toBe(fresh(at, "en"));
+    expect(formatClock(at, "es")).toBe(fresh(at, "es"));
   });
 });
