@@ -182,9 +182,12 @@ const afterText: Record<Exclude<UpdateWait, "in-use">, () => string> = {
 /** The card's line: when it installs, or what it waits for. */
 export function readyText(restart: ReadyRestart): string {
   if (restart.kind !== "after" && restart.kind !== "waiting") return m.update_ready_when();
-  return restart.wait === "in-use"
-    ? m.update_ready_when()
-    : m.update_ready_after({ after: afterText[restart.wait]() });
+  if (restart.wait === "in-use") return m.update_ready_when();
+  const after = afterText[restart.wait]();
+  // Before the click, the idle Mac is still waited for too; after it, only what is named.
+  return restart.kind === "after"
+    ? m.update_ready_after_idle({ after })
+    : m.update_ready_after({ after });
 }
 
 /** The button's words, short whatever holds it (the reason is on the line above). */
