@@ -56,7 +56,9 @@ open a disk image and replace the app at each version.
   Releases now come out several times a day: Téo's Sondine asked at 22:15 on
   2026-12-03, 0.20.0 came out at 08:24 the next day, and it would not have
   seen it before 22:15, 14 hours later. Timers do not run while the Mac
-  sleeps, so a check that came due during sleep asks a minute after the wake.
+  sleeps, so a check that came due during sleep asks a minute after the wake;
+  between macOS's suspend and resume no look asks on its own, and a check that
+  went out around the wake and failed asks again at that minute.
   Still the same GET of `sondine-mac.json`, nothing more of the person or the
   Mac; the yes already given holds. One constant, `ASK_EVERY_MS`
   (`update-manager.ts`). Six hours after no connection would now be later

@@ -276,6 +276,37 @@ describe("rhythm", () => {
     }
   });
 
+  it("asks nothing while asleep, and once more a minute after a wake whose check failed", async () => {
+    vi.useFakeTimers();
+    try {
+      answer = { ok: true, feed: feedOf("0.7.0") };
+      const updates = manager();
+      updates.setAutomatic(true);
+      await updates.check();
+      updates.start(0);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(asks).toBe(1);
+      updates.suspend();
+      // The regular timer runs as the Mac wakes, before core hears of it: it asks nothing.
+      now += ASK_EVERY_MS;
+      await vi.advanceTimersByTimeAsync(3_600_000);
+      expect(asks).toBe(1);
+      // Or it asked just before the suspend message and the network was not back.
+      answer = { ok: false, problem: "network" };
+      await updates.check();
+      expect(asks).toBe(2);
+      answer = { ok: true, feed: feedOf("0.7.0") };
+      updates.wake();
+      await vi.advanceTimersByTimeAsync(WAKE_LOOK_MS - 1);
+      expect(asks).toBe(2);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(asks).toBe(3);
+      expect(last().problem).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("asks nothing when the Mac wakes without the yes", async () => {
     vi.useFakeTimers();
     try {
