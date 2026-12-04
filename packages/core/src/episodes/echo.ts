@@ -160,18 +160,32 @@ function tokensOf(segment: EchoSegment, lexemes: readonly Lexeme[]): Token[] {
     fillers: "drop",
     numbers: "words",
   });
+  // Words in the order of the text, as engines give them: one cursor walks
+  // them with the units. Otherwise each unit looks at every word.
+  const ordered = lexemes.every(
+    (lexeme, index) =>
+      index === 0 ||
+      (lexeme.charStart >= lexemes[index - 1]!.charStart &&
+        lexeme.charEnd >= lexemes[index - 1]!.charEnd),
+  );
   const out: Token[] = [];
   let lexCursor = 0;
   for (const unit of units) {
     if (unit.tokens.length === 0) continue;
-    while (lexCursor < lexemes.length && lexemes[lexCursor]!.charEnd <= unit.start) {
-      lexCursor += 1;
-    }
     const words: number[] = [];
-    for (let i = lexCursor; i < lexemes.length; i += 1) {
-      const lexeme = lexemes[i]!;
-      if (lexeme.charStart >= unit.end) break;
-      if (lexeme.charEnd > unit.start) words.push(i);
+    if (ordered) {
+      while (lexCursor < lexemes.length && lexemes[lexCursor]!.charEnd <= unit.start) {
+        lexCursor += 1;
+      }
+      for (let i = lexCursor; i < lexemes.length; i += 1) {
+        const lexeme = lexemes[i]!;
+        if (lexeme.charStart >= unit.end) break;
+        if (lexeme.charEnd > unit.start) words.push(i);
+      }
+    } else {
+      lexemes.forEach((lexeme, index) => {
+        if (lexeme.charStart < unit.end && lexeme.charEnd > unit.start) words.push(index);
+      });
     }
     const first = lexemes[words[0] ?? -1];
     const last = lexemes[words.at(-1) ?? -1];
