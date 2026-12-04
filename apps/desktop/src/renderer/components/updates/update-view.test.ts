@@ -1,6 +1,7 @@
 import type { UpdatesStatus } from "@sondine/api";
 import { describe, expect, it } from "vitest";
-import { asksForUpdates, updateView } from "./update-view";
+import { m } from "../../paraglide/messages.js";
+import { asksForUpdates, readyCard, restartText, updateView } from "./update-view";
 
 const status = (change: Partial<UpdatesStatus>): UpdatesStatus => ({
   automatic: null,
@@ -15,6 +16,7 @@ const status = (change: Partial<UpdatesStatus>): UpdatesStatus => ({
   checkedAtMs: null,
   problem: null,
   updated: null,
+  closedReady: null,
   ...change,
 });
 
@@ -71,5 +73,60 @@ describe("the version's state in a few words (Téo, 2026-12-02)", () => {
     const waiting = updateView(status({ ...found, phase: "ready", waitingFor: ["call"] }));
     expect(waiting.short).toBe("0.13.1 ready");
     expect(waiting.state).not.toBe(waiting.short);
+  });
+});
+
+describe("the card of a ready version (Téo, 2026-12-04)", () => {
+  const found = { available: { version: "0.20.1", url: "https://example.org" } };
+  const ready = (change: Partial<UpdatesStatus> = {}) =>
+    readyCard(status({ automatic: true, searches: true, ...found, phase: "ready", ...change }));
+
+  it("is not there while nothing is ready", () => {
+    expect(readyCard(undefined)).toBeNull();
+    // No yes, nothing found: nothing in the window.
+    expect(readyCard(status({ automatic: false }))).toBeNull();
+    expect(readyCard(status({ automatic: true, searches: true }))).toBeNull();
+    for (const phase of ["idle", "checking", "downloading", "verifying"] as const) {
+      expect(readyCard(status({ automatic: true, ...found, phase }))).toBeNull();
+    }
+  });
+
+  it("offers « Redémarrer » while it waits for an idle Mac", () => {
+    expect(ready({ waitingFor: ["in-use"] })).toEqual({
+      version: "0.20.1",
+      restart: { kind: "restart" },
+    });
+    expect(ready()).toEqual({ version: "0.20.1", restart: { kind: "restart" } });
+  });
+
+  it("says what holds the install, before and after the click", () => {
+    expect(ready({ waitingFor: ["call", "in-use"] })?.restart).toEqual({
+      kind: "after",
+      wait: "call",
+    });
+    expect(ready({ waitingFor: ["transcription"], requested: true })?.restart).toEqual({
+      kind: "waiting",
+      wait: "transcription",
+    });
+  });
+
+  it("says Sondine restarts once asked with nothing in the way, and while it installs", () => {
+    expect(ready({ requested: true })?.restart).toEqual({ kind: "restarting" });
+    expect(ready({ phase: "installing" })?.restart).toEqual({ kind: "restarting" });
+  });
+
+  it("stays closed for its version, not for a later one", () => {
+    expect(ready({ closedReady: "0.20.1" })).toBeNull();
+    expect(ready({ closedReady: "0.20.0" })).not.toBeNull();
+  });
+
+  it("names the wait on its button", () => {
+    expect(restartText({ kind: "restart" })).toBe(m.update_ready_restart());
+    expect(restartText({ kind: "after", wait: "call" })).toBe(
+      m.update_ready_restart_after({ after: m.update_after_call() }),
+    );
+    expect(restartText({ kind: "waiting", wait: "dictation" })).toBe(
+      m.update_ready_restarting_after({ after: m.update_after_dictation() }),
+    );
   });
 });

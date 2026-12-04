@@ -1,6 +1,7 @@
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import type { UpdateBlock } from "@sondine/api";
+import type { DevUpdateReady } from "../shared/updates";
 import { Context, Layer } from "effect";
 import { CoreArguments } from "../shared/core-messages";
 import { DATA_LAYOUT } from "../shared/data-layout";
@@ -25,6 +26,8 @@ export interface CoreConfigShape {
     readonly testFeed: string | null;
     /** Development only: the update card shows, as after an update (showsUpdateNote). */
     readonly note: boolean;
+    /** Development only: a version ready, and what holds it (devUpdateReady). */
+    readonly ready: DevUpdateReady | null;
   };
   /** `~/Library/Application Support/Sondine/models` (packages/engines model store). */
   readonly modelsDir: string;
@@ -80,7 +83,12 @@ export function coreConfigFrom(args: CoreArguments): CoreConfigShape {
     appVersion: args.appVersion,
     macosVersion: args.macosVersion,
     statsEndpoint: args.statsEndpoint,
-    updates: { blocked: args.updateBlock, testFeed: args.updateTestFeed, note: args.updateNote },
+    updates: {
+      blocked: args.updateBlock,
+      testFeed: args.updateTestFeed,
+      note: args.updateNote,
+      ready: args.updateReady,
+    },
     modelsDir: args.modelsDir,
     speechBinary: args.speechBinary,
     transcribeBinary: args.transcribeBinary,
@@ -140,6 +148,7 @@ export function parseCoreArguments(argv: readonly string[]): CoreArguments {
       "update-block": { type: "string" },
       "update-test-feed": { type: "string" },
       "update-note": { type: "boolean" },
+      "update-ready": { type: "string" },
       "models-dir": { type: "string" },
       "speech-binary": { type: "string" },
       "transcribe-binary": { type: "string" },
@@ -169,6 +178,7 @@ export function parseCoreArguments(argv: readonly string[]): CoreArguments {
     updateBlock: values["update-block"] ?? null,
     updateTestFeed: values["update-test-feed"] ?? null,
     updateNote: values["update-note"] === true,
+    updateReady: values["update-ready"] ?? null,
     modelsDir: values["models-dir"],
     speechBinary: values["speech-binary"] ?? null,
     transcribeBinary: values["transcribe-binary"] ?? null,

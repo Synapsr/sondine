@@ -119,6 +119,7 @@ async function setup(
           blocked: null,
           testFeed: `http://127.0.0.1:${port}/sondine-mac.json`,
           note: false,
+          ready: null,
         },
       }),
       {

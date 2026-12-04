@@ -1,11 +1,12 @@
 import { mkdir, readdir, rm, stat } from "node:fs/promises";
 import { join } from "node:path";
 import type { UpdatesStatus } from "@sondine/api";
-import { captureGoingOn, SPAN_VOUCHED_MS } from "@sondine/db";
+import { captureGoingOn, setAutomaticUpdates, SPAN_VOUCHED_MS } from "@sondine/db";
 import { availableBytes, downloadFile } from "@sondine/engines";
 import { usageError } from "@sondine/protocol";
 import { Context, Effect, Layer, SubscriptionRef } from "effect";
 import { DATA_LAYOUT } from "../../shared/data-layout";
+import { nextPatch } from "../flow-lab";
 import { updateArchiveName, updateArchiveUrl, type UpdateFeed } from "../../shared/updates";
 import { SystemSignals } from "../analysis/analysis-layer";
 import { Chat } from "../chat/chat-layer";
@@ -63,6 +64,9 @@ export class Updates extends Context.Service<
     readonly check: () => Promise<UpdatesStatus>;
     readonly install: () => UpdatesStatus;
     readonly closeNote: () => UpdatesStatus;
+    readonly closeReady: () => UpdatesStatus;
+    /** The Mac woke up. */
+    readonly wake: () => void;
     /** Main's answer to `network-query`. */
     readonly receiveNetwork: (network: NetworkKind) => void;
     /** Main could not replace the app. */
@@ -90,6 +94,16 @@ export interface UpdateRehearsal {
   readonly install: (feed: UpdateFeed) => void;
 }
 
+/**
+ * Development only (`SONDINE_DEV_UPDATE_READY`, devUpdateReady): the next
+ * patch, found at once and already prepared (`prepared` says so, so this
+ * download is never played), whose install only says so.
+ */
+const devReadyRehearsal: UpdateRehearsal = {
+  prepare: async (_feed, onProgress) => onProgress("verifying", null),
+  install: (feed) => log.info("updates.dev-ready-installed", { version: feed.version }),
+};
+
 export const updatesLayer = (options: UpdatesOptions = {}) =>
   Layer.effect(
     Updates,
@@ -109,6 +123,11 @@ export const updatesLayer = (options: UpdatesOptions = {}) =>
       const now = options.now ?? Date.now;
       const run = options.run ?? runTool;
       const { testFeed } = config.updates;
+      // The development flag: not with the flow lab's own update, never outside development.
+      const devReady =
+        options.rehearsal === undefined && config.updates.blocked === "development"
+          ? config.updates.ready
+          : null;
       const root = join(config.dataDir, DATA_LAYOUT.updatesDir);
       const keyOf = (feed: UpdateFeed) => `${feed.version}-${feed.archive.sha256.slice(0, 16)}`;
       const dirOf = (feed: UpdateFeed) => join(root, keyOf(feed));
@@ -143,7 +162,7 @@ export const updatesLayer = (options: UpdatesOptions = {}) =>
         const status = Effect.runSync(SubscriptionRef.get(state.status));
         if (status.helper.connection === "connected") helperLostAtMs = null;
         else helperLostAtMs ??= now();
-        return updateWaits({
+        const waits = updateWaits({
           status,
           capture: captureGoingOn(db, now()),
           phone: phone.busy(),
@@ -157,6 +176,9 @@ export const updatesLayer = (options: UpdatesOptions = {}) =>
           idle: { idleSeconds: sample.idleSeconds, locked: sample.locked },
           helperGone: helperLostAtMs !== null && now() - helperLostAtMs >= SPAN_VOUCHED_MS,
         });
+        return devReady === null || devReady === "ready" || waits.includes(devReady)
+          ? waits
+          : [devReady, ...waits];
       };
 
       /**
@@ -194,13 +216,29 @@ export const updatesLayer = (options: UpdatesOptions = {}) =>
         }
       };
 
-      const { rehearsal } = options;
+      const rehearsal = options.rehearsal ?? (devReady === null ? undefined : devReadyRehearsal);
+      // The yes, on this development data, so the version found downloads.
+      if (devReady !== null) setAutomaticUpdates(db, true, now());
+      const devAsk = async (): Promise<ReleaseAnswer> => ({
+        ok: true,
+        feed: {
+          format: "sondine-update",
+          formatVersion: 1,
+          version: nextPatch(config.appVersion),
+          minimumMacos: "15.0",
+          archive: { sizeBytes: 180 * 1024 ** 2, sha256: "0".repeat(64) },
+        },
+      });
       const manager = new UpdateManager({
         db,
         current: config.appVersion,
         blocked: rehearsal === undefined ? config.updates.blocked : null,
         showNote: config.updates.note,
-        ask: options.ask ?? ((signal) => latestRelease(fetch, { signal, testFeed })),
+        // The flag wins over the flow lab's answer, so its steps can show the card.
+        ask:
+          devReady === null
+            ? (options.ask ?? ((signal) => latestRelease(fetch, { signal, testFeed })))
+            : devAsk,
         network: rehearsal === undefined ? network : () => Promise.resolve("free"),
         prepare:
           rehearsal?.prepare ??
@@ -246,7 +284,8 @@ export const updatesLayer = (options: UpdatesOptions = {}) =>
                 (found) => found.isDirectory(),
                 () => false,
               )
-            : Promise.resolve(false),
+            : // The development flag's version is on disk already: a wait it names holds no download.
+              Promise.resolve(devReady !== null),
         recheck: (feed) =>
           rehearsal === undefined
             ? verifyUpdateApp(appOf(feed), expected(feed), run).catch((error: unknown) => {
@@ -275,12 +314,16 @@ export const updatesLayer = (options: UpdatesOptions = {}) =>
         log: (event, fields) => log.info(event, fields),
       });
       manager.start(options.firstLookMs ?? FIRST_LOOK_MS);
+      // Asked at once, whenever the last check was: the card shows within seconds.
+      if (devReady !== null) void manager.check();
       yield* Effect.addFinalizer(() => Effect.promise(() => manager.close()));
       return Updates.of({
         setAutomatic: (automatic) => manager.setAutomatic(automatic),
         check: () => manager.check(),
         install: () => manager.install(),
         closeNote: () => manager.closeNote(),
+        closeReady: () => manager.closeReady(),
+        wake: () => manager.wake(),
         receiveNetwork: (answer) => {
           const waiters = networkWaiters;
           networkWaiters = [];

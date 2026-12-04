@@ -11,6 +11,7 @@ import {
   changelogPage,
   isChangelogPage,
   showsUpdateNote,
+  devUpdateReady,
   testUpdateFeed,
   TEST_UPDATE_FEED,
   updateArchiveUrl,
@@ -138,5 +139,16 @@ describe("the start after an update", () => {
     expect(relaunchFrom(["/x/Sondine"])).toBeNull();
     expect(relaunchFrom(["--sondine-updated=front//evil.example?x"])).toBeNull();
     expect(relaunchFrom(["--sondine-updated=other"])).toBeNull();
+  });
+});
+
+describe("a ready version in development", () => {
+  it("is ready with SONDINE_DEV_UPDATE_READY=1, held by a wait it names, never in a packaged app", () => {
+    expect(devUpdateReady(false, { SONDINE_DEV_UPDATE_READY: "1" })).toBe("ready");
+    expect(devUpdateReady(false, { SONDINE_DEV_UPDATE_READY: "call" })).toBe("call");
+    expect(devUpdateReady(true, { SONDINE_DEV_UPDATE_READY: "1" })).toBeNull();
+    for (const value of [undefined, "", "0", "true", "in-use"]) {
+      expect(devUpdateReady(false, { SONDINE_DEV_UPDATE_READY: value })).toBeNull();
+    }
   });
 });
