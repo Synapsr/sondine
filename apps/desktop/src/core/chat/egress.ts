@@ -53,7 +53,13 @@ const refreshSignIn = signInRefresher({
  * the sign-in's refresh, unconfined and with nothing of the user's text;
  * then Sondine hands the confined CLI the access token alone.
  */
-export function claudeConfine(config: CoreConfigShape): Confine | undefined {
+export function claudeConfine(
+  config: CoreConfigShape,
+  options: {
+    /** Other ports of this Mac the CLI may reach, read at each start: « Demander »'s MCP endpoint. */
+    readonly ports?: () => readonly number[];
+  } = {},
+): Confine | undefined {
   if (import.meta.env.DEV && labSettings(config) !== null) return undefined;
   return async (command) => {
     sweepOnce();
@@ -66,6 +72,7 @@ export function claudeConfine(config: CoreConfigShape): Confine | undefined {
       ...claudeConfinement({
         proxy: egress,
         accessToken,
+        ports: options.ports?.() ?? [],
         cleanupRefused: (reason) => log.warn("confine.cleanup-refused", { reason }),
       })(command),
       signIn,

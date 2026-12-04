@@ -417,7 +417,11 @@ describe.skipIf(!enabled || process.platform !== "darwin")(
       // directly (NO_PROXY, and its port in the profile), as the real API
       // would be through the proxy.
       proxy = await startEgressProxy({ hosts: [], refused: (reason) => refusals.push(reason) });
-      const confined = claudeConfinement({ proxy, ports: [apiPort] });
+      // The imitation's port, and Sondine's MCP endpoint's, as the app adds it.
+      const confined = claudeConfinement({
+        proxy,
+        ports: [apiPort, (mcpHttp.address() as AddressInfo).port],
+      });
       confine = (command) => {
         const wrapped = confined(command);
         return {
@@ -489,9 +493,8 @@ describe.skipIf(!enabled || process.platform !== "darwin")(
 
     it("« Demander », through its session: Sondine's tools and nothing else, the model and effort asked, the answer read", async () => {
       captured.length = 0;
-      // « Demander »'s sessions run unconfined until its MCP server is reached
-      // over HTTP (its stdio relay cannot start inside the profile): as the app.
-      const provider = createClaudeProvider({ locate, confine, confineSessions: false });
+      // Confined, reaching Sondine's tools through the HTTP endpoint: as the app.
+      const provider = createClaudeProvider({ locate, confine });
       const events: AssistantEvent[] = [];
       await new Promise<void>((resolve) => {
         const session = provider.open(

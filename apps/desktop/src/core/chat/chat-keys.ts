@@ -67,6 +67,8 @@ export interface ChatKeysService {
   readonly setEndpoint: (url: string | null) => void;
   /** Resolves with the endpoint once it listens, null after `timeoutMs`. */
   readonly whenEndpoint: (timeoutMs: number) => Promise<string | null>;
+  /** The endpoint's port while it listens: what a confined CLI's profile lets it reach. */
+  readonly endpointPort: () => number | null;
 }
 
 export interface KeyEntry {
@@ -156,6 +158,9 @@ export function makeChatKeys(initiallyEnabled: boolean): ChatKeysService {
       endpoint = url;
       if (url === null) return;
       for (const resolve of awaitingEndpoint) resolve(url);
+    },
+    endpointPort() {
+      return endpoint === null ? null : Number(new URL(endpoint).port);
     },
     whenEndpoint(timeoutMs) {
       if (endpoint !== null) return Promise.resolve(endpoint);

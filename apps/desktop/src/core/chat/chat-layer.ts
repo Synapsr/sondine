@@ -37,7 +37,13 @@ export const chatLayer = Layer.effect(
     const workDirectory = join(tmpdir(), `app.sondine.chat-${tag}`);
     prepareWorkDirectory(workDirectory);
     const locator = claudeLocator(config);
-    const confine = claudeConfine(config);
+    // Confined sessions reach Sondine's MCP endpoint, on its port alone (ADR 063).
+    const confine = claudeConfine(config, {
+      ports: () => {
+        const port = keys.endpointPort();
+        return port === null ? [] : [port];
+      },
+    });
     const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
     const service = makeChatService({
       db,
