@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { durationParts, formatClock, formatOffset } from "./time";
 
 describe("time", () => {
@@ -38,5 +38,26 @@ describe("formatClock's formatters, one per locale", () => {
         );
       }
     }
+  });
+});
+
+describe("formatClock when the Mac's time zone changes", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.useRealTimers();
+  });
+
+  it("writes the new zone's time within a second", () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const at = Date.UTC(2026, 11, 4, 16, 31);
+    vi.setSystemTime(at);
+    vi.stubEnv("TZ", "UTC");
+    const before = formatClock(at, "fr");
+    expect(before).toBe(new Intl.DateTimeFormat("fr", { timeStyle: "short" }).format(at));
+    vi.stubEnv("TZ", "Pacific/Auckland");
+    vi.setSystemTime(at + 1_000);
+    const after = formatClock(at, "fr");
+    expect(after).toBe(new Intl.DateTimeFormat("fr", { timeStyle: "short" }).format(at));
+    expect(after).not.toBe(before);
   });
 });
