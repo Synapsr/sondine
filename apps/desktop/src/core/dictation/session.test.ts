@@ -216,13 +216,15 @@ describe("DictationSession", () => {
       expect(result.text).toBe("[25]");
     });
 
-    it("asks the pass again before the early one lets the shared worker go", async () => {
-      const audio = synthetic([
-        ["speech", 2_000],
-        ["silence", 400],
-        ["speech", 300],
-        ["silence", 300],
-      ]);
+    /**
+     * The order the shared worker runs requests in from the release on, the
+     * early pass held until its abort and background work asked meanwhile.
+     */
+    async function orderAfterTheRelease(
+      audio: Int16Array,
+      releaseMs: number,
+      deps: Partial<ConstructorParameters<typeof DictationSession>[1]> = {},
+    ) {
       const order: string[] = [];
       let released = false;
       let held = false;
@@ -234,7 +236,7 @@ describe("DictationSession", () => {
           order.push(
             request.id.startsWith("d-") ? `dictation ${request.samples.length}` : "background",
           );
-          if (!held) {
+          if (!held && request.id.startsWith("d-")) {
             held = true;
             // The early pass runs until its abort, and stops 5 ms later, as a worker does.
             await new Promise<void>((resolve) => {
@@ -253,13 +255,14 @@ describe("DictationSession", () => {
         read: async (from, to) => audio.slice(from, to),
         onLive: () => undefined,
         early: true,
+        ...deps,
       });
-      session.progress((2_200 * SAMPLE_RATE) / 1000);
+      session.progress((releaseMs * SAMPLE_RATE) / 1000);
       await settle();
       released = true;
       session.release();
-      await settle();
-      // Background work waits for the worker meanwhile.
+      // Once the early pass runs, background work is asked and waits for the worker.
+      for (let wait = 0; wait < 50 && !held; wait++) await settle();
       const waiting = background.transcribe({
         id: "live",
         samples: audio.slice(0, 1_600),
@@ -269,7 +272,53 @@ describe("DictationSession", () => {
       });
       const result = await session.finish(audio.length);
       await waiting;
+      return { order, result };
+    }
+
+    it("asks the pass again before the early one lets the shared worker go", async () => {
+      const audio = synthetic([
+        ["speech", 2_000],
+        ["silence", 400],
+        ["speech", 300],
+        ["silence", 300],
+      ]);
+      const { order, result } = await orderAfterTheRelease(audio, 2_200);
       expect(result.early).toBe(false);
+      expect(order).toEqual([`dictation ${2_200 * 16}`, `dictation ${audio.length}`, "background"]);
+    });
+
+    it("asks its first piece before the early pass lets go, when late progress hid how long it was", async () => {
+      const audio = synthetic([
+        ["speech", 1_500],
+        ["silence", 800],
+        ["speech", 1_200],
+        ["silence", 300],
+      ]);
+      // Silent at 2.2 s, when the last progress came; the dictation was 3.8 s, past its longest
+      // whole pass (3.3 s).
+      const { order, result } = await orderAfterTheRelease(audio, 2_200, { wholeMaxMs: 3_300 });
+      expect(result.early).toBe(false);
+      expect(result.pieces).toBeGreaterThan(1);
+      expect(order[0]).toBe(`dictation ${2_200 * 16}`);
+      expect(order[1]).not.toBe("background");
+      expect(order.at(-1)).toBe("background");
+    });
+
+    it("guesses once, even with no answer, before asking the pass again", async () => {
+      const audio = synthetic([
+        ["speech", 2_000],
+        ["silence", 400],
+        ["speech", 300],
+        ["silence", 300],
+      ]);
+      const { order } = await orderAfterTheRelease(audio, 2_200, {
+        language: undefined,
+        // A guess that takes a moment and finds nothing, every time.
+        guessLanguage: async () => {
+          await new Promise((resolve) => setTimeout(resolve, 15));
+          return undefined;
+        },
+      });
       expect(order).toEqual([`dictation ${2_200 * 16}`, `dictation ${audio.length}`, "background"]);
     });
 
