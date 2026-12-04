@@ -143,7 +143,14 @@ export class DictationSession {
     await this.#working?.catch(() => undefined);
     await this.#readUpTo(this.#known);
     const end = this.#read;
-    if (this.#state === "cancelled" || end > this.#wholeMax() || end < this.#tailMin()) return null;
+    // Within a second of the longest whole pass, the tail may take it past it: its pieces then.
+    if (
+      this.#state === "cancelled" ||
+      end > this.#wholeMax() - SAMPLE_RATE ||
+      end < this.#tailMin()
+    ) {
+      return null;
+    }
     // Still speaking at the release: the tail will hold the word's end, and the
     // pass would start again anyway; it waits for the whole dictation.
     if (hasSound(this.#samples, Math.max(0, end - STILL_SPEAKING), end)) return null;
@@ -189,6 +196,8 @@ export class DictationSession {
         // A word went on after the release (or the dictation passed its
         // longest whole pass): the pass starts again. Asked before the early
         // one stops, so it keeps the dictation's turn on the shared worker.
+        // Its language first: asking for it would let another request in.
+        if (whole) await this.#guess(end);
         const again = whole && end >= this.#tailMin() ? this.#transcribe(0, end, signal) : null;
         early.abort.abort();
         await early.text;

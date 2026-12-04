@@ -195,7 +195,8 @@ describe.runIf(enabled)("dictation, release to text", { timeout: 1_800_000 }, ()
   }, 300_000);
 
   afterAll(async () => {
-    await handles[2]?.unload();
+    // Each handle that ran a request holds the shared worker: all let go, it unloads.
+    for (const handle of handles) await handle.unload();
     rmSync(dir, { recursive: true, force: true });
   });
 
@@ -321,98 +322,101 @@ describe.runIf(enabled)("dictation, release to text", { timeout: 1_800_000 }, ()
     const results: Record<string, number[]> = {};
     const same: Record<string, number> = {};
     let lastText = "";
-    for (let run = 0; run < RUNS; run++) {
-      for (const [name] of SENTENCES) {
-        const voice = voices.get(name);
-        if (voice === undefined) continue;
-        const pre = (BEFORE_MS * RATE) / 1000;
-        const quiet = new Int16Array(pre + voice.length + RATE);
-        quiet.set(voice, pre);
-        const audio = inRoom(quiet);
-        // `say` ends its file with a little silence: the last word ends where the sound does.
-        let lastSound = voice.length;
-        while (lastSound > 0 && Math.abs(voice[lastSound - 1] ?? 0) < 300) lastSound -= 1;
-        const voiceEnd = pre + lastSound;
-        const releaseAt = MID
-          ? voiceEnd - (150 * RATE) / 1000
-          : pre + voice.length + (RELEASE_AFTER_MS * RATE) / 1000;
-        lastText = "";
-        const id = crypto.randomUUID();
-        await controller.start(id);
-        controller.started(id, false);
-        // Real time: the helper writes what it heard every tick.
-        const startedAt = performance.now();
-        let written = 0;
-        const writeUpTo = (samples: number) => {
-          const to = Math.min(audio.length, samples);
-          if (to <= written) return;
-          const chunk = audio.subarray(written, to);
-          appendFileSync(file, Buffer.from(chunk.buffer, chunk.byteOffset, chunk.byteLength));
-          written = to;
-        };
-        const heardAt = (at: number) => pre + Math.floor(((at - startedAt) * RATE) / 1000);
-        const until = async (at: number) => {
-          const wait = at - performance.now();
-          if (wait > 0) await sleep(wait);
-        };
-        const releaseWall = startedAt + ((releaseAt - pre) * 1000) / RATE;
-        let tick = 1;
-        for (;;) {
-          const at = startedAt + tick * TICK_MS;
-          if (at > releaseWall) break;
-          await until(at);
-          writeUpTo(heardAt(at));
-          controller.progress(id, written, 0.5);
-          tick += 1;
+    try {
+      for (let run = 0; run < RUNS; run++) {
+        for (const [name] of SENTENCES) {
+          const voice = voices.get(name);
+          if (voice === undefined) continue;
+          const pre = (BEFORE_MS * RATE) / 1000;
+          const quiet = new Int16Array(pre + voice.length + RATE);
+          quiet.set(voice, pre);
+          const audio = inRoom(quiet);
+          // `say` ends its file with a little silence: the last word ends where the sound does.
+          let lastSound = voice.length;
+          while (lastSound > 0 && Math.abs(voice[lastSound - 1] ?? 0) < 300) lastSound -= 1;
+          const voiceEnd = pre + lastSound;
+          const releaseAt = MID
+            ? voiceEnd - (150 * RATE) / 1000
+            : pre + voice.length + (RELEASE_AFTER_MS * RATE) / 1000;
+          lastText = "";
+          const id = crypto.randomUUID();
+          await controller.start(id);
+          controller.started(id, false);
+          // Real time: the helper writes what it heard every tick.
+          const startedAt = performance.now();
+          let written = 0;
+          const writeUpTo = (samples: number) => {
+            const to = Math.min(audio.length, samples);
+            if (to <= written) return;
+            const chunk = audio.subarray(written, to);
+            appendFileSync(file, Buffer.from(chunk.buffer, chunk.byteOffset, chunk.byteLength));
+            written = to;
+          };
+          const heardAt = (at: number) => pre + Math.floor(((at - startedAt) * RATE) / 1000);
+          const until = async (at: number) => {
+            const wait = at - performance.now();
+            if (wait > 0) await sleep(wait);
+          };
+          const releaseWall = startedAt + ((releaseAt - pre) * 1000) / RATE;
+          let tick = 1;
+          for (;;) {
+            const at = startedAt + tick * TICK_MS;
+            if (at > releaseWall) break;
+            await until(at);
+            writeUpTo(heardAt(at));
+            controller.progress(id, written, 0.5);
+            tick += 1;
+          }
+          await until(releaseWall);
+          const released = performance.now();
+          if (HELPER === "drain25") writeUpTo(heardAt(released));
+          const stopSample = written;
+          const done = new Promise<void>((resolve) => {
+            delivered = resolve;
+          });
+          void controller.stop(id);
+          // The tail: at least 200 ms after the stop's sample, until 100 ms after the voice, at most 600 ms.
+          const tailSamples = MID
+            ? Math.min(
+                (TAIL_MAX_MS * RATE) / 1000,
+                Math.max(
+                  (TAIL_MIN_MS * RATE) / 1000,
+                  voiceEnd - stopSample + (HANGOVER_MS * RATE) / 1000,
+                ),
+              )
+            : (TAIL_MIN_MS * RATE) / 1000;
+          const tailEnd = stopSample + tailSamples;
+          // `dictation.stopped` at the first tick that finds the tail complete.
+          for (let k = 1; ; k++) {
+            const at = HELPER === "main" ? startedAt + (tick + k - 1) * TICK_MS : released + k * 25;
+            await until(at);
+            writeUpTo(Math.min(heardAt(at), tailEnd));
+            if (written >= tailEnd) break;
+          }
+          void controller.stopped(id, written, true, "stop");
+          await done;
+          const ms = performance.now() - released;
+          (results[name] ??= []).push(ms);
+          // What main gives: one pass on exactly what the helper wrote, then the same output rules.
+          const whole = await full.transcribe({
+            id: `reference-${run}-${name}`,
+            samples: audio.subarray(0, written),
+            sampleRate: RATE,
+            speakers: false,
+            timestamps: false,
+          });
+          if (lastText === dictationOutput(whole.text, vocabulary))
+            same[name] = (same[name] ?? 0) + 1;
+          await sleep(400);
         }
-        await until(releaseWall);
-        const released = performance.now();
-        if (HELPER === "drain25") writeUpTo(heardAt(released));
-        const stopSample = written;
-        const done = new Promise<void>((resolve) => {
-          delivered = resolve;
-        });
-        void controller.stop(id);
-        // The tail: at least 200 ms after the stop's sample, until 100 ms after the voice, at most 600 ms.
-        const tailSamples = MID
-          ? Math.min(
-              (TAIL_MAX_MS * RATE) / 1000,
-              Math.max(
-                (TAIL_MIN_MS * RATE) / 1000,
-                voiceEnd - stopSample + (HANGOVER_MS * RATE) / 1000,
-              ),
-            )
-          : (TAIL_MIN_MS * RATE) / 1000;
-        const tailEnd = stopSample + tailSamples;
-        // `dictation.stopped` at the first tick that finds the tail complete.
-        for (let k = 1; ; k++) {
-          const at = HELPER === "main" ? startedAt + (tick + k - 1) * TICK_MS : released + k * 25;
-          await until(at);
-          writeUpTo(Math.min(heardAt(at), tailEnd));
-          if (written >= tailEnd) break;
-        }
-        void controller.stopped(id, written, true, "stop");
-        await done;
-        const ms = performance.now() - released;
-        (results[name] ??= []).push(ms);
-        // What main gives: one pass on exactly what the helper wrote, then the same output rules.
-        const whole = await full.transcribe({
-          id: `reference-${run}-${name}`,
-          samples: audio.subarray(0, written),
-          sampleRate: RATE,
-          speakers: false,
-          timestamps: false,
-        });
-        if (lastText === dictationOutput(whole.text, vocabulary))
-          same[name] = (same[name] ?? 0) + 1;
-        await sleep(400);
       }
+    } finally {
+      stopLive = true;
+      stopFinal = true;
+      liveRun.abort?.abort();
+      await finalLoop;
+      await liveLoop;
     }
-    stopLive = true;
-    stopFinal = true;
-    await finalLoop;
-    liveRun.abort?.abort();
-    await liveLoop;
     const deliveredCount = posted.filter((message) => message.kind === "deliver").length;
     const summary = Object.fromEntries(
       Object.entries(results).map(([name, values]) => [
