@@ -34,19 +34,27 @@ describe.runIf(enabled)("vocabularyOf", () => {
         `INSERT INTO user_assertions (kind, track_run_id, sample_start, sample_end, payload, origin, created_at_ms)
          VALUES ('transcript_edit', ?, 0, 16000, ?, 'app', ?)`,
       );
+      // Distinct names (digits would be dropped by tokenization): base-26 letters.
+      const name = (index: number) => {
+        let text = "";
+        for (let rest = index + 26; rest > 0; rest = Math.floor(rest / 26)) {
+          text = String.fromCodePoint(97 + (rest % 26)) + text;
+        }
+        return text;
+      };
       for (let index = 0; index < 1_000; index++) {
         const payload = {
-          text: `je crois que Camille${index} arrive`,
-          original: `je crois que Kamille${index} arrive`,
+          text: `je crois que Camille${name(index)} arrive`,
+          original: `je crois que Kamille${name(index)} arrive`,
         };
         edit.run(trackRunId, JSON.stringify(payload), t0 + index);
       }
       for (let index = 0; index < 300; index++)
-        addVocabularyWord(temp.db, { word: `Mot${index}`, nowMs: t0 });
+        addVocabularyWord(temp.db, { word: `Mot${name(index)}`, nowMs: t0 });
       const person = client.prepare(
         "INSERT INTO people (name, is_self, created_at_ms, updated_at_ms) VALUES (?, 0, ?, ?)",
       );
-      for (let index = 0; index < 200; index++) person.run(`Personne ${index}`, t0, t0);
+      for (let index = 0; index < 200; index++) person.run(`Personne ${name(index)}`, t0, t0);
     });
   }, 120_000);
   afterAll(() => temp.cleanup());
