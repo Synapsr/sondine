@@ -145,6 +145,21 @@ describe("the journal on the user's Codex", () => {
     });
   });
 
+  it("names a failed turn in a fixed word, an HTTP status as a number, never Codex's words", async () => {
+    for (const [mode, reason] of [
+      ["bad-request", "http-400"],
+      ["stream", "stream"],
+    ] as const) {
+      const failure = await engine(mode)
+        .generate(request)
+        .catch((error: unknown) => error);
+      expect(failure).toMatchObject({ code: "rejected", reason });
+      expect(
+        JSON.stringify({ ...(failure as object), message: (failure as Error).message }),
+      ).not.toContain("devis");
+    }
+  });
+
   it("tells an expired sign-in apart, in a fixed word, and an answer that is not the schema's", async () => {
     await expect(engine("signed-out").generate(request)).rejects.toMatchObject({
       code: "rejected",

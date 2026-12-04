@@ -13,6 +13,8 @@
 //   only-errors    notices alone, no answer
 //   missing-field  answers an object without the schema's required field
 //   stubborn       never answers
+//   bad-request    the turn fails with a 400 that quotes the message
+//   stream         the turn fails, its stream cut
 //
 // FAKE_CODEX_RECORD names a file that gets its arguments, its folder, the
 // schema it read from there, the length of its stdin, and whether its
@@ -95,6 +97,15 @@ if (args[0] === "app-server") {
     if (mode === "stubborn") {
       setInterval(() => undefined, 1_000);
       return;
+    }
+    if (mode === "bad-request" || mode === "stream") {
+      const why =
+        mode === "bad-request"
+          ? `unexpected status 400 Bad Request: {"detail":"rejected ${input}"}`
+          : "stream disconnected before completion: error sending request";
+      send({ type: "error", message: `Reconnecting... 1/5 (${why})` });
+      send({ type: "turn.failed", error: { message: why } });
+      process.exit(1);
     }
     if (mode === "signed-out") {
       send({ type: "error", message: "unexpected status 401 Unauthorized: token expired" });

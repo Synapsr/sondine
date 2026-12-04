@@ -117,6 +117,15 @@ export function codexTextArguments(
 function failureReason(message: string): string {
   if (/\b401\b|unauthori[sz]ed|sign(ed)? ?in|log(ged)? ?in|token/i.test(message)) return "sign-in";
   if (/\b429\b|rate limit|usage limit|quota/i.test(message)) return "limit";
+  // An HTTP status, as a number alone.
+  const status =
+    /\bstatus (\d{3})\b|\b(\d{3}) (?:Bad Request|Forbidden|Not Found|Internal Server Error|Service Unavailable)/iu.exec(
+      message,
+    );
+  if (status !== null) return `http-${status[1] ?? status[2]}`;
+  if (/proxy/i.test(message)) return "proxy";
+  if (/stream disconnected|connection (?:reset|closed)|websocket/i.test(message)) return "stream";
+  if (/timed? ?out|timeout/i.test(message)) return "timeout";
   return "turn-failed";
 }
 
