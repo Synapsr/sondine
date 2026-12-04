@@ -363,6 +363,27 @@ describe("the sign-in's refresh before a confined start (ADR 063)", () => {
     await next;
   });
 
+  it("gives up on a refresh that never ends, so the next start may try again", async () => {
+    let runs = 0;
+    const problems: string[] = [];
+    const refresh = signInRefresher({
+      refresh: () => {
+        runs += 1;
+        return new Promise(() => undefined);
+      },
+      waitMs: 10,
+      abandonMs: 50,
+      problem: (what) => problems.push(what),
+    });
+    await refresh(command);
+    await refresh(command);
+    expect(runs).toBe(1);
+    await new Promise((resolve) => setTimeout(resolve, 80));
+    expect(problems).toContain("refresh-abandoned");
+    await refresh(command);
+    expect(runs).toBe(2);
+  });
+
   it("lets the start go on when the refresh failed", async () => {
     const problems: string[] = [];
     const failing = signInRefresher({
