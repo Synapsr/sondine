@@ -210,6 +210,7 @@ export const USAGE_RULES = {
   // Not in what the user said yes to: counting them needs a new version of the question.
   update_install_requested: "never",
   update_note_closed: "never",
+  update_ready_closed: "never",
   updates_checked: "action",
   usage_sharing_set: "never",
   usage_viewed: "never",

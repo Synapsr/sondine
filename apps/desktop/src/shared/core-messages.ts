@@ -5,7 +5,7 @@ export const PickPurpose = z.enum(["model", "audio", "backup"]);
 export type PickPurpose = z.output<typeof PickPurpose>;
 import { MEDIA_SLICE_BYTES } from "./byte-range";
 import { STATS_ENDPOINT } from "./stats";
-import { TEST_UPDATE_FEED, UPDATE_BLOCKS } from "./updates";
+import { DEV_UPDATE_READY, TEST_UPDATE_FEED, UPDATE_BLOCKS } from "./updates";
 
 // Messages between Electron main and the core utility process over
 // `process.parentPort`. Both sides validate everything they receive: a
@@ -425,6 +425,8 @@ export const CoreArguments = z.strictObject({
   updateTestFeed: z.string().regex(TEST_UPDATE_FEED).nullable(),
   /** Development only (shared/updates.ts, showsUpdateNote): the update card, as after an update. */
   updateNote: z.boolean(),
+  /** Development only (shared/updates.ts, devUpdateReady): a version ready, and what holds it. */
+  updateReady: z.enum(DEV_UPDATE_READY).nullable().default(null),
   /** The model store, outside the group container (ADR 013). */
   modelsDir: z.string().min(1),
   /** The speech.cpp executable; null when this build has none (see main/paths.ts). */
@@ -476,6 +478,7 @@ export function coreArgv(args: CoreArguments): string[] {
     ...(args.updateBlock === null ? [] : [`--update-block=${args.updateBlock}`]),
     ...(args.updateTestFeed === null ? [] : [`--update-test-feed=${args.updateTestFeed}`]),
     ...(args.updateNote ? ["--update-note"] : []),
+    ...(args.updateReady === null ? [] : [`--update-ready=${args.updateReady}`]),
     `--models-dir=${args.modelsDir}`,
     ...(args.speechBinary === null ? [] : [`--speech-binary=${args.speechBinary}`]),
     ...(args.transcribeBinary === null ? [] : [`--transcribe-binary=${args.transcribeBinary}`]),

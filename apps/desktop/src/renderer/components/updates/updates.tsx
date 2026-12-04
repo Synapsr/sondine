@@ -10,7 +10,7 @@ import { getLocale } from "../../paraglide/runtime.js";
 import { changelogPage } from "../../../shared/updates";
 import { InfoLabel, SettingsRow } from "../settings/settings-rows";
 import { SkySurface, SKY_VIOLET } from "../welcome/sky-surface";
-import { asksForUpdates, updateView } from "./update-view";
+import { asksForUpdates, readyCard, restartText, updateView } from "./update-view";
 
 // Updates (ADR 045): the question, asked once (the first run, or the sidebar),
 // with « Oui » the primary button (ADR 045 amended); the switch in Settings with what is going on; and
@@ -116,6 +116,62 @@ export function SidebarUpdateNote() {
         >
           {m.update_whats_new()}
         </Button>
+      </div>
+      <Button
+        variant="ghost"
+        size="icon"
+        aria-label={m.update_close()}
+        disabled={close.isPending}
+        onClick={() => close.mutate({})}
+        className="absolute end-xs top-xs text-current"
+      >
+        <XIcon />
+      </Button>
+    </section>
+  );
+}
+
+/**
+ * « Sondine » over the version that is ready, in the after-update card's
+ * family (Téo, 2026-12-04: 0.20.0 went unseen for 14 hours): it installs
+ * alone once the Mac is not in use, and « Redémarrer » does it now
+ * (« Redémarrer et mettre à jour »). The cross hides it until the next launch
+ * or a later version.
+ */
+export function SidebarUpdateReady() {
+  const updates = useUpdates();
+  const install = useMutation(orpc.updates.install.mutationOptions());
+  const close = useMutation(orpc.updates.closeReady.mutationOptions());
+  const card = readyCard(updates);
+  if (card === null) return null;
+  const { version, restart } = card;
+  const error = install.error ?? close.error;
+  return (
+    <section
+      aria-label={m.update_ready_card({ version })}
+      className="sondine-sky-ink relative overflow-hidden corner-m shadow-s ring-[1px] ring-neutral-4-transparent"
+    >
+      <SkySurface colors={SKY_VIOLET} className="absolute inset-zero" />
+      <div className="relative flex flex-col gap-s p-s">
+        <div className="flex flex-col gap-xxs pe-xl">
+          <p className="text-body-xs opacity-80">{m.update_card_app()}</p>
+          <h2 className="font-display font-medium tabular-nums text-display-xxs">{version}</h2>
+          <p className="text-body-xs opacity-80">{m.update_ready_when()}</p>
+        </div>
+        {/* What would be cut, the button says, rather than a restart that does not come. */}
+        <Button
+          className="w-full"
+          isPending={restart.kind === "restarting" || install.isPending}
+          disabled={restart.kind === "waiting"}
+          onClick={() => install.mutate({})}
+        >
+          {restartText(restart)}
+        </Button>
+        {error === null ? null : (
+          <p role="alert" className="text-body-xs">
+            {errorMessage(error)}
+          </p>
+        )}
       </div>
       <Button
         variant="ghost"

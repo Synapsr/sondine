@@ -581,6 +581,9 @@ export const router = os.router({
     closeNote: os.updates.closeNote.handler(({ context, errors }) =>
       guard(errors, () => context.services.updates.closeNote()),
     ),
+    closeReady: os.updates.closeReady.handler(({ context, errors }) =>
+      guard(errors, () => context.services.updates.closeReady()),
+    ),
   },
   models: {
     status: os.models.status.handler(({ context, errors }) =>

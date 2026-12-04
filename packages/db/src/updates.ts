@@ -8,7 +8,7 @@ import { str } from "./rows";
 // main to install, the one Sondine refused, and the note of the last update.
 
 const AUTOMATIC_KEY = "updates.automatic";
-/** The daily check people turned on before 0.8.0: their yes was for the check alone. */
+/** The check people turned on before 0.8.0: their yes was for the check alone. */
 const EARLIER_CHECK_KEY = "updates.check";
 const ASKED_KEY = "updates.askedAtMs";
 const ANSWER_KEY = "updates.answer";

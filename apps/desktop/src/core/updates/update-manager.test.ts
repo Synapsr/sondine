@@ -8,6 +8,7 @@ import {
   RETRY_MS,
   UpdateFailure,
   UpdateManager,
+  WAKE_LOOK_MS,
   type NetworkKind,
 } from "./update-manager";
 
@@ -191,7 +192,8 @@ describe("consent", () => {
 });
 
 describe("rhythm", () => {
-  it("asks at most once a day, across launches", async () => {
+  it("asks every four hours at most, across launches", async () => {
+    expect(ASK_EVERY_MS).toBe(4 * 3_600_000);
     const updates = await saidYes();
     expect(asks).toBe(1);
     now += ASK_EVERY_MS - 1;
@@ -203,7 +205,8 @@ describe("rhythm", () => {
     expect(asks).toBe(2);
   });
 
-  it("tries again after six hours without a connection, as GitHub was not asked", async () => {
+  it("tries again without a connection no later than the next check", async () => {
+    expect(RETRY_MS).toBeLessThanOrEqual(ASK_EVERY_MS);
     answer = { ok: false, problem: "network" };
     await saidYes();
     expect(last().problem).toBe("network");
@@ -215,14 +218,72 @@ describe("rhythm", () => {
     expect(asks).toBe(2);
   });
 
-  it("waits the day after a refusal, and counts it as the statistics know it", async () => {
+  it("waits the interval after a refusal, and counts it as the statistics know it", async () => {
     answer = { ok: false, problem: "refused" };
     await saidYes();
     expect(last().problem).toBe("refused");
     expect(failed).toEqual(["bad_response"]);
-    now += RETRY_MS;
+    now += ASK_EVERY_MS - 1;
     await manager().look();
     expect(asks).toBe(1);
+    now += 1;
+    await manager().look();
+    expect(asks).toBe(2);
+  });
+
+  it("asks a minute after the Mac wakes once a check is due, and not before", async () => {
+    vi.useFakeTimers();
+    try {
+      answer = { ok: true, feed: feedOf("0.7.0") };
+      const updates = await saidYes();
+      expect(asks).toBe(1);
+      now += ASK_EVERY_MS - 1;
+      updates.wake();
+      await vi.advanceTimersByTimeAsync(WAKE_LOOK_MS);
+      expect(asks).toBe(1);
+      now += 1;
+      updates.wake();
+      await vi.advanceTimersByTimeAsync(WAKE_LOOK_MS - 1);
+      expect(asks).toBe(1);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(asks).toBe(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("asks nothing when the Mac wakes without the yes", async () => {
+    vi.useFakeTimers();
+    try {
+      const updates = manager();
+      updates.wake();
+      await vi.advanceTimersByTimeAsync(WAKE_LOOK_MS);
+      expect(asks).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("looks again when the next check is due, not an hour later", async () => {
+    vi.useFakeTimers();
+    try {
+      answer = { ok: true, feed: feedOf("0.7.0") };
+      const updates = manager();
+      updates.setAutomatic(true);
+      await updates.check();
+      updates.start(0);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(asks).toBe(1);
+      // An hour's look, half an hour before the check is due: the next look comes then.
+      now += ASK_EVERY_MS - 1_800_000;
+      await vi.advanceTimersByTimeAsync(3_600_000);
+      expect(asks).toBe(1);
+      now += 1_800_000;
+      await vi.advanceTimersByTimeAsync(1_800_000);
+      expect(asks).toBe(2);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("goes on after the clock was set back", async () => {
@@ -689,5 +750,46 @@ describe("« Mettre à jour et redémarrer » (ADR 045 amended)", () => {
     prepare = async () => undefined;
     await updates.look();
     expect(downloads).toEqual(["0.8.0"]);
+  });
+});
+
+describe("the card of a ready version", () => {
+  it("downloads a version as soon as it is found, then waits for an idle Mac", async () => {
+    waits = ["in-use"];
+    await saidYes();
+    expect(downloads).toEqual(["0.8.0"]);
+    expect(last()).toMatchObject({
+      phase: "ready",
+      waitingFor: ["in-use"],
+      requested: false,
+      closedReady: null,
+    });
+    expect(installs).toEqual([]);
+  });
+
+  it("closes until a later version, and comes back at the next launch", async () => {
+    waits = ["in-use"];
+    const updates = await saidYes();
+    expect(updates.closeReady().closedReady).toBe("0.8.0");
+    // Still installs alone.
+    waits = [];
+    await updates.look();
+    expect(installs).toEqual(["0.8.0"]);
+    expect(manager().closeReady).toBeDefined();
+    expect(last().closedReady).toBeNull();
+  });
+
+  it("names the later version, which the closed card does not hide", async () => {
+    waits = ["in-use"];
+    const updates = await saidYes();
+    updates.closeReady();
+    answer = { ok: true, feed: feedOf("0.8.1") };
+    now += ASK_EVERY_MS;
+    await updates.look();
+    expect(last()).toMatchObject({ available: { version: "0.8.1" }, closedReady: "0.8.0" });
+  });
+
+  it("closes nothing before a version is found", () => {
+    expect(manager().closeReady().closedReady).toBeNull();
   });
 });

@@ -2,7 +2,7 @@
 
 Status: Accepted — 2026-11-25 (Téo: « oui et faire les mise à jour
 automatique »); amended 2026-11-30 (« Mettre à jour et redémarrer », a yes
-for one version) and 2026-12-02 (§ "What can hold an update"; the check once a day, § "The check"). Amends ADR 002 and ADR 010.
+for one version), 2026-12-02 (§ "What can hold an update"; the check once a day, § "The check") and 2026-12-04 (the check every 4 hours and when the Mac wakes, § "The check"; the card of a ready version, § "Ready, in the window"). Amends ADR 002 and ADR 010.
 
 ## Context
 
@@ -44,12 +44,23 @@ open a disk image and replace the app at each version.
   only, at most five hops, and only to `github.com`,
   `release-assets.githubusercontent.com` (today's storage) and
   `objects.githubusercontent.com` (the one before, which GitHub still names).
-- At most once a day once answered, across launches; six hours after no
-  connection, since nothing was asked. A click asks at once.
+- At most every 4 hours once answered, across launches: at launch, when the
+  Mac wakes (a minute later, once the network is back) and at the next look
+  once the 4 hours are past. After no connection, since nothing was asked, six
+  hours or the interval, whichever is shorter. A click asks at once.
 - **Once a day** (amended 2026-12-02, Téo). Every other day, Sondine never saw
   0.13.1 and 0.14.0: both came out hours after the check of 2026-11-30, and
   the next one, two days later, found 0.15.0. The request, its destination and what GitHub sees do not change,
   only how often: the yes already given holds, and nothing is asked again.
+- **Every 4 hours, and when the Mac wakes** (amended 2026-12-04, Téo: « oui »).
+  Releases now come out several times a day: Téo's Sondine asked at 22:15 on
+  2026-12-03, 0.20.0 came out at 08:24 the next day, and it would not have
+  seen it before 22:15, 14 hours later. Timers do not run while the Mac
+  sleeps, so a check that came due during sleep asks a minute after the wake.
+  Still the same GET of `sondine-mac.json`, nothing more of the person or the
+  Mac; the yes already given holds. One constant, `ASK_EVERY_MS`
+  (`update-manager.ts`). Six hours after no connection would now be later
+  than the next check: it is the interval when that is shorter.
 - User agent `Sondine`; nothing of the person, the Mac, its macOS or the
   version installed. GitHub sees the IP address. A refusal (401, 403, 429, 451) is told from an answer Sondine cannot read.
 - The file names the version, the oldest macOS, and the archive's size and
@@ -113,6 +124,23 @@ open a disk image and replace the app at each version.
   local network, the login item, and the browsers' and agents' manifests keep
   pointing at it.
 
+## Ready, in the window
+
+Amended 2026-12-04 (Téo: « oui »): a version downloaded and checked was said
+only in Settings and in the menu bar's menu, and Téo went to Settings to find
+0.19.0. While one is ready, or installing, the sidebar shows a card of the
+after-update card's family (the violet sky, « Sondine » over the version, a
+cross): it is ready, it installs alone once the Mac is not in use, and
+« Redémarrer » is « Mettre à jour et redémarrer », which lifts the wait for an
+idle Mac and no other. When something else holds the install (a call, a
+dictation, a recording, a transcription, the iPhone, a task), the button names
+it: « Redémarrer après l’appel », then « Redémarrage après l’appel » once
+clicked. The cross hides the card until the next launch or a later version
+(`updates.closeReady`, kept in core's memory); the version still installs
+alone. Nothing shows without the yes and nothing found. In development,
+`SONDINE_DEV_UPDATE_READY=1` (or `=call`, or another wait) starts with the next
+patch ready and an install that only says so.
+
 ## After
 
 - « Sondine X » in the sidebar until it is closed (its cross), with
@@ -166,8 +194,8 @@ a rename.
 
 ## Statistics
 
-No new field (ADR 042). `update_install_requested` and `update_note_closed` are
-`never`: they leave no Mac, so the Worker's closed list does not change.
+No new field (ADR 042). `update_install_requested`, `update_note_closed` and
+`update_ready_closed` are `never`: they leave no Mac, so the Worker's closed list does not change.
 `update_check_set` keeps its name for the one setting. A refusal of GitHub's
 counts as `update_bad_response`, as before; no failure of a download or an
 install is counted.

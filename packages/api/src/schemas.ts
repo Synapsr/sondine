@@ -889,6 +889,8 @@ export const UpdatesStatus = z.strictObject({
   problem: UpdateProblem.nullable(),
   /** The version an update just brought, until the user closes the note. */
   updated: z.string().nullable(),
+  /** The version whose ready card the user closed, until the next launch. */
+  closedReady: z.string().nullable(),
 });
 export type UpdatesStatus = z.output<typeof UpdatesStatus>;
 
