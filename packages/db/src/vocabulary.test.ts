@@ -113,15 +113,13 @@ describe("vocabularyOf", () => {
       );
     const withEdit = same();
     expect(withEdit.corrections.size).toBeGreaterThan(0);
-    temp.db.client
-      .prepare("UPDATE user_assertions SET payload = ? WHERE id = ?")
-      .run(
-        JSON.stringify({
-          text: "je crois que Camilla arrive",
-          original: "je crois que Kamille arrive",
-        }),
-        edit.lastInsertRowid,
-      );
+    temp.db.client.prepare("UPDATE user_assertions SET payload = ? WHERE id = ?").run(
+      JSON.stringify({
+        text: "je crois que Camilla arrive",
+        original: "je crois que Kamille arrive",
+      }),
+      edit.lastInsertRowid,
+    );
     expect(same()).not.toEqual(withEdit);
     temp.db.client
       .prepare("UPDATE user_assertions SET revoked_at_ms = ? WHERE id = ?")
