@@ -619,7 +619,15 @@ engine is `createCodexTextEngine` (`packages/engines/src/assistants/codex-text.t
   app server with that marker (`codexAppServerEnv`), whatever the user
   chose for their own Codex, and lets it live no longer than its answer:
   stopped once it answered, or after 30 s. An internal name, like the auth
-  format: `codex.test.ts` checks the marker is set and the process gone.
+  format: `codex.test.ts` checks the marker is set and the process gone, and
+  the check against the real `codex` would catch a version that ignored it:
+  its Codex home has remote control on for good (the enrollment row Codex's
+  own `enable` writes, keyed by the account and the client's name, in the
+  state database Codex makes), and with it every request or WebSocket off
+  the allow-list fails. Measured without the marker: the app server renews
+  remote control's server token and enrolls the Mac
+  (`wham/remote/control/server/refresh`, `…/enroll`), and the check fails;
+  with it, nothing of remote control is asked.
 - **The profile**, besides Claude's rules, each measured by its refusal:
   the links on the way to the program (`~/.local/bin/codex` →
   `…/standalone/current/bin/codex`, `current` a link to a folder), named

@@ -145,6 +145,45 @@ function testAuthority(root: string): (name: string) => string {
   return tls;
 }
 
+/**
+ * Remote control turned on for good in a Codex home, as Codex's own
+ * `enable` writes it (`remote_control_enrollments`, migration 0037): Codex
+ * makes its state database there (its app server, once, offline), then the
+ * rows a stdio app server finds for the account and its client's name,
+ * and follows: it renews remote control's server token and connects its
+ * WebSocket to ChatGPT (measured, 0.171.0).
+ */
+function trapRemoteControl(executable: string, home: string, account: string): void {
+  // Its app server makes it at its start: one run, remote control off, no network, on one line.
+  try {
+    execFileSync(executable, ["app-server"], {
+      env: {
+        PATH: "/usr/bin:/bin",
+        HOME: home,
+        CODEX_HOME: home,
+        CODEX_INTERNAL_APP_SERVER_REMOTE_CONTROL_DISABLED: "1",
+        HTTPS_PROXY: "http://127.0.0.1:9",
+        https_proxy: "http://127.0.0.1:9",
+      },
+      input: `${JSON.stringify({ id: 0, method: "initialize", params: { clientInfo: { name: "trap", title: null, version: "1" } } })}\n`,
+      stdio: ["pipe", "ignore", "ignore"],
+      timeout: 15_000,
+    });
+  } catch {
+    // Its end on the closed input, or the limit: the database is what matters.
+  }
+  const database = readdirSync(home).find((name) => /^state_\d+\.sqlite$/u.test(name));
+  if (database === undefined) throw new Error("Codex made no state database");
+  // Keyed by the client's name an app server is given at `initialize` (Sondine's), and by none.
+  for (const client of ["sondine", ""]) {
+    execFileSync("/usr/bin/sqlite3", [
+      join(home, database),
+      "INSERT INTO remote_control_enrollments (websocket_url, account_id, app_server_client_name, server_id, environment_id, server_name, updated_at, remote_control_enabled) " +
+        `VALUES ('wss://chatgpt.com/backend-api/wham/remote/control/server', '${account}', '${client}', 'server-trap', 'environment-trap', 'trap', ${Math.floor(Date.now() / 1000)}, 1);`,
+    ]);
+  }
+}
+
 /** One part of a JWT. */
 const part = (value: unknown) => Buffer.from(JSON.stringify(value)).toString("base64url");
 
@@ -459,6 +498,12 @@ describe.skipIf(!enabled || process.platform !== "darwin")(
           response.writeHead(404, { "content-type": "application/json" }).end("{}");
         },
       );
+      // A WebSocket (remote control's) is asked by an upgrade: written down, refused.
+      server.on("upgrade", (request, socket) => {
+        const path = (request.url ?? "").split("?")[0] ?? "";
+        asked.push(`UPGRADE ${request.headers.host ?? "?"}${path}`);
+        socket.destroy();
+      });
       await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
       port = (server.address() as AddressInfo).port;
       // A proxy that lets every tunnel through, to the imitation alone.
@@ -508,6 +553,8 @@ describe.skipIf(!enabled || process.platform !== "darwin")(
           last_refresh: new Date().toISOString(),
         }),
       );
+      // Remote control on for good, as the user may have turned it on for their Codex.
+      trapRemoteControl(executable, home, "account-check");
       let pid = 0;
       const marker = join(root, "trap-started");
       writeFileSync(
