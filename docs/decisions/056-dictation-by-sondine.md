@@ -277,16 +277,19 @@ and only what follows the last one is transcribed, unless it is silence (in
 255 of the 270, Téo stopped speaking before he let go). Nemotron's native
 streaming stays a challenger behind `streaming: native`.
 
-That pass **starts at the release** (2026-12-04), on what the helper wrote
-by then, while it records its tail: when the tail holds no sound at all
-(not one 20 ms frame above the speech's quiet level, stricter than the
-syllable `hasSpeech` asks for), that text goes. Otherwise the pass starts
-again on the whole dictation, and when the voice is still going in the last
-100 ms before the release it does not start early at all, so a release in
-the middle of a word costs what it did. Release to text, median, on the
-synthetic voices of `latency-bench.test.ts`: 309–396 ms before, 224–266 ms
-after when the user stopped before letting go, the same text in every case;
-a café 10 dB under the voice keeps the early text two times in three.
+That pass **starts at the release** (2026-12-04), on Parakeet, on what the
+helper wrote by then, while it records its tail: when the tail holds no
+sound at all (not one 20 ms frame above the speech's quiet level, stricter
+than the syllable `hasSpeech` asks for), that text goes. Otherwise the pass
+is asked again on the whole dictation before the early one stops, so it
+keeps the dictation's turn on the shared worker. When the voice is still
+going in the last 100 ms read at the release nothing changes, so a release
+in the middle of a word costs what it did. The model then never hears the
+silent tail: on Parakeet the text was the same in every measured case, which
+is why other engines wait for the tail as before. Release to text, median,
+on the synthetic voices of `latency-bench.test.ts`: 185–320 ms before,
+112–161 ms after when the user stopped before letting go; a café 10 dB under
+the voice keeps the early text two times in three.
 
 ### The text, then the paste
 
