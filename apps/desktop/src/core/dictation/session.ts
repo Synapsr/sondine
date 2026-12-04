@@ -67,6 +67,11 @@ export interface SessionResult {
   readonly early: boolean;
 }
 
+/** A language found for a pass, undefined when none was. */
+interface Language {
+  readonly value: string | undefined;
+}
+
 /** The pass started at the release: on the samples [0, end). */
 interface EarlyPass {
   readonly end: number;
@@ -143,7 +148,7 @@ export class DictationSession {
     await this.#working?.catch(() => undefined);
     await this.#readUpTo(this.#known);
     const end = this.#read;
-    // Within a second of the longest whole pass, the tail may take it past it: its pieces then.
+    // Within a second of the longest whole pass, the tail would most likely take it past it.
     if (
       this.#state === "cancelled" ||
       end > this.#wholeMax() - SAMPLE_RATE ||
@@ -182,9 +187,8 @@ export class DictationSession {
     // What the file holds: the helper may have said more than it wrote.
     const end = this.#read;
     const signal = this.#cancel.signal;
-    const whole = end <= this.#wholeMax();
     if (early !== null) {
-      if (whole && !hasSound(this.#samples, early.end, end)) {
+      if (end <= this.#wholeMax() && !hasSound(this.#samples, early.end, end)) {
         const text = await early.text;
         this.#stopIfCancelled();
         if (text !== null && text.trim() !== "") {
@@ -192,45 +196,52 @@ export class DictationSession {
           this.#committed.push(text);
           return this.#done(releasedAt, end, true);
         }
+        // No words: the pass below, the early one being over.
       } else {
-        // A word went on after the release (or the dictation passed its
-        // longest whole pass): the pass starts again. Asked before the early
-        // one stops, so it keeps the dictation's turn on the shared worker.
-        // Its language first: asking for it would let another request in.
-        if (whole) await this.#guess(end);
-        const again = whole && end >= this.#tailMin() ? this.#transcribe(0, end, signal) : null;
+        // A word went on after the release, or the tail took the dictation
+        // past its longest whole pass: the pass starts again. Its language
+        // found once, its first request is asked before the early one stops,
+        // so it keeps the dictation's turn on the shared worker.
+        const language = { value: this.#deps.language ?? (await this.#guess(end)) };
+        const again = this.#finalPass(end, signal, language);
         early.abort.abort();
         await early.text;
-        if (again !== null) {
-          const text = await again;
-          this.#stopIfCancelled();
-          this.#committed.length = 0;
-          this.#committed.push(text);
-          return this.#done(releasedAt, end, false);
-        }
+        await again;
+        this.#stopIfCancelled();
+        return this.#done(releasedAt, end, false);
       }
     }
-    if (whole) {
-      this.#committed.length = 0;
-      if (end >= this.#tailMin()) {
-        this.#committed.push(await this.#transcribe(0, end, signal));
-      }
-    } else {
-      // Pieces that ended meanwhile, then the rest unless it is silence.
-      for (;;) {
-        const cut = pieceEnd(this.#samples, this.#committedEnd, end);
-        if (cut === null || cut <= this.#committedEnd) break;
-        await this.#commit(cut, signal);
-      }
-      if (
-        end - this.#committedEnd >= (TAIL_MIN_MS * SAMPLE_RATE) / 1000 &&
-        hasSpeech(this.#samples, this.#committedEnd, end)
-      ) {
-        this.#committed.push(await this.#transcribe(this.#committedEnd, end, signal));
-      }
-    }
+    await this.#finalPass(end, signal);
     this.#stopIfCancelled();
     return this.#done(releasedAt, end, false);
+  }
+
+  /**
+   * The dictation's text from its samples [0, end): one pass up to the
+   * longest whole one, else the pieces that ended meanwhile and the rest
+   * unless it is silence. Its first request is asked before it first waits.
+   */
+  async #finalPass(end: number, signal: AbortSignal, language?: Language): Promise<void> {
+    if (end <= this.#wholeMax()) {
+      this.#committed.length = 0;
+      if (end >= this.#tailMin()) {
+        this.#committed.push(await this.#transcribe(0, end, signal, false, language));
+      }
+      return;
+    }
+    for (;;) {
+      const cut = pieceEnd(this.#samples, this.#committedEnd, end);
+      if (cut === null || cut <= this.#committedEnd) break;
+      await this.#commit(cut, signal, language);
+    }
+    if (
+      end - this.#committedEnd >= (TAIL_MIN_MS * SAMPLE_RATE) / 1000 &&
+      hasSpeech(this.#samples, this.#committedEnd, end)
+    ) {
+      this.#committed.push(
+        await this.#transcribe(this.#committedEnd, end, signal, false, language),
+      );
+    }
   }
 
   #done(releasedAt: number, end: number, early: boolean): SessionResult {
@@ -304,8 +315,8 @@ export class DictationSession {
     }
   }
 
-  async #commit(end: number, signal?: AbortSignal): Promise<void> {
-    const text = await this.#transcribe(this.#committedEnd, end, signal);
+  async #commit(end: number, signal?: AbortSignal, language?: Language): Promise<void> {
+    const text = await this.#transcribe(this.#committedEnd, end, signal, false, language);
     this.#committed.push(text);
     this.#committedEnd = end;
     this.#partial = "";
@@ -316,8 +327,13 @@ export class DictationSession {
     to: number,
     signal?: AbortSignal,
     speculative = false,
+    /** Found already (undefined too): asked without waiting, so it keeps its turn. */
+    known?: Language,
   ): Promise<string> {
-    const language = this.#deps.language ?? (await this.#guess(to, speculative));
+    const language =
+      known !== undefined
+        ? known.value
+        : (this.#deps.language ?? (await this.#guess(to, speculative)));
     this.#requests += 1;
     const result = await this.#deps.engine.transcribe(
       {
