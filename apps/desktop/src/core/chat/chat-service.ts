@@ -293,8 +293,9 @@ export function makeChatService(options: ChatServiceOptions) {
   let opening = 0;
   const listeners = new Set<() => void>();
 
-  // The yes and the journal's model kept before ADR 063, carried once.
-  carryAiSettings(db, now());
+  // The yes and the journal's model kept before ADR 063, carried once; a
+  // development build's fake's yes dropped when it is not there.
+  carryAiSettings(db, now(), { lab: options.providers.some((provider) => provider.lab) });
 
   // Answers a stopped core left streaming end as stopped.
   const interrupted = settleInterruptedChatMessages(db);
@@ -795,7 +796,9 @@ export function makeChatService(options: ChatServiceOptions) {
     }): Promise<ChatStatus> {
       const provider = input.provider ?? "claude";
       if (!byId.has(provider)) throw new ServiceFailure("invalid-input", "Unknown provider.");
-      setProviderEnabled(db, provider, input.enabled, now());
+      setProviderEnabled(db, provider, input.enabled, now(), {
+        lab: byId.get(provider)?.lab === true,
+      });
       keys.setEnabled(discussing());
       // The journal's provider may be the one just turned off, other ones still on.
       keys.providersChanged();
