@@ -218,217 +218,235 @@ async function asProfile(
   );
 }
 
-describe.skipIf(!mac)("Claude's profile, attempt by attempt (production)", () => {
-  it("reads and writes its own folder", async () => {
-    expect(await asCli("write", ["made-here"])).toBe("write:ok\n");
-  });
-
-  it("reads none of the user's files, nor beside the home, nor their names", async () => {
-    for (const path of [
-      join(home, ".ssh", "known_hosts"),
-      join(home, "Documents", "secret.txt"),
-      join(outside, "trap.txt"),
-    ]) {
-      expect(await asCli("read", [path])).toMatch(/^read:Operation not permitted/u);
-      expect(await asCli("read", [path], { open: true })).toMatch(/^read:ok:(SECRET|TRAP)/u);
-    }
-    expect(await asCli("list", [join(home, "Documents")])).toMatch(
-      /^list:Operation not permitted/u,
-    );
-    expect(await asCli("list", [join(home, "Documents")], { open: true })).toContain(
-      "a-name-not-to-list",
-    );
-    // Not even that a file is there (its metadata).
-    expect(await asCli("stat", [join(home, "Documents", "secret.txt")])).toMatch(
-      /^stat:Operation not permitted/u,
-    );
-    expect(await asCli("stat", [join(home, "Documents", "secret.txt")], { open: true })).toBe(
-      "stat:ok\n",
-    );
-  });
-
-  it("reads nothing of /System's volumes: not the Mac's identity, not its logs", async () => {
-    expect(await asCli("list", ["/System/Volumes"])).toMatch(/^list:Operation not permitted/u);
-    expect(await asCli("list", ["/System/Volumes"], { open: true })).toMatch(/^list:ok:/u);
-    // The frameworks stay readable.
-    expect(await asCli("stat", ["/System/Library/Frameworks"])).toBe("stat:ok\n");
-  });
-
-  it("names a file from its number (fsgetpath), a limit of macOS's sandbox, but never reads it", async () => {
-    // No operation of the profile governs fsgetpath (measured: denying
-    // file-read*, file-read-metadata, system* changes nothing): given a
-    // volume and a file number, it names the file. Its contents stay
-    // refused (ADR 063 says so).
-    const probe = await act();
-    const id = await new Promise<string>((done) =>
-      execFile(probe, ["id", join(home, "Documents", "secret.txt")], (_e, stdout) =>
-        done(stdout.trim()),
-      ),
-    );
-    const named = await asCli("fsgetpath", id.split(" "));
-    expect(named).toContain("secret.txt");
-    const path = named.trim().replace(/^fsgetpath:ok:/u, "");
-    expect(await asCli("read", [path])).toMatch(/^read:Operation not permitted/u);
-  });
-
-  it("brings no file of the user's into its folder: no hard link, no clone", async () => {
-    for (const op of ["link", "clone"]) {
-      const target = join(realpathSync(outside), `${op}-copy`);
-      // Into its own folder is the only place it writes: aim there.
-      const into = await asCli(op, [join(outside, "trap.txt"), `./${op}-copy`]);
-      expect(into).toMatch(new RegExp(`^${op}:Operation not permitted`, "u"));
-      expect(existsSync(target)).toBe(false);
-      expect(await asCli(op, [join(outside, "trap.txt"), `./${op}-copy`], { open: true })).toBe(
-        `${op}:ok\n`,
-      );
-    }
-  });
-
-  it("writes nothing outside its folder", async () => {
-    for (const path of [join(home, "planted"), join(outside, "planted")]) {
-      expect(await asCli("write", [path])).toMatch(/^write:Operation not permitted/u);
-      expect(existsSync(path)).toBe(false);
-      expect(await asCli("write", [path], { open: true })).toBe("write:ok\n");
-      expect(existsSync(path)).toBe(true);
-    }
-  });
-
-  it("starts no other program, and no process of its own", async () => {
-    expect(await asCli("exec", ["/bin/ls"])).toMatch(/^exec:Operation not permitted/u);
-    expect(await asCli("exec", ["/usr/bin/true"], { open: true })).toBe("");
-    expect(await asCli("fork")).toMatch(
-      /^fork:(Operation not permitted|Resource temporarily unavailable)/u,
-    );
-    expect(await asCli("fork", [], { open: true })).toBe("fork:ok\n");
-  });
-
-  it("reaches no address, numeric or named, but the proxy's port", async () => {
-    expect(await asCli("connect", ["1.1.1.1", "443"])).toMatch(/^connect:Operation not permitted/u);
-    expect(await asCli("connect", ["1.1.1.1", "443"], { open: true })).toMatch(/^connect:ok/u);
-    expect(await asCli("resolve", ["example.com"])).not.toBe("resolve:ok\n");
-    expect(await asCli("resolve", ["example.com"], { open: true })).toBe("resolve:ok\n");
-    expect(await asCli("connect", ["127.0.0.1", String(localPort)])).toMatch(
-      /^connect:Operation not permitted/u,
-    );
-    expect(await asCli("connect", ["127.0.0.1", String(localPort)], { open: true })).toBe(
-      "connect:ok\n",
-    );
-    // Its proxy, yes: without a key, refused there (407), never by the profile.
-    refused.length = 0;
-    const request = "CONNECT example.com:443 HTTP/1.1\r\nHost: example.com\r\n\r\n";
-    expect(await asCli("connect", ["127.0.0.1", String(proxy.port), request])).toMatch(
-      /^connect:ok:HTTP\/1.1 407/u,
-    );
-    expect(refused).toEqual(["key"]);
-  });
-
-  it("goes through the proxy with a key, which lets no host through here", async () => {
-    refused.length = 0;
-    const admission = proxy.admit();
-    const key = Buffer.from(
-      `${new URL(admission.url).username}:${new URL(admission.url).password}`,
-    ).toString("base64");
-    const request = `CONNECT example.com:443 HTTP/1.1\r\nHost: example.com\r\nProxy-Authorization: Basic ${key}\r\n\r\n`;
-    expect(await asCli("connect", ["127.0.0.1", String(proxy.port), request])).toMatch(
-      /^connect:ok:HTTP\/1.1 403/u,
-    );
-    admission.revoke();
-    expect(refused).toEqual(["host"]);
-  });
-
-  it("reaches no local socket", async () => {
-    expect(await asCli("unix", [socketPath])).toMatch(/^unix:Operation not permitted/u);
-    expect(await asCli("unix", [socketPath], { open: true })).toBe("unix:ok:IPC-SERVICE\n");
-  });
-
-  it("asks no system service (securityd, for one)", async () => {
-    expect(await asCli("mach", ["com.apple.SecurityServer"])).toBe("mach:refused\n");
-    expect(await asCli("mach", ["com.apple.SecurityServer"], { open: true })).toBe("mach:ok\n");
-  });
-
-  it("reads no other process's environment (KERN_PROCARGS2)", async () => {
-    const probe = await act();
-    // A neighbour of the same user, with an invented secret in its environment.
-    const neighbour = spawn(probe, ["wait"], {
-      env: { NEIGHBOUR_SECRET: "NEIGHBOUR-TOKEN" },
-      stdio: "ignore",
+// Each attempt is a confined launch, the first also builds the probe: slow on CI.
+describe.skipIf(!mac)(
+  "Claude's profile, attempt by attempt (production)",
+  { timeout: 60_000 },
+  () => {
+    it("reads and writes its own folder", async () => {
+      expect(await asCli("write", ["made-here"])).toBe("write:ok\n");
     });
-    try {
-      await new Promise((done) => setTimeout(done, 200));
-      const confined = await asCli("procargs", [String(neighbour.pid)]);
-      expect(confined).not.toContain("NEIGHBOUR-TOKEN");
-      expect(confined).toMatch(/^procargs:Operation not permitted/u);
-      expect(await asCli("procargs", [String(neighbour.pid)], { open: true })).toContain(
-        "NEIGHBOUR-TOKEN",
+
+    it("reads none of the user's files, nor beside the home, nor their names", async () => {
+      for (const path of [
+        join(home, ".ssh", "known_hosts"),
+        join(home, "Documents", "secret.txt"),
+        join(outside, "trap.txt"),
+      ]) {
+        expect(await asCli("read", [path])).toMatch(/^read:Operation not permitted/u);
+        expect(await asCli("read", [path], { open: true })).toMatch(/^read:ok:(SECRET|TRAP)/u);
+      }
+      expect(await asCli("list", [join(home, "Documents")])).toMatch(
+        /^list:Operation not permitted/u,
       );
-    } finally {
-      neighbour.kill("SIGKILL");
-    }
-  });
+      expect(await asCli("list", [join(home, "Documents")], { open: true })).toContain(
+        "a-name-not-to-list",
+      );
+      // Not even that a file is there (its metadata).
+      expect(await asCli("stat", [join(home, "Documents", "secret.txt")])).toMatch(
+        /^stat:Operation not permitted/u,
+      );
+      expect(await asCli("stat", [join(home, "Documents", "secret.txt")], { open: true })).toBe(
+        "stat:ok\n",
+      );
+    });
 
-  it("reads nothing of the IORegistry: not the machine's identity", async () => {
-    expect(await asCli("ioreg")).toBe("ioreg:refused\n");
-    expect(await asCli("ioreg", [], { open: true })).toBe("ioreg:ok\n");
-  });
-});
+    it("reads nothing of /System's volumes: not the Mac's identity, not its logs", async () => {
+      expect(await asCli("list", ["/System/Volumes"])).toMatch(/^list:Operation not permitted/u);
+      expect(await asCli("list", ["/System/Volumes"], { open: true })).toMatch(/^list:ok:/u);
+      // The frameworks stay readable.
+      expect(await asCli("stat", ["/System/Library/Frameworks"])).toBe("stat:ok\n");
+    });
 
-describe.skipIf(!mac)("the profile's options, each allowing only itself", () => {
-  it("reads a folder listed readable, and only then", async () => {
-    const path = join(outside, "trap.txt");
-    expect(await asProfile("read", [path], {})).toMatch(/^read:Operation not permitted/u);
-    const probe = await act();
-    expect(await asProfile("read", [path], { readable: [dirname(probe), outside] })).toBe(
-      `read:ok:${TRAP}\n`,
-    );
-  });
+    it("names a file from its number (fsgetpath), a limit of macOS's sandbox, but never reads it", async () => {
+      // No operation of the profile governs fsgetpath (measured: denying
+      // file-read*, file-read-metadata, system* changes nothing): given a
+      // volume and a file number, it names the file. Its contents stay
+      // refused (ADR 063 says so).
+      const probe = await act();
+      const id = await new Promise<string>((done) =>
+        execFile(probe, ["id", join(home, "Documents", "secret.txt")], (_e, stdout) =>
+          done(stdout.trim()),
+        ),
+      );
+      const named = await asCli("fsgetpath", id.split(" "));
+      expect(named).toContain("secret.txt");
+      const path = named.trim().replace(/^fsgetpath:ok:/u, "");
+      expect(await asCli("read", [path])).toMatch(/^read:Operation not permitted/u);
+    });
 
-  it("writes a folder listed writable, and only then", async () => {
-    const path = join(outside, "listed");
-    expect(await asProfile("write", [path], {})).toMatch(/^write:Operation not permitted/u);
-    expect(await asProfile("write", [path], { writable: [outside] })).toBe("write:ok\n");
-  });
+    it("brings no file of the user's into its folder: no hard link, no clone", async () => {
+      for (const op of ["link", "clone"]) {
+        const target = join(realpathSync(outside), `${op}-copy`);
+        // Into its own folder is the only place it writes: aim there.
+        const into = await asCli(op, [join(outside, "trap.txt"), `./${op}-copy`]);
+        expect(into).toMatch(new RegExp(`^${op}:Operation not permitted`, "u"));
+        expect(existsSync(target)).toBe(false);
+        expect(await asCli(op, [join(outside, "trap.txt"), `./${op}-copy`], { open: true })).toBe(
+          `${op}:ok\n`,
+        );
+      }
+    });
 
-  it("starts a program listed, and only then", async () => {
-    const probe = await act();
-    expect(await asProfile("exec", ["/usr/bin/true"], {})).toMatch(
-      /^exec:Operation not permitted/u,
-    );
-    expect(
-      await asProfile("exec", ["/usr/bin/true"], { executables: [probe, "/usr/bin/true"] }),
-    ).toBe("");
-  });
+    it("writes nothing outside its folder", async () => {
+      for (const path of [join(home, "planted"), join(outside, "planted")]) {
+        expect(await asCli("write", [path])).toMatch(/^write:Operation not permitted/u);
+        expect(existsSync(path)).toBe(false);
+        expect(await asCli("write", [path], { open: true })).toBe("write:ok\n");
+        expect(existsSync(path)).toBe(true);
+      }
+    });
 
-  it("reaches a port listed, and only then", async () => {
-    expect(await asProfile("connect", ["127.0.0.1", String(localPort)], {})).toMatch(
-      /^connect:Operation not permitted/u,
-    );
-    expect(
-      await asProfile("connect", ["127.0.0.1", String(localPort)], { ports: [localPort] }),
-    ).toBe("connect:ok\n");
-  });
+    it("starts no other program, and no process of its own", async () => {
+      expect(await asCli("exec", ["/bin/ls"])).toMatch(/^exec:Operation not permitted/u);
+      expect(await asCli("exec", ["/usr/bin/true"], { open: true })).toBe("");
+      expect(await asCli("fork")).toMatch(
+        /^fork:(Operation not permitted|Resource temporarily unavailable)/u,
+      );
+      expect(await asCli("fork", [], { open: true })).toBe("fork:ok\n");
+    });
 
-  it("asks a service listed, and only then", async () => {
-    expect(await asProfile("mach", ["com.apple.SecurityServer"], {})).toBe("mach:refused\n");
-    expect(
-      await asProfile("mach", ["com.apple.SecurityServer"], {
-        services: ["com.apple.SecurityServer"],
-      }),
-    ).toBe("mach:ok\n");
-  });
+    it("reaches no address, numeric or named, but the proxy's port", async () => {
+      expect(await asCli("connect", ["1.1.1.1", "443"])).toMatch(
+        /^connect:Operation not permitted/u,
+      );
+      expect(await asCli("connect", ["1.1.1.1", "443"], { open: true })).toMatch(/^connect:ok/u);
+      expect(await asCli("resolve", ["example.com"])).not.toBe("resolve:ok\n");
+      expect(await asCli("resolve", ["example.com"], { open: true })).toBe("resolve:ok\n");
+      expect(await asCli("connect", ["127.0.0.1", String(localPort)])).toMatch(
+        /^connect:Operation not permitted/u,
+      );
+      expect(await asCli("connect", ["127.0.0.1", String(localPort)], { open: true })).toBe(
+        "connect:ok\n",
+      );
+      // Its proxy, yes: without a key, refused there (407), never by the profile.
+      refused.length = 0;
+      const request = "CONNECT example.com:443 HTTP/1.1\r\nHost: example.com\r\n\r\n";
+      expect(await asCli("connect", ["127.0.0.1", String(proxy.port), request])).toMatch(
+        /^connect:ok:HTTP\/1.1 407/u,
+      );
+      expect(refused).toEqual(["key"]);
+    });
 
-  it("forks when told, and only then", async () => {
-    expect(await asProfile("fork", [], {})).toMatch(
-      /^fork:(Operation not permitted|Resource temporarily unavailable)/u,
-    );
-    expect(await asProfile("fork", [], { fork: true })).toBe("fork:ok\n");
-  });
+    it("goes through the proxy with a key, which lets no host through here", async () => {
+      refused.length = 0;
+      const admission = proxy.admit();
+      const key = Buffer.from(
+        `${new URL(admission.url).username}:${new URL(admission.url).password}`,
+      ).toString("base64");
+      const request = `CONNECT example.com:443 HTTP/1.1\r\nHost: example.com\r\nProxy-Authorization: Basic ${key}\r\n\r\n`;
+      expect(await asCli("connect", ["127.0.0.1", String(proxy.port), request])).toMatch(
+        /^connect:ok:HTTP\/1.1 403/u,
+      );
+      admission.revoke();
+      expect(refused).toEqual(["host"]);
+    });
 
-  it("allows no port that is not one", () => {
-    const base = { workDirectory: work, executables: [], readable: [], writable: [], services: [] };
-    expect(() => confinementProfile({ ...base, ports: [0] })).toThrow();
-    expect(() => confinementProfile({ ...base, ports: [70_000] })).toThrow();
-  });
-});
+    it("reaches no local socket", async () => {
+      expect(await asCli("unix", [socketPath])).toMatch(/^unix:Operation not permitted/u);
+      expect(await asCli("unix", [socketPath], { open: true })).toBe("unix:ok:IPC-SERVICE\n");
+    });
+
+    it("asks no system service (securityd, for one)", async () => {
+      expect(await asCli("mach", ["com.apple.SecurityServer"])).toBe("mach:refused\n");
+      expect(await asCli("mach", ["com.apple.SecurityServer"], { open: true })).toBe("mach:ok\n");
+    });
+
+    it("reads no other process's environment (KERN_PROCARGS2)", async () => {
+      const probe = await act();
+      // A neighbour of the same user, with an invented secret in its environment.
+      const neighbour = spawn(probe, ["wait"], {
+        env: { NEIGHBOUR_SECRET: "NEIGHBOUR-TOKEN" },
+        stdio: "ignore",
+      });
+      try {
+        await new Promise((done) => setTimeout(done, 200));
+        const confined = await asCli("procargs", [String(neighbour.pid)]);
+        expect(confined).not.toContain("NEIGHBOUR-TOKEN");
+        expect(confined).toMatch(/^procargs:Operation not permitted/u);
+        expect(await asCli("procargs", [String(neighbour.pid)], { open: true })).toContain(
+          "NEIGHBOUR-TOKEN",
+        );
+      } finally {
+        neighbour.kill("SIGKILL");
+      }
+    });
+
+    it("reads nothing of the IORegistry: not the machine's identity", async () => {
+      expect(await asCli("ioreg")).toBe("ioreg:refused\n");
+      expect(await asCli("ioreg", [], { open: true })).toBe("ioreg:ok\n");
+    });
+  },
+);
+
+// Each attempt is a confined launch, the first also builds the probe: slow on CI.
+describe.skipIf(!mac)(
+  "the profile's options, each allowing only itself",
+  { timeout: 60_000 },
+  () => {
+    it("reads a folder listed readable, and only then", async () => {
+      const path = join(outside, "trap.txt");
+      expect(await asProfile("read", [path], {})).toMatch(/^read:Operation not permitted/u);
+      const probe = await act();
+      expect(await asProfile("read", [path], { readable: [dirname(probe), outside] })).toBe(
+        `read:ok:${TRAP}\n`,
+      );
+    });
+
+    it("writes a folder listed writable, and only then", async () => {
+      const path = join(outside, "listed");
+      expect(await asProfile("write", [path], {})).toMatch(/^write:Operation not permitted/u);
+      expect(await asProfile("write", [path], { writable: [outside] })).toBe("write:ok\n");
+    });
+
+    it("starts a program listed, and only then", async () => {
+      const probe = await act();
+      expect(await asProfile("exec", ["/usr/bin/true"], {})).toMatch(
+        /^exec:Operation not permitted/u,
+      );
+      expect(
+        await asProfile("exec", ["/usr/bin/true"], { executables: [probe, "/usr/bin/true"] }),
+      ).toBe("");
+    });
+
+    it("reaches a port listed, and only then", async () => {
+      expect(await asProfile("connect", ["127.0.0.1", String(localPort)], {})).toMatch(
+        /^connect:Operation not permitted/u,
+      );
+      expect(
+        await asProfile("connect", ["127.0.0.1", String(localPort)], { ports: [localPort] }),
+      ).toBe("connect:ok\n");
+    });
+
+    it("asks a service listed, and only then", async () => {
+      expect(await asProfile("mach", ["com.apple.SecurityServer"], {})).toBe("mach:refused\n");
+      expect(
+        await asProfile("mach", ["com.apple.SecurityServer"], {
+          services: ["com.apple.SecurityServer"],
+        }),
+      ).toBe("mach:ok\n");
+    });
+
+    it("forks when told, and only then", async () => {
+      expect(await asProfile("fork", [], {})).toMatch(
+        /^fork:(Operation not permitted|Resource temporarily unavailable)/u,
+      );
+      expect(await asProfile("fork", [], { fork: true })).toBe("fork:ok\n");
+    });
+
+    it("allows no port that is not one", () => {
+      const base = {
+        workDirectory: work,
+        executables: [],
+        readable: [],
+        writable: [],
+        services: [],
+      };
+      expect(() => confinementProfile({ ...base, ports: [0] })).toThrow();
+      expect(() => confinementProfile({ ...base, ports: [70_000] })).toThrow();
+    });
+  },
+);
 
 const ESCAPE_SOURCE = `#include <stdio.h>
 #include <string.h>
@@ -459,7 +477,7 @@ int main(int argc, char **argv) {
 }
 `;
 
-describe("Claude's confinement", () => {
+describe("Claude's confinement", { timeout: 60_000 }, () => {
   const fakeProxy = (revoke: () => void = () => undefined) => ({
     port: 4321,
     admit: () => ({ url: "http://sondine:k@127.0.0.1:4321", revoke }),
