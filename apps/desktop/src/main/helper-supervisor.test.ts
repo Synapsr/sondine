@@ -1,7 +1,7 @@
 import { chmodSync, existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, describe, expect, it } from "vitest";
 import { waitUntil } from "../../test/support";
 import type { HelperProcessInfo } from "../shared/core-messages";
 import { createHelperSupervisor } from "./helper-supervisor";
@@ -36,6 +36,31 @@ chmodSync(notExecutable, 0o644);
 
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
+/** Generous: a deadline here only ends a test that went wrong, it measures nothing. */
+const PATIENCE_MS = 30_000;
+
+type Supervisor = ReturnType<typeof createHelperSupervisor>;
+
+/** Every supervisor a test started, stopped after it whatever happened. */
+const started: Supervisor[] = [];
+
+afterEach(async () => {
+  for (const supervisor of started.splice(0)) {
+    if (supervisor.info().state === "stopped") continue;
+    // The helper it still tracks, alive: no pid of a process already gone.
+    const pid = supervisor.info().pid;
+    let stopped = false;
+    // A stop retires the supervisor: nothing restarts the helper after it.
+    void supervisor.stop().then(() => (stopped = true));
+    try {
+      await waitUntil(() => stopped, { label: "the stop after the test", timeoutMs: PATIENCE_MS });
+    } catch {
+      // A supervisor that cannot stop it: only its own child, by its pid, while still tracked.
+      if (pid !== null && supervisor.info().pid === pid) process.kill(pid, "SIGKILL");
+    }
+  }
+}, 2 * PATIENCE_MS);
+
 let helpers = 0;
 
 /**
@@ -51,16 +76,21 @@ function supervise(script: string, { policyMs = 5, stopGraceMs = 10_000 } = {}) 
     policy: createRestartPolicy({ minDelayMs: policyMs, maxDelayMs: policyMs * 4 }),
     stopGraceMs,
   });
+  started.push(supervisor);
   /** The helper runs its handlers: what a stop then does no longer depends on how fast it started. */
-  const started = () => waitUntil(() => existsSync(readyFile), { label: "helper ready" });
-  return { supervisor, states, started };
+  const ready = () =>
+    waitUntil(() => existsSync(readyFile), { label: "helper ready", timeoutMs: PATIENCE_MS });
+  return { supervisor, states, ready };
 }
 
-describe("helper supervisor", () => {
+describe("helper supervisor", { timeout: 2 * PATIENCE_MS }, () => {
   it("restarts a crashing helper with backoff and reports a crash loop", async () => {
     const { supervisor, states } = supervise(crashing);
     supervisor.start();
-    await waitUntil(() => states.some((s) => s.state === "crash-loop"), { label: "crash loop" });
+    await waitUntil(() => states.some((s) => s.state === "crash-loop"), {
+      label: "crash loop",
+      timeoutMs: PATIENCE_MS,
+    });
     await supervisor.stop();
     const loop = states.find((s) => s.state === "crash-loop");
     expect(loop?.restarts).toBe(3);
@@ -69,9 +99,9 @@ describe("helper supervisor", () => {
   });
 
   it("stops a helper by closing its stdin (the lifetime pipe)", async () => {
-    const { supervisor, states, started } = supervise(lifetime);
+    const { supervisor, states, ready } = supervise(lifetime);
     supervisor.start();
-    await started();
+    await ready();
     const pid = supervisor.info().pid;
     expect(pid).toBeTypeOf("number");
     await supervisor.stop();
@@ -80,34 +110,24 @@ describe("helper supervisor", () => {
   });
 
   it("says `quit` on the lifetime pipe before letting the helper go, so it relaunches nothing", async () => {
-    const { supervisor, states, started } = supervise(listening);
+    const { supervisor, states, ready } = supervise(listening);
     supervisor.start();
-    await started();
+    await ready();
     await supervisor.stop();
     expect(states.at(-1)).toMatchObject({ state: "stopped", lastExit: { code: 0 } });
   });
 
   it("escalates to signals when the helper ignores its stdin", async () => {
     // It ignores its stdin, then SIGTERM: a short grace keeps the test quick.
-    const { supervisor, states, started } = supervise(stubborn, { stopGraceMs: 200 });
+    const { supervisor, states, ready } = supervise(stubborn, { stopGraceMs: 200 });
     supervisor.start();
-    await started();
-    const pid = supervisor.info().pid;
-    try {
-      // Without SIGKILL the stop would never end: it fails instead of hanging.
-      let stopped = false;
-      void supervisor.stop().then(() => (stopped = true));
-      await waitUntil(() => stopped, { label: "the stop", timeoutMs: 10_000 });
-      expect(states.at(-1)).toMatchObject({ state: "stopped", lastExit: { signal: "SIGKILL" } });
-    } finally {
-      // Only the helper this test started, by its own pid, if it outlived a failure.
-      try {
-        if (pid !== null && pid !== undefined) process.kill(pid, "SIGKILL");
-      } catch {
-        // Already gone.
-      }
-    }
-  }, 15_000);
+    await ready();
+    // Without SIGKILL the stop would never end: it fails instead of hanging.
+    let stopped = false;
+    void supervisor.stop().then(() => (stopped = true));
+    await waitUntil(() => stopped, { label: "the stop", timeoutMs: PATIENCE_MS });
+    expect(states.at(-1)).toMatchObject({ state: "stopped", lastExit: { signal: "SIGKILL" } });
+  });
 
   it("retries a helper that fails to spawn, and stops without waiting for it", async () => {
     const states: HelperProcessInfo[] = [];
