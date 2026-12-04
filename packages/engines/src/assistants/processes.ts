@@ -138,6 +138,11 @@ export interface ConfinedCommand {
   /** Ends what the confinement opened for this process (its proxy key): called once it exits, or if it never starts. */
   readonly release?: () => void;
   /**
+   * The process runs, as its own process group's leader: whoever confined it
+   * may end that group (Sondine's stop, past its deadline, ADR 063).
+   */
+  readonly started?: (pid: number) => void;
+  /**
    * Who is signed in, as the CLI said it outside the confinement (its
    * `initialize` account): a confined CLI given a token alone cannot.
    */

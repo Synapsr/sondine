@@ -68,4 +68,24 @@ describe("« Demander »'s confinement and the endpoint's port (ADR 063)", () =>
       rmSync(root, { recursive: true, force: true });
     }
   });
+
+  it("gives the hold back when the confinement's own cleanup throws", async () => {
+    const keys = makeChatKeys(true);
+    keys.setEndpoint("http://127.0.0.1:4321/mcp");
+    const confine = chatConfine(config, keys, {
+      ...outside,
+      confinement: () => (given) => ({
+        executable: given.executable,
+        args: given.args,
+        env: given.env,
+        release: () => {
+          throw new Error("the run folder would not go");
+        },
+      }),
+    })!;
+    const started = await confine(command);
+    expect(keys.endpointHolds()).toBe(1);
+    expect(() => started.release?.()).toThrow("the run folder would not go");
+    expect(keys.endpointHolds()).toBe(0);
+  });
 });

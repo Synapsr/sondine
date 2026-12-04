@@ -12,7 +12,7 @@ import {
 import { labSettings } from "../flow-lab";
 import type { CoreConfigShape } from "../config";
 import { log } from "../log";
-import type { ChatKeysService } from "./chat-keys";
+import type { ChatKeysService, EndpointHold } from "./chat-keys";
 
 // Claude confined (ADR 063): its CLI under Sondine's sandbox profile,
 // reaching Anthropic only through this core's egress proxy, with a key per
@@ -63,18 +63,20 @@ export function claudeConfine(
      * Keeps those ports listening until the confined process has exited:
      * taken when they are given, released by its `release`.
      */
-    readonly hold?: () => () => void;
+    readonly hold?: () => EndpointHold;
   } = {},
-  /** For tests: what a start reads outside the confinement, and where its folder is made. */
+  /** For tests: what a start reads outside the confinement, where its folder is made, and the confinement. */
   deps: {
     readonly refresh?: typeof refreshSignIn;
     readonly readToken?: typeof readClaudeAccessToken;
     readonly parent?: string;
+    readonly confinement?: typeof claudeConfinement;
   } = {},
 ): Confine | undefined {
   if (import.meta.env.DEV && labSettings(config) !== null) return undefined;
   const refresh = deps.refresh ?? refreshSignIn;
   const readToken = deps.readToken ?? readClaudeAccessToken;
+  const confinement = deps.confinement ?? claudeConfinement;
   return async (command) => {
     sweepOnce();
     // Who is signed in, as the unconfined refresh said it.
@@ -85,10 +87,10 @@ export function claudeConfine(
     const ports = options.ports?.() ?? [];
     // Held before the profile names them, released once the process exited;
     // released at once if the confinement cannot even be made.
-    const release = ports.length > 0 ? options.hold?.() : undefined;
+    const hold = ports.length > 0 ? options.hold?.() : undefined;
     let confined: ReturnType<ReturnType<typeof claudeConfinement>>;
     try {
-      confined = claudeConfinement({
+      confined = confinement({
         proxy: egress,
         accessToken,
         ports,
@@ -96,16 +98,17 @@ export function claudeConfine(
         cleanupRefused: (reason) => log.warn("confine.cleanup-refused", { reason }),
       })(command);
     } catch (error) {
-      release?.();
+      hold?.release();
       throw error;
     }
     return {
       ...confined,
+      ...(hold === undefined ? {} : { started: hold.started }),
       release: () => {
         try {
           confined.release?.();
         } finally {
-          release?.();
+          hold?.release();
         }
       },
       signIn,

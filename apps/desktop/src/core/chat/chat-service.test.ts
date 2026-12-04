@@ -2,7 +2,13 @@ import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import type { ChatView } from "@sondine/api";
-import { chatChoice, chatReadCount, openDatabase, type OpenedDatabase } from "@sondine/db";
+import {
+  chatChoice,
+  chatReadCount,
+  listChatDiscussions,
+  openDatabase,
+  type OpenedDatabase,
+} from "@sondine/db";
 import type {
   AssistantListener,
   AssistantProvider,
@@ -559,6 +565,38 @@ describe("chat service", () => {
     exited();
     await stopping;
     expect(stopped).toBe(true);
+  });
+
+  it("refuses a send that resumes after the app's stop: no key, no session, no discussion", async () => {
+    await service.close();
+    let created = 0;
+    const counted: ChatKeysService = {
+      ...keys,
+      create: (...args) => {
+        created += 1;
+        return keys.create(...args);
+      },
+    };
+    service = makeChatService({
+      db,
+      keys: counted,
+      providers: [fakeProvider()],
+      relay: { command: "/A/sondine-mcp", args: [] },
+      workDirectory: join(data.dir, "chat"),
+      instructions: () => "instructions",
+    });
+    await service.setEnabled({ enabled: true });
+    // The send waits on its check of the provider; the stop comes meanwhile.
+    const sending = service.send({ discussionId: null, text: "Quand rappeler ?", choice });
+    const closing = service.close();
+    await expect(sending).rejects.toThrow("Sondine is stopping.");
+    await closing;
+    expect(created).toBe(0);
+    expect(sessions).toHaveLength(0);
+    expect(listChatDiscussions(db)).toHaveLength(0);
+    // Nothing detects either, once stopped.
+    await expect(service.status({ refresh: true })).rejects.toThrow("Sondine is stopping.");
+    expect(detections).toBe(1);
   });
 
   it("streams an answer, with Sondine's tools behind a key of the discussion's own", async () => {

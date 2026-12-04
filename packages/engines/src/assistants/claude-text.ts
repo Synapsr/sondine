@@ -149,6 +149,7 @@ export function createClaudeTextEngine(options: ClaudeTextEngineOptions): TextEn
       throw error;
     }
     running = child;
+    if (child.pid !== undefined) command.started?.(child.pid);
     const stderr = stderrTail(child.stderr);
     let authenticationFailed = false;
     try {
@@ -219,6 +220,8 @@ export function createClaudeTextEngine(options: ClaudeTextEngineOptions): TextEn
         child.on("exit", () =>
           fail(new EngineError("crashed", "claude ended without an answer", { reason: "exit" })),
         );
+        // A CLI gone at once breaks the pipe: its exit says so, not an unhandled error.
+        child.stdin.on("error", () => {});
         child.stdin.write(
           `${JSON.stringify({ type: "user", message: { role: "user", content: request.user } })}\n`,
         );

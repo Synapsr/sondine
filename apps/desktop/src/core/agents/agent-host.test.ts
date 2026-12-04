@@ -12,9 +12,11 @@ import {
   type EpisodeSummary,
 } from "@sondine/api";
 import { listAgentCalls, openDatabase, type OpenedDatabase } from "@sondine/db";
+import type { AssistantProvider } from "@sondine/engines";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { migrationsDir, tempDataDir, type TempDataDir } from "../../../test/support";
 import { makeChatKeys, type ChatCall, type ChatKeysService } from "../chat/chat-keys";
+import { makeChatService, prepareWorkDirectory } from "../chat/chat-service";
 import { makeAgentAccess, type AgentAccessService } from "./agent-access";
 import { makeAgentHost, type AgentHostHandle } from "./agent-host";
 import { makeAgentServices } from "./agent-services";
@@ -205,8 +207,6 @@ function holdGet(): { readonly entered: Promise<void>; readonly release: () => v
   return { entered, release };
 }
 
-/** Until the host listens, or stops listening: a loaded machine takes its time. */
-/** Waits until `check` holds, five seconds at most. */
 /** Waits until `check` holds; fails if it never does within 5 s. */
 async function waitFor(check: () => Promise<boolean>): Promise<void> {
   const deadline = Date.now() + 5_000;
@@ -216,6 +216,7 @@ async function waitFor(check: () => Promise<boolean>): Promise<void> {
   }
 }
 
+/** Until the host listens, or stops listening: a loaded machine takes its time. */
 async function listeningIs(expected: boolean): Promise<void> {
   const deadline = Date.now() + 5_000;
   while (access.listening() !== expected && Date.now() < deadline) {
@@ -733,7 +734,7 @@ describe("agent host's local HTTP endpoint for confined CLIs (ADR 063)", () => {
     const key = chat.create(() => undefined);
     const url = (await chat.whenEndpoint(1_000))!;
     // The CLI was given the port; then its discussion ended, its key revoked.
-    const release = chat.holdEndpoint();
+    const hold = chat.holdEndpoint();
     key.revoke();
     await new Promise((done) => setTimeout(done, 100));
     expect(await chat.whenEndpoint(10)).toBe(url);
@@ -743,8 +744,8 @@ describe("agent host's local HTTP endpoint for confined CLIs (ADR 063)", () => {
         .status,
     ).toBe(401);
     // Its process exited: the port goes, and the old address answers no more.
-    release();
-    release();
+    hold.release();
+    hold.release();
     await waitFor(async () => (await chat.whenEndpoint(10)) === null);
     expect(chat.endpointHolds()).toBe(0);
     await expect(raw(url, { body: rpc(1, "ping") })).rejects.toThrow();
@@ -765,7 +766,7 @@ describe("agent host's local HTTP endpoint for confined CLIs (ADR 063)", () => {
     );
     // Its SIGTERM handler in place before anything stops.
     await new Promise<void>((done) => deaf.stdout.once("data", () => done()));
-    const release = chat.holdEndpoint();
+    const hold = chat.holdEndpoint();
     const exited = new Promise<void>((done) => deaf.once("exit", () => done()));
     // The discussions' service, as chat-layer registers it: SIGTERM, then SIGKILL after a grace.
     chat.setSessionCloser(async () => {
@@ -773,7 +774,7 @@ describe("agent host's local HTTP endpoint for confined CLIs (ADR 063)", () => {
       const timer = setTimeout(() => deaf.kill("SIGKILL"), 600);
       await exited;
       clearTimeout(timer);
-      release();
+      hold.release();
     });
     let reachableWhileAlive = false;
     const stopping = host.stop();
@@ -787,6 +788,87 @@ describe("agent host's local HTTP endpoint for confined CLIs (ADR 063)", () => {
     expect(deaf.signalCode).toBe("SIGKILL");
     expect(chat.endpointHolds()).toBe(0);
     await expect(raw(url, { body: rpc(1, "ping") })).rejects.toThrow();
+  });
+
+  it("at the app's stop, cancels a slow detection and keeps its port until its CLI exited", async () => {
+    // A detection whose confined CLI holds the endpoint's port, as chatConfine
+    // makes it, and leaves 300 ms after it is told to.
+    let child: ReturnType<typeof spawn> | null = null;
+    let aborted = false;
+    const running = Promise.withResolvers<void>();
+    const provider: AssistantProvider = {
+      id: "claude",
+      name: "Claude",
+      lab: false,
+      detect: async (signal) => {
+        const hold = chat.holdEndpoint();
+        const cli = spawn(
+          process.execPath,
+          [
+            "-e",
+            "process.on('SIGTERM', () => setTimeout(() => process.exit(0), 300)); setInterval(() => {}, 1000); process.stdout.write('ready')",
+          ],
+          { stdio: ["ignore", "pipe", "ignore"], detached: true },
+        );
+        child = cli;
+        cli.once("exit", () => hold.release());
+        await new Promise<void>((done) => cli.stdout!.once("data", () => done()));
+        hold.started(cli.pid!);
+        running.resolve();
+        // It answers only when cancelled (the real one, after its 20 s at most).
+        await new Promise<void>((done) => {
+          signal?.addEventListener("abort", () => {
+            aborted = true;
+            cli.kill("SIGTERM");
+            done();
+          });
+        });
+        await new Promise<void>((done) => cli.once("exit", () => done()));
+        throw new Error("cancelled");
+      },
+      open: () => {
+        throw new Error("no session in this test");
+      },
+    };
+    const workDirectory = join(data.dir, "chat");
+    prepareWorkDirectory(workDirectory);
+    const service = makeChatService({
+      db,
+      keys: chat,
+      providers: [provider],
+      relay: null,
+      endpoint: true,
+      workDirectory,
+      instructions: () => "instructions",
+    });
+    chat.setSessionCloser(() => service.close());
+    void service.setEnabled({ enabled: true }).catch(() => undefined);
+    await running.promise;
+    const url = (await chat.whenEndpoint(1_000))!;
+    const startedAt = Date.now();
+    const stopping = host.stop();
+    // While its CLI is alive, the endpoint still answers (401: no key, but it listens).
+    await new Promise((done) => setTimeout(done, 150));
+    const cli = child as ReturnType<typeof spawn> | null;
+    expect(cli?.exitCode).toBeNull();
+    expect((await raw(url, { body: rpc(1, "ping") })).status).toBe(401);
+    await stopping;
+    // Cancelled by the stop, and exited by itself: not left to the deadline's SIGKILL.
+    expect(aborted).toBe(true);
+    expect(cli?.exitCode).toBe(0);
+    expect(Date.now() - startedAt).toBeLessThan(3_000);
+    expect(chat.endpointHolds()).toBe(0);
+    await expect(raw(url, { body: rpc(1, "ping") })).rejects.toThrow();
+  });
+
+  it("reopens nothing for a change heard after the app's stop", async () => {
+    chat.setEnabled(true);
+    await host.stop();
+    // A key made late (a send that slipped through) would have reopened the endpoint and the socket.
+    chat.create(() => undefined);
+    await new Promise((done) => setTimeout(done, 150));
+    expect(await chat.whenEndpoint(10)).toBeNull();
+    expect(await chat.whenListening(10)).toBe(false);
   });
 
   it("refuses a request without the discussion's key, with another Host, an Origin, or a large body", async () => {

@@ -197,6 +197,8 @@ export function makeAgentHost(options: AgentHostOptions): AgentHostHandle {
   const toolNames = new Set<string>(tools.map((tool) => tool.name));
   // Starts and stops run one after the other, in the order asked.
   let chain: Promise<void> = Promise.resolve();
+  /** The app's stop was asked: the follows queued behind it, or heard after, do nothing. */
+  let stopped = false;
   const serially = (step: () => Promise<void>) => {
     chain = chain.then(step, step);
     return chain;
@@ -700,6 +702,8 @@ export function makeAgentHost(options: AgentHostOptions): AgentHostHandle {
    */
   const followHttp = () =>
     serially(async () => {
+      // A change heard after the app's stop reopens nothing.
+      if (stopped) return;
       if (chat.count() > 0 || chat.endpointHolds() > 0) await startHttp();
       else await stopHttp();
     }).catch((error: unknown) => {
@@ -713,7 +717,7 @@ export function makeAgentHost(options: AgentHostOptions): AgentHostHandle {
 
   const start = () =>
     serially(async () => {
-      if (server !== null || !wanted()) return;
+      if (stopped || server !== null || !wanted()) return;
       const next = await listenPrivate(socketPath, "agents", (socket, listener) =>
         accept(socket, listener),
       );
@@ -741,14 +745,16 @@ export function makeAgentHost(options: AgentHostOptions): AgentHostHandle {
     log.info("agents.stopped", {});
   };
 
-  const stop = () =>
-    serially(async () => {
+  const stop = () => {
+    stopped = true;
+    return serially(async () => {
       // Confined CLIs given the endpoint's port end first, and exit: closed
       // before, the port could be taken by another program they still reach.
       await chat.closeSessions();
       await stopHttp();
       await halt();
     });
+  };
 
   /**
    * Listens or stops as `wanted` says. A stop asked for, then overtaken by a
@@ -756,11 +762,13 @@ export function makeAgentHost(options: AgentHostOptions): AgentHostHandle {
    * would find no socket.
    */
   const follow = () =>
-    wanted()
-      ? start()
-      : serially(async () => {
-          if (!wanted()) await halt();
-        });
+    stopped
+      ? Promise.resolve()
+      : wanted()
+        ? start()
+        : serially(async () => {
+            if (!stopped && !wanted()) await halt();
+          });
 
   return {
     follow() {

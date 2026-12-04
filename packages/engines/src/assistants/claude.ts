@@ -534,6 +534,7 @@ export function createClaudeProvider(options: ClaudeProviderOptions): AssistantP
       command.release?.();
       throw error;
     }
+    if (child.pid !== undefined) command.started?.(child.pid);
     const tail = stderrTail(child.stderr);
     try {
       const response = await new Promise<Record<string, unknown>>((resolve, reject) => {
@@ -557,6 +558,8 @@ export function createClaudeProvider(options: ClaudeProviderOptions): AssistantP
         );
         child.on("error", (error) => reject(error));
         child.on("exit", () => reject(new Error("exited")));
+        // A CLI gone at once breaks the pipe: its exit says so, not an unhandled error.
+        child.stdin.on("error", () => {});
         child.stdin.write(
           `${JSON.stringify({ type: "control_request", request_id: randomUUID(), request: { subtype: "initialize" } })}\n`,
         );
@@ -785,6 +788,9 @@ export function createClaudeProvider(options: ClaudeProviderOptions): AssistantP
         throw error;
       }
       child = spawned;
+      // A CLI gone at once breaks the pipe: its exit says so, not an unhandled error.
+      spawned.stdin.on("error", () => {});
+      if (spawned.pid !== undefined) command.started?.(spawned.pid);
       tail = stderrTail(spawned.stderr);
       readJsonLines(spawned.stdout, onMessage, (reason) =>
         fail({ code: "protocol", message: `Claude Code sent an unreadable line (${reason}).` }),

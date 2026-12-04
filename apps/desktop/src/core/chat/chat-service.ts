@@ -276,6 +276,11 @@ export function makeChatService(options: ChatServiceOptions) {
   /** The detection under way, and the set of providers it was asked for. */
   let detecting: { readonly generation: number; readonly promise: Promise<ChatProvider[]> } | null =
     null;
+  /** Every detection still running, stale ones too: the app's stop cancels and waits for them. */
+  const detections = new Map<Promise<unknown>, AbortController>();
+  /** The app's stop began: nothing new starts, no detection, no session, no key. */
+  let closed = false;
+  const stopping = () => new ServiceFailure("invalid-input", "Sondine is stopping.");
   /** Bumped when a provider is turned on or off: a detection begun before is stale. */
   let generation = 0;
   /** Sessions starting: they count against the cap before they exist. */
@@ -352,15 +357,24 @@ export function makeChatService(options: ChatServiceOptions) {
   };
 
   const detect = (): Promise<ChatProvider[]> => {
+    if (closed) return Promise.reject(stopping());
     if (detecting !== null && detecting.generation === generation) return detecting.promise;
     const asked = generation;
+    const controller = new AbortController();
     // Only the providers turned on are asked: a CLI never runs for one that is off.
-    const promise: Promise<ChatProvider[]> = Promise.all(
+    const asking = Promise.all(
       options.providers
         .filter((provider) => providerEnabled(db, provider.id))
-        .map((provider) => provider.detect()),
-    )
+        .map((provider) => provider.detect(controller.signal)),
+    );
+    detections.set(asking, controller);
+    void asking.then(
+      () => detections.delete(asking),
+      () => detections.delete(asking),
+    );
+    const promise: Promise<ChatProvider[]> = asking
       .then((statuses) => {
+        if (closed) throw stopping();
         // A switch moved meanwhile: this answer is for another set, never kept.
         if (asked !== generation) return detect();
         const providers = statuses.map(providerOf);
@@ -581,6 +595,7 @@ export function makeChatService(options: ChatServiceOptions) {
    * (the result is then false).
    */
   const openSession = async (entry: Live, choice: ChatChoice): Promise<boolean> => {
+    if (closed) return false;
     const provider = byId.get(choice.provider);
     if (provider === undefined) throw new ServiceFailure("invalid-input", "Unknown provider.");
     const starting = { stopped: false, provider: choice.provider };
@@ -613,7 +628,12 @@ export function makeChatService(options: ChatServiceOptions) {
           "Sondine could not open its socket for the agent.",
         );
       }
-      if (starting.stopped || live.get(entry.id) !== entry || !mayLeave(choice.provider)) {
+      if (
+        closed ||
+        starting.stopped ||
+        live.get(entry.id) !== entry ||
+        !mayLeave(choice.provider)
+      ) {
         key?.revoke();
         return false;
       }
@@ -810,9 +830,11 @@ export function makeChatService(options: ChatServiceOptions) {
       focus?: ChatFocus | null | undefined;
       limited?: boolean | undefined;
     }): Promise<{ discussionId: number }> {
+      if (closed) throw stopping();
       assertMayLeave(input.choice.provider);
       const choice = await offered(input.choice);
-      // Asked again after the wait: the switch turned off meanwhile stops it here.
+      // Asked again after the wait: the app's stop, or the switch turned off, meanwhile stops it here.
+      if (closed) throw stopping();
       assertMayLeave(choice.provider);
       // What was said stays with the provider it was said to (ADR 063): never
       // replayed to another, whatever the window sent.
@@ -998,6 +1020,15 @@ export function makeChatService(options: ChatServiceOptions) {
     },
 
     async close(): Promise<void> {
+      // Before any wait: a send or a detection resuming from now on is refused.
+      closed = true;
+      const detecting = [...detections].map(([promise, controller]) => {
+        controller.abort();
+        return promise.then(
+          () => undefined,
+          () => undefined,
+        );
+      });
       const ending = [...live.values()].map(async (entry) => {
         if (entry.starting !== null) entry.starting.stopped = true;
         if (entry.idle !== null) clearTimeout(entry.idle);
@@ -1009,7 +1040,8 @@ export function makeChatService(options: ChatServiceOptions) {
       });
       live.clear();
       // Those it ends now, and those already closing (a discussion ended just before).
-      await Promise.all([...ending, ...closing]);
+      // And the detections, whose confined CLI may hold the endpoint's port too.
+      await Promise.all([...ending, ...closing, ...detecting]);
     },
 
     /**

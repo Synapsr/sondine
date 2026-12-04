@@ -4,6 +4,7 @@ import type { AgentCallDetail, ChatReads } from "@sondine/db";
 import { anyProviderEnabled } from "@sondine/db";
 import { Context, Effect, Layer } from "effect";
 import { Database } from "../database";
+import { log } from "../log";
 
 // The keys of Sondine's own discussions (ADR 027). A discussion's agent
 // reads Sondine through the same MCP edge as outside agents (ADR 011), with
@@ -32,6 +33,19 @@ export interface ChatCall extends Partial<ChatCallIdentity> {
   /** Why it failed, when it did; absent when the edge did not say. */
   readonly failure?: ChatToolFailure | null;
 }
+
+/** A confined process's hold on the endpoint's port (ADR 063). */
+export interface EndpointHold {
+  /** The process runs: at the app's stop, past the deadline, its process group gets SIGKILL. */
+  readonly started: (pid: number) => void;
+  /** It has exited, or never started; idempotent. */
+  readonly release: () => void;
+}
+
+/** How long the app's stop waits for the discussions' CLIs, closing and holds together. */
+export const CLOSE_SESSIONS_MS = 5_000;
+/** After SIGKILL, how long the stop waits for those processes' exit. */
+export const KILLED_EXIT_MS = 1_000;
 
 export interface ChatKey {
   readonly token: string;
@@ -72,20 +86,22 @@ export interface ChatKeysService {
   /**
    * Keeps the endpoint listening while a confined CLI given its port lives,
    * whatever happens to its key: closed earlier, the port could be taken by
-   * another program the CLI may still reach (ADR 063). Returns the release,
-   * to call once the process has exited; idempotent.
+   * another program the CLI may still reach (ADR 063). Refused once the
+   * app's stop has begun: no new process is given the port then.
    */
-  readonly holdEndpoint: () => () => void;
+  readonly holdEndpoint: () => EndpointHold;
   /** How many confined processes still hold the endpoint's port. */
   readonly endpointHolds: () => number;
   /** The discussions' service says how it closes every CLI it started, at the app's stop. */
   readonly setSessionCloser: (close: (() => Promise<void>) | null) => void;
   /**
    * At the app's stop, before the endpoint closes: every discussion's CLI
-   * closed and exited (those already closing too), then their holds on the
-   * endpoint's port given back, waited for `timeoutMs` at most.
+   * closed (those already closing, and detections, too) and its hold given
+   * back, within one deadline (`timeoutMs`). Processes still holding the
+   * port then get SIGKILL, and their exit is waited for (`killedExitMs`):
+   * the endpoint is never freed under a live process given its port.
    */
-  readonly closeSessions: (timeoutMs?: number) => Promise<void>;
+  readonly closeSessions: (timeoutMs?: number, killedExitMs?: number) => Promise<void>;
 }
 
 export interface KeyEntry {
@@ -98,6 +114,19 @@ export class ChatKeys extends Context.Service<ChatKeys, ChatKeysService>()(
   "sondine/core/ChatKeys",
 ) {}
 
+/** SIGKILL to a CLI's process group (it starts in its own), else to the process alone. */
+function killGroup(pid: number): void {
+  try {
+    process.kill(-pid, "SIGKILL");
+  } catch {
+    try {
+      process.kill(pid, "SIGKILL");
+    } catch {
+      // Already gone.
+    }
+  }
+}
+
 const hashOf = (token: string): string => createHash("sha256").update(token).digest("hex");
 
 export function makeChatKeys(initiallyEnabled: boolean): ChatKeysService {
@@ -108,9 +137,19 @@ export function makeChatKeys(initiallyEnabled: boolean): ChatKeysService {
   let listening = false;
   const waiting = new Set<(listening: boolean) => void>();
   let endpoint: string | null = null;
-  let holds = 0;
+  /** The live holds, with their process once it runs. */
+  const holders = new Set<{ pid: number | null }>();
+  /** The app's stop has begun: no new hold; a process started after the deadline is ended at once. */
+  let stopping = false;
+  let killing = false;
   let closer: (() => Promise<void>) | null = null;
   const awaitingEndpoint = new Set<(url: string | null) => void>();
+  const holdsGone = async (timeoutMs: number) => {
+    const until = Date.now() + timeoutMs;
+    while (holders.size > 0 && Date.now() < until) {
+      await new Promise((done) => setTimeout(done, 20));
+    }
+  };
   const changed = () => {
     for (const listener of listeners) listener();
   };
@@ -179,27 +218,53 @@ export function makeChatKeys(initiallyEnabled: boolean): ChatKeysService {
       for (const resolve of awaitingEndpoint) resolve(url);
     },
     holdEndpoint() {
-      holds += 1;
+      if (stopping) throw new Error("Sondine is stopping.");
+      const holder: { pid: number | null } = { pid: null };
+      holders.add(holder);
       changed();
-      let released = false;
-      return () => {
-        if (released) return;
-        released = true;
-        holds -= 1;
-        changed();
+      return {
+        started(pid) {
+          if (!holders.has(holder)) return;
+          holder.pid = pid;
+          if (killing) killGroup(pid);
+        },
+        release() {
+          if (!holders.delete(holder)) return;
+          changed();
+        },
       };
     },
-    endpointHolds: () => holds,
+    endpointHolds: () => holders.size,
     setSessionCloser(close) {
       closer = close;
     },
-    async closeSessions(timeoutMs = 5_000) {
-      await closer?.().catch(() => undefined);
+    async closeSessions(timeoutMs = CLOSE_SESSIONS_MS, killedExitMs = KILLED_EXIT_MS) {
+      stopping = true;
       const until = Date.now() + timeoutMs;
+      const left = () => Math.max(0, until - Date.now());
+      // The closing counts within the deadline: a closer that never ends stops nothing.
+      let timer: NodeJS.Timeout | undefined;
+      await Promise.race([
+        closer?.().catch(() => undefined),
+        new Promise<void>((done) => {
+          timer = setTimeout(done, left());
+        }),
+      ]);
+      clearTimeout(timer);
       // A process's exit gives back its hold a moment after the close resolves.
-      while (holds > 0 && Date.now() < until) {
-        await new Promise((done) => setTimeout(done, 20));
+      await holdsGone(left());
+      if (holders.size === 0) return;
+      // Past the deadline: those still given the port end now, and are waited for.
+      killing = true;
+      let killed = 0;
+      for (const holder of holders) {
+        if (holder.pid === null) continue;
+        killGroup(holder.pid);
+        killed += 1;
       }
+      log.warn("chat.killed-at-stop", { killed, holds: holders.size });
+      await holdsGone(killedExitMs);
+      if (holders.size > 0) log.error("chat.holds-left-at-stop", { holds: holders.size });
     },
     endpointPort() {
       return endpoint === null ? null : Number(new URL(endpoint).port);
