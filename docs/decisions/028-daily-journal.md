@@ -576,6 +576,39 @@ says what the commitment is about.
   tokens of lines per commitment; no memory beyond the journal's model.
   Measured below.
 
+### A commitment said twice (2026-12-04)
+
+Téo, on 0.19.0: « dans une transcription, j'ai parlé deux fois que je lui
+enverrai un truc, mais du coup ça a fait deux engagements différents ».
+The model writes a commitment once per moment it is said, in other words;
+the windows' merge joined only identical words or two that cite the same
+first sentence. Now `sameCommitment` (core) joins two commitments of one
+conversation when the same voice does it for the same voice (both said),
+no two dates differ, the same people are named in their words, they list
+as many things (« et », « puis », a comma), and their content words
+(accents folded, French and English function words out, stems of five
+letters, voices kept) are 75 % shared in any order, or one holds every
+word of the other and adds at most two, three words at least.
+
+- The one kept is the first said, in the words that say most of it,
+  citing the sentences of both: « Ouvrir à » its first moment, the second
+  sentence in the hover. It takes a date either gave.
+- Measured on an invented corpus (journal.test.ts): 13 of 16 repeats join,
+  none of 21 close but different pairs (« le devis » and « la facture »,
+  Thursday and Friday, « la démo » and « la démo et le support »). On
+  Téo's base (counts only, 2026-12-04): of 147 published commitments in 70
+  conversations, one pair joins, his.
+- **The user's marks.** A conversation written before, then again as one:
+  the marks its copies took go to the one commitment, each field from the
+  user's last word on any of them (status, words, date), never shown alone;
+  a word on it reaches every copy's mark. Two different commitments of one
+  sentence keep a mark each (#87): marks are joined only when their words
+  are the same commitment by the same rule. One copy removed and the other
+  kept, before: the one written again takes « retiré », the last word.
+- **What is already written** stays until the conversation is written
+  again (« Réécrire ce jour », the sort, a new prompt): nothing is
+  rewritten for it.
+
 ### Today's point (2026-12-03)
 
 Téo wants the journal to go further, to « être vraiment l'agent qui aide à

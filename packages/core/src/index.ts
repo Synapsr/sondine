@@ -171,11 +171,15 @@ export {
   type WindowOptions,
 } from "./journal/journal-prompt";
 export {
+  SAME_COMMITMENT_OVERLAP,
+  commitmentStems,
   journalTextSimilarity,
   mergeWindowDone,
   mergeWindowItems,
   readJournalAnswer,
   renderVoices,
+  sameCommitment,
+  sameCommitmentWords,
   type DropReason,
   type JournalAnswer,
   type JournalCommitmentDraft,
