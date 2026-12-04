@@ -13,6 +13,7 @@ import {
 import { afterAll, beforeAll, describe, it } from "vitest";
 import type { DictationToMain } from "../../shared/core-messages";
 import { DictationController } from "./controller";
+import { dictationOutput } from "./output";
 
 // Opt-in, on this Mac's own model: the time from the key's release to the
 // text core hands to main for pasting, for Sondine's own dictation (ADR 056).
@@ -32,7 +33,8 @@ import { DictationController } from "./controller";
 // (SONDINE_BENCH_FINAL=1): 30 s windows on the final handle (ADR 062). With
 // SONDINE_BENCH_RELEASE=mid the key comes up 150 ms before the last word ends,
 // and the tail lasts until 100 ms after it, as the helper's gate would. Each
-// delivered text is compared with one pass on the whole audio; only the count
+// delivered text is compared with one pass on exactly the audio the helper
+// wrote (what main transcribes), through the same output rules; only the count
 // of equal ones is printed, and how many texts the pass started at the
 // release gave (SONDINE_BENCH_NOISE puts a room under the voice). Medians and
 // 95th percentiles; no text, no audio kept.
@@ -40,8 +42,17 @@ import { DictationController } from "./controller";
 const enabled = process.env["SONDINE_BENCH"] === "1";
 const speechBinary = process.env["SONDINE_SPEECH_BINARY"] ?? "";
 const modelPath = process.env["SONDINE_PARAKEET_MODEL"] ?? "";
-/** The helper's dictation tick, ms: 100 in the shipped helper. */
-const TICK_MS = Number(process.env["SONDINE_BENCH_TICK_MS"] ?? "100");
+/** The helper's dictation tick, ms. */
+const TICK_MS = 100;
+/**
+ * The helper at the release. `main`: the stop takes the samples written at
+ * the last tick (up to 100 ms before the release), and the tail is watched
+ * at the 100 ms ticks. `tick25`: the same stop, the tail watched every
+ * 25 ms from the release. `drain25`: the microphone is drained at the release,
+ * and the tail is watched every 25 ms from it.
+ */
+const HELPER_MODES = ["main", "tick25", "drain25"] as const;
+const HELPER = HELPER_MODES.find((mode) => mode === process.env["SONDINE_BENCH_HELPER"]) ?? "main";
 const LIVE = process.env["SONDINE_BENCH_LIVE"] === "1";
 const FINAL = process.env["SONDINE_BENCH_FINAL"] === "1";
 const MID = process.env["SONDINE_BENCH_RELEASE"] === "mid";
@@ -227,7 +238,7 @@ describe.runIf(enabled)("dictation, release to text", { timeout: 1_800_000 }, ()
           highlight: "hears-language",
         },
       ],
-      vocabulary: () => buildVocabulary({ names: ["Camille"], corrections: [] }),
+      vocabulary: () => vocabulary,
       record: () => undefined,
       isKept: () => false,
       episodeAudio: () => null,
@@ -236,27 +247,9 @@ describe.runIf(enabled)("dictation, release to text", { timeout: 1_800_000 }, ()
       },
     });
 
-    // One pass on each whole recording: what main would give at a release after the last word.
-    const reference = new Map<string, string>();
     const full = handles[1];
     if (full === undefined) throw new Error("no engine");
-    for (const [name] of SENTENCES) {
-      const voice = voices.get(name);
-      if (voice === undefined) continue;
-      const pre = (BEFORE_MS * RATE) / 1000;
-      const audio = new Int16Array(
-        pre + voice.length + ((RELEASE_AFTER_MS + TAIL_MIN_MS) * RATE) / 1000,
-      );
-      audio.set(voice, pre);
-      const result = await full.transcribe({
-        id: `reference-${name}`,
-        samples: inRoom(audio),
-        sampleRate: RATE,
-        speakers: false,
-        timestamps: false,
-      });
-      reference.set(name, result.text.trim());
-    }
+    const vocabulary = buildVocabulary({ names: ["Camille"], corrections: [] });
 
     // A light final transcription beside it: 30 s windows, one after another.
     const finalHandle = handles[3];
@@ -343,12 +336,6 @@ describe.runIf(enabled)("dictation, release to text", { timeout: 1_800_000 }, ()
         const releaseAt = MID
           ? voiceEnd - (150 * RATE) / 1000
           : pre + voice.length + (RELEASE_AFTER_MS * RATE) / 1000;
-        const tailMs = MID
-          ? Math.min(
-              TAIL_MAX_MS,
-              Math.max(TAIL_MIN_MS, ((voiceEnd - releaseAt) * 1000) / RATE + HANGOVER_MS),
-            )
-          : TAIL_MIN_MS;
         lastText = "";
         const id = crypto.randomUUID();
         await controller.start(id);
@@ -357,35 +344,67 @@ describe.runIf(enabled)("dictation, release to text", { timeout: 1_800_000 }, ()
         const startedAt = performance.now();
         let written = 0;
         const writeUpTo = (samples: number) => {
-          const chunk = audio.subarray(written, samples);
+          const to = Math.min(audio.length, samples);
+          if (to <= written) return;
+          const chunk = audio.subarray(written, to);
           appendFileSync(file, Buffer.from(chunk.buffer, chunk.byteOffset, chunk.byteLength));
-          written = samples;
+          written = to;
         };
+        const heardAt = (at: number) => pre + Math.floor(((at - startedAt) * RATE) / 1000);
+        const until = async (at: number) => {
+          const wait = at - performance.now();
+          if (wait > 0) await sleep(wait);
+        };
+        const releaseWall = startedAt + ((releaseAt - pre) * 1000) / RATE;
+        let tick = 1;
         for (;;) {
-          if (written >= releaseAt) break;
-          await sleep(TICK_MS);
-          const due = Math.min(
-            releaseAt,
-            Math.floor(((performance.now() - startedAt) * RATE) / 1000) + pre,
-          );
-          writeUpTo(due);
+          const at = startedAt + tick * TICK_MS;
+          if (at > releaseWall) break;
+          await until(at);
+          writeUpTo(heardAt(at));
           controller.progress(id, written, 0.5);
+          tick += 1;
         }
+        await until(releaseWall);
         const released = performance.now();
+        if (HELPER === "drain25") writeUpTo(heardAt(released));
+        const stopSample = written;
         const done = new Promise<void>((resolve) => {
           delivered = resolve;
         });
         void controller.stop(id);
-        // The tail, then `dictation.stopped` at the helper's next tick.
-        await sleep(tailMs);
-        writeUpTo(releaseAt + (tailMs * RATE) / 1000);
-        const sinceTick = (performance.now() - startedAt) % TICK_MS;
-        await sleep(TICK_MS - sinceTick);
+        // The tail: at least 200 ms after the stop's sample, until 100 ms after the voice, at most 600 ms.
+        const tailSamples = MID
+          ? Math.min(
+              (TAIL_MAX_MS * RATE) / 1000,
+              Math.max(
+                (TAIL_MIN_MS * RATE) / 1000,
+                voiceEnd - stopSample + (HANGOVER_MS * RATE) / 1000,
+              ),
+            )
+          : (TAIL_MIN_MS * RATE) / 1000;
+        const tailEnd = stopSample + tailSamples;
+        // `dictation.stopped` at the first tick that finds the tail complete.
+        for (let k = 1; ; k++) {
+          const at = HELPER === "main" ? startedAt + (tick + k - 1) * TICK_MS : released + k * 25;
+          await until(at);
+          writeUpTo(Math.min(heardAt(at), tailEnd));
+          if (written >= tailEnd) break;
+        }
         void controller.stopped(id, written, true, "stop");
         await done;
         const ms = performance.now() - released;
         (results[name] ??= []).push(ms);
-        if (lastText === reference.get(name)) same[name] = (same[name] ?? 0) + 1;
+        // What main gives: one pass on exactly what the helper wrote, then the same output rules.
+        const whole = await full.transcribe({
+          id: `reference-${run}-${name}`,
+          samples: audio.subarray(0, written),
+          sampleRate: RATE,
+          speakers: false,
+          timestamps: false,
+        });
+        if (lastText === dictationOutput(whole.text, vocabulary))
+          same[name] = (same[name] ?? 0) + 1;
         await sleep(400);
       }
     }
@@ -423,7 +442,7 @@ describe.runIf(enabled)("dictation, release to text", { timeout: 1_800_000 }, ()
     if (RESULTS !== undefined)
       writeFileSync(
         RESULTS,
-        `${JSON.stringify({ tickMs: TICK_MS, live: LIVE, final: FINAL, release: MID ? "mid" : "end", noise: NOISE, delivered: deliveredCount, earlyKept, summary }, null, 2)}\n`,
+        `${JSON.stringify({ helper: HELPER, live: LIVE, final: FINAL, release: MID ? "mid" : "end", noise: NOISE, delivered: deliveredCount, earlyKept, summary }, null, 2)}\n`,
       );
     await controller.close();
   });

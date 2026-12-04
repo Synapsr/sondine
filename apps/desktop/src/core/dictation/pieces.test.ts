@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { hasSpeech, joinPieces, pieceEnd, SAMPLE_RATE } from "./pieces";
+import { hasSound, hasSpeech, joinPieces, pieceEnd, SAMPLE_RATE } from "./pieces";
 import { synthetic } from "./synthetic-audio";
 
 const ms = (samples: number) => Math.round((samples * 1000) / SAMPLE_RATE);
@@ -87,5 +87,18 @@ describe("hasSpeech", () => {
       false,
     );
     expect(hasSpeech(audio, (2_000 * SAMPLE_RATE) / 1000, audio.length)).toBe(true);
+  });
+});
+
+describe("hasSound", () => {
+  it("hears sound in a range's last, incomplete frame", () => {
+    const audio = synthetic([
+      ["speech", 1_000],
+      ["silence", 200],
+      ["speech", 10],
+    ]);
+    const from = (1_000 * SAMPLE_RATE) / 1000;
+    expect(hasSound(audio, from, (1_200 * SAMPLE_RATE) / 1000)).toBe(false);
+    expect(hasSound(audio, from, audio.length)).toBe(true);
   });
 });

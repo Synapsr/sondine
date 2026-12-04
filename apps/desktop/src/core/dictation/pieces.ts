@@ -121,5 +121,8 @@ export function hasSpeech(samples: Int16Array, from: number, to: number): boolea
  * shorter than a syllable: the end of a word said after the release.
  */
 export function hasSound(samples: Int16Array, from: number, to: number): boolean {
-  return framesAbove(samples, from, to) > 0;
+  if (framesAbove(samples, from, to) > 0) return true;
+  // Its last, incomplete frame: the 20 ms that end at `to` (some before `from`, which only
+  // ever makes it say sound).
+  return (to - from) % FRAME !== 0 && framesAbove(samples, Math.max(0, to - FRAME), to) > 0;
 }
