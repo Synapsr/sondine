@@ -13,7 +13,7 @@
     "test": "turbo run test",
     "check": "pnpm lint && pnpm format:check && pnpm typecheck && pnpm test",
     "test:native": "swift test --package-path native && native/scripts/build-webrtc-apm.sh && swift test --package-path native/aec && SONDINE_PHONE_FIXTURE=\"$PWD/native/.build/debug/sondine-phone-fixture\" SONDINE_PHONE_E2E=\"$PWD/native/.build/debug/sondine-phone-e2e\" SONDINE_LAN=\"$PWD/native/.build/debug/sondine-lan\" pnpm --filter @sondine/desktop exec vitest run src/core/imports/phone-file.test.ts test/phone-sync-e2e.test.ts",
-    "test:providers": "SONDINE_PROVIDER_CHECK=1 pnpm --filter @sondine/engines exec vitest run src/assistants/claude.cli.test.ts",
+    "test:providers": "SONDINE_PROVIDER_CHECK=1 pnpm --filter @sondine/engines exec vitest run src/assistants/claude.cli.test.ts src/assistants/codex.cli.test.ts",
     "test:host": "SONDINE_HOST_CHECK=1 pnpm --filter @sondine/desktop exec vitest run src/core/analysis/memory-use.host.test.ts",
     "test:ios": "apps/ios/scripts/test.sh",
     "release:ios": "infisical run --path /desktop -- apps/ios/scripts/release.sh",

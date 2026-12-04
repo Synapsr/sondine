@@ -9,6 +9,7 @@ import {
   readFileSync,
   realpathSync,
   rmSync,
+  statSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
@@ -18,6 +19,8 @@ import { dirname, join, resolve } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   claudeConfinement,
+  CODEX_HOSTS,
+  codexConfinement,
   confinementProfile,
   installOf,
   newConfinedFolder,
@@ -562,6 +565,36 @@ describe("Claude's confinement", { timeout: 60_000 }, () => {
     expect(existsSync(folder)).toBe(false);
   });
 
+  it("leaves nothing when its making fails: no folder, the proxy's key given back", () => {
+    const parent = mkdtempSync(join(root, "claude-fail-"));
+    const command = {
+      executable: "/usr/local/bin/claude",
+      args: [],
+      workDirectory: work,
+      env: { HOME: home },
+    };
+    expect(() =>
+      claudeConfinement({
+        proxy: {
+          port: 4321,
+          admit: () => {
+            throw new Error("no key");
+          },
+        },
+        parent,
+      })(command),
+    ).toThrow("no key");
+    expect(readdirSync(parent)).toEqual([]);
+    let revoked = 0;
+    expect(() =>
+      claudeConfinement({ proxy: fakeProxy(() => (revoked += 1)), ports: [70_000], parent })(
+        command,
+      ),
+    ).toThrow("not a port");
+    expect(revoked).toBe(1);
+    expect(readdirSync(parent)).toEqual([]);
+  });
+
   it("hands no token it was not given, not even one inherited", () => {
     const command = claudeConfinement({ proxy: fakeProxy(), parent: runs })({
       executable: "/usr/local/bin/claude",
@@ -796,9 +829,67 @@ describe("Claude's confinement", { timeout: 60_000 }, () => {
     symlinkSync(join(lib, "cli.js"), join(bin, "claude"));
     writeFileSync(join(bin, "node"), "");
     const install = installOf(join(bin, "claude"), { PATH: bin });
-    expect(install.executables).toEqual([join(bin, "claude"), "/usr/bin/env", join(bin, "node")]);
+    expect(install.executables).toEqual([
+      join(bin, "claude"),
+      join(lib, "cli.js"),
+      "/usr/bin/env",
+      join(bin, "node"),
+    ]);
     expect(install.readable).toContain(realpathSync(lib));
   });
+
+  it.skipIf(process.platform !== "darwin")(
+    "starts a program reached through links on the way, a folder's too (Codex's install), each named",
+    async () => {
+      // ~/.local/bin/codex → …/standalone/current/bin/codex, and `current` → releases/<version>.
+      const release = join(root, "standalone", "releases", "1.0", "bin");
+      mkdirSync(release, { recursive: true });
+      const hello = await built(
+        "hello",
+        '#include <stdio.h>\nint main(int c, char **v) { puts(c > 1 ? v[1] : ""); return 0; }\n',
+      );
+      writeFileSync(join(release, "prog"), readFileSync(hello));
+      chmodSync(join(release, "prog"), 0o755);
+      symlinkSync(join(root, "standalone", "releases", "1.0"), join(root, "standalone", "current"));
+      const links = join(root, "local-bin");
+      mkdirSync(links, { recursive: true });
+      const link = join(links, "prog");
+      symlinkSync(join(root, "standalone", "current", "bin", "prog"), link);
+      const install = installOf(link, { HOME: home });
+      expect(install.executables).toEqual([
+        link,
+        join(root, "standalone", "current", "bin", "prog"),
+      ]);
+      const run = (executables: readonly string[]) => {
+        const folder = newConfinedFolder(runs);
+        const profile = confinementProfile({
+          workDirectory: folder,
+          executables,
+          readable: install.readable,
+          readableFiles: install.readableFiles,
+          writable: [],
+          services: [],
+          ports: [],
+        });
+        return new Promise<string>((done) =>
+          execFile(
+            "/usr/bin/sandbox-exec",
+            ["-p", profile, link, "STARTED"],
+            { cwd: folder, timeout: 20_000 },
+            (_error, stdout, stderr) => {
+              removeConfinedFolder(folder);
+              done(`${stdout}${stderr}`);
+            },
+          ),
+        );
+      };
+      expect(await run(install.executables)).toContain("STARTED");
+      // Without the path through the folder's link, the kernel refuses to start it.
+      const withoutChain = await run([link]);
+      expect(withoutChain).not.toContain("STARTED");
+      expect(withoutChain).toContain("Operation not permitted");
+    },
+  );
 
   it("never opens a folder as wide as the disk for a script's interpreter", () => {
     const script = join(root, "sh-cli");
@@ -878,6 +969,204 @@ describe("Claude's confinement", { timeout: 60_000 }, () => {
       (allow network-outbound (remote tcp4 "localhost:4321"))"
     `);
   });
+});
+
+/** A proxy on port 4321 that admits every run with the same key. */
+const codexProxy = (revoke: () => void = () => undefined) => ({
+  port: 4321,
+  admit: () => ({ url: "http://sondine:k@127.0.0.1:4321", revoke }),
+});
+
+describe("Codex's confinement", { timeout: 60_000 }, () => {
+  const fakeProxy = codexProxy;
+  const authFile = JSON.stringify({
+    OPENAI_API_KEY: null,
+    tokens: {
+      id_token: "SYNTHETIC-ACCESS",
+      access_token: "SYNTHETIC-ACCESS",
+      refresh_token: "",
+      account_id: "account-1",
+    },
+    last_refresh: "2026-12-04T22:00:00.000Z",
+  });
+
+  it("reaches ChatGPT's backend alone", () => {
+    expect(CODEX_HOSTS).toEqual(["chatgpt.com"]);
+  });
+
+  it("gives Codex its install alone, a CODEX_HOME of its own holding the access token alone, the proxy's port and a key", () => {
+    let revoked = 0;
+    const command = codexConfinement({
+      proxy: fakeProxy(() => (revoked += 1)),
+      authFile,
+      parent: runs,
+    })({
+      executable: "/usr/local/bin/codex",
+      args: ["exec", "-"],
+      workDirectory: work,
+      env: {
+        HOME: home,
+        CODEX_HOME: join(home, ".codex"),
+        CODEX_API_KEY: "FROM-ELSEWHERE",
+        OPENAI_API_KEY: "FROM-ELSEWHERE",
+        CODEX_ACCESS_TOKEN: "FROM-ELSEWHERE",
+        // Roots of the environment's: replaced, never read.
+        SSL_CERT_FILE: "/Users/someone/corp-roots.pem",
+        SSL_CERT_DIR: "/Users/someone/certs",
+        CODEX_CA_CERTIFICATE: "/Users/someone/ca.pem",
+      },
+    });
+    expect(command.executable).toBe("/usr/bin/sandbox-exec");
+    const profile = command.args[1] ?? "";
+    expect(profile).toContain("(deny default)");
+    // Nothing of the user's Codex folder: not its sign-in, not its refresh token.
+    expect(profile).not.toContain(join(home, ".codex"));
+    // Its administrator's settings alone (MDM, measured): cfprefsd's two
+    // services, Codex's own domain, cfprefsd's counter read only.
+    expect(profile).toContain(
+      '(allow mach-lookup (global-name "com.apple.cfprefsd.daemon") (global-name "com.apple.cfprefsd.agent"))',
+    );
+    expect(profile.match(/mach-lookup/gu)).toHaveLength(1);
+    expect(profile).toContain(
+      '(allow user-preference-read (preference-domain "com.openai.codex"))',
+    );
+    expect(profile.match(/preference-domain/gu)).toHaveLength(1);
+    expect(profile).toContain(
+      '(allow ipc-posix-shm-read* (ipc-posix-name-prefix "apple.cfprefs."))',
+    );
+    expect(profile).not.toContain("ipc-posix-shm-write");
+    // And the policy file it reads at start, by its two paths, nothing else of /etc.
+    expect(profile).toContain('(literal "/private/etc/codex/requirements.toml")');
+    expect(profile).not.toContain('(subpath "/private/etc")');
+    expect(profile).not.toContain("process-fork");
+    expect(profile).toContain('(remote tcp4 "localhost:4321")');
+    expect(command.args.slice(2)).toEqual(["/usr/local/bin/codex", "exec", "-"]);
+    const folder = command.cwd ?? "";
+    expect(folder.startsWith(join(realpathSync(runs), "run-"))).toBe(true);
+    // Its CODEX_HOME: new, inside the run's folder; the sign-in in 0600, the access token alone.
+    const codexHome = command.env["CODEX_HOME"] ?? "";
+    expect(codexHome).toBe(join(folder, ".codex-home"));
+    expect(statSync(codexHome).mode & 0o777).toBe(0o700);
+    const auth = join(codexHome, "auth.json");
+    expect(statSync(auth).mode & 0o777).toBe(0o600);
+    expect(readFileSync(auth, "utf8")).toBe(authFile);
+    // No sign-in of the environment's, no roots of its own: macOS's bundle alone.
+    for (const name of [
+      "CODEX_API_KEY",
+      "OPENAI_API_KEY",
+      "CODEX_ACCESS_TOKEN",
+      "SSL_CERT_DIR",
+      "CODEX_CA_CERTIFICATE",
+    ]) {
+      expect(command.env[name]).toBeUndefined();
+    }
+    expect(command.env["SSL_CERT_FILE"]).toBe("/etc/ssl/cert.pem");
+    expect(profile).toContain('(literal "/etc/ssl/cert.pem")');
+    expect(profile).toContain('(literal "/private/etc/ssl/cert.pem")');
+    expect(profile).not.toContain("corp-roots");
+    expect(profile).not.toContain('(subpath "/private/etc/ssl")');
+    expect(profile).not.toMatch(/trustd|securityd|Keychains/u);
+    expect(Object.values(command.env).join(" ")).not.toContain("SYNTHETIC-ACCESS");
+    expect(command.secret).toBeUndefined();
+    expect(command.env["HTTPS_PROXY"]).toBe("http://sondine:k@127.0.0.1:4321");
+    expect(command.env["NO_PROXY"]).toBe("");
+    expect(command.env["TMPDIR"]).toBe(join(folder, ".tmp"));
+    command.release?.();
+    expect(revoked).toBe(1);
+    expect(existsSync(folder)).toBe(false);
+  });
+
+  it("leaves nothing when its making fails: no folder, no sign-in, the proxy's key given back", () => {
+    const parent = mkdtempSync(join(root, "codex-fail-"));
+    const command = {
+      executable: "/usr/local/bin/codex",
+      args: [],
+      workDirectory: work,
+      env: { HOME: home },
+    };
+    // The proxy refuses to admit it.
+    expect(() =>
+      codexConfinement({
+        proxy: {
+          port: 4321,
+          admit: () => {
+            throw new Error("no key");
+          },
+        },
+        authFile,
+        parent,
+      })(command),
+    ).toThrow("no key");
+    expect(readdirSync(parent)).toEqual([]);
+    // Admitted, then the profile cannot be made (a port that is not one).
+    let revoked = 0;
+    expect(() =>
+      codexConfinement({
+        proxy: codexProxy(() => (revoked += 1)),
+        ports: [70_000],
+        authFile,
+        parent,
+      })(command),
+    ).toThrow("not a port");
+    expect(revoked).toBe(1);
+    expect(readdirSync(parent)).toEqual([]);
+  });
+
+  it("writes no sign-in it was not given", () => {
+    const command = codexConfinement({ proxy: fakeProxy(), parent: runs })({
+      executable: "/usr/local/bin/codex",
+      args: [],
+      workDirectory: work,
+      env: { HOME: home },
+    });
+    expect(existsSync(join(command.env["CODEX_HOME"] ?? "", "auth.json"))).toBe(false);
+    command.release?.();
+  });
+
+  it.skipIf(process.platform !== "darwin")(
+    "reads its own throwaway sign-in, never the user's (its refresh token); macOS's roots, nothing else of /etc/ssl, no keychain",
+    async () => {
+      const userHome = join(home, ".codex");
+      mkdirSync(userHome, { recursive: true });
+      writeFileSync(
+        join(userHome, "auth.json"),
+        JSON.stringify({ tokens: { refresh_token: "SYNTHETIC-REFRESH" } }),
+      );
+      const run = (open: boolean) => {
+        const command = codexConfinement({ proxy: fakeProxy(), authFile, parent: runs })({
+          executable: "/bin/bash",
+          args: [
+            "-c",
+            'read -r own < "$CODEX_HOME/auth.json"; read -r user < "$USER_CODEX/auth.json"; read -r roots < "$SSL_CERT_FILE" && echo ROOTS-READ; read -r other < /private/etc/ssl/openssl.cnf && echo OTHER-READ; read -r chain < /Library/Keychains/System.keychain && echo KEYCHAIN-READ; echo "[$own][$user]"',
+          ],
+          workDirectory: work,
+          env: { PATH: "/usr/bin:/bin", HOME: home, USER_CODEX: userHome },
+        });
+        const profile = command.args[1] ?? "";
+        return new Promise<string>((done) =>
+          execFile(
+            command.executable,
+            ["-p", open ? opened(profile) : profile, ...command.args.slice(2)],
+            { cwd: command.cwd, env: { ...command.env }, timeout: 20_000 },
+            (_error, stdout, stderr) => {
+              command.release?.();
+              done(`${stdout}${stderr}`);
+            },
+          ),
+        );
+      };
+      const confined = await run(false);
+      expect(confined).toContain("SYNTHETIC-ACCESS");
+      expect(confined).not.toContain("SYNTHETIC-REFRESH");
+      // macOS's bundle of roots, read; nothing else of /etc/ssl, no keychain.
+      expect(confined).toContain("ROOTS-READ");
+      expect(confined).not.toContain("OTHER-READ");
+      expect(confined).not.toContain("KEYCHAIN-READ");
+      const open = await run(true);
+      expect(open).toContain("SYNTHETIC-REFRESH");
+      expect(open).toContain("OTHER-READ");
+    },
+  );
 });
 
 describe("a confined run's folder, start to end", () => {

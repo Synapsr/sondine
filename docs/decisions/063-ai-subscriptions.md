@@ -521,6 +521,187 @@ The check does not run in the app at detection: it would start the CLI
 once more per version, for what the flags and the tripwire already hold.
 It runs before each release, with `pnpm test:providers`.
 
+### Codex for the journal, confined (2026-12-04)
+
+Measured on codex-cli 0.171.0 and its source (tag `rust-v0.171.0`); the
+engine is `createCodexTextEngine` (`packages/engines/src/assistants/codex-text.ts`).
+
+- **The request.** `codex exec` locked (`CODEX_LOCKED_ARGUMENTS`): no session
+  kept, none of the user's configuration (`--ignore-user-config`,
+  `--ignore-rules`), a read-only sandbox of its own, no approval, no web
+  search, no history, no analytics, no memory (`--disable memories`,
+  `memories.generate_memories=false`, `memories.use_memories=false`: a
+  request never reads another's), `request_user_input` off and Codex's own
+  skills off (each on unless said; the skills were listed to the model in
+  every request), and every feature that offers a tool or acts on its own
+  turned off. The
+  request's instructions go as `developer_instructions` (fixed text, nothing
+  of the database); what the model works on goes on stdin, never as an
+  argument. The schema goes in a file of the run's folder, 0600, removed with
+  it: 0.171.0 refuses `--output-schema /dev/fd/4` (« Permission denied »:
+  Node's extra descriptors are socket pairs, which Codex's file read cannot
+  open).
+- **What Codex adds to a request**, measured on the check's imitation:
+  its own system prompt; the run's context (its folder's path, under the
+  temporary folder and named at random, `sh`, the date, the time zone it
+  sees: GMT); in its metadata, the run's installation id and turn ids, new
+  each run; `store: false`. Nothing of the user's.
+- **The tripwire** fails closed: any event or item of a kind not known, and
+  any item but `agent_message`, `reasoning` and Codex's own notices
+  (`error`), stops the request: a command, a patch, an MCP tool, a search,
+  any tool call. The notices are the one exception (orchestrator's decision,
+  2026-12-04): a model whose tools all go through code mode (`tool_mode:
+  "code_mode_only"`, the default model of Téo's account, `gpt-6.2-sol`) gets
+  one in every request, as the lock turns code mode off and Codex « fails
+  closed » (« Code Mode is unavailable because code-mode host is disabled »).
+  A notice is not an action: it is counted by its kind alone
+  (`assistants.codex-items`), its text never read, kept or passed on, and
+  notices never stand for an answer: a request without an answer holding
+  the schema's required fields fails. The stop names the kind it stopped at
+  (Codex's word, never content).
+- **What remains of the tools**: `apply_patch`, which the model's metadata
+  adds (`apply_patch_tool_type`) and no option removes. The profile holds it
+  (a read-only sandbox in an empty folder, nothing of the user's in reach)
+  and the tripwire stops the request at its first `file_change`.
+- **The sign-in.** A throwaway `CODEX_HOME` in the run's folder, 0700, its
+  `auth.json` 0600, in Codex's own format for a ChatGPT sign-in: the access
+  token, also as the identity token (a JWT with the same claims, which Codex
+  reads without verifying it), an empty refresh token, the account id
+  (`codexAuthFile`). Not the mode `chatgptAuthTokens` built for this, which
+  Codex marks « for OpenAI internal use only ». Both are Codex's internal
+  formats, not an interface it documents: `pnpm test:providers` checks on
+  each version that Codex still reads it. Measured on Téo's Mac with all
+  network refused: `codex login status` answers « Logged in using ChatGPT »,
+  attempts no connection, and the user's `auth.json` is read only (its
+  mtime unchanged). What Codex keeps in `CODEX_HOME` (its logs, memories, an
+  installation id) is new each run and removed with it.
+- **Its renewal** (Téo's rule, 2026-12-04). Sondine reads `~/.codex/auth.json`
+  read only (an API key, or a sign-in kept in the keychain, is none). A
+  token that lasts more than 15 minutes goes as it is
+  (`CODEX_FRESH_MARGIN_MS`, more than Codex's own 5-minute window, so a
+  confined Codex never tries to renew it mid-request); without a readable
+  expiry, a renewal less than 8 days old. Else Codex renews it itself,
+  unconfined, with nothing of the user's text: `codex app-server`,
+  `account/read { refreshToken: true }`, in a new empty folder; one renewal
+  at a time in Sondine; Sondine reads the file again. Never an HTTP call of
+  Sondine's. Still not fresh: the request fails « sign-in », never sent
+  unconfined. What remains: Codex re-reads `auth.json` before renewing and
+  writes it under its file lock (`auth.json.lock`), refusing if it changed,
+  but sends the refresh token outside that lock; two Codex renewing at once
+  can send the same one, and what OpenAI's server then does is not in the
+  source. That race already exists between the user's own Codex (T3 Code, a
+  terminal); Sondine is one more of them, and its rule makes it rarer.
+- **What that app server asks.** It reads the user's own Codex home (it
+  must, to renew their sign-in), so it starts with every lock `codex exec`
+  has that it takes (`CODEX_APP_SERVER_ARGUMENTS`): no analytics, no
+  plugins nor apps, no memory, no skills, no MCP server, every tool feature
+  off. Measured with the production arguments against an imitation of
+  OpenAI's sign-in and ChatGPT's backend under their own names (a test
+  authority, trusted only through `SSL_CERT_FILE` in the check), the user's
+  setup trapped (analytics, plugins and apps on, an MCP server): it asks
+  the renewal (`auth.openai.com/oauth/token`), the account's routing
+  (`wham/accounts/check`), and the models' list (`codex/models`), which
+  Codex fetches at its start unless its own cache is fresh: no switch in
+  0.171.0, the sign-in and nothing of the user's. Nothing else, from no
+  other host; no MCP server starts. Without the locks it also fetches the
+  installed plugins (`ps/plugins/installed`, seen by Codex's review of #108),
+  and the check fails.
+- **Remote control, off for Sondine's app server.** Every `codex app-server`
+  starts Codex's remote control. It connects when the user once turned it
+  on for good (a row of their Codex state, `remote_control_enabled = 1`) or
+  when started with `--remote-control`; then it enrolls the Mac as a Codex
+  host of their ChatGPT account, which a client paired with that account
+  could drive: sessions and turns with their tools (a shell, edits),
+  unconfined, in the user's environment. No `-c` nor `--disable` turns it
+  off in 0.171.0; an administrator's policy does (`allow_remote_control =
+  false`), and Codex's own marker for one run, which its daemon sets:
+  `CODEX_INTERNAL_APP_SERVER_REMOTE_CONTROL_DISABLED=1`. Sondine starts its
+  app server with that marker (`codexAppServerEnv`), whatever the user
+  chose for their own Codex, and lets it live no longer than its answer:
+  stopped once it answered, or after 30 s. An internal name, like the auth
+  format: `codex.test.ts` checks the marker is set and the process gone, and
+  the check against the real `codex` would catch a version that ignored it:
+  its Codex home has remote control on for good (the enrollment row Codex's
+  own `enable` writes, keyed by the account and the client's name, in the
+  state database Codex makes), and with it every request or WebSocket off
+  the allow-list fails. Measured without the marker: the app server renews
+  remote control's server token and enrolls the Mac
+  (`wham/remote/control/server/refresh`, `…/enroll`), and the check fails;
+  with it, nothing of remote control is asked.
+- **The profile**, besides Claude's rules, each measured by its refusal:
+  the links on the way to the program (`~/.local/bin/codex` →
+  `…/standalone/current/bin/codex`, `current` a link to a folder), named
+  as the kernel reads them; the administrator's policy file
+  (`/etc/codex/requirements.toml`, absent on most Macs; refused, Codex
+  never starts); and its administrator's settings (MDM) through `cfprefsd`,
+  for its own domain `com.openai.codex` alone, with cfprefsd's counter read
+  only. No other app's preferences, nothing else of `/etc`.
+- **The roots it trusts.** Codex asks macOS's Security framework for the
+  system's root certificates (`rustls_native_certs`), which the profile
+  refuses (no `trustd`, no `securityd`: no keychain); it gets none, and
+  every handshake fails, over its WebSocket and HTTPS alike (the second and
+  third real requests, 2026-12-04, then reproduced offline against a local
+  imitation over TLS). Sondine names macOS's own bundle instead,
+  `SSL_CERT_FILE=/etc/ssl/cert.pem` (`CODEX_ROOTS`, which replaces the
+  system's store in Codex; it holds GTS Root R4, `chatgpt.com`'s root),
+  readable under its two paths and nothing else of `/etc`; any
+  `SSL_CERT_FILE`, `SSL_CERT_DIR` or `CODEX_CA_CERTIFICATE` of the user's
+  environment is dropped, so none points elsewhere. The limit: roots the
+  user or their company added (a TLS inspection proxy) are not in that
+  bundle, and there a confined Codex fails, its failure named
+  `connection`. Claude needs none of this: its CLI carries its own roots,
+  and its confined requests reach Anthropic with no Security service
+  (measured, 2026-12-03).
+- **The hosts.** `chatgpt.com` alone (`CODEX_HOSTS`): the backend answers
+  there. Besides the models' list and the request, Codex asks it two things
+  of its own at each run, measured (the check's imitation as its backend)
+  and read in the source: `GET /backend-api/wham/accounts/check`, the
+  account's routing (which backend serves it, for data residency), which it
+  needs to reach the right one; and `GET /backend-api/wham/settings/user`,
+  the commit-attribution policy, from an extension installed whatever the
+  configuration (`codex-rs/app-server/src/extensions.rs`), with no switch in
+  0.171.0. Both carry the sign-in and no body, nothing of the request. Its
+  analytics events (`/backend-api/codex/analytics-events/events`) are sent
+  unless `analytics.enabled=false`, which the locked configuration sets:
+  measured both ways. Nothing else, and no other host.
+
+**Measured end to end** (2026-12-04, the fourth real request on Téo's
+account, invented data: « Dis ok. », a one-field schema): `gpt-6.2-sol`,
+effort `low`, confined as above, through Sondine's proxy. The answer
+`{"ok":"ok"}` in 3.4 s, 8 771 tokens in (Codex's own prompt, mostly) and
+15 out; the events `thread.started`, one notice (code mode off),
+`turn.started`, the answer, `turn.completed`; 5 tunnels, all to
+`chatgpt.com:443`, none refused; the run's folder removed; the user's
+`auth.json` not written (its mtime unchanged). The three before it failed,
+each teaching what the check had not seen: the notice (the tripwire's one
+exception), then the roots (twice, the second to name the cause).
+
+The tool-list check for Codex (`codex.cli.test.ts`, in `pnpm
+test:providers`) runs on the account's own catalog of models: a model's
+metadata adds tools (`apply_patch_tool_type`, `tool_mode`,
+`experimental_supported_tools`), and Codex's built-in metadata is not what
+the account gets (the first real request was stopped by what the check had
+not seen). The imitation serves the catalog Codex keeps
+(`~/.codex/models_cache.json`, its `models` alone, never `identity`), and
+the check runs on its first model listed; without that file it says it was
+skipped. The installed `codex`, started by the journal's engine,
+confined as the app confines it, with a synthetic token, against a local
+imitation of ChatGPT's backend over HTTPS (a provider of the check's own;
+the real one speaks a WebSocket, through the proxy's tunnel alike), whose
+certificate a test authority signed, given as the roots in place of
+macOS's bundle: without `SSL_CERT_FILE`, the check fails, behind a
+stand-in proxy that lets nothing through and writes down each tunnel asked.
+Traps sit in the user's configuration (`developer_instructions`, an MCP
+server) and `AGENTS.md`. Measured 2026-12-04 on 0.171.0: the requests offer
+`apply_patch` alone, with the model, the effort and the schema asked; no
+trap shows; the backend is asked the models' list and the request alone;
+no skill is listed. With the imitation also as Codex's own backend
+(`chatgpt_base_url`), every call shows by its path: the models' list, the
+request, the account's routing and the commit-attribution policy, nothing
+else, and no tunnel anywhere. Without the `request_user_input` lock, the
+skills' locks or the analytics' lock (Codex then posts its analytics
+events), the check fails.
+
 ### The account, without a token
 
 The CLI's `initialize` answer (ADR 027), in the process detection already
