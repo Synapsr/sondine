@@ -234,7 +234,8 @@ export class UpdateManager {
   wake(): void {
     if (this.closing.signal.aborted || this.handedOver || !this.status.searches) return;
     const missed = this.checking !== null || this.checkMissedNetwork;
-    if (this.untilAskMs() > 0 && !missed) return;
+    // A check due within the minute waits for it too.
+    if (this.untilAskMs() > WAKE_LOOK_MS && !missed) return;
     if (this.wakeTimer !== null) clearTimeout(this.wakeTimer);
     this.wakeTimer = setTimeout(() => {
       this.wakeTimer = null;
