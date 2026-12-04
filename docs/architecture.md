@@ -974,20 +974,21 @@ See [ADR 012](decisions/012-third-parties-and-biometrics.md).
   `sandbox-exec`), whatever its own flags promise. The profile starts from
   `(deny default)` and denies by name what that leaves open (another
   process's information, sysctl, the IORegistry); it allows starting the CLI
-  alone, reading the system's few measured folders, the CLI's install and
-  its configuration (`CLAUDE_CONFIG_DIR`, else `~/.claude`,
-  `~/.claude.json`), one sysctl name, its own process information, writing
-  only its session's empty folder (its temporary files there too), and
+  alone (no fork), reading the system's few measured folders and the
+  CLI's install, nothing of the user's (its configuration is a new empty
+  folder in its session's), one sysctl name, its own process information,
+  writing only its session's empty folder (its temporary files there too), and
   connecting only to core's egress proxy (`egress-proxy.ts`, started in core
   at the first confined start): an HTTPS CONNECT tunnel on 127.0.0.1 to
-  Anthropic's hosts on port 443 (`CLAUDE_HOSTS`), for a bearer key of the
+  Anthropic's API on port 443 (`CLAUDE_HOSTS`), for a bearer key of the
   process's own, bounded from a connection's first byte, which reads no
   content and logs a refusal's reason and count. No keychain inside: before
   each confined start, `refreshClaudeSignIn` runs the CLI unconfined
   (`initialize` only, a new empty folder) so it renews its single-use
   refresh token where it can save it, then `readClaudeAccessToken` reads
-  Claude Code's item and hands the confined CLI the access token alone
-  (`CLAUDE_CODE_OAUTH_TOKEN`). The journal's requests, every detection, the
+  Claude Code's item and hands the confined CLI the access token alone, on
+  an inherited descriptor (`CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR`), never
+  in its environment. The journal's requests, every detection, the
   other CLIs' detection and the bench run confined; « Demander »'s sessions
   follow once they reach Sondine without the stdio relay, whose App Sandbox
   macOS refuses to nest inside another sandbox. `confine.test.ts` proves
