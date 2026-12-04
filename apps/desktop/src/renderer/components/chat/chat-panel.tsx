@@ -61,6 +61,7 @@ import {
 import { toolTarget } from "./tool-target";
 import { ChatConfirmDialog } from "../settings/chat-section";
 import { NARROW_WINDOW } from "../shell/app-sidebar";
+import { useToday } from "../../lib/today";
 
 // The agent panel (ADR 027, ADR 037): Téo asks, an agent of his own
 // subscription answers from what Sondine recorded, reading it through
@@ -519,6 +520,8 @@ function Composer({
 }
 
 export function ChatPanel() {
+  // Its dates (« today », the overview's days, the focus chip) follow midnight while it stays open.
+  useToday();
   const agent = useAgentPanel();
   const queryClient = useQueryClient();
   const status = useQuery(orpc.chat.status.queryOptions());

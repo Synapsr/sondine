@@ -3,7 +3,7 @@
 // captures (shots.ts) and measurements (transcript-perf.ts). Nothing touches
 // the user's data folder or real hardware.
 
-import { spawn } from "node:child_process";
+import { spawn, type ChildProcess } from "node:child_process";
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -93,13 +93,35 @@ export async function launch({
   }
 }
 
+/** The preparation commands running now. */
+const running = new Set<ChildProcess>();
+
 export function run(command: string, args: readonly string[]): Promise<string> {
   return new Promise((done, fail) => {
+    // In this script's group, so a Ctrl-C in the terminal reaches it as before.
     const p = spawn(command, args, { cwd: app, stdio: ["ignore", "pipe", "inherit"] });
+    running.add(p);
     let out = "";
-    p.stdout.on("data", (chunk: Buffer) => (out += chunk.toString()));
-    p.on("exit", (code) =>
-      code === 0 ? done(out) : fail(new Error(`${command} ${args.join(" ")} exited ${code}`)),
-    );
+    p.stdout?.on("data", (chunk: Buffer) => (out += chunk.toString()));
+    p.on("exit", (code) => {
+      running.delete(p);
+      if (code === 0) done(out);
+      else fail(new Error(`${command} ${args.join(" ")} exited ${code}`));
+    });
   });
+}
+
+/** Stops the preparation commands still running, by their PID (npx passes it on), and waits for them. */
+export async function stopRuns(): Promise<void> {
+  await Promise.all(
+    [...running].map(async (p) => {
+      const exited = new Promise((done) => p.once("exit", done));
+      try {
+        if (p.pid !== undefined) process.kill(p.pid, "SIGTERM");
+      } catch {
+        // Gone already.
+      }
+      await Promise.race([exited, sleep(10_000)]);
+    }),
+  );
 }
