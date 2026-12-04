@@ -93,20 +93,33 @@ export function joinPieces(texts: readonly string[]): string {
     .join(" ");
 }
 
+/** The 20 ms frames of [from, to) above the speech's quiet level, judged on the whole dictation. */
+function framesAbove(samples: Int16Array, from: number, to: number): number {
+  const all = frameLevels(samples, 0, to);
+  const part = frameLevels(samples, from, to);
+  if (part.length === 0) return 0;
+  const loud = percentile(all, 0.9);
+  const floor = percentile(all, 0.1);
+  const quiet = Math.max(loud - BELOW_SPEECH_DB, floor + ABOVE_FLOOR_DB);
+  let above = 0;
+  for (const level of part) if (level > quiet) above += 1;
+  return above;
+}
+
 /**
  * Whether [from, to) holds speech, against the loudest frames of the whole
  * dictation: the end of a dictation is most often silence before the key
  * comes up, and transcribing silence adds words.
  */
 export function hasSpeech(samples: Int16Array, from: number, to: number): boolean {
-  const all = frameLevels(samples, 0, to);
-  const part = frameLevels(samples, from, to);
-  if (part.length === 0) return false;
-  const loud = percentile(all, 0.9);
-  const floor = percentile(all, 0.1);
-  const quiet = Math.max(loud - BELOW_SPEECH_DB, floor + ABOVE_FLOOR_DB);
-  let above = 0;
-  for (const level of part) if (level > quiet) above += 1;
   // A syllable or more.
-  return above * FRAME >= (150 * SAMPLE_RATE) / 1000;
+  return framesAbove(samples, from, to) * FRAME >= (150 * SAMPLE_RATE) / 1000;
+}
+
+/**
+ * Whether [from, to) holds any sound above the speech's quiet level, even
+ * shorter than a syllable: the end of a word said after the release.
+ */
+export function hasSound(samples: Int16Array, from: number, to: number): boolean {
+  return framesAbove(samples, from, to) > 0;
 }

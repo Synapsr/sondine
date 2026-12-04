@@ -1,6 +1,6 @@
 import { DICTATION_MAX_SECONDS } from "@sondine/protocol";
 import type { AsrEngine } from "@sondine/engines";
-import { hasSpeech, joinPieces, pieceEnd, PIECE_MIN_MS, SAMPLE_RATE } from "./pieces";
+import { hasSound, hasSpeech, joinPieces, pieceEnd, PIECE_MIN_MS, SAMPLE_RATE } from "./pieces";
 
 // One dictation while it is said and at its release (ADR 056): the audio the
 // helper writes is read as it grows; each piece that ended at a pause is
@@ -9,6 +9,12 @@ import { hasSpeech, joinPieces, pieceEnd, PIECE_MIN_MS, SAMPLE_RATE } from "./pi
 // pass: on Téo's dictations the pieces disagreed twice as often with Hex's
 // text (bench/results/dictation-hex-2026-12-02.md). Past `WHOLE_MAX_MS` the
 // pieces are kept and only what follows the last one is transcribed.
+//
+// That pass starts at the release, on what the helper wrote by then, while
+// it records its tail (200 to 600 ms), unless the voice is still going in its
+// last 100 ms. When the tail holds no sound at all, that text goes; otherwise
+// the pass starts again on the whole dictation, so a word said after the
+// release is never lost.
 
 /** How often the piece being said is transcribed again. */
 export const PARTIAL_EVERY_MS = 600;
@@ -16,6 +22,8 @@ export const PARTIAL_EVERY_MS = 600;
 const PARTIAL_MIN_MS = 500;
 /** What is left at the release shorter than this is silence after the last piece. */
 const TAIL_MIN_MS = 120;
+/** Sound in this many samples before the release (100 ms): the voice goes on into the tail. */
+const STILL_SPEAKING = SAMPLE_RATE / 10;
 /** Up to this long, the release transcribes the whole dictation at once. */
 export const WHOLE_MAX_MS = 60_000;
 /** The audio a language is guessed from, at most. */
@@ -50,6 +58,16 @@ export interface SessionResult {
   readonly releaseToTextMs: number;
   readonly pieces: number;
   readonly audioMs: number;
+  /** The text is the pass started at the release: the tail held no sound. */
+  readonly early: boolean;
+}
+
+/** The pass started at the release: on the samples [0, end). */
+interface EarlyPass {
+  readonly end: number;
+  readonly abort: AbortController;
+  /** Its text; null when it failed or was stopped. */
+  readonly text: Promise<string | null>;
 }
 
 export class DictationSession {
@@ -67,7 +85,10 @@ export class DictationSession {
   #guessed: string | undefined;
   /** The last read found new samples. */
   #grew = false;
-  #state: "recording" | "finishing" | "done" | "cancelled" = "recording";
+  #state: "recording" | "released" | "finishing" | "done" | "cancelled" = "recording";
+  /** Set at the release, once what was written by then is read. */
+  #early: Promise<EarlyPass | null> | null = null;
+  #releasedAt: number | null = null;
   readonly #now: () => number;
 
   readonly id: string;
@@ -91,21 +112,65 @@ export class DictationSession {
     return joinPieces([...this.#committed, this.#partial]);
   }
 
+  /**
+   * The key came up: the helper records its tail. The whole dictation heard
+   * so far starts transcribing now; `finish` keeps that text when the tail
+   * held no sound.
+   */
+  release(): void {
+    if (this.#state !== "recording") return;
+    this.#state = "released";
+    this.#releasedAt = this.#now();
+    // A piece being said is said again in full by the pass.
+    this.#partialAbort?.abort();
+    this.#early = this.#startEarly();
+  }
+
+  async #startEarly(): Promise<EarlyPass | null> {
+    await this.#working?.catch(() => undefined);
+    await this.#readUpTo(this.#known);
+    const end = this.#read;
+    if (this.#state === "cancelled" || end > this.#wholeMax() || end < this.#tailMin()) return null;
+    // Still speaking at the release: the tail will hold the word's end, and the
+    // pass would start again anyway; it waits for the whole dictation.
+    if (hasSound(this.#samples, Math.max(0, end - STILL_SPEAKING), end)) return null;
+    const abort = new AbortController();
+    const text = this.#transcribe(0, end, abort.signal).catch(() => null);
+    return { end, abort, text };
+  }
+
   /** The dictation ended with this many samples: its text. */
   async finish(samples: number): Promise<SessionResult> {
-    if (this.#state !== "recording") throw new Error(`dictation ${this.id} is ${this.#state}`);
-    const releasedAt = this.#now();
+    if (this.#state !== "recording" && this.#state !== "released") {
+      throw new Error(`dictation ${this.id} is ${this.#state}`);
+    }
+    const releasedAt = this.#releasedAt ?? this.#now();
     this.#state = "finishing";
     this.#known = Math.min(Math.max(this.#known, samples), (DICTATION_MAX_MS * SAMPLE_RATE) / 1000);
     // A piece being said is said again in full below.
     this.#partialAbort?.abort();
+    const early = await this.#early;
     await this.#working?.catch(() => undefined);
     await this.#readUpTo(this.#known);
     // What the file holds: the helper may have said more than it wrote.
     const end = this.#read;
-    if (end <= ((this.#deps.wholeMaxMs ?? WHOLE_MAX_MS) * SAMPLE_RATE) / 1000) {
+    if (early !== null) {
+      if (!hasSound(this.#samples, early.end, end)) {
+        const text = await early.text;
+        if (text !== null) {
+          this.#committed.length = 0;
+          this.#committed.push(text);
+          return this.#done(releasedAt, end, true);
+        }
+      } else {
+        // A word went on after the release: the pass starts again on all of it.
+        early.abort.abort();
+        await early.text;
+      }
+    }
+    if (end <= this.#wholeMax()) {
       this.#committed.length = 0;
-      if (end >= (TAIL_MIN_MS * SAMPLE_RATE) / 1000) {
+      if (end >= this.#tailMin()) {
         this.#committed.push(await this.#transcribe(0, end));
       }
     } else {
@@ -122,18 +187,32 @@ export class DictationSession {
         this.#committed.push(await this.#transcribe(this.#committedEnd, end));
       }
     }
+    return this.#done(releasedAt, end, false);
+  }
+
+  #done(releasedAt: number, end: number, early: boolean): SessionResult {
     this.#state = "done";
     return {
       text: joinPieces(this.#committed),
       releaseToTextMs: Math.max(0, this.#now() - releasedAt),
       pieces: this.#committed.length,
       audioMs: Math.round((end * 1000) / SAMPLE_RATE),
+      early,
     };
+  }
+
+  #wholeMax(): number {
+    return ((this.#deps.wholeMaxMs ?? WHOLE_MAX_MS) * SAMPLE_RATE) / 1000;
+  }
+
+  #tailMin(): number {
+    return (TAIL_MIN_MS * SAMPLE_RATE) / 1000;
   }
 
   cancel(): void {
     this.#state = "cancelled";
     this.#partialAbort?.abort();
+    void this.#early?.then((early) => early?.abort.abort());
   }
 
   #pump(): void {

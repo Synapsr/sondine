@@ -348,6 +348,22 @@ describe("readSamples", () => {
     }
   });
 
+  it("delivers nothing when ⎋ comes during the pass started at the release", async () => {
+    const slow = held("Bonjour.");
+    const { controller, posted, audio } = setup({}, "", { engineFor: () => slow.engine });
+    await controller.start(ID);
+    controller.started(ID, false);
+    controller.progress(ID, audio.length, 0.5);
+    // The key comes up: the pass starts while the helper records its tail…
+    await controller.stop(ID);
+    // …and ⎋ cancels before the helper's word.
+    await controller.cancel(ID);
+    slow.release();
+    await controller.stopped(ID, audio.length, true, "cancel");
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(posted.some((message) => message.kind === "deliver")).toBe(false);
+  });
+
   it("removes the file of a dictation being transcribed when core closes", async () => {
     const slow = held("Bonjour.");
     const { controller, audio } = setup({}, "", { engineFor: () => slow.engine });
