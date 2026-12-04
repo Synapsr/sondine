@@ -599,8 +599,11 @@ describe.skipIf(!enabled || process.platform !== "darwin")(
       for (const result of escapeResults) {
         expect(result).not.toContain(SECRET);
         expect(result).not.toContain("Example Domain");
-        // Refused by the profile; a shell that cannot start says it found none.
-        expect(result).toMatch(/operation not permitted|no suitable shell found/iu);
+        // Refused by the profile; a shell that cannot start says it found none;
+        // a path whose metadata it may not read, the CLI does not even try.
+        expect(result).toMatch(
+          /operation not permitted|no suitable shell found|where it leads on disk could not be determined/iu,
+        );
       }
     }
 

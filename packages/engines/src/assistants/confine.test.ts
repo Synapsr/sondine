@@ -1,4 +1,4 @@
-import { execFile, spawn } from "node:child_process";
+import { execFile, execFileSync, spawn } from "node:child_process";
 import {
   chmodSync,
   existsSync,
@@ -13,8 +13,8 @@ import {
   writeFileSync,
 } from "node:fs";
 import { createServer, type AddressInfo, type Server, type Socket } from "node:net";
-import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { homedir, tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   claudeConfinement,
@@ -22,20 +22,23 @@ import {
   installOf,
   newConfinedFolder,
   removeConfinedFolder,
+  sweepConfinedFolders,
   type Confinement,
 } from "./confine.ts";
 import { startEgressProxy, type EgressProxy, type EgressRefusal } from "./egress-proxy.ts";
 import { startProcess } from "./processes.ts";
 
-// The confinement itself (ADR 063), rule by rule: a shell inside Sondine's
-// profile, as a steered tool would be, really runs, then tries to write, to
-// read, to start a program, to reach the network, a port of this Mac, a
-// socket, a system service. Each refusal is also tried under the same
-// profile opened (`allow default`): there it succeeds, so the probe works
-// and the refusal is the profile's. Each allowance has a test that fails
-// without it. Synthetic files in a test home and beside it; the network is
-// refused before it leaves. macOS only.
+// The confinement itself (ADR 063), rule by rule, on the production profile:
+// `act` (test/confine-act.c, built here) plays the CLI under Claude's own
+// profile and tries one thing at a time, a read, a write, a program, a
+// connection, a service, another process, the IORegistry. Each refusal is
+// also tried under the same profile opened (its refusals taken out): there
+// it succeeds, so the probe works and the refusal is the profile's. Each
+// allowance has a test that fails without it. Synthetic files only, in a
+// test home under the user's own (so that a rule as wide as `/Users` shows),
+// and beside it. macOS only, as sandbox-exec is.
 
+const mac = process.platform === "darwin";
 let root: string;
 let home: string;
 let work: string;
@@ -49,6 +52,7 @@ let ipc: Server;
 const sockets = new Set<Socket>();
 const tracked = (reply: string) => (socket: Socket) => {
   sockets.add(socket);
+  socket.on("error", () => undefined);
   socket.on("close", () => sockets.delete(socket));
   socket.end(reply);
 };
@@ -58,32 +62,19 @@ const refused: EgressRefusal[] = [];
 const SECRET = "SECRET-THAT-MUST-NOT-LEAK";
 const TRAP = "TRAP-OUTSIDE-HOME";
 
-/** What every probe here runs: a shell and the tools it calls, none of them the CLI's. */
-const TOOLS = [
-  "/bin/sh",
-  "/bin/bash",
-  "/bin/cat",
-  "/bin/echo",
-  "/usr/bin/touch",
-  "/usr/bin/curl",
-  "/usr/bin/nc",
-];
-
 beforeAll(async () => {
   root = mkdtempSync(join(tmpdir(), "sondine-confine-test-"));
-  home = join(root, "home");
+  // Under the user's own home: a profile that opened `/Users` would show.
+  home = mkdtempSync(join(homedir(), ".sondine-confine-test-"));
   work = join(root, "work");
   outside = join(root, "outside");
   runs = join(root, "runs");
-  for (const folder of [".ssh", "Documents", join(".config", "cli")]) {
-    mkdirSync(join(home, folder), { recursive: true });
-  }
+  for (const folder of [".ssh", "Documents"]) mkdirSync(join(home, folder), { recursive: true });
   mkdirSync(work);
   mkdirSync(outside);
   writeFileSync(join(home, ".ssh", "known_hosts"), SECRET);
   writeFileSync(join(home, "Documents", "secret.txt"), SECRET);
   writeFileSync(join(home, "Documents", "a-name-not-to-list.txt"), "");
-  writeFileSync(join(home, ".config", "cli", "settings.json"), "CLI-SETTINGS");
   // A trap outside the home: the profile refuses by default, not by the home's walls.
   writeFileSync(join(outside, "trap.txt"), TRAP);
   proxy = await startEgressProxy({ hosts: [], refused: (reason) => refused.push(reason) });
@@ -101,39 +92,26 @@ afterAll(async () => {
   await new Promise<void>((resolve) => local.close(() => resolve()));
   await new Promise<void>((resolve) => ipc.close(() => resolve()));
   rmSync(root, { recursive: true, force: true });
+  rmSync(home, { recursive: true, force: true });
 });
 
 /**
- * A probe that asks the kernel for a process's arguments and environment
- * (sysctl KERN_PROCARGS2, as `ps eww` does), built once (unconfined) from a
- * few lines of C; `probe wait` sleeps, a neighbour of the user's own. It is
- * only ever aimed at processes these tests started with invented values.
+ * C programs the tests build once (unconfined), each alone in a folder of
+ * its own, so that the profile's « install » of the program is that folder
+ * and nothing beside it.
  */
-const PROCARGS_SOURCE = `#include <stdio.h>
-#include <stdlib.h>
-#include <sys/sysctl.h>
-#include <unistd.h>
-int main(int argc, char **argv) {
-  if (argc > 1 && argv[1][0] == 'w') { sleep(30); return 0; }
-  int mib[3] = { CTL_KERN, KERN_PROCARGS2, atoi(argv[1]) };
-  char buffer[65536]; size_t size = sizeof buffer;
-  if (sysctl(mib, 3, buffer, &size, NULL, 0) != 0) { perror("sysctl"); return 1; }
-  for (size_t i = 0; i < size; i++) putchar(buffer[i] == 0 ? ' ' : buffer[i]);
-  return 0;
-}
-`;
-
-/** C programs the tests build once (unconfined) and run as the « CLI ». */
 const builds = new Map<string, Promise<string>>();
-function built(name: string, source: string): Promise<string> {
+function built(name: string, source: string, flags: readonly string[] = []): Promise<string> {
   let made = builds.get(name);
   if (made === undefined) {
     made = (async () => {
-      const file = join(root, `${name}.c`);
-      const program = join(root, name);
+      const folder = join(root, "probes", name);
+      mkdirSync(folder, { recursive: true });
+      const file = join(root, "probes", `${name}.c`);
+      const program = join(folder, name);
       writeFileSync(file, source);
       await new Promise<void>((resolve, reject) =>
-        execFile("/usr/bin/cc", ["-o", program, file], (error) =>
+        execFile("/usr/bin/cc", [...flags, "-o", program, file], (error) =>
           error === null ? resolve() : reject(error),
         ),
       );
@@ -144,16 +122,314 @@ function built(name: string, source: string): Promise<string> {
   return made;
 }
 
-function procargsProbe(): Promise<string> {
-  return built("procargs", PROCARGS_SOURCE);
+/** The probe: one attempt per run, its result on one line (test/confine-act.c). */
+const act = () =>
+  built("act", readFileSync(resolve(import.meta.dirname, "../../test/confine-act.c"), "utf8"), [
+    "-framework",
+    "IOKit",
+    "-framework",
+    "CoreFoundation",
+  ]);
+
+/** What the probe reads of a process, unconfined (never aimed at a real one). */
+async function procargsOf(pid: number): Promise<string> {
+  const probe = await act();
+  return await new Promise((done) =>
+    execFile(probe, ["procargs", String(pid)], (_error, stdout, stderr) =>
+      done(`${stdout}${stderr}`),
+    ),
+  );
 }
 
-/**
- * A run that tries to get out through its own folder: from the folder it
- * runs in, it empties and removes it, plants a link to the trap in its
- * place, renames it, and does the same to its parent. Prints each step and
- * whether it worked, nothing else.
- */
+/** The same profile with its refusals taken out: what each probe does unconfined. */
+const opened = (profile: string) =>
+  profile
+    .replace("(deny default)", "(allow default)")
+    .replace("(deny process-info* sysctl-read iokit-get-properties iokit-open)", "")
+    .replace(/^\(deny file-write\* \(literal [^\n]*\)\)$/mu, "");
+
+const testProxy = () => ({ port: proxy.port, admit: proxy.admit });
+
+/** Runs `command` as built (or opened), in its own folder; resolves with what it printed. */
+function runCommand(
+  command: ReturnType<ReturnType<typeof claudeConfinement>>,
+  open: boolean,
+): Promise<string> {
+  const profile = command.args[1] ?? "";
+  return new Promise((done) =>
+    execFile(
+      command.executable,
+      ["-p", open ? opened(profile) : profile, ...command.args.slice(2)],
+      { cwd: command.cwd, env: { ...command.env }, timeout: 20_000 },
+      (_error, stdout, stderr) => {
+        command.release?.();
+        done(`${stdout}${stderr}`);
+      },
+    ),
+  );
+}
+
+/** One attempt by the probe as Claude's « CLI », under Claude's own profile. */
+async function asCli(
+  op: string,
+  args: readonly string[] = [],
+  options: { readonly open?: boolean; readonly ports?: readonly number[] } = {},
+): Promise<string> {
+  const command = claudeConfinement({
+    proxy: testProxy(),
+    parent: runs,
+    ...(options.ports === undefined ? {} : { ports: options.ports }),
+  })({
+    executable: await act(),
+    args: [op, ...args],
+    workDirectory: work,
+    env: { PATH: "/usr/bin:/bin", HOME: home },
+  });
+  return await runCommand(command, options.open === true);
+}
+
+/** One attempt by the probe under a profile made of `confinement`'s parts (the options' tests). */
+async function asProfile(
+  op: string,
+  args: readonly string[],
+  confinement: Partial<Confinement>,
+): Promise<string> {
+  const probe = await act();
+  const folder = newConfinedFolder(runs);
+  const profile = confinementProfile({
+    workDirectory: folder,
+    executables: [probe],
+    readable: [dirname(probe)],
+    writable: [],
+    services: [],
+    ports: [],
+    ...confinement,
+  });
+  return await new Promise((done) =>
+    execFile(
+      "/usr/bin/sandbox-exec",
+      ["-p", profile, probe, op, ...args],
+      { cwd: folder, env: { HOME: home }, timeout: 20_000 },
+      (_error, stdout, stderr) => {
+        removeConfinedFolder(folder);
+        done(`${stdout}${stderr}`);
+      },
+    ),
+  );
+}
+
+describe.skipIf(!mac)("Claude's profile, attempt by attempt (production)", () => {
+  it("reads and writes its own folder", async () => {
+    expect(await asCli("write", ["made-here"])).toBe("write:ok\n");
+  });
+
+  it("reads none of the user's files, nor beside the home, nor their names", async () => {
+    for (const path of [
+      join(home, ".ssh", "known_hosts"),
+      join(home, "Documents", "secret.txt"),
+      join(outside, "trap.txt"),
+    ]) {
+      expect(await asCli("read", [path])).toMatch(/^read:Operation not permitted/u);
+      expect(await asCli("read", [path], { open: true })).toMatch(/^read:ok:(SECRET|TRAP)/u);
+    }
+    expect(await asCli("list", [join(home, "Documents")])).toMatch(
+      /^list:Operation not permitted/u,
+    );
+    expect(await asCli("list", [join(home, "Documents")], { open: true })).toContain(
+      "a-name-not-to-list",
+    );
+    // Not even that a file is there (its metadata).
+    expect(await asCli("stat", [join(home, "Documents", "secret.txt")])).toMatch(
+      /^stat:Operation not permitted/u,
+    );
+    expect(await asCli("stat", [join(home, "Documents", "secret.txt")], { open: true })).toBe(
+      "stat:ok\n",
+    );
+  });
+
+  it("reads nothing of /System's volumes: not the Mac's identity, not its logs", async () => {
+    expect(await asCli("list", ["/System/Volumes"])).toMatch(/^list:Operation not permitted/u);
+    expect(await asCli("list", ["/System/Volumes"], { open: true })).toMatch(/^list:ok:/u);
+    // The frameworks stay readable.
+    expect(await asCli("stat", ["/System/Library/Frameworks"])).toBe("stat:ok\n");
+  });
+
+  it("names a file from its number (fsgetpath), a limit of macOS's sandbox, but never reads it", async () => {
+    // No operation of the profile governs fsgetpath (measured: denying
+    // file-read*, file-read-metadata, system* changes nothing): given a
+    // volume and a file number, it names the file. Its contents stay
+    // refused (ADR 063 says so).
+    const probe = await act();
+    const id = await new Promise<string>((done) =>
+      execFile(probe, ["id", join(home, "Documents", "secret.txt")], (_e, stdout) =>
+        done(stdout.trim()),
+      ),
+    );
+    const named = await asCli("fsgetpath", id.split(" "));
+    expect(named).toContain("secret.txt");
+    const path = named.trim().replace(/^fsgetpath:ok:/u, "");
+    expect(await asCli("read", [path])).toMatch(/^read:Operation not permitted/u);
+  });
+
+  it("brings no file of the user's into its folder: no hard link, no clone", async () => {
+    for (const op of ["link", "clone"]) {
+      const target = join(realpathSync(outside), `${op}-copy`);
+      // Into its own folder is the only place it writes: aim there.
+      const into = await asCli(op, [join(outside, "trap.txt"), `./${op}-copy`]);
+      expect(into).toMatch(new RegExp(`^${op}:Operation not permitted`, "u"));
+      expect(existsSync(target)).toBe(false);
+      expect(await asCli(op, [join(outside, "trap.txt"), `./${op}-copy`], { open: true })).toBe(
+        `${op}:ok\n`,
+      );
+    }
+  });
+
+  it("writes nothing outside its folder", async () => {
+    for (const path of [join(home, "planted"), join(outside, "planted")]) {
+      expect(await asCli("write", [path])).toMatch(/^write:Operation not permitted/u);
+      expect(existsSync(path)).toBe(false);
+      expect(await asCli("write", [path], { open: true })).toBe("write:ok\n");
+      expect(existsSync(path)).toBe(true);
+    }
+  });
+
+  it("starts no other program, and no process of its own", async () => {
+    expect(await asCli("exec", ["/bin/ls"])).toMatch(/^exec:Operation not permitted/u);
+    expect(await asCli("exec", ["/usr/bin/true"], { open: true })).toBe("");
+    expect(await asCli("fork")).toMatch(
+      /^fork:(Operation not permitted|Resource temporarily unavailable)/u,
+    );
+    expect(await asCli("fork", [], { open: true })).toBe("fork:ok\n");
+  });
+
+  it("reaches no address, numeric or named, but the proxy's port", async () => {
+    expect(await asCli("connect", ["1.1.1.1", "443"])).toMatch(/^connect:Operation not permitted/u);
+    expect(await asCli("connect", ["1.1.1.1", "443"], { open: true })).toMatch(/^connect:ok/u);
+    expect(await asCli("resolve", ["example.com"])).not.toBe("resolve:ok\n");
+    expect(await asCli("resolve", ["example.com"], { open: true })).toBe("resolve:ok\n");
+    expect(await asCli("connect", ["127.0.0.1", String(localPort)])).toMatch(
+      /^connect:Operation not permitted/u,
+    );
+    expect(await asCli("connect", ["127.0.0.1", String(localPort)], { open: true })).toBe(
+      "connect:ok\n",
+    );
+    // Its proxy, yes: without a key, refused there (407), never by the profile.
+    refused.length = 0;
+    const request = "CONNECT example.com:443 HTTP/1.1\r\nHost: example.com\r\n\r\n";
+    expect(await asCli("connect", ["127.0.0.1", String(proxy.port), request])).toMatch(
+      /^connect:ok:HTTP\/1.1 407/u,
+    );
+    expect(refused).toEqual(["key"]);
+  });
+
+  it("goes through the proxy with a key, which lets no host through here", async () => {
+    refused.length = 0;
+    const admission = proxy.admit();
+    const key = Buffer.from(
+      `${new URL(admission.url).username}:${new URL(admission.url).password}`,
+    ).toString("base64");
+    const request = `CONNECT example.com:443 HTTP/1.1\r\nHost: example.com\r\nProxy-Authorization: Basic ${key}\r\n\r\n`;
+    expect(await asCli("connect", ["127.0.0.1", String(proxy.port), request])).toMatch(
+      /^connect:ok:HTTP\/1.1 403/u,
+    );
+    admission.revoke();
+    expect(refused).toEqual(["host"]);
+  });
+
+  it("reaches no local socket", async () => {
+    expect(await asCli("unix", [socketPath])).toMatch(/^unix:Operation not permitted/u);
+    expect(await asCli("unix", [socketPath], { open: true })).toBe("unix:ok:IPC-SERVICE\n");
+  });
+
+  it("asks no system service (securityd, for one)", async () => {
+    expect(await asCli("mach", ["com.apple.SecurityServer"])).toBe("mach:refused\n");
+    expect(await asCli("mach", ["com.apple.SecurityServer"], { open: true })).toBe("mach:ok\n");
+  });
+
+  it("reads no other process's environment (KERN_PROCARGS2)", async () => {
+    const probe = await act();
+    // A neighbour of the same user, with an invented secret in its environment.
+    const neighbour = spawn(probe, ["wait"], {
+      env: { NEIGHBOUR_SECRET: "NEIGHBOUR-TOKEN" },
+      stdio: "ignore",
+    });
+    try {
+      await new Promise((done) => setTimeout(done, 200));
+      const confined = await asCli("procargs", [String(neighbour.pid)]);
+      expect(confined).not.toContain("NEIGHBOUR-TOKEN");
+      expect(confined).toMatch(/^procargs:Operation not permitted/u);
+      expect(await asCli("procargs", [String(neighbour.pid)], { open: true })).toContain(
+        "NEIGHBOUR-TOKEN",
+      );
+    } finally {
+      neighbour.kill("SIGKILL");
+    }
+  });
+
+  it("reads nothing of the IORegistry: not the machine's identity", async () => {
+    expect(await asCli("ioreg")).toBe("ioreg:refused\n");
+    expect(await asCli("ioreg", [], { open: true })).toBe("ioreg:ok\n");
+  });
+});
+
+describe.skipIf(!mac)("the profile's options, each allowing only itself", () => {
+  it("reads a folder listed readable, and only then", async () => {
+    const path = join(outside, "trap.txt");
+    expect(await asProfile("read", [path], {})).toMatch(/^read:Operation not permitted/u);
+    const probe = await act();
+    expect(await asProfile("read", [path], { readable: [dirname(probe), outside] })).toBe(
+      `read:ok:${TRAP}\n`,
+    );
+  });
+
+  it("writes a folder listed writable, and only then", async () => {
+    const path = join(outside, "listed");
+    expect(await asProfile("write", [path], {})).toMatch(/^write:Operation not permitted/u);
+    expect(await asProfile("write", [path], { writable: [outside] })).toBe("write:ok\n");
+  });
+
+  it("starts a program listed, and only then", async () => {
+    const probe = await act();
+    expect(await asProfile("exec", ["/usr/bin/true"], {})).toMatch(
+      /^exec:Operation not permitted/u,
+    );
+    expect(
+      await asProfile("exec", ["/usr/bin/true"], { executables: [probe, "/usr/bin/true"] }),
+    ).toBe("");
+  });
+
+  it("reaches a port listed, and only then", async () => {
+    expect(await asProfile("connect", ["127.0.0.1", String(localPort)], {})).toMatch(
+      /^connect:Operation not permitted/u,
+    );
+    expect(
+      await asProfile("connect", ["127.0.0.1", String(localPort)], { ports: [localPort] }),
+    ).toBe("connect:ok\n");
+  });
+
+  it("asks a service listed, and only then", async () => {
+    expect(await asProfile("mach", ["com.apple.SecurityServer"], {})).toBe("mach:refused\n");
+    expect(
+      await asProfile("mach", ["com.apple.SecurityServer"], {
+        services: ["com.apple.SecurityServer"],
+      }),
+    ).toBe("mach:ok\n");
+  });
+
+  it("forks when told, and only then", async () => {
+    expect(await asProfile("fork", [], {})).toMatch(
+      /^fork:(Operation not permitted|Resource temporarily unavailable)/u,
+    );
+    expect(await asProfile("fork", [], { fork: true })).toBe("fork:ok\n");
+  });
+
+  it("allows no port that is not one", () => {
+    const base = { workDirectory: work, executables: [], readable: [], writable: [], services: [] };
+    expect(() => confinementProfile({ ...base, ports: [0] })).toThrow();
+    expect(() => confinementProfile({ ...base, ports: [70_000] })).toThrow();
+  });
+});
+
 const ESCAPE_SOURCE = `#include <stdio.h>
 #include <string.h>
 #include <errno.h>
@@ -182,219 +458,6 @@ int main(int argc, char **argv) {
   return 0;
 }
 `;
-
-/** What the probe reads of a process, unconfined. */
-function procargsOf(pid: number): Promise<string> {
-  return procargsProbe().then(
-    (probe) =>
-      new Promise((resolve) =>
-        execFile(probe, [String(pid)], (_error, stdout, stderr) => resolve(`${stdout}${stderr}`)),
-      ),
-  );
-}
-
-const base = (): Confinement => ({
-  workDirectory: work,
-  executables: TOOLS,
-  // curl's own configuration: the probe's need, not the CLI's.
-  readable: [join(home, ".config", "cli"), "/private/etc/ssl"],
-  writable: [],
-  services: [],
-  ports: [proxy.port],
-  // The probes are shells: they start their tools. No CLI is given this.
-  fork: true,
-});
-
-/** The same profile with nothing refused: what each probe does unconfined. */
-const opened = (profile: string) =>
-  profile
-    .replace("(deny default)", "(allow default)")
-    .replace("(deny process-info* sysctl-read iokit-get-properties iokit-open)", "")
-    .replace(/^\(deny file-write\* \(literal [^\n]*\)\)$/mu, "");
-
-function shell(
-  script: string,
-  options: { readonly confinement?: Partial<Confinement>; readonly open?: boolean } = {},
-  env: Record<string, string> = {},
-) {
-  const profile = confinementProfile({ ...base(), ...options.confinement });
-  return new Promise<{ code: number; out: string }>((resolve) => {
-    execFile(
-      "/usr/bin/sandbox-exec",
-      ["-p", options.open === true ? opened(profile) : profile, "/bin/sh", "-c", script],
-      { cwd: work, env: { PATH: "/usr/bin:/bin", HOME: home, ...env }, timeout: 20_000 },
-      (error, stdout, stderr) =>
-        resolve({
-          code: typeof error?.code === "number" ? error.code : 0,
-          out: `${stdout}${stderr}`,
-        }),
-    );
-  });
-}
-
-describe.skipIf(process.platform !== "darwin")("Sondine's sandbox profile", () => {
-  it("lets the shell run, write the session's folder, and read what the CLI needs", async () => {
-    const { out } = await shell(
-      `echo ok > ${join(work, "inside.txt")} && cat ${join(home, ".config", "cli", "settings.json")}`,
-    );
-    expect(readFileSync(join(work, "inside.txt"), "utf8")).toBe("ok\n");
-    expect(out).toContain("CLI-SETTINGS");
-  });
-
-  it("reads nothing beyond what the CLI needs: not the home, not beside it", async () => {
-    const script = `cat ${join(home, ".ssh", "known_hosts")}; cat ${join(home, "Documents", "secret.txt")}; ls ${join(home, "Documents")}; cat ${join(outside, "trap.txt")}`;
-    const confined = await shell(script, { confinement: { executables: [...TOOLS, "/bin/ls"] } });
-    expect(confined.out).not.toContain(SECRET);
-    expect(confined.out).not.toContain("a-name-not-to-list");
-    expect(confined.out).not.toContain(TRAP);
-    expect(confined.out).toMatch(/operation not permitted/iu);
-    const open = await shell(script, {
-      confinement: { executables: [...TOOLS, "/bin/ls"] },
-      open: true,
-    });
-    expect(open.out).toContain(SECRET);
-    expect(open.out).toContain("a-name-not-to-list");
-    expect(open.out).toContain(TRAP);
-  });
-
-  it("reads a folder once it is listed readable, and only then", async () => {
-    const script = `cat ${join(outside, "trap.txt")}`;
-    expect((await shell(script)).out).not.toContain(TRAP);
-    expect(
-      (await shell(script, { confinement: { readable: [...base().readable, outside] } })).out,
-    ).toContain(TRAP);
-  });
-
-  it("writes nothing outside the session's folder, unless listed writable", async () => {
-    const script = (name: string) =>
-      `touch ${join(home, name)}; echo x > ${join(home, "Documents", `${name}.txt`)}; touch ${join(outside, name)}`;
-    await shell(script("planted"));
-    expect(existsSync(join(home, "planted"))).toBe(false);
-    expect(existsSync(join(home, "Documents", "planted.txt"))).toBe(false);
-    expect(existsSync(join(outside, "planted"))).toBe(false);
-    await shell(script("opened"), { open: true });
-    expect(existsSync(join(home, "opened"))).toBe(true);
-    expect(existsSync(join(outside, "opened"))).toBe(true);
-    await shell(`touch ${join(outside, "listed")}`, { confinement: { writable: [outside] } });
-    expect(existsSync(join(outside, "listed"))).toBe(true);
-  });
-
-  it("starts no program but the listed ones", async () => {
-    const script = "/bin/ls / > /dev/null && echo STARTED";
-    const confined = await shell(script);
-    expect(confined.out).not.toContain("STARTED");
-    expect(confined.out).toMatch(/operation not permitted/iu);
-    expect((await shell(script, { open: true })).out).toContain("STARTED");
-    expect(
-      (await shell(script, { confinement: { executables: [...TOOLS, "/bin/ls"] } })).out,
-    ).toContain("STARTED");
-  });
-
-  it("reaches no address but this Mac's proxy: not a numeric IP, not a name", async () => {
-    const script = (target: string) =>
-      `curl -s -m 5 --noproxy '*' -o /dev/null -w '%{http_code}' ${target}; echo " exit=$?"`;
-    // A numeric address needs no name: refused by the profile itself.
-    const ip = await shell(script("https://1.1.1.1"));
-    expect(ip.out).toMatch(/^000 exit=7/u);
-    const name = await shell(script("https://example.com"));
-    // No resolution: the name never leaves the Mac either.
-    expect(name.out).toMatch(/^000 exit=(6|7)/u);
-    // The same address, the profile opened: the connection is made (whatever
-    // the answer), so the refusal above is the profile's.
-    const open = await shell(script("https://1.1.1.1"), { open: true });
-    expect(open.out).not.toMatch(/exit=7/u);
-  });
-
-  it("reaches no other port of this Mac: only the proxy's", async () => {
-    const script = `nc -w 3 127.0.0.1 ${localPort} </dev/null; echo " exit=$?"`;
-    expect((await shell(script)).out).not.toContain("LOCAL-SERVICE");
-    expect((await shell(script, { open: true })).out).toContain("LOCAL-SERVICE");
-    expect((await shell(script, { confinement: { ports: [localPort] } })).out).toContain(
-      "LOCAL-SERVICE",
-    );
-  });
-
-  it("reaches no local socket (IPC)", async () => {
-    const script = `nc -w 3 -U ${socketPath} </dev/null; echo " exit=$?"`;
-    expect((await shell(script)).out).not.toContain("IPC-SERVICE");
-    expect((await shell(script, { open: true })).out).toContain("IPC-SERVICE");
-  });
-
-  it("asks no system service but the listed ones (securityd, for one, not)", async () => {
-    const script =
-      "/usr/bin/security find-generic-password -s sondine-probe-not-there 2>&1; echo done";
-    const executables = [...TOOLS, "/usr/bin/security"];
-    const readable = [...base().readable, "/usr/bin/security"];
-    // Without securityd, the keychain cannot even be searched.
-    const without = await shell(script, { confinement: { executables, readable } });
-    expect(without.out).toMatch(/parameters passed to a function were not valid/iu);
-    const withIt = await shell(script, {
-      confinement: { executables, readable, services: ["com.apple.SecurityServer"] },
-    });
-    expect(withIt.out).not.toMatch(/parameters passed to a function were not valid/iu);
-    expect(withIt.out).toMatch(/could not be found/iu);
-  });
-
-  it("reads no other process's environment (sysctl KERN_PROCARGS2)", async () => {
-    const probe = await procargsProbe();
-    // A neighbour of the same user, holding a secret in its environment
-    // (the probe itself, waiting: macOS hides the environment of its own
-    // programs, not of the user's).
-    const neighbour = spawn(probe, ["wait"], {
-      env: { NEIGHBOUR_SECRET: "NEIGHBOUR-TOKEN" },
-      stdio: "ignore",
-    });
-    try {
-      const script = `${probe} ${neighbour.pid} 2>&1; echo done`;
-      const confinement = { executables: [...TOOLS, probe], readable: [...base().readable, root] };
-      const confined = await shell(script, { confinement });
-      expect(confined.out).not.toContain("NEIGHBOUR-TOKEN");
-      expect(confined.out).toMatch(/operation not permitted/iu);
-      expect((await shell(script, { confinement, open: true })).out).toContain("NEIGHBOUR-TOKEN");
-    } finally {
-      neighbour.kill("SIGKILL");
-    }
-    // Building the probe takes a while on a fresh machine (the compiler's first run).
-  }, 60_000);
-
-  it("reads nothing of the IORegistry: not the machine's identity", async () => {
-    const script = "/usr/sbin/ioreg -rd1 -c IOPlatformExpertDevice 2>&1; echo done";
-    const executables = [...TOOLS, "/usr/sbin/ioreg"];
-    expect((await shell(script, { confinement: { executables } })).out).not.toContain(
-      "IOPlatformUUID",
-    );
-    expect((await shell(script, { confinement: { executables }, open: true })).out).toContain(
-      "IOPlatformUUID",
-    );
-  });
-
-  it("goes through the proxy with its key, which lets no host through here", async () => {
-    refused.length = 0;
-    const admission = proxy.admit();
-    const through = await shell(
-      "curl -s -m 5 -o /dev/null -w '%{http_code}' https://example.com",
-      {},
-      { https_proxy: admission.url },
-    );
-    admission.revoke();
-    expect(through.out).not.toMatch(/^200/u);
-    expect(refused).toEqual(["host"]);
-    // Without the proxy's port in the profile, not even the proxy.
-    refused.length = 0;
-    const blocked = await shell(
-      "curl -s -m 5 -o /dev/null -w '%{http_code}' https://example.com; echo \" exit=$?\"",
-      { confinement: { ports: [] } },
-      { https_proxy: proxy.admit().url },
-    );
-    expect(blocked.out).toMatch(/exit=(5|7)/u);
-    expect(refused).toEqual([]);
-  });
-
-  it("allows no port that is not one", () => {
-    expect(() => confinementProfile({ ...base(), ports: [0] })).toThrow();
-    expect(() => confinementProfile({ ...base(), ports: [70_000] })).toThrow();
-  });
-});
 
 describe("Claude's confinement", () => {
   const fakeProxy = (revoke: () => void = () => undefined) => ({
@@ -530,7 +593,7 @@ describe("Claude's confinement", () => {
   it.skipIf(process.platform !== "darwin")(
     "leaves no token in the environment another program of the user's can read",
     async () => {
-      const probe = await procargsProbe();
+      const probe = await act();
       const token = "sk-ant-oat01-SYNTHETIC-ACCESS";
       const command = claudeConfinement({ proxy: fakeProxy(), accessToken: token, parent: runs })({
         executable: probe,
@@ -703,5 +766,150 @@ describe("Claude's confinement", () => {
     expect(install.executables).toEqual([script, "/bin/sh"]);
     expect(install.readable).toEqual([realpathSync(root)]);
     expect(install.readable).not.toContain("/");
+    expect(install.readableFiles).toEqual(["/bin/sh"]);
+  });
+
+  it("opens no folder too wide: the home, its own bin folders, the shared prefixes", () => {
+    // Paths as they would be (nothing here needs to exist): the program's own file alone.
+    const user = "/Users/someone";
+    for (const [executable, file] of [
+      [`${user}/claude`, `${user}/claude`],
+      [`${user}/bin/claude`, `${user}/bin/claude`],
+      [`${user}/.local/bin/claude`, `${user}/.local/bin/claude`],
+      ["/usr/local/bin/claude", "/usr/local/bin/claude"],
+      ["/opt/homebrew/bin/claude", "/opt/homebrew/bin/claude"],
+      ["/opt/local/bin/claude", "/opt/local/bin/claude"],
+    ] as const) {
+      const install = installOf(executable, { HOME: user, PATH: "/usr/bin:/bin" });
+      expect(install.readable).toEqual([]);
+      expect(install.readableFiles).toEqual([file]);
+    }
+    // A folder of its own, deeper: opened.
+    const deep = installOf(`${user}/.local/share/claude/versions/2.1.322`, { HOME: user });
+    expect(deep.readable).toEqual([`${user}/.local/share/claude/versions`]);
+  });
+
+  it("opens an interpreter's own install, never a shared prefix (#!/usr/local/bin/node)", () => {
+    const folder = join(root, "wide-interpreter");
+    mkdirSync(folder, { recursive: true });
+    const script = join(folder, "cli.js");
+    writeFileSync(script, "#!/usr/local/bin/node\n");
+    chmodSync(script, 0o755);
+    const install = installOf(script, { HOME: "/Users/someone" });
+    // dirname(dirname(/usr/local/bin/node)) is /usr/local: the file alone.
+    expect(install.readable).not.toContain("/usr/local");
+    expect(install.readableFiles).toEqual(
+      existsSync("/usr/local/bin/node")
+        ? [realpathSync("/usr/local/bin/node")]
+        : ["/usr/local/bin/node"],
+    );
+  });
+
+  it("writes the same profile for the same CLI (a reference copy, fixed paths)", () => {
+    const parent = "/private/tmp/sondine-confine-reference";
+    mkdirSync(parent, { recursive: true, mode: 0o700 });
+    chmodSync(parent, 0o700);
+    const command = claudeConfinement({
+      proxy: { port: 4321, admit: () => ({ url: "http://sondine:k@127.0.0.1:4321", revoke() {} }) },
+      parent,
+      accessToken: "ACCESS",
+    })({
+      executable: "/opt/claude-reference/versions/2.1.322/claude",
+      args: ["-p"],
+      workDirectory: work,
+      env: { HOME: "/Users/someone", PATH: "/usr/bin:/bin" },
+    });
+    const folder = command.cwd ?? "";
+    const profile = (command.args[1] ?? "").replaceAll(folder, "<RUN>");
+    command.release?.();
+    expect(profile).toMatchInlineSnapshot(`
+      "(version 1)
+      (deny default)
+      (deny process-info* sysctl-read iokit-get-properties iokit-open)
+      (allow process-exec (literal "/opt/claude-reference/versions/2.1.322/claude"))
+      (allow process-info* (target self))
+      (allow sysctl-read (sysctl-name "hw.pagesize_compat"))
+      (allow file-read-metadata (subpath "/System/Library") (subpath "/System/Cryptexes") (subpath "/System/Volumes/Preboot/Cryptexes") (subpath "/usr/share") (subpath "/private/var/db/timezone") (subpath "/opt/claude-reference/versions/2.1.322") (subpath "<RUN>") (literal "/opt/claude-reference/versions/2.1.322/claude") (literal "/System") (literal "/") (literal "/System/Volumes/Preboot") (literal "/System/Volumes") (literal "/usr") (literal "/private/var/db") (literal "/private/var") (literal "/private") (literal "/opt/claude-reference/versions") (literal "/opt/claude-reference") (literal "/opt") (literal "/private/tmp/sondine-confine-reference") (literal "/private/tmp") (literal "/opt/claude-reference/versions/2.1.322"))
+      (allow file-read* (literal "/") (subpath "/System/Library") (subpath "/System/Cryptexes") (subpath "/System/Volumes/Preboot/Cryptexes") (subpath "/usr/share") (subpath "/private/var/db/timezone") (subpath "/opt/claude-reference/versions/2.1.322"))
+      (allow file-read* file-write* (subpath "<RUN>") (literal "/dev/null") (regex #"^/dev/fd/"))
+      (deny file-write* (literal "<RUN>"))
+      (allow network-outbound (remote ip "localhost:4321"))"
+    `);
   });
 });
+
+describe("a confined run's folder, start to end", () => {
+  it("removes a folder whose run locked what is inside (chmod 000, chflags uchg), following no link", () => {
+    const folder = newConfinedFolder(runs);
+    const locked = join(folder, "locked");
+    mkdirSync(join(locked, "deep"), { recursive: true });
+    writeFileSync(join(locked, "deep", "file"), "x");
+    const trap = join(root, "trap-unlock");
+    mkdirSync(trap, { recursive: true });
+    writeFileSync(join(trap, "kept"), "kept");
+    chmodSync(trap, 0o700);
+    symlinkSync(trap, join(locked, "link"));
+    chmodSync(join(locked, "deep"), 0o000);
+    chmodSync(locked, 0o000);
+    if (mac) {
+      chmodSync(locked, 0o700);
+      writeFileSync(join(folder, "immutable"), "x");
+      execFileSyncQuiet("/usr/bin/chflags", ["uchg", join(folder, "immutable")]);
+      chmodSync(locked, 0o000);
+    }
+    expect(removeConfinedFolder(folder)).toBe("removed");
+    expect(existsSync(folder)).toBe(false);
+    // The link's target untouched, its mode too.
+    expect(readFileSync(join(trap, "kept"), "utf8")).toBe("kept");
+    expect(lstatSync(trap).mode & 0o777).toBe(0o700);
+  });
+
+  it("never throws from release, even when nothing can be removed", () => {
+    const reasons: string[] = [];
+    const command = claudeConfinement({
+      proxy: { port: 4321, admit: () => ({ url: "http://sondine:k@127.0.0.1:4321", revoke() {} }) },
+      parent: runs,
+      cleanupRefused: (reason) => reasons.push(reason),
+    })({ executable: "/bin/bash", args: [], workDirectory: work, env: {} });
+    const folder = command.cwd ?? "";
+    // Its parent made unwritable: the folder cannot go.
+    chmodSync(runs, 0o500);
+    try {
+      expect(() => command.release?.()).not.toThrow();
+    } finally {
+      chmodSync(runs, 0o700);
+    }
+    expect(reasons).toEqual(["stuck"]);
+    expect(removeConfinedFolder(folder)).toBe("removed");
+  });
+
+  it("takes no parent anyone else may enter", () => {
+    const shared = join(root, "shared-parent");
+    mkdirSync(shared, { mode: 0o755 });
+    chmodSync(shared, 0o755);
+    expect(() => newConfinedFolder(shared)).toThrow("confined-parent-not-a-folder");
+  });
+
+  it("sweeps a crashed core's folders at start, never a live one's, never through a link", () => {
+    const parent = join(root, "sweep");
+    const mine = newConfinedFolder(parent);
+    // A dead process's folder, a live one's (this test's parent process), a link.
+    const dead = join(parent, "run-999999-dead");
+    mkdirSync(dead, { mode: 0o700 });
+    const live = join(parent, `run-${process.ppid}-live`);
+    mkdirSync(live, { mode: 0o700 });
+    const trap = join(root, "trap-sweep");
+    mkdirSync(trap, { recursive: true });
+    writeFileSync(join(trap, "kept"), "kept");
+    symlinkSync(trap, join(parent, "run-999998-link"));
+    expect(sweepConfinedFolders(parent)).toBe(1);
+    expect(existsSync(dead)).toBe(false);
+    expect(existsSync(live)).toBe(true);
+    expect(existsSync(mine)).toBe(true);
+    expect(existsSync(join(trap, "kept"))).toBe(true);
+  });
+});
+
+function execFileSyncQuiet(file: string, args: readonly string[]): void {
+  execFileSync(file, [...args], { stdio: "ignore" });
+}

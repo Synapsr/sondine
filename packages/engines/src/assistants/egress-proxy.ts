@@ -240,3 +240,31 @@ export async function startEgressProxy(options: EgressProxyOptions): Promise<Egr
       }),
   };
 }
+
+/**
+ * The proxy started at the first confined start and kept: a start that
+ * failed is not kept, so the next confined start tries again.
+ */
+export function egressProxyOnDemand(start: () => Promise<EgressProxy>): {
+  readonly get: () => Promise<EgressProxy>;
+  readonly close: () => Promise<void>;
+} {
+  let proxy: Promise<EgressProxy> | null = null;
+  return {
+    get: () => {
+      if (proxy === null) {
+        const starting = start();
+        proxy = starting;
+        starting.catch(() => {
+          if (proxy === starting) proxy = null;
+        });
+      }
+      return proxy;
+    },
+    close: async () => {
+      const open = proxy;
+      proxy = null;
+      await (await open?.catch(() => null))?.close();
+    },
+  };
+}

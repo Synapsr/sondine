@@ -35,6 +35,8 @@ interface OtherCli {
   readonly always: boolean;
   /** Its own folder, read for its sign-in: never another CLI's. */
   readonly configuration?: (env: Environment, home: string) => string;
+  /** Paths whose metadata alone it needs, measured. */
+  readonly metadata?: readonly string[];
   /** A status command that opens no session, and how to read it. */
   readonly status?: {
     readonly args: readonly string[];
@@ -48,6 +50,9 @@ export const OTHER_CLIS: readonly OtherCli[] = [
     name: "codex",
     always: true,
     configuration: (env, home) => env["CODEX_HOME"] ?? join(home, ".codex"),
+    // It looks for a managed configuration under /etc: without seeing the
+    // link, it fails to load its own (measured with 0.171.0).
+    metadata: ["/etc"],
     status: {
       args: ["login", "status"],
       // Confined, it may first warn that it could not write its PATH aliases.
@@ -97,6 +102,8 @@ function confined(
   const command = confinedCommand(executable, args, {
     workDirectory,
     executables: install.executables,
+    readableFiles: install.readableFiles,
+    ...(cli.metadata === undefined ? {} : { metadata: cli.metadata }),
     readable: [
       ...install.readable,
       ...(cli.configuration === undefined || home === "" ? [] : [cli.configuration(env, home)]),
@@ -127,8 +134,8 @@ export async function detectOtherProviders(
      */
     readonly confined?: {
       readonly parent?: string;
-      /** A run's folder was no longer a real folder when it ended: left as it is. */
-      readonly cleanupRefused?: (reason: "not-a-folder") => void;
+      /** A run's folder could not be removed when it ended: left as it is, for this reason. */
+      readonly cleanupRefused?: (reason: "not-a-folder" | "stuck") => void;
     };
   } = {},
 ): Promise<OtherProviderStatus[]> {
@@ -144,8 +151,9 @@ export async function detectOtherProviders(
           const command = confined(cli, executable, args, env, folder);
           return await run(command.executable, command.args, command.env, folder);
         } finally {
-          if (removeConfinedFolder(folder) === "not-a-folder") {
-            options.confined.cleanupRefused?.("not-a-folder");
+          const removed = removeConfinedFolder(folder);
+          if (removed === "not-a-folder" || removed === "stuck") {
+            options.confined.cleanupRefused?.(removed);
           }
         }
       };

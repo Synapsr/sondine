@@ -30,11 +30,11 @@ import {
   claudeConfinement,
   createClaudeTextEngine,
   createLlamaServerEngine,
+  egressProxyOnDemand,
   LLAMA_CPP_RUNTIME,
   readClaudeAccessToken,
   signInRefresher,
   startEgressProxy,
-  type EgressProxy,
   type TextEngine,
 } from "@sondine/engines";
 import { meterSummarySchema } from "../meter/meter-schema.ts";
@@ -497,7 +497,7 @@ export function benchTextEngine(options: {
     }
     // Confined as Sondine runs it (ADR 063): the bench sends real days, and
     // a sentence in one must steer nothing more here than in the app.
-    let proxy: Promise<EgressProxy> | null = null;
+    const proxy = egressProxyOnDemand(() => startEgressProxy({ hosts: CLAUDE_HOSTS }));
     const refresh = signInRefresher({
       problem: (what) => process.stderr.write(`claude: ${what}\n`),
     });
@@ -508,18 +508,15 @@ export function benchTextEngine(options: {
       workDirectory: mkdtempSync(join(tmpdir(), "sondine-bench-claude-")),
       confine: async (command) => {
         await refresh(command);
-        proxy ??= startEgressProxy({ hosts: CLAUDE_HOSTS });
         const accessToken = await readClaudeAccessToken(command.env);
-        return claudeConfinement({ proxy: await proxy, accessToken })(command);
+        return claudeConfinement({ proxy: await proxy.get(), accessToken })(command);
       },
     });
     return {
       ...engine,
       unload: async () => {
         await engine.unload();
-        const open = proxy;
-        proxy = null;
-        await (await open)?.close();
+        await proxy.close();
       },
     };
   }
