@@ -3,8 +3,12 @@
 // minutes, opened at its last turns, as « Ouvrir la conversation » does from a
 // commitment (`?t=`), and opened plainly then brought to its last turn, as the
 // player's follow does. Only `main` may scroll: nothing above it moves, the
-// transcript ends just above the player, and `main` keeps a scrollbar. Exits 1
-// otherwise. Listening stays paused, on a data folder of its own.
+// transcript ends just above the player, and `main` keeps a scrollbar. Then
+// the page is laid out again just after the arrival (the transcript pushed
+// down twice, in a way the browser's scroll anchoring does not make up for, as
+// rows mounted again): the turn arrived at stays in sight; unless the user
+// scrolled first, whose place is kept. Exits 1 otherwise. Listening stays
+// paused, on a data folder of its own.
 //
 // Usage: pnpm --filter @sondine/desktop ux:long-scroll [--out folder]
 
@@ -111,12 +115,31 @@ try {
   const { episodeId, lastTurnMs } = await prepare(data);
   const { page, stop } = await launch({ data });
   try {
-    const ways = [
-      {
-        name: "cited",
-        route: `/episode/${episodeId}?t=${lastTurnMs}`,
-        after: async () => {},
-      },
+    const center = await page.eval<{ x: number; y: number }>(`(() => {
+      const box = document.getElementById("main").getBoundingClientRect();
+      return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+    })()`);
+    // The transcript pushed down twice, just after the arrival: a padding on
+    // its list, an ancestor of every row, which suspends scroll anchoring.
+    const late = () =>
+      page.eval(`(async () => {
+        const list = document.querySelector("[data-segment-id]").closest("ol");
+        await new Promise((done) => setTimeout(done, 200));
+        list.style.paddingTop = "1200px";
+        await new Promise((done) => setTimeout(done, 500));
+        list.style.paddingTop = "2400px";
+      })()`);
+    const ways: readonly {
+      readonly name: string;
+      readonly route: string;
+      /** Right after the arrival. */
+      readonly early?: () => Promise<unknown>;
+      /** Once the page has settled. */
+      readonly after?: () => Promise<unknown>;
+      /** The user scrolled away: the last turn must stay out of sight. */
+      readonly away?: boolean;
+    }[] = [
+      { name: "cited", route: `/episode/${episodeId}?t=${lastTurnMs}` },
       {
         name: "followed",
         route: `/episode/${episodeId}`,
@@ -126,14 +149,25 @@ try {
             `[...document.querySelectorAll("[data-segment-id]")].at(-1).scrollIntoView({ block: "center" })`,
           ),
       },
+      { name: "cited-late-layout", route: `/episode/${episodeId}?t=${lastTurnMs}`, early: late },
+      {
+        name: "cited-user-scrolled",
+        route: `/episode/${episodeId}?t=${lastTurnMs}`,
+        early: async () => {
+          await page.wheel(center.x, center.y, -1_500);
+          await late();
+        },
+        away: true,
+      },
     ];
     for (const way of ways) {
       await page.go("/");
       await sleep(500);
       await page.go(way.route);
       await page.waitFor(`document.querySelectorAll("[data-segment-id]").length > 0`, 30_000);
+      await way.early?.();
       await sleep(1_500);
-      await way.after();
+      await way.after?.();
       await sleep(800);
       const seen = await page.eval<Measure>(MEASURE);
       console.log(way.name, JSON.stringify(seen));
@@ -142,6 +176,10 @@ try {
       if (seen.above.length > 0) failures.push(`${way.name}: scrolled above main: ${seen.above}`);
       if (!seen.scrollable) failures.push(`${way.name}: main has nothing to scroll`);
       if (!seen.mainInCard) failures.push(`${way.name}: main moved out of its card`);
+      if (way.away === true) {
+        if (seen.lastInView) failures.push(`${way.name}: brought back where the user left`);
+        continue;
+      }
       if (!seen.lastInView) failures.push(`${way.name}: the last turn is out of sight`);
       if (seen.gap > MAX_GAP_PX) failures.push(`${way.name}: ${seen.gap} px blank under the end`);
     }
