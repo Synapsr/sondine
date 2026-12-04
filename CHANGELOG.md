@@ -1,5 +1,39 @@
 # Changelog
 
+## 0.20.0 — 2026-12-04
+
+Lighter: a light transcription for Macs under 32 GB, a page for AI in Settings, and Claude locked twice.
+
+### New
+
+#### A light transcription for Macs under 32 GB
+
+A Mac with less than 32 GB can now transcribe its conversations itself, with who said what, without sending anything: pick “This Mac · light transcription” in Settings › Transcription, or at the first run, and download its models. From 16 GB that is 2.3 GB; on 8 GB, 0.1 GB if the live text's model is already installed, otherwise about 1.4 GB, and it has not been tried on an 8 GB Mac yet. It is less precise than the complete transcription: on French test meetings, about one word in three was missed, wrong or given to the wrong voice, against fewer than one in five. Each conversation it wrote carries a “Light” badge.
+
+#### A page for AI in Settings
+
+Settings › AI lists your AI providers: Claude, with its switch and the account it uses, then Codex, Antigravity and Cursor, marked “Soon”, with whether each is on your Mac. Under “Defaults”: the journal's model and the one Ask starts from, Sonnet ★ recommended. The journal now keeps its own model: it starts from the one you last chose in Ask, and choosing another in Ask no longer changes it. The agreement says where your data goes and what is done with it for your kind of account. Agents now lists only the apps that read Sondine.
+
+### Improved
+
+#### Claude in Sondine, locked twice
+
+Claude could already only read Sondine when it answers in Ask or writes the journal; Sondine now also starts it in Claude Code's restricted mode, a second lock that keeps it from running code or reading your own Claude Code settings. This needs Claude Code 2.1.322 or newer: with an older one, Settings › AI asks you to update it with “claude update”. An account through a cloud platform now shows as billed by use.
+
+#### A clearer card after an update
+
+After an update, the sidebar shows Sondine and its new version on the violet sky of the site's changelog, with a cross to close it. “What’s new” opens that version's notes on sondine.app/changelog in your browser, in your language; they are no longer inside the app.
+
+### Fixed
+
+#### Fn as the dictation key, without a false warning
+
+With Fn as the dictation shortcut, Settings › Dictation now reads what macOS does with Fn. The line under the shortcut says whether Fn still opens emoji, changes the input source or starts macOS Dictation, or, when macOS has never saved a choice, that Fn may have one. Once Keyboard › “Press 🌐 key to” is set to “Do Nothing”, the line goes away, at the latest when you come back to Sondine. The key is written Fn, without the globe emoji.
+
+#### Removing a commitment removes it
+
+When a conversation held two close commitments citing the same sentence, removing, editing or dating the second one could act on the first one's mark instead: the second stayed, and the first could change or disappear. Each now keeps its own, and the commitments left open can be removed; one the old bug changed is not restored. In Today, the edit, date and remove buttons over a commitment are no longer cut off at the top of a folded group, and the “Remove this commitment?” prompt now shows above them.
+
 ## 0.19.0 — 2026-12-03
 
 Say it: dictate with Sondine in any app, find your dictations on a page of their own, open Today on what to do, and let Claude write your journal when you chat with it.
