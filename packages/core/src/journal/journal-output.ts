@@ -347,10 +347,14 @@ export function readJournalAnswer(request: JournalRequest, text: string): Journa
 }
 
 /**
- * The windows' items as one list: an item a later window repeats is kept
- * once. A repeat has the same kind and voice, and the same words or, for a
+ * The windows' items as one list: an item said again is kept once. A
+ * repeat has the same kind and voice, and the same words or, for a
  * commitment citing the same first sentence (the windows' overlap), close
- * words. Two commitments of one sentence ("I'll send it and call him") stay.
+ * words. A commitment said again later in the conversation, in other words
+ * or another order (« envoyer à {P2} le devis », then « envoyer le devis à
+ * {P2} »), is the same one when `sameCommitment` says so: kept once, at
+ * its first moment, citing the sentences of both. Two commitments of one
+ * sentence ("I'll send it and call him") stay.
  */
 export function mergeWindowItems(windows: readonly (readonly JournalDraft[])[]): JournalDraft[] {
   const out: JournalDraft[] = [];
@@ -369,10 +373,132 @@ export function mergeWindowItems(windows: readonly (readonly JournalDraft[])[]):
           journalTextSimilarity(kept.text, item.text) >= 0.5
         );
       });
-      if (!repeat) out.push(item);
+      if (repeat) continue;
+      if (item.kind === "commitment") {
+        const index = out.findIndex(
+          (kept) => kept.kind === "commitment" && sameCommitment(kept, item),
+        );
+        const kept = out[index];
+        if (kept !== undefined && kept.kind === "commitment") {
+          out[index] = joinCommitments(kept, item);
+          continue;
+        }
+      }
+      out.push(item);
     }
   }
   return out;
+}
+
+/**
+ * Words that carry no action or object, in French and English: two
+ * commitments are compared on the others.
+ */
+const FUNCTION_WORDS: ReadonlySet<string> = new Set(
+  (
+    "le la les l un une des de du d a au aux en et ou pour par avec sur sous dans chez que qu qui " +
+    "je j tu il elle on nous vous ils elles me m te t se s lui leur leurs ce c cet cette ces " +
+    "mon ma mes ton ta tes son sa ses notre nos votre vos y ne n pas plus bien " +
+    "the an to of for and or with on in at by from it its this that these those " +
+    "my your his her their our me you him them us i we they be will"
+  ).split(" "),
+);
+
+/** A commitment's content as stems of five letters: « envoie » and « envoyer » meet, voices stay. */
+export function commitmentStems(text: string): Set<string> {
+  return new Set(
+    key(text)
+      .split(" ")
+      .filter((word) => word !== "" && !FUNCTION_WORDS.has(word))
+      .map((word) => (word.startsWith("{") ? word : word.slice(0, 5))),
+  );
+}
+
+/** How many of two stem sets they share, over all they hold. */
+function overlap(a: ReadonlySet<string>, b: ReadonlySet<string>): number {
+  if (a.size === 0 || b.size === 0) return 0;
+  let shared = 0;
+  for (const stem of a) if (b.has(stem)) shared += 1;
+  return shared / (a.size + b.size - shared);
+}
+
+/** Two commitments' content stems must be this alike, measured (journal.test.ts). */
+export const SAME_COMMITMENT_OVERLAP = 0.75;
+
+/** « et », « puis », a comma: words that add another object, another action. */
+const MORE = /(?:^|\s)(?:et|and|puis|then|ainsi)(?:\s|$)|,/gu;
+
+/** How many more things a commitment lists: « et », « puis », commas. */
+const listed = (text: string) => (text.toLowerCase().match(MORE) ?? []).length;
+
+/**
+ * One says it shortly, the other with details (Téo's 0.19.0: one of three
+ * words, the other of five): every content word of the short one is in the
+ * long one, which adds at most two (`sameCommitment` refuses a second
+ * object, « et », a comma).
+ * Three words at least: « appeler le plombier » says too little to tell.
+ */
+function saysMoreOfIt(a: string, b: string): boolean {
+  const left = commitmentStems(a);
+  const right = commitmentStems(b);
+  const [short, long] = left.size <= right.size ? [left, right] : [right, left];
+  if (short.size < 3 || long.size - short.size > 2) return false;
+  for (const stem of short) if (!long.has(stem)) return false;
+  return true;
+}
+
+/**
+ * Whether two commitments of one conversation are the same one said
+ * twice: the same voice does it for the same voice (both said), no two
+ * dates that differ, the same people named in its words, and the same
+ * action on the same object, in any order or form (« envoyer à {P2} le devis » and « envoyer le devis à {P2} »).
+ * « Envoyer le devis » and « envoyer la facture » stay two.
+ */
+export function sameCommitment(
+  a: Pick<JournalCommitmentDraft, "text" | "who" | "to" | "due">,
+  b: Pick<JournalCommitmentDraft, "text" | "who" | "to" | "due">,
+): boolean {
+  if (a.who === null || a.who !== b.who || a.to !== b.to) return false;
+  if (a.due !== null && b.due !== null && a.due !== b.due) return false;
+  return sameCommitmentWords(a.text, b.text);
+}
+
+/**
+ * `sameCommitment` on the words alone, voices as `{P2}`: the same people
+ * named, as many things listed, and the same action on the same object.
+ * The user's marks over a commitment said twice use it (the db).
+ */
+export function sameCommitmentWords(a: string, b: string): boolean {
+  const left = commitmentStems(a);
+  const right = commitmentStems(b);
+  // The same people named in the words: « à {P2} et {P3} » is not « à {P2} ».
+  const voices = (stems: ReadonlySet<string>) =>
+    [...stems]
+      .filter((stem) => stem.startsWith("{"))
+      .toSorted()
+      .join(" ");
+  if (voices(left) !== voices(right)) return false;
+  // One lists more than the other (« le devis et la facture »): two things.
+  if (listed(a) !== listed(b)) return false;
+  return overlap(left, right) >= SAME_COMMITMENT_OVERLAP || saysMoreOfIt(a, b);
+}
+
+/**
+ * The first said, in the words that say most of it, citing the sentences of
+ * both, with the date either gave.
+ */
+function joinCommitments(
+  first: JournalCommitmentDraft,
+  again: JournalCommitmentDraft,
+): JournalCommitmentDraft {
+  const fuller = commitmentStems(again.text).size > commitmentStems(first.text).size;
+  return {
+    ...first,
+    text: fuller ? again.text : first.text,
+    due: first.due ?? again.due,
+    dueText: first.due === null ? again.dueText : first.dueText,
+    segmentIds: [...new Set([...first.segmentIds, ...again.segmentIds])],
+  };
 }
 
 /** The windows' done lines as one list: one a later window repeats is kept once. */

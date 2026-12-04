@@ -921,6 +921,56 @@ describe("the user's marks", () => {
     expect(count(temp.db, "journal_marks")).toBe(2);
   });
 
+  it("of a commitment said twice go to it once written as one, the user's last word on each", () => {
+    const { episodeId, segmentIds } = seedConversation();
+    const [, first = 0, again = 0] = segmentIds;
+    const said = (text: string, cites: readonly number[]): JournalItemInput => ({
+      kind: "commitment",
+      text,
+      whoRef: "P2",
+      toRef: "P1",
+      due: null,
+      dueText: null,
+      segmentIds: cites,
+    });
+    // Written before the rule: two copies, each with the user's word.
+    publish(start(episodeId), [
+      said("envoyer à {P1} le devis", [first]),
+      said("envoyer le devis à {P1}", [again]),
+    ]);
+    const copies = loadJournalItems(temp.db, day).filter((item) => item.kind === "commitment");
+    expect(copies).toHaveLength(2);
+    setJournalMark(
+      temp.db,
+      { itemId: copies[0]?.itemId ?? null, markId: null },
+      { status: "done" },
+      s(150),
+    );
+    setJournalMark(
+      temp.db,
+      { itemId: copies[1]?.itemId ?? null, markId: null },
+      { due: "2026-12-07" },
+      s(151),
+    );
+    // Written again as one, citing both sentences: it keeps both words, and no copy shows alone.
+    publish(start(episodeId), [said("envoyer à {P1} le devis", [first, again])]);
+    const one = () => loadJournalItems(temp.db, day).filter((item) => item.kind === "commitment");
+    expect(one()).toHaveLength(1);
+    expect(one()[0]).toMatchObject({ status: "done", due: "2026-12-07" });
+    // A word on it reaches every copy's mark: opened again, it stays open.
+    const line = one()[0];
+    expect(
+      setJournalMark(
+        temp.db,
+        { itemId: line?.itemId ?? null, markId: line?.markId ?? null },
+        { status: "open" },
+        s(160),
+      ),
+    ).toMatchObject({ ok: true });
+    expect(one()).toHaveLength(1);
+    expect(one()[0]).toMatchObject({ status: "open", due: "2026-12-07" });
+  });
+
   it("refuse an item deleted since the window showed it", () => {
     const { episodeId, segmentIds } = seedConversation();
     publish(start(episodeId), items(segmentIds));
