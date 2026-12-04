@@ -1,5 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { noteRefusal } from "./egress";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { CoreConfigShape } from "../config";
+import { makeChatKeys } from "./chat-keys";
+import { chatConfine, noteRefusal } from "./egress";
 
 // The proxy's refusals in the core's log (ADR 063): a fixed reason and a
 // count, never what was asked (a host name can carry what was read).
@@ -16,5 +21,71 @@ describe("the proxy's refusals in the log", () => {
     expect(lines[0]).toContain('confine.refused {"reason":"host","count":1}');
     expect(lines[1]).toContain('confine.refused {"reason":"host","count":2}');
     expect(lines[2]).toContain('confine.refused {"reason":"key","count":1}');
+  });
+});
+
+describe("« Demander »'s confinement and the endpoint's port (ADR 063)", () => {
+  const config = { updates: { blocked: null, testFeed: null } } as unknown as CoreConfigShape;
+  const outside = {
+    refresh: async () => null,
+    readToken: async () => null,
+  };
+  const command = {
+    executable: "/bin/echo",
+    args: [],
+    workDirectory: tmpdir(),
+    env: { PATH: "/usr/bin:/bin", HOME: tmpdir() },
+  };
+
+  it("holds the endpoint's port from the start until the process gave it back", async () => {
+    const root = mkdtempSync(join(tmpdir(), "sondine-chat-confine-"));
+    try {
+      const keys = makeChatKeys(true);
+      keys.setEndpoint("http://127.0.0.1:4321/mcp");
+      const confine = chatConfine(config, keys, { ...outside, parent: join(root, "runs") })!;
+      const started = await confine(command);
+      expect(keys.endpointHolds()).toBe(1);
+      expect(started.args[1]).toContain('(remote tcp4 "localhost:4321")');
+      started.release?.();
+      expect(keys.endpointHolds()).toBe(0);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("leaves no hold when the confinement cannot even be made", async () => {
+    const root = mkdtempSync(join(tmpdir(), "sondine-chat-confine-"));
+    try {
+      const keys = makeChatKeys(true);
+      keys.setEndpoint("http://127.0.0.1:4321/mcp");
+      // A file where the runs' parent should be: no folder can be made.
+      const parent = join(root, "runs");
+      writeFileSync(parent, "");
+      const confine = chatConfine(config, keys, { ...outside, parent })!;
+      await expect(confine(command)).rejects.toThrow();
+      expect(keys.endpointHolds()).toBe(0);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("gives the hold back when the confinement's own cleanup throws", async () => {
+    const keys = makeChatKeys(true);
+    keys.setEndpoint("http://127.0.0.1:4321/mcp");
+    const confine = chatConfine(config, keys, {
+      ...outside,
+      confinement: () => (given) => ({
+        executable: given.executable,
+        args: given.args,
+        env: given.env,
+        release: () => {
+          throw new Error("the run folder would not go");
+        },
+      }),
+    })!;
+    const started = await confine(command);
+    expect(keys.endpointHolds()).toBe(1);
+    expect(() => started.release?.()).toThrow("the run folder would not go");
+    expect(keys.endpointHolds()).toBe(0);
   });
 });

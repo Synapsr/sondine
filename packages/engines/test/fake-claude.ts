@@ -24,7 +24,7 @@
 // builds' second provider (ADR 063, SONDINE_DEV_FAKE_PROVIDERS): GPT-like
 // models, a lab account, fixed answers marked « (labo) », and for the journal
 // an instance of the request's whole schema whose strings say « (labo) ».
-import { writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { createInterface } from "node:readline";
 
 const mode = process.env["FAKE_CLAUDE_MODE"] ?? "normal";
@@ -83,11 +83,38 @@ function instance(schema: unknown): unknown {
   }
 }
 const args = process.argv.slice(2);
+function mcpConfigFromDescriptor(): string | null {
+  const path = args[args.indexOf("--mcp-config") + 1];
+  if (args.indexOf("--mcp-config") === -1 || path === undefined || !path.startsWith("/dev/fd/")) {
+    return null;
+  }
+  try {
+    return readFileSync(path, "utf8");
+  } catch {
+    return null;
+  }
+}
+
+// `sigterm-deaf`: a CLI that ignores SIGTERM and outlives its input, ended
+// only by SIGKILL.
+if (process.env["FAKE_CLAUDE_MODE"] === "sigterm-deaf") {
+  process.on("SIGTERM", () => undefined);
+  setInterval(() => undefined, 1_000);
+}
+
 const record = process.env["FAKE_CLAUDE_RECORD"];
 if (record !== undefined) {
   writeFileSync(
     record,
-    JSON.stringify({ args, token: process.env["SONDINE_TOKEN"] ?? null, cwd: process.cwd() }),
+    JSON.stringify({
+      args,
+      token: process.env["SONDINE_TOKEN"] ?? null,
+      // Whether any variable holds an endpoint key, never which.
+      envHasKey: Object.values(process.env).some((value) => value?.startsWith("sdc_") === true),
+      // An MCP configuration read from a descriptor, as the real CLI reads it.
+      mcpConfig: mcpConfigFromDescriptor(),
+      cwd: process.cwd(),
+    }),
   );
 }
 const valueOf = (flag: string) => {

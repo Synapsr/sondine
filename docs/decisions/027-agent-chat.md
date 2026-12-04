@@ -152,10 +152,52 @@ answered below.
 
 ### Tools reach Sondine through the MCP edge
 
+- **The local HTTP endpoint** (ADR 063, 2026-12-03): a confined CLI (one
+  Sondine starts under its sandbox profile) cannot start the relay, whose
+  App Sandbox macOS refuses to nest. Its discussions reach the same edge
+  through an MCP endpoint core serves over Streamable HTTP: `127.0.0.1`
+  only, never `0.0.0.0` or `::`, a random port, open while a key or a
+  hold keeps it and closed when no key nor hold keeps it any more. The
+  discussion's `sdc_` key is the bearer, compared by its SHA-256; without
+  a valid one, 401 and nothing else. The key is in the MCP configuration
+  the CLI reads once from an inherited descriptor (`--mcp-config
+  /dev/fd/4`, measured with 2.1.322):
+  never on a command line or in the CLI's environment, which another
+  program of the user's can read (`KERN_PROCARGS2`), nor in a file or a log.
+  A `Host` other than `127.0.0.1:<port>` or `localhost:<port>` (DNS
+  rebinding), any `Origin` (a browser's request), a body over 1 MiB: refused.
+  No CORS. The same caller, limits, deletion checks and call report as on
+  the socket (one MCP session per key). The confined CLI reaches it
+  directly, outside its proxy (`NO_PROXY` holds `127.0.0.1:<port>`, that
+  address alone; through the proxy, which lets no local address through, the
+  session started without Sondine's tools), and its profile allows that
+  port on the IPv4 loopback alone (`tcp4`: `ip` would open `[::1]` on the
+  same port too, where another program may listen). The port stays
+  listening until every confined process given it has exited, its key
+  revoked or not: closed earlier, it could be taken by another program the
+  process could still reach. A confined start, a detection's too, takes its
+  hold before its profile is made and gives it back when the process has
+  exited, or at once when the start fails, its cleanup failing or not.
+  While core runs, the endpoint is never freed under a live process given
+  its port: it listens until every hold is back, whatever the keys, agent
+  access or the discussions do. Core's exit is a state: from its first
+  step, no send, detection, key or hold starts, and no change heard reopens
+  the endpoint or the socket. Core then cancels the detections under way
+  and closes the discussions' CLIs, those already closing included, within
+  one deadline (5 s) for the closing and the exits together; processes
+  still holding the port then get SIGKILL (their process group, signalled
+  only while the process lives: never a pid another program may have taken
+  since), and their exit is waited for (1 s), before the endpoint closes.
+  The limit, so that the app's exit never hangs: a process that outlived
+  SIGKILL that long (one stuck in the kernel) would find the port closed,
+  as core's exit frees it anyway, and taken perhaps by another program. The stdio relay stays, unchanged, for outside agents.
+
 - Each session gets a key of its own (`sdc_` and 32 random bytes), held in
-  core's memory only and revoked with the session. The CLI receives it in
-  its environment and hands it to `sondine-mcp` (the ADR 011 relay): never
-  on a command line or in a file.
+  core's memory only and revoked with the session. A CLI that starts the
+  ADR 011 relay (`sondine-mcp`, unconfined) receives it in its environment
+  and hands it to the relay; a confined CLI reads it in its MCP
+  configuration from descriptor 4 and sends it to the local endpoint
+  (above). Never on a command line or in a file.
 - Core listens on `run/mcp.sock` while agent access is on **or** a
   discussion holds a key, and a session starts its CLI only once the socket
   listens. The agent host tells the two kinds apart by the key: an `sdn_`

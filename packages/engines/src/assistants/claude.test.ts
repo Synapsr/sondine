@@ -14,6 +14,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   accountOf,
   CLAUDE_LOCKED_ARGUMENTS,
+  claudeMcpConfig,
   claudeSessionArguments,
   createClaudeProvider,
   modelsOf,
@@ -58,6 +59,7 @@ const session = (tools = true): AssistantSessionOptions => ({
   tools: tools
     ? {
         server: {
+          kind: "stdio",
           name: "sondine",
           command: "/A/sondine-mcp",
           args: [],
@@ -174,7 +176,7 @@ describe("Claude adapter", { timeout: 30_000 }, () => {
     expect(status.models.map((model) => model.id)).toEqual(["gpt-5.5", "gpt-5.5-mini"]);
   });
 
-  it("runs detection confined, and the sessions only when asked (ADR 063)", async () => {
+  it("runs detection and sessions confined (ADR 063)", async () => {
     const confined: string[] = [];
     const confine = (command: {
       executable: string;
@@ -184,26 +186,89 @@ describe("Claude adapter", { timeout: 30_000 }, () => {
       confined.push(command.args.includes("--include-partial-messages") ? "session" : "detect");
       return { executable: command.executable, args: command.args, env: command.env };
     };
-    const make = (sessions: boolean) =>
-      createClaudeProvider({
-        locate: async () => ({
-          executable: launcher,
-          env: { PATH: process.env["PATH"] ?? "", HOME: dir, FAKE_CLAUDE_MODE: "normal" },
-        }),
-        detectTimeoutMs: 5_000,
-        confine,
-        confineSessions: sessions,
-        detectDirectory: dir,
-      });
-    await make(false).detect();
-    const unconfinedSession = make(false).open(session(false), () => {});
+    const provider = createClaudeProvider({
+      locate: async () => ({
+        executable: launcher,
+        env: { PATH: process.env["PATH"] ?? "", HOME: dir, FAKE_CLAUDE_MODE: "normal" },
+      }),
+      detectTimeoutMs: 5_000,
+      confine,
+      detectDirectory: dir,
+    });
+    await provider.detect();
+    const opened = provider.open(session(false), () => {});
     await new Promise((resolve) => setTimeout(resolve, 50));
-    await unconfinedSession.close();
-    expect(confined).toEqual(["detect"]);
-    const confinedSession = make(true).open(session(false), () => {});
-    await new Promise((resolve) => setTimeout(resolve, 50));
-    await confinedSession.close();
+    await opened.close();
     expect(confined).toEqual(["detect", "session"]);
+  });
+
+  it("puts the endpoint's key in the configuration read from descriptor 4, never on the command line (ADR 063)", () => {
+    const tools = {
+      server: {
+        kind: "http" as const,
+        name: "sondine",
+        url: "http://127.0.0.1:4321/mcp",
+        key: "sdc_secret",
+      },
+      names: ["get_status"],
+    };
+    expect(JSON.parse(claudeMcpConfig(tools))).toEqual({
+      mcpServers: {
+        sondine: {
+          type: "http",
+          url: "http://127.0.0.1:4321/mcp",
+          headers: { Authorization: "Bearer sdc_secret" },
+        },
+      },
+    });
+    const args = claudeSessionArguments({ ...session(false), tools });
+    expect(args[args.indexOf("--mcp-config") + 1]).toBe("/dev/fd/4");
+    expect(args.join(" ")).not.toContain("sdc_secret");
+  });
+
+  it("gives a session the endpoint's key on descriptor 4, not in its environment (ADR 063)", async () => {
+    const record = join(dir, "record-endpoint.json");
+    const provider = createClaudeProvider({
+      locate: async () => ({
+        executable: launcher,
+        env: {
+          PATH: process.env["PATH"] ?? "",
+          HOME: dir,
+          FAKE_CLAUDE_MODE: "normal",
+          FAKE_CLAUDE_RECORD: record,
+        },
+      }),
+      detectTimeoutMs: 5_000,
+    });
+    await new Promise<void>((resolve) => {
+      const opened = provider.open(
+        {
+          ...session(false),
+          tools: {
+            server: {
+              kind: "http",
+              name: "sondine",
+              url: "http://127.0.0.1:4321/mcp",
+              key: "sdc_secret",
+            },
+            names: ["get_status"],
+          },
+        },
+        (event) => {
+          if (event.type === "turn-ended" || event.type === "failed")
+            void opened.close().then(resolve);
+        },
+      );
+      opened.send("bonjour");
+    });
+    const recorded = JSON.parse(readFileSync(record, "utf8")) as {
+      args: string[];
+      envHasKey: boolean;
+      mcpConfig: string | null;
+    };
+    expect(recorded.args.join(" ")).not.toContain("sdc_secret");
+    expect(recorded.envHasKey).toBe(false);
+    expect(recorded.mcpConfig).toContain("Bearer sdc_secret");
   });
 
   it("tells the kind of account, which decides what the consent says (ADR 063)", () => {
@@ -293,6 +358,46 @@ describe("Claude adapter", { timeout: 30_000 }, () => {
     expect(versionAtLeast("2.1.300", "2.1.319")).toBe(false);
     expect(versionAtLeast("unknown", "2.1.319")).toBe(false);
   });
+});
+
+describe("what a confined session holds, until its process exits (ADR 063)", () => {
+  it("gives back what its confinement opened only once its CLI exited, even one that ignores SIGTERM", async () => {
+    let released = 0;
+    let exitedAt = 0;
+    const provider = createClaudeProvider({
+      locate: async () => ({
+        executable: launcher,
+        env: { PATH: process.env["PATH"] ?? "", HOME: dir, FAKE_CLAUDE_MODE: "sigterm-deaf" },
+      }),
+      detectTimeoutMs: 5_000,
+      confine: ({ executable, args, env }) => ({
+        executable,
+        args,
+        env,
+        release: () => {
+          released += 1;
+          exitedAt = Date.now();
+        },
+      }),
+    });
+    // Its answer comes from code run after its SIGTERM handler is in place:
+    // a fixed wait could signal it, on a loaded machine, before (CI, #105).
+    let answered = () => undefined as void;
+    const ready = new Promise<void>((done) => {
+      answered = done;
+    });
+    const opened = provider.open(session(false), (event) => {
+      if (event.type === "turn-ended") answered();
+    });
+    opened.send("bonjour");
+    await ready;
+    const closing = Date.now();
+    await opened.close();
+    await new Promise((done) => setTimeout(done, 200));
+    // Not when it was asked to stop: when it was gone (SIGKILL, after the grace).
+    expect(released).toBe(1);
+    expect(exitedAt - closing).toBeGreaterThanOrEqual(1_500);
+  }, 15_000);
 });
 
 describe("the sign-in's refresh before a confined start (ADR 063)", () => {

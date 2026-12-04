@@ -19,10 +19,12 @@ import type {
 import {
   endProcess,
   field,
+  groupSignal,
   readJsonLines,
   startProcess,
   stderrTail,
   unconfined,
+  MCP_CONFIG_DESCRIPTOR,
   type Confine,
   type Environment,
 } from "./processes.ts";
@@ -351,18 +353,34 @@ export function versionAtLeast(version: string, minimum: string): boolean {
   return true;
 }
 
-/** The MCP configuration of a session: Sondine's relay only, and no secret (the key is in the environment). */
+/**
+ * The MCP configuration of a session: Sondine's relay or its local endpoint
+ * only. The relay's carries no secret (its key is in the relay's own
+ * environment); the endpoint's holds its key, so it is never put on the
+ * command line but written on a descriptor (`claudeSessionArguments`).
+ */
 export function claudeMcpConfig(server: AssistantSessionOptions["tools"]): string {
   if (server === null) return JSON.stringify({ mcpServers: {} });
-  return JSON.stringify({
-    mcpServers: {
-      [server.server.name]: {
-        type: "stdio",
-        command: server.server.command,
-        args: [...server.server.args],
-      },
-    },
-  });
+  const config =
+    server.server.kind === "stdio"
+      ? { type: "stdio", command: server.server.command, args: [...server.server.args] }
+      : {
+          type: "http",
+          url: server.server.url,
+          headers: { Authorization: `Bearer ${server.server.key}` },
+        };
+  return JSON.stringify({ mcpServers: { [server.server.name]: config } });
+}
+
+/**
+ * Where the CLI reads its MCP configuration: inline for the relay's, which
+ * holds no secret; for the endpoint's, from the descriptor it is written on
+ * (measured with 2.1.322: `--mcp-config /dev/fd/4` is read, the header sent).
+ */
+export function claudeMcpConfigArgument(server: AssistantSessionOptions["tools"]): string {
+  return server?.server.kind === "http"
+    ? `/dev/fd/${MCP_CONFIG_DESCRIPTOR}`
+    : claudeMcpConfig(server);
 }
 
 export const claudeToolName = (server: string, tool: string) => `mcp__${server}__${tool}`;
@@ -381,7 +399,7 @@ export function claudeSessionArguments(options: AssistantSessionOptions): string
     const { server, names } = options.tools;
     args.push(
       "--mcp-config",
-      claudeMcpConfig(options.tools),
+      claudeMcpConfigArgument(options.tools),
       "--allowedTools",
       names.map((name) => claudeToolName(server.name, name)).join(","),
     );
@@ -469,12 +487,7 @@ export interface ClaudeProviderOptions {
   readonly log?: (event: string, fields: Record<string, string | number | boolean | null>) => void;
   /** How the CLI runs confined (ADR 063); unconfined when absent. */
   readonly confine?: Confine;
-  /**
-   * Whether « Demander »'s sessions run confined too (true by default);
-   * false while their MCP relay cannot start inside the sandbox (a packaged
-   * relay has its own App Sandbox, which macOS refuses to nest).
-   */
-  readonly confineSessions?: boolean;
+
   /** An empty private folder detection runs in, confined there. */
   readonly detectDirectory?: string;
 }
@@ -522,6 +535,7 @@ export function createClaudeProvider(options: ClaudeProviderOptions): AssistantP
       command.release?.();
       throw error;
     }
+    command.started?.(groupSignal(child));
     const tail = stderrTail(child.stderr);
     try {
       const response = await new Promise<Record<string, unknown>>((resolve, reject) => {
@@ -545,6 +559,8 @@ export function createClaudeProvider(options: ClaudeProviderOptions): AssistantP
         );
         child.on("error", (error) => reject(error));
         child.on("exit", () => reject(new Error("exited")));
+        // A CLI that closed its input (gone, or not) cannot be asked: it failed.
+        child.stdin.on("error", () => reject(new Error("stdin")));
         child.stdin.write(
           `${JSON.stringify({ type: "control_request", request_id: randomUUID(), request: { subtype: "initialize" } })}\n`,
         );
@@ -746,13 +762,14 @@ export function createClaudeProvider(options: ClaudeProviderOptions): AssistantP
       if (executable === null) {
         return fail({ code: "unavailable", message: "Claude Code is not installed." });
       }
-      // The relay's key goes in the CLI's environment, which its MCP servers
-      // inherit: never on a command line or in a file.
-      const command = await (options.confineSessions === false ? unconfined : confine)({
+      // The relay's key goes in the CLI's environment, which the relay
+      // inherits; the endpoint's, in the configuration on a descriptor.
+      const server = session.tools?.server;
+      const command = await confine({
         executable,
         args: claudeSessionArguments(session),
         workDirectory: session.workingDirectory,
-        env: { ...env, ...QUIET_ENV, ...session.tools?.server.env },
+        env: { ...env, ...QUIET_ENV, ...(server?.kind === "stdio" ? server.env : {}) },
       });
       if (ended) {
         command.release?.();
@@ -764,6 +781,7 @@ export function createClaudeProvider(options: ClaudeProviderOptions): AssistantP
         spawned = startProcess(command.executable, command.args, {
           env: command.env,
           ...(command.secret === undefined ? {} : { secret: command.secret }),
+          ...(server?.kind === "http" ? { mcpConfig: claudeMcpConfig(session.tools) } : {}),
           cwd: command.cwd ?? session.workingDirectory,
         });
       } catch (error) {
@@ -771,6 +789,14 @@ export function createClaudeProvider(options: ClaudeProviderOptions): AssistantP
         throw error;
       }
       child = spawned;
+      // A CLI that closed its input, alive or not, takes no more messages:
+      // the turn fails, never a question lost while the window waits.
+      spawned.stdin.on("error", () => {
+        if (closing || ended) return;
+        log("assistants.claude-stdin-failed", {});
+        fail({ code: "crashed", message: "Claude Code stopped reading." });
+      });
+      command.started?.(groupSignal(spawned));
       tail = stderrTail(spawned.stderr);
       readJsonLines(spawned.stdout, onMessage, (reason) =>
         fail({ code: "protocol", message: `Claude Code sent an unreadable line (${reason}).` }),

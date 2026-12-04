@@ -1,4 +1,4 @@
-import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
+import { spawn, type ChildProcess, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { constants } from "node:fs";
 import { access, stat } from "node:fs/promises";
 import { delimiter, join } from "node:path";
@@ -138,6 +138,12 @@ export interface ConfinedCommand {
   /** Ends what the confinement opened for this process (its proxy key): called once it exits, or if it never starts. */
   readonly release?: () => void;
   /**
+   * The process runs: `signal` reaches its process group while it lives,
+   * and nothing once it has exited (`groupSignal`). Whoever confined it may
+   * end it so (Sondine's exit, past its deadline, ADR 063).
+   */
+  readonly started?: (signal: (signal: NodeJS.Signals) => void) => void;
+  /**
    * Who is signed in, as the CLI said it outside the confinement (its
    * `initialize` account): a confined CLI given a token alone cannot.
    */
@@ -146,6 +152,9 @@ export interface ConfinedCommand {
 
 /** Not confined: the command as it is (tests, the flow lab's fake CLI). */
 export const unconfined: Confine = ({ executable, args, env }) => ({ executable, args, env });
+
+/** The descriptor Sondine's MCP configuration is written on, for a CLI that reads it from a path. */
+export const MCP_CONFIG_DESCRIPTOR = 4;
 
 /** Starts a CLI in its own process group, with exactly `env`. */
 export function startProcess(
@@ -156,28 +165,43 @@ export function startProcess(
     readonly cwd?: string;
     /** Written on descriptor 3, then closed: what the process reads once and nobody else may see. */
     readonly secret?: string;
+    /**
+     * Written on descriptor 4, then closed (`MCP_CONFIG_DESCRIPTOR`): an MCP
+     * configuration holding a key, read from `/dev/fd/4`, never from the
+     * environment or a file another program could read.
+     */
+    readonly mcpConfig?: string;
   },
 ): ChildProcessWithoutNullStreams {
-  if (options.secret === undefined) {
-    return spawn(command, [...args], {
-      cwd: options.cwd,
-      env: { ...options.env },
-      stdio: ["pipe", "pipe", "pipe"],
-      detached: true,
-    });
-  }
+  const inputs = [options.secret, options.mcpConfig];
+  const extra = options.mcpConfig !== undefined ? 2 : options.secret !== undefined ? 1 : 0;
   const child = spawn(command, [...args], {
     cwd: options.cwd,
     env: { ...options.env },
-    stdio: ["pipe", "pipe", "pipe", "pipe"],
+    stdio: ["pipe", "pipe", "pipe", ...Array.from({ length: extra }, () => "pipe" as const)],
     detached: true,
   });
-  const descriptor = child.stdio[3];
-  if (descriptor !== null && descriptor !== undefined && "end" in descriptor) {
-    descriptor.on("error", () => {});
-    descriptor.end(options.secret);
+  for (let index = 0; index < extra; index += 1) {
+    const descriptor = child.stdio[3 + index];
+    if (descriptor !== null && descriptor !== undefined && "end" in descriptor) {
+      descriptor.on("error", () => {});
+      descriptor.end(inputs[index] ?? "");
+    }
   }
   return child as ChildProcessWithoutNullStreams;
+}
+
+/**
+ * Signals `child`'s process group while it lives, and nothing once it has
+ * exited: Node has reaped it then, and its pid may be another program's.
+ * The pid is the group's id because `startProcess` starts it detached, the
+ * leader of a group of its own.
+ */
+export function groupSignal(child: ChildProcess): (signal: NodeJS.Signals) => void {
+  return (signal) => {
+    if (child.exitCode !== null || child.signalCode !== null) return;
+    stopGroup(child.pid, signal);
+  };
 }
 
 /** Signals a process group; a group already gone is fine. */

@@ -991,9 +991,14 @@ See [ADR 012](decisions/012-third-parties-and-biometrics.md).
   Claude Code's item and hands the confined CLI the access token alone, on
   an inherited descriptor (`CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR`), never
   in its environment. The journal's requests, every detection, the
-  other CLIs' detection and the bench run confined; « Demander »'s sessions
-  follow once they reach Sondine without the stdio relay, whose App Sandbox
-  macOS refuses to nest inside another sandbox. `confine.test.ts` proves
+  other CLIs' detection, the bench and « Demander »'s sessions run confined.
+  A confined session cannot start the stdio relay (its App Sandbox cannot
+  nest inside another sandbox): it reaches the agent host's local MCP
+  endpoint over Streamable HTTP, on 127.0.0.1 and a random port its profile
+  alone adds, open while a discussion holds a key; its `sdc_` key is the
+  bearer, in the MCP configuration read from descriptor 4 (`Host` and
+  `Origin` checked, bodies bounded), with the same caller and checks as the
+  socket. The relay stays for outside agents. `confine.test.ts` proves
   each rule both ways (a refusal, and the same probe succeeding with the
   profile opened), and `pnpm test:providers` the real CLI inside it.
 - Undo (M2, ADR 017): Édition ▸ Annuler / Rétablir (⌘Z, ⇧⌘Z) reach the

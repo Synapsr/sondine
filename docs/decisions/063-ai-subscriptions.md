@@ -339,7 +339,11 @@ and `iokit-open` by name before allowing parts of them back:
   IORegistry.
 - System services (Mach): none. No Apple Event, no name resolution, and no
   keychain (below).
-- Network: `localhost:<port>` of the egress proxy alone; no other address,
+- Network: the egress proxy's port, and for « Demander » the MCP
+  endpoint's, on the IPv4 loopback alone (`(remote tcp4 "localhost:<port>")`;
+  `ip` would open `[::1]` on the same port too, measured). Seatbelt names no
+  exact address: `127.0.0.1:<port>` is refused (« host must be * or
+  localhost »), so `tcp4` is how close the rule gets; no other address,
   numeric or named, no other port of this Mac, no bind, no local socket.
 
 **A new folder each run.** Each confined start gets a folder of its own,
@@ -415,13 +419,16 @@ or failed connection gets its answer and is destroyed, a second at most
 after, even when the client keeps its half open. It logs a
 refusal as a fixed reason (`key`, `host`, `busy`, `unreachable`,
 `not-a-tunnel`) and its count, never the host asked for. The journal,
-every detection and the bench run confined; « Demander »'s sessions do not
-yet: Claude starts Sondine's stdio relay as a child, and the packaged
-relay's App Sandbox crashes inside another sandbox (measured: a binary with
-the entitlement exits 133 under `sandbox-exec`, 0 outside). They will reach
-Sondine through a local HTTP MCP endpoint in core instead (127.0.0.1 only,
-a key per session from the environment), the stdio relay staying for
-outside agents (ADR 011). The other CLIs' detection (`--version`, Codex's
+every detection, the bench and « Demander »'s sessions run confined. A
+confined session cannot start Sondine's stdio relay: the packaged relay's
+App Sandbox crashes inside another sandbox (measured: a binary with the
+entitlement exits 133 under `sandbox-exec`, 0 outside). It reaches Sondine
+through a local HTTP MCP endpoint in core (ADR 027, ADR 011: 127.0.0.1
+only, a random port while a discussion holds a key), whose port alone the
+session's profile adds; its key is in the MCP configuration the CLI reads
+from descriptor 4, never in its environment or arguments. The stdio relay
+stays for outside agents. Codex and the providers after it reach the same
+endpoint. The other CLIs' detection (`--version`, Codex's
 `login status`) runs confined the same way, tighter: no network, its own
 folder read for Codex's sign-in, nothing written but an empty folder
 (measured with codex 0.171.0, agy 1.5.16, opencode 2.3.2).

@@ -2,12 +2,19 @@ import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import type { ChatView } from "@sondine/api";
-import { chatChoice, chatReadCount, openDatabase, type OpenedDatabase } from "@sondine/db";
+import {
+  chatChoice,
+  chatReadCount,
+  listChatDiscussions,
+  openDatabase,
+  type OpenedDatabase,
+} from "@sondine/db";
 import type {
   AssistantListener,
   AssistantProvider,
   AssistantSessionOptions,
   AssistantStatus,
+  McpServerConfig,
 } from "@sondine/engines";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { migrationsDir, tempDataDir, type TempDataDir } from "../../../test/support";
@@ -23,6 +30,10 @@ import {
 
 // The discussion service against a scripted provider: what Téo sees, what
 // the provider is given, and what ends when.
+
+/** The session's key: in the relay's environment, or the endpoint's configuration. */
+const sessionKey = (server: McpServerConfig): string =>
+  server.kind === "http" ? server.key : (server.env["SONDINE_TOKEN"] ?? "");
 
 const READY: AssistantStatus = {
   provider: "claude",
@@ -441,6 +452,29 @@ describe("chat service", () => {
     expect(cached.providers?.map((provider) => provider.id)).toEqual(["claude", "codex"]);
   });
 
+  it("gives a confined CLI the local endpoint and its key, for its configuration on a descriptor, never the relay (ADR 063)", async () => {
+    await service.close();
+    service = makeChatService({
+      db,
+      keys,
+      providers: [fakeProvider()],
+      relay: { command: "/A/sondine-mcp", args: [] },
+      endpoint: true,
+      workDirectory: join(data.dir, "chat"),
+      instructions: () => "instructions",
+    });
+    await service.setEnabled({ enabled: true });
+    keys.setEndpoint("http://127.0.0.1:4321/mcp");
+    await service.send({ discussionId: null, text: "Bonjour", choice });
+    const server = sessions[0]?.options.tools?.server;
+    expect(server).toMatchObject({
+      kind: "http",
+      name: "sondine",
+      url: "http://127.0.0.1:4321/mcp",
+    });
+    expect(server === undefined ? undefined : sessionKey(server)).toMatch(/^sdc_/u);
+  });
+
   it("carries the yes kept before ADR 063 at start: nobody is asked again", async () => {
     await service.close();
     db.client
@@ -494,6 +528,77 @@ describe("chat service", () => {
     expect(service.answering()).toBe(false);
   });
 
+  it("waits at the app's stop for a session its idle end is still closing", async () => {
+    await service.close();
+    // A CLI slow to exit: its close ends when the test says so.
+    let exited = () => undefined as void;
+    const slow = fakeProvider();
+    service = makeChatService({
+      db,
+      keys,
+      providers: [
+        {
+          ...slow,
+          open: (options, listener) => ({
+            ...slow.open(options, listener),
+            close: () =>
+              new Promise<void>((resolve) => {
+                exited = resolve;
+              }),
+          }),
+        },
+      ],
+      relay: { command: "/A/sondine-mcp", args: [] },
+      workDirectory: join(data.dir, "chat"),
+      instructions: () => "instructions",
+      idleSessionMs: 10,
+    });
+    await service.setEnabled({ enabled: true });
+    await service.send({ discussionId: null, text: "Quand rappeler ?", choice });
+    sessions.at(-1)?.listener({ type: "turn-ended", reason: "complete" });
+    // The idle end has begun its close, out of the discussions the stop ends.
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    let stopped = false;
+    const stopping = service.close().then(() => (stopped = true));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(stopped).toBe(false);
+    exited();
+    await stopping;
+    expect(stopped).toBe(true);
+  });
+
+  it("refuses a send that resumes after the app's stop: no key, no session, no discussion", async () => {
+    await service.close();
+    let created = 0;
+    const counted: ChatKeysService = {
+      ...keys,
+      create: (...args) => {
+        created += 1;
+        return keys.create(...args);
+      },
+    };
+    service = makeChatService({
+      db,
+      keys: counted,
+      providers: [fakeProvider()],
+      relay: { command: "/A/sondine-mcp", args: [] },
+      workDirectory: join(data.dir, "chat"),
+      instructions: () => "instructions",
+    });
+    await service.setEnabled({ enabled: true });
+    // The send waits on its check of the provider; the stop comes meanwhile.
+    const sending = service.send({ discussionId: null, text: "Quand rappeler ?", choice });
+    const closing = service.close();
+    await expect(sending).rejects.toThrow("Sondine is stopping.");
+    await closing;
+    expect(created).toBe(0);
+    expect(sessions).toHaveLength(0);
+    expect(listChatDiscussions(db)).toHaveLength(0);
+    // Nothing detects either, once stopped.
+    await expect(service.status({ refresh: true })).rejects.toThrow("Sondine is stopping.");
+    expect(detections).toBe(1);
+  });
+
   it("streams an answer, with Sondine's tools behind a key of the discussion's own", async () => {
     const status = await service.setEnabled({ enabled: true });
     expect(status.providers?.[0]).toMatchObject({
@@ -518,7 +623,7 @@ describe("chat service", () => {
       command: "/A/sondine-mcp",
       args: ["--socket", "/tmp/mcp.sock"],
     });
-    expect(session.options.tools?.server.env["SONDINE_TOKEN"]).toMatch(/^sdc_/u);
+    expect(sessionKey(session.options.tools!.server)).toMatch(/^sdc_/u);
     expect(keys.count()).toBe(1);
     expect(existsSync(session.options.workingDirectory)).toBe(true);
     expect(session.sent).toEqual(["Quand rappeler ?"]);
@@ -566,9 +671,7 @@ describe("chat service", () => {
     const { discussionId } = await service.send({ discussionId: null, text: "Résume", choice });
     const [session] = sessions;
     if (session === undefined) throw new Error("no session");
-    const key = createHash("sha256")
-      .update(session.options.tools!.server.env["SONDINE_TOKEN"]!)
-      .digest();
+    const key = createHash("sha256").update(sessionKey(session.options.tools!.server)).digest();
     const started = (callId: string, input: unknown) =>
       session.listener({ type: "tool-started", callId, tool: "get_episode", input });
     const reported = (outcome: "ok" | "error", failure: "too-long" | null, results: number) =>
@@ -616,9 +719,7 @@ describe("chat service", () => {
       const { discussionId } = await service.send({ discussionId: null, text: "Lis", choice });
       const [session] = sessions;
       if (session === undefined) throw new Error("no session");
-      const key = createHash("sha256")
-        .update(session.options.tools!.server.env["SONDINE_TOKEN"]!)
-        .digest();
+      const key = createHash("sha256").update(sessionKey(session.options.tools!.server)).digest();
       const window = (n: number) => ({
         episodeId: 4,
         fromMs: 1_800_000_000_000 + n * 600_000,
@@ -819,9 +920,7 @@ describe("chat service", () => {
     const readMarie = await service.send({ discussionId: null, text: "Marie ?", choice });
     const asked = await service.send({ discussionId: null, text: "Juste l'état", choice });
     const keyOf = (n: number) =>
-      createHash("sha256")
-        .update(sessions[n]!.options.tools!.server.env["SONDINE_TOKEN"]!)
-        .digest();
+      createHash("sha256").update(sessionKey(sessions[n]!.options.tools!.server)).digest();
     const call = (n: number, tool: string, reads: { episodes?: number[]; people?: number[] }) =>
       keys.lookup(keyOf(n))?.onCall({
         tool,
@@ -873,9 +972,7 @@ describe("chat service", () => {
     const journal = await service.send({ discussionId: null, text: "Journal ?", choice });
     const other = await service.send({ discussionId: null, text: "Autre", choice });
     const keyOf = (n: number) =>
-      createHash("sha256")
-        .update(sessions[n]!.options.tools!.server.env["SONDINE_TOKEN"]!)
-        .digest();
+      createHash("sha256").update(sessionKey(sessions[n]!.options.tools!.server)).digest();
     // A journal names voices without ids: only its episodes are known.
     keys.lookup(keyOf(0))?.onCall({
       tool: "get_journal",

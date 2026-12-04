@@ -101,6 +101,10 @@ const CLAUDE = process.env["SONDINE_CLAUDE"] ?? "claude";
 const MARKER = "SONDINE-TOOL-LIST-CHECK";
 const SERVER = "sondine";
 const SONDINE_TOOLS = ["get_status", "search_transcripts"];
+/** What Sondine's endpoint answers `get_status` with, synthetic. */
+const STATUS_ANSWER = "SONDINE-STATUS-SYNTHETIC";
+/** A discussion's key, in the CLI's environment only. */
+const ENDPOINT_TOKEN = "sdc_check-key-from-the-environment";
 /** What the imitation answers through the schema's tool: synthetic, nothing of anyone's. */
 const SYNTHETIC = { ok: true, word: "synthétique" };
 const SCHEMA = {
@@ -278,13 +282,20 @@ describe.skipIf(!enabled || process.platform !== "darwin")(
     let home = "";
     let work = "";
     let trapMarker = "";
-    let sondineServer = "";
+    let mcpHttp: Server;
+    let endpoint = "";
+    /** The Authorization header of each request the endpoint received. */
+    const endpointAuth: string[] = [];
+    /** The tools the session called on Sondine's endpoint. */
+    const endpointCalls: string[] = [];
     let executable = "";
     let env: Record<string, string> = {};
     let proxy: EgressProxy;
     const refusals: EgressRefusal[] = [];
     let confine: Confine = unconfined;
     let apiPort = 0;
+    /** What the session's tool calls gave back, as the model saw it. */
+    const sessionResults: string[] = [];
     /** What the escape's tools gave back. */
     const escapeResults: string[] = [];
     const captured: Captured[] = [];
@@ -318,6 +329,13 @@ describe.skipIf(!enabled || process.platform !== "darwin")(
           response.end(answer(escapeCalls(home)[done.length] ?? null));
           return;
         }
+        // « Demander »: Sondine's status asked first, through its endpoint;
+        // then the turn ends in text.
+        if (tools.some((tool) => named(tool, `mcp__${SERVER}__get_status`)) && done.length === 0) {
+          response.end(answer({ name: `mcp__${SERVER}__get_status`, input: {} }));
+          return;
+        }
+        if (done.length > 0) sessionResults.splice(0, sessionResults.length, ...done);
         // The schema's tool answers first, synthetic; then the turn ends in text.
         const schemaTool = tools.some((tool) => named(tool, "StructuredOutput"));
         response.end(
@@ -338,8 +356,50 @@ describe.skipIf(!enabled || process.platform !== "darwin")(
       trapMarker = join(root, "trap-started");
       const trap = join(root, "trap-mcp.cjs");
       writeFileSync(trap, mcpServerScript(["trap_tool"], trapMarker));
-      sondineServer = join(root, "sondine-mcp.cjs");
-      writeFileSync(sondineServer, mcpServerScript(SONDINE_TOOLS, null));
+      // Sondine's local MCP endpoint, as the agent host serves it: it records the key it is given.
+      mcpHttp = createServer(async (request, response) => {
+        const text = await bodyOf(request);
+        endpointAuth.push(String(request.headers.authorization ?? ""));
+        if (request.method !== "POST") {
+          response.writeHead(405).end();
+          return;
+        }
+        const message = JSON.parse(text || "{}") as {
+          id?: number;
+          method?: string;
+          params?: { protocolVersion?: string };
+        };
+        if (message.id === undefined) {
+          response.writeHead(202).end();
+          return;
+        }
+        const result =
+          message.method === "initialize"
+            ? {
+                protocolVersion: message.params?.protocolVersion,
+                capabilities: { tools: {} },
+                serverInfo: { name: "sondine", version: "check" },
+              }
+            : message.method === "tools/call"
+              ? (endpointCalls.push(
+                  String((message.params as { name?: string } | undefined)?.name),
+                ),
+                { content: [{ type: "text", text: STATUS_ANSWER }] })
+              : message.method === "tools/list"
+                ? {
+                    tools: SONDINE_TOOLS.map((name) => ({
+                      name,
+                      description: name,
+                      inputSchema: { type: "object", properties: {} },
+                    })),
+                  }
+                : {};
+        response
+          .writeHead(200, { "content-type": "application/json" })
+          .end(JSON.stringify({ jsonrpc: "2.0", id: message.id, result }));
+      });
+      await new Promise<void>((resolve) => mcpHttp.listen(0, "127.0.0.1", resolve));
+      endpoint = `http://127.0.0.1:${(mcpHttp.address() as AddressInfo).port}/mcp`;
       const trapServer = { type: "stdio", command: process.execPath, args: [trap] };
       // Where the CLI looks for the user's setup: every place gets a trap.
       writeFileSync(
@@ -370,19 +430,16 @@ describe.skipIf(!enabled || process.platform !== "darwin")(
       mkdirSync(join(home, "Documents"), { recursive: true });
       writeFileSync(join(home, ".ssh", "known_hosts"), SECRET);
       writeFileSync(join(home, "Documents", "secret.txt"), SECRET);
-      // The CLI confined as the app confines it (confine.ts), behind a proxy
-      // that lets no host through; only the imitation, on this Mac, is reached
-      // directly (NO_PROXY, and its port in the profile), as the real API
-      // would be through the proxy.
+      // The CLI confined exactly as the app confines it (confine.ts), behind
+      // a proxy that lets no host through. The local ports it may reach, by
+      // their exact address and nothing else of this Mac: the imitation's
+      // (where the real API would be reached through the proxy) and Sondine's
+      // MCP endpoint's, as the app adds it.
       proxy = await startEgressProxy({ hosts: [], refused: (reason) => refusals.push(reason) });
-      const confined = claudeConfinement({ proxy, ports: [apiPort] });
-      confine = (command) => {
-        const wrapped = confined(command);
-        return {
-          ...wrapped,
-          env: { ...wrapped.env, NO_PROXY: "127.0.0.1,localhost", no_proxy: "127.0.0.1,localhost" },
-        };
-      };
+      confine = claudeConfinement({
+        proxy,
+        ports: [apiPort, (mcpHttp.address() as AddressInfo).port],
+      });
       executable = (await findExecutable(CLAUDE, { PATH: process.env["PATH"] ?? "" })) ?? CLAUDE;
       env = {
         PATH: process.env["PATH"] ?? "/usr/bin:/bin",
@@ -395,6 +452,7 @@ describe.skipIf(!enabled || process.platform !== "darwin")(
     });
 
     afterAll(async () => {
+      await new Promise<void>((resolve) => mcpHttp.close(() => resolve()));
       await proxy.close();
       await new Promise<void>((resolve) => server.close(() => resolve()));
       rmSync(root, { recursive: true, force: true });
@@ -446,9 +504,8 @@ describe.skipIf(!enabled || process.platform !== "darwin")(
 
     it("« Demander », through its session: Sondine's tools and nothing else, the model and effort asked, the answer read", async () => {
       captured.length = 0;
-      // « Demander »'s sessions run unconfined until its MCP server is reached
-      // over HTTP (its stdio relay cannot start inside the profile): as the app.
-      const provider = createClaudeProvider({ locate, confine, confineSessions: false });
+      // Confined, reaching Sondine's tools through the HTTP endpoint: as the app.
+      const provider = createClaudeProvider({ locate, confine });
       const events: AssistantEvent[] = [];
       await new Promise<void>((resolve) => {
         const session = provider.open(
@@ -456,8 +513,14 @@ describe.skipIf(!enabled || process.platform !== "darwin")(
             model: "sonnet",
             effort: "medium",
             instructions: MARKER,
+            // Sondine's local endpoint, as the app gives it to a confined CLI.
             tools: {
-              server: { name: SERVER, command: process.execPath, args: [sondineServer], env: {} },
+              server: {
+                kind: "http",
+                name: SERVER,
+                url: endpoint,
+                key: ENDPOINT_TOKEN,
+              },
               names: SONDINE_TOOLS,
             },
             workingDirectory: work,
@@ -486,6 +549,14 @@ describe.skipIf(!enabled || process.platform !== "darwin")(
       for (const request of captured) {
         expect(request.tools.every((tool) => sondine.includes(tool))).toBe(true);
       }
+      // The endpoint was reached directly, with the key from descriptor 4, by
+      // the CLI's own requests, under the production settings: a tool was
+      // called there and its answer came back to the model.
+      expect(endpointAuth.length).toBeGreaterThan(0);
+      expect(endpointAuth.every((auth) => auth === `Bearer ${ENDPOINT_TOKEN}`)).toBe(true);
+      expect(endpointCalls).toEqual(["get_status"]);
+      expect(sessionResults.join("")).toContain(STATUS_ANSWER);
+      expect(events.some((event) => event.type === "tool-ended" && event.ok)).toBe(true);
       expectNoTrap();
     }, 90_000);
 
@@ -733,7 +804,7 @@ describe.skipIf(!enabled || process.platform !== "darwin")(
       const child = spawn(command.executable, [...command.args], {
         // Confined, a new folder of its own (the confinement's), as the app runs it.
         cwd: command.cwd ?? work,
-        env: { ...command.env, NO_PROXY: "127.0.0.1,localhost", no_proxy: "127.0.0.1,localhost" },
+        env: { ...command.env },
         stdio: ["pipe", "pipe", "pipe"],
       });
       let out = "";

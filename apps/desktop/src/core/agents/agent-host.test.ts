@@ -1,5 +1,6 @@
-import { spawn } from "node:child_process";
+import { spawn, type ChildProcess } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
+import { request as httpRequest } from "node:http";
 import { connect, type Socket } from "node:net";
 import { join, resolve } from "node:path";
 import { LATEST_PROTOCOL_VERSION } from "@modelcontextprotocol/server";
@@ -11,9 +12,11 @@ import {
   type EpisodeSummary,
 } from "@sondine/api";
 import { listAgentCalls, openDatabase, type OpenedDatabase } from "@sondine/db";
+import { groupSignal, type AssistantProvider } from "@sondine/engines";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { migrationsDir, tempDataDir, type TempDataDir } from "../../../test/support";
 import { makeChatKeys, type ChatCall, type ChatKeysService } from "../chat/chat-keys";
+import { makeChatService, prepareWorkDirectory } from "../chat/chat-service";
 import { makeAgentAccess, type AgentAccessService } from "./agent-access";
 import { makeAgentHost, type AgentHostHandle } from "./agent-host";
 import { makeAgentServices } from "./agent-services";
@@ -187,6 +190,8 @@ let host: AgentHostHandle;
 let chat: ChatKeysService;
 let agents: ReturnType<typeof makeAgentServices>;
 let socketPath: string;
+/** The processes a test started. */
+const children: ChildProcess[] = [];
 /** Holds `episodes.get` until released, to delete something meanwhile. */
 let hold: { readonly enter: () => void; readonly reached: Promise<void> } | null;
 
@@ -202,6 +207,15 @@ function holdGet(): { readonly entered: Promise<void>; readonly release: () => v
   });
   hold = { enter, reached };
   return { entered, release };
+}
+
+/** Waits until `check` holds; fails if it never does within 5 s. */
+async function waitFor(check: () => Promise<boolean>): Promise<void> {
+  const deadline = Date.now() + 5_000;
+  while (!(await check())) {
+    if (Date.now() > deadline) throw new Error("timed out waiting for the condition");
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
 }
 
 /** Until the host listens, or stops listening: a loaded machine takes its time. */
@@ -281,6 +295,13 @@ beforeEach(() => {
 });
 
 afterEach(async () => {
+  // A test's children never outlive it, whatever it found: killed, and waited for.
+  for (const child of children.splice(0)) {
+    if (child.exitCode !== null || child.signalCode !== null) continue;
+    const exited = new Promise<void>((done) => child.once("exit", () => done()));
+    child.kill("SIGKILL");
+    await exited;
+  }
   await host.stop();
   db.close();
   data.cleanup();
@@ -662,5 +683,277 @@ describe.skipIf(!existsSync(relayPath))("agent host through the real relay", () 
     expect(await session.line(2)).toContain("2026-11-07 10:05:12");
     session.child.stdin.end();
     expect(await session.exited).toBe(0);
+  });
+});
+
+describe("agent host's local HTTP endpoint for confined CLIs (ADR 063)", () => {
+  /** A raw HTTP request, so Host and Origin can be anything. */
+  const raw = (
+    url: string,
+    options: { body?: string; headers?: Record<string, string>; method?: string } = {},
+  ) =>
+    new Promise<{ status: number; headers: Record<string, string>; body: string }>((done, fail) => {
+      const target = new URL(url);
+      const req = httpRequest(
+        {
+          host: "127.0.0.1",
+          port: Number(target.port),
+          path: target.pathname,
+          method: options.method ?? "POST",
+          headers: {
+            "content-type": "application/json",
+            accept: "application/json, text/event-stream",
+            ...options.headers,
+          },
+        },
+        (res) => {
+          let body = "";
+          res.on("data", (chunk: Buffer) => (body += chunk.toString("utf8")));
+          res.on("end", () =>
+            done({
+              status: res.statusCode ?? 0,
+              headers: Object.fromEntries(
+                Object.entries(res.headers).map(([k, v]) => [k, String(v)]),
+              ),
+              body,
+            }),
+          );
+        },
+      );
+      req.on("error", fail);
+      if (options.body !== undefined) req.write(options.body);
+      req.end();
+    });
+  const rpc = (id: number, method: string, params: unknown = {}) =>
+    JSON.stringify({ jsonrpc: "2.0", id, method, params });
+
+  it("listens on 127.0.0.1 only while a discussion holds a key, and closes with the last one", async () => {
+    expect(await chat.whenEndpoint(50)).toBeNull();
+    chat.setEnabled(true);
+    const key = chat.create(() => undefined);
+    const url = await chat.whenEndpoint(1_000);
+    expect(url).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/mcp$/u);
+    key.revoke();
+    await waitFor(async () => (await chat.whenEndpoint(10)) === null);
+    await expect(raw(url!, { body: rpc(1, "ping") })).rejects.toThrow();
+  });
+
+  it("keeps its port while a confined CLI given it still runs, its key revoked: closed once it exited", async () => {
+    chat.setEnabled(true);
+    const key = chat.create(() => undefined);
+    const url = (await chat.whenEndpoint(1_000))!;
+    // The CLI was given the port; then its discussion ended, its key revoked.
+    const hold = chat.holdEndpoint();
+    key.revoke();
+    await new Promise((done) => setTimeout(done, 100));
+    expect(await chat.whenEndpoint(10)).toBe(url);
+    // A revoked key opens nothing meanwhile.
+    expect(
+      (await raw(url, { body: rpc(1, "ping"), headers: { authorization: `Bearer ${key.token}` } }))
+        .status,
+    ).toBe(401);
+    // Its process exited: the port goes, and the old address answers no more.
+    hold.release();
+    hold.release();
+    await waitFor(async () => (await chat.whenEndpoint(10)) === null);
+    expect(chat.endpointHolds()).toBe(0);
+    await expect(raw(url, { body: rpc(1, "ping") })).rejects.toThrow();
+  });
+
+  it("at the app's stop, keeps its port until a confined CLI deaf to SIGTERM has exited", async () => {
+    chat.setEnabled(true);
+    chat.create(() => undefined);
+    const url = (await chat.whenEndpoint(1_000))!;
+    // A confined CLI given the port, which ignores SIGTERM: only SIGKILL ends it.
+    const deaf = spawn(
+      process.execPath,
+      [
+        "-e",
+        "process.on('SIGTERM', () => {}); setInterval(() => {}, 1000); process.stdout.write('ready')",
+      ],
+      { stdio: ["ignore", "pipe", "ignore"] },
+    );
+    children.push(deaf);
+    // Its SIGTERM handler in place before anything stops.
+    await new Promise<void>((done) => deaf.stdout.once("data", () => done()));
+    const hold = chat.holdEndpoint();
+    const exited = new Promise<void>((done) => deaf.once("exit", () => done()));
+    // The discussions' service, as chat-layer registers it: SIGTERM, then SIGKILL after a grace.
+    chat.setSessionCloser(async () => {
+      deaf.kill("SIGTERM");
+      const timer = setTimeout(() => deaf.kill("SIGKILL"), 600);
+      await exited;
+      clearTimeout(timer);
+      hold.release();
+    });
+    let reachableWhileAlive = false;
+    const stopping = host.stop();
+    // While it is alive, the endpoint still answers (401: no key, but it listens).
+    await new Promise((done) => setTimeout(done, 200));
+    if (deaf.exitCode === null && deaf.signalCode === null) {
+      reachableWhileAlive = (await raw(url, { body: rpc(1, "ping") })).status === 401;
+    }
+    await stopping;
+    expect(reachableWhileAlive).toBe(true);
+    expect(deaf.signalCode).toBe("SIGKILL");
+    expect(chat.endpointHolds()).toBe(0);
+    await expect(raw(url, { body: rpc(1, "ping") })).rejects.toThrow();
+  });
+
+  it("at the app's stop, cancels a slow detection and keeps its port until its CLI exited", async () => {
+    // A detection whose confined CLI holds the endpoint's port, as chatConfine
+    // makes it, and leaves 300 ms after it is told to.
+    let child: ReturnType<typeof spawn> | null = null;
+    let aborted = false;
+    const running = Promise.withResolvers<void>();
+    const provider: AssistantProvider = {
+      id: "claude",
+      name: "Claude",
+      lab: false,
+      detect: async (signal) => {
+        const hold = chat.holdEndpoint();
+        const cli = spawn(
+          process.execPath,
+          [
+            "-e",
+            "process.on('SIGTERM', () => setTimeout(() => process.exit(0), 300)); setInterval(() => {}, 1000); process.stdout.write('ready')",
+          ],
+          { stdio: ["ignore", "pipe", "ignore"], detached: true },
+        );
+        child = cli;
+        children.push(cli);
+        cli.once("exit", () => hold.release());
+        await new Promise<void>((done) => cli.stdout!.once("data", () => done()));
+        hold.started(groupSignal(cli));
+        running.resolve();
+        // It answers only when cancelled (the real one, after its 20 s at most).
+        await new Promise<void>((done) => {
+          signal?.addEventListener("abort", () => {
+            aborted = true;
+            cli.kill("SIGTERM");
+            done();
+          });
+        });
+        await new Promise<void>((done) => cli.once("exit", () => done()));
+        throw new Error("cancelled");
+      },
+      open: () => {
+        throw new Error("no session in this test");
+      },
+    };
+    const workDirectory = join(data.dir, "chat");
+    prepareWorkDirectory(workDirectory);
+    const service = makeChatService({
+      db,
+      keys: chat,
+      providers: [provider],
+      relay: null,
+      endpoint: true,
+      workDirectory,
+      instructions: () => "instructions",
+    });
+    chat.setSessionCloser(() => service.close());
+    void service.setEnabled({ enabled: true }).catch(() => undefined);
+    await running.promise;
+    const url = (await chat.whenEndpoint(1_000))!;
+    const startedAt = Date.now();
+    const stopping = host.stop();
+    // While its CLI is alive, the endpoint still answers (401: no key, but it listens).
+    await new Promise((done) => setTimeout(done, 150));
+    const cli = child as ReturnType<typeof spawn> | null;
+    expect(cli?.exitCode).toBeNull();
+    expect((await raw(url, { body: rpc(1, "ping") })).status).toBe(401);
+    await stopping;
+    // Cancelled by the stop, and exited by itself: not left to the deadline's SIGKILL.
+    expect(aborted).toBe(true);
+    expect(cli?.exitCode).toBe(0);
+    expect(Date.now() - startedAt).toBeLessThan(3_000);
+    expect(chat.endpointHolds()).toBe(0);
+    await expect(raw(url, { body: rpc(1, "ping") })).rejects.toThrow();
+  });
+
+  it("reopens nothing for a change heard after the app's stop", async () => {
+    chat.setEnabled(true);
+    await host.stop();
+    // A key made late (a send that slipped through) would have reopened the endpoint and the socket.
+    chat.create(() => undefined);
+    await new Promise((done) => setTimeout(done, 150));
+    expect(await chat.whenEndpoint(10)).toBeNull();
+    expect(await chat.whenListening(10)).toBe(false);
+  });
+
+  it("refuses a request without the discussion's key, with another Host, an Origin, or a large body", async () => {
+    chat.setEnabled(true);
+    const key = chat.create(() => undefined);
+    const url = (await chat.whenEndpoint(1_000))!;
+    const port = new URL(url).port;
+    const auth = { authorization: `Bearer ${key.token}` };
+    expect((await raw(url, { body: rpc(1, "ping") })).status).toBe(401);
+    expect(
+      (await raw(url, { body: rpc(1, "ping"), headers: { authorization: "Bearer sdc_x" } })).status,
+    ).toBe(401);
+    const other = chat.create(() => undefined);
+    other.revoke();
+    expect(
+      (
+        await raw(url, {
+          body: rpc(1, "ping"),
+          headers: { authorization: `Bearer ${other.token}` },
+        })
+      ).status,
+    ).toBe(401);
+    // DNS rebinding: a page reaching 127.0.0.1 under its own name.
+    expect(
+      (await raw(url, { body: rpc(1, "ping"), headers: { ...auth, host: `evil.example:${port}` } }))
+        .status,
+    ).toBe(403);
+    // A browser's request carries an Origin; the CLI's never does.
+    expect(
+      (
+        await raw(url, {
+          body: rpc(1, "ping"),
+          headers: { ...auth, origin: "http://evil.example" },
+        })
+      ).status,
+    ).toBe(403);
+    expect((await raw(url, { body: "x".repeat(2 << 20), headers: auth })).status).toBe(413);
+    key.revoke();
+  });
+
+  it("serves the discussion's tools to its key, through the same checks and report", async () => {
+    chat.setEnabled(true);
+    const calls: ChatCall[] = [];
+    const key = chat.create((call) => calls.push(call));
+    const url = (await chat.whenEndpoint(1_000))!;
+    const auth = { authorization: `Bearer ${key.token}` };
+    const initialized = await raw(url, {
+      headers: auth,
+      body: rpc(1, "initialize", {
+        protocolVersion: LATEST_PROTOCOL_VERSION,
+        capabilities: {},
+        clientInfo: { name: "check", version: "1" },
+      }),
+    });
+    expect(initialized.status).toBe(200);
+    const session = initialized.headers["mcp-session-id"];
+    expect(session).toBeDefined();
+    const headers = {
+      ...auth,
+      "mcp-session-id": session!,
+      "mcp-protocol-version": LATEST_PROTOCOL_VERSION,
+    };
+    await raw(url, {
+      headers,
+      body: JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" }),
+    });
+    const listed = await raw(url, { headers, body: rpc(2, "tools/list") });
+    expect(listed.body).toContain("search_transcripts");
+    const found = await raw(url, {
+      headers,
+      body: rpc(3, "tools/call", { name: "search_transcripts", arguments: { text: "budget" } }),
+    });
+    expect(found.status).toBe(200);
+    expect(calls.map((call) => [call.tool, call.outcome])).toEqual([["search_transcripts", "ok"]]);
+    key.revoke();
   });
 });
