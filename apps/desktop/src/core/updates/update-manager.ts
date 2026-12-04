@@ -126,7 +126,6 @@ export class UpdateManager {
   /** « Mettre à jour et redémarrer »: the version the user said yes to by the button, whatever the switch. */
   private approved: string | null = null;
   private timer: ReturnType<typeof setTimeout> | null = null;
-  private wakeTimer: ReturnType<typeof setTimeout> | null = null;
   /** Closing core stops a request and a download, and nothing is written after. */
   private readonly closing = new AbortController();
 
@@ -221,15 +220,14 @@ export class UpdateManager {
   /**
    * The Mac woke up: a check that came due while it slept asks a minute
    * later, rather than at the next look (timers do not run during sleep).
+   * The next look moves there, so none asks while the network comes back:
+   * a failure then would wait the whole interval. Only a restart the user
+   * asked for keeps its quicker looks.
    */
   wake(): void {
-    if (this.closing.signal.aborted || !this.status.searches || this.untilAskMs() > 0) return;
-    if (this.wakeTimer !== null) clearTimeout(this.wakeTimer);
-    this.wakeTimer = setTimeout(() => {
-      this.wakeTimer = null;
-      void this.look().then(() => this.schedule(this.nextLookMs()));
-    }, WAKE_LOOK_MS);
-    this.wakeTimer.unref?.();
+    if (this.closing.signal.aborted || this.handedOver || this.status.requested) return;
+    if (!this.status.searches || this.untilAskMs() > 0) return;
+    this.schedule(WAKE_LOOK_MS);
   }
 
   setAutomatic(automatic: boolean): UpdatesStatus {
@@ -314,7 +312,6 @@ export class UpdateManager {
     this.closing.abort();
     this.download?.abort();
     if (this.timer !== null) clearTimeout(this.timer);
-    if (this.wakeTimer !== null) clearTimeout(this.wakeTimer);
     await this.checking?.catch(() => undefined);
     await this.looking?.catch(() => undefined);
   }
