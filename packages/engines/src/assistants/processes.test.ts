@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import {
   assistantEnvironment,
+  endProcess,
   findExecutable,
   groupSignal,
   makeLocator,
@@ -77,6 +78,48 @@ describe("assistant processes", () => {
     locator.refresh();
     await locator.locate("claude");
     expect(asked).toEqual([false, true, false, true]);
+  });
+
+  it("ends a CLI by its group while it lives, never once it is reaped: its pid may be another's then", async () => {
+    const kill = vi.spyOn(process, "kill");
+    try {
+      // One that ignores SIGTERM: the SIGKILL after the grace, while it lives.
+      const stubborn = startProcess(
+        process.execPath,
+        [
+          "-e",
+          "process.on('SIGTERM', () => {}); setInterval(() => {}, 1000); console.log('ready')",
+        ],
+        { env: { PATH: process.env["PATH"] ?? "" } },
+      );
+      await new Promise((resolve) => stubborn.stdout.once("data", resolve));
+      const pid = stubborn.pid!;
+      await endProcess(stubborn, 200);
+      expect(stubborn.signalCode).toBe("SIGKILL");
+      const group = () => kill.mock.calls.filter(([target]) => target === -pid).map(([, s]) => s);
+      expect(group()).toEqual(["SIGTERM", "SIGKILL"]);
+      // Reaped: nothing more goes to its group, ended again or not.
+      await endProcess(stubborn, 200);
+      expect(group()).toEqual(["SIGTERM", "SIGKILL"]);
+
+      // One that ends on SIGTERM: no SIGKILL after it is reaped.
+      const quiet = startProcess(
+        process.execPath,
+        ["-e", "setInterval(() => {}, 1000); console.log('ready')"],
+        {
+          env: { PATH: process.env["PATH"] ?? "" },
+        },
+      );
+      await new Promise((resolve) => quiet.stdout.once("data", resolve));
+      const quietPid = quiet.pid!;
+      await endProcess(quiet, 200);
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      expect(kill.mock.calls.filter(([target]) => target === -quietPid).map(([, s]) => s)).toEqual([
+        "SIGTERM",
+      ]);
+    } finally {
+      kill.mockRestore();
+    }
   });
 });
 

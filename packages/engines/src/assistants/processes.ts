@@ -48,7 +48,8 @@ export async function readLoginShell(
       resolve(values);
     };
     const timer = setTimeout(() => {
-      stopGroup(child.pid, "SIGKILL");
+      // Only while it lives: reaped (its pipes not yet closed), its pid may be another's.
+      if (child.exitCode === null && child.signalCode === null) stopGroup(child.pid, "SIGKILL");
       finish({});
     }, timeoutMs);
     child.stdout.on("data", (chunk: Buffer) => chunks.push(chunk));
@@ -214,25 +215,27 @@ export function stopGroup(pid: number | undefined, signal: NodeJS.Signals): void
   }
 }
 
-/** Closes a CLI's input, then ends its group: SIGTERM, and SIGKILL after `graceMs`. */
+/**
+ * Closes a CLI's input, then ends its group: SIGTERM, and SIGKILL after
+ * `graceMs`, each only while the CLI lives. Once Node has reaped it, its
+ * pid may name another program's group: nothing is signalled then. Its
+ * children (an MCP relay) had the group's SIGTERM, and end as its pipes
+ * close.
+ */
 export async function endProcess(
   child: ChildProcessWithoutNullStreams,
   graceMs = 2_000,
 ): Promise<void> {
-  // A spawn that failed has no pid and never exits.
-  if (child.pid === undefined) return;
-  if (child.exitCode !== null || child.signalCode !== null) {
-    stopGroup(child.pid, "SIGKILL");
-    return;
-  }
+  // A spawn that failed has no pid and never exits; one that exited is reaped.
+  if (child.pid === undefined || child.exitCode !== null || child.signalCode !== null) return;
+  // Signals its group only while it lives (`groupSignal`).
+  const signal = groupSignal(child);
   const exited = new Promise<void>((resolve) => child.once("exit", () => resolve()));
   child.stdin.end();
-  stopGroup(child.pid, "SIGTERM");
-  const timer = setTimeout(() => stopGroup(child.pid, "SIGKILL"), graceMs);
+  signal("SIGTERM");
+  const timer = setTimeout(() => signal("SIGKILL"), graceMs);
   await exited;
   clearTimeout(timer);
-  // Grandchildren (an MCP relay) may outlive their parent by a moment.
-  stopGroup(child.pid, "SIGKILL");
 }
 
 /** The longest line a CLI may send: a tool result can carry a 5 MiB file as base64. */
