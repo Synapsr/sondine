@@ -371,22 +371,36 @@ describe("the light engine's unload", () => {
 });
 
 describe("speechDiarizer", () => {
+  /**
+   * Waits for `ready`, failing past a generous deadline: long before the test
+   * timeout, so a failure still runs `finally` and stops what the test started.
+   */
+  async function until(ready: () => boolean, what: string): Promise<void> {
+    const deadline = Date.now() + 15_000;
+    while (!ready()) {
+      if (Date.now() > deadline) throw new Error(`never: ${what}`);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+  }
+
   it("settles a stopped request when a process it left keeps writing, and closes the pipes on it", async () => {
     const dir = mkdtempSync(join(tmpdir(), "sondine-diarizer-"));
     const pidFile = join(dir, "writer.pid");
+    const outClosed = join(dir, "stdout-closed");
+    const errClosed = join(dir, "stderr-closed");
+    const controller = new AbortController();
     let writer: number | undefined;
     try {
       // Killed, the process exits at once; the one it left writes on its stdout
-      // for 30 s, far past any wait here. It ignores SIGPIPE, so a write on the
-      // closed pipe fails instead of killing it: it then leaves `closed` and ends.
-      // No duration is measured: without the bound the request settles only when
-      // that writer ends, and without the pipes destroyed `closed` never appears;
-      // either way the test runs out of time and fails.
+      // and its stderr for 30 s, far past any wait here. It ignores SIGPIPE, so
+      // a write on a closed pipe fails instead of killing it: it leaves a mark
+      // for that pipe, and ends once both are closed. No duration is measured:
+      // without the bound the request settles only when that writer ends, and
+      // a pipe left open never gets its mark; either way the test fails.
       const binary = join(dir, "speech");
-      const closedFile = join(dir, "closed");
       writeFileSync(
         binary,
-        `#!/bin/sh\nsh -c 'trap "" PIPE; echo $$ > "${pidFile}"; i=0; while [ $i -lt 600 ]; do echo x || { touch "${closedFile}"; exit 0; }; sleep 0.05; i=$((i+1)); done' &\ncat >/dev/null\nexec sleep 30\n`,
+        `#!/bin/sh\nsh -c 'trap "" PIPE; echo $$ > "${pidFile}"; out=1; err=1; i=0; while [ $i -lt 600 ] && [ $((out + err)) -gt 0 ]; do if [ $out = 1 ]; then echo x || { touch "${outClosed}"; out=0; }; fi; if [ $err = 1 ]; then echo y >&2 || { touch "${errClosed}"; err=0; }; fi; sleep 0.05; i=$((i+1)); done' &\ncat >/dev/null\nexec sleep 30\n`,
       );
       chmodSync(binary, 0o755);
       const model = {
@@ -398,23 +412,31 @@ describe("speechDiarizer", () => {
         sha256: "",
         licenseId: "test",
       };
-      const controller = new AbortController();
       const turns = speechDiarizer(binary, model, { closeGraceMs: 100 })(new Int16Array(16_000), {
         signal: controller.signal,
       });
       // Stopped once the writer runs, which the pid file says.
-      while (!existsSync(pidFile) || readFileSync(pidFile, "utf8").trim() === "") {
-        await new Promise((resolve) => setTimeout(resolve, 10));
-      }
+      await until(
+        () => existsSync(pidFile) && readFileSync(pidFile, "utf8").trim() !== "",
+        "the writer started",
+      );
       writer = Number(readFileSync(pidFile, "utf8"));
       controller.abort();
       // Settled by the bound, while the writer still holds the pipes open.
-      await expect(turns).rejects.toMatchObject({ code: "cancelled" });
-      // Then the pipes are closed on it: its next write fails, and it says so.
-      while (!existsSync(closedFile)) {
-        await new Promise((resolve) => setTimeout(resolve, 20));
-      }
+      let settled = false;
+      const outcome = turns.then(
+        () => "resolved",
+        (error: unknown) => error,
+      );
+      void outcome.finally(() => (settled = true));
+      await until(() => settled, "the request settled");
+      expect(await outcome).toMatchObject({ code: "cancelled" });
+      // Then both pipes are closed on it: its next write on each fails, and it says so.
+      await until(() => existsSync(outClosed), "stdout closed on the writer");
+      await until(() => existsSync(errClosed), "stderr closed on the writer");
     } finally {
+      // Stops the fake diarizer even if the test failed before its abort.
+      controller.abort();
       // Only the writer this test started, by its own pid.
       try {
         if (writer !== undefined) process.kill(writer, "SIGKILL");
