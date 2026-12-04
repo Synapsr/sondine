@@ -1,4 +1,5 @@
 import { spawn, type ChildProcess } from "node:child_process";
+import { groupSignal } from "@sondine/engines";
 import { afterEach, describe, expect, it } from "vitest";
 import { makeChatKeys } from "./chat-keys";
 
@@ -8,9 +9,12 @@ import { makeChatKeys } from "./chat-keys";
 
 /** Every child a test started: none outlives it, whatever the test found. */
 const children: ChildProcess[] = [];
-afterEach(() => {
+afterEach(async () => {
   for (const child of children.splice(0)) {
-    if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");
+    if (child.exitCode !== null || child.signalCode !== null) continue;
+    const exited = new Promise<void>((done) => child.once("exit", () => done()));
+    child.kill("SIGKILL");
+    await exited;
   }
 });
 
@@ -34,7 +38,7 @@ describe("the app's stop and the endpoint's holds", () => {
     const keys = makeChatKeys(true);
     const child = await deafCli();
     const hold = keys.holdEndpoint();
-    hold.started(child.pid!);
+    hold.started(groupSignal(child));
     child.once("exit", () => hold.release());
     // A discussions' service whose closing never ends.
     keys.setSessionCloser(() => new Promise<void>(() => undefined));
@@ -54,7 +58,7 @@ describe("the app's stop and the endpoint's holds", () => {
     await new Promise((done) => setTimeout(done, 200));
     const child = await deafCli();
     child.once("exit", () => late.release());
-    late.started(child.pid!);
+    late.started(groupSignal(child));
     await stopping;
     expect(child.signalCode).toBe("SIGKILL");
     expect(keys.endpointHolds()).toBe(0);

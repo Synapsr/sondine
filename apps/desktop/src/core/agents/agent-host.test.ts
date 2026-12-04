@@ -1,4 +1,4 @@
-import { spawn } from "node:child_process";
+import { spawn, type ChildProcess } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { request as httpRequest } from "node:http";
 import { connect, type Socket } from "node:net";
@@ -12,7 +12,7 @@ import {
   type EpisodeSummary,
 } from "@sondine/api";
 import { listAgentCalls, openDatabase, type OpenedDatabase } from "@sondine/db";
-import type { AssistantProvider } from "@sondine/engines";
+import { groupSignal, type AssistantProvider } from "@sondine/engines";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { migrationsDir, tempDataDir, type TempDataDir } from "../../../test/support";
 import { makeChatKeys, type ChatCall, type ChatKeysService } from "../chat/chat-keys";
@@ -190,6 +190,8 @@ let host: AgentHostHandle;
 let chat: ChatKeysService;
 let agents: ReturnType<typeof makeAgentServices>;
 let socketPath: string;
+/** The processes a test started. */
+const children: ChildProcess[] = [];
 /** Holds `episodes.get` until released, to delete something meanwhile. */
 let hold: { readonly enter: () => void; readonly reached: Promise<void> } | null;
 
@@ -293,6 +295,13 @@ beforeEach(() => {
 });
 
 afterEach(async () => {
+  // A test's children never outlive it, whatever it found: killed, and waited for.
+  for (const child of children.splice(0)) {
+    if (child.exitCode !== null || child.signalCode !== null) continue;
+    const exited = new Promise<void>((done) => child.once("exit", () => done()));
+    child.kill("SIGKILL");
+    await exited;
+  }
   await host.stop();
   db.close();
   data.cleanup();
@@ -764,6 +773,7 @@ describe("agent host's local HTTP endpoint for confined CLIs (ADR 063)", () => {
       ],
       { stdio: ["ignore", "pipe", "ignore"] },
     );
+    children.push(deaf);
     // Its SIGTERM handler in place before anything stops.
     await new Promise<void>((done) => deaf.stdout.once("data", () => done()));
     const hold = chat.holdEndpoint();
@@ -811,9 +821,10 @@ describe("agent host's local HTTP endpoint for confined CLIs (ADR 063)", () => {
           { stdio: ["ignore", "pipe", "ignore"], detached: true },
         );
         child = cli;
+        children.push(cli);
         cli.once("exit", () => hold.release());
         await new Promise<void>((done) => cli.stdout!.once("data", () => done()));
-        hold.started(cli.pid!);
+        hold.started(groupSignal(cli));
         running.resolve();
         // It answers only when cancelled (the real one, after its 20 s at most).
         await new Promise<void>((done) => {

@@ -19,6 +19,7 @@ import type {
 import {
   endProcess,
   field,
+  groupSignal,
   readJsonLines,
   startProcess,
   stderrTail,
@@ -534,7 +535,7 @@ export function createClaudeProvider(options: ClaudeProviderOptions): AssistantP
       command.release?.();
       throw error;
     }
-    if (child.pid !== undefined) command.started?.(child.pid);
+    command.started?.(groupSignal(child));
     const tail = stderrTail(child.stderr);
     try {
       const response = await new Promise<Record<string, unknown>>((resolve, reject) => {
@@ -558,8 +559,8 @@ export function createClaudeProvider(options: ClaudeProviderOptions): AssistantP
         );
         child.on("error", (error) => reject(error));
         child.on("exit", () => reject(new Error("exited")));
-        // A CLI gone at once breaks the pipe: its exit says so, not an unhandled error.
-        child.stdin.on("error", () => {});
+        // A CLI that closed its input (gone, or not) cannot be asked: it failed.
+        child.stdin.on("error", () => reject(new Error("stdin")));
         child.stdin.write(
           `${JSON.stringify({ type: "control_request", request_id: randomUUID(), request: { subtype: "initialize" } })}\n`,
         );
@@ -788,9 +789,14 @@ export function createClaudeProvider(options: ClaudeProviderOptions): AssistantP
         throw error;
       }
       child = spawned;
-      // A CLI gone at once breaks the pipe: its exit says so, not an unhandled error.
-      spawned.stdin.on("error", () => {});
-      if (spawned.pid !== undefined) command.started?.(spawned.pid);
+      // A CLI that closed its input, alive or not, takes no more messages:
+      // the turn fails, never a question lost while the window waits.
+      spawned.stdin.on("error", () => {
+        if (closing || ended) return;
+        log("assistants.claude-stdin-failed", {});
+        fail({ code: "crashed", message: "Claude Code stopped reading." });
+      });
+      command.started?.(groupSignal(spawned));
       tail = stderrTail(spawned.stderr);
       readJsonLines(spawned.stdout, onMessage, (reason) =>
         fail({ code: "protocol", message: `Claude Code sent an unreadable line (${reason}).` }),

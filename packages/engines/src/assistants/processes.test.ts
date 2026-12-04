@@ -1,12 +1,14 @@
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import {
   assistantEnvironment,
   findExecutable,
+  groupSignal,
   makeLocator,
   parseLoginOutput,
+  startProcess,
 } from "./processes.ts";
 
 let dir: string;
@@ -75,5 +77,26 @@ describe("assistant processes", () => {
     locator.refresh();
     await locator.locate("claude");
     expect(asked).toEqual([false, true, false, true]);
+  });
+});
+
+describe("a CLI's process group, signalled (ADR 063)", () => {
+  it("reaches the group while its leader lives, and nothing once it exited: its pid may be another's then", async () => {
+    const child = startProcess("/bin/sleep", ["30"], { env: { PATH: "/usr/bin:/bin" } });
+    const signal = groupSignal(child);
+    const kill = vi.spyOn(process, "kill");
+    try {
+      const exited = new Promise<void>((done) => child.once("exit", () => done()));
+      signal("SIGKILL");
+      // Its group, as startProcess starts it: detached, the pid its group's id.
+      expect(kill).toHaveBeenCalledWith(-child.pid!, "SIGKILL");
+      await exited;
+      kill.mockClear();
+      signal("SIGKILL");
+      expect(kill).not.toHaveBeenCalled();
+    } finally {
+      kill.mockRestore();
+      if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");
+    }
   });
 });

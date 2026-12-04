@@ -745,11 +745,17 @@ export function makeAgentHost(options: AgentHostOptions): AgentHostHandle {
     log.info("agents.stopped", {});
   };
 
+  /**
+   * Core's exit (the layer's finalizer, its only caller). While core runs,
+   * nothing else closes the endpoint under a hold: `followHttp` keeps it
+   * until every hold is back.
+   */
   const stop = () => {
     stopped = true;
     return serially(async () => {
       // Confined CLIs given the endpoint's port end first, and exit: closed
       // before, the port could be taken by another program they still reach.
+      // Bounded (closeSessions): past it, core exits, which frees the port anyway.
       await chat.closeSessions();
       await stopHttp();
       await halt();

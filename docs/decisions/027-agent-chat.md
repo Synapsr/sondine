@@ -177,15 +177,20 @@ answered below.
   revoked or not: closed earlier, it could be taken by another program the
   process could still reach. A confined start, a detection's too, takes its
   hold before its profile is made and gives it back when the process has
-  exited, or at once when the start fails, its cleanup failing or not. The
-  endpoint is never freed under a live process given its port. The app's
-  stop is a state: from its first step, no send, detection, key or hold
-  starts, and no change heard reopens the endpoint or the socket. Core then
-  cancels the detections under way and closes the discussions' CLIs, those
-  already closing included, within one deadline (5 s) for the closing and
-  the exits together; processes still holding the port then get SIGKILL
-  (their process group), and their exit is waited for (1 s), before the
-  endpoint closes. The stdio relay stays, unchanged, for outside agents.
+  exited, or at once when the start fails, its cleanup failing or not.
+  While core runs, the endpoint is never freed under a live process given
+  its port: it listens until every hold is back, whatever the keys, agent
+  access or the discussions do. Core's exit is a state: from its first
+  step, no send, detection, key or hold starts, and no change heard reopens
+  the endpoint or the socket. Core then cancels the detections under way
+  and closes the discussions' CLIs, those already closing included, within
+  one deadline (5 s) for the closing and the exits together; processes
+  still holding the port then get SIGKILL (their process group, signalled
+  only while the process lives: never a pid another program may have taken
+  since), and their exit is waited for (1 s), before the endpoint closes.
+  The limit, so that the app's exit never hangs: a process that outlived
+  SIGKILL that long (one stuck in the kernel) would find the port closed,
+  as core's exit frees it anyway, and taken perhaps by another program. The stdio relay stays, unchanged, for outside agents.
 
 - Each session gets a key of its own (`sdc_` and 32 random bytes), held in
   core's memory only and revoked with the session. A CLI that starts the

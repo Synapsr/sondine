@@ -36,8 +36,13 @@ export interface ChatCall extends Partial<ChatCallIdentity> {
 
 /** A confined process's hold on the endpoint's port (ADR 063). */
 export interface EndpointHold {
-  /** The process runs: at the app's stop, past the deadline, its process group gets SIGKILL. */
-  readonly started: (pid: number) => void;
+  /**
+   * The process runs: `signal` reaches its process group while it lives and
+   * nothing once it exited (the engines' `groupSignal`), so a pid taken
+   * since by another program is never signalled. At core's exit, past the
+   * deadline, it gets SIGKILL.
+   */
+  readonly started: (signal: (signal: NodeJS.Signals) => void) => void;
   /** It has exited, or never started; idempotent. */
   readonly release: () => void;
 }
@@ -95,11 +100,14 @@ export interface ChatKeysService {
   /** The discussions' service says how it closes every CLI it started, at the app's stop. */
   readonly setSessionCloser: (close: (() => Promise<void>) | null) => void;
   /**
-   * At the app's stop, before the endpoint closes: every discussion's CLI
+   * At core's exit, before the endpoint closes: every discussion's CLI
    * closed (those already closing, and detections, too) and its hold given
    * back, within one deadline (`timeoutMs`). Processes still holding the
-   * port then get SIGKILL, and their exit is waited for (`killedExitMs`):
-   * the endpoint is never freed under a live process given its port.
+   * port then get SIGKILL, and their exit is waited for (`killedExitMs`).
+   * Bounded, so the app's exit never hangs: a process that outlived SIGKILL
+   * that long would see the port closed, as core's exit frees it anyway
+   * (ADR 027). While core runs, the endpoint listens until every hold is
+   * back (agent-host `followHttp`).
    */
   readonly closeSessions: (timeoutMs?: number, killedExitMs?: number) => Promise<void>;
 }
@@ -114,19 +122,6 @@ export class ChatKeys extends Context.Service<ChatKeys, ChatKeysService>()(
   "sondine/core/ChatKeys",
 ) {}
 
-/** SIGKILL to a CLI's process group (it starts in its own), else to the process alone. */
-function killGroup(pid: number): void {
-  try {
-    process.kill(-pid, "SIGKILL");
-  } catch {
-    try {
-      process.kill(pid, "SIGKILL");
-    } catch {
-      // Already gone.
-    }
-  }
-}
-
 const hashOf = (token: string): string => createHash("sha256").update(token).digest("hex");
 
 export function makeChatKeys(initiallyEnabled: boolean): ChatKeysService {
@@ -137,8 +132,8 @@ export function makeChatKeys(initiallyEnabled: boolean): ChatKeysService {
   let listening = false;
   const waiting = new Set<(listening: boolean) => void>();
   let endpoint: string | null = null;
-  /** The live holds, with their process once it runs. */
-  const holders = new Set<{ pid: number | null }>();
+  /** The live holds, with their process's signal once it runs. */
+  const holders = new Set<{ signal: ((signal: NodeJS.Signals) => void) | null }>();
   /** The app's stop has begun: no new hold; a process started after the deadline is ended at once. */
   let stopping = false;
   let killing = false;
@@ -219,14 +214,14 @@ export function makeChatKeys(initiallyEnabled: boolean): ChatKeysService {
     },
     holdEndpoint() {
       if (stopping) throw new Error("Sondine is stopping.");
-      const holder: { pid: number | null } = { pid: null };
+      const holder: { signal: ((signal: NodeJS.Signals) => void) | null } = { signal: null };
       holders.add(holder);
       changed();
       return {
-        started(pid) {
+        started(signal) {
           if (!holders.has(holder)) return;
-          holder.pid = pid;
-          if (killing) killGroup(pid);
+          holder.signal = signal;
+          if (killing) signal("SIGKILL");
         },
         release() {
           if (!holders.delete(holder)) return;
@@ -258,8 +253,8 @@ export function makeChatKeys(initiallyEnabled: boolean): ChatKeysService {
       killing = true;
       let killed = 0;
       for (const holder of holders) {
-        if (holder.pid === null) continue;
-        killGroup(holder.pid);
+        if (holder.signal === null) continue;
+        holder.signal("SIGKILL");
         killed += 1;
       }
       log.warn("chat.killed-at-stop", { killed, holds: holders.size });

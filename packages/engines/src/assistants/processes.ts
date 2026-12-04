@@ -1,4 +1,4 @@
-import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
+import { spawn, type ChildProcess, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { constants } from "node:fs";
 import { access, stat } from "node:fs/promises";
 import { delimiter, join } from "node:path";
@@ -138,10 +138,11 @@ export interface ConfinedCommand {
   /** Ends what the confinement opened for this process (its proxy key): called once it exits, or if it never starts. */
   readonly release?: () => void;
   /**
-   * The process runs, as its own process group's leader: whoever confined it
-   * may end that group (Sondine's stop, past its deadline, ADR 063).
+   * The process runs: `signal` reaches its process group while it lives,
+   * and nothing once it has exited (`groupSignal`). Whoever confined it may
+   * end it so (Sondine's exit, past its deadline, ADR 063).
    */
-  readonly started?: (pid: number) => void;
+  readonly started?: (signal: (signal: NodeJS.Signals) => void) => void;
   /**
    * Who is signed in, as the CLI said it outside the confinement (its
    * `initialize` account): a confined CLI given a token alone cannot.
@@ -188,6 +189,19 @@ export function startProcess(
     }
   }
   return child as ChildProcessWithoutNullStreams;
+}
+
+/**
+ * Signals `child`'s process group while it lives, and nothing once it has
+ * exited: Node has reaped it then, and its pid may be another program's.
+ * The pid is the group's id because `startProcess` starts it detached, the
+ * leader of a group of its own.
+ */
+export function groupSignal(child: ChildProcess): (signal: NodeJS.Signals) => void {
+  return (signal) => {
+    if (child.exitCode !== null || child.signalCode !== null) return;
+    stopGroup(child.pid, signal);
+  };
 }
 
 /** Signals a process group; a group already gone is fine. */

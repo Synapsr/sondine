@@ -187,6 +187,7 @@ export {
   type ClaudeTextEngineOptions,
 } from "./assistants/claude-text.ts";
 export {
+  groupSignal,
   makeLocator,
   unconfined,
   type Confine,

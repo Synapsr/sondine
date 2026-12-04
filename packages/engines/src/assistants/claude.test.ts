@@ -380,9 +380,17 @@ describe("what a confined session holds, until its process exits (ADR 063)", () 
         },
       }),
     });
-    const opened = provider.open(session(false), () => undefined);
+    // Its answer comes from code run after its SIGTERM handler is in place:
+    // a fixed wait could signal it, on a loaded machine, before (CI, #105).
+    let answered = () => undefined as void;
+    const ready = new Promise<void>((done) => {
+      answered = done;
+    });
+    const opened = provider.open(session(false), (event) => {
+      if (event.type === "turn-ended") answered();
+    });
     opened.send("bonjour");
-    await new Promise((done) => setTimeout(done, 500));
+    await ready;
     const closing = Date.now();
     await opened.close();
     await new Promise((done) => setTimeout(done, 200));
