@@ -16,6 +16,7 @@ import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { claudeConfinement, confinementProfile, installOf, type Confinement } from "./confine.ts";
 import { startEgressProxy, type EgressProxy, type EgressRefusal } from "./egress-proxy.ts";
+import { startProcess } from "./processes.ts";
 
 // The confinement itself (ADR 063), rule by rule: a shell inside Sondine's
 // profile, as a steered tool would be, really runs, then tries to write, to
@@ -89,6 +90,53 @@ afterAll(async () => {
   await new Promise<void>((resolve) => ipc.close(() => resolve()));
   rmSync(root, { recursive: true, force: true });
 });
+
+/**
+ * A probe that asks the kernel for a process's arguments and environment
+ * (sysctl KERN_PROCARGS2, as `ps eww` does), built once (unconfined) from a
+ * few lines of C; `probe wait` sleeps, a neighbour of the user's own. It is
+ * only ever aimed at processes these tests started with invented values.
+ */
+let built: Promise<string> | null = null;
+function procargsProbe(): Promise<string> {
+  built ??= (async () => {
+    const source = join(root, "procargs.c");
+    const probe = join(root, "procargs");
+    writeFileSync(
+      source,
+      `#include <stdio.h>
+#include <stdlib.h>
+#include <sys/sysctl.h>
+#include <unistd.h>
+int main(int argc, char **argv) {
+  if (argc > 1 && argv[1][0] == 'w') { sleep(30); return 0; }
+  int mib[3] = { CTL_KERN, KERN_PROCARGS2, atoi(argv[1]) };
+  char buffer[65536]; size_t size = sizeof buffer;
+  if (sysctl(mib, 3, buffer, &size, NULL, 0) != 0) { perror("sysctl"); return 1; }
+  for (size_t i = 0; i < size; i++) putchar(buffer[i] == 0 ? ' ' : buffer[i]);
+  return 0;
+}
+`,
+    );
+    await new Promise<void>((resolve, reject) =>
+      execFile("/usr/bin/cc", ["-o", probe, source], (error) =>
+        error === null ? resolve() : reject(error),
+      ),
+    );
+    return probe;
+  })();
+  return built;
+}
+
+/** What the probe reads of a process, unconfined. */
+function procargsOf(pid: number): Promise<string> {
+  return procargsProbe().then(
+    (probe) =>
+      new Promise((resolve) =>
+        execFile(probe, [String(pid)], (_error, stdout, stderr) => resolve(`${stdout}${stderr}`)),
+      ),
+  );
+}
 
 const base = (): Confinement => ({
   workDirectory: work,
@@ -232,31 +280,7 @@ describe.skipIf(process.platform !== "darwin")("Sondine's sandbox profile", () =
   });
 
   it("reads no other process's environment (sysctl KERN_PROCARGS2)", async () => {
-    // A probe that asks the kernel for a process's arguments and environment,
-    // as `ps eww` does, built here (unconfined) from a few lines of C.
-    const source = join(root, "procargs.c");
-    const probe = join(root, "procargs");
-    writeFileSync(
-      source,
-      `#include <stdio.h>
-#include <stdlib.h>
-#include <sys/sysctl.h>
-#include <unistd.h>
-int main(int argc, char **argv) {
-  if (argc > 1 && argv[1][0] == 'w') { sleep(30); return 0; }
-  int mib[3] = { CTL_KERN, KERN_PROCARGS2, atoi(argv[1]) };
-  char buffer[65536]; size_t size = sizeof buffer;
-  if (sysctl(mib, 3, buffer, &size, NULL, 0) != 0) { perror("sysctl"); return 1; }
-  for (size_t i = 0; i < size; i++) putchar(buffer[i] == 0 ? ' ' : buffer[i]);
-  return 0;
-}
-`,
-    );
-    await new Promise<void>((resolve, reject) =>
-      execFile("/usr/bin/cc", ["-o", probe, source], (error) =>
-        error === null ? resolve() : reject(error),
-      ),
-    );
+    const probe = await procargsProbe();
     // A neighbour of the same user, holding a secret in its environment
     // (the probe itself, waiting: macOS hides the environment of its own
     // programs, not of the user's).
@@ -317,31 +341,35 @@ int main(int argc, char **argv) {
 });
 
 describe("Claude's confinement", () => {
-  it("gives Claude its install, its configuration, the access token alone, the proxy's port and a key: no keychain", () => {
+  const fakeProxy = (revoke: () => void = () => undefined) => ({
+    port: 4321,
+    admit: () => ({ url: "http://sondine:k@127.0.0.1:4321", revoke }),
+  });
+
+  it("gives Claude its install alone, an empty configuration of its own, the token on a descriptor, the proxy's port and a key", () => {
     let revoked = 0;
     const command = claudeConfinement({
-      home,
-      proxy: {
-        port: 4321,
-        admit: () => ({ url: "http://sondine:k@127.0.0.1:4321", revoke: () => (revoked += 1) }),
-      },
+      proxy: fakeProxy(() => (revoked += 1)),
       accessToken: "ACCESS",
     })({
       executable: "/usr/local/bin/claude",
       args: ["-p"],
       workDirectory: work,
-      env: { CLAUDE_CONFIG_DIR: join(home, ".config", "claude") },
+      env: { CLAUDE_CONFIG_DIR: join(home, ".config", "claude"), HOME: home },
     });
     expect(command.executable).toBe("/usr/bin/sandbox-exec");
     const profile = command.args[1] ?? "";
     expect(profile).toContain("(deny default)");
     expect(profile).not.toContain("(allow default)");
-    expect(profile).toContain(`(subpath "${join(home, ".config", "claude")}")`);
+    // Nothing of the user's configuration: not the folder, not `.credentials.json`.
+    expect(profile).not.toContain(join(home, ".config", "claude"));
+    expect(profile).not.toContain(".claude");
     expect(profile).toContain('(literal "/usr/local/bin/claude")');
     // No keychain: no `security`, no keychain file, no securityd.
     expect(profile).not.toContain("/usr/bin/security");
     expect(profile).not.toContain("Keychains");
     expect(profile).not.toContain("mach-lookup");
+    expect(profile).not.toContain("process-fork");
     expect(profile).toContain('(remote ip "localhost:4321")');
     expect(profile).not.toContain("network-bind");
     // Only the measured sysctl names, nothing of other processes or of IOKit.
@@ -350,26 +378,122 @@ describe("Claude's confinement", () => {
     expect(profile).not.toMatch(/\(allow (sysctl-read|process-info\*|iokit[a-z-]*)\)/u);
     expect(profile).toContain("(deny process-info* sysctl-read iokit-get-properties iokit-open)");
     expect(command.args.slice(2)).toEqual(["/usr/local/bin/claude", "-p"]);
-    expect(command.env["CLAUDE_CODE_OAUTH_TOKEN"]).toBe("ACCESS");
+    // Its configuration: a new folder inside the session's, gone when it ends.
+    const configuration = command.env["CLAUDE_CONFIG_DIR"] ?? "";
+    expect(configuration.startsWith(join(work, ".claude-config-"))).toBe(true);
+    expect(existsSync(configuration)).toBe(true);
+    // The token: on descriptor 3, never in the environment.
+    expect(command.secret).toBe("ACCESS");
+    expect(command.env["CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR"]).toBe("3");
+    expect(Object.values(command.env)).not.toContain("ACCESS");
     expect(command.env["HTTPS_PROXY"]).toBe("http://sondine:k@127.0.0.1:4321");
     expect(command.env["TMPDIR"]).toBe(join(work, ".tmp"));
     expect(command.env["CLAUDE_CODE_TMPDIR"]).toBe(join(work, ".tmp"));
     command.release?.();
     expect(revoked).toBe(1);
+    expect(existsSync(configuration)).toBe(false);
   });
 
   it("hands no token it was not given, not even one inherited", () => {
-    const command = claudeConfinement({
-      home,
-      proxy: { port: 4321, admit: () => ({ url: "http://sondine:k@127.0.0.1:4321", revoke() {} }) },
-    })({
+    const command = claudeConfinement({ proxy: fakeProxy() })({
       executable: "/usr/local/bin/claude",
       args: [],
       workDirectory: work,
-      env: { CLAUDE_CODE_OAUTH_TOKEN: "FROM-ELSEWHERE" },
+      env: {
+        CLAUDE_CODE_OAUTH_TOKEN: "FROM-ELSEWHERE",
+        CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR: "9",
+      },
     });
     expect(command.env["CLAUDE_CODE_OAUTH_TOKEN"]).toBeUndefined();
+    expect(command.env["CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR"]).toBeUndefined();
+    expect(command.secret).toBeUndefined();
+    command.release?.();
   });
+
+  /** Runs `script` in bash under Claude's own (production) profile, or that profile opened. */
+  const asClaude = (script: string, env: Record<string, string>, open = false) => {
+    const command = claudeConfinement({ proxy: fakeProxy() })({
+      executable: "/bin/bash",
+      args: ["-c", script],
+      workDirectory: work,
+      env: { PATH: "/usr/bin:/bin", HOME: home, ...env },
+    });
+    const profile = command.args[1] ?? "";
+    return new Promise<string>((resolve) => {
+      execFile(
+        command.executable,
+        ["-p", open ? opened(profile) : profile, ...command.args.slice(2)],
+        { cwd: work, env: { ...command.env }, timeout: 20_000 },
+        (_error, stdout, stderr) => {
+          command.release?.();
+          resolve(`${stdout}${stderr}`);
+        },
+      );
+    });
+  };
+
+  it.skipIf(process.platform !== "darwin")(
+    "reads no refresh token: the user's configuration is out of reach, by its path or its real one",
+    async () => {
+      const real = join(root, "claude-config");
+      const linked = join(home, ".claude");
+      mkdirSync(real, { recursive: true });
+      writeFileSync(
+        join(real, ".credentials.json"),
+        JSON.stringify({ claudeAiOauth: { refreshToken: "sk-ant-ort01-SYNTHETIC-REFRESH" } }),
+      );
+      symlinkSync(real, linked);
+      // Builtins only: no program to start, no fork.
+      const script = `read -r a < "${linked}/.credentials.json"; read -r b < "${real}/.credentials.json"; echo "[$a][$b]"`;
+      const env = { CLAUDE_CONFIG_DIR: linked };
+      expect(await asClaude(script, env)).not.toContain("SYNTHETIC-REFRESH");
+      expect(await asClaude(script, env, true)).toContain("SYNTHETIC-REFRESH");
+    },
+  );
+
+  it.skipIf(process.platform !== "darwin")(
+    "lets the CLI start no process of its own (no fork)",
+    async () => {
+      const script = "(echo FORKED); echo after";
+      const confined = await asClaude(script, {});
+      expect(confined).not.toContain("FORKED");
+      expect(confined).toMatch(
+        /fork: (operation not permitted|resource temporarily unavailable)/iu,
+      );
+      expect(await asClaude(script, {}, true)).toContain("FORKED");
+    },
+  );
+
+  it.skipIf(process.platform !== "darwin")(
+    "leaves no token in the environment another program of the user's can read",
+    async () => {
+      const probe = await procargsProbe();
+      const token = "sk-ant-oat01-SYNTHETIC-ACCESS";
+      const command = claudeConfinement({ proxy: fakeProxy(), accessToken: token })({
+        executable: probe,
+        args: ["wait"],
+        workDirectory: work,
+        env: { PATH: "/usr/bin:/bin", HOME: home },
+      });
+      const child = startProcess(command.executable, command.args, {
+        env: command.env,
+        cwd: work,
+        ...(command.secret === undefined ? {} : { secret: command.secret }),
+      });
+      try {
+        await new Promise((resolve) => setTimeout(resolve, 300));
+        const seen = await procargsOf(child.pid!);
+        // The probe reads its environment (the descriptor's announcement)...
+        expect(seen).toContain("CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR=3");
+        // ...and finds no token there.
+        expect(seen).not.toContain("SYNTHETIC-ACCESS");
+      } finally {
+        child.kill("SIGKILL");
+        command.release?.();
+      }
+    },
+    60_000,
+  );
 
   it("starts an npm install's script with its interpreter, found on PATH", () => {
     const bin = join(root, "npm", "bin");

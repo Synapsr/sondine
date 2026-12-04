@@ -137,6 +137,7 @@ export function createClaudeTextEngine(options: ClaudeTextEngineOptions): TextEn
     }
     const child = startProcess(command.executable, command.args, {
       env: command.env,
+      ...(command.secret === undefined ? {} : { secret: command.secret }),
       cwd: options.workDirectory,
     });
     running = child;

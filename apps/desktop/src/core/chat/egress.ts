@@ -1,4 +1,3 @@
-import { homedir } from "node:os";
 import {
   CLAUDE_HOSTS,
   claudeConfinement,
@@ -54,7 +53,7 @@ export function claudeConfine(config: CoreConfigShape): Confine | undefined {
     const accessToken = await readClaudeAccessToken(command.env);
     const egress = await egressProxy();
     return {
-      ...claudeConfinement({ home: homedir(), proxy: egress, accessToken })(command),
+      ...claudeConfinement({ proxy: egress, accessToken })(command),
       signIn,
     };
   };

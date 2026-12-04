@@ -1,4 +1,13 @@
-import { closeSync, existsSync, mkdirSync, openSync, readSync, realpathSync } from "node:fs";
+import {
+  closeSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  openSync,
+  readSync,
+  realpathSync,
+  rmSync,
+} from "node:fs";
 import { delimiter, dirname, join, resolve } from "node:path";
 import type { Confine, ConfinedCommand, Environment } from "./processes.ts";
 
@@ -208,12 +217,13 @@ export function installOf(
   return { executables, readable };
 }
 
-/** The hosts Claude Code reaches for a subscription: the API, and its sign-in's refresh. */
-export const CLAUDE_HOSTS: readonly string[] = [
-  "api.anthropic.com",
-  "console.anthropic.com",
-  "platform.claude.com",
-];
+/**
+ * The hosts a confined Claude Code reaches: the API alone. Its sign-in's
+ * refresh (`platform.claude.com`) happens outside the confinement, and a
+ * whole turn asks nothing else (measured with 2.1.322 and a proxy that
+ * listed every host asked: none but the API).
+ */
+export const CLAUDE_HOSTS: readonly string[] = ["api.anthropic.com"];
 
 /** A key for one session at Sondine's proxy (egress-proxy.ts `admit`). */
 export interface ProxyAdmission {
@@ -223,29 +233,35 @@ export interface ProxyAdmission {
 }
 
 export interface ClaudeConfinementOptions {
-  /** The user's home folder. */
-  readonly home: string;
   /** Sondine's egress proxy: its port, and a key for each session. */
   readonly proxy: { readonly port: number; readonly admit: () => ProxyAdmission };
   /** Other ports of this Mac it may connect to: Sondine's MCP endpoint for « Demander ». */
   readonly ports?: readonly number[];
   /**
    * The sign-in's access token, read by Sondine outside the confinement
-   * (`readClaudeAccessToken`), never its refresh token: the CLI gets it as
-   * `CLAUDE_CODE_OAUTH_TOKEN` and reaches no keychain. Absent, it has none.
+   * (`readClaudeAccessToken`), never its refresh token. The CLI reads it once
+   * from an inherited descriptor (`CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR`),
+   * never from its environment, which another program of the user's can
+   * read. Absent, it has none.
    */
   readonly accessToken?: string | null;
 }
 
+/** The descriptor the access token is written on, once, then closed. */
+export const TOKEN_DESCRIPTOR = 3;
+
 /**
  * Claude Code confined (ADR 063). It starts itself alone; it reads its
- * install and its configuration folder (`CLAUDE_CONFIG_DIR`, else
- * `~/.claude` and `~/.claude.json`); it writes nothing but the session's
- * folder, where its temporary files go too; it asks no system service; it
- * reaches Anthropic only through the proxy, with a key of this session's.
+ * install and nothing of the user's: its configuration folder is a new
+ * empty one inside the session's folder (`CLAUDE_CONFIG_DIR`), so neither
+ * the user's settings nor `.credentials.json` and its refresh token are in
+ * reach; it writes nothing but the session's folder, where its temporary
+ * files go too; it asks no system service; it reaches Anthropic's API only
+ * through the proxy, with a key of this session's.
  *
- * Its sign-in comes from Sondine: the access token alone, in its
- * environment. It reaches no keychain (where `security` would hand a
+ * Its sign-in comes from Sondine: the access token alone, on a descriptor
+ * it reads once (measured with 2.1.322: it takes it, sends it as a Bearer,
+ * writes it nowhere). It reaches no keychain (where `security` would hand a
  * steered tool any item that trusts it), holds no refresh token, and so
  * never renews or spends one: Sondine refreshes it unconfined beforehand
  * (`refreshClaudeSignIn`).
@@ -256,28 +272,33 @@ export function claudeConfinement(
   return ({ executable, args, workDirectory, env }) => {
     const temporary = join(workDirectory, ".tmp");
     mkdirSync(temporary, { recursive: true, mode: 0o700 });
-    const configuration = env["CLAUDE_CONFIG_DIR"];
+    // A configuration of its own, empty, gone with the process.
+    const configuration = mkdtempSync(join(workDirectory, ".claude-config-"));
     const install = installOf(executable, env);
     const admission = options.proxy.admit();
     const command = confinedCommand(executable, args, {
       workDirectory,
       executables: install.executables,
-      readable: [
-        ...install.readable,
-        ...(configuration === undefined
-          ? [join(options.home, ".claude"), join(options.home, ".claude.json")]
-          : [configuration]),
-      ],
+      readable: install.readable,
       writable: [],
       services: [],
       ports: [options.proxy.port, ...(options.ports ?? [])],
     });
-    const { CLAUDE_CODE_OAUTH_TOKEN: _inherited, ...rest } = env;
+    // No sign-in of the environment's: only Sondine's, on the descriptor.
+    const {
+      CLAUDE_CODE_OAUTH_TOKEN: _token,
+      CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR: _descriptor,
+      ...rest
+    } = env;
+    const token = options.accessToken ?? null;
     return {
       ...command,
       env: {
         ...rest,
-        ...(options.accessToken ? { CLAUDE_CODE_OAUTH_TOKEN: options.accessToken } : {}),
+        CLAUDE_CONFIG_DIR: configuration,
+        ...(token === null
+          ? {}
+          : { CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR: String(TOKEN_DESCRIPTOR) }),
         TMPDIR: temporary,
         CLAUDE_CODE_TMPDIR: temporary,
         HTTPS_PROXY: admission.url,
@@ -287,7 +308,11 @@ export function claudeConfinement(
         NO_PROXY: "",
         no_proxy: "",
       },
-      release: admission.revoke,
+      ...(token === null ? {} : { secret: token }),
+      release: () => {
+        admission.revoke();
+        rmSync(configuration, { recursive: true, force: true });
+      },
     };
   };
 }

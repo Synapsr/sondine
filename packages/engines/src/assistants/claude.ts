@@ -489,6 +489,7 @@ export function createClaudeProvider(options: ClaudeProviderOptions): AssistantP
     }
     const child = startProcess(command.executable, command.args, {
       env: command.env,
+      ...(command.secret === undefined ? {} : { secret: command.secret }),
       ...(options.detectDirectory === undefined ? {} : { cwd: options.detectDirectory }),
     });
     const tail = stderrTail(child.stderr);
@@ -729,6 +730,7 @@ export function createClaudeProvider(options: ClaudeProviderOptions): AssistantP
       }
       const spawned = startProcess(command.executable, command.args, {
         env: command.env,
+        ...(command.secret === undefined ? {} : { secret: command.secret }),
         cwd: session.workingDirectory,
       });
       child = spawned;
