@@ -190,8 +190,10 @@ describe("DictationSession", () => {
         ["silence", 600],
       ]);
       // A whole pass up to 3.3 s; silent from 3.0 s, the release at 3.2 s, the tail to 3.6 s.
-      const { result } = await dictate(audio, 3_200, { wholeMaxMs: 3_300 });
+      const { result, requests } = await dictate(audio, 3_200, { wholeMaxMs: 3_300 });
       expect(result.early).toBe(false);
+      // Within a second of it at the release: nothing started early.
+      expect(requests.some((request) => request.samples.length === 3_200 * 16)).toBe(false);
       expect(result.pieces).toBeGreaterThan(1);
     });
 
