@@ -126,6 +126,10 @@ export class UpdateManager {
   /** « Mettre à jour et redémarrer »: the version the user said yes to by the button, whatever the switch. */
   private approved: string | null = null;
   private timer: ReturnType<typeof setTimeout> | null = null;
+  /** Between macOS's suspend and resume: no look asks on its own (the network is not back). */
+  private asleep = false;
+  /** The wake's look asks, even when a check just went out around the wake. */
+  private askOnWake = false;
   /** Closing core stops a request and a download, and nothing is written after. */
   private readonly closing = new AbortController();
 
@@ -217,16 +221,27 @@ export class UpdateManager {
       : IDLE_LOOK_MS;
   }
 
+  /** The Mac goes to sleep: until it wakes, no look asks GitHub on its own. */
+  suspend(): void {
+    this.asleep = true;
+  }
+
   /**
    * The Mac woke up: a check that came due while it slept asks a minute
    * later, rather than at the next look (timers do not run during sleep).
    * The next look moves there, so none asks while the network comes back:
-   * a failure then would wait the whole interval. Only a restart the user
-   * asked for keeps its quicker looks.
+   * a failure then would wait the whole interval. A check that went out
+   * around the wake (a timer that ran before this message) and failed, or is
+   * still waiting, asks again then. Only a restart the user asked for keeps
+   * its quicker looks.
    */
   wake(): void {
+    this.asleep = false;
     if (this.closing.signal.aborted || this.handedOver || this.status.requested) return;
-    if (!this.status.searches || this.untilAskMs() > 0) return;
+    if (!this.status.searches) return;
+    const missed = this.checking !== null || this.status.problem === "network";
+    if (this.untilAskMs() > 0 && !missed) return;
+    this.askOnWake = true;
     this.schedule(WAKE_LOOK_MS);
   }
 
@@ -343,7 +358,9 @@ export class UpdateManager {
 
   private async run(): Promise<void> {
     if (this.closing.signal.aborted || this.handedOver) return;
-    if (this.status.searches && this.askDue()) await this.ask();
+    const wakeAsk = this.askOnWake;
+    this.askOnWake = false;
+    if (this.status.searches && !this.asleep && (wakeAsk || this.askDue())) await this.ask();
     const feed = this.due();
     if (feed === null || this.closing.signal.aborted) return;
     if (this.status.phase !== "ready" || this.ready !== feed) {
