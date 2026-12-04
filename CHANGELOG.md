@@ -1,5 +1,37 @@
 # Changelog
 
+## 0.21.0 — 2026-12-04
+
+No waiting: dictated text sooner, new versions seen the same day, and a commitment said twice kept once.
+
+### Improved
+
+#### Dictated text arrives sooner
+
+With Parakeet, the default dictation model, when you let go of the key after your last word, Sondine now starts writing the text right away instead of waiting for the end of the recording, so it is pasted about a tenth of a second sooner. If you were still speaking as you let go, or with another model, nothing changes: the whole dictation is written as before.
+
+#### New versions, seen the same day
+
+With automatic updates on, Sondine looks for a new version every 4 hours and when your Mac wakes, instead of once a day. Once one is ready, a card in the sidebar says so: it installs on its own when you are not using the Mac, or now with Restart. If a call or a transcription is going on, the card says it will wait for it.
+
+#### A commitment said twice is one commitment
+
+When you promise the same thing twice in one conversation, in other words or at another moment, the journal now keeps one commitment, at the first moment, with both sentences behind its time. Two promises that only look alike, like sending the quote and sending the invoice, stay two. Conversations already written keep their two lines until they are written again; then what you marked carries over: done if either was done, and one you removed as a repeat does not take the other away.
+
+### Fixed
+
+#### A dictation no longer vanishes in silence
+
+Holding Fn or another key alone, a click into the field you are speaking to no longer throws away a dictation that has run for 2 seconds or more with speech heard: letting go of the key ends it as usual. When a dictation is cancelled anyway, by a key or a click, the capsule now says so, and tells you it is kept in Dictations when Sondine is listening. In Dictations, a dictation without text offers Transcribe instead of Copy, and Redo works again on dictations made since Sondine last started listening.
+
+#### A long conversation ends where it should
+
+Opening a long conversation at one of its last sentences, from a commitment or while it plays, no longer leaves a large blank under the text or hides the scrollbar: the transcript stops just above the player.
+
+#### Opening at a sentence lands on it
+
+“Open at 12:15” from a commitment, or a search hit, brings you to the sentence and keeps it in sight while the conversation finishes showing, instead of stopping short of it. Scroll yourself and it lets you go.
+
 ## 0.20.0 — 2026-12-04
 
 Lighter: a light transcription for Macs under 32 GB, a page for AI in Settings, and Claude locked twice.
