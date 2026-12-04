@@ -540,60 +540,71 @@ export function claudeConfinement(
   return ({ executable, args, env }) => {
     // A folder of its own, new: never the caller's, never one used before.
     const workDirectory = newConfinedFolder(options.parent);
-    const temporary = join(workDirectory, ".tmp");
-    mkdirSync(temporary, { mode: 0o700 });
-    // A configuration of its own, empty.
-    const configuration = join(workDirectory, ".claude-config");
-    mkdirSync(configuration, { mode: 0o700 });
-    const install = installOf(executable, env);
-    const admission = options.proxy.admit();
-    const command = confinedCommand(executable, args, {
-      workDirectory,
-      executables: install.executables,
-      readable: install.readable,
-      readableFiles: install.readableFiles,
-      writable: [],
-      services: [],
-      ports: [options.proxy.port, ...(options.ports ?? [])],
-    });
-    // No sign-in of the environment's: only Sondine's, on the descriptor.
-    const {
-      CLAUDE_CODE_OAUTH_TOKEN: _token,
-      CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR: _descriptor,
-      ...rest
-    } = env;
-    const token = options.accessToken ?? null;
-    const direct = (options.ports ?? []).map((port) => `127.0.0.1:${port}`).join(",");
-    return {
-      ...command,
-      env: {
-        ...rest,
-        CLAUDE_CONFIG_DIR: configuration,
-        ...(token === null
-          ? {}
-          : { CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR: String(TOKEN_DESCRIPTOR) }),
-        TMPDIR: temporary,
-        CLAUDE_CODE_TMPDIR: temporary,
-        HTTPS_PROXY: admission.url,
-        https_proxy: admission.url,
-        HTTP_PROXY: admission.url,
-        http_proxy: admission.url,
-        // Everything through the proxy, but Sondine's own ports on this Mac
-        // (« Demander »'s MCP endpoint), each by its exact address: through
-        // the proxy, which lets no local address through, the session would
-        // start without Sondine's tools (measured, 2.1.322).
-        NO_PROXY: direct,
-        no_proxy: direct,
-      },
-      cwd: workDirectory,
-      ...(token === null ? {} : { secret: token }),
-      // Never throws: a run that blocked its own cleanup costs a log line.
-      release: () => {
-        admission.revoke();
-        const removed = removeConfinedFolder(workDirectory);
-        if (removed === "not-a-folder" || removed === "stuck") options.cleanupRefused?.(removed);
-      },
-    };
+    // Whatever fails before the command is handed back gives back what was
+    // opened: the proxy's key, and the folder.
+    let admission: ProxyAdmission | null = null;
+    try {
+      const temporary = join(workDirectory, ".tmp");
+      mkdirSync(temporary, { mode: 0o700 });
+      // A configuration of its own, empty.
+      const configuration = join(workDirectory, ".claude-config");
+      mkdirSync(configuration, { mode: 0o700 });
+      const install = installOf(executable, env);
+      admission = options.proxy.admit();
+      const admitted = admission;
+      const command = confinedCommand(executable, args, {
+        workDirectory,
+        executables: install.executables,
+        readable: install.readable,
+        readableFiles: install.readableFiles,
+        writable: [],
+        services: [],
+        ports: [options.proxy.port, ...(options.ports ?? [])],
+      });
+      // No sign-in of the environment's: only Sondine's, on the descriptor.
+      const {
+        CLAUDE_CODE_OAUTH_TOKEN: _token,
+        CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR: _descriptor,
+        ...rest
+      } = env;
+      const token = options.accessToken ?? null;
+      const direct = (options.ports ?? []).map((port) => `127.0.0.1:${port}`).join(",");
+      return {
+        ...command,
+        env: {
+          ...rest,
+          CLAUDE_CONFIG_DIR: configuration,
+          ...(token === null
+            ? {}
+            : { CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR: String(TOKEN_DESCRIPTOR) }),
+          TMPDIR: temporary,
+          CLAUDE_CODE_TMPDIR: temporary,
+          HTTPS_PROXY: admitted.url,
+          https_proxy: admitted.url,
+          HTTP_PROXY: admitted.url,
+          http_proxy: admitted.url,
+          // Everything through the proxy, but Sondine's own ports on this Mac
+          // (« Demander »'s MCP endpoint), each by its exact address: through
+          // the proxy, which lets no local address through, the session would
+          // start without Sondine's tools (measured, 2.1.322).
+          NO_PROXY: direct,
+          no_proxy: direct,
+        },
+        cwd: workDirectory,
+        ...(token === null ? {} : { secret: token }),
+        // Never throws: a run that blocked its own cleanup costs a log line.
+        release: () => {
+          admitted.revoke();
+          const removed = removeConfinedFolder(workDirectory);
+          if (removed === "not-a-folder" || removed === "stuck") options.cleanupRefused?.(removed);
+        },
+      };
+    } catch (error) {
+      admission?.revoke();
+      const removed = removeConfinedFolder(workDirectory);
+      if (removed === "not-a-folder" || removed === "stuck") options.cleanupRefused?.(removed);
+      throw error;
+    }
   };
 }
 

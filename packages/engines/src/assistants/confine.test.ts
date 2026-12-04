@@ -565,6 +565,36 @@ describe("Claude's confinement", { timeout: 60_000 }, () => {
     expect(existsSync(folder)).toBe(false);
   });
 
+  it("leaves nothing when its making fails: no folder, the proxy's key given back", () => {
+    const parent = mkdtempSync(join(root, "claude-fail-"));
+    const command = {
+      executable: "/usr/local/bin/claude",
+      args: [],
+      workDirectory: work,
+      env: { HOME: home },
+    };
+    expect(() =>
+      claudeConfinement({
+        proxy: {
+          port: 4321,
+          admit: () => {
+            throw new Error("no key");
+          },
+        },
+        parent,
+      })(command),
+    ).toThrow("no key");
+    expect(readdirSync(parent)).toEqual([]);
+    let revoked = 0;
+    expect(() =>
+      claudeConfinement({ proxy: fakeProxy(() => (revoked += 1)), ports: [70_000], parent })(
+        command,
+      ),
+    ).toThrow("not a port");
+    expect(revoked).toBe(1);
+    expect(readdirSync(parent)).toEqual([]);
+  });
+
   it("hands no token it was not given, not even one inherited", () => {
     const command = claudeConfinement({ proxy: fakeProxy(), parent: runs })({
       executable: "/usr/local/bin/claude",
