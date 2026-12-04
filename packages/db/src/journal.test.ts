@@ -1019,6 +1019,49 @@ describe("the user's marks", () => {
       expect(one[0]?.status).toBe("done");
     });
 
+    it("never takes the mark of another voice's commitment over the same sentence", () => {
+      const { episodeId, segmentIds } = seedConversation();
+      const [, promise = 0] = segmentIds;
+      const by = (who: string): JournalItemInput => ({
+        ...said("préparer la démo", [promise]),
+        whoRef: who,
+        toRef: null,
+      });
+      publish(start(episodeId), [by("P1"), by("P2")]);
+      const [mine, theirs] = loadJournalItems(temp.db, day).filter(
+        (item) => item.kind === "commitment",
+      );
+      setJournalMark(
+        temp.db,
+        { itemId: mine?.itemId ?? null, markId: null },
+        { status: "done" },
+        s(150),
+      );
+      setJournalMark(
+        temp.db,
+        { itemId: theirs?.itemId ?? null, markId: null },
+        { status: "dismissed" },
+        s(151),
+      );
+      // Written again with only the first voice's.
+      publish(start(episodeId), [by("P1")]);
+      const kept = loadJournalItems(temp.db, day).filter((item) => item.kind === "commitment");
+      expect(kept).toHaveLength(1);
+      expect(kept[0]?.status).toBe("done");
+      // A word on it leaves the other voice's mark as it was.
+      setJournalMark(
+        temp.db,
+        { itemId: kept[0]?.itemId ?? null, markId: kept[0]?.markId ?? null },
+        { status: "open" },
+        s(160),
+      );
+      expect(
+        temp.db.client
+          .prepare("SELECT count(*) AS n FROM journal_marks WHERE status = 'dismissed'")
+          .get(),
+      ).toEqual({ n: 1 });
+    });
+
     it("is removed only when every copy was", () => {
       const one = rewritten([{ status: "dismissed" }, { status: "dismissed" }]);
       expect(one).toHaveLength(1);

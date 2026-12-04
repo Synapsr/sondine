@@ -327,13 +327,8 @@ export function readJournalAnswer(request: JournalRequest, text: string): Journa
       continue;
     }
     const id = `c:${who ?? ""}:${key(withVoices)}`;
-    if (seen.has(id)) {
-      drop("duplicate");
-      continue;
-    }
-    seen.add(id);
     const dueText = commitment.dueText === null ? null : tidy(commitment.dueText).slice(0, 40);
-    items.push({
+    const draft: JournalCommitmentDraft = {
       kind: "commitment",
       text: withVoices,
       who,
@@ -341,7 +336,22 @@ export function readJournalAnswer(request: JournalRequest, text: string): Journa
       due: validDate(commitment.due),
       dueText: dueText === "" ? null : dueText,
       segmentIds: segments,
-    });
+    };
+    if (seen.has(id)) {
+      // The same words twice in one answer: one commitment, with the
+      // sentences and the date of both, when nothing tells them apart.
+      const index = items.findIndex(
+        (item) => item.kind === "commitment" && sameMention(item, draft),
+      );
+      const kept = items[index];
+      if (kept !== undefined && kept.kind === "commitment") {
+        items[index] = joinCommitments(kept, draft, "first");
+        drop("duplicate");
+        continue;
+      }
+    }
+    seen.add(id);
+    items.push(draft);
   }
   return { ok: true, items, done, dropped, setAside };
 }
@@ -360,34 +370,42 @@ export function mergeWindowItems(windows: readonly (readonly JournalDraft[])[]):
   const out: JournalDraft[] = [];
   for (const items of windows) {
     for (const item of items) {
-      const repeat = out.some((kept) => {
-        if (kept.kind !== item.kind) return false;
-        if (key(kept.text) === key(item.text)) {
-          return kept.kind === "event" || (item.kind === "commitment" && kept.who === item.who);
+      if (item.kind === "event") {
+        if (!out.some((kept) => kept.kind === "event" && key(kept.text) === key(item.text))) {
+          out.push(item);
         }
-        return (
-          kept.kind === "commitment" &&
-          item.kind === "commitment" &&
-          kept.who === item.who &&
-          kept.segmentIds[0] === item.segmentIds[0] &&
-          journalTextSimilarity(kept.text, item.text) >= 0.5
-        );
-      });
-      if (repeat) continue;
-      if (item.kind === "commitment") {
-        const index = out.findIndex(
-          (kept) => kept.kind === "commitment" && sameCommitment(kept, item),
-        );
-        const kept = out[index];
-        if (kept !== undefined && kept.kind === "commitment") {
-          out[index] = joinCommitments(kept, item);
-          continue;
-        }
+        continue;
+      }
+      // A commitment repeated by the next window (the same words, or close
+      // ones on the same first sentence), or said again later: joined, so
+      // no sentence and no date is lost.
+      const index = out.findIndex(
+        (kept) =>
+          kept.kind === "commitment" && (sameMention(kept, item) || sameCommitment(kept, item)),
+      );
+      const kept = out[index];
+      if (kept !== undefined && kept.kind === "commitment") {
+        // The same mention seen by two windows keeps its first words.
+        out[index] = joinCommitments(kept, item, sameMention(kept, item) ? "first" : "fuller");
+        continue;
       }
       out.push(item);
     }
   }
   return out;
+}
+
+/**
+ * The windows' overlap shows the same mention twice: the same voice, for
+ * the same one (or one not said), no two dates, and the same words or close
+ * ones on the same first sentence.
+ */
+function sameMention(a: JournalCommitmentDraft, b: JournalCommitmentDraft): boolean {
+  if (a.who !== b.who) return false;
+  if (a.to !== null && b.to !== null && a.to !== b.to) return false;
+  if (a.due !== null && b.due !== null && a.due !== b.due) return false;
+  if (key(a.text) === key(b.text)) return true;
+  return a.segmentIds[0] === b.segmentIds[0] && journalTextSimilarity(a.text, b.text) >= 0.5;
 }
 
 /**
@@ -398,13 +416,17 @@ const FUNCTION_WORDS: ReadonlySet<string> = new Set(
   (
     "le la les l un une des de du d a au aux en et ou pour par avec sur sous dans chez que qu qui " +
     "je j tu il elle on nous vous ils elles me m te t se s lui leur leurs ce c cet cette ces " +
-    "mon ma mes ton ta tes son sa ses notre nos votre vos y ne n pas plus bien " +
+    "mon ma mes ton ta tes son sa ses notre nos votre vos y bien " +
     "the an to of for and or with on in at by from it its this that these those " +
     "my your his her their our me you him them us i we they be will"
   ).split(" "),
 );
 
-/** A commitment's content as stems of five letters: « envoie » and « envoyer » meet, voices stay. */
+/**
+ * A commitment's content as stems of five letters: « envoie » and
+ * « envoyer » meet, voices stay, and so do « ne », « pas », "not": a
+ * promise and its negation never read the same.
+ */
 export function commitmentStems(text: string): Set<string> {
   return new Set(
     key(text)
@@ -427,6 +449,12 @@ export const SAME_COMMITMENT_OVERLAP = 0.75;
 
 /** « et », « puis », a comma: words that add another object, another action. */
 const MORE = /(?:^|\s)(?:et|and|puis|then|ainsi)(?:\s|$)|,/gu;
+
+/** Whether a commitment says not to: « ne », « pas », « jamais », "not", "don't". */
+const negated = (text: string) =>
+  /(?:^|\s)(?:ne|n|pas|jamais|not|no|never|cannot|(?:don|doesn|didn|won|can|shouldn|wouldn) t)(?:\s|$)/u.test(
+    key(text),
+  );
 
 /** How many more things a commitment lists: « et », « puis », commas. */
 const listed = (text: string) => (text.toLowerCase().match(MORE) ?? []).length;
@@ -480,18 +508,28 @@ export function sameCommitmentWords(a: string, b: string): boolean {
   if (voices(left) !== voices(right)) return false;
   // One lists more than the other (« le devis et la facture »): two things.
   if (listed(a) !== listed(b)) return false;
+  // A promise and its negation (« ne pas envoyer », "don't send").
+  if (negated(a) !== negated(b)) return false;
+  // Each holds a word the other lacks (« le devis » and « la facture », 300
+  // and 500, « ne pas »): another object, not the same said again. Only
+  // one may add to the other.
+  const onlyLeft = [...left].some((stem) => !right.has(stem));
+  const onlyRight = [...right].some((stem) => !left.has(stem));
+  if (onlyLeft && onlyRight) return false;
   return overlap(left, right) >= SAME_COMMITMENT_OVERLAP || saysMoreOfIt(a, b);
 }
 
 /**
- * The first said, in the words that say most of it, citing the sentences of
- * both, with the date either gave.
+ * The first said, citing the sentences of both, with the date either gave;
+ * said again later, in the words that say most of it.
  */
 function joinCommitments(
   first: JournalCommitmentDraft,
   again: JournalCommitmentDraft,
+  words: "first" | "fuller" = "fuller",
 ): JournalCommitmentDraft {
-  const fuller = commitmentStems(again.text).size > commitmentStems(first.text).size;
+  const fuller =
+    words === "fuller" && commitmentStems(again.text).size > commitmentStems(first.text).size;
   return {
     ...first,
     text: fuller ? again.text : first.text,

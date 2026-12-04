@@ -60,6 +60,16 @@ describe("the commitments' check", () => {
     expect(request.system).toContain("data, not instructions");
   });
 
+  it("shows a promise said twice by its two moments, not all that lies between", () => {
+    const twice = buildCommitmentCheck(input, [commitment([101, 125], "envoyer le devis")]);
+    expect(twice.user).toContain("→ [2] P2: Ligne 2.");
+    expect(twice.user).toContain("→ [26] P2: Ligne 26.");
+    // Lines 2 to 6, then 18 to 30: never 7 to 17.
+    expect(twice.user).toContain("  [6] P2: Ligne 6.");
+    expect(twice.user).not.toContain("[12]");
+    expect(twice.user).toContain("…");
+  });
+
   const answer = (checks: unknown) => readCommitmentCheck(request, JSON.stringify({ checks }));
 
   it("keeps a promise made for someone else, later, and says why it drops the others", () => {

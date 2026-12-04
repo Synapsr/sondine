@@ -585,17 +585,24 @@ the windows' merge joined only identical words or two that cite the same
 first sentence. Now `sameCommitment` (core) joins two commitments of one
 conversation when the same voice does it for the same voice (both said),
 no two dates differ, the same people are named in their words, they list
-as many things (« et », « puis », a comma), and their content words
-(accents folded, French and English function words out, stems of five
-letters, voices kept) are 75 % shared in any order, or one holds every
-word of the other and adds at most two, three words at least.
+as many things (« et », « puis », a comma), both or neither say not to
+(« ne pas », "don't"), and their content words (accents folded, French and
+English function words out, stems of five letters, voices kept) differ
+only by what one adds: never a word each lacks (« le devis » and « la
+facture », 300 and 500), and either 75 % shared in any order, or the short
+one, three words at least, wholly in the long one, which adds at most two.
 
 - The one kept is the first said, in the words that say most of it,
   citing the sentences of both: « Ouvrir à » its first moment, the second
-  sentence in the hover. It takes a date either gave.
+  sentence in the hover, the brief's lines beside them. It takes a date
+  either gave. A window's exact repeat, or the same words twice in one
+  answer, is joined the same way: no sentence and no date is lost.
+- Claude's check reads the lines around each of its moments, never what
+  lies between two (26 minutes in Téo's case).
 - Measured on an invented corpus (journal.test.ts): 13 of 16 repeats join,
-  none of 21 close but different pairs (« le devis » and « la facture »,
-  Thursday and Friday, « la démo » and « la démo et le support »). On
+  none of 24 close but different pairs (« le devis » and « la facture »,
+  one word of seven, Thursday and Friday, « la démo » and « la démo et le
+  support », a promise and its negation). On
   Téo's base (counts only, 2026-12-04): of 147 published commitments in 70
   conversations, one pair joins, his.
 - **The user's marks.** A conversation written before, then again as one:
@@ -604,10 +611,13 @@ word of the other and adds at most two, three words at least.
   copy was; removed only when every copy was (Téo, 2026-12-04: removing a
   copy of a repeat means « this one is extra », not « no commitment »: when
   the conversation is written again, that removal is undone, its mark back
-  to open); else open. Its words and date: the user's last word on any
-  copy. Two different commitments of one sentence keep a mark each (#87):
-  marks are joined only when their words are the same commitment by the
-  same rule.
+  to open); else open. Its words, and its date: those of the copy whose
+  mark changed last among those that set them (one time per mark, not per
+  field). A copy's mark is joined only when its words
+  are the same commitment by the same rule and it lies over another of the
+  commitment's sentences than its own mark: two commitments of one sentence
+  (another voice's, #87) keep a mark each. At a new pass, a removal is
+  undone only on copies of the same voices.
 - **What is already written** stays until the conversation is written
   again (« Réécrire ce jour », the sort, a new prompt): nothing is
   rewritten for it.
