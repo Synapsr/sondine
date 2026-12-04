@@ -96,7 +96,7 @@ describe("the card of a ready version", () => {
 
   it("says on its line that a call holds it, and keeps « Redémarrer » on one line", () => {
     const html = readyCard({ waitingFor: ["call", "in-use"] });
-    expect(html).toContain(m.update_ready_after({ after: m.update_after_call() }));
+    expect(html).toContain(m.update_ready_after_idle({ after: m.update_after_call() }));
     expect(html).not.toContain(m.update_ready_when());
     expect(html).toContain(`>${m.update_ready_restart()}<`);
     expect(html).toContain("whitespace-nowrap");
