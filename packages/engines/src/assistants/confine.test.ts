@@ -1046,6 +1046,42 @@ describe("Codex's confinement", { timeout: 60_000 }, () => {
     expect(existsSync(folder)).toBe(false);
   });
 
+  it("leaves nothing when its making fails: no folder, no sign-in, the proxy's key given back", () => {
+    const parent = mkdtempSync(join(root, "codex-fail-"));
+    const command = {
+      executable: "/usr/local/bin/codex",
+      args: [],
+      workDirectory: work,
+      env: { HOME: home },
+    };
+    // The proxy refuses to admit it.
+    expect(() =>
+      codexConfinement({
+        proxy: {
+          port: 4321,
+          admit: () => {
+            throw new Error("no key");
+          },
+        },
+        authFile,
+        parent,
+      })(command),
+    ).toThrow("no key");
+    expect(readdirSync(parent)).toEqual([]);
+    // Admitted, then the profile cannot be made (a port that is not one).
+    let revoked = 0;
+    expect(() =>
+      codexConfinement({
+        proxy: codexProxy(() => (revoked += 1)),
+        ports: [70_000],
+        authFile,
+        parent,
+      })(command),
+    ).toThrow("not a port");
+    expect(revoked).toBe(1);
+    expect(readdirSync(parent)).toEqual([]);
+  });
+
   it("writes no sign-in it was not given", () => {
     const command = codexConfinement({ proxy: fakeProxy(), parent: runs })({
       executable: "/usr/local/bin/codex",

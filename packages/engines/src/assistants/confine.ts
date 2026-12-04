@@ -664,61 +664,73 @@ export function codexConfinement(
     // The bundle by its path and its real one: the kernel reads the link's target.
     const rootsFiles = [...new Set([resolve(roots), real(roots)])];
     const workDirectory = newConfinedFolder(options.parent);
-    const temporary = join(workDirectory, ".tmp");
-    mkdirSync(temporary, { mode: 0o700 });
-    const home = join(workDirectory, ".codex-home");
-    mkdirSync(home, { mode: 0o700 });
-    if (options.authFile != null) {
-      writeFileSync(join(home, "auth.json"), options.authFile, { mode: 0o600, flag: "wx" });
+    // Whatever fails before the command is handed back gives back what was
+    // opened: the proxy's key, and the folder with the sign-in, written last.
+    let admission: ProxyAdmission | null = null;
+    try {
+      const temporary = join(workDirectory, ".tmp");
+      mkdirSync(temporary, { mode: 0o700 });
+      const home = join(workDirectory, ".codex-home");
+      mkdirSync(home, { mode: 0o700 });
+      const install = installOf(executable, env);
+      admission = options.proxy.admit();
+      const admitted = admission;
+      const command = confinedCommand(executable, args, {
+        workDirectory,
+        executables: install.executables,
+        readable: install.readable,
+        readableFiles: [...install.readableFiles, ...CODEX_REQUIREMENTS, ...rootsFiles],
+        writable: [],
+        services: [],
+        // Its administrator's settings (MDM): without them, it never starts (measured, 0.171.0).
+        preferences: ["com.openai.codex"],
+        ports: [options.proxy.port, ...(options.ports ?? [])],
+      });
+      // No sign-in of the environment's: only the run's own `CODEX_HOME`.
+      const {
+        CODEX_API_KEY: _key,
+        OPENAI_API_KEY: _openai,
+        CODEX_ACCESS_TOKEN: _token,
+        // Roots of the environment's: only Sondine's bundle, which the profile lets it read.
+        CODEX_CA_CERTIFICATE: _ca,
+        SSL_CERT_FILE: _file,
+        SSL_CERT_DIR: _dir,
+        ...rest
+      } = env;
+      // A test's imitation, reached directly: Codex's client takes a host, not
+      // `host:port` (measured, 0.171.0); the profile still holds it to the
+      // ports listed. None in production.
+      const direct = (options.ports ?? []).length > 0 ? "127.0.0.1" : "";
+      // The sign-in, last: nothing after it can fail before the command is handed back.
+      if (options.authFile != null) {
+        writeFileSync(join(home, "auth.json"), options.authFile, { mode: 0o600, flag: "wx" });
+      }
+      return {
+        ...command,
+        env: {
+          ...rest,
+          CODEX_HOME: home,
+          SSL_CERT_FILE: roots,
+          TMPDIR: temporary,
+          HTTPS_PROXY: admitted.url,
+          https_proxy: admitted.url,
+          HTTP_PROXY: admitted.url,
+          http_proxy: admitted.url,
+          NO_PROXY: direct,
+          no_proxy: direct,
+        },
+        cwd: workDirectory,
+        release: () => {
+          admitted.revoke();
+          const removed = removeConfinedFolder(workDirectory);
+          if (removed === "not-a-folder" || removed === "stuck") options.cleanupRefused?.(removed);
+        },
+      };
+    } catch (error) {
+      admission?.revoke();
+      const removed = removeConfinedFolder(workDirectory);
+      if (removed === "not-a-folder" || removed === "stuck") options.cleanupRefused?.(removed);
+      throw error;
     }
-    const install = installOf(executable, env);
-    const admission = options.proxy.admit();
-    const command = confinedCommand(executable, args, {
-      workDirectory,
-      executables: install.executables,
-      readable: install.readable,
-      readableFiles: [...install.readableFiles, ...CODEX_REQUIREMENTS, ...rootsFiles],
-      writable: [],
-      services: [],
-      // Its administrator's settings (MDM): without them, it never starts (measured, 0.171.0).
-      preferences: ["com.openai.codex"],
-      ports: [options.proxy.port, ...(options.ports ?? [])],
-    });
-    // No sign-in of the environment's: only the run's own `CODEX_HOME`.
-    const {
-      CODEX_API_KEY: _key,
-      OPENAI_API_KEY: _openai,
-      CODEX_ACCESS_TOKEN: _token,
-      // Roots of the environment's: only Sondine's bundle, which the profile lets it read.
-      CODEX_CA_CERTIFICATE: _ca,
-      SSL_CERT_FILE: _file,
-      SSL_CERT_DIR: _dir,
-      ...rest
-    } = env;
-    // A test's imitation, reached directly: Codex's client takes a host, not
-    // `host:port` (measured, 0.171.0); the profile still holds it to the
-    // ports listed. None in production.
-    const direct = (options.ports ?? []).length > 0 ? "127.0.0.1" : "";
-    return {
-      ...command,
-      env: {
-        ...rest,
-        CODEX_HOME: home,
-        SSL_CERT_FILE: roots,
-        TMPDIR: temporary,
-        HTTPS_PROXY: admission.url,
-        https_proxy: admission.url,
-        HTTP_PROXY: admission.url,
-        http_proxy: admission.url,
-        NO_PROXY: direct,
-        no_proxy: direct,
-      },
-      cwd: workDirectory,
-      release: () => {
-        admission.revoke();
-        const removed = removeConfinedFolder(workDirectory);
-        if (removed === "not-a-folder" || removed === "stuck") options.cleanupRefused?.(removed);
-      },
-    };
   };
 }

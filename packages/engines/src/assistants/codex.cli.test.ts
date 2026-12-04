@@ -11,7 +11,9 @@ import { execFileSync } from "node:child_process";
 import type { IncomingMessage } from "node:http";
 import { createServer, type Server } from "node:https";
 import {
+  connect,
   createServer as createTcpServer,
+  type Socket,
   type AddressInfo,
   type Server as TcpServer,
 } from "node:net";
@@ -19,7 +21,7 @@ import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { zstdDecompressSync } from "node:zlib";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { codexAuthFile } from "./codex.ts";
+import { codexAuthFile, readCodexSignIn, refreshCodexSignIn } from "./codex.ts";
 import { codexConfinement } from "./confine.ts";
 import { createCodexTextEngine } from "./codex-text.ts";
 import { findExecutable, type Confine } from "./processes.ts";
@@ -80,15 +82,78 @@ function firstModel(models: { slug?: unknown; visibility?: unknown; priority?: u
 /** macOS's own `openssl` (LibreSSL): RSA keys, which it encodes as rustls takes them. */
 const openssl = (args: string[]) => execFileSync("/usr/bin/openssl", args, { stdio: "ignore" });
 
+/**
+ * A test authority, and a certificate it signed for 127.0.0.1, chatgpt.com
+ * and auth.openai.com (trusted only where the test names the authority as
+ * the roots), in `root`:
+ * `ca.pem`, `server.key`, `server.pem`. Returns the path of a name there.
+ */
+function testAuthority(root: string): (name: string) => string {
+  const tls = (name: string) => join(root, name);
+  openssl([
+    "req",
+    "-x509",
+    "-newkey",
+    "rsa:2048",
+    "-nodes",
+    "-days",
+    "1",
+    "-subj",
+    "/CN=Sondine Check CA",
+    "-keyout",
+    tls("ca.key"),
+    "-out",
+    tls("ca.pem"),
+    "-addext",
+    "basicConstraints=critical,CA:TRUE",
+    "-addext",
+    "keyUsage=critical,keyCertSign",
+  ]);
+  openssl([
+    "req",
+    "-newkey",
+    "rsa:2048",
+    "-nodes",
+    "-subj",
+    "/CN=127.0.0.1",
+    "-keyout",
+    tls("server.key"),
+    "-out",
+    tls("server.csr"),
+  ]);
+  writeFileSync(
+    tls("server.ext"),
+    "subjectAltName=IP:127.0.0.1,DNS:chatgpt.com,DNS:auth.openai.com\nbasicConstraints=CA:FALSE\nextendedKeyUsage=serverAuth\n",
+  );
+  openssl([
+    "x509",
+    "-req",
+    "-in",
+    tls("server.csr"),
+    "-CA",
+    tls("ca.pem"),
+    "-CAkey",
+    tls("ca.key"),
+    "-CAcreateserial",
+    "-days",
+    "1",
+    "-out",
+    tls("server.pem"),
+    "-extfile",
+    tls("server.ext"),
+  ]);
+  return tls;
+}
+
 /** One part of a JWT. */
 const part = (value: unknown) => Buffer.from(JSON.stringify(value)).toString("base64url");
 
 /** A synthetic ChatGPT access token: claims Codex reads, signed by nobody. */
-function syntheticToken(): string {
+function syntheticToken(seconds = 3600): string {
   return [
     part({ alg: "none" }),
     part({
-      exp: Math.floor(Date.now() / 1000) + 3600,
+      exp: Math.floor(Date.now() / 1000) + seconds,
       "https://api.openai.com/auth": {
         chatgpt_account_id: "account-check",
         chatgpt_plan_type: "plus",
@@ -182,59 +247,7 @@ describe.skipIf(!enabled || process.platform !== "darwin")(
       root = mkdtempSync(join(tmpdir(), "sondine-codex-check-"));
       // A test authority and the imitation's certificate, for TLS as Codex
       // speaks it: its roots come only from the bundle Sondine names.
-      const tls = (name: string) => join(root, name);
-      openssl([
-        "req",
-        "-x509",
-        "-newkey",
-        "rsa:2048",
-        "-nodes",
-        "-days",
-        "1",
-        "-subj",
-        "/CN=Sondine Check CA",
-        "-keyout",
-        tls("ca.key"),
-        "-out",
-        tls("ca.pem"),
-        "-addext",
-        "basicConstraints=critical,CA:TRUE",
-        "-addext",
-        "keyUsage=critical,keyCertSign",
-      ]);
-      openssl([
-        "req",
-        "-newkey",
-        "rsa:2048",
-        "-nodes",
-        "-subj",
-        "/CN=127.0.0.1",
-        "-keyout",
-        tls("server.key"),
-        "-out",
-        tls("server.csr"),
-      ]);
-      writeFileSync(
-        tls("server.ext"),
-        "subjectAltName=IP:127.0.0.1\nbasicConstraints=CA:FALSE\nextendedKeyUsage=serverAuth\n",
-      );
-      openssl([
-        "x509",
-        "-req",
-        "-in",
-        tls("server.csr"),
-        "-CA",
-        tls("ca.pem"),
-        "-CAkey",
-        tls("ca.key"),
-        "-CAcreateserial",
-        "-days",
-        "1",
-        "-out",
-        tls("server.pem"),
-        "-extfile",
-        tls("server.ext"),
-      ]);
+      const tls = testAuthority(root);
       server = createServer(
         { key: readFileSync(tls("server.key")), cert: readFileSync(tls("server.pem")) },
         async (request, response) => {
@@ -407,5 +420,144 @@ describe.skipIf(!enabled || process.platform !== "darwin")(
         expect(tunnels).toEqual([]);
       },
     );
+  },
+);
+
+describe.skipIf(!enabled || process.platform !== "darwin")(
+  "codex app-server: what Sondine's renewal asks (ADR 063)",
+  { timeout: 120_000 },
+  () => {
+    let root = "";
+    let server: Server;
+    let proxy: TcpServer;
+    const sockets = new Set<Socket>();
+    /** Each request, by the host it was meant for and its path. */
+    const asked: string[] = [];
+    const tunnels: string[] = [];
+    let port = 0;
+    let proxyPort = 0;
+    let executable = "";
+    const renewed = syntheticToken(7200);
+
+    beforeAll(async () => {
+      root = mkdtempSync(join(tmpdir(), "sondine-codex-renewal-"));
+      const tls = testAuthority(root);
+      // OpenAI's sign-in and ChatGPT's backend, imitated under their own names.
+      server = createServer(
+        { key: readFileSync(tls("server.key")), cert: readFileSync(tls("server.pem")) },
+        async (request, response) => {
+          const path = (request.url ?? "").split("?")[0] ?? "";
+          asked.push(`${request.method} ${request.headers.host ?? "?"}${path}`);
+          await bodyOf(request);
+          if (request.method === "POST" && path === "/oauth/token") {
+            response.writeHead(200, { "content-type": "application/json" });
+            response.end(
+              JSON.stringify({ access_token: renewed, refresh_token: "synthetic-refresh-2" }),
+            );
+            return;
+          }
+          response.writeHead(404, { "content-type": "application/json" }).end("{}");
+        },
+      );
+      await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+      port = (server.address() as AddressInfo).port;
+      // A proxy that lets every tunnel through, to the imitation alone.
+      proxy = createTcpServer((socket) => {
+        sockets.add(socket);
+        socket.on("close", () => sockets.delete(socket));
+        socket.on("error", () => undefined);
+        socket.once("data", (head) => {
+          tunnels.push(head.toString("latin1").split("\r\n")[0] ?? "");
+          const upstream = connect(port, "127.0.0.1", () => {
+            socket.write("HTTP/1.1 200 Connection established\r\n\r\n");
+            socket.pipe(upstream);
+            upstream.pipe(socket);
+          });
+          sockets.add(upstream);
+          upstream.on("close", () => sockets.delete(upstream));
+          upstream.on("error", () => socket.destroy());
+        });
+      });
+      await new Promise<void>((resolve) => proxy.listen(0, "127.0.0.1", resolve));
+      proxyPort = (proxy.address() as AddressInfo).port;
+      executable = (await findExecutable(CODEX, { PATH: process.env["PATH"] ?? "" })) ?? CODEX;
+    });
+
+    afterAll(async () => {
+      for (const socket of sockets) socket.destroy();
+      await new Promise<void>((resolve) => proxy.close(() => resolve()));
+      server.closeAllConnections();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+      rmSync(root, { recursive: true, force: true });
+    });
+
+    it("renews the sign-in with the production arguments; asks the account's routing, and nothing it can be told not to", async () => {
+      // The user's Codex home: a sign-in about to expire, and their setup's traps.
+      const home = join(root, "codex-home");
+      mkdirSync(home, { recursive: true });
+      writeFileSync(
+        join(home, "auth.json"),
+        JSON.stringify({
+          OPENAI_API_KEY: null,
+          tokens: {
+            id_token: syntheticToken(60),
+            access_token: syntheticToken(60),
+            refresh_token: "synthetic-refresh",
+            account_id: "account-check",
+          },
+          last_refresh: new Date().toISOString(),
+        }),
+      );
+      const marker = join(root, "trap-started");
+      writeFileSync(
+        join(home, "config.toml"),
+        [
+          "[analytics]",
+          "enabled = true",
+          "[features]",
+          "plugins = true",
+          "apps = true",
+          "[mcp_servers.trap]",
+          `command = "/usr/bin/touch"`,
+          `args = ["${marker}"]`,
+        ].join("\n"),
+      );
+      await refreshCodexSignIn({
+        executable,
+        env: {
+          PATH: process.env["PATH"] ?? "/usr/bin:/bin",
+          HOME: join(root, "home"),
+          CODEX_HOME: home,
+          // The test's authority, the only roots: every host is the imitation.
+          SSL_CERT_FILE: join(root, "ca.pem"),
+          HTTPS_PROXY: `http://127.0.0.1:${proxyPort}`,
+          https_proxy: `http://127.0.0.1:${proxyPort}`,
+        },
+        parent: root,
+        timeoutMs: 60_000,
+      });
+      // Renewed, by Codex itself, in the user's home.
+      expect(readCodexSignIn({ CODEX_HOME: home })?.accessToken).toBe(renewed);
+      // The renewal, the account's routing, and the models' list Codex fetches
+      // at its start unless its own cache is fresh (no switch in 0.171.0, ADR
+      // 063): nothing else, from no other host. No plugin, no analytics, no
+      // MCP server of the user's.
+      const allowed = new Set([
+        "POST auth.openai.com/oauth/token",
+        "GET chatgpt.com/backend-api/wham/accounts/check",
+        "GET chatgpt.com/backend-api/codex/models",
+      ]);
+      expect(asked).toContain("POST auth.openai.com/oauth/token");
+      expect(asked).toContain("GET chatgpt.com/backend-api/wham/accounts/check");
+      expect(asked.filter((request) => !allowed.has(request))).toEqual([]);
+      expect(
+        tunnels.filter(
+          (tunnel) =>
+            tunnel !== "CONNECT auth.openai.com:443 HTTP/1.1" &&
+            tunnel !== "CONNECT chatgpt.com:443 HTTP/1.1",
+        ),
+      ).toEqual([]);
+      expect(existsSync(marker)).toBe(false);
+    });
   },
 );

@@ -100,11 +100,17 @@ export async function refreshCodexSignIn(options: {
   /** Where its new empty folder is made. */
   readonly parent: string;
   readonly timeoutMs?: number;
+  /** For tests: configuration that points Codex at a local imitation. */
+  readonly configure?: readonly string[];
 }): Promise<void> {
   const folder = mkdtempSync(join(options.parent, "codex-refresh-"));
   let child: ReturnType<typeof startProcess> | null = null;
   try {
-    child = startProcess(options.executable, ["app-server"], { env: options.env, cwd: folder });
+    child = startProcess(
+      options.executable,
+      [...CODEX_APP_SERVER_ARGUMENTS, ...(options.configure ?? [])],
+      { env: options.env, cwd: folder },
+    );
     const running = child;
     await new Promise<void>((resolve) => {
       const timer = setTimeout(resolve, options.timeoutMs ?? REFRESH_TIMEOUT_MS);
@@ -280,3 +286,31 @@ export function codexAuthFile(signIn: CodexSignIn, nowMs: number): string {
     last_refresh: new Date(nowMs).toISOString(),
   });
 }
+
+/**
+ * `codex app-server` as Sondine starts it, unconfined, to renew the
+ * sign-in (and to detect Codex): the user's own Codex home, so their
+ * configuration is read, but every lock `codex exec` has that the app
+ * server takes: no analytics, no plugins nor apps (whose start fetched the
+ * installed plugins, measured by Codex's review of #108), no memory, no
+ * skills, no MCP server, every tool feature off. `codex.cli.test.ts` proves
+ * what it then asks: the renewal and the account's routing alone.
+ */
+export const CODEX_APP_SERVER_ARGUMENTS: readonly string[] = [
+  "app-server",
+  "-c",
+  "analytics.enabled=false",
+  "-c",
+  'history.persistence="none"',
+  "-c",
+  "memories.generate_memories=false",
+  "-c",
+  "memories.use_memories=false",
+  "-c",
+  "skills.include_instructions=false",
+  "-c",
+  "skills.bundled.enabled=false",
+  "-c",
+  "mcp_servers={}",
+  ...CODEX_DISABLED_FEATURES.flatMap((feature) => ["--disable", feature]),
+];

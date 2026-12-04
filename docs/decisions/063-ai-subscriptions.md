@@ -591,6 +591,21 @@ engine is `createCodexTextEngine` (`packages/engines/src/assistants/codex-text.t
   can send the same one, and what OpenAI's server then does is not in the
   source. That race already exists between the user's own Codex (T3 Code, a
   terminal); Sondine is one more of them, and its rule makes it rarer.
+- **What that app server asks.** It reads the user's own Codex home (it
+  must, to renew their sign-in), so it starts with every lock `codex exec`
+  has that it takes (`CODEX_APP_SERVER_ARGUMENTS`): no analytics, no
+  plugins nor apps, no memory, no skills, no MCP server, every tool feature
+  off. Measured with the production arguments against an imitation of
+  OpenAI's sign-in and ChatGPT's backend under their own names (a test
+  authority, trusted only through `SSL_CERT_FILE` in the check), the user's
+  setup trapped (analytics, plugins and apps on, an MCP server): it asks
+  the renewal (`auth.openai.com/oauth/token`), the account's routing
+  (`wham/accounts/check`), and the models' list (`codex/models`), which
+  Codex fetches at its start unless its own cache is fresh: no switch in
+  0.171.0, the sign-in and nothing of the user's. Nothing else, from no
+  other host; no MCP server starts. Without the locks it also fetches the
+  installed plugins (`ps/plugins/installed`, seen by Codex's review of #108),
+  and the check fails.
 - **The profile**, besides Claude's rules, each measured by its refusal:
   the links on the way to the program (`~/.local/bin/codex` →
   `…/standalone/current/bin/codex`, `current` a link to a folder), named
