@@ -14,11 +14,12 @@ import type { CoreConfigShape } from "../config";
 import { log } from "../log";
 import type { ChatKeysService, EndpointHold } from "./chat-keys";
 
-// Claude confined (ADR 063): its CLI under Sondine's sandbox profile,
-// reaching Anthropic only through this core's egress proxy, with a key per
-// process. One proxy for the core, started at the first confined start. Its
-// log says why it refused and how many times so far, never what was asked:
-// a host name can carry what was read.
+// The AI providers confined (ADR 063): each CLI under Sondine's sandbox
+// profile, reaching its provider only through this core's egress proxy for
+// that provider's hosts, with a key per process. One proxy per list of
+// hosts, started at its provider's first confined start. Its log says why
+// it refused and how many times so far, never what was asked: a host name
+// can carry what was read.
 
 const refusals = new Map<EgressRefusal, number>();
 
@@ -29,14 +30,34 @@ export function noteRefusal(reason: EgressRefusal): void {
   log.warn("confine.refused", { reason, count });
 }
 
-/** The core's one proxy, started at the first confined start (again after a failed start). */
-const egressProxy = egressProxyOnDemand(() =>
-  startEgressProxy({ hosts: CLAUDE_HOSTS, refused: noteRefusal }),
-).get;
+/** One proxy per list of hosts: a provider's tunnels never reach another's. */
+const proxies = new Map<string, ReturnType<typeof egressProxyOnDemand>>();
 
-/** A crashed core's confined folders, removed once, at this core's first confined start. */
+/** The proxy for `hosts`, started at its first confined start (again after a failed start). */
+export function egressProxyFor(hosts: readonly string[]) {
+  const id = [...hosts].sort().join(",");
+  let proxy = proxies.get(id);
+  if (proxy === undefined) {
+    proxy = egressProxyOnDemand(() => startEgressProxy({ hosts, refused: noteRefusal }));
+    proxies.set(id, proxy);
+  }
+  return proxy.get();
+}
+
+/** Closes every provider's proxy (a test's end; the core's ends with its process). */
+export async function closeEgressProxies(): Promise<void> {
+  const open = [...proxies.values()];
+  proxies.clear();
+  await Promise.all(open.map((proxy) => proxy.close()));
+}
+
+/**
+ * A crashed core's confined folders, removed once, at this core's start
+ * (`aiProviders`, which every confined start is made by): never by a start
+ * itself, so a test's detection never reaches the real folder.
+ */
 let swept = false;
-function sweepOnce(): void {
+export function sweepOnce(): void {
   if (swept) return;
   swept = true;
   const count = sweepConfinedFolders();
@@ -78,12 +99,11 @@ export function claudeConfine(
   const readToken = deps.readToken ?? readClaudeAccessToken;
   const confinement = deps.confinement ?? claudeConfinement;
   return async (command) => {
-    sweepOnce();
     // Who is signed in, as the unconfined refresh said it.
     const signIn = await refresh(command);
     // Sondine reads the access token, outside; the CLI never reaches a keychain.
     const accessToken = await readToken(command.env);
-    const egress = await egressProxy();
+    const egress = await egressProxyFor(CLAUDE_HOSTS);
     const ports = options.ports?.() ?? [];
     // Held before the profile names them, released once the process exited;
     // released at once if the confinement cannot even be made.

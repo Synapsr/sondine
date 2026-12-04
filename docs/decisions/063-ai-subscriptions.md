@@ -277,7 +277,7 @@ be removed is **confined** (below).
 | Antigravity CLI       | « Bientôt », a change of its own | Confined, through ACP; Google's models                                                              |
 | Cursor                | « Bientôt », a change of its own | Confined; the CLI or `@cursor/sdk` (proprietary), to be decided in its change                       |
 | Gemini CLI            | No                               | No personal sign-in since 2026-06-18: a key billed by use only; Antigravity replaces it             |
-| OpenCode              | No                               | Not studied                                                                                         |
+| OpenCode              | No, not listed (Téo, 2026-12-04) | It routes to whatever providers its user configured, each under its own terms (see below)           |
 
 **Confinement**, for any provider whose built-in tools cannot all be
 removed (Téo, 2026-12-03):
@@ -467,7 +467,8 @@ so it never holds every later start.
 run locked what is inside (`chmod 000`, `chflags uchg`), Sondine unlocks it
 following no link and tries once more, else leaves it and logs
 `confine.cleanup-refused` (`stuck`). Folders are named after the core's
-process (`run-<pid>-…`); at its first confined start a core removes those
+process (`run-<pid>-…`); at its start (when it makes its list of
+providers, `aiProviders`, never at a confined start) a core removes those
 of processes that are gone (a crash), never a live core's (a development
 build and the installed app share the parent). The parent must be the
 user's, a real folder, and closed to everyone else (mode `0700`). A spawn
@@ -554,6 +555,17 @@ A model the user chose is never replaced by the recommendation.
 « Il faudrait que je puisse tester avec deux providers activés, pour que
 dans les défauts on puisse changer le provider aussi. »
 
+Core drives its providers from one list (`apps/desktop/src/core/chat/ai-providers.ts`,
+2026-12-04): each entry is a provider's id and name, its CLI found on the
+login shell, whether it runs confined, « Demander »'s side with its
+detection, and the journal's engine; « Demander », the journal and
+detection all read it. A provider comes into Sondine by its entry, with
+its confinement and the tests that prove it; until then it is « Bientôt »
+in Settings ▸ IA. Each list of hosts gets an egress proxy of its own
+(`egressProxyFor`), so one provider's tunnels never reach another's hosts.
+A crashed core's confined folders are swept when the list is made, at the
+core's start.
+
 - Each provider has its switch in « Fournisseurs », its yes in `ai.consent`
   (`setProviderEnabled`); Claude's stays `chat.enabled`, the row 0.19 reads.
   The other switches are `ai.enabled`. Discussions, and the relay's keys,
@@ -615,9 +627,18 @@ Retrier mes engagements avec Claude                          [ Retrier ]
 The other CLIs are asked only what they say of themselves without a
 session: `--version`, and Codex's `login status` (its exit and first words,
 never shown, no token); never a model (`chat.others`, `never` in
-`USAGE_RULES`). Codex, Antigravity and Cursor always show; Gemini CLI and
-OpenCode when installed, « Pas encore pris en charge » with the reason
-behind the « i ». No switch until their change.
+`USAGE_RULES`). Codex, Antigravity and Cursor always show; Gemini CLI when
+installed, « Pas encore pris en charge » with the reason behind the « i ».
+No switch until their change.
+
+OpenCode is neither listed nor detected (Téo, 2026-12-04). It is not a
+provider but a router: it sends to whatever providers its user configured
+(an API key, a subscription signed into through it, its own Zen gateway),
+each under that provider's terms, some of which do not allow a
+subscription to be driven by another tool. Sondine could not say in its
+consent where the data goes, nor hold its egress to one known host,
+without picking the providers itself; and every one worth offering is
+reached directly instead.
 
 The first layout of this page:
 

@@ -998,7 +998,11 @@ See [ADR 012](decisions/012-third-parties-and-biometrics.md).
   alone adds, open while a discussion holds a key; its `sdc_` key is the
   bearer, in the MCP configuration read from descriptor 4 (`Host` and
   `Origin` checked, bodies bounded), with the same caller and checks as the
-  socket. The relay stays for outside agents. `confine.test.ts` proves
+  socket. The relay stays for outside agents. Core reads its providers from one list
+  (`core/chat/ai-providers.ts`), « Demander », the journal and detection
+  alike, each provider with its own egress proxy (`egressProxyFor`, one per
+  list of hosts); the list's making sweeps a crashed core's confined
+  folders. `confine.test.ts` proves
   each rule both ways (a refusal, and the same probe succeeding with the
   profile opened), and `pnpm test:providers` the real CLI inside it.
 - Undo (M2, ADR 017): Édition ▸ Annuler / Rétablir (⌘Z, ⇧⌘Z) reach the

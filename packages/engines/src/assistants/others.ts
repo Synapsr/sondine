@@ -6,7 +6,8 @@ import type { Environment, Located } from "./processes.ts";
 // The other AI CLIs on this Mac (ADR 063), shown in Settings ▸ IA as T3 Code
 // shows its providers, but not driven yet: Codex, Antigravity and Cursor
 // come each in a change of its own, confined (Téo, 2026-12-03); Gemini CLI
-// and OpenCode show only when installed.
+// shows only when installed. OpenCode is not listed (Téo, 2026-12-04): it
+// routes to whatever providers its user configured, under their own terms.
 // Only what each says about itself without a session: `--version`, and
 // Codex's `login status` (its exit and its first words, never shown, never
 // a token). Nothing reaches a model.
@@ -15,9 +16,9 @@ import type { Environment, Located } from "./processes.ts";
 // network, no system service, nothing written but an empty folder (their
 // logs and caches go there), nothing read but their install and, for Codex's
 // sign-in, its own folder. Measured with codex 0.171.0, agy 1.5.16 and
-// opencode 2.3.2.
+// opencode 2.3.2 before it left the list.
 
-export type OtherProviderId = "codex" | "gemini" | "cursor" | "antigravity" | "opencode";
+export type OtherProviderId = "codex" | "gemini" | "cursor" | "antigravity";
 
 export interface OtherProviderStatus {
   readonly id: OtherProviderId;
@@ -63,12 +64,11 @@ export const OTHER_CLIS: readonly OtherCli[] = [
   { id: "antigravity", name: "agy", always: true },
   { id: "cursor", name: "cursor-agent", always: true },
   { id: "gemini", name: "gemini", always: false },
-  { id: "opencode", name: "opencode", always: false },
 ];
 
 const TIMEOUT_MS = 5_000;
 
-/** The first dotted version a CLI prints (`codex-cli 0.171.0`, `opencode v2.3.2`). */
+/** The first dotted version a CLI prints (`codex-cli 0.171.0`, `v2.3.2`). */
 export function versionOf(output: string): string | null {
   return /\d+\.\d+(?:\.\d+)?/u.exec(output)?.[0] ?? null;
 }

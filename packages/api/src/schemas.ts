@@ -3311,10 +3311,10 @@ export type ChatEnabledInput = z.input<typeof ChatEnabledInput>;
 /**
  * Another AI CLI found on this Mac (ADR 063), shown beside Claude in
  * Settings ▸ IA but not driven yet: Codex, Antigravity and Cursor « Bientôt »
- * (always shown), Gemini CLI and OpenCode not supported (when installed).
+ * (always shown), Gemini CLI not supported (when installed).
  */
 export const ChatOtherProvider = z.strictObject({
-  id: z.enum(["codex", "gemini", "cursor", "antigravity", "opencode"]),
+  id: z.enum(["codex", "gemini", "cursor", "antigravity"]),
   installed: z.boolean(),
   version: z.string().nullable(),
   /** What its status command says without a session; null when it has none. */

@@ -328,13 +328,11 @@ const OTHER_NAMES: Record<ChatOtherProvider["id"], string> = {
   antigravity: "Antigravity",
   cursor: "Cursor",
   gemini: "Gemini CLI",
-  opencode: "OpenCode",
 };
 
 /** Coming each in a change of its own, confined (Téo, 2026-12-03); the others not supported, and why. */
 const NOT_SUPPORTED: Partial<Record<ChatOtherProvider["id"], () => string>> = {
   gemini: m.ai_reason_gemini,
-  opencode: m.ai_reason_opencode,
 };
 
 /** What a CLI says of itself, in a few words: found or not, its version, signed in or not. */
