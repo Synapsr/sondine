@@ -980,6 +980,10 @@ describe("Codex's confinement", { timeout: 60_000 }, () => {
         CODEX_API_KEY: "FROM-ELSEWHERE",
         OPENAI_API_KEY: "FROM-ELSEWHERE",
         CODEX_ACCESS_TOKEN: "FROM-ELSEWHERE",
+        // Roots of the environment's: replaced, never read.
+        SSL_CERT_FILE: "/Users/someone/corp-roots.pem",
+        SSL_CERT_DIR: "/Users/someone/certs",
+        CODEX_CA_CERTIFICATE: "/Users/someone/ca.pem",
       },
     });
     expect(command.executable).toBe("/usr/bin/sandbox-exec");
@@ -1016,10 +1020,22 @@ describe("Codex's confinement", { timeout: 60_000 }, () => {
     const auth = join(codexHome, "auth.json");
     expect(statSync(auth).mode & 0o777).toBe(0o600);
     expect(readFileSync(auth, "utf8")).toBe(authFile);
-    // No sign-in of the environment's.
-    for (const name of ["CODEX_API_KEY", "OPENAI_API_KEY", "CODEX_ACCESS_TOKEN"]) {
+    // No sign-in of the environment's, no roots of its own: macOS's bundle alone.
+    for (const name of [
+      "CODEX_API_KEY",
+      "OPENAI_API_KEY",
+      "CODEX_ACCESS_TOKEN",
+      "SSL_CERT_DIR",
+      "CODEX_CA_CERTIFICATE",
+    ]) {
       expect(command.env[name]).toBeUndefined();
     }
+    expect(command.env["SSL_CERT_FILE"]).toBe("/etc/ssl/cert.pem");
+    expect(profile).toContain('(literal "/etc/ssl/cert.pem")');
+    expect(profile).toContain('(literal "/private/etc/ssl/cert.pem")');
+    expect(profile).not.toContain("corp-roots");
+    expect(profile).not.toContain('(subpath "/private/etc/ssl")');
+    expect(profile).not.toMatch(/trustd|securityd|Keychains/u);
     expect(Object.values(command.env).join(" ")).not.toContain("SYNTHETIC-ACCESS");
     expect(command.secret).toBeUndefined();
     expect(command.env["HTTPS_PROXY"]).toBe("http://sondine:k@127.0.0.1:4321");
@@ -1042,7 +1058,7 @@ describe("Codex's confinement", { timeout: 60_000 }, () => {
   });
 
   it.skipIf(process.platform !== "darwin")(
-    "reads its own throwaway sign-in, never the user's (its refresh token)",
+    "reads its own throwaway sign-in, never the user's (its refresh token); macOS's roots, nothing else of /etc/ssl, no keychain",
     async () => {
       const userHome = join(home, ".codex");
       mkdirSync(userHome, { recursive: true });
@@ -1055,7 +1071,7 @@ describe("Codex's confinement", { timeout: 60_000 }, () => {
           executable: "/bin/bash",
           args: [
             "-c",
-            'read -r own < "$CODEX_HOME/auth.json"; read -r user < "$USER_CODEX/auth.json"; echo "[$own][$user]"',
+            'read -r own < "$CODEX_HOME/auth.json"; read -r user < "$USER_CODEX/auth.json"; read -r roots < "$SSL_CERT_FILE" && echo ROOTS-READ; read -r other < /private/etc/ssl/openssl.cnf && echo OTHER-READ; read -r chain < /Library/Keychains/System.keychain && echo KEYCHAIN-READ; echo "[$own][$user]"',
           ],
           workDirectory: work,
           env: { PATH: "/usr/bin:/bin", HOME: home, USER_CODEX: userHome },
@@ -1076,7 +1092,13 @@ describe("Codex's confinement", { timeout: 60_000 }, () => {
       const confined = await run(false);
       expect(confined).toContain("SYNTHETIC-ACCESS");
       expect(confined).not.toContain("SYNTHETIC-REFRESH");
-      expect(await run(true)).toContain("SYNTHETIC-REFRESH");
+      // macOS's bundle of roots, read; nothing else of /etc/ssl, no keychain.
+      expect(confined).toContain("ROOTS-READ");
+      expect(confined).not.toContain("OTHER-READ");
+      expect(confined).not.toContain("KEYCHAIN-READ");
+      const open = await run(true);
+      expect(open).toContain("SYNTHETIC-REFRESH");
+      expect(open).toContain("OTHER-READ");
     },
   );
 });

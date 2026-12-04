@@ -615,11 +615,24 @@ const CODEX_REQUIREMENTS: readonly string[] = [
   "/private/etc/codex/requirements.toml",
 ];
 
+/**
+ * The roots a confined Codex trusts: macOS's own bundle (`/etc/ssl/cert.pem`,
+ * a link's target in `/private/etc`), given as `SSL_CERT_FILE`, which
+ * replaces the system's store in Codex (`codex-rs/http-client`). Without it,
+ * Codex asks the Security framework for the system's roots, which the
+ * profile refuses (no `trustd`, no `securityd`: no keychain), gets none, and
+ * every handshake fails (measured, 0.171.0). Roots the user or their company
+ * added (a TLS inspection proxy) are not in it.
+ */
+export const CODEX_ROOTS = "/etc/ssl/cert.pem";
+
 export interface CodexConfinementOptions {
   /** Sondine's egress proxy: its port, and a key for each run. */
   readonly proxy: { readonly port: number; readonly admit: () => ProxyAdmission };
   /** Other ports of this Mac it may connect to, directly: only a test's imitation of the backend. */
   readonly ports?: readonly number[];
+  /** The roots it trusts (`CODEX_ROOTS`; another bundle only in tests, a test authority's). */
+  readonly roots?: string;
   /** Where each run's new folder is made (`CONFINED_PARENT`; another only in tests). */
   readonly parent?: string;
   /** A run's folder could not be removed when it ended: left as it is, for this reason. */
@@ -647,6 +660,9 @@ export function codexConfinement(
   options: CodexConfinementOptions,
 ): (command: Parameters<Confine>[0]) => ConfinedCommand {
   return ({ executable, args, env }) => {
+    const roots = options.roots ?? CODEX_ROOTS;
+    // The bundle by its path and its real one: the kernel reads the link's target.
+    const rootsFiles = [...new Set([resolve(roots), real(roots)])];
     const workDirectory = newConfinedFolder(options.parent);
     const temporary = join(workDirectory, ".tmp");
     mkdirSync(temporary, { mode: 0o700 });
@@ -661,7 +677,7 @@ export function codexConfinement(
       workDirectory,
       executables: install.executables,
       readable: install.readable,
-      readableFiles: [...install.readableFiles, ...CODEX_REQUIREMENTS],
+      readableFiles: [...install.readableFiles, ...CODEX_REQUIREMENTS, ...rootsFiles],
       writable: [],
       services: [],
       // Its administrator's settings (MDM): without them, it never starts (measured, 0.171.0).
@@ -673,6 +689,10 @@ export function codexConfinement(
       CODEX_API_KEY: _key,
       OPENAI_API_KEY: _openai,
       CODEX_ACCESS_TOKEN: _token,
+      // Roots of the environment's: only Sondine's bundle, which the profile lets it read.
+      CODEX_CA_CERTIFICATE: _ca,
+      SSL_CERT_FILE: _file,
+      SSL_CERT_DIR: _dir,
       ...rest
     } = env;
     // A test's imitation, reached directly: Codex's client takes a host, not
@@ -684,6 +704,7 @@ export function codexConfinement(
       env: {
         ...rest,
         CODEX_HOME: home,
+        SSL_CERT_FILE: roots,
         TMPDIR: temporary,
         HTTPS_PROXY: admission.url,
         https_proxy: admission.url,

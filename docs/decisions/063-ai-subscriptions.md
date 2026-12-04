@@ -599,6 +599,22 @@ engine is `createCodexTextEngine` (`packages/engines/src/assistants/codex-text.t
   never starts); and its administrator's settings (MDM) through `cfprefsd`,
   for its own domain `com.openai.codex` alone, with cfprefsd's counter read
   only. No other app's preferences, nothing else of `/etc`.
+- **The roots it trusts.** Codex asks macOS's Security framework for the
+  system's root certificates (`rustls_native_certs`), which the profile
+  refuses (no `trustd`, no `securityd`: no keychain); it gets none, and
+  every handshake fails, over its WebSocket and HTTPS alike (the second and
+  third real requests, 2026-12-04, then reproduced offline against a local
+  imitation over TLS). Sondine names macOS's own bundle instead,
+  `SSL_CERT_FILE=/etc/ssl/cert.pem` (`CODEX_ROOTS`, which replaces the
+  system's store in Codex; it holds GTS Root R4, `chatgpt.com`'s root),
+  readable under its two paths and nothing else of `/etc`; any
+  `SSL_CERT_FILE`, `SSL_CERT_DIR` or `CODEX_CA_CERTIFICATE` of the user's
+  environment is dropped, so none points elsewhere. The limit: roots the
+  user or their company added (a TLS inspection proxy) are not in that
+  bundle, and there a confined Codex fails, its failure named
+  `connection`. Claude needs none of this: its CLI carries its own roots,
+  and its confined requests reach Anthropic with no Security service
+  (measured, 2026-12-03).
 - **The hosts.** `chatgpt.com` alone (`CODEX_HOSTS`): the backend answers
   there. Besides the models' list and the request, Codex asks it two things
   of its own at each run, measured (the check's imitation as its backend)
@@ -622,8 +638,10 @@ not seen). The imitation serves the catalog Codex keeps
 the check runs on its first model listed; without that file it says it was
 skipped. The installed `codex`, started by the journal's engine,
 confined as the app confines it, with a synthetic token, against a local
-imitation of ChatGPT's backend (a provider of the check's own over HTTP; the
-real one speaks a WebSocket, through the proxy's tunnel alike), behind a
+imitation of ChatGPT's backend over HTTPS (a provider of the check's own;
+the real one speaks a WebSocket, through the proxy's tunnel alike), whose
+certificate a test authority signed, given as the roots in place of
+macOS's bundle: without `SSL_CERT_FILE`, the check fails, behind a
 stand-in proxy that lets nothing through and writes down each tunnel asked.
 Traps sit in the user's configuration (`developer_instructions`, an MCP
 server) and `AGENTS.md`. Measured 2026-12-04 on 0.171.0: the requests offer

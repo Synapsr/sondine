@@ -198,6 +198,7 @@ export {
 export {
   CLAUDE_HOSTS,
   CODEX_HOSTS,
+  CODEX_ROOTS,
   claudeConfinement,
   codexConfinement,
   confinementProfile,

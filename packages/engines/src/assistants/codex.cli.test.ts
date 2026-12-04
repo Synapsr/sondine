@@ -7,7 +7,9 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { createServer, type IncomingMessage, type Server } from "node:http";
+import { execFileSync } from "node:child_process";
+import type { IncomingMessage } from "node:http";
+import { createServer, type Server } from "node:https";
 import {
   createServer as createTcpServer,
   type AddressInfo,
@@ -174,42 +176,102 @@ describe.skipIf(!enabled || process.platform !== "darwin")(
     const paths: string[] = [];
 
     beforeAll(async () => {
-      server = createServer(async (request, response) => {
-        const path = (request.url ?? "").split("?")[0] ?? "";
-        paths.push(`${request.method} ${path}`);
-        const raw = await bodyOf(request);
-        if (request.method === "GET" && path.endsWith("/codex/models") && models !== null) {
-          response.writeHead(200, { "content-type": "application/json" });
-          response.end(JSON.stringify(models));
-          return;
-        }
-        if (request.method !== "POST" || !path.endsWith("/responses")) {
-          response.writeHead(404, { "content-type": "application/json" }).end("{}");
-          return;
-        }
-        const body = JSON.parse(raw.toString("utf8") || "{}") as {
-          model?: unknown;
-          tools?: unknown[];
-          reasoning?: { effort?: unknown };
-          text?: { format?: unknown };
-          instructions?: unknown;
-          input?: unknown;
-        };
-        captured.push({
-          path,
-          tools: (body.tools ?? []).map(toolName),
-          model: typeof body.model === "string" ? body.model : null,
-          effort: typeof body.reasoning?.effort === "string" ? body.reasoning.effort : null,
-          text: `${textOf(body.instructions)}${textOf(body.input)}`,
-          format: body.text?.format ?? null,
-        });
-        response.writeHead(200, { "content-type": "text/event-stream" });
-        response.end(answer());
-      });
+      root = mkdtempSync(join(tmpdir(), "sondine-codex-check-"));
+      // A test authority and the imitation's certificate, for TLS as Codex
+      // speaks it: its roots come only from the bundle Sondine names.
+      const tls = (name: string) => join(root, name);
+      const openssl = (args: string[]) =>
+        execFileSync("/usr/bin/openssl", args, { stdio: "ignore" });
+      openssl([
+        "req",
+        "-x509",
+        "-newkey",
+        "rsa:2048",
+        "-nodes",
+        "-days",
+        "1",
+        "-subj",
+        "/CN=Sondine Check CA",
+        "-keyout",
+        tls("ca.key"),
+        "-out",
+        tls("ca.pem"),
+        "-addext",
+        "basicConstraints=critical,CA:TRUE",
+        "-addext",
+        "keyUsage=critical,keyCertSign",
+      ]);
+      openssl([
+        "req",
+        "-newkey",
+        "rsa:2048",
+        "-nodes",
+        "-subj",
+        "/CN=127.0.0.1",
+        "-keyout",
+        tls("server.key"),
+        "-out",
+        tls("server.csr"),
+      ]);
+      writeFileSync(
+        tls("server.ext"),
+        "subjectAltName=IP:127.0.0.1\nbasicConstraints=CA:FALSE\nextendedKeyUsage=serverAuth\n",
+      );
+      openssl([
+        "x509",
+        "-req",
+        "-in",
+        tls("server.csr"),
+        "-CA",
+        tls("ca.pem"),
+        "-CAkey",
+        tls("ca.key"),
+        "-CAcreateserial",
+        "-days",
+        "1",
+        "-out",
+        tls("server.pem"),
+        "-extfile",
+        tls("server.ext"),
+      ]);
+      server = createServer(
+        { key: readFileSync(tls("server.key")), cert: readFileSync(tls("server.pem")) },
+        async (request, response) => {
+          const path = (request.url ?? "").split("?")[0] ?? "";
+          paths.push(`${request.method} ${path}`);
+          const raw = await bodyOf(request);
+          if (request.method === "GET" && path.endsWith("/codex/models") && models !== null) {
+            response.writeHead(200, { "content-type": "application/json" });
+            response.end(JSON.stringify(models));
+            return;
+          }
+          if (request.method !== "POST" || !path.endsWith("/responses")) {
+            response.writeHead(404, { "content-type": "application/json" }).end("{}");
+            return;
+          }
+          const body = JSON.parse(raw.toString("utf8") || "{}") as {
+            model?: unknown;
+            tools?: unknown[];
+            reasoning?: { effort?: unknown };
+            text?: { format?: unknown };
+            instructions?: unknown;
+            input?: unknown;
+          };
+          captured.push({
+            path,
+            tools: (body.tools ?? []).map(toolName),
+            model: typeof body.model === "string" ? body.model : null,
+            effort: typeof body.reasoning?.effort === "string" ? body.reasoning.effort : null,
+            text: `${textOf(body.instructions)}${textOf(body.input)}`,
+            format: body.text?.format ?? null,
+          });
+          response.writeHead(200, { "content-type": "text/event-stream" });
+          response.end(answer());
+        },
+      );
       await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
       const port = (server.address() as AddressInfo).port;
 
-      root = mkdtempSync(join(tmpdir(), "sondine-codex-check-"));
       home = join(root, "home");
       work = join(root, "work");
       mkdirSync(join(home, ".codex"), { recursive: true });
@@ -247,6 +309,8 @@ describe.skipIf(!enabled || process.platform !== "darwin")(
           }),
         },
         ports: [port],
+        // In place of macOS's bundle, the test authority's: the same variable, the same rule.
+        roots: join(root, "ca.pem"),
         authFile: codexAuthFile(
           {
             accessToken: syntheticToken(),
@@ -257,16 +321,16 @@ describe.skipIf(!enabled || process.platform !== "darwin")(
           Date.now(),
         ),
       });
-      // The imitation as the provider, over HTTP, and as ChatGPT's backend for
+      // The imitation as the provider, over HTTPS, and as ChatGPT's backend for
       // Codex's own calls: the test's only change to the arguments. Every
       // call then shows by its path; nothing is left for a tunnel.
       const provider = [
         "-c",
-        `chatgpt_base_url="http://127.0.0.1:${port}/backend-api/"`,
+        `chatgpt_base_url="https://127.0.0.1:${port}/backend-api/"`,
         "-c",
         'model_provider="sondine_check"',
         "-c",
-        `model_providers.sondine_check={ name = "check", base_url = "http://127.0.0.1:${port}/backend-api/codex", wire_api = "responses", requires_openai_auth = true, supports_websockets = false }`,
+        `model_providers.sondine_check={ name = "check", base_url = "https://127.0.0.1:${port}/backend-api/codex", wire_api = "responses", requires_openai_auth = true, supports_websockets = false }`,
       ];
       confine = (command) =>
         confined({ ...command, args: [...command.args.slice(0, -1), ...provider, "-"] });
