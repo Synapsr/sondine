@@ -93,6 +93,18 @@ export function proxyKey(header: string | undefined): string | null {
   return decoded.slice(colon + 1);
 }
 
+/**
+ * How long a refused connection may take to read its answer: then it is
+ * destroyed, so a client that keeps its half open holds no place.
+ */
+const REFUSAL_LINGER_MS = 1_000;
+
+/** Sends a last answer, then destroys the socket once it is out, or after a moment at most. */
+function answerAndClose(socket: Socket, answer: string): void {
+  socket.end(answer, () => socket.destroy());
+  setTimeout(() => socket.destroy(), REFUSAL_LINGER_MS).unref();
+}
+
 export async function startEgressProxy(options: EgressProxyOptions): Promise<EgressProxy> {
   const allowed = new Set(options.hosts.map((host) => host.toLowerCase()));
   const port = options.port ?? 443;
@@ -112,12 +124,17 @@ export async function startEgressProxy(options: EgressProxyOptions): Promise<Egr
   const refuse = (socket: Socket, status: string, reason: EgressRefusal) => {
     options.refused?.(reason);
     const challenge = reason === "key" ? `Proxy-Authenticate: Basic realm="${USER}"\r\n` : "";
-    socket.end(`HTTP/1.1 ${status}\r\n${challenge}Connection: close\r\nContent-Length: 0\r\n\r\n`);
+    answerAndClose(
+      socket,
+      `HTTP/1.1 ${status}\r\n${challenge}Connection: close\r\nContent-Length: 0\r\n\r\n`,
+    );
   };
   const server: Server = createServer((_request, response) => {
     // Only tunnels: a plain request would let the proxy read it.
     options.refused?.("not-a-tunnel");
-    response.writeHead(405, { connection: "close" }).end();
+    const socket = response.socket;
+    response.writeHead(405, { connection: "close" }).end(() => socket?.destroy());
+    if (socket !== null) setTimeout(() => socket.destroy(), REFUSAL_LINGER_MS).unref();
   });
   server.on("connection", (socket: Socket) => {
     if (connections.size >= limits.connections) {
@@ -170,7 +187,10 @@ export async function startEgressProxy(options: EgressProxyOptions): Promise<Egr
       if (status === undefined) client.destroy();
       else {
         options.refused?.("unreachable");
-        client.end(`HTTP/1.1 ${status}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`);
+        answerAndClose(
+          client,
+          `HTTP/1.1 ${status}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`,
+        );
       }
     };
     const timer = setTimeout(() => end("504 Gateway Timeout"), limits.connectTimeoutMs);

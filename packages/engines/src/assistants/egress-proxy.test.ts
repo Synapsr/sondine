@@ -278,6 +278,30 @@ describe("the egress proxy", () => {
     await closedOrEnded(socket);
     expect(Date.now() - started).toBeLessThan(1_000);
   });
+
+  it("frees a refused connection's place, even when the client keeps its half open", async () => {
+    await withProxy({ limits: { connections: 1 } }, async (other, reasons) => {
+      // A whole CONNECT without a key, from a client that never ends its side.
+      const refusedSocket = await new Promise<Socket>((resolve) => {
+        const socket = connect({ port: other.port, host: "127.0.0.1", allowHalfOpen: true }, () => {
+          socket.write(`CONNECT localhost:${upstreamPort} HTTP/1.1\r\nHost: x\r\n\r\n`);
+          resolve(socket);
+        });
+        socket.on("error", () => undefined);
+        socket.resume();
+      });
+      await closedOrEnded(refusedSocket);
+      expect(reasons).toContain("key");
+      // The client still holds its side open; the proxy has let go of it.
+      expect(refusedSocket.destroyed).toBe(false);
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      // Its place is free: a session's tunnel opens.
+      const admission = other.admit();
+      expect((await tunnel(other, `localhost:${upstreamPort}`, admission.url)).status).toBe(200);
+      expect(reasons).not.toContain("busy");
+      refusedSocket.destroy();
+    });
+  });
 });
 
 /** A socket the other side closed or ended. */
