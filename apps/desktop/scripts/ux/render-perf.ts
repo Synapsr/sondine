@@ -13,7 +13,7 @@ import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { setTimeout as sleep } from "node:timers/promises";
 import type { Page } from "./cdp.ts";
-import { launch, run } from "./launch.ts";
+import { launch, run, stopRuns } from "./launch.ts";
 import { HOOK } from "./react-renders.ts";
 
 const { values } = parseArgs({ options: { seconds: { type: "string", default: "60" } } });
@@ -42,6 +42,7 @@ let stopApp: (() => Promise<void>) | null = null;
 let cleaning: Promise<void> | null = null;
 const cleanUp = () =>
   (cleaning ??= (async () => {
+    await stopRuns();
     await stopApp?.();
     rmSync(data, { recursive: true, force: true, maxRetries: 5 });
   })());
