@@ -312,9 +312,12 @@ and `iokit-open` by name before allowing parts of them back:
   refused (Claude Code then says it found no shell).
 - Reads: the root folder's entry, `/System`, `/usr/share`,
   `/private/var/db/timezone` (without any of them, no answer); the CLI's
-  install and its configuration (`CLAUDE_CONFIG_DIR`, else `~/.claude` and
-  `~/.claude.json`). Metadata (a name, a size) everywhere; contents and
-  folder lists nowhere else, inside the home or out of it.
+  install. Nothing of the user's configuration: the CLI gets a new empty
+  configuration folder inside the session's (`CLAUDE_CONFIG_DIR`), removed
+  when it ends (measured: 2.1.322 answers with it), so neither the user's
+  settings nor `.credentials.json` and its refresh token are in reach, by
+  their path or their real one. Metadata (a name, a size) everywhere;
+  contents and folder lists nowhere else, inside the home or out of it.
 - Writes: the session's empty folder (temporary files too,
   `CLAUDE_CODE_TMPDIR`), `/dev/null`, the process's own descriptors.
 - System settings: `sysctl` `hw.pagesize_compat` alone (without it, no
@@ -334,15 +337,24 @@ instead: outside the confinement, after the refresh below, it reads Claude
 Code's own item (`Claude Code-credentials`, with `-<8 hex of the
 configuration folder's SHA-256>` when `CLAUDE_CONFIG_DIR` is set, account
 `$USER`; else `.credentials.json` in that folder) and hands the confined
-CLI the **access token alone** as `CLAUDE_CODE_OAUTH_TOKEN` (measured: 2.1.322
-accepts it confined, `tokenSource: CLAUDE_CODE_OAUTH_TOKEN`, and sends it as
-`Authorization: Bearer`). Never the refresh token; never logged, never
-written; an expired one is not handed. Given a token alone, the CLI cannot
+CLI the **access token alone**, on an inherited descriptor (3) written once
+and closed, announced by `CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR` (measured
+with a synthetic token and the imitation: 2.1.322 takes it,
+`tokenSource: CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR`, sends it as
+`Authorization: Bearer`, and writes it nowhere in its folder). Not in its
+environment: another program of the user's reads a process's environment
+(`KERN_PROCARGS2`), and an access token works anywhere until it expires.
+Never the refresh token; never logged, never written; an expired one is
+not handed. Given a token alone, the CLI cannot
 say who is signed in: the e-mail and plan Settings ▸ IA show come from
 the unconfined refresh's own `initialize`.
 
 Core's egress proxy (`egress-proxy.ts`) is the one way out, to
-`CLAUDE_HOSTS` on 443. Each process gets a key (`Proxy-Authorization`
+`CLAUDE_HOSTS` on 443: `api.anthropic.com` alone (measured: a whole turn
+asks no other host; the refresh, at `platform.claude.com`, happens outside).
+TLS is the CLI's own: it rejects a certificate no root it carries signed
+(`pnpm test:providers`, a local CA's certificate, refused at the handshake;
+the same one accepted once that CA is declared, outside the confinement). Each process gets a key (`Proxy-Authorization`
 from the `HTTPS_PROXY` URL), revoked with it, its tunnels closed. The key
 is a **bearer token**, not a binding to the process: another program of
 the user's can read it (`ps eww`) and use it while the process runs, and
@@ -351,7 +363,9 @@ channel bound to the process (a Unix socket checked by the peer's pid)
 would need the CLI to speak to a proxy over a Unix socket, which it does
 not; not pursued. Limits: at most 48 connections counted from their first
 byte, 5 s to send the whole CONNECT and its key, 32 tunnels open and 8
-waiting for their host, 10 s to connect, 5 minutes of silence. It logs a
+waiting for their host, 10 s to connect, 5 minutes of silence; a refused
+or failed connection gets its answer and is destroyed, a second at most
+after, even when the client keeps its half open. It logs a
 refusal as a fixed reason (`key`, `host`, `busy`, `unreachable`,
 `not-a-tunnel`) and its count, never the host asked for. The journal,
 every detection and the bench run confined; « Demander »'s sessions do not
@@ -369,8 +383,8 @@ folder read for Codex's sign-in, nothing written but an empty folder
 refresh sends it and gets the next one, which the CLI saves in the login
 keychain, comparing with the one it sent (`2.1.322`, its token code); users
 report that presenting a superseded one revokes the whole chain and signs
-every session out. A confined CLI holds no refresh token at all, so it can
-neither renew nor spend one (before the broker, measured with a fake
+every session out. A confined CLI holds no refresh token at all and reads no
+file that holds one, so it can neither renew nor spend one (before the broker, measured with a fake
 sign-in and a proxy refusing everything: its refresh stopped at a lock in
 the configuration folder the profile refuses, and never reached
 `platform.claude.com`, the token's host). The rule:

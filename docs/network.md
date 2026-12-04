@@ -36,13 +36,11 @@ Claude's CLI, for the journal and its detection, runs confined (ADR 063):
 under a sandbox profile that lets it connect only to core's egress proxy
 (127.0.0.1, HTTPS CONNECT, a key per process: a bearer token another program
 of the user's could read and use, for no more than a tunnel to the same
-hosts), which opens tunnels only to
-`api.anthropic.com`, `console.anthropic.com` and `platform.claude.com` on
-port 443. The proxy reads nothing of what passes (TLS end to end) and logs
+hosts), which opens tunnels only to `api.anthropic.com` on port 443. The proxy reads nothing of what passes (TLS end to end) and logs
 only why it refused and how many times, never the host. Before each
 confined start, the CLI runs once unconfined, with nothing of the user's,
-to renew its sign-in (Anthropic's hosts); the confined CLI gets only its
-access token from Sondine and reaches no keychain. « Demander »'s sessions are
+to renew its sign-in (`platform.claude.com`); the confined CLI gets only
+its access token from Sondine, on a descriptor, and reaches no keychain. « Demander »'s sessions are
 confined the same way once they no longer start the stdio relay. The other
 AI CLIs, asked their version and Codex its sign-in, run confined with no
 network at all.
