@@ -628,6 +628,17 @@ engine is `createCodexTextEngine` (`packages/engines/src/assistants/codex-text.t
   unless `analytics.enabled=false`, which the locked configuration sets:
   measured both ways. Nothing else, and no other host.
 
+**Measured end to end** (2026-12-04, the fourth real request on Téo's
+account, invented data: « Dis ok. », a one-field schema): `gpt-6.2-sol`,
+effort `low`, confined as above, through Sondine's proxy. The answer
+`{"ok":"ok"}` in 3.4 s, 8 771 tokens in (Codex's own prompt, mostly) and
+15 out; the events `thread.started`, one notice (code mode off),
+`turn.started`, the answer, `turn.completed`; 5 tunnels, all to
+`chatgpt.com:443`, none refused; the run's folder removed; the user's
+`auth.json` not written (its mtime unchanged). The three before it failed,
+each teaching what the check had not seen: the notice (the tripwire's one
+exception), then the roots (twice, the second to name the cause).
+
 The tool-list check for Codex (`codex.cli.test.ts`, in `pnpm
 test:providers`) runs on the account's own catalog of models: a model's
 metadata adds tools (`apply_patch_tool_type`, `tool_mode`,

@@ -77,6 +77,9 @@ function firstModel(models: { slug?: unknown; visibility?: unknown; priority?: u
   return (listed[0]?.slug as string | undefined) ?? null;
 }
 
+/** macOS's own `openssl` (LibreSSL): RSA keys, which it encodes as rustls takes them. */
+const openssl = (args: string[]) => execFileSync("/usr/bin/openssl", args, { stdio: "ignore" });
+
 /** One part of a JWT. */
 const part = (value: unknown) => Buffer.from(JSON.stringify(value)).toString("base64url");
 
@@ -180,8 +183,6 @@ describe.skipIf(!enabled || process.platform !== "darwin")(
       // A test authority and the imitation's certificate, for TLS as Codex
       // speaks it: its roots come only from the bundle Sondine names.
       const tls = (name: string) => join(root, name);
-      const openssl = (args: string[]) =>
-        execFileSync("/usr/bin/openssl", args, { stdio: "ignore" });
       openssl([
         "req",
         "-x509",
