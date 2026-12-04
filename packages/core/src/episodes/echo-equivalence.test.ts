@@ -86,6 +86,37 @@ function cases(): Record<string, unknown> {
       known,
     });
   }
+  // Words out of the text's order (no engine gives them so, nothing forbids it).
+  for (let seed = 41; seed <= 50; seed++) {
+    const { segments } = conversation(seed);
+    const shuffled = segments.map((one, index) =>
+      index % 2 === 0 && one.words !== null && one.words !== undefined
+        ? { ...one, words: one.words.toReversed() }
+        : one,
+    );
+    out[`conversation ${seed}, words reversed`] = removeEcho(shuffled, {
+      heard: new Set([MIC]),
+      played: new Set([SYSTEM, APP]),
+    });
+  }
+  const words = [
+    { charStart: 0, charEnd: 6, startMs: 0, endMs: 200 },
+    { charStart: 6, charEnd: 11, startMs: 200, endMs: 400 },
+    { charStart: 11, charEnd: 17, startMs: 400, endMs: 600 },
+  ];
+  const at = (trackRunId: number, startMs: number, list: typeof words): EchoSegment => ({
+    trackRunId,
+    sampleStart: startMs * 16,
+    sampleEnd: (startMs + 600) * 16,
+    startMs,
+    endMs: startMs + 600,
+    text: " alpha beta gamma",
+    words: list,
+  });
+  out["the microphone's words listed backwards"] = removeEcho(
+    [at(SYSTEM, 0, words), at(MIC, 100, words.toReversed())],
+    { heard: new Set([MIC]), played: new Set([SYSTEM, APP]) },
+  );
   return out;
 }
 
