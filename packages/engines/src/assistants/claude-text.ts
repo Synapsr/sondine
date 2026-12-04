@@ -135,12 +135,19 @@ export function createClaudeTextEngine(options: ClaudeTextEngineOptions): TextEn
       command.release?.();
       throw new EngineError("cancelled", `request ${request.id} was cancelled`);
     }
-    const child = startProcess(command.executable, command.args, {
-      env: command.env,
-      ...(command.secret === undefined ? {} : { secret: command.secret }),
-      // Confined, a new folder of its own each time; else the engine's.
-      cwd: command.cwd ?? options.workDirectory,
-    });
+    // A spawn that throws still gives back what the confinement opened.
+    let child: ReturnType<typeof startProcess>;
+    try {
+      child = startProcess(command.executable, command.args, {
+        env: command.env,
+        ...(command.secret === undefined ? {} : { secret: command.secret }),
+        // Confined, a new folder of its own each time; else the engine's.
+        cwd: command.cwd ?? options.workDirectory,
+      });
+    } catch (error) {
+      command.release?.();
+      throw error;
+    }
     running = child;
     const stderr = stderrTail(child.stderr);
     let authenticationFailed = false;

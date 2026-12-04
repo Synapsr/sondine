@@ -145,6 +145,13 @@ export function refreshClaudeSignIn(command: {
 export const REFRESH_REUSE_MS = 60_000;
 
 /**
+ * A refresh still running after this long is given up on (its CLI left to
+ * end on its own): the next start may try another, rather than every start
+ * waiting on one that never ends.
+ */
+export const REFRESH_ABANDON_MS = 5 * 60_000;
+
+/**
  * The sign-in's refresh before confined starts (ADR 063), one CLI at a
  * time: a refresh stays the one running until its process really exits,
  * however long the starts waiting on it waited; starts meanwhile wait on it
@@ -156,12 +163,14 @@ export function signInRefresher(options: {
   readonly refresh?: typeof refreshClaudeSignIn;
   readonly now?: () => number;
   readonly waitMs?: number;
-  /** `refresh-failed` or `refresh-slow`: a fixed word, for the log. */
-  readonly problem?: (what: "refresh-failed" | "refresh-slow") => void;
+  readonly abandonMs?: number;
+  /** A fixed word, for the log. */
+  readonly problem?: (what: "refresh-failed" | "refresh-slow" | "refresh-abandoned") => void;
 }): (command: { readonly executable: string; readonly env: Environment }) => Promise<SignIn> {
   const refresh = options.refresh ?? refreshClaudeSignIn;
   const now = options.now ?? Date.now;
   const waitMs = options.waitMs ?? REFRESH_WAIT_MS;
+  const abandonMs = options.abandonMs ?? REFRESH_ABANDON_MS;
   let running: Promise<void> | null = null;
   let endedAt = Number.NEGATIVE_INFINITY;
   /** The sign-in the last refresh described: what a start gets when it does not wait for one. */
@@ -169,25 +178,37 @@ export function signInRefresher(options: {
   return async (command) => {
     if (running === null) {
       if (now() - endedAt < REFRESH_REUSE_MS) return known;
-      running = refresh(command)
-        .then(
-          (account) => {
-            known = account;
-          },
-          () => {
-            options.problem?.("refresh-failed");
-          },
-        )
-        .finally(() => {
+      const settle = () => {
+        clearTimeout(abandon);
+        if (running === mine) {
           endedAt = now();
           running = null;
-        });
+        }
+      };
+      const mine: Promise<void> = refresh(command).then(
+        (account) => {
+          known = account;
+          settle();
+        },
+        () => {
+          options.problem?.("refresh-failed");
+          settle();
+        },
+      );
+      const abandon = setTimeout(() => {
+        if (running !== mine) return;
+        options.problem?.("refresh-abandoned");
+        running = null;
+      }, abandonMs);
+      abandon.unref();
+      running = mine;
     }
     let timer: NodeJS.Timeout | undefined;
     const slow = new Promise<"slow">((resolve) => {
       timer = setTimeout(() => resolve("slow"), waitMs);
     });
-    const how = await Promise.race([running.then(() => "done" as const), slow]);
+    const current: Promise<void> = running;
+    const how = await Promise.race([current.then(() => "done" as const), slow]);
     clearTimeout(timer);
     if (how === "slow") options.problem?.("refresh-slow");
     return known;
@@ -487,13 +508,20 @@ export function createClaudeProvider(options: ClaudeProviderOptions): AssistantP
       command.release?.();
       return { ...base, state: "failed", problem: "Claude Code did not answer." };
     }
-    const child = startProcess(command.executable, command.args, {
-      env: command.env,
-      ...(command.secret === undefined ? {} : { secret: command.secret }),
-      ...((command.cwd ?? options.detectDirectory) === undefined
-        ? {}
-        : { cwd: command.cwd ?? options.detectDirectory }),
-    });
+    // A spawn that throws still gives back what the confinement opened.
+    let child: ReturnType<typeof startProcess>;
+    try {
+      child = startProcess(command.executable, command.args, {
+        env: command.env,
+        ...(command.secret === undefined ? {} : { secret: command.secret }),
+        ...((command.cwd ?? options.detectDirectory) === undefined
+          ? {}
+          : { cwd: command.cwd ?? options.detectDirectory }),
+      });
+    } catch (error) {
+      command.release?.();
+      throw error;
+    }
     const tail = stderrTail(child.stderr);
     try {
       const response = await new Promise<Record<string, unknown>>((resolve, reject) => {
@@ -730,11 +758,18 @@ export function createClaudeProvider(options: ClaudeProviderOptions): AssistantP
         command.release?.();
         return;
       }
-      const spawned = startProcess(command.executable, command.args, {
-        env: command.env,
-        ...(command.secret === undefined ? {} : { secret: command.secret }),
-        cwd: command.cwd ?? session.workingDirectory,
-      });
+      // A spawn that throws still gives back what the confinement opened.
+      let spawned: ReturnType<typeof startProcess>;
+      try {
+        spawned = startProcess(command.executable, command.args, {
+          env: command.env,
+          ...(command.secret === undefined ? {} : { secret: command.secret }),
+          cwd: command.cwd ?? session.workingDirectory,
+        });
+      } catch (error) {
+        command.release?.();
+        throw error;
+      }
       child = spawned;
       tail = stderrTail(spawned.stderr);
       readJsonLines(spawned.stdout, onMessage, (reason) =>

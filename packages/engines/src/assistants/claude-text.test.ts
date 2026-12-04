@@ -216,6 +216,26 @@ describe("the journal on the user's Claude", () => {
     });
   });
 
+  it("gives back what the confinement opened when the CLI cannot even be spawned (ADR 063)", async () => {
+    let released = 0;
+    const broken = createClaudeTextEngine({
+      locate: async () => ({ executable: launcher, env: { PATH: "/usr/bin:/bin" } }),
+      model: "haiku",
+      effort: null,
+      workDirectory: dir,
+      // A working folder that is a file: spawn throws (ENOTDIR).
+      confine: ({ executable, args, env }) => ({
+        executable,
+        args,
+        env,
+        cwd: launcher,
+        release: () => (released += 1),
+      }),
+    });
+    await expect(broken.generate(request)).rejects.toThrow();
+    expect(released).toBe(1);
+  });
+
   it("ends the CLI when the request is cancelled", async () => {
     const stubborn = engine("stubborn");
     const controller = new AbortController();
