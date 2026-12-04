@@ -122,6 +122,11 @@ function scheduled(
     retiring?: readonly ResidentEngine[];
     /** The final engine as the user's choice makes it now; `asr` without one. */
     current?: () => AsrEngine;
+    /**
+     * Past this, an idle engine unloads; 50 ms by default. A test of the
+     * exclusion sets it long, so only the exclusion can unload an engine.
+     */
+    idleUnloadMs?: number;
   } = {},
 ): { scheduler: AnalysisScheduler; work: JournalWork } {
   const work = new JournalWork({
@@ -167,7 +172,7 @@ function scheduled(
     textProcesses: { stopAll: async () => ({ stopped: [], survivors: [] }) },
     timing: {
       admissionIntervalMs: 20,
-      idleUnloadMs: 50,
+      idleUnloadMs: writing.idleUnloadMs ?? 50,
       rssIntervalMs: 20,
       noModelPollMs: 20,
       memoryRetryMs: 60,
@@ -321,12 +326,16 @@ describe("the journal in the analysis scheduler", () => {
         resources,
       });
       const text = fakeTextEngine();
-      const { scheduler: running } = scheduled(light, text);
+      // Never unloaded for idleness here: only the exclusion may take it away.
+      const { scheduler: running } = scheduled(light, text, fakeSignals(), {
+        idleUnloadMs: 60_000,
+      });
       await running.recover();
       running.start();
       await waitUntil(() => published() === 1, { label: "journal published" });
       expect(worker.requests.length).toBeGreaterThan(0);
       expect(light.state()).toBe("absent");
+      expect(unloadReasons).toContain("exclusive");
       expect(events.indexOf("analysis.unloaded")).toBeLessThan(events.indexOf("journal.loaded"));
     },
   );
@@ -474,6 +483,8 @@ describe("the journal in the analysis scheduler", () => {
     const { scheduler: running } = scheduled(light, device, fakeSignals(), {
       writer: () => "claude",
       claude: provider,
+      // Never unloaded for idleness here: only the exclusion may take it away.
+      idleUnloadMs: 60_000,
     });
     await running.recover();
     running.start();
