@@ -377,11 +377,16 @@ describe("speechDiarizer", () => {
     let writer: number | undefined;
     try {
       // Killed, the process exits at once; the one it left writes on its stdout
-      // until the pipe is closed on it (SIGPIPE), or for 5 s at most.
+      // for 30 s, far past any wait here. It ignores SIGPIPE, so a write on the
+      // closed pipe fails instead of killing it: it then leaves `closed` and ends.
+      // No duration is measured: without the bound the request settles only when
+      // that writer ends, and without the pipes destroyed `closed` never appears;
+      // either way the test runs out of time and fails.
       const binary = join(dir, "speech");
+      const closedFile = join(dir, "closed");
       writeFileSync(
         binary,
-        `#!/bin/sh\nsh -c 'echo $$ > "${pidFile}"; i=0; while [ $i -lt 100 ]; do echo x; sleep 0.05; i=$((i+1)); done' &\ncat >/dev/null\nsleep 5\n`,
+        `#!/bin/sh\nsh -c 'trap "" PIPE; echo $$ > "${pidFile}"; i=0; while [ $i -lt 600 ]; do echo x || { touch "${closedFile}"; exit 0; }; sleep 0.05; i=$((i+1)); done' &\ncat >/dev/null\nexec sleep 30\n`,
       );
       chmodSync(binary, 0o755);
       const model = {
@@ -402,13 +407,13 @@ describe("speechDiarizer", () => {
         await new Promise((resolve) => setTimeout(resolve, 10));
       }
       writer = Number(readFileSync(pidFile, "utf8"));
-      const stopped = performance.now();
       controller.abort();
+      // Settled by the bound, while the writer still holds the pipes open.
       await expect(turns).rejects.toMatchObject({ code: "cancelled" });
-      expect(performance.now() - stopped).toBeLessThan(1_500);
-      // Its next write finds the pipe closed: it is gone, nothing left reading for it.
-      await new Promise((resolve) => setTimeout(resolve, 300));
-      expect(() => process.kill(writer ?? 0, 0)).toThrow();
+      // Then the pipes are closed on it: its next write fails, and it says so.
+      while (!existsSync(closedFile)) {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
     } finally {
       // Only the writer this test started, by its own pid.
       try {
@@ -418,5 +423,5 @@ describe("speechDiarizer", () => {
       }
       rmSync(dir, { recursive: true, force: true });
     }
-  });
+  }, 20_000);
 });
