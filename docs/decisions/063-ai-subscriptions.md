@@ -329,6 +329,25 @@ and `iokit-open` by name before allowing parts of them back:
 - Network: `localhost:<port>` of the egress proxy alone; no other address,
   numeric or named, no other port of this Mac, no bind, no local socket.
 
+**A new folder each run.** Each confined start gets a folder of its own,
+made then (`mkdtemp`) under `app.sondine.confined` in the user's temporary
+folder, never one used before, never the caller's (the journal's, the
+detection's, the bench's or a session's): a run that replaced its folder
+with a link would otherwise hand the next run whatever the link points to
+(Codex's fourth review reproduced it: a confined process emptied its
+reused folder, removed it and planted a link). The parent is checked as a
+real folder of the user's own, not a link, before each folder is made, and
+the folder itself, by its real path, just before the profile names it.
+The profile lets a run write inside its folder but not the folder itself
+(measured: without that, the run removed it and planted the link in its
+place; with it, both fail, and the parent was never writable). When the
+run ends, its folder is removed without following any link (`rm` unlinks
+the links inside, never their targets); a folder that is no longer a real
+folder is left as it is, and the log says `confine.cleanup-refused` with a
+fixed reason. The other CLIs' detection follows the same rule. A run's
+folder left behind by a crash stays in the temporary folder until macOS
+clears it.
+
 **No keychain inside.** With `/usr/bin/security`, the keychain's files and
 securityd, a steered CLI could read any keychain item whose access list
 trusts `security` without a prompt, and send it out through the allowed

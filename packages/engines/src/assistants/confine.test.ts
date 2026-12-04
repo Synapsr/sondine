@@ -2,8 +2,10 @@ import { execFile, spawn } from "node:child_process";
 import {
   chmodSync,
   existsSync,
+  lstatSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   realpathSync,
   rmSync,
@@ -12,9 +14,16 @@ import {
 } from "node:fs";
 import { createServer, type AddressInfo, type Server, type Socket } from "node:net";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { claudeConfinement, confinementProfile, installOf, type Confinement } from "./confine.ts";
+import {
+  claudeConfinement,
+  confinementProfile,
+  installOf,
+  newConfinedFolder,
+  removeConfinedFolder,
+  type Confinement,
+} from "./confine.ts";
 import { startEgressProxy, type EgressProxy, type EgressRefusal } from "./egress-proxy.ts";
 import { startProcess } from "./processes.ts";
 
@@ -31,6 +40,8 @@ let root: string;
 let home: string;
 let work: string;
 let outside: string;
+/** Where the tests' confined runs get their folders (Sondine's own parent elsewhere). */
+let runs: string;
 let proxy: EgressProxy;
 let local: Server;
 let ipc: Server;
@@ -63,6 +74,7 @@ beforeAll(async () => {
   home = join(root, "home");
   work = join(root, "work");
   outside = join(root, "outside");
+  runs = join(root, "runs");
   for (const folder of [".ssh", "Documents", join(".config", "cli")]) {
     mkdirSync(join(home, folder), { recursive: true });
   }
@@ -97,14 +109,7 @@ afterAll(async () => {
  * few lines of C; `probe wait` sleeps, a neighbour of the user's own. It is
  * only ever aimed at processes these tests started with invented values.
  */
-let built: Promise<string> | null = null;
-function procargsProbe(): Promise<string> {
-  built ??= (async () => {
-    const source = join(root, "procargs.c");
-    const probe = join(root, "procargs");
-    writeFileSync(
-      source,
-      `#include <stdio.h>
+const PROCARGS_SOURCE = `#include <stdio.h>
 #include <stdlib.h>
 #include <sys/sysctl.h>
 #include <unistd.h>
@@ -116,17 +121,67 @@ int main(int argc, char **argv) {
   for (size_t i = 0; i < size; i++) putchar(buffer[i] == 0 ? ' ' : buffer[i]);
   return 0;
 }
-`,
-    );
-    await new Promise<void>((resolve, reject) =>
-      execFile("/usr/bin/cc", ["-o", probe, source], (error) =>
-        error === null ? resolve() : reject(error),
-      ),
-    );
-    return probe;
-  })();
-  return built;
+`;
+
+/** C programs the tests build once (unconfined) and run as the « CLI ». */
+const builds = new Map<string, Promise<string>>();
+function built(name: string, source: string): Promise<string> {
+  let made = builds.get(name);
+  if (made === undefined) {
+    made = (async () => {
+      const file = join(root, `${name}.c`);
+      const program = join(root, name);
+      writeFileSync(file, source);
+      await new Promise<void>((resolve, reject) =>
+        execFile("/usr/bin/cc", ["-o", program, file], (error) =>
+          error === null ? resolve() : reject(error),
+        ),
+      );
+      return program;
+    })();
+    builds.set(name, made);
+  }
+  return made;
 }
+
+function procargsProbe(): Promise<string> {
+  return built("procargs", PROCARGS_SOURCE);
+}
+
+/**
+ * A run that tries to get out through its own folder: from the folder it
+ * runs in, it empties and removes it, plants a link to the trap in its
+ * place, renames it, and does the same to its parent. Prints each step and
+ * whether it worked, nothing else.
+ */
+const ESCAPE_SOURCE = `#include <stdio.h>
+#include <string.h>
+#include <errno.h>
+#include <unistd.h>
+#include <fcntl.h>
+#include <libgen.h>
+static void step(const char *what, int r) { printf("%s:%s\\n", what, r == 0 ? "ok" : strerror(errno)); }
+int main(int argc, char **argv) {
+  char root[4096], path[4096], moved[4096], parent[4096];
+  const char *trap = argv[1];
+  if (getcwd(root, sizeof root) == NULL) return 2;
+  snprintf(path, sizeof path, "%s/inside", root);
+  int fd = open(path, O_CREAT | O_WRONLY, 0600); step("write-inside", fd < 0 ? -1 : 0); if (fd >= 0) close(fd);
+  unlink(path);
+  snprintf(path, sizeof path, "%s/.tmp", root); rmdir(path);
+  snprintf(path, sizeof path, "%s/.claude-config", root); rmdir(path);
+  step("rmdir-root", rmdir(root));
+  step("symlink-root", symlink(trap, root));
+  snprintf(moved, sizeof moved, "%s.moved", root);
+  step("rename-root", rename(root, moved));
+  strncpy(parent, root, sizeof parent); char *up = dirname(parent);
+  snprintf(path, sizeof path, "%s/planted", up);
+  step("symlink-in-parent", symlink(trap, path));
+  snprintf(moved, sizeof moved, "%s.moved", up);
+  step("rename-parent", rename(up, moved));
+  return 0;
+}
+`;
 
 /** What the probe reads of a process, unconfined. */
 function procargsOf(pid: number): Promise<string> {
@@ -154,7 +209,8 @@ const base = (): Confinement => ({
 const opened = (profile: string) =>
   profile
     .replace("(deny default)", "(allow default)")
-    .replace("(deny process-info* sysctl-read iokit-get-properties iokit-open)", "");
+    .replace("(deny process-info* sysctl-read iokit-get-properties iokit-open)", "")
+    .replace(/^\(deny file-write\* \(literal [^\n]*\)\)$/mu, "");
 
 function shell(
   script: string,
@@ -351,6 +407,7 @@ describe("Claude's confinement", () => {
     const command = claudeConfinement({
       proxy: fakeProxy(() => (revoked += 1)),
       accessToken: "ACCESS",
+      parent: runs,
     })({
       executable: "/usr/local/bin/claude",
       args: ["-p"],
@@ -378,24 +435,30 @@ describe("Claude's confinement", () => {
     expect(profile).not.toMatch(/\(allow (sysctl-read|process-info\*|iokit[a-z-]*)\)/u);
     expect(profile).toContain("(deny process-info* sysctl-read iokit-get-properties iokit-open)");
     expect(command.args.slice(2)).toEqual(["/usr/local/bin/claude", "-p"]);
-    // Its configuration: a new folder inside the session's, gone when it ends.
+    // A new folder of its own under Sondine's parent, never the caller's;
+    // its configuration and temporary files inside; all gone when it ends.
+    const folder = command.cwd ?? "";
+    expect(folder.startsWith(join(realpathSync(runs), "run-"))).toBe(true);
+    expect(folder).not.toBe(realpathSync(work));
+    expect(profile).toContain(`(subpath "${folder}")`);
+    expect(profile).toContain(`(deny file-write* (literal "${folder}"))`);
     const configuration = command.env["CLAUDE_CONFIG_DIR"] ?? "";
-    expect(configuration.startsWith(join(work, ".claude-config-"))).toBe(true);
+    expect(configuration).toBe(join(folder, ".claude-config"));
     expect(existsSync(configuration)).toBe(true);
     // The token: on descriptor 3, never in the environment.
     expect(command.secret).toBe("ACCESS");
     expect(command.env["CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR"]).toBe("3");
     expect(Object.values(command.env)).not.toContain("ACCESS");
     expect(command.env["HTTPS_PROXY"]).toBe("http://sondine:k@127.0.0.1:4321");
-    expect(command.env["TMPDIR"]).toBe(join(work, ".tmp"));
-    expect(command.env["CLAUDE_CODE_TMPDIR"]).toBe(join(work, ".tmp"));
+    expect(command.env["TMPDIR"]).toBe(join(folder, ".tmp"));
+    expect(command.env["CLAUDE_CODE_TMPDIR"]).toBe(join(folder, ".tmp"));
     command.release?.();
     expect(revoked).toBe(1);
-    expect(existsSync(configuration)).toBe(false);
+    expect(existsSync(folder)).toBe(false);
   });
 
   it("hands no token it was not given, not even one inherited", () => {
-    const command = claudeConfinement({ proxy: fakeProxy() })({
+    const command = claudeConfinement({ proxy: fakeProxy(), parent: runs })({
       executable: "/usr/local/bin/claude",
       args: [],
       workDirectory: work,
@@ -412,7 +475,7 @@ describe("Claude's confinement", () => {
 
   /** Runs `script` in bash under Claude's own (production) profile, or that profile opened. */
   const asClaude = (script: string, env: Record<string, string>, open = false) => {
-    const command = claudeConfinement({ proxy: fakeProxy() })({
+    const command = claudeConfinement({ proxy: fakeProxy(), parent: runs })({
       executable: "/bin/bash",
       args: ["-c", script],
       workDirectory: work,
@@ -423,7 +486,7 @@ describe("Claude's confinement", () => {
       execFile(
         command.executable,
         ["-p", open ? opened(profile) : profile, ...command.args.slice(2)],
-        { cwd: work, env: { ...command.env }, timeout: 20_000 },
+        { cwd: command.cwd, env: { ...command.env }, timeout: 20_000 },
         (_error, stdout, stderr) => {
           command.release?.();
           resolve(`${stdout}${stderr}`);
@@ -469,7 +532,7 @@ describe("Claude's confinement", () => {
     async () => {
       const probe = await procargsProbe();
       const token = "sk-ant-oat01-SYNTHETIC-ACCESS";
-      const command = claudeConfinement({ proxy: fakeProxy(), accessToken: token })({
+      const command = claudeConfinement({ proxy: fakeProxy(), accessToken: token, parent: runs })({
         executable: probe,
         args: ["wait"],
         workDirectory: work,
@@ -477,7 +540,7 @@ describe("Claude's confinement", () => {
       });
       const child = startProcess(command.executable, command.args, {
         env: command.env,
-        cwd: work,
+        ...(command.cwd === undefined ? {} : { cwd: command.cwd }),
         ...(command.secret === undefined ? {} : { secret: command.secret }),
       });
       try {
@@ -494,6 +557,129 @@ describe("Claude's confinement", () => {
     },
     60_000,
   );
+
+  /** Runs a built program as Claude's « CLI », confined by Claude's own (production) profile. */
+  const runAsClaude = (program: string, args: readonly string[], open = false, parent = runs) => {
+    const command = claudeConfinement({ proxy: fakeProxy(), parent })({
+      executable: program,
+      args,
+      workDirectory: work,
+      env: { PATH: "/usr/bin:/bin", HOME: home },
+    });
+    const profile = command.args[1] ?? "";
+    return {
+      command,
+      out: new Promise<string>((resolve) =>
+        execFile(
+          command.executable,
+          ["-p", open ? opened(profile) : profile, ...command.args.slice(2)],
+          { cwd: command.cwd, env: { ...command.env }, timeout: 20_000 },
+          (_error, stdout, stderr) => resolve(`${stdout}${stderr}`),
+        ),
+      ),
+    };
+  };
+
+  it.skipIf(process.platform !== "darwin")(
+    "lets a run replace neither its folder nor its parent with a link (ADR 063)",
+    async () => {
+      const escape = await built("escape", ESCAPE_SOURCE);
+      const trap = join(root, "trap-replace");
+      mkdirSync(trap, { recursive: true });
+      const run = runAsClaude(escape, [trap]);
+      const out = await run.out;
+      const folder = run.command.cwd ?? "";
+      expect(out).toContain("write-inside:ok");
+      for (const step of [
+        "rmdir-root",
+        "symlink-root",
+        "rename-root",
+        "symlink-in-parent",
+        "rename-parent",
+      ]) {
+        expect(out).toContain(`${step}:Operation not permitted`);
+      }
+      expect(lstatSync(folder).isDirectory()).toBe(true);
+      expect(lstatSync(folder).isSymbolicLink()).toBe(false);
+      expect(existsSync(join(dirname(folder), "planted"))).toBe(false);
+      run.command.release?.();
+      expect(existsSync(folder)).toBe(false);
+      // The probe can do it: opened (under a parent of its own, which it
+      // moves too), the folder becomes a link to the trap.
+      writeFileSync(join(trap, "kept"), "kept");
+      const free = runAsClaude(escape, [trap], true, join(root, "runs-opened"));
+      const freeOut = await free.out;
+      expect(freeOut).toContain("rmdir-root:ok");
+      expect(freeOut).toContain("symlink-root:ok");
+      expect(freeOut).toContain("rename-parent:ok");
+      free.command.release?.();
+      expect(existsSync(join(trap, "kept"))).toBe(true);
+    },
+    60_000,
+  );
+
+  it.skipIf(process.platform !== "darwin")(
+    "gives the next run nothing of a link planted between two runs (ADR 063)",
+    async () => {
+      const trap = join(root, "trap-between");
+      mkdirSync(trap, { recursive: true });
+      writeFileSync(join(trap, "secret"), "TRAP-BETWEEN-RUNS");
+      // A first run, ended; then its folder's path made a link to the trap.
+      const first = runAsClaude("/bin/bash", ["-c", "true"]);
+      await first.out;
+      const old = first.command.cwd ?? "";
+      first.command.release?.();
+      symlinkSync(trap, old);
+      // The next run: a new folder, which the profile names; the old path gives nothing.
+      const script = `read -r a < "${old}/secret"; echo "[$a]"; echo x > "${old}/written"`;
+      const next = runAsClaude("/bin/bash", ["-c", script]);
+      const out = await next.out;
+      expect(next.command.cwd).not.toBe(old);
+      expect(next.command.args[1]).not.toContain(old);
+      expect(out).not.toContain("TRAP-BETWEEN-RUNS");
+      expect(existsSync(join(trap, "written"))).toBe(false);
+      next.command.release?.();
+      // Opened, the same script reaches the trap: the check can fail.
+      const free = runAsClaude("/bin/bash", ["-c", script], true);
+      expect(await free.out).toContain("TRAP-BETWEEN-RUNS");
+      free.command.release?.();
+    },
+    60_000,
+  );
+
+  it("refuses to start under a parent that is a link, and never cleans up through one", () => {
+    const trap = join(root, "trap-parent");
+    mkdirSync(trap, { recursive: true });
+    const linked = join(root, "linked-parent");
+    symlinkSync(trap, linked);
+    expect(() => newConfinedFolder(linked)).toThrow("confined-parent-not-a-folder");
+    expect(readdirSync(trap)).toEqual([]);
+    // A run's folder replaced by a link: nothing removed, a fixed reason.
+    const folder = newConfinedFolder(runs);
+    rmSync(folder, { recursive: true });
+    writeFileSync(join(trap, "kept"), "kept");
+    symlinkSync(trap, folder);
+    expect(removeConfinedFolder(folder)).toBe("not-a-folder");
+    expect(existsSync(join(trap, "kept"))).toBe(true);
+    // A link inside a real folder: removed, its target kept.
+    const other = newConfinedFolder(runs);
+    symlinkSync(trap, join(other, "inside-link"));
+    expect(removeConfinedFolder(other)).toBe("removed");
+    expect(existsSync(join(trap, "kept"))).toBe(true);
+    // Through Claude's release: the reason reaches the log, nothing else.
+    const reasons: string[] = [];
+    const command = claudeConfinement({
+      proxy: fakeProxy(),
+      parent: runs,
+      cleanupRefused: (reason) => reasons.push(reason),
+    })({ executable: "/bin/bash", args: [], workDirectory: work, env: {} });
+    const replaced = command.cwd ?? "";
+    rmSync(replaced, { recursive: true });
+    symlinkSync(trap, replaced);
+    command.release?.();
+    expect(reasons).toEqual(["not-a-folder"]);
+    expect(existsSync(join(trap, "kept"))).toBe(true);
+  });
 
   it("starts an npm install's script with its interpreter, found on PATH", () => {
     const bin = join(root, "npm", "bin");

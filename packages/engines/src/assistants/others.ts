@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 import { join } from "node:path";
-import { confinedCommand, installOf } from "./confine.ts";
+import { confinedCommand, installOf, newConfinedFolder, removeConfinedFolder } from "./confine.ts";
 import type { Environment, Located } from "./processes.ts";
 
 // The other AI CLIs on this Mac (ADR 063), shown in Settings ▸ IA as T3 Code
@@ -121,8 +121,15 @@ function confined(
 export async function detectOtherProviders(
   locate: (name: string) => Promise<Located>,
   options: {
-    /** An empty private folder: when given, each CLI runs confined there (macOS). */
-    readonly workDirectory?: string;
+    /**
+     * Each CLI asked confined (macOS), each time in a new folder of its own
+     * under `parent` (`CONFINED_PARENT` by default), removed after.
+     */
+    readonly confined?: {
+      readonly parent?: string;
+      /** A run's folder was no longer a real folder when it ended: left as it is. */
+      readonly cleanupRefused?: (reason: "not-a-folder") => void;
+    };
   } = {},
 ): Promise<OtherProviderStatus[]> {
   return await Promise.all(
@@ -130,10 +137,17 @@ export async function detectOtherProviders(
       const { executable, env } = await locate(cli.name);
       const base = { id: cli.id, always: cli.always, executable };
       if (executable === null) return { ...base, version: null, signedIn: null };
-      const ask = (args: readonly string[]) => {
-        if (options.workDirectory === undefined) return run(executable, args, env, undefined);
-        const command = confined(cli, executable, args, env, options.workDirectory);
-        return run(command.executable, command.args, command.env, options.workDirectory);
+      const ask = async (args: readonly string[]) => {
+        if (options.confined === undefined) return await run(executable, args, env, undefined);
+        const folder = newConfinedFolder(options.confined.parent);
+        try {
+          const command = confined(cli, executable, args, env, folder);
+          return await run(command.executable, command.args, command.env, folder);
+        } finally {
+          if (removeConfinedFolder(folder) === "not-a-folder") {
+            options.confined.cleanupRefused?.("not-a-folder");
+          }
+        }
       };
       const [version, status] = await Promise.all([
         ask(["--version"]),

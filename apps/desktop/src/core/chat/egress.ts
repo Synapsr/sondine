@@ -53,7 +53,11 @@ export function claudeConfine(config: CoreConfigShape): Confine | undefined {
     const accessToken = await readClaudeAccessToken(command.env);
     const egress = await egressProxy();
     return {
-      ...claudeConfinement({ proxy: egress, accessToken })(command),
+      ...claudeConfinement({
+        proxy: egress,
+        accessToken,
+        cleanupRefused: (reason) => log.warn("confine.cleanup-refused", { reason }),
+      })(command),
       signIn,
     };
   };
