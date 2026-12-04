@@ -96,7 +96,15 @@ for (const name of [
 }
 const { createRoot } = await import("react-dom/client");
 const { m } = await import("../../paraglide/messages.js");
-const { ChatSection, leavesPoint, otherStatusLine, trainingPoint } = await import("./chat-section");
+const {
+  ChatSection,
+  accountLine,
+  codexTrainingPoint,
+  leavesPoint,
+  otherStatusLine,
+  problemLine,
+  trainingPoint,
+} = await import("./chat-section");
 
 let root: Root;
 const text = () => dom.document.body.textContent ?? "";
@@ -115,7 +123,16 @@ async function render(status: ChatStatus) {
 
 const on: ChatStatus = {
   enabled: true,
-  available: [{ id: "claude", name: "Claude", enabled: true, lab: false, journalAccepted: true }],
+  available: [
+    {
+      id: "claude",
+      name: "Claude",
+      enabled: true,
+      lab: false,
+      journalAccepted: true,
+      journalOnly: false,
+    },
+  ],
   providers: [provider],
   choice: { provider: "claude", model: "opus", effort: "low" },
   canRead: true,
@@ -157,7 +174,14 @@ describe("Settings ▸ IA", () => {
       ...on,
       journalAccepted: false,
       available: [
-        { id: "claude", name: "Claude", enabled: true, lab: false, journalAccepted: false },
+        {
+          id: "claude",
+          name: "Claude",
+          enabled: true,
+          lab: false,
+          journalAccepted: false,
+          journalOnly: false,
+        },
       ],
     });
     expect(text()).toContain(m.chat_journal_accept());
@@ -203,8 +227,22 @@ describe("Settings ▸ IA", () => {
     await render({
       ...on,
       available: [
-        { id: "claude", name: "Claude", enabled: true, lab: false, journalAccepted: true },
-        { id: "codex", name: "Codex (labo)", enabled: true, lab: true, journalAccepted: true },
+        {
+          id: "claude",
+          name: "Claude",
+          enabled: true,
+          lab: false,
+          journalAccepted: true,
+          journalOnly: false,
+        },
+        {
+          id: "codex",
+          name: "Codex (labo)",
+          enabled: true,
+          lab: true,
+          journalAccepted: true,
+          journalOnly: false,
+        },
       ],
       providers: [provider, codex],
     });
@@ -232,8 +270,22 @@ describe("Settings ▸ IA", () => {
     await render({
       ...on,
       available: [
-        { id: "claude", name: "Claude", enabled: false, lab: false, journalAccepted: false },
-        { id: "codex", name: "Codex (labo)", enabled: true, lab: true, journalAccepted: true },
+        {
+          id: "claude",
+          name: "Claude",
+          enabled: false,
+          lab: false,
+          journalAccepted: false,
+          journalOnly: false,
+        },
+        {
+          id: "codex",
+          name: "Codex (labo)",
+          enabled: true,
+          lab: true,
+          journalAccepted: true,
+          journalOnly: false,
+        },
       ],
       providers: [codex],
       // The page reads each provider's own yes, not this one (for Claude, never asked).
@@ -246,6 +298,83 @@ describe("Settings ▸ IA", () => {
     });
     expect(text()).toContain(m.ai_journal_fallback());
     expect(text()).toContain("GPT-5.5 (labo)");
+  });
+
+  it("with Codex on for the journal alone: its model for the journal, never « Demander »'s (ADR 063)", async () => {
+    const codex: ChatProvider = {
+      ...provider,
+      id: "codex",
+      name: "Codex",
+      account: { email: "vous@exemple.fr", plan: "plus", kind: "personal" },
+      models: [model("gpt-6.2-sol", "GPT-6.2-Sol", "recommended")],
+    };
+    await render({
+      ...on,
+      enabled: false,
+      available: [
+        {
+          id: "claude",
+          name: "Claude",
+          enabled: false,
+          lab: false,
+          journalAccepted: false,
+          journalOnly: false,
+        },
+        {
+          id: "codex",
+          name: "Codex",
+          enabled: true,
+          lab: false,
+          journalAccepted: true,
+          journalOnly: true,
+        },
+      ],
+      providers: [codex],
+      journalAccepted: false,
+      journalChoice: null,
+      journalProvider: "codex",
+      journalByProvider: true,
+      choice: null,
+    });
+    expect(text()).toContain("GPT-6.2-Sol");
+    // Claude off: « Désactivé », as every provider off says.
+    expect(text().split(m.ai_provider_off()).length - 1).toBe(1);
+    // Its own CLI named, not Claude Code's.
+    expect(text()).toContain(
+      m.ai_codex_account({ account: "vous@exemple.fr (plus)", version: "2.1.322" }),
+    );
+    expect(text()).toContain(m.ai_journal_model());
+    expect(text()).not.toContain(m.ai_ask_model());
+  });
+
+  it("names Codex, never Claude Code, in its row: its problems, and its account while the journal renews its sign-in", () => {
+    const codex: ChatProvider = {
+      ...provider,
+      id: "codex",
+      name: "Codex",
+      account: { email: "vous@exemple.fr", plan: "plus", kind: "personal" },
+    };
+    expect(problemLine({ ...codex, state: "missing" })).toBe(m.ai_codex_missing());
+    expect(problemLine({ ...codex, state: "signed-out" })).toBe(m.ai_codex_signed_out());
+    expect(problemLine({ ...codex, state: "unsupported" })).toBe(m.ai_codex_unsupported());
+    expect(problemLine({ ...codex, state: "failed" })).toBe(m.ai_codex_failed());
+    expect(problemLine({ ...provider, state: "failed" })).toBe(m.chat_provider_failed());
+    // Its version unknown (the token about to expire, Codex not asked): signed in all the same.
+    expect(accountLine({ ...codex, version: null })).toBe(
+      m.chat_account_plan({ email: "vous@exemple.fr", plan: "plus" }),
+    );
+  });
+
+  it("tells what OpenAI does with the journal for the kind of account (ADR 063)", () => {
+    const codex = (kind: "personal" | "business"): ChatProvider => ({
+      ...provider,
+      id: "codex",
+      name: "Codex",
+      account: { email: null, plan: kind === "business" ? "business" : "plus", kind },
+    });
+    expect(codexTrainingPoint(null)).toBe(m.ai_codex_point_training_personal());
+    expect(codexTrainingPoint(codex("personal"))).toBe(m.ai_codex_point_training_personal());
+    expect(codexTrainingPoint(codex("business"))).toBe(m.ai_codex_point_training_business());
   });
 
   const labCodex = (): ChatProvider => ({
@@ -261,8 +390,22 @@ describe("Settings ▸ IA", () => {
     await render({
       ...on,
       available: [
-        { id: "claude", name: "Claude", enabled: false, lab: false, journalAccepted: true },
-        { id: "codex", name: "Codex (labo)", enabled: true, lab: true, journalAccepted: true },
+        {
+          id: "claude",
+          name: "Claude",
+          enabled: false,
+          lab: false,
+          journalAccepted: true,
+          journalOnly: false,
+        },
+        {
+          id: "codex",
+          name: "Codex (labo)",
+          enabled: true,
+          lab: true,
+          journalAccepted: true,
+          journalOnly: false,
+        },
       ],
       providers: [labCodex()],
       journalChoice: { provider: "claude", model: "sonnet", effort: null },
@@ -278,8 +421,22 @@ describe("Settings ▸ IA", () => {
     await render({
       ...on,
       available: [
-        { id: "claude", name: "Claude", enabled: true, lab: false, journalAccepted: true },
-        { id: "codex", name: "Codex (labo)", enabled: true, lab: true, journalAccepted: true },
+        {
+          id: "claude",
+          name: "Claude",
+          enabled: true,
+          lab: false,
+          journalAccepted: true,
+          journalOnly: false,
+        },
+        {
+          id: "codex",
+          name: "Codex (labo)",
+          enabled: true,
+          lab: true,
+          journalAccepted: true,
+          journalOnly: false,
+        },
       ],
       providers: [{ ...provider, state: "signed-out" }, labCodex()],
       journalChoice: null,
