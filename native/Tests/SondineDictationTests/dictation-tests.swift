@@ -256,6 +256,26 @@ struct DictationGestureTests {
         #expect(clicked.release(at: 12, clean: false) == .cancel(.otherKey))
     }
 
+    @Test func clicksAloneAreToldFromKeysAndOurPastes() {
+        let press = PressMarks(keyDowns: 100, clicks: 40, posted: 3, dirty: false)
+        // A click into the field: clicks alone.
+        #expect(press.onlyClicks(keyDowns: 100, clicks: 41, posted: 3))
+        #expect(!press.clean(keyDowns: 100, clicks: 41, posted: 3))
+        // A key typed with the click: not clicks alone.
+        #expect(!press.onlyClicks(keyDowns: 101, clicks: 41, posted: 3))
+        // Another dictation's text pasted meanwhile (its ⌘V counts as keys), then a key and a click:
+        // whether a key was the user's cannot be told, so not clicks alone (Codex's review).
+        #expect(!press.onlyClicks(keyDowns: 103, clicks: 41, posted: 4))
+        // Nothing but our paste: still clean, as before.
+        #expect(press.clean(keyDowns: 102, clicks: 40, posted: 4))
+        // Another modifier moved: never clicks alone.
+        var spoiled = press
+        spoiled.dirty = true
+        #expect(!spoiled.onlyClicks(keyDowns: 100, clicks: 41, posted: 3))
+        // No click: nothing to keep.
+        #expect(!press.onlyClicks(keyDowns: 100, clicks: 40, posted: 3))
+    }
+
     @Test func aClickDuringALongDictationHeardKeepsIt() {
         // Fn held, a click into the field it is said to, 19 s spoken (Téo, 0.19.0): the release ends it.
         func held(until release: TimeInterval, onlyClicks: Bool, speechHeard: Bool) -> DictationGesture.Action? {
