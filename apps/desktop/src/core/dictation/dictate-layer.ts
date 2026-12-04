@@ -132,9 +132,7 @@ export const dictateLayer = Layer.effect(
         const reader = audio.reader();
         const input = loadAnalysisInput(db, episodeId);
         if (reader === null || input === null || input.context !== "dictation") return null;
-        const parts = dictationStretches(input.regions).map(
-          (stretch) => reader(stretch).samples,
-        );
+        const parts = dictationStretches(input.regions).map((stretch) => reader(stretch).samples);
         const total = parts.reduce((sum, part) => sum + part.length, 0);
         const out = new Int16Array(total);
         let at = 0;

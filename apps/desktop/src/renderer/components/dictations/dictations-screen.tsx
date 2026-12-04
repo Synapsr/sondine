@@ -215,7 +215,8 @@ function DictationRow({ item }: { item: DictationHistoryItem }) {
       onSuccess: (result) => {
         setTranscribed(result.text);
         toasts.add({
-          title: result.text === null ? m.episode_dictate_redo_failed() : m.episode_dictate_redone(),
+          title:
+            result.text === null ? m.episode_dictate_redo_failed() : m.episode_dictate_redone(),
         });
       },
       onError: (error) => toasts.add({ title: errorMessage(error), type: "error" }),
