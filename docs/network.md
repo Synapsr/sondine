@@ -37,7 +37,11 @@ under a sandbox profile that lets it connect only to core's egress proxy
 (127.0.0.1, HTTPS CONNECT, a key per process: a bearer token another program
 of the user's could read and use, for no more than a tunnel to the same
 hosts), which opens tunnels only to `api.anthropic.com` on port 443. The proxy reads nothing of what passes (TLS end to end) and logs
-only why it refused and how many times, never the host. Before each
+only why it refused and how many times, never the host. That bounds where
+data goes, not whose account gets it: confined code could open the same
+tunnel with someone else's API key. A proxy that ends TLS and lets only
+`/v1/messages` through, with Sondine's own token, would close that; it is
+proposed, not built (ADR 063). Before each
 confined start, the CLI runs once unconfined, with nothing of the user's,
 to renew its sign-in (`platform.claude.com`); the confined CLI gets only
 its access token from Sondine, on a descriptor, and reaches no keychain. « Demander »'s sessions are
