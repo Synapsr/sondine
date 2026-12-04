@@ -262,14 +262,8 @@ describe("chat service", () => {
       others: async () => [
         { id: "codex", always: true, executable: "/A/codex", version: "0.171.0", signedIn: true },
         { id: "antigravity", always: true, executable: null, version: null, signedIn: null },
-        { id: "gemini", always: false, executable: null, version: null, signedIn: null },
-        {
-          id: "opencode",
-          always: false,
-          executable: "/A/opencode",
-          version: "2.3.2",
-          signedIn: null,
-        },
+        { id: "gemini", always: false, executable: "/A/gemini", version: "0.40.0", signedIn: null },
+        { id: "cursor", always: true, executable: null, version: null, signedIn: null },
       ],
     });
     // Asked while Claude is off too: nothing of theirs is started beyond `--version`.
@@ -277,7 +271,8 @@ describe("chat service", () => {
       providers: [
         { id: "codex", installed: true, version: "0.171.0", signedIn: true },
         { id: "antigravity", installed: false, version: null, signedIn: null },
-        { id: "opencode", installed: true, version: "2.3.2", signedIn: null },
+        { id: "gemini", installed: true, version: "0.40.0", signedIn: null },
+        { id: "cursor", installed: false, version: null, signedIn: null },
       ],
     });
     expect(sessions).toHaveLength(0);

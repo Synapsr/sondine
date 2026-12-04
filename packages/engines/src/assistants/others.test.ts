@@ -19,20 +19,20 @@ beforeAll(() => {
     'if [ "$1" = "--version" ]; then echo "codex-cli 0.171.0"; else echo "Logged in using ChatGPT" >&2; fi',
   );
   script("agy", 'echo "1.5.16"');
-  script("opencode", 'echo "nope" >&2; exit 2');
+  script("gemini", 'echo "nope" >&2; exit 2');
 });
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
 describe("the other AI CLIs", () => {
   it("reads versions the way each CLI prints them", () => {
     expect(versionOf("codex-cli 0.171.0")).toBe("0.171.0");
-    expect(versionOf("opencode v2.3.2")).toBe("2.3.2");
+    expect(versionOf("some-cli v2.3.2")).toBe("2.3.2");
     expect(versionOf("1.5.16")).toBe("1.5.16");
     expect(versionOf("unknown")).toBeNull();
   });
 
   it("says what is installed, its version and Codex's sign-in, and lists the absent ones that always show", async () => {
-    const found = new Set(["codex", "agy", "opencode"]);
+    const found = new Set(["codex", "agy", "gemini"]);
     const statuses = await detectOtherProviders(async (name) => ({
       executable: found.has(name) ? join(dir, name) : null,
       env: { PATH: "/usr/bin:/bin" },
@@ -53,11 +53,11 @@ describe("the other AI CLIs", () => {
         signedIn: null,
       },
       { id: "cursor", always: true, executable: null, version: null, signedIn: null },
-      { id: "gemini", always: false, executable: null, version: null, signedIn: null },
+      // Found, but its version could not be read: shown without one.
       {
-        id: "opencode",
+        id: "gemini",
         always: false,
-        executable: join(dir, "opencode"),
+        executable: join(dir, "gemini"),
         version: null,
         signedIn: null,
       },

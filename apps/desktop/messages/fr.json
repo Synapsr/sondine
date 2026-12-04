@@ -828,7 +828,6 @@
   "ai_other_signed_in": "Connecté",
   "ai_other_signed_out": "Non connecté",
   "ai_reason_gemini": "Sans compte Google personnel depuis juin 2026 : seulement une clé API payée à l’usage. Antigravity le remplace.",
-  "ai_reason_opencode": "À étudier.",
   "ai_journal_unavailable": "{provider}, indisponible : ce Mac écrit en attendant",
   "ai_journal_default_info": "Sans choix, le journal prend le premier fournisseur activé et accepté, Claude d’abord.",
   "ai_title": "IA",

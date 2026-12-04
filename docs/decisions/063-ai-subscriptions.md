@@ -277,7 +277,7 @@ be removed is **confined** (below).
 | Antigravity CLI       | « Bientôt », a change of its own | Confined, through ACP; Google's models                                                              |
 | Cursor                | « Bientôt », a change of its own | Confined; the CLI or `@cursor/sdk` (proprietary), to be decided in its change                       |
 | Gemini CLI            | No                               | No personal sign-in since 2026-06-18: a key billed by use only; Antigravity replaces it             |
-| OpenCode              | No                               | Not studied                                                                                         |
+| OpenCode              | No, not listed (Téo, 2026-12-04) | It routes to whatever providers its user configured, each under its own terms (see below)           |
 
 **Confinement**, for any provider whose built-in tools cannot all be
 removed (Téo, 2026-12-03):
@@ -615,9 +615,18 @@ Retrier mes engagements avec Claude                          [ Retrier ]
 The other CLIs are asked only what they say of themselves without a
 session: `--version`, and Codex's `login status` (its exit and first words,
 never shown, no token); never a model (`chat.others`, `never` in
-`USAGE_RULES`). Codex, Antigravity and Cursor always show; Gemini CLI and
-OpenCode when installed, « Pas encore pris en charge » with the reason
-behind the « i ». No switch until their change.
+`USAGE_RULES`). Codex, Antigravity and Cursor always show; Gemini CLI when
+installed, « Pas encore pris en charge » with the reason behind the « i ».
+No switch until their change.
+
+OpenCode is neither listed nor detected (Téo, 2026-12-04). It is not a
+provider but a router: it sends to whatever providers its user configured
+(an API key, a subscription signed into through it, its own Zen gateway),
+each under that provider's terms, some of which do not allow a
+subscription to be driven by another tool. Sondine could not say in its
+consent where the data goes, nor hold its egress to one known host,
+without picking the providers itself; and every one worth offering is
+reached directly instead.
 
 The first layout of this page:
 
