@@ -55,12 +55,18 @@ export async function launch({
     VITE_SONDINE_NO_EDITOR: "1",
   };
   delete env["ELECTRON_RUN_AS_NODE"];
+  // The window keeps rendering behind other windows: a covered window would
+  // run no frame, no ResizeObserver, and measure nothing that follows layout.
+  const rendering = [
+    "--disable-backgrounding-occluded-windows",
+    "--disable-renderer-backgrounding",
+  ];
   // The production build runs as `electron .` on `out/`, without a development server.
   const child = spawn(
     "npx",
     preview
-      ? ["electron", ".", `--remote-debugging-port=${port}`]
-      : ["electron-vite", "dev", "--remoteDebuggingPort", String(port)],
+      ? ["electron", ".", `--remote-debugging-port=${port}`, ...rendering]
+      : ["electron-vite", "dev", "--remoteDebuggingPort", String(port), "--", ...rendering],
     { cwd: app, env, detached: true, stdio: ["ignore", "ignore", "pipe"] },
   );
   let stderr = "";
