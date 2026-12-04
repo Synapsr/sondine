@@ -1,9 +1,16 @@
 // How times and lengths read on screen. Wall-clock times follow the locale;
 // a position in an episode reads like a player's ("06:14", "1:02:03").
 
+const clockFormatters = new Map<string, Intl.DateTimeFormat>();
+
 /** "16:31" in French, "4:31 PM" in English. */
 export function formatClock(ms: number, locale: string): string {
-  return new Intl.DateTimeFormat(locale, { timeStyle: "short" }).format(ms);
+  let formatter = clockFormatters.get(locale);
+  if (formatter === undefined) {
+    formatter = new Intl.DateTimeFormat(locale, { timeStyle: "short" });
+    clockFormatters.set(locale, formatter);
+  }
+  return formatter.format(ms);
 }
 
 const pad = (value: number) => String(value).padStart(2, "0");
