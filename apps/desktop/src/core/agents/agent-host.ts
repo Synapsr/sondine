@@ -743,6 +743,9 @@ export function makeAgentHost(options: AgentHostOptions): AgentHostHandle {
 
   const stop = () =>
     serially(async () => {
+      // Confined CLIs given the endpoint's port end first, and exit: closed
+      // before, the port could be taken by another program they still reach.
+      await chat.closeSessions();
       await stopHttp();
       await halt();
     });

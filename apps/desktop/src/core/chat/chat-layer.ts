@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createClaudeProvider } from "@sondine/engines";
 import { claudeLocator, devProviders, otherProviders } from "../flow-lab";
-import { claudeConfine } from "./egress";
+import { chatConfine } from "./egress";
 import { Context, Effect, Layer, Stream, SubscriptionRef } from "effect";
 import { CoreConfig } from "../config";
 import { Database } from "../database";
@@ -37,15 +37,9 @@ export const chatLayer = Layer.effect(
     const workDirectory = join(tmpdir(), `app.sondine.chat-${tag}`);
     prepareWorkDirectory(workDirectory);
     const locator = claudeLocator(config);
-    // Confined sessions reach Sondine's MCP endpoint, on its port alone (ADR 063).
-    const confine = claudeConfine(config, {
-      ports: () => {
-        const port = keys.endpointPort();
-        return port === null ? [] : [port];
-      },
-      // The endpoint listens until every confined process given its port exited.
-      hold: () => keys.holdEndpoint(),
-    });
+    // Confined sessions reach Sondine's MCP endpoint, on its port alone,
+    // and hold it until their process exited (ADR 063).
+    const confine = chatConfine(config, keys);
     const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
     const service = makeChatService({
       db,
@@ -96,8 +90,12 @@ export const chatLayer = Layer.effect(
       ),
       Effect.forkScoped,
     );
+    // The app's stop closes the discussions' CLIs before the agent host ends
+    // its endpoint (agent-host.ts `stop`), whatever order the layers end in.
+    keys.setSessionCloser(() => service.close());
     yield* Effect.addFinalizer(() =>
       Effect.promise(async () => {
+        keys.setSessionCloser(null);
         await service.close();
         rmSync(workDirectory, { recursive: true, force: true });
       }),

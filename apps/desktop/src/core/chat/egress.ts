@@ -12,6 +12,7 @@ import {
 import { labSettings } from "../flow-lab";
 import type { CoreConfigShape } from "../config";
 import { log } from "../log";
+import type { ChatKeysService } from "./chat-keys";
 
 // Claude confined (ADR 063): its CLI under Sondine's sandbox profile,
 // reaching Anthropic only through this core's egress proxy, with a key per
@@ -64,31 +65,73 @@ export function claudeConfine(
      */
     readonly hold?: () => () => void;
   } = {},
+  /** For tests: what a start reads outside the confinement, and where its folder is made. */
+  deps: {
+    readonly refresh?: typeof refreshSignIn;
+    readonly readToken?: typeof readClaudeAccessToken;
+    readonly parent?: string;
+  } = {},
 ): Confine | undefined {
   if (import.meta.env.DEV && labSettings(config) !== null) return undefined;
+  const refresh = deps.refresh ?? refreshSignIn;
+  const readToken = deps.readToken ?? readClaudeAccessToken;
   return async (command) => {
     sweepOnce();
     // Who is signed in, as the unconfined refresh said it.
-    const signIn = await refreshSignIn(command);
+    const signIn = await refresh(command);
     // Sondine reads the access token, outside; the CLI never reaches a keychain.
-    const accessToken = await readClaudeAccessToken(command.env);
+    const accessToken = await readToken(command.env);
     const egress = await egressProxy();
     const ports = options.ports?.() ?? [];
-    // Held before the profile names them, released once the process exited.
+    // Held before the profile names them, released once the process exited;
+    // released at once if the confinement cannot even be made.
     const release = ports.length > 0 ? options.hold?.() : undefined;
-    const confined = claudeConfinement({
-      proxy: egress,
-      accessToken,
-      ports,
-      cleanupRefused: (reason) => log.warn("confine.cleanup-refused", { reason }),
-    })(command);
+    let confined: ReturnType<ReturnType<typeof claudeConfinement>>;
+    try {
+      confined = claudeConfinement({
+        proxy: egress,
+        accessToken,
+        ports,
+        ...(deps.parent === undefined ? {} : { parent: deps.parent }),
+        cleanupRefused: (reason) => log.warn("confine.cleanup-refused", { reason }),
+      })(command);
+    } catch (error) {
+      release?.();
+      throw error;
+    }
     return {
       ...confined,
       release: () => {
-        confined.release?.();
-        release?.();
+        try {
+          confined.release?.();
+        } finally {
+          release?.();
+        }
       },
       signIn,
     };
   };
+}
+
+/**
+ * « Demander »'s confinement (ADR 063): its sessions may reach the MCP
+ * endpoint's port, and hold it until their process exited.
+ */
+export function chatConfine(
+  config: CoreConfigShape,
+  keys: Pick<ChatKeysService, "endpointPort" | "holdEndpoint">,
+  deps?: Parameters<typeof claudeConfine>[2],
+): Confine | undefined {
+  return claudeConfine(
+    config,
+    {
+      ports: () => {
+        const port = keys.endpointPort();
+        return port === null ? [] : [port];
+      },
+      // The endpoint listens until every confined process given its port exited.
+      hold: () => keys.holdEndpoint(),
+    },
+    deps,
+  );
 }

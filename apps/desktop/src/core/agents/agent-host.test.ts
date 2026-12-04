@@ -207,9 +207,11 @@ function holdGet(): { readonly entered: Promise<void>; readonly release: () => v
 
 /** Until the host listens, or stops listening: a loaded machine takes its time. */
 /** Waits until `check` holds, five seconds at most. */
+/** Waits until `check` holds; fails if it never does within 5 s. */
 async function waitFor(check: () => Promise<boolean>): Promise<void> {
   const deadline = Date.now() + 5_000;
-  while (!(await check()) && Date.now() < deadline) {
+  while (!(await check())) {
+    if (Date.now() > deadline) throw new Error("timed out waiting for the condition");
     await new Promise((resolve) => setTimeout(resolve, 10));
   }
 }
@@ -740,11 +742,51 @@ describe("agent host's local HTTP endpoint for confined CLIs (ADR 063)", () => {
       (await raw(url, { body: rpc(1, "ping"), headers: { authorization: `Bearer ${key.token}` } }))
         .status,
     ).toBe(401);
-    // Its process exited: the port goes.
+    // Its process exited: the port goes, and the old address answers no more.
     release();
     release();
     await waitFor(async () => (await chat.whenEndpoint(10)) === null);
     expect(chat.endpointHolds()).toBe(0);
+    await expect(raw(url, { body: rpc(1, "ping") })).rejects.toThrow();
+  });
+
+  it("at the app's stop, keeps its port until a confined CLI deaf to SIGTERM has exited", async () => {
+    chat.setEnabled(true);
+    chat.create(() => undefined);
+    const url = (await chat.whenEndpoint(1_000))!;
+    // A confined CLI given the port, which ignores SIGTERM: only SIGKILL ends it.
+    const deaf = spawn(
+      process.execPath,
+      [
+        "-e",
+        "process.on('SIGTERM', () => {}); setInterval(() => {}, 1000); process.stdout.write('ready')",
+      ],
+      { stdio: ["ignore", "pipe", "ignore"] },
+    );
+    // Its SIGTERM handler in place before anything stops.
+    await new Promise<void>((done) => deaf.stdout.once("data", () => done()));
+    const release = chat.holdEndpoint();
+    const exited = new Promise<void>((done) => deaf.once("exit", () => done()));
+    // The discussions' service, as chat-layer registers it: SIGTERM, then SIGKILL after a grace.
+    chat.setSessionCloser(async () => {
+      deaf.kill("SIGTERM");
+      const timer = setTimeout(() => deaf.kill("SIGKILL"), 600);
+      await exited;
+      clearTimeout(timer);
+      release();
+    });
+    let reachableWhileAlive = false;
+    const stopping = host.stop();
+    // While it is alive, the endpoint still answers (401: no key, but it listens).
+    await new Promise((done) => setTimeout(done, 200));
+    if (deaf.exitCode === null && deaf.signalCode === null) {
+      reachableWhileAlive = (await raw(url, { body: rpc(1, "ping") })).status === 401;
+    }
+    await stopping;
+    expect(reachableWhileAlive).toBe(true);
+    expect(deaf.signalCode).toBe("SIGKILL");
+    expect(chat.endpointHolds()).toBe(0);
+    await expect(raw(url, { body: rpc(1, "ping") })).rejects.toThrow();
   });
 
   it("refuses a request without the discussion's key, with another Host, an Origin, or a large body", async () => {

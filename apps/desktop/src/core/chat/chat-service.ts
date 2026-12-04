@@ -403,10 +403,14 @@ export function makeChatService(options: ChatServiceOptions) {
     return entry;
   };
 
+  /** Sessions closing now: the app's stop waits for them too. */
+  const closing = new Set<Promise<void>>();
   const closeSession = (session: Live["session"]) => {
     if (session === null) return;
     session.key?.revoke();
-    void session.handle.close().catch(() => {});
+    const closed: Promise<void> = session.handle.close().catch(() => {});
+    closing.add(closed);
+    void closed.finally(() => closing.delete(closed));
   };
 
   const endSession = (entry: Live) => {
@@ -994,7 +998,7 @@ export function makeChatService(options: ChatServiceOptions) {
     },
 
     async close(): Promise<void> {
-      const closing = [...live.values()].map(async (entry) => {
+      const ending = [...live.values()].map(async (entry) => {
         if (entry.starting !== null) entry.starting.stopped = true;
         if (entry.idle !== null) clearTimeout(entry.idle);
         settle(entry, { stopped: true });
@@ -1004,7 +1008,8 @@ export function makeChatService(options: ChatServiceOptions) {
         await session?.handle.close().catch(() => {});
       });
       live.clear();
-      await Promise.all(closing);
+      // Those it ends now, and those already closing (a discussion ended just before).
+      await Promise.all([...ending, ...closing]);
     },
 
     /**

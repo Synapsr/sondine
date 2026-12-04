@@ -156,11 +156,12 @@ answered below.
   Sondine starts under its sandbox profile) cannot start the relay, whose
   App Sandbox macOS refuses to nest. Its discussions reach the same edge
   through an MCP endpoint core serves over Streamable HTTP: `127.0.0.1`
-  only, never `0.0.0.0` or `::`, a random port, open while a discussion
-  holds a key and closed with the last one. The discussion's `sdc_` key is
-  the bearer, compared by its SHA-256; without a valid one, 401 and nothing
-  else. The key is in the MCP configuration the CLI reads once from an
-  inherited descriptor (`--mcp-config /dev/fd/4`, measured with 2.1.322):
+  only, never `0.0.0.0` or `::`, a random port, open while a key or a
+  hold keeps it and closed when no key nor hold keeps it any more. The
+  discussion's `sdc_` key is the bearer, compared by its SHA-256; without
+  a valid one, 401 and nothing else. The key is in the MCP configuration
+  the CLI reads once from an inherited descriptor (`--mcp-config
+  /dev/fd/4`, measured with 2.1.322):
   never on a command line or in the CLI's environment, which another
   program of the user's can read (`KERN_PROCARGS2`), nor in a file or a log.
   A `Host` other than `127.0.0.1:<port>` or `localhost:<port>` (DNS
@@ -174,8 +175,12 @@ answered below.
   same port too, where another program may listen). The port stays
   listening until every confined process given it has exited, its key
   revoked or not: closed earlier, it could be taken by another program the
-  process could still reach. The stdio relay stays, unchanged, for outside
-  agents.
+  process could still reach. A confined start takes its hold before its
+  profile is made and gives it back when the process has exited, or at once
+  when the start fails. At the app's stop, core closes the discussions' CLIs,
+  those already closing included, and waits for them to exit (5 s at most)
+  before it closes the endpoint. The stdio relay stays, unchanged, for
+  outside agents.
 
 - Each session gets a key of its own (`sdc_` and 32 random bytes), held in
   core's memory only and revoked with the session. A CLI that starts the

@@ -78,6 +78,14 @@ export interface ChatKeysService {
   readonly holdEndpoint: () => () => void;
   /** How many confined processes still hold the endpoint's port. */
   readonly endpointHolds: () => number;
+  /** The discussions' service says how it closes every CLI it started, at the app's stop. */
+  readonly setSessionCloser: (close: (() => Promise<void>) | null) => void;
+  /**
+   * At the app's stop, before the endpoint closes: every discussion's CLI
+   * closed and exited (those already closing too), then their holds on the
+   * endpoint's port given back, waited for `timeoutMs` at most.
+   */
+  readonly closeSessions: (timeoutMs?: number) => Promise<void>;
 }
 
 export interface KeyEntry {
@@ -101,6 +109,7 @@ export function makeChatKeys(initiallyEnabled: boolean): ChatKeysService {
   const waiting = new Set<(listening: boolean) => void>();
   let endpoint: string | null = null;
   let holds = 0;
+  let closer: (() => Promise<void>) | null = null;
   const awaitingEndpoint = new Set<(url: string | null) => void>();
   const changed = () => {
     for (const listener of listeners) listener();
@@ -181,6 +190,17 @@ export function makeChatKeys(initiallyEnabled: boolean): ChatKeysService {
       };
     },
     endpointHolds: () => holds,
+    setSessionCloser(close) {
+      closer = close;
+    },
+    async closeSessions(timeoutMs = 5_000) {
+      await closer?.().catch(() => undefined);
+      const until = Date.now() + timeoutMs;
+      // A process's exit gives back its hold a moment after the close resolves.
+      while (holds > 0 && Date.now() < until) {
+        await new Promise((done) => setTimeout(done, 20));
+      }
+    },
     endpointPort() {
       return endpoint === null ? null : Number(new URL(endpoint).port);
     },
