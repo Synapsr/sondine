@@ -128,6 +128,11 @@ export interface ConfinedCommand {
   readonly executable: string;
   readonly args: readonly string[];
   readonly env: Environment;
+  /**
+   * Written on descriptor 3 as the process starts, then closed (a sign-in's
+   * access token): never in its environment or on its command line.
+   */
+  readonly secret?: string;
   /** Ends what the confinement opened for this process (its proxy key): called once it exits, or if it never starts. */
   readonly release?: () => void;
   /**
@@ -144,14 +149,33 @@ export const unconfined: Confine = ({ executable, args, env }) => ({ executable,
 export function startProcess(
   command: string,
   args: readonly string[],
-  options: { readonly env: Environment; readonly cwd?: string },
+  options: {
+    readonly env: Environment;
+    readonly cwd?: string;
+    /** Written on descriptor 3, then closed: what the process reads once and nobody else may see. */
+    readonly secret?: string;
+  },
 ): ChildProcessWithoutNullStreams {
-  return spawn(command, [...args], {
+  if (options.secret === undefined) {
+    return spawn(command, [...args], {
+      cwd: options.cwd,
+      env: { ...options.env },
+      stdio: ["pipe", "pipe", "pipe"],
+      detached: true,
+    });
+  }
+  const child = spawn(command, [...args], {
     cwd: options.cwd,
     env: { ...options.env },
-    stdio: ["pipe", "pipe", "pipe"],
+    stdio: ["pipe", "pipe", "pipe", "pipe"],
     detached: true,
   });
+  const descriptor = child.stdio[3];
+  if (descriptor !== null && descriptor !== undefined && "end" in descriptor) {
+    descriptor.on("error", () => {});
+    descriptor.end(options.secret);
+  }
+  return child as ChildProcessWithoutNullStreams;
 }
 
 /** Signals a process group; a group already gone is fine. */

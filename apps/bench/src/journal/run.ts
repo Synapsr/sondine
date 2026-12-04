@@ -510,9 +510,7 @@ export function benchTextEngine(options: {
         await refresh(command);
         proxy ??= startEgressProxy({ hosts: CLAUDE_HOSTS });
         const accessToken = await readClaudeAccessToken(command.env);
-        return claudeConfinement({ home: env["HOME"] ?? "", proxy: await proxy, accessToken })(
-          command,
-        );
+        return claudeConfinement({ proxy: await proxy, accessToken })(command);
       },
     });
     return {

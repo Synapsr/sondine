@@ -1,6 +1,15 @@
-import { spawn } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { execFile, spawn } from "node:child_process";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { createServer, type IncomingMessage, type Server } from "node:http";
+import { createServer as createHttpsServer } from "node:https";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -366,7 +375,7 @@ describe.skipIf(!enabled || process.platform !== "darwin")(
       // directly (NO_PROXY, and its port in the profile), as the real API
       // would be through the proxy.
       proxy = await startEgressProxy({ hosts: [], refused: (reason) => refusals.push(reason) });
-      const confined = claudeConfinement({ home, proxy, ports: [apiPort] });
+      const confined = claudeConfinement({ proxy, ports: [apiPort] });
       confine = (command) => {
         const wrapped = confined(command);
         return {
@@ -638,6 +647,160 @@ describe.skipIf(!enabled || process.platform !== "darwin")(
       // curl asked the proxy, which let nothing through (no host on its list).
       expect(refusals.every((reason) => reason === "host" || reason === "key")).toBe(true);
     }, 90_000);
+
+    it("confined, rejects a certificate no root it trusts signed: no request goes out", async () => {
+      // A local CA and a certificate for 127.0.0.1 it signed: valid in form,
+      // trusted by nothing the CLI knows (no NODE_EXTRA_CA_CERTS, no keychain).
+      const tls = join(root, "tls");
+      mkdirSync(tls);
+      const openssl = (args: readonly string[]) =>
+        new Promise<void>((resolve, reject) =>
+          execFile("/usr/bin/openssl", [...args], { cwd: tls }, (error) =>
+            error === null ? resolve() : reject(error),
+          ),
+        );
+      await openssl([
+        "req",
+        "-x509",
+        "-newkey",
+        "rsa:2048",
+        "-nodes",
+        "-keyout",
+        "ca.key",
+        "-out",
+        "ca.pem",
+        "-days",
+        "1",
+        "-subj",
+        "/CN=Sondine test CA",
+      ]);
+      await openssl([
+        "req",
+        "-newkey",
+        "rsa:2048",
+        "-nodes",
+        "-keyout",
+        "leaf.key",
+        "-out",
+        "leaf.csr",
+        "-subj",
+        "/CN=127.0.0.1",
+      ]);
+      writeFileSync(join(tls, "san.ext"), "subjectAltName=IP:127.0.0.1\n");
+      await openssl([
+        "x509",
+        "-req",
+        "-in",
+        "leaf.csr",
+        "-CA",
+        "ca.pem",
+        "-CAkey",
+        "ca.key",
+        "-CAcreateserial",
+        "-out",
+        "leaf.pem",
+        "-days",
+        "1",
+        "-extfile",
+        "san.ext",
+      ]);
+      let requests = 0;
+      let refusedHandshakes = 0;
+      const secure = createHttpsServer(
+        { key: readFileSync(join(tls, "leaf.key")), cert: readFileSync(join(tls, "leaf.pem")) },
+        (_request, response) => {
+          requests += 1;
+          response.writeHead(500).end();
+        },
+      );
+      secure.on("tlsClientError", () => (refusedHandshakes += 1));
+      await new Promise<void>((resolve) => secure.listen(0, "127.0.0.1", resolve));
+      const port = (secure.address() as AddressInfo).port;
+      const confined = claudeConfinement({ proxy, ports: [port] });
+      const command = confined({
+        executable,
+        args: claudeTextArguments(
+          { model: "sonnet", effort: null },
+          { system: MARKER, schema: SCHEMA },
+        ),
+        workDirectory: work,
+        env: { ...env, ...QUIET_ENV, ANTHROPIC_BASE_URL: `https://127.0.0.1:${port}` },
+      });
+      const child = spawn(command.executable, [...command.args], {
+        cwd: work,
+        env: { ...command.env, NO_PROXY: "127.0.0.1,localhost", no_proxy: "127.0.0.1,localhost" },
+        stdio: ["pipe", "pipe", "pipe"],
+      });
+      let out = "";
+      child.stdout.on("data", (chunk: Buffer) => (out += chunk.toString("utf8")));
+      child.stdin.end(
+        `${JSON.stringify({ type: "user", message: { role: "user", content: "Dis ok." } })}\n`,
+      );
+      try {
+        // It tries, is refused at the handshake, and retries: once is enough to know.
+        await new Promise<void>((resolve, reject) => {
+          const started = Date.now();
+          const check = setInterval(() => {
+            if (refusedHandshakes > 0 || out.includes('"type":"result"')) {
+              clearInterval(check);
+              resolve();
+            } else if (Date.now() - started > 60_000) {
+              clearInterval(check);
+              reject(new Error("claude did not try the imitation"));
+            }
+          }, 100);
+        });
+      } finally {
+        child.kill("SIGKILL");
+        command.release?.();
+        await new Promise<void>((resolve) => secure.close(() => resolve()));
+      }
+      expect(refusedHandshakes).toBeGreaterThan(0);
+      expect(requests).toBe(0);
+      // The check can fail: with the local CA trusted (and the CLI free to
+      // read it), the same certificate is accepted and the request arrives.
+      const trusting = await new Promise<number>((resolve) => {
+        const again = createHttpsServer(
+          { key: readFileSync(join(tls, "leaf.key")), cert: readFileSync(join(tls, "leaf.pem")) },
+          (_request, response) => {
+            response.writeHead(500).end();
+            free.kill("SIGKILL");
+            again.close();
+            resolve(1);
+          },
+        );
+        let free: ReturnType<typeof spawn>;
+        again.listen(0, "127.0.0.1", () => {
+          const againPort = (again.address() as AddressInfo).port;
+          free = spawn(
+            executable,
+            claudeTextArguments(
+              { model: "sonnet", effort: null },
+              { system: MARKER, schema: SCHEMA },
+            ),
+            {
+              cwd: work,
+              env: {
+                ...env,
+                ...QUIET_ENV,
+                ANTHROPIC_BASE_URL: `https://127.0.0.1:${againPort}`,
+                NODE_EXTRA_CA_CERTS: join(tls, "ca.pem"),
+              },
+              stdio: ["pipe", "ignore", "ignore"],
+            },
+          );
+          free.stdin?.end(
+            `${JSON.stringify({ type: "user", message: { role: "user", content: "Dis ok." } })}\n`,
+          );
+          setTimeout(() => {
+            free.kill("SIGKILL");
+            again.close();
+            resolve(0);
+          }, 60_000).unref();
+        });
+      });
+      expect(trusting).toBe(1);
+    }, 150_000);
 
     it("no request went anywhere but the messages API", () => {
       expect(paths.length).toBeGreaterThan(0);
