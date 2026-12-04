@@ -65,7 +65,8 @@ export class Updates extends Context.Service<
     readonly install: () => UpdatesStatus;
     readonly closeNote: () => UpdatesStatus;
     readonly closeReady: () => UpdatesStatus;
-    /** The Mac woke up. */
+    /** The Mac goes to sleep, and wakes up. */
+    readonly suspend: () => void;
     readonly wake: () => void;
     /** Main's answer to `network-query`. */
     readonly receiveNetwork: (network: NetworkKind) => void;
@@ -323,6 +324,7 @@ export const updatesLayer = (options: UpdatesOptions = {}) =>
         install: () => manager.install(),
         closeNote: () => manager.closeNote(),
         closeReady: () => manager.closeReady(),
+        suspend: () => manager.suspend(),
         wake: () => manager.wake(),
         receiveNetwork: (answer) => {
           const waiters = networkWaiters;
