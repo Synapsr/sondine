@@ -719,20 +719,31 @@ makes no key of the MCP edge. In a development build that asked for
   mtime and content; the check against the real `codex` too, with the
   account's routing and the models alone asked). Closer to its end, Codex
   stays signed in, as the journal finds it: its engine renews the token on
-  its next pass. Detection gives what it last found for that account, else
-  who the sign-in's `id_token` names, read from the file, without models
-  until the next look. Its row names Codex, never Claude Code, in every
-  state, in the app's language. The plan names the kind
-  of account (`team`, `business`, `enterprise`, `edu`: a company's).
+  its next pass. Detection gives what it last found with that same sign-in
+  (its token's fingerprint: two people of one workspace share an account
+  id), else who the sign-in's `id_token` names, read from the file, without
+  models until the next look, and the version `codex --version` prints. Its
+  row names Codex, never Claude Code, in every state, in the app's
+  language. The plan names the kind of account (`team`, `business`,
+  `enterprise`, `edu`: a company's).
+- **The version**: an older Codex than the one measured (0.171.0) is
+  « unsupported », its token fresh or not, and writes no journal: its
+  engine asks `codex --version` before every pass.
 - **The model**: the journal's until the user chose one is `gpt-6.2-sol`,
   ★, the one measured end to end. « Demander »'s row is absent while no
   provider that discusses is on.
 - **The yes**: its own dialog, the fewest words, ADR 063's line for OpenAI:
   « Écrire le journal avec Codex ? »; the transcript goes to OpenAI with
-  the ChatGPT subscription, P1, P2 in place of the names given to voices; a
-  personal plan « peut servir à entraîner leurs modèles, sauf si vous
-  l'avez désactivé » (a company's: not by default); what left cannot be
-  recalled.
+  the ChatGPT subscription, P1, P2 in place of the names given to voices;
+  « Avec un compte personnel, OpenAI peut s'en servir pour entraîner ses
+  modèles, sauf si vous l'avez désactivé dans ChatGPT », one sentence true
+  of every account, since Codex is not asked who is signed in before it is
+  on; what left cannot be recalled. A yes given to « Codex (labo) » is
+  marked as the fake's: a start without it drops that yes, its switch and
+  the journal's model chosen among its models, and the real Codex asks its
+  own dialog (`carryAiSettings`).
+- When the journal's provider does not answer, the journal names it
+  (« Codex ne répond pas · ce Mac écrit en attendant »).
 - A development build may name a fake `codex` (`SONDINE_DEV_CODEX`, the
   engines' `test/fake-codex.ts`) to show Settings ▸ IA without the user's
   Codex; a packaged build reads no such variable.

@@ -1,4 +1,5 @@
 import {
+  ChatProviderId,
   EpisodeContext,
   ServiceFailure,
   type ApiServices,
@@ -195,6 +196,7 @@ export function makeJournalServices(deps: JournalServiceDeps): ApiServices["jour
       writerMoved: settings.writerMoved,
       writerAwaitsYes: work.awaitsYes(),
       claudePaused: work.claudePaused(),
+      provider: ChatProviderId.safeParse(work.provider()).data ?? "claude",
     };
   };
 

@@ -8,6 +8,7 @@ import {
   daysWaited,
   thePoint,
   commitmentPieces,
+  journalPausedLine,
   journalPieces,
   journalReading,
   journalText,
@@ -235,5 +236,13 @@ describe("a journal on its way", () => {
     expect(journalBusy({ requested: true, writing: false })).toBe(true);
     expect(journalBusy({ requested: false, writing: true })).toBe(true);
     expect(journalBusy({ requested: false, writing: false })).toBe(false);
+  });
+});
+
+describe("the journal's provider not answering", () => {
+  it("names the provider that writes it, Codex as well as Claude (ADR 063)", () => {
+    expect(journalPausedLine("codex")).toContain("Codex");
+    expect(journalPausedLine("codex")).not.toContain("Claude");
+    expect(journalPausedLine("claude")).toContain("Claude");
   });
 });

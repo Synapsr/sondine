@@ -3633,6 +3633,8 @@ export const JournalState = z.strictObject({
    * writes meanwhile, and Claude writes it again once it answers.
    */
   claudePaused: z.boolean(),
+  /** The provider that writes while the writer is the user's AI: the one a pause names. */
+  provider: ChatProviderId,
 });
 export type JournalState = z.output<typeof JournalState>;
 

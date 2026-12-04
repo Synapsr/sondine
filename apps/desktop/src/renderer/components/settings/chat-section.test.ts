@@ -98,8 +98,7 @@ const { createRoot } = await import("react-dom/client");
 const { m } = await import("../../paraglide/messages.js");
 const {
   ChatSection,
-  accountLine,
-  codexTrainingPoint,
+  codexConsentPoints,
   leavesPoint,
   otherStatusLine,
   problemLine,
@@ -347,7 +346,7 @@ describe("Settings ▸ IA", () => {
     expect(text()).not.toContain(m.ai_ask_model());
   });
 
-  it("names Codex, never Claude Code, in its row: its problems, and its account while the journal renews its sign-in", () => {
+  it("names Codex, never Claude Code, in its row's problems", () => {
     const codex: ChatProvider = {
       ...provider,
       id: "codex",
@@ -359,22 +358,14 @@ describe("Settings ▸ IA", () => {
     expect(problemLine({ ...codex, state: "unsupported" })).toBe(m.ai_codex_unsupported());
     expect(problemLine({ ...codex, state: "failed" })).toBe(m.ai_codex_failed());
     expect(problemLine({ ...provider, state: "failed" })).toBe(m.chat_provider_failed());
-    // Its version unknown (the token about to expire, Codex not asked): signed in all the same.
-    expect(accountLine({ ...codex, version: null })).toBe(
-      m.chat_account_plan({ email: "vous@exemple.fr", plan: "plus" }),
-    );
   });
 
-  it("tells what OpenAI does with the journal for the kind of account (ADR 063)", () => {
-    const codex = (kind: "personal" | "business"): ChatProvider => ({
-      ...provider,
-      id: "codex",
-      name: "Codex",
-      account: { email: null, plan: kind === "business" ? "business" : "plus", kind },
-    });
-    expect(codexTrainingPoint(null)).toBe(m.ai_codex_point_training_personal());
-    expect(codexTrainingPoint(codex("personal"))).toBe(m.ai_codex_point_training_personal());
-    expect(codexTrainingPoint(codex("business"))).toBe(m.ai_codex_point_training_business());
+  it("tells what OpenAI does with the journal in one sentence true of every account: Codex is not asked before (ADR 063)", () => {
+    expect(codexConsentPoints()).toEqual([
+      m.ai_codex_point_journal(),
+      m.ai_codex_point_training(),
+      m.chat_point_back(),
+    ]);
   });
 
   const labCodex = (): ChatProvider => ({

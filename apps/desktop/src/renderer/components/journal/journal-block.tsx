@@ -50,6 +50,7 @@ import {
   commitmentText,
   daysWaited,
   dueLabel,
+  journalPausedLine,
   journalPieces,
   journalText,
   journalVoiceHeard,
@@ -359,7 +360,8 @@ function PendingLine({ data }: { data: JournalDay }) {
       </p>
       {state.claudePaused ? (
         <p>
-          {m.journal_claude_paused()} <SettingsLink>{m.journal_claude_paused_link()}</SettingsLink>
+          {journalPausedLine(state.provider)}{" "}
+          <SettingsLink>{m.journal_claude_paused_link()}</SettingsLink>
         </p>
       ) : null}
     </div>

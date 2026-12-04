@@ -276,6 +276,7 @@ const journalState = {
   writerMoved: false,
   writerAwaitsYes: false,
   claudePaused: false,
+  provider: "claude" as const,
 };
 
 function fakeServices(overrides: Partial<ApiServices> = {}) {

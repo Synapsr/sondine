@@ -46,11 +46,10 @@ export function accountLine(provider: ChatProvider): string | null {
         : account.plan === null
           ? email
           : m.chat_account_plan({ email, plan: account.plan });
-  if (!isCodex(provider)) return m.chat_account({ account: who, version: provider.version ?? "?" });
-  // Its version unknown while the journal renews its sign-in: who alone.
-  return provider.version === null
-    ? who
-    : m.ai_codex_account({ account: who, version: provider.version });
+  const version = provider.version ?? "?";
+  return isCodex(provider)
+    ? m.ai_codex_account({ account: who, version })
+    : m.chat_account({ account: who, version });
 }
 
 /** The real Codex, not the flow lab's. */
@@ -129,14 +128,12 @@ export function trainingPoint(provider: ChatProvider | null): string {
 }
 
 /**
- * What OpenAI does with what leaves, for the kind of account Codex said
- * (ADR 063): a company's plan is not used for training by default; a
- * personal one may be, unless the user turned it off.
+ * What Codex's dialog says (ADR 063): the journal to OpenAI, what OpenAI
+ * may do with it in one sentence true of every account (Codex is not asked
+ * who is signed in before it is on), and that what left stays sent.
  */
-export function codexTrainingPoint(provider: ChatProvider | null): string {
-  return provider?.state === "ready" && provider.account?.kind === "business"
-    ? m.ai_codex_point_training_business()
-    : m.ai_codex_point_training_personal();
+export function codexConsentPoints(): string[] {
+  return [m.ai_codex_point_journal(), m.ai_codex_point_training(), m.chat_point_back()];
 }
 
 /**
@@ -170,17 +167,7 @@ export function ChatConfirmDialog({
           // Codex: the journal alone, to OpenAI (ADR 063).
           <>
             <AlertDialogTitle>{m.ai_codex_confirm_title()}</AlertDialogTitle>
-            <AlertDialogDescription
-              render={
-                <ConsentPoints
-                  points={[
-                    m.ai_codex_point_journal(),
-                    codexTrainingPoint(provider),
-                    m.chat_point_back(),
-                  ]}
-                />
-              }
-            />
+            <AlertDialogDescription render={<ConsentPoints points={codexConsentPoints()} />} />
           </>
         ) : (
           <>
