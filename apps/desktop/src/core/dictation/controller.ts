@@ -421,7 +421,11 @@ export class DictationController {
     this.#deps.post({ kind: "indicator", id, phase: "hidden" });
     // Not meant: the capsule says so, and where it is kept when Sondine listens.
     if (reason === "other-key") {
-      this.#deps.post({ kind: "flash", id, flash: current.private ? "cancelled" : "cancelled-kept" });
+      this.#deps.post({
+        kind: "flash",
+        id,
+        flash: current.private ? "cancelled" : "cancelled-kept",
+      });
     }
     try {
       await this.#deps.helper.cancel(id);

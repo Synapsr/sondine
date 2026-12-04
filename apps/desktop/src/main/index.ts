@@ -369,10 +369,7 @@ function start(): void {
         void core.client()?.dictation.start({ id }).catch(logFailure("dictation.start")),
       stop: (id) => void core.client()?.dictation.stop({ id }).catch(logFailure("dictation.stop")),
       cancel: (id, reason) =>
-        void core
-          .client()
-          ?.dictation.cancel({ id, reason })
-          .catch(logFailure("dictation.cancel")),
+        void core.client()?.dictation.cancel({ id, reason }).catch(logFailure("dictation.cancel")),
       delivered: (id, outcome, appBundleId) =>
         void core
           .client()
