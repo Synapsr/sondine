@@ -103,6 +103,9 @@ function failureReason(message: string): string {
   return "turn-failed";
 }
 
+/** A kind as Codex names it, kept to a short word: never more than a name. */
+const kindOf = (what: string) => what.replace(/[^a-z0-9_. ]/giu, "?").slice(0, 60);
+
 const isAborted = (signal: AbortSignal | undefined) => signal?.aborted === true;
 const number = (value: unknown, key: string) => field.number(value, key) ?? 0;
 
@@ -187,17 +190,22 @@ export function createCodexTextEngine(options: CodexTextEngineOptions): TextEngi
           );
           signal?.addEventListener("abort", () => fail(cancelled()), { once: true });
           // The tripwire, failing closed: an event or an item of a kind not known stops it.
-          const trip = () =>
-            fail(new EngineError("rejected", "codex went beyond the request", { reason: "tool" }));
+          // The message names the kind, Codex's own word (a short name, never content).
+          const trip = (what: string) =>
+            fail(
+              new EngineError("rejected", `codex went beyond the request (${kindOf(what)})`, {
+                reason: "tool",
+              }),
+            );
           readJsonLines(
             child.stdout,
             (message) => {
               const type = field.string(message, "type") ?? "";
-              if (!KNOWN_EVENTS.has(type)) return trip();
+              if (!KNOWN_EVENTS.has(type)) return trip(`event ${type}`);
               if (type.startsWith("item.")) {
                 const item = field.object(message, "item");
                 const kind = field.string(item, "type") ?? "";
-                if (!ALLOWED_ITEMS.has(kind)) return trip();
+                if (!ALLOWED_ITEMS.has(kind)) return trip(`item ${kind}`);
                 if (type === "item.completed" && kind === "agent_message") {
                   answer = field.string(item, "text");
                 }

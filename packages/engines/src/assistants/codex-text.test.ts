@@ -100,11 +100,17 @@ describe("the journal on the user's Codex", () => {
     expect(readdirSync(work)).toEqual([]);
   });
 
-  it("stops a request at a command, an item or an event of a kind not known", async () => {
-    for (const mode of ["command", "unknown-item", "unknown-event"]) {
+  it("stops a request at a command, an item or an event of a kind not known, and names the kind", async () => {
+    const named = {
+      command: "item command_execution",
+      "unknown-item": "item future_tool",
+      "unknown-event": "event thread.mystery",
+    };
+    for (const [mode, kind] of Object.entries(named)) {
       await expect(engine(mode).generate(request)).rejects.toMatchObject({
         code: "rejected",
         reason: "tool",
+        message: `codex went beyond the request (${kind})`,
       });
     }
   });
