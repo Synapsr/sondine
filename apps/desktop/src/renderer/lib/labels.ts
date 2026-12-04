@@ -10,7 +10,7 @@ import { m } from "../paraglide/messages.js";
 import { getLocale } from "../paraglide/runtime.js";
 import { dayNoonMs, dayOf, relativeDay } from "./day";
 import { siteMark } from "./site-mark";
-import { durationParts, formatClock } from "./time";
+import { dateFormat, durationParts, formatClock } from "./time";
 import type { Voice } from "./voices";
 
 // The words every screen uses for episodes, voices, days and lengths, in the
@@ -144,24 +144,15 @@ export function voicesLabel(episode: EpisodeSummary): string | null {
   return others === 0 ? list : m.today_people_others({ names: list, count: others });
 }
 
-/** Intl formatters by locale and options: making one costs far more than using it. */
-const formatters = new Map<string, Intl.NumberFormat | Intl.DateTimeFormat>();
+/** Number formatters by locale and options: making one costs far more than using it. */
+const numberFormatters = new Map<string, Intl.NumberFormat>();
 
 function numberFormat(locale: string, options: Intl.NumberFormatOptions): Intl.NumberFormat {
-  const key = `number ${locale} ${JSON.stringify(options)}`;
-  const known = formatters.get(key);
-  if (known instanceof Intl.NumberFormat) return known;
+  const key = `${locale} ${JSON.stringify(options)}`;
+  const known = numberFormatters.get(key);
+  if (known !== undefined) return known;
   const made = new Intl.NumberFormat(locale, options);
-  formatters.set(key, made);
-  return made;
-}
-
-function dateFormat(locale: string, options: Intl.DateTimeFormatOptions): Intl.DateTimeFormat {
-  const key = `date ${locale} ${JSON.stringify(options)}`;
-  const known = formatters.get(key);
-  if (known instanceof Intl.DateTimeFormat) return known;
-  const made = new Intl.DateTimeFormat(locale, options);
-  formatters.set(key, made);
+  numberFormatters.set(key, made);
   return made;
 }
 
