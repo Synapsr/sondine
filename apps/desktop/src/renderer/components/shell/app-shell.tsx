@@ -34,9 +34,18 @@ import { SCREEN_OVERLAY_ID } from "./screen";
 // screen; ⇧⌘P the command palette; ⌘Z and ⇧⌘Z undo and redo the user's
 // edits.
 
+/** In a leaf of its own: each change of core's status renders it, not the whole shell. */
+function StatusFollowers() {
+  useFollowDeletions();
+  useFollowEpisodeChanges();
+  useFollowDictations();
+  return null;
+}
+
 export function AppShell() {
   return (
     <AgentPanelProvider>
+      <StatusFollowers />
       <ShellLayout />
     </AgentPanelProvider>
   );
@@ -51,9 +60,6 @@ function ShellLayout() {
   const { toggleTheme } = useTheme();
   const navigate = useNavigate();
   const [paletteOpen, setPaletteOpen] = useState(false);
-  useFollowDeletions();
-  useFollowEpisodeChanges();
-  useFollowDictations();
   useEditCommands();
   useMainNavigation();
   useShortcut("theme.toggle", toggleTheme);

@@ -29,6 +29,7 @@ export async function launch({
   height = 820,
   preview = false,
   beforeLoad,
+  onStarted,
 }: {
   readonly data: string;
   readonly locale?: string;
@@ -37,6 +38,8 @@ export async function launch({
   readonly preview?: boolean;
   /** Script run in the window before its own on every load. */
   readonly beforeLoad?: string;
+  /** Called as soon as the app is started, with what stops it: a script stopped meanwhile can. */
+  readonly onStarted?: (stop: () => Promise<void>) => void;
 }): Promise<Launched> {
   await run("node", ["scripts/compile-messages.mjs"]);
   if (preview) await run("npx", ["electron-vite", "build"]);
@@ -71,6 +74,7 @@ export async function launch({
     await Promise.race([exited, sleep(10_000)]);
     await sleep(1000);
   };
+  onStarted?.(stop);
   try {
     const page = await connect(port, 90_000);
     if (beforeLoad !== undefined) await page.beforeLoad(beforeLoad);

@@ -14,8 +14,11 @@ import { forgetDeleted } from "./forget-deleted";
 export function useFollowDeletions(): void {
   const player = usePlayer();
   const queryClient = useQueryClient();
-  const status = useQuery(orpc.status.watch.experimental_liveOptions({ retry: true }));
-  const deletions = status.data?.deletions;
+  const status = useQuery({
+    ...orpc.status.watch.experimental_liveOptions({ retry: true }),
+    select: (data) => data.deletions,
+  });
+  const deletions = status.data;
   const seen = useRef<number | undefined>(undefined);
   useEffect(() => {
     if (deletions === undefined) return;
@@ -55,11 +58,11 @@ export function useFollowDeletions(): void {
  */
 export function useFollowEpisodeChanges(): void {
   const queryClient = useQueryClient();
-  const status = useQuery(orpc.status.watch.experimental_liveOptions({ retry: true }));
-  const revision =
-    status.data === undefined
-      ? undefined
-      : `${status.data.live.revision}:${status.data.kept}:${status.data.changes}`;
+  const status = useQuery({
+    ...orpc.status.watch.experimental_liveOptions({ retry: true }),
+    select: (data) => `${data.live.revision}:${data.kept}:${data.changes}`,
+  });
+  const revision = status.data;
   const seen = useRef<string | undefined>(undefined);
   useEffect(() => {
     if (revision === undefined) return;
@@ -82,8 +85,11 @@ export function useFollowEpisodeChanges(): void {
  */
 export function useFollowDictations(): void {
   const queryClient = useQueryClient();
-  const status = useQuery(orpc.status.watch.experimental_liveOptions({ retry: true }));
-  const count = status.data === undefined ? undefined : String(status.data.dictations);
+  const status = useQuery({
+    ...orpc.status.watch.experimental_liveOptions({ retry: true }),
+    select: (data) => String(data.dictations),
+  });
+  const count = status.data;
   const seen = useRef<string | undefined>(undefined);
   useEffect(() => {
     if (count === undefined) return;
