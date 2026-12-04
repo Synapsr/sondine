@@ -547,8 +547,18 @@ engine is `createCodexTextEngine` (`packages/engines/src/assistants/codex-text.t
   sees: GMT); in its metadata, the run's installation id and turn ids, new
   each run; `store: false`. Nothing of the user's.
 - **The tripwire** fails closed: any event or item of a kind not known, and
-  any item but `agent_message` and `reasoning` (a command, a patch, a tool, a
-  search), stops the request.
+  any item but `agent_message`, `reasoning` and Codex's own notices
+  (`error`), stops the request: a command, a patch, an MCP tool, a search,
+  any tool call. The notices are the one exception (orchestrator's decision,
+  2026-12-04): a model whose tools all go through code mode (`tool_mode:
+  "code_mode_only"`, the default model of Téo's account, `gpt-6.2-sol`) gets
+  one in every request, as the lock turns code mode off and Codex « fails
+  closed » (« Code Mode is unavailable because code-mode host is disabled »).
+  A notice is not an action: it is counted by its kind alone
+  (`assistants.codex-items`), its text never read, kept or passed on, and
+  notices never stand for an answer: a request without an answer holding
+  the schema's required fields fails. The stop names the kind it stopped at
+  (Codex's word, never content).
 - **What remains of the tools**: `apply_patch`, which the model's metadata
   adds (`apply_patch_tool_type`) and no option removes. The profile holds it
   (a read-only sandbox in an empty folder, nothing of the user's in reach)
@@ -603,7 +613,14 @@ engine is `createCodexTextEngine` (`packages/engines/src/assistants/codex-text.t
   measured both ways. Nothing else, and no other host.
 
 The tool-list check for Codex (`codex.cli.test.ts`, in `pnpm
-test:providers`): the installed `codex`, started by the journal's engine,
+test:providers`) runs on the account's own catalog of models: a model's
+metadata adds tools (`apply_patch_tool_type`, `tool_mode`,
+`experimental_supported_tools`), and Codex's built-in metadata is not what
+the account gets (the first real request was stopped by what the check had
+not seen). The imitation serves the catalog Codex keeps
+(`~/.codex/models_cache.json`, its `models` alone, never `identity`), and
+the check runs on its first model listed; without that file it says it was
+skipped. The installed `codex`, started by the journal's engine,
 confined as the app confines it, with a synthetic token, against a local
 imitation of ChatGPT's backend (a provider of the check's own over HTTP; the
 real one speaks a WebSocket, through the proxy's tunnel alike), behind a

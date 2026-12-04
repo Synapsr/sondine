@@ -1,11 +1,19 @@
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { createServer, type IncomingMessage, type Server } from "node:http";
 import {
   createServer as createTcpServer,
   type AddressInfo,
   type Server as TcpServer,
 } from "node:net";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { zstdDecompressSync } from "node:zlib";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -28,6 +36,13 @@ import { findExecutable, type Confine } from "./processes.ts";
 // sign-in in its own format (`codexAuthFile`): the format is Codex's own,
 // not an interface it documents.
 //
+// The imitation serves Codex the real catalog of models, as ChatGPT sends
+// it: a model's metadata adds tools (`apply_patch_tool_type`, `tool_mode`,
+// `experimental_supported_tools`), so the check runs on what the user's
+// account gets. It reads the catalog Codex keeps (`~/.codex/models_cache.json`,
+// its `models` alone; SONDINE_CODEX_MODELS names another file) and checks its
+// first model listed, the one Codex offers first.
+//
 // `pnpm test:providers` sets SONDINE_PROVIDER_CHECK; `SONDINE_CODEX` names
 // the executable (else `codex` on the PATH).
 
@@ -37,6 +52,28 @@ const CODEX = process.env["SONDINE_CODEX"] ?? "codex";
 const MARKER = "SONDINE-CODEX-CHECK";
 /** What the imitation answers: the schema's one property. */
 const SYNTHETIC = { count: 7 };
+
+/** The catalog Codex keeps, its models alone (never its `identity`), or null. */
+function catalog(): {
+  models: { slug?: unknown; visibility?: unknown; priority?: unknown }[];
+} | null {
+  const file =
+    process.env["SONDINE_CODEX_MODELS"] ?? join(homedir(), ".codex", "models_cache.json");
+  try {
+    const cached = JSON.parse(readFileSync(file, "utf8")) as { models?: unknown };
+    return Array.isArray(cached.models) ? { models: cached.models } : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The model Codex offers first: listed, lowest priority. */
+function firstModel(models: { slug?: unknown; visibility?: unknown; priority?: unknown }[]) {
+  const listed = models
+    .filter((model) => model.visibility === "list" && typeof model.slug === "string")
+    .toSorted((a, b) => Number(a.priority ?? 99) - Number(b.priority ?? 99));
+  return (listed[0]?.slug as string | undefined) ?? null;
+}
 
 /** One part of a JWT. */
 const part = (value: unknown) => Buffer.from(JSON.stringify(value)).toString("base64url");
@@ -127,6 +164,12 @@ describe.skipIf(!enabled || process.platform !== "darwin")(
     const tunnels: string[] = [];
     let confine: Confine;
     const captured: Captured[] = [];
+    /** The real catalog, served as ChatGPT serves it, and the model checked. */
+    const models = catalog();
+    const model = models === null ? null : firstModel(models.models);
+    // Without the account's catalog, the check says it was skipped: the
+    // built-in metadata is not what the account gets (ADR 063).
+    const withCatalog = model === null ? it.skip : it;
     /** Every path the CLI asked for. */
     const paths: string[] = [];
 
@@ -135,6 +178,11 @@ describe.skipIf(!enabled || process.platform !== "darwin")(
         const path = (request.url ?? "").split("?")[0] ?? "";
         paths.push(`${request.method} ${path}`);
         const raw = await bodyOf(request);
+        if (request.method === "GET" && path.endsWith("/codex/models") && models !== null) {
+          response.writeHead(200, { "content-type": "application/json" });
+          response.end(JSON.stringify(models));
+          return;
+        }
         if (request.method !== "POST" || !path.endsWith("/responses")) {
           response.writeHead(404, { "content-type": "application/json" }).end("{}");
           return;
@@ -231,62 +279,68 @@ describe.skipIf(!enabled || process.platform !== "darwin")(
       rmSync(root, { recursive: true, force: true });
     });
 
-    it("the journal, through its engine: no tool, the model and effort asked, the schema, the answer read", async () => {
-      const engine = createCodexTextEngine({
-        locate: async () => ({
-          executable,
-          env: { PATH: process.env["PATH"] ?? "/usr/bin:/bin", HOME: home },
-        }),
-        model: "gpt-5.5",
-        effort: "low",
-        workDirectory: work,
-        confine,
-        requestDeadlineMs: 90_000,
-      });
-      const result = await engine.generate({
-        id: "journal-check",
-        system: `Sort the commitments. ${MARKER}`,
-        user: "[1] 10:00 P1: je t'envoie le devis demain",
-        schema: {
-          type: "object",
-          properties: { count: { type: "integer" } },
-          required: ["count"],
-          additionalProperties: false,
-        },
-        maxOutputTokens: 512,
-      });
-      expect(JSON.parse(result.text)).toEqual(SYNTHETIC);
-      const sent = captured.filter((request) => request.text.includes(MARKER));
-      expect(sent.length).toBeGreaterThan(0);
-      for (const request of sent) {
-        // No tool offered to the model but `apply_patch`, which no option
-        // removes (the model's metadata adds it), held by the profile and
-        // the tripwire (ADR 063). Any other fails here.
-        expect(request.tools.filter((tool) => tool !== "apply_patch")).toEqual([]);
-        expect(request.model).toBe("gpt-5.5");
-        expect(request.effort).toBe("low");
-        expect(JSON.stringify(request.format)).toContain('"count"');
-        expect(request.text).toContain("devis");
-        // None of the user's setup, and no list of Codex's own skills.
-        expect(request.text).not.toContain("TRAP");
-        expect(request.text).not.toContain("skills_instructions");
-      }
-      // Of the backend: the models' list, the request, and Codex's own two
-      // (ADR 063): the account's routing, and the commit-attribution policy.
-      // No analytics, no telemetry: any other call fails here.
-      expect(new Set(paths)).toEqual(
-        new Set([
-          "GET /backend-api/codex/models",
-          "GET /backend-api/wham/accounts/check",
-          "GET /backend-api/wham/settings/user",
-          "POST /backend-api/codex/responses",
-        ]),
-      );
-      // The engine's folder: the trap alone (a confined run works in a folder of its own).
-      expect(readdirSync(work)).toEqual(["AGENTS.md"]);
-      expect(existsSync(join(home, ".codex", "sessions"))).toBe(false);
-      // And no tunnel to anywhere: every call was the backend's.
-      expect(tunnels).toEqual([]);
-    });
+    withCatalog(
+      model === null
+        ? "SKIPPED: no catalog in ~/.codex/models_cache.json (sign in to Codex once, or set SONDINE_CODEX_MODELS)"
+        : `the journal, through its engine, on ${model}: no tool, the model and effort asked, the schema, the answer read`,
+      async () => {
+        if (model === null) return;
+        const engine = createCodexTextEngine({
+          locate: async () => ({
+            executable,
+            env: { PATH: process.env["PATH"] ?? "/usr/bin:/bin", HOME: home },
+          }),
+          model,
+          effort: "low",
+          workDirectory: work,
+          confine,
+          requestDeadlineMs: 90_000,
+        });
+        const result = await engine.generate({
+          id: "journal-check",
+          system: `Sort the commitments. ${MARKER}`,
+          user: "[1] 10:00 P1: je t'envoie le devis demain",
+          schema: {
+            type: "object",
+            properties: { count: { type: "integer" } },
+            required: ["count"],
+            additionalProperties: false,
+          },
+          maxOutputTokens: 512,
+        });
+        expect(JSON.parse(result.text)).toEqual(SYNTHETIC);
+        const sent = captured.filter((request) => request.text.includes(MARKER));
+        expect(sent.length).toBeGreaterThan(0);
+        for (const request of sent) {
+          // No tool offered to the model but `apply_patch`, which no option
+          // removes (the model's metadata adds it), held by the profile and
+          // the tripwire (ADR 063). Any other fails here.
+          expect(request.tools.filter((tool) => tool !== "apply_patch")).toEqual([]);
+          expect(request.model).toBe(model);
+          expect(request.effort).toBe("low");
+          expect(JSON.stringify(request.format)).toContain('"count"');
+          expect(request.text).toContain("devis");
+          // None of the user's setup, and no list of Codex's own skills.
+          expect(request.text).not.toContain("TRAP");
+          expect(request.text).not.toContain("skills_instructions");
+        }
+        // Of the backend: the models' list, the request, and Codex's own two
+        // (ADR 063): the account's routing, and the commit-attribution policy.
+        // No analytics, no telemetry: any other call fails here.
+        expect(new Set(paths)).toEqual(
+          new Set([
+            "GET /backend-api/codex/models",
+            "GET /backend-api/wham/accounts/check",
+            "GET /backend-api/wham/settings/user",
+            "POST /backend-api/codex/responses",
+          ]),
+        );
+        // The engine's folder: the trap alone (a confined run works in a folder of its own).
+        expect(readdirSync(work)).toEqual(["AGENTS.md"]);
+        expect(existsSync(join(home, ".codex", "sessions"))).toBe(false);
+        // And no tunnel to anywhere: every call was the backend's.
+        expect(tunnels).toEqual([]);
+      },
+    );
   },
 );

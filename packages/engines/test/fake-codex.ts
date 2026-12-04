@@ -9,6 +9,9 @@
 //   signed-out     the turn fails with the backend's 401
 //   no-answer      the turn completes with no answer
 //   prose          answers with text that is not JSON
+//   warned         a notice of Codex's (an `error` item), then the answer
+//   only-errors    notices alone, no answer
+//   missing-field  answers an object without the schema's required field
 //   stubborn       never answers
 //
 // FAKE_CODEX_RECORD names a file that gets its arguments, its folder, the
@@ -116,9 +119,20 @@ if (args[0] === "app-server") {
       send({ type: "item.completed", item: { id: "item_1", type: "future_tool", text: "" } });
     }
     if (mode === "unknown-event") send({ type: "thread.mystery" });
+    if (mode === "warned" || mode === "only-errors") {
+      send({
+        type: "item.completed",
+        item: { id: "item_n", type: "error", message: "Code mode will fail closed." },
+      });
+    }
     const first = Object.keys(schema?.properties ?? {})[0] ?? "count";
-    const text = mode === "prose" ? "Voici la réponse." : JSON.stringify({ [first]: input.length });
-    if (mode !== "no-answer") {
+    const text =
+      mode === "prose"
+        ? "Voici la réponse."
+        : mode === "missing-field"
+          ? JSON.stringify({ other: 1 })
+          : JSON.stringify({ [first]: input.length });
+    if (mode !== "no-answer" && mode !== "only-errors") {
       send({ type: "item.completed", item: { id: "item_2", type: "agent_message", text } });
     }
     send({

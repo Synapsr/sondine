@@ -50,8 +50,16 @@ const KNOWN_EVENTS = new Set([
   "item.completed",
   "error",
 ]);
-/** The only items a request may have: thinking, and the answer. */
-const ALLOWED_ITEMS = new Set(["agent_message", "reasoning"]);
+/**
+ * The only items a request may have: thinking, the answer, and Codex's own
+ * notices (`error`), the one exception (ADR 063). A model whose tools all go
+ * through code mode (`tool_mode: "code_mode_only"`, Téo's default) gets
+ * one in every request, as the lock turns code mode off and Codex « fails
+ * closed »: an `error` item is a notice, not an action. It is counted, by
+ * its kind alone; its text is never read, kept or passed on, and it never
+ * stands for an answer.
+ */
+const ALLOWED_ITEMS = new Set(["agent_message", "reasoning", "error"]);
 
 export const CODEX_TEXT_CAPABILITIES: TextCapabilities = {
   languages: ["fr", "en"],
@@ -73,6 +81,15 @@ export interface CodexTextEngineOptions {
   readonly requestDeadlineMs?: number;
   /** How the CLI runs confined (ADR 063); unconfined when absent. */
   readonly confine?: Confine;
+  /** Each request's items, counted by kind (never their text). */
+  readonly log?: (event: string, fields: Record<string, number>) => void;
+}
+
+/** An answer that holds the schema's required fields at the top, an object. */
+function answers(output: unknown, schema: unknown): boolean {
+  if (output === null || typeof output !== "object" || Array.isArray(output)) return false;
+  const required = field.array(schema, "required");
+  return required.every((key) => typeof key === "string" && key in output);
 }
 
 export function codexTextArguments(
@@ -174,6 +191,7 @@ export function createCodexTextEngine(options: CodexTextEngineOptions): TextEngi
       const outcome = await new Promise<{ answer: string | null; usage: unknown }>(
         (resolve, reject) => {
           let answer: string | null = null;
+          const items: Record<string, number> = {};
           let reported: string | null = null;
           const fail = (error: EngineError) => {
             clearTimeout(timer);
@@ -206,6 +224,7 @@ export function createCodexTextEngine(options: CodexTextEngineOptions): TextEngi
                 const item = field.object(message, "item");
                 const kind = field.string(item, "type") ?? "";
                 if (!ALLOWED_ITEMS.has(kind)) return trip(`item ${kind}`);
+                if (type === "item.completed") items[kind] = (items[kind] ?? 0) + 1;
                 if (type === "item.completed" && kind === "agent_message") {
                   answer = field.string(item, "text");
                 }
@@ -221,6 +240,7 @@ export function createCodexTextEngine(options: CodexTextEngineOptions): TextEngi
                 );
               } else if (type === "turn.completed") {
                 clearTimeout(timer);
+                options.log?.("assistants.codex-items", items);
                 resolve({ answer, usage: field.object(message, "usage") });
               }
             },
@@ -250,7 +270,8 @@ export function createCodexTextEngine(options: CodexTextEngineOptions): TextEngi
       } catch {
         output = null;
       }
-      if (output === null || typeof output !== "object") {
+      // Notices alone never stand for an answer: only the schema's object does.
+      if (!answers(output, request.schema)) {
         throw new EngineError("invalid_output", "codex gave no structured output", {
           reason: stderr() === "" ? "no-output" : "no-output-stderr",
         });

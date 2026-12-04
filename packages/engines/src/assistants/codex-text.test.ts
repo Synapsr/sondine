@@ -115,6 +115,36 @@ describe("the journal on the user's Codex", () => {
     }
   });
 
+  it("lets Codex's notices through, counted by kind, their text never kept", async () => {
+    const counts: Record<string, number>[] = [];
+    rmSync(work, { recursive: true, force: true });
+    mkdirSync(work, { recursive: true });
+    const warned = createCodexTextEngine({
+      locate: async () => ({
+        executable: launcher,
+        env: { PATH: process.env["PATH"] ?? "", HOME: dir, FAKE_CODEX_MODE: "warned" },
+      }),
+      model: "gpt-5.5",
+      effort: null,
+      workDirectory: work,
+      log: (_event, fields) => counts.push(fields),
+    });
+    const result = await warned.generate(request);
+    expect(JSON.parse(result.text)).toEqual({ count: request.user.length });
+    expect(counts).toEqual([{ reasoning: 1, error: 1, agent_message: 1 }]);
+    expect(JSON.stringify(counts)).not.toContain("fail closed");
+  });
+
+  it("never takes notices alone, nor an object without the schema's required fields, for an answer", async () => {
+    const strict = { ...request, schema: { ...request.schema, required: ["count"] } };
+    await expect(engine("only-errors").generate(strict)).rejects.toMatchObject({
+      code: "invalid_output",
+    });
+    await expect(engine("missing-field").generate(strict)).rejects.toMatchObject({
+      code: "invalid_output",
+    });
+  });
+
   it("tells an expired sign-in apart, in a fixed word, and an answer that is not the schema's", async () => {
     await expect(engine("signed-out").generate(request)).rejects.toMatchObject({
       code: "rejected",
