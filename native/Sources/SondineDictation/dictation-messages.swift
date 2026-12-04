@@ -105,6 +105,8 @@ public struct DictationIndicator: Equatable, Sendable {
     public let level: Double?
     /// The text written so far, or its end.
     public let text: String?
+    /// The microphone heard speech since it started: a click then no longer cancels a long hold.
+    public let speechHeard: Bool
 }
 
 public enum FlashTone: String, Sendable {
@@ -148,12 +150,13 @@ public enum DictationCommand: Equatable, Sendable {
                 )
             ))
         case "indicator":
-            try object.only(["type", "id", "phase", "level", "text"])
+            try object.only(["type", "id", "phase", "level", "text", "speechHeard"])
             return .indicator(DictationIndicator(
                 id: try object.uuid("id"),
                 phase: try object.oneOf("phase", IndicatorPhase.init(rawValue:)),
                 level: try object.nullable("level") { try $0.unit("level") },
-                text: try object.nullable("text") { try $0.text("text", max: DictationLimits.liveTextMax) }
+                text: try object.nullable("text") { try $0.text("text", max: DictationLimits.liveTextMax) },
+                speechHeard: try object.bool("speechHeard")
             ))
         case "flash":
             try object.only(["type", "id", "label", "tone"])

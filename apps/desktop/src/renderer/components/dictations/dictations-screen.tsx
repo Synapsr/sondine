@@ -13,7 +13,7 @@ import {
 import { useToastManager } from "@sondine/ui/components/toast";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "@sondine/ui/components/tooltip";
 import { EllipsisIcon, SettingsIcon } from "@sondine/ui/icon";
-import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useDeferredValue, useEffect, useRef, useState } from "react";
 import { errorMessage, orpc } from "../../core/orpc";
@@ -22,6 +22,7 @@ import { clock, dayTitle, formatDuration } from "../../lib/labels";
 import { m } from "../../paraglide/messages.js";
 import { DeleteDialog, RedoMenu } from "../episode/episode-menu";
 import { PlayButton } from "../player/play-button";
+import { dictationActions } from "./dictation-actions";
 import { ALL_APPS, keptFilter, mayFetchNext } from "./dictations-follow";
 import { InfoTip } from "../settings/settings-rows";
 import { AppIcon } from "../shell/app-icon";
@@ -206,13 +207,30 @@ function DictationRow({ item }: { item: DictationHistoryItem }) {
   const queryClient = useQueryClient();
   const [open, setOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  // Made here by « Transcrire », until the analysis writes the episode's own.
+  const [transcribed, setTranscribed] = useState<string | null>(null);
+  const actions = dictationActions(item, transcribed);
+  const transcribe = useMutation(
+    orpc.dictation.redo.mutationOptions({
+      onSuccess: (result) => {
+        setTranscribed(result.text);
+        toasts.add({
+          title: result.text === null ? m.episode_dictate_redo_failed() : m.episode_dictate_redone(),
+        });
+      },
+      onError: (error) => toasts.add({ title: errorMessage(error), type: "error" }),
+    }),
+  );
   // The text read again from core: one deleted meanwhile is not copied.
   const copy = () =>
-    void queryClient
-      .fetchQuery({
-        ...orpc.dictation.text.queryOptions({ input: { episodeId: item.episodeId } }),
-        staleTime: 0,
-      })
+    void (
+      item.text === "" && transcribed !== null
+        ? Promise.resolve({ text: transcribed })
+        : queryClient.fetchQuery({
+            ...orpc.dictation.text.queryOptions({ input: { episodeId: item.episodeId } }),
+            staleTime: 0,
+          })
+    )
       .then((result) => {
         if (result.text === null) throw new Error("no text");
         return navigator.clipboard.writeText(result.text);
@@ -240,10 +258,12 @@ function DictationRow({ item }: { item: DictationHistoryItem }) {
             open ? "whitespace-pre-wrap" : "line-clamp-2",
           )}
         >
-          {item.text === "" ? (
-            <span className="text-cte-text-muted">{m.dictations_no_text()}</span>
-          ) : (
+          {item.text !== "" ? (
             item.text
+          ) : transcribed !== null ? (
+            transcribed
+          ) : (
+            <span className="text-cte-text-muted">{m.dictations_no_text()}</span>
           )}
         </button>
         <span className="flex items-center gap-xs text-body-s text-cte-text-muted">
@@ -256,9 +276,20 @@ function DictationRow({ item }: { item: DictationHistoryItem }) {
         </span>
       </div>
       <div className="flex shrink-0 items-center gap-xxs opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100">
-        <Button variant="ghost" disabled={item.text === ""} onClick={copy}>
-          {m.dictations_copy()}
-        </Button>
+        {actions.copy ? (
+          <Button variant="ghost" onClick={copy}>
+            {m.dictations_copy()}
+          </Button>
+        ) : null}
+        {actions.transcribe ? (
+          <Button
+            variant="ghost"
+            disabled={transcribe.isPending}
+            onClick={() => transcribe.mutate({ episodeId: item.episodeId })}
+          >
+            {m.dictations_transcribe()}
+          </Button>
+        ) : null}
         {item.audioGone ? null : (
           <PlayButton episodeId={item.episodeId} label={time} variant="ghost" />
         )}

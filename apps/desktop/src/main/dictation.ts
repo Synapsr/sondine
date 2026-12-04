@@ -6,7 +6,7 @@ import {
   createJsonLinesDecoder,
   encodeJsonLine,
 } from "@sondine/protocol";
-import type { DictationNative } from "@sondine/api";
+import type { DictationCancelReason, DictationNative } from "@sondine/api";
 import type { DictationToMain } from "../shared/core-messages";
 
 // Sondine's own dictation (ADR 056), main's part: while the user has it on,
@@ -22,6 +22,9 @@ export interface DictationLabels {
   readonly nothingHeard: string;
   readonly noMicrophone: string;
   readonly noModel: string;
+  /** A key or a click came with one key alone; `cancelledKept`: kept in Dictées. */
+  readonly cancelled: string;
+  readonly cancelledKept: string;
   /** « 10 min max »: the longest dictation was reached. */
   readonly limit: string;
 }
@@ -30,7 +33,7 @@ export interface DictationLabels {
 export interface DictationCore {
   start(id: string): void;
   stop(id: string): void;
-  cancel(id: string): void;
+  cancel(id: string, reason: DictationCancelReason): void;
   delivered(
     id: string,
     outcome: "pasted" | "copied" | "secure-input" | "refused",
@@ -151,7 +154,7 @@ export function createDictation(options: DictationOptions): Dictation {
         return;
       case "cancel":
         if (recording === event.id) recording = null;
-        core.cancel(event.id);
+        core.cancel(event.id, event.reason);
         return;
       case "delivered": {
         const outcome =
@@ -199,7 +202,7 @@ export function createDictation(options: DictationOptions): Dictation {
       log("dictation.exit", { code, signal });
       // Its key and ⎋ went with it: nothing could end that recording any more.
       if (recording !== null) {
-        core.cancel(recording);
+        core.cancel(recording, "helper-gone");
         recording = null;
       }
       if (stopping || config === null || !config.enabled) return;
@@ -253,6 +256,7 @@ export function createDictation(options: DictationOptions): Dictation {
             level: message.phase === "recording" ? (message.level ?? null) : null,
             text:
               message.text === undefined || message.text === "" ? null : message.text.slice(-2_000),
+            speechHeard: message.phase === "recording" && message.speechHeard === true,
           });
           return;
         case "flash": {
@@ -263,6 +267,8 @@ export function createDictation(options: DictationOptions): Dictation {
             "no-model": labels.noModel,
             limit: labels.limit,
             error: labels.error,
+            cancelled: labels.cancelled,
+            "cancelled-kept": labels.cancelledKept,
           }[message.flash];
           send({
             type: "flash",

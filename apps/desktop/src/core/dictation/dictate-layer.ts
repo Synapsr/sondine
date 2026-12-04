@@ -27,6 +27,7 @@ import { EpisodeBuilder } from "../episodes/episode-builder";
 import { CoreState } from "../status/core-state";
 import { dictationNotes, type DictationNotes as Notes } from "./dictation-changes";
 import { DictationController, type DictationModelInfo } from "./controller";
+import { dictationStretches } from "./episode-audio";
 
 // Sondine's own dictation (ADR 056) in core's runtime: the controller, the
 // helper's dictation events, the engines a dictation may use, and what main
@@ -131,16 +132,9 @@ export const dictateLayer = Layer.effect(
         const reader = audio.reader();
         const input = loadAnalysisInput(db, episodeId);
         if (reader === null || input === null || input.context !== "dictation") return null;
-        const parts = input.regions
-          .filter((region) => region.trackKey.startsWith("input:"))
-          .map((region) => {
-            const sampleEnd = region.sliceEnd ?? region.runSampleEnd ?? region.sliceStart;
-            return reader({
-              trackRunId: region.trackRunId,
-              sampleStart: region.sliceStart,
-              sampleEnd: Math.max(region.sliceStart, sampleEnd),
-            }).samples;
-          });
+        const parts = dictationStretches(input.regions).map(
+          (stretch) => reader(stretch).samples,
+        );
         const total = parts.reduce((sum, part) => sum + part.length, 0);
         const out = new Int16Array(total);
         let at = 0;
@@ -163,7 +157,13 @@ export const dictateLayer = Layer.effect(
               controller.started(event.dictationId, event.private);
               return;
             case "dictation.progress":
-              controller.progress(event.dictationId, event.samples, event.level, event.private);
+              controller.progress(
+                event.dictationId,
+                event.samples,
+                event.level,
+                event.private,
+                event.speech,
+              );
               return;
             case "dictation.stopped":
               void controller.stopped(

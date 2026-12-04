@@ -786,6 +786,19 @@ export type DictationStatus = z.output<typeof DictationStatus>;
 export const DictationIdInput = z.strictObject({ id: z.uuid() });
 export type DictationIdInput = z.input<typeof DictationIdInput>;
 
+/**
+ * Why the key's helper cancelled: `short` (a tap), `escape` (⎋), `other-key`
+ * (a key or a click came with one key alone), `helper-gone` (it exited).
+ */
+export const DictationCancelReason = z.enum(["short", "escape", "other-key", "helper-gone"]);
+export type DictationCancelReason = z.output<typeof DictationCancelReason>;
+
+export const DictationCancelInput = z.strictObject({
+  id: z.uuid(),
+  reason: DictationCancelReason.optional(),
+});
+export type DictationCancelInput = z.input<typeof DictationCancelInput>;
+
 export const DictationDeliveredInput = z.strictObject({
   id: z.uuid(),
   outcome: z.enum(["pasted", "copied", "secure-input", "refused"]),
