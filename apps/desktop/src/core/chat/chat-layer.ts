@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { AssistantProvider } from "@sondine/engines";
 import { otherProviders } from "../flow-lab";
-import { aiProviders, type ClaudeDeps } from "./ai-providers";
+import { aiProviders, type AiProvider, type ClaudeDeps } from "./ai-providers";
 import { Context, Effect, Layer, Stream, SubscriptionRef } from "effect";
 import { CoreConfig, type CoreConfigShape } from "../config";
 import { Database } from "../database";
@@ -39,6 +39,8 @@ export function chatProviders(
   readonly relocate: () => void;
   /** A provider runs confined: its sessions reach the endpoint, not the relay. */
   readonly confined: boolean;
+  /** The providers that write the journal alone: never offered for a discussion. */
+  readonly journalOnly: readonly AiProvider["id"][];
 } {
   const providers = aiProviders(config, deps);
   return {
@@ -49,6 +51,9 @@ export function chatProviders(
       for (const provider of providers) provider.relocate();
     },
     confined: providers.some((provider) => provider.confined),
+    journalOnly: providers
+      .filter((provider) => provider.journalOnly)
+      .map((provider) => provider.id),
   };
 }
 
@@ -83,6 +88,7 @@ export const chatLayer = Layer.effect(
       relocate: chat.relocate,
       // A confined CLI cannot start the relay: it reaches the endpoint.
       endpoint: chat.confined,
+      journalOnly: chat.journalOnly,
       others: otherProviders(config),
     });
     // Anything deleted erases the discussions that read Sondine before it.

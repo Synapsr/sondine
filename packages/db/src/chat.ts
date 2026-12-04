@@ -83,6 +83,8 @@ export function providerConsent(db: Database, provider: string): number {
  * time, an explicit `chat.consent` above the yes kept here is taken too:
  * someone back from 0.19, where they agreed to the journal, finds that yes
  * again. Nothing is ever lowered, and `chat.enabled` is never touched.
+ * Without the development build's fakes (`lab`), the yeses given to them
+ * are dropped (`forgetLabYeses`).
  */
 export const claudeConsent = (db: Database): number => providerConsent(db, "claude");
 
@@ -107,13 +109,16 @@ export function anyProviderEnabled(db: Database): boolean {
 /**
  * Turning a provider on is a yes to what its dialog says now
  * (`CHAT_CONSENT_VERSION`); off keeps the yes. Claude's switch is
- * `chat.enabled` (`setChatEnabled`).
+ * `chat.enabled` (`setChatEnabled`). A development build's fake in a
+ * provider's place (`lab`) marks its yes: one given to the fake, where
+ * nothing leaves, is never a yes to the real provider (`carryAiSettings`).
  */
 export function setProviderEnabled(
   db: Database,
   provider: string,
   enabled: boolean,
   nowMs: number,
+  options: { readonly lab?: boolean } = {},
 ): void {
   if (provider === "claude") {
     setChatEnabled(db, enabled, nowMs);
@@ -122,18 +127,54 @@ export function setProviderEnabled(
   transaction(db, () => {
     write(db, PROVIDERS_KEY, { ...switches(db), [provider]: enabled }, nowMs);
     if (enabled) {
-      write(
-        db,
-        CONSENT_KEY,
-        { ...consents(db), [provider]: { version: CHAT_CONSENT_VERSION } },
-        nowMs,
-      );
+      const yes =
+        options.lab === true
+          ? { version: CHAT_CONSENT_VERSION, lab: true }
+          : { version: CHAT_CONSENT_VERSION };
+      write(db, CONSENT_KEY, { ...consents(db), [provider]: yes }, nowMs);
     }
   });
 }
 
-export function carryAiSettings(db: Database, nowMs: number): void {
+/**
+ * Without the development build's fakes, what they were given is dropped:
+ * their yes, their switch and the journal's model chosen among theirs. The
+ * real provider in their place asks its own dialog again.
+ */
+function forgetLabYeses(db: Database, nowMs: number): void {
+  const all = consents(db);
+  if (all === null) return;
+  const lab = Object.keys(all).filter((provider) => {
+    const entry = all[provider];
+    return (
+      typeof entry === "object" &&
+      entry !== null &&
+      (entry as Record<string, unknown>)["lab"] === true
+    );
+  });
+  if (lab.length === 0) return;
+  const kept = Object.fromEntries(
+    Object.entries(all).filter(([provider]) => !lab.includes(provider)),
+  );
+  write(db, CONSENT_KEY, kept, nowMs);
+  const on = switches(db);
+  write(
+    db,
+    PROVIDERS_KEY,
+    Object.fromEntries(Object.entries(on).filter(([provider]) => !lab.includes(provider))),
+    nowMs,
+  );
+  const chosen = journalChoice(db);
+  if (chosen !== null && lab.includes(chosen.provider)) write(db, JOURNAL_CHOICE_KEY, null, nowMs);
+}
+
+export function carryAiSettings(
+  db: Database,
+  nowMs: number,
+  options: { readonly lab?: boolean } = {},
+): void {
   transaction(db, () => {
+    if (options.lab !== true) forgetLabYeses(db, nowMs);
     const old = read(db, OLD_CONSENT_KEY);
     const explicit = typeof old === "number" && Number.isInteger(old) && old > 0 ? old : 0;
     const first = consents(db)?.["claude"] === undefined;

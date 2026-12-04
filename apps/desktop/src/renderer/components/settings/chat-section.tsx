@@ -33,7 +33,7 @@ import { InfoLabel, InfoTip, SettingsGroup, SettingsRow } from "./settings-rows"
 // last (Téo, 2026-12-03: rare). It lives on this page only: Agents is what
 // reads Sondine from outside.
 
-/** Who is signed in to Claude Code, as the discussions and the journal show it. */
+/** Who is signed in to the provider's CLI (Claude Code, Codex), as the discussions and the journal show it. */
 export function accountLine(provider: ChatProvider): string | null {
   const account = provider.account;
   if (provider.state !== "ready" || account === null) return null;
@@ -46,22 +46,31 @@ export function accountLine(provider: ChatProvider): string | null {
         : account.plan === null
           ? email
           : m.chat_account_plan({ email, plan: account.plan });
-  return m.chat_account({ account: who, version: provider.version ?? "?" });
+  const version = provider.version ?? "?";
+  return isCodex(provider)
+    ? m.ai_codex_account({ account: who, version })
+    : m.chat_account({ account: who, version });
 }
 
-/** What keeps Claude Code from answering, if anything. */
+/** The real Codex, not the flow lab's. */
+function isCodex(provider: ChatProvider): boolean {
+  return provider.id === "codex" && provider.name === "Codex";
+}
+
+/** What keeps the provider's CLI (Claude Code, Codex) from answering, if anything. */
 export function problemLine(provider: ChatProvider): string | null {
+  const codex = isCodex(provider);
   switch (provider.state) {
     case "ready":
       return null;
     case "missing":
-      return m.chat_provider_missing();
+      return codex ? m.ai_codex_missing() : m.chat_provider_missing();
     case "signed-out":
-      return m.chat_provider_signed_out();
+      return codex ? m.ai_codex_signed_out() : m.chat_provider_signed_out();
     case "unsupported":
-      return m.chat_provider_unsupported();
+      return codex ? m.ai_codex_unsupported() : m.chat_provider_unsupported();
     case "failed":
-      return m.chat_provider_failed();
+      return codex ? m.ai_codex_failed() : m.chat_provider_failed();
   }
 }
 
@@ -119,6 +128,15 @@ export function trainingPoint(provider: ChatProvider | null): string {
 }
 
 /**
+ * What Codex's dialog says (ADR 063): the journal to OpenAI, what OpenAI
+ * may do with it in one sentence true of every account (Codex is not asked
+ * who is signed in before it is on), and that what left stays sent.
+ */
+export function codexConsentPoints(): string[] {
+  return [m.ai_codex_point_journal(), m.ai_codex_point_training(), m.chat_point_back()];
+}
+
+/**
  * What leaves the Mac, said before the discussion turns on (ADR 027): from
  * Settings and from the agent panel's empty state alike.
  */
@@ -144,6 +162,12 @@ export function ChatConfirmDialog({
           <>
             <AlertDialogTitle>{m.ai_lab_confirm_title({ name: available.name })}</AlertDialogTitle>
             <AlertDialogDescription>{m.ai_lab_point()}</AlertDialogDescription>
+          </>
+        ) : available?.journalOnly === true ? (
+          // Codex: the journal alone, to OpenAI (ADR 063).
+          <>
+            <AlertDialogTitle>{m.ai_codex_confirm_title()}</AlertDialogTitle>
+            <AlertDialogDescription render={<ConsentPoints points={codexConsentPoints()} />} />
           </>
         ) : (
           <>
@@ -207,7 +231,7 @@ export function ChatSection() {
           label={<InfoLabel info={m.chat_access_info()}>Claude</InfoLabel>}
           description={
             enabled !== true ? (
-              m.chat_access_off()
+              m.ai_provider_off()
             ) : provider === null ? undefined : (
               // Who answers, what keeps it from answering, and a build without the relay.
               <span className="flex flex-col">
@@ -353,8 +377,8 @@ export function otherStatusLine(other: ChatOtherProvider): string {
 
 /**
  * The other AI CLIs on this Mac (ADR 063): their state, never a switch.
- * Codex, Antigravity and Cursor « Bientôt »; the rest not supported, the
- * reason behind the « i ».
+ * Antigravity and Cursor « Bientôt » (Codex, driven, has its own row); the
+ * rest not supported, the reason behind the « i ».
  */
 function OtherProviderRows({ driven }: { driven: readonly string[] }) {
   const others = useQuery(orpc.chat.others.queryOptions());
@@ -421,7 +445,11 @@ function ModelRows({
         ? null
         : { provider: resolved, model: status.journalChoice?.model ?? "", effort: null }
       : initialChoice([writing], status.journalChoice);
-  const ask = initialChoice(providers, status.choice);
+  // « Demander » never offers a provider that writes the journal alone (ADR 063).
+  const discussing = providers.filter(
+    (provider) => status.available.find((one) => one.id === provider.id)?.journalOnly !== true,
+  );
+  const ask = initialChoice(discussing, status.choice);
   const error = setJournal.error ?? setAsk.error;
   const picker = (
     among: readonly ChatProvider[],
@@ -455,18 +483,20 @@ function ModelRows({
           control={picker(journalProviders, journal, setJournal.mutate, setJournal.isPending)}
         />
       ) : null}
-      <SettingsRow
-        anchor="ask-model"
-        label={m.ai_ask_model()}
-        description={
-          error === null ? undefined : (
-            <span role="alert" className="text-error">
-              {errorMessage(error)}
-            </span>
-          )
-        }
-        control={picker(providers, ask, setAsk.mutate, setAsk.isPending)}
-      />
+      {discussing.length === 0 ? null : (
+        <SettingsRow
+          anchor="ask-model"
+          label={m.ai_ask_model()}
+          description={
+            error === null ? undefined : (
+              <span role="alert" className="text-error">
+                {errorMessage(error)}
+              </span>
+            )
+          }
+          control={picker(discussing, ask, setAsk.mutate, setAsk.isPending)}
+        />
+      )}
     </>
   );
 }

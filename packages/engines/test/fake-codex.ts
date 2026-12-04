@@ -21,7 +21,8 @@
 // schema it read from there, the length of its stdin, and whether its
 // CODEX_HOME holds a sign-in: never the sign-in itself.
 //
-// As `codex app-server`, it answers `initialize` and `account/read`; with
+// As `codex app-server`, it answers `initialize`, `model/list` and
+// `account/read` (`old`: an old version; `api-key`: an API key); with
 // `refreshToken: true`, it renews the sign-in in CODEX_HOME/auth.json to
 // FAKE_CODEX_RENEWED (unless FAKE_CODEX_MODE is `refresh-fails`), and
 // appends each method it was asked to FAKE_CODEX_RECORD.
@@ -34,7 +35,14 @@ const args = process.argv.slice(2);
 
 const send = (event: Record<string, unknown>) => process.stdout.write(`${JSON.stringify(event)}\n`);
 
-if (args[0] === "app-server") {
+if (args[0] === "--version") {
+  // What `codex --version` prints; recorded as a call of its own.
+  const record = process.env["FAKE_CODEX_RECORD"];
+  if (record !== undefined) {
+    appendFileSync(record, `${JSON.stringify({ method: "--version", params: null })}\n`);
+  }
+  process.stdout.write(`codex-cli ${mode === "old" ? "0.160.0" : "0.171.0"}\n`);
+} else if (args[0] === "app-server") {
   const record = process.env["FAKE_CODEX_RECORD"];
   createInterface({ input: process.stdin }).on("line", (line) => {
     const message = JSON.parse(line) as {
@@ -49,7 +57,40 @@ if (args[0] === "app-server") {
       );
     }
     if (message.method === "initialize") {
-      send({ id: message.id, result: { userAgent: "fake-codex/0.171.0" } });
+      const version = mode === "old" ? "0.160.0" : "0.171.0";
+      send({ id: message.id, result: { userAgent: `codex_cli_rs/${version} (fake)` } });
+    } else if (message.method === "model/list") {
+      send({
+        id: message.id,
+        result: {
+          data: [
+            {
+              id: "gpt-test",
+              model: "gpt-test",
+              displayName: "GPT-Test",
+              description: "A synthetic model.",
+              hidden: false,
+              supportedReasoningEfforts: [
+                { reasoningEffort: "low", description: "Faster" },
+                { reasoningEffort: "high", description: "Deeper" },
+              ],
+              defaultReasoningEffort: "low",
+              isDefault: true,
+            },
+            {
+              id: "gpt-hidden",
+              model: "gpt-hidden",
+              displayName: "Hidden",
+              description: "",
+              hidden: true,
+              supportedReasoningEfforts: [],
+              defaultReasoningEffort: "low",
+              isDefault: false,
+            },
+          ],
+          nextCursor: null,
+        },
+      });
     } else if (message.method === "account/read") {
       const home = process.env["CODEX_HOME"] ?? "";
       const renewed = process.env["FAKE_CODEX_RENEWED"];
@@ -67,7 +108,16 @@ if (args[0] === "app-server") {
           JSON.stringify({ ...auth, last_refresh: new Date().toISOString() }),
         );
       }
-      send({ id: message.id, result: { account: { type: "chatgpt" }, requiresOpenaiAuth: true } });
+      send({
+        id: message.id,
+        result: {
+          account:
+            mode === "api-key"
+              ? { type: "apiKey" }
+              : { type: "chatgpt", email: "someone@example.com", planType: "plus" },
+          requiresOpenaiAuth: true,
+        },
+      });
     }
   });
 } else {

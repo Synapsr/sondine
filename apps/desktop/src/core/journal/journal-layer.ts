@@ -114,13 +114,14 @@ export const journalLayer = Layer.effect(
     const usage = yield* UsageStatistics;
     const config = yield* CoreConfig;
     const keys = yield* ChatKeys;
-    // The yes and the journal's model kept before ADR 063, carried once, before any pass reads them.
-    carryAiSettings(db, Date.now());
+    const providers = aiProviders(config);
+    // The yes and the journal's model kept before ADR 063, carried once, before any pass reads
+    // them; a development build's fake's yes dropped when it is not there.
+    carryAiSettings(db, Date.now(), { lab: providers.some((provider) => provider.lab) });
     // One folder per data directory, so a development build never empties the installed app's.
     const tag = createHash("sha256").update(config.dataDir).digest("hex").slice(0, 12);
     const workDirectory = join(tmpdir(), `app.sondine.journal-${tag}`);
     prepareWorkDirectory(workDirectory);
-    const providers = aiProviders(config);
     const known = providers.map((provider) => provider.id);
     // One engine per provider, model and effort chosen for the journal in IA: a new choice takes the next pass.
     let current: { readonly key: string; readonly engine: TextEngine } | null = null;

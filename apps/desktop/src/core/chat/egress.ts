@@ -1,6 +1,11 @@
 import {
   CLAUDE_HOSTS,
+  CODEX_HOSTS,
   claudeConfinement,
+  codexAuthFile,
+  codexConfinement,
+  codexSignInRefresher,
+  EngineError,
   egressProxyOnDemand,
   readClaudeAccessToken,
   signInRefresher,
@@ -157,4 +162,50 @@ export function chatConfine(
     },
     deps,
   );
+}
+
+/** The core's one renewal of Codex's sign-in: one at a time, by Codex itself (ADR 063). */
+const codexSignIn = codexSignInRefresher({
+  problem: (what) => log.warn(`confine.codex-${what}`, {}),
+});
+
+/**
+ * How the core starts Codex for the journal (ADR 063): confined, given a
+ * throwaway sign-in holding the access token alone, read (and renewed by
+ * Codex, unconfined, only under its margin) just before. Without a sign-in
+ * that lasts, nothing starts: the request fails « sign-in », and is never
+ * sent unconfined. As it is in the flow lab, whose fake is no CLI of the
+ * user's.
+ */
+export function codexConfine(
+  config: CoreConfigShape,
+  /** For tests: the sign-in read, where its folder is made, the confinement. */
+  deps: {
+    readonly signIn?: typeof codexSignIn;
+    readonly parent?: string;
+    readonly confinement?: typeof codexConfinement;
+    readonly now?: () => number;
+  } = {},
+): Confine | undefined {
+  if (import.meta.env.DEV && labSettings(config) !== null) return undefined;
+  const signIn = deps.signIn ?? codexSignIn;
+  const confinement = deps.confinement ?? codexConfinement;
+  const now = deps.now ?? Date.now;
+  return async (command) => {
+    const current = await signIn({
+      executable: command.executable,
+      env: command.env,
+      parent: command.workDirectory,
+    });
+    if (current === null) {
+      throw new EngineError("rejected", "codex has no sign-in that lasts", { reason: "sign-in" });
+    }
+    const egress = await egressProxyFor(CODEX_HOSTS);
+    return confinement({
+      proxy: egress,
+      authFile: codexAuthFile(current, now()),
+      ...(deps.parent === undefined ? {} : { parent: deps.parent }),
+      cleanupRefused: (reason) => log.warn("confine.cleanup-refused", { reason }),
+    })(command);
+  };
 }

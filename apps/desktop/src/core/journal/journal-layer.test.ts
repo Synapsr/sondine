@@ -1,5 +1,8 @@
 import {
   carryAiSettings,
+  chatJournalAccepted,
+  journalChoice,
+  providerEnabled,
   setChatChoice,
   setChatEnabled,
   setJournalChoice,
@@ -70,6 +73,27 @@ describe("who writes the journal after an update", () => {
     setChatEnabled(temp.db, true, 4);
     setProviderEnabled(temp.db, "codex", false, 5);
     expect(journalWriterOf(temp.db, ["claude", "codex"])).toBe("device");
+  });
+
+  it("never takes a yes given to « Codex (labo) » for the real Codex: it asks its own dialog (ADR 063)", () => {
+    before("journal.settings", { enabled: true, language: "fr", writer: "device" });
+    const codex = ["claude", "codex"];
+    // A development build with the fake in Codex's place: its yes, its journal model.
+    carryAiSettings(temp.db, 2, { lab: true });
+    setProviderEnabled(temp.db, "codex", true, 3, { lab: true });
+    setJournalChoice(temp.db, { provider: "codex", model: "sonnet", effort: null }, 4);
+    carryAiSettings(temp.db, 5, { lab: true });
+    expect(journalWriterOf(temp.db, codex)).toBe("claude");
+    // The same data folder, the fake gone: nothing goes to the real Codex.
+    carryAiSettings(temp.db, 6);
+    expect(journalWriterOf(temp.db, codex)).toBe("device");
+    expect(chatJournalAccepted(temp.db, "codex")).toBe(false);
+    expect(providerEnabled(temp.db, "codex")).toBe(false);
+    expect(journalChoice(temp.db)).toBeNull();
+    // Its own dialog, then: its yes is kept, the fake gone or not.
+    setProviderEnabled(temp.db, "codex", true, 7);
+    carryAiSettings(temp.db, 8);
+    expect(journalWriterOf(temp.db, codex)).toBe("claude");
   });
 
   it("on a new install with Codex alone on and agreed to, writes with Codex before any choice (ADR 063)", () => {

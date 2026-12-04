@@ -349,6 +349,11 @@ export class JournalWork {
     );
   }
 
+  /** Which provider writes while the writer is the user's AI (« claude », « codex »). */
+  provider(): string {
+    return this.deps.provider?.() ?? "claude";
+  }
+
   /** Claude did not answer lately: this Mac writes meanwhile. */
   claudePaused(): boolean {
     return this.deps.writer() === "claude" && this.now() < this.claudePausedUntil;

@@ -2,6 +2,7 @@ import {
   commitmentShown,
   voiceNumber,
   type JournalCommitment,
+  type JournalState,
   type JournalVoice,
 } from "@sondine/api";
 import { addDays, dayOf } from "../../lib/day";
@@ -343,3 +344,14 @@ const noonOf = (day: string) => {
   const [year = 1970, month = 1, date = 1] = day.split("-").map(Number);
   return new Date(year, month - 1, date, 12).getTime();
 };
+
+/** The providers' names, as Settings ▸ IA shows them. */
+const PROVIDER_NAMES: Record<JournalState["provider"], string> = {
+  claude: "Claude",
+  codex: "Codex",
+};
+
+/** The word when the journal's provider did not answer: the one that writes it, named. */
+export function journalPausedLine(provider: JournalState["provider"]): string {
+  return m.journal_claude_paused({ provider: PROVIDER_NAMES[provider] });
+}

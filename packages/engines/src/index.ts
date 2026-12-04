@@ -208,6 +208,15 @@ export {
   type Confinement,
 } from "./assistants/confine.ts";
 export {
+  CODEX_MIN_VERSION,
+  CODEX_RECOMMENDED_MODEL,
+  codexAccountKind,
+  codexSupported,
+  codexVersion,
+  createCodexProvider,
+  type CodexProviderOptions,
+} from "./assistants/codex-detect.ts";
+export {
   CODEX_FRESH_MARGIN_MS,
   codexAuthFile,
   codexHome,

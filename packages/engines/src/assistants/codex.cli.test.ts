@@ -5,6 +5,7 @@ import {
   readdirSync,
   readFileSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from "node:fs";
 import { execFileSync } from "node:child_process";
@@ -22,6 +23,7 @@ import { join } from "node:path";
 import { zstdDecompressSync } from "node:zlib";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { codexAuthFile, readCodexSignIn, refreshCodexSignIn } from "./codex.ts";
+import { createCodexProvider } from "./codex-detect.ts";
 import { codexConfinement } from "./confine.ts";
 import { createCodexTextEngine } from "./codex-text.ts";
 import { findExecutable, type Confine } from "./processes.ts";
@@ -488,6 +490,25 @@ describe.skipIf(!enabled || process.platform !== "darwin")(
           const path = (request.url ?? "").split("?")[0] ?? "";
           asked.push(`${request.method} ${request.headers.host ?? "?"}${path}`);
           await bodyOf(request);
+          if (request.method === "GET" && path === "/backend-api/wham/accounts/check") {
+            // The account's routing, as ChatGPT answers it: one account, no constraint.
+            response.writeHead(200, { "content-type": "application/json" });
+            response.end(
+              JSON.stringify({
+                accounts: [
+                  {
+                    id: "account-check",
+                    plan_type: "plus",
+                    workspace_backend_origin: "https://chatgpt.com",
+                    account_routing_override: "NO_CONSTRAINT",
+                  },
+                ],
+                account_ordering: ["account-check"],
+                default_account_id: "account-check",
+              }),
+            );
+            return;
+          }
           if (request.method === "POST" && path === "/oauth/token") {
             response.writeHead(200, { "content-type": "application/json" });
             response.end(
@@ -610,6 +631,55 @@ describe.skipIf(!enabled || process.platform !== "darwin")(
         ),
       ).toEqual([]);
       expect(existsSync(marker)).toBe(false);
+    });
+
+    it("detects Codex with the production arguments: the account's routing and the models, never a renewal, the sign-in untouched", async () => {
+      asked.length = 0;
+      tunnels.length = 0;
+      const home = join(root, "codex-home-detect");
+      mkdirSync(home, { recursive: true });
+      const auth = join(home, "auth.json");
+      writeFileSync(
+        auth,
+        JSON.stringify({
+          OPENAI_API_KEY: null,
+          tokens: {
+            id_token: syntheticToken(3600),
+            access_token: syntheticToken(3600),
+            refresh_token: "synthetic-refresh",
+            account_id: "account-check",
+          },
+          last_refresh: new Date().toISOString(),
+        }),
+      );
+      // Remote control on for good: detection must not follow it.
+      trapRemoteControl(executable, home, "account-check");
+      const before = { mtime: statSync(auth).mtimeMs, text: readFileSync(auth, "utf8") };
+      const status = await createCodexProvider({
+        locate: async () => ({
+          executable,
+          env: {
+            PATH: process.env["PATH"] ?? "/usr/bin:/bin",
+            HOME: join(root, "home"),
+            CODEX_HOME: home,
+            SSL_CERT_FILE: join(root, "ca.pem"),
+            HTTPS_PROXY: `http://127.0.0.1:${proxyPort}`,
+            https_proxy: `http://127.0.0.1:${proxyPort}`,
+          },
+        }),
+        detectDirectory: root,
+        detectTimeoutMs: 60_000,
+      }).detect();
+      expect(status.state).toBe("ready");
+      // The account's routing and the models' list alone; no renewal, no other host.
+      const allowed = new Set([
+        "GET chatgpt.com/backend-api/wham/accounts/check",
+        "GET chatgpt.com/backend-api/codex/models",
+      ]);
+      expect(asked.filter((request) => !allowed.has(request))).toEqual([]);
+      expect(tunnels.filter((tunnel) => tunnel !== "CONNECT chatgpt.com:443 HTTP/1.1")).toEqual([]);
+      expect(statSync(auth).mtimeMs).toBe(before.mtime);
+      expect(readFileSync(auth, "utf8")).toBe(before.text);
     });
   },
 );

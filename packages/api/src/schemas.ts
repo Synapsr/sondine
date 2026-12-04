@@ -3203,8 +3203,8 @@ export type ContextOngoingResult = z.output<typeof ContextOngoingResult>;
 // CLIs he signed in to; the agent reads Sondine with the agent tools only.
 
 /**
- * Claude, and Codex (ADR 063): Codex comes confined in a change of its own;
- * until then only development builds offer « Codex (labo) », a fake CLI.
+ * Claude, and Codex (ADR 063): Codex, confined, writes the journal alone;
+ * development builds may offer « Codex (labo) » in its place, a fake CLI.
  */
 export const ChatProviderId = z.enum(["claude", "codex"]);
 export type ChatProviderId = z.output<typeof ChatProviderId>;
@@ -3264,6 +3264,8 @@ export const ChatAvailableProvider = z.strictObject({
   lab: z.boolean(),
   /** The user agreed that the journal's text goes to it: it may be chosen for the journal. */
   journalAccepted: z.boolean(),
+  /** It writes the journal alone: never offered for a discussion (Codex, ADR 063). */
+  journalOnly: z.boolean(),
 });
 export type ChatAvailableProvider = z.output<typeof ChatAvailableProvider>;
 
@@ -3631,6 +3633,8 @@ export const JournalState = z.strictObject({
    * writes meanwhile, and Claude writes it again once it answers.
    */
   claudePaused: z.boolean(),
+  /** The provider that writes while the writer is the user's AI: the one a pause names. */
+  provider: ChatProviderId,
 });
 export type JournalState = z.output<typeof JournalState>;
 
