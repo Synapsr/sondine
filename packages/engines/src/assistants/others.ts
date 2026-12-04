@@ -4,8 +4,9 @@ import { confinedCommand, installOf, newConfinedFolder, removeConfinedFolder } f
 import type { Environment, Located } from "./processes.ts";
 
 // The other AI CLIs on this Mac (ADR 063), shown in Settings ▸ IA as T3 Code
-// shows its providers, but not driven yet: Codex, Antigravity and Cursor
-// come each in a change of its own, confined (Téo, 2026-12-03); Gemini CLI
+// shows its providers, while not driven: Antigravity and Cursor come each in
+// a change of its own, confined (Téo, 2026-12-03), as Codex came for the
+// journal (2026-12-05, its row then its own); Gemini CLI
 // shows only when installed. OpenCode is not listed (Téo, 2026-12-04): it
 // routes to whatever providers its user configured, under their own terms.
 // Only what each says about itself without a session: `--version`, and
