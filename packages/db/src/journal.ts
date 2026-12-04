@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { journalTextSimilarity } from "@sondine/core";
+import { journalTextSimilarity, sameCommitmentWords } from "@sondine/core";
 import { transaction, type Database } from "./database";
 import { loadRunSpeakers, loadSelfSpeakers } from "./episode-sources";
 import { journalEpisodeSql, loadJournalSource } from "./journal-input";
@@ -957,6 +957,8 @@ export interface JournalMark {
   readonly due: string | null;
   readonly dueEdited: boolean;
   readonly generatedText: string;
+  /** The user's last word on it: of two copies' marks, the later wins. */
+  readonly updatedAtMs: number;
 }
 
 /** The voices of an item's transcript, by ref: a name when one is read, the user, an ordinal. */
@@ -1128,7 +1130,7 @@ function marksBetween(
 ): { mark: JournalMark; spans: MarkSpan[] }[] {
   const rows = db
     .statement(
-      `SELECT DISTINCT m.id, m.kind, m.status, m.text, m.due, m.due_edited, m.generated_text
+      `SELECT DISTINCT m.id, m.kind, m.status, m.text, m.due, m.due_edited, m.generated_text, m.updated_at_ms
        FROM journal_marks m JOIN journal_mark_spans s ON s.mark_id = m.id
        WHERE s.wall_start_ms >= ? AND s.wall_start_ms < ? AND (? IS NULL OR m.kind = ?)`,
     )
@@ -1160,6 +1162,7 @@ function markOf(row: Row): JournalMark {
     due: strOrNull(row, "due"),
     dueEdited: int(row, "due_edited") === 1,
     generatedText: str(row, "generated_text"),
+    updatedAtMs: int(row, "updated_at_ms"),
   };
 }
 
@@ -1428,6 +1431,35 @@ export function loadJournalItems(
   db: Database,
   range: JournalRange & { readonly kind?: JournalItemKind },
 ): StoredJournalItem[] {
+  return readJournalItems(db, range).items;
+}
+
+/**
+ * The marks a commitment said twice, now written once, gathered from its
+ * copies (ADR 028, « Un engagement dit deux fois »): each field from the
+ * user's last word on any of them.
+ */
+function joinedMark(marks: readonly JournalMark[]): JournalMark {
+  const byTime = marks.toSorted((a, b) => a.updatedAtMs - b.updatedAtMs);
+  const first = byTime[byTime.length - 1] ?? marks[0];
+  if (first === undefined) throw new Error("no mark to join");
+  const last = <T>(pick: (mark: JournalMark) => T | null) =>
+    byTime.reduce<T | null>((found, mark) => pick(mark) ?? found, null);
+  const dated = byTime.filter((mark) => mark.dueEdited).at(-1);
+  return {
+    ...first,
+    status: last((mark) => (mark.status === "open" ? null : mark.status)) ?? "open",
+    text: last((mark) => mark.text),
+    due: dated?.due ?? null,
+    dueEdited: dated !== undefined,
+  };
+}
+
+/** `loadJournalItems`, with every mark each item takes (its own first). */
+function readJournalItems(
+  db: Database,
+  range: JournalRange & { readonly kind?: JournalItemKind },
+): { items: StoredJournalItem[]; marksOf: Map<number, readonly number[]> } {
   const kind = range.kind ?? null;
   const rows = db
     .statement(
@@ -1475,6 +1507,32 @@ export function loadJournalItems(
     if (entry === undefined) continue;
     usedMarks.add(pair.markIndex);
     markOfItem.set(pair.itemId, entry.mark);
+  }
+  // A commitment said twice, written once since: the marks its copies took
+  // go to it, never on their own (an orphan line) nor lost.
+  const joinedOf = new Map<number, JournalMark[]>();
+  for (const [markIndex, { mark, spans }] of marks.entries()) {
+    if (usedMarks.has(markIndex) || mark.kind !== "commitment" || mark.generatedText === "") {
+      continue;
+    }
+    const home = rows.find(
+      (row) =>
+        row.kind === "commitment" &&
+        markOfItem.has(row.itemId) &&
+        spans.some((span) =>
+          (spansOf.get(row.itemId) ?? []).some((cited) => overlaps(span, cited)),
+        ) &&
+        sameCommitmentWords(mark.generatedText, row.text),
+    );
+    if (home === undefined) continue;
+    usedMarks.add(markIndex);
+    joinedOf.set(home.itemId, [...(joinedOf.get(home.itemId) ?? []), mark]);
+  }
+  const marksOf = new Map<number, readonly number[]>();
+  for (const [itemId, own] of markOfItem) {
+    const copies = joinedOf.get(itemId) ?? [];
+    marksOf.set(itemId, [own.id, ...copies.map((mark) => mark.id)]);
+    if (copies.length > 0) markOfItem.set(itemId, { ...joinedMark([own, ...copies]), id: own.id });
   }
   const voices = new Map<number, Map<string, JournalVoice>>();
   let known: KnownVoices | null = null;
@@ -1539,7 +1597,10 @@ export function loadJournalItems(
       doneHint: null,
     });
   }
-  return out.toSorted((a, b) => a.startMs - b.startMs || a.episodeId - b.episodeId);
+  return {
+    items: out.toSorted((a, b) => a.startMs - b.startMs || a.episodeId - b.episodeId),
+    marksOf,
+  };
 }
 
 export type JournalMarkChange =
@@ -1557,6 +1618,16 @@ export type JournalMarkResult =
  * model's text to recognize the line after regeneration. A mark back to the
  * model's line (open, its text and date) is deleted.
  */
+/** The range `readJournalItems` reads an item's line in: its episode, its kind. */
+const lineRange = (item: Row) => {
+  const startedAt = int(item, "started_at_ms");
+  return {
+    fromMs: startedAt,
+    toMs: startedAt + 1,
+    kind: oneOfValues(item, "kind", journalItemKinds),
+  };
+};
+
 export function setJournalMark(
   db: Database,
   target: { readonly itemId: number | null; readonly markId: number | null },
@@ -1584,7 +1655,7 @@ export function setJournalMark(
       for (const span of spans) {
         const rows = db
           .statement(
-            `SELECT DISTINCT m.id, m.kind, m.status, m.text, m.due, m.due_edited, m.generated_text
+            `SELECT DISTINCT m.id, m.kind, m.status, m.text, m.due, m.due_edited, m.generated_text, m.updated_at_ms
              FROM journal_marks m JOIN journal_mark_spans s ON s.mark_id = m.id
              WHERE m.kind = ? AND s.track_run_id = ? AND s.sample_start < ?
                AND max(s.sample_end, s.sample_start + 1) > ?`,
@@ -1603,7 +1674,7 @@ export function setJournalMark(
       for (const window of linkedWindows(links, spans)) {
         const rows = db
           .statement(
-            `SELECT DISTINCT m.id, m.kind, m.status, m.text, m.due, m.due_edited, m.generated_text
+            `SELECT DISTINCT m.id, m.kind, m.status, m.text, m.due, m.due_edited, m.generated_text, m.updated_at_ms
              FROM journal_marks m JOIN journal_mark_spans s ON s.mark_id = m.id
              WHERE m.kind = ? AND s.track_run_id IN (SELECT value FROM json_each(?))
                AND s.wall_start_ms < ? AND max(s.wall_end_ms, s.wall_start_ms + 1) > ?`,
@@ -1640,12 +1711,9 @@ export function setJournalMark(
       // to the mark the line shows, as reading gives it. Never to another
       // line's mark over the same audio: a near line of the same conversation
       // keeps its own, and this one would never change.
-      const startedAt = int(item, "started_at_ms");
-      const shown = loadJournalItems(db, {
-        fromMs: startedAt,
-        toMs: startedAt + 1,
-        kind: oneOfValues(item, "kind", journalItemKinds),
-      }).find((line) => line.itemId === target.itemId);
+      const shown = readJournalItems(db, lineRange(item)).items.find(
+        (line) => line.itemId === target.itemId,
+      );
       if (shown?.markId !== null && shown?.markId !== undefined) {
         markId = shown.markId;
       } else {
@@ -1681,29 +1749,39 @@ export function setJournalMark(
         }
       }
     }
-    if ("status" in change) {
-      db.statement("UPDATE journal_marks SET status = ?, updated_at_ms = ? WHERE id = ?").run(
-        change.status,
-        nowMs,
-        markId,
-      );
-    } else if ("text" in change) {
-      db.statement("UPDATE journal_marks SET text = ?, updated_at_ms = ? WHERE id = ?").run(
-        change.text,
-        nowMs,
-        markId,
-      );
-    } else {
-      db.statement(
-        "UPDATE journal_marks SET due = ?, due_edited = 1, updated_at_ms = ? WHERE id = ?",
-      ).run(change.due, nowMs, markId);
+    // The marks of a commitment said twice take the word together.
+    const copies =
+      item === undefined || target.itemId === null
+        ? []
+        : (readJournalItems(db, lineRange(item)).marksOf.get(target.itemId) ?? []).filter(
+            (id) => id !== markId,
+          );
+    const deleteIfBack = db.statement(
+      `DELETE FROM journal_marks WHERE id = ? AND status = 'open' AND text IS NULL
+         AND due_edited = 0`,
+    );
+    let deleted = 0;
+    for (const id of [markId, ...copies]) {
+      if ("status" in change) {
+        db.statement("UPDATE journal_marks SET status = ?, updated_at_ms = ? WHERE id = ?").run(
+          change.status,
+          nowMs,
+          id,
+        );
+      } else if ("text" in change) {
+        db.statement("UPDATE journal_marks SET text = ?, updated_at_ms = ? WHERE id = ?").run(
+          change.text,
+          nowMs,
+          id,
+        );
+      } else {
+        db.statement(
+          "UPDATE journal_marks SET due = ?, due_edited = 1, updated_at_ms = ? WHERE id = ?",
+        ).run(change.due, nowMs, id);
+      }
+      const gone = Number(deleteIfBack.run(id).changes) > 0;
+      if (id === markId && gone) deleted = 1;
     }
-    const deleted = db
-      .statement(
-        `DELETE FROM journal_marks WHERE id = ? AND status = 'open' AND text IS NULL
-           AND due_edited = 0`,
-      )
-      .run(markId).changes;
-    return { ok: true, markId: Number(deleted) > 0 ? null : markId };
+    return { ok: true, markId: deleted > 0 ? null : markId };
   });
 }

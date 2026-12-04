@@ -5,6 +5,8 @@ import {
   mergeWindowItems,
   readJournalAnswer,
   renderVoices,
+  sameCommitment,
+  type JournalCommitmentDraft,
   type JournalDraft,
 } from "./journal-output";
 import { buildJournalRequest, planWindows, type JournalInput } from "./journal-prompt";
@@ -263,5 +265,128 @@ describe("merging windows", () => {
       "Marie et moi",
     );
     expect(journalTextSimilarity("Envoyer le dévis", "envoyer le devis")).toBe(1);
+  });
+});
+
+// A commitment said twice in one conversation (Téo's 0.19.0: « je l'ai dit
+// deux fois à deux temporalités différentes »). Invented words only.
+describe("a commitment said twice", () => {
+  const said = (
+    text: string,
+    segment: number,
+    fields: Partial<JournalCommitmentDraft> = {},
+  ): JournalCommitmentDraft => ({
+    kind: "commitment",
+    text,
+    who: "P1",
+    to: "P2",
+    due: null,
+    dueText: null,
+    segmentIds: [segment],
+    ...fields,
+  });
+
+  it("is kept once, at its first moment, citing both sentences, in either order of words", () => {
+    const merged = mergeWindowItems([
+      [said("envoyer à {P2} le devis", 3)],
+      [said("envoyer le devis à {P2}", 41, { due: "2026-12-05", dueText: "vendredi" })],
+    ]);
+    expect(merged).toEqual([
+      said("envoyer à {P2} le devis", 3, {
+        segmentIds: [3, 41],
+        due: "2026-12-05",
+        dueText: "vendredi",
+      }),
+    ]);
+  });
+
+  it("keeps the words that say most of it, at the first moment", () => {
+    const merged = mergeWindowItems([
+      [said("envoyer à {P2} la transcription", 3)],
+      [said("envoyer la transcription de la réunion d'hier à {P2}", 41)],
+    ]);
+    expect(merged).toEqual([
+      said("envoyer la transcription de la réunion d'hier à {P2}", 3, { segmentIds: [3, 41] }),
+    ]);
+  });
+
+  it("keeps two close but different ones apart", () => {
+    const merged = mergeWindowItems([
+      [said("envoyer le devis à {P2}", 3), said("envoyer la facture à {P2}", 9)],
+    ]);
+    expect(merged).toHaveLength(2);
+  });
+
+  it("keeps apart who does it, whom for, other people named, and two dates", () => {
+    const base = said("envoyer le devis à {P2}", 3);
+    expect(sameCommitment(base, said("envoyer le devis à {P2}", 9, { who: "P3" }))).toBe(false);
+    expect(sameCommitment(base, said("envoyer le devis à {P2}", 9, { to: null }))).toBe(false);
+    expect(sameCommitment(base, said("envoyer le devis à {P2} et {P3}", 9))).toBe(false);
+    expect(
+      sameCommitment(
+        said("envoyer le devis à {P2}", 3, { due: "2026-12-05" }),
+        said("envoyer le devis à {P2}", 9, { due: "2026-12-08" }),
+      ),
+    ).toBe(false);
+    expect(sameCommitment({ ...base, who: null }, { ...base, who: null })).toBe(false);
+  });
+
+  // An invented corpus of pairs said in one conversation: the same promise
+  // in other words, or two promises that look alike. Wrongly joined, a
+  // promise disappears: none may be; a few repeats may stay two.
+  const SAME: readonly (readonly [string, string])[] = [
+    ["envoyer à {P2} le devis", "envoyer le devis à {P2}"],
+    ["envoyer le devis signé à {P2}", "envoyer à {P2} le devis signé"],
+    [
+      "faire la migration et le merge avant le week-end",
+      "faire le merge et la migration avant le week-end",
+    ],
+    ["réserver la salle pour jeudi", "réserver la salle de réunion pour jeudi"],
+    ["send {P2} the slides", "send the slides to {P2}"],
+    ["envoyer les photos à {P2}", "envoyer à {P2} les photos"],
+    ["préparer la présentation pour le client", "préparer la présentation client"],
+    ["faire le point avec {P2}", "faire le point avec {P2} sur le budget"],
+    ["relire le contrat de {P2}", "relire le contrat"],
+    ["envoyer le lien du repo à {P2}", "envoyer à {P2} le lien du repo"],
+    ["appeler le plombier", "appeler le plombier demain"],
+    ["payer la facture du plombier", "régler la facture du plombier"],
+    ["book the flights for Lisbon", "book the Lisbon flights"],
+    ["envoyer le compte rendu", "envoyer le compte-rendu de la réunion"],
+    // Téo's form: three words, then the same with two more.
+    ["envoyer à {P2} la transcription", "envoyer la transcription de la réunion d'hier à {P2}"],
+    ["corriger le bug de connexion", "corriger le bug de connexion sur iOS"],
+  ];
+  const DIFFERENT: readonly (readonly [string, string])[] = [
+    ["envoyer le devis à {P2}", "envoyer la facture à {P2}"],
+    ["envoyer le devis", "relire le devis"],
+    ["réserver la salle pour jeudi", "réserver la salle pour vendredi"],
+    ["acheter du pain", "acheter du lait"],
+    ["send the report", "read the report"],
+    ["envoyer le devis cuisine", "envoyer le devis salle de bain"],
+    ["envoyer les slides à {P2} et à {P3}", "envoyer les slides à {P2}"],
+    ["rendre les clés à {P2} lundi", "rendre les clés à {P2} mardi"],
+    ["envoyer la v2 du devis", "envoyer la v3 du devis"],
+    ["envoyer 300 euros à {P2}", "envoyer 500 euros à {P2}"],
+    ["envoyer le contrat", "signer le contrat"],
+    ["appeler le plombier", "appeler l'électricien"],
+    ["préparer la démo", "préparer la démo et le support"],
+    ["mettre à jour le site", "mettre à jour la doc"],
+    ["corriger le bug de connexion", "corriger le bug d'export"],
+    ["write the tests", "write the release notes"],
+    ["envoyer le devis cuisine à {P2}", "envoyer le devis cuisine et la facture à {P2}"],
+    ["préparer la démo pour {P2}", "préparer la démo et le support pour {P2}"],
+    ["payer le loyer de {P2}", "payer le loyer de {P2}, l'eau et l'électricité"],
+    ["appeler {P2}", "appeler {P2} pour le contrat"],
+    ["relancer {P2} pour le devis", "relancer {P2} pour le devis, le contrat et la facture"],
+  ];
+  const joined = (pairs: readonly (readonly [string, string])[]) =>
+    pairs.filter(([a, b]) => sameCommitment(said(a, 1), said(b, 2))).length;
+
+  it("joins no two different promises, and most repeats (measured)", () => {
+    expect(joined(DIFFERENT)).toBe(0);
+    // 13 of 16 repeats: « payer » and « régler », « appeler le plombier
+    // demain » (too short to tell), « relire le contrat de {P2} » (another
+    // voice named) stay two.
+    expect(joined(SAME)).toBe(13);
   });
 });
