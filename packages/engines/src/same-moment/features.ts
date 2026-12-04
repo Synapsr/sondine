@@ -19,23 +19,29 @@ export function highPass(db: Float32Array, half: number): Feature {
   const n = db.length;
   const sum = new Float64Array(n + 1);
   const count = new Uint32Array(n + 1);
+  let s = 0;
+  let c = 0;
   for (let i = 0; i < n; i++) {
-    const value = db[i] ?? Number.NaN;
-    const heard = !Number.isNaN(value);
-    sum[i + 1] = (sum[i] ?? 0) + (heard ? value : 0);
-    count[i + 1] = (count[i] ?? 0) + (heard ? 1 : 0);
+    const value = db[i]!;
+    if (value === value) {
+      s += value;
+      c += 1;
+    }
+    sum[i + 1] = s;
+    count[i + 1] = c;
   }
   const x = new Float64Array(n);
   const valid = new Uint8Array(n);
   for (let i = 0; i < n; i++) {
-    const value = db[i] ?? Number.NaN;
-    if (Number.isNaN(value)) continue;
-    const lo = Math.max(0, i - half);
-    const hi = Math.min(n, i + half + 1);
-    const heard = (count[hi] ?? 0) - (count[lo] ?? 0);
+    const value = db[i]!;
+    if (value !== value) continue;
+    const lo = i > half ? i - half : 0;
+    const hi = i + half + 1 < n ? i + half + 1 : n;
+    const heard = count[hi]! - count[lo]!;
     if (heard < half) continue;
-    const local = ((sum[hi] ?? 0) - (sum[lo] ?? 0)) / heard;
-    x[i] = Math.max(-CLAMP_DB, Math.min(CLAMP_DB, value - local));
+    const local = (sum[hi]! - sum[lo]!) / heard;
+    const diff = value - local;
+    x[i] = diff > CLAMP_DB ? CLAMP_DB : diff < -CLAMP_DB ? -CLAMP_DB : diff;
     valid[i] = 1;
   }
   return { x, valid };
