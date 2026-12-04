@@ -128,6 +128,8 @@ export interface ConfinedCommand {
   readonly executable: string;
   readonly args: readonly string[];
   readonly env: Environment;
+  /** Where it runs, when the confinement made it a folder of its own (a new one each time). */
+  readonly cwd?: string;
   /**
    * Written on descriptor 3 as the process starts, then closed (a sign-in's
    * access token): never in its environment or on its command line.

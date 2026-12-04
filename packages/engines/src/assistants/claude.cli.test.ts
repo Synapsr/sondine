@@ -501,7 +501,8 @@ describe.skipIf(!enabled || process.platform !== "darwin")(
         env: { ...env, ...QUIET_ENV },
       });
       const child = spawn(command.executable, [...command.args], {
-        cwd: work,
+        // Confined, a new folder of its own (the confinement's), as the app runs it.
+        cwd: command.cwd ?? work,
         env: { ...command.env },
         stdio: ["pipe", "pipe", "pipe"],
       });
@@ -727,7 +728,8 @@ describe.skipIf(!enabled || process.platform !== "darwin")(
         env: { ...env, ...QUIET_ENV, ANTHROPIC_BASE_URL: `https://127.0.0.1:${port}` },
       });
       const child = spawn(command.executable, [...command.args], {
-        cwd: work,
+        // Confined, a new folder of its own (the confinement's), as the app runs it.
+        cwd: command.cwd ?? work,
         env: { ...command.env, NO_PROXY: "127.0.0.1,localhost", no_proxy: "127.0.0.1,localhost" },
         stdio: ["pipe", "pipe", "pipe"],
       });

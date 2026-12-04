@@ -977,7 +977,9 @@ See [ADR 012](decisions/012-third-parties-and-biometrics.md).
   alone (no fork), reading the system's few measured folders and the
   CLI's install, nothing of the user's (its configuration is a new empty
   folder in its session's), one sysctl name, its own process information,
-  writing only its session's empty folder (its temporary files there too), and
+  writing only inside a new folder of its own, made for that run under a
+  parent of Sondine's and removed after without following links (its
+  temporary files there too; never the folder itself, never reused), and
   connecting only to core's egress proxy (`egress-proxy.ts`, started in core
   at the first confined start): an HTTPS CONNECT tunnel on 127.0.0.1 to
   Anthropic's API on port 443 (`CLAUDE_HOSTS`), for a bearer key of the

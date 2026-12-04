@@ -1,6 +1,8 @@
+import { tmpdir } from "node:os";
 import {
   closeSync,
   existsSync,
+  lstatSync,
   mkdirSync,
   mkdtempSync,
   openSync,
@@ -126,6 +128,10 @@ export function confinementProfile(confinement: Confinement): string {
     `(allow file-read* file-write* ${[confinement.workDirectory, ...confinement.writable]
       .map(subpath)
       .join(" ")} (literal "/dev/null") (regex #"^/dev/fd/"))`,
+    // Inside the folder, not the folder itself: it cannot be removed and
+    // put back as a link to elsewhere (measured: without this, a confined
+    // process emptied it, removed it and planted the link).
+    `(deny file-write* (literal ${quoted(real(confinement.workDirectory))}))`,
   ];
   if (confinement.services.length > 0) {
     rules.push(
@@ -217,6 +223,55 @@ export function installOf(
   return { executables, readable };
 }
 
+/** The parent of every confined run's folder: Sondine's, the user's, never written to by a run. */
+export const CONFINED_PARENT = join(tmpdir(), "app.sondine.confined");
+
+/** A real folder of this user's, not a link to one. */
+function ownFolder(path: string): boolean {
+  try {
+    const stats = lstatSync(path);
+    return (
+      stats.isDirectory() &&
+      !stats.isSymbolicLink() &&
+      (process.getuid === undefined || stats.uid === process.getuid())
+    );
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * A new folder for one confined run, never one used before (ADR 063): made
+ * under `parent`, which a run cannot write, rename or replace; checked as a
+ * real folder of the user's own, by its real path, just before the profile
+ * names it. A run that replaced its folder could otherwise hand the next
+ * one whatever its link points to.
+ */
+export function newConfinedFolder(parent: string = CONFINED_PARENT): string {
+  mkdirSync(parent, { recursive: true, mode: 0o700 });
+  if (!ownFolder(parent)) throw new Error("confined-parent-not-a-folder");
+  const folder = realpathSync(mkdtempSync(join(parent, "run-")));
+  if (!ownFolder(folder)) throw new Error("confined-folder-not-a-folder");
+  return folder;
+}
+
+/**
+ * Removes a run's folder without ever following a link: when it is no
+ * longer a real folder (a run replaced it), nothing is removed, and the
+ * caller says so with a fixed reason.
+ */
+export function removeConfinedFolder(folder: string): "removed" | "gone" | "not-a-folder" {
+  try {
+    lstatSync(folder);
+  } catch {
+    return "gone";
+  }
+  if (!ownFolder(folder)) return "not-a-folder";
+  // `rm` unlinks the links inside, never what they point to.
+  rmSync(folder, { recursive: true, force: true });
+  return "removed";
+}
+
 /**
  * The hosts a confined Claude Code reaches: the API alone. Its sign-in's
  * refresh (`platform.claude.com`) happens outside the confinement, and a
@@ -237,6 +292,10 @@ export interface ClaudeConfinementOptions {
   readonly proxy: { readonly port: number; readonly admit: () => ProxyAdmission };
   /** Other ports of this Mac it may connect to: Sondine's MCP endpoint for « Demander ». */
   readonly ports?: readonly number[];
+  /** Where each run's new folder is made (`CONFINED_PARENT`; another only in tests). */
+  readonly parent?: string;
+  /** A run's folder was no longer a real folder when it ended: left as it is. */
+  readonly cleanupRefused?: (reason: "not-a-folder") => void;
   /**
    * The sign-in's access token, read by Sondine outside the confinement
    * (`readClaudeAccessToken`), never its refresh token. The CLI reads it once
@@ -269,11 +328,14 @@ export const TOKEN_DESCRIPTOR = 3;
 export function claudeConfinement(
   options: ClaudeConfinementOptions,
 ): (command: Parameters<Confine>[0]) => ConfinedCommand {
-  return ({ executable, args, workDirectory, env }) => {
+  return ({ executable, args, env }) => {
+    // A folder of its own, new: never the caller's, never one used before.
+    const workDirectory = newConfinedFolder(options.parent);
     const temporary = join(workDirectory, ".tmp");
-    mkdirSync(temporary, { recursive: true, mode: 0o700 });
-    // A configuration of its own, empty, gone with the process.
-    const configuration = mkdtempSync(join(workDirectory, ".claude-config-"));
+    mkdirSync(temporary, { mode: 0o700 });
+    // A configuration of its own, empty.
+    const configuration = join(workDirectory, ".claude-config");
+    mkdirSync(configuration, { mode: 0o700 });
     const install = installOf(executable, env);
     const admission = options.proxy.admit();
     const command = confinedCommand(executable, args, {
@@ -308,10 +370,13 @@ export function claudeConfinement(
         NO_PROXY: "",
         no_proxy: "",
       },
+      cwd: workDirectory,
       ...(token === null ? {} : { secret: token }),
       release: () => {
         admission.revoke();
-        rmSync(configuration, { recursive: true, force: true });
+        if (removeConfinedFolder(workDirectory) === "not-a-folder") {
+          options.cleanupRefused?.("not-a-folder");
+        }
       },
     };
   };
