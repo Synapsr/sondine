@@ -322,6 +322,65 @@ describe("DictationSession", () => {
       expect(order).toEqual([`dictation ${2_200 * 16}`, `dictation ${audio.length}`, "background"]);
     });
 
+    it("rejects, without an unhandled error, when cancelled while the early pass is slow to stop", async () => {
+      const audio = synthetic([
+        ["speech", 2_000],
+        ["silence", 400],
+        ["speech", 300],
+        ["silence", 300],
+      ]);
+      let stopEarly = () => undefined as void;
+      let released = false;
+      let started = false;
+      const worker: AsrEngine = {
+        ...fakeEngine().engine,
+        async transcribe(request, options) {
+          if (!released || started || !request.id.startsWith("d-")) {
+            return fakeEngine().engine.transcribe(request, options);
+          }
+          started = true;
+          // The early pass's worker acknowledges its abort only much later.
+          await new Promise<void>((resolve) => {
+            stopEarly = resolve;
+          });
+          throw new Error("aborted");
+        },
+      };
+      const [dictation] = shareEngine(worker, 1);
+      if (dictation === undefined) throw new Error("no handle");
+      const session = new DictationSession("d", {
+        engine: dictation,
+        language: "fr",
+        read: async (from, to) => audio.slice(from, to),
+        onLive: () => undefined,
+        early: true,
+      });
+      const unhandled: unknown[] = [];
+      const record = (reason: unknown) => unhandled.push(reason);
+      process.on("unhandledRejection", record);
+      try {
+        session.progress((2_200 * SAMPLE_RATE) / 1000);
+        await settle();
+        released = true;
+        session.release();
+        for (let wait = 0; wait < 50 && !started; wait++) await settle();
+        // Its outcome watched from the start, as the controller does.
+        const finishing = session.finish(audio.length).then(
+          () => "finished",
+          (error: unknown) => error,
+        );
+        await settle();
+        session.cancel();
+        await settle();
+        stopEarly();
+        expect(await finishing).toBeInstanceOf(Error);
+        await settle();
+        expect(unhandled).toEqual([]);
+      } finally {
+        process.off("unhandledRejection", record);
+      }
+    });
+
     it("asks nothing more once cancelled while it finishes", async () => {
       const audio = synthetic([
         ["speech", 2_000],

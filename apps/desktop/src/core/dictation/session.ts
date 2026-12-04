@@ -205,8 +205,9 @@ export class DictationSession {
         const language = { value: this.#deps.language ?? (await this.#guess(end)) };
         const again = this.#finalPass(end, signal, language);
         early.abort.abort();
-        await early.text;
-        await again;
+        // Both watched at once: a cancel rejects the pass again at once, while the
+        // early one may take a while to stop.
+        await Promise.all([early.text, again]);
         this.#stopIfCancelled();
         return this.#done(releasedAt, end, false);
       }
