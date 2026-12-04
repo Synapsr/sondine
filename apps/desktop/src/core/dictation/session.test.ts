@@ -49,6 +49,27 @@ function fakeEngine() {
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
 
+/** Records until `releaseMs`, releases, then the helper writes up to the end and stops. */
+async function dictate(audio: Int16Array, releaseMs: number) {
+  const { engine, requests } = fakeEngine();
+  const session = new DictationSession("d", {
+    engine,
+    language: "fr",
+    read: async (from, to) => audio.slice(from, to),
+    onLive: () => undefined,
+  });
+  const released = (releaseMs * SAMPLE_RATE) / 1000;
+  for (let at = 1_600; at <= released; at += 1_600) {
+    session.progress(at);
+    await settle();
+  }
+  session.progress(released);
+  session.release();
+  await settle();
+  const result = await session.finish(audio.length);
+  return { result, requests };
+}
+
 describe("DictationSession", () => {
   it("shows the pieces while speaking, then transcribes the whole dictation at the release", async () => {
     const audio = synthetic([
@@ -80,6 +101,67 @@ describe("DictationSession", () => {
     expect(requests.every((request) => request.language === "fr" && !request.speakers)).toBe(true);
     expect(live.length).toBeGreaterThan(0);
     expect(live.some((text) => text.startsWith("[2"))).toBe(true);
+  });
+
+  describe("the pass started at the release", () => {
+    it("keeps its text when the tail is silent: no second pass", async () => {
+      const audio = synthetic([
+        ["speech", 2_000],
+        ["silence", 500],
+      ]);
+      const { result, requests } = await dictate(audio, 2_200);
+      expect(result.early).toBe(true);
+      // Only what was written at the release, once, at the end.
+      expect(result.text).toBe("[22]");
+      expect(requests.at(-1)?.samples.length).toBe((2_200 * SAMPLE_RATE) / 1000);
+    });
+
+    it("starts again on the whole dictation when the release falls in the last word", async () => {
+      const audio = synthetic([
+        ["speech", 2_000],
+        ["silence", 300],
+      ]);
+      const { result, requests } = await dictate(audio, 1_900);
+      expect(result.early).toBe(false);
+      // Still speaking at the release: no pass started then, one on the whole dictation.
+      expect(requests.filter((request) => request.samples.length >= 1_900 * 16)).toHaveLength(1);
+      // The same text as a pass on the whole dictation (main's).
+      expect(result.text).toBe("[23]");
+      expect(requests.at(-1)?.samples.length).toBe(audio.length);
+    });
+
+    it("hears a word's end shorter than a syllable after the release", async () => {
+      const audio = synthetic([
+        ["speech", 2_000],
+        ["silence", 400],
+        ["speech", 60],
+        ["silence", 300],
+      ]);
+      const { result } = await dictate(audio, 2_200);
+      expect(result.early).toBe(false);
+      expect(result.text).toBe("[28]");
+    });
+
+    it("gives nothing once cancelled during the pass", async () => {
+      const audio = synthetic([
+        ["speech", 2_000],
+        ["silence", 300],
+      ]);
+      const { engine, requests } = fakeEngine();
+      const session = new DictationSession("d", {
+        engine,
+        language: "fr",
+        read: async (from, to) => audio.slice(from, to),
+        onLive: () => undefined,
+      });
+      session.progress(audio.length);
+      await settle();
+      session.release();
+      session.cancel();
+      await settle();
+      await expect(session.finish(audio.length)).rejects.toThrow("cancelled");
+      expect(requests.length).toBeLessThanOrEqual(2);
+    });
   });
 
   it("asks the guessed language of a model that cannot find it, once it is found", async () => {

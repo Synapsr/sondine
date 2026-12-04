@@ -277,6 +277,17 @@ and only what follows the last one is transcribed, unless it is silence (in
 255 of the 270, Téo stopped speaking before he let go). Nemotron's native
 streaming stays a challenger behind `streaming: native`.
 
+That pass **starts at the release** (2026-12-04), on what the helper wrote
+by then, while it records its tail: when the tail holds no sound at all
+(not one 20 ms frame above the speech's quiet level, stricter than the
+syllable `hasSpeech` asks for), that text goes. Otherwise the pass starts
+again on the whole dictation, and when the voice is still going in the last
+100 ms before the release it does not start early at all, so a release in
+the middle of a word costs what it did. Release to text, median, on the
+synthetic voices of `latency-bench.test.ts`: 309–396 ms before, 224–266 ms
+after when the user stopped before letting go, the same text in every case;
+a café 10 dB under the voice keeps the early text two times in three.
+
 ### The text, then the paste
 
 - The engine's text, trimmed, then the Vocabulary (`vocabulary/4`, ADR
