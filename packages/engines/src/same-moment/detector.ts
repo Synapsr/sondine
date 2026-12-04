@@ -243,41 +243,93 @@ function bestWindowLag(
   end: number,
   center: number,
 ): { lag: number; r: number } | null {
+  const ax = a.x;
+  const av = a.valid;
+  const bx = b.x;
+  const bv = b.valid;
+  const bLen = bx.length;
   const minJoint = (end - start) / 2;
   const scores = new Float64Array(2 * SEARCH + 1).fill(Number.NaN);
-  for (let d = -SEARCH; d <= SEARCH; d++) {
-    const lag = center + d;
-    let product = 0;
-    let ea = 0;
-    let eb = 0;
-    let joint = 0;
-    const from = Math.max(start, -lag);
-    const to = Math.min(end, b.x.length - lag);
-    for (let i = from; i < to; i++) {
-      if (a.valid[i] === 0 || b.valid[i + lag] === 0) continue;
-      const x = a.x[i] ?? 0;
-      const y = b.x[i + lag] ?? 0;
-      product += x * y;
-      ea += x * x;
-      eb += y * y;
-      joint += 1;
+
+  const minLag = center - SEARCH;
+  const maxLag = center + SEARCH;
+  let allValid = start + minLag >= 0 && end + maxLag <= bLen;
+  let totalEa = 0;
+  if (allValid) {
+    for (let i = start; i < end; i++) {
+      if (av[i] === 0) {
+        allValid = false;
+        break;
+      }
+      const x = ax[i]!;
+      totalEa += x * x;
     }
-    if (joint < minJoint || ea === 0 || eb === 0) continue;
-    scores[d + SEARCH] = product / Math.sqrt(ea * eb);
   }
+  if (allValid) {
+    for (let k = start + minLag, kEnd = end + maxLag; k < kEnd; k++) {
+      if (bv[k] === 0) {
+        allValid = false;
+        break;
+      }
+    }
+  }
+
+  if (allValid) {
+    if (totalEa > 0) {
+      // ea is the same at every lag; eb is summed afresh in the original order,
+      // so the scores match bit for bit.
+      for (let d = -SEARCH; d <= SEARCH; d++) {
+        const lag = center + d;
+        let product = 0;
+        let eb = 0;
+        for (let i = start; i < end; i++) {
+          const y = bx[i + lag]!;
+          product += ax[i]! * y;
+          eb += y * y;
+        }
+        if (eb === 0) continue;
+        scores[d + SEARCH] = product / Math.sqrt(totalEa * eb);
+      }
+    }
+  } else {
+    for (let d = -SEARCH; d <= SEARCH; d++) {
+      const lag = center + d;
+      let product = 0;
+      let ea = 0;
+      let eb = 0;
+      let joint = 0;
+      const from = start > -lag ? start : -lag;
+      const to = end < bLen - lag ? end : bLen - lag;
+      for (let i = from; i < to; i++) {
+        if (av[i] === 0 || bv[i + lag] === 0) continue;
+        const x = ax[i]!;
+        const y = bx[i + lag]!;
+        product += x * y;
+        ea += x * x;
+        eb += y * y;
+        joint += 1;
+      }
+      if (joint < minJoint || ea === 0 || eb === 0) continue;
+      scores[d + SEARCH] = product / Math.sqrt(ea * eb);
+    }
+  }
+
   let best = -1;
+  let bestVal = Number.NEGATIVE_INFINITY;
   for (let i = 0; i < scores.length; i++) {
-    const value = scores[i] ?? Number.NaN;
-    if (Number.isNaN(value)) continue;
-    if (best < 0 || value > (scores[best] ?? 0)) best = i;
+    const value = scores[i]!;
+    if (value === value && value > bestVal) {
+      best = i;
+      bestVal = value;
+    }
   }
   if (best < 0) return null;
-  const r = scores[best] ?? 0;
+  const r = bestVal;
   // A parabola through the peak and its neighbours places it between frames.
-  const left = scores[best - 1] ?? Number.NaN;
-  const right = scores[best + 1] ?? Number.NaN;
+  const left = best > 0 ? scores[best - 1]! : Number.NaN;
+  const right = best + 1 < scores.length ? scores[best + 1]! : Number.NaN;
   let shift = 0;
-  if (!Number.isNaN(left) && !Number.isNaN(right)) {
+  if (left === left && right === right) {
     const curvature = left - 2 * r + right;
     if (curvature < 0) shift = Math.max(-0.5, Math.min(0.5, (0.5 * (left - right)) / curvature));
   }
