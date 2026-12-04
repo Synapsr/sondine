@@ -8,6 +8,7 @@ import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { connect, type Page } from "./cdp.ts";
+import { stopLaunch } from "./stop-launch.ts";
 
 export const app = resolve(import.meta.dirname, "../..");
 
@@ -63,11 +64,7 @@ export async function launch({
   child.stderr.on("data", (chunk: Buffer) => (stderr = (stderr + chunk.toString()).slice(-4000)));
   const stop = async () => {
     const exited = new Promise((done) => child.once("exit", done));
-    try {
-      if (child.pid !== undefined) process.kill(-child.pid, "SIGTERM");
-    } catch {
-      // Gone already.
-    }
+    if (child.pid !== undefined) stopLaunch(child.pid);
     await Promise.race([exited, sleep(10_000)]);
     await sleep(1000);
   };
