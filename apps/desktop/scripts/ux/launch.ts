@@ -14,6 +14,8 @@ export const app = resolve(import.meta.dirname, "../..");
 
 export interface Launched {
   readonly page: Page;
+  /** The app's process group (detached: the launched process leads it), to read its processes. */
+  readonly pgid: number;
   /** Stops the app and waits for it (core may hold its files a moment longer). */
   stop(): Promise<void>;
 }
@@ -88,7 +90,7 @@ export async function launch({
     );
     await sleep(500);
     await page.waitFor("document.querySelector('main, #welcome-title') !== null", 30_000);
-    return { page, stop };
+    return { page, stop, pgid: child.pid ?? 0 };
   } catch (error) {
     console.error(stderr);
     await stop();
