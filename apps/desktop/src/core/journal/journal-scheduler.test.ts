@@ -182,6 +182,9 @@ function scheduled(
   return { scheduler: created, work };
 }
 
+/** No idle unload: in a test of the exclusion, only the exclusion may unload an engine. */
+const NEVER_IDLE = Number.POSITIVE_INFINITY;
+
 /** What the journal asked an engine, the commitments' briefs that follow it left out. */
 const journalRequests = (engine: FakeTextEngine) =>
   engine.requests.filter((request) => !request.id.includes("-brief-"));
@@ -196,13 +199,17 @@ describe("the journal in the analysis scheduler", () => {
   it("writes a conversation once it is transcribed, the transcription model gone first", async () => {
     const { engine, counters } = heavyAsr();
     const text = fakeTextEngine();
-    const { scheduler: running } = scheduled(engine, text);
+    const { scheduler: running } = scheduled(engine, text, fakeSignals(), {
+      idleUnloadMs: NEVER_IDLE,
+    });
     await running.recover();
     running.start();
     await waitUntil(() => published() === 1, { label: "journal published" });
     expect(counters.loads).toBe(1);
-    // Nemotron left before the text model came: never both in memory.
+    // Nemotron left before the text model came, for that reason: never both in memory.
     expect(counters.unloads).toBeGreaterThanOrEqual(1);
+    expect(unloadReasons).toContain("exclusive");
+    expect(events.indexOf("analysis.unloaded")).toBeLessThan(events.indexOf("journal.loaded"));
     expect(events.indexOf("analysis.published")).toBeLessThan(events.indexOf("journal.loaded"));
     expect(events.filter((event) => event === "analysis.unloaded").length).toBeGreaterThanOrEqual(
       1,
@@ -328,7 +335,7 @@ describe("the journal in the analysis scheduler", () => {
       const text = fakeTextEngine();
       // Never unloaded for idleness here: only the exclusion may take it away.
       const { scheduler: running } = scheduled(light, text, fakeSignals(), {
-        idleUnloadMs: 60_000,
+        idleUnloadMs: NEVER_IDLE,
       });
       await running.recover();
       running.start();
@@ -461,16 +468,19 @@ describe("the journal in the analysis scheduler", () => {
   it("keeps the light transcription loaded while an AI provider writes the journal (ADR 062, 063)", async () => {
     const device = fakeTextEngine();
     const provider = fakeTextEngine({ provider: true });
-    const { scheduler: running } = scheduled(qwenLight(), device, fakeSignals(), {
+    const light = qwenLight();
+    const { scheduler: running } = scheduled(light, device, fakeSignals(), {
       writer: () => "claude",
       claude: provider,
+      idleUnloadMs: NEVER_IDLE,
     });
     await running.recover();
     running.start();
     // The provider writes: nothing loads here, so nothing makes room for it.
     await waitUntil(() => published() === 1, { label: "written by the provider" });
     expect(device.loads).toBe(0);
-    expect(unloadReasons).not.toContain("exclusive");
+    expect(unloadReasons).toEqual([]);
+    expect(light.state()).not.toBe("absent");
   });
 
   it("never loads the Mac's fallback beside the light transcription when the provider does not answer (ADR 062, 063)", async () => {
@@ -484,7 +494,7 @@ describe("the journal in the analysis scheduler", () => {
       writer: () => "claude",
       claude: provider,
       // Never unloaded for idleness here: only the exclusion may take it away.
-      idleUnloadMs: 60_000,
+      idleUnloadMs: NEVER_IDLE,
     });
     await running.recover();
     running.start();
@@ -501,12 +511,15 @@ describe("the journal in the analysis scheduler", () => {
     const text = fakeTextEngine();
     const { scheduler: running } = scheduled(fakeEngine(), text, fakeSignals(), {
       retiring: [replaced],
+      idleUnloadMs: NEVER_IDLE,
     });
     await running.recover();
     running.start();
     await waitUntil(() => published() === 1, { label: "journal published" });
     expect(counters.unloads).toBeGreaterThanOrEqual(1);
     expect(replaced.state()).toBe("absent");
+    expect(unloadReasons).toContain("exclusive");
+    expect(events.indexOf("analysis.unloaded")).toBeLessThan(events.indexOf("journal.loaded"));
   });
 
   it("waits for idle and power like transcription, unless the user asked for the day", async () => {
