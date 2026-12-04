@@ -273,7 +273,7 @@ be removed is **confined** (below).
 | Provider              | Journal and « Demander »         | How                                                                                                 |
 | --------------------- | -------------------------------- | --------------------------------------------------------------------------------------------------- |
 | Claude Code ≥ 2.1.322 | Yes                              | Its tools removed by its flags, proven by the tool-list check (below)                               |
-| Codex CLI             | « Bientôt », a change of its own | Confined: what its options remove, the rest held by the sandbox; `apply_patch` cannot reach outside |
+| Codex CLI             | The journal alone (2026-12-05)   | Confined: what its options remove, the rest held by the sandbox; `apply_patch` cannot reach outside |
 | Antigravity CLI       | « Bientôt », a change of its own | Confined, through ACP; Google's models                                                              |
 | Cursor                | « Bientôt », a change of its own | Confined; the CLI or `@cursor/sdk` (proprietary), to be decided in its change                       |
 | Gemini CLI            | No                               | No personal sign-in since 2026-06-18: a key billed by use only; Antigravity replaces it             |
@@ -701,6 +701,41 @@ request, the account's routing and the commit-attribution policy, nothing
 else, and no tunnel anywhere. Without the `request_user_input` lock, the
 skills' locks or the analytics' lock (Codex then posts its analytics
 events), the check fails.
+
+### Codex in Settings ▸ IA, for the journal alone (2026-12-05)
+
+Codex comes into Sondine by its entry in the list of providers
+(`ai-providers.ts`), marked `journalOnly`: it writes the journal and nothing
+else. « Demander » never offers it (`discussingProviders`, and core refuses
+a message or a choice for it); turning it on alone opens no discussion and
+makes no key of the MCP edge. In a development build that asked for
+« Codex (labo) », the fake takes its place.
+
+- **Detection**, while it is on: Codex's app server, unconfined, locked and
+  with remote control off as the renewal's is, asked `account/read` without
+  `refreshToken` and `model/list`, then stopped. Only while the token lasts
+  more than 15 minutes: Codex renews a token about to expire on any read,
+  and detection never rewrites `~/.codex/auth.json` (a test checks its
+  mtime and content; the check against the real `codex` too, with the
+  account's routing and the models alone asked). Closer to its end, Codex
+  stays signed in, as the journal finds it: its engine renews the token on
+  its next pass. Detection gives what it last found for that account, else
+  who the sign-in's `id_token` names, read from the file, without models
+  until the next look. Its row names Codex, never Claude Code, in every
+  state, in the app's language. The plan names the kind
+  of account (`team`, `business`, `enterprise`, `edu`: a company's).
+- **The model**: the journal's until the user chose one is `gpt-6.2-sol`,
+  ★, the one measured end to end. « Demander »'s row is absent while no
+  provider that discusses is on.
+- **The yes**: its own dialog, the fewest words, ADR 063's line for OpenAI:
+  « Écrire le journal avec Codex ? »; the transcript goes to OpenAI with
+  the ChatGPT subscription, P1, P2 in place of the names given to voices; a
+  personal plan « peut servir à entraîner leurs modèles, sauf si vous
+  l'avez désactivé » (a company's: not by default); what left cannot be
+  recalled.
+- A development build may name a fake `codex` (`SONDINE_DEV_CODEX`, the
+  engines' `test/fake-codex.ts`) to show Settings ▸ IA without the user's
+  Codex; a packaged build reads no such variable.
 
 ### The account, without a token
 

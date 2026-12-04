@@ -1000,7 +1000,7 @@ See [ADR 012](decisions/012-third-parties-and-biometrics.md).
   `Origin` checked, bodies bounded), with the same caller and checks as the
   socket. The relay stays for outside agents. Core reads its providers from one list
   (`core/chat/ai-providers.ts`), « Demander », the journal and detection
-  alike, each provider with its own egress proxy (`egressProxyFor`, one per
+  alike (Codex for the journal alone), each provider with its own egress proxy (`egressProxyFor`, one per
   list of hosts); the list's making sweeps a crashed core's confined
   folders. `confine.test.ts` proves
   each rule both ways (a refusal, and the same probe succeeding with the
