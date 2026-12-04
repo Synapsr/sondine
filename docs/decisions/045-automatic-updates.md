@@ -136,7 +136,9 @@ cross): it is ready, it installs alone once the Mac is not in use, and
 « Redémarrer » is « Mettre à jour et redémarrer », which lifts the wait for an
 idle Mac and no other. When something else holds the install (a call, a
 dictation, a recording, a transcription, the iPhone, a task), the card's line
-names it instead: « Prête. Elle s’installera après l’appel. »; the button stays
+names it instead: « Prête. Elle s’installera après l’appel, quand le Mac ne
+sert pas. », then « Prête. Elle s’installera après l’appel. » once « Redémarrer »
+waived the idle Mac; the button stays
 « Redémarrer », then « Redémarrage… » (disabled) once clicked, short enough to
 stay on one line in the sidebar in both languages. The cross hides the card until the next launch or a later version
 (`updates.closeReady`, kept in core's memory); the version still installs

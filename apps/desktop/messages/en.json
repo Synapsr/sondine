@@ -2017,6 +2017,7 @@
   "update_ready_restart": "Restart",
   "update_ready_restarting": "Restarting…",
   "update_ready_after": "Ready. It will install {after}.",
+  "update_ready_after_idle": "Ready. It will install {after}, when the Mac is idle.",
   "update_after_call": "after the call",
   "update_after_dictation": "after the dictation",
   "update_after_conversation": "after the recording",

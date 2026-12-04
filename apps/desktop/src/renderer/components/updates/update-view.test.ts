@@ -131,6 +131,9 @@ describe("the card of a ready version (Téo, 2026-12-04)", () => {
   it("names the wait on its line, and keeps the button's words short", () => {
     expect(readyText({ kind: "restart" })).toBe(m.update_ready_when());
     expect(readyText({ kind: "after", wait: "call" })).toBe(
+      m.update_ready_after_idle({ after: m.update_after_call() }),
+    );
+    expect(readyText({ kind: "waiting", wait: "call" })).toBe(
       m.update_ready_after({ after: m.update_after_call() }),
     );
     expect(readyText({ kind: "waiting", wait: "in-use" })).toBe(m.update_ready_when());

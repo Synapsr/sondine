@@ -2004,6 +2004,7 @@
   "update_ready_restart": "Redémarrer",
   "update_ready_restarting": "Redémarrage…",
   "update_ready_after": "Prête. Elle s’installera {after}.",
+  "update_ready_after_idle": "Prête. Elle s’installera {after}, quand le Mac ne sert pas.",
   "update_after_call": "après l’appel",
   "update_after_dictation": "après la dictée",
   "update_after_conversation": "après l’enregistrement",
