@@ -1,12 +1,15 @@
 // How times and lengths read on screen. Wall-clock times follow the locale;
 // a position in an episode reads like a player's ("06:14", "1:02:03").
 
-/** The Mac's time zone, read again at most once a second: it may change while the app runs. */
+/**
+ * The Mac's time zone, read again once a second at most (or when the clock
+ * went back): it may change while the app runs.
+ */
 let zone = { name: "", readAtMs: Number.NEGATIVE_INFINITY };
 
 function currentZone(): string {
   const now = Date.now();
-  if (now - zone.readAtMs >= 1_000) {
+  if (now - zone.readAtMs >= 1_000 || now < zone.readAtMs) {
     zone = { name: new Intl.DateTimeFormat().resolvedOptions().timeZone, readAtMs: now };
   }
   return zone.name;
@@ -20,10 +23,12 @@ export function dateFormat(
   locale: string,
   options: Intl.DateTimeFormatOptions,
 ): Intl.DateTimeFormat {
-  const key = `${currentZone()} ${locale} ${JSON.stringify(options)}`;
+  const timeZone = currentZone();
+  const key = `${timeZone} ${locale} ${JSON.stringify(options)}`;
   const known = dateFormatters.get(key);
   if (known !== undefined) return known;
-  const made = new Intl.DateTimeFormat(locale, options);
+  // In the zone of its key, whatever the Mac's is by now.
+  const made = new Intl.DateTimeFormat(locale, { ...options, timeZone });
   dateFormatters.set(key, made);
   return made;
 }

@@ -47,17 +47,37 @@ describe("formatClock when the Mac's time zone changes", () => {
     vi.useRealTimers();
   });
 
-  it("writes the new zone's time within a second", () => {
+  const fresh = (ms: number, locale: string) =>
+    new Intl.DateTimeFormat(locale, { timeStyle: "short" }).format(ms);
+
+  it("writes the new zone's time within a second, even after the clock went back", () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     const at = Date.UTC(2026, 11, 4, 16, 31);
-    vi.setSystemTime(at);
+    // Far before anything read so far: the clock going back reads the zone again.
+    vi.setSystemTime(at - 86_400_000);
     vi.stubEnv("TZ", "UTC");
+    expect(formatClock(at, "fr")).toBe(fresh(at, "fr"));
     const before = formatClock(at, "fr");
-    expect(before).toBe(new Intl.DateTimeFormat("fr", { timeStyle: "short" }).format(at));
     vi.stubEnv("TZ", "Pacific/Auckland");
-    vi.setSystemTime(at + 1_000);
-    const after = formatClock(at, "fr");
-    expect(after).toBe(new Intl.DateTimeFormat("fr", { timeStyle: "short" }).format(at));
-    expect(after).not.toBe(before);
+    vi.setSystemTime(at - 86_400_000 + 1_000);
+    expect(formatClock(at, "fr")).toBe(fresh(at, "fr"));
+    expect(formatClock(at, "fr")).not.toBe(before);
+  });
+
+  it("never keeps a formatter made in one zone under another's name", () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const at = Date.UTC(2026, 11, 4, 16, 31);
+    vi.setSystemTime(at - 172_800_000);
+    vi.stubEnv("TZ", "UTC");
+    expect(formatClock(at, "fr")).toBe(fresh(at, "fr"));
+    // The zone changes; within the second, an English clock is asked for the first time.
+    vi.stubEnv("TZ", "Pacific/Auckland");
+    expect(formatClock(at, "en")).toBe(
+      new Intl.DateTimeFormat("en", { timeStyle: "short", timeZone: "UTC" }).format(at),
+    );
+    // Back in UTC, read again: the English clock is UTC's.
+    vi.stubEnv("TZ", "UTC");
+    vi.setSystemTime(at - 172_800_000 + 2_000);
+    expect(formatClock(at, "en")).toBe(fresh(at, "en"));
   });
 });
