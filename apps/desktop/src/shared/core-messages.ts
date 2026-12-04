@@ -252,6 +252,8 @@ export const DictationToMain = z.discriminatedUnion("kind", [
     id: z.uuid(),
     phase: z.enum(["recording", "transcribing", "hidden"]),
     level: z.number().min(0).max(1).optional(),
+    /** The microphone heard speech since it started (`recording` only). */
+    speechHeard: z.boolean().optional(),
     text: z.string().max(100_000).optional(),
   }),
   z.strictObject({
@@ -263,7 +265,16 @@ export const DictationToMain = z.discriminatedUnion("kind", [
   z.strictObject({
     kind: z.literal("flash"),
     id: z.uuid(),
-    flash: z.enum(["nothing-heard", "no-microphone", "no-model", "error", "limit"]),
+    /** `cancelled`: a key or a click came with one key alone; `-kept`: in Dictées, Sondine listening. */
+    flash: z.enum([
+      "nothing-heard",
+      "no-microphone",
+      "no-model",
+      "error",
+      "limit",
+      "cancelled",
+      "cancelled-kept",
+    ]),
   }),
   z.strictObject({
     kind: z.literal("permission"),

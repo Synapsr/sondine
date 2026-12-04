@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { mkdirSync, openSync, readSync, closeSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import type {
+  DictationCancelReason,
   DictationNative,
   DictationPermissionName,
   DictationSettings,
@@ -76,6 +77,8 @@ interface Current {
   readonly startedWallMs: number;
   /** Paused or held: nothing of it is kept. */
   private: boolean;
+  /** The microphone heard speech since it started: the key's helper then keeps it through a click. */
+  heard: boolean;
   samples: number;
   /** What the capsule shows: each message carries both, or it would shrink and grow by turns. */
   level: number;
@@ -209,6 +212,7 @@ export class DictationController {
       session,
       startedWallMs: this.#now(),
       private: false,
+      heard: false,
       samples: 0,
       level: 0,
       text: "",
@@ -250,11 +254,15 @@ export class DictationController {
     rmSync(join(this.#deps.dataDir, "run", "dictation", `${id}.pcm`), { force: true });
   }
 
-  /** `isPrivate`: a pause or a hold began during it; private for good from then (ADR 056). */
-  progress(id: string, samples: number, level: number, isPrivate = false): void {
+  /**
+   * `isPrivate`: a pause or a hold began during it; private for good from then (ADR 056).
+   * `speech`: the helper's energy gate is open now.
+   */
+  progress(id: string, samples: number, level: number, isPrivate = false, speech = false): void {
     const current = this.#current;
     if (current?.id !== id || current.stopped) return;
     current.private ||= isPrivate;
+    current.heard ||= speech;
     current.samples = samples;
     current.session.progress(samples);
     current.level = Math.max(0, Math.min(1, level));
@@ -267,6 +275,7 @@ export class DictationController {
       id: current.id,
       phase: "recording",
       level: current.level,
+      speechHeard: current.heard,
       ...(current.text === "" ? {} : { text: current.text }),
     });
   }
@@ -382,7 +391,11 @@ export class DictationController {
     }
   }
 
-  async cancel(id: string): Promise<void> {
+  /**
+   * `reason`, from the key's helper: `other-key` (a key or a click came with
+   * one key alone) is said in the capsule; ⎋ and a tap were meant.
+   */
+  async cancel(id: string, reason?: DictationCancelReason): Promise<void> {
     const finishing = [...this.#finishing].find((entry) => entry.id === id);
     if (finishing !== undefined) {
       // Its text is being made: dropped when it comes, and nothing is pasted.
@@ -399,7 +412,17 @@ export class DictationController {
     current.session.cancel();
     // Its engine goes after the usual wait, as after a dictation.
     this.#keep(current.engine);
+    this.#log("dictation.cancelled", {
+      reason: reason ?? null,
+      ms: this.#now() - current.startedWallMs,
+      heard: current.heard,
+      private: current.private,
+    });
     this.#deps.post({ kind: "indicator", id, phase: "hidden" });
+    // Not meant: the capsule says so, and where it is kept when Sondine listens.
+    if (reason === "other-key") {
+      this.#deps.post({ kind: "flash", id, flash: current.private ? "cancelled" : "cancelled-kept" });
+    }
     try {
       await this.#deps.helper.cancel(id);
     } catch {

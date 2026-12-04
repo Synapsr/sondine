@@ -26,6 +26,8 @@ final class DictationController {
     private var pasteLastStatus: PasteLastStatus?
     /// The latest dictation's id; main's lines for an older one are ignored.
     private var current: String?
+    /// The current dictation heard speech, as core says: a click then no longer cancels a long hold.
+    private var speechHeard = false
     private var permissions: DictationPermissions?
     /// While one key alone is down: what had been typed and clicked at its press, and whether anything else came.
     private var press: (keyDowns: UInt32, clicks: UInt32, posted: Int, dirty: Bool)?
@@ -193,7 +195,9 @@ final class DictationController {
             press?.dirty = true
         case .up:
             wake?.cancel()
-            let action = gesture.release(at: now, clean: pressClean())
+            let action = gesture.release(
+                at: now, clean: pressClean(), onlyClicks: pressOnlyClicked(), speechHeard: speechHeard
+            )
             self.gesture = gesture
             press = nil
             act(action)
@@ -204,6 +208,12 @@ final class DictationController {
     private func pressClean() -> Bool {
         guard let press, !press.dirty, Self.clicks() == press.clicks else { return false }
         // A paste of ours types too: then only the clicks and the modifiers tell.
+        return keys.posted != press.posted || Self.keyDowns() == press.keyDowns
+    }
+
+    /// Spoiled by clicks alone: no key typed, no other modifier moved since the key went down.
+    private func pressOnlyClicked() -> Bool {
+        guard let press, !press.dirty, Self.clicks() != press.clicks else { return false }
         return keys.posted != press.posted || Self.keyDowns() == press.keyDowns
     }
 
@@ -243,6 +253,7 @@ final class DictationController {
         case .start:
             let id = newDictationId()
             current = id
+            speechHeard = false
             send(.start(id: id))
             play("Tink")
             indicator.record()
@@ -287,6 +298,7 @@ final class DictationController {
         switch update.phase {
         case .recording:
             guard gesture?.recording == true else { return }
+            speechHeard = speechHeard || update.speechHeard
             indicator.record(level: update.level ?? 0, text: update.text)
         case .transcribing:
             endRecording()

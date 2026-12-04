@@ -256,6 +256,27 @@ struct DictationGestureTests {
         #expect(clicked.release(at: 12, clean: false) == .cancel(.otherKey))
     }
 
+    @Test func aClickDuringALongDictationHeardKeepsIt() {
+        // Fn held, a click into the field it is said to, 19 s spoken (Téo, 0.19.0): the release ends it.
+        func held(until release: TimeInterval, onlyClicks: Bool, speechHeard: Bool) -> DictationGesture.Action? {
+            var gesture = DictationGesture(mode: .holdOrDoubleTap, trigger: .key)
+            _ = gesture.press(at: 10, clean: true)
+            #expect(gesture.tick(at: 10.3, clean: true) == .start)
+            let action = gesture.release(at: release, clean: false, onlyClicks: onlyClicks, speechHeard: speechHeard)
+            #expect(gesture.state == .idle(lastTap: nil))
+            return action
+        }
+        // Recording 2 s at least, speech heard, a click only: done, as a clean release.
+        #expect(held(until: 12.3, onlyClicks: true, speechHeard: true) == .stop)
+        #expect(held(until: 29.3, onlyClicks: true, speechHeard: true) == .stop)
+        // No speech heard: still cancelled.
+        #expect(held(until: 29.3, onlyClicks: true, speechHeard: false) == .cancel(.otherKey))
+        // Under 2 s of recording: still cancelled.
+        #expect(held(until: 12.2, onlyClicks: true, speechHeard: true) == .cancel(.otherKey))
+        // A key or another modifier (a shortcut, Fn+←): still cancelled, however long.
+        #expect(held(until: 29.3, onlyClicks: false, speechHeard: true) == .cancel(.otherKey))
+    }
+
     @Test func oneKeyTapActsAtACleanRelease() {
         var gesture = DictationGesture(mode: .tap, trigger: .key)
         #expect(gesture.press(at: 10, clean: true) == (nil, nil))

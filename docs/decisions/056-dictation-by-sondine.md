@@ -165,7 +165,13 @@ click:
   `CGRequestListenEventAccess` when the user picks such a key; an app
   trusted for Accessibility passes too. A press counts only when that key
   alone is down and no other key comes before its release (a chord such as
-  ⌥A is typing, not a dictation).
+  ⌥A is typing, not a dictation). Once it records, a click before the
+  release cancels it too, unless it recorded 2 s at least
+  (`DictationGesture.clickKeeps`) and speech was heard (core says so in
+  each `indicator`, `speechHeard`, from the helper's energy gate): a click
+  into the field the text goes to, mid-sentence, then ends it as a clean
+  release does. A key or another modifier always cancels (a shortcut,
+  Fn+←), however long (Téo, 0.19.0: 19 s said, then lost to a click).
 - **Fn / 🌐**: macOS may give it an action of its own (emoji, Apple's
   dictation, input source). Core reads it while Fn is the shortcut, in
   `dictation.status` (`fnKey`): `defaults read com.apple.HIToolbox
@@ -318,7 +324,13 @@ the voice keeps the early text two times in three.
   entendu », « Aucun micro », « Erreur » for 1.2 s. Reduced motion: no
   growth, a fade.
 - Sounds at start, stop and cancel (macOS's own « Tink », « Pop »,
-  « Funk »), on by default, played by `sondine-dictation`.
+  « Funk »), on by default, played by `sondine-dictation`. A cancel the
+  user did not mean (`other-key`: a key or a click with one key alone) is
+  also said: « Annulée : touche ou clic », with « · Dictées » when Sondine
+  listens and the dictation's episode is kept there. ⎋ and a tap say
+  nothing. Main gives core the helper's reason (`dictation.cancel`
+  `reason`, `helper-gone` when it exited), kept as the span's attribute in
+  the diagnostics.
 
 ### What is kept
 
@@ -331,7 +343,10 @@ the voice keeps the early text two times in three.
   the microphone's spool, kept 30 days (ADR 015).
 - « Refaire ▸ » on such a dictation (closed, its audio still kept): its audio
   transcribed again, with the model chosen in the menu (the current one
-  first), through the same steps; the text is copied. The transcript stays
+  first), through the same steps; the text is copied. Its audio is each
+  microphone slice to its own end or its speech's (`dictationStretches`),
+  as the analysis reads it: Sondine listens all day, so the microphone's
+  run is open for hours and its end is unknown (0.19.0 read nothing). The transcript stays
   as it is: what was pasted is what was said to the app.
 - During a pause, nothing is kept. A pause or a hold that begins during a
   dictation makes it private for good: the helper ends its `listen` span
@@ -370,7 +385,10 @@ the voice keeps the early text two times in three.
   page, not a tab of Settings, with Settings › Dictée from its corner.
 - A row: the time, the text (two lines, whole on a click), the app it was
   said to (ADR 022) or else the one that dictated it, and how long it
-  lasted. On hover: « Copier », the play button while its audio is kept,
+  lasted. On hover: « Copier » when it has a text, else « Transcrire »
+  while its audio is kept (`dictation.redo` with the current model: the
+  text shows in the row and is copied, until the analysis writes the
+  episode's own), the play button while its audio is kept,
   and « … »: « Refaire ▸ » while its audio is kept, « Supprimer… » (the
   episode's deletion, confirmed). No « Recoller »: from this page ⌘V would
   land in Sondine itself; the shortcut « Recoller la dernière dictée » is
