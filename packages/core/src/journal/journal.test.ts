@@ -310,6 +310,20 @@ describe("a commitment said twice", () => {
     ]);
   });
 
+  it("keeps the date and the sentence a window's exact repeat adds", () => {
+    const merged = mergeWindowItems([
+      [said("envoyer le devis à {P2}", 3)],
+      [said("envoyer le devis à {P2}", 12, { due: "2026-12-05", dueText: "vendredi" })],
+    ]);
+    expect(merged).toEqual([
+      said("envoyer le devis à {P2}", 3, {
+        segmentIds: [3, 12],
+        due: "2026-12-05",
+        dueText: "vendredi",
+      }),
+    ]);
+  });
+
   it("keeps two close but different ones apart", () => {
     const merged = mergeWindowItems([
       [said("envoyer le devis à {P2}", 3), said("envoyer la facture à {P2}", 9)],
@@ -378,6 +392,13 @@ describe("a commitment said twice", () => {
     ["payer le loyer de {P2}", "payer le loyer de {P2}, l'eau et l'électricité"],
     ["appeler {P2}", "appeler {P2} pour le contrat"],
     ["relancer {P2} pour le devis", "relancer {P2} pour le devis, le contrat et la facture"],
+    // Codex's review: one word of seven differs, and a promise and its negation.
+    [
+      "envoyer le devis final du projet cuisine de Lyon à {P2}",
+      "envoyer la facture finale du projet cuisine de Lyon à {P2}",
+    ],
+    ["envoyer le devis à {P2}", "ne pas envoyer le devis à {P2}"],
+    ["don't send the slides to {P2}", "send the slides to {P2}"],
   ];
   const joined = (pairs: readonly (readonly [string, string])[]) =>
     pairs.filter(([a, b]) => sameCommitment(said(a, 1), said(b, 2))).length;
