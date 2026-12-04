@@ -606,6 +606,20 @@ engine is `createCodexTextEngine` (`packages/engines/src/assistants/codex-text.t
   other host; no MCP server starts. Without the locks it also fetches the
   installed plugins (`ps/plugins/installed`, seen by Codex's review of #108),
   and the check fails.
+- **Remote control, off for Sondine's app server.** Every `codex app-server`
+  starts Codex's remote control. It connects when the user once turned it
+  on for good (a row of their Codex state, `remote_control_enabled = 1`) or
+  when started with `--remote-control`; then it enrolls the Mac as a Codex
+  host of their ChatGPT account, which a client paired with that account
+  could drive: sessions and turns with their tools (a shell, edits),
+  unconfined, in the user's environment. No `-c` nor `--disable` turns it
+  off in 0.171.0; an administrator's policy does (`allow_remote_control =
+  false`), and Codex's own marker for one run, which its daemon sets:
+  `CODEX_INTERNAL_APP_SERVER_REMOTE_CONTROL_DISABLED=1`. Sondine starts its
+  app server with that marker (`codexAppServerEnv`), whatever the user
+  chose for their own Codex, and lets it live no longer than its answer:
+  stopped once it answered, or after 30 s. An internal name, like the auth
+  format: `codex.test.ts` checks the marker is set and the process gone.
 - **The profile**, besides Claude's rules, each measured by its refusal:
   the links on the way to the program (`~/.local/bin/codex` →
   `…/standalone/current/bin/codex`, `current` a link to a folder), named

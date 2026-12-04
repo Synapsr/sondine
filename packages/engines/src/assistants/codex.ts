@@ -83,8 +83,8 @@ export function codexSignInFresh(signIn: CodexSignIn, nowMs: number): boolean {
   return signIn.lastRefreshMs !== null && signIn.lastRefreshMs > nowMs - CODEX_REFRESH_INTERVAL_MS;
 }
 
-/** How long Sondine waits for Codex to renew its sign-in. */
-const REFRESH_TIMEOUT_MS = 60_000;
+/** How long Sondine waits for Codex to renew its sign-in: its app server lives no longer. */
+const REFRESH_TIMEOUT_MS = 30_000;
 
 /**
  * Codex renews its own sign-in, unconfined, with nothing of the user's
@@ -102,6 +102,8 @@ export async function refreshCodexSignIn(options: {
   readonly timeoutMs?: number;
   /** For tests: configuration that points Codex at a local imitation. */
   readonly configure?: readonly string[];
+  /** For tests: the app server's process, once started. */
+  readonly onStarted?: (pid: number) => void;
 }): Promise<void> {
   const folder = mkdtempSync(join(options.parent, "codex-refresh-"));
   let child: ReturnType<typeof startProcess> | null = null;
@@ -109,8 +111,9 @@ export async function refreshCodexSignIn(options: {
     child = startProcess(
       options.executable,
       [...CODEX_APP_SERVER_ARGUMENTS, ...(options.configure ?? [])],
-      { env: options.env, cwd: folder },
+      { env: codexAppServerEnv(options.env), cwd: folder },
     );
+    if (child.pid !== undefined) options.onStarted?.(child.pid);
     const running = child;
     await new Promise<void>((resolve) => {
       const timer = setTimeout(resolve, options.timeoutMs ?? REFRESH_TIMEOUT_MS);
@@ -314,3 +317,19 @@ export const CODEX_APP_SERVER_ARGUMENTS: readonly string[] = [
   "mcp_servers={}",
   ...CODEX_DISABLED_FEATURES.flatMap((feature) => ["--disable", feature]),
 ];
+
+/**
+ * Codex's own marker that starts an app server with remote control off for
+ * this run (`CODEX_INTERNAL_APP_SERVER_REMOTE_CONTROL_DISABLED`, read once
+ * at its start; its daemon sets it). Without it, an app server whose user
+ * once turned remote control on for good would enroll this Mac as a Codex
+ * host of their ChatGPT account, which a paired client could drive,
+ * unconfined. No `-c` nor `--disable` turns it off in 0.171.0; only an
+ * administrator's policy (`allow_remote_control = false`) does.
+ */
+export const CODEX_REMOTE_CONTROL_OFF = "CODEX_INTERNAL_APP_SERVER_REMOTE_CONTROL_DISABLED";
+
+/** The environment Sondine's `codex app-server` starts with: the user's, remote control off. */
+export function codexAppServerEnv(env: Environment): Environment {
+  return { ...env, [CODEX_REMOTE_CONTROL_OFF]: "1" };
+}

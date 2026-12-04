@@ -508,6 +508,7 @@ describe.skipIf(!enabled || process.platform !== "darwin")(
           last_refresh: new Date().toISOString(),
         }),
       );
+      let pid = 0;
       const marker = join(root, "trap-started");
       writeFileSync(
         join(home, "config.toml"),
@@ -534,8 +535,12 @@ describe.skipIf(!enabled || process.platform !== "darwin")(
           https_proxy: `http://127.0.0.1:${proxyPort}`,
         },
         parent: root,
-        timeoutMs: 60_000,
+        timeoutMs: 30_000,
+        onStarted: (started) => (pid = started),
       });
+      // The app server gone once it answered.
+      expect(pid).toBeGreaterThan(0);
+      expect(() => process.kill(pid, 0)).toThrow();
       // Renewed, by Codex itself, in the user's home.
       expect(readCodexSignIn({ CODEX_HOME: home })?.accessToken).toBe(renewed);
       // The renewal, the account's routing, and the models' list Codex fetches

@@ -45,7 +45,7 @@ if (args[0] === "app-server") {
     if (record !== undefined) {
       appendFileSync(
         record,
-        `${JSON.stringify({ method: message.method, params: message.params ?? null, cwd: process.cwd() })}\n`,
+        `${JSON.stringify({ method: message.method, params: message.params ?? null, cwd: process.cwd(), remoteControlOff: process.env["CODEX_INTERNAL_APP_SERVER_REMOTE_CONTROL_DISABLED"] === "1" })}\n`,
       );
     }
     if (message.method === "initialize") {

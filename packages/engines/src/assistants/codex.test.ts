@@ -120,12 +120,14 @@ describe("Codex's sign-in, fresh enough for a confined run", () => {
 });
 
 describe("Codex's sign-in, renewed by Codex itself", () => {
-  it("asks `codex app-server` to renew it, in an empty folder removed after, and nothing more", async () => {
+  it("asks `codex app-server` to renew it, in an empty folder removed after, and nothing more; remote control off, the process gone", async () => {
     const codexHomeFolder = home(chatgpt(jwt(NOW + 60_000)));
     const record = join(dir, "refresh-record.jsonl");
     const parent = mkdtempSync(join(dir, "refresh-"));
     const renewed = jwt(NOW + 10 * 24 * 60 * 60_000);
+    let pid = 0;
     await refreshCodexSignIn({
+      onStarted: (started) => (pid = started),
       executable: launcher,
       env: {
         PATH: process.env["PATH"] ?? "",
@@ -138,7 +140,19 @@ describe("Codex's sign-in, renewed by Codex itself", () => {
     const asked = readFileSync(record, "utf8")
       .trim()
       .split("\n")
-      .map((line) => JSON.parse(line) as { method: string; params: unknown; cwd: string });
+      .map(
+        (line) =>
+          JSON.parse(line) as {
+            method: string;
+            params: unknown;
+            cwd: string;
+            remoteControlOff: boolean;
+          },
+      );
+    // Remote control off for this run, and the app server gone once it answered.
+    expect(asked.every((call) => call.remoteControlOff)).toBe(true);
+    expect(pid).toBeGreaterThan(0);
+    expect(() => process.kill(pid, 0)).toThrow();
     expect(asked.map((call) => call.method)).toEqual(["initialize", "initialized", "account/read"]);
     expect(asked[2]!.params).toEqual({ refreshToken: true });
     expect(realpathSync(join(asked[0]!.cwd, ".."))).toBe(realpathSync(parent));
