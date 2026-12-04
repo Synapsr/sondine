@@ -476,11 +476,13 @@ export interface ApiServices {
   };
   readonly updates: {
     setAutomatic(input: z.output<typeof UpdatesAutomaticInput>): Promise<UpdatesStatus>;
-    /** Asks GitHub now, whether or not the daily check is on. */
+    /** Asks GitHub now, whether or not the regular check is on. */
     check(): Promise<UpdatesStatus>;
     /** Installs a ready update as soon as nothing is cut, without waiting for an idle Mac. */
     install(): Promise<UpdatesStatus>;
     closeNote(): Promise<UpdatesStatus>;
+    /** Hides the ready version's card until the next launch or a later version. */
+    closeReady(): Promise<UpdatesStatus>;
   };
   /**
    * Corrections of a segment's text. Both throw `not-found` for a segment not

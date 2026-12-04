@@ -1021,7 +1021,8 @@ export const contract = {
       .output(DictationText),
   },
   // Updates (ADR 045): the user's yes, a check they ask for, the restart they
-  // do not wait for, and the note of the last update, closed.
+  // do not wait for, the card of a ready version and the note of the last
+  // update, closed.
   updates: {
     setAutomatic: base
       .meta({ event: "update_check_set", mcp: null })
@@ -1034,6 +1035,10 @@ export const contract = {
       .output(UpdatesStatus),
     closeNote: base
       .meta({ event: "update_note_closed", mcp: null })
+      .input(NoInput)
+      .output(UpdatesStatus),
+    closeReady: base
+      .meta({ event: "update_ready_closed", mcp: null })
       .input(NoInput)
       .output(UpdatesStatus),
   },

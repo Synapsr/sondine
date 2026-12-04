@@ -3008,6 +3008,11 @@ export const apiLayer = Layer.effect(
             "updates.closeNote",
             Effect.sync(() => updates.closeNote()),
           ),
+        closeReady: () =>
+          call(
+            "updates.closeReady",
+            Effect.sync(() => updates.closeReady()),
+          ),
       },
       models: {
         status: () =>

@@ -25,7 +25,7 @@ import { useSettingsShortcutLabel, useShortcutLabel } from "../../shortcuts/shor
 import { useAgentPanel } from "../chat/agent-panel-state";
 import { SidebarCloudCard } from "../settings/cloud-section";
 import { SidebarQueueCard } from "./sidebar-queue";
-import { SidebarUpdateNote, SidebarUpdateQuestion } from "../updates/updates";
+import { SidebarUpdateNote, SidebarUpdateQuestion, SidebarUpdateReady } from "../updates/updates";
 import { SidebarQuestion, useUsage } from "../usage/usage";
 import { SidebarNow } from "./sidebar-now";
 
@@ -148,7 +148,7 @@ function AskItem({ compact }: { compact: boolean }) {
   );
 }
 
-/** The note of the last update, then one question at a time. */
+/** The note of the last update, the version ready, then one question at a time. */
 function SidebarCards() {
   const usage = useUsage();
   return (
@@ -156,6 +156,7 @@ function SidebarCards() {
       <SidebarCloudCard />
       <SidebarQueueCard />
       <SidebarUpdateNote />
+      <SidebarUpdateReady />
       <SidebarQuestion />
       {usage.data === undefined || usage.data.answer === null ? null : <SidebarUpdateQuestion />}
     </>

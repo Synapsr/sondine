@@ -21,12 +21,14 @@ vi.mock("../../core/orpc", () => ({
     },
     updates: {
       closeNote: { mutationOptions: () => ({ mutationFn: async () => null }) },
+      closeReady: { mutationOptions: () => ({ mutationFn: async () => null }) },
+      install: { mutationOptions: () => ({ mutationFn: async () => null }) },
       setAutomatic: { mutationOptions: () => ({ mutationFn: async () => null }) },
     },
   },
 }));
 
-const { SidebarUpdateNote } = await import("./updates");
+const { SidebarUpdateNote, SidebarUpdateReady } = await import("./updates");
 
 function card(updated: string | null) {
   const client = new QueryClient();
@@ -58,5 +60,47 @@ describe("the update card", () => {
 
   it("is not there once closed", () => {
     expect(card(null)).toBe("");
+  });
+});
+
+function readyCard(updates: Record<string, unknown> | null) {
+  const client = new QueryClient();
+  client.setQueryData(["status"], {
+    updates:
+      updates === null
+        ? { automatic: false, available: null, phase: "idle", waitingFor: [], closedReady: null }
+        : {
+            automatic: true,
+            available: { version: "0.20.1", url: "https://example.org" },
+            phase: "ready",
+            waitingFor: ["in-use"],
+            requested: false,
+            closedReady: null,
+            ...updates,
+          },
+  });
+  return renderToStaticMarkup(
+    createElement(QueryClientProvider, { client }, createElement(SidebarUpdateReady)),
+  );
+}
+
+describe("the card of a ready version", () => {
+  it("names the version, says it installs alone, offers « Redémarrer » and a cross", () => {
+    const html = readyCard({});
+    expect(html).toContain(`aria-label="${m.update_ready_card({ version: "0.20.1" })}"`);
+    expect(html).toContain(">0.20.1</h2>");
+    expect(html).toContain(m.update_ready_when());
+    expect(html).toContain(`>${m.update_ready_restart()}<`);
+    expect(html).toContain(`aria-label="${m.update_close()}"`);
+  });
+
+  it("says a call holds it, rather than a restart that would not come", () => {
+    const html = readyCard({ waitingFor: ["call", "in-use"] });
+    expect(html).toContain(m.update_ready_restart_after({ after: m.update_after_call() }));
+    expect(html).not.toContain(`>${m.update_ready_restart()}<`);
+  });
+
+  it("is not there when nothing was found without the yes", () => {
+    expect(readyCard(null)).toBe("");
   });
 });

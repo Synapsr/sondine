@@ -226,6 +226,7 @@ const status: Status = {
     checkedAtMs: null,
     problem: null,
     updated: null,
+    closedReady: null,
   },
   retention: { spoolBytes: 0, archivedBytes: 0, blocked: 0, lastProblem: null },
   deletions: 0,
@@ -672,6 +673,7 @@ function fakeServices(overrides: Partial<ApiServices> = {}) {
       check: async () => status.updates,
       install: async () => status.updates,
       closeNote: async () => status.updates,
+      closeReady: async () => status.updates,
     },
     compute: {
       get: async () => computeStatus,
@@ -1276,6 +1278,7 @@ describe("contract metadata", () => {
       "transcript.restore",
       "updates.check",
       "updates.closeNote",
+      "updates.closeReady",
       "updates.install",
       "updates.setAutomatic",
       "usage.conversationOpened",

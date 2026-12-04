@@ -48,6 +48,35 @@ export const showsUpdateNote = (
   env: Readonly<Record<string, string | undefined>>,
 ): boolean => !isPackaged && env["SONDINE_DEV_UPDATE_NOTE"] === "1";
 
+/** What `SONDINE_DEV_UPDATE_READY` may say: `ready`, or a wait that holds the install. */
+export const DEV_UPDATE_READY = [
+  "ready",
+  "call",
+  "dictation",
+  "conversation",
+  "transcription",
+  "sync",
+  "task",
+] as const;
+export type DevUpdateReady = (typeof DEV_UPDATE_READY)[number];
+
+/**
+ * `SONDINE_DEV_UPDATE_READY=1`, development only: Sondine starts with the
+ * yes to updates and its next patch ready, so the sidebar's card shows;
+ * `=call` (or another wait) also holds the install as that would. Nothing
+ * reaches the network and the install only says so (core's update
+ * rehearsal). A packaged app ignores it.
+ */
+export function devUpdateReady(
+  isPackaged: boolean,
+  env: Readonly<Record<string, string | undefined>>,
+): DevUpdateReady | null {
+  const value = env["SONDINE_DEV_UPDATE_READY"];
+  if (isPackaged || value === undefined) return null;
+  if (value === "1") return "ready";
+  return DEV_UPDATE_READY.find((known) => known === value) ?? null;
+}
+
 /** Whether `release:mac` built this app. */
 export function isReleaseBuild(): boolean {
   return typeof COMPILED_RELEASE === "boolean" && COMPILED_RELEASE;
