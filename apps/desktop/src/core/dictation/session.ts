@@ -141,7 +141,8 @@ export class DictationSession {
     this.#state = "released";
     // A piece being said is said again in full by the pass.
     this.#partialAbort?.abort();
-    this.#early = this.#startEarly();
+    // A read that fails leaves no early pass: the release's pass then waits, as before.
+    this.#early = this.#startEarly().catch(() => null);
   }
 
   async #startEarly(): Promise<EarlyPass | null> {
