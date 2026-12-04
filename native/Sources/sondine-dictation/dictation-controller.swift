@@ -30,7 +30,7 @@ final class DictationController {
     private var speechHeard = false
     private var permissions: DictationPermissions?
     /// While one key alone is down: what had been typed and clicked at its press, and whether anything else came.
-    private var press: (keyDowns: UInt32, clicks: UInt32, posted: Int, dirty: Bool)?
+    private var press: PressMarks?
     private var wake: DispatchWorkItem?
     private var observers: [NSObjectProtocol] = []
 
@@ -186,7 +186,7 @@ final class DictationController {
         let now = ProcessInfo.processInfo.systemUptime
         switch change {
         case let .down(alone):
-            press = (Self.keyDowns(), Self.clicks(), keys.posted, !alone)
+            press = PressMarks(keyDowns: Self.keyDowns(), clicks: Self.clicks(), posted: keys.posted, dirty: !alone)
             let (action, wakeAt) = gesture.press(at: now, clean: alone)
             self.gesture = gesture
             act(action)
@@ -206,15 +206,12 @@ final class DictationController {
 
     /// Nothing typed or clicked since the key went down, nor another modifier moved.
     private func pressClean() -> Bool {
-        guard let press, !press.dirty, Self.clicks() == press.clicks else { return false }
-        // A paste of ours types too: then only the clicks and the modifiers tell.
-        return keys.posted != press.posted || Self.keyDowns() == press.keyDowns
+        press?.clean(keyDowns: Self.keyDowns(), clicks: Self.clicks(), posted: keys.posted) ?? false
     }
 
-    /// Spoiled by clicks alone: no key typed, no other modifier moved since the key went down.
+    /// Spoiled by clicks alone since the key went down.
     private func pressOnlyClicked() -> Bool {
-        guard let press, !press.dirty, Self.clicks() != press.clicks else { return false }
-        return keys.posted != press.posted || Self.keyDowns() == press.keyDowns
+        press?.onlyClicks(keyDowns: Self.keyDowns(), clicks: Self.clicks(), posted: keys.posted) ?? false
     }
 
     /// How many keys the session has seen go down: read twice, compared. No keystroke is seen.

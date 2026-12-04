@@ -207,31 +207,33 @@ function DictationRow({ item }: { item: DictationHistoryItem }) {
   const queryClient = useQueryClient();
   const [open, setOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
-  // Made here by « Transcrire », until the analysis writes the episode's own.
+  // Made here by « Transcrire », shown until the analysis writes the episode's own.
   const [transcribed, setTranscribed] = useState<string | null>(null);
   const actions = dictationActions(item, transcribed);
   const transcribe = useMutation(
     orpc.dictation.redo.mutationOptions({
+      // Copied as core gives it: its audio was read just now, deleted audio left out.
       onSuccess: (result) => {
         setTranscribed(result.text);
-        toasts.add({
-          title:
-            result.text === null ? m.episode_dictate_redo_failed() : m.episode_dictate_redone(),
-        });
+        if (result.text === null) {
+          toasts.add({ title: m.episode_dictate_redo_failed() });
+          return;
+        }
+        void navigator.clipboard.writeText(result.text).then(
+          () => toasts.add({ title: m.episode_dictate_redone() }),
+          (error: unknown) => toasts.add({ title: errorMessage(error), type: "error" }),
+        );
       },
       onError: (error) => toasts.add({ title: errorMessage(error), type: "error" }),
     }),
   );
   // The text read again from core: one deleted meanwhile is not copied.
   const copy = () =>
-    void (
-      item.text === "" && transcribed !== null
-        ? Promise.resolve({ text: transcribed })
-        : queryClient.fetchQuery({
-            ...orpc.dictation.text.queryOptions({ input: { episodeId: item.episodeId } }),
-            staleTime: 0,
-          })
-    )
+    void queryClient
+      .fetchQuery({
+        ...orpc.dictation.text.queryOptions({ input: { episodeId: item.episodeId } }),
+        staleTime: 0,
+      })
       .then((result) => {
         if (result.text === null) throw new Error("no text");
         return navigator.clipboard.writeText(result.text);

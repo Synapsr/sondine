@@ -414,13 +414,11 @@ export class DictationController {
       private: current.private,
     });
     this.#deps.post({ kind: "indicator", id, phase: "hidden" });
-    // Not meant: the capsule says so, and where it is kept when Sondine listens.
+    // Not meant: the capsule says so, and where it is kept: Sondine listening,
+    // its speech made an episode of Dictées (silence makes none).
     if (reason === "other-key") {
-      this.#deps.post({
-        kind: "flash",
-        id,
-        flash: current.private ? "cancelled" : "cancelled-kept",
-      });
+      const kept = !current.private && current.heard;
+      this.#deps.post({ kind: "flash", id, flash: kept ? "cancelled-kept" : "cancelled" });
     }
     try {
       await this.#deps.helper.cancel(id);

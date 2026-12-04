@@ -201,13 +201,19 @@ describe("DictationController", () => {
     // A key came with Fn (Téo, 0.19.0): the capsule says so, and where it was kept.
     await controller.cancel(ID, "other-key");
     expect(posted.at(-1)).toEqual({ kind: "flash", id: ID, flash: "cancelled-kept" });
-    // During a pause nothing was kept: it does not send the user to Dictées.
+    // During a pause nothing was kept, nor without speech: it does not send the user to Dictées.
     await controller.start(ID);
     controller.started(ID, true);
+    controller.progress(ID, 16_000, 0.4, true, true);
     await controller.cancel(ID, "other-key");
     expect(posted.at(-1)).toEqual({ kind: "flash", id: ID, flash: "cancelled" });
-    // ⎋, or a tap: the user meant it, the capsule just goes.
-    for (const reason of ["escape", "short"] as const) {
+    await controller.start(ID);
+    controller.started(ID, false);
+    controller.progress(ID, 16_000, 0.01, false, false);
+    await controller.cancel(ID, "other-key");
+    expect(posted.at(-1)).toEqual({ kind: "flash", id: ID, flash: "cancelled" });
+    // ⎋, a tap, or the helper gone: meant, or no capsule left to say it in.
+    for (const reason of ["escape", "short", "helper-gone"] as const) {
       await controller.start(ID);
       await controller.cancel(ID, reason);
       expect(posted.at(-1)).toEqual({ kind: "indicator", id: ID, phase: "hidden" });
@@ -346,10 +352,14 @@ describe("readSamples", () => {
     await controller.start(ID);
     controller.started(ID, false);
     const finishing = controller.stopped(ID, audio.length, true, "limit", false);
-    await controller.cancel(ID);
+    // Even for a key with one key alone: released already, it was meant to end.
+    await controller.cancel(ID, "other-key");
     slow.release();
     await finishing;
     expect(posted.some((message) => message.kind === "deliver")).toBe(false);
+    expect(
+      posted.some((message) => message.kind === "flash" && message.flash.startsWith("cancelled")),
+    ).toBe(false);
   });
 
   it("lets its engine go after a cancel, even when the wait ran out during the recording", async () => {
