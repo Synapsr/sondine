@@ -135,9 +135,10 @@ after-update card's family (the violet sky, « Sondine » over the version, a
 cross): it is ready, it installs alone once the Mac is not in use, and
 « Redémarrer » is « Mettre à jour et redémarrer », which lifts the wait for an
 idle Mac and no other. When something else holds the install (a call, a
-dictation, a recording, a transcription, the iPhone, a task), the button names
-it: « Redémarrer après l’appel », then « Redémarrage après l’appel » once
-clicked. The cross hides the card until the next launch or a later version
+dictation, a recording, a transcription, the iPhone, a task), the card's line
+names it instead: « Prête. Elle s’installera après l’appel. »; the button stays
+« Redémarrer », then « Redémarrage… » (disabled) once clicked, short enough to
+stay on one line in the sidebar in both languages. The cross hides the card until the next launch or a later version
 (`updates.closeReady`, kept in core's memory); the version still installs
 alone. Nothing shows without the yes and nothing found. In development,
 `SONDINE_DEV_UPDATE_READY=1` (or `=call`, or another wait) starts with the next
