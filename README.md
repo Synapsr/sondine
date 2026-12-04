@@ -60,8 +60,12 @@ companion records by hand and hands its recordings to the Mac.
 
 - **Captures** every input device and the Mac's own audio, credited to the
   app (or the browser tab) that played it, all day and not only in meetings.
-  Calls of your iPhone and FaceTime are named as such, and the notch reminds
-  you to tell the other person they are recorded.
+  An app that plays sound while it listens, such as Discord, Signal or a game,
+  is recorded as a call, with voices you can name. Calls of your iPhone and
+  FaceTime are named as such, and the notch reminds you to tell the other
+  person they are recorded. During a call, drop a file on the notch, or press
+  ⌘V with the pointer on it, to add it to the conversation without leaving
+  the call.
 - **Transcribes** French and English, and separates the voices, on your Mac.
   Name them, and after a few confirmed examples Sondine suggests or recognizes
   them in later conversations. Each person can have a photo, a color and a few
@@ -69,12 +73,20 @@ companion records by hand and hands its recordings to the Mac.
 - **Spells** your words your way: names and terms you add to the Vocabulary
   in Settings, and the people you named, replace a word the transcript heard
   that sounds the same. What was heard can always be brought back.
+  Double-click a word in a transcript to correct its sentence in place.
 - **Groups** speech into conversations and short moments, with a daily
   journal and the commitments people made.
 - **Searches** everything: words, people, apps, days and your own tags.
+- **Plays back** a call taken on the Mac's speakers with both sides at the
+  same level and the other person's voice heard once. What was recorded is
+  not changed.
 - **Exports** a conversation as Markdown, subtitles or JSON, and lets an
   agent read your memory through a local MCP server, off by default and
   read-only.
+- **Answers** questions about what was said, through your own Claude Code:
+  ⌘J on a conversation asks about that conversation alone, until you lift the
+  limit. What the agent reads goes to Anthropic; it is off until you turn it
+  on.
 - **Backs up** all of Sondine to one `.sondine` file, protected by a passphrase
   unless you choose otherwise, and restores it after a reinstall or on another
   Mac. Models are downloaded again.
@@ -204,8 +216,8 @@ what you turn on or ask for:
 
 - downloading a model you chose, from Hugging Face;
 - checking for a new version on this project's GitHub releases, when you ask;
-  with your yes to one question, also downloading and installing it by itself,
-  signed and notarized versions only;
+  with your yes to one question, also once a day, then downloading and
+  installing it by itself, signed and notarized versions only;
 - syncing with an iPhone you paired, on your local network, or through
   Tailscale once you allow it;
 - a discussion with an agent, or a journal written or checked by one, through
@@ -262,6 +274,13 @@ needs before anything leaves the Mac.
 
 The iPhone app is in a public TestFlight beta:
 [join it from your iPhone](https://testflight.apple.com/join/mF4T1Gyk).
+
+Sondine speaks English and French, in your Mac's language unless you choose
+one in Settings. Settings ▸ Shortcuts changes its keys, ⌘F searches Settings,
+and Settings ▸ General ▸ All release notes shows what changed in each
+version. To report a problem, suggest an idea or ask a question, use Help ▸
+Report a Problem… on the Mac, or Report a problem and Write to us in the
+iPhone's Settings.
 
 ## Build from source
 
