@@ -1,7 +1,15 @@
 import type { UpdatesStatus } from "@sondine/api";
 import { describe, expect, it } from "vitest";
 import { m } from "../../paraglide/messages.js";
-import { asksForUpdates, readyCard, restartText, updateView } from "./update-view";
+import { getLocale, overwriteGetLocale } from "../../paraglide/runtime.js";
+import {
+  asksForUpdates,
+  readyCard,
+  readyText,
+  restartText,
+  updateView,
+  type ReadyRestart,
+} from "./update-view";
 
 const status = (change: Partial<UpdatesStatus>): UpdatesStatus => ({
   automatic: null,
@@ -120,13 +128,48 @@ describe("the card of a ready version (Téo, 2026-12-04)", () => {
     expect(ready({ closedReady: "0.20.0" })).not.toBeNull();
   });
 
-  it("names the wait on its button", () => {
+  it("names the wait on its line, and keeps the button's words short", () => {
+    expect(readyText({ kind: "restart" })).toBe(m.update_ready_when());
+    expect(readyText({ kind: "after", wait: "call" })).toBe(
+      m.update_ready_after({ after: m.update_after_call() }),
+    );
+    expect(readyText({ kind: "waiting", wait: "in-use" })).toBe(m.update_ready_when());
     expect(restartText({ kind: "restart" })).toBe(m.update_ready_restart());
-    expect(restartText({ kind: "after", wait: "call" })).toBe(
-      m.update_ready_restart_after({ after: m.update_after_call() }),
-    );
-    expect(restartText({ kind: "waiting", wait: "dictation" })).toBe(
-      m.update_ready_restarting_after({ after: m.update_after_dictation() }),
-    );
+    expect(restartText({ kind: "after", wait: "call" })).toBe(m.update_ready_restart());
+    expect(restartText({ kind: "waiting", wait: "dictation" })).toBe(m.update_ready_restarting());
+  });
+
+  it("never puts more than a word on the button, in either language, whatever holds it", () => {
+    const waits = [
+      "call",
+      "dictation",
+      "conversation",
+      "transcription",
+      "sync",
+      "task",
+      "in-use",
+    ] as const;
+    const restarts: ReadyRestart[] = [
+      { kind: "restart" },
+      { kind: "restarting" },
+      ...waits.flatMap((wait) => [
+        { kind: "after", wait } as const,
+        { kind: "waiting", wait } as const,
+      ]),
+    ];
+    const base = getLocale;
+    try {
+      for (const locale of ["fr", "en"] as const) {
+        overwriteGetLocale(() => locale);
+        for (const restart of restarts) {
+          // « Redémarrage… » is the longest: one word, on one line in the 15rem sidebar.
+          const words = restartText(restart);
+          expect(words.split(" ")).toHaveLength(1);
+          expect(words.length).toBeLessThanOrEqual(m.update_ready_restarting().length);
+        }
+      }
+    } finally {
+      overwriteGetLocale(base);
+    }
   });
 });

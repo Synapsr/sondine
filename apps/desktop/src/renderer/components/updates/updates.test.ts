@@ -94,10 +94,19 @@ describe("the card of a ready version", () => {
     expect(html).toContain(`aria-label="${m.update_close()}"`);
   });
 
-  it("says a call holds it, rather than a restart that would not come", () => {
+  it("says on its line that a call holds it, and keeps « Redémarrer » on one line", () => {
     const html = readyCard({ waitingFor: ["call", "in-use"] });
-    expect(html).toContain(m.update_ready_restart_after({ after: m.update_after_call() }));
-    expect(html).not.toContain(`>${m.update_ready_restart()}<`);
+    expect(html).toContain(m.update_ready_after({ after: m.update_after_call() }));
+    expect(html).not.toContain(m.update_ready_when());
+    expect(html).toContain(`>${m.update_ready_restart()}<`);
+    expect(html).toContain("whitespace-nowrap");
+  });
+
+  it("says « Redémarrage… », disabled, once asked while something holds it", () => {
+    const html = readyCard({ waitingFor: ["transcription"], requested: true });
+    expect(html).toContain(m.update_ready_after({ after: m.update_after_transcription() }));
+    expect(html).toContain(`>${m.update_ready_restarting()}<`);
+    expect(html).toMatch(/<button[^>]*disabled/);
   });
 
   it("is not there when nothing was found without the yes", () => {
