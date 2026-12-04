@@ -321,7 +321,15 @@ export function publishJournalRun(
       for (const [ord, segmentId] of item.segmentIds.entries()) {
         insertCitation.run(itemId, ord, segmentId);
       }
-      if (item.kind === "commitment") keepCopiesWord(db, itemId, item.text, before, input.nowMs);
+      if (item.kind === "commitment") {
+        keepCopiesWord(
+          db,
+          itemId,
+          { text: item.text, who: item.whoRef, to: item.toRef },
+          before,
+          input.nowMs,
+        );
+      }
     }
     const insertDone = db.statement(
       `INSERT INTO journal_done (run_id, episode_id, text, who_ref, to_ref, start_ms)
@@ -357,13 +365,15 @@ export function publishJournalRun(
 function keepCopiesWord(
   db: Database,
   itemId: number,
-  text: string,
+  { text, who, to }: { text: string; who: string | null; to: string | null },
   before: readonly { readonly item: StoredJournalItem; readonly spans: readonly MarkSpan[] }[],
   nowMs: number,
 ): void {
   const spans = itemSpans(db, itemId);
   const copies = before.filter(
     ({ item, spans: cited }) =>
+      item.whoRef === who &&
+      item.toRef === to &&
       cited.some((span) => spans.some((other) => overlaps(span, other))) &&
       sameCommitmentWords(item.text, text),
   );
@@ -1567,20 +1577,26 @@ function readJournalItems(
   }
   // A commitment said twice, written once since: the marks its copies took
   // go to it, never on their own (an orphan line) nor lost.
+  // A copy was said at another moment: its mark lies over another of the
+  // commitment's sentences than its own mark does. Over the same sentence,
+  // it is another commitment's (another voice, #87), and keeps to itself.
+  const spansOfMark = new Map(marks.map(({ mark, spans }) => [mark.id, spans]));
   const joinedOf = new Map<number, JournalMark[]>();
   for (const [markIndex, { mark, spans }] of marks.entries()) {
     if (usedMarks.has(markIndex) || mark.kind !== "commitment" || mark.generatedText === "") {
       continue;
     }
-    const home = rows.find(
-      (row) =>
-        row.kind === "commitment" &&
-        markOfItem.has(row.itemId) &&
-        spans.some((span) =>
-          (spansOf.get(row.itemId) ?? []).some((cited) => overlaps(span, cited)),
-        ) &&
-        sameCommitmentWords(mark.generatedText, row.text),
-    );
+    const home = rows.find((row) => {
+      const own = markOfItem.get(row.itemId);
+      if (row.kind !== "commitment" || own === undefined) return false;
+      const cited = spansOf.get(row.itemId) ?? [];
+      const ownSpans = spansOfMark.get(own.id) ?? [];
+      return (
+        spans.some((span) => cited.some((other) => overlaps(span, other))) &&
+        !spans.some((span) => ownSpans.some((other) => overlaps(span, other))) &&
+        sameCommitmentWords(mark.generatedText, row.text)
+      );
+    });
     if (home === undefined) continue;
     usedMarks.add(markIndex);
     joinedOf.set(home.itemId, [...(joinedOf.get(home.itemId) ?? []), mark]);
