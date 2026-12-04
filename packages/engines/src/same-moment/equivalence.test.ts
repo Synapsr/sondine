@@ -24,7 +24,7 @@ function cases(): Record<string, unknown> {
     const re = noise(size, size);
     const im = noise(size + 1, size);
     fft(re, im);
-    out[`fft forward ${size}`] = [re, im];
+    out[`fft forward ${size}`] = [re.slice(), im.slice()];
     fft(re, im, true);
     out[`fft round trip ${size}`] = [re, im];
   }
@@ -60,6 +60,13 @@ function cases(): Record<string, unknown> {
     }
     out[`envelope pushes ${seed}`] = builder.finish();
   }
+  const offGrid = new EnvelopeBuilder(START_MS, 960);
+  offGrid.push(0.5, new Int16Array(320).fill(1000));
+  offGrid.push(
+    400.25,
+    Int16Array.from({ length: 500 }, (_, i) => (i * 37) % 2000),
+  );
+  out["envelope pushes off the sample grid"] = offGrid.finish();
   const detector = createEnvelopeDetector();
   const pairs = [
     {

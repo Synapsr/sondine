@@ -40,6 +40,18 @@ export class EnvelopeBuilder {
     const energy = this.#energy;
     const count = this.#count;
     const limit = energy.length * ENVELOPE_FRAME_SAMPLES;
+    if (!Number.isInteger(offset)) {
+      // Off the sample grid: sample by sample, each to the frame it falls in.
+      for (let i = 0; i < samples.length; i++) {
+        const at = offset + i;
+        if (at < 0 || at >= limit) continue;
+        const frame = (at / ENVELOPE_FRAME_SAMPLES) | 0;
+        const value = samples[i]!;
+        energy[frame] = energy[frame]! + value * value;
+        count[frame] = count[frame]! + 1;
+      }
+      return;
+    }
     const startAt = Math.max(0, offset);
     const endAt = Math.min(limit, offset + samples.length);
     if (endAt <= startAt) return;
