@@ -160,21 +160,33 @@ function tokensOf(segment: EchoSegment, lexemes: readonly Lexeme[]): Token[] {
     fillers: "drop",
     numbers: "words",
   });
-  return units.flatMap((unit) => {
-    if (unit.tokens.length === 0) return [];
-    const words = lexemes.flatMap((lexeme, index) =>
-      lexeme.charStart < unit.end && lexeme.charEnd > unit.start ? [index] : [],
-    );
+  const out: Token[] = [];
+  let lexCursor = 0;
+  for (const unit of units) {
+    if (unit.tokens.length === 0) continue;
+    while (lexCursor < lexemes.length && lexemes[lexCursor]!.charEnd <= unit.start) {
+      lexCursor += 1;
+    }
+    const words: number[] = [];
+    for (let i = lexCursor; i < lexemes.length; i += 1) {
+      const lexeme = lexemes[i]!;
+      if (lexeme.charStart >= unit.end) break;
+      if (lexeme.charEnd > unit.start) words.push(i);
+    }
     const first = lexemes[words[0] ?? -1];
     const last = lexemes[words.at(-1) ?? -1];
-    if (first === undefined || last === undefined) return [];
+    if (first === undefined || last === undefined) continue;
     const span = (last.endMs - first.startMs) / unit.tokens.length;
-    return unit.tokens.map((key, index) => ({
-      key,
-      atMs: segment.startMs + first.startMs + span * (index + 0.5),
-      words,
-    }));
-  });
+    const baseMs = segment.startMs + first.startMs;
+    for (let index = 0; index < unit.tokens.length; index += 1) {
+      out.push({
+        key: unit.tokens[index]!,
+        atMs: baseMs + span * (index + 0.5),
+        words,
+      });
+    }
+  }
+  return out;
 }
 
 interface Run {
@@ -198,10 +210,14 @@ interface Match {
 function echoRuns(mic: readonly Token[], streams: readonly (readonly Token[])[]): Match[] {
   const found: Match[] = [];
   for (const stream of streams) {
+    if (stream.length === 0) continue;
     const byKey = new Map<string, number[]>();
-    stream.forEach((token, index) => {
-      byKey.set(token.key, [...(byKey.get(token.key) ?? []), index]);
-    });
+    for (let index = 0; index < stream.length; index += 1) {
+      const key = stream[index]!.key;
+      const list = byKey.get(key);
+      if (list === undefined) byKey.set(key, [index]);
+      else list.push(index);
+    }
     // Runs ending at the previous mic token, by the played index they reached.
     let previous = new Map<number, Run>();
     const close = (run: Run, end: number) => {
@@ -210,16 +226,21 @@ function echoRuns(mic: readonly Token[], streams: readonly (readonly Token[])[])
     for (let i = 0; i < mic.length; i++) {
       const token = mic[i];
       const current = new Map<number, Run>();
-      for (const j of token === undefined ? [] : (byKey.get(token.key) ?? [])) {
-        const lag = (token?.atMs ?? 0) - (stream[j]?.atMs ?? 0);
-        if (lag < LAG_MIN_MS || lag > LAG_MAX_MS) continue;
-        const before = previous.get(j - 1);
-        current.set(
-          j,
-          before !== undefined && Math.abs(lag - before.lag) <= LAG_DRIFT_MS
-            ? { start: before.start, lag: before.lag, length: before.length + 1 }
-            : { start: i, lag, length: 1 },
-        );
+      const indices = token === undefined ? undefined : byKey.get(token.key);
+      if (indices !== undefined) {
+        const tokenMs = token!.atMs;
+        for (let k = 0; k < indices.length; k += 1) {
+          const j = indices[k]!;
+          const lag = tokenMs - stream[j]!.atMs;
+          if (lag < LAG_MIN_MS || lag > LAG_MAX_MS) continue;
+          const before = previous.get(j - 1);
+          current.set(
+            j,
+            before !== undefined && Math.abs(lag - before.lag) <= LAG_DRIFT_MS
+              ? { start: before.start, lag: before.lag, length: before.length + 1 }
+              : { start: i, lag, length: 1 },
+          );
+        }
       }
       // Runs that did not go on end at the previous token.
       for (const [j, run] of previous) {
@@ -242,24 +263,39 @@ function echoWordsOf(
   tokens: readonly Token[],
   matches: readonly Match[],
 ): Set<number> {
-  const keyed = [...new Set(tokens.flatMap((token) => token.words))].toSorted((a, b) => a - b);
+  if (matches.length === 0) return new Set();
+  // Each keyed word's [firstTokenIdx, lastTokenIdx] so checking full coverage is O(1).
+  const wordSpan = new Map<number, { min: number; max: number }>();
+  for (let i = 0; i < tokens.length; i += 1) {
+    for (const word of tokens[i]!.words) {
+      const span = wordSpan.get(word);
+      if (span === undefined) wordSpan.set(word, { min: i, max: i });
+      else {
+        if (i < span.min) span.min = i;
+        if (i > span.max) span.max = i;
+      }
+    }
+  }
+  const keyed = [...wordSpan.keys()].toSorted((a, b) => a - b);
+  const keyedSet = new Set(keyed);
   const echo = new Set<number>();
   for (const match of matches) {
-    const inside = new Set(tokens.slice(match.from, match.to + 1));
-    // Words whose every token lies in this one stretch.
-    const covered = keyed.filter((word) =>
-      tokens.every((token) => !token.words.includes(word) || inside.has(token)),
-    );
+    const covered: number[] = [];
+    for (const word of keyed) {
+      const span = wordSpan.get(word)!;
+      if (span.min >= match.from && span.max <= match.to) covered.push(word);
+    }
     const whole =
       covered.length === keyed.length &&
       keyed.length >= SHORT_SENTENCE &&
       Math.abs(match.lag) <= SHORT_LAG_MS;
     if (covered.length >= MIN_RUN || whole) for (const word of covered) echo.add(word);
   }
+  if (echo.size === 0) return echo;
   // Unspoken words (fillers, marks): echo between echo words, or touching it at an edge.
   const timeOf = (index: number) => lexemes[index];
   for (let index = 0; index < lexemes.length; index++) {
-    if (keyed.includes(index)) continue;
+    if (keyedSet.has(index)) continue;
     const before = keyed.findLast((word) => word < index);
     const after = keyed.find((word) => word > index);
     const near = (word: number | undefined, side: "before" | "after") => {
@@ -374,6 +410,25 @@ function knownEchoOf(
   });
 }
 
+/** Binary-searched window `[minMs, maxMs]` on a stream sorted by `atMs`. */
+function sliceStreamWindow(stream: readonly Token[], minMs: number, maxMs: number): Token[] {
+  let lo = 0;
+  let hi = stream.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if (stream[mid]!.atMs < minMs) lo = mid + 1;
+    else hi = mid;
+  }
+  const start = lo;
+  hi = stream.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if (stream[mid]!.atMs <= maxMs) lo = mid + 1;
+    else hi = mid;
+  }
+  return start < lo ? stream.slice(start, lo) : [];
+}
+
 /** The pass's segments without the microphone's echo of played sound, in their order. */
 export function removeEcho<T extends EchoSegment>(
   segments: readonly T[],
@@ -400,12 +455,9 @@ export function removeEcho<T extends EchoSegment>(
     }
     const lexemes = lexemesOf(segment);
     const tokens = tokensOf(segment, lexemes);
-    const near = streams.map((stream) =>
-      stream.filter(
-        (token) =>
-          token.atMs >= segment.startMs - LAG_MAX_MS && token.atMs <= segment.endMs - LAG_MIN_MS,
-      ),
-    );
+    const minMs = segment.startMs - LAG_MAX_MS;
+    const maxMs = segment.endMs - LAG_MIN_MS;
+    const near = streams.map((stream) => sliceStreamWindow(stream, minMs, maxMs));
     const echo = echoWordsOf(lexemes, tokens, echoRuns(tokens, near));
     for (const index of knownEchoOf(segment, lexemes, known, rate)) echo.add(index);
     if (echo.size === 0) {
