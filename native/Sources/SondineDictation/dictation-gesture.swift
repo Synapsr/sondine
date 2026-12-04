@@ -23,10 +23,16 @@ import Foundation
 ///   release (`clean`). Held, it starts once it has been held alone for
 ///   300 ms (the helper's 0.5 s pre-roll covers the wait), so a stray ⌥ never
 ///   starts anything; in tap mode it acts at a clean release.
+///   Once it records, a click before its release cancels it too, unless the
+///   recording lasted `clickKeeps` and speech was heard: a click into the
+///   field the text goes to, mid-sentence, ends it as a clean release would.
+///   A key or another modifier always cancels (a shortcut, Fn+←).
 /// - ⎋ cancels while recording.
 public struct DictationGesture: Equatable, Sendable {
     /// Under it, a press is a tap; within it after a tap, a second press locks.
     public static let threshold: TimeInterval = 0.3
+    /// Recorded this long with speech heard, one key alone held is no longer cancelled by a click.
+    public static let clickKeeps: TimeInterval = 2
 
     public enum Trigger: Equatable, Sendable {
         /// A Carbon hot key: never typing, acts at once.
@@ -132,14 +138,20 @@ public struct DictationGesture: Equatable, Sendable {
         }
     }
 
-    /// The key came up. `clean`: nothing else was pressed or clicked since its press.
-    public mutating func release(at time: TimeInterval, clean: Bool = true) -> Action? {
+    /// The key came up. `clean`: nothing else was pressed or clicked since its press;
+    /// `onlyClicks`: what spoiled it was clicks alone; `speechHeard`: the recording heard speech.
+    public mutating func release(
+        at time: TimeInterval, clean: Bool = true, onlyClicks: Bool = false, speechHeard: Bool = false
+    ) -> Action? {
         switch state {
         case let .holding(since):
             if trigger == .key {
                 // Held alone 300 ms at least before it started.
                 state = .idle(lastTap: nil)
-                return clean ? .stop : .cancel(.otherKey)
+                if clean { return .stop }
+                // A click mid-sentence, into the field the text goes to: kept.
+                let recorded = time - (since + Self.threshold)
+                return onlyClicks && speechHeard && recorded >= Self.clickKeeps ? .stop : .cancel(.otherKey)
             }
             if time - since < Self.threshold {
                 state = .idle(lastTap: latches ? time : nil)

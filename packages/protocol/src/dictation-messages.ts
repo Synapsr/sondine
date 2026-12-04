@@ -133,6 +133,11 @@ const IndicatorCommand = z.strictObject({
   level: z.number().min(0).max(1).nullable(),
   /** The text written so far, or its end; the capsule shows the end of it on one line. */
   text: z.string().min(1).max(DICTATION_LIVE_TEXT_MAX).nullable(),
+  /**
+   * The microphone heard speech since it started (its energy gate opened):
+   * one key alone held long enough is then not cancelled by a click.
+   */
+  speechHeard: z.boolean(),
 });
 
 /** Said for 1.2 s, then the capsule goes. */

@@ -368,8 +368,11 @@ function start(): void {
       start: (id) =>
         void core.client()?.dictation.start({ id }).catch(logFailure("dictation.start")),
       stop: (id) => void core.client()?.dictation.stop({ id }).catch(logFailure("dictation.stop")),
-      cancel: (id) =>
-        void core.client()?.dictation.cancel({ id }).catch(logFailure("dictation.cancel")),
+      cancel: (id, reason) =>
+        void core
+          .client()
+          ?.dictation.cancel({ id, reason })
+          .catch(logFailure("dictation.cancel")),
       delivered: (id, outcome, appBundleId) =>
         void core
           .client()
@@ -387,6 +390,8 @@ function start(): void {
       nothingHeard: m.dictate_nothing_heard({}, { locale }),
       noMicrophone: m.dictate_no_microphone({}, { locale }),
       noModel: m.dictate_no_model({}, { locale }),
+      cancelled: m.dictate_cancelled({}, { locale }),
+      cancelledKept: m.dictate_cancelled_kept({}, { locale }),
       limit: m.dictate_limit({}, { locale }),
     }),
     onPid: () => refreshOwnPids(),

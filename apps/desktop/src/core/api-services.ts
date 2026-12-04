@@ -2922,7 +2922,10 @@ export const apiLayer = Layer.effect(
         cancel: (input) =>
           call(
             "dictation.cancel",
-            Effect.promise(() => dictate.cancel(input.id)),
+            // Why, kept in the span: the diagnostics tell a key from a click later.
+            Effect.annotateCurrentSpan("reason", input.reason ?? "unknown").pipe(
+              Effect.andThen(Effect.promise(() => dictate.cancel(input.id, input.reason))),
+            ),
           ),
         delivered: (input) =>
           call(

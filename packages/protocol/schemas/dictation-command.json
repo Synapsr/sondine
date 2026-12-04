@@ -92,9 +92,12 @@
                   "type": "null"
                 }
               ]
+            },
+            "speechHeard": {
+              "type": "boolean"
             }
           },
-          "required": ["type", "id", "phase", "level", "text"],
+          "required": ["type", "id", "phase", "level", "text", "speechHeard"],
           "additionalProperties": false
         },
         {

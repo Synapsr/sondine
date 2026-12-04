@@ -69,6 +69,7 @@ import {
   DictationApps,
   DictationTextInput,
   DictationDeliveredInput,
+  DictationCancelInput,
   DictationIdInput,
   DictationNative,
   DictationPermissionInput,
@@ -978,10 +979,10 @@ export const contract = {
       .meta({ event: "dictation_stopped", mcp: null })
       .input(DictationIdInput)
       .output(z.void()),
-    /** ⎋, or a press too short: nothing is delivered. Main's client only. */
+    /** ⎋, a press too short, a key or a click with one key alone: nothing is delivered. Main's client only. */
     cancel: base
       .meta({ event: "dictation_cancelled", mcp: null })
-      .input(DictationIdInput)
+      .input(DictationCancelInput)
       .output(z.void()),
     /** What the paste did. Main's client only. */
     delivered: base

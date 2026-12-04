@@ -188,6 +188,32 @@ describe("DictationController", () => {
     expect(posted.some((message) => message.kind === "deliver")).toBe(false);
   });
 
+  it("tells the key's helper once speech was heard, and why a dictation was cancelled", async () => {
+    const { controller, posted } = setup();
+    await controller.start(ID);
+    controller.started(ID, false);
+    controller.progress(ID, 8_000, 0.01, false, false);
+    expect(posted.at(-1)).toMatchObject({ kind: "indicator", speechHeard: false });
+    controller.progress(ID, 16_000, 0.4, false, true);
+    // Heard once, heard for the rest of it: a pause between words changes nothing.
+    controller.progress(ID, 24_000, 0.01, false, false);
+    expect(posted.at(-1)).toMatchObject({ kind: "indicator", speechHeard: true });
+    // A key came with Fn (Téo, 0.19.0): the capsule says so, and where it was kept.
+    await controller.cancel(ID, "other-key");
+    expect(posted.at(-1)).toEqual({ kind: "flash", id: ID, flash: "cancelled-kept" });
+    // During a pause nothing was kept: it does not send the user to Dictées.
+    await controller.start(ID);
+    controller.started(ID, true);
+    await controller.cancel(ID, "other-key");
+    expect(posted.at(-1)).toEqual({ kind: "flash", id: ID, flash: "cancelled" });
+    // ⎋, or a tap: the user meant it, the capsule just goes.
+    for (const reason of ["escape", "short"] as const) {
+      await controller.start(ID);
+      await controller.cancel(ID, reason);
+      expect(posted.at(-1)).toEqual({ kind: "indicator", id: ID, phase: "hidden" });
+    }
+  });
+
   it("redoes a dictation from its audio and copies the text", async () => {
     const { controller, posted } = setup({}, "Bonjour.");
     expect(await controller.redo(7, undefined)).toEqual({ text: "Bonjour." });
