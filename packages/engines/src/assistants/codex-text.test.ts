@@ -145,10 +145,35 @@ describe("the journal on the user's Codex", () => {
     });
   });
 
+  it("tells each event by its type name alone, a notice's and a failure's by a fixed word", async () => {
+    const seen: string[] = [];
+    rmSync(work, { recursive: true, force: true });
+    mkdirSync(work, { recursive: true });
+    const watched = createCodexTextEngine({
+      locate: async () => ({
+        executable: launcher,
+        env: { PATH: process.env["PATH"] ?? "", HOME: dir, FAKE_CODEX_MODE: "bad-request" },
+      }),
+      model: "gpt-5.5",
+      effort: null,
+      workDirectory: work,
+      onEvent: (type, word) => seen.push(word === undefined ? type : `${type}:${word}`),
+    });
+    await expect(watched.generate(request)).rejects.toMatchObject({ reason: "http-400" });
+    expect(seen).toEqual([
+      "thread.started",
+      "turn.started",
+      "error:http-400",
+      "turn.failed:http-400",
+    ]);
+    expect(seen.join(" ")).not.toContain("devis");
+  });
+
   it("names a failed turn in a fixed word, an HTTP status as a number, never Codex's words", async () => {
     for (const [mode, reason] of [
       ["bad-request", "http-400"],
       ["stream", "stream"],
+      ["connection", "connection"],
     ] as const) {
       const failure = await engine(mode)
         .generate(request)

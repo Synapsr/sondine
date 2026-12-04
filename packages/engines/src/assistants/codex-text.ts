@@ -83,6 +83,11 @@ export interface CodexTextEngineOptions {
   readonly confine?: Confine;
   /** Each request's items, counted by kind (never their text). */
   readonly log?: (event: string, fields: Record<string, number>) => void;
+  /**
+   * Each event as it comes, by its type name alone; for a notice or a failed
+   * turn, with its fixed word (`http-400`, `stream`…), never Codex's words.
+   */
+  readonly onEvent?: (type: string, word?: string) => void;
 }
 
 /** An answer that holds the schema's required fields at the top, an object. */
@@ -117,15 +122,23 @@ export function codexTextArguments(
 function failureReason(message: string): string {
   if (/\b401\b|unauthori[sz]ed|sign(ed)? ?in|log(ged)? ?in|token/i.test(message)) return "sign-in";
   if (/\b429\b|rate limit|usage limit|quota/i.test(message)) return "limit";
+  // The TLS handshake: no root it trusts signed the server's certificate.
+  if (/certificate|UnknownIssuer|\btls\b|handshake/i.test(message)) return "tls";
   // An HTTP status, as a number alone.
   const status =
-    /\bstatus (\d{3})\b|\b(\d{3}) (?:Bad Request|Forbidden|Not Found|Internal Server Error|Service Unavailable)/iu.exec(
+    /\bstatus:? (\d{3})\b|\b(\d{3}) (?:Bad Request|Forbidden|Not Found|Internal Server Error|Service Unavailable)/iu.exec(
       message,
     );
   if (status !== null) return `http-${status[1] ?? status[2]}`;
   if (/proxy/i.test(message)) return "proxy";
   if (/stream disconnected|connection (?:reset|closed)|websocket/i.test(message)) return "stream";
   if (/timed? ?out|timeout/i.test(message)) return "timeout";
+  // Codex's own words for the rest (codex-rs/protocol/src/error.rs), each a fixed word.
+  if (/^Connection failed|error sending request/i.test(message)) return "connection";
+  if (/Error while reading the server response/i.test(message)) return "response-read";
+  if (/exceeded retry limit/i.test(message)) return "retry-limit";
+  if (/at capacity|capacity is unavailable|high demand/i.test(message)) return "capacity";
+  if (/Incomplete response returned/i.test(message)) return "incomplete";
   return "turn-failed";
 }
 
@@ -228,9 +241,19 @@ export function createCodexTextEngine(options: CodexTextEngineOptions): TextEngi
             child.stdout,
             (message) => {
               const type = field.string(message, "type") ?? "";
+              const item = field.object(message, "item");
+              options.onEvent?.(
+                kindOf(
+                  type.startsWith("item.") ? `${type} ${field.string(item, "type") ?? ""}` : type,
+                ),
+                type === "error"
+                  ? failureReason(field.string(message, "message") ?? "")
+                  : type === "turn.failed"
+                    ? failureReason(field.string(field.object(message, "error"), "message") ?? "")
+                    : undefined,
+              );
               if (!KNOWN_EVENTS.has(type)) return trip(`event ${type}`);
               if (type.startsWith("item.")) {
-                const item = field.object(message, "item");
                 const kind = field.string(item, "type") ?? "";
                 if (!ALLOWED_ITEMS.has(kind)) return trip(`item ${kind}`);
                 if (type === "item.completed") items[kind] = (items[kind] ?? 0) + 1;

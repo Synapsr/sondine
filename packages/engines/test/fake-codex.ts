@@ -15,6 +15,7 @@
 //   stubborn       never answers
 //   bad-request    the turn fails with a 400 that quotes the message
 //   stream         the turn fails, its stream cut
+//   connection     the turn fails, no connection made (as without roots it trusts)
 //
 // FAKE_CODEX_RECORD names a file that gets its arguments, its folder, the
 // schema it read from there, the length of its stdin, and whether its
@@ -98,11 +99,13 @@ if (args[0] === "app-server") {
       setInterval(() => undefined, 1_000);
       return;
     }
-    if (mode === "bad-request" || mode === "stream") {
+    if (mode === "bad-request" || mode === "stream" || mode === "connection") {
       const why =
         mode === "bad-request"
           ? `unexpected status 400 Bad Request: {"detail":"rejected ${input}"}`
-          : "stream disconnected before completion: error sending request";
+          : mode === "stream"
+            ? "stream disconnected before completion: error sending request"
+            : "Connection failed: error sending request";
       send({ type: "error", message: `Reconnecting... 1/5 (${why})` });
       send({ type: "turn.failed", error: { message: why } });
       process.exit(1);
