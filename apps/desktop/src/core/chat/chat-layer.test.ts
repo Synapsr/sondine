@@ -29,15 +29,18 @@ describe("« Demander »'s providers", () => {
         devFakeCodex: null,
       } as unknown as CoreConfigShape;
       const chat = chatProviders(config, counted, root, {
-        // A CLI that leaves at once: detection fails, after its confined start.
-        locate: async () => ({
-          executable: "/usr/bin/true",
-          env: { PATH: "/usr/bin:/bin", HOME: root },
-        }),
-        confine: {
-          refresh: async () => null,
-          readToken: async () => null,
-          parent: join(root, "runs"),
+        sweep: () => undefined,
+        claude: {
+          // A CLI that leaves at once: detection fails, after its confined start.
+          locate: async () => ({
+            executable: "/usr/bin/true",
+            env: { PATH: "/usr/bin:/bin", HOME: root },
+          }),
+          confine: {
+            refresh: async () => null,
+            readToken: async () => null,
+            parent: join(root, "runs"),
+          },
         },
       });
       expect(chat.confined).toBe(true);

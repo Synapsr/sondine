@@ -3,8 +3,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ChatProvider } from "@sondine/api";
 import {
-  createClaudeProvider,
-  createClaudeTextEngine,
   createJournalEngine,
   JOURNAL_ARTIFACT,
   stopWorkerProcesses,
@@ -22,8 +20,7 @@ import {
 import { usageError } from "@sondine/protocol";
 import { Context, Effect, Layer } from "effect";
 import { CoreConfig } from "../config";
-import { claudeLocator, devProviders } from "../flow-lab";
-import { claudeConfine } from "../chat/egress";
+import { aiProviders } from "../chat/ai-providers";
 import { Database } from "../database";
 import { log } from "../log";
 import { Models } from "../models/models-layer";
@@ -45,7 +42,6 @@ import { UsageStatistics } from "../usage/usage-layer";
  * proposes it (the model the adapter marks `recommended`): Sonnet, measured
  * on Téo's days (ADR 028, ADR 063).
  */
-const CLAUDE_DEFAULT_MODEL = "sonnet";
 
 export class JournalEngineProvider extends Context.Service<
   JournalEngineProvider,
@@ -124,48 +120,34 @@ export const journalLayer = Layer.effect(
     const tag = createHash("sha256").update(config.dataDir).digest("hex").slice(0, 12);
     const workDirectory = join(tmpdir(), `app.sondine.journal-${tag}`);
     prepareWorkDirectory(workDirectory);
-    const locator = claudeLocator(config);
-    const locate = locator.locate;
-    const confine = claudeConfine(config);
-    // « Codex (labo) » in a development build that asked for it (ADR 063).
-    const dev = devProviders(config);
-    const known = ["claude", ...dev.map((provider) => provider.id)];
+    const providers = aiProviders(config);
+    const known = providers.map((provider) => provider.id);
     // One engine per provider, model and effort chosen for the journal in IA: a new choice takes the next pass.
-    let claude: { readonly key: string; readonly engine: TextEngine } | null = null;
-    const claudeEngine = (): TextEngine => {
+    let current: { readonly key: string; readonly engine: TextEngine } | null = null;
+    const providerEngine = (): TextEngine => {
       const choice = journalChoice(db);
       // The same provider the writer is for: the one chosen, else the first on and agreed to.
-      const provider = journalProviderOf(db, known) ?? "claude";
-      const model = choice?.provider === provider ? choice.model : CLAUDE_DEFAULT_MODEL;
-      const effort = choice?.provider === provider ? choice.effort : null;
-      const key = `${provider}|${model}|${effort ?? ""}`;
-      if (claude?.key !== key) {
-        const located = dev.find((candidate) => candidate.id === provider)?.locate ?? locate;
-        claude = {
-          key,
-          engine: createClaudeTextEngine({
-            locate: located,
-            model,
-            effort,
-            workDirectory,
-            // Claude confined (ADR 063); the development builds' fake is a script of the repository.
-            ...(provider === "claude" && confine !== undefined ? { confine } : {}),
-          }),
-        };
+      const id = journalProviderOf(db, known) ?? "claude";
+      const provider = providers.find((candidate) => candidate.id === id) ?? providers[0]!;
+      const model = choice?.provider === provider.id ? choice.model : provider.defaultModel;
+      const effort = choice?.provider === provider.id ? choice.effort : null;
+      const key = `${provider.id}|${model}|${effort ?? ""}`;
+      if (current?.key !== key) {
+        current = { key, engine: provider.text({ model, effort, workDirectory }) };
       }
-      return claude.engine;
+      return current.engine;
     };
+    // Claude's state for Settings ▸ IA (the journal's side of ADR 027).
+    const claude = providers[0]!;
     let claudeState: ChatProvider["state"] | null = null;
-    const provider = createClaudeProvider({
-      locate,
+    const detection = claude.chat({
       log: (event, fields) => log.info(event, fields),
-      ...(confine === undefined ? {} : { confine }),
       detectDirectory: workDirectory,
     });
     const work = new JournalWork({
       db,
       device: engines.current,
-      claude: claudeEngine,
+      claude: providerEngine,
       writer: () => journalWriterOf(db, known),
       provider: () => journalProviderOf(db, known) ?? "claude",
       awaitsYes: () => journalAwaitsYes(db, known),
@@ -186,8 +168,8 @@ export const journalLayer = Layer.effect(
       claudeStatus: async () => {
         // A CLI installed or signed in since the last look is found again;
         // a ready one is not looked for again (the login shell takes seconds).
-        if (claudeState !== "ready") locator.refresh();
-        const status = providerOf(await provider.detect());
+        if (claudeState !== "ready") claude.relocate();
+        const status = providerOf(await detection.detect());
         claudeState = status.state;
         return status;
       },

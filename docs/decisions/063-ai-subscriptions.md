@@ -554,6 +554,17 @@ A model the user chose is never replaced by the recommendation.
 « Il faudrait que je puisse tester avec deux providers activés, pour que
 dans les défauts on puisse changer le provider aussi. »
 
+Core drives its providers from one list (`apps/desktop/src/core/chat/ai-providers.ts`,
+2026-12-04): each entry is a provider's id and name, its CLI found on the
+login shell, whether it runs confined, « Demander »'s side with its
+detection, and the journal's engine; « Demander », the journal and
+detection all read it. A provider comes into Sondine by its entry, with
+its confinement and the tests that prove it; until then it is « Bientôt »
+in Settings ▸ IA. Each list of hosts gets an egress proxy of its own
+(`egressProxyFor`), so one provider's tunnels never reach another's hosts.
+A crashed core's confined folders are swept when the list is made, at the
+core's start.
+
 - Each provider has its switch in « Fournisseurs », its yes in `ai.consent`
   (`setProviderEnabled`); Claude's stays `chat.enabled`, the row 0.19 reads.
   The other switches are `ai.enabled`. Discussions, and the relay's keys,
