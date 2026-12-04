@@ -179,3 +179,38 @@ export function claudeLocator(config: CoreConfigShape): {
   const locator = makeLocator({ names: ["claude"], inherited: process.env });
   return { locate: () => locator.locate("claude"), refresh: () => locator.refresh() };
 }
+
+/**
+ * The `codex` the journal starts (ADR 063): the real one outside the lab;
+ * in the lab, none (the user's CLI is never started there). A development
+ * build may name a fake instead (`SONDINE_DEV_CODEX`, the engines'
+ * `test/fake-codex.ts` behind a launcher), to see Settings ▸ IA without the
+ * user's Codex; a packaged build reads no such variable.
+ */
+export function codexLocator(config: CoreConfigShape): {
+  readonly locate: () => Promise<Located>;
+  readonly refresh: () => void;
+} {
+  const inherited = (): Record<string, string> => {
+    const env: Record<string, string> = {};
+    for (const [key, value] of Object.entries(process.env)) {
+      if (value !== undefined) env[key] = value;
+    }
+    return env;
+  };
+  const fake = import.meta.env.DEV ? process.env["SONDINE_DEV_CODEX"] : undefined;
+  if (fake !== undefined && fake !== "") {
+    return {
+      locate: () => Promise.resolve({ executable: fake, env: inherited() }),
+      refresh: () => undefined,
+    };
+  }
+  if (import.meta.env.DEV && labSettings(config) !== null) {
+    return {
+      locate: () => Promise.resolve({ executable: null, env: {} }),
+      refresh: () => undefined,
+    };
+  }
+  const locator = makeLocator({ names: ["codex"], inherited: process.env });
+  return { locate: () => locator.locate("codex"), refresh: () => locator.refresh() };
+}

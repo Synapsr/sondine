@@ -1,16 +1,19 @@
 import {
   type Located,
+  CODEX_RECOMMENDED_MODEL,
   createClaudeProvider,
   createClaudeTextEngine,
+  createCodexProvider,
+  createCodexTextEngine,
   type AssistantProvider,
   type AssistantProviderId,
   type Confine,
   type TextEngine,
 } from "@sondine/engines";
 import type { CoreConfigShape } from "../config";
-import { claudeLocator, devProviders } from "../flow-lab";
+import { claudeLocator, codexLocator, devProviders } from "../flow-lab";
 import type { ChatKeysService } from "./chat-keys";
-import { chatConfine, claudeConfine, sweepOnce } from "./egress";
+import { chatConfine, claudeConfine, codexConfine, sweepOnce } from "./egress";
 
 // The AI providers core drives (ADR 063), in one list: what « Demander »
 // (chat-layer), the journal (journal-layer) and detection start, each
@@ -30,6 +33,11 @@ export interface AiProvider {
   readonly defaultModel: string;
   /** Runs confined (ADR 063): its sessions then reach Sondine through the MCP endpoint, not the relay. */
   readonly confined: boolean;
+  /**
+   * It writes the journal and nothing else: « Demander » never offers it,
+   * and turning it on opens no discussion (Codex, until its change, ADR 063).
+   */
+  readonly journalOnly: boolean;
   /** Finds its CLI again (one installed or signed in since). */
   readonly relocate: () => void;
   /**
@@ -67,6 +75,7 @@ function claude(config: CoreConfigShape, deps: ClaudeDeps = {}): AiProvider {
     lab: false,
     defaultModel: "sonnet",
     confined: journalConfine !== undefined,
+    journalOnly: false,
     relocate: locator.refresh,
     chat: ({ log, detectDirectory, endpoint }) => {
       const confine =
@@ -91,26 +100,70 @@ function claude(config: CoreConfigShape, deps: ClaudeDeps = {}): AiProvider {
   };
 }
 
+/** For tests: where Codex is, and what its confined starts read outside. */
+export interface CodexDeps {
+  readonly locate?: () => Promise<Located>;
+  readonly confine?: Parameters<typeof codexConfine>[1];
+}
+
+/**
+ * Codex, for the journal alone (ADR 063): detected through its own app
+ * server, unconfined, never renewing its sign-in; the journal's requests
+ * confined, with a throwaway sign-in. « Demander » with Codex is a change
+ * of its own.
+ */
+function codex(config: CoreConfigShape, deps: CodexDeps = {}): AiProvider {
+  const locator = codexLocator(config);
+  const locate = deps.locate ?? locator.locate;
+  const confine = codexConfine(config, deps.confine);
+  return {
+    id: "codex",
+    name: "Codex",
+    lab: false,
+    defaultModel: CODEX_RECOMMENDED_MODEL,
+    confined: confine !== undefined,
+    journalOnly: true,
+    relocate: locator.refresh,
+    chat: ({ log, detectDirectory }) => createCodexProvider({ locate, log, detectDirectory }),
+    text: ({ model, effort, workDirectory }) =>
+      createCodexTextEngine({
+        locate,
+        model,
+        effort,
+        workDirectory,
+        ...(confine === undefined ? {} : { confine }),
+      }),
+  };
+}
+
 /**
  * Every provider core drives, in the order Settings ▸ IA lists them: Claude,
- * then a development build's fakes (the engines' fake CLI, unconfined: a
+ * Codex, then a development build's fakes (the engines' fake CLI, unconfined: a
  * script of the repository, no CLI of the user's).
  */
 export function aiProviders(
   config: CoreConfigShape,
-  options: { readonly sweep?: () => void; readonly claude?: ClaudeDeps } = {},
+  options: {
+    readonly sweep?: () => void;
+    readonly claude?: ClaudeDeps;
+    readonly codex?: CodexDeps;
+  } = {},
 ): readonly AiProvider[] {
   // A crashed core's confined folders go at this one's start, not at its
   // first confined run, which may come hours later.
   (options.sweep ?? sweepOnce)();
+  const lab = devProviders(config);
   return [
     claude(config, options.claude),
-    ...devProviders(config).map((dev): AiProvider => ({
+    // « Codex (labo) » in a development build that asked for it, in Codex's place.
+    ...(lab.some((dev) => dev.id === "codex") ? [] : [codex(config, options.codex)]),
+    ...lab.map((dev): AiProvider => ({
       id: dev.id,
       name: dev.name,
       lab: true,
       defaultModel: "sonnet",
       confined: false,
+      journalOnly: false,
       relocate: () => undefined,
       chat: ({ log }) =>
         createClaudeProvider({ id: dev.id, name: dev.name, lab: true, locate: dev.locate, log }),

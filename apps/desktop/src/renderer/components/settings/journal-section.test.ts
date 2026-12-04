@@ -43,7 +43,14 @@ vi.mock("../../core/orpc", () => ({
             Promise.resolve({
               journalChoice: core.journalChoice,
               available: [
-                { id: "claude", name: "Claude", enabled: true, lab: false, journalAccepted: true },
+                {
+                  id: "claude",
+                  name: "Claude",
+                  enabled: true,
+                  lab: false,
+                  journalAccepted: true,
+                  journalOnly: false,
+                },
               ],
               providers: [
                 {

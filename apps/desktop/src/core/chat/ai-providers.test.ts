@@ -12,20 +12,31 @@ const config = (options: { blocked?: "development" | null; fake?: string | null 
   }) as unknown as CoreConfigShape;
 
 describe("the AI providers core drives", () => {
-  it("is Claude alone, confined, in a packaged build", () => {
+  it("is Claude, then Codex for the journal alone, both confined, in a packaged build", () => {
     const providers = aiProviders(config(), { sweep: () => undefined });
-    expect(providers.map(({ id, name, lab, confined }) => ({ id, name, lab, confined }))).toEqual([
-      { id: "claude", name: "Claude", lab: false, confined: true },
+    expect(
+      providers.map(({ id, name, lab, confined, journalOnly }) => ({
+        id,
+        name,
+        lab,
+        confined,
+        journalOnly,
+      })),
+    ).toEqual([
+      { id: "claude", name: "Claude", lab: false, confined: true, journalOnly: false },
+      { id: "codex", name: "Codex", lab: false, confined: true, journalOnly: true },
     ]);
   });
 
-  it("adds a development build's « Codex (labo) », unconfined, after Claude", () => {
+  it("puts a development build's « Codex (labo) », unconfined, in Codex's place", () => {
     const providers = aiProviders(config({ fake: "/repo/test/fake-claude" }), {
       sweep: () => undefined,
     });
-    expect(providers.map(({ id, lab, confined }) => ({ id, lab, confined }))).toEqual([
-      { id: "claude", lab: false, confined: true },
-      { id: "codex", lab: true, confined: false },
+    expect(
+      providers.map(({ id, lab, confined, journalOnly }) => ({ id, lab, confined, journalOnly })),
+    ).toEqual([
+      { id: "claude", lab: false, confined: true, journalOnly: false },
+      { id: "codex", lab: true, confined: false, journalOnly: false },
     ]);
     expect(providers[1]?.name).toBe("Codex (labo)");
   });

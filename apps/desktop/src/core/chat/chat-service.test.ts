@@ -161,7 +161,14 @@ describe("chat service", () => {
     expect(await service.status(undefined)).toEqual({
       enabled: false,
       available: [
-        { id: "claude", name: "Claude", enabled: false, lab: false, journalAccepted: false },
+        {
+          id: "claude",
+          name: "Claude",
+          enabled: false,
+          lab: false,
+          journalAccepted: false,
+          journalOnly: false,
+        },
       ],
       providers: null,
       choice: null,
@@ -278,6 +285,54 @@ describe("chat service", () => {
     expect(sessions).toHaveLength(0);
   });
 
+  it("detects a journal-only provider while it is on, and never opens a discussion with it (Codex, ADR 063)", async () => {
+    await service.close();
+    let started = 0;
+    const codex: AssistantProvider = {
+      ...fakeProvider(),
+      id: "codex",
+      name: "Codex",
+      detect: async () => ({ ...READY, provider: "codex", name: "Codex" }),
+      open: () => {
+        started += 1;
+        throw new Error("never");
+      },
+    };
+    service = makeChatService({
+      db,
+      keys,
+      providers: [fakeProvider(), codex],
+      relay: null,
+      workDirectory: join(data.dir, "chat"),
+      instructions: () => "instructions",
+      journalOnly: ["codex"],
+    });
+    const on = await service.setEnabled({ enabled: true, provider: "codex" });
+    // Detected, offered for the journal; no discussion, no key.
+    expect(on.enabled).toBe(false);
+    expect(keys.enabled()).toBe(false);
+    expect(on.available.find((one) => one.id === "codex")).toMatchObject({
+      enabled: true,
+      journalOnly: true,
+    });
+    expect(on.providers?.map((provider) => provider.id)).toEqual(["codex"]);
+    const codexChoice = { provider: "codex" as const, model: "default", effort: "low" };
+    expect((await service.setJournalChoice({ choice: codexChoice })).journalChoice).toMatchObject({
+      provider: "codex",
+    });
+    await expect(
+      service.send({ discussionId: null, text: "Bonjour", choice: codexChoice }),
+    ).rejects.toThrow("This provider writes the journal only.");
+    await expect(service.setChoice({ choice: codexChoice })).rejects.toThrow();
+    expect(started).toBe(0);
+    // Claude turned on too: discussions open, with Claude alone.
+    expect((await service.setEnabled({ enabled: true, provider: "claude" })).enabled).toBe(true);
+    await expect(
+      service.send({ discussionId: null, text: "Bonjour", choice: codexChoice }),
+    ).rejects.toThrow("This provider writes the journal only.");
+    expect(started).toBe(0);
+  });
+
   it("turns providers on one by one: a second one asked only when on, its sessions ended with it (ADR 063)", async () => {
     await service.close();
     const codexDetections: number[] = [];
@@ -303,8 +358,22 @@ describe("chat service", () => {
     // Codex alone: Claude is never asked.
     const on = await service.setEnabled({ enabled: true, provider: "codex" });
     expect(on.available).toEqual([
-      { id: "claude", name: "Claude", enabled: false, lab: false, journalAccepted: false },
-      { id: "codex", name: "Codex (labo)", enabled: true, lab: true, journalAccepted: true },
+      {
+        id: "claude",
+        name: "Claude",
+        enabled: false,
+        lab: false,
+        journalAccepted: false,
+        journalOnly: false,
+      },
+      {
+        id: "codex",
+        name: "Codex (labo)",
+        enabled: true,
+        lab: true,
+        journalAccepted: true,
+        journalOnly: false,
+      },
     ]);
     expect(on.providers?.map((provider) => provider.id)).toEqual(["codex"]);
     expect(detections).toBe(0);

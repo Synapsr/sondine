@@ -99,6 +99,12 @@ export interface ChatServiceOptions {
   readonly instructions: (nowMs: number) => string;
   /** The other AI CLIs on this Mac, never driven (ADR 063); none when absent. */
   readonly others?: () => Promise<readonly OtherProviderStatus[]>;
+  /**
+   * Providers that write the journal and nothing else (Codex, ADR 063):
+   * detected while on, never offered for a discussion; turning one on opens
+   * no discussion.
+   */
+  readonly journalOnly?: readonly ChatProviderId[];
   /** Forget where the CLIs are, so a refresh finds one installed meanwhile. */
   readonly relocate?: () => void;
   readonly now?: () => number;
@@ -305,6 +311,21 @@ export function makeChatService(options: ChatServiceOptions) {
       ? { ...choice, provider: choice.provider as ChatProviderId }
       : null;
 
+  const journalOnly = new Set<string>(options.journalOnly ?? []);
+  /** A provider is on: detection runs, the journal may go to it. */
+  const anyOn = () => anyProviderEnabled(db);
+  /** A provider that discusses is on: discussions, and their keys, exist. */
+  const discussing = () =>
+    options.providers.some(
+      (provider) => !journalOnly.has(provider.id) && providerEnabled(db, provider.id),
+    );
+  keys.setEnabled(discussing());
+  const assertDiscusses = (provider: string) => {
+    if (journalOnly.has(provider)) {
+      throw new ServiceFailure("invalid-input", "This provider writes the journal only.");
+    }
+  };
+
   const status = (providers: ChatProvider[] | null): ChatStatus => ({
     enabled: keys.enabled(),
     available: options.providers.map((provider) => ({
@@ -312,6 +333,7 @@ export function makeChatService(options: ChatServiceOptions) {
       name: provider.name,
       enabled: providerEnabled(db, provider.id),
       lab: provider.lab,
+      journalOnly: journalOnly.has(provider.id),
       journalAccepted: chatJournalAccepted(db, provider.id),
     })),
     providers,
@@ -331,6 +353,7 @@ export function makeChatService(options: ChatServiceOptions) {
   const mayLeave = (provider: string) =>
     keys.enabled() && providerEnabled(db, provider) && providerConsent(db, provider) > 0;
   const assertMayLeave = (provider: string) => {
+    assertDiscusses(provider);
     if (!keys.enabled() || !providerEnabled(db, provider)) {
       throw new ServiceFailure("invalid-input", "Discussions are off.");
     }
@@ -762,7 +785,7 @@ export function makeChatService(options: ChatServiceOptions) {
 
   return {
     async status(input: { refresh?: boolean | undefined } | undefined): Promise<ChatStatus> {
-      if (!keys.enabled()) return status(null);
+      if (!anyOn()) return status(null);
       return status(await providers(input?.refresh === true));
     },
 
@@ -773,7 +796,7 @@ export function makeChatService(options: ChatServiceOptions) {
       const provider = input.provider ?? "claude";
       if (!byId.has(provider)) throw new ServiceFailure("invalid-input", "Unknown provider.");
       setProviderEnabled(db, provider, input.enabled, now());
-      keys.setEnabled(anyProviderEnabled(db));
+      keys.setEnabled(discussing());
       // The journal's provider may be the one just turned off, other ones still on.
       keys.providersChanged();
       generation += 1;
@@ -790,7 +813,7 @@ export function makeChatService(options: ChatServiceOptions) {
         }
       }
       changed();
-      return status(keys.enabled() ? await providers(true) : null);
+      return status(anyOn() ? await providers(true) : null);
     },
 
     /** What each other CLI says of itself: installed, version, signed in; the absent ones that always show. */
@@ -810,13 +833,14 @@ export function makeChatService(options: ChatServiceOptions) {
 
     async setChoice(input: { choice: ChatChoice }): Promise<ChatStatus> {
       if (!keys.enabled()) throw new ServiceFailure("invalid-input", "Discussions are off.");
+      assertDiscusses(input.choice.provider);
       setChatChoice(db, await offered(input.choice), now());
       changed();
       return status(await providers(false));
     },
 
     async setJournalChoice(input: { choice: ChatChoice }): Promise<ChatStatus> {
-      if (!keys.enabled()) throw new ServiceFailure("invalid-input", "Discussions are off.");
+      if (!anyOn()) throw new ServiceFailure("invalid-input", "Every provider is off.");
       setJournalChoice(db, await offered(input.choice), now());
       keys.providersChanged();
       changed();

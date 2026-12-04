@@ -48,7 +48,7 @@ import { useAgentPanel } from "./agent-panel-state";
 import { AnswerText } from "./answer-text";
 import { ChatOverview } from "./chat-overview";
 import { draftKey, useDraft } from "./composer-drafts";
-import { initialChoice, ModelPicker } from "./model-picker";
+import { discussingProviders, initialChoice, ModelPicker } from "./model-picker";
 import {
   DEFAULT_SIZE,
   KEY_STEP_PX,
@@ -550,8 +550,8 @@ export function ChatPanel() {
 
   // The discussion's provider, else the first one on (ADR 063).
   const provider =
-    status.data?.providers?.find((candidate) => candidate.id === discussion?.provider) ??
-    status.data?.providers?.[0] ??
+    discussingProviders(status.data).find((candidate) => candidate.id === discussion?.provider) ??
+    discussingProviders(status.data)[0] ??
     null;
   const running = discussion?.running === true;
   const overview = agent.overview;
@@ -660,7 +660,7 @@ export function ChatPanel() {
               discussion?.id ?? null,
               discussion === null ? agent.screenFocus : discussion.focus,
             )}
-            providers={status.data.providers ?? []}
+            providers={discussingProviders(status.data)}
             lastChoice={
               discussion === null
                 ? status.data.choice

@@ -1,4 +1,4 @@
-import type { ChatChoice, ChatProvider } from "@sondine/api";
+import type { ChatChoice, ChatProvider, ChatStatus } from "@sondine/api";
 import { cn } from "@sondine/ui";
 import { Button } from "@sondine/ui/components/button";
 import {
@@ -40,6 +40,14 @@ export function modelVersion(model: Pick<Model, "name" | "description">): string
   if (!head.startsWith(`${model.name} `)) return null;
   const version = head.slice(model.name.length).trim();
   return /^\d[\w.-]*$/u.test(version) ? version : null;
+}
+
+/** The providers on that « Demander » may use: never one that writes the journal alone (Codex, ADR 063). */
+export function discussingProviders(status: ChatStatus | undefined): ChatProvider[] {
+  const journalOnly = new Set(
+    (status?.available ?? []).filter((one) => one.journalOnly).map((one) => one.id),
+  );
+  return (status?.providers ?? []).filter((provider) => !journalOnly.has(provider.id));
 }
 
 /**

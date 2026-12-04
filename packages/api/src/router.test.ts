@@ -247,7 +247,14 @@ const noExport = { bytes: null, neededBytes: null, freeBytes: null };
 const chatStatus = {
   enabled: false,
   available: [
-    { id: "claude" as const, name: "Claude", enabled: false, lab: false, journalAccepted: false },
+    {
+      id: "claude" as const,
+      name: "Claude",
+      enabled: false,
+      lab: false,
+      journalAccepted: false,
+      journalOnly: false,
+    },
   ],
   providers: null,
   choice: null,
