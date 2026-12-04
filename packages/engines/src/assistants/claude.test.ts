@@ -202,29 +202,73 @@ describe("Claude adapter", { timeout: 30_000 }, () => {
     expect(confined).toEqual(["detect", "session"]);
   });
 
-  it("names the endpoint's key by its variable, never writes it in the configuration (ADR 063)", () => {
-    const config = JSON.parse(
-      claudeMcpConfig({
-        server: {
-          kind: "http",
-          name: "sondine",
-          url: "http://127.0.0.1:4321/mcp",
-          tokenVariable: "SONDINE_TOKEN",
-          env: { SONDINE_TOKEN: "sdc_secret" },
-        },
-        names: ["get_status"],
-      }),
-    );
-    expect(config).toEqual({
+  it("puts the endpoint's key in the configuration read from descriptor 4, never on the command line (ADR 063)", () => {
+    const tools = {
+      server: {
+        kind: "http" as const,
+        name: "sondine",
+        url: "http://127.0.0.1:4321/mcp",
+        key: "sdc_secret",
+      },
+      names: ["get_status"],
+    };
+    expect(JSON.parse(claudeMcpConfig(tools))).toEqual({
       mcpServers: {
         sondine: {
           type: "http",
           url: "http://127.0.0.1:4321/mcp",
-          headers: { Authorization: "Bearer ${SONDINE_TOKEN}" },
+          headers: { Authorization: "Bearer sdc_secret" },
         },
       },
     });
-    expect(JSON.stringify(config)).not.toContain("sdc_secret");
+    const args = claudeSessionArguments({ ...session(false), tools });
+    expect(args[args.indexOf("--mcp-config") + 1]).toBe("/dev/fd/4");
+    expect(args.join(" ")).not.toContain("sdc_secret");
+  });
+
+  it("gives a session the endpoint's key on descriptor 4, not in its environment (ADR 063)", async () => {
+    const record = join(dir, "record-endpoint.json");
+    const provider = createClaudeProvider({
+      locate: async () => ({
+        executable: launcher,
+        env: {
+          PATH: process.env["PATH"] ?? "",
+          HOME: dir,
+          FAKE_CLAUDE_MODE: "normal",
+          FAKE_CLAUDE_RECORD: record,
+        },
+      }),
+      detectTimeoutMs: 5_000,
+    });
+    await new Promise<void>((resolve) => {
+      const opened = provider.open(
+        {
+          ...session(false),
+          tools: {
+            server: {
+              kind: "http",
+              name: "sondine",
+              url: "http://127.0.0.1:4321/mcp",
+              key: "sdc_secret",
+            },
+            names: ["get_status"],
+          },
+        },
+        (event) => {
+          if (event.type === "turn-ended" || event.type === "failed")
+            void opened.close().then(resolve);
+        },
+      );
+      opened.send("bonjour");
+    });
+    const recorded = JSON.parse(readFileSync(record, "utf8")) as {
+      args: string[];
+      envHasKey: boolean;
+      mcpConfig: string | null;
+    };
+    expect(recorded.args.join(" ")).not.toContain("sdc_secret");
+    expect(recorded.envHasKey).toBe(false);
+    expect(recorded.mcpConfig).toContain("Bearer sdc_secret");
   });
 
   it("tells the kind of account, which decides what the consent says (ADR 063)", () => {

@@ -23,6 +23,7 @@ import {
   startProcess,
   stderrTail,
   unconfined,
+  MCP_CONFIG_DESCRIPTOR,
   type Confine,
   type Environment,
 } from "./processes.ts";
@@ -353,8 +354,9 @@ export function versionAtLeast(version: string, minimum: string): boolean {
 
 /**
  * The MCP configuration of a session: Sondine's relay or its local endpoint
- * only, and no secret: the key is in the environment, the HTTP header names
- * its variable, which the CLI expands (measured, 2.1.322).
+ * only. The relay's carries no secret (its key is in the relay's own
+ * environment); the endpoint's holds its key, so it is never put on the
+ * command line but written on a descriptor (`claudeSessionArguments`).
  */
 export function claudeMcpConfig(server: AssistantSessionOptions["tools"]): string {
   if (server === null) return JSON.stringify({ mcpServers: {} });
@@ -364,9 +366,20 @@ export function claudeMcpConfig(server: AssistantSessionOptions["tools"]): strin
       : {
           type: "http",
           url: server.server.url,
-          headers: { Authorization: `Bearer \${${server.server.tokenVariable}}` },
+          headers: { Authorization: `Bearer ${server.server.key}` },
         };
   return JSON.stringify({ mcpServers: { [server.server.name]: config } });
+}
+
+/**
+ * Where the CLI reads its MCP configuration: inline for the relay's, which
+ * holds no secret; for the endpoint's, from the descriptor it is written on
+ * (measured with 2.1.322: `--mcp-config /dev/fd/4` is read, the header sent).
+ */
+export function claudeMcpConfigArgument(server: AssistantSessionOptions["tools"]): string {
+  return server?.server.kind === "http"
+    ? `/dev/fd/${MCP_CONFIG_DESCRIPTOR}`
+    : claudeMcpConfig(server);
 }
 
 export const claudeToolName = (server: string, tool: string) => `mcp__${server}__${tool}`;
@@ -385,7 +398,7 @@ export function claudeSessionArguments(options: AssistantSessionOptions): string
     const { server, names } = options.tools;
     args.push(
       "--mcp-config",
-      claudeMcpConfig(options.tools),
+      claudeMcpConfigArgument(options.tools),
       "--allowedTools",
       names.map((name) => claudeToolName(server.name, name)).join(","),
     );
@@ -745,13 +758,14 @@ export function createClaudeProvider(options: ClaudeProviderOptions): AssistantP
       if (executable === null) {
         return fail({ code: "unavailable", message: "Claude Code is not installed." });
       }
-      // The relay's key goes in the CLI's environment, which its MCP servers
-      // inherit: never on a command line or in a file.
+      // The relay's key goes in the CLI's environment, which the relay
+      // inherits; the endpoint's, in the configuration on a descriptor.
+      const server = session.tools?.server;
       const command = await confine({
         executable,
         args: claudeSessionArguments(session),
         workDirectory: session.workingDirectory,
-        env: { ...env, ...QUIET_ENV, ...session.tools?.server.env },
+        env: { ...env, ...QUIET_ENV, ...(server?.kind === "stdio" ? server.env : {}) },
       });
       if (ended) {
         command.release?.();
@@ -763,6 +777,7 @@ export function createClaudeProvider(options: ClaudeProviderOptions): AssistantP
         spawned = startProcess(command.executable, command.args, {
           env: command.env,
           ...(command.secret === undefined ? {} : { secret: command.secret }),
+          ...(server?.kind === "http" ? { mcpConfig: claudeMcpConfig(session.tools) } : {}),
           cwd: command.cwd ?? session.workingDirectory,
         });
       } catch (error) {

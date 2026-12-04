@@ -159,9 +159,10 @@ answered below.
   only, never `0.0.0.0` or `::`, a random port, open while a discussion
   holds a key and closed with the last one. The discussion's `sdc_` key is
   the bearer, compared by its SHA-256; without a valid one, 401 and nothing
-  else. The CLI's MCP configuration names the variable
-  (`Authorization: Bearer ${SONDINE_TOKEN}`) and the CLI expands it from
-  its environment: the key is never on a command line, in a file or a log.
+  else. The key is in the MCP configuration the CLI reads once from an
+  inherited descriptor (`--mcp-config /dev/fd/4`, measured with 2.1.322):
+  never on a command line or in the CLI's environment, which another
+  program of the user's can read (`KERN_PROCARGS2`), nor in a file or a log.
   A `Host` other than `127.0.0.1:<port>` or `localhost:<port>` (DNS
   rebinding), any `Origin` (a browser's request), a body over 1 MiB: refused.
   No CORS. The same caller, limits, deletion checks and call report as on

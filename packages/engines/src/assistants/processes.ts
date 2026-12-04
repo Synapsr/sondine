@@ -147,6 +147,9 @@ export interface ConfinedCommand {
 /** Not confined: the command as it is (tests, the flow lab's fake CLI). */
 export const unconfined: Confine = ({ executable, args, env }) => ({ executable, args, env });
 
+/** The descriptor Sondine's MCP configuration is written on, for a CLI that reads it from a path. */
+export const MCP_CONFIG_DESCRIPTOR = 4;
+
 /** Starts a CLI in its own process group, with exactly `env`. */
 export function startProcess(
   command: string,
@@ -156,26 +159,28 @@ export function startProcess(
     readonly cwd?: string;
     /** Written on descriptor 3, then closed: what the process reads once and nobody else may see. */
     readonly secret?: string;
+    /**
+     * Written on descriptor 4, then closed (`MCP_CONFIG_DESCRIPTOR`): an MCP
+     * configuration holding a key, read from `/dev/fd/4`, never from the
+     * environment or a file another program could read.
+     */
+    readonly mcpConfig?: string;
   },
 ): ChildProcessWithoutNullStreams {
-  if (options.secret === undefined) {
-    return spawn(command, [...args], {
-      cwd: options.cwd,
-      env: { ...options.env },
-      stdio: ["pipe", "pipe", "pipe"],
-      detached: true,
-    });
-  }
+  const inputs = [options.secret, options.mcpConfig];
+  const extra = options.mcpConfig !== undefined ? 2 : options.secret !== undefined ? 1 : 0;
   const child = spawn(command, [...args], {
     cwd: options.cwd,
     env: { ...options.env },
-    stdio: ["pipe", "pipe", "pipe", "pipe"],
+    stdio: ["pipe", "pipe", "pipe", ...Array.from({ length: extra }, () => "pipe" as const)],
     detached: true,
   });
-  const descriptor = child.stdio[3];
-  if (descriptor !== null && descriptor !== undefined && "end" in descriptor) {
-    descriptor.on("error", () => {});
-    descriptor.end(options.secret);
+  for (let index = 0; index < extra; index += 1) {
+    const descriptor = child.stdio[3 + index];
+    if (descriptor !== null && descriptor !== undefined && "end" in descriptor) {
+      descriptor.on("error", () => {});
+      descriptor.end(inputs[index] ?? "");
+    }
   }
   return child as ChildProcessWithoutNullStreams;
 }

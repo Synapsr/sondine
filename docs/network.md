@@ -32,7 +32,7 @@ Graphical's site.
 | Stripe's pages (ADR 047)            | The page the server gave for « S'abonner », « Ajouter 10 h » or « Gérer l'abonnement », opened by `main` only when it is `checkout.stripe.com` or `billing.stripe.com`                                                                                                                                                                                        | Stripe, in the user's browser; the app never calls Stripe                                                                                                                                                    | What the user types there: e-mail, billing address, card, optional VAT number                                                                                                                                                                                                                                                                                                                                     | Stripe, under its own rules; invoices 10 years (French accounting law)                                                 |
 | Export, share                       | A click                                                                                                                                                                                                                                                                                                                                                       | Where the user saves or shares it                                                                                                                                                                            | The text or the audio chosen; a backup (ADR 048): everything, encrypted unless the user chose no passphrase                                                                                                                                                                                                                                                                                                       | —                                                                                                                      |
 
-Claude's CLI, for the journal and its detection, runs confined (ADR 063):
+Claude's CLI, for the journal, « Demander » and its detection, runs confined (ADR 063):
 under a sandbox profile that lets it connect only to core's egress proxy
 (127.0.0.1, HTTPS CONNECT, a key per process: a bearer token another program
 of the user's could read and use, for no more than a tunnel to the same
@@ -44,8 +44,10 @@ tunnel with someone else's API key. A proxy that ends TLS and lets only
 proposed, not built (ADR 063). Before each
 confined start, the CLI runs once unconfined, with nothing of the user's,
 to renew its sign-in (`platform.claude.com`); the confined CLI gets only
-its access token from Sondine, on a descriptor, and reaches no keychain. « Demander »'s sessions are
-confined the same way once they no longer start the stdio relay. The other
+its access token from Sondine, on a descriptor, and reaches no keychain.
+« Demander »'s sessions are confined the same way and read Sondine through
+core's local MCP endpoint on 127.0.0.1 (a random port, open while a
+discussion holds a key), never reachable from another machine. The other
 AI CLIs, asked their version and Codex its sign-in, run confined with no
 network at all.
 

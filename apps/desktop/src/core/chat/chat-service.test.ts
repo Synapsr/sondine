@@ -8,6 +8,7 @@ import type {
   AssistantProvider,
   AssistantSessionOptions,
   AssistantStatus,
+  McpServerConfig,
 } from "@sondine/engines";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { migrationsDir, tempDataDir, type TempDataDir } from "../../../test/support";
@@ -23,6 +24,10 @@ import {
 
 // The discussion service against a scripted provider: what Téo sees, what
 // the provider is given, and what ends when.
+
+/** The session's key: in the relay's environment, or the endpoint's configuration. */
+const sessionKey = (server: McpServerConfig): string =>
+  server.kind === "http" ? server.key : (server.env["SONDINE_TOKEN"] ?? "");
 
 const READY: AssistantStatus = {
   provider: "claude",
@@ -441,7 +446,7 @@ describe("chat service", () => {
     expect(cached.providers?.map((provider) => provider.id)).toEqual(["claude", "codex"]);
   });
 
-  it("gives a confined CLI the local endpoint and its key in the environment, never the relay (ADR 063)", async () => {
+  it("gives a confined CLI the local endpoint and its key, for its configuration on a descriptor, never the relay (ADR 063)", async () => {
     await service.close();
     service = makeChatService({
       db,
@@ -460,9 +465,8 @@ describe("chat service", () => {
       kind: "http",
       name: "sondine",
       url: "http://127.0.0.1:4321/mcp",
-      tokenVariable: "SONDINE_TOKEN",
     });
-    expect(server?.env["SONDINE_TOKEN"]).toMatch(/^sdc_/u);
+    expect(server === undefined ? undefined : sessionKey(server)).toMatch(/^sdc_/u);
   });
 
   it("carries the yes kept before ADR 063 at start: nobody is asked again", async () => {
@@ -542,7 +546,7 @@ describe("chat service", () => {
       command: "/A/sondine-mcp",
       args: ["--socket", "/tmp/mcp.sock"],
     });
-    expect(session.options.tools?.server.env["SONDINE_TOKEN"]).toMatch(/^sdc_/u);
+    expect(sessionKey(session.options.tools!.server)).toMatch(/^sdc_/u);
     expect(keys.count()).toBe(1);
     expect(existsSync(session.options.workingDirectory)).toBe(true);
     expect(session.sent).toEqual(["Quand rappeler ?"]);
@@ -590,9 +594,7 @@ describe("chat service", () => {
     const { discussionId } = await service.send({ discussionId: null, text: "Résume", choice });
     const [session] = sessions;
     if (session === undefined) throw new Error("no session");
-    const key = createHash("sha256")
-      .update(session.options.tools!.server.env["SONDINE_TOKEN"]!)
-      .digest();
+    const key = createHash("sha256").update(sessionKey(session.options.tools!.server)).digest();
     const started = (callId: string, input: unknown) =>
       session.listener({ type: "tool-started", callId, tool: "get_episode", input });
     const reported = (outcome: "ok" | "error", failure: "too-long" | null, results: number) =>
@@ -640,9 +642,7 @@ describe("chat service", () => {
       const { discussionId } = await service.send({ discussionId: null, text: "Lis", choice });
       const [session] = sessions;
       if (session === undefined) throw new Error("no session");
-      const key = createHash("sha256")
-        .update(session.options.tools!.server.env["SONDINE_TOKEN"]!)
-        .digest();
+      const key = createHash("sha256").update(sessionKey(session.options.tools!.server)).digest();
       const window = (n: number) => ({
         episodeId: 4,
         fromMs: 1_800_000_000_000 + n * 600_000,
@@ -843,9 +843,7 @@ describe("chat service", () => {
     const readMarie = await service.send({ discussionId: null, text: "Marie ?", choice });
     const asked = await service.send({ discussionId: null, text: "Juste l'état", choice });
     const keyOf = (n: number) =>
-      createHash("sha256")
-        .update(sessions[n]!.options.tools!.server.env["SONDINE_TOKEN"]!)
-        .digest();
+      createHash("sha256").update(sessionKey(sessions[n]!.options.tools!.server)).digest();
     const call = (n: number, tool: string, reads: { episodes?: number[]; people?: number[] }) =>
       keys.lookup(keyOf(n))?.onCall({
         tool,
@@ -897,9 +895,7 @@ describe("chat service", () => {
     const journal = await service.send({ discussionId: null, text: "Journal ?", choice });
     const other = await service.send({ discussionId: null, text: "Autre", choice });
     const keyOf = (n: number) =>
-      createHash("sha256")
-        .update(sessions[n]!.options.tools!.server.env["SONDINE_TOKEN"]!)
-        .digest();
+      createHash("sha256").update(sessionKey(sessions[n]!.options.tools!.server)).digest();
     // A journal names voices without ids: only its episodes are known.
     keys.lookup(keyOf(0))?.onCall({
       tool: "get_journal",

@@ -627,14 +627,8 @@ export function makeChatService(options: ChatServiceOptions) {
               ? null
               : url !== null
                 ? {
-                    // The key in the CLI's environment, named in its configuration (ADR 027).
-                    server: {
-                      kind: "http",
-                      name: "sondine",
-                      url,
-                      tokenVariable: "SONDINE_TOKEN",
-                      env: { SONDINE_TOKEN: key.token },
-                    },
+                    // The key in the configuration the CLI reads from a descriptor (ADR 063).
+                    server: { kind: "http", name: "sondine", url, key: key.token },
                     names: AGENT_TOOLS,
                   }
                 : options.relay === null

@@ -81,17 +81,18 @@ export interface McpStdioServer {
 
 /**
  * Sondine's local MCP endpoint over HTTP (ADR 063): what a confined CLI
- * reaches instead of starting the relay. Its key travels in the CLI's
- * environment (`env`), named in the configuration, never written in it.
+ * reaches instead of starting the relay. Its key goes in the configuration,
+ * which the CLI reads once from a descriptor (`MCP_CONFIG_DESCRIPTOR`):
+ * never in its environment or its arguments, which another program of the
+ * user's can read (`KERN_PROCARGS2`), nor in a file.
  */
 export interface McpHttpServer {
   readonly kind: "http";
   readonly name: string;
   /** `http://127.0.0.1:<port>/mcp`. */
   readonly url: string;
-  /** The variable that holds the key, and the key. */
-  readonly tokenVariable: string;
-  readonly env: Readonly<Record<string, string>>;
+  /** The session's key, sent as the bearer. */
+  readonly key: string;
 }
 
 export type McpServerConfig = McpStdioServer | McpHttpServer;

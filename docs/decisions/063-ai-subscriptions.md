@@ -415,13 +415,16 @@ or failed connection gets its answer and is destroyed, a second at most
 after, even when the client keeps its half open. It logs a
 refusal as a fixed reason (`key`, `host`, `busy`, `unreachable`,
 `not-a-tunnel`) and its count, never the host asked for. The journal,
-every detection and the bench run confined; « Demander »'s sessions do not
-yet: Claude starts Sondine's stdio relay as a child, and the packaged
-relay's App Sandbox crashes inside another sandbox (measured: a binary with
-the entitlement exits 133 under `sandbox-exec`, 0 outside). They will reach
-Sondine through a local HTTP MCP endpoint in core instead (127.0.0.1 only,
-a key per session from the environment), the stdio relay staying for
-outside agents (ADR 011). The other CLIs' detection (`--version`, Codex's
+every detection, the bench and « Demander »'s sessions run confined. A
+confined session cannot start Sondine's stdio relay: the packaged relay's
+App Sandbox crashes inside another sandbox (measured: a binary with the
+entitlement exits 133 under `sandbox-exec`, 0 outside). It reaches Sondine
+through a local HTTP MCP endpoint in core (ADR 027, ADR 011: 127.0.0.1
+only, a random port while a discussion holds a key), whose port alone the
+session's profile adds; its key is in the MCP configuration the CLI reads
+from descriptor 4, never in its environment or arguments. The stdio relay
+stays for outside agents. Codex and the providers after it reach the same
+endpoint. The other CLIs' detection (`--version`, Codex's
 `login status`) runs confined the same way, tighter: no network, its own
 folder read for Codex's sign-in, nothing written but an empty folder
 (measured with codex 0.171.0, agy 1.5.16, opencode 2.3.2).
