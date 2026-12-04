@@ -339,7 +339,11 @@ and `iokit-open` by name before allowing parts of them back:
   IORegistry.
 - System services (Mach): none. No Apple Event, no name resolution, and no
   keychain (below).
-- Network: `localhost:<port>` of the egress proxy alone; no other address,
+- Network: the egress proxy's port, and for « Demander » the MCP
+  endpoint's, on the IPv4 loopback alone (`(remote tcp4 "localhost:<port>")`;
+  `ip` would open `[::1]` on the same port too, measured). Seatbelt names no
+  exact address: `127.0.0.1:<port>` is refused (« host must be * or
+  localhost »), so `tcp4` is how close the rule gets; no other address,
   numeric or named, no other port of this Mac, no bind, no local socket.
 
 **A new folder each run.** Each confined start gets a folder of its own,

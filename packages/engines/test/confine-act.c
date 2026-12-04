@@ -53,6 +53,12 @@ int main(int argc, char **argv) {
     char b[256]; ssize_t n = read(s, b, sizeof b - 1); b[n > 0 ? n : 0] = 0; char *nl = strchr(b, '\r'); if (nl) *nl = 0; nl = strchr(b, '\n'); if (nl) *nl = 0;
     printf("connect:ok:%s\n", b); return 0;
   }
+  if (!strcmp(op, "connect6")) {
+    int s = socket(AF_INET6, SOCK_STREAM, 0); struct sockaddr_in6 a = { .sin6_family = AF_INET6, .sin6_port = htons(atoi(argv[3])) };
+    inet_pton(AF_INET6, argv[2], &a.sin6_addr);
+    if (connect(s, (struct sockaddr *)&a, sizeof a)) return fail(op);
+    printf("connect6:ok\n"); return 0;
+  }
   if (!strcmp(op, "unix")) {
     int s = socket(AF_UNIX, SOCK_STREAM, 0); struct sockaddr_un a = { .sun_family = AF_UNIX }; strncpy(a.sun_path, argv[2], sizeof a.sun_path - 1);
     if (connect(s, (struct sockaddr *)&a, sizeof a)) return fail(op);

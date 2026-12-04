@@ -95,6 +95,13 @@ function mcpConfigFromDescriptor(): string | null {
   }
 }
 
+// `sigterm-deaf`: a CLI that ignores SIGTERM and outlives its input, ended
+// only by SIGKILL.
+if (process.env["FAKE_CLAUDE_MODE"] === "sigterm-deaf") {
+  process.on("SIGTERM", () => undefined);
+  setInterval(() => undefined, 1_000);
+}
+
 const record = process.env["FAKE_CLAUDE_RECORD"];
 if (record !== undefined) {
   writeFileSync(

@@ -166,13 +166,23 @@ answered below.
   A `Host` other than `127.0.0.1:<port>` or `localhost:<port>` (DNS
   rebinding), any `Origin` (a browser's request), a body over 1 MiB: refused.
   No CORS. The same caller, limits, deletion checks and call report as on
-  the socket (one MCP session per key). The stdio relay stays, unchanged,
-  for outside agents.
+  the socket (one MCP session per key). The confined CLI reaches it
+  directly, outside its proxy (`NO_PROXY` holds `127.0.0.1:<port>`, that
+  address alone; through the proxy, which lets no local address through, the
+  session started without Sondine's tools), and its profile allows that
+  port on the IPv4 loopback alone (`tcp4`: `ip` would open `[::1]` on the
+  same port too, where another program may listen). The port stays
+  listening until every confined process given it has exited, its key
+  revoked or not: closed earlier, it could be taken by another program the
+  process could still reach. The stdio relay stays, unchanged, for outside
+  agents.
 
 - Each session gets a key of its own (`sdc_` and 32 random bytes), held in
-  core's memory only and revoked with the session. The CLI receives it in
-  its environment and hands it to `sondine-mcp` (the ADR 011 relay): never
-  on a command line or in a file.
+  core's memory only and revoked with the session. A CLI that starts the
+  ADR 011 relay (`sondine-mcp`, unconfined) receives it in its environment
+  and hands it to the relay; a confined CLI reads it in its MCP
+  configuration from descriptor 4 and sends it to the local endpoint
+  (above). Never on a command line or in a file.
 - Core listens on `run/mcp.sock` while agent access is on **or** a
   discussion holds a key, and a session starts its CLI only once the socket
   listens. The agent host tells the two kinds apart by the key: an `sdn_`

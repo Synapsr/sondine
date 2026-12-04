@@ -360,6 +360,38 @@ describe("Claude adapter", { timeout: 30_000 }, () => {
   });
 });
 
+describe("what a confined session holds, until its process exits (ADR 063)", () => {
+  it("gives back what its confinement opened only once its CLI exited, even one that ignores SIGTERM", async () => {
+    let released = 0;
+    let exitedAt = 0;
+    const provider = createClaudeProvider({
+      locate: async () => ({
+        executable: launcher,
+        env: { PATH: process.env["PATH"] ?? "", HOME: dir, FAKE_CLAUDE_MODE: "sigterm-deaf" },
+      }),
+      detectTimeoutMs: 5_000,
+      confine: ({ executable, args, env }) => ({
+        executable,
+        args,
+        env,
+        release: () => {
+          released += 1;
+          exitedAt = Date.now();
+        },
+      }),
+    });
+    const opened = provider.open(session(false), () => undefined);
+    opened.send("bonjour");
+    await new Promise((done) => setTimeout(done, 500));
+    const closing = Date.now();
+    await opened.close();
+    await new Promise((done) => setTimeout(done, 200));
+    // Not when it was asked to stop: when it was gone (SIGKILL, after the grace).
+    expect(released).toBe(1);
+    expect(exitedAt - closing).toBeGreaterThanOrEqual(1_500);
+  }, 15_000);
+});
+
 describe("the sign-in's refresh before a confined start (ADR 063)", () => {
   it("asks only initialize, with the locked options and no text, in a new empty folder, and waits for the CLI to exit", async () => {
     const record = join(dir, "record-refresh.json");

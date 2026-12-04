@@ -694,10 +694,13 @@ export function makeAgentHost(options: AgentHostOptions): AgentHostHandle {
     log.info("agents.http-stopped", {});
   };
 
-  /** Open while a discussion holds a key; closed with the last one. */
+  /**
+   * Open while a discussion holds a key, or a confined CLI given its port
+   * still runs (its key may be gone, its process not yet): closed after both.
+   */
   const followHttp = () =>
     serially(async () => {
-      if (chat.count() > 0) await startHttp();
+      if (chat.count() > 0 || chat.endpointHolds() > 0) await startHttp();
       else await stopHttp();
     }).catch((error: unknown) => {
       log.error("agents.http-listen-failed", {

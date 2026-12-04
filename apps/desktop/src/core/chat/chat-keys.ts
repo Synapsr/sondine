@@ -69,6 +69,15 @@ export interface ChatKeysService {
   readonly whenEndpoint: (timeoutMs: number) => Promise<string | null>;
   /** The endpoint's port while it listens: what a confined CLI's profile lets it reach. */
   readonly endpointPort: () => number | null;
+  /**
+   * Keeps the endpoint listening while a confined CLI given its port lives,
+   * whatever happens to its key: closed earlier, the port could be taken by
+   * another program the CLI may still reach (ADR 063). Returns the release,
+   * to call once the process has exited; idempotent.
+   */
+  readonly holdEndpoint: () => () => void;
+  /** How many confined processes still hold the endpoint's port. */
+  readonly endpointHolds: () => number;
 }
 
 export interface KeyEntry {
@@ -91,6 +100,7 @@ export function makeChatKeys(initiallyEnabled: boolean): ChatKeysService {
   let listening = false;
   const waiting = new Set<(listening: boolean) => void>();
   let endpoint: string | null = null;
+  let holds = 0;
   const awaitingEndpoint = new Set<(url: string | null) => void>();
   const changed = () => {
     for (const listener of listeners) listener();
@@ -159,6 +169,18 @@ export function makeChatKeys(initiallyEnabled: boolean): ChatKeysService {
       if (url === null) return;
       for (const resolve of awaitingEndpoint) resolve(url);
     },
+    holdEndpoint() {
+      holds += 1;
+      changed();
+      let released = false;
+      return () => {
+        if (released) return;
+        released = true;
+        holds -= 1;
+        changed();
+      };
+    },
+    endpointHolds: () => holds,
     endpointPort() {
       return endpoint === null ? null : Number(new URL(endpoint).port);
     },

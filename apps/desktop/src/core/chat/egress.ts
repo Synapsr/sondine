@@ -58,6 +58,11 @@ export function claudeConfine(
   options: {
     /** Other ports of this Mac the CLI may reach, read at each start: « Demander »'s MCP endpoint. */
     readonly ports?: () => readonly number[];
+    /**
+     * Keeps those ports listening until the confined process has exited:
+     * taken when they are given, released by its `release`.
+     */
+    readonly hold?: () => () => void;
   } = {},
 ): Confine | undefined {
   if (import.meta.env.DEV && labSettings(config) !== null) return undefined;
@@ -68,13 +73,21 @@ export function claudeConfine(
     // Sondine reads the access token, outside; the CLI never reaches a keychain.
     const accessToken = await readClaudeAccessToken(command.env);
     const egress = await egressProxy();
+    const ports = options.ports?.() ?? [];
+    // Held before the profile names them, released once the process exited.
+    const release = ports.length > 0 ? options.hold?.() : undefined;
+    const confined = claudeConfinement({
+      proxy: egress,
+      accessToken,
+      ports,
+      cleanupRefused: (reason) => log.warn("confine.cleanup-refused", { reason }),
+    })(command);
     return {
-      ...claudeConfinement({
-        proxy: egress,
-        accessToken,
-        ports: options.ports?.() ?? [],
-        cleanupRefused: (reason) => log.warn("confine.cleanup-refused", { reason }),
-      })(command),
+      ...confined,
+      release: () => {
+        confined.release?.();
+        release?.();
+      },
       signIn,
     };
   };

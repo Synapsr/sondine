@@ -328,6 +328,29 @@ describe.skipIf(!mac)(
       expect(refused).toEqual(["key"]);
     });
 
+    it("reaches a port it is given on 127.0.0.1 alone, never on [::1] (another program may listen there)", async () => {
+      // Two listeners on one port: Sondine's on 127.0.0.1, another on [::1].
+      const v4 = createServer(tracked("V4\n"));
+      await new Promise<void>((done) => v4.listen(0, "127.0.0.1", done));
+      const port = (v4.address() as AddressInfo).port;
+      const v6 = createServer(tracked("V6\n"));
+      await new Promise<void>((done) => v6.listen(port, "::1", done));
+      try {
+        expect(await asCli("connect", ["127.0.0.1", String(port)], { ports: [port] })).toBe(
+          "connect:ok\n",
+        );
+        expect(await asCli("connect6", ["::1", String(port)], { ports: [port] })).toMatch(
+          /^connect6:Operation not permitted/u,
+        );
+        expect(await asCli("connect6", ["::1", String(port)], { ports: [port], open: true })).toBe(
+          "connect6:ok\n",
+        );
+      } finally {
+        await new Promise<void>((done) => v4.close(() => done()));
+        await new Promise<void>((done) => v6.close(() => done()));
+      }
+    });
+
     it("goes through the proxy with a key, which lets no host through here", async () => {
       refused.length = 0;
       const admission = proxy.admit();
@@ -508,7 +531,8 @@ describe("Claude's confinement", { timeout: 60_000 }, () => {
     expect(profile).not.toContain("Keychains");
     expect(profile).not.toContain("mach-lookup");
     expect(profile).not.toContain("process-fork");
-    expect(profile).toContain('(remote ip "localhost:4321")');
+    expect(profile).toContain('(remote tcp4 "localhost:4321")');
+    expect(profile).not.toContain("(remote ip ");
     expect(profile).not.toContain("network-bind");
     // Only the measured sysctl names, nothing of other processes or of IOKit.
     expect(profile).toContain('(allow sysctl-read (sysctl-name "hw.pagesize_compat"))');
@@ -851,7 +875,7 @@ describe("Claude's confinement", { timeout: 60_000 }, () => {
       (allow file-read* (literal "/") (subpath "/System/Library") (subpath "/System/Cryptexes") (subpath "/System/Volumes/Preboot/Cryptexes") (subpath "/usr/share") (subpath "/private/var/db/timezone") (subpath "/opt/claude-reference/versions/2.1.322"))
       (allow file-read* file-write* (subpath "<RUN>") (literal "/dev/null") (regex #"^/dev/fd/"))
       (deny file-write* (literal "<RUN>"))
-      (allow network-outbound (remote ip "localhost:4321"))"
+      (allow network-outbound (remote tcp4 "localhost:4321"))"
     `);
   });
 });

@@ -43,6 +43,8 @@ export const chatLayer = Layer.effect(
         const port = keys.endpointPort();
         return port === null ? [] : [port];
       },
+      // The endpoint listens until every confined process given its port exited.
+      hold: () => keys.holdEndpoint(),
     });
     const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
     const service = makeChatService({

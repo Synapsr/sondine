@@ -726,6 +726,27 @@ describe("agent host's local HTTP endpoint for confined CLIs (ADR 063)", () => {
     await expect(raw(url!, { body: rpc(1, "ping") })).rejects.toThrow();
   });
 
+  it("keeps its port while a confined CLI given it still runs, its key revoked: closed once it exited", async () => {
+    chat.setEnabled(true);
+    const key = chat.create(() => undefined);
+    const url = (await chat.whenEndpoint(1_000))!;
+    // The CLI was given the port; then its discussion ended, its key revoked.
+    const release = chat.holdEndpoint();
+    key.revoke();
+    await new Promise((done) => setTimeout(done, 100));
+    expect(await chat.whenEndpoint(10)).toBe(url);
+    // A revoked key opens nothing meanwhile.
+    expect(
+      (await raw(url, { body: rpc(1, "ping"), headers: { authorization: `Bearer ${key.token}` } }))
+        .status,
+    ).toBe(401);
+    // Its process exited: the port goes.
+    release();
+    release();
+    await waitFor(async () => (await chat.whenEndpoint(10)) === null);
+    expect(chat.endpointHolds()).toBe(0);
+  });
+
   it("refuses a request without the discussion's key, with another Host, an Origin, or a large body", async () => {
     chat.setEnabled(true);
     const key = chat.create(() => undefined);

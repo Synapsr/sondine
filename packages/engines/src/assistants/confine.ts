@@ -184,9 +184,12 @@ export function confinementProfile(confinement: Confinement): string {
     );
   }
   if (confinement.ports.length > 0) {
-    // This Mac, these ports: no name resolution, no other address, no bind.
+    // This Mac's IPv4 loopback, these ports, TCP: what Sondine listens on
+    // (127.0.0.1). Not `ip`, which opens [::1] on the same port too, where
+    // another program may listen (measured). No name resolution, no other
+    // address, no bind.
     rules.push(
-      `(allow network-outbound ${confinement.ports.map((port) => `(remote ip "localhost:${port}")`).join(" ")})`,
+      `(allow network-outbound ${confinement.ports.map((port) => `(remote tcp4 "localhost:${port}")`).join(" ")})`,
     );
   }
   return rules.join("\n");
@@ -510,6 +513,7 @@ export function claudeConfinement(
       ...rest
     } = env;
     const token = options.accessToken ?? null;
+    const direct = (options.ports ?? []).map((port) => `127.0.0.1:${port}`).join(",");
     return {
       ...command,
       env: {
@@ -524,8 +528,12 @@ export function claudeConfinement(
         https_proxy: admission.url,
         HTTP_PROXY: admission.url,
         http_proxy: admission.url,
-        NO_PROXY: "",
-        no_proxy: "",
+        // Everything through the proxy, but Sondine's own ports on this Mac
+        // (« Demander »'s MCP endpoint), each by its exact address: through
+        // the proxy, which lets no local address through, the session would
+        // start without Sondine's tools (measured, 2.1.322).
+        NO_PROXY: direct,
+        no_proxy: direct,
       },
       cwd: workDirectory,
       ...(token === null ? {} : { secret: token }),
