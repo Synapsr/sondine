@@ -327,7 +327,7 @@ the voice keeps the early text two times in three.
   « Funk »), on by default, played by `sondine-dictation`. A cancel the
   user did not mean (`other-key`: a key or a click with one key alone) is
   also said: « Annulée : touche ou clic », with « · Dictées » when Sondine
-  listens and the dictation's episode is kept there. ⎋ and a tap say
+  listens and speech was heard, so its episode is kept there. ⎋ and a tap say
   nothing. Main gives core the helper's reason (`dictation.cancel`
   `reason`, `helper-gone` when it exited), kept as the span's attribute in
   the diagnostics.
@@ -387,8 +387,9 @@ the voice keeps the early text two times in three.
   said to (ADR 022) or else the one that dictated it, and how long it
   lasted. On hover: « Copier » when it has a text, else « Transcrire »
   while its audio is kept (`dictation.redo` with the current model: the
-  text shows in the row and is copied, until the analysis writes the
-  episode's own), the play button while its audio is kept,
+  text is copied as core gives it, and only shown in the row until the
+  analysis writes the episode's own; « Copier » never copies it again
+  from the page), the play button while its audio is kept,
   and « … »: « Refaire ▸ » while its audio is kept, « Supprimer… » (the
   episode's deletion, confirmed). No « Recoller »: from this page ⌘V would
   land in Sondine itself; the shortcut « Recoller la dernière dictée » is
