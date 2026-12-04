@@ -24,7 +24,7 @@ import {
   useFollowEpisodeChanges,
 } from "./follow-deletions";
 import { ListeningBanner } from "./listening-banner";
-import { SCREEN_OVERLAY_ID } from "./screen";
+import { SCREEN_OVERLAY_ID, screenCardClassName } from "./screen";
 
 // The window once the first run is done: the sidebar (with search and
 // « Demander »), a banner when audio is not stored, the screen, and the
@@ -76,7 +76,7 @@ function ShellLayout() {
         {/* The screen, and under it on the window's ground the player, as wide as the screen
             (Téo, 2026-12-03): it is not part of the page. */}
         <div className="mb-xs me-xs flex min-w-0 flex-1 flex-col">
-          <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden corner-xs bg-cte-canvas ring-[1px] ring-neutral-4">
+          <div className={screenCardClassName}>
             <ListeningBanner />
             {/* Hints laid over the screen, at its edges (the calendar's swipe). */}
             <div
