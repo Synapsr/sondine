@@ -252,6 +252,30 @@ describe("rhythm", () => {
     }
   });
 
+  it("moves the next look after the wake's minute, so none asks while the network comes back", async () => {
+    vi.useFakeTimers();
+    try {
+      answer = { ok: true, feed: feedOf("0.7.0") };
+      const updates = manager();
+      updates.setAutomatic(true);
+      await updates.check();
+      updates.start(0);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(asks).toBe(1);
+      // The Mac slept past the interval; the regular look would come 30 s after the wake.
+      now += ASK_EVERY_MS - 30_000;
+      await vi.advanceTimersByTimeAsync(3_600_000 - 30_000);
+      now += 30_000;
+      updates.wake();
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(asks).toBe(1);
+      await vi.advanceTimersByTimeAsync(WAKE_LOOK_MS - 30_000);
+      expect(asks).toBe(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("asks nothing when the Mac wakes without the yes", async () => {
     vi.useFakeTimers();
     try {
