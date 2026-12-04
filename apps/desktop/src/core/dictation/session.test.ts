@@ -10,6 +10,7 @@ import { synthetic } from "./synthetic-audio";
 import { SAMPLE_RATE } from "./pieces";
 import { DICTATION_MAX_SECONDS } from "@sondine/protocol";
 import { DICTATION_MAX_MS, DictationSession } from "./session";
+import { shareEngine } from "@sondine/engines";
 
 /** An engine that writes how long each request was, in tenths of a second. */
 function fakeEngine() {
@@ -50,13 +51,20 @@ function fakeEngine() {
 const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
 
 /** Records until `releaseMs`, releases, then the helper writes up to the end and stops. */
-async function dictate(audio: Int16Array, releaseMs: number) {
-  const { engine, requests } = fakeEngine();
+async function dictate(
+  audio: Int16Array,
+  releaseMs: number,
+  deps: Partial<ConstructorParameters<typeof DictationSession>[1]> = {},
+  engine = fakeEngine(),
+) {
+  const { requests } = engine;
   const session = new DictationSession("d", {
-    engine,
+    engine: engine.engine,
     language: "fr",
     read: async (from, to) => audio.slice(from, to),
     onLive: () => undefined,
+    early: true,
+    ...deps,
   });
   const released = (releaseMs * SAMPLE_RATE) / 1000;
   for (let at = 1_600; at <= released; at += 1_600) {
@@ -140,6 +148,150 @@ describe("DictationSession", () => {
       const { result } = await dictate(audio, 2_200);
       expect(result.early).toBe(false);
       expect(result.text).toBe("[28]");
+    });
+
+    it("does not start early on an engine not measured for it", async () => {
+      const audio = synthetic([
+        ["speech", 2_000],
+        ["silence", 500],
+      ]);
+      const { result } = await dictate(audio, 2_200, { early: false });
+      expect(result.early).toBe(false);
+      expect(result.text).toBe("[25]");
+    });
+
+    it("guesses the language again on the whole dictation when it starts again", async () => {
+      const audio = synthetic([
+        ["speech", 2_000],
+        ["silence", 400],
+        ["speech", 300],
+        ["silence", 300],
+      ]);
+      const guessed: number[] = [];
+      const { result, requests } = await dictate(audio, 2_200, {
+        language: undefined,
+        guessLanguage: async (samples) => {
+          guessed.push(samples.length);
+          if (samples.length < 2_000 * 16) return undefined;
+          return samples.length > 2_300 * 16 ? "fr" : "en";
+        },
+      });
+      expect(result.early).toBe(false);
+      // The early pass's guess (on 2.2 s) is not the one the whole pass used.
+      expect(requests.at(-1)?.language).toBe("fr");
+      expect(guessed.at(-1)).toBe(audio.length);
+    });
+
+    it("keeps the pieces when the tail takes it past the longest whole pass", async () => {
+      const audio = synthetic([
+        ["speech", 1_500],
+        ["silence", 600],
+        ["speech", 900],
+        ["silence", 600],
+      ]);
+      // A whole pass up to 3.3 s; silent from 3.0 s, the release at 3.2 s, the tail to 3.6 s.
+      const { result } = await dictate(audio, 3_200, { wholeMaxMs: 3_300 });
+      expect(result.early).toBe(false);
+      expect(result.pieces).toBeGreaterThan(1);
+    });
+
+    it("starts again when the early pass found no words", async () => {
+      const audio = synthetic([
+        ["speech", 2_000],
+        ["silence", 500],
+      ]);
+      const engine = fakeEngine();
+      const base = engine.engine.transcribe.bind(engine.engine);
+      engine.engine = {
+        ...engine.engine,
+        transcribe: async (request, options) => {
+          const result = await base(request, options);
+          return request.samples.length === 2_200 * 16 ? { ...result, text: " " } : result;
+        },
+      };
+      const { result } = await dictate(audio, 2_200, {}, engine);
+      expect(result.early).toBe(false);
+      expect(result.text).toBe("[25]");
+    });
+
+    it("asks the pass again before the early one lets the shared worker go", async () => {
+      const audio = synthetic([
+        ["speech", 2_000],
+        ["silence", 400],
+        ["speech", 300],
+        ["silence", 300],
+      ]);
+      const order: string[] = [];
+      let released = false;
+      let held = false;
+      const worker: AsrEngine = {
+        ...fakeEngine().engine,
+        async transcribe(request, options) {
+          // What runs from the release on (the live text's piece before it is aborted then).
+          if (!released) return fakeEngine().engine.transcribe(request, options);
+          order.push(
+            request.id.startsWith("d-") ? `dictation ${request.samples.length}` : "background",
+          );
+          if (!held) {
+            held = true;
+            // The early pass runs until its abort, and stops 5 ms later, as a worker does.
+            await new Promise<void>((resolve) => {
+              options?.signal?.addEventListener("abort", () => setTimeout(resolve, 5));
+            });
+            throw new Error("aborted");
+          }
+          return fakeEngine().engine.transcribe(request, options);
+        },
+      };
+      const [background, dictation] = shareEngine(worker, 2, { first: [1] });
+      if (background === undefined || dictation === undefined) throw new Error("no handles");
+      const session = new DictationSession("d", {
+        engine: dictation,
+        language: "fr",
+        read: async (from, to) => audio.slice(from, to),
+        onLive: () => undefined,
+        early: true,
+      });
+      session.progress((2_200 * SAMPLE_RATE) / 1000);
+      await settle();
+      released = true;
+      session.release();
+      await settle();
+      // Background work waits for the worker meanwhile.
+      const waiting = background.transcribe({
+        id: "live",
+        samples: audio.slice(0, 1_600),
+        sampleRate: SAMPLE_RATE,
+        speakers: false,
+        timestamps: false,
+      });
+      const result = await session.finish(audio.length);
+      await waiting;
+      expect(result.early).toBe(false);
+      expect(order).toEqual([`dictation ${2_200 * 16}`, `dictation ${audio.length}`, "background"]);
+    });
+
+    it("asks nothing more once cancelled while it finishes", async () => {
+      const audio = synthetic([
+        ["speech", 2_000],
+        ["silence", 500],
+      ]);
+      const { engine, requests } = fakeEngine();
+      const session = new DictationSession("d", {
+        engine,
+        language: "fr",
+        read: async (from, to) => audio.slice(from, to),
+        onLive: () => undefined,
+        early: true,
+      });
+      session.progress((2_200 * SAMPLE_RATE) / 1000);
+      await settle();
+      session.release();
+      const finishing = session.finish(audio.length);
+      session.cancel();
+      await expect(finishing).rejects.toThrow("cancelled");
+      await settle();
+      expect(requests.length).toBeLessThanOrEqual(1);
     });
 
     it("gives nothing once cancelled during the pass", async () => {

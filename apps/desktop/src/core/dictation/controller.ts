@@ -9,7 +9,7 @@ import type {
 } from "@sondine/api";
 import type { Vocabulary } from "@sondine/core";
 import type { DictationSettings as StoredSettings, SondineDictationInput } from "@sondine/db";
-import type { AsrEngine } from "@sondine/engines";
+import { PARAKEET_ARTIFACT, type AsrEngine } from "@sondine/engines";
 import type { DictationToMain } from "../../shared/core-messages";
 import { guessLanguage } from "./language-guess";
 import { dictationOutput } from "./output";
@@ -190,6 +190,8 @@ export class DictationController {
       language: this.#language(settings.model, settings.language),
       ...this.#guesser(settings.model, settings.language),
       read: async (from, to) => readSamples(path, from, to),
+      // Its pass starts at the release on Parakeet, the engine measured for it (ADR 056).
+      early: settings.model === PARAKEET_ARTIFACT.artifactId,
       onLive: (text) => {
         const live = this.#current;
         if (live?.id === id && !live.stopped) {
