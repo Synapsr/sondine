@@ -310,16 +310,29 @@ and `iokit-open` by name before allowing parts of them back:
   npm install (its install read only if at least two levels deep, never
   `/`). No fork: a shell, `curl`, anything a steered tool starts is
   refused (Claude Code then says it found no shell).
-- Reads: the root folder's entry, `/System`, `/usr/share`,
-  `/private/var/db/timezone` (without any of them, no answer); the CLI's
-  install. Nothing of the user's configuration: the CLI gets a new empty
+- Reads: the root folder's entry, `/System/Library`, `/System/Cryptexes`,
+  `/System/Volumes/Preboot/Cryptexes`, `/usr/share`,
+  `/private/var/db/timezone` (without any of them, no answer); not the rest
+  of `/System`, whose volumes hold the Mac's identity (activation, NVRAM)
+  and logs; the CLI's install, never a folder too wide to open whole (the
+  home and what holds it, `~/bin`, `~/.local`, `/usr/local`,
+  `/opt/homebrew`, `/opt/local`): a CLI or an interpreter living right in
+  one gets its own file alone. Nothing of the user's configuration: the CLI gets a new empty
   configuration folder inside the session's (`CLAUDE_CONFIG_DIR`), removed
   when it ends (measured: 2.1.322 answers with it), so neither the user's
   settings nor `.credentials.json` and its refresh token are in reach, by
-  their path or their real one. Metadata (a name, a size) everywhere;
-  contents and folder lists nowhere else, inside the home or out of it.
-- Writes: the session's empty folder (temporary files too,
-  `CLAUDE_CODE_TMPDIR`), `/dev/null`, the process's own descriptors.
+  their path or their real one. Metadata (a name, a size) only where it
+  reads or writes, on the programs it starts as given and as resolved, and
+  on the folders on their way (without the program's path as given, no
+  answer); Codex's detection also on the `/etc` link (without it, it cannot
+  load its own configuration). One way around remains, macOS's own:
+  `fsgetpath` names a file from its volume and number, and no operation of
+  the profile governs it (measured: denying `file-read*`,
+  `file-read-metadata`, `system*` changes nothing); it gives a name, never
+  the contents, which stay refused.
+- Writes: inside the run's own folder (below; temporary files too,
+  `CLAUDE_CODE_TMPDIR`), `/dev/null`, the process's own descriptors. A hard
+  link or a clone of a file it may not read is refused into it too.
 - System settings: `sysctl` `hw.pagesize_compat` alone (without it, no
   answer; Apple's own container profile lists some 80 names); process
   information on itself alone (without it, no answer); nothing of the
@@ -373,7 +386,22 @@ Core's egress proxy (`egress-proxy.ts`) is the one way out, to
 asks no other host; the refresh, at `platform.claude.com`, happens outside).
 TLS is the CLI's own: it rejects a certificate no root it carries signed
 (`pnpm test:providers`, a local CA's certificate, refused at the handshake;
-the same one accepted once that CA is declared, outside the confinement). Each process gets a key (`Proxy-Authorization`
+the same one accepted once that CA is declared, outside the confinement).
+
+**What the API alone does not stop.** The tunnel is TLS end to end, so the
+proxy sees a host, not a request: confined code could open it with **an
+attacker's own API key** and leave data at Anthropic (a message batch, a
+file) for the attacker to read later, the access token among it. The
+allowed host bounds where data goes, not whose account receives it. The
+fix, proposed and not built: a proxy that ends TLS itself, with a local CA
+the CLI is given (`NODE_EXTRA_CA_CERTS`, which 2.1.322 honours, measured),
+and lets through only `POST /v1/messages` (and what a turn proves it
+needs), adding the broker's token itself on the way out: the confined CLI
+would then hold no token at all, and a request with another key or to
+another path would be refused. Estimate: two to three days, with the CA
+made per installation (its key in the data folder, never in the run's),
+streamed answers passed through untouched, and tests that a foreign key,
+another path and a token in the body are refused. Each process gets a key (`Proxy-Authorization`
 from the `HTTPS_PROXY` URL), revoked with it, its tunnels closed. The key
 is a **bearer token**, not a binding to the process: another program of
 the user's can read it (`ps eww`) and use it while the process runs, and
@@ -424,7 +452,20 @@ the configuration folder the profile refuses, and never reached
    renews the token.
 
 What remains: a session that outlives its access token fails instead of
-renewing it; nothing is spent, nobody is signed out.
+renewing it; nothing is spent, nobody is signed out. A refresh that has
+not ended after 5 minutes is given up on (its CLI left to end on its own),
+so it never holds every later start.
+
+**Housekeeping.** A run's folder is removed without ever throwing: when a
+run locked what is inside (`chmod 000`, `chflags uchg`), Sondine unlocks it
+following no link and tries once more, else leaves it and logs
+`confine.cleanup-refused` (`stuck`). Folders are named after the core's
+process (`run-<pid>-…`); at its first confined start a core removes those
+of processes that are gone (a crash), never a live core's (a development
+build and the installed app share the parent). The parent must be the
+user's, a real folder, and closed to everyone else (mode `0700`). A spawn
+that fails gives back the proxy key and the folder. A proxy that failed to
+start is started again at the next confined start.
 
 ### The tool-list check (`pnpm test:providers`)
 
