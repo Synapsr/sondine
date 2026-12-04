@@ -429,6 +429,23 @@ describe("rhythm", () => {
     }
   });
 
+  it("holds a check that comes due within the wake's minute until it ends", async () => {
+    vi.useFakeTimers();
+    try {
+      const updates = await looking();
+      now += ASK_EVERY_MS - 15_000;
+      updates.wake();
+      now += 30_000;
+      // A look inside the minute, the check now due: it waits for the network.
+      await updates.look();
+      expect(asks).toBe(1);
+      await vi.advanceTimersByTimeAsync(WAKE_LOOK_MS);
+      expect(asks).toBe(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("asks nothing when the Mac wakes without the yes", async () => {
     vi.useFakeTimers();
     try {
