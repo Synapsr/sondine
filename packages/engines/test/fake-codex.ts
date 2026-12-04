@@ -35,7 +35,14 @@ const args = process.argv.slice(2);
 
 const send = (event: Record<string, unknown>) => process.stdout.write(`${JSON.stringify(event)}\n`);
 
-if (args[0] === "app-server") {
+if (args[0] === "--version") {
+  // What `codex --version` prints; recorded as a call of its own.
+  const record = process.env["FAKE_CODEX_RECORD"];
+  if (record !== undefined) {
+    appendFileSync(record, `${JSON.stringify({ method: "--version", params: null })}\n`);
+  }
+  process.stdout.write(`codex-cli ${mode === "old" ? "0.160.0" : "0.171.0"}\n`);
+} else if (args[0] === "app-server") {
   const record = process.env["FAKE_CODEX_RECORD"];
   createInterface({ input: process.stdin }).on("line", (line) => {
     const message = JSON.parse(line) as {

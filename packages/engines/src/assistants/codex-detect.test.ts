@@ -1,12 +1,4 @@
-import {
-  chmodSync,
-  existsSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  statSync,
-  writeFileSync,
-} from "node:fs";
+import { chmodSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -130,41 +122,63 @@ describe("Codex, detected", () => {
     expect(readFileSync(auth, "utf8")).toBe(before.text);
   });
 
-  it("asks Codex nothing while its token is about to expire, and keeps it signed in: the journal renews it", async () => {
-    // Nothing found before: who the sign-in names, read from the file.
+  it("never asks Codex's app server while its token is about to expire, and keeps it signed in: the journal renews it", async () => {
+    // Nothing found before: its version asked apart, who the sign-in names read from the file.
     const home = signedIn(NOW + 10 * 60_000);
     const { codex, record } = provider(home);
     expect(await codex.detect()).toMatchObject({
       state: "ready",
-      version: null,
+      version: "0.171.0",
       account: { email: "id@example.com", plan: "team", kind: "business" },
       models: [],
       problem: null,
     });
-    expect(existsSync(record)).toBe(false);
-    // Found before, for that account: what was found.
+    const calls = () =>
+      readFileSync(record, "utf8")
+        .trim()
+        .split("\n")
+        .map((line) => (JSON.parse(line) as { method: string }).method);
+    expect(calls()).toEqual(["--version"]);
+    // An older Codex stays one Sondine does not use, its token fresh or not.
+    const old = provider(signedIn(NOW + 10 * 60_000), { FAKE_CODEX_MODE: "old" });
+    expect(await old.codex.detect()).toMatchObject({ state: "unsupported", version: "0.160.0" });
+  });
+
+  it("gives what it found with the same sign-in, never another person's", async () => {
     let at = NOW;
-    const fresh = signedIn(NOW + 30 * 60_000);
-    const later = provider(fresh);
-    const remembering = createCodexProvider({
+    const home = signedIn(NOW + 30 * 60_000);
+    const { record } = provider(home);
+    const codex = createCodexProvider({
       locate: async () => ({
         executable: launcher,
-        env: {
-          PATH: process.env["PATH"] ?? "",
-          CODEX_HOME: fresh,
-          FAKE_CODEX_RECORD: later.record,
-        },
+        env: { PATH: process.env["PATH"] ?? "", CODEX_HOME: home, FAKE_CODEX_RECORD: record },
       }),
       detectDirectory: dir,
       detectTimeoutMs: 5_000,
       now: () => at,
     });
-    const found = await remembering.detect();
+    const found = await codex.detect();
     expect(found).toMatchObject({ state: "ready", version: "0.171.0" });
-    const asked = readFileSync(later.record, "utf8");
+    const asked = readFileSync(record, "utf8");
     at = NOW + 20 * 60_000;
-    expect(await remembering.detect()).toEqual(found);
-    expect(readFileSync(later.record, "utf8")).toBe(asked);
+    // The same sign-in: what was found, Codex not asked again.
+    expect(await codex.detect()).toEqual(found);
+    expect(readFileSync(record, "utf8")).toBe(asked);
+    // Someone else of the same workspace (same account id), signed in since: who their token names.
+    const other = JSON.parse(readFileSync(join(home, "auth.json"), "utf8")) as {
+      tokens: Record<string, string>;
+    };
+    const token = jwt(NOW + 25 * 60_000, {
+      email: "other@example.com",
+      "https://api.openai.com/auth": { chatgpt_plan_type: "team" },
+    });
+    other.tokens["id_token"] = token;
+    other.tokens["access_token"] = token;
+    writeFileSync(join(home, "auth.json"), JSON.stringify(other));
+    expect(await codex.detect()).toMatchObject({
+      state: "ready",
+      account: { email: "other@example.com" },
+    });
   });
 
   it("tells a missing CLI, nobody signed in, an API key and an old version apart", async () => {

@@ -1,6 +1,9 @@
 import {
   type Located,
+  CODEX_MIN_VERSION,
   CODEX_RECOMMENDED_MODEL,
+  codexSupported,
+  codexVersion,
   createClaudeProvider,
   createClaudeTextEngine,
   createCodexProvider,
@@ -8,6 +11,7 @@ import {
   type AssistantProvider,
   type AssistantProviderId,
   type Confine,
+  EngineError,
   type TextEngine,
 } from "@sondine/engines";
 import type { CoreConfigShape } from "../config";
@@ -127,7 +131,22 @@ function codex(config: CoreConfigShape, deps: CodexDeps = {}): AiProvider {
     chat: ({ log, detectDirectory }) => createCodexProvider({ locate, log, detectDirectory }),
     text: ({ model, effort, workDirectory }) =>
       createCodexTextEngine({
-        locate,
+        // Before every pass, its version, as detection checks it: an older Codex writes nothing.
+        locate: async () => {
+          const located = await locate();
+          if (located.executable === null) return located;
+          const version = await codexVersion(located.executable, located.env, workDirectory);
+          if (!codexSupported(version)) {
+            throw new EngineError(
+              "load_failed",
+              `Sondine needs Codex ${CODEX_MIN_VERSION} or newer`,
+              {
+                reason: "unsupported",
+              },
+            );
+          }
+          return located;
+        },
         model,
         effort,
         workDirectory,

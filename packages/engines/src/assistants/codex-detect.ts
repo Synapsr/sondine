@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -25,8 +26,8 @@ import { endProcess, field, readJsonLines, startProcess, type Environment } from
 // token expiring within 5 minutes by itself on any read, and detection
 // must never rewrite `~/.codex/auth.json`. Closer to its end, the journal's
 // engine renews it on its next pass, so Codex stays signed in: detection
-// gives what it last found for that account, else who the sign-in names,
-// read from the file. « Demander » with Codex is a change of its own:
+// gives what it last found with that same sign-in, else who the sign-in
+// names, read from the file, and the version `codex --version` prints. « Demander » with Codex is a change of its own:
 // `open` refuses.
 
 /** The version Sondine was measured with (codex-cli 0.171.0): an older one is not used. */
@@ -55,6 +56,46 @@ function versionAtLeast(version: string, minimum: string): boolean {
     if (x !== y) return x > y;
   }
   return true;
+}
+
+/** Whether Sondine uses this version of Codex: the one it was measured with, or newer. */
+export function codexSupported(version: string | null): boolean {
+  return version !== null && versionAtLeast(version, CODEX_MIN_VERSION);
+}
+
+/**
+ * Codex's version as `codex --version` prints it (`codex-cli 0.171.0`): it
+ * reads no sign-in and asks nothing. Null when it did not say in time.
+ */
+export async function codexVersion(
+  executable: string,
+  env: Environment,
+  cwd: string,
+  timeoutMs = 10_000,
+  signal?: AbortSignal,
+): Promise<string | null> {
+  const child = startProcess(executable, ["--version"], { env, cwd });
+  try {
+    const printed = await new Promise<string | null>((resolve) => {
+      let text = "";
+      const timer = setTimeout(() => resolve(null), timeoutMs);
+      const done = (value: string | null) => {
+        clearTimeout(timer);
+        resolve(value);
+      };
+      signal?.addEventListener("abort", () => done(null), { once: true });
+      child.stdout.setEncoding("utf8");
+      child.stdout.on("data", (chunk: string) => {
+        if (text.length < 4096) text += chunk;
+      });
+      child.on("error", () => done(null));
+      child.on("exit", (code) => done(code === 0 ? text : null));
+      child.stdin.on("error", () => done(null));
+    });
+    return printed === null ? null : (/(\d+\.\d+\.\d+)/u.exec(printed)?.[1] ?? null);
+  } finally {
+    await endProcess(child, 2_000);
+  }
 }
 
 /** The kind of account a plan is. */
@@ -192,8 +233,9 @@ export function createCodexProvider(options: CodexProviderOptions): AssistantPro
   const id: AssistantProviderId = "codex";
   const name = "Codex";
   const now = options.now ?? Date.now;
-  // What detection last found, for the account it found it for.
-  let last: { readonly accountId: string; readonly status: AssistantStatus } | null = null;
+  // What detection last found, for the sign-in it found it with (its token's fingerprint).
+  let last: { readonly token: string; readonly status: AssistantStatus } | null = null;
+  const fingerprint = (token: string) => createHash("sha256").update(token).digest("hex");
   const detect = async (signal?: AbortSignal): Promise<AssistantStatus> => {
     const { executable, env } = await options.locate();
     const base = {
@@ -218,9 +260,33 @@ export function createCodexProvider(options: CodexProviderOptions): AssistantPro
     // Asked now, Codex would renew it, and rewrite the user's sign-in: the
     // journal's engine renews it on its next pass, and Codex stays signed in.
     if (!codexSignInFresh(signIn, now())) {
-      options.log?.("assistants.codex-detect-stale", { remembered: last !== null });
-      if (last?.accountId === signIn.accountId) return last.status;
-      return { ...base, account: signedInAccount(base.home), state: "ready", problem: null };
+      const token = fingerprint(signIn.accessToken);
+      options.log?.("assistants.codex-detect-stale", { remembered: last?.token === token });
+      if (last?.token === token) return last.status;
+      // Another sign-in, or none found yet: its version asked apart, who it names read from the file.
+      const version = await codexVersion(
+        executable,
+        env,
+        options.detectDirectory ?? tmpdir(),
+        options.detectTimeoutMs ?? DETECT_TIMEOUT_MS,
+        signal,
+      );
+      if (version === null) return { ...base, state: "failed", problem: "Codex did not answer." };
+      if (!codexSupported(version)) {
+        return {
+          ...base,
+          version,
+          state: "unsupported",
+          problem: `Sondine needs Codex ${CODEX_MIN_VERSION} or newer.`,
+        };
+      }
+      return {
+        ...base,
+        version,
+        account: signedInAccount(base.home),
+        state: "ready",
+        problem: null,
+      };
     }
     const answers = await askAppServer(
       executable,
@@ -233,7 +299,7 @@ export function createCodexProvider(options: CodexProviderOptions): AssistantPro
       options.log?.("assistants.codex-detect-failed", {});
       return { ...base, state: "failed", problem: "Codex did not answer." };
     }
-    if (answers.version === null || !versionAtLeast(answers.version, CODEX_MIN_VERSION)) {
+    if (!codexSupported(answers.version)) {
       return {
         ...base,
         version: answers.version,
@@ -262,7 +328,7 @@ export function createCodexProvider(options: CodexProviderOptions): AssistantPro
       state: "ready",
       problem: null,
     };
-    last = { accountId: signIn.accountId, status: ready };
+    last = { token: fingerprint(signIn.accessToken), status: ready };
     return ready;
   };
   return {
