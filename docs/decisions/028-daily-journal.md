@@ -599,12 +599,15 @@ word of the other and adds at most two, three words at least.
   Téo's base (counts only, 2026-12-04): of 147 published commitments in 70
   conversations, one pair joins, his.
 - **The user's marks.** A conversation written before, then again as one:
-  the marks its copies took go to the one commitment, each field from the
-  user's last word on any of them (status, words, date), never shown alone;
-  a word on it reaches every copy's mark. Two different commitments of one
-  sentence keep a mark each (#87): marks are joined only when their words
-  are the same commitment by the same rule. One copy removed and the other
-  kept, before: the one written again takes « retiré », the last word.
+  the marks its copies took go to the one commitment, never shown alone,
+  and a word on it reaches every copy's mark. Its status: done once any
+  copy was; removed only when every copy was (Téo, 2026-12-04: removing a
+  copy of a repeat means « this one is extra », not « no commitment »: when
+  the conversation is written again, that removal is undone, its mark back
+  to open); else open. Its words and date: the user's last word on any
+  copy. Two different commitments of one sentence keep a mark each (#87):
+  marks are joined only when their words are the same commitment by the
+  same rule.
 - **What is already written** stays until the conversation is written
   again (« Réécrire ce jour », the sort, a new prompt): nothing is
   rewritten for it.

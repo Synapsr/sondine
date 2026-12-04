@@ -28,6 +28,7 @@ import {
   setJournalMark,
   startJournalRun,
   type JournalItemInput,
+  type StoredJournalItem,
 } from "./journal";
 import { loadJournalSource } from "./journal-input";
 import { JOURNAL_TRIGGERS } from "./journal-triggers";
@@ -969,6 +970,60 @@ describe("the user's marks", () => {
     ).toMatchObject({ ok: true });
     expect(one()).toHaveLength(1);
     expect(one()[0]).toMatchObject({ status: "open", due: "2026-12-07" });
+  });
+
+  describe("of a commitment said twice, once written as one", () => {
+    const said = (text: string, cites: readonly number[]): JournalItemInput => ({
+      kind: "commitment",
+      text,
+      whoRef: "P2",
+      toRef: "P1",
+      due: null,
+      dueText: null,
+      segmentIds: cites,
+    });
+    /** Two copies written before, the user's word on each, then the conversation written again as one. */
+    const rewritten = (
+      words: readonly ({ status: "done" | "dismissed" } | null)[],
+    ): StoredJournalItem[] => {
+      const { episodeId, segmentIds } = seedConversation();
+      const [, first = 0, again = 0] = segmentIds;
+      publish(start(episodeId), [
+        said("envoyer à {P1} le devis", [first]),
+        said("envoyer le devis à {P1}", [again]),
+      ]);
+      const copies = loadJournalItems(temp.db, day).filter((item) => item.kind === "commitment");
+      for (const [index, word] of words.entries()) {
+        if (word === null) continue;
+        setJournalMark(
+          temp.db,
+          { itemId: copies[index]?.itemId ?? null, markId: null },
+          word,
+          s(150 + index),
+        );
+      }
+      // « Réécrire ce jour »: the new rule writes it once.
+      publish(start(episodeId), [said("envoyer à {P1} le devis", [first, again])]);
+      return loadJournalItems(temp.db, day).filter((item) => item.kind === "commitment");
+    };
+
+    it("stays open when one copy was removed as extra and the other kept", () => {
+      const one = rewritten([{ status: "dismissed" }, null]);
+      expect(one).toHaveLength(1);
+      expect(one[0]).toMatchObject({ status: "open", itemId: expect.any(Number) });
+    });
+
+    it("is done when one copy was done, the other removed", () => {
+      const one = rewritten([{ status: "dismissed" }, { status: "done" }]);
+      expect(one).toHaveLength(1);
+      expect(one[0]?.status).toBe("done");
+    });
+
+    it("is removed only when every copy was", () => {
+      const one = rewritten([{ status: "dismissed" }, { status: "dismissed" }]);
+      expect(one).toHaveLength(1);
+      expect(one[0]?.status).toBe("dismissed");
+    });
   });
 
   it("refuse an item deleted since the window showed it", () => {
