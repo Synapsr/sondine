@@ -5,22 +5,28 @@ import { holdInPlace, MAX_HOLD_MS, QUIET_MS } from "./arrival-hold";
 // arrived at: the sentence's place in the content (`at`), the container's
 // scroll, and the size changes a ResizeObserver would report.
 
+const HEIGHT = 700;
+const LINE = 40;
+
 class Page extends EventTarget {
   scrollTop = 0;
   readonly children = [{} as Element];
+  getBoundingClientRect() {
+    return { top: 0, bottom: HEIGHT };
+  }
 }
 
-const HEIGHT = 700;
-
-function setup() {
+/** `centered`: arrived by scrolling, the sentence in the middle; else seen near the top. */
+function setup({ centered = true } = {}) {
   const page = new Page();
   let at = 5_000;
   const sentence = {
+    getBoundingClientRect: () => ({ top: at - page.scrollTop, bottom: at - page.scrollTop + LINE }),
     scrollIntoView: () => {
       page.scrollTop = at - HEIGHT / 2;
     },
   };
-  sentence.scrollIntoView();
+  page.scrollTop = centered ? at - HEIGHT / 2 : at - 100;
   let resized = () => {};
   const observed: Element[] = [];
   let disconnected = false;
@@ -54,13 +60,22 @@ describe("holding the sentence arrived at", () => {
   beforeEach(() => vi.useFakeTimers());
   afterEach(() => vi.useRealTimers());
 
-  it("keeps it in place while the page above it changes", () => {
+  it("brings it back to the middle when the page above it takes it out of sight", () => {
     const { grow, offset, observed } = setup();
     expect(observed).toHaveLength(1);
     expect(offset()).toBe(HEIGHT / 2);
     grow(1_132);
     expect(offset()).toBe(HEIGHT / 2);
     grow(-400);
+    expect(offset()).toBe(HEIGHT / 2);
+  });
+
+  it("moves nothing while it stays in sight, even when it was in view without scrolling", () => {
+    const { grow, offset } = setup({ centered: false });
+    expect(offset()).toBe(100);
+    grow(200);
+    expect(offset()).toBe(300);
+    grow(HEIGHT);
     expect(offset()).toBe(HEIGHT / 2);
   });
 
