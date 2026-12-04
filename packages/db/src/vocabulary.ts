@@ -65,7 +65,7 @@ const byName = (a: string, b: string) => a.localeCompare(b, "fr", { sensitivity:
 
 export function listVocabulary(db: Database): VocabularyList {
   const words = db
-    .statement("SELECT id, word, note, heard_as FROM vocabulary_words")
+    .statement("SELECT id, word, note, heard_as FROM vocabulary_words ORDER BY id")
     .all()
     .map((row) => ({
       id: int(row, "id"),
@@ -76,7 +76,7 @@ export function listVocabulary(db: Database): VocabularyList {
     .sort((a, b) => byName(a.word, b.word));
   const listed = new Set(words.map((entry) => tagKey(entry.word)));
   const people = db
-    .statement("SELECT name FROM people")
+    .statement("SELECT name FROM people ORDER BY id")
     .all()
     .map((row) => str(row, "name").trim())
     .filter((name) => !listed.has(tagKey(name)))
