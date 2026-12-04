@@ -521,6 +521,92 @@ The check does not run in the app at detection: it would start the CLI
 once more per version, for what the flags and the tripwire already hold.
 It runs before each release, with `pnpm test:providers`.
 
+### Codex for the journal, confined (2026-12-04)
+
+Measured on codex-cli 0.171.0 and its source (tag `rust-v0.171.0`); the
+engine is `createCodexTextEngine` (`packages/engines/src/assistants/codex-text.ts`).
+
+- **The request.** `codex exec` locked (`CODEX_LOCKED_ARGUMENTS`): no session
+  kept, none of the user's configuration (`--ignore-user-config`,
+  `--ignore-rules`), a read-only sandbox of its own, no approval, no web
+  search, no history, no analytics, no memory (`--disable memories`,
+  `memories.generate_memories=false`, `memories.use_memories=false`: a
+  request never reads another's), `request_user_input` off and Codex's own
+  skills off (each on unless said; the skills were listed to the model in
+  every request), and every feature that offers a tool or acts on its own
+  turned off. The
+  request's instructions go as `developer_instructions` (fixed text, nothing
+  of the database); what the model works on goes on stdin, never as an
+  argument. The schema goes in a file of the run's folder, 0600, removed with
+  it: 0.171.0 refuses `--output-schema /dev/fd/4` (« Permission denied »:
+  Node's extra descriptors are socket pairs, which Codex's file read cannot
+  open).
+- **What Codex adds to a request**, measured on the check's imitation:
+  its own system prompt; the run's context (its folder's path, under the
+  temporary folder and named at random, `sh`, the date, the time zone it
+  sees: GMT); in its metadata, the run's installation id and turn ids, new
+  each run; `store: false`. Nothing of the user's.
+- **The tripwire** fails closed: any event or item of a kind not known, and
+  any item but `agent_message` and `reasoning` (a command, a patch, a tool, a
+  search), stops the request.
+- **What remains of the tools**: `apply_patch`, which the model's metadata
+  adds (`apply_patch_tool_type`) and no option removes. The profile holds it
+  (a read-only sandbox in an empty folder, nothing of the user's in reach)
+  and the tripwire stops the request at its first `file_change`.
+- **The sign-in.** A throwaway `CODEX_HOME` in the run's folder, 0700, its
+  `auth.json` 0600, in Codex's own format for a ChatGPT sign-in: the access
+  token, also as the identity token (a JWT with the same claims, which Codex
+  reads without verifying it), an empty refresh token, the account id
+  (`codexAuthFile`). Not the mode `chatgptAuthTokens` built for this, which
+  Codex marks « for OpenAI internal use only ». Both are Codex's internal
+  formats, not an interface it documents: `pnpm test:providers` checks on
+  each version that Codex still reads it. Measured on Téo's Mac with all
+  network refused: `codex login status` answers « Logged in using ChatGPT »,
+  attempts no connection, and the user's `auth.json` is read only (its
+  mtime unchanged). What Codex keeps in `CODEX_HOME` (its logs, memories, an
+  installation id) is new each run and removed with it.
+- **Its renewal** (Téo's rule, 2026-12-04). Sondine reads `~/.codex/auth.json`
+  read only (an API key, or a sign-in kept in the keychain, is none). A
+  token that lasts more than 15 minutes goes as it is
+  (`CODEX_FRESH_MARGIN_MS`, more than Codex's own 5-minute window, so a
+  confined Codex never tries to renew it mid-request); without a readable
+  expiry, a renewal less than 8 days old. Else Codex renews it itself,
+  unconfined, with nothing of the user's text: `codex app-server`,
+  `account/read { refreshToken: true }`, in a new empty folder; one renewal
+  at a time in Sondine; Sondine reads the file again. Never an HTTP call of
+  Sondine's. Still not fresh: the request fails « sign-in », never sent
+  unconfined. What remains: Codex re-reads `auth.json` before renewing and
+  writes it under its file lock (`auth.json.lock`), refusing if it changed,
+  but sends the refresh token outside that lock; two Codex renewing at once
+  can send the same one, and what OpenAI's server then does is not in the
+  source. That race already exists between the user's own Codex (T3 Code, a
+  terminal); Sondine is one more of them, and its rule makes it rarer.
+- **The profile**, besides Claude's rules, each measured by its refusal:
+  the links on the way to the program (`~/.local/bin/codex` →
+  `…/standalone/current/bin/codex`, `current` a link to a folder), named
+  as the kernel reads them; the administrator's policy file
+  (`/etc/codex/requirements.toml`, absent on most Macs; refused, Codex
+  never starts); and its administrator's settings (MDM) through `cfprefsd`,
+  for its own domain `com.openai.codex` alone, with cfprefsd's counter read
+  only. No other app's preferences, nothing else of `/etc`.
+- **The hosts.** `chatgpt.com` alone (`CODEX_HOSTS`): the backend answers
+  there. Codex also opens a tunnel to `chatgpt.com` by itself (three, with
+  the check's provider elsewhere); what it asks there is to be measured with
+  the first real request.
+
+The tool-list check for Codex (`codex.cli.test.ts`, in `pnpm
+test:providers`): the installed `codex`, started by the journal's engine,
+confined as the app confines it, with a synthetic token, against a local
+imitation of ChatGPT's backend (a provider of the check's own over HTTP; the
+real one speaks a WebSocket, through the proxy's tunnel alike), behind a
+stand-in proxy that lets nothing through and writes down each tunnel asked.
+Traps sit in the user's configuration (`developer_instructions`, an MCP
+server) and `AGENTS.md`. Measured 2026-12-04 on 0.171.0: the requests offer
+`apply_patch` alone, with the model, the effort and the schema asked; no
+trap shows; the backend is asked the models' list and the request alone;
+every other tunnel is to `chatgpt.com:443`; no skill is listed. Without the
+`request_user_input` lock, or without the skills' locks, the check fails.
+
 ### The account, without a token
 
 The CLI's `initialize` answer (ADR 027), in the process detection already

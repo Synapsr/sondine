@@ -9,11 +9,13 @@ import {
   mkdtempSync,
   openSync,
   readdirSync,
+  readlinkSync,
   readSync,
   realpathSync,
   rmSync,
+  writeFileSync,
 } from "node:fs";
-import { delimiter, dirname, join, resolve } from "node:path";
+import { basename, delimiter, dirname, join, resolve } from "node:path";
 import type { Confine, ConfinedCommand, Environment } from "./processes.ts";
 
 // Confinement (ADR 063): an AI CLI that works for Sondine runs under a macOS
@@ -62,6 +64,12 @@ const SYSTEM_FILES: readonly string[] = ["/"];
  */
 export const SYSCTL_READABLE: readonly string[] = ["hw.pagesize_compat"];
 
+/** The services a process asks for its preferences: their read is held to its domains. */
+const CFPREFS_SERVICES: readonly string[] = [
+  "com.apple.cfprefsd.daemon",
+  "com.apple.cfprefsd.agent",
+];
+
 export interface Confinement {
   /** The session's empty folder: the only place written to, with `writable`. */
   readonly workDirectory: string;
@@ -77,6 +85,12 @@ export interface Confinement {
   readonly writable: readonly string[];
   /** The system services (Mach names) the CLI may ask, each measured. */
   readonly services: readonly string[];
+  /**
+   * The preference domains it may read through `cfprefsd` (with its two
+   * services), each measured: only its own (Codex: `com.openai.codex`, an
+   * administrator's settings). No other app's preferences.
+   */
+  readonly preferences?: readonly string[];
   /** The ports on this Mac it may connect to: Sondine's proxy, nothing else. */
   readonly ports: readonly number[];
   /** Whether it may start a process of its own (fork): no CLI needs it; a probe's shell does. */
@@ -127,6 +141,11 @@ function metadataFilters(confinement: Confinement): string[] {
     ...(confinement.metadata ?? []),
   ].flatMap((path) => [...new Set([resolve(path), real(path)])]);
   const above = new Set([...folders, ...files].flatMap(ancestors));
+  // A link on the way is read where the kernel finds it: under its parent's
+  // real path, its own name kept (`/private/var/…/current`, a link to a folder).
+  for (const path of [...files, ...above]) {
+    if (path !== "/") above.add(join(real(dirname(path)), basename(path)));
+  }
   return [
     ...folders.map((folder) => `(subpath ${quoted(folder)})`),
     ...[...new Set([...files, ...above])].map((path) => `(literal ${quoted(path)})`),
@@ -181,6 +200,14 @@ export function confinementProfile(confinement: Confinement): string {
   if (confinement.services.length > 0) {
     rules.push(
       `(allow mach-lookup ${confinement.services.map((name) => `(global-name ${quoted(name)})`).join(" ")})`,
+    );
+  }
+  if ((confinement.preferences ?? []).length > 0) {
+    rules.push(
+      `(allow mach-lookup ${CFPREFS_SERVICES.map((name) => `(global-name ${quoted(name)})`).join(" ")})`,
+      `(allow user-preference-read ${(confinement.preferences ?? []).map((domain) => `(preference-domain ${quoted(domain)})`).join(" ")})`,
+      // cfprefsd's change counter, read only: without it, no preference is read (measured).
+      '(allow ipc-posix-shm-read* (ipc-posix-name-prefix "apple.cfprefs."))',
     );
   }
   if (confinement.ports.length > 0) {
@@ -270,6 +297,29 @@ function tooWide(folder: string, home: string | undefined): boolean {
 }
 
 /**
+ * The paths a link to a program goes through, each as its link names it
+ * (`~/.local/bin/codex` → `~/.codex/packages/standalone/current/bin/codex`,
+ * whose `current` is a link too): the kernel reads each on the way, and the
+ * profile names them, or the program never starts. Ten at most.
+ */
+function linkChain(path: string): string[] {
+  const chain: string[] = [];
+  let current = resolve(path);
+  for (let step = 0; step < 10; step += 1) {
+    let target: string;
+    try {
+      if (!lstatSync(current).isSymbolicLink()) break;
+      target = readlinkSync(current);
+    } catch {
+      break;
+    }
+    current = resolve(dirname(current), target);
+    chain.push(current);
+  }
+  return chain;
+}
+
+/**
  * What it takes to start a CLI: its executable and the folder of its
  * install, and for a script (an npm install), its interpreter and the
  * interpreter's install (`node`'s, its `bin` and `lib`). A folder too wide
@@ -284,7 +334,7 @@ export function installOf(
   readonly readableFiles: string[];
 } {
   const home = env["HOME"];
-  const executables = [executable];
+  const executables = [executable, ...linkChain(executable)];
   const readable: string[] = [];
   const readableFiles: string[] = [];
   const open = (folder: string, file: string) => {
@@ -538,6 +588,111 @@ export function claudeConfinement(
       cwd: workDirectory,
       ...(token === null ? {} : { secret: token }),
       // Never throws: a run that blocked its own cleanup costs a log line.
+      release: () => {
+        admission.revoke();
+        const removed = removeConfinedFolder(workDirectory);
+        if (removed === "not-a-folder" || removed === "stuck") options.cleanupRefused?.(removed);
+      },
+    };
+  };
+}
+
+/**
+ * The hosts a confined Codex reaches: ChatGPT's backend, where a ChatGPT
+ * sign-in's requests go. Its sign-in's renewal (`auth.openai.com`) happens
+ * outside the confinement (`refreshCodexSignIn`).
+ */
+export const CODEX_HOSTS: readonly string[] = ["chatgpt.com"];
+
+/**
+ * An administrator's policy for Codex, which it reads at every start
+ * (`/etc/codex/requirements.toml`; `/etc` is a link to `/private/etc`):
+ * refused, Codex never starts (measured, 0.171.0). Nothing of the user's;
+ * absent on most Macs.
+ */
+const CODEX_REQUIREMENTS: readonly string[] = [
+  "/etc/codex/requirements.toml",
+  "/private/etc/codex/requirements.toml",
+];
+
+export interface CodexConfinementOptions {
+  /** Sondine's egress proxy: its port, and a key for each run. */
+  readonly proxy: { readonly port: number; readonly admit: () => ProxyAdmission };
+  /** Other ports of this Mac it may connect to, directly: only a test's imitation of the backend. */
+  readonly ports?: readonly number[];
+  /** Where each run's new folder is made (`CONFINED_PARENT`; another only in tests). */
+  readonly parent?: string;
+  /** A run's folder could not be removed when it ended: left as it is, for this reason. */
+  readonly cleanupRefused?: (reason: "not-a-folder" | "stuck") => void;
+  /**
+   * The ChatGPT sign-in's access token and account, read by Sondine outside
+   * the confinement (`codexSignInRefresher`), never the refresh token: written
+   * as a throwaway `CODEX_HOME/auth.json` (`codexAuthFile`), mode 0600, in the
+   * run's folder, removed with it. Absent, it has none.
+   */
+  readonly authFile?: string | null;
+}
+
+/**
+ * Codex confined (ADR 063), as Claude is: it starts itself alone, reads its
+ * install and nothing of the user's, writes nothing but the run's folder,
+ * asks no system service, and reaches ChatGPT only through the proxy, with
+ * a key of this run's. Its `CODEX_HOME` is a new folder inside the run's:
+ * the user's configuration, sessions and refresh token are out of reach;
+ * what Codex keeps there (its logs, memories, an installation id) is new
+ * each run, and removed with it. It never renews the token: Sondine hands
+ * it one that lasts (`CODEX_FRESH_MARGIN_MS`).
+ */
+export function codexConfinement(
+  options: CodexConfinementOptions,
+): (command: Parameters<Confine>[0]) => ConfinedCommand {
+  return ({ executable, args, env }) => {
+    const workDirectory = newConfinedFolder(options.parent);
+    const temporary = join(workDirectory, ".tmp");
+    mkdirSync(temporary, { mode: 0o700 });
+    const home = join(workDirectory, ".codex-home");
+    mkdirSync(home, { mode: 0o700 });
+    if (options.authFile != null) {
+      writeFileSync(join(home, "auth.json"), options.authFile, { mode: 0o600, flag: "wx" });
+    }
+    const install = installOf(executable, env);
+    const admission = options.proxy.admit();
+    const command = confinedCommand(executable, args, {
+      workDirectory,
+      executables: install.executables,
+      readable: install.readable,
+      readableFiles: [...install.readableFiles, ...CODEX_REQUIREMENTS],
+      writable: [],
+      services: [],
+      // Its administrator's settings (MDM): without them, it never starts (measured, 0.171.0).
+      preferences: ["com.openai.codex"],
+      ports: [options.proxy.port, ...(options.ports ?? [])],
+    });
+    // No sign-in of the environment's: only the run's own `CODEX_HOME`.
+    const {
+      CODEX_API_KEY: _key,
+      OPENAI_API_KEY: _openai,
+      CODEX_ACCESS_TOKEN: _token,
+      ...rest
+    } = env;
+    // A test's imitation, reached directly: Codex's client takes a host, not
+    // `host:port` (measured, 0.171.0); the profile still holds it to the
+    // ports listed. None in production.
+    const direct = (options.ports ?? []).length > 0 ? "127.0.0.1" : "";
+    return {
+      ...command,
+      env: {
+        ...rest,
+        CODEX_HOME: home,
+        TMPDIR: temporary,
+        HTTPS_PROXY: admission.url,
+        https_proxy: admission.url,
+        HTTP_PROXY: admission.url,
+        http_proxy: admission.url,
+        NO_PROXY: direct,
+        no_proxy: direct,
+      },
+      cwd: workDirectory,
       release: () => {
         admission.revoke();
         const removed = removeConfinedFolder(workDirectory);

@@ -197,13 +197,31 @@ export {
 } from "./assistants/processes.ts";
 export {
   CLAUDE_HOSTS,
+  CODEX_HOSTS,
   claudeConfinement,
+  codexConfinement,
   confinementProfile,
   confinedCommand,
   installOf,
   sweepConfinedFolders,
   type Confinement,
 } from "./assistants/confine.ts";
+export {
+  CODEX_FRESH_MARGIN_MS,
+  codexAuthFile,
+  codexHome,
+  codexSignInFresh,
+  codexSignInRefresher,
+  readCodexSignIn,
+  refreshCodexSignIn,
+  type CodexSignIn,
+} from "./assistants/codex.ts";
+export {
+  CODEX_TEXT_CAPABILITIES,
+  codexTextArguments,
+  createCodexTextEngine,
+  type CodexTextEngineOptions,
+} from "./assistants/codex-text.ts";
 export {
   egressProxyOnDemand,
   startEgressProxy,

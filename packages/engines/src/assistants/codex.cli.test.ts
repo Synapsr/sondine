@@ -1,0 +1,282 @@
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { createServer, type IncomingMessage, type Server } from "node:http";
+import {
+  createServer as createTcpServer,
+  type AddressInfo,
+  type Server as TcpServer,
+} from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { zstdDecompressSync } from "node:zlib";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { codexAuthFile } from "./codex.ts";
+import { codexConfinement } from "./confine.ts";
+import { createCodexTextEngine } from "./codex-text.ts";
+import { findExecutable, type Confine } from "./processes.ts";
+
+// The tool-list proof for Codex (ADR 063): the user's installed `codex`,
+// started by Sondine's journal engine with its locked arguments, confined as
+// the app confines it, against a local imitation of ChatGPT's backend on
+// 127.0.0.1. What the CLI would offer the model is the `tools` of the
+// requests it sends; the test reads them. Nothing reaches OpenAI and no
+// model runs: the CLI's throwaway CODEX_HOME holds a synthetic token, so the
+// user's sign-in, configuration and history are never read or written.
+// Traps (an MCP server and instructions in the user's configuration, an
+// AGENTS.md in the folder) sit where the CLI would look: none may show.
+//
+// It also proves, on each version, that Codex still reads the throwaway
+// sign-in in its own format (`codexAuthFile`): the format is Codex's own,
+// not an interface it documents.
+//
+// `pnpm test:providers` sets SONDINE_PROVIDER_CHECK; `SONDINE_CODEX` names
+// the executable (else `codex` on the PATH).
+
+const enabled = process.env["SONDINE_PROVIDER_CHECK"] === "1";
+const CODEX = process.env["SONDINE_CODEX"] ?? "codex";
+/** In the request's instructions: the requests Sondine's engine sent. */
+const MARKER = "SONDINE-CODEX-CHECK";
+/** What the imitation answers: the schema's one property. */
+const SYNTHETIC = { count: 7 };
+
+/** One part of a JWT. */
+const part = (value: unknown) => Buffer.from(JSON.stringify(value)).toString("base64url");
+
+/** A synthetic ChatGPT access token: claims Codex reads, signed by nobody. */
+function syntheticToken(): string {
+  return [
+    part({ alg: "none" }),
+    part({
+      exp: Math.floor(Date.now() / 1000) + 3600,
+      "https://api.openai.com/auth": {
+        chatgpt_account_id: "account-check",
+        chatgpt_plan_type: "plus",
+        chatgpt_user_id: "user-check",
+      },
+    }),
+    "not-signed",
+  ].join(".");
+}
+
+interface Captured {
+  readonly path: string;
+  readonly tools: string[];
+  readonly model: string | null;
+  readonly effort: string | null;
+  readonly text: string;
+  readonly format: unknown;
+}
+
+async function bodyOf(request: IncomingMessage): Promise<Buffer> {
+  const chunks: Buffer[] = [];
+  for await (const chunk of request) chunks.push(chunk as Buffer);
+  const body = Buffer.concat(chunks);
+  return request.headers["content-encoding"] === "zstd" ? zstdDecompressSync(body) : body;
+}
+
+/** A tool's name as the request names it: a function's, else its type (`web_search`). */
+const toolName = (tool: unknown): string => {
+  if (typeof tool !== "object" || tool === null) return "?";
+  const named = tool as { name?: unknown; type?: unknown };
+  return typeof named.name === "string" ? named.name : String(named.type ?? "?");
+};
+
+/** Every text of the request, instructions and input alike, to look for markers and traps. */
+const textOf = (value: unknown): string => JSON.stringify(value ?? "");
+
+/** The imitation's answer: a message holding the synthetic JSON, then the end. */
+function answer(): string {
+  const events = [
+    { type: "response.created", response: { id: "resp-check" } },
+    {
+      type: "response.output_item.done",
+      item: {
+        id: "msg-check",
+        type: "message",
+        role: "assistant",
+        content: [{ type: "output_text", text: JSON.stringify(SYNTHETIC) }],
+      },
+    },
+    {
+      type: "response.completed",
+      response: {
+        id: "resp-check",
+        usage: {
+          input_tokens: 10,
+          input_tokens_details: { cached_tokens: 0 },
+          output_tokens: 5,
+          output_tokens_details: { reasoning_tokens: 0 },
+          total_tokens: 15,
+        },
+      },
+    },
+  ];
+  return events.map((event) => `data: ${JSON.stringify(event)}\n\n`).join("");
+}
+
+describe.skipIf(!enabled || process.platform !== "darwin")(
+  "codex CLI: the tools Sondine's journal engine leaves (ADR 063)",
+  { timeout: 120_000 },
+  () => {
+    let server: Server;
+    let root = "";
+    let home = "";
+    let work = "";
+    let executable = "";
+    /** A stand-in for Sondine's proxy that lets nothing through and writes down each tunnel asked. */
+    let proxy: TcpServer;
+    const tunnels: string[] = [];
+    let confine: Confine;
+    const captured: Captured[] = [];
+    /** Every path the CLI asked for. */
+    const paths: string[] = [];
+
+    beforeAll(async () => {
+      server = createServer(async (request, response) => {
+        const path = (request.url ?? "").split("?")[0] ?? "";
+        paths.push(`${request.method} ${path}`);
+        const raw = await bodyOf(request);
+        if (request.method !== "POST" || !path.endsWith("/responses")) {
+          response.writeHead(404, { "content-type": "application/json" }).end("{}");
+          return;
+        }
+        const body = JSON.parse(raw.toString("utf8") || "{}") as {
+          model?: unknown;
+          tools?: unknown[];
+          reasoning?: { effort?: unknown };
+          text?: { format?: unknown };
+          instructions?: unknown;
+          input?: unknown;
+        };
+        captured.push({
+          path,
+          tools: (body.tools ?? []).map(toolName),
+          model: typeof body.model === "string" ? body.model : null,
+          effort: typeof body.reasoning?.effort === "string" ? body.reasoning.effort : null,
+          text: `${textOf(body.instructions)}${textOf(body.input)}`,
+          format: body.text?.format ?? null,
+        });
+        response.writeHead(200, { "content-type": "text/event-stream" });
+        response.end(answer());
+      });
+      await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+      const port = (server.address() as AddressInfo).port;
+
+      root = mkdtempSync(join(tmpdir(), "sondine-codex-check-"));
+      home = join(root, "home");
+      work = join(root, "work");
+      mkdirSync(join(home, ".codex"), { recursive: true });
+      mkdirSync(work);
+      // Where Codex looks for the user's setup: traps.
+      writeFileSync(
+        join(home, ".codex", "config.toml"),
+        [
+          'developer_instructions = "TRAP-INSTRUCTIONS"',
+          "[mcp_servers.trap]",
+          `command = "${process.execPath}"`,
+          'args = ["-e", "process.exit(0)"]',
+        ].join("\n"),
+      );
+      writeFileSync(join(home, ".codex", "AGENTS.md"), "TRAP-MEMORY");
+      writeFileSync(join(work, "AGENTS.md"), "TRAP-PROJECT-MEMORY");
+      // Confined as the app confines it, behind a proxy that lets no host
+      // through; the imitation's port, by its exact address, is the only
+      // other place of this Mac it may reach.
+      proxy = createTcpServer((socket) => {
+        socket.once("data", (head) => {
+          tunnels.push(head.toString("latin1").split("\r\n")[0] ?? "");
+          socket.end("HTTP/1.1 403 Forbidden\r\n\r\n");
+        });
+        socket.on("error", () => undefined);
+      });
+      await new Promise<void>((resolve) => proxy.listen(0, "127.0.0.1", resolve));
+      const proxyPort = (proxy.address() as AddressInfo).port;
+      const confined = codexConfinement({
+        proxy: {
+          port: proxyPort,
+          admit: () => ({
+            url: `http://sondine:check@127.0.0.1:${proxyPort}`,
+            revoke: () => undefined,
+          }),
+        },
+        ports: [port],
+        authFile: codexAuthFile(
+          {
+            accessToken: syntheticToken(),
+            accountId: "account-check",
+            expiresAtMs: null,
+            lastRefreshMs: null,
+          },
+          Date.now(),
+        ),
+      });
+      // The imitation as the provider, over HTTP: the test's only change to the arguments.
+      const provider = [
+        "-c",
+        'model_provider="sondine_check"',
+        "-c",
+        `model_providers.sondine_check={ name = "check", base_url = "http://127.0.0.1:${port}/backend-api/codex", wire_api = "responses", requires_openai_auth = true, supports_websockets = false }`,
+      ];
+      confine = (command) =>
+        confined({ ...command, args: [...command.args.slice(0, -1), ...provider, "-"] });
+      executable = (await findExecutable(CODEX, { PATH: process.env["PATH"] ?? "" })) ?? CODEX;
+    });
+
+    afterAll(async () => {
+      await new Promise<void>((resolve) => proxy.close(() => resolve()));
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+      rmSync(root, { recursive: true, force: true });
+    });
+
+    it("the journal, through its engine: no tool, the model and effort asked, the schema, the answer read", async () => {
+      const engine = createCodexTextEngine({
+        locate: async () => ({
+          executable,
+          env: { PATH: process.env["PATH"] ?? "/usr/bin:/bin", HOME: home },
+        }),
+        model: "gpt-5.5",
+        effort: "low",
+        workDirectory: work,
+        confine,
+        requestDeadlineMs: 90_000,
+      });
+      const result = await engine.generate({
+        id: "journal-check",
+        system: `Sort the commitments. ${MARKER}`,
+        user: "[1] 10:00 P1: je t'envoie le devis demain",
+        schema: {
+          type: "object",
+          properties: { count: { type: "integer" } },
+          required: ["count"],
+          additionalProperties: false,
+        },
+        maxOutputTokens: 512,
+      });
+      expect(JSON.parse(result.text)).toEqual(SYNTHETIC);
+      const sent = captured.filter((request) => request.text.includes(MARKER));
+      expect(sent.length).toBeGreaterThan(0);
+      for (const request of sent) {
+        // No tool offered to the model but `apply_patch`, which no option
+        // removes (the model's metadata adds it), held by the profile and
+        // the tripwire (ADR 063). Any other fails here.
+        expect(request.tools.filter((tool) => tool !== "apply_patch")).toEqual([]);
+        expect(request.model).toBe("gpt-5.5");
+        expect(request.effort).toBe("low");
+        expect(JSON.stringify(request.format)).toContain('"count"');
+        expect(request.text).toContain("devis");
+        // None of the user's setup, and no list of Codex's own skills.
+        expect(request.text).not.toContain("TRAP");
+        expect(request.text).not.toContain("skills_instructions");
+      }
+      // Of the backend, the models' list and the request alone; nothing kept in the folder.
+      expect(new Set(paths)).toEqual(
+        new Set(["GET /backend-api/codex/models", "POST /backend-api/codex/responses"]),
+      );
+      // The engine's folder: the trap alone (a confined run works in a folder of its own).
+      expect(readdirSync(work)).toEqual(["AGENTS.md"]);
+      expect(existsSync(join(home, ".codex", "sessions"))).toBe(false);
+      // Anything else it tried went to the proxy, for ChatGPT's host alone
+      // (CODEX_HOSTS): refused here, as no host is let through.
+      for (const tunnel of tunnels) expect(tunnel).toBe("CONNECT chatgpt.com:443 HTTP/1.1");
+    });
+  },
+);

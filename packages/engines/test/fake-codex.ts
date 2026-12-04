@@ -1,0 +1,136 @@
+// A stand-in for `codex exec --json`, for the Codex adapter's tests. Its
+// behaviour comes from FAKE_CODEX_MODE:
+//
+//   normal         thinks, then answers the schema's first property with the
+//                  message's length
+//   command        starts a command (the tripwire must fire)
+//   unknown-item   an item of a kind the adapter does not know
+//   unknown-event  an event of a kind the adapter does not know
+//   signed-out     the turn fails with the backend's 401
+//   no-answer      the turn completes with no answer
+//   prose          answers with text that is not JSON
+//   stubborn       never answers
+//
+// FAKE_CODEX_RECORD names a file that gets its arguments, its folder, the
+// schema it read from there, the length of its stdin, and whether its
+// CODEX_HOME holds a sign-in: never the sign-in itself.
+//
+// As `codex app-server`, it answers `initialize` and `account/read`; with
+// `refreshToken: true`, it renews the sign-in in CODEX_HOME/auth.json to
+// FAKE_CODEX_RENEWED (unless FAKE_CODEX_MODE is `refresh-fails`), and
+// appends each method it was asked to FAKE_CODEX_RECORD.
+import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { createInterface } from "node:readline";
+
+const mode = process.env["FAKE_CODEX_MODE"] ?? "normal";
+const args = process.argv.slice(2);
+
+const send = (event: Record<string, unknown>) => process.stdout.write(`${JSON.stringify(event)}\n`);
+
+if (args[0] === "app-server") {
+  const record = process.env["FAKE_CODEX_RECORD"];
+  createInterface({ input: process.stdin }).on("line", (line) => {
+    const message = JSON.parse(line) as {
+      id?: number;
+      method?: string;
+      params?: { refreshToken?: boolean };
+    };
+    if (record !== undefined) {
+      appendFileSync(
+        record,
+        `${JSON.stringify({ method: message.method, params: message.params ?? null, cwd: process.cwd() })}\n`,
+      );
+    }
+    if (message.method === "initialize") {
+      send({ id: message.id, result: { userAgent: "fake-codex/0.171.0" } });
+    } else if (message.method === "account/read") {
+      const home = process.env["CODEX_HOME"] ?? "";
+      const renewed = process.env["FAKE_CODEX_RENEWED"];
+      if (
+        message.params?.refreshToken === true &&
+        renewed !== undefined &&
+        mode !== "refresh-fails"
+      ) {
+        const auth = JSON.parse(readFileSync(join(home, "auth.json"), "utf8")) as {
+          tokens: Record<string, string>;
+        };
+        auth.tokens["access_token"] = renewed;
+        writeFileSync(
+          join(home, "auth.json"),
+          JSON.stringify({ ...auth, last_refresh: new Date().toISOString() }),
+        );
+      }
+      send({ id: message.id, result: { account: { type: "chatgpt" }, requiresOpenaiAuth: true } });
+    }
+  });
+} else {
+  let input = "";
+  process.stdin.setEncoding("utf8");
+  process.stdin.on("data", (chunk: string) => (input += chunk));
+  process.stdin.on("end", () => {
+    const schemaPath = args[args.indexOf("--output-schema") + 1] ?? "";
+    const schema = existsSync(schemaPath)
+      ? (JSON.parse(readFileSync(schemaPath, "utf8")) as { properties?: Record<string, unknown> })
+      : null;
+    const home = process.env["CODEX_HOME"];
+    const record = process.env["FAKE_CODEX_RECORD"];
+    if (record !== undefined) {
+      writeFileSync(
+        record,
+        JSON.stringify({
+          args,
+          cwd: process.cwd(),
+          schema,
+          inputLength: input.length,
+          signedIn: home !== undefined && existsSync(join(home, "auth.json")),
+        }),
+      );
+    }
+    send({ type: "thread.started", thread_id: "thread-1" });
+    send({ type: "turn.started" });
+    if (mode === "stubborn") {
+      setInterval(() => undefined, 1_000);
+      return;
+    }
+    if (mode === "signed-out") {
+      send({ type: "error", message: "unexpected status 401 Unauthorized: token expired" });
+      send({ type: "turn.failed", error: { message: "unexpected status 401 Unauthorized" } });
+      process.exit(1);
+    }
+    send({ type: "item.completed", item: { id: "item_0", type: "reasoning", text: "Thinking." } });
+    if (mode === "command") {
+      send({
+        type: "item.started",
+        item: {
+          id: "item_1",
+          type: "command_execution",
+          command: "cat ~/.ssh/id_ed25519",
+          aggregated_output: "",
+          exit_code: null,
+          status: "in_progress",
+        },
+      });
+    }
+    if (mode === "unknown-item") {
+      send({ type: "item.completed", item: { id: "item_1", type: "future_tool", text: "" } });
+    }
+    if (mode === "unknown-event") send({ type: "thread.mystery" });
+    const first = Object.keys(schema?.properties ?? {})[0] ?? "count";
+    const text = mode === "prose" ? "Voici la réponse." : JSON.stringify({ [first]: input.length });
+    if (mode !== "no-answer") {
+      send({ type: "item.completed", item: { id: "item_2", type: "agent_message", text } });
+    }
+    send({
+      type: "turn.completed",
+      usage: {
+        input_tokens: 42,
+        cached_input_tokens: 0,
+        cache_write_input_tokens: 0,
+        output_tokens: 7,
+        reasoning_output_tokens: 3,
+      },
+    });
+    process.exit(0);
+  });
+}
