@@ -273,6 +273,8 @@ export class DictationController {
     const current = this.#current;
     if (current?.id !== id || current.stopped) return;
     current.stopped = true;
+    // The pass starts on what was said while the helper records its tail.
+    current.session.release();
     this.#deps.post({ kind: "indicator", id, phase: "transcribing" });
     // Without the helper's word in time, the text is made from what came.
     current.stopTimer = setTimeout(() => {
@@ -338,6 +340,7 @@ export class DictationController {
         model: current.settings.model,
         audioMs: result.audioMs,
         releaseToTextMs: result.releaseToTextMs,
+        early: result.early,
         pieces: result.pieces,
         reason,
         private: current.private,
