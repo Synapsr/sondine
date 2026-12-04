@@ -522,6 +522,45 @@ describe("chat service", () => {
     expect(service.answering()).toBe(false);
   });
 
+  it("waits at the app's stop for a session its idle end is still closing", async () => {
+    await service.close();
+    // A CLI slow to exit: its close ends when the test says so.
+    let exited = () => undefined as void;
+    const slow = fakeProvider();
+    service = makeChatService({
+      db,
+      keys,
+      providers: [
+        {
+          ...slow,
+          open: (options, listener) => ({
+            ...slow.open(options, listener),
+            close: () =>
+              new Promise<void>((resolve) => {
+                exited = resolve;
+              }),
+          }),
+        },
+      ],
+      relay: { command: "/A/sondine-mcp", args: [] },
+      workDirectory: join(data.dir, "chat"),
+      instructions: () => "instructions",
+      idleSessionMs: 10,
+    });
+    await service.setEnabled({ enabled: true });
+    await service.send({ discussionId: null, text: "Quand rappeler ?", choice });
+    sessions.at(-1)?.listener({ type: "turn-ended", reason: "complete" });
+    // The idle end has begun its close, out of the discussions the stop ends.
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    let stopped = false;
+    const stopping = service.close().then(() => (stopped = true));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(stopped).toBe(false);
+    exited();
+    await stopping;
+    expect(stopped).toBe(true);
+  });
+
   it("streams an answer, with Sondine's tools behind a key of the discussion's own", async () => {
     const status = await service.setEnabled({ enabled: true });
     expect(status.providers?.[0]).toMatchObject({
