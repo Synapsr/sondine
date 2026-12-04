@@ -52,8 +52,9 @@ export async function closeEgressProxies(): Promise<void> {
 }
 
 /**
- * A crashed core's confined folders, removed once: at this core's start
- * (`aiProviders`), and again guarded at the first confined start.
+ * A crashed core's confined folders, removed once, at this core's start
+ * (`aiProviders`, which every confined start is made by): never by a start
+ * itself, so a test's detection never reaches the real folder.
  */
 let swept = false;
 export function sweepOnce(): void {
@@ -98,7 +99,6 @@ export function claudeConfine(
   const readToken = deps.readToken ?? readClaudeAccessToken;
   const confinement = deps.confinement ?? claudeConfinement;
   return async (command) => {
-    sweepOnce();
     // Who is signed in, as the unconfined refresh said it.
     const signIn = await refresh(command);
     // Sondine reads the access token, outside; the CLI never reaches a keychain.

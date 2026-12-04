@@ -467,7 +467,8 @@ so it never holds every later start.
 run locked what is inside (`chmod 000`, `chflags uchg`), Sondine unlocks it
 following no link and tries once more, else leaves it and logs
 `confine.cleanup-refused` (`stuck`). Folders are named after the core's
-process (`run-<pid>-…`); at its first confined start a core removes those
+process (`run-<pid>-…`); at its start (when it makes its list of
+providers, `aiProviders`, never at a confined start) a core removes those
 of processes that are gone (a crash), never a live core's (a development
 build and the installed app share the parent). The parent must be the
 user's, a real folder, and closed to everyone else (mode `0700`). A spawn
