@@ -381,6 +381,43 @@ describe("DictationSession", () => {
       }
     });
 
+    it("does without the early pass when reading at the release fails", async () => {
+      const audio = synthetic([
+        ["speech", 1_800],
+        ["silence", 700],
+      ]);
+      let failing = false;
+      const { engine } = fakeEngine();
+      const session = new DictationSession("d", {
+        engine,
+        language: "fr",
+        read: async (from, to) => {
+          if (failing) throw new Error("read failed");
+          return audio.slice(from, to);
+        },
+        onLive: () => undefined,
+        early: true,
+      });
+      const unhandled: unknown[] = [];
+      const record = (reason: unknown) => unhandled.push(reason);
+      process.on("unhandledRejection", record);
+      try {
+        session.progress((2_000 * SAMPLE_RATE) / 1000);
+        await settle();
+        // The helper wrote more by the release, and reading it fails from now on.
+        failing = true;
+        session.progress((2_200 * SAMPLE_RATE) / 1000);
+        await settle();
+        session.release();
+        await settle();
+        session.cancel();
+        await settle();
+        expect(unhandled).toEqual([]);
+      } finally {
+        process.off("unhandledRejection", record);
+      }
+    });
+
     it("asks nothing more once cancelled while it finishes", async () => {
       const audio = synthetic([
         ["speech", 2_000],
