@@ -10,7 +10,7 @@ import { getLocale } from "../../paraglide/runtime.js";
 import { changelogPage } from "../../../shared/updates";
 import { InfoLabel, SettingsRow } from "../settings/settings-rows";
 import { SkySurface, SKY_VIOLET } from "../welcome/sky-surface";
-import { asksForUpdates, readyCard, restartText, updateView } from "./update-view";
+import { asksForUpdates, readyCard, readyText, restartText, updateView } from "./update-view";
 
 // Updates (ADR 045): the question, asked once (the first run, or the sidebar),
 // with « Oui » the primary button (ADR 045 amended); the switch in Settings with what is going on; and
@@ -156,11 +156,11 @@ export function SidebarUpdateReady() {
         <div className="flex flex-col gap-xxs pe-xl">
           <p className="text-body-xs opacity-80">{m.update_card_app()}</p>
           <h2 className="font-display font-medium tabular-nums text-display-xxs">{version}</h2>
-          <p className="text-body-xs opacity-80">{m.update_ready_when()}</p>
+          <p className="text-body-xs opacity-80">{readyText(restart)}</p>
         </div>
-        {/* What would be cut, the button says, rather than a restart that does not come. */}
+        {/* What would be cut, the line above says; the button's words stay short, on one line. */}
         <Button
-          className="w-full"
+          className="w-full whitespace-nowrap"
           isPending={restart.kind === "restarting" || install.isPending}
           disabled={restart.kind === "waiting"}
           onClick={() => install.mutate({})}

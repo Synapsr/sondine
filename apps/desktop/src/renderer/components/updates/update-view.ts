@@ -140,7 +140,7 @@ export const asksForUpdates = (updates: UpdatesStatus | undefined, again = false
 export type ReadyRestart =
   /** « Redémarrer »: installs now, without waiting for an idle Mac. */
   | { readonly kind: "restart" }
-  /** Something the button does not skip goes on: it says so, and still asks. */
+  /** Something the button does not skip goes on: the card's line says so, and the button still asks. */
   | { readonly kind: "after"; readonly wait: UpdateWait }
   /** Asked for: it waits for that, and only that. */
   | { readonly kind: "waiting"; readonly wait: UpdateWait }
@@ -156,7 +156,7 @@ export interface ReadyCard {
  * The card of a version downloaded and checked: shown while it waits and while
  * it installs, until the user closes it for this version. « Redémarrer » lifts
  * the wait for an idle Mac alone (`in-use`); what else holds the install,
- * the button names.
+ * the card's line names.
  */
 export function readyCard(updates: UpdatesStatus | undefined): ReadyCard | null {
   const version = updates?.available?.version;
@@ -179,19 +179,15 @@ const afterText: Record<Exclude<UpdateWait, "in-use">, () => string> = {
   task: () => m.update_after_task(),
 };
 
-/** The button's words: what it does, or what it waits for. */
+/** The card's line: when it installs, or what it waits for. */
+export function readyText(restart: ReadyRestart): string {
+  if (restart.kind !== "after" && restart.kind !== "waiting") return m.update_ready_when();
+  return restart.wait === "in-use"
+    ? m.update_ready_when()
+    : m.update_ready_after({ after: afterText[restart.wait]() });
+}
+
+/** The button's words, short whatever holds it (the reason is on the line above). */
 export function restartText(restart: ReadyRestart): string {
-  switch (restart.kind) {
-    case "restart":
-    case "restarting":
-      return m.update_ready_restart();
-    case "after":
-    case "waiting": {
-      const after = restart.wait === "in-use" ? null : afterText[restart.wait]();
-      if (after === null) return m.update_ready_restart();
-      return restart.kind === "after"
-        ? m.update_ready_restart_after({ after })
-        : m.update_ready_restarting_after({ after });
-    }
-  }
+  return restart.kind === "waiting" ? m.update_ready_restarting() : m.update_ready_restart();
 }
