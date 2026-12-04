@@ -106,7 +106,7 @@ console.log("1.5.16" + leaked);`,
           executable: ["codex", "agy"].includes(name) ? join(bin, name) : null,
           env,
         }),
-        { confined: { parent: work } },
+        { confined: { parent: join(root, "runs") } },
       );
       // Codex read its own folder; agy did not read Codex's; nobody read the home's documents.
       expect(statuses.find((status) => status.id === "codex")).toMatchObject({

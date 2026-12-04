@@ -198,9 +198,11 @@ export {
   confinementProfile,
   confinedCommand,
   installOf,
+  sweepConfinedFolders,
   type Confinement,
 } from "./assistants/confine.ts";
 export {
+  egressProxyOnDemand,
   startEgressProxy,
   type EgressProxy,
   type EgressRefusal,

@@ -1,11 +1,14 @@
 import { tmpdir } from "node:os";
+import { execFileSync } from "node:child_process";
 import {
+  chmodSync,
   closeSync,
   existsSync,
   lstatSync,
   mkdirSync,
   mkdtempSync,
   openSync,
+  readdirSync,
   readSync,
   realpathSync,
   rmSync,
@@ -32,13 +35,17 @@ export const SANDBOX_EXEC = "/usr/bin/sandbox-exec";
 
 /**
  * What the CLIs need of the system, read-only, each measured by taking it
- * away (Claude Code 2.1.322, `initialize` and a turn): the frameworks and
- * the shared library cache (`/System`), the data under `/usr/share` (ICU's,
- * the time zones' names) and the time zone database, without which the CLI
- * never answers. Nothing of the user's.
+ * away (Claude Code 2.1.322, `initialize` and a turn): the frameworks
+ * (`/System/Library`) and the shared library cache (its cryptexes), the
+ * data under `/usr/share` (ICU's, the time zones' names) and the time zone
+ * database, without which the CLI never answers. Not the rest of `/System`:
+ * its volumes hold the Mac's identity (activation, NVRAM) and logs.
+ * Nothing of the user's.
  */
 export const SYSTEM_READABLE: readonly string[] = [
-  "/System",
+  "/System/Library",
+  "/System/Cryptexes",
+  "/System/Volumes/Preboot/Cryptexes",
   "/usr/share",
   "/private/var/db/timezone",
 ];
@@ -60,8 +67,12 @@ export interface Confinement {
   readonly workDirectory: string;
   /** The programs the CLI may start: itself, and for a script its interpreter. */
   readonly executables: readonly string[];
-  /** Folders and files to read besides the system's: the CLI's install, configuration, sign-in. */
+  /** Folders to read, all under them, besides the system's: the CLI's install. */
   readonly readable: readonly string[];
+  /** Single files to read: an executable whose folder is too wide to open (`~/bin/claude`). */
+  readonly readableFiles?: readonly string[];
+  /** Single paths whose metadata alone it may read, each measured (Codex: the `/etc` link). */
+  readonly metadata?: readonly string[];
   /** Files or folders to write besides the session's folder. Empty for every CLI so far. */
   readonly writable: readonly string[];
   /** The system services (Mach names) the CLI may ask, each measured. */
@@ -91,6 +102,37 @@ const subpath = (path: string) => `(subpath ${quoted(real(path))})`;
 const literals = (path: string) =>
   [...new Set([resolve(path), real(path)])].map((entry) => `(literal ${quoted(entry)})`);
 
+/** Every folder above `path`, up to `/`. */
+function ancestors(path: string): string[] {
+  const found: string[] = [];
+  let current = path;
+  while (current !== "/") {
+    current = dirname(current);
+    found.push(current);
+  }
+  return found;
+}
+
+/** Where a path's metadata may be read: what is read or written, the programs, and the way to them. */
+function metadataFilters(confinement: Confinement): string[] {
+  const folders = [
+    ...SYSTEM_READABLE,
+    ...confinement.readable,
+    confinement.workDirectory,
+    ...confinement.writable,
+  ].map(real);
+  const files = [
+    ...confinement.executables,
+    ...(confinement.readableFiles ?? []),
+    ...(confinement.metadata ?? []),
+  ].flatMap((path) => [...new Set([resolve(path), real(path)])]);
+  const above = new Set([...folders, ...files].flatMap(ancestors));
+  return [
+    ...folders.map((folder) => `(subpath ${quoted(folder)})`),
+    ...[...new Set([...files, ...above])].map((path) => `(literal ${quoted(path)})`),
+  ];
+}
+
 /** The sandbox profile for one session (SBPL, as `sandbox-exec -p` takes it). */
 export function confinementProfile(confinement: Confinement): string {
   for (const port of confinement.ports) {
@@ -115,13 +157,16 @@ export function confinementProfile(confinement: Confinement): string {
         ? `(sysctl-name-prefix ${quoted(name.slice(0, -1))})`
         : `(sysctl-name ${quoted(name)})`,
     ).join(" ")})`,
-    // A name or a size is readable everywhere (a path's metadata: without it,
-    // no answer); a file's content, a folder's list, only below.
-    "(allow file-read-metadata)",
+    // A name or a size (a path's metadata) only where it reads or writes,
+    // the programs it starts, and the folders on their way: without the
+    // programs' paths as given, no answer; anywhere, it would name any file
+    // of the disk from its number (`fsgetpath`).
+    `(allow file-read-metadata ${metadataFilters(confinement).join(" ")})`,
     `(allow file-read* ${[
       ...SYSTEM_FILES.map((path) => `(literal ${quoted(path)})`),
       ...SYSTEM_READABLE.map(subpath),
       ...confinement.readable.map((path) => subpath(path)),
+      ...(confinement.readableFiles ?? []).flatMap(literals),
     ].join(" ")})`,
     // The session's folder; and the null device and the process's own open
     // descriptors, which hold nothing (a redirection to /dev/null).
@@ -186,26 +231,64 @@ function onPath(name: string, env: Environment): string | null {
 }
 
 /**
- * An interpreter's install, to read: `node`'s `bin` and the `lib` beside it.
- * Never a folder as wide as `/`, `/usr` or `/opt` (a `#!/bin/sh` would open
- * the whole disk): at least two levels deep, else nothing.
+ * Folders too wide to open whole, whatever lies under them: the user's
+ * home and what holds it, their own bin folders, the shared install
+ * prefixes. A CLI or an interpreter that lives right in one gets its own
+ * file alone.
  */
-function interpreterInstall(program: string): string | null {
-  const root = dirname(dirname(real(program)));
-  return root.split("/").filter((part) => part !== "").length >= 2 ? root : null;
+function tooWide(folder: string, home: string | undefined): boolean {
+  const homes = home === undefined || home === "" ? [] : [real(home), resolve(home)];
+  const wide = new Set([
+    "/",
+    "/usr",
+    "/usr/bin",
+    "/usr/local",
+    "/usr/local/bin",
+    "/usr/local/lib",
+    "/opt",
+    "/opt/homebrew",
+    "/opt/homebrew/bin",
+    "/opt/local",
+    "/opt/local/bin",
+    "/bin",
+    "/sbin",
+    "/Users",
+    "/private",
+    ...homes.flatMap((path) => [
+      path,
+      ...ancestors(path),
+      join(path, ".local"),
+      join(path, ".local", "bin"),
+      join(path, ".local", "share"),
+      join(path, "bin"),
+    ]),
+  ]);
+  return wide.has(folder) || folder.split("/").filter((part) => part !== "").length < 2;
 }
 
 /**
  * What it takes to start a CLI: its executable and the folder of its
  * install, and for a script (an npm install), its interpreter and the
- * interpreter's install.
+ * interpreter's install (`node`'s, its `bin` and `lib`). A folder too wide
+ * (`tooWide`) is never opened: the program's own file is, alone.
  */
 export function installOf(
   executable: string,
   env: Environment,
-): { readonly executables: string[]; readonly readable: string[] } {
+): {
+  readonly executables: string[];
+  readonly readable: string[];
+  readonly readableFiles: string[];
+} {
+  const home = env["HOME"];
   const executables = [executable];
-  const readable = [dirname(real(executable))];
+  const readable: string[] = [];
+  const readableFiles: string[] = [];
+  const open = (folder: string, file: string) => {
+    if (tooWide(folder, home)) readableFiles.push(file);
+    else readable.push(folder);
+  };
+  open(dirname(real(executable)), real(executable));
   const line = shebang(real(executable));
   if (line !== null) {
     const [interpreter, ...rest] = line.split(/\s+/u);
@@ -216,23 +299,23 @@ export function installOf(
           ? onPath(rest.find((word) => !word.startsWith("-")) ?? "", env)
           : interpreter;
       if (program !== null && program !== interpreter) executables.push(program);
-      const install = program === null ? null : interpreterInstall(program);
-      if (install !== null) readable.push(install);
+      if (program !== null) open(dirname(dirname(real(program))), real(program));
     }
   }
-  return { executables, readable };
+  return { executables, readable, readableFiles };
 }
 
 /** The parent of every confined run's folder: Sondine's, the user's, never written to by a run. */
 export const CONFINED_PARENT = join(tmpdir(), "app.sondine.confined");
 
-/** A real folder of this user's, not a link to one. */
+/** A real folder of this user's, not a link to one, that nobody else may enter. */
 function ownFolder(path: string): boolean {
   try {
     const stats = lstatSync(path);
     return (
       stats.isDirectory() &&
       !stats.isSymbolicLink() &&
+      (stats.mode & 0o077) === 0 &&
       (process.getuid === undefined || stats.uid === process.getuid())
     );
   } catch {
@@ -245,22 +328,59 @@ function ownFolder(path: string): boolean {
  * under `parent`, which a run cannot write, rename or replace; checked as a
  * real folder of the user's own, by its real path, just before the profile
  * names it. A run that replaced its folder could otherwise hand the next
- * one whatever its link points to.
+ * one whatever its link points to. Its name carries this process's id, so
+ * a later start can tell a crashed core's folders (`sweepConfinedFolders`).
  */
 export function newConfinedFolder(parent: string = CONFINED_PARENT): string {
   mkdirSync(parent, { recursive: true, mode: 0o700 });
   if (!ownFolder(parent)) throw new Error("confined-parent-not-a-folder");
-  const folder = realpathSync(mkdtempSync(join(parent, "run-")));
+  const folder = realpathSync(mkdtempSync(join(parent, `run-${process.pid}-`)));
   if (!ownFolder(folder)) throw new Error("confined-folder-not-a-folder");
   return folder;
 }
 
+/** Makes a folder's own entries removable again, following no link: a run may have locked them. */
+function unlock(folder: string): void {
+  // User flags (`uchg`) first, on the folder and all inside, links themselves untouched.
+  try {
+    execFileSync("/usr/bin/chflags", ["-R", "-P", "0", folder], { stdio: "ignore" });
+  } catch {
+    // What it could not change, the retry will tell.
+  }
+  const walk = (path: string) => {
+    let stats;
+    try {
+      stats = lstatSync(path);
+    } catch {
+      return;
+    }
+    if (stats.isSymbolicLink() || !stats.isDirectory()) return;
+    try {
+      chmodSync(path, 0o700);
+    } catch {
+      return;
+    }
+    let names: string[] = [];
+    try {
+      names = readdirSync(path);
+    } catch {
+      return;
+    }
+    for (const name of names) walk(join(path, name));
+  };
+  walk(folder);
+}
+
 /**
- * Removes a run's folder without ever following a link: when it is no
- * longer a real folder (a run replaced it), nothing is removed, and the
- * caller says so with a fixed reason.
+ * Removes a run's folder without ever following a link, and never throws:
+ * when it is no longer a real folder (a run replaced it), nothing is
+ * removed (`not-a-folder`); when a run locked what is inside (`chmod 000`,
+ * `chflags uchg`), it unlocks it, following no link, and tries once more
+ * (`stuck` if that fails too). The caller logs any but `removed`/`gone`.
  */
-export function removeConfinedFolder(folder: string): "removed" | "gone" | "not-a-folder" {
+export function removeConfinedFolder(
+  folder: string,
+): "removed" | "gone" | "not-a-folder" | "stuck" {
   try {
     lstatSync(folder);
   } catch {
@@ -268,8 +388,44 @@ export function removeConfinedFolder(folder: string): "removed" | "gone" | "not-
   }
   if (!ownFolder(folder)) return "not-a-folder";
   // `rm` unlinks the links inside, never what they point to.
-  rmSync(folder, { recursive: true, force: true });
-  return "removed";
+  try {
+    rmSync(folder, { recursive: true, force: true });
+    return "removed";
+  } catch {
+    unlock(folder);
+    try {
+      rmSync(folder, { recursive: true, force: true });
+      return "removed";
+    } catch {
+      return "stuck";
+    }
+  }
+}
+
+/**
+ * At a core's start: removes the folders of runs whose process is gone (a
+ * crash), never another live core's (a development build's and the
+ * installed app's share the parent), never through a link.
+ */
+export function sweepConfinedFolders(parent: string = CONFINED_PARENT): number {
+  if (!ownFolder(parent)) return 0;
+  let swept = 0;
+  for (const name of readdirSync(parent)) {
+    const pid = Number(/^run-(\d+)-/u.exec(name)?.[1] ?? Number.NaN);
+    if (!Number.isInteger(pid) || pid === process.pid || alive(pid)) continue;
+    if (removeConfinedFolder(join(parent, name)) === "removed") swept += 1;
+  }
+  return swept;
+}
+
+function alive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    // EPERM: alive, someone else's.
+    return (error as NodeJS.ErrnoException).code === "EPERM";
+  }
 }
 
 /**
@@ -294,8 +450,8 @@ export interface ClaudeConfinementOptions {
   readonly ports?: readonly number[];
   /** Where each run's new folder is made (`CONFINED_PARENT`; another only in tests). */
   readonly parent?: string;
-  /** A run's folder was no longer a real folder when it ended: left as it is. */
-  readonly cleanupRefused?: (reason: "not-a-folder") => void;
+  /** A run's folder could not be removed when it ended: left as it is, for this reason. */
+  readonly cleanupRefused?: (reason: "not-a-folder" | "stuck") => void;
   /**
    * The sign-in's access token, read by Sondine outside the confinement
    * (`readClaudeAccessToken`), never its refresh token. The CLI reads it once
@@ -342,6 +498,7 @@ export function claudeConfinement(
       workDirectory,
       executables: install.executables,
       readable: install.readable,
+      readableFiles: install.readableFiles,
       writable: [],
       services: [],
       ports: [options.proxy.port, ...(options.ports ?? [])],
@@ -372,11 +529,11 @@ export function claudeConfinement(
       },
       cwd: workDirectory,
       ...(token === null ? {} : { secret: token }),
+      // Never throws: a run that blocked its own cleanup costs a log line.
       release: () => {
         admission.revoke();
-        if (removeConfinedFolder(workDirectory) === "not-a-folder") {
-          options.cleanupRefused?.("not-a-folder");
-        }
+        const removed = removeConfinedFolder(workDirectory);
+        if (removed === "not-a-folder" || removed === "stuck") options.cleanupRefused?.(removed);
       },
     };
   };

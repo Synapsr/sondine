@@ -1,11 +1,12 @@
 import {
   CLAUDE_HOSTS,
   claudeConfinement,
+  egressProxyOnDemand,
   readClaudeAccessToken,
   signInRefresher,
   startEgressProxy,
+  sweepConfinedFolders,
   type Confine,
-  type EgressProxy,
   type EgressRefusal,
 } from "@sondine/engines";
 import { labSettings } from "../flow-lab";
@@ -18,7 +19,6 @@ import { log } from "../log";
 // log says why it refused and how many times so far, never what was asked:
 // a host name can carry what was read.
 
-let proxy: Promise<EgressProxy> | null = null;
 const refusals = new Map<EgressRefusal, number>();
 
 /** A refusal's log line: its fixed reason, and the count of that reason since the core started. */
@@ -28,9 +28,18 @@ export function noteRefusal(reason: EgressRefusal): void {
   log.warn("confine.refused", { reason, count });
 }
 
-function egressProxy(): Promise<EgressProxy> {
-  proxy ??= startEgressProxy({ hosts: CLAUDE_HOSTS, refused: noteRefusal });
-  return proxy;
+/** The core's one proxy, started at the first confined start (again after a failed start). */
+const egressProxy = egressProxyOnDemand(() =>
+  startEgressProxy({ hosts: CLAUDE_HOSTS, refused: noteRefusal }),
+).get;
+
+/** A crashed core's confined folders, removed once, at this core's first confined start. */
+let swept = false;
+function sweepOnce(): void {
+  if (swept) return;
+  swept = true;
+  const count = sweepConfinedFolders();
+  if (count > 0) log.info("confine.swept", { count });
 }
 
 /** The core's one refresher: the journal's starts and « Demander »'s share it. */
@@ -47,6 +56,7 @@ const refreshSignIn = signInRefresher({
 export function claudeConfine(config: CoreConfigShape): Confine | undefined {
   if (import.meta.env.DEV && labSettings(config) !== null) return undefined;
   return async (command) => {
+    sweepOnce();
     // Who is signed in, as the unconfined refresh said it.
     const signIn = await refreshSignIn(command);
     // Sondine reads the access token, outside; the CLI never reaches a keychain.

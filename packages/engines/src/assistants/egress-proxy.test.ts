@@ -3,6 +3,7 @@ import { request } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
+  egressProxyOnDemand,
   proxyKey,
   startEgressProxy,
   tunnelTarget,
@@ -301,6 +302,20 @@ describe("the egress proxy", () => {
       expect(reasons).not.toContain("busy");
       refusedSocket.destroy();
     });
+  });
+
+  it("starts again after a failed start, rather than keep the failure", async () => {
+    let starts = 0;
+    const lazy = egressProxyOnDemand(async () => {
+      starts += 1;
+      if (starts === 1) throw new Error("port taken");
+      return await startEgressProxy({ hosts: [] });
+    });
+    await expect(lazy.get()).rejects.toThrow("port taken");
+    const started = await lazy.get();
+    expect(starts).toBe(2);
+    expect(await lazy.get()).toBe(started);
+    await lazy.close();
   });
 });
 
