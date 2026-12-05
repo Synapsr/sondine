@@ -1366,7 +1366,7 @@
   "sweep_failed": "{failed} n’ont pas pu être retriées.",
   "sweep_briefs": "Puis {briefs} résumés d’engagements.",
   "sweep_done_checks": "Puis {pairs} « Fait ? » à vérifier.",
-  "chat_journal_awaits": "Pour que votre Claude écrive le journal, acceptez ce qu’il envoie : après chaque conversation, sa transcription, avec les noms que vous avez donnés aux voix. Rien ne part tant que vous n’avez pas accepté ; d’ici là, ce Mac l’écrit.",
+  "chat_journal_awaits": "Pour que votre Claude écrive le journal, acceptez ce qu’il envoie : après chaque conversation, sa transcription, avec les noms que vous avez donnés aux voix et ce que vous avez écrit sur ces personnes. Rien ne part tant que vous n’avez pas accepté ; d’ici là, ce Mac l’écrit.",
   "chat_journal_accept": "Voir et accepter",
   "settings_journal_awaits": "Écrit sur ce Mac : rien ne part. Pour que Claude l’écrive, acceptez dans IA ce que le journal envoie.",
   "settings_journal_writer_moved_ok": "Compris",

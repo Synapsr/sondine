@@ -1375,7 +1375,7 @@
   "sweep_failed": "{failed} could not be sorted again.",
   "sweep_briefs": "Then {briefs} commitment summaries.",
   "sweep_done_checks": "Then {pairs} “Done?” to check.",
-  "chat_journal_awaits": "For your Claude to write the journal, agree to what it sends: after each conversation, its transcript, with the names you gave its voices. Nothing leaves until you agree; until then, this Mac writes it.",
+  "chat_journal_awaits": "For your Claude to write the journal, agree to what it sends: after each conversation, its transcript, with the names you gave its voices and what you wrote about those people. Nothing leaves until you agree; until then, this Mac writes it.",
   "chat_journal_accept": "Review and agree",
   "settings_journal_awaits": "Written on this Mac: nothing leaves. To have Claude write it, agree in AI to what the journal sends.",
   "settings_journal_writer_moved_ok": "Got it",
