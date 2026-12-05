@@ -382,7 +382,7 @@ export interface CodexCheckOptions {
   /** The user's `codex`, and the environment to start it with. */
   readonly executable: string;
   readonly env: Environment;
-  /** The model the journal uses, and the catalog Codex keeps (`codexCatalog`). */
+  /** The model the journal uses, and the catalog fetched live (`liveCodexCatalog`). */
   readonly model: string;
   readonly models: readonly unknown[];
   /** A private folder of Sondine's where the check's own folder is made, removed after. */
