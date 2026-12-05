@@ -924,8 +924,9 @@ Téo's yes, two real passes on invented text (agy 1.5.16). T3 Code drives
   generation request only if the tools it declares are on the pass's list
   (`finish`, `manage_task`; none for detection): Sondine reads each
   request before it leaves, where Codex's check reads a build once. The
-  rest is refused and the pass goes on (`writeTrajectoryAcls`, `record…`). A request to Google ends with the CLI's connection (a cancelled pass,
-  the gate closed) or after 5 minutes of silence; a request the gate cannot
+  rest is refused and the pass goes on (`writeTrajectoryAcls`, `record…`).
+  A request to Google ends with the CLI's connection (a cancelled pass, the
+  gate closed) or after 5 minutes of silence; a request the gate cannot
   read is refused, and never reaches core. Detection's gate lets no
   generation through at all.
 - **The sign-in's two other hosts.** Refused, the eligibility check

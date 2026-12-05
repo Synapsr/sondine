@@ -449,7 +449,6 @@ export async function startAntigravityGate(
       new Promise<void>((resolve) => {
         for (const socket of sockets) socket.destroy();
         sockets.clear();
-
         for (const server of relays.values()) server.closeAllConnections();
         service.closeAllConnections();
         service.close(() => resolve());
