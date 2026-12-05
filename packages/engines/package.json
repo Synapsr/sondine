@@ -13,8 +13,8 @@
   "scripts": {
     "import-model": "node src/cli/import-model.ts",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run --passWithNoTests --exclude '**/assistants/{confine,claude,claude-text,others}.test.ts'",
-    "test:processes": "vitest run src/assistants/confine.test.ts src/assistants/claude.test.ts src/assistants/claude-text.test.ts src/assistants/others.test.ts"
+    "test": "vitest run --passWithNoTests --exclude '**/assistants/{confine,claude,claude-text,claude-pipe,others}.test.ts'",
+    "test:processes": "vitest run src/assistants/confine.test.ts src/assistants/claude.test.ts src/assistants/claude-text.test.ts src/assistants/claude-pipe.test.ts src/assistants/others.test.ts"
   },
   "dependencies": {
     "@sondine/protocol": "workspace:*",
