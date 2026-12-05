@@ -217,6 +217,14 @@ export {
   type CodexProviderOptions,
 } from "./assistants/codex-detect.ts";
 export {
+  CODEX_ALLOWED_TOOLS,
+  checkCodexTools,
+  codexCatalog,
+  codexCheckKey,
+  offeredTools,
+  type CodexCheckResult,
+} from "./assistants/codex-check.ts";
+export {
   CODEX_FRESH_MARGIN_MS,
   codexAuthFile,
   codexHome,

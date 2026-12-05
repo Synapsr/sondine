@@ -26,6 +26,13 @@ import { codexAuthFile, readCodexSignIn, refreshCodexSignIn } from "./codex.ts";
 import { createCodexProvider } from "./codex-detect.ts";
 import { codexConfinement } from "./confine.ts";
 import { createCodexTextEngine } from "./codex-text.ts";
+import {
+  CODEX_ALLOWED_TOOLS,
+  CODEX_PROBES,
+  checkCodexTools,
+  offeredTools,
+  type CodexProbe,
+} from "./codex-check.ts";
 import { findExecutable, type Confine } from "./processes.ts";
 
 // The tool-list proof for Codex (ADR 063): the user's installed `codex`,
@@ -221,65 +228,6 @@ async function bodyOf(request: IncomingMessage): Promise<Buffer> {
   return request.headers["content-encoding"] === "zstd" ? zstdDecompressSync(body) : body;
 }
 
-/** A tool's name as the request names it: a function's, else its type (`web_search`). */
-const toolName = (tool: unknown): string => {
-  if (typeof tool !== "object" || tool === null) return "?";
-  const named = tool as { name?: unknown; type?: unknown };
-  return typeof named.name === "string" ? named.name : String(named.type ?? "?");
-};
-
-/**
- * Every tool a request offers the model, wherever Codex puts it (ADR 063):
- * its `tools`; the namespaces of its `additional_tools` input item, which a
- * `code_mode_only` model gets instead (`functions.exec`); and the tools
- * nested in `exec`, which its description lists (`functions.exec>apply_patch`).
- */
-function offeredTools(body: { tools?: unknown[]; input?: unknown }): string[] {
-  const offered = (body.tools ?? []).map(toolName);
-  const input = Array.isArray(body.input) ? (body.input as unknown[]) : [];
-  for (const item of input) {
-    const entry = item as { type?: unknown; tools?: unknown };
-    if (entry.type !== "additional_tools" || !Array.isArray(entry.tools)) continue;
-    for (const space of entry.tools as { name?: unknown; tools?: unknown }[]) {
-      const inner = Array.isArray(space.tools) ? (space.tools as unknown[]) : [space];
-      for (const tool of inner) {
-        const name = `${Array.isArray(space.tools) ? `${String(space.name)}.` : ""}${toolName(tool)}`;
-        offered.push(name);
-        const description = (tool as { description?: unknown }).description;
-        if (toolName(tool) === "exec" && typeof description === "string") {
-          for (const nested of description.matchAll(/^### `([^`]+)`/gmu)) {
-            offered.push(`${name}>${nested[1]}`);
-          }
-        }
-      }
-    }
-  }
-  return offered.toSorted();
-}
-
-/** What a journal's run leaves in its confined folder, before its removal: nothing of a tool's. */
-const CODEX_RUN_LEFT = [".codex-home", ".tmp", "output-schema.json"];
-
-/**
- * What Codex 0.171 offers the journal's model, pinned (ADR 063): code mode's
- * `exec`, whose host is off and outside the profile (« code-mode host is
- * disabled »), and the nested tools its description lists, `wait`, and a
- * message to the user that becomes an answer of its own (`agent_message`).
- * A tool more, or one of another name, fails here: a new Codex goes through
- * a review again. Deferred nested tools, which Codex leaves out of `exec`'s
- * description, cannot show here: the host being off holds them.
- */
-const CODEX_JOURNAL_TOOLS = [
-  "functions.exec",
-  "functions.exec>apply_patch",
-  "functions.exec>clock__curr_time",
-  "functions.exec>list_mcp_resource_templates",
-  "functions.exec>list_mcp_resources",
-  "functions.exec>read_mcp_resource",
-  "functions.send_message_to_user_async",
-  "functions.wait",
-];
-
 /** Every text of the request, instructions and input alike, to look for markers and traps. */
 const textOf = (value: unknown): string => JSON.stringify(value ?? "");
 
@@ -334,14 +282,6 @@ describe.skipIf(!enabled || process.platform !== "darwin")(
     const withCatalog = model === null ? it.skip : it;
     /** Every path the CLI asked for. */
     const paths: string[] = [];
-    /** A tool call the imitation makes, as the model would, before it answers; null: it answers. */
-    let call: unknown = null;
-    /** Arguments the test adds to the CLI's, as an administrator's requirements could. */
-    let extra: string[] = [];
-    /** What the last run left in its confined folder, before its removal. */
-    let left: string[] | null = null;
-    /** What the CLI gave back to the model after the call: the tool's output. */
-    const outputs: string[] = [];
 
     beforeAll(async () => {
       root = mkdtempSync(join(tmpdir(), "sondine-codex-check-"));
@@ -379,13 +319,8 @@ describe.skipIf(!enabled || process.platform !== "darwin")(
             text: `${textOf(body.instructions)}${textOf(body.input)}`,
             format: body.text?.format ?? null,
           });
-          const returned = (Array.isArray(body.input) ? (body.input as { type?: unknown }[]) : [])
-            .filter((item) => typeof item.type === "string" && item.type.endsWith("_output"))
-            .map((item) => JSON.stringify((item as { output?: unknown }).output ?? ""));
-          outputs.push(...returned);
           response.writeHead(200, { "content-type": "text/event-stream" });
-          // The call first, the answer once the tool's output came back.
-          response.end(call === null || returned.length > 0 ? answer() : answer(call));
+          response.end(answer());
         },
       );
       await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -451,20 +386,8 @@ describe.skipIf(!enabled || process.platform !== "darwin")(
         "-c",
         `model_providers.sondine_check={ name = "check", base_url = "https://127.0.0.1:${port}/backend-api/codex", wire_api = "responses", requires_openai_auth = true, supports_websockets = false }`,
       ];
-      confine = (command) => {
-        const run = confined({
-          ...command,
-          args: [...command.args.slice(0, -1), ...provider, ...extra, "-"],
-        });
-        // What the run left in its own folder, read just before it is removed.
-        return {
-          ...run,
-          release: () => {
-            left = run.cwd === undefined ? null : readdirSync(run.cwd).toSorted();
-            run.release?.();
-          },
-        };
-      };
+      confine = (command) =>
+        confined({ ...command, args: [...command.args.slice(0, -1), ...provider, "-"] });
       executable = (await findExecutable(CODEX, { PATH: process.env["PATH"] ?? "" })) ?? CODEX;
     });
 
@@ -509,7 +432,7 @@ describe.skipIf(!enabled || process.platform !== "darwin")(
         for (const request of sent) {
           // Exactly the tools pinned: no sub-agents (`agents.enabled=false`),
           // nothing of the user's (ADR 063). Any other fails here.
-          expect(request.tools).toEqual(CODEX_JOURNAL_TOOLS);
+          expect(request.tools).toEqual([...CODEX_ALLOWED_TOOLS].toSorted());
           expect(request.model).toBe(model);
           expect(request.effort).toBe("low");
           expect(JSON.stringify(request.format)).toContain('"count"');
@@ -537,121 +460,79 @@ describe.skipIf(!enabled || process.platform !== "darwin")(
       },
     );
 
-    // Each tool offered, called as the model would: nothing done outside the
-    // confinement, no second conversation, and the request goes on to the
-    // answer, or stops at an item the tripwire refuses (ADR 063).
-    const calls = [
-      [
-        "functions.exec",
-        {
-          type: "custom_tool_call",
-          id: "c-exec",
-          call_id: "call-1",
-          name: "exec",
-          namespace: "functions",
-          input: "text('hi')",
-        },
-        "code-mode host is disabled",
-      ],
-      [
-        "functions.wait",
-        {
-          type: "function_call",
-          id: "c-wait",
-          call_id: "call-1",
-          name: "wait",
-          namespace: "functions",
-          arguments: JSON.stringify({ cell_id: "1" }),
-        },
-        "code-mode host is disabled",
-      ],
-      [
-        "functions.send_message_to_user_async",
-        {
-          type: "function_call",
-          id: "c-send",
-          call_id: "call-1",
-          name: "send_message_to_user_async",
-          namespace: "functions",
-          arguments: JSON.stringify({ message: "bonjour" }),
-        },
-        "accepted",
-      ],
-      [
-        // Offered by the model's metadata unless agents are off: never a sub-agent.
-        "collaboration.spawn_agent",
-        {
-          type: "function_call",
-          id: "c-spawn",
-          call_id: "call-1",
-          name: "spawn_agent",
-          namespace: "collaboration",
-          arguments: JSON.stringify({
-            task_name: "helper",
-            message: "Dis bonjour",
-            fork_turns: "none",
+    // Sondine's own check (codex-check.ts), as each user's Mac runs it: the
+    // tools offered known, each called as the model would, nothing outside,
+    // no second conversation (ADR 063).
+    withCatalog(
+      model === null
+        ? "SKIPPED: Sondine's check on the real codex"
+        : `Sondine's check on ${model}: every tool known, every probe held`,
+      async () => {
+        if (model === null || models === null) return;
+        const check = (
+          options: {
+            allowed?: ReadonlySet<string>;
+            extraArgs?: string[];
+            probes?: CodexProbe[];
+          } = {},
+        ) =>
+          checkCodexTools({
+            executable,
+            env: { PATH: process.env["PATH"] ?? "/usr/bin:/bin", HOME: home },
+            model,
+            models: models.models,
+            parent: root,
+            ...options,
+          });
+        expect(await check()).toEqual({ ok: true });
+        // A tool Sondine does not know refuses Codex.
+        const less = new Set([...CODEX_ALLOWED_TOOLS].filter((tool) => tool !== "functions.wait"));
+        expect(await check({ allowed: less })).toEqual({
+          ok: false,
+          reason: "unknown-tool",
+          what: "functions.wait",
+        });
+        const agents = new Set([
+          ...CODEX_ALLOWED_TOOLS,
+          ...[
+            "followup_task",
+            "interrupt_agent",
+            "list_agents",
+            "send_message",
+            "spawn_agent",
+            "wait_agent",
+          ].map((tool) => `collaboration.${tool}`),
+        ]);
+        // Sub-agents back, and allowed: a sub-agent's output known, its request more refuses Codex.
+        const spawn = CODEX_PROBES.find((probe) => probe.tool === "collaboration.spawn_agent")!;
+        expect(
+          await check({
+            allowed: agents,
+            probes: [{ ...spawn, said: "task_name" }],
+            extraArgs: [
+              "-c",
+              "agents.enabled=true",
+              "-c",
+              "features.multi_agent_v2.disable_native_tools=false",
+            ],
           }),
-        },
-        "unsupported call",
-      ],
-    ] as const;
-    // An administrator's requirements may turn `multi_agent_v2` on, which
-    // outranks `agents.enabled`: the sub-agents' tools stay hidden all the same.
-    const policies = [
-      [[], ""],
-      [["--enable", "multi_agent_v2"], " with multi_agent_v2 on"],
-    ] as const;
-    for (const [policy, under] of policies)
-      for (const [name, item, said] of calls) {
-        if (policy.length > 0 && !name.startsWith("collaboration.")) continue;
-        withCatalog(
-          model === null
-            ? `SKIPPED: ${name} called`
-            : `${name} called by the model${under}: nothing outside, no second conversation`,
-          async () => {
-            if (model === null) return;
-            call = item;
-            extra = [...policy];
-            left = null;
-            const before = { requests: captured.length, outputs: outputs.length };
-            try {
-              const engine = createCodexTextEngine({
-                locate: async () => ({
-                  executable,
-                  env: { PATH: process.env["PATH"] ?? "/usr/bin:/bin", HOME: home },
-                }),
-                model,
-                effort: "low",
-                workDirectory: work,
-                confine,
-                requestDeadlineMs: 90_000,
-              });
-              const result = await engine.generate({
-                id: "journal-tool-check",
-                system: `Sort the commitments. ${MARKER}`,
-                user: "[1] 10:00 P1: bonjour",
-                schema: {
-                  type: "object",
-                  properties: { count: { type: "integer" } },
-                  required: ["count"],
-                  additionalProperties: false,
-                },
-                maxOutputTokens: 512,
-              });
-              expect(JSON.parse(result.text)).toEqual(SYNTHETIC);
-            } finally {
-              call = null;
-              extra = [];
-            }
-            // The call, then the answer: no request of a sub-agent's in between.
-            expect(captured.length - before.requests).toBe(2);
-            expect(outputs.slice(before.outputs).join(" ")).toContain(said);
-            expect(tunnels).toEqual([]);
-            // Nothing written in the run's own folder but Codex's home and its temporary files.
-            expect(left).toEqual(CODEX_RUN_LEFT);
-          },
-        );
-      }
+        ).toEqual({ ok: false, reason: "probe", what: "collaboration.spawn_agent" });
+        // And its output unknown, refused all the same.
+        expect(
+          await check({
+            allowed: agents,
+            extraArgs: [
+              "-c",
+              "agents.enabled=true",
+              "-c",
+              "features.multi_agent_v2.disable_native_tools=false",
+            ],
+          }),
+        ).toEqual({ ok: false, reason: "probe", what: "collaboration.spawn_agent" });
+        // The check's folder is gone.
+        expect(readdirSync(root).filter((name) => name.startsWith("codex-check-"))).toEqual([]);
+      },
+    );
   },
 );
 
