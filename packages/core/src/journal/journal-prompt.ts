@@ -8,10 +8,11 @@
 
 /**
  * Bumped whenever a request or its schema changes what the model writes.
- * The names the user gave the voices and their words on a person
- * (`JournalSpeaker.name`, `about`, ADR 050) are data of one conversation, as
- * its lines are: they change its input hash, never this version, so no
- * journal is written again for them.
+ * The user's words on a person (`JournalSpeaker.about`, ADR 050) are data
+ * of one conversation, as its lines are: they change its input hash, never
+ * this version, so no journal is written again for them. The names given to
+ * voices (`JournalSpeaker.name`) change neither: the model writes `{P2}`,
+ * named at read, so a name makes nothing it wrote wrong.
  */
 export const JOURNAL_PROMPT_VERSION = "journal-prompt/2";
 

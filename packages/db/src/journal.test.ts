@@ -482,6 +482,36 @@ function written() {
   return { episodeId, segmentIds, runId, itemId: commitment.itemId };
 }
 
+describe("a name given to a voice", () => {
+  it("changes neither what the journal read nor the briefs waiting on it", () => {
+    const { episodeId, runId } = written();
+    const before = loadJournalSource(temp.db, episodeId, zone, s(100))?.inputHash;
+    expect(before).toBe(journalBriefTargets(temp.db, runId, keys)?.inputHash);
+    nameSpeaker(temp.db, {
+      episodeId,
+      runId: Number(
+        temp.db.client.prepare("SELECT asr_run_id FROM journal_runs WHERE id = ?").get(runId)?.[
+          "asr_run_id"
+        ],
+      ),
+      label: "B",
+      person: { kind: "new", name: "Marie" },
+      nowMs: t0,
+    });
+    const named = loadJournalSource(temp.db, episodeId, zone, s(100));
+    expect(named?.input.speakers).toContainEqual(expect.objectContaining({ name: "Marie" }));
+    // What writeBriefs compares: the same, so the brief waiting is written, not skipped.
+    expect(named?.inputHash).toBe(before);
+    const marie = Number(
+      temp.db.client.prepare("SELECT id FROM people WHERE name = 'Marie'").get()?.["id"],
+    );
+    temp.db.client.prepare("UPDATE people SET name = 'Marie Dubois' WHERE id = ?").run(marie);
+    expect(loadJournalSource(temp.db, episodeId, zone, s(100))?.inputHash).toBe(before);
+    expect(journalBriefTargets(temp.db, runId, keys)?.targets).toHaveLength(1);
+    expect(nextJournalBrief(temp.db, keys)).toMatchObject({ episodeId, runId });
+  });
+});
+
 describe("a commitment's brief", () => {
   it("is asked for once per published commitment, then shown with what it rests on", () => {
     const { episodeId, segmentIds, runId, itemId } = written();

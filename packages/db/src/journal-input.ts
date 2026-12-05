@@ -134,7 +134,13 @@ export function loadJournalSource(
   };
 }
 
-/** What the model reads, hashed: the run, voices, lines and their words, the date and zone. */
+/**
+ * What the model reads, hashed: the run, voices, lines and their words, the
+ * date and zone. Not the names given to voices: the model writes `{P2}`,
+ * named when the journal is read, so a name given or changed makes nothing
+ * it wrote wrong, and the hash, as it was before the names went, keeps the
+ * commitments' briefs that wait on it.
+ */
 export function journalInputHash(input: JournalInput, runId: number): string {
   return createHash("sha256")
     .update(
@@ -144,7 +150,11 @@ export function journalInputHash(input: JournalInput, runId: number): string {
         timeZone: input.timeZone,
         context: input.context,
         app: input.app,
-        speakers: input.speakers,
+        speakers: input.speakers.map(({ label, self, about }) => ({
+          label,
+          self,
+          ...(about === undefined ? {} : { about }),
+        })),
         lines: input.lines.map((line) => [
           line.segmentId,
           line.startMs,

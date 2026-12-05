@@ -129,9 +129,12 @@ citing its transcript span.
   that person, then the transcript between `<transcript>` tags as numbered
   lines (`[12] 14:03 P2: …`, `<` and `>` in what was said replaced). Since
   2026-12-05 the names go (Téo: « il faut envoyer tout à Claude, ça permet
-  d'avoir de meilleurs résultats »), as data of the conversation: they
-  change its input hash, never `journal-prompt/2`, so no journal is written
-  again for them. The model still writes `{P2}`, never a name, and the
+  d'avoir de meilleurs résultats »). They change neither
+  `journal-prompt/2` nor the conversation's input hash: the model writes
+  refs, named at read, so a name given or changed makes nothing it wrote
+  wrong, no journal is written again for it, and the commitments' briefs
+  waiting on a journal are never skipped for it (the hash is what it was
+  before the names went). The model still writes `{P2}`, never a name, and the
   window names the voice as the transcript names it at each read
   (« Marie », « Voix 2 »), so a voice named, renamed or unnamed later reads
   right without writing the line again, and no identity is frozen in
