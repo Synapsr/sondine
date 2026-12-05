@@ -120,7 +120,8 @@ function cases(): Record<string, unknown> {
   return out;
 }
 
-describe("removeEcho", () => {
+// Every case of the golden file: about 0.1 s on a quiet Mac, up to 4 s on a busy CI runner.
+describe("removeEcho", { timeout: 20_000 }, () => {
   it("keeps and takes out the same words as before its rewrite", () => {
     const { want, got } = golden(join(import.meta.dirname, "echo-equivalence.golden.json"), cases);
     expect(got).toEqual(want);
