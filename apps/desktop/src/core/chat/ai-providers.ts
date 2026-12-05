@@ -156,9 +156,19 @@ function codex(config: CoreConfigShape, deps: CodexDeps = {}): AiProvider {
 }
 
 /**
+ * Whether Codex is offered (ADR 063): in a development build alone, until
+ * Sondine checks on each user's Mac the tools each version of Codex offers
+ * each model (the tools change with the model's metadata as with Codex's
+ * version, and a tool that shows no item escapes the tripwire). The one
+ * condition to lift then.
+ */
+export const codexOffered = (packaged: boolean): boolean => !packaged;
+
+/**
  * Every provider core drives, in the order Settings ▸ IA lists them: Claude,
- * Codex, then a development build's fakes (the engines' fake CLI, unconfined: a
- * script of the repository, no CLI of the user's).
+ * Codex in a development build (`codexOffered`), then a development build's
+ * fakes (the engines' fake CLI, unconfined: a script of the repository, no
+ * CLI of the user's).
  */
 export function aiProviders(
   config: CoreConfigShape,
@@ -166,6 +176,8 @@ export function aiProviders(
     readonly sweep?: () => void;
     readonly claude?: ClaudeDeps;
     readonly codex?: CodexDeps;
+    /** For tests: a published build, whatever the test runner's. */
+    readonly packaged?: boolean;
   } = {},
 ): readonly AiProvider[] {
   // A crashed core's confined folders go at this one's start, not at its
@@ -175,7 +187,10 @@ export function aiProviders(
   return [
     claude(config, options.claude),
     // « Codex (labo) » in a development build that asked for it, in Codex's place.
-    ...(lab.some((dev) => dev.id === "codex") ? [] : [codex(config, options.codex)]),
+    ...(lab.some((dev) => dev.id === "codex") ||
+    !codexOffered(options.packaged ?? !import.meta.env.DEV)
+      ? []
+      : [codex(config, options.codex)]),
     ...lab.map((dev): AiProvider => ({
       id: dev.id,
       name: dev.name,

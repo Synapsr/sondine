@@ -15,8 +15,8 @@ const config = (options: { blocked?: "development" | null; fake?: string | null 
   }) as unknown as CoreConfigShape;
 
 describe("the AI providers core drives", () => {
-  it("is Claude, then Codex for the journal alone, both confined, in a packaged build", () => {
-    const providers = aiProviders(config(), { sweep: () => undefined });
+  it("is Claude, then Codex for the journal alone, both confined, in a development build", () => {
+    const providers = aiProviders(config(), { sweep: () => undefined, packaged: false });
     expect(
       providers.map(({ id, name, lab, confined, journalOnly }) => ({
         id,
@@ -29,6 +29,11 @@ describe("the AI providers core drives", () => {
       { id: "claude", name: "Claude", lab: false, confined: true, journalOnly: false },
       { id: "codex", name: "Codex", lab: false, confined: true, journalOnly: true },
     ]);
+  });
+
+  it("offers no Codex in a published build until Sondine checks each version's tools on the Mac (ADR 063)", () => {
+    const providers = aiProviders(config(), { sweep: () => undefined, packaged: true });
+    expect(providers.map(({ id }) => id)).toEqual(["claude"]);
   });
 
   it("puts a development build's « Codex (labo) », unconfined, in Codex's place", () => {
@@ -62,6 +67,7 @@ describe("the AI providers core drives", () => {
       chmodSync(launcher, 0o755);
       const record = join(dir, "record.jsonl");
       const codex = aiProviders(config(), {
+        packaged: false,
         sweep: () => undefined,
         codex: {
           locate: async () => ({
