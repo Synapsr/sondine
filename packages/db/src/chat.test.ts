@@ -1,5 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
+  codexCheck,
+  codexRefused,
+  setCodexCheck,
   addChatMessage,
   chatChoice,
   chatDiscussion,
@@ -180,6 +183,20 @@ describe("chat settings", () => {
     setChatChoice(temp.db, { provider: "claude", model: "opus", effort: "high" }, t0 + 1);
     carryAiSettings(temp.db, t0 + 2);
     expect(journalChoice(temp.db)).toBeNull();
+  });
+
+  it("keeps Sondine's checks of Codex's tools by version, model and metadata, and says which versions it refused (ADR 063)", () => {
+    expect(codexCheck(temp.db, "0.171.0|gpt|aaa")).toBeNull();
+    setCodexCheck(temp.db, "0.171.0|gpt|aaa", true, t0);
+    setCodexCheck(temp.db, "0.172.0|gpt|bbb", false, t0 + 1);
+    expect(codexCheck(temp.db, "0.171.0|gpt|aaa")).toBe("ok");
+    expect(codexCheck(temp.db, "0.172.0|gpt|bbb")).toBe("refused");
+    // Another model's metadata: not checked yet.
+    expect(codexCheck(temp.db, "0.171.0|gpt|ccc")).toBeNull();
+    expect(codexRefused(temp.db, "0.171.0")).toBe(false);
+    expect(codexRefused(temp.db, "0.172.0")).toBe(true);
+    // A version whose number starts the same is another version.
+    expect(codexRefused(temp.db, "0.172")).toBe(false);
   });
 
   it("keeps the last choice of provider, model and effort", () => {

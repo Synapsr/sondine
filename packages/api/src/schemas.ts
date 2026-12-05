@@ -3245,6 +3245,11 @@ export const ChatProvider = z.strictObject({
     .nullable(),
   models: z.array(ChatModel),
   problem: z.string().nullable(),
+  /**
+   * Sondine's check of the tools this version offers refused it (ADR 063):
+   * a tool it does not know. This Mac writes the journal meanwhile.
+   */
+  refused: z.boolean(),
 });
 export type ChatProvider = z.output<typeof ChatProvider>;
 

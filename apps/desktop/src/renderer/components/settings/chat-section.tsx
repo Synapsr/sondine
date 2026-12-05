@@ -288,11 +288,19 @@ export function ChatSection() {
                 key={candidate.id}
                 label={candidate.name}
                 description={
-                  !candidate.enabled
-                    ? m.ai_provider_off()
-                    : detected === undefined
-                      ? undefined
-                      : (accountLine(detected) ?? problemLine(detected) ?? undefined)
+                  !candidate.enabled ? (
+                    m.ai_provider_off()
+                  ) : detected === undefined ? undefined : detected.refused ? (
+                    // Sondine's check refused this version's tools (ADR 063): this Mac writes.
+                    <span className="flex flex-col">
+                      {accountLine(detected) === null ? null : <span>{accountLine(detected)}</span>}
+                      <span className="text-error">
+                        {m.ai_codex_refused({ version: detected.version ?? "?" })}
+                      </span>
+                    </span>
+                  ) : (
+                    (accountLine(detected) ?? problemLine(detected) ?? undefined)
+                  )
                 }
                 control={
                   <Switch

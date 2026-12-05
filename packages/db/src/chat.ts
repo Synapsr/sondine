@@ -18,6 +18,8 @@ const CONSENT_KEY = "ai.consent";
 const JOURNAL_CHOICE_KEY = "ai.journalChoice";
 /** The providers turned on besides Claude, whose switch stays `chat.enabled` (the row 0.19 reads). */
 const PROVIDERS_KEY = "ai.enabled";
+/** Sondine's checks of the tools Codex offers (ADR 063), by version, model and its metadata. */
+const CODEX_CHECKS_KEY = "ai.codexChecks";
 
 /**
  * The version of what the user agreed leaves the Mac when they turned the
@@ -574,4 +576,30 @@ export function chatReadCount(db: Database, discussionId: number): number {
     .statement("SELECT count(*) AS n FROM chat_reads WHERE discussion_id = ?")
     .get(discussionId);
   return row === undefined ? 0 : (intOrNull(row, "n") ?? 0);
+}
+
+/** The checks kept, as stored: `{ "<version>|<model>|<fingerprint>": "ok" | "refused" }`. */
+function codexChecks(db: Database): Record<string, unknown> {
+  const all = read(db, CODEX_CHECKS_KEY);
+  return typeof all === "object" && all !== null && !Array.isArray(all)
+    ? (all as Record<string, unknown>)
+    : {};
+}
+
+/** What Sondine's check found for a Codex version and model's metadata, or null before it ran. */
+export function codexCheck(db: Database, key: string): "ok" | "refused" | null {
+  const found = codexChecks(db)[key];
+  return found === "ok" || found === "refused" ? found : null;
+}
+
+/** Keeps a check's outcome: only one Sondine is sure of (never a check that could not run). */
+export function setCodexCheck(db: Database, key: string, ok: boolean, nowMs: number): void {
+  write(db, CODEX_CHECKS_KEY, { ...codexChecks(db), [key]: ok ? "ok" : "refused" }, nowMs);
+}
+
+/** Whether a check refused this Codex version, for one model or another: Settings says so. */
+export function codexRefused(db: Database, version: string): boolean {
+  return Object.entries(codexChecks(db)).some(
+    ([key, found]) => found === "refused" && key.startsWith(`${version}|`),
+  );
 }

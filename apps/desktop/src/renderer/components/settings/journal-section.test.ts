@@ -62,6 +62,7 @@ vi.mock("../../core/orpc", () => ({
                   home: null,
                   account: null,
                   problem: null,
+                  refused: false,
                   models: [
                     {
                       id: "sonnet",

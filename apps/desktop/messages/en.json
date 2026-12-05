@@ -1081,6 +1081,7 @@
   "ai_codex_signed_out": "Codex is not signed in with ChatGPT. Run “codex login” in a terminal to sign in.",
   "ai_codex_unsupported": "This version of Codex is too old for Sondine. Update it.",
   "ai_codex_failed": "Codex did not answer.",
+  "ai_codex_refused": "Codex {version} offers tools Sondine doesn’t know: this Mac writes the journal.",
   "ai_codex_confirm_title": "Write the journal with Codex?",
   "ai_codex_point_journal": "After each conversation, its transcript goes to OpenAI with your ChatGPT subscription, with the names you gave its voices and what you wrote about those people.",
   "ai_codex_point_training": "With a personal account, OpenAI may use it to train its models, unless you turned that off in ChatGPT.",

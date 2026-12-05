@@ -1072,6 +1072,7 @@
   "ai_codex_signed_out": "Codex n’est connecté à aucun compte ChatGPT. Lancez « codex login » dans un terminal pour vous connecter.",
   "ai_codex_unsupported": "Cette version de Codex est trop ancienne pour Sondine. Mettez-la à jour.",
   "ai_codex_failed": "Codex n’a pas répondu.",
+  "ai_codex_refused": "Codex {version} propose des outils que Sondine ne connaît pas : ce Mac écrit le journal.",
   "ai_codex_confirm_title": "Écrire le journal avec Codex ?",
   "ai_codex_point_journal": "Après chaque conversation, sa transcription part chez OpenAI avec votre abonnement ChatGPT, avec les noms que vous avez donnés aux voix et ce que vous avez écrit sur ces personnes.",
   "ai_codex_point_training": "Avec un compte personnel, OpenAI peut s’en servir pour entraîner ses modèles, sauf si vous l’avez désactivé dans ChatGPT.",

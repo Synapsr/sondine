@@ -17,6 +17,7 @@ import {
   type ChatView,
 } from "@sondine/api";
 import {
+  codexRefused,
   addChatMessage,
   chatChoice,
   chatDiscussion,
@@ -218,6 +219,7 @@ export const providerOf = (status: AssistantStatus): ChatProvider => ({
   account: status.account,
   models: status.models.map((model) => ({ ...model, efforts: [...model.efforts] })),
   problem: status.problem,
+  refused: false,
 });
 
 const titleOf = (text: string) => {
@@ -337,7 +339,16 @@ export function makeChatService(options: ChatServiceOptions) {
       journalOnly: journalOnly.has(provider.id),
       journalAccepted: chatJournalAccepted(db, provider.id),
     })),
-    providers,
+    // What Sondine's check of Codex's tools found for the version detected (ADR 063).
+    providers:
+      providers?.map((provider) => ({
+        ...provider,
+        refused:
+          provider.id === "codex" &&
+          byId.get(provider.id)?.lab !== true &&
+          provider.version !== null &&
+          codexRefused(db, provider.version),
+      })) ?? null,
     choice: known(chatChoice(db)),
     canRead: options.endpoint === true || options.relay !== null,
     journalAccepted: chatJournalAccepted(db, journalProviderOf(db, [...byId.keys()]) ?? "claude"),

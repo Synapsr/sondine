@@ -37,6 +37,7 @@ const provider: ChatProvider = {
     model("haiku", "Haiku", "not-recommended"),
   ],
   problem: null,
+  refused: false,
 };
 
 const core = vi.hoisted(() => ({
@@ -307,7 +308,7 @@ describe("Settings ▸ IA", () => {
       account: { email: "vous@exemple.fr", plan: "plus", kind: "personal" },
       models: [model("gpt-6.2-sol", "GPT-6.2-Sol", "recommended")],
     };
-    await render({
+    const state: ChatStatus = {
       ...on,
       enabled: false,
       available: [
@@ -334,7 +335,8 @@ describe("Settings ▸ IA", () => {
       journalProvider: "codex",
       journalByProvider: true,
       choice: null,
-    });
+    };
+    await render(state);
     expect(text()).toContain("GPT-6.2-Sol");
     // Claude off: « Désactivé », as every provider off says.
     expect(text().split(m.ai_provider_off()).length - 1).toBe(1);
@@ -344,6 +346,12 @@ describe("Settings ▸ IA", () => {
     );
     expect(text()).toContain(m.ai_journal_model());
     expect(text()).not.toContain(m.ai_ask_model());
+    const refused = m.ai_codex_refused({ version: "2.1.322" });
+    expect(text()).not.toContain(refused);
+    // Sondine's check refused this version's tools: the row says so (ADR 063).
+    act(() => root.unmount());
+    await render({ ...state, providers: [{ ...codex, refused: true }] });
+    expect(text()).toContain(refused);
   });
 
   it("names Codex, never Claude Code, in its row's problems", () => {

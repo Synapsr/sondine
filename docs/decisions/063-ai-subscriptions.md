@@ -605,13 +605,33 @@ engine is `createCodexTextEngine` (`packages/engines/src/assistants/codex-text.t
   leaves deferred nested tools out of that description, so they are not in
   it, and only the host being off holds them.
 
-- **Not offered in a published build** (2026-12-05): the tools change with
-  each Codex version (about ten a month) and with the model's metadata,
-  which OpenAI serves and can change without a new version; a tool that
-  shows no item escapes the tripwire. Until Sondine checks, on the user's
-  Mac, the tools each version offers each model, refusing any it does not
-  know, Codex is offered only in a development build (`codexOffered` in
-  `ai-providers.ts`, the one condition to lift).
+- **Sondine's own check, on the user's Mac** (`codex-check.ts`,
+  2026-12-05): the tools change with each Codex version (about ten a
+  month) and with the model's metadata, which OpenAI serves and can change
+  without a new version; a tool that shows no item escapes the tripwire.
+  Before the journal's first pass with a version and a model, Sondine runs
+  the user's `codex`, confined as the journal confines it, against a local
+  imitation of ChatGPT's backend over HTTPS, trusted through a throwaway
+  authority made by macOS's `openssl` in the check's own folder and given
+  to that run alone (`SSL_CERT_FILE`), behind a proxy that lets nothing
+  through, with a synthetic token. It reads every tool the request offers
+  and refuses any outside a list that does not depend on the version
+  (`CODEX_ALLOWED_TOOLS`, the set measured on 0.171.0); then plays the
+  model calling `exec`, `wait`, `send_message_to_user_async` and
+  `spawn_agent`: each must give its known output, open no tunnel, leave
+  nothing in the run's folder, and make exactly the call and the answer,
+  the imitation waiting 1.5 s before each answer so that a conversation
+  the tool started has time to show its own request (answered at once, a
+  sub-agent's run ended before it asked anything). About seven seconds. Kept in the database by Codex's version, the model and
+  the fingerprint of the model's entry in the catalog Codex keeps
+  (`models_cache.json`, read only); no catalog entry, refused. A refusal
+  is kept, a check that could not run is not (the next pass runs it
+  again), and any refusal leaves the journal to this Mac; Settings ▸ IA
+  says « Codex x.y propose des outils que Sondine ne connaît pas ». The
+  authority, the imitation and the options pointing at it live in that
+  module alone: a test proves a production run trusts macOS's roots,
+  reaches no port of this Mac, and names no imitation. Before this check,
+  published builds did not offer Codex.
 
 - **The sign-in.** A throwaway `CODEX_HOME` in the run's folder, 0700, its
   `auth.json` 0600, in Codex's own format for a ChatGPT sign-in: the access

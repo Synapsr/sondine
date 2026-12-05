@@ -10,7 +10,9 @@ import {
   type TextEngine,
 } from "@sondine/engines";
 import {
+  codexCheck,
   journalAwaitsYes,
+  setCodexCheck,
   journalChoice,
   journalProviderOf,
   journalWriterOf,
@@ -114,7 +116,13 @@ export const journalLayer = Layer.effect(
     const usage = yield* UsageStatistics;
     const config = yield* CoreConfig;
     const keys = yield* ChatKeys;
-    const providers = aiProviders(config);
+    // Sondine's checks of Codex's tools, kept by version, model and metadata (ADR 063).
+    const providers = aiProviders(config, {
+      codexChecks: {
+        get: (key) => codexCheck(db, key),
+        set: (key, ok) => setCodexCheck(db, key, ok, Date.now()),
+      },
+    });
     // The yes and the journal's model kept before ADR 063, carried once, before any pass reads
     // them; a development build's fake's yes dropped when it is not there.
     carryAiSettings(db, Date.now(), { lab: providers.some((provider) => provider.lab) });

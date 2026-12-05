@@ -834,6 +834,7 @@ function fakeServices(overrides: Partial<ApiServices> = {}) {
           account: null,
           models: [],
           problem: null,
+          refused: false,
         };
       },
     },

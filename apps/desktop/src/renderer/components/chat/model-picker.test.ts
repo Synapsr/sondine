@@ -33,6 +33,7 @@ const provider: ChatProvider = {
     model("custom", "Custom", "A model of your own", ["medium"]),
   ],
   problem: null,
+  refused: false,
 };
 
 describe("the model and effort pickers", () => {

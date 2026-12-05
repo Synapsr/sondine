@@ -1,10 +1,17 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
+import { CODEX_ROOTS, codexTextArguments } from "@sondine/engines";
 import type { CoreConfigShape } from "../config";
 import { makeChatKeys } from "./chat-keys";
-import { chatConfine, closeEgressProxies, egressProxyFor, noteRefusal } from "./egress";
+import {
+  chatConfine,
+  closeEgressProxies,
+  codexConfine,
+  egressProxyFor,
+  noteRefusal,
+} from "./egress";
 
 // The sweep of the real `tmpdir()/app.sondine.confined`, watched: a
 // test's detection or start must never reach it (only the core's start
@@ -118,5 +125,59 @@ describe("one egress proxy per provider's hosts (ADR 063)", () => {
     const other = await egressProxyFor(["chatgpt.com"]);
     expect(other).not.toBe(claude);
     expect(other.port).not.toBe(claude.port);
+  });
+});
+
+describe("Codex's journal in production: none of the check's own (ADR 063)", () => {
+  afterEach(() => closeEgressProxies());
+  afterEach(() => expect(realSweep.calls).toBe(0));
+  const config = { updates: { blocked: null, testFeed: null } } as unknown as CoreConfigShape;
+
+  it("trusts macOS's roots alone, reaches no port of this Mac, and is never pointed at an imitation", async () => {
+    const parent = mkdtempSync(join(tmpdir(), "sondine-codex-production-"));
+    try {
+      const confine = codexConfine(config, {
+        signIn: async () => ({
+          accessToken: "synthetic.token.x",
+          accountId: "account",
+          expiresAtMs: null,
+          lastRefreshMs: null,
+        }),
+        parent,
+      });
+      if (confine === undefined) throw new Error("no confinement");
+      const args = codexTextArguments({ model: "gpt-test", effort: null }, { system: "Sort." });
+      const command = await confine({
+        executable: "/bin/echo",
+        args,
+        workDirectory: parent,
+        env: { PATH: "/usr/bin:/bin", HOME: parent, SSL_CERT_FILE: "/tmp/elsewhere.pem" },
+      });
+      try {
+        expect(command.env["SSL_CERT_FILE"]).toBe(CODEX_ROOTS);
+        // No direct port of this Mac: everything goes through the proxy.
+        expect(command.env["NO_PROXY"]).toBe("");
+        const launched = command.args.join(" ");
+        for (const imitation of ["chatgpt_base_url", "model_provider", "127.0.0.1:"]) {
+          expect(launched.replace(/127\.0\.0\.1:\d+\)/gu, "")).not.toContain(imitation);
+        }
+      } finally {
+        command.release?.();
+      }
+    } finally {
+      rmSync(parent, { recursive: true, force: true });
+    }
+  });
+
+  it("leaves the authority, the imitation and the options pointing at it to the check alone", () => {
+    const sources = resolve(import.meta.dirname, "../../../../../packages/engines/src/assistants");
+    const naming = readdirSync(sources)
+      .filter((name) => name.endsWith(".ts") && !name.includes(".test."))
+      .filter((name) =>
+        /chatgpt_base_url|model_provider|\/usr\/bin\/openssl/u.test(
+          readFileSync(join(sources, name), "utf8"),
+        ),
+      );
+    expect(naming).toEqual(["codex-check.ts"]);
   });
 });

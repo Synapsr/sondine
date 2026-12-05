@@ -2,6 +2,10 @@ import {
   type Located,
   CODEX_MIN_VERSION,
   CODEX_RECOMMENDED_MODEL,
+  checkCodexTools,
+  codexCatalog,
+  codexCheckKey,
+  type CodexCheckResult,
   codexSupported,
   codexVersion,
   createClaudeProvider,
@@ -17,6 +21,7 @@ import {
 import type { CoreConfigShape } from "../config";
 import { claudeLocator, codexLocator, devProviders } from "../flow-lab";
 import type { ChatKeysService } from "./chat-keys";
+import { log } from "../log";
 import { chatConfine, claudeConfine, codexConfine, sweepOnce } from "./egress";
 
 // The AI providers core drives (ADR 063), in one list: what « Demander »
@@ -104,10 +109,18 @@ function claude(config: CoreConfigShape, deps: ClaudeDeps = {}): AiProvider {
   };
 }
 
-/** For tests: where Codex is, and what its confined starts read outside. */
+/** Where Sondine keeps its checks of Codex's tools: in the database, by version, model and metadata. */
+export interface CodexChecks {
+  readonly get: (key: string) => "ok" | "refused" | null;
+  readonly set: (key: string, ok: boolean) => void;
+}
+
+/** For tests: where Codex is, what its confined starts read outside, the checks kept and the check. */
 export interface CodexDeps {
   readonly locate?: () => Promise<Located>;
   readonly confine?: Parameters<typeof codexConfine>[1];
+  readonly checks?: CodexChecks;
+  readonly check?: typeof checkCodexTools;
 }
 
 /**
@@ -120,6 +133,13 @@ function codex(config: CoreConfigShape, deps: CodexDeps = {}): AiProvider {
   const locator = codexLocator(config);
   const locate = deps.locate ?? locator.locate;
   const confine = codexConfine(config, deps.confine);
+  const kept = new Map<string, "ok" | "refused">();
+  const checks: CodexChecks = deps.checks ?? {
+    get: (key) => kept.get(key) ?? null,
+    set: (key, ok) => kept.set(key, ok ? "ok" : "refused"),
+  };
+  /** A check under way, by its key: the passes that come meanwhile wait for it. */
+  const running = new Map<string, Promise<CodexCheckResult>>();
   return {
     id: "codex",
     name: "Codex",
@@ -136,7 +156,7 @@ function codex(config: CoreConfigShape, deps: CodexDeps = {}): AiProvider {
           const located = await locate();
           if (located.executable === null) return located;
           const version = await codexVersion(located.executable, located.env, workDirectory);
-          if (!codexSupported(version)) {
+          if (version === null || !codexSupported(version)) {
             throw new EngineError(
               "load_failed",
               `Sondine needs Codex ${CODEX_MIN_VERSION} or newer`,
@@ -145,6 +165,40 @@ function codex(config: CoreConfigShape, deps: CodexDeps = {}): AiProvider {
               },
             );
           }
+          // The flow lab's fake is no CLI of the user's: nothing to check.
+          if (confine === undefined) return located;
+          // Then the tools this version offers this model, checked once on this Mac (ADR 063).
+          const unchecked = () =>
+            new EngineError("load_failed", "codex's tools are not checked", {
+              reason: "unchecked",
+            });
+          const catalog = codexCatalog(located.env, model);
+          if (catalog === null) throw unchecked();
+          const key = codexCheckKey(version, model, catalog.fingerprint);
+          let found = checks.get(key);
+          if (found === null) {
+            const result =
+              running.get(key) ??
+              (deps.check ?? checkCodexTools)({
+                executable: located.executable,
+                env: located.env,
+                model,
+                models: catalog.models,
+                parent: workDirectory,
+              });
+            running.set(key, result);
+            const checked = await result.finally(() => running.delete(key));
+            log.info("codex.check", {
+              version,
+              model,
+              ok: checked.ok,
+              ...(checked.ok ? {} : { reason: checked.reason, what: checked.what }),
+            });
+            // A check that could not run is not kept: the next pass runs it again.
+            if (checked.ok || checked.reason !== "failed") checks.set(key, checked.ok);
+            found = checked.ok ? "ok" : "refused";
+          }
+          if (found !== "ok") throw unchecked();
           return located;
         },
         model,
@@ -156,19 +210,9 @@ function codex(config: CoreConfigShape, deps: CodexDeps = {}): AiProvider {
 }
 
 /**
- * Whether Codex is offered (ADR 063): in a development build alone, until
- * Sondine checks on each user's Mac the tools each version of Codex offers
- * each model (the tools change with the model's metadata as with Codex's
- * version, and a tool that shows no item escapes the tripwire). The one
- * condition to lift then.
- */
-export const codexOffered = (packaged: boolean): boolean => !packaged;
-
-/**
  * Every provider core drives, in the order Settings ▸ IA lists them: Claude,
- * Codex in a development build (`codexOffered`), then a development build's
- * fakes (the engines' fake CLI, unconfined: a script of the repository, no
- * CLI of the user's).
+ * Codex, then a development build's fakes (the engines' fake CLI, unconfined:
+ * a script of the repository, no CLI of the user's).
  */
 export function aiProviders(
   config: CoreConfigShape,
@@ -176,8 +220,8 @@ export function aiProviders(
     readonly sweep?: () => void;
     readonly claude?: ClaudeDeps;
     readonly codex?: CodexDeps;
-    /** For tests: a published build, whatever the test runner's. */
-    readonly packaged?: boolean;
+    /** Where Sondine keeps its checks of Codex's tools (the journal's database). */
+    readonly codexChecks?: CodexChecks;
   } = {},
 ): readonly AiProvider[] {
   // A crashed core's confined folders go at this one's start, not at its
@@ -187,10 +231,14 @@ export function aiProviders(
   return [
     claude(config, options.claude),
     // « Codex (labo) » in a development build that asked for it, in Codex's place.
-    ...(lab.some((dev) => dev.id === "codex") ||
-    !codexOffered(options.packaged ?? !import.meta.env.DEV)
+    ...(lab.some((dev) => dev.id === "codex")
       ? []
-      : [codex(config, options.codex)]),
+      : [
+          codex(config, {
+            ...options.codex,
+            ...(options.codexChecks === undefined ? {} : { checks: options.codexChecks }),
+          }),
+        ]),
     ...lab.map((dev): AiProvider => ({
       id: dev.id,
       name: dev.name,
