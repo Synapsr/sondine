@@ -26,9 +26,13 @@ import { codexAuthFile, readCodexSignIn, refreshCodexSignIn } from "./codex.ts";
 import { createCodexProvider } from "./codex-detect.ts";
 import { codexConfinement } from "./confine.ts";
 import { createCodexTextEngine } from "./codex-text.ts";
+import { openCodexSession } from "./codex-ask.ts";
 import {
   CODEX_ALLOWED_TOOLS,
+  CODEX_ASK_NESTED,
+  CODEX_ASK_OFFERED,
   CODEX_PROBES,
+  checkCodexAsk,
   checkCodexTools,
   codexModelFingerprint,
   liveCodexCatalog,
@@ -485,6 +489,57 @@ describe.skipIf(!enabled || process.platform !== "darwin")(
           codexModelFingerprint(models?.models ?? [], model),
         );
         expect(tunnels).toEqual([]);
+      },
+    );
+
+    // « Demander »'s check: the session Sondine opens, code mode's host on (ADR 063).
+    withCatalog(
+      model === null
+        ? "SKIPPED: Sondine's check of « Demander »"
+        : `Sondine's check of « Demander » on ${model}: exec's whole inventory known, Sondine's tool seen, nothing else`,
+      async () => {
+        if (model === null || models === null) return;
+        const env = { PATH: process.env["PATH"] ?? "/usr/bin:/bin", HOME: home };
+        const check = (allowedOffered?: ReadonlySet<string>, allowedNested?: ReadonlySet<string>) =>
+          checkCodexAsk({
+            executable,
+            env,
+            model,
+            models: models.models,
+            parent: root,
+            ...(allowedOffered === undefined ? {} : { allowedOffered }),
+            ...(allowedNested === undefined ? {} : { allowedNested }),
+            open: (confineCheck, tools, workingDirectory, listener) =>
+              openCodexSession(
+                { locate: async () => ({ executable, env }), confine: confineCheck },
+                {
+                  model,
+                  effort: "low",
+                  instructions: "Check.",
+                  tools: {
+                    server: { kind: "http", name: "sondine", url: tools.url, key: tools.key },
+                    names: tools.names,
+                  },
+                  workingDirectory,
+                },
+                listener,
+              ),
+          });
+        expect(await check()).toEqual({ ok: true });
+        const less = new Set([...CODEX_ASK_OFFERED].filter((tool) => tool !== "functions.wait"));
+        expect(await check(less)).toEqual({
+          ok: false,
+          reason: "unknown-tool",
+          what: "functions.wait",
+        });
+        // A tool in `exec` Sondine does not know (here `apply_patch`, taken out of the list): refused.
+        const fewer = new Set([...CODEX_ASK_NESTED].filter((tool) => tool !== "apply_patch"));
+        expect(await check(undefined, fewer)).toEqual({
+          ok: false,
+          reason: "probe",
+          what: "inventory",
+        });
+        expect(readdirSync(root).filter((name) => name.startsWith("codex-ask-check-"))).toEqual([]);
       },
     );
 

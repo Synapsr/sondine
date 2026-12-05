@@ -655,6 +655,28 @@ export interface CodexConfinementOptions {
    * run's folder, removed with it. Absent, it has none.
    */
   readonly authFile?: string | null;
+  /**
+   * « Demander »'s alone (ADR 063): code mode's host may run, the one way an
+   * MCP server's tools reach a `code_mode_only` model. Its binary, by the
+   * links Codex looks it up through (next to the `codex` launched), may be
+   * started, and the run may fork; nothing else is added. Never the journal's.
+   */
+  readonly codeModeHost?: boolean;
+}
+
+/** Code mode's host, as Codex names it next to itself. */
+export const CODEX_CODE_MODE_HOST = "codex-code-mode-host";
+
+/**
+ * The paths Codex starts code mode's host by: next to the `codex` launched,
+ * then each link to the binary. Null when it is missing, or not in the same
+ * install as the `codex` it would run for: « Demander » is not offered then.
+ */
+export function codexCodeModeHost(executable: string): string[] | null {
+  const host = join(dirname(resolve(executable)), CODEX_CODE_MODE_HOST);
+  const binary = real(host);
+  if (!existsSync(binary) || dirname(binary) !== dirname(real(executable))) return null;
+  return [...new Set([host, ...linkChain(host)])];
 }
 
 /**
@@ -684,13 +706,16 @@ export function codexConfinement(
       const home = join(workDirectory, ".codex-home");
       mkdirSync(home, { mode: 0o700 });
       const install = installOf(executable, env);
+      const host = options.codeModeHost === true ? codexCodeModeHost(executable) : [];
+      if (host === null) throw new Error("codex-code-mode-host-missing");
       admission = options.proxy.admit();
       const admitted = admission;
       const command = confinedCommand(executable, args, {
         workDirectory,
-        executables: install.executables,
+        executables: [...install.executables, ...host],
         readable: install.readable,
-        readableFiles: [...install.readableFiles, ...CODEX_REQUIREMENTS, ...rootsFiles],
+        readableFiles: [...install.readableFiles, ...host, ...CODEX_REQUIREMENTS, ...rootsFiles],
+        ...(options.codeModeHost === true ? { fork: true } : {}),
         writable: [],
         services: [],
         // Its administrator's settings (MDM): without them, it never starts (measured, 0.171.0).

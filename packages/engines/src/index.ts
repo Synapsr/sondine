@@ -218,6 +218,7 @@ export {
 } from "./assistants/codex-detect.ts";
 export {
   CODEX_ALLOWED_TOOLS,
+  checkCodexAsk,
   checkCodexTools,
   codexCatalogIn,
   codexCheckKey,
@@ -226,6 +227,11 @@ export {
   offeredTools,
   type CodexCheckResult,
 } from "./assistants/codex-check.ts";
+export {
+  CODEX_ASK_ARGUMENTS,
+  codexThreadConfig,
+  openCodexSession,
+} from "./assistants/codex-ask.ts";
 export {
   CODEX_FRESH_MARGIN_MS,
   codexAuthFile,

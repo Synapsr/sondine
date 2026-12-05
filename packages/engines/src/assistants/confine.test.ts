@@ -1112,6 +1112,50 @@ describe("Codex's confinement", { timeout: 60_000 }, () => {
     expect(readdirSync(parent)).toEqual([]);
   });
 
+  it("lets « Demander »'s Codex start code mode's host and fork, never the journal's (ADR 063)", () => {
+    // An install as Codex's standalone one: a link to the release's binaries.
+    const release = join(root, "codex-release", "bin");
+    mkdirSync(release, { recursive: true });
+    for (const name of ["codex", "codex-code-mode-host"]) {
+      writeFileSync(join(release, name), "binary");
+      chmodSync(join(release, name), 0o755);
+    }
+    const links = join(root, "codex-links");
+    mkdirSync(links, { recursive: true });
+    for (const name of ["codex", "codex-code-mode-host"]) {
+      symlinkSync(join(release, name), join(links, name));
+    }
+    const command = {
+      executable: join(links, "codex"),
+      args: [],
+      workDirectory: work,
+      env: { HOME: home },
+    };
+    const profileOf = (codeModeHost: boolean) => {
+      const run = codexConfinement({ proxy: fakeProxy(), parent: runs, codeModeHost })(command);
+      run.release?.();
+      return run.args[1] ?? "";
+    };
+    const journal = profileOf(false);
+    expect(journal).not.toContain("process-fork");
+    expect(journal).not.toContain("codex-code-mode-host");
+    const ask = profileOf(true);
+    expect(ask).toContain("(allow process-fork)");
+    const exec = ask.split("\n").find((line) => line.startsWith("(allow process-exec")) ?? "";
+    expect(exec).toContain(`"${join(links, "codex-code-mode-host")}"`);
+    expect(exec).toContain(`"${realpathSync(join(release, "codex-code-mode-host"))}"`);
+    // No host next to it, or one of another install: « Demander » cannot start.
+    rmSync(join(links, "codex-code-mode-host"));
+    expect(() => profileOf(true)).toThrow("codex-code-mode-host-missing");
+    const elsewhere = join(root, "elsewhere");
+    mkdirSync(elsewhere, { recursive: true });
+    writeFileSync(join(elsewhere, "codex-code-mode-host"), "binary");
+    symlinkSync(join(elsewhere, "codex-code-mode-host"), join(links, "codex-code-mode-host"));
+    expect(() => profileOf(true)).toThrow("codex-code-mode-host-missing");
+    // The journal starts all the same.
+    expect(profileOf(false)).not.toContain("process-fork");
+  });
+
   it("writes no sign-in it was not given", () => {
     const command = codexConfinement({ proxy: fakeProxy(), parent: runs })({
       executable: "/usr/local/bin/codex",

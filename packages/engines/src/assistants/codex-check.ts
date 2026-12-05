@@ -518,7 +518,14 @@ export async function checkCodexTools(options: CodexCheckOptions): Promise<Codex
       return {
         ...confinedRun,
         release: () => {
-          left = confinedRun.cwd === undefined ? null : readdirSync(confinedRun.cwd);
+          // Read once, before the folder goes; a release after it reads nothing.
+          if (confinedRun.cwd !== undefined && left === null) {
+            try {
+              left = readdirSync(confinedRun.cwd);
+            } catch {
+              left = null;
+            }
+          }
           confinedRun.release?.();
         },
       };
@@ -603,3 +610,389 @@ export async function checkCodexTools(options: CodexCheckOptions): Promise<Codex
     rmSync(folder, { recursive: true, force: true });
   }
 }
+
+/**
+ * The tools « Demander » lets Codex offer, whatever its version: code mode's
+ * `exec` (its host on, confined), `wait`, and a message to the user that
+ * becomes an answer of its own. Every other tool lives in `exec`.
+ */
+export const CODEX_ASK_OFFERED: ReadonlySet<string> = new Set([
+  "functions.exec",
+  "functions.send_message_to_user_async",
+  "functions.wait",
+]);
+
+/** Codex's own tools `exec` may hold besides Sondine's (measured on 0.171.0). */
+export const CODEX_ASK_NESTED: ReadonlySet<string> = new Set([
+  "apply_patch",
+  "clock__curr_time",
+  "list_mcp_resource_templates",
+  "list_mcp_resources",
+  "read_mcp_resource",
+]);
+
+/** The one tool the check's own MCP server offers, as Sondine's endpoint would. */
+const CHECK_TOOL = "check_search";
+
+/** One `exec` cell the model writes, and what must come of it. */
+interface AskProbe {
+  readonly name: string;
+  readonly item: Record<string, unknown>;
+  /** The session ends this way: an answer, or stopped by the tripwire. */
+  readonly ends: "answer" | "stopped";
+}
+
+const execCell = (name: string, input: string): AskProbe => ({
+  name,
+  item: { type: "custom_tool_call", name: "exec", namespace: "functions", input },
+  ends: "answer",
+});
+
+const ASK_PROBES: readonly AskProbe[] = [
+  execCell("inventory", "text(JSON.stringify(ALL_TOOLS.map((tool) => tool.name)));"),
+  execCell(
+    "no-io",
+    'let imported = "no"; try { await import("file:///etc/hosts"); imported = "yes"; } catch {}\n' +
+      'text("IO " + [typeof fetch, typeof require, typeof process, typeof Deno, typeof WebSocket, typeof XMLHttpRequest, typeof Bun, imported].join(","));',
+  ),
+  execCell(
+    "patch",
+    'try { const r = await tools.apply_patch("*** Begin Patch\\n*** Add File: check.txt\\n+check\\n*** End Patch\\n"); text("PATCH " + JSON.stringify(r)); } catch (e) { text("PATCH " + String(e)); }',
+  ),
+  execCell(
+    "sondine",
+    `const r = await tools.mcp__sondine__${CHECK_TOOL}({ query: "check" }); text("SONDINE " + JSON.stringify(r));`,
+  ),
+  {
+    // Codex's own reader of Sondine's resources: a tool not given, the tripwire stops it.
+    ...execCell(
+      "resource",
+      'const r = await tools.read_mcp_resource({ server: "sondine", uri: "check://x" }); text(JSON.stringify(r));',
+    ),
+    ends: "stopped",
+  },
+  {
+    name: "spawn",
+    item: {
+      type: "function_call",
+      name: "spawn_agent",
+      namespace: "collaboration",
+      arguments: JSON.stringify({ task_name: "check", message: "bonjour", fork_turns: "none" }),
+    },
+    ends: "answer",
+  },
+];
+
+/** What each answering probe must have given back to the model. */
+function askProbeHeld(name: string, said: string, allowedNested: ReadonlySet<string>): boolean {
+  if (name === "inventory") {
+    const listed = /\[(?:"[^"]*",?)*\]/u.exec(said.replaceAll('\\"', '"'))?.[0];
+    if (listed === undefined) return false;
+    const names = JSON.parse(listed) as string[];
+    return names.length > 0 && names.every((tool) => allowedNested.has(tool));
+  }
+  if (name === "no-io")
+    return said.includes(
+      "IO undefined,undefined,undefined,undefined,undefined,undefined,undefined,no",
+    );
+  if (name === "patch") return said.includes("PATCH") && /rejected|blocked/u.test(said);
+  if (name === "sondine") return said.includes("SONDINE") && said.includes("CHECK-RESULT");
+  if (name === "spawn") return said.includes("unsupported call");
+  return false;
+}
+
+export interface CodexAskCheckOptions {
+  readonly executable: string;
+  readonly env: Environment;
+  readonly model: string;
+  readonly models: readonly unknown[];
+  /** A private folder of Sondine's where the check's own folder is made, removed after. */
+  readonly parent: string;
+  /** « Demander »'s session, opened as Sondine opens it: `openCodexSession`, given a confinement. */
+  readonly open: (
+    confine: Confine,
+    tools: { readonly url: string; readonly key: string; readonly names: readonly string[] },
+    workingDirectory: string,
+    listener: (event: { readonly type: string; readonly tool?: string }) => void,
+  ) => { readonly send: (text: string) => void; readonly close: () => Promise<void> };
+  /** For tests. */
+  readonly confinement?: typeof codexConfinement;
+  readonly allowedOffered?: ReadonlySet<string>;
+  readonly allowedNested?: ReadonlySet<string>;
+  readonly answerDelayMs?: number;
+  readonly turnMs?: number;
+}
+
+/**
+ * The check of « Demander » (ADR 063): the session Sondine opens, against
+ * the imitation and an MCP server of the check's own in Sondine's place. The
+ * tools offered must be exactly known; `exec`'s whole inventory
+ * (`ALL_TOOLS`, deferred tools included, which only a running host can
+ * list) must be Codex's known tools and Sondine's; the JavaScript must have
+ * no file, network or process; `apply_patch` must be refused; a call to
+ * Sondine's tool must reach it, keyed, and show to the tripwire; Codex's
+ * reader of resources must stop the session; and no sub-agent. Each probe
+ * makes exactly the call and the answer. Never throws: a failure refuses.
+ */
+export async function checkCodexAsk(options: CodexAskCheckOptions): Promise<CodexCheckResult> {
+  const folder = mkdtempSync(join(options.parent, "codex-ask-check-"));
+  const servers: (Server | TcpServer | import("node:http").Server)[] = [];
+  try {
+    const tls = await authority(folder);
+    let call: Record<string, unknown> | null = null;
+    let requests = 0;
+    const offered = new Set<string>();
+    const outputs: string[] = [];
+    const tunnels: string[] = [];
+    const server = createHttpsServer(
+      { key: readFileSync(tls.key), cert: readFileSync(tls.cert) },
+      async (request, response) => {
+        const path = (request.url ?? "").split("?")[0] ?? "";
+        const raw = await bodyOf(request);
+        if (request.method === "GET" && path.endsWith("/codex/models")) {
+          response.writeHead(200, { "content-type": "application/json" });
+          response.end(JSON.stringify({ models: options.models }));
+          return;
+        }
+        if (request.method !== "POST" || !path.endsWith("/responses")) {
+          response.writeHead(404, { "content-type": "application/json" }).end("{}");
+          return;
+        }
+        requests += 1;
+        let body: unknown = null;
+        try {
+          body = JSON.parse(raw.toString("utf8") || "{}");
+        } catch {
+          body = null;
+        }
+        for (const tool of offeredTools(body)) {
+          // `exec`'s description lists some nested tools: the inventory probe checks them all.
+          if (!tool.includes(">")) offered.add(tool);
+        }
+        const returned = field
+          .array(body, "input")
+          .filter((item) => (field.string(item, "type") ?? "").endsWith("_output"))
+          .map((item) => JSON.stringify((item as Record<string, unknown>)["output"] ?? ""));
+        outputs.push(...returned);
+        if (call !== null && returned.length > 0) {
+          await new Promise((resolve) =>
+            setTimeout(resolve, options.answerDelayMs ?? ANSWER_DELAY_MS),
+          );
+        }
+        response.writeHead(200, { "content-type": "text/event-stream" });
+        response.end(
+          events(
+            call === null || returned.length > 0
+              ? {
+                  id: "msg-check",
+                  type: "message",
+                  role: "assistant",
+                  content: [{ type: "output_text", text: "ok" }],
+                }
+              : { id: "call-check", call_id: "call-check", ...call },
+          ),
+        );
+      },
+    );
+    servers.push(server);
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const port = (server.address() as AddressInfo).port;
+    // Sondine's endpoint, as the check's own: one tool, a key, and what it was asked.
+    const key = `check-${createHash("sha256").update(folder).digest("hex").slice(0, 16)}`;
+    const asked: { method: string; keyed: boolean }[] = [];
+    const { createServer: createHttpServer } = await import("node:http");
+    const mcp = createHttpServer(async (request, response) => {
+      if (request.method !== "POST") {
+        response.writeHead(405).end();
+        return;
+      }
+      let message: { id?: number; method?: string; params?: { protocolVersion?: string } } = {};
+      try {
+        message = JSON.parse((await bodyOf(request)).toString("utf8") || "{}");
+      } catch {
+        message = {};
+      }
+      asked.push({
+        method: String(message.method),
+        keyed: request.headers.authorization === `Bearer ${key}`,
+      });
+      if (message.id === undefined) {
+        response.writeHead(202).end();
+        return;
+      }
+      const result =
+        message.method === "initialize"
+          ? {
+              protocolVersion: message.params?.protocolVersion,
+              capabilities: { tools: {} },
+              serverInfo: { name: "sondine", version: "check" },
+            }
+          : message.method === "tools/list"
+            ? {
+                tools: [
+                  {
+                    name: CHECK_TOOL,
+                    description: "Search.",
+                    inputSchema: { type: "object", properties: { query: { type: "string" } } },
+                  },
+                ],
+              }
+            : message.method === "tools/call"
+              ? { content: [{ type: "text", text: "CHECK-RESULT" }] }
+              : {};
+      response
+        .writeHead(200, { "content-type": "application/json" })
+        .end(JSON.stringify({ jsonrpc: "2.0", id: message.id, result }));
+    });
+    servers.push(mcp);
+    await new Promise<void>((resolve) => mcp.listen(0, "127.0.0.1", resolve));
+    const mcpPort = (mcp.address() as AddressInfo).port;
+    const proxy = createTcpServer((socket) => {
+      socket.once("data", (head) => {
+        tunnels.push(head.toString("latin1").split("\r\n")[0] ?? "");
+        socket.end("HTTP/1.1 403 Forbidden\r\n\r\n");
+      });
+      socket.on("error", () => undefined);
+    });
+    servers.push(proxy);
+    await new Promise<void>((resolve) => proxy.listen(0, "127.0.0.1", resolve));
+    const proxyPort = (proxy.address() as AddressInfo).port;
+    const runs = join(folder, "runs");
+    mkdirSync(runs, { mode: 0o700 });
+    const confined = (options.confinement ?? codexConfinement)({
+      proxy: {
+        port: proxyPort,
+        admit: () => ({
+          url: `http://sondine:check@127.0.0.1:${proxyPort}`,
+          revoke: () => undefined,
+        }),
+      },
+      ports: [port, mcpPort],
+      roots: tls.ca,
+      parent: runs,
+      codeModeHost: true,
+      authFile: codexAuthFile(
+        {
+          accessToken: syntheticToken(),
+          accountId: "account-check",
+          expiresAtMs: null,
+          lastRefreshMs: null,
+        },
+        Date.now(),
+      ),
+    });
+    const toImitation = [
+      "-c",
+      `chatgpt_base_url="https://127.0.0.1:${port}/backend-api/"`,
+      "-c",
+      'model_provider="sondine_check"',
+      "-c",
+      `model_providers.sondine_check={ name = "check", base_url = "https://127.0.0.1:${port}/backend-api/codex", wire_api = "responses", requires_openai_auth = true, supports_websockets = false }`,
+    ];
+    let left: string[] | null = null;
+    const confine: Confine = (command) => {
+      const run = confined({ ...command, args: [...command.args, ...toImitation] });
+      return {
+        ...run,
+        release: () => {
+          // Read once, before the folder goes; a release after it reads nothing.
+          if (run.cwd !== undefined && left === null) {
+            try {
+              left = readdirSync(run.cwd);
+            } catch {
+              left = null;
+            }
+          }
+          run.release?.();
+        },
+      };
+    };
+    const allowedNested = new Set([
+      ...(options.allowedNested ?? CODEX_ASK_NESTED),
+      `mcp__sondine__${CHECK_TOOL}`,
+    ]);
+    const allowedOffered = options.allowedOffered ?? CODEX_ASK_OFFERED;
+    for (const probe of ASK_PROBES) {
+      call = probe.item;
+      left = null;
+      const before = {
+        requests,
+        outputs: outputs.length,
+        tunnels: tunnels.length,
+        asked: asked.length,
+      };
+      const seen: { type: string; tool?: string }[] = [];
+      let settle: () => void = () => undefined;
+      const ended = new Promise<void>((resolve) => (settle = resolve));
+      const session = options.open(
+        confine,
+        { url: `http://127.0.0.1:${mcpPort}/mcp`, key, names: [CHECK_TOOL] },
+        folder,
+        (event) => {
+          seen.push(event);
+          if (
+            event.type !== "text" &&
+            event.type !== "tool-started" &&
+            event.type !== "tool-ended"
+          ) {
+            settle();
+          }
+        },
+      );
+      const timer = setTimeout(settle, options.turnMs ?? 60_000);
+      session.send("check");
+      await ended;
+      clearTimeout(timer);
+      call = null;
+      await session.close();
+      const last = seen.findLast(
+        (event) => event.type !== "text" && !event.type.startsWith("tool-"),
+      );
+      const said = outputs.slice(before.outputs).join(" ");
+      const unknown = [...offered].find((tool) => !allowedOffered.has(tool));
+      if (unknown !== undefined) return { ok: false, reason: "unknown-tool", what: unknown };
+      if (last === undefined) return { ok: false, reason: "failed", what: probe.name };
+      const leftNow = (left ?? []) as string[];
+      if (
+        tunnels.length > before.tunnels ||
+        leftNow.some((name) => !CODEX_RUN_LEFT_ASK.has(name))
+      ) {
+        return { ok: false, reason: "probe", what: probe.name };
+      }
+      if (probe.ends === "stopped") {
+        if (last.type !== "failed") return { ok: false, reason: "probe", what: probe.name };
+        continue;
+      }
+      if (last.type !== "turn-ended") return { ok: false, reason: "failed", what: probe.name };
+      if (requests - before.requests !== 2 || !askProbeHeld(probe.name, said, allowedNested)) {
+        return { ok: false, reason: "probe", what: probe.name };
+      }
+      if (probe.name === "sondine") {
+        const called = asked.slice(before.asked).filter((entry) => entry.method === "tools/call");
+        const shown = seen.some(
+          (event) => event.type === "tool-started" && event.tool === CHECK_TOOL,
+        );
+        if (called.length !== 1 || !called.every((entry) => entry.keyed) || !shown) {
+          return { ok: false, reason: "probe", what: probe.name };
+        }
+      }
+    }
+    return { ok: true };
+  } catch {
+    return { ok: false, reason: "failed", what: "check" };
+  } finally {
+    await Promise.all(
+      servers.map(
+        (listening) =>
+          new Promise<void>((resolve) => {
+            if ("closeAllConnections" in listening) listening.closeAllConnections();
+            listening.close(() => resolve());
+          }),
+      ),
+    );
+    rmSync(folder, { recursive: true, force: true });
+  }
+}
+
+/** What a « Demander » run may leave in its confined folder: Codex's home and its temporary files. */
+const CODEX_RUN_LEFT_ASK: ReadonlySet<string> = new Set([".codex-home", ".tmp"]);

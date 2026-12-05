@@ -204,15 +204,6 @@ describe("Codex, detected", () => {
     );
   });
 
-  it("writes the journal alone: no « Demander » session", () => {
-    expect(() =>
-      provider(signedIn(NOW)).codex.open(
-        { model: "x", effort: null, instructions: "", workingDirectory: dir, tools: null },
-        () => undefined,
-      ),
-    ).toThrow();
-  });
-
   it("names a company's plan apart from a personal one", () => {
     expect(codexAccountKind("plus")).toBe("personal");
     expect(codexAccountKind("pro")).toBe("personal");

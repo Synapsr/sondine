@@ -28,7 +28,22 @@
 // `account/read` (`old`: an old version; `api-key`: an API key); with
 // `refreshToken: true`, it renews the sign-in in CODEX_HOME/auth.json to
 // FAKE_CODEX_RENEWED (unless FAKE_CODEX_MODE is `refresh-fails`), and
-// appends each method it was asked to FAKE_CODEX_RECORD.
+// appends each method it was asked to FAKE_CODEX_RECORD. For « Demander »,
+// `thread/start` gives a thread and `turn/start` plays FAKE_CODEX_MODE:
+//
+//   normal         streams « Bonjour »
+//   tool           calls Sondine's `search` (`sondine`), then answers
+//   other-server   calls a tool of another MCP server
+//   other-tool     calls a tool of Sondine's server it was not given
+//   file-change    a patch (`apply_patch`)
+//   command        a shell command
+//   unknown-item   an item of a kind the adapter does not know
+//   approval       asks the client to approve a command
+//   plan           updates a plan
+//   signed-out     the turn fails, unauthorized
+//   limit          the turn fails, the usage limit reached
+//   stubborn       never ends a turn until it is interrupted
+//   deaf           never ends a turn, even interrupted
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
@@ -101,6 +116,74 @@ if (args[0] === "--version") {
           nextCursor: null,
         },
       });
+    } else if (message.method === "thread/start") {
+      send({ id: message.id, result: { thread: { id: "thread-1" } } });
+    } else if (message.method === "turn/start") {
+      const turn = "turn-1";
+      send({ id: message.id, result: { turn: { id: turn, status: "inProgress" } } });
+      const item = (method: string, value: Record<string, unknown>) =>
+        send({ method, params: { threadId: "thread-1", turnId: turn, item: value } });
+      const done = (status: string, error: unknown = null) =>
+        send({
+          method: "turn/completed",
+          params: { threadId: "thread-1", turn: { id: turn, status, error } },
+        });
+      const answer = () => {
+        item("item/started", { type: "agentMessage", id: "msg-1", text: "" });
+        for (const delta of ["Bon", "jour"]) {
+          send({ method: "item/agentMessage/delta", params: { itemId: "msg-1", delta } });
+        }
+        item("item/completed", { type: "agentMessage", id: "msg-1", text: "Bonjour" });
+        done("completed");
+      };
+      send({ method: "turn/started", params: { threadId: "thread-1", turn: { id: turn } } });
+      item("item/started", { type: "userMessage", id: "user-1", content: [] });
+      item("item/started", { type: "reasoning", id: "reason-1", summary: [] });
+      const call = (server: string, tool: string) => {
+        const value = {
+          type: "mcpToolCall",
+          id: "call-1",
+          server,
+          tool,
+          arguments: { query: "devis" },
+        };
+        item("item/started", { ...value, status: "inProgress" });
+        item("item/completed", { ...value, status: "completed" });
+      };
+      if (mode === "tool") {
+        call("sondine", "search");
+        answer();
+      } else if (mode === "other-server") call("yab-browser", "open");
+      else if (mode === "other-tool") call("sondine", "delete_everything");
+      else if (mode === "file-change")
+        item("item/started", { type: "fileChange", id: "p-1", changes: [] });
+      else if (mode === "command")
+        item("item/started", { type: "commandExecution", id: "c-1", command: "ls" });
+      else if (mode === "unknown-item") item("item/started", { type: "somethingNew", id: "x-1" });
+      else if (mode === "approval") {
+        send({
+          id: 99,
+          method: "item/commandExecution/requestApproval",
+          params: { itemId: "c-1" },
+        });
+      } else if (mode === "plan") {
+        send({ method: "turn/plan/updated", params: { turnId: turn, plan: [] } });
+      } else if (mode === "signed-out")
+        done("failed", { message: "401", codexErrorInfo: "unauthorized" });
+      else if (mode === "limit")
+        done("failed", { message: "limit", codexErrorInfo: "usageLimitExceeded" });
+      else if (mode !== "stubborn" && mode !== "deaf") answer();
+    } else if (message.method === "turn/interrupt") {
+      send({ id: message.id, result: {} });
+      if (mode !== "deaf") {
+        send({
+          method: "turn/completed",
+          params: {
+            threadId: "thread-1",
+            turn: { id: "turn-1", status: "interrupted", error: null },
+          },
+        });
+      }
     } else if (message.method === "account/read") {
       const home = process.env["CODEX_HOME"] ?? "";
       const renewed = process.env["FAKE_CODEX_RENEWED"];

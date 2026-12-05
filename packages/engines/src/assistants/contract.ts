@@ -5,10 +5,7 @@
  * types, never on a provider.
  */
 
-/**
- * Claude, and Codex (ADR 063): Codex comes confined, in a change of its own;
- * until then only development builds offer « Codex (labo) », a fake CLI.
- */
+/** Claude, and Codex (ADR 063), each confined. */
 export type AssistantProviderId = "claude" | "codex";
 
 export interface AssistantModel {
@@ -68,6 +65,11 @@ export interface AssistantStatus {
   readonly models: readonly AssistantModel[];
   /** A short reason for a state other than ready, never private text. */
   readonly problem: string | null;
+  /**
+   * Why « Demander » cannot open with it though it is ready, if so (Codex
+   * without code mode's host next to it, ADR 063); the journal goes on.
+   */
+  readonly askProblem?: string | null;
 }
 
 /** An MCP server the provider starts over stdio (Sondine's relay, ADR 011). */

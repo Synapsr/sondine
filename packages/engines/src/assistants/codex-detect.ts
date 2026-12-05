@@ -14,11 +14,21 @@ import type {
   AssistantModel,
   AssistantProvider,
   AssistantProviderId,
+  AssistantSessionOptions,
   AssistantStatus,
 } from "./contract.ts";
-import { endProcess, field, readJsonLines, startProcess, type Environment } from "./processes.ts";
+import { openCodexSession } from "./codex-ask.ts";
+import { codexCodeModeHost } from "./confine.ts";
+import {
+  endProcess,
+  field,
+  readJsonLines,
+  startProcess,
+  type Confine,
+  type Environment,
+} from "./processes.ts";
 
-// Codex in Sondine (ADR 063): its detection, and the journal alone. Codex
+// Codex in Sondine (ADR 063): its detection, and « Demander » (`codex-ask.ts`). Codex
 // says who is signed in and which models it offers through its own app
 // server, unconfined, with nothing of the user's text: `account/read`,
 // never asked to renew the sign-in, and `model/list`. It is asked only
@@ -27,8 +37,7 @@ import { endProcess, field, readJsonLines, startProcess, type Environment } from
 // must never rewrite `~/.codex/auth.json`. Closer to its end, the journal's
 // engine renews it on its next pass, so Codex stays signed in: detection
 // gives what it last found with that same sign-in, else who the sign-in
-// names, read from the file, and the version `codex --version` prints. « Demander » with Codex is a change of its own:
-// `open` refuses.
+// names, read from the file, and the version `codex --version` prints.
 
 /** The version Sondine was measured with (codex-cli 0.171.0): an older one is not used. */
 export const CODEX_MIN_VERSION = "0.171.0";
@@ -229,9 +238,13 @@ export interface CodexProviderOptions {
   readonly detectDirectory?: string;
   readonly detectTimeoutMs?: number;
   readonly now?: () => number;
+  /** How « Demander »'s sessions run confined (ADR 063); unconfined only in tests. */
+  readonly confine?: Confine;
+  /** What must hold before a session opens: Sondine's check of its tools (ADR 063). */
+  readonly gate?: (session: AssistantSessionOptions) => Promise<void>;
 }
 
-/** Codex as a provider of Sondine's: detected, for the journal alone. */
+/** Codex as a provider of Sondine's: detected, and opened for « Demander ». */
 export function createCodexProvider(options: CodexProviderOptions): AssistantProvider {
   const id: AssistantProviderId = "codex";
   const name = "Codex";
@@ -249,6 +262,11 @@ export function createCodexProvider(options: CodexProviderOptions): AssistantPro
       home: codexHome(env),
       account: null,
       models: [],
+      // « Demander » reaches Sondine's tools through code mode's host, in Codex's own install.
+      askProblem:
+        executable === null || codexCodeModeHost(executable) !== null
+          ? null
+          : "Code mode's host is not in Codex's install.",
     };
     if (executable === null) return { ...base, state: "missing", problem: null };
     // A ChatGPT sign-in, read only; an API key is billed by use, not a subscription.
@@ -339,10 +357,16 @@ export function createCodexProvider(options: CodexProviderOptions): AssistantPro
     name,
     lab: false,
     detect,
-    open: () => {
-      throw new Error(
-        "Codex writes the journal alone: « Demander » with it is a change of its own.",
-      );
-    },
+    open: (session, listener) =>
+      openCodexSession(
+        {
+          locate: options.locate,
+          ...(options.confine === undefined ? {} : { confine: options.confine }),
+          ...(options.gate === undefined ? {} : { gate: options.gate }),
+          ...(options.log === undefined ? {} : { log: options.log }),
+        },
+        session,
+        listener,
+      ),
   };
 }
