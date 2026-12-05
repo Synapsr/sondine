@@ -734,7 +734,8 @@ makes no key of the MCP edge. In a development build that asked for
   provider that discusses is on.
 - **The yes**: its own dialog, the fewest words, ADR 063's line for OpenAI:
   « Écrire le journal avec Codex ? »; the transcript goes to OpenAI with
-  the ChatGPT subscription, P1, P2 in place of the names given to voices;
+  the ChatGPT subscription, P1, P2 in place of the names given to voices,
+  and what the user wrote about the people named, as Claude's dialog says;
   « Avec un compte personnel, OpenAI peut s'en servir pour entraîner ses
   modèles, sauf si vous l'avez désactivé dans ChatGPT », one sentence true
   of every account, since Codex is not asked who is signed in before it is

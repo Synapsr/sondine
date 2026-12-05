@@ -1082,7 +1082,7 @@
   "ai_codex_unsupported": "This version of Codex is too old for Sondine. Update it.",
   "ai_codex_failed": "Codex did not answer.",
   "ai_codex_confirm_title": "Write the journal with Codex?",
-  "ai_codex_point_journal": "After each conversation, its transcript goes to OpenAI with your ChatGPT subscription, with P1, P2 and so on in place of the names you gave its voices (names said aloud stay).",
+  "ai_codex_point_journal": "After each conversation, its transcript goes to OpenAI with your ChatGPT subscription, with P1, P2 and so on in place of the names you gave its voices (names said aloud stay), and what you wrote about the people you named.",
   "ai_codex_point_training": "With a personal account, OpenAI may use it to train its models, unless you turned that off in ChatGPT.",
   "ai_provider_off": "Off",
   "chat_model_group": "Model",
