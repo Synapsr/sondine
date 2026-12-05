@@ -74,6 +74,24 @@ describe("the journal's requests", () => {
     expect(request.user.match(/<\/transcript>/g)).toHaveLength(1);
   });
 
+  it("give the names the user gave the voices beside their refs, and ask for the refs, never the names", () => {
+    const conversation = {
+      ...input([["app:zoom/0/1", "Bonjour."]]),
+      speakers: [
+        { label: "app:zoom/0/1", self: false, name: "Marie <b>", about: "Ma comptable" },
+        { label: "mic/0/0", self: true, name: "Téo" },
+      ],
+    };
+    const [window] = planWindows(conversation.lines);
+    if (window === undefined) throw new Error("no window");
+    const request = buildJournalRequest(conversation, window, "fr");
+    expect(request.user).toContain(
+      `Voices: P1 (Téo; the user), P2 (Marie ‹b›; the user's words on them: "Ma comptable").`,
+    );
+    expect(request.system).toContain("write the refs, never those names");
+    expect(Object.fromEntries(request.refs)).toEqual({ P1: "mic/0/0", P2: "app:zoom/0/1" });
+  });
+
   it("cut a long conversation into windows at lines, each repeating the end of the last", () => {
     const lines = Array.from(
       { length: 30 },

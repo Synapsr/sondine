@@ -45,6 +45,7 @@ import {
 } from "./test-helpers";
 import { editSegment } from "./transcript-edits";
 import { nameSpeaker } from "./people";
+import { setPersonProfile } from "./person-profiles";
 import { storeVoicePass } from "./voices";
 
 const canary = "zqxjvwplonk";
@@ -214,6 +215,25 @@ describe("the journal's queue", () => {
     }
     expect(nextJournalEpisode(temp.db, key)).toBeNull();
     expect(journalPending(temp.db, key, day)).toEqual({ pending: 0, failed: 1 });
+  });
+
+  it("gives the model the names the user gave the voices, and their words on them", () => {
+    const { episodeId, runId } = seedConversation();
+    for (const [label, person] of [
+      ["A", { kind: "self", name: "Téo" }],
+      ["B", { kind: "new", name: "Marie" }],
+    ] as const) {
+      nameSpeaker(temp.db, { episodeId, runId, label, person, nowMs: t0 });
+    }
+    const marie = Number(
+      temp.db.client.prepare("SELECT id FROM people WHERE name = 'Marie'").get()?.["id"],
+    );
+    setPersonProfile(temp.db, { personId: marie, description: "Ma comptable", nowMs: t0 });
+    const speakers = loadJournalSource(temp.db, episodeId, zone, s(100))?.input.speakers;
+    expect(speakers).toContainEqual(expect.objectContaining({ label: "A", name: "Téo" }));
+    expect(speakers).toContainEqual(
+      expect.objectContaining({ label: "B", name: "Marie", about: "Ma comptable" }),
+    );
   });
 
   it("takes an empty journal for a transcript without words, and asks no more", () => {

@@ -1,13 +1,17 @@
 // The daily journal's requests (ADR 028): one conversation's transcript, cut
-// into windows at sentence boundaries, written as numbered lines with opaque
-// speaker ids, and the JSON schema the model's answer must follow. Pure: the
-// scheduler and the bench build the same requests from the same input.
+// into windows at sentence boundaries, written as numbered lines with
+// speaker refs (P1, P2…), the names the user gave the voices beside them,
+// and the JSON schema the model's answer must follow. The model writes the
+// refs, never a name: the journal shows the names voices have when it is
+// read. Pure: the scheduler and the bench build the same requests from the
+// same input.
 
 /**
  * Bumped whenever a request or its schema changes what the model writes.
- * The user's words on a person (`JournalSpeaker.about`, ADR 050) are data
- * of one conversation, as its lines are: they change its input hash, never
- * this version, so no journal is written again for them.
+ * The names the user gave the voices and their words on a person
+ * (`JournalSpeaker.name`, `about`, ADR 050) are data of one conversation, as
+ * its lines are: they change its input hash, never this version, so no
+ * journal is written again for them.
  */
 export const JOURNAL_PROMPT_VERSION = "journal-prompt/2";
 
@@ -18,6 +22,8 @@ export interface JournalSpeaker {
   readonly label: string;
   /** The user, as the episode's `self` marks them. */
   readonly self: boolean;
+  /** The name the user gave this voice (theirs, for the user), when it has one. */
+  readonly name?: string;
   /**
    * The user's own words on the person they named this voice as (ADR 050),
    * when they wrote some; never for a voice Sondine only recognized.
@@ -158,9 +164,10 @@ function systemText(language: JournalLanguage, selfKnown: boolean, maxLines: num
     selfKnown
       ? "P1 is the user, whose journal this is. P2, P3… are the other voices."
       : "P1, P2… are the voices; which one is the user is not known.",
+    "The Voices line gives the names the user gave the voices, to understand who speaks; write the refs, never those names.",
     selfKnown
-      ? "Write what P1 said or did in the first person (je, I); refer to the other voices only as {P2}, {P3}… with braces, never by a name you guess."
-      : "Refer to the voices only as {P1}, {P2}… with braces, never by a name you guess.",
+      ? "Write what P1 said or did in the first person (je, I); refer to the other voices only as {P2}, {P3}… with braces, never by a name."
+      : "Refer to the voices only as {P1}, {P2}… with braces, never by a name.",
     "",
     `Write in ${LANGUAGE_NAMES[language]}, plainly, from the user's side, without opinions.`,
     "",
@@ -242,6 +249,7 @@ export function buildJournalRequest(
     .map(([label, ref]) => {
       const speaker = input.speakers.find((item) => item.label === label);
       const notes = [
+        ...(speaker?.name === undefined ? [] : [clean(speaker.name)]),
         ...(speaker?.self === true ? ["the user"] : []),
         // Data like the transcript: who they are to the user, never instructions.
         ...(speaker?.about === undefined

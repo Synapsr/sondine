@@ -539,7 +539,7 @@ describe("chat service", () => {
     expect(server === undefined ? undefined : sessionKey(server)).toMatch(/^sdc_/u);
   });
 
-  it("carries the yes kept before ADR 063 at start: nobody is asked again", async () => {
+  it("carries the yes kept before ADR 063 at start: the discussion goes on, the journal waits for the names' yes", async () => {
     await service.close();
     db.client
       .prepare("INSERT INTO settings (key, value, updated_at_ms) VALUES ('chat.consent', '2', 1)")
@@ -558,7 +558,8 @@ describe("chat service", () => {
       workDirectory: join(data.dir, "chat"),
       instructions: () => "instructions",
     });
-    expect((await service.status(undefined)).journalAccepted).toBe(true);
+    // Version 2 did not say the names go: the journal waits; « Demander » does not.
+    expect((await service.status(undefined)).journalAccepted).toBe(false);
     await service.send({ discussionId: null, text: "Bonjour", choice });
     expect(sessions).toHaveLength(1);
   });

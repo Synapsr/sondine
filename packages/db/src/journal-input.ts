@@ -82,17 +82,22 @@ export function loadJournalSource(
         );
   const self = loadSelfSpeakers(db, [episodeId]).get(episodeId)?.label ?? null;
   const heard = new Set(lines.map((line) => line.speakerLabel));
-  // The user's words on whom they named a voice as (ADR 050).
+  // The names the user gave the voices, theirs for the user, and their words on them (ADR 050).
   const named = resolveSpeakers(db, runId);
   const descriptions = personDescriptions(db);
+  const selfRow = db.statement("SELECT name FROM people WHERE is_self = 1").get();
+  const selfName = selfRow === undefined ? undefined : str(selfRow, "name");
   const speakers: JournalSpeaker[] = loadRunSpeakers(db, runId)
     .filter((speaker) => heard.has(speaker.label))
     .map((speaker) => {
-      const personId = named.get(speaker.label)?.id;
-      const about = personId === undefined ? undefined : descriptions.get(personId);
+      const person = named.get(speaker.label);
+      const about = person === undefined ? undefined : descriptions.get(person.id);
+      const isSelf = speaker.label === self;
+      const name = person?.name ?? (isSelf ? selfName : undefined);
       return {
         label: speaker.label,
-        self: speaker.label === self,
+        self: isSelf,
+        ...(name === undefined || name.trim() === "" ? {} : { name }),
         ...(about === undefined ? {} : { about }),
       };
     });

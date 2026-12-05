@@ -96,6 +96,10 @@ describe("chat settings", () => {
     expect(chatJournalAccepted(temp.db)).toBe(false);
     carryAiSettings(temp.db, t0);
     expect(claudeConsent(temp.db)).toBe(2);
+    // A yes to version 2 did not say the names go: the journal waits for version 3's.
+    expect(chatJournalAccepted(temp.db)).toBe(false);
+    setChatEnabled(temp.db, true, t0 + 1);
+    expect(claudeConsent(temp.db)).toBe(3);
     expect(chatJournalAccepted(temp.db)).toBe(true);
   });
 
@@ -107,17 +111,18 @@ describe("chat settings", () => {
     expect(chatJournalAccepted(temp.db)).toBe(false);
     // Turned on again, after the dialog that says what the journal sends.
     setChatEnabled(temp.db, true, t0);
-    expect(claudeConsent(temp.db)).toBe(2);
+    expect(claudeConsent(temp.db)).toBe(3);
     expect(chatJournalAccepted(temp.db)).toBe(true);
     setChatEnabled(temp.db, false, t0 + 1);
-    expect(claudeConsent(temp.db)).toBe(2);
+    expect(claudeConsent(temp.db)).toBe(3);
   });
 
-  it("keeps the yes of whoever had chosen Claude for the journal before it moved to Agents", () => {
+  it("keeps the yes of whoever had chosen Claude for the journal before it moved to Agents, as version 2", () => {
     setting("chat.enabled", "true");
     setting("journal.settings", '{"enabled":true,"writer":"claude"}');
     carryAiSettings(temp.db, t0);
-    expect(chatJournalAccepted(temp.db)).toBe(true);
+    expect(claudeConsent(temp.db)).toBe(2);
+    expect(chatJournalAccepted(temp.db)).toBe(false);
   });
 
   it("carries nothing for whoever never said yes, and never lowers a yes", () => {
@@ -128,7 +133,7 @@ describe("chat settings", () => {
     // A lower old key (an older Sondine run meanwhile) changes nothing here.
     setting("chat.consent", "1");
     carryAiSettings(temp.db, t0 + 2);
-    expect(claudeConsent(temp.db)).toBe(2);
+    expect(claudeConsent(temp.db)).toBe(3);
   });
 
   it("finds again a yes given in 0.19 after going back to it, without turning anything on", () => {
@@ -144,7 +149,8 @@ describe("chat settings", () => {
     // Here again: the yes is found, the switch stays as 0.19 left it.
     carryAiSettings(temp.db, t0 + 1);
     expect(claudeConsent(temp.db)).toBe(2);
-    expect(chatJournalAccepted(temp.db)).toBe(true);
+    // 0.19's yes did not say the names go: found, not taken for more.
+    expect(chatJournalAccepted(temp.db)).toBe(false);
     expect(chatEnabled(temp.db)).toBe(false);
   });
 

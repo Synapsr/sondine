@@ -24,9 +24,14 @@ const PROVIDERS_KEY = "ai.enabled";
  * discussion on (ADR 027). 1: what they write and what the agent reads,
  * nothing without a message. 2 (2026-12-03): also, on its own after every
  * conversation, its transcript for the journal written by their Claude
- * (ADR 028). A yes to 1 never becomes a yes to 2.
+ * (ADR 028). 3 (2026-12-05): the journal's transcript goes with the names
+ * the user gave its voices. A yes to one version never becomes a yes to a
+ * later one.
  */
-export const CHAT_CONSENT_VERSION = 2;
+export const CHAT_CONSENT_VERSION = 3;
+
+/** The version a yes to the journal had before the names went (`carryAiSettings`). */
+const JOURNAL_BEFORE_NAMES_VERSION = 2;
 
 export interface ChatChoice {
   readonly provider: string;
@@ -176,13 +181,17 @@ export function carryAiSettings(
   transaction(db, () => {
     if (options.lab !== true) forgetLabYeses(db, nowMs);
     const old = read(db, OLD_CONSENT_KEY);
-    const explicit = typeof old === "number" && Number.isInteger(old) && old > 0 ? old : 0;
+    // No older Sondine asked for the names: its yes is at most the one before them.
+    const explicit =
+      typeof old === "number" && Number.isInteger(old) && old > 0
+        ? Math.min(old, JOURNAL_BEFORE_NAMES_VERSION)
+        : 0;
     const first = consents(db)?.["claude"] === undefined;
     const version = first
       ? Math.max(
           explicit,
           chatEnabled(db) ? 1 : 0,
-          journalSettings(db).claudeBefore ? CHAT_CONSENT_VERSION : 0,
+          journalSettings(db).claudeBefore ? JOURNAL_BEFORE_NAMES_VERSION : 0,
         )
       : explicit;
     if (version > claudeConsent(db)) {

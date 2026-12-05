@@ -734,8 +734,9 @@ makes no key of the MCP edge. In a development build that asked for
   provider that discusses is on.
 - **The yes**: its own dialog, the fewest words, ADR 063's line for OpenAI:
   « Écrire le journal avec Codex ? »; the transcript goes to OpenAI with
-  the ChatGPT subscription, P1, P2 in place of the names given to voices,
-  and what the user wrote about the people named, as Claude's dialog says;
+  the ChatGPT subscription, with the names the user gave its voices and
+  what they wrote about those people, as Claude's dialog says (version 3,
+  2026-12-05);
   « Avec un compte personnel, OpenAI peut s'en servir pour entraîner ses
   modèles, sauf si vous l'avez désactivé dans ChatGPT », one sentence true
   of every account, since Codex is not asked who is signed in before it is
@@ -911,7 +912,8 @@ to. Changing the **model** keeps the discussion (ADR 027).
 ### Consent per provider
 
 - `ai.consent` in `settings`: one entry per provider, `{ version }`. Turning
-  Claude on writes `{ claude: { version: 2 } }`; it is what every request
+  Claude on writes `{ claude: { version: 3 } }` (3 since the names given
+  to voices go with the journal, 2026-12-05); it is what every request
   that leaves checks, the journal's passes, the sort, the summaries,
   « Fait ? » and « Demander » alike: without it, nothing leaves.
 - **Nobody is asked again.** At core's start, the yes kept before is
@@ -920,7 +922,9 @@ to. Changing the **model** keeps the discussion (ADR 027).
   ADR 027), or version 2 for whoever had chosen Claude for the journal
   before it moved to Agents; every time, an explicit `chat.consent` above
   the yes kept here, so a yes given in 0.19 after going back to it is found
-  again. Nothing is lowered, and `chat.enabled` is not touched.
+  again. A yes carried is never above 2: no older Sondine said the names
+  go, so a yes to its journal waits for version 3's dialog, this Mac
+  writing meanwhile. Nothing is lowered, and `chat.enabled` is not touched.
 - **Checked after every wait.** « Demander » checks the switch and the yes
   before and after waiting for detection, and again before the CLI starts:
   a switch turned off meanwhile sends nothing, with or without the relay.

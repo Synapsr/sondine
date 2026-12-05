@@ -271,16 +271,16 @@ the journal's settings too:
   supported by what was said, in half the time.
 - **What leaves, and when** (the dialog, the switch's « i »,
   `docs/network.md` say the same): automatically, after each conversation
-  ends, its whole transcript leaves for Anthropic, with P1, P2 and so on in
-  place of the names the user gave its voices (names said aloud stay), and
-  what the user wrote about the people named in it
-  (ADR 050); for a commitment's summary or a « Fait ? », only the sentences
+  ends, its whole transcript leaves for Anthropic, with the names the user
+  gave its voices and what the user wrote about those people (ADR 050); for a commitment's summary or a « Fait ? », only the sentences
   it cites and those around them. Never audio, people's photos or colors.
 - This is the one use of the switch that does not wait for a message from
   the user: the dialog says so, and no longer says « nothing leaves without
   a message from you ». Nothing more in the anonymous report (ADR 042).
 - **A yes counts for what it was told.** The version of the dialog the user
-  agreed to is kept (`chat.consent`, 2 since the journal went with it). A
+  agreed to is kept (`chat.consent`, 2 since the journal went with it; 3
+  since the names given to voices go with it, 2026-12-05: a yes to 2 sends
+  no journal until the user agrees again, and this Mac writes meanwhile). A
   discussion turned on before (version 1, « nothing leaves without a
   message ») sends no journal after an update: this Mac keeps writing it,
   and Settings ▸ Agents says that Claude can now write it, with « Voir et

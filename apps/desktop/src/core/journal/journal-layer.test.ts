@@ -1,5 +1,6 @@
 import {
   carryAiSettings,
+  claudeConsent,
   chatJournalAccepted,
   journalChoice,
   providerEnabled,
@@ -43,10 +44,28 @@ describe("who writes the journal after an update", () => {
     expect(journalAwaitsYes(temp.db)).toBe(false);
   });
 
-  it("keeps Claude for whoever had chosen it for the journal before", () => {
+  it("keeps the yes of whoever had chosen Claude for the journal before, a yes to version 2: the names wait for theirs", () => {
     before("chat.enabled", true);
     before("journal.settings", { enabled: true, language: "fr", writer: "claude" });
     carryAiSettings(temp.db, 2);
+    expect(claudeConsent(temp.db)).toBe(2);
+    expect(journalWriterOf(temp.db)).toBe("device");
+    expect(journalAwaitsYes(temp.db)).toBe(true);
+  });
+
+  it("writes with Claude after a yes to version 3 alone: one to version 2 did not say the names go", () => {
+    before("journal.settings", { enabled: true, language: "fr", writer: "device" });
+    before("chat.enabled", true);
+    before("ai.consent", { claude: { version: 2 } });
+    // An older Sondine's explicit yes is never taken for more than version 2.
+    before("chat.consent", 3);
+    carryAiSettings(temp.db, 2);
+    expect(claudeConsent(temp.db)).toBe(2);
+    expect(journalWriterOf(temp.db)).toBe("device");
+    expect(journalAwaitsYes(temp.db)).toBe(true);
+    // The dialog seen again, and agreed to.
+    setChatEnabled(temp.db, true, 3);
+    expect(claudeConsent(temp.db)).toBe(3);
     expect(journalWriterOf(temp.db)).toBe("claude");
     expect(journalAwaitsYes(temp.db)).toBe(false);
   });
@@ -56,9 +75,11 @@ describe("who writes the journal after an update", () => {
     before("chat.consent", 2);
     before("journal.settings", { enabled: true, language: "fr", writer: "claude" });
     setJournalChoice(temp.db, { provider: "claude", model: "sonnet", effort: null }, 2);
-    // Not carried yet: the old rows alone let nothing go.
+    // Not carried yet: the old rows alone let nothing go; carried, a yes to version 2 waits for 3.
     expect(journalWriterOf(temp.db)).toBe("device");
     carryAiSettings(temp.db, 3);
+    expect(journalWriterOf(temp.db)).toBe("device");
+    setChatEnabled(temp.db, true, 4);
     expect(journalWriterOf(temp.db)).toBe("claude");
   });
 
