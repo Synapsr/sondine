@@ -950,12 +950,24 @@ Téo's yes, two real passes on invented text (agy 1.5.16). T3 Code drives
   request that offers its model a tool beyond the list leaves the gate.
 - **The rest of its confinement** (`antigravityConfinement`): a home of the
   run's own, so the user's `~/.gemini` (settings, MCP servers, other
-  agents) is out of reach; `/etc/hosts`; its own server on IPv4 (`agy`
-  serves itself on 127.0.0.1 and never starts without): bind and inbound,
-  held to connections from this Mac. The sandbox's « localhost » is this
-  Mac's addresses, so a bind on 0.0.0.0 is not refused (measured): written
-  down, not closed. No other sign-in in its environment (`GEMINI_API_KEY`,
-  `GOOGLE_*`, `AGY_*`), no `SSH_CONNECTION`.
+  agents) is out of reach; `/etc/hosts`; its own server on IPv4: bind and
+  inbound, held to connections from this Mac. The sandbox's « localhost »
+  is this Mac's addresses, so a bind on 0.0.0.0 is not refused (measured):
+  written down, not closed. No other sign-in in its environment
+  (`GEMINI_API_KEY`, `GOOGLE_*`, `AGY_*`), no `SSH_CONNECTION`.
+- **That server** is `agy`'s language server, inside its own process (no
+  child): two random ports, gRPC over TLS and Connect over HTTP, bound to
+  127.0.0.1 (its log, `lsof`). It serves the whole agent (start a
+  conversation, send a message, call an MCP app's tool), every call refused
+  without a token it keeps in memory: not in its environment, its
+  arguments or its files (measured: 401, « missing » or « invalid CSRF
+  token »). No option turns it off or moves it; print mode is its client.
+  `pnpm test:providers` checks, during a real confined pass, that every
+  listener is on 127.0.0.1, that this Mac's other addresses reach none, and
+  that a call without the token is refused: a later `agy` that listened
+  wider fails it. Bound to the loopback, it asks nothing of macOS's
+  firewall, which filters no loopback traffic (off on Téo's Mac; `agy` is
+  signed by Google).
 - **The pass.** Print mode, not ACP: ACP's `--agent` does not find a custom
   agent (« not found, falling back to default », measured), and print mode
   takes a home through `HOME` alone (not `GEMINI_HOME`, not `--gemini-dir`).

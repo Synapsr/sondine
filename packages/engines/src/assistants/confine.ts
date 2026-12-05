@@ -230,7 +230,8 @@ export function confinementProfile(confinement: Confinement): string {
     // IPv4 alone (`tcp4`, not [::1]), and connections from this Mac alone.
     // The sandbox's « localhost » is this Mac's addresses, not 127.0.0.1:
     // it cannot refuse a bind on 0.0.0.0 (measured); `agy` binds 127.0.0.1
-    // (its log), and inbound connections are held to this Mac's addresses.
+    // (`test:providers` checks it), and inbound connections are held to this
+    // Mac's addresses.
     rules.push(
       '(allow network-bind network-inbound (local tcp4 "localhost:*"))',
       '(deny network-inbound (remote tcp4 "*:*"))',

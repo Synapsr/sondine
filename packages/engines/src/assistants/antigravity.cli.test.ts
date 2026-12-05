@@ -1,7 +1,13 @@
+import { execFile } from "node:child_process";
 import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
-import { createServer, type IncomingHttpHeaders, type Server } from "node:http";
-import type { AddressInfo } from "node:net";
-import { tmpdir } from "node:os";
+import {
+  createServer,
+  request as httpRequest,
+  type IncomingHttpHeaders,
+  type Server,
+} from "node:http";
+import { connect, type AddressInfo } from "node:net";
+import { networkInterfaces, tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { startAntigravityGate, type GateRefusal } from "./antigravity-gate.ts";
@@ -111,6 +117,8 @@ describe.skipIf(!enabled || process.platform !== "darwin")(
     let imitation: Server;
     let upstream = "";
     const seen: Seen[] = [];
+    /** How long the imitation holds a generation's answer. */
+    let holdMs = 0;
     const refusals: GateRefusal[] = [];
 
     beforeAll(async () => {
@@ -133,8 +141,12 @@ describe.skipIf(!enabled || process.platform !== "darwin")(
             body: Buffer.concat(chunks).toString("utf8"),
           });
           const { type, body } = answer(url);
-          response.writeHead(200, { "content-type": type });
-          response.end(body);
+          // A generation held a moment, when a test looks at the CLI while it runs.
+          const hold = url.startsWith("/v1internal:streamGenerateContent") ? holdMs : 0;
+          setTimeout(() => {
+            response.writeHead(200, { "content-type": type });
+            response.end(body);
+          }, hold);
         });
       });
       await new Promise<void>((done) => imitation.listen(0, "127.0.0.1", done));
@@ -220,6 +232,93 @@ describe.skipIf(!enabled || process.platform !== "darwin")(
       expect(refusals).not.toContain("tools");
       expect(readdirSync(join(root, "runs"))).toEqual([]);
       expect(readdirSync(join(root, "work"))).toEqual([]);
+    });
+
+    it("serves itself on 127.0.0.1 alone, every call refused without the token it keeps in memory", async () => {
+      holdMs = 4_000;
+      seen.length = 0;
+      try {
+        const engine = createAntigravityTextEngine({
+          locate: async () => ({
+            executable,
+            env: { PATH: "/usr/bin:/bin", HOME: join(root, "user-home"), USER: "sondine" },
+          }),
+          model: MODEL,
+          workDirectory: join(root, "work"),
+          confine: confine(signIn("ya29.SYNTHETIC-VALID", new Date(Date.now() + 3_600_000))),
+        });
+        const pass = engine.generate(request);
+        // While the model « thinks »: the CLI runs, its server up.
+        await expect
+          .poll(() => seen.some((one) => one.url.includes("streamGenerateContent")), {
+            timeout: 30_000,
+          })
+          .toBe(true);
+        const pid = engine.pid();
+        expect(pid).toBeDefined();
+        const listening = await new Promise<string>((done) =>
+          execFile(
+            "/usr/sbin/lsof",
+            ["-nP", "-a", "-p", String(pid), "-iTCP", "-sTCP:LISTEN", "-F", "n"],
+            (_error, stdout) => done(stdout),
+          ),
+        );
+        const addresses = listening
+          .split("\n")
+          .filter((line) => line.startsWith("n"))
+          .map((line) => line.slice(1));
+        // Its language server (gRPC and HTTP), measured with 1.5.16: two ports, 127.0.0.1 alone.
+        expect(addresses.length).toBeGreaterThan(0);
+        for (const address of addresses) expect(address).toMatch(/^127\.0\.0\.1:\d+$/u);
+        const ports = addresses.map((address) => Number(address.split(":")[1]));
+        // This Mac's other IPv4 addresses reach none of them.
+        const others = Object.values(networkInterfaces())
+          .flat()
+          .filter((entry) => entry !== undefined && entry.family === "IPv4" && !entry.internal)
+          .map((entry) => entry!.address);
+        const reach = (host: string, port: number) =>
+          new Promise<string>((done) => {
+            const socket = connect(port, host);
+            socket.setTimeout(2_000, () => {
+              socket.destroy();
+              done("timeout");
+            });
+            socket.on("connect", () => {
+              socket.destroy();
+              done("open");
+            });
+            socket.on("error", (error: NodeJS.ErrnoException) => done(error.code ?? "error"));
+          });
+        for (const host of others) {
+          for (const port of ports) expect(await reach(host, port)).not.toBe("open");
+        }
+        // Another program on this Mac, without the token the CLI keeps in memory: refused.
+        for (const port of ports) {
+          const status = await new Promise<number>((done) => {
+            const asking = httpRequest(
+              {
+                host: "127.0.0.1",
+                port,
+                method: "POST",
+                path: "/exa.language_server_pb.LanguageServerService/GetAllCascadeTrajectories",
+                headers: { "content-type": "application/json" },
+              },
+              (response) => {
+                response.resume();
+                done(response.statusCode ?? 0);
+              },
+            );
+            asking.on("error", () => done(0));
+            asking.end("{}");
+          });
+          // 401 on its HTTP port; its gRPC port speaks TLS and answers no plain request.
+          expect([0, 400, 401]).toContain(status);
+          expect(status).not.toBe(200);
+        }
+        expect(JSON.parse((await pass).text)).toEqual({ count: 7 });
+      } finally {
+        holdMs = 0;
+      }
     });
 
     it("renews an expired sign-in through the gate's `/token` alone, then asks with the new token", async () => {
