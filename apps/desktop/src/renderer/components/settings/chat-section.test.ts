@@ -340,6 +340,16 @@ describe("Settings ▸ IA", () => {
     expect(text()).toContain(m.ai_journal_model());
     expect(text()).toContain(m.ai_ask_model());
     expect(text()).not.toContain(m.ai_codex_no_ask());
+    expect(text()).not.toContain(m.chat_journal_accept());
+    // On, its yes to an older dialog (the journal alone): the row asks again, Claude's journal or not.
+    act(() => root.unmount());
+    await render({
+      ...state,
+      available: state.available.map((one) =>
+        one.id === "codex" ? { ...one, journalAccepted: false } : one,
+      ),
+    });
+    expect(text()).toContain(m.chat_journal_accept());
     // No code mode's host in its install: no « Demander », and the row says why.
     act(() => root.unmount());
     await render({ ...state, providers: [{ ...codex, askProblem: "No host." }] });

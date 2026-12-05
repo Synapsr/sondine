@@ -1073,7 +1073,7 @@
   "ai_codex_unsupported": "Cette version de Codex est trop ancienne pour Sondine. Mettez-la à jour.",
   "ai_codex_failed": "Codex n’a pas répondu.",
   "ai_codex_refused": "Codex {version} propose des outils que Sondine ne connaît pas : ce Mac écrit le journal.",
-  "ai_codex_no_ask": "Pas de « Demander » : l’hôte du mode code manque dans l’installation de Codex.",
+  "ai_codex_no_ask": "Pas de « Demander » : il manque une partie de Codex. Réinstallez-le.",
   "ai_codex_confirm_title": "Activer Codex ?",
   "ai_codex_point_ask": "Ce que vous écrivez, et ce que Codex lit dans Sondine pour vous répondre, part chez OpenAI avec votre abonnement ChatGPT.",
   "ai_codex_point_journal": "Après chaque conversation, sa transcription part chez OpenAI avec votre abonnement ChatGPT, avec les noms que vous avez donnés aux voix et ce que vous avez écrit sur ces personnes.",

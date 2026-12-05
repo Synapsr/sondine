@@ -668,15 +668,20 @@ export interface CodexConfinementOptions {
 export const CODEX_CODE_MODE_HOST = "codex-code-mode-host";
 
 /**
- * The paths Codex starts code mode's host by: next to the `codex` launched,
- * then each link to the binary. Null when it is missing, or not in the same
- * install as the `codex` it would run for: « Demander » is not offered then.
+ * Code mode's host, as Codex starts it: next to the `codex` launched
+ * (measured, 0.171.0: by its path, not the binary's). « Demander » launches
+ * the binary itself, so the host is the one of its install, whatever links
+ * led to it (`~/.local/bin`, Homebrew's `/opt/homebrew/bin`, which links
+ * `codex` alone). Null when no such file is there, a link included:
+ * « Demander » is not offered then.
  */
-export function codexCodeModeHost(executable: string): string[] | null {
-  const host = join(dirname(resolve(executable)), CODEX_CODE_MODE_HOST);
-  const binary = real(host);
-  if (!existsSync(binary) || dirname(binary) !== dirname(real(executable))) return null;
-  return [...new Set([host, ...linkChain(host)])];
+export function codexCodeModeHost(executable: string): string | null {
+  const host = join(dirname(real(executable)), CODEX_CODE_MODE_HOST);
+  try {
+    return lstatSync(host).isFile() ? host : null;
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -706,11 +711,14 @@ export function codexConfinement(
       const home = join(workDirectory, ".codex-home");
       mkdirSync(home, { mode: 0o700 });
       const install = installOf(executable, env);
-      const host = options.codeModeHost === true ? codexCodeModeHost(executable) : [];
-      if (host === null) throw new Error("codex-code-mode-host-missing");
+      const found = options.codeModeHost === true ? codexCodeModeHost(executable) : undefined;
+      if (found === null) throw new Error("codex-code-mode-host-missing");
+      const host = found === undefined ? [] : [found];
       admission = options.proxy.admit();
       const admitted = admission;
-      const command = confinedCommand(executable, args, {
+      // « Demander » launches the binary itself: Codex then looks for its host next to it.
+      const launched = found === undefined ? executable : real(executable);
+      const command = confinedCommand(launched, args, {
         workDirectory,
         executables: [...install.executables, ...host],
         readable: install.readable,

@@ -811,10 +811,16 @@ by `codex-code-mode-host`, a process of Codex's own.
   another host or port: all blocked. `apply_patch` from `exec` shows no
   item; nor does an `exec` cell.
 - **The profile**: « Demander »'s alone (`codeModeHost`) may fork and start
-  `codex-code-mode-host` by the links Codex looks it up through, next to
-  the `codex` launched; nothing else is added, and the journal's profile
-  is unchanged (a test proves it). A host missing, or outside that
-  install, leaves « Demander » closed with Codex, with the reason.
+  `codex-code-mode-host`; nothing else is added, and the journal's profile
+  is unchanged (a test proves it). Codex looks for its host next to the
+  path it was launched by, not its binary's (measured: launched through a
+  link in a folder without it, code mode fails closed); Homebrew links
+  `codex` alone into `/opt/homebrew/bin`. So « Demander » launches the
+  binary itself, whose install holds the host (standalone and Homebrew
+  alike), and allows that one file. No such file next to the binary (a
+  link in its place included) leaves « Demander » closed with Codex:
+  Settings ▸ IA says « Pas de « Demander » : il manque une partie de
+  Codex. Réinstallez-le. », and the journal goes on.
 - **The thread**: `ephemeral`, `approvalPolicy: never`, `sandbox:
   read-only`, Sondine's instructions; one MCP server, `sondine`, its key in
   `http_headers` on stdin, `enabled_tools` the tools given, and
@@ -847,7 +853,9 @@ by `codex-code-mode-host`, a process of Codex's own.
 - **The yes**: Codex's dialog is at version 4 (« Activer Codex ? »: a
   discussion and the journal, to OpenAI), apart from Claude's (3): changing
   one provider's dialog never asks again for another's; a yes to Codex's
-  3 (the journal alone) is a yes to neither.
+  3 (the journal alone) is a yes to neither. A provider on whose yes is to
+  an older dialog shows « Voir et accepter » in its row, whoever writes
+  the journal.
 
 - **Detection**, while it is on: Codex's app server, unconfined, locked and
   with remote control off as the renewal's is, asked `account/read` without

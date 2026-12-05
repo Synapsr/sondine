@@ -317,16 +317,24 @@ export function ChatSection() {
                   )
                 }
                 control={
-                  <Switch
-                    aria-label={candidate.name}
-                    checked={candidate.enabled}
-                    disabled={setEnabled.isPending}
-                    onCheckedChange={(checked) =>
-                      checked
-                        ? setConfirming(candidate.id)
-                        : setEnabled.mutate({ enabled: false, provider: candidate.id })
-                    }
-                  />
+                  <span className="flex items-center gap-s">
+                    {/* On, its yes to an older dialog: nothing goes to it until the user agrees again. */}
+                    {candidate.enabled && !candidate.journalAccepted ? (
+                      <Button variant="secondary" onClick={() => setConfirming(candidate.id)}>
+                        {m.chat_journal_accept()}
+                      </Button>
+                    ) : null}
+                    <Switch
+                      aria-label={candidate.name}
+                      checked={candidate.enabled}
+                      disabled={setEnabled.isPending}
+                      onCheckedChange={(checked) =>
+                        checked
+                          ? setConfirming(candidate.id)
+                          : setEnabled.mutate({ enabled: false, provider: candidate.id })
+                      }
+                    />
+                  </span>
                 }
               />
             );

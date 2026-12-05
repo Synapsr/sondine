@@ -1142,15 +1142,21 @@ describe("Codex's confinement", { timeout: 60_000 }, () => {
     const ask = profileOf(true);
     expect(ask).toContain("(allow process-fork)");
     const exec = ask.split("\n").find((line) => line.startsWith("(allow process-exec")) ?? "";
-    expect(exec).toContain(`"${join(links, "codex-code-mode-host")}"`);
-    expect(exec).toContain(`"${realpathSync(join(release, "codex-code-mode-host"))}"`);
-    // No host next to it, or one of another install: « Demander » cannot start.
-    rmSync(join(links, "codex-code-mode-host"));
+    const host = realpathSync(join(release, "codex-code-mode-host"));
+    expect(exec).toContain(`"${host}"`);
+    // Launched as the binary itself: Codex looks for its host next to it, whatever links led there.
+    const launched = codexConfinement({ proxy: fakeProxy(), parent: runs, codeModeHost: true })(
+      command,
+    );
+    launched.release?.();
+    expect(launched.args[2]).toBe(realpathSync(join(release, "codex")));
+    // No host next to the binary, or a link in its place: « Demander » cannot start.
+    rmSync(join(release, "codex-code-mode-host"));
     expect(() => profileOf(true)).toThrow("codex-code-mode-host-missing");
     const elsewhere = join(root, "elsewhere");
     mkdirSync(elsewhere, { recursive: true });
     writeFileSync(join(elsewhere, "codex-code-mode-host"), "binary");
-    symlinkSync(join(elsewhere, "codex-code-mode-host"), join(links, "codex-code-mode-host"));
+    symlinkSync(join(elsewhere, "codex-code-mode-host"), join(release, "codex-code-mode-host"));
     expect(() => profileOf(true)).toThrow("codex-code-mode-host-missing");
     // The journal starts all the same.
     expect(profileOf(false)).not.toContain("process-fork");
