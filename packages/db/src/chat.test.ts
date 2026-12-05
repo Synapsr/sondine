@@ -221,6 +221,17 @@ describe("chat settings", () => {
     expect(claudeConsent(temp.db)).toBe(1);
   });
 
+  it("asks Antigravity's own dialog, the journal alone: its yes opens no discussion (ADR 063)", () => {
+    expect(chatJournalAccepted(temp.db, "antigravity")).toBe(false);
+    setProviderEnabled(temp.db, "antigravity", true, t0);
+    expect(providerConsent(temp.db, "antigravity")).toBe(1);
+    expect(chatJournalAccepted(temp.db, "antigravity")).toBe(true);
+    expect(discussionAccepted(temp.db, "antigravity")).toBe(false);
+    // The others' yeses untouched.
+    expect(providerConsent(temp.db, "codex")).toBe(0);
+    expect(claudeConsent(temp.db)).toBe(0);
+  });
+
   it("keeps the last choice of provider, model and effort", () => {
     expect(chatChoice(temp.db)).toBeNull();
     setChatChoice(temp.db, { provider: "claude", model: "opus", effort: "high" }, t0);

@@ -214,3 +214,21 @@ export function codexLocator(config: CoreConfigShape): {
   const locator = makeLocator({ names: ["codex"], inherited: process.env });
   return { locate: () => locator.locate("codex"), refresh: () => locator.refresh() };
 }
+
+/**
+ * The `agy` the journal starts (ADR 063): the real one outside the lab; in
+ * the lab, none (the user's CLI is never started there).
+ */
+export function antigravityLocator(config: CoreConfigShape): {
+  readonly locate: () => Promise<Located>;
+  readonly refresh: () => void;
+} {
+  if (import.meta.env.DEV && labSettings(config) !== null) {
+    return {
+      locate: () => Promise.resolve({ executable: null, env: {} }),
+      refresh: () => undefined,
+    };
+  }
+  const locator = makeLocator({ names: ["agy"], inherited: process.env });
+  return { locate: () => locator.locate("agy"), refresh: () => locator.refresh() };
+}

@@ -349,6 +349,7 @@ const noonOf = (day: string) => {
 const PROVIDER_NAMES: Record<JournalState["provider"], string> = {
   claude: "Claude",
   codex: "Codex",
+  antigravity: "Antigravity",
 };
 
 /** The word when the journal's provider did not answer: the one that writes it, named. */

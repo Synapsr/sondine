@@ -196,9 +196,9 @@ shell's `PATH` wins. Detection must show the path and the version it found
   `--disable-telemetry`).
 - No flag removes its built-in tools, none keeps only the MCP servers given
   (`--strict-mcp-config`'s equivalent), and `--help` documents no settings
-  key that does. **Excluded from both** until one exists and passes the
-  proof: even the journal's requests carry whole transcripts, and a
-  transcript that addresses the model could reach a shell.
+  key that does. Excluded from both until one passed the proof (2026-12-03).
+  A custom agent does it (2026-12-05, « Antigravity for the journal,
+  confined » below): the journal comes back with it; « Demander » follows.
 
 #### Gemini CLI (not installed here; from its documentation)
 
@@ -235,14 +235,14 @@ staff say the `cursor-agent` CLI stays (forum, 2026-09-10). On this Mac
 Read 2026-12-03 from the vendors' pages (Sources). The consent line per
 provider and per kind of account the CLI reports:
 
-| Provider, account                          | Trained on?                                                           | Kept                                                           | Sondine can turn off                                                                                                                                              |
-| ------------------------------------------ | --------------------------------------------------------------------- | -------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Anthropic, Claude Pro/Max/Ultra (consumer) | Only if « Help improve Claude » is on; it covers Claude Code sessions | 5 years with it on, 30 days off; flagged content up to 2 years | Telemetry, error reports, feedback (`CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC`, already set, ADR 027); not the training setting, which is the user's at claude.ai |
-| Anthropic, Team/Enterprise or API key      | No (commercial terms)                                                 | 30 days; zero retention possible on Enterprise                 | Same                                                                                                                                                              |
-| OpenAI, ChatGPT Plus/Pro                   | **Yes by default**; Codex follows « Improve the model for everyone »  | Until deleted, then 30 days; Codex not named                   | `analytics.enabled=false`, no `[otel]`, `history.persistence="none"`, `--ephemeral`                                                                               |
-| OpenAI, Business/Enterprise/Edu            | No by default                                                         | Workspace policy                                               | Same                                                                                                                                                              |
-| Google, Gemini CLI personal                | Sign-in ended 2026-06-18                                              | —                                                              | —                                                                                                                                                                 |
-| Google, Antigravity                        | Not studied                                                           | Not studied                                                    | `--disable-telemetry` (ACP)                                                                                                                                       |
+| Provider, account                          | Trained on?                                                                                               | Kept                                                           | Sondine can turn off                                                                                                                                              |
+| ------------------------------------------ | --------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Anthropic, Claude Pro/Max/Ultra (consumer) | Only if « Help improve Claude » is on; it covers Claude Code sessions                                     | 5 years with it on, 30 days off; flagged content up to 2 years | Telemetry, error reports, feedback (`CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC`, already set, ADR 027); not the training setting, which is the user's at claude.ai |
+| Anthropic, Team/Enterprise or API key      | No (commercial terms)                                                                                     | 30 days; zero retention possible on Enterprise                 | Same                                                                                                                                                              |
+| OpenAI, ChatGPT Plus/Pro                   | **Yes by default**; Codex follows « Improve the model for everyone »                                      | Until deleted, then 30 days; Codex not named                   | `analytics.enabled=false`, no `[otel]`, `history.persistence="none"`, `--ephemeral`                                                                               |
+| OpenAI, Business/Enterprise/Edu            | No by default                                                                                             | Workspace policy                                               | Same                                                                                                                                                              |
+| Google, Gemini CLI personal                | Sign-in ended 2026-06-18                                                                                  | —                                                              | —                                                                                                                                                                 |
+| Google, Antigravity                        | Only if Antigravity's telemetry is on (a setting kept with the account, always off for business accounts) | Not said                                                       | Its telemetry and updater refused at the gate (below)                                                                                                             |
 
 Neither Anthropic's nor OpenAI's page says which way the training setting
 is for a given account, and no CLI reports it: the dialog can only say « si
@@ -896,6 +896,89 @@ by `codex-code-mode-host`, a process of Codex's own.
   engines' `test/fake-codex.ts`) to show Settings ▸ IA without the user's
   Codex; a packaged build reads no such variable.
 
+### Antigravity for the journal, confined (2026-12-05)
+
+Studied, then measured on a local imitation of Google's service and, with
+Téo's yes, two real passes on invented text (agy 1.5.16). T3 Code drives
+`agy acp` and removes none of its tools; Sondine needs more.
+
+- **What the model is offered.** Each generation request
+  (`POST /v1internal:streamGenerateContent` to
+  `daily-cloudcode-pa.googleapis.com`) declares its tools in
+  `request.tools[].functionDeclarations`; no tool runs on Google's side
+  (no `googleSearch`, no `codeExecution`). By default ten (`run_command`,
+  `write_file`, `search_web`, `generate_image`, `schedule`…). A custom agent
+  (`--agent`, a Markdown file in the home's `.gemini/config/agents`) with
+  `tools: [finish]` and `excludeDefaultComponents: true` leaves Sondine's
+  prompt alone and two tools: `finish`, the CLI's own way to hand back the
+  answer, whose parameters are the schema (`--json-schema` asks for it:
+  without it the CLI asks the model again and again), and `manage_task`,
+  added to every agent, which acts on background tasks none of which can
+  exist. No sub-agent, no web.
+- **The gate** (`antigravity-gate.ts`), one per pass, makes that a rule.
+  `CLOUD_CODE_URL` (taken for one launch, in plain HTTP) points the whole
+  service at it, on 127.0.0.1, on a port and behind a path prefix of the
+  pass's own. It lets through the paths a pass needs (`loadCodeAssist`,
+  `fetchAvailableModels`, `fetchUserInfo`, `retrieveUserQuotaSummary`,
+  `listExperiments`, `fetchAdminControls`, generation) and every
+  generation request only if the tools it declares are on the pass's list
+  (`finish`, `manage_task`; none for detection): Sondine reads each
+  request before it leaves, where Codex's check reads a build once. The
+  rest is refused and the pass goes on (`writeTrajectoryAcls`, `record…`).
+- **The sign-in's two other hosts.** Refused, the eligibility check
+  (`www.googleapis.com`, `GET /oauth2/v2/userinfo`) blocks a pass
+  (measured). The gate is also the CLI's `HTTPS_PROXY`, with a key of the
+  pass's: it answers that host and `oauth2.googleapis.com` (`POST /token`,
+  the renewal) itself, with a certificate made for the pass by macOS's
+  `openssl`, which the CLI trusts through `SSL_CERT_FILE` (taken for one
+  launch: refused without it, measured), and relays those two requests
+  alone. Every other host is refused: its telemetry (`play.googleapis.com`),
+  its updater (also off, `AGY_CLI_DISABLE_AUTO_UPDATE`), `aicode`,
+  `lh3.googleusercontent.com`. The certificate's key is read from
+  `openssl`'s output and never written; the tokens in headers, in `/token`'s
+  body and answer cross the gate in memory alone; a refusal is logged as a
+  fixed reason. Tests show both on invented tokens.
+- **The sign-in stays in the keychain** (Téo, 2026-12-05). `agy` keeps it
+  there and reads it by running `security` (go-keyring); `security` finds
+  the login keychain under `HOME`, so the run's own home links
+  `Library/Keychains` to the user's. The profile adds, measured one by one:
+  `/usr/bin/security` and a fork to start it, reading the keychains,
+  `com.apple.SecurityServer` (not `securityd.xpc`: not needed). No token in
+  a file; `agy` renews it there itself, through the gate (measured on the
+  imitation with an expired token). No keychain window opened in the real
+  passes. Claude and Codex reach no keychain; Antigravity can, because no
+  request that offers its model a tool beyond the list leaves the gate.
+- **The rest of its confinement** (`antigravityConfinement`): a home of the
+  run's own, so the user's `~/.gemini` (settings, MCP servers, other
+  agents) is out of reach; `/etc/hosts`; its own server on IPv4 (`agy`
+  serves itself on 127.0.0.1 and never starts without): bind and inbound,
+  held to connections from this Mac. The sandbox's « localhost » is this
+  Mac's addresses, so a bind on 0.0.0.0 is not refused (measured): written
+  down, not closed. No other sign-in in its environment (`GEMINI_API_KEY`,
+  `GOOGLE_*`, `AGY_*`), no `SSH_CONNECTION`.
+- **The pass.** Print mode, not ACP: ACP's `--agent` does not find a custom
+  agent (« not found, falling back to default », measured), and print mode
+  takes a home through `HOME` alone (not `GEMINI_HOME`, not `--gemini-dir`).
+  The message on stdin (`--input-format stream-json`), never an argument;
+  `--disable-slash-commands`, so `/model` in a transcript is text. The
+  tripwire stops a pass at another agent than the run's, a tool step other
+  than `finish`, a sub-agent, or an event it does not know.
+- **Detection.** `agy --version`, then `agy models` behind a gate that lets
+  no generation through: signed in or not, and the models (each id carries
+  its effort: `gemini-4-neon-high`). It says no account. The journal's
+  default is the model the real pass was measured with,
+  `gemini-4-neon-high`, Antigravity's own default there.
+- **Its own dialog**, version 1: the journal alone, to Google, and what
+  Google may do with it. A yes to it opens no discussion.
+- **« Demander »** comes in a change of its own. Measured (2026-12-05, a
+  real pass with a fake Sondine server): the service declares
+  `call_mcp_tool(ServerName, ToolName, Arguments)`, `list_resources`,
+  `read_resource` and `manage_task`, with `tools: []`; MCP tools are
+  loaded on demand, their schemas not in the request, so Sondine's go in
+  the agent's prompt; print mode refuses the call unless `--settings`
+  allows `mcp(sondine/*)`. The gate will read the stream and refuse any
+  `call_mcp_tool` to another server.
+
 ### The account, without a token
 
 The CLI's `initialize` answer (ADR 027), in the process detection already
@@ -1084,6 +1167,9 @@ to. Changing the **model** keeps the discussion (ADR 027).
   your Claude account ».
 - Turning the switch off writes `chat.enabled`, the row 0.19 reads too:
   going back to 0.19 turns nothing back on.
+- Each provider has its own dialog and version: Codex's at 4 (the journal
+  and « Demander »), Antigravity's at 1 (the journal alone, so its yes opens
+  no discussion until a later version says it).
 
 A first version bound the yes to the account's kind and asked again when
 it changed. Codex's review found four holes in it (2026-12-03): the journal

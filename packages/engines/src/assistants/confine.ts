@@ -13,6 +13,7 @@ import {
   readSync,
   realpathSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { basename, delimiter, dirname, join, resolve } from "node:path";
@@ -93,8 +94,14 @@ export interface Confinement {
   readonly preferences?: readonly string[];
   /** The ports on this Mac it may connect to: Sondine's proxy, nothing else. */
   readonly ports: readonly number[];
-  /** Whether it may start a process of its own (fork): no CLI needs it; a probe's shell does. */
+  /** Whether it may start a process of its own (fork): Antigravity's keychain read does; a probe's shell does. */
   readonly fork?: boolean;
+  /**
+   * Whether it may listen on IPv4, any port, and be reached from this Mac
+   * alone: `agy` serves itself on 127.0.0.1 (its language server), and never
+   * starts without (measured, 1.5.16).
+   */
+  readonly listen?: boolean;
 }
 
 /** A path as the kernel sees it (`/tmp` is `/private/tmp`), so the profile's rules match. */
@@ -217,6 +224,17 @@ export function confinementProfile(confinement: Confinement): string {
     // address, no bind.
     rules.push(
       `(allow network-outbound ${confinement.ports.map((port) => `(remote tcp4 "localhost:${port}")`).join(" ")})`,
+    );
+  }
+  if (confinement.listen === true) {
+    // IPv4 alone (`tcp4`, not [::1]), and connections from this Mac alone.
+    // The sandbox's « localhost » is this Mac's addresses, not 127.0.0.1:
+    // it cannot refuse a bind on 0.0.0.0 (measured); `agy` binds 127.0.0.1
+    // (its log), and inbound connections are held to this Mac's addresses.
+    rules.push(
+      '(allow network-bind network-inbound (local tcp4 "localhost:*"))',
+      '(deny network-inbound (remote tcp4 "*:*"))',
+      '(allow network-inbound (remote tcp4 "localhost:*"))',
     );
   }
   return rules.join("\n");
@@ -772,6 +790,152 @@ export function codexConfinement(
       };
     } catch (error) {
       admission?.revoke();
+      const removed = removeConfinedFolder(workDirectory);
+      if (removed === "not-a-folder" || removed === "stuck") options.cleanupRefused?.(removed);
+      throw error;
+    }
+  };
+}
+
+/** What `antigravityConfinement` needs of the pass's gate (antigravity-gate.ts). */
+export interface AntigravityGateHandle {
+  readonly port: number;
+  readonly baseUrl: string;
+  readonly proxyUrl: string;
+  readonly certificate: string;
+  readonly close: () => Promise<void>;
+}
+
+/**
+ * The keychain's helper `agy` reads its sign-in with (go-keyring runs it):
+ * the one program it may start.
+ */
+export const ANTIGRAVITY_KEYCHAIN_TOOL = "/usr/bin/security";
+
+/** The name resolution `agy` needs for its own server (`localhost`), read-only. */
+const HOSTS_FILES: readonly string[] = ["/etc/hosts", "/private/etc/hosts"];
+
+/** Variables of the environment a confined `agy` never gets: other sign-ins, other ways out, other roots. */
+const ANTIGRAVITY_DROPPED = new Set([
+  "GEMINI_API_KEY",
+  "GOOGLE_API_KEY",
+  "GOOGLE_APPLICATION_CREDENTIALS",
+  "GOOGLE_CLOUD_PROJECT",
+  "GOOGLE_CLOUD_LOCATION",
+  "GOOGLE_CLOUD_QUOTA_PROJECT",
+  "GOOGLE_GENAI_USE_VERTEXAI",
+  "GCLOUD_PROJECT",
+  "CLOUDSDK_CORE_PROJECT",
+  "GEMINI_HOME",
+  "CLOUD_CODE_URL",
+  "SSL_CERT_FILE",
+  "SSL_CERT_DIR",
+  "SSH_CONNECTION",
+  "BROWSER",
+  "NO_PROXY",
+  "no_proxy",
+  "ALL_PROXY",
+  "all_proxy",
+]);
+
+export interface AntigravityConfinementOptions {
+  /** Starts the pass's gate (`startAntigravityGate`): its port, its URLs and its certificate. */
+  readonly gate: () => Promise<AntigravityGateHandle>;
+  /** The user's keychains (`~/Library/Keychains`), read through `security` for the sign-in. */
+  readonly keychains?: string;
+  /** Where each run's new folder is made (`CONFINED_PARENT`; another only in tests). */
+  readonly parent?: string;
+  /** A run's folder could not be removed when it ended: left as it is, for this reason. */
+  readonly cleanupRefused?: (reason: "not-a-folder" | "stuck") => void;
+  /** A gate that would not close: logged, never thrown. */
+  readonly gateCloseFailed?: () => void;
+}
+
+/**
+ * Antigravity's CLI confined (ADR 063), as Codex is, with what `agy` 1.5.16
+ * was measured to need besides:
+ *
+ * - a home of the run's own (`HOME`): `agy`'s `.gemini` (its settings, the
+ *   journal's agent, its logs and conversations) is new each run, removed
+ *   with it; the user's `~/.gemini` is out of reach;
+ * - its sign-in from the user's keychain, which it reads by running
+ *   `security` (go-keyring): that one program may start, with a fork, the
+ *   keychains may be read (the run's `Library/Keychains` is a link to them),
+ *   and `com.apple.SecurityServer` may be asked. The token is never in a
+ *   file; `agy` renews it there itself, through the gate. No model may run
+ *   anything: the gate lets through no request that offers a tool beyond
+ *   the pass's list;
+ * - its own server on the loopback (`listen`), which needs `/etc/hosts`;
+ * - the gate alone as a way out, on its port: the service in plain HTTP
+ *   (`CLOUD_CODE_URL`), the sign-in's two hosts through its proxy with the
+ *   pass's key (`HTTPS_PROXY`), trusted through the pass's certificate
+ *   (`SSL_CERT_FILE`, in the run's folder; its key never leaves the gate's
+ *   memory). Its updater, its telemetry and every other host are refused.
+ *
+ * The gate is the pass's: started here, closed by `release`.
+ */
+export function antigravityConfinement(
+  options: AntigravityConfinementOptions,
+): (command: Parameters<Confine>[0]) => Promise<ConfinedCommand> {
+  return async ({ executable, args, env }) => {
+    const workDirectory = newConfinedFolder(options.parent);
+    let gate: AntigravityGateHandle | null = null;
+    const closeGate = (open: AntigravityGateHandle | null) => {
+      open?.close().catch(() => options.gateCloseFailed?.());
+    };
+    try {
+      const temporary = join(workDirectory, ".tmp");
+      mkdirSync(temporary, { mode: 0o700 });
+      const home = join(workDirectory, "home");
+      mkdirSync(join(home, ".gemini", "config", "agents"), { recursive: true, mode: 0o700 });
+      mkdirSync(join(home, "Library"), { mode: 0o700 });
+      const keychains =
+        options.keychains ?? join(env["HOME"] ?? "/var/empty", "Library", "Keychains");
+      // `security` finds the login keychain under HOME: the run's home leads it there.
+      symlinkSync(keychains, join(home, "Library", "Keychains"));
+      const install = installOf(executable, env);
+      gate = await options.gate();
+      const opened = gate;
+      const certificate = join(workDirectory, "gate.pem");
+      writeFileSync(certificate, opened.certificate, { mode: 0o600, flag: "wx" });
+      const command = confinedCommand(executable, args, {
+        workDirectory,
+        executables: [...install.executables, ANTIGRAVITY_KEYCHAIN_TOOL],
+        readable: [...install.readable, keychains],
+        readableFiles: [...install.readableFiles, ...HOSTS_FILES],
+        fork: true,
+        listen: true,
+        writable: [],
+        services: ["com.apple.SecurityServer"],
+        ports: [opened.port],
+      });
+      const rest: Record<string, string> = {};
+      for (const [name, value] of Object.entries(env)) {
+        if (!ANTIGRAVITY_DROPPED.has(name) && !name.startsWith("AGY_")) rest[name] = value;
+      }
+      return {
+        ...command,
+        env: {
+          ...rest,
+          HOME: home,
+          TMPDIR: temporary,
+          CLOUD_CODE_URL: opened.baseUrl,
+          HTTPS_PROXY: opened.proxyUrl,
+          https_proxy: opened.proxyUrl,
+          HTTP_PROXY: opened.proxyUrl,
+          http_proxy: opened.proxyUrl,
+          SSL_CERT_FILE: certificate,
+          AGY_CLI_DISABLE_AUTO_UPDATE: "true",
+        },
+        cwd: workDirectory,
+        release: () => {
+          closeGate(opened);
+          const removed = removeConfinedFolder(workDirectory);
+          if (removed === "not-a-folder" || removed === "stuck") options.cleanupRefused?.(removed);
+        },
+      };
+    } catch (error) {
+      closeGate(gate);
       const removed = removeConfinedFolder(workDirectory);
       if (removed === "not-a-folder" || removed === "stuck") options.cleanupRefused?.(removed);
       throw error;

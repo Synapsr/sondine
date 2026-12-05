@@ -57,21 +57,47 @@ function isCodex(provider: ChatProvider): boolean {
   return provider.id === "codex" && provider.name === "Codex";
 }
 
-/** What keeps the provider's CLI (Claude Code, Codex) from answering, if anything. */
+/** What keeps the provider's CLI (Claude Code, Codex, Antigravity) from answering, if anything. */
 export function problemLine(provider: ChatProvider): string | null {
-  const codex = isCodex(provider);
+  const words = isCodex(provider)
+    ? {
+        missing: m.ai_codex_missing,
+        signedOut: m.ai_codex_signed_out,
+        unsupported: m.ai_codex_unsupported,
+        failed: m.ai_codex_failed,
+      }
+    : provider.id === "antigravity"
+      ? {
+          missing: m.ai_antigravity_missing,
+          signedOut: m.ai_antigravity_signed_out,
+          unsupported: m.ai_antigravity_unsupported,
+          failed: m.ai_antigravity_failed,
+        }
+      : {
+          missing: m.chat_provider_missing,
+          signedOut: m.chat_provider_signed_out,
+          unsupported: m.chat_provider_unsupported,
+          failed: m.chat_provider_failed,
+        };
   switch (provider.state) {
     case "ready":
       return null;
     case "missing":
-      return codex ? m.ai_codex_missing() : m.chat_provider_missing();
+      return words.missing();
     case "signed-out":
-      return codex ? m.ai_codex_signed_out() : m.chat_provider_signed_out();
+      return words.signedOut();
     case "unsupported":
-      return codex ? m.ai_codex_unsupported() : m.chat_provider_unsupported();
+      return words.unsupported();
     case "failed":
-      return codex ? m.ai_codex_failed() : m.chat_provider_failed();
+      return words.failed();
   }
+}
+
+/** Antigravity ready: the journal alone, and its version (it says no account before a pass). */
+export function antigravityLine(provider: ChatProvider): string | null {
+  return provider.id === "antigravity" && provider.state === "ready"
+    ? m.ai_antigravity_ready({ version: provider.version ?? "?" })
+    : null;
 }
 
 /** Turning the discussion on or off; on keeps what core answers, off forgets every discussion. */
@@ -144,6 +170,16 @@ export function codexConsentPoints(): string[] {
 }
 
 /**
+ * What Antigravity's dialog says (ADR 063): what the journal sends to
+ * Google, what Google may do with it in one sentence true of every account,
+ * and that what left stays sent. No discussion yet: « Demander » comes in a
+ * change of its own, with its own dialog.
+ */
+export function antigravityConsentPoints(): string[] {
+  return [m.ai_antigravity_point_journal(), m.ai_antigravity_point_training(), m.chat_point_back()];
+}
+
+/**
  * What leaves the Mac, said before the discussion turns on (ADR 027): from
  * Settings and from the agent panel's empty state alike.
  */
@@ -175,6 +211,14 @@ export function ChatConfirmDialog({
           <>
             <AlertDialogTitle>{m.ai_codex_confirm_title()}</AlertDialogTitle>
             <AlertDialogDescription render={<ConsentPoints points={codexConsentPoints()} />} />
+          </>
+        ) : id === "antigravity" ? (
+          // Antigravity: the journal alone, to Google (ADR 063).
+          <>
+            <AlertDialogTitle>{m.ai_antigravity_confirm_title()}</AlertDialogTitle>
+            <AlertDialogDescription
+              render={<ConsentPoints points={antigravityConsentPoints()} />}
+            />
           </>
         ) : (
           <>
@@ -297,7 +341,10 @@ export function ChatSection() {
                 description={
                   !candidate.enabled ? (
                     m.ai_provider_off()
-                  ) : detected === undefined ? undefined : detected.refused ||
+                  ) : detected === undefined ? undefined : antigravityLine(detected) !== null ? (
+                    // The journal alone, its version: no « Demander » yet, by design.
+                    antigravityLine(detected)
+                  ) : detected.refused ||
                     (detected.state === "ready" && detected.askProblem !== null) ? (
                     <span className="flex flex-col">
                       {accountLine(detected) === null ? null : <span>{accountLine(detected)}</span>}
@@ -407,8 +454,8 @@ export function otherStatusLine(other: ChatOtherProvider): string {
 
 /**
  * The other AI CLIs on this Mac (ADR 063): their state, never a switch.
- * Antigravity and Cursor « Bientôt » (Codex, driven, has its own row); the
- * rest not supported, the reason behind the « i ».
+ * Cursor « Bientôt » (Codex and Antigravity, driven, have rows of their
+ * own); the rest not supported, the reason behind the « i ».
  */
 function OtherProviderRows({ driven }: { driven: readonly string[] }) {
   const others = useQuery(orpc.chat.others.queryOptions());

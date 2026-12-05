@@ -171,13 +171,12 @@ describe("Codex's journal in production: none of the check's own (ADR 063)", () 
 
   it("leaves the authority, the imitation and the options pointing at it to the check alone", () => {
     const sources = resolve(import.meta.dirname, "../../../../../packages/engines/src/assistants");
-    const naming = readdirSync(sources)
-      .filter((name) => name.endsWith(".ts") && !name.includes(".test."))
-      .filter((name) =>
-        /chatgpt_base_url|model_provider|\/usr\/bin\/openssl/u.test(
-          readFileSync(join(sources, name), "utf8"),
-        ),
-      );
-    expect(naming).toEqual(["codex-check.ts"]);
+    const naming = (pattern: RegExp) =>
+      readdirSync(sources)
+        .filter((name) => name.endsWith(".ts") && !name.includes(".test."))
+        .filter((name) => pattern.test(readFileSync(join(sources, name), "utf8")));
+    expect(naming(/chatgpt_base_url|model_provider/u)).toEqual(["codex-check.ts"]);
+    // An authority of its own: the check's, and Antigravity's gate's, made for each pass (ADR 063).
+    expect(naming(/\/usr\/bin\/openssl/u)).toEqual(["antigravity-gate.ts", "codex-check.ts"]);
   });
 });

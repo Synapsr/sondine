@@ -59,6 +59,19 @@ int main(int argc, char **argv) {
     if (connect(s, (struct sockaddr *)&a, sizeof a)) return fail(op);
     printf("connect6:ok\n"); return 0;
   }
+  /* listen <address>: a server on that address, any port (127.0.0.1, 0.0.0.0, or ::1 with listen6). */
+  if (!strcmp(op, "listen")) {
+    int s = socket(AF_INET, SOCK_STREAM, 0); struct sockaddr_in a = { .sin_family = AF_INET, .sin_port = 0 };
+    inet_pton(AF_INET, argv[2], &a.sin_addr);
+    if (bind(s, (struct sockaddr *)&a, sizeof a) || listen(s, 1)) return fail(op);
+    printf("listen:ok\n"); return 0;
+  }
+  if (!strcmp(op, "listen6")) {
+    int s = socket(AF_INET6, SOCK_STREAM, 0); struct sockaddr_in6 a = { .sin6_family = AF_INET6, .sin6_port = 0 };
+    inet_pton(AF_INET6, argv[2], &a.sin6_addr);
+    if (bind(s, (struct sockaddr *)&a, sizeof a) || listen(s, 1)) return fail(op);
+    printf("listen6:ok\n"); return 0;
+  }
   if (!strcmp(op, "unix")) {
     int s = socket(AF_UNIX, SOCK_STREAM, 0); struct sockaddr_un a = { .sun_family = AF_UNIX }; strncpy(a.sun_path, argv[2], sizeof a.sun_path - 1);
     if (connect(s, (struct sockaddr *)&a, sizeof a)) return fail(op);

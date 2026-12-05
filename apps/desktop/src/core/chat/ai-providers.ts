@@ -1,5 +1,12 @@
 import {
   type Located,
+  ANTIGRAVITY_JOURNAL_TOOLS,
+  ANTIGRAVITY_MIN_VERSION,
+  ANTIGRAVITY_RECOMMENDED_MODEL,
+  antigravitySupported,
+  antigravityVersion,
+  createAntigravityProvider,
+  createAntigravityTextEngine,
   CODEX_MIN_VERSION,
   CODEX_RECOMMENDED_MODEL,
   checkCodexAsk,
@@ -23,11 +30,18 @@ import {
   type TextEngine,
 } from "@sondine/engines";
 import type { CoreConfigShape } from "../config";
-import { claudeLocator, codexLocator, devProviders } from "../flow-lab";
+import { antigravityLocator, claudeLocator, codexLocator, devProviders } from "../flow-lab";
 import type { ChatKeysService } from "./chat-keys";
 import { realpathSync, statSync } from "node:fs";
 import { log } from "../log";
-import { chatConfine, claudeConfine, codexAskConfine, codexConfine, sweepOnce } from "./egress";
+import {
+  antigravityConfine,
+  chatConfine,
+  claudeConfine,
+  codexAskConfine,
+  codexConfine,
+  sweepOnce,
+} from "./egress";
 
 // The AI providers core drives (ADR 063), in one list: what « Demander »
 // (chat-layer), the journal (journal-layer) and detection start, each
@@ -346,9 +360,64 @@ function codex(config: CoreConfigShape, deps: CodexDeps = {}): AiProvider {
   };
 }
 
+/** For tests: where Antigravity is, and how its confined starts' gates are made. */
+export interface AntigravityDeps {
+  readonly locate?: () => Promise<Located>;
+  readonly confine?: Parameters<typeof antigravityConfine>[2];
+}
+
+/**
+ * Antigravity (ADR 063), for the journal alone until « Demander » comes:
+ * detected and run confined, each run behind a gate of its own that lets
+ * through no request offering the model a tool beyond its list (none for
+ * detection, `finish` and `manage_task` for the journal), its sign-in read
+ * from the user's keychain by `agy` itself.
+ */
+function antigravity(config: CoreConfigShape, deps: AntigravityDeps = {}): AiProvider {
+  const locator = antigravityLocator(config);
+  const locate = deps.locate ?? locator.locate;
+  const journal = antigravityConfine(config, { tools: ANTIGRAVITY_JOURNAL_TOOLS }, deps.confine);
+  const detection = antigravityConfine(config, { tools: new Set() }, deps.confine);
+  return {
+    id: "antigravity",
+    name: "Antigravity",
+    lab: false,
+    defaultModel: ANTIGRAVITY_RECOMMENDED_MODEL,
+    confined: journal !== undefined,
+    relocate: locator.refresh,
+    chat: ({ log, detectDirectory }) =>
+      createAntigravityProvider({
+        locate,
+        log,
+        detectDirectory,
+        ...(detection === undefined ? {} : { confine: detection }),
+      }),
+    text: ({ model, workDirectory }) =>
+      createAntigravityTextEngine({
+        // Before every pass, its version, as detection checks it: an older agy writes nothing.
+        locate: async () => {
+          const located = await locate();
+          if (located.executable === null) return located;
+          const version = await antigravityVersion(located.executable, located.env, workDirectory);
+          if (!antigravitySupported(version)) {
+            throw new EngineError(
+              "load_failed",
+              `Sondine needs Antigravity ${ANTIGRAVITY_MIN_VERSION} or newer`,
+              { reason: "unsupported" },
+            );
+          }
+          return located;
+        },
+        model,
+        workDirectory,
+        ...(journal === undefined ? {} : { confine: journal }),
+      }),
+  };
+}
+
 /**
  * Every provider core drives, in the order Settings ▸ IA lists them: Claude,
- * Codex, then a development build's fakes (the engines' fake CLI, unconfined:
+ * Codex, Antigravity, then a development build's fakes (the engines' fake CLI, unconfined:
  * a script of the repository, no CLI of the user's).
  */
 export function aiProviders(
@@ -357,6 +426,7 @@ export function aiProviders(
     readonly sweep?: () => void;
     readonly claude?: ClaudeDeps;
     readonly codex?: CodexDeps;
+    readonly antigravity?: AntigravityDeps;
     /** Where Sondine keeps its checks of Codex's tools (the journal's database). */
     readonly codexChecks?: CodexChecks;
   } = {},
@@ -376,6 +446,7 @@ export function aiProviders(
             ...(options.codexChecks === undefined ? {} : { checks: options.codexChecks }),
           }),
         ]),
+    antigravity(config, options.antigravity),
     ...lab.map((dev): AiProvider => ({
       id: dev.id,
       name: dev.name,

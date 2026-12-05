@@ -1,4 +1,4 @@
-import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -16,7 +16,7 @@ const config = (options: { blocked?: "development" | null; fake?: string | null 
   }) as unknown as CoreConfigShape;
 
 describe("the AI providers core drives", () => {
-  it("is Claude, then Codex for the journal alone, both confined", () => {
+  it("is Claude, Codex, then Antigravity for the journal alone, all confined", () => {
     const providers = aiProviders(config(), { sweep: () => undefined });
     expect(
       providers.map(({ id, name, lab, confined }) => ({
@@ -28,6 +28,7 @@ describe("the AI providers core drives", () => {
     ).toEqual([
       { id: "claude", name: "Claude", lab: false, confined: true },
       { id: "codex", name: "Codex", lab: false, confined: true },
+      { id: "antigravity", name: "Antigravity", lab: false, confined: true },
     ]);
   });
 
@@ -37,9 +38,10 @@ describe("the AI providers core drives", () => {
     });
     expect(providers.map(({ id, lab, confined }) => ({ id, lab, confined }))).toEqual([
       { id: "claude", lab: false, confined: true },
+      { id: "antigravity", lab: false, confined: true },
       { id: "codex", lab: true, confined: false },
     ]);
-    expect(providers[1]?.name).toBe("Codex (labo)");
+    expect(providers[2]?.name).toBe("Codex (labo)");
   });
 
   it("sweeps a crashed core's confined folders at the core's start, once per list made", () => {
@@ -86,6 +88,44 @@ describe("the AI providers core drives", () => {
       expect(readFileSync(record, "utf8").trim().split("\n")).toEqual([
         JSON.stringify({ method: "--version", params: null }),
       ]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("writes no journal with an agy older than the one measured: its version checked before every pass", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "sondine-ai-providers-agy-"));
+    try {
+      const fake = resolve(import.meta.dirname, "../../../../../packages/engines/test/fake-agy.ts");
+      const launcher = join(dir, "agy");
+      writeFileSync(launcher, `#!/bin/sh\nexec "${process.execPath}" "${fake}" "$@"\n`);
+      chmodSync(launcher, 0o755);
+      const record = join(dir, "record.json");
+      const antigravity = aiProviders(config(), {
+        sweep: () => undefined,
+        antigravity: {
+          locate: async () => ({
+            executable: launcher,
+            env: {
+              PATH: process.env["PATH"] ?? "",
+              FAKE_AGY_VERSION: "1.5.10",
+              FAKE_AGY_RECORD: record,
+            },
+          }),
+        },
+      }).find((provider) => provider.id === "antigravity")!;
+      const engine = antigravity.text({ model: "gemini-test", effort: null, workDirectory: dir });
+      await expect(
+        engine.generate({
+          id: "journal-1-0",
+          system: "Sort.",
+          user: "[1] 10:00 P1: bonjour",
+          schema: { type: "object" },
+          maxOutputTokens: 64,
+        }),
+      ).rejects.toMatchObject({ code: "load_failed", reason: "unsupported" });
+      // Never started for the request: nothing read the message.
+      expect(existsSync(record)).toBe(false);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

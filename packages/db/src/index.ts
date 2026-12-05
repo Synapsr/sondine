@@ -772,6 +772,7 @@ export {
   setProviderEnabled,
   consentVersion,
   discussionAccepted,
+  ANTIGRAVITY_CONSENT_VERSION,
   CODEX_CONSENT_VERSION,
   codexCheck,
   codexLast,

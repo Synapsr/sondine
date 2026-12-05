@@ -1,12 +1,12 @@
 /**
  * Assistant providers (ADR 027): the user's own agent CLIs (Claude Code,
- * Codex), signed in to their subscriptions, driven so that they read
+ * Codex, Antigravity), signed in to their subscriptions, driven so that they read
  * Sondine through its tools and nothing else. Product code depends on these
  * types, never on a provider.
  */
 
-/** Claude, and Codex (ADR 063), each confined. */
-export type AssistantProviderId = "claude" | "codex";
+/** Claude, Codex and Antigravity (ADR 063), each confined. */
+export type AssistantProviderId = "claude" | "codex" | "antigravity";
 
 export interface AssistantModel {
   /** What the CLI takes as its model. */

@@ -13,11 +13,20 @@ import {
   symlinkSync,
   writeFileSync,
 } from "node:fs";
-import { createServer, type AddressInfo, type Server, type Socket } from "node:net";
+import {
+  createConnection as createConnectionTo,
+  createServer,
+  type AddressInfo,
+  type Server,
+  type Socket,
+} from "node:net";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { startAntigravityGate } from "./antigravity-gate.ts";
 import {
+  ANTIGRAVITY_KEYCHAIN_TOOL,
+  antigravityConfinement,
   claudeConfinement,
   CODEX_HOSTS,
   codexConfinement,
@@ -1218,6 +1227,176 @@ describe("Codex's confinement", { timeout: 60_000 }, () => {
     },
   );
 });
+
+describe("Antigravity's confinement", { timeout: 60_000 }, () => {
+  /** A gate as the confinement sees it, its closing counted. */
+  const fakeGate = (closed: () => void = () => undefined) => ({
+    port: 4322,
+    baseUrl: "http://127.0.0.1:4322/PREFIX",
+    proxyUrl: "http://sondine:k@127.0.0.1:4322",
+    certificate: "-----BEGIN CERTIFICATE-----\nGATE\n-----END CERTIFICATE-----\n",
+    close: async () => closed(),
+  });
+  const command = (env: Record<string, string> = {}) => ({
+    executable: "/usr/local/bin/agy",
+    args: ["--input-format", "stream-json"],
+    workDirectory: work,
+    env: { HOME: home, ...env },
+  });
+
+  it("gives agy a home of its own, its sign-in from the keychain, its own server, and the gate alone as a way out", async () => {
+    let closed = 0;
+    const keychains = join(home, "Library", "Keychains");
+    mkdirSync(keychains, { recursive: true });
+    const run = await antigravityConfinement({
+      gate: async () => fakeGate(() => (closed += 1)),
+      parent: runs,
+    })(
+      command({
+        GEMINI_API_KEY: "FROM-ELSEWHERE",
+        GOOGLE_API_KEY: "FROM-ELSEWHERE",
+        GOOGLE_APPLICATION_CREDENTIALS: "/Users/someone/adc.json",
+        AGY_ADC_AUTH: "1",
+        GEMINI_HOME: join(home, ".gemini"),
+        CLOUD_CODE_URL: "https://elsewhere.example",
+        SSL_CERT_FILE: "/Users/someone/corp-roots.pem",
+        SSH_CONNECTION: "127.0.0.1 0 127.0.0.1 0",
+        NO_PROXY: "*",
+      }),
+    );
+    expect(run.executable).toBe("/usr/bin/sandbox-exec");
+    const profile = run.args[1] ?? "";
+    expect(profile).toContain("(deny default)");
+    // Itself, and the keychain's helper alone; a fork to start it.
+    expect(profile).toContain(`(literal "${ANTIGRAVITY_KEYCHAIN_TOOL}")`);
+    expect(profile).toContain("(allow process-fork)");
+    // The keychain's service alone, no other: not trustd, not cfprefsd.
+    expect(profile).toContain('(allow mach-lookup (global-name "com.apple.SecurityServer"))');
+    expect(profile.match(/mach-lookup/gu)).toHaveLength(1);
+    expect(profile).not.toMatch(/securityd\.xpc|trustd/u);
+    expect(profile).toContain(`(subpath "${realpathSync(keychains)}")`);
+    // Nothing else of the user's: not their ~/.gemini.
+    expect(profile).not.toContain(join(home, ".gemini"));
+    // Its own server on the IPv4 loopback, and the gate's port alone as a way out.
+    expect(profile).toContain('(allow network-bind network-inbound (local tcp4 "localhost:*"))');
+    expect(profile).toContain('(deny network-inbound (remote tcp4 "*:*"))');
+    expect(profile).toContain('(allow network-inbound (remote tcp4 "localhost:*"))');
+    expect(profile).toContain('(allow network-outbound (remote tcp4 "localhost:4322"))');
+    expect(profile.match(/network-outbound/gu)).toHaveLength(1);
+    expect(profile).toContain('(literal "/private/etc/hosts")');
+    expect(run.args.slice(2)).toEqual(["/usr/local/bin/agy", "--input-format", "stream-json"]);
+    const folder = run.cwd ?? "";
+    expect(folder.startsWith(join(realpathSync(runs), "run-"))).toBe(true);
+    // A home of the run's own, its keychains a link to the user's.
+    const runHome = run.env["HOME"] ?? "";
+    expect(runHome).toBe(join(folder, "home"));
+    expect(lstatSync(join(runHome, "Library", "Keychains")).isSymbolicLink()).toBe(true);
+    expect(realpathSync(join(runHome, "Library", "Keychains"))).toBe(realpathSync(keychains));
+    expect(statSync(join(runHome, ".gemini", "config", "agents")).isDirectory()).toBe(true);
+    // The service through the gate, the two hosts through its proxy, its certificate trusted.
+    expect(run.env["CLOUD_CODE_URL"]).toBe("http://127.0.0.1:4322/PREFIX");
+    expect(run.env["HTTPS_PROXY"]).toBe("http://sondine:k@127.0.0.1:4322");
+    expect(run.env["HTTP_PROXY"]).toBe("http://sondine:k@127.0.0.1:4322");
+    expect(run.env["SSL_CERT_FILE"]).toBe(join(folder, "gate.pem"));
+    expect(readFileSync(join(folder, "gate.pem"), "utf8")).toContain("GATE");
+    expect(profile).not.toContain("corp-roots");
+    expect(run.env["AGY_CLI_DISABLE_AUTO_UPDATE"]).toBe("true");
+    expect(run.env["TMPDIR"]).toBe(join(folder, ".tmp"));
+    // No other sign-in, no other way out, no SSH pretence.
+    for (const name of [
+      "GEMINI_API_KEY",
+      "GOOGLE_API_KEY",
+      "GOOGLE_APPLICATION_CREDENTIALS",
+      "AGY_ADC_AUTH",
+      "GEMINI_HOME",
+      "SSH_CONNECTION",
+      "NO_PROXY",
+    ]) {
+      expect(run.env[name]).toBeUndefined();
+    }
+    run.release?.();
+    await new Promise((done) => setImmediate(done));
+    expect(closed).toBe(1);
+    expect(existsSync(folder)).toBe(false);
+    // The keychains, behind the link, untouched.
+    expect(existsSync(keychains)).toBe(true);
+  });
+
+  it("leaves nothing when its making fails: no folder, the gate closed", async () => {
+    const parent = mkdtempSync(join(root, "agy-fail-"));
+    await expect(
+      antigravityConfinement({
+        gate: async () => {
+          throw new Error("no gate");
+        },
+        parent,
+      })(command()),
+    ).rejects.toThrow("no gate");
+    expect(readdirSync(parent)).toEqual([]);
+    let closed = 0;
+    await expect(
+      antigravityConfinement({
+        gate: async () => ({ ...fakeGate(() => (closed += 1)), port: 70_000 }),
+        parent,
+      })(command()),
+    ).rejects.toThrow("not a port");
+    await new Promise((done) => setImmediate(done));
+    expect(closed).toBe(1);
+    expect(readdirSync(parent)).toEqual([]);
+  });
+
+  it("keeps the certificate's key in the gate's memory: never in the run's folder, gone with the gate", async () => {
+    let gate: Awaited<ReturnType<typeof startAntigravityGate>> | null = null;
+    const run = await antigravityConfinement({
+      gate: async () => (gate = await startAntigravityGate({ allowedTools: new Set() })),
+      parent: runs,
+    })(command());
+    const folder = run.cwd ?? "";
+    const everything = (path: string): string[] =>
+      readdirSync(path).flatMap((name) => {
+        const entry = join(path, name);
+        const stats = lstatSync(entry);
+        return stats.isSymbolicLink() ? [] : stats.isDirectory() ? everything(entry) : [entry];
+      });
+    expect(readFileSync(join(folder, "gate.pem"), "utf8")).toContain("BEGIN CERTIFICATE");
+    for (const file of everything(folder)) {
+      expect(readFileSync(file, "utf8")).not.toContain("PRIVATE KEY");
+    }
+    const port = gate!.port;
+    run.release?.();
+    // Closed: nothing listens on its port any more.
+    await expect
+      .poll(
+        () =>
+          new Promise((done) => {
+            const socket = createConnectionTo(port);
+            socket.on("connect", () => {
+              socket.destroy();
+              done("open");
+            });
+            socket.on("error", () => done("closed"));
+          }),
+      )
+      .toBe("closed");
+    expect(existsSync(folder)).toBe(false);
+  });
+});
+
+describe.skipIf(!mac)(
+  "listening on the loopback (Antigravity's own server)",
+  { timeout: 60_000 },
+  () => {
+    it("is refused by default, allowed on IPv4 when asked, never on IPv6", async () => {
+      expect(await asProfile("listen", ["127.0.0.1"], {})).toMatch(
+        /^listen:Operation not permitted/u,
+      );
+      expect(await asProfile("listen", ["127.0.0.1"], { listen: true })).toBe("listen:ok\n");
+      expect(await asProfile("listen6", ["::1"], { listen: true })).toMatch(
+        /^listen6:Operation not permitted/u,
+      );
+    });
+  },
+);
 
 describe("a confined run's folder, start to end", () => {
   it("removes a folder whose run locked what is inside (chmod 000, chflags uchg), following no link", () => {

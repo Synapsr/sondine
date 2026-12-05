@@ -100,6 +100,8 @@ const { createRoot } = await import("react-dom/client");
 const { m } = await import("../../paraglide/messages.js");
 const {
   ChatSection,
+  antigravityConsentPoints,
+  antigravityLine,
   codexConsentPoints,
   leavesPoint,
   otherStatusLine,
@@ -385,6 +387,36 @@ describe("Settings ▸ IA", () => {
       m.ai_codex_point_journal(),
       m.ai_codex_point_training(),
       m.chat_point_limits(),
+      m.chat_point_back(),
+    ]);
+  });
+
+  it("names Antigravity in its row: the journal alone when ready, its own words for what keeps it (ADR 063)", () => {
+    const antigravity: ChatProvider = {
+      ...provider,
+      id: "antigravity",
+      name: "Antigravity",
+      version: "1.5.16",
+      account: null,
+      askProblem: "Later.",
+    };
+    expect(antigravityLine(antigravity)).toBe(m.ai_antigravity_ready({ version: "1.5.16" }));
+    expect(antigravityLine({ ...antigravity, state: "failed" })).toBeNull();
+    expect(antigravityLine(provider)).toBeNull();
+    expect(problemLine({ ...antigravity, state: "missing" })).toBe(m.ai_antigravity_missing());
+    expect(problemLine({ ...antigravity, state: "signed-out" })).toBe(
+      m.ai_antigravity_signed_out(),
+    );
+    expect(problemLine({ ...antigravity, state: "unsupported" })).toBe(
+      m.ai_antigravity_unsupported(),
+    );
+    expect(problemLine({ ...antigravity, state: "failed" })).toBe(m.ai_antigravity_failed());
+  });
+
+  it("tells what Google does with the journal, the journal alone: no discussion in Antigravity's dialog (ADR 063)", () => {
+    expect(antigravityConsentPoints()).toEqual([
+      m.ai_antigravity_point_journal(),
+      m.ai_antigravity_point_training(),
       m.chat_point_back(),
     ]);
   });

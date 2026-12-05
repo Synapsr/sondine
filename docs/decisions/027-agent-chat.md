@@ -123,6 +123,9 @@ answered below.
   confined in a macOS sandbox, with a throwaway sign-in, Sondine's server
   alone, and Sondine's own check, on the Mac, of the tools each version
   offers each model before a session opens.
+- **Antigravity writes the journal** (ADR 063, 2026-12-05), not yet
+  « Demander »: a custom agent leaves its model `finish` and `manage_task`
+  alone, and a gate of Sondine's lets through no request that offers more.
 - **Tripwire.** Whatever the flags, a session stops at the first sign of a
   tool that is not Sondine's: an `init` listing another tool or MCP server,
   or none at all, a `tool_use` naming another tool, a content block of a

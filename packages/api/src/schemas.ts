@@ -3203,10 +3203,10 @@ export type ContextOngoingResult = z.output<typeof ContextOngoingResult>;
 // CLIs he signed in to; the agent reads Sondine with the agent tools only.
 
 /**
- * Claude, and Codex (ADR 063), each confined; development builds may offer
- * « Codex (labo) » in Codex's place, a fake CLI.
+ * Claude, Codex and Antigravity (ADR 063), each confined; development builds
+ * may offer « Codex (labo) » in Codex's place, a fake CLI.
  */
-export const ChatProviderId = z.enum(["claude", "codex"]);
+export const ChatProviderId = z.enum(["claude", "codex", "antigravity"]);
 export type ChatProviderId = z.output<typeof ChatProviderId>;
 
 export const ChatModel = z.strictObject({
@@ -3252,7 +3252,8 @@ export const ChatProvider = z.strictObject({
   refused: z.boolean(),
   /**
    * Why « Demander » cannot open with it though it is ready (Codex without
-   * code mode's host in its install, ADR 063); null when it can.
+   * code mode's host in its install; Antigravity, the journal's alone until
+   * its own change, ADR 063); null when it can.
    */
   askProblem: z.string().nullable(),
 });
@@ -3320,8 +3321,8 @@ export type ChatEnabledInput = z.input<typeof ChatEnabledInput>;
 
 /**
  * Another AI CLI found on this Mac (ADR 063), shown beside Claude in
- * Settings ▸ IA but not driven yet: Codex, Antigravity and Cursor « Bientôt »
- * (always shown), Gemini CLI not supported (when installed).
+ * Settings ▸ IA: Cursor « Bientôt » (always shown), Gemini CLI not supported
+ * (when installed). Codex and Antigravity, driven, have rows of their own.
  */
 export const ChatOtherProvider = z.strictObject({
   id: z.enum(["codex", "gemini", "cursor", "antigravity"]),

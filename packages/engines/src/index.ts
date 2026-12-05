@@ -196,9 +196,11 @@ export {
   type Located,
 } from "./assistants/processes.ts";
 export {
+  ANTIGRAVITY_KEYCHAIN_TOOL,
   CLAUDE_HOSTS,
   CODEX_HOSTS,
   CODEX_ROOTS,
+  antigravityConfinement,
   claudeConfinement,
   codexConfinement,
   confinementProfile,
@@ -207,6 +209,34 @@ export {
   sweepConfinedFolders,
   type Confinement,
 } from "./assistants/confine.ts";
+export {
+  ANTIGRAVITY_ASK_PROBLEM,
+  ANTIGRAVITY_MIN_VERSION,
+  ANTIGRAVITY_RECOMMENDED_MODEL,
+  antigravityModels,
+  antigravitySupported,
+  antigravityVersion,
+  createAntigravityProvider,
+  type AntigravityProviderOptions,
+} from "./assistants/antigravity-detect.ts";
+export {
+  ANTIGRAVITY_RELAYS,
+  ANTIGRAVITY_ROUTES,
+  ANTIGRAVITY_UPSTREAM,
+  declaredTools,
+  gateCertificate,
+  startAntigravityGate,
+  type AntigravityGate,
+  type GateRefusal,
+} from "./assistants/antigravity-gate.ts";
+export {
+  ANTIGRAVITY_JOURNAL_AGENT,
+  ANTIGRAVITY_JOURNAL_TOOLS,
+  ANTIGRAVITY_TEXT_CAPABILITIES,
+  antigravityTextArguments,
+  createAntigravityTextEngine,
+  type AntigravityTextEngineOptions,
+} from "./assistants/antigravity-text.ts";
 export {
   CODEX_MIN_VERSION,
   CODEX_RECOMMENDED_MODEL,

@@ -1,4 +1,5 @@
 import {
+  antigravityConfinement,
   CLAUDE_HOSTS,
   CODEX_HOSTS,
   claudeConfinement,
@@ -9,10 +10,12 @@ import {
   egressProxyOnDemand,
   readClaudeAccessToken,
   signInRefresher,
+  startAntigravityGate,
   startEgressProxy,
   sweepConfinedFolders,
   type Confine,
   type EgressRefusal,
+  type GateRefusal,
 } from "@sondine/engines";
 import { labSettings } from "../flow-lab";
 import type { CoreConfigShape } from "../config";
@@ -260,5 +263,46 @@ export function codexAskConfine(
     },
     hold: () => keys.holdEndpoint(),
     codeModeHost: true,
+  });
+}
+
+const gateRefusals = new Map<GateRefusal, number>();
+
+/**
+ * A gate's refusal (Antigravity, ADR 063): its fixed reason and its count,
+ * never what was asked. A host or a path is what every pass asks and goes on
+ * without (its telemetry, its updater, its `record…` paths): noted; a tool
+ * offered, a missing key or a service that did not answer is warned.
+ */
+export function noteGateRefusal(reason: GateRefusal): void {
+  const count = (gateRefusals.get(reason) ?? 0) + 1;
+  gateRefusals.set(reason, count);
+  if (reason === "host" || reason === "path") log.info("confine.gate-refused", { reason, count });
+  else log.warn("confine.gate-refused", { reason, count });
+}
+
+/**
+ * How the core starts Antigravity's `agy` (ADR 063): confined, its sign-in
+ * read from the user's keychain by `agy` itself, behind a gate of the
+ * pass's own that lets through the tools listed (`tools`) and nothing else.
+ * As it is in the flow lab, whose locator finds no `agy`.
+ */
+export function antigravityConfine(
+  config: CoreConfigShape,
+  options: { readonly tools: ReadonlySet<string> },
+  /** For tests: where its folder is made, and the gate. */
+  deps: {
+    readonly parent?: string;
+    readonly gate?: Parameters<typeof antigravityConfinement>[0]["gate"];
+  } = {},
+): Confine | undefined {
+  if (import.meta.env.DEV && labSettings(config) !== null) return undefined;
+  return antigravityConfinement({
+    gate:
+      deps.gate ??
+      (() => startAntigravityGate({ allowedTools: options.tools, refused: noteGateRefusal })),
+    ...(deps.parent === undefined ? {} : { parent: deps.parent }),
+    cleanupRefused: (reason) => log.warn("confine.cleanup-refused", { reason }),
+    gateCloseFailed: () => log.warn("confine.gate-close-failed", {}),
   });
 }
