@@ -116,15 +116,13 @@ answered below.
   the SDKs send, not a documented CLI contract: a CLI that refuses them, or
   is older than 2.1.319, shows as "unsupported". The `default` model is an
   alias: Sondine lists the named model it resolves to.
-- **Codex is not offered yet** (ADR 063, 2026-12-03: Téo allows Codex,
-  Antigravity and Cursor for the journal and « Demander », each confined in
-  a macOS sandbox when its own tools cannot all be removed, each in a
-  change of its own). Its built-in tools cannot all be turned off
-  (above). A Sondine-only Codex folder (`CODEX_HOME`) with its own ChatGPT
-  sign-in would remove Téo's MCP servers and plugins but still leave
-  `view_image`; Téo chose to wait for a Codex option that removes built-in
-  tools. The adapter written and measured on 2026-11-09 is kept on the
-  branch `t3/agent-chat-codex`.
+- **Codex is offered** (ADR 063, 2026-12-05). It was kept out while its
+  built-in tools could not all be turned off (above): 0.171 turns off each
+  but code mode's `exec`, the one way an MCP server's tools reach its
+  models, whose JavaScript has no file, network or process; it runs
+  confined in a macOS sandbox, with a throwaway sign-in, Sondine's server
+  alone, and Sondine's own check, on the Mac, of the tools each version
+  offers each model before a session opens.
 - **Tripwire.** Whatever the flags, a session stops at the first sign of a
   tool that is not Sondine's: an `init` listing another tool or MCP server,
   or none at all, a `tool_use` naming another tool, a content block of a
@@ -313,8 +311,7 @@ the journal's settings too:
 - The agent only reads, for now: no action, even confirmed.
 - Discussions are kept across launches, erased with what they read, each
   deletable (above).
-- Codex waits until it lets its built-in tools be removed; no Sondine-only
-  ChatGPT sign-in.
+- Codex runs confined, behind Sondine's check of its tools (ADR 063).
 - Driving his own Claude Code CLI with his subscription from Sondine is a
   use he accepts for himself.
 

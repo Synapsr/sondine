@@ -38,6 +38,7 @@ const provider: ChatProvider = {
   ],
   problem: null,
   refused: false,
+  askProblem: null,
 };
 
 const core = vi.hoisted(() => ({
@@ -130,7 +131,6 @@ const on: ChatStatus = {
       enabled: true,
       lab: false,
       journalAccepted: true,
-      journalOnly: false,
     },
   ],
   providers: [provider],
@@ -180,7 +180,6 @@ describe("Settings ▸ IA", () => {
           enabled: true,
           lab: false,
           journalAccepted: false,
-          journalOnly: false,
         },
       ],
     });
@@ -233,7 +232,6 @@ describe("Settings ▸ IA", () => {
           enabled: true,
           lab: false,
           journalAccepted: true,
-          journalOnly: false,
         },
         {
           id: "codex",
@@ -241,7 +239,6 @@ describe("Settings ▸ IA", () => {
           enabled: true,
           lab: true,
           journalAccepted: true,
-          journalOnly: false,
         },
       ],
       providers: [provider, codex],
@@ -276,7 +273,6 @@ describe("Settings ▸ IA", () => {
           enabled: false,
           lab: false,
           journalAccepted: false,
-          journalOnly: false,
         },
         {
           id: "codex",
@@ -284,7 +280,6 @@ describe("Settings ▸ IA", () => {
           enabled: true,
           lab: true,
           journalAccepted: true,
-          journalOnly: false,
         },
       ],
       providers: [codex],
@@ -300,7 +295,7 @@ describe("Settings ▸ IA", () => {
     expect(text()).toContain("GPT-5.5 (labo)");
   });
 
-  it("with Codex on for the journal alone: its model for the journal, never « Demander »'s (ADR 063)", async () => {
+  it("with Codex on: its model for the journal and « Demander »'s; without code mode's host, the journal's alone, and why (ADR 063)", async () => {
     const codex: ChatProvider = {
       ...provider,
       id: "codex",
@@ -318,7 +313,6 @@ describe("Settings ▸ IA", () => {
           enabled: false,
           lab: false,
           journalAccepted: false,
-          journalOnly: false,
         },
         {
           id: "codex",
@@ -326,7 +320,6 @@ describe("Settings ▸ IA", () => {
           enabled: true,
           lab: false,
           journalAccepted: true,
-          journalOnly: true,
         },
       ],
       providers: [codex],
@@ -345,7 +338,15 @@ describe("Settings ▸ IA", () => {
       m.ai_codex_account({ account: "vous@exemple.fr (plus)", version: "2.1.322" }),
     );
     expect(text()).toContain(m.ai_journal_model());
-    expect(text()).not.toContain(m.ai_ask_model());
+    expect(text()).toContain(m.ai_ask_model());
+    expect(text()).not.toContain(m.ai_codex_no_ask());
+    // No code mode's host in its install: no « Demander », and the row says why.
+    act(() => root.unmount());
+    await render({ ...state, providers: [{ ...codex, askProblem: "No host." }] });
+    const defaults = text().slice(text().indexOf(m.ai_defaults_title()));
+    expect(defaults).toContain(m.ai_journal_model());
+    expect(defaults).not.toContain(m.ai_ask_model());
+    expect(text()).toContain(m.ai_codex_no_ask());
     const refused = m.ai_codex_refused({ version: "2.1.322" });
     expect(text()).not.toContain(refused);
     // Sondine's check refused this version's tools: the row says so (ADR 063).
@@ -370,8 +371,10 @@ describe("Settings ▸ IA", () => {
 
   it("tells what OpenAI does with the journal in one sentence true of every account: Codex is not asked before (ADR 063)", () => {
     expect(codexConsentPoints()).toEqual([
+      m.ai_codex_point_ask(),
       m.ai_codex_point_journal(),
       m.ai_codex_point_training(),
+      m.chat_point_limits(),
       m.chat_point_back(),
     ]);
   });
@@ -395,7 +398,6 @@ describe("Settings ▸ IA", () => {
           enabled: false,
           lab: false,
           journalAccepted: true,
-          journalOnly: false,
         },
         {
           id: "codex",
@@ -403,7 +405,6 @@ describe("Settings ▸ IA", () => {
           enabled: true,
           lab: true,
           journalAccepted: true,
-          journalOnly: false,
         },
       ],
       providers: [labCodex()],
@@ -426,7 +427,6 @@ describe("Settings ▸ IA", () => {
           enabled: true,
           lab: false,
           journalAccepted: true,
-          journalOnly: false,
         },
         {
           id: "codex",
@@ -434,7 +434,6 @@ describe("Settings ▸ IA", () => {
           enabled: true,
           lab: true,
           journalAccepted: true,
-          journalOnly: false,
         },
       ],
       providers: [{ ...provider, state: "signed-out" }, labCodex()],

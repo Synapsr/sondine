@@ -34,6 +34,7 @@ const provider: ChatProvider = {
   ],
   problem: null,
   refused: false,
+  askProblem: null,
 };
 
 describe("the model and effort pickers", () => {

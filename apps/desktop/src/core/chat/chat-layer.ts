@@ -4,7 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { AssistantProvider } from "@sondine/engines";
 import { otherProviders } from "../flow-lab";
-import { aiProviders, type AiProvider, type ClaudeDeps } from "./ai-providers";
+import { codexCheck, setCodexCheck } from "@sondine/db";
+import { aiProviders, type ClaudeDeps, type CodexChecks } from "./ai-providers";
 import { Context, Effect, Layer, Stream, SubscriptionRef } from "effect";
 import { CoreConfig, type CoreConfigShape } from "../config";
 import { Database } from "../database";
@@ -32,15 +33,17 @@ export function chatProviders(
   config: CoreConfigShape,
   keys: Pick<ChatKeysService, "endpointPort" | "holdEndpoint">,
   workDirectory: string,
-  /** For tests: where Claude is, what a confined start reads outside, and the start's sweep. */
-  deps: { readonly claude?: ClaudeDeps; readonly sweep?: () => void } = {},
+  /** For tests: where Claude is, what a confined start reads outside, and the start's sweep; the checks of Codex kept. */
+  deps: {
+    readonly claude?: ClaudeDeps;
+    readonly sweep?: () => void;
+    readonly codexChecks?: CodexChecks;
+  } = {},
 ): {
   readonly providers: readonly AssistantProvider[];
   readonly relocate: () => void;
   /** A provider runs confined: its sessions reach the endpoint, not the relay. */
   readonly confined: boolean;
-  /** The providers that write the journal alone: never offered for a discussion. */
-  readonly journalOnly: readonly AiProvider["id"][];
 } {
   const providers = aiProviders(config, deps);
   return {
@@ -51,9 +54,6 @@ export function chatProviders(
       for (const provider of providers) provider.relocate();
     },
     confined: providers.some((provider) => provider.confined),
-    journalOnly: providers
-      .filter((provider) => provider.journalOnly)
-      .map((provider) => provider.id),
   };
 }
 
@@ -70,7 +70,14 @@ export const chatLayer = Layer.effect(
     const tag = createHash("sha256").update(config.dataDir).digest("hex").slice(0, 12);
     const workDirectory = join(tmpdir(), `app.sondine.chat-${tag}`);
     prepareWorkDirectory(workDirectory);
-    const chat = chatProviders(config, keys, workDirectory);
+    // Sondine's checks of Codex's tools, kept by build, model and catalog (ADR 063).
+    const chat = chatProviders(config, keys, workDirectory, {
+      codexChecks: {
+        get: (key) => codexCheck(db, key),
+        set: (key, ok) => setCodexCheck(db, key, ok, Date.now()),
+        noted: () => undefined,
+      },
+    });
     const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
     const service = makeChatService({
       db,
@@ -88,7 +95,6 @@ export const chatLayer = Layer.effect(
       relocate: chat.relocate,
       // A confined CLI cannot start the relay: it reaches the endpoint.
       endpoint: chat.confined,
-      journalOnly: chat.journalOnly,
       others: otherProviders(config),
     });
     // Anything deleted erases the discussions that read Sondine before it.

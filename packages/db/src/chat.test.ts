@@ -1,5 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
+  discussionAccepted,
+  providerConsent,
+  setProviderEnabled,
   codexCheck,
   codexLast,
   setCodexCheck,
@@ -200,6 +203,22 @@ describe("chat settings", () => {
     expect(codexLast(temp.db)).toEqual({ version: "0.172.0", ok: false });
     setCodexLast(temp.db, "0.172.0", true, t0 + 3);
     expect(codexLast(temp.db)).toEqual({ version: "0.172.0", ok: true });
+  });
+
+  it("asks each provider's own dialog: Codex's at 4, which also says the discussion, Claude's untouched (ADR 063)", () => {
+    // A yes to Codex's dialog of the journal alone (3): neither the journal nor a discussion.
+    setting("ai.consent", JSON.stringify({ claude: { version: 1 }, codex: { version: 3 } }));
+    expect(chatJournalAccepted(temp.db, "codex")).toBe(false);
+    expect(discussionAccepted(temp.db, "codex")).toBe(false);
+    // Claude's first yes said the discussion already; not the journal.
+    expect(discussionAccepted(temp.db, "claude")).toBe(true);
+    expect(chatJournalAccepted(temp.db, "claude")).toBe(false);
+    // Codex turned on after its dialog: 4, both; Claude's yes as it was.
+    setProviderEnabled(temp.db, "codex", true, t0);
+    expect(providerConsent(temp.db, "codex")).toBe(4);
+    expect(chatJournalAccepted(temp.db, "codex")).toBe(true);
+    expect(discussionAccepted(temp.db, "codex")).toBe(true);
+    expect(claudeConsent(temp.db)).toBe(1);
   });
 
   it("keeps the last choice of provider, model and effort", () => {

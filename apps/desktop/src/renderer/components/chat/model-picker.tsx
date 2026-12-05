@@ -42,12 +42,9 @@ export function modelVersion(model: Pick<Model, "name" | "description">): string
   return /^\d[\w.-]*$/u.test(version) ? version : null;
 }
 
-/** The providers on that « Demander » may use: never one that writes the journal alone (Codex, ADR 063). */
+/** The providers on that « Demander » may use: never one that cannot open a discussion (ADR 063). */
 export function discussingProviders(status: ChatStatus | undefined): ChatProvider[] {
-  const journalOnly = new Set(
-    (status?.available ?? []).filter((one) => one.journalOnly).map((one) => one.id),
-  );
-  return (status?.providers ?? []).filter((provider) => !journalOnly.has(provider.id));
+  return (status?.providers ?? []).filter((provider) => provider.askProblem === null);
 }
 
 /**

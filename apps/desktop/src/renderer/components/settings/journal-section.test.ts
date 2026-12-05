@@ -49,7 +49,6 @@ vi.mock("../../core/orpc", () => ({
                   enabled: true,
                   lab: false,
                   journalAccepted: true,
-                  journalOnly: false,
                 },
               ],
               providers: [
@@ -63,6 +62,7 @@ vi.mock("../../core/orpc", () => ({
                   account: null,
                   problem: null,
                   refused: false,
+                  askProblem: null,
                   models: [
                     {
                       id: "sonnet",

@@ -186,6 +186,15 @@ export function codexConfine(
     readonly confinement?: typeof codexConfinement;
     readonly now?: () => number;
   } = {},
+  /**
+   * « Demander »'s (ADR 063): the MCP endpoint's port, read at each start and
+   * held until the process exited, and code mode's host. The journal's has none.
+   */
+  options: {
+    readonly ports?: () => readonly number[];
+    readonly hold?: () => EndpointHold;
+    readonly codeModeHost?: boolean;
+  } = {},
 ): Confine | undefined {
   if (import.meta.env.DEV && labSettings(config) !== null) return undefined;
   const signIn = deps.signIn ?? codexSignIn;
@@ -201,11 +210,55 @@ export function codexConfine(
       throw new EngineError("rejected", "codex has no sign-in that lasts", { reason: "sign-in" });
     }
     const egress = await egressProxyFor(CODEX_HOSTS);
-    return confinement({
-      proxy: egress,
-      authFile: codexAuthFile(current, now()),
-      ...(deps.parent === undefined ? {} : { parent: deps.parent }),
-      cleanupRefused: (reason) => log.warn("confine.cleanup-refused", { reason }),
-    })(command);
+    const ports = options.ports?.() ?? [];
+    // Held before the profile names them, released once the process exited.
+    const hold = ports.length > 0 ? options.hold?.() : undefined;
+    let confined: ReturnType<ReturnType<typeof codexConfinement>>;
+    try {
+      confined = confinement({
+        proxy: egress,
+        authFile: codexAuthFile(current, now()),
+        ...(ports.length > 0 ? { ports } : {}),
+        ...(options.codeModeHost === true ? { codeModeHost: true } : {}),
+        ...(deps.parent === undefined ? {} : { parent: deps.parent }),
+        cleanupRefused: (reason) => log.warn("confine.cleanup-refused", { reason }),
+      })(command);
+    } catch (error) {
+      hold?.release();
+      throw error;
+    }
+    return hold === undefined
+      ? confined
+      : {
+          ...confined,
+          started: hold.started,
+          release: () => {
+            try {
+              confined.release?.();
+            } finally {
+              hold.release();
+            }
+          },
+        };
   };
+}
+
+/**
+ * « Demander » with Codex (ADR 063): confined as the journal is, its sessions
+ * reaching the MCP endpoint's port alone, holding it until their process
+ * exited, and code mode's host allowed to run.
+ */
+export function codexAskConfine(
+  config: CoreConfigShape,
+  keys: Pick<ChatKeysService, "endpointPort" | "holdEndpoint">,
+  deps?: Parameters<typeof codexConfine>[1],
+): Confine | undefined {
+  return codexConfine(config, deps, {
+    ports: () => {
+      const port = keys.endpointPort();
+      return port === null ? [] : [port];
+    },
+    hold: () => keys.holdEndpoint(),
+    codeModeHost: true,
+  });
 }

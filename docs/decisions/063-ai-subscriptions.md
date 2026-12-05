@@ -177,9 +177,8 @@ shell's `PATH` wins. Detection must show the path and the version it found
   The adapter of 2026-11-09 stays on `t3/agent-chat-codex`. Measured
   2026-12-05: every model of the catalog is `code_mode_only`, so an MCP
   server's tools reach the model only from code mode's `exec` (JavaScript
-  run by a host process of its own), which the lock turns off; turned on,
-  the host needs its binary in the profile and is still refused there.
-  « Demander » with Codex waits on that.
+  run by a host process of its own), which the journal's lock turns off.
+  « Demander » turns it on, confined (below, « Codex in « Demander » »).
 - **Signed in, which account**: `codex login status` (exit code and the
   kind: ChatGPT or API key); `account/read` on the app server (plan type,
   email, workspace); `account/rateLimits/read` for limits.
@@ -278,7 +277,7 @@ be removed is **confined** (below).
 | Provider              | Journal and « Demander »         | How                                                                                         |
 | --------------------- | -------------------------------- | ------------------------------------------------------------------------------------------- |
 | Claude Code ≥ 2.1.322 | Yes                              | Its tools removed by its flags, proven by the tool-list check (below)                       |
-| Codex CLI             | The journal alone (2026-12-05)   | Confined: what its options remove, the rest pinned and held by the sandbox and the tripwire |
+| Codex CLI             | Yes (2026-12-05)                 | Confined: what its options remove, the rest pinned and held by the sandbox and the tripwire |
 | Antigravity CLI       | « Bientôt », a change of its own | Confined, through ACP; Google's models                                                      |
 | Cursor                | « Bientôt », a change of its own | Confined; the CLI or `@cursor/sdk` (proprietary), to be decided in its change               |
 | Gemini CLI            | No                               | No personal sign-in since 2026-06-18: a key billed by use only; Antigravity replaces it     |
@@ -788,14 +787,67 @@ else, and no tunnel anywhere. Without the `request_user_input` lock, the
 skills' locks or the analytics' lock (Codex then posts its analytics
 events), the check fails.
 
-### Codex in Settings ▸ IA, for the journal alone (2026-12-05)
+### Codex in Settings ▸ IA (2026-12-05)
 
 Codex comes into Sondine by its entry in the list of providers
-(`ai-providers.ts`), marked `journalOnly`: it writes the journal and nothing
-else. « Demander » never offers it (`discussingProviders`, and core refuses
-a message or a choice for it); turning it on alone opens no discussion and
-makes no key of the MCP edge. In a development build that asked for
-« Codex (labo) », the fake takes its place.
+(`ai-providers.ts`): the journal, and « Demander » (below). A ready Codex
+that cannot open a discussion says why (`askProblem`: code mode's host
+missing from its install): « Demander » never offers it, core refuses a
+message or a choice for it, Settings ▸ IA says so, and the journal goes
+on. In a development build that asked for « Codex (labo) », the fake takes
+its place.
+
+### Codex in « Demander » (2026-12-05)
+
+Measured on 0.171.0 against the imitation, the real `codex app-server`
+confined: every model of the catalog is `code_mode_only`, so Sondine's
+tools reach the model only from code mode's `exec`, a JavaScript cell run
+by `codex-code-mode-host`, a process of Codex's own.
+
+- **What the JavaScript can do**: `fetch`, `require`, `process`, `Deno`,
+  `WebSocket`, `XMLHttpRequest` are undefined and `import()` is refused; no
+  process can be started. Reading a file outside the run's folder
+  (`apply_patch`, then the sandbox), writing one (« read-only sandbox »),
+  another host or port: all blocked. `apply_patch` from `exec` shows no
+  item; nor does an `exec` cell.
+- **The profile**: « Demander »'s alone (`codeModeHost`) may fork and start
+  `codex-code-mode-host` by the links Codex looks it up through, next to
+  the `codex` launched; nothing else is added, and the journal's profile
+  is unchanged (a test proves it). A host missing, or outside that
+  install, leaves « Demander » closed with Codex, with the reason.
+- **The thread**: `ephemeral`, `approvalPolicy: never`, `sandbox:
+  read-only`, Sondine's instructions; one MCP server, `sondine`, its key in
+  `http_headers` on stdin, `enabled_tools` the tools given, and
+  `default_tools_approval_mode = "approve"` (under `never`, a tool needing
+  approval is refused). The locks of #112 (`agents.enabled=false`,
+  `features.multi_agent_v2.disable_native_tools=true`), every feature off
+  but `code_mode_host`, remote control off, its status notification asked
+  not to be sent (`optOutNotificationMethods`). Sondine's endpoint offers
+  tools alone, no resources (a test pins it).
+- **The tripwire**: an answer, its reasoning, and `mcpToolCall` to
+  `sondine` with a tool given pass, from `exec` as directly; anything else
+  stops the session: Codex's own reader of resources, a command, a patch
+  item, a plan, a request to the client, an item or a notification not
+  known. The limit of a discussion to its focus is the endpoint's, as with
+  Claude.
+- **Sondine's check of « Demander »** (`checkCodexAsk`), before a session
+  opens, kept by « ask », the build, the model and the catalog live
+  (fetched confined, as for the journal): the session Sondine opens,
+  against the imitation and an MCP server of the check's own. The tools
+  offered must be `exec`, `wait`, `send_message_to_user_async`; `exec`'s
+  whole inventory (`ALL_TOOLS`, deferred tools included, which only a
+  running host lists) Codex's known five and Sondine's; the JavaScript
+  without input or output; `apply_patch` refused; a call to Sondine's tool
+  reaching it, keyed, and shown to the tripwire; Codex's reader of
+  resources stopping the session; no sub-agent; each probe exactly the call
+  and the answer. About ten seconds, once per key; any failure refuses.
+- **What is left**: a cell may call Sondine's tools several times in a row,
+  each call seen; the code that chains them is not. It only reads Sondine,
+  with no way out but `chatgpt.com`.
+- **The yes**: Codex's dialog is at version 4 (« Activer Codex ? »: a
+  discussion and the journal, to OpenAI), apart from Claude's (3): changing
+  one provider's dialog never asks again for another's; a yes to Codex's
+  3 (the journal alone) is a yes to neither.
 
 - **Detection**, while it is on: Codex's app server, unconfined, locked and
   with remote control off as the renewal's is, asked `account/read` without
@@ -818,8 +870,8 @@ makes no key of the MCP edge. In a development build that asked for
 - **The model**: the journal's until the user chose one is `gpt-6.2-sol`,
   ★, the one measured end to end. « Demander »'s row is absent while no
   provider that discusses is on.
-- **The yes**: its own dialog, the fewest words, ADR 063's line for OpenAI:
-  « Écrire le journal avec Codex ? »; the transcript goes to OpenAI with
+- **The yes**: its own dialog, the fewest words, ADR 063's line for OpenAI
+  (« Activer Codex ? » since « Demander », version 4, below); the transcript goes to OpenAI with
   the ChatGPT subscription, with the names the user gave its voices and
   what they wrote about those people, as Claude's dialog says (version 3,
   2026-12-05);

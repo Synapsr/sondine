@@ -19,16 +19,15 @@ describe("the AI providers core drives", () => {
   it("is Claude, then Codex for the journal alone, both confined", () => {
     const providers = aiProviders(config(), { sweep: () => undefined });
     expect(
-      providers.map(({ id, name, lab, confined, journalOnly }) => ({
+      providers.map(({ id, name, lab, confined }) => ({
         id,
         name,
         lab,
         confined,
-        journalOnly,
       })),
     ).toEqual([
-      { id: "claude", name: "Claude", lab: false, confined: true, journalOnly: false },
-      { id: "codex", name: "Codex", lab: false, confined: true, journalOnly: true },
+      { id: "claude", name: "Claude", lab: false, confined: true },
+      { id: "codex", name: "Codex", lab: false, confined: true },
     ]);
   });
 
@@ -36,11 +35,9 @@ describe("the AI providers core drives", () => {
     const providers = aiProviders(config({ fake: "/repo/test/fake-claude" }), {
       sweep: () => undefined,
     });
-    expect(
-      providers.map(({ id, lab, confined, journalOnly }) => ({ id, lab, confined, journalOnly })),
-    ).toEqual([
-      { id: "claude", lab: false, confined: true, journalOnly: false },
-      { id: "codex", lab: true, confined: false, journalOnly: false },
+    expect(providers.map(({ id, lab, confined }) => ({ id, lab, confined }))).toEqual([
+      { id: "claude", lab: false, confined: true },
+      { id: "codex", lab: true, confined: false },
     ]);
     expect(providers[1]?.name).toBe("Codex (labo)");
   });
@@ -206,6 +203,116 @@ describe("the AI providers core drives", () => {
       served.live = JSON.stringify({ models: [{ slug: "another" }] });
       await expect(pass()).rejects.toMatchObject({ reason: "unchecked" });
       expect(checked).toHaveLength(5);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("opens « Demander » with Codex only once Sondine checked its tools as a session offers them, kept apart from the journal's (ADR 063)", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "sondine-ai-providers-ask-"));
+    try {
+      const fake = resolve(
+        import.meta.dirname,
+        "../../../../../packages/engines/test/fake-codex.ts",
+      );
+      const launcher = join(dir, "codex");
+      writeFileSync(launcher, `#!/bin/sh\nexec "${process.execPath}" "${fake}" "$@"\n`);
+      chmodSync(launcher, 0o755);
+      const kept = new Map<string, boolean>();
+      let outcome: CodexCheckResult = { ok: false, reason: "unknown-tool", what: "functions.new" };
+      let asked = 0;
+      const confinement =
+        () =>
+        (command: {
+          executable: string;
+          args: readonly string[];
+          env: Readonly<Record<string, string>>;
+        }) => {
+          const home = mkdtempSync(join(dir, "home-"));
+          return {
+            executable: command.executable,
+            args: command.args,
+            env: {
+              ...command.env,
+              CODEX_HOME: home,
+              FAKE_CODEX_CATALOG: JSON.stringify({ models: [{ slug: "gpt-test" }] }),
+            },
+            cwd: home,
+          };
+        };
+      const codex = aiProviders(config(), {
+        sweep: () => undefined,
+        codexChecks: {
+          get: (key) => (kept.has(key) ? (kept.get(key) ? "ok" : "refused") : null),
+          set: (key, ok) => kept.set(key, ok),
+          noted: () => undefined,
+        },
+        codex: {
+          confine: {
+            signIn: async () => ({
+              accessToken: "synthetic",
+              accountId: "a",
+              expiresAtMs: null,
+              lastRefreshMs: null,
+            }),
+            parent: dir,
+            confinement,
+          },
+          locate: async () => ({ executable: launcher, env: { PATH: process.env["PATH"] ?? "" } }),
+          checkAsk: async () => {
+            asked += 1;
+            return outcome;
+          },
+        },
+      }).find((provider) => provider.id === "codex")!;
+      const provider = codex.chat({
+        log: () => undefined,
+        detectDirectory: dir,
+        endpoint: {
+          endpointPort: () => null,
+          holdEndpoint: () => ({ started: () => undefined, release: () => undefined }),
+        },
+      });
+      const session = async () => {
+        const events: { type: string; failure?: { message: string } }[] = [];
+        const opened = provider.open(
+          {
+            model: "gpt-test",
+            effort: null,
+            instructions: "Answer.",
+            tools: null,
+            workingDirectory: dir,
+          },
+          (event) => events.push(event),
+        );
+        opened.send("Dis ok");
+        const deadline = Date.now() + 10_000;
+        while (!events.some((event) => event.type !== "text")) {
+          if (Date.now() > deadline) throw new Error("no end");
+          await new Promise((wait) => setTimeout(wait, 20));
+        }
+        await opened.close();
+        return events;
+      };
+      // A tool Sondine does not know: the session never opens, and says why.
+      expect(await session()).toMatchObject([
+        {
+          type: "failed",
+          failure: {
+            message: "Codex offers tools Sondine does not know: « Demander » stays closed.",
+          },
+        },
+      ]);
+      expect(asked).toBe(1);
+      expect([...kept.keys()].every((key) => key.startsWith("ask|"))).toBe(true);
+      // Kept: not checked again.
+      await session();
+      expect(asked).toBe(1);
+      // Checked and held for another model's metadata: the session answers.
+      kept.clear();
+      outcome = { ok: true };
+      expect((await session()).at(-1)).toEqual({ type: "turn-ended", reason: "complete" });
+      expect(asked).toBe(2);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

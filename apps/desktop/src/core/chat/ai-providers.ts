@@ -2,6 +2,7 @@ import {
   type Located,
   CODEX_MIN_VERSION,
   CODEX_RECOMMENDED_MODEL,
+  checkCodexAsk,
   checkCodexTools,
   codexCatalogIn,
   codexCheckKey,
@@ -14,6 +15,7 @@ import {
   createClaudeTextEngine,
   createCodexProvider,
   createCodexTextEngine,
+  openCodexSession,
   type AssistantProvider,
   type AssistantProviderId,
   type Confine,
@@ -25,7 +27,7 @@ import { claudeLocator, codexLocator, devProviders } from "../flow-lab";
 import type { ChatKeysService } from "./chat-keys";
 import { realpathSync, statSync } from "node:fs";
 import { log } from "../log";
-import { chatConfine, claudeConfine, codexConfine, sweepOnce } from "./egress";
+import { chatConfine, claudeConfine, codexAskConfine, codexConfine, sweepOnce } from "./egress";
 
 // The AI providers core drives (ADR 063), in one list: what « Demander »
 // (chat-layer), the journal (journal-layer) and detection start, each
@@ -45,11 +47,6 @@ export interface AiProvider {
   readonly defaultModel: string;
   /** Runs confined (ADR 063): its sessions then reach Sondine through the MCP endpoint, not the relay. */
   readonly confined: boolean;
-  /**
-   * It writes the journal and nothing else: « Demander » never offers it,
-   * and turning it on opens no discussion (Codex, until its change, ADR 063).
-   */
-  readonly journalOnly: boolean;
   /** Finds its CLI again (one installed or signed in since). */
   readonly relocate: () => void;
   /**
@@ -87,7 +84,6 @@ function claude(config: CoreConfigShape, deps: ClaudeDeps = {}): AiProvider {
     lab: false,
     defaultModel: "sonnet",
     confined: journalConfine !== undefined,
-    journalOnly: false,
     relocate: locator.refresh,
     chat: ({ log, detectDirectory, endpoint }) => {
       const confine =
@@ -137,13 +133,14 @@ export interface CodexDeps {
   readonly confine?: Parameters<typeof codexConfine>[1];
   readonly checks?: CodexChecks;
   readonly check?: typeof checkCodexTools;
+  readonly checkAsk?: typeof checkCodexAsk;
 }
 
 /**
- * Codex, for the journal alone (ADR 063): detected through its own app
- * server, unconfined, never renewing its sign-in; the journal's requests
- * confined, with a throwaway sign-in. « Demander » with Codex is a change
- * of its own.
+ * Codex (ADR 063): detected through its own app server, unconfined, never
+ * renewing its sign-in; the journal's requests and « Demander »'s sessions
+ * confined, with a throwaway sign-in, each behind Sondine's check of the
+ * tools the build offers the model.
  */
 function codex(config: CoreConfigShape, deps: CodexDeps = {}): AiProvider {
   const locator = codexLocator(config);
@@ -163,29 +160,23 @@ function codex(config: CoreConfigShape, deps: CodexDeps = {}): AiProvider {
   let seen: unknown[] | null = null;
   /** Whether this build's tools, for this model and catalog, are checked and held: run once, kept. */
   const checked = async (
+    use: "journal" | "ask",
     build: string,
     model: string,
     models: unknown[],
-    located: { readonly executable: string; readonly env: Located["env"] },
-    parent: string,
+    check: () => Promise<CodexCheckResult>,
   ): Promise<boolean> => {
     const fingerprint = codexModelFingerprint(models, model);
     if (fingerprint === null) return false;
-    const key = codexCheckKey(build, model, fingerprint);
+    // « Demander »'s check is another set of tools: kept apart from the journal's.
+    const key = `${use === "ask" ? "ask|" : ""}${codexCheckKey(build, model, fingerprint)}`;
     const found = checks.get(key);
     if (found !== null) return found === "ok";
-    const result =
-      running.get(key) ??
-      (deps.check ?? checkCodexTools)({
-        executable: located.executable,
-        env: located.env,
-        model,
-        models,
-        parent,
-      });
+    const result = running.get(key) ?? check();
     running.set(key, result);
     const outcome = await result.finally(() => running.delete(key));
     log.info("codex.check", {
+      use,
       build,
       model,
       ok: outcome.ok,
@@ -201,9 +192,79 @@ function codex(config: CoreConfigShape, deps: CodexDeps = {}): AiProvider {
     lab: false,
     defaultModel: CODEX_RECOMMENDED_MODEL,
     confined: confine !== undefined,
-    journalOnly: true,
     relocate: locator.refresh,
-    chat: ({ log, detectDirectory }) => createCodexProvider({ locate, log, detectDirectory }),
+    chat: ({ log, detectDirectory, endpoint }) => {
+      const ask =
+        endpoint === undefined ? undefined : codexAskConfine(config, endpoint, deps.confine);
+      return createCodexProvider({
+        locate,
+        log,
+        detectDirectory,
+        ...(ask === undefined || confine === undefined
+          ? {}
+          : {
+              confine: ask,
+              // Before a session opens: the tools this build offers this model, in the
+              // catalog live, checked once on this Mac as « Demander » opens them (ADR 063).
+              gate: async (session) => {
+                const located = await locate();
+                if (located.executable === null) throw new Error("Codex is not installed.");
+                const version = await codexVersion(
+                  located.executable,
+                  located.env,
+                  detectDirectory,
+                );
+                if (version === null || !codexSupported(version)) {
+                  throw new Error(`Sondine needs Codex ${CODEX_MIN_VERSION} or newer.`);
+                }
+                const live = await liveCodexCatalog({
+                  executable: located.executable,
+                  env: located.env,
+                  confine,
+                  workDirectory: detectDirectory,
+                });
+                const refused = new Error(
+                  "Codex offers tools Sondine does not know: « Demander » stays closed.",
+                );
+                if (live === null) throw refused;
+                const executable = located.executable;
+                const build = `${version}@${binaryOf(executable)}`;
+                const run = () =>
+                  (deps.checkAsk ?? checkCodexAsk)({
+                    executable,
+                    env: located.env,
+                    model: session.model,
+                    models: live,
+                    parent: detectDirectory,
+                    open: (checkConfine, tools, workingDirectory, listener) =>
+                      openCodexSession(
+                        {
+                          locate: async () => ({ executable, env: located.env }),
+                          confine: checkConfine,
+                        },
+                        {
+                          model: session.model,
+                          effort: session.effort,
+                          instructions: "Check.",
+                          tools: {
+                            server: {
+                              kind: "http",
+                              name: "sondine",
+                              url: tools.url,
+                              key: tools.key,
+                            },
+                            names: tools.names,
+                          },
+                          workingDirectory,
+                        },
+                        listener,
+                      ),
+                  });
+                if (!(await checked("ask", build, session.model, live, run))) throw refused;
+              },
+            }),
+      });
+    },
     text: ({ model, effort, workDirectory }) =>
       createCodexTextEngine({
         // Before every pass, its version, as detection checks it: an older Codex writes nothing.
@@ -235,14 +296,22 @@ function codex(config: CoreConfigShape, deps: CodexDeps = {}): AiProvider {
             workDirectory,
           });
           if (live === null) throw unchecked();
-          const build = `${version}@${binaryOf(located.executable)}`;
+          const executable = located.executable;
+          const build = `${version}@${binaryOf(executable)}`;
           // The catalog the last pass got, when it was not the one checked: checked too.
           const catalogs = seen === null ? [live] : [live, seen];
           seen = null;
           let ok = true;
           for (const catalog of catalogs) {
-            const run = { executable: located.executable, env: located.env };
-            if (!(await checked(build, model, catalog, run, workDirectory))) ok = false;
+            const run = () =>
+              (deps.check ?? checkCodexTools)({
+                executable,
+                env: located.env,
+                model,
+                models: catalog,
+                parent: workDirectory,
+              });
+            if (!(await checked("journal", build, model, catalog, run))) ok = false;
           }
           checks.noted(version, ok);
           if (!ok) throw unchecked();
@@ -313,7 +382,6 @@ export function aiProviders(
       lab: true,
       defaultModel: "sonnet",
       confined: false,
-      journalOnly: false,
       relocate: () => undefined,
       chat: ({ log }) =>
         createClaudeProvider({ id: dev.id, name: dev.name, lab: true, locate: dev.locate, log }),

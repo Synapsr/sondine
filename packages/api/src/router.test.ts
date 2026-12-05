@@ -253,7 +253,6 @@ const chatStatus = {
       enabled: false,
       lab: false,
       journalAccepted: false,
-      journalOnly: false,
     },
   ],
   providers: null,
@@ -835,6 +834,7 @@ function fakeServices(overrides: Partial<ApiServices> = {}) {
           models: [],
           problem: null,
           refused: false,
+          askProblem: null,
         };
       },
     },

@@ -935,6 +935,9 @@ describe("agent host's local HTTP endpoint for confined CLIs (ADR 063)", () => {
       }),
     });
     expect(initialized.status).toBe(200);
+    // Tools alone: no resource for Codex's own readers of them to fetch (ADR 063).
+    expect(initialized.body).toContain('"tools"');
+    expect(initialized.body).not.toContain('"resources"');
     const session = initialized.headers["mcp-session-id"];
     expect(session).toBeDefined();
     const headers = {

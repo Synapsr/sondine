@@ -128,12 +128,19 @@ export function trainingPoint(provider: ChatProvider | null): string {
 }
 
 /**
- * What Codex's dialog says (ADR 063): the journal to OpenAI, what OpenAI
- * may do with it in one sentence true of every account (Codex is not asked
- * who is signed in before it is on), and that what left stays sent.
+ * What Codex's dialog says (ADR 063): what a discussion and the journal
+ * send to OpenAI, what OpenAI may do with it in one sentence true of every
+ * account (Codex is not asked who is signed in before it is on), that the
+ * agent only reads, and that what left stays sent.
  */
 export function codexConsentPoints(): string[] {
-  return [m.ai_codex_point_journal(), m.ai_codex_point_training(), m.chat_point_back()];
+  return [
+    m.ai_codex_point_ask(),
+    m.ai_codex_point_journal(),
+    m.ai_codex_point_training(),
+    m.chat_point_limits(),
+    m.chat_point_back(),
+  ];
 }
 
 /**
@@ -163,8 +170,8 @@ export function ChatConfirmDialog({
             <AlertDialogTitle>{m.ai_lab_confirm_title({ name: available.name })}</AlertDialogTitle>
             <AlertDialogDescription>{m.ai_lab_point()}</AlertDialogDescription>
           </>
-        ) : available?.journalOnly === true ? (
-          // Codex: the journal alone, to OpenAI (ADR 063).
+        ) : id === "codex" ? (
+          // Codex: « Demander » and the journal, to OpenAI (ADR 063).
           <>
             <AlertDialogTitle>{m.ai_codex_confirm_title()}</AlertDialogTitle>
             <AlertDialogDescription render={<ConsentPoints points={codexConsentPoints()} />} />
@@ -290,13 +297,20 @@ export function ChatSection() {
                 description={
                   !candidate.enabled ? (
                     m.ai_provider_off()
-                  ) : detected === undefined ? undefined : detected.refused ? (
-                    // Sondine's check refused this version's tools (ADR 063): this Mac writes.
+                  ) : detected === undefined ? undefined : detected.refused ||
+                    (detected.state === "ready" && detected.askProblem !== null) ? (
                     <span className="flex flex-col">
                       {accountLine(detected) === null ? null : <span>{accountLine(detected)}</span>}
-                      <span className="text-error">
-                        {m.ai_codex_refused({ version: detected.version ?? "?" })}
-                      </span>
+                      {/* Sondine's check refused this version's tools (ADR 063): this Mac writes. */}
+                      {detected.refused ? (
+                        <span className="text-error">
+                          {m.ai_codex_refused({ version: detected.version ?? "?" })}
+                        </span>
+                      ) : null}
+                      {/* No code mode's host in its install: no « Demander », the journal goes on. */}
+                      {detected.askProblem === null ? null : (
+                        <span className="text-error">{m.ai_codex_no_ask()}</span>
+                      )}
                     </span>
                   ) : (
                     (accountLine(detected) ?? problemLine(detected) ?? undefined)
@@ -453,10 +467,8 @@ function ModelRows({
         ? null
         : { provider: resolved, model: status.journalChoice?.model ?? "", effort: null }
       : initialChoice([writing], status.journalChoice);
-  // « Demander » never offers a provider that writes the journal alone (ADR 063).
-  const discussing = providers.filter(
-    (provider) => status.available.find((one) => one.id === provider.id)?.journalOnly !== true,
-  );
+  // « Demander » never offers a provider that cannot open a discussion (ADR 063).
+  const discussing = providers.filter((provider) => provider.askProblem === null);
   const ask = initialChoice(discussing, status.choice);
   const error = setJournal.error ?? setAsk.error;
   const picker = (

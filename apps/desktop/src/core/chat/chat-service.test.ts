@@ -167,7 +167,6 @@ describe("chat service", () => {
           enabled: false,
           lab: false,
           journalAccepted: false,
-          journalOnly: false,
         },
       ],
       providers: null,
@@ -285,14 +284,19 @@ describe("chat service", () => {
     expect(sessions).toHaveLength(0);
   });
 
-  it("detects a journal-only provider while it is on, and never opens a discussion with it (Codex, ADR 063)", async () => {
+  it("never opens a discussion with a provider that cannot, and says why; the journal goes on (Codex without code mode's host, ADR 063)", async () => {
     await service.close();
     let started = 0;
     const codex: AssistantProvider = {
       ...fakeProvider(),
       id: "codex",
       name: "Codex",
-      detect: async () => ({ ...READY, provider: "codex", name: "Codex" }),
+      detect: async () => ({
+        ...READY,
+        provider: "codex",
+        name: "Codex",
+        askProblem: "Code mode's host is not in Codex's install.",
+      }),
       open: () => {
         started += 1;
         throw new Error("never");
@@ -305,31 +309,20 @@ describe("chat service", () => {
       relay: null,
       workDirectory: join(data.dir, "chat"),
       instructions: () => "instructions",
-      journalOnly: ["codex"],
     });
     const on = await service.setEnabled({ enabled: true, provider: "codex" });
-    // Detected, offered for the journal; no discussion, no key.
-    expect(on.enabled).toBe(false);
-    expect(keys.enabled()).toBe(false);
-    expect(on.available.find((one) => one.id === "codex")).toMatchObject({
-      enabled: true,
-      journalOnly: true,
-    });
-    expect(on.providers?.map((provider) => provider.id)).toEqual(["codex"]);
+    expect(on.providers?.find((provider) => provider.id === "codex")?.askProblem).toBe(
+      "Code mode's host is not in Codex's install.",
+    );
     const codexChoice = { provider: "codex" as const, model: "default", effort: "low" };
+    // Offered for the journal all the same.
     expect((await service.setJournalChoice({ choice: codexChoice })).journalChoice).toMatchObject({
       provider: "codex",
     });
     await expect(
       service.send({ discussionId: null, text: "Bonjour", choice: codexChoice }),
-    ).rejects.toThrow("This provider writes the journal only.");
+    ).rejects.toThrow("Code mode's host is not in Codex's install.");
     await expect(service.setChoice({ choice: codexChoice })).rejects.toThrow();
-    expect(started).toBe(0);
-    // Claude turned on too: discussions open, with Claude alone.
-    expect((await service.setEnabled({ enabled: true, provider: "claude" })).enabled).toBe(true);
-    await expect(
-      service.send({ discussionId: null, text: "Bonjour", choice: codexChoice }),
-    ).rejects.toThrow("This provider writes the journal only.");
     expect(started).toBe(0);
   });
 
@@ -364,7 +357,6 @@ describe("chat service", () => {
         enabled: false,
         lab: false,
         journalAccepted: false,
-        journalOnly: false,
       },
       {
         id: "codex",
@@ -372,7 +364,6 @@ describe("chat service", () => {
         enabled: true,
         lab: true,
         journalAccepted: true,
-        journalOnly: false,
       },
     ]);
     expect(on.providers?.map((provider) => provider.id)).toEqual(["codex"]);

@@ -32,6 +32,17 @@ const CODEX_CHECKS_KEY = "ai.codexChecks";
  */
 export const CHAT_CONSENT_VERSION = 3;
 
+/**
+ * Codex's dialog (ADR 063), apart from Claude's: changing one provider's
+ * dialog never asks again for another's. 3 said the journal alone; 4
+ * (2026-12-05) also the discussion: a yes to 3 is a yes to neither.
+ */
+export const CODEX_CONSENT_VERSION = 4;
+
+/** The version of its dialog a provider's yes must be to. */
+export const consentVersion = (provider: string): number =>
+  provider === "codex" ? CODEX_CONSENT_VERSION : CHAT_CONSENT_VERSION;
+
 /** The version a yes to the journal had before the names went (`carryAiSettings`). */
 const JOURNAL_BEFORE_NAMES_VERSION = 2;
 
@@ -134,10 +145,8 @@ export function setProviderEnabled(
   transaction(db, () => {
     write(db, PROVIDERS_KEY, { ...switches(db), [provider]: enabled }, nowMs);
     if (enabled) {
-      const yes =
-        options.lab === true
-          ? { version: CHAT_CONSENT_VERSION, lab: true }
-          : { version: CHAT_CONSENT_VERSION };
+      const version = consentVersion(provider);
+      const yes = options.lab === true ? { version, lab: true } : { version };
       write(db, CONSENT_KEY, { ...consents(db), [provider]: yes }, nowMs);
     }
   });
@@ -226,7 +235,7 @@ export function setChatEnabled(db: Database, enabled: boolean, nowMs: number): v
  * yes to Claude's discussion alone, given before, is not one.
  */
 export function chatJournalAccepted(db: Database, provider = "claude"): boolean {
-  return providerConsent(db, provider) >= CHAT_CONSENT_VERSION;
+  return providerConsent(db, provider) >= consentVersion(provider);
 }
 
 /**
@@ -609,4 +618,14 @@ export function codexLast(db: Database): { readonly version: string; readonly ok
 
 export function setCodexLast(db: Database, version: string, ok: boolean, nowMs: number): void {
   write(db, CODEX_LAST_KEY, { version, ok }, nowMs);
+}
+
+/**
+ * Whether the user agreed to what a discussion with a provider sends: any
+ * yes to Claude's dialog (version 1 said the discussion already); for
+ * another provider, a yes to its dialog as it reads now.
+ */
+export function discussionAccepted(db: Database, provider: string): boolean {
+  const version = providerConsent(db, provider);
+  return provider === "claude" ? version > 0 : version >= consentVersion(provider);
 }

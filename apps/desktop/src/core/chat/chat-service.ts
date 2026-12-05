@@ -30,7 +30,7 @@ import {
   journalProviderOf,
   journalWriterOf,
   chatJournalAccepted,
-  providerConsent,
+  discussionAccepted,
   providerEnabled,
   finishChatMessage,
   journalChoice,
@@ -100,12 +100,6 @@ export interface ChatServiceOptions {
   readonly instructions: (nowMs: number) => string;
   /** The other AI CLIs on this Mac, never driven (ADR 063); none when absent. */
   readonly others?: () => Promise<readonly OtherProviderStatus[]>;
-  /**
-   * Providers that write the journal and nothing else (Codex, ADR 063):
-   * detected while on, never offered for a discussion; turning one on opens
-   * no discussion.
-   */
-  readonly journalOnly?: readonly ChatProviderId[];
   /** Forget where the CLIs are, so a refresh finds one installed meanwhile. */
   readonly relocate?: () => void;
   readonly now?: () => number;
@@ -220,6 +214,7 @@ export const providerOf = (status: AssistantStatus): ChatProvider => ({
   models: status.models.map((model) => ({ ...model, efforts: [...model.efforts] })),
   problem: status.problem,
   refused: false,
+  askProblem: status.askProblem ?? null,
 });
 
 const titleOf = (text: string) => {
@@ -314,19 +309,13 @@ export function makeChatService(options: ChatServiceOptions) {
       ? { ...choice, provider: choice.provider as ChatProviderId }
       : null;
 
-  const journalOnly = new Set<string>(options.journalOnly ?? []);
-  /** A provider is on: detection runs, the journal may go to it. */
+  /** A provider is on: detection runs, discussions and their keys exist, the journal may go to it. */
   const anyOn = () => anyProviderEnabled(db);
-  /** A provider that discusses is on: discussions, and their keys, exist. */
-  const discussing = () =>
-    options.providers.some(
-      (provider) => !journalOnly.has(provider.id) && providerEnabled(db, provider.id),
-    );
-  keys.setEnabled(discussing());
+  keys.setEnabled(anyOn());
+  /** A provider ready that cannot open a discussion says why (Codex without code mode's host, ADR 063). */
   const assertDiscusses = (provider: string) => {
-    if (journalOnly.has(provider)) {
-      throw new ServiceFailure("invalid-input", "This provider writes the journal only.");
-    }
+    const problem = detected?.providers.find((one) => one.id === provider)?.askProblem ?? null;
+    if (problem !== null) throw new ServiceFailure("invalid-input", problem);
   };
 
   const status = (providers: ChatProvider[] | null): ChatStatus => ({
@@ -336,7 +325,6 @@ export function makeChatService(options: ChatServiceOptions) {
       name: provider.name,
       enabled: providerEnabled(db, provider.id),
       lab: provider.lab,
-      journalOnly: journalOnly.has(provider.id),
       journalAccepted: chatJournalAccepted(db, provider.id),
     })),
     // What Sondine's check found at the journal's last pass, for the version detected (ADR 063).
@@ -364,13 +352,13 @@ export function makeChatService(options: ChatServiceOptions) {
    * before a message leaves, relay or not.
    */
   const mayLeave = (provider: string) =>
-    keys.enabled() && providerEnabled(db, provider) && providerConsent(db, provider) > 0;
+    keys.enabled() && providerEnabled(db, provider) && discussionAccepted(db, provider);
   const assertMayLeave = (provider: string) => {
     assertDiscusses(provider);
     if (!keys.enabled() || !providerEnabled(db, provider)) {
       throw new ServiceFailure("invalid-input", "Discussions are off.");
     }
-    if (providerConsent(db, provider) === 0) {
+    if (!discussionAccepted(db, provider)) {
       throw new ServiceFailure("invalid-input", "Say yes to what leaves in Settings › AI first.");
     }
   };
@@ -811,7 +799,7 @@ export function makeChatService(options: ChatServiceOptions) {
       setProviderEnabled(db, provider, input.enabled, now(), {
         lab: byId.get(provider)?.lab === true,
       });
-      keys.setEnabled(discussing());
+      keys.setEnabled(anyOn());
       // The journal's provider may be the one just turned off, other ones still on.
       keys.providersChanged();
       generation += 1;
