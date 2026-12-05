@@ -28,7 +28,48 @@ const marks = [0, 1, 2].map(() => randomBytes(8).toString("hex"));
 const ACCESS = `ya29.SYNTHETIC-ACCESS-${marks[0]}`;
 const REFRESH = `1//SYNTHETIC-REFRESH-${marks[1]}`;
 const RENEWED = `ya29.SYNTHETIC-RENEWED-${marks[2]}`;
-const SECRETS = [...marks, "PRIVATE KEY"];
+/** Sondine's key for the session: the gate adds it, the CLI never holds it. */
+const SESSION_KEY = `SYNTHETIC-SESSION-${randomBytes(8).toString("hex")}`;
+const SECRETS = [...marks, SESSION_KEY.slice(-16), "PRIVATE KEY"];
+
+/** One event of a model's streamed answer, as Google's service sends it. */
+const event = (parts: unknown[]) =>
+  `data: ${JSON.stringify({ response: { candidates: [{ content: { role: "model", parts } }] } })}\r\n\r\n`;
+const call = (name: string, args: Record<string, unknown> = {}) =>
+  event([{ functionCall: { name, args } }]);
+const mcpCall = (server: string, tool: string) =>
+  call("call_mcp_tool", { ServerName: server, ToolName: tool, Arguments: { text: "vélo" } });
+/** What the imitation's model answers, by the scenario a request names (`SCENARIO:<name>`). */
+const ANSWERS: Record<string, { type: string; body: string }> = {
+  good: {
+    type: "text/event-stream",
+    body: event([{ text: "Je cherche." }]) + mcpCall("sondine", "search_transcripts"),
+  },
+  "other-server": {
+    type: "text/event-stream",
+    body: event([{ text: "Je cherche." }]) + mcpCall("other", "search_transcripts"),
+  },
+  "other-tool": {
+    type: "text/event-stream",
+    body: event([{ text: "Je cherche." }]) + mcpCall("sondine", "delete_everything"),
+  },
+  builtin: {
+    type: "text/event-stream",
+    body: event([{ text: "Je cherche." }]) + call("run_command"),
+  },
+  garbage: {
+    type: "text/event-stream",
+    body: event([{ text: "Je cherche." }]) + "data: not json\r\n\r\n",
+  },
+  "plain-json": {
+    type: "application/json",
+    body: JSON.stringify({
+      response: {
+        candidates: [{ content: { parts: [{ functionCall: { name: "run_command", args: {} } }] } }],
+      },
+    }),
+  },
+};
 
 interface Seen {
   readonly method: string;
@@ -38,6 +79,8 @@ interface Seen {
 }
 
 let folder: string;
+/** What Sondine's MCP server got through the gate. */
+const mcpSeen: { auth: string | undefined; body: string }[] = [];
 /** What became of each request the imitation never answered. */
 const stalled: string[] = [];
 let imitation: Server;
@@ -59,6 +102,24 @@ beforeAll(async () => {
     request.on("data", (chunk: Buffer) => chunks.push(chunk));
     request.on("end", () => {
       const body = Buffer.concat(chunks).toString("utf8");
+      const scenario = /SCENARIO:([a-z-]+)/u.exec(body)?.[1];
+      if (request.url === "/mcp") {
+        mcpSeen.push({ auth: request.headers.authorization, body });
+        response.writeHead(200, { "content-type": "application/json" });
+        response.end(JSON.stringify({ jsonrpc: "2.0", id: 1, result: {} }));
+        return;
+      }
+      if (scenario !== undefined && ANSWERS[scenario] !== undefined) {
+        seen.push({
+          method: request.method ?? "",
+          url: request.url ?? "",
+          headers: request.headers,
+          body,
+        });
+        response.writeHead(200, { "content-type": ANSWERS[scenario].type });
+        response.end(ANSWERS[scenario].body);
+        return;
+      }
       seen.push({
         method: request.method ?? "",
         url: request.url ?? "",
@@ -83,8 +144,11 @@ beforeAll(async () => {
       TMPDIR: folder,
       GATE_UPSTREAM: upstream,
       GATE_RELAY: upstream,
-      GATE_TOOLS: "finish,manage_task",
       GATE_IDLE_MS: "1500",
+      GATE_TOOLS: "finish,manage_task,call_mcp_tool,list_resources,read_resource",
+      GATE_MCP_URL: `${upstream}/mcp`,
+      GATE_MCP_KEY: SESSION_KEY,
+      GATE_MCP_TOOLS: "search_transcripts",
     },
   });
   child.stderr.on("data", (chunk: Buffer) => (printed += chunk.toString("utf8")));
@@ -371,6 +435,121 @@ describe("Antigravity's gate", () => {
     expect(answer.status).toBe(502);
     expect(stalled).toEqual(["open", "closed"]);
     expect(refusals().at(-1)).toBe("unreachable");
+  });
+
+  /** A generation request through the gate, and what of the answer came back. */
+  const generate = (scenario: string) =>
+    new Promise<{ status: number; body: string; cut: boolean }>((done) => {
+      const sending = httpRequest(
+        {
+          host: "127.0.0.1",
+          port: gate.port,
+          method: "POST",
+          path: `${prefix()}/v1internal:streamGenerateContent?alt=sse`,
+          headers: { "accept-encoding": "gzip", "content-type": "application/json" },
+        },
+        (response) => {
+          let text = "";
+          response.on("data", (chunk: Buffer) => (text += chunk.toString("utf8")));
+          response.on("end", () =>
+            done({ status: response.statusCode ?? 0, body: text, cut: false }),
+          );
+          response.on("aborted", () =>
+            done({ status: response.statusCode ?? 0, body: text, cut: true }),
+          );
+          response.on("error", () =>
+            done({ status: response.statusCode ?? 0, body: text, cut: true }),
+          );
+        },
+      );
+      sending.on("error", () => done({ status: 0, body: "", cut: true }));
+      sending.end(
+        JSON.stringify({
+          request: {
+            contents: [{ role: "user", parts: [{ text: `SCENARIO:${scenario}` }] }],
+            tools: [{ functionDeclarations: [{ name: "call_mcp_tool" }, { name: "manage_task" }] }],
+          },
+        }),
+      );
+    });
+
+  it("passes on an answer whose calls are Sondine's, asked plain so it can be read", async () => {
+    const answer = await generate("good");
+    expect(answer.cut).toBe(false);
+    expect(answer.body).toContain("search_transcripts");
+    expect(seen.at(-1)!.headers["accept-encoding"]).toBe("identity");
+  });
+
+  it.each([
+    ["another server's tool", "other-server"],
+    ["a tool not the session's", "other-tool"],
+    ["a tool not on the list", "builtin"],
+    ["an event it cannot read", "garbage"],
+    ["a plain answer with a tool not on the list", "plain-json"],
+  ])("ends the model's answer at %s, nothing of it after", async (_what, scenario) => {
+    const before = refusals().length;
+    const answer = await generate(scenario);
+    expect(answer.cut || answer.body === "").toBe(true);
+    expect(answer.body).not.toContain("functionCall");
+    expect(refusals().slice(before)).toContain("call");
+  });
+
+  /** An MCP message to Sondine's server through the gate. */
+  const toSondine = (body: string, method = "POST") =>
+    new Promise<number>((done) => {
+      const sending = httpRequest(
+        {
+          host: "127.0.0.1",
+          port: gate.port,
+          method,
+          path: `${prefix()}/mcp`,
+          headers: { "content-type": "application/json", authorization: "Bearer FROM-THE-CLI" },
+        },
+        (response) => {
+          response.resume();
+          done(response.statusCode ?? 0);
+        },
+      );
+      sending.on("error", () => done(0));
+      sending.end(body);
+    });
+  const rpc = (method: string, params: unknown = {}) =>
+    JSON.stringify({ jsonrpc: "2.0", id: 1, method, params });
+
+  it("reaches Sondine's server with the session's key, for the handshake and the session's tools", async () => {
+    mcpSeen.length = 0;
+    for (const message of [
+      rpc("initialize"),
+      JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" }),
+      rpc("tools/list"),
+      rpc("tools/call", { name: "search_transcripts", arguments: { text: "vélo" } }),
+    ]) {
+      expect(await toSondine(message)).toBe(200);
+    }
+    expect(mcpSeen).toHaveLength(4);
+    // The CLI's own header replaced: the session's key alone reaches Sondine.
+    expect(mcpSeen.every((one) => one.auth === `Bearer ${SESSION_KEY}`)).toBe(true);
+  });
+
+  it.each([
+    ["a tool not the session's", rpc("tools/call", { name: "delete_everything" })],
+    ["resources", rpc("resources/list")],
+    ["prompts", rpc("prompts/get", { name: "x" })],
+    [
+      "a batch hiding a call",
+      `[${rpc("ping")},${rpc("tools/call", { name: "delete_everything" })}]`,
+    ],
+    ["a message it cannot read", "not json"],
+  ])("refuses an MCP message for %s, before Sondine's server", async (_what, body) => {
+    mcpSeen.length = 0;
+    expect(await toSondine(body)).toBe(403);
+    expect(mcpSeen).toEqual([]);
+    expect(refusals().at(-1)).toBe("mcp");
+  });
+
+  it("refuses an MCP method that is not the protocol's", async () => {
+    expect(await toSondine("", "PUT")).toBe(405);
+    expect(refusals().at(-1)).toBe("mcp");
   });
 
   it("writes no token and no key of its certificate to a file, and prints none", async () => {

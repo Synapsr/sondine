@@ -984,16 +984,45 @@ Téo's yes, two real passes on invented text (agy 1.5.16). T3 Code drives
   its effort: `gemini-4-neon-high`). It says no account. The journal's
   default is the model the real pass was measured with,
   `gemini-4-neon-high`, Antigravity's own default there.
-- **Its own dialog**, version 1: the journal alone, to Google, and what
-  Google may do with it. A yes to it opens no discussion.
-- **« Demander »** comes in a change of its own. Measured (2026-12-05, a
-  real pass with a fake Sondine server): the service declares
-  `call_mcp_tool(ServerName, ToolName, Arguments)`, `list_resources`,
-  `read_resource` and `manage_task`, with `tools: []`; MCP tools are
-  loaded on demand, their schemas not in the request, so Sondine's go in
-  the agent's prompt; print mode refuses the call unless `--settings`
-  allows `mcp(sondine/*)`. The gate will read the stream and refuse any
-  `call_mcp_tool` to another server.
+- **Its own dialog**, version 2: « Demander » and the journal, to Google,
+  and what Google may do with it. Version 1 said the journal alone: a yes
+  to it is a yes to neither.
+
+### Antigravity in « Demander » (2026-12-05)
+
+Measured with a real pass and a fake Sondine server, then built:
+
+- **One `agy` per discussion**, in print mode, its messages on stdin, one
+  turn each (`--input-format stream-json`). The agent is the run's own
+  (`sondine-ask`, `tools: []`, without Antigravity's prompt). The service
+  then declares `call_mcp_tool(ServerName, ToolName, Arguments)`,
+  `list_resources`, `read_resource` and `manage_task` (measured). MCP's
+  tools are switched on by Google's experiments (`mcp-lazy-load-tools`…,
+  from a real `listExperiments`) and loaded on demand: their schemas are
+  not in the requests, so Sondine's go in the agent's prompt, asked of
+  Sondine's server (`tools/list`) before the CLI starts.
+- **Sondine's server through the gate.** The CLI's `mcp_config.json` names
+  `<gate>/mcp`; the gate adds the session's key itself, so no file holds
+  it, and lets through the protocol's handshake, the list, and `tools/call`
+  of the session's tools alone (no resource, no prompt). The CLI reaches the
+  gate alone: never the endpoint's port. The endpoint is held until the
+  session's last CLI exited.
+- **The model's answer read.** Generation is asked plain (`accept-encoding:
+  identity`) and the gate passes it on event by event: a call to a tool not
+  on the list, or to MCP on another server or for a tool not the
+  session's, or an event it cannot read, ends the answer there. The
+  journal's answers are read the same way.
+- **The CLI's own permissions** (`--settings`, never saved): `mcp(sondine/*)`
+  allowed, without which print mode refuses the call (measured); commands,
+  the web and writes denied.
+- **The tripwire** stops the discussion at another agent, a tool step other
+  than Sondine's `call_mcp_tool` (`read_resource` included), a sub-agent, or
+  an event it does not know.
+- **Interrupting.** SIGINT ends the turn (`interrupted`) and the CLI with it
+  (measured): the next message starts it again in the same run folder,
+  the conversation resumed (`--conversation`), with Antigravity's note of
+  the interruption (`system_message`) let through.
+- **Without its confinement, no discussion opens.**
 
 ### The account, without a token
 
@@ -1184,8 +1213,8 @@ to. Changing the **model** keeps the discussion (ADR 027).
 - Turning the switch off writes `chat.enabled`, the row 0.19 reads too:
   going back to 0.19 turns nothing back on.
 - Each provider has its own dialog and version: Codex's at 4 (the journal
-  and « Demander »), Antigravity's at 1 (the journal alone, so its yes opens
-  no discussion until a later version says it).
+  and « Demander »), Antigravity's at 2 (the same; 1 said the journal
+  alone).
 
 A first version bound the yes to the account's kind and asked again when
 it changed. Codex's review found four holes in it (2026-12-03): the journal

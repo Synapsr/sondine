@@ -210,7 +210,6 @@ export {
   type Confinement,
 } from "./assistants/confine.ts";
 export {
-  ANTIGRAVITY_ASK_PROBLEM,
   ANTIGRAVITY_MIN_VERSION,
   ANTIGRAVITY_RECOMMENDED_MODEL,
   antigravityModels,
@@ -220,11 +219,27 @@ export {
   type AntigravityProviderOptions,
 } from "./assistants/antigravity-detect.ts";
 export {
+  ANTIGRAVITY_ASK_AGENT,
+  ANTIGRAVITY_ASK_SERVER,
+  ANTIGRAVITY_ASK_SETTINGS,
+  ANTIGRAVITY_ASK_TOOLS,
+  antigravityAskAgent,
+  antigravityAskArguments,
+  antigravityMcpConfig,
+  openAntigravitySession,
+  sondineToolSchemas,
+  type AntigravityAskOptions,
+  type SondineTool,
+} from "./assistants/antigravity-ask.ts";
+export {
   ANTIGRAVITY_RELAYS,
   ANTIGRAVITY_ROUTES,
   ANTIGRAVITY_UPSTREAM,
+  callAllowed,
+  callsIn,
   declaredTools,
   gateCertificate,
+  mcpAllowed,
   startAntigravityGate,
   type AntigravityGate,
   type GateRefusal,

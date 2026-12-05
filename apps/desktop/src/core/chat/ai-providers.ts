@@ -35,6 +35,7 @@ import type { ChatKeysService } from "./chat-keys";
 import { realpathSync, statSync } from "node:fs";
 import { log } from "../log";
 import {
+  antigravityAskConfine,
   antigravityConfine,
   chatConfine,
   claudeConfine,
@@ -367,10 +368,11 @@ export interface AntigravityDeps {
 }
 
 /**
- * Antigravity (ADR 063), for the journal alone until « Demander » comes:
- * detected and run confined, each run behind a gate of its own that lets
- * through no request offering the model a tool beyond its list (none for
- * detection, `finish` and `manage_task` for the journal), its sign-in read
+ * Antigravity (ADR 063), for the journal and « Demander »: detected and run
+ * confined, each run behind a gate of its own that lets through no request
+ * offering the model a tool beyond its list (none for detection, `finish`
+ * and `manage_task` for the journal, Antigravity's MCP tools for
+ * « Demander », whose gate also reaches Sondine's server), its sign-in read
  * from the user's keychain by `agy` itself.
  */
 function antigravity(config: CoreConfigShape, deps: AntigravityDeps = {}): AiProvider {
@@ -389,12 +391,24 @@ function antigravity(config: CoreConfigShape, deps: AntigravityDeps = {}): AiPro
     defaultModel: ANTIGRAVITY_RECOMMENDED_MODEL,
     confined: journal !== undefined,
     relocate: locator.refresh,
-    chat: ({ log, detectDirectory }) =>
+    chat: ({ log, detectDirectory, endpoint }) =>
       createAntigravityProvider({
         locate,
         log,
         detectDirectory,
         ...(detection === undefined ? {} : { confine: detection }),
+        // « Demander »: each session confined behind a gate of its own, Sondine's server through it.
+        ...(endpoint === undefined || detection === undefined
+          ? {}
+          : {
+              ask: {
+                confine: (mcp) =>
+                  antigravityAskConfine(config, endpoint, mcp, deps.confine) ??
+                  (() => {
+                    throw new Error("Antigravity runs confined alone.");
+                  }),
+              },
+            }),
       }),
     text: ({ model, workDirectory }) =>
       createAntigravityTextEngine({

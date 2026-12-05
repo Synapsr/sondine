@@ -1,4 +1,5 @@
 import {
+  ANTIGRAVITY_ASK_TOOLS,
   antigravityConfinement,
   CLAUDE_HOSTS,
   CODEX_HOSTS,
@@ -290,7 +291,12 @@ export function noteGateRefusal(reason: GateRefusal): void {
  */
 export function antigravityConfine(
   config: CoreConfigShape,
-  options: { readonly tools: ReadonlySet<string>; readonly generation?: boolean },
+  options: {
+    readonly tools: ReadonlySet<string>;
+    readonly generation?: boolean;
+    /** « Demander »'s: Sondine's MCP server, reached through the gate with the session's key. */
+    readonly mcp?: Parameters<typeof startAntigravityGate>[0]["mcp"];
+  },
   /** For tests: where its folder is made, and how the gate starts. */
   deps: {
     readonly parent?: string;
@@ -304,10 +310,49 @@ export function antigravityConfine(
       startGate({
         allowedTools: options.tools,
         ...(options.generation === false ? { generation: false } : {}),
+        ...(options.mcp === undefined ? {} : { mcp: options.mcp }),
         refused: noteGateRefusal,
       }),
     ...(deps.parent === undefined ? {} : { parent: deps.parent }),
     cleanupRefused: (reason) => log.warn("confine.cleanup-refused", { reason }),
     gateCloseFailed: () => log.warn("confine.gate-close-failed", {}),
   });
+}
+
+/**
+ * « Demander » with Antigravity (ADR 063): a confinement for the session,
+ * its gate reaching Sondine's MCP server (the session's key added there) and
+ * no tool but Antigravity's MCP ones; the endpoint held until the session's
+ * last CLI exited. The CLI reaches the gate alone, never the endpoint.
+ */
+export function antigravityAskConfine(
+  config: CoreConfigShape,
+  keys: Pick<ChatKeysService, "holdEndpoint">,
+  mcp: NonNullable<Parameters<typeof antigravityConfine>[1]["mcp"]>,
+  deps?: Parameters<typeof antigravityConfine>[2],
+): Confine | undefined {
+  const confine = antigravityConfine(config, { tools: ANTIGRAVITY_ASK_TOOLS, mcp }, deps);
+  if (confine === undefined) return undefined;
+  return async (command) => {
+    // Held before the gate opens, released once the session's last CLI exited.
+    const hold = keys.holdEndpoint();
+    let confined: Awaited<ReturnType<Confine>>;
+    try {
+      confined = await confine(command);
+    } catch (error) {
+      hold.release();
+      throw error;
+    }
+    return {
+      ...confined,
+      started: hold.started,
+      release: () => {
+        try {
+          confined.release?.();
+        } finally {
+          hold.release();
+        }
+      },
+    };
+  };
 }

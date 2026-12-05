@@ -1,11 +1,12 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { CODEX_ROOTS, codexTextArguments } from "@sondine/engines";
 import type { CoreConfigShape } from "../config";
 import { makeChatKeys } from "./chat-keys";
 import {
+  antigravityAskConfine,
   chatConfine,
   closeEgressProxies,
   codexConfine,
@@ -178,5 +179,77 @@ describe("Codex's journal in production: none of the check's own (ADR 063)", () 
     expect(naming(/chatgpt_base_url|model_provider/u)).toEqual(["codex-check.ts"]);
     // An authority of its own: the check's, and Antigravity's gate's, made for each pass (ADR 063).
     expect(naming(/\/usr\/bin\/openssl/u)).toEqual(["antigravity-gate.ts", "codex-check.ts"]);
+  });
+});
+
+describe("« Demander » with Antigravity: the session's confinement (ADR 063)", () => {
+  const config = { updates: { blocked: null, testFeed: null } } as unknown as CoreConfigShape;
+  const mcp = {
+    url: "http://127.0.0.1:9/mcp",
+    key: "SYNTHETIC",
+    server: "sondine",
+    tools: new Set(["search_transcripts"]),
+  };
+
+  it("starts a gate reaching Sondine's server with Antigravity's MCP tools alone, the endpoint held until released", async () => {
+    const parent = mkdtempSync(join(tmpdir(), "sondine-agy-ask-confine-"));
+    try {
+      const runs = join(parent, "runs");
+      mkdirSync(runs, { mode: 0o700 });
+      let holds = 0;
+      const keys = {
+        holdEndpoint: () => {
+          holds += 1;
+          return { started: () => undefined, release: () => (holds -= 1) };
+        },
+      };
+      const asked: unknown[] = [];
+      const confine = antigravityAskConfine(config, keys, mcp, {
+        parent: runs,
+        startGate: async (options) => {
+          asked.push({ tools: [...options.allowedTools].sort(), mcp: options.mcp });
+          return {
+            port: 4,
+            baseUrl: "http://127.0.0.1:4/P",
+            proxyUrl: "http://sondine:k@127.0.0.1:4",
+            certificate: "-----BEGIN CERTIFICATE-----\nX\n-----END CERTIFICATE-----\n",
+            close: async () => undefined,
+          };
+        },
+      })!;
+      const run = await confine({
+        executable: "/usr/local/bin/agy",
+        args: [],
+        workDirectory: parent,
+        env: { HOME: parent },
+      });
+      expect(asked).toEqual([
+        { tools: ["call_mcp_tool", "list_resources", "manage_task", "read_resource"], mcp },
+      ]);
+      expect(holds).toBe(1);
+      // The CLI reaches the gate's port alone, never the endpoint's.
+      expect(run.args[1]).toContain('(remote tcp4 "localhost:4")');
+      expect(run.args[1]).not.toContain('"localhost:9"');
+      run.release?.();
+      expect(holds).toBe(0);
+      // A gate that cannot start gives the endpoint back.
+      const failing = antigravityAskConfine(config, keys, mcp, {
+        parent: runs,
+        startGate: async () => {
+          throw new Error("no gate");
+        },
+      })!;
+      await expect(
+        failing({
+          executable: "/usr/local/bin/agy",
+          args: [],
+          workDirectory: parent,
+          env: { HOME: parent },
+        }),
+      ).rejects.toThrow("no gate");
+      expect(holds).toBe(0);
+    } finally {
+      rmSync(parent, { recursive: true, force: true });
+    }
   });
 });

@@ -13,6 +13,16 @@ const gate = await startAntigravityGate({
   ...(process.env["GATE_IDLE_MS"] === undefined
     ? {}
     : { upstreamIdleMs: Number(process.env["GATE_IDLE_MS"]) }),
+  ...(process.env["GATE_MCP_URL"] === undefined
+    ? {}
+    : {
+        mcp: {
+          url: process.env["GATE_MCP_URL"],
+          key: process.env["GATE_MCP_KEY"] ?? "",
+          server: "sondine",
+          tools: new Set((process.env["GATE_MCP_TOOLS"] ?? "").split(",").filter(Boolean)),
+        },
+      }),
   upstream,
   relayUpstream: () => relay,
   refused: (reason) => process.stdout.write(`${JSON.stringify({ refused: reason })}\n`),

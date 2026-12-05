@@ -391,14 +391,14 @@ describe("Settings ▸ IA", () => {
     ]);
   });
 
-  it("names Antigravity in its row: the journal alone when ready, its own words for what keeps it (ADR 063)", () => {
+  it("names Antigravity in its row: its version when ready, its own words for what keeps it (ADR 063)", () => {
     const antigravity: ChatProvider = {
       ...provider,
       id: "antigravity",
       name: "Antigravity",
       version: "1.5.16",
       account: null,
-      askProblem: "Later.",
+      askProblem: null,
     };
     expect(antigravityLine(antigravity)).toBe(m.ai_antigravity_ready({ version: "1.5.16" }));
     expect(antigravityLine({ ...antigravity, state: "failed" })).toBeNull();
@@ -413,10 +413,12 @@ describe("Settings ▸ IA", () => {
     expect(problemLine({ ...antigravity, state: "failed" })).toBe(m.ai_antigravity_failed());
   });
 
-  it("tells what Google does with the journal, the journal alone: no discussion in Antigravity's dialog (ADR 063)", () => {
+  it("tells what goes to Google, from a discussion and the journal, and what Google may do with it (ADR 063)", () => {
     expect(antigravityConsentPoints()).toEqual([
+      m.ai_antigravity_point_ask(),
       m.ai_antigravity_point_journal(),
       m.ai_antigravity_point_training(),
+      m.chat_point_limits(),
       m.chat_point_back(),
     ]);
   });

@@ -29,6 +29,15 @@ import { proxyKey } from "./egress-proxy.ts";
 // pass, which the CLI trusts through `SSL_CERT_FILE`, and relays those two
 // requests alone. Every other host is refused.
 //
+// For « Demander », two more rules. The model's answer is read as it
+// streams, event by event, before it reaches the CLI: a call to a tool not
+// on the list, or to MCP (`call_mcp_tool`, `list_resources`,
+// `read_resource`) on another server than Sondine's or for a tool not the
+// session's, ends the answer there. And Sondine's MCP server is reached
+// through the gate too (`<prefix>/mcp`): the gate adds the session's key
+// itself, so the CLI's configuration holds none, and lets through the
+// protocol's handshake and `tools/call` of the session's tools alone.
+//
 // What crosses the gate stays in memory: the access token in each request's
 // header, the refresh token and the new tokens in `/token`'s body and
 // answer, the certificate's private key. Nothing of a request is written or
@@ -83,7 +92,11 @@ export type GateRefusal =
   /** A CONNECT without the pass's key. */
   | "key"
   /** The service did not answer. */
-  | "unreachable";
+  | "unreachable"
+  /** The model called a tool not on the list, or another server's: its answer ended there. */
+  | "call"
+  /** An MCP request that is not the handshake nor a call to one of the session's tools. */
+  | "mcp";
 
 export interface AntigravityGate {
   /** The port on 127.0.0.1, for the sandbox profile. */
@@ -115,6 +128,102 @@ export interface AntigravityGateOptions {
   readonly generation?: boolean;
   /** How long a request to Google may stay silent both ways before it is ended (`UPSTREAM_IDLE_MS`). */
   readonly upstreamIdleMs?: number;
+  /**
+   * « Demander »'s: Sondine's MCP endpoint, reached through the gate at
+   * `<prefix>/mcp` with the session's key added, its server's name as the
+   * CLI knows it, and the tools the session may call.
+   */
+  readonly mcp?: {
+    readonly url: string;
+    readonly key: string;
+    readonly server: string;
+    readonly tools: ReadonlySet<string>;
+  };
+}
+
+/** The MCP methods the gate lets through to Sondine's server: the handshake, the list, the calls. */
+const MCP_METHODS: ReadonlySet<string> = new Set([
+  "initialize",
+  "ping",
+  "server/discover",
+  "tools/list",
+  "tools/call",
+]);
+
+/** The model's tools that name an MCP server, and must name Sondine's. */
+const MCP_TOOLS: ReadonlySet<string> = new Set([
+  "call_mcp_tool",
+  "list_resources",
+  "read_resource",
+]);
+
+/** A call the model makes in an answer: its tool, and its arguments. */
+export interface ModelCall {
+  readonly name: string;
+  readonly args: Record<string, unknown>;
+}
+
+/** The calls in one event of a generation's answer (`{response: {candidates: [{content: {parts}}]}}`). */
+export function callsIn(event: unknown): ModelCall[] {
+  const root = event as Record<string, unknown> | null;
+  const response = (root?.["response"] ?? root) as Record<string, unknown> | null;
+  const candidates = response?.["candidates"];
+  if (!Array.isArray(candidates)) return [];
+  const calls: ModelCall[] = [];
+  for (const candidate of candidates) {
+    const content = (candidate as Record<string, unknown> | null)?.["content"];
+    const parts = (content as Record<string, unknown> | null)?.["parts"];
+    if (!Array.isArray(parts)) continue;
+    for (const part of parts) {
+      const call = (part as Record<string, unknown> | null)?.["functionCall"];
+      if (typeof call !== "object" || call === null) continue;
+      const { name, args } = call as Record<string, unknown>;
+      calls.push({
+        name: typeof name === "string" ? name : "<unnamed>",
+        args:
+          typeof args === "object" && args !== null && !Array.isArray(args)
+            ? (args as Record<string, unknown>)
+            : {},
+      });
+    }
+  }
+  return calls;
+}
+
+/**
+ * Whether a call the model makes may reach the CLI: its tool on the list,
+ * and an MCP one to Sondine's server alone, for one of the session's tools.
+ */
+export function callAllowed(
+  call: ModelCall,
+  allowedTools: ReadonlySet<string>,
+  mcp: { readonly server: string; readonly tools: ReadonlySet<string> } | undefined,
+): boolean {
+  if (!allowedTools.has(call.name)) return false;
+  if (!MCP_TOOLS.has(call.name)) return true;
+  if (mcp === undefined || call.args["ServerName"] !== mcp.server) return false;
+  if (call.name !== "call_mcp_tool") return true;
+  const tool = call.args["ToolName"];
+  return typeof tool === "string" && mcp.tools.has(tool);
+}
+
+/**
+ * Whether an MCP message from the CLI may reach Sondine's server: a reply,
+ * a notification, the handshake, the list, or a call to one of the
+ * session's tools. Throws when it is not a message the gate can read.
+ */
+export function mcpAllowed(message: unknown, tools: ReadonlySet<string>): boolean {
+  if (Array.isArray(message)) return message.every((one) => mcpAllowed(one, tools));
+  if (typeof message !== "object" || message === null) throw new Error("not a message");
+  const { method, params } = message as Record<string, unknown>;
+  // A reply to the server's own request (`roots/list`): it carries no method.
+  if (method === undefined) return true;
+  if (typeof method !== "string") return false;
+  if (method.startsWith("notifications/")) return true;
+  if (!MCP_METHODS.has(method)) return false;
+  if (method !== "tools/call") return true;
+  const name = (params as Record<string, unknown> | null)?.["name"];
+  return typeof name === "string" && tools.has(name);
 }
 
 /** A request to Google silent this long both ways is ended: a streamed answer speaks far more often. */
@@ -261,9 +370,18 @@ function relay(
   body: Buffer,
   unreachable: () => void,
   idleMs: number,
+  options: {
+    /** Headers set over the request's own (Sondine's key for its MCP server). */
+    readonly headers?: Readonly<Record<string, string>>;
+    /** Each event of the answer, read before it goes on (null: unreadable): false ends the answer there. */
+    readonly check?: (event: unknown) => boolean;
+  } = {},
 ): void {
   const target = new URL(base);
   const send = target.protocol === "https:" ? httpsRequest : httpRequest;
+  const headers = { ...passedOn(request.headers, target.host), ...options.headers };
+  // An answer the gate reads comes plain: never compressed, which it could not read.
+  if (options.check !== undefined) headers["accept-encoding"] = "identity";
   const outgoing = send(
     {
       protocol: target.protocol,
@@ -271,11 +389,15 @@ function relay(
       port: target.port === "" ? undefined : Number(target.port),
       method: request.method,
       path,
-      headers: passedOn(request.headers, target.host),
+      headers,
     },
     (answer) => {
       response.writeHead(answer.statusCode ?? 502, answer.headers);
-      answer.pipe(response);
+      if (options.check === undefined) {
+        answer.pipe(response);
+        return;
+      }
+      readEvents(answer, response, options.check, () => outgoing.destroy());
     },
   );
   // Silent both ways this long: ended, as the client is told.
@@ -291,6 +413,66 @@ function relay(
     else response.destroy();
   });
   outgoing.end(body);
+}
+
+/**
+ * Passes an answer on event by event (server-sent events, a blank line
+ * apart; a plain JSON answer is one event, read whole), each only once
+ * `check` passed it: a refused event ends the answer, nothing after it goes.
+ */
+function readEvents(
+  answer: IncomingMessage,
+  response: ServerResponse,
+  check: (event: unknown) => boolean,
+  end: () => void,
+): void {
+  const events = /text\/event-stream/iu.test(String(answer.headers["content-type"] ?? ""));
+  let pending = "";
+  let stopped = false;
+  const pass = (block: string): boolean => {
+    const data = events
+      ? block
+          .split(/\r?\n/u)
+          .filter((line) => line.startsWith("data:"))
+          .map((line) => line.slice(5).trimStart())
+          .join("\n")
+      : block;
+    if (data.trim() === "") return true;
+    let event: unknown;
+    try {
+      event = JSON.parse(data);
+    } catch {
+      // Not JSON: it cannot be read, so it cannot go.
+      return check(null);
+    }
+    return check(event);
+  };
+  const stop = () => {
+    stopped = true;
+    answer.destroy();
+    end();
+    response.destroy();
+  };
+  answer.setEncoding("utf8");
+  answer.on("data", (chunk: string) => {
+    if (stopped) return;
+    pending += chunk;
+    if (!events) return;
+    for (;;) {
+      const match = /\r?\n\r?\n/u.exec(pending);
+      if (match === null) break;
+      const block = pending.slice(0, match.index + match[0].length);
+      pending = pending.slice(match.index + match[0].length);
+      if (!pass(block)) return stop();
+      response.write(block);
+    }
+  });
+  answer.on("end", () => {
+    if (stopped) return;
+    if (pending !== "" && !pass(pending)) return stop();
+    response.end(pending);
+  });
+  answer.on("error", () => response.destroy());
 }
 
 const refuse = (response: ServerResponse, status: number) => {
@@ -322,9 +504,52 @@ export async function startAntigravityGate(
       });
     };
 
+  const mcp = options.mcp;
+  /** The calls the model makes, each checked before the CLI sees it. */
+  const checkCalls = (event: unknown) => {
+    const ok =
+      event !== null &&
+      callsIn(event).every((call) => callAllowed(call, options.allowedTools, mcp));
+    if (!ok) refused("call");
+    return ok;
+  };
   const service: Server = createServer(
     guarded(async (request, response) => {
       const url = pathOf(request.url);
+      // Sondine's MCP server, for « Demander »: the session's key added here.
+      if (mcp !== undefined && url !== null && url.pathname === `${prefix}/mcp`) {
+        const body = await readBody(request);
+        if (body === null) {
+          refused("body");
+          return refuse(response, 413);
+        }
+        if (request.method === "POST") {
+          let allowed: boolean;
+          try {
+            allowed = mcpAllowed(JSON.parse(body.toString("utf8")), mcp.tools);
+          } catch {
+            allowed = false;
+          }
+          if (!allowed) {
+            refused("mcp");
+            return refuse(response, 403);
+          }
+        } else if (request.method !== "GET" && request.method !== "DELETE") {
+          refused("mcp");
+          return refuse(response, 405);
+        }
+        const target = new URL(mcp.url);
+        return relay(
+          target.origin,
+          request,
+          response,
+          `${target.pathname}${target.search}`,
+          body,
+          () => refused("unreachable"),
+          idleMs,
+          { headers: { authorization: `Bearer ${mcp.key}` } },
+        );
+      }
       const route =
         url !== null && url.pathname.startsWith(`${prefix}/`)
           ? /^\/v1internal:([A-Za-z]+)$/u.exec(url.pathname.slice(prefix.length))?.[1]
@@ -365,6 +590,7 @@ export async function startAntigravityGate(
         body,
         () => refused("unreachable"),
         idleMs,
+        GENERATION_ROUTES.has(route) ? { check: checkCalls } : {},
       );
     }),
   );

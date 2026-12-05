@@ -12,10 +12,10 @@ import {
   type Confine,
   type Environment,
 } from "./processes.ts";
+import { openAntigravitySession, type AntigravityAskOptions } from "./antigravity-ask.ts";
 
-// Antigravity in Sondine (ADR 063): its detection, for the journal alone
-// until « Demander » comes in a change of its own. `agy --version` says which
-// build; `agy models`, confined behind a gate that lets no generation
+// Antigravity in Sondine (ADR 063): its detection, and « Demander »
+// (`antigravity-ask.ts`). `agy --version` says which build; `agy models`, confined behind a gate that lets no generation
 // through, says whether the user is signed in (its keychain's sign-in) and
 // which models the subscription offers. Nothing of the user's text, no
 // model reached.
@@ -29,9 +29,6 @@ export const ANTIGRAVITY_MIN_VERSION = "1.5.16";
  * account it was measured on.
  */
 export const ANTIGRAVITY_RECOMMENDED_MODEL = "gemini-4-neon-high";
-
-/** Why « Demander » does not open with Antigravity yet. */
-export const ANTIGRAVITY_ASK_PROBLEM = "« Demander » with Antigravity comes in a later change.";
 
 /** How long detection waits for `agy`. */
 const DETECT_TIMEOUT_MS = 30_000;
@@ -133,9 +130,11 @@ export interface AntigravityProviderOptions {
   readonly detectTimeoutMs?: number;
   /** How `agy models` runs: confined behind a gate that lets no generation through (ADR 063). */
   readonly confine?: Confine;
+  /** How « Demander »'s sessions run: confined, behind a gate of the session's (ADR 063). */
+  readonly ask?: Omit<AntigravityAskOptions, "locate" | "log">;
 }
 
-/** Antigravity as a provider of Sondine's: detected; the journal alone (« Demander » comes later). */
+/** Antigravity as a provider of Sondine's: detected, and opened for « Demander ». */
 export function createAntigravityProvider(options: AntigravityProviderOptions): AssistantProvider {
   const id: AssistantProviderId = "antigravity";
   const name = "Antigravity";
@@ -149,7 +148,7 @@ export function createAntigravityProvider(options: AntigravityProviderOptions): 
       home: null,
       account: null,
       models: [],
-      askProblem: ANTIGRAVITY_ASK_PROBLEM,
+      askProblem: null,
     };
     if (executable === null) return { ...base, state: "missing", problem: null };
     const directory = options.detectDirectory ?? tmpdir();
@@ -202,8 +201,20 @@ export function createAntigravityProvider(options: AntigravityProviderOptions): 
     name,
     lab: false,
     detect,
-    open: () => {
-      throw new Error(ANTIGRAVITY_ASK_PROBLEM);
+    open: (session, listener) => {
+      // Never unconfined: without its confinement, no discussion opens.
+      const confine = options.ask?.confine;
+      if (confine === undefined) throw new Error("Antigravity's discussions run confined alone.");
+      return openAntigravitySession(
+        {
+          ...options.ask,
+          confine,
+          locate: options.locate,
+          ...(options.log === undefined ? {} : { log: options.log }),
+        },
+        session,
+        listener,
+      );
     },
   };
 }

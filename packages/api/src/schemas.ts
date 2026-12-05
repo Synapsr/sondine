@@ -3252,8 +3252,7 @@ export const ChatProvider = z.strictObject({
   refused: z.boolean(),
   /**
    * Why « Demander » cannot open with it though it is ready (Codex without
-   * code mode's host in its install; Antigravity, the journal's alone until
-   * its own change, ADR 063); null when it can.
+   * code mode's host in its install, ADR 063); null when it can.
    */
   askProblem: z.string().nullable(),
 });

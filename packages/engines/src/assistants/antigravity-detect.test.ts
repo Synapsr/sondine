@@ -3,7 +3,6 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
-  ANTIGRAVITY_ASK_PROBLEM,
   ANTIGRAVITY_RECOMMENDED_MODEL,
   antigravityModels,
   antigravitySupported,
@@ -62,7 +61,7 @@ describe("Antigravity's detection", () => {
     expect(antigravitySupported(null)).toBe(false);
   });
 
-  it("is ready with the models it lists, asked through the confinement, and offers no « Demander » yet", async () => {
+  it("is ready with the models it lists, asked through the confinement, « Demander » offered", async () => {
     let confined = 0;
     let released = 0;
     const status = await provider({}, ({ executable, args, env }) => {
@@ -75,7 +74,7 @@ describe("Antigravity's detection", () => {
       name: "Antigravity",
       state: "ready",
       version: "1.5.16",
-      askProblem: ANTIGRAVITY_ASK_PROBLEM,
+      askProblem: null,
     });
     expect(status.models.map((model) => model.id)).toEqual([
       "gemini-4-neon-high",
@@ -118,12 +117,12 @@ describe("Antigravity's detection", () => {
     expect((await missing.detect()).state).toBe("missing");
   });
 
-  it("opens no discussion: « Demander » comes in a later change", () => {
+  it("opens no discussion without its confinement", () => {
     expect(() =>
       provider({}).open(
         { model: "m", effort: null, instructions: "", tools: null, workingDirectory: dir },
         () => undefined,
       ),
-    ).toThrow(ANTIGRAVITY_ASK_PROBLEM);
+    ).toThrow("confined alone");
   });
 });

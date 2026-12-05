@@ -93,7 +93,7 @@ export function problemLine(provider: ChatProvider): string | null {
   }
 }
 
-/** Antigravity ready: the journal alone, and its version (it says no account before a pass). */
+/** Antigravity ready: its version (it says no account before a pass). */
 export function antigravityLine(provider: ChatProvider): string | null {
   return provider.id === "antigravity" && provider.state === "ready"
     ? m.ai_antigravity_ready({ version: provider.version ?? "?" })
@@ -170,13 +170,18 @@ export function codexConsentPoints(): string[] {
 }
 
 /**
- * What Antigravity's dialog says (ADR 063): what the journal sends to
- * Google, what Google may do with it in one sentence true of every account,
- * and that what left stays sent. No discussion yet: « Demander » comes in a
- * change of its own, with its own dialog.
+ * What Antigravity's dialog says (ADR 063): what a discussion and the
+ * journal send to Google, what Google may do with it in one sentence true
+ * of every account, that the agent only reads, and that what left stays sent.
  */
 export function antigravityConsentPoints(): string[] {
-  return [m.ai_antigravity_point_journal(), m.ai_antigravity_point_training(), m.chat_point_back()];
+  return [
+    m.ai_antigravity_point_ask(),
+    m.ai_antigravity_point_journal(),
+    m.ai_antigravity_point_training(),
+    m.chat_point_limits(),
+    m.chat_point_back(),
+  ];
 }
 
 /**
@@ -213,7 +218,7 @@ export function ChatConfirmDialog({
             <AlertDialogDescription render={<ConsentPoints points={codexConsentPoints()} />} />
           </>
         ) : id === "antigravity" ? (
-          // Antigravity: the journal alone, to Google (ADR 063).
+          // Antigravity: « Demander » and the journal, to Google (ADR 063).
           <>
             <AlertDialogTitle>{m.ai_antigravity_confirm_title()}</AlertDialogTitle>
             <AlertDialogDescription
@@ -342,7 +347,7 @@ export function ChatSection() {
                   !candidate.enabled ? (
                     m.ai_provider_off()
                   ) : detected === undefined ? undefined : antigravityLine(detected) !== null ? (
-                    // The journal alone, its version: no « Demander » yet, by design.
+                    // Its version: it says no account before a pass.
                     antigravityLine(detected)
                   ) : detected.refused ||
                     (detected.state === "ready" && detected.askProblem !== null) ? (

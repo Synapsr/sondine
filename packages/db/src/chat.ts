@@ -40,14 +40,10 @@ export const CHAT_CONSENT_VERSION = 3;
 export const CODEX_CONSENT_VERSION = 4;
 
 /**
- * Antigravity's dialog (ADR 063), its own: 1 (2026-12-05) says the journal
- * alone, to Google. « Demander » comes with a later version: a yes to 1 opens
- * no discussion (`discussionAccepted`).
+ * Antigravity's dialog (ADR 063), its own: 1 said the journal alone, to
+ * Google; 2 (2026-12-05) also the discussion: a yes to 1 is a yes to neither.
  */
-export const ANTIGRAVITY_CONSENT_VERSION = 1;
-
-/** The providers whose yes to their dialog as it reads now covers the journal alone. */
-const JOURNAL_ONLY = new Set(["antigravity"]);
+export const ANTIGRAVITY_CONSENT_VERSION = 2;
 
 /** The version of its dialog a provider's yes must be to. */
 export const consentVersion = (provider: string): number =>
@@ -637,11 +633,9 @@ export function setCodexLast(db: Database, version: string, ok: boolean, nowMs: 
 /**
  * Whether the user agreed to what a discussion with a provider sends: any
  * yes to Claude's dialog (version 1 said the discussion already); for
- * another provider, a yes to its dialog as it reads now, unless that dialog
- * says the journal alone (Antigravity's, until « Demander » comes).
+ * another provider, a yes to its dialog as it reads now.
  */
 export function discussionAccepted(db: Database, provider: string): boolean {
-  if (JOURNAL_ONLY.has(provider)) return false;
   const version = providerConsent(db, provider);
   return provider === "claude" ? version > 0 : version >= consentVersion(provider);
 }
