@@ -284,23 +284,28 @@ export function noteGateRefusal(reason: GateRefusal): void {
 /**
  * How the core starts Antigravity's `agy` (ADR 063): confined, its sign-in
  * read from the user's keychain by `agy` itself, behind a gate of the
- * pass's own that lets through the tools listed (`tools`) and nothing else.
- * As it is in the flow lab, whose locator finds no `agy`.
+ * pass's own that lets through the tools listed (`tools`) and nothing else,
+ * and no generation at all for detection (`generation: false`). As it is in
+ * the flow lab, whose locator finds no `agy`.
  */
 export function antigravityConfine(
   config: CoreConfigShape,
-  options: { readonly tools: ReadonlySet<string> },
-  /** For tests: where its folder is made, and the gate. */
+  options: { readonly tools: ReadonlySet<string>; readonly generation?: boolean },
+  /** For tests: where its folder is made, and how the gate starts. */
   deps: {
     readonly parent?: string;
-    readonly gate?: Parameters<typeof antigravityConfinement>[0]["gate"];
+    readonly startGate?: typeof startAntigravityGate;
   } = {},
 ): Confine | undefined {
   if (import.meta.env.DEV && labSettings(config) !== null) return undefined;
+  const startGate = deps.startGate ?? startAntigravityGate;
   return antigravityConfinement({
-    gate:
-      deps.gate ??
-      (() => startAntigravityGate({ allowedTools: options.tools, refused: noteGateRefusal })),
+    gate: () =>
+      startGate({
+        allowedTools: options.tools,
+        ...(options.generation === false ? { generation: false } : {}),
+        refused: noteGateRefusal,
+      }),
     ...(deps.parent === undefined ? {} : { parent: deps.parent }),
     cleanupRefused: (reason) => log.warn("confine.cleanup-refused", { reason }),
     gateCloseFailed: () => log.warn("confine.gate-close-failed", {}),

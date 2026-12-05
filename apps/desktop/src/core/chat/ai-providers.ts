@@ -377,7 +377,11 @@ function antigravity(config: CoreConfigShape, deps: AntigravityDeps = {}): AiPro
   const locator = antigravityLocator(config);
   const locate = deps.locate ?? locator.locate;
   const journal = antigravityConfine(config, { tools: ANTIGRAVITY_JOURNAL_TOOLS }, deps.confine);
-  const detection = antigravityConfine(config, { tools: new Set() }, deps.confine);
+  const detection = antigravityConfine(
+    config,
+    { tools: new Set(), generation: false },
+    deps.confine,
+  );
   return {
     id: "antigravity",
     name: "Antigravity",

@@ -59,6 +59,8 @@ async function run(
   timeoutMs: number,
   signal?: AbortSignal,
 ): Promise<{ readonly ok: boolean; readonly out: string; readonly err: string } | null> {
+  // Cancelled while it was being prepared (its confinement, the gate): never started.
+  if (signal?.aborted === true) return null;
   const child = startProcess(command.executable, command.args, {
     env: command.env,
     ...(command.cwd === undefined ? {} : { cwd: command.cwd }),

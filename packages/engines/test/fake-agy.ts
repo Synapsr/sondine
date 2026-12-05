@@ -32,6 +32,9 @@ if (args[0] === "--version") {
   process.exit(0);
 }
 if (args[0] === "models") {
+  // Asked for its models: said in a file, when the test wants to know.
+  const marked = process.env["FAKE_AGY_MARK"];
+  if (marked !== undefined) writeFileSync(marked, "models");
   if (mode === "signed-out") {
     process.stderr.write("Error: authentication required. Run 'agy' to log in, then retry.\n");
     process.exit(1);

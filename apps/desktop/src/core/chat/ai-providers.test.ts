@@ -131,6 +131,54 @@ describe("the AI providers core drives", () => {
     }
   });
 
+  it("starts Antigravity's gates as each use needs: no generation for detection, `finish` and `manage_task` for the journal", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "sondine-ai-providers-gates-"));
+    try {
+      const fake = resolve(import.meta.dirname, "../../../../../packages/engines/test/fake-agy.ts");
+      const launcher = join(dir, "agy");
+      writeFileSync(launcher, `#!/bin/sh\nexec "${process.execPath}" "${fake}" "$@"\n`);
+      chmodSync(launcher, 0o755);
+      const asked: { tools: string[]; generation: boolean | undefined }[] = [];
+      const antigravity = aiProviders(config(), {
+        sweep: () => undefined,
+        antigravity: {
+          locate: async () => ({
+            executable: launcher,
+            env: { PATH: process.env["PATH"] ?? "", HOME: dir },
+          }),
+          confine: {
+            parent: dir,
+            startGate: async (options) => {
+              asked.push({
+                tools: [...options.allowedTools].sort(),
+                generation: options.generation,
+              });
+              throw new Error("no gate in this test");
+            },
+          },
+        },
+      }).find((provider) => provider.id === "antigravity")!;
+      await expect(
+        antigravity.chat({ log: () => undefined, detectDirectory: dir }).detect(),
+      ).rejects.toThrow("no gate in this test");
+      await expect(
+        antigravity.text({ model: "gemini-test", effort: null, workDirectory: dir }).generate({
+          id: "journal-1-0",
+          system: "Sort.",
+          user: "[1] 10:00 P1: bonjour",
+          schema: { type: "object" },
+          maxOutputTokens: 64,
+        }),
+      ).rejects.toThrow("no gate in this test");
+      expect(asked).toEqual([
+        { tools: [], generation: false },
+        { tools: ["finish", "manage_task"], generation: undefined },
+      ]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it("writes the journal with a Codex only once Sondine checked the tools it offers the model, in the catalog fetched confined (ADR 063)", async () => {
     const dir = mkdtempSync(join(tmpdir(), "sondine-ai-providers-check-"));
     try {

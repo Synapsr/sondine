@@ -1,4 +1,4 @@
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -82,6 +82,19 @@ describe("Antigravity's detection", () => {
       "gemini-4-neon-low",
     ]);
     expect([confined, released]).toEqual([1, 1]);
+  });
+
+  it("starts nothing once cancelled while its confinement was made, and gives it back", async () => {
+    const mark = join(dir, "models-asked");
+    const cancel = new AbortController();
+    let released = 0;
+    const status = await provider({ FAKE_AGY_MARK: mark }, async ({ executable, args, env }) => {
+      cancel.abort();
+      return { executable, args, env, release: () => (released += 1) };
+    }).detect(cancel.signal);
+    expect(status.state).toBe("failed");
+    expect(existsSync(mark)).toBe(false);
+    expect(released).toBe(1);
   });
 
   it("says when nobody is signed in", async () => {

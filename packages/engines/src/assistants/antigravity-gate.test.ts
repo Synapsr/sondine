@@ -8,12 +8,12 @@ import {
   type Server,
 } from "node:http";
 import { request as httpsRequest } from "node:https";
-import type { AddressInfo, Socket } from "node:net";
+import { connect as netConnect, type AddressInfo, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { connect as tlsConnect } from "node:tls";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { declaredTools } from "./antigravity-gate.ts";
+import { declaredTools, startAntigravityGate } from "./antigravity-gate.ts";
 
 // Antigravity's gate (ADR 063) in a process of its own (test/gate-process.ts),
 // in a folder of this test's, against an imitation of Google's service and
@@ -38,6 +38,8 @@ interface Seen {
 }
 
 let folder: string;
+/** What became of each request the imitation never answered. */
+const stalled: string[] = [];
 let imitation: Server;
 const seen: Seen[] = [];
 let child: ChildProcessWithoutNullStreams;
@@ -47,6 +49,12 @@ let gate: { port: number; baseUrl: string; proxyUrl: string; certificate: string
 beforeAll(async () => {
   folder = mkdtempSync(join(tmpdir(), "sondine-gate-test-"));
   imitation = createServer((request, response) => {
+    // A request Google never answers: what became of it is noted.
+    if (request.url?.startsWith("/v1internal:retrieveUserQuotaSummary") === true) {
+      stalled.push("open");
+      request.socket.once("close", () => stalled.push("closed"));
+      return;
+    }
     const chunks: Buffer[] = [];
     request.on("data", (chunk: Buffer) => chunks.push(chunk));
     request.on("end", () => {
@@ -76,6 +84,7 @@ beforeAll(async () => {
       GATE_UPSTREAM: upstream,
       GATE_RELAY: upstream,
       GATE_TOOLS: "finish,manage_task",
+      GATE_IDLE_MS: "1500",
     },
   });
   child.stderr.on("data", (chunk: Buffer) => (printed += chunk.toString("utf8")));
@@ -295,6 +304,75 @@ describe("Antigravity's gate", () => {
     await post(`${prefix()}/v1internal:recordClientEvent`, { token: ACCESS });
   });
 
+  it("refuses a target it cannot read, and stays up", async () => {
+    const raw = (send: (socket: Socket) => void) =>
+      new Promise<string>((done) => {
+        const socket = netConnect(gate.port, "127.0.0.1", () => send(socket));
+        let text = "";
+        socket.on("data", (chunk: Buffer) => (text += chunk.toString("utf8")));
+        socket.on("close", () => done(text));
+        socket.on("error", () => done(text));
+        socket.setTimeout(3_000, () => socket.destroy());
+      });
+    const answer = await raw((socket) =>
+      socket.write(
+        "POST http://[ HTTP/1.1\r\nHost: x\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+      ),
+    );
+    expect(answer).not.toMatch(/^HTTP\/1\.1 200/u);
+    // The same inside a relayed host's tunnel.
+    const key = new URL(gate.proxyUrl).password;
+    const tunnelled = await new Promise<string>((done) => {
+      const opening = httpRequest({
+        host: "127.0.0.1",
+        port: gate.port,
+        method: "CONNECT",
+        path: "www.googleapis.com:443",
+        headers: {
+          "proxy-authorization": `Basic ${Buffer.from(`sondine:${key}`).toString("base64")}`,
+        },
+      });
+      opening.on("connect", (_answer, socket: Socket) => {
+        const secure = tlsConnect(
+          { socket, servername: "www.googleapis.com", ca: gate.certificate },
+          () => secure.write("GET http://[ HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n"),
+        );
+        let text = "";
+        secure.on("data", (chunk: Buffer) => (text += chunk.toString("utf8")));
+        secure.on("close", () => done(text));
+        secure.on("error", () => done(text));
+      });
+      opening.end();
+    });
+    expect(tunnelled).not.toMatch(/^HTTP\/1\.1 200/u);
+    // Still there, still answering.
+    expect((await post(`${prefix()}/v1internal:loadCodeAssist`, {})).status).toBe(200);
+    expect(child.exitCode).toBeNull();
+  });
+
+  it("ends a request to Google once the CLI that sent it is gone", async () => {
+    stalled.length = 0;
+    const sending = httpRequest({
+      host: "127.0.0.1",
+      port: gate.port,
+      method: "POST",
+      path: `${prefix()}/v1internal:retrieveUserQuotaSummary`,
+    });
+    sending.on("error", () => undefined);
+    sending.end("{}");
+    await expect.poll(() => stalled.includes("open")).toBe(true);
+    sending.destroy();
+    await expect.poll(() => stalled.includes("closed"), { timeout: 1_000 }).toBe(true);
+  });
+
+  it("ends a request to Google silent past its deadline, and tells the CLI", async () => {
+    stalled.length = 0;
+    const answer = await post(`${prefix()}/v1internal:retrieveUserQuotaSummary`, {});
+    expect(answer.status).toBe(502);
+    expect(stalled).toEqual(["open", "closed"]);
+    expect(refusals().at(-1)).toBe("unreachable");
+  });
+
   it("writes no token and no key of its certificate to a file, and prints none", async () => {
     expect(gate.certificate).toContain("BEGIN CERTIFICATE");
     for (const secret of SECRETS) expect(gate.certificate).not.toContain(secret);
@@ -303,5 +381,71 @@ describe("Antigravity's gate", () => {
       for (const secret of SECRETS) expect(text).not.toContain(secret);
     }
     for (const secret of SECRETS) expect(printed).not.toContain(secret);
+  });
+});
+
+describe("detection's gate", () => {
+  it("lets no generation request through, not even one declaring no tool", async () => {
+    const reasons: string[] = [];
+    const gate = await startAntigravityGate({
+      allowedTools: new Set(),
+      generation: false,
+      upstream: "http://127.0.0.1:9",
+      refused: (reason) => reasons.push(reason),
+    });
+    try {
+      const prefix = new URL(gate.baseUrl).pathname;
+      for (const body of [{ request: { tools: [] } }, { request: {} }]) {
+        const status = await new Promise<number>((done) => {
+          const sending = httpRequest(
+            {
+              host: "127.0.0.1",
+              port: gate.port,
+              method: "POST",
+              path: `${prefix}/v1internal:streamGenerateContent`,
+            },
+            (response) => {
+              response.resume();
+              done(response.statusCode ?? 0);
+            },
+          );
+          sending.end(JSON.stringify(body));
+        });
+        expect(status).toBe(403);
+      }
+      expect(reasons).toEqual(["path", "path"]);
+    } finally {
+      await gate.close();
+    }
+  });
+});
+
+describe("a gate closed", () => {
+  it("ends the requests to Google still under way", async () => {
+    const seen: string[] = [];
+    const google = createServer((request) => {
+      seen.push("open");
+      request.socket.once("close", () => seen.push("closed"));
+    });
+    await new Promise<void>((done) => google.listen(0, "127.0.0.1", done));
+    const gate = await startAntigravityGate({
+      allowedTools: new Set(),
+      upstream: `http://127.0.0.1:${(google.address() as AddressInfo).port}`,
+    });
+    try {
+      const sending = httpRequest({
+        host: "127.0.0.1",
+        port: gate.port,
+        method: "POST",
+        path: `${new URL(gate.baseUrl).pathname}/v1internal:loadCodeAssist`,
+      });
+      sending.on("error", () => undefined);
+      sending.end("{}");
+      await expect.poll(() => seen.includes("open")).toBe(true);
+      await gate.close();
+      await expect.poll(() => seen.includes("closed"), { timeout: 1_000 }).toBe(true);
+    } finally {
+      await new Promise((done) => google.close(done));
+    }
   });
 });

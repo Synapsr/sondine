@@ -10,6 +10,9 @@ const upstream = process.env["GATE_UPSTREAM"] ?? "";
 const relay = process.env["GATE_RELAY"] ?? "";
 const gate = await startAntigravityGate({
   allowedTools: new Set((process.env["GATE_TOOLS"] ?? "").split(",").filter(Boolean)),
+  ...(process.env["GATE_IDLE_MS"] === undefined
+    ? {}
+    : { upstreamIdleMs: Number(process.env["GATE_IDLE_MS"]) }),
   upstream,
   relayUpstream: () => relay,
   refused: (reason) => process.stdout.write(`${JSON.stringify({ refused: reason })}\n`),

@@ -108,7 +108,17 @@ export interface AntigravityGateOptions {
   readonly relayUpstream?: (host: string) => string;
   /** The certificate and its key (`gateCertificate`; a test's otherwise). */
   readonly certificate?: () => Promise<{ readonly key: string; readonly cert: string }>;
+  /**
+   * Whether a generation request may go at all: not for detection, which
+   * lists the models and asks none (a request declaring no tool is refused too).
+   */
+  readonly generation?: boolean;
+  /** How long a request to Google may stay silent both ways before it is ended (`UPSTREAM_IDLE_MS`). */
+  readonly upstreamIdleMs?: number;
 }
+
+/** A request to Google silent this long both ways is ended: a streamed answer speaks far more often. */
+export const UPSTREAM_IDLE_MS = 5 * 60_000;
 
 /** The largest request the gate reads: a long journal is far below. */
 const MAX_BODY_BYTES = 16 * 1024 * 1024;
@@ -228,7 +238,21 @@ function readBody(request: IncomingMessage): Promise<Buffer | null> {
   });
 }
 
-/** Sends a request on to `base` and streams its answer back; never reads it. */
+/** The path of a request's target, or null when it cannot be read (`http://[`). */
+function pathOf(target: string | undefined): { pathname: string; search: string } | null {
+  try {
+    const url = new URL(target ?? "/", "http://gate");
+    return { pathname: url.pathname, search: url.search };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Sends a request on to `base` and streams its answer back; never reads it.
+ * The request to Google ends with the client's connection (the gate's
+ * closing destroys those too), or after `idleMs` of silence.
+ */
 function relay(
   base: string,
   request: IncomingMessage,
@@ -236,6 +260,7 @@ function relay(
   path: string,
   body: Buffer,
   unreachable: () => void,
+  idleMs: number,
 ): void {
   const target = new URL(base);
   const send = target.protocol === "https:" ? httpsRequest : httpRequest;
@@ -253,16 +278,26 @@ function relay(
       answer.pipe(response);
     },
   );
+  // Silent both ways this long: ended, as the client is told.
+  outgoing.setTimeout(idleMs, () => outgoing.destroy(new Error("idle")));
+  // The CLI gone (a cancelled pass, its process ended): nothing more of it leaves.
+  response.once("close", () => {
+    if (!response.writableFinished) outgoing.destroy();
+  });
   outgoing.on("error", () => {
     unreachable();
+    if (response.destroyed) return;
     if (!response.headersSent) response.writeHead(502).end();
     else response.destroy();
   });
   outgoing.end(body);
 }
 
-const refuse = (response: ServerResponse, status: number) =>
-  response.writeHead(status, { connection: "close" }).end();
+const refuse = (response: ServerResponse, status: number) => {
+  if (!response.headersSent && !response.destroyed) {
+    response.writeHead(status, { connection: "close" }).end();
+  }
+};
 
 export async function startAntigravityGate(
   options: AntigravityGateOptions,
@@ -276,14 +311,31 @@ export async function startAntigravityGate(
   const { key: certificateKey, cert } = await (options.certificate ?? gateCertificate)();
   const context = createSecureContext({ key: certificateKey, cert });
   const sockets = new Set<Socket>();
+  const idleMs = options.upstreamIdleMs ?? UPSTREAM_IDLE_MS;
+  /** A handler that fails answers 400 and ends there: never an error that reaches core. */
+  const guarded =
+    (handle: (request: IncomingMessage, response: ServerResponse) => Promise<void>) =>
+    (request: IncomingMessage, response: ServerResponse) => {
+      handle(request, response).catch(() => {
+        refused("path");
+        refuse(response, 400);
+      });
+    };
 
-  const service: Server = createServer((request, response) => {
-    void (async () => {
-      const url = new URL(request.url ?? "/", "http://gate");
-      const route = url.pathname.startsWith(`${prefix}/`)
-        ? /^\/v1internal:([A-Za-z]+)$/u.exec(url.pathname.slice(prefix.length))?.[1]
-        : undefined;
-      if (route === undefined || !ANTIGRAVITY_ROUTES.has(route) || request.method !== "POST") {
+  const service: Server = createServer(
+    guarded(async (request, response) => {
+      const url = pathOf(request.url);
+      const route =
+        url !== null && url.pathname.startsWith(`${prefix}/`)
+          ? /^\/v1internal:([A-Za-z]+)$/u.exec(url.pathname.slice(prefix.length))?.[1]
+          : undefined;
+      if (
+        url === null ||
+        route === undefined ||
+        !ANTIGRAVITY_ROUTES.has(route) ||
+        request.method !== "POST" ||
+        (GENERATION_ROUTES.has(route) && options.generation === false)
+      ) {
         refused("path");
         return refuse(response, 403);
       }
@@ -312,19 +364,20 @@ export async function startAntigravityGate(
         `${url.pathname.slice(prefix.length)}${url.search}`,
         body,
         () => refused("unreachable"),
+        idleMs,
       );
-    })();
-  });
+    }),
+  );
 
   // The relayed hosts' requests, once their TLS is open: those listed alone.
   const relays = new Map<string, Server>();
   for (const [host, allowed] of Object.entries(ANTIGRAVITY_RELAYS)) {
     relays.set(
       host,
-      createServer((request, response) => {
-        void (async () => {
-          const path = new URL(request.url ?? "/", "http://gate").pathname;
-          if (!allowed.includes(`${request.method} ${path}`)) {
+      createServer(
+        guarded(async (request, response) => {
+          const path = pathOf(request.url)?.pathname;
+          if (path === undefined || !allowed.includes(`${request.method} ${path}`)) {
             refused("path");
             return refuse(response, 403);
           }
@@ -333,11 +386,17 @@ export async function startAntigravityGate(
             refused("body");
             return refuse(response, 413);
           }
-          relay(relayUpstream(host), request, response, request.url ?? path, body, () =>
-            refused("unreachable"),
+          relay(
+            relayUpstream(host),
+            request,
+            response,
+            request.url ?? path,
+            body,
+            () => refused("unreachable"),
+            idleMs,
           );
-        })();
-      }),
+        }),
+      ),
     );
   }
 
@@ -371,7 +430,15 @@ export async function startAntigravityGate(
     server.emit("connection", secure);
   });
 
-  await new Promise<void>((resolve) => service.listen(0, "127.0.0.1", resolve));
+  await new Promise<void>((resolve, reject) => {
+    service.once("error", reject);
+    service.listen(0, "127.0.0.1", () => {
+      service.off("error", reject);
+      resolve();
+    });
+  });
+  // Once listening, an error of its own ends the gate's connections, never core.
+  service.on("error", () => undefined);
   const port = (service.address() as AddressInfo).port;
   return {
     port,
@@ -382,6 +449,7 @@ export async function startAntigravityGate(
       new Promise<void>((resolve) => {
         for (const socket of sockets) socket.destroy();
         sockets.clear();
+
         for (const server of relays.values()) server.closeAllConnections();
         service.closeAllConnections();
         service.close(() => resolve());
