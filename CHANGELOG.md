@@ -1,5 +1,39 @@
 # Changelog
 
+## 0.22.0 — 2026-12-05
+
+Your choice: Codex for the journal and Ask, each AI provider with its own agreement, and Claude in a closed room.
+
+### New
+
+#### Codex for the journal and Ask
+
+Settings › AI can turn on Codex, with your ChatGPT subscription, to write the journal after each conversation, confined like Claude. Before Codex writes, Sondine checks on your Mac the tools each version of Codex offers, and leaves the journal to this Mac if one is unknown. Ask can use Codex too, checked the same way.
+
+### Improved
+
+#### More than one AI provider
+
+Settings › AI lets each provider be turned on with its own agreement. When more than one is on, the defaults and Ask pick the provider, then its model and how hard it thinks; switching provider in a conversation starts a new one, so nothing you said goes to a second company.
+
+#### Claude works in a closed room
+
+When your Claude answers in Ask or writes the journal, Sondine now starts it in a sandbox of its own that refuses everything it does not need: it writes only in an empty folder, reads none of your files or settings, starts no other program, reads Sondine through a door on your Mac alone, and reaches Anthropic through Sondine, nothing else on your Mac or on the network. Your Claude sign-in stays yours: Sondine renews it outside the sandbox and lends Claude only a short-lived pass, so the sandbox never signs you out.
+
+#### Claude and Codex read the names you gave voices
+
+To write a better journal, Claude and Codex now receive the names you gave the voices, with what you wrote about those people. If you already turned Claude on, Settings › AI asks you to agree once more; until then, this Mac writes the journal.
+
+#### OpenCode no longer shown in Settings › AI
+
+OpenCode sends what you say to whichever providers you set up in it, so Sondine could not tell you where it goes. It is no longer listed, and Sondine no longer looks for it.
+
+### Fixed
+
+#### Recording right from the start
+
+When Sondine started, a folder it created at that very moment could come out unusable, and the recordings or dictations meant for it were refused. That can no longer happen.
+
 ## 0.21.0 — 2026-12-04
 
 No waiting: dictated text sooner, new versions seen the same day, and a commitment said twice kept once.
