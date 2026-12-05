@@ -597,9 +597,16 @@ export function setCodexCheck(db: Database, key: string, ok: boolean, nowMs: num
   write(db, CODEX_CHECKS_KEY, { ...codexChecks(db), [key]: ok ? "ok" : "refused" }, nowMs);
 }
 
-/** Whether a check refused this Codex version, for one model or another: Settings says so. */
-export function codexRefused(db: Database, version: string): boolean {
-  return Object.entries(codexChecks(db)).some(
-    ([key, found]) => found === "refused" && key.startsWith(`${version}|`),
-  );
+const CODEX_LAST_KEY = "ai.codexLast";
+
+/** What the journal's last pass found for Codex: its version, and whether its tools were held. */
+export function codexLast(db: Database): { readonly version: string; readonly ok: boolean } | null {
+  const last = read(db, CODEX_LAST_KEY);
+  if (typeof last !== "object" || last === null) return null;
+  const { version, ok } = last as Record<string, unknown>;
+  return typeof version === "string" && typeof ok === "boolean" ? { version, ok } : null;
+}
+
+export function setCodexLast(db: Database, version: string, ok: boolean, nowMs: number): void {
+  write(db, CODEX_LAST_KEY, { version, ok }, nowMs);
 }

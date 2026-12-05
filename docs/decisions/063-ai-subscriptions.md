@@ -622,16 +622,31 @@ engine is `createCodexTextEngine` (`packages/engines/src/assistants/codex-text.t
   nothing in the run's folder, and make exactly the call and the answer,
   the imitation waiting 1.5 s before each answer so that a conversation
   the tool started has time to show its own request (answered at once, a
-  sub-agent's run ended before it asked anything). About seven seconds. Kept in the database by Codex's version, the model and
-  the fingerprint of the model's entry in the catalog Codex keeps
-  (`models_cache.json`, read only); no catalog entry, refused. A refusal
-  is kept, a check that could not run is not (the next pass runs it
-  again), and any refusal leaves the journal to this Mac; Settings ▸ IA
-  says « Codex x.y propose des outils que Sondine ne connaît pas ». The
-  authority, the imitation and the options pointing at it live in that
-  module alone: a test proves a production run trusts macOS's roots,
-  reaches no port of this Mac, and names no imitation. Before this check,
-  published builds did not offer Codex.
+  sub-agent's run ended before it asked anything). About seven seconds.
+  The catalog checked is the one the pass gets: a pass fetches the
+  account's catalog live (`/codex/models`, twice, whatever its
+  `CODEX_HOME` holds: a catalog seeded there is fetched again and
+  replaced, measured), so before each pass Sondine runs `codex
+  app-server`, confined as the pass is (its throwaway `CODEX_HOME`, the
+  sign-in under the 15-minute rule, the proxy to `chatgpt.com` alone),
+  asks `model/list` alone, and reads the catalog Codex writes in that
+  folder (about 0.8 s, measured). The user's own `models_cache.json` is
+  never read. Kept in the database by the build (the whole version
+  `codex --version` prints, prereleases included, and the binary launched:
+  its real path, size and time), the model, and the fingerprint of the
+  model's entry; no entry, refused. After the pass, the catalog Codex left
+  in its folder is compared with the one checked: another (a change in
+  the seconds between) is checked before the next pass. The window left
+  is that one pass, held all along by the confinement. A refusal is kept;
+  a check that could not run (a limit, a start or a request that failed,
+  anything but the tripwire stopping a probe) is not, and the next pass
+  runs it again. Any refusal leaves the journal to this Mac; Settings ▸ IA
+  says the last pass's outcome (« Codex x.y propose des outils que Sondine
+  ne connaît pas »), never an older refusal. The authority, the imitation
+  and the options pointing at it live in that module alone: a test proves
+  a production run trusts macOS's roots, reaches no port of this Mac, and
+  names no imitation. Before this check, published builds did not offer
+  Codex.
 
 - **The sign-in.** A throwaway `CODEX_HOME` in the run's folder, 0700, its
   `auth.json` 0600, in Codex's own format for a ChatGPT sign-in: the access

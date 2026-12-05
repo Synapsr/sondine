@@ -2,7 +2,7 @@ import { chmodSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync }
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { codexAccountKind, createCodexProvider } from "./codex-detect.ts";
+import { codexAccountKind, codexVersion, createCodexProvider } from "./codex-detect.ts";
 
 // Codex's detection (ADR 063) against test/fake-codex.ts as `codex
 // app-server`, with a synthetic sign-in: who is signed in and which models
@@ -179,6 +179,12 @@ describe("Codex, detected", () => {
       state: "ready",
       account: { email: "other@example.com" },
     });
+  });
+
+  it("reads the whole build Codex prints: two builds of one number are two builds", async () => {
+    const env = { PATH: process.env["PATH"] ?? "", FAKE_CODEX_MODE: "prerelease" };
+    expect(await codexVersion(launcher, env, dir)).toBe("0.172.0-alpha.1");
+    expect(await codexVersion(launcher, { PATH: process.env["PATH"] ?? "" }, dir)).toBe("0.171.0");
   });
 
   it("tells a missing CLI, nobody signed in, an API key and an old version apart", async () => {

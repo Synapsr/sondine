@@ -13,6 +13,7 @@ import {
   codexCheck,
   journalAwaitsYes,
   setCodexCheck,
+  setCodexLast,
   journalChoice,
   journalProviderOf,
   journalWriterOf,
@@ -121,6 +122,7 @@ export const journalLayer = Layer.effect(
       codexChecks: {
         get: (key) => codexCheck(db, key),
         set: (key, ok) => setCodexCheck(db, key, ok, Date.now()),
+        noted: (version, ok) => setCodexLast(db, version, ok, Date.now()),
       },
     });
     // The yes and the journal's model kept before ADR 063, carried once, before any pass reads

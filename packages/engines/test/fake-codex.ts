@@ -17,6 +17,9 @@
 //   stream         the turn fails, its stream cut
 //   connection     the turn fails, no connection made (as without roots it trusts)
 //
+// FAKE_CODEX_PASS_CATALOG, and FAKE_CODEX_CATALOG for `model/list`, are a
+// catalog it writes in its CODEX_HOME, as Codex writes the one it fetched.
+//
 // FAKE_CODEX_RECORD names a file that gets its arguments, its folder, the
 // schema it read from there, the length of its stdin, and whether its
 // CODEX_HOME holds a sign-in: never the sign-in itself.
@@ -41,7 +44,9 @@ if (args[0] === "--version") {
   if (record !== undefined) {
     appendFileSync(record, `${JSON.stringify({ method: "--version", params: null })}\n`);
   }
-  process.stdout.write(`codex-cli ${mode === "old" ? "0.160.0" : "0.171.0"}\n`);
+  const printed =
+    mode === "old" ? "0.160.0" : mode === "prerelease" ? "0.172.0-alpha.1" : "0.171.0";
+  process.stdout.write(`codex-cli ${printed}\n`);
 } else if (args[0] === "app-server") {
   const record = process.env["FAKE_CODEX_RECORD"];
   createInterface({ input: process.stdin }).on("line", (line) => {
@@ -60,6 +65,11 @@ if (args[0] === "--version") {
       const version = mode === "old" ? "0.160.0" : "0.171.0";
       send({ id: message.id, result: { userAgent: `codex_cli_rs/${version} (fake)` } });
     } else if (message.method === "model/list") {
+      // As Codex does: the catalog fetched, written in its CODEX_HOME.
+      const catalog = process.env["FAKE_CODEX_CATALOG"];
+      if (catalog !== undefined) {
+        writeFileSync(join(process.env["CODEX_HOME"] ?? ".", "models_cache.json"), catalog);
+      }
       send({
         id: message.id,
         result: {
@@ -131,6 +141,11 @@ if (args[0] === "--version") {
       : null;
     const home = process.env["CODEX_HOME"];
     const record = process.env["FAKE_CODEX_RECORD"];
+    // The catalog this pass got, written in its CODEX_HOME as Codex does.
+    const passCatalog = process.env["FAKE_CODEX_PASS_CATALOG"];
+    if (passCatalog !== undefined && home !== undefined) {
+      writeFileSync(join(home, "models_cache.json"), passCatalog);
+    }
     if (record !== undefined) {
       writeFileSync(
         record,

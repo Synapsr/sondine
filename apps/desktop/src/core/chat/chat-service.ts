@@ -17,7 +17,7 @@ import {
   type ChatView,
 } from "@sondine/api";
 import {
-  codexRefused,
+  codexLast,
   addChatMessage,
   chatChoice,
   chatDiscussion,
@@ -339,7 +339,7 @@ export function makeChatService(options: ChatServiceOptions) {
       journalOnly: journalOnly.has(provider.id),
       journalAccepted: chatJournalAccepted(db, provider.id),
     })),
-    // What Sondine's check of Codex's tools found for the version detected (ADR 063).
+    // What Sondine's check found at the journal's last pass, for the version detected (ADR 063).
     providers:
       providers?.map((provider) => ({
         ...provider,
@@ -347,7 +347,8 @@ export function makeChatService(options: ChatServiceOptions) {
           provider.id === "codex" &&
           byId.get(provider.id)?.lab !== true &&
           provider.version !== null &&
-          codexRefused(db, provider.version),
+          codexLast(db)?.version === provider.version &&
+          codexLast(db)?.ok === false,
       })) ?? null,
     choice: known(chatChoice(db)),
     canRead: options.endpoint === true || options.relay !== null,

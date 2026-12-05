@@ -94,7 +94,7 @@ describe("the AI providers core drives", () => {
     }
   });
 
-  it("writes the journal with a Codex only once Sondine checked the tools it offers the model, kept by version and metadata (ADR 063)", async () => {
+  it("writes the journal with a Codex only once Sondine checked the tools it offers the model, in the catalog fetched confined (ADR 063)", async () => {
     const dir = mkdtempSync(join(tmpdir(), "sondine-ai-providers-check-"));
     try {
       const fake = resolve(
@@ -105,27 +105,58 @@ describe("the AI providers core drives", () => {
       writeFileSync(launcher, `#!/bin/sh\nexec "${process.execPath}" "${fake}" "$@"\n`);
       chmodSync(launcher, 0o755);
       const catalog = (tools: string[]) =>
-        writeFileSync(
-          join(dir, "models_cache.json"),
-          JSON.stringify({ models: [{ slug: "gpt-test", experimental_supported_tools: tools }] }),
-        );
-      catalog([]);
+        JSON.stringify({ models: [{ slug: "gpt-test", experimental_supported_tools: tools }] });
+      /** What the fake fetches at `model/list`, and what a pass gets. */
+      const served = { live: catalog([]), pass: catalog([]) };
       const kept = new Map<string, boolean>();
+      const noted: boolean[] = [];
       let outcome: CodexCheckResult = { ok: false, reason: "unknown-tool", what: "functions.new" };
       const checked: string[] = [];
+      let signIns = 0;
+      let runs = 0;
       const codex = aiProviders(config(), {
         sweep: () => undefined,
         codexChecks: {
           get: (key) => (kept.has(key) ? (kept.get(key) ? "ok" : "refused") : null),
           set: (key, ok) => kept.set(key, ok),
+          noted: (_version, ok) => noted.push(ok),
         },
         codex: {
+          // Every start, the catalog's as the pass's, through the journal's confinement:
+          // its sign-in read under its rule, a throwaway CODEX_HOME of its own.
+          confine: {
+            signIn: async () => {
+              signIns += 1;
+              return {
+                accessToken: "synthetic",
+                accountId: "a",
+                expiresAtMs: null,
+                lastRefreshMs: null,
+              };
+            },
+            parent: dir,
+            confinement: () => (command) => {
+              runs += 1;
+              const home = mkdtempSync(join(dir, "home-"));
+              return {
+                executable: command.executable,
+                args: command.args,
+                env: {
+                  ...command.env,
+                  CODEX_HOME: home,
+                  FAKE_CODEX_CATALOG: served.live,
+                  FAKE_CODEX_PASS_CATALOG: served.pass,
+                },
+                cwd: home,
+              };
+            },
+          },
           locate: async () => ({
             executable: launcher,
-            env: { PATH: process.env["PATH"] ?? "", CODEX_HOME: dir },
+            env: { PATH: process.env["PATH"] ?? "" },
           }),
           check: async (options) => {
-            checked.push(options.model);
+            checked.push(JSON.stringify(options.models));
             return outcome;
           },
         },
@@ -135,31 +166,46 @@ describe("the AI providers core drives", () => {
           id: "journal-1-0",
           system: "Sort.",
           user: "[1] 10:00 P1: bonjour",
-          schema: { type: "object" },
+          schema: { type: "object", properties: { count: { type: "integer" } } },
           maxOutputTokens: 64,
         });
-      // A tool Sondine does not know: refused, and kept so.
+      // A tool Sondine does not know: refused, kept so, and said.
       await expect(pass()).rejects.toMatchObject({ reason: "unchecked" });
       await expect(pass()).rejects.toMatchObject({ reason: "unchecked" });
       expect(checked).toHaveLength(1);
       expect([...kept.values()]).toEqual([false]);
-      // The model's metadata changed: checked again; this time it holds, and the pass goes on.
-      catalog(["clock"]);
+      expect(noted).toEqual([false, false]);
+      // The catalog was fetched confined, its sign-in read under the journal's rule.
+      expect(signIns).toBe(2);
+      expect(runs).toBe(2);
+      // The live catalog changed: checked again; it holds, and the pass is written.
+      served.live = catalog(["clock"]);
+      served.pass = served.live;
       outcome = { ok: true };
-      await expect(pass()).rejects.not.toMatchObject({ reason: "unchecked" });
+      await pass();
       expect(checked).toHaveLength(2);
-      await expect(pass()).rejects.not.toMatchObject({ reason: "unchecked" });
+      expect(noted.at(-1)).toBe(true);
+      await pass();
       expect(checked).toHaveLength(2);
+      // A pass that got another catalog than the one checked: checked before the next pass.
+      served.pass = catalog(["clock", "send_message_to_user_async"]);
+      await pass();
+      expect(checked).toHaveLength(2);
+      served.pass = served.live;
+      await pass();
+      expect(checked).toHaveLength(3);
+      expect(checked.at(-1)).toContain("send_message_to_user_async");
       // A check that could not run is never kept: the next pass runs it again.
-      catalog(["clock", "other"]);
+      served.live = catalog(["other"]);
+      served.pass = served.live;
       outcome = { ok: false, reason: "failed", what: "check" };
       await expect(pass()).rejects.toMatchObject({ reason: "unchecked" });
       await expect(pass()).rejects.toMatchObject({ reason: "unchecked" });
-      expect(checked).toHaveLength(4);
-      // No catalog for the model: nothing to check against, refused.
-      rmSync(join(dir, "models_cache.json"));
+      expect(checked).toHaveLength(5);
+      // No entry for the model in the live catalog: refused, nothing to check against.
+      served.live = JSON.stringify({ models: [{ slug: "another" }] });
       await expect(pass()).rejects.toMatchObject({ reason: "unchecked" });
-      expect(checked).toHaveLength(4);
+      expect(checked).toHaveLength(5);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

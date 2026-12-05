@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   codexCheck,
-  codexRefused,
+  codexLast,
   setCodexCheck,
+  setCodexLast,
   addChatMessage,
   chatChoice,
   chatDiscussion,
@@ -185,7 +186,7 @@ describe("chat settings", () => {
     expect(journalChoice(temp.db)).toBeNull();
   });
 
-  it("keeps Sondine's checks of Codex's tools by version, model and metadata, and says which versions it refused (ADR 063)", () => {
+  it("keeps Sondine's checks of Codex's tools by build, model and metadata, and the last pass's outcome (ADR 063)", () => {
     expect(codexCheck(temp.db, "0.171.0|gpt|aaa")).toBeNull();
     setCodexCheck(temp.db, "0.171.0|gpt|aaa", true, t0);
     setCodexCheck(temp.db, "0.172.0|gpt|bbb", false, t0 + 1);
@@ -193,10 +194,12 @@ describe("chat settings", () => {
     expect(codexCheck(temp.db, "0.172.0|gpt|bbb")).toBe("refused");
     // Another model's metadata: not checked yet.
     expect(codexCheck(temp.db, "0.171.0|gpt|ccc")).toBeNull();
-    expect(codexRefused(temp.db, "0.171.0")).toBe(false);
-    expect(codexRefused(temp.db, "0.172.0")).toBe(true);
-    // A version whose number starts the same is another version.
-    expect(codexRefused(temp.db, "0.172")).toBe(false);
+    // What Settings says is the last pass's: a refusal then a pass checked and held reads held.
+    expect(codexLast(temp.db)).toBeNull();
+    setCodexLast(temp.db, "0.172.0", false, t0 + 2);
+    expect(codexLast(temp.db)).toEqual({ version: "0.172.0", ok: false });
+    setCodexLast(temp.db, "0.172.0", true, t0 + 3);
+    expect(codexLast(temp.db)).toEqual({ version: "0.172.0", ok: true });
   });
 
   it("keeps the last choice of provider, model and effort", () => {

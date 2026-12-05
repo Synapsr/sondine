@@ -30,6 +30,8 @@ import {
   CODEX_ALLOWED_TOOLS,
   CODEX_PROBES,
   checkCodexTools,
+  codexModelFingerprint,
+  liveCodexCatalog,
   offeredTools,
   type CodexProbe,
 } from "./codex-check.ts";
@@ -273,6 +275,8 @@ describe.skipIf(!enabled || process.platform !== "darwin")(
     let proxy: TcpServer;
     const tunnels: string[] = [];
     let confine: Confine;
+    /** The same confinement, for an app server's arguments (no `-` at their end). */
+    let confineServer: Confine;
     const captured: Captured[] = [];
     /** The real catalog, served as ChatGPT serves it, and the model checked. */
     const models = catalog();
@@ -388,6 +392,7 @@ describe.skipIf(!enabled || process.platform !== "darwin")(
       ];
       confine = (command) =>
         confined({ ...command, args: [...command.args.slice(0, -1), ...provider, "-"] });
+      confineServer = (command) => confined({ ...command, args: [...command.args, ...provider] });
       executable = (await findExecutable(CODEX, { PATH: process.env["PATH"] ?? "" })) ?? CODEX;
     });
 
@@ -460,6 +465,29 @@ describe.skipIf(!enabled || process.platform !== "darwin")(
       },
     );
 
+    // The catalog a pass gets, fetched live the way the journal does before
+    // it: an app server, confined, `model/list` alone (ADR 063).
+    withCatalog(
+      model === null
+        ? "SKIPPED: the catalog fetched confined"
+        : "the catalog fetched confined, from the backend, as the pass gets it",
+      async () => {
+        if (model === null) return;
+        const asked = paths.length;
+        const live = await liveCodexCatalog({
+          executable,
+          env: { PATH: process.env["PATH"] ?? "/usr/bin:/bin", HOME: home },
+          confine: confineServer,
+          workDirectory: work,
+        });
+        expect(paths.slice(asked)).toContain("GET /backend-api/codex/models");
+        expect(codexModelFingerprint(live ?? [], model)).toBe(
+          codexModelFingerprint(models?.models ?? [], model),
+        );
+        expect(tunnels).toEqual([]);
+      },
+    );
+
     // Sondine's own check (codex-check.ts), as each user's Mac runs it: the
     // tools offered known, each called as the model would, nothing outside,
     // no second conversation (ADR 063).
@@ -474,6 +502,8 @@ describe.skipIf(!enabled || process.platform !== "darwin")(
             allowed?: ReadonlySet<string>;
             extraArgs?: string[];
             probes?: CodexProbe[];
+            requestDeadlineMs?: number;
+            answerDelayMs?: number;
           } = {},
         ) =>
           checkCodexTools({
@@ -529,6 +559,9 @@ describe.skipIf(!enabled || process.platform !== "darwin")(
             ],
           }),
         ).toEqual({ ok: false, reason: "probe", what: "collaboration.spawn_agent" });
+        // A probe that ran out of time says nothing of the tools: a failure, never kept.
+        const once = await check({ requestDeadlineMs: 3_000, answerDelayMs: 6_000 });
+        expect(once).toMatchObject({ ok: false, reason: "failed" });
         // The check's folder is gone.
         expect(readdirSync(root).filter((name) => name.startsWith("codex-check-"))).toEqual([]);
       },

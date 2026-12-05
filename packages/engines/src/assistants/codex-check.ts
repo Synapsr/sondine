@@ -11,10 +11,17 @@ import {
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { zstdDecompressSync } from "node:zlib";
-import { codexAuthFile, codexHome } from "./codex.ts";
+import { CODEX_APP_SERVER_ARGUMENTS, codexAppServerEnv, codexAuthFile } from "./codex.ts";
 import { createCodexTextEngine } from "./codex-text.ts";
 import { codexConfinement } from "./confine.ts";
-import { field, type Confine, type Environment } from "./processes.ts";
+import {
+  endProcess,
+  field,
+  readJsonLines,
+  startProcess,
+  type Confine,
+  type Environment,
+} from "./processes.ts";
 
 // Sondine's own check of the tools Codex offers (ADR 063), on the user's
 // Mac, once per Codex version and per model: the tools change with both, a
@@ -90,27 +97,97 @@ export function offeredTools(body: unknown): string[] {
 }
 
 /**
- * The model's entry in the catalog Codex keeps (`CODEX_HOME/models_cache.json`),
- * read only, and its fingerprint: the metadata that decides its tools.
- * Null when Codex keeps none for it: nothing to check against, so refused.
+ * The catalog a Codex run fetched for itself, as it writes it in its own
+ * `CODEX_HOME` (`models_cache.json`): read before that throwaway folder is
+ * removed. Null when it wrote none.
  */
-export function codexCatalog(
-  env: Environment,
-  model: string,
-): { readonly models: unknown[]; readonly fingerprint: string } | null {
-  const home = codexHome(env);
-  if (home === null) return null;
-  let models: unknown[];
+export function codexCatalogIn(home: string): unknown[] | null {
   try {
     const cached: unknown = JSON.parse(readFileSync(join(home, "models_cache.json"), "utf8"));
-    models = field.array(cached, "models");
+    const models = field.array(cached, "models");
+    return models.length === 0 ? null : models;
   } catch {
     return null;
   }
+}
+
+/**
+ * The fingerprint of a model's entry in a catalog: the metadata that decides
+ * its tools. Null when the catalog has no entry for it: nothing to check
+ * against, so refused.
+ */
+export function codexModelFingerprint(models: readonly unknown[], model: string): string | null {
   const entry = models.find((candidate) => field.string(candidate, "slug") === model);
-  if (entry === undefined) return null;
-  const fingerprint = createHash("sha256").update(JSON.stringify(entry)).digest("hex");
-  return { models, fingerprint };
+  return entry === undefined
+    ? null
+    : createHash("sha256").update(JSON.stringify(entry)).digest("hex");
+}
+
+/**
+ * The catalog live, as a journal's pass gets it (ADR 063): `codex
+ * app-server`, confined as the journal's runs are (a throwaway `CODEX_HOME`
+ * with the sign-in alone, the proxy to `chatgpt.com` alone), asked
+ * `model/list`, which fetches the account's catalog and writes it in that
+ * folder, read before its removal. No turn, nothing of the user's. Null when
+ * it gave none in time.
+ */
+export async function liveCodexCatalog(options: {
+  readonly executable: string;
+  readonly env: Environment;
+  readonly confine: Confine;
+  readonly workDirectory: string;
+  readonly timeoutMs?: number;
+}): Promise<unknown[] | null> {
+  const command = await options.confine({
+    executable: options.executable,
+    args: CODEX_APP_SERVER_ARGUMENTS,
+    workDirectory: options.workDirectory,
+    env: codexAppServerEnv(options.env),
+  });
+  let child: ReturnType<typeof startProcess> | null = null;
+  try {
+    child = startProcess(command.executable, command.args, {
+      env: command.env,
+      cwd: command.cwd ?? options.workDirectory,
+    });
+    const spawned = child;
+    const listed = await new Promise<boolean>((resolve) => {
+      const timer = setTimeout(() => resolve(false), options.timeoutMs ?? 30_000);
+      const done = (value: boolean) => {
+        clearTimeout(timer);
+        resolve(value);
+      };
+      const send = (message: unknown) => spawned.stdin.write(`${JSON.stringify(message)}\n`);
+      readJsonLines(
+        spawned.stdout,
+        (message) => {
+          if (message["id"] === 0 && !("method" in message)) {
+            send({ method: "initialized" });
+            send({ id: 1, method: "model/list", params: {} });
+          } else if (message["id"] === 1 && !("method" in message)) {
+            done(field.object(message, "error") === null);
+          }
+        },
+        () => done(false),
+      );
+      spawned.on("error", () => done(false));
+      spawned.on("exit", () => done(false));
+      spawned.stdin.on("error", () => done(false));
+      send({
+        id: 0,
+        method: "initialize",
+        params: {
+          clientInfo: { name: "sondine", title: "Sondine", version: "1" },
+          capabilities: { optOutNotificationMethods: ["remoteControl/status/changed"] },
+        },
+      });
+    });
+    const home = command.env["CODEX_HOME"];
+    return listed && home !== undefined ? codexCatalogIn(home) : null;
+  } finally {
+    if (child !== null) await endProcess(child, 2_000);
+    command.release?.();
+  }
 }
 
 /** What a check is kept under: Codex's version, the model, and its entry's fingerprint. */
@@ -469,12 +546,15 @@ export async function checkCodexTools(options: CodexCheckOptions): Promise<Codex
         if (JSON.stringify(JSON.parse(result.text)) !== JSON.stringify(ANSWER)) {
           return { ok: false, reason: "probe", what: probe?.tool ?? "answer" };
         }
-      } catch {
-        return {
-          ok: false,
-          reason: probe === null ? "failed" : "probe",
-          what: probe?.tool ?? "answer",
-        };
+      } catch (error) {
+        // Stopped by the tripwire: something shown that Sondine refuses. Anything
+        // else (a limit, a start that failed) says nothing of the tools: not kept.
+        const tripped =
+          probe !== null &&
+          typeof error === "object" &&
+          error !== null &&
+          (error as { reason?: unknown }).reason === "tool";
+        return { ok: false, reason: tripped ? "probe" : "failed", what: probe?.tool ?? "answer" };
       } finally {
         call = null;
       }

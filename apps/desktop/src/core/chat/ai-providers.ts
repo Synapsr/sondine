@@ -3,8 +3,10 @@ import {
   CODEX_MIN_VERSION,
   CODEX_RECOMMENDED_MODEL,
   checkCodexTools,
-  codexCatalog,
+  codexCatalogIn,
   codexCheckKey,
+  codexModelFingerprint,
+  liveCodexCatalog,
   type CodexCheckResult,
   codexSupported,
   codexVersion,
@@ -21,6 +23,7 @@ import {
 import type { CoreConfigShape } from "../config";
 import { claudeLocator, codexLocator, devProviders } from "../flow-lab";
 import type { ChatKeysService } from "./chat-keys";
+import { realpathSync, statSync } from "node:fs";
 import { log } from "../log";
 import { chatConfine, claudeConfine, codexConfine, sweepOnce } from "./egress";
 
@@ -109,10 +112,23 @@ function claude(config: CoreConfigShape, deps: ClaudeDeps = {}): AiProvider {
   };
 }
 
+/** The binary actually launched, by its real path, size and time: another build is checked again. */
+function binaryOf(executable: string): string {
+  try {
+    const real = realpathSync(executable);
+    const stat = statSync(real);
+    return `${real}:${stat.size}:${Math.floor(stat.mtimeMs)}`;
+  } catch {
+    return executable;
+  }
+}
+
 /** Where Sondine keeps its checks of Codex's tools: in the database, by version, model and metadata. */
 export interface CodexChecks {
   readonly get: (key: string) => "ok" | "refused" | null;
   readonly set: (key: string, ok: boolean) => void;
+  /** The last pass's outcome for this version, which Settings ▸ IA says. */
+  readonly noted: (version: string, ok: boolean) => void;
 }
 
 /** For tests: where Codex is, what its confined starts read outside, the checks kept and the check. */
@@ -137,9 +153,48 @@ function codex(config: CoreConfigShape, deps: CodexDeps = {}): AiProvider {
   const checks: CodexChecks = deps.checks ?? {
     get: (key) => kept.get(key) ?? null,
     set: (key, ok) => kept.set(key, ok ? "ok" : "refused"),
+    noted: () => undefined,
   };
   /** A check under way, by its key: the passes that come meanwhile wait for it. */
   const running = new Map<string, Promise<CodexCheckResult>>();
+  /** The fingerprint of the model's entry the last pass was checked against. */
+  let verified: string | null = null;
+  /** The catalog a pass got that was not the one checked: checked before the next. */
+  let seen: unknown[] | null = null;
+  /** Whether this build's tools, for this model and catalog, are checked and held: run once, kept. */
+  const checked = async (
+    build: string,
+    model: string,
+    models: unknown[],
+    located: { readonly executable: string; readonly env: Located["env"] },
+    parent: string,
+  ): Promise<boolean> => {
+    const fingerprint = codexModelFingerprint(models, model);
+    if (fingerprint === null) return false;
+    const key = codexCheckKey(build, model, fingerprint);
+    const found = checks.get(key);
+    if (found !== null) return found === "ok";
+    const result =
+      running.get(key) ??
+      (deps.check ?? checkCodexTools)({
+        executable: located.executable,
+        env: located.env,
+        model,
+        models,
+        parent,
+      });
+    running.set(key, result);
+    const outcome = await result.finally(() => running.delete(key));
+    log.info("codex.check", {
+      build,
+      model,
+      ok: outcome.ok,
+      ...(outcome.ok ? {} : { reason: outcome.reason, what: outcome.what }),
+    });
+    // A check that could not run is not kept: the next pass runs it again.
+    if (outcome.ok || outcome.reason !== "failed") checks.set(key, outcome.ok);
+    return outcome.ok;
+  };
   return {
     id: "codex",
     name: "Codex",
@@ -167,44 +222,57 @@ function codex(config: CoreConfigShape, deps: CodexDeps = {}): AiProvider {
           }
           // The flow lab's fake is no CLI of the user's: nothing to check.
           if (confine === undefined) return located;
-          // Then the tools this version offers this model, checked once on this Mac (ADR 063).
+          // Then the tools this build offers this model, checked once on this Mac (ADR 063),
+          // against the catalog live, fetched confined as the pass will fetch it.
           const unchecked = () =>
             new EngineError("load_failed", "codex's tools are not checked", {
               reason: "unchecked",
             });
-          const catalog = codexCatalog(located.env, model);
-          if (catalog === null) throw unchecked();
-          const key = codexCheckKey(version, model, catalog.fingerprint);
-          let found = checks.get(key);
-          if (found === null) {
-            const result =
-              running.get(key) ??
-              (deps.check ?? checkCodexTools)({
-                executable: located.executable,
-                env: located.env,
-                model,
-                models: catalog.models,
-                parent: workDirectory,
-              });
-            running.set(key, result);
-            const checked = await result.finally(() => running.delete(key));
-            log.info("codex.check", {
-              version,
-              model,
-              ok: checked.ok,
-              ...(checked.ok ? {} : { reason: checked.reason, what: checked.what }),
-            });
-            // A check that could not run is not kept: the next pass runs it again.
-            if (checked.ok || checked.reason !== "failed") checks.set(key, checked.ok);
-            found = checked.ok ? "ok" : "refused";
+          const live = await liveCodexCatalog({
+            executable: located.executable,
+            env: located.env,
+            confine,
+            workDirectory,
+          });
+          if (live === null) throw unchecked();
+          const build = `${version}@${binaryOf(located.executable)}`;
+          // The catalog the last pass got, when it was not the one checked: checked too.
+          const catalogs = seen === null ? [live] : [live, seen];
+          seen = null;
+          let ok = true;
+          for (const catalog of catalogs) {
+            const run = { executable: located.executable, env: located.env };
+            if (!(await checked(build, model, catalog, run, workDirectory))) ok = false;
           }
-          if (found !== "ok") throw unchecked();
+          checks.noted(version, ok);
+          if (!ok) throw unchecked();
+          verified = codexModelFingerprint(live, model);
           return located;
         },
         model,
         effort,
         workDirectory,
-        ...(confine === undefined ? {} : { confine }),
+        ...(confine === undefined
+          ? {}
+          : {
+              // After the pass, the catalog Codex got for it: another than the one
+              // checked is checked before the next pass (ADR 063).
+              confine: async (command) => {
+                const run = await confine(command);
+                return {
+                  ...run,
+                  release: () => {
+                    const home = run.env["CODEX_HOME"];
+                    const got = home === undefined ? null : codexCatalogIn(home);
+                    if (got !== null && codexModelFingerprint(got, model) !== verified) {
+                      log.warn("codex.catalog-changed", { model });
+                      seen = got;
+                    }
+                    run.release?.();
+                  },
+                };
+              },
+            }),
       }),
   };
 }

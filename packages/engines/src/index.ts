@@ -219,8 +219,10 @@ export {
 export {
   CODEX_ALLOWED_TOOLS,
   checkCodexTools,
-  codexCatalog,
+  codexCatalogIn,
   codexCheckKey,
+  codexModelFingerprint,
+  liveCodexCatalog,
   offeredTools,
   type CodexCheckResult,
 } from "./assistants/codex-check.ts";

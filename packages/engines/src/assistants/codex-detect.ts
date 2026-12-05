@@ -92,7 +92,10 @@ export async function codexVersion(
       child.on("exit", (code) => done(code === 0 ? text : null));
       child.stdin.on("error", () => done(null));
     });
-    return printed === null ? null : (/(\d+\.\d+\.\d+)/u.exec(printed)?.[1] ?? null);
+    // The whole build (`0.172.0-alpha.1`): two builds of one number may offer other tools.
+    return printed === null
+      ? null
+      : (/(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)/u.exec(printed)?.[1] ?? null);
   } finally {
     await endProcess(child, 2_000);
   }
