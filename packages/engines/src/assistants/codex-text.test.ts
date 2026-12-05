@@ -73,6 +73,8 @@ describe("the journal on the user's Codex", () => {
       expect(args.join(" ")).toContain(`--disable ${feature}`);
     }
     expect(args).toContain("memories.use_memories=false");
+    // No sub-agents, which a model's metadata asks for whatever `--disable multi_agent`.
+    expect(args).toContain("agents.enabled=false");
     // What was said goes as the message, never as an argument.
     expect(args.join(" ")).not.toContain("devis");
     expect(codexTextArguments({ model: "gpt-5.5", effort: null }, request).join(" ")).not.toContain(

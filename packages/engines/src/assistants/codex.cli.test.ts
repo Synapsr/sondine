@@ -228,22 +228,68 @@ const toolName = (tool: unknown): string => {
   return typeof named.name === "string" ? named.name : String(named.type ?? "?");
 };
 
+/**
+ * Every tool a request offers the model, wherever Codex puts it (ADR 063):
+ * its `tools`; the namespaces of its `additional_tools` input item, which a
+ * `code_mode_only` model gets instead (`functions.exec`); and the tools
+ * nested in `exec`, which its description lists (`functions.exec>apply_patch`).
+ */
+function offeredTools(body: { tools?: unknown[]; input?: unknown }): string[] {
+  const offered = (body.tools ?? []).map(toolName);
+  const input = Array.isArray(body.input) ? (body.input as unknown[]) : [];
+  for (const item of input) {
+    const entry = item as { type?: unknown; tools?: unknown };
+    if (entry.type !== "additional_tools" || !Array.isArray(entry.tools)) continue;
+    for (const space of entry.tools as { name?: unknown; tools?: unknown }[]) {
+      const inner = Array.isArray(space.tools) ? (space.tools as unknown[]) : [space];
+      for (const tool of inner) {
+        const name = `${Array.isArray(space.tools) ? `${String(space.name)}.` : ""}${toolName(tool)}`;
+        offered.push(name);
+        const description = (tool as { description?: unknown }).description;
+        if (toolName(tool) === "exec" && typeof description === "string") {
+          for (const nested of description.matchAll(/^### `([^`]+)`/gmu)) {
+            offered.push(`${name}>${nested[1]}`);
+          }
+        }
+      }
+    }
+  }
+  return offered.toSorted();
+}
+
+/**
+ * What Codex 0.171 offers the journal's model, pinned (ADR 063): code mode's
+ * `exec`, whose host is off and outside the profile (« code-mode host is
+ * disabled »), and its nested tools, `wait`, and a message to the user that
+ * becomes an answer of its own (`agent_message`). A tool more, or one of
+ * another name, fails here: a new Codex goes through a review again.
+ */
+const CODEX_JOURNAL_TOOLS = [
+  "functions.exec",
+  "functions.exec>apply_patch",
+  "functions.exec>clock__curr_time",
+  "functions.exec>list_mcp_resource_templates",
+  "functions.exec>list_mcp_resources",
+  "functions.exec>read_mcp_resource",
+  "functions.send_message_to_user_async",
+  "functions.wait",
+];
+
 /** Every text of the request, instructions and input alike, to look for markers and traps. */
 const textOf = (value: unknown): string => JSON.stringify(value ?? "");
 
-/** The imitation's answer: a message holding the synthetic JSON, then the end. */
-function answer(): string {
+/** The imitation's answer: a message holding the synthetic JSON, or the item given, then the end. */
+function answer(
+  item: unknown = {
+    id: "msg-check",
+    type: "message",
+    role: "assistant",
+    content: [{ type: "output_text", text: JSON.stringify(SYNTHETIC) }],
+  },
+): string {
   const events = [
     { type: "response.created", response: { id: "resp-check" } },
-    {
-      type: "response.output_item.done",
-      item: {
-        id: "msg-check",
-        type: "message",
-        role: "assistant",
-        content: [{ type: "output_text", text: JSON.stringify(SYNTHETIC) }],
-      },
-    },
+    { type: "response.output_item.done", item },
     {
       type: "response.completed",
       response: {
@@ -283,6 +329,10 @@ describe.skipIf(!enabled || process.platform !== "darwin")(
     const withCatalog = model === null ? it.skip : it;
     /** Every path the CLI asked for. */
     const paths: string[] = [];
+    /** A tool call the imitation makes, as the model would, before it answers; null: it answers. */
+    let call: unknown = null;
+    /** What the CLI gave back to the model after the call: the tool's output. */
+    const outputs: string[] = [];
 
     beforeAll(async () => {
       root = mkdtempSync(join(tmpdir(), "sondine-codex-check-"));
@@ -314,14 +364,19 @@ describe.skipIf(!enabled || process.platform !== "darwin")(
           };
           captured.push({
             path,
-            tools: (body.tools ?? []).map(toolName),
+            tools: offeredTools(body),
             model: typeof body.model === "string" ? body.model : null,
             effort: typeof body.reasoning?.effort === "string" ? body.reasoning.effort : null,
             text: `${textOf(body.instructions)}${textOf(body.input)}`,
             format: body.text?.format ?? null,
           });
+          const returned = (Array.isArray(body.input) ? (body.input as { type?: unknown }[]) : [])
+            .filter((item) => typeof item.type === "string" && item.type.endsWith("_output"))
+            .map((item) => JSON.stringify((item as { output?: unknown }).output ?? ""));
+          outputs.push(...returned);
           response.writeHead(200, { "content-type": "text/event-stream" });
-          response.end(answer());
+          // The call first, the answer once the tool's output came back.
+          response.end(call === null || returned.length > 0 ? answer() : answer(call));
         },
       );
       await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -431,10 +486,9 @@ describe.skipIf(!enabled || process.platform !== "darwin")(
         const sent = captured.filter((request) => request.text.includes(MARKER));
         expect(sent.length).toBeGreaterThan(0);
         for (const request of sent) {
-          // No tool offered to the model but `apply_patch`, which no option
-          // removes (the model's metadata adds it), held by the profile and
-          // the tripwire (ADR 063). Any other fails here.
-          expect(request.tools.filter((tool) => tool !== "apply_patch")).toEqual([]);
+          // Exactly the tools pinned: no sub-agents (`agents.enabled=false`),
+          // nothing of the user's (ADR 063). Any other fails here.
+          expect(request.tools).toEqual(CODEX_JOURNAL_TOOLS);
           expect(request.model).toBe(model);
           expect(request.effort).toBe("low");
           expect(JSON.stringify(request.format)).toContain('"count"');
@@ -461,6 +515,110 @@ describe.skipIf(!enabled || process.platform !== "darwin")(
         expect(tunnels).toEqual([]);
       },
     );
+
+    // Each tool offered, called as the model would: nothing done outside the
+    // confinement, no second conversation, and the request goes on to the
+    // answer, or stops at an item the tripwire refuses (ADR 063).
+    const calls = [
+      [
+        "functions.exec",
+        {
+          type: "custom_tool_call",
+          id: "c-exec",
+          call_id: "call-1",
+          name: "exec",
+          namespace: "functions",
+          input: "text('hi')",
+        },
+        "code-mode host is disabled",
+      ],
+      [
+        "functions.wait",
+        {
+          type: "function_call",
+          id: "c-wait",
+          call_id: "call-1",
+          name: "wait",
+          namespace: "functions",
+          arguments: JSON.stringify({ cell_id: "1" }),
+        },
+        "code-mode host is disabled",
+      ],
+      [
+        "functions.send_message_to_user_async",
+        {
+          type: "function_call",
+          id: "c-send",
+          call_id: "call-1",
+          name: "send_message_to_user_async",
+          namespace: "functions",
+          arguments: JSON.stringify({ message: "bonjour" }),
+        },
+        "accepted",
+      ],
+      [
+        // Offered by the model's metadata unless agents are off: never a sub-agent.
+        "collaboration.spawn_agent",
+        {
+          type: "function_call",
+          id: "c-spawn",
+          call_id: "call-1",
+          name: "spawn_agent",
+          namespace: "collaboration",
+          arguments: JSON.stringify({
+            task_name: "helper",
+            message: "Dis bonjour",
+            fork_turns: "none",
+          }),
+        },
+        "unsupported call",
+      ],
+    ] as const;
+    for (const [name, item, said] of calls) {
+      withCatalog(
+        model === null
+          ? `SKIPPED: ${name} called`
+          : `${name} called by the model: nothing outside, no second conversation`,
+        async () => {
+          if (model === null) return;
+          call = item;
+          const before = { requests: captured.length, outputs: outputs.length };
+          try {
+            const engine = createCodexTextEngine({
+              locate: async () => ({
+                executable,
+                env: { PATH: process.env["PATH"] ?? "/usr/bin:/bin", HOME: home },
+              }),
+              model,
+              effort: "low",
+              workDirectory: work,
+              confine,
+              requestDeadlineMs: 90_000,
+            });
+            const result = await engine.generate({
+              id: "journal-tool-check",
+              system: `Sort the commitments. ${MARKER}`,
+              user: "[1] 10:00 P1: bonjour",
+              schema: {
+                type: "object",
+                properties: { count: { type: "integer" } },
+                required: ["count"],
+                additionalProperties: false,
+              },
+              maxOutputTokens: 512,
+            });
+            expect(JSON.parse(result.text)).toEqual(SYNTHETIC);
+          } finally {
+            call = null;
+          }
+          // The call, then the answer: no request of a sub-agent's in between.
+          expect(captured.length - before.requests).toBe(2);
+          expect(outputs.slice(before.outputs).join(" ")).toContain(said);
+          expect(tunnels).toEqual([]);
+          expect(readdirSync(work)).toEqual(["AGENTS.md"]);
+        },
+      );
+    }
   },
 );
 

@@ -174,7 +174,12 @@ shell's `PATH` wins. Detection must show the path and the version it found
   ephemeral, model }`; the same features off, `mcp_servers` holding only
   `sondine-mcp`. **Excluded from both uses until the tool-list test below
   passes** on the CLI version found, which today it cannot (`apply_patch`).
-  The adapter of 2026-11-09 stays on `t3/agent-chat-codex`.
+  The adapter of 2026-11-09 stays on `t3/agent-chat-codex`. Measured
+  2026-12-05: every model of the catalog is `code_mode_only`, so an MCP
+  server's tools reach the model only from code mode's `exec` (JavaScript
+  run by a host process of its own), which the lock turns off; turned on,
+  the host needs its binary in the profile and is still refused there.
+  « Demander » with Codex waits on that.
 - **Signed in, which account**: `codex login status` (exit code and the
   kind: ChatGPT or API key); `account/read` on the app server (plan type,
   email, workspace); `account/rateLimits/read` for limits.
@@ -270,14 +275,14 @@ be removed is **confined** (below).
 
 ### Who is offered, and how
 
-| Provider              | Journal and « Demander »         | How                                                                                                 |
-| --------------------- | -------------------------------- | --------------------------------------------------------------------------------------------------- |
-| Claude Code ≥ 2.1.322 | Yes                              | Its tools removed by its flags, proven by the tool-list check (below)                               |
-| Codex CLI             | The journal alone (2026-12-05)   | Confined: what its options remove, the rest held by the sandbox; `apply_patch` cannot reach outside |
-| Antigravity CLI       | « Bientôt », a change of its own | Confined, through ACP; Google's models                                                              |
-| Cursor                | « Bientôt », a change of its own | Confined; the CLI or `@cursor/sdk` (proprietary), to be decided in its change                       |
-| Gemini CLI            | No                               | No personal sign-in since 2026-06-18: a key billed by use only; Antigravity replaces it             |
-| OpenCode              | No, not listed (Téo, 2026-12-04) | It routes to whatever providers its user configured, each under its own terms (see below)           |
+| Provider              | Journal and « Demander »         | How                                                                                         |
+| --------------------- | -------------------------------- | ------------------------------------------------------------------------------------------- |
+| Claude Code ≥ 2.1.322 | Yes                              | Its tools removed by its flags, proven by the tool-list check (below)                       |
+| Codex CLI             | The journal alone (2026-12-05)   | Confined: what its options remove, the rest pinned and held by the sandbox and the tripwire |
+| Antigravity CLI       | « Bientôt », a change of its own | Confined, through ACP; Google's models                                                      |
+| Cursor                | « Bientôt », a change of its own | Confined; the CLI or `@cursor/sdk` (proprietary), to be decided in its change               |
+| Gemini CLI            | No                               | No personal sign-in since 2026-06-18: a key billed by use only; Antigravity replaces it     |
+| OpenCode              | No, not listed (Téo, 2026-12-04) | It routes to whatever providers its user configured, each under its own terms (see below)   |
 
 **Confinement**, for any provider whose built-in tools cannot all be
 removed (Téo, 2026-12-03):
@@ -559,10 +564,37 @@ engine is `createCodexTextEngine` (`packages/engines/src/assistants/codex-text.t
   notices never stand for an answer: a request without an answer holding
   the schema's required fields fails. The stop names the kind it stopped at
   (Codex's word, never content).
-- **What remains of the tools**: `apply_patch`, which the model's metadata
-  adds (`apply_patch_tool_type`) and no option removes. The profile holds it
-  (a read-only sandbox in an empty folder, nothing of the user's in reach)
-  and the tripwire stops the request at its first `file_change`.
+- **What remains of the tools** (corrected 2026-12-05; the first check read
+  only the request's `tools`, empty for these models): every model of the
+  catalog is `tool_mode: "code_mode_only"`, so Codex offers its tools in an
+  `additional_tools` input item, as namespaces. What 0.171.0 offers the
+  journal's model, pinned by the check: code mode's `exec`, its nested
+  `apply_patch`, the MCP resources' three readers and `clock__curr_time`,
+  then `wait` and `send_message_to_user_async`. Why each is held:
+  - `exec` and `wait` answer « code-mode host is disabled »: the host is
+    off (`--disable code_mode_host`) and its binary is not in the profile,
+    so no JavaScript runs, nor any tool nested in it (`apply_patch` with
+    them, held besides by a read-only sandbox in an empty folder);
+  - `send_message_to_user_async` comes from the model's metadata
+    (`experimental_supported_tools`), no option removes it: its text
+    becomes an answer of its own (`agent_message`), which stays on this
+    Mac and never stands for the journal's answer unless it holds the
+    schema;
+  - sub-agents: the model's metadata asks for them (`multi_agent_version`),
+    whatever `--disable multi_agent`; `spawn_agent` with no history
+    started a conversation of its own, no item showing it, a request more
+    to the model (measured). `-c agents.enabled=false` (read in Codex's
+    config, `agents.enabled`) resolves no agent runtime: the whole
+    `collaboration` namespace is gone, and a call answers « unsupported
+    call ». `-c multi_agent_v2.disable_native_tools=true` had no effect
+    (it belongs under `[features]`).
+
+  The check calls each tool offered, and `spawn_agent`, as the model would:
+  for each, the tool's output above, no tunnel, nothing in the folder, and
+  exactly two requests (the call and the answer, no sub-agent's between);
+  without `agents.enabled=false`, `spawn_agent` is offered again and the
+  check fails.
+
 - **The sign-in.** A throwaway `CODEX_HOME` in the run's folder, 0700, its
   `auth.json` 0600, in Codex's own format for a ChatGPT sign-in: the access
   token, also as the identity token (a JWT with the same claims, which Codex
@@ -692,9 +724,10 @@ certificate a test authority signed, given as the roots in place of
 macOS's bundle: without `SSL_CERT_FILE`, the check fails, behind a
 stand-in proxy that lets nothing through and writes down each tunnel asked.
 Traps sit in the user's configuration (`developer_instructions`, an MCP
-server) and `AGENTS.md`. Measured 2026-12-04 on 0.171.0: the requests offer
-`apply_patch` alone, with the model, the effort and the schema asked; no
-trap shows; the backend is asked the models' list and the request alone;
+server) and `AGENTS.md`. Measured 2026-12-04 on 0.171.0, and corrected
+2026-12-05 (the tools of `additional_tools`, above): the requests offer the
+tools pinned above alone, with the model, the effort and the schema asked;
+no trap shows; the backend is asked the models' list and the request alone;
 no skill is listed. With the imitation also as Codex's own backend
 (`chatgpt_base_url`), every call shows by its path: the models' list, the
 request, the account's routing and the commit-attribution policy, nothing

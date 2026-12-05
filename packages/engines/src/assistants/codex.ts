@@ -267,6 +267,12 @@ export const CODEX_LOCKED_ARGUMENTS: readonly string[] = [
   "skills.include_instructions=false",
   "-c",
   "skills.bundled.enabled=false",
+  // On unless said, whatever `--disable multi_agent`: the sub-agents a model's
+  // metadata asks for (`multi_agent_version`), offered as `spawn_agent` and
+  // the like, which start a conversation of their own that no item shows
+  // (measured, 0.171.0). Off, Codex resolves no agent runtime at all.
+  "-c",
+  "agents.enabled=false",
   ...CODEX_DISABLED_FEATURES.flatMap((feature) => ["--disable", feature]),
 ];
 
