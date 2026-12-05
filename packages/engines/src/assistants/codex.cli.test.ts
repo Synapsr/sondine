@@ -257,12 +257,17 @@ function offeredTools(body: { tools?: unknown[]; input?: unknown }): string[] {
   return offered.toSorted();
 }
 
+/** What a journal's run leaves in its confined folder, before its removal: nothing of a tool's. */
+const CODEX_RUN_LEFT = [".codex-home", ".tmp", "output-schema.json"];
+
 /**
  * What Codex 0.171 offers the journal's model, pinned (ADR 063): code mode's
  * `exec`, whose host is off and outside the profile (« code-mode host is
- * disabled »), and its nested tools, `wait`, and a message to the user that
- * becomes an answer of its own (`agent_message`). A tool more, or one of
- * another name, fails here: a new Codex goes through a review again.
+ * disabled »), and the nested tools its description lists, `wait`, and a
+ * message to the user that becomes an answer of its own (`agent_message`).
+ * A tool more, or one of another name, fails here: a new Codex goes through
+ * a review again. Deferred nested tools, which Codex leaves out of `exec`'s
+ * description, cannot show here: the host being off holds them.
  */
 const CODEX_JOURNAL_TOOLS = [
   "functions.exec",
@@ -331,6 +336,10 @@ describe.skipIf(!enabled || process.platform !== "darwin")(
     const paths: string[] = [];
     /** A tool call the imitation makes, as the model would, before it answers; null: it answers. */
     let call: unknown = null;
+    /** Arguments the test adds to the CLI's, as an administrator's requirements could. */
+    let extra: string[] = [];
+    /** What the last run left in its confined folder, before its removal. */
+    let left: string[] | null = null;
     /** What the CLI gave back to the model after the call: the tool's output. */
     const outputs: string[] = [];
 
@@ -442,8 +451,20 @@ describe.skipIf(!enabled || process.platform !== "darwin")(
         "-c",
         `model_providers.sondine_check={ name = "check", base_url = "https://127.0.0.1:${port}/backend-api/codex", wire_api = "responses", requires_openai_auth = true, supports_websockets = false }`,
       ];
-      confine = (command) =>
-        confined({ ...command, args: [...command.args.slice(0, -1), ...provider, "-"] });
+      confine = (command) => {
+        const run = confined({
+          ...command,
+          args: [...command.args.slice(0, -1), ...provider, ...extra, "-"],
+        });
+        // What the run left in its own folder, read just before it is removed.
+        return {
+          ...run,
+          release: () => {
+            left = run.cwd === undefined ? null : readdirSync(run.cwd).toSorted();
+            run.release?.();
+          },
+        };
+      };
       executable = (await findExecutable(CODEX, { PATH: process.env["PATH"] ?? "" })) ?? CODEX;
     });
 
@@ -574,51 +595,63 @@ describe.skipIf(!enabled || process.platform !== "darwin")(
         "unsupported call",
       ],
     ] as const;
-    for (const [name, item, said] of calls) {
-      withCatalog(
-        model === null
-          ? `SKIPPED: ${name} called`
-          : `${name} called by the model: nothing outside, no second conversation`,
-        async () => {
-          if (model === null) return;
-          call = item;
-          const before = { requests: captured.length, outputs: outputs.length };
-          try {
-            const engine = createCodexTextEngine({
-              locate: async () => ({
-                executable,
-                env: { PATH: process.env["PATH"] ?? "/usr/bin:/bin", HOME: home },
-              }),
-              model,
-              effort: "low",
-              workDirectory: work,
-              confine,
-              requestDeadlineMs: 90_000,
-            });
-            const result = await engine.generate({
-              id: "journal-tool-check",
-              system: `Sort the commitments. ${MARKER}`,
-              user: "[1] 10:00 P1: bonjour",
-              schema: {
-                type: "object",
-                properties: { count: { type: "integer" } },
-                required: ["count"],
-                additionalProperties: false,
-              },
-              maxOutputTokens: 512,
-            });
-            expect(JSON.parse(result.text)).toEqual(SYNTHETIC);
-          } finally {
-            call = null;
-          }
-          // The call, then the answer: no request of a sub-agent's in between.
-          expect(captured.length - before.requests).toBe(2);
-          expect(outputs.slice(before.outputs).join(" ")).toContain(said);
-          expect(tunnels).toEqual([]);
-          expect(readdirSync(work)).toEqual(["AGENTS.md"]);
-        },
-      );
-    }
+    // An administrator's requirements may turn `multi_agent_v2` on, which
+    // outranks `agents.enabled`: the sub-agents' tools stay hidden all the same.
+    const policies = [
+      [[], ""],
+      [["--enable", "multi_agent_v2"], " with multi_agent_v2 on"],
+    ] as const;
+    for (const [policy, under] of policies)
+      for (const [name, item, said] of calls) {
+        if (policy.length > 0 && !name.startsWith("collaboration.")) continue;
+        withCatalog(
+          model === null
+            ? `SKIPPED: ${name} called`
+            : `${name} called by the model${under}: nothing outside, no second conversation`,
+          async () => {
+            if (model === null) return;
+            call = item;
+            extra = [...policy];
+            left = null;
+            const before = { requests: captured.length, outputs: outputs.length };
+            try {
+              const engine = createCodexTextEngine({
+                locate: async () => ({
+                  executable,
+                  env: { PATH: process.env["PATH"] ?? "/usr/bin:/bin", HOME: home },
+                }),
+                model,
+                effort: "low",
+                workDirectory: work,
+                confine,
+                requestDeadlineMs: 90_000,
+              });
+              const result = await engine.generate({
+                id: "journal-tool-check",
+                system: `Sort the commitments. ${MARKER}`,
+                user: "[1] 10:00 P1: bonjour",
+                schema: {
+                  type: "object",
+                  properties: { count: { type: "integer" } },
+                  required: ["count"],
+                  additionalProperties: false,
+                },
+                maxOutputTokens: 512,
+              });
+              expect(JSON.parse(result.text)).toEqual(SYNTHETIC);
+            } finally {
+              call = null;
+              extra = [];
+            }
+            // The call, then the answer: no request of a sub-agent's in between.
+            expect(captured.length - before.requests).toBe(2);
+            expect(outputs.slice(before.outputs).join(" ")).toContain(said);
+            expect(tunnels).toEqual([]);
+            // Nothing written in the run's own folder but Codex's home and its temporary files.
+            expect(left).toEqual(CODEX_RUN_LEFT);
+          },
+        );
+      }
   },
 );
 

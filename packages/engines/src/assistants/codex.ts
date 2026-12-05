@@ -270,9 +270,13 @@ export const CODEX_LOCKED_ARGUMENTS: readonly string[] = [
   // On unless said, whatever `--disable multi_agent`: the sub-agents a model's
   // metadata asks for (`multi_agent_version`), offered as `spawn_agent` and
   // the like, which start a conversation of their own that no item shows
-  // (measured, 0.171.0). Off, Codex resolves no agent runtime at all.
+  // (measured, 0.171.0). Off, Codex resolves no agent runtime at all;
+  // unless `multi_agent_v2` is on (an administrator's requirements may turn
+  // it on): its own switch then hides the sub-agents' tools (measured).
   "-c",
   "agents.enabled=false",
+  "-c",
+  "features.multi_agent_v2.disable_native_tools=true",
   ...CODEX_DISABLED_FEATURES.flatMap((feature) => ["--disable", feature]),
 ];
 

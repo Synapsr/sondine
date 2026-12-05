@@ -586,14 +586,32 @@ engine is `createCodexTextEngine` (`packages/engines/src/assistants/codex-text.t
     to the model (measured). `-c agents.enabled=false` (read in Codex's
     config, `agents.enabled`) resolves no agent runtime: the whole
     `collaboration` namespace is gone, and a call answers « unsupported
-    call ». `-c multi_agent_v2.disable_native_tools=true` had no effect
-    (it belongs under `[features]`).
+    call ». It yields to `multi_agent_v2` when that feature is on, which an
+    administrator's requirements (`/etc/codex/requirements.toml`, which the
+    profile lets Codex read) may impose: `-c
+    features.multi_agent_v2.disable_native_tools=true` then hides the
+    sub-agents' tools (measured with `--enable multi_agent_v2`). The same
+    key without `features.` had no effect. Neither is a promise against
+    every policy an administrator could write: the check below proves the
+    one measured.
 
-  The check calls each tool offered, and `spawn_agent`, as the model would:
-  for each, the tool's output above, no tunnel, nothing in the folder, and
-  exactly two requests (the call and the answer, no sub-agent's between);
-  without `agents.enabled=false`, `spawn_agent` is offered again and the
-  check fails.
+  The check calls each tool offered, and `spawn_agent` (also with
+  `multi_agent_v2` on), as the model would: for each, the tool's output
+  above, no tunnel, nothing in the run's folder but Codex's home, its
+  temporary files and the schema, and exactly two requests (the call and
+  the answer, no sub-agent's between); without either lock, `spawn_agent`
+  is offered again and the check fails. The set pinned is the tools the
+  request names, and the nested tools `exec`'s description lists; Codex
+  leaves deferred nested tools out of that description, so they are not in
+  it, and only the host being off holds them.
+
+- **Not offered in a published build** (2026-12-05): the tools change with
+  each Codex version (about ten a month) and with the model's metadata,
+  which OpenAI serves and can change without a new version; a tool that
+  shows no item escapes the tripwire. Until Sondine checks, on the user's
+  Mac, the tools each version offers each model, refusing any it does not
+  know, Codex is offered only in a development build (`codexOffered` in
+  `ai-providers.ts`, the one condition to lift).
 
 - **The sign-in.** A throwaway `CODEX_HOME` in the run's folder, 0700, its
   `auth.json` 0600, in Codex's own format for a ChatGPT sign-in: the access
