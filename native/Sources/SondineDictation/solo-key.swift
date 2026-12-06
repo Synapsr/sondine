@@ -66,29 +66,37 @@ public struct SoloKeyTracker: Equatable, Sendable {
         return .down(alone: flags & Self.everyModifier & ~key.flag == 0)
     }
 
+    /// The modifiers' key codes, each side its own (`kVK_*`): read back one
+    /// by one after a gap, since a state without sides hides the other one.
+    public static let modifierKeyCodes: Set<Int> = [54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 179]
+
     /// The tap was off or was made again: what it missed is read back from
-    /// the state now: `flags`, the modifiers' (Fn's bit), and `down`, the
-    /// chosen keys the keyboard holds by their own key codes (a state that
-    /// tells no side would take left ⌥ for right ⌥). A release it missed is
-    /// said; a press it missed counts as not alone; a key still held with
-    /// another modifier beside it is spoiled (`other`), and alone, its
-    /// cleanliness is unknown (`gap`).
-    public mutating func resync(flags: UInt64, down: Set<SoloKey>) -> Change? {
-        let isDown = { (key: SoloKey) in key == .fn ? flags & Self.fnFlag != 0 : down.contains(key) }
-        if let held {
-            guard isDown(held) else {
-                self.held = nil
-                return .up
-            }
-            let others = keys.contains { $0 != held && isDown($0) }
-                || flags & Self.everyModifier & ~held.flag & ~Self.sides != 0
-                || flags & Self.sides & ~held.flag != 0
-                || flags & Self.sideBlindBits & ~held.sideBlind != 0
-            return others ? .other : .gap
+    /// the state now: `flags`, the modifiers' (Fn's bit), and `keyCodesDown`,
+    /// the modifiers the keyboard holds by their own key codes (a state that
+    /// tells no side would take left ⌥ for right ⌥, or hide it beside it).
+    /// A press it missed counts as not alone. For the key held: anything else
+    /// down beside it spoils the press (`other`); else what came meanwhile is
+    /// unknown (`gap`), said before a release it missed too, so a press not
+    /// yet started is no longer clean when it comes up.
+    public mutating func resync(flags: UInt64, keyCodesDown: Set<Int>) -> [Change] {
+        let isDown = { (key: SoloKey) in
+            key == .fn ? flags & Self.fnFlag != 0 : !key.keyCodes.isDisjoint(with: keyCodesDown)
         }
-        guard let key = keys.first(where: isDown) else { return nil }
-        held = key
-        return .down(alone: false)
+        guard let held else {
+            guard let key = keys.first(where: isDown) else { return [] }
+            self.held = key
+            return [.down(alone: false)]
+        }
+        let others = !keyCodesDown.subtracting(held.keyCodes).isEmpty
+            || flags & Self.everyModifier & ~held.flag & ~Self.sides != 0
+            || flags & Self.sides & ~held.flag != 0
+            || flags & Self.sideBlindBits & ~held.sideBlind != 0
+        let seen: Change = others ? .other : .gap
+        guard isDown(held) else {
+            self.held = nil
+            return [seen, .up]
+        }
+        return [seen]
     }
 }
 

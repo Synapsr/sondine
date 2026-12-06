@@ -298,6 +298,25 @@ struct DictationGestureTests {
         #expect(key.release(at: 24.1, clean: true) == nil)
     }
 
+    @Test func aChordsReleaseLetsItGoEvenWhenFnTookTheGesture() {
+        var hold = ChordHold()
+        // Chord A ends a hands-free dictation: its press goes to the gesture.
+        let pressA = hold.press(0, taken: true)
+        #expect(pressA)
+        // Fn pressed before A's release: the gesture is Fn's, A's release goes nowhere…
+        let releaseA = hold.release(0, taken: false)
+        #expect(!releaseA)
+        // …but A is let go: chord B is not blocked once Fn is up.
+        #expect(hold.held == nil)
+        let pressB = hold.press(1, taken: true)
+        #expect(pressB)
+        // Another chord's release is never the held one's.
+        let releaseOther = hold.release(0, taken: true)
+        #expect(!releaseOther)
+        let releaseB = hold.release(1, taken: true)
+        #expect(releaseB)
+    }
+
     @Test func anyShortcutEndsAHandsFreeDictation() throws {
         var gesture = DictationGesture(mode: .holdOrDoubleTap, trigger: .chord)
         _ = gesture.press(at: 10)
@@ -577,17 +596,24 @@ struct SoloKeyTrackerTests {
         #expect(tracker.handle(keyCode: 54, flags: SoloKeyTracker.rightCommand | SoloKeyTracker.capsLock) == .down(alone: false))
     }
 
-    @Test func aReleaseMissedWhileTheTapWasOffIsSaid() {
+    @Test func aReleaseMissedWhileTheTapWasOffIsSaidAfterTheGap() {
         var tracker = SoloKeyTracker(keys: [.fn])
         _ = tracker.handle(keyCode: 63, flags: SoloKeyTracker.fnFlag)
-        #expect(tracker.resync(flags: 0, down: []) == .up)
-        #expect(tracker.resync(flags: 0, down: []) == nil)
+        // Fn let go while the tap was off: the gap first, so a press not yet started is not clean.
+        let seen1 = tracker.resync(flags: 0, keyCodesDown: [])
+        #expect(seen1 == [.gap, .up])
+        let seen2 = tracker.resync(flags: 0, keyCodesDown: [])
+        #expect(seen2 == [])
         #expect(tracker.handle(keyCode: 63, flags: SoloKeyTracker.fnFlag) == .down(alone: true))
+        // Let go with right ⌥ still down: spoiled, then up.
+        let seen3 = tracker.resync(flags: SoloKeyTracker.option, keyCodesDown: [61])
+        #expect(seen3 == [.other, .up])
     }
 
     @Test func aPressMissedWhileTheTapWasOffIsNotAlone() {
         var tracker = SoloKeyTracker(keys: [.fn])
-        #expect(tracker.resync(flags: SoloKeyTracker.fnFlag, down: []) == .down(alone: false))
+        let seen4 = tracker.resync(flags: SoloKeyTracker.fnFlag, keyCodesDown: [63])
+        #expect(seen4 == [.down(alone: false)])
         #expect(tracker.handle(keyCode: 63, flags: 0) == .up)
     }
 
@@ -595,24 +621,29 @@ struct SoloKeyTrackerTests {
         var tracker = SoloKeyTracker(keys: [.fn])
         _ = tracker.handle(keyCode: 63, flags: SoloKeyTracker.fnFlag)
         // Fn still alone: what came meanwhile is unknown.
-        #expect(tracker.resync(flags: SoloKeyTracker.fnFlag, down: []) == .gap)
+        let seen5 = tracker.resync(flags: SoloKeyTracker.fnFlag, keyCodesDown: [63])
+        #expect(seen5 == [.gap])
         // Right ⌥ went down while the tap was off: another modifier.
         let both = SoloKeyTracker.fnFlag | SoloKeyTracker.rightOption | SoloKeyTracker.option
-        #expect(tracker.resync(flags: both, down: []) == .other)
+        let seen6 = tracker.resync(flags: both, keyCodesDown: [63, 61])
+        #expect(seen6 == [.other])
         // Without sides, the side-blind ⌥ bit still tells.
-        #expect(tracker.resync(flags: SoloKeyTracker.fnFlag | SoloKeyTracker.option, down: []) == .other)
+        let seen7 = tracker.resync(flags: SoloKeyTracker.fnFlag | SoloKeyTracker.option, keyCodesDown: [63])
+        #expect(seen7 == [.other])
     }
 
-    @Test func leftOptionIsNeverTakenForTheRightOne() {
+    @Test func leftOptionIsNeverTakenForTheRightOneNorHiddenBesideIt() {
         var tracker = SoloKeyTracker(keys: [.rightOption])
         // Only left ⌥ is down, told by a state without sides: no press of right ⌥ is made up.
-        #expect(tracker.resync(flags: SoloKeyTracker.option, down: []) == nil)
+        let seen8 = tracker.resync(flags: SoloKeyTracker.option, keyCodesDown: [58])
+        #expect(seen8 == [])
         _ = tracker.handle(keyCode: 61, flags: SoloKeyTracker.rightOption | SoloKeyTracker.option)
-        // Right ⌥ let go while the tap was off, left ⌥ down: the release is said, not hidden.
-        #expect(tracker.resync(flags: SoloKeyTracker.option, down: []) == .up)
-        // Right ⌥ still held by its own key code: still down, with left ⌥ beside it.
-        _ = tracker.handle(keyCode: 61, flags: SoloKeyTracker.rightOption | SoloKeyTracker.option)
-        #expect(tracker.resync(flags: SoloKeyTracker.option | SoloKeyTracker.leftOption, down: [.rightOption]) == .other)
+        // Right ⌥ held, left ⌥ pressed while the tap was off, a state without sides: its key code tells.
+        let seen9 = tracker.resync(flags: SoloKeyTracker.option, keyCodesDown: [61, 58])
+        #expect(seen9 == [.other])
+        // Right ⌥ let go while the tap was off, left ⌥ down: spoiled, and the release said.
+        let seen10 = tracker.resync(flags: SoloKeyTracker.option, keyCodesDown: [58])
+        #expect(seen10 == [.other, .up])
     }
 
     @Test func aTapLostAtAWakeIsMadeAgainAtTheNext() {

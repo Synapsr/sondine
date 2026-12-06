@@ -93,15 +93,15 @@ final class SoloKeyTap {
     }
 
     /// What the keys did while the tap was off, read from the state now: the
-    /// modifiers', and each chosen key's own by its key code (a state, not a
+    /// modifiers', and each modifier's own by its key code (a state, not a
     /// keystroke, read under the Input Monitoring the tap already has).
     private func resync() {
-        guard let keys = tracker?.keys else { return }
+        guard tracker != nil else { return }
         let flags = CGEventSource.flagsState(.combinedSessionState).rawValue
-        let down = Set(keys.filter { key in
-            key.keyCodes.contains { CGEventSource.keyState(.combinedSessionState, key: CGKeyCode($0)) }
-        })
-        if let change = tracker?.resync(flags: flags, down: down) { onChange(change) }
+        let down = SoloKeyTracker.modifierKeyCodes.filter {
+            CGEventSource.keyState(.combinedSessionState, key: CGKeyCode($0))
+        }
+        for change in tracker?.resync(flags: flags, keyCodesDown: down) ?? [] { onChange(change) }
     }
 
     private func receive(_ type: CGEventType, _ event: CGEvent) {

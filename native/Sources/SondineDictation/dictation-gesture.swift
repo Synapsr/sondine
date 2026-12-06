@@ -289,3 +289,29 @@ public enum PressMiss: String, Sendable {
         }
     }
 }
+
+/// Which of the dictation's chords is held (ADR 056): one at a time, so
+/// another chord's press or release is never this press's.
+public struct ChordHold: Equatable, Sendable {
+    public private(set) var held: Int?
+
+    public init() {}
+
+    /// A chord went down; `taken`: the gesture takes a chord's press now.
+    /// True when the press goes to the gesture.
+    public mutating func press(_ index: Int, taken: Bool) -> Bool {
+        guard held == nil || held == index, taken else { return false }
+        held = index
+        return true
+    }
+
+    /// A chord came up; `taken`: the gesture takes a chord's release now.
+    /// The held chord's release always lets it go, even when the gesture no
+    /// longer takes it (a key alone pressed meanwhile), so the next chord is
+    /// never blocked. True when the release goes to the gesture.
+    public mutating func release(_ index: Int, taken: Bool) -> Bool {
+        guard held == index else { return false }
+        held = nil
+        return taken
+    }
+}

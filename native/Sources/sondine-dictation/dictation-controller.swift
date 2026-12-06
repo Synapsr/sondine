@@ -25,7 +25,7 @@ final class DictationController {
     /// Each shortcut's, in the config's order.
     private var statuses: [ShortcutStatus] = []
     /// The chord whose press is being watched: another chord's release is not its.
-    private var heldChord: Int?
+    private var chordHold = ChordHold()
     /// How the « Recoller » chord went; nil when there is none.
     private var pasteLastStatus: PasteLastStatus?
     /// The latest dictation's id; main's lines for an older one are ignored.
@@ -137,7 +137,7 @@ final class DictationController {
             let trigger: DictationGesture.Trigger = if case .key = next.shortcuts.first { .key } else { .chord }
             gesture = gesture?.carried(into: next.mode, trigger: trigger) ?? DictationGesture(mode: next.mode, trigger: trigger)
             press = nil
-            heldChord = nil
+            chordHold = ChordHold()
             wake?.cancel()
         }
     }
@@ -209,15 +209,14 @@ final class DictationController {
         switch key {
         case let .dictation(index):
             // One chord at a time: another one's press or release is not this press's.
+            let taking = gesture?.taking(.chord)
             if pressed {
-                guard heldChord == nil || heldChord == index, var gesture = gesture?.taking(.chord) else { return }
-                heldChord = index
+                guard chordHold.press(index, taken: taking != nil), var gesture = taking else { return }
                 let action = gesture.press(at: now).action
                 self.gesture = gesture
                 act(action)
             } else {
-                guard heldChord == index, var gesture = gesture?.taking(.chord) else { return }
-                heldChord = nil
+                guard chordHold.release(index, taken: taking != nil), var gesture = taking else { return }
                 let action = gesture.release(at: now)
                 self.gesture = gesture
                 act(action)

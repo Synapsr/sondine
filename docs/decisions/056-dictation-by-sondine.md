@@ -515,12 +515,13 @@ off left the next press to end a recording still running.
   it, made again if it was invalidated or if an earlier remake failed (the
   keys alone then say « refused » until it is back). After that, and after
   macOS says it turned the tap off, the keys' state is read back: Fn's from
-  the modifiers' bit, the others' from their own key codes
+  the modifiers' bit, every other modifier's from its own key code
   (`CGEventSource.keyState`, a state, not a keystroke), so left ⌥ is never
-  taken for right ⌥. A release missed is said, a press missed counts as not
-  alone; a key still held with another modifier beside it is spoiled, and
-  alone it can no longer start (what came meanwhile is unknown), while a
-  recording under way goes on.
+  taken for right ⌥ nor hidden beside it. A press missed counts as not
+  alone. For the key held, another modifier down beside it spoils the
+  press; alone, it can no longer start (what came meanwhile is unknown),
+  while a recording under way goes on; and a release missed is said after
+  that, so a press not yet started comes up spoiled.
 - After the release, an engine macOS stopped (another output, a sleep) is
   started again at the next sound, on the sounds' queue: shown with the
   helper's own `FeedbackSounds`, the engine stopped then a sound played, its
@@ -568,7 +569,8 @@ droit. »
   dictation is handed, its start kept, to the shortcut pressed, which ends
   it as its own would: a chord at its press, a key alone in « Appuyer » at
   its clean release. Another chord's press or release is never the held
-  chord's.
+  chord's, and the held chord's release always lets it go, even when a key
+  alone took the gesture meanwhile.
 
 ## Consequences
 
