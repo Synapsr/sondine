@@ -1006,11 +1006,16 @@ Measured with a real pass and a fake Sondine server, then built:
   it, and lets through the protocol's handshake, the list, and `tools/call`
   of the session's tools alone (no resource, no prompt). The CLI reaches the
   gate alone: never the endpoint's port. The endpoint is held until the
-  session's last CLI exited.
+  session's last CLI exited. Sondine keeps one MCP session per discussion
+  key and refuses a second `initialize` while it lasts (measured): the gate
+  notes the session Sondine opened and closes it before a new `initialize`,
+  and when it closes. An `agy` that exits on SIGINT closes its own; one
+  killed when the grace ran out cannot (measured, both).
 - **The model's answer read.** Generation is asked plain (`accept-encoding:
   identity`) and the gate passes it on event by event: a call to a tool not
   on the list, or to MCP on another server or for a tool not the
-  session's, or an event it cannot read, ends the answer there. The
+  session's, or an event it cannot read (a line that is not one of the
+  protocol's fields, a carriage return alone), ends the answer there. The
   journal's answers are read the same way.
 - **The CLI's own permissions** (`--settings`, never saved): `mcp(sondine/*)`
   allowed, without which print mode refuses the call (measured); commands,
@@ -1020,8 +1025,11 @@ Measured with a real pass and a fake Sondine server, then built:
   an event it does not know.
 - **Interrupting.** SIGINT ends the turn (`interrupted`) and the CLI with it
   (measured): the next message starts it again in the same run folder,
-  the conversation resumed (`--conversation`), with Antigravity's note of
-  the interruption (`system_message`) let through.
+  once the interrupted one has exited, the conversation resumed
+  (`--conversation`), with Antigravity's note of the interruption
+  (`system_message`) let through. A message stopped before the CLI was
+  ready never goes; the folder and the gate are given back once every CLI
+  exited.
 - **Without its confinement, no discussion opens.**
 
 ### The account, without a token

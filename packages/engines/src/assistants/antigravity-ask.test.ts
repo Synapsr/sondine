@@ -160,13 +160,16 @@ function open(
             (line) =>
               JSON.parse(line) as {
                 pid?: number;
+                startedAt?: number;
+                exited?: number;
+                at?: number;
                 args: string[];
                 agent: string | null;
                 mcp: string | null;
                 message?: string;
               },
           )
-          .filter((line) => line.message === undefined)
+          .filter((line) => line.message === undefined && line.exited === undefined)
       : [];
   /** The messages the CLI read, in order. */
   const messages = () =>
@@ -177,7 +180,19 @@ function open(
           .map((line) => (JSON.parse(line) as { message?: string }).message)
           .filter((message): message is string => message !== undefined)
       : [];
-  return { session, events, turn, starts, messages, released: () => released };
+  /** When each CLI exited, by its pid. */
+  const exits = () =>
+    existsSync(record)
+      ? new Map(
+          readFileSync(record, "utf8")
+            .trim()
+            .split("\n")
+            .map((line) => JSON.parse(line) as { exited?: number; at?: number })
+            .filter((line) => line.exited !== undefined)
+            .map((line) => [line.exited!, line.at!] as const),
+        )
+      : new Map<number, number>();
+  return { session, events, turn, starts, messages, exits, released: () => released };
 }
 
 describe("« Demander » with Antigravity", () => {
@@ -384,5 +399,53 @@ describe("« Demander » with Antigravity", () => {
     await session.close();
     await expect.poll(() => released()).toBe(1);
     expect(alive).toEqual([false]);
+  });
+
+  it("starts the CLI again only once the interrupted one exited", async () => {
+    const { session, events, starts, exits } = open("ask-stall", {
+      // Slow to exit once told to: a start that did not wait would come first.
+      env: { FAKE_AGY_SLOW_EXIT: "400" },
+    });
+    try {
+      session.send("Premier message.");
+      await expect.poll(() => starts().length).toBe(1);
+      session.interrupt();
+      await expect.poll(() => events.at(-1)).toEqual({ type: "turn-ended", reason: "interrupted" });
+      session.send("Second message.");
+      await expect.poll(() => starts().length, { timeout: 5_000 }).toBe(2);
+      const [first, second] = starts();
+      const exited = exits().get(first?.pid ?? 0);
+      expect(exited).toBeDefined();
+      expect(second?.startedAt ?? 0).toBeGreaterThanOrEqual(exited ?? Infinity);
+    } finally {
+      await session.close();
+    }
+  });
+
+  it("ends the discussion, as a failure, when the CLI cannot start", async () => {
+    const events: AssistantEvent[] = [];
+    const work = mkdtempSync(join(dir, "work-"));
+    const session = openAntigravitySession(
+      {
+        locate: async () => ({ executable: join(dir, "no-such-agy"), env: { PATH: "/usr/bin" } }),
+        schemas: async () => [],
+      },
+      {
+        model: "gemini-4-neon-high",
+        effort: null,
+        instructions: "Answer.",
+        tools: { server: { kind: "http", name: "sondine", url: mcpUrl, key: KEY }, names: [] },
+        workingDirectory: work,
+      },
+      (event) => events.push(event),
+    );
+    session.send("Bonjour.");
+    await expect
+      .poll(() => events.at(-1))
+      .toEqual({
+        type: "failed",
+        failure: { code: "crashed", message: "Antigravity did not start." },
+      });
+    await session.close();
   });
 });

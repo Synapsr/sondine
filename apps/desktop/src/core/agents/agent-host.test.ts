@@ -959,4 +959,41 @@ describe("agent host's local HTTP endpoint for confined CLIs (ADR 063)", () => {
     expect(calls.map((call) => [call.tool, call.outcome])).toEqual([["search_transcripts", "ok"]]);
     key.revoke();
   });
+
+  it("keeps one MCP session per discussion key: a second initialize is refused until the first is closed", async () => {
+    chat.setEnabled(true);
+    const key = chat.create(() => undefined);
+    const url = (await chat.whenEndpoint(1_000))!;
+    const auth = { authorization: `Bearer ${key.token}` };
+    const initialize = () =>
+      raw(url, {
+        headers: auth,
+        body: rpc(1, "initialize", {
+          protocolVersion: LATEST_PROTOCOL_VERSION,
+          capabilities: {},
+          clientInfo: { name: "check", version: "1" },
+        }),
+      });
+    const first = await initialize();
+    expect(first.status).toBe(200);
+    const session = first.headers["mcp-session-id"]!;
+    // A CLI started again on the same key (Antigravity after an interrupted turn): refused.
+    const again = await initialize();
+    expect(again.status).toBe(400);
+    expect(again.body).toContain("already initialized");
+    // The first session closed (what Antigravity's gate does before a new initialize): a new one opens.
+    const closed = await raw(url, {
+      method: "DELETE",
+      headers: {
+        ...auth,
+        "mcp-session-id": session,
+        "mcp-protocol-version": LATEST_PROTOCOL_VERSION,
+      },
+    });
+    expect(closed.status).toBe(200);
+    const renewed = await initialize();
+    expect(renewed.status).toBe(200);
+    expect(renewed.headers["mcp-session-id"]).not.toBe(session);
+    key.revoke();
+  });
 });

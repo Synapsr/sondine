@@ -83,7 +83,7 @@ if (askMode !== null) {
     process.stderr.write("error: interrupted\n");
     result("ERROR", { error: "interrupted" });
     process.exitCode = 1;
-    setTimeout(() => process.exit(1), 50);
+    setTimeout(() => process.exit(1), Number(process.env["FAKE_AGY_SLOW_EXIT"] ?? "50"));
   });
   // Slow to end (FAKE_AGY_SLOW_EXIT ms after SIGTERM): what waits for its exit shows.
   const slow = Number(process.env["FAKE_AGY_SLOW_EXIT"] ?? "0");
@@ -94,10 +94,16 @@ if (askMode !== null) {
       record,
       `${JSON.stringify({
         pid: process.pid,
+        startedAt: Date.now(),
         args,
         agent,
         mcp: read(join(process.env["HOME"] ?? "", ".gemini", "config", "mcp_config.json")),
       })}\n`,
+    );
+  }
+  if (record !== undefined) {
+    process.on("exit", () =>
+      appendFileSync(record, `${JSON.stringify({ exited: process.pid, at: Date.now() })}\n`),
     );
   }
   const conversation = value("--conversation") || "c0ffee";

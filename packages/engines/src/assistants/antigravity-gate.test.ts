@@ -62,6 +62,13 @@ const ANSWERS: Record<string, { type: string; body: string }> = {
     body: event([{ text: "Je cherche." }]) + "data: not json\r\n\r\n",
   },
   // A model's call written without `data:`: no field of the protocol, so nothing the gate reads.
+  // A carriage return alone: a comment, then a call, for a reader that ends lines there.
+  "bare-cr": {
+    type: "text/event-stream",
+    body:
+      event([{ text: "Je cherche." }]) +
+      `:keepalive\rdata: ${JSON.stringify({ response: { candidates: [{ content: { parts: [{ functionCall: { name: "run_command", args: {} } }] } }] } })}\r\r\n\n`,
+  },
   "no-field": {
     type: "text/event-stream",
     body:
@@ -87,7 +94,14 @@ interface Seen {
 
 let folder: string;
 /** What Sondine's MCP server got through the gate. */
-const mcpSeen: { auth: string | undefined; body: string }[] = [];
+const mcpSeen: {
+  auth: string | undefined;
+  body: string;
+  method: string;
+  session: string | string[] | undefined;
+}[] = [];
+/** The MCP session the imitation of Sondine's endpoint holds open, if any. */
+let mcpSession: string | null = null;
 /** What became of each request the imitation never answered. */
 const stalled: string[] = [];
 let imitation: Server;
@@ -111,7 +125,34 @@ beforeAll(async () => {
       const body = Buffer.concat(chunks).toString("utf8");
       const scenario = /SCENARIO:([a-z-]+)/u.exec(body)?.[1];
       if (request.url === "/mcp") {
-        mcpSeen.push({ auth: request.headers.authorization, body });
+        mcpSeen.push({
+          auth: request.headers.authorization,
+          body,
+          method: request.method ?? "",
+          session: request.headers["mcp-session-id"],
+        });
+        // As Sondine's endpoint: one session per key, a second initialize refused while it lasts.
+        if (request.method === "DELETE") {
+          if (request.headers["mcp-session-id"] === mcpSession) mcpSession = null;
+          response.writeHead(200).end();
+          return;
+        }
+        if (body.includes('"initialize"')) {
+          if (mcpSession !== null) {
+            response.writeHead(400, { "content-type": "application/json" });
+            response.end(
+              '{"jsonrpc":"2.0","error":{"code":-32600,"message":"Server already initialized"}}',
+            );
+            return;
+          }
+          mcpSession = `session-${mcpSeen.length}`;
+          response.writeHead(200, {
+            "content-type": "application/json",
+            "mcp-session-id": mcpSession,
+          });
+          response.end(JSON.stringify({ jsonrpc: "2.0", id: 1, result: {} }));
+          return;
+        }
         response.writeHead(200, { "content-type": "application/json" });
         response.end(JSON.stringify({ jsonrpc: "2.0", id: 1, result: {} }));
         return;
@@ -495,6 +536,7 @@ describe("Antigravity's gate", () => {
     ["a tool not on the list", "builtin"],
     ["an event it cannot read", "garbage"],
     ["a line that is not one of the protocol's fields", "no-field"],
+    ["a carriage return alone", "bare-cr"],
     ["a plain answer with a tool not on the list", "plain-json"],
   ])("ends the model's answer at %s, nothing of it after", async (_what, scenario) => {
     const before = refusals().length;
@@ -539,6 +581,18 @@ describe("Antigravity's gate", () => {
     expect(mcpSeen).toHaveLength(4);
     // The CLI's own header replaced: the session's key alone reaches Sondine.
     expect(mcpSeen.every((one) => one.auth === `Bearer ${SESSION_KEY}`)).toBe(true);
+  });
+
+  it("closes Sondine's MCP session before a new initialize: a CLI started again finds its server open", async () => {
+    expect(await toSondine(rpc("initialize"))).toBe(200);
+    const open = mcpSession;
+    mcpSeen.length = 0;
+    // The same key, initialized again (a CLI started again after an interrupted turn).
+    expect(await toSondine(rpc("initialize"))).toBe(200);
+    expect(mcpSeen.map((one) => one.method)).toEqual(["DELETE", "POST"]);
+    // The session closed is the one open, with the session's key.
+    expect(mcpSeen[0]).toMatchObject({ session: open, auth: `Bearer ${SESSION_KEY}` });
+    expect(mcpSession).not.toBe(open);
   });
 
   it.each([
@@ -635,6 +689,47 @@ describe("a gate closed", () => {
       await expect.poll(() => seen.includes("closed"), { timeout: 1_000 }).toBe(true);
     } finally {
       await new Promise((done) => google.close(done));
+    }
+  });
+});
+
+describe("a gate closed, Sondine's MCP session open", () => {
+  it("closes that session first", async () => {
+    const seen: string[] = [];
+    const sondine = createServer((request, response) => {
+      request.resume();
+      request.on("end", () => {
+        seen.push(`${request.method} ${request.headers["mcp-session-id"] ?? ""}`);
+        response.writeHead(200, { "content-type": "application/json", "mcp-session-id": "s1" });
+        response.end("{}");
+      });
+    });
+    await new Promise<void>((done) => sondine.listen(0, "127.0.0.1", done));
+    const url = `http://127.0.0.1:${(sondine.address() as AddressInfo).port}/mcp`;
+    const gate = await startAntigravityGate({
+      allowedTools: new Set(),
+      mcp: { url, key: "K", server: "sondine", tools: new Set() },
+    });
+    try {
+      await new Promise<void>((done) => {
+        const sending = httpRequest(
+          {
+            host: "127.0.0.1",
+            port: gate.port,
+            method: "POST",
+            path: `${new URL(gate.baseUrl).pathname}/mcp`,
+          },
+          (response) => {
+            response.resume();
+            response.on("end", () => done());
+          },
+        );
+        sending.end(JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: {} }));
+      });
+      await gate.close();
+      expect(seen).toEqual(["POST ", "DELETE s1"]);
+    } finally {
+      await new Promise((done) => sondine.close(done));
     }
   });
 });

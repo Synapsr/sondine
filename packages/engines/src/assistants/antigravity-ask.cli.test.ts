@@ -70,6 +70,9 @@ describe.skipIf(!enabled || process.platform !== "darwin")(
     const generations: Seen[] = [];
     const mcp: { auth: string | undefined; method: string; name: string | null }[] = [];
     const refusals: GateRefusal[] = [];
+    /** The MCP session the imitation of Sondine's endpoint holds open, and how many it opened. */
+    let session: string | null = null;
+    let sessions = 0;
 
     beforeAll(async () => {
       root = mkdtempSync(join(tmpdir(), "sondine-agy-ask-"));
@@ -155,6 +158,13 @@ describe.skipIf(!enabled || process.platform !== "darwin")(
         request.on("data", (chunk: Buffer) => chunks.push(chunk));
         request.on("end", () => {
           const auth = request.headers.authorization;
+          // As Sondine's endpoint: one MCP session per key, closed by DELETE.
+          if (request.method === "DELETE") {
+            mcp.push({ auth, method: "DELETE", name: null });
+            if (request.headers["mcp-session-id"] === session) session = null;
+            response.writeHead(200).end();
+            return;
+          }
           if (request.method !== "POST") {
             response.writeHead(405).end();
             return;
@@ -176,11 +186,25 @@ describe.skipIf(!enabled || process.platform !== "darwin")(
           const reply = (result: unknown) => {
             response.writeHead(200, {
               "content-type": "application/json",
-              "mcp-session-id": "imitation",
+              ...(session === null ? {} : { "mcp-session-id": session }),
             });
             response.end(JSON.stringify({ jsonrpc: "2.0", id: message.id, result }));
           };
           if (message.method === "initialize") {
+            // A second initialize while a session lasts is refused, as Sondine refuses it.
+            if (session !== null) {
+              response.writeHead(400, { "content-type": "application/json" });
+              response.end(
+                JSON.stringify({
+                  jsonrpc: "2.0",
+                  id: null,
+                  error: { code: -32600, message: "Invalid Request: Server already initialized" },
+                }),
+              );
+              return;
+            }
+            sessions += 1;
+            session = `session-${sessions}`;
             return reply({
               protocolVersion: "2025-06-18",
               capabilities: { tools: {} },
@@ -218,10 +242,11 @@ describe.skipIf(!enabled || process.platform !== "darwin")(
     });
 
     /** A session as the app opens one, its events gathered. */
-    const open = () => {
+    const open = (interruptGraceMs?: number) => {
       const events: AssistantEvent[] = [];
       const session = openAntigravitySession(
         {
+          ...(interruptGraceMs === undefined ? {} : { interruptGraceMs }),
           locate: async () => ({
             executable,
             env: { PATH: "/usr/bin:/bin", HOME: join(root, "user-home"), USER: "sondine" },
@@ -351,6 +376,7 @@ describe.skipIf(!enabled || process.platform !== "darwin")(
     it("stops a turn when asked, and resumes the discussion at the next message", async () => {
       model = "stall";
       generations.length = 0;
+      mcp.length = 0;
       const { session, events, turn } = open();
       try {
         const first = turn("Premier message inventé.");
@@ -364,6 +390,37 @@ describe.skipIf(!enabled || process.platform !== "darwin")(
         expect(events.at(-1)).toEqual({ type: "turn-ended", reason: "complete" });
         // The same conversation: the first message is in the second turn's request.
         expect(generations[0]?.body).toContain("Premier message invent");
+        // Sondine's tool still answers the CLI started again: its MCP session renewed, not refused.
+        expect(events.slice(-6)).toContainEqual(
+          expect.objectContaining({ type: "tool-ended", ok: true }),
+        );
+      } finally {
+        await session.close();
+      }
+    });
+
+    it("resumes after a stop that had to kill the CLI, its MCP session left open: the gate closes it", async () => {
+      model = "stall";
+      generations.length = 0;
+      mcp.length = 0;
+      // SIGKILL right after SIGINT: the CLI never closes its MCP session.
+      const { session, events, turn } = open(1);
+      try {
+        const first = turn("Premier message inventé.");
+        await expect.poll(() => generations.length, { timeout: 30_000 }).toBeGreaterThan(0);
+        session.interrupt();
+        await first;
+        expect(events).toContainEqual({ type: "turn-ended", reason: "interrupted" });
+        model = "sondine";
+        generations.length = 0;
+        await turn("Second message inventé.");
+        expect(events.at(-1)).toEqual({ type: "turn-ended", reason: "complete" });
+        // The same conversation: the first message is in the second turn's request.
+        expect(generations[0]?.body).toContain("Premier message invent");
+        // Sondine's tool still answers the CLI started again: its MCP session renewed, not refused.
+        expect(events.slice(-6)).toContainEqual(
+          expect.objectContaining({ type: "tool-ended", ok: true }),
+        );
       } finally {
         await session.close();
       }

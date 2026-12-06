@@ -375,6 +375,8 @@ function relay(
     readonly headers?: Readonly<Record<string, string>>;
     /** Each event of the answer, read before it goes on (null: unreadable): false ends the answer there. */
     readonly check?: (event: unknown) => boolean;
+    /** The answer's headers, as they come (Sondine's MCP session). */
+    readonly answered?: (headers: IncomingHttpHeaders) => void;
   } = {},
 ): void {
   const target = new URL(base);
@@ -392,6 +394,7 @@ function relay(
       headers,
     },
     (answer) => {
+      options.answered?.(answer.headers);
       response.writeHead(answer.statusCode ?? 502, answer.headers);
       if (options.check === undefined) {
         answer.pipe(response);
@@ -430,6 +433,9 @@ function readEvents(
   let pending = "";
   let stopped = false;
   const pass = (block: string): boolean => {
+    // A carriage return alone ends a line for some readers of the protocol, not
+    // for the gate's: it cannot be read the same way, so it cannot go.
+    if (events && /\r(?!\n)/u.test(block)) return check(null);
     const lines = events ? block.split(/\r?\n/u).filter((line) => line !== "") : [];
     // Each line of an event is one of the protocol's fields, or a comment:
     // anything else cannot be read, so it cannot go.
@@ -508,6 +514,42 @@ export async function startAntigravityGate(
     };
 
   const mcp = options.mcp;
+  /**
+   * Sondine's MCP session for this gate's CLI. Sondine keeps one per
+   * discussion key and refuses a second `initialize` while it lasts
+   * (measured): a CLI started again (after an interrupted turn) would find
+   * its server shut. The gate closes the last one before a new `initialize`
+   * goes, and when it closes.
+   */
+  let mcpSession: string | null = null;
+  const endMcpSession = (): Promise<void> => {
+    const session = mcpSession;
+    mcpSession = null;
+    if (session === null || mcp === undefined) return Promise.resolve();
+    const target = new URL(mcp.url);
+    const send = target.protocol === "https:" ? httpsRequest : httpRequest;
+    return new Promise<void>((done) => {
+      const closing = send(
+        {
+          protocol: target.protocol,
+          hostname: target.hostname,
+          port: target.port === "" ? undefined : Number(target.port),
+          method: "DELETE",
+          path: `${target.pathname}${target.search}`,
+          headers: { authorization: `Bearer ${mcp.key}`, "mcp-session-id": session },
+          timeout: 5_000,
+        },
+        (answer) => {
+          answer.resume();
+          answer.once("end", () => done());
+          answer.once("error", () => done());
+        },
+      );
+      closing.once("timeout", () => closing.destroy());
+      closing.once("error", () => done());
+      closing.end();
+    });
+  };
   /** The calls the model makes, each checked before the CLI sees it. */
   const checkCalls = (event: unknown) => {
     const ok =
@@ -527,15 +569,25 @@ export async function startAntigravityGate(
           return refuse(response, 413);
         }
         if (request.method === "POST") {
+          let message: unknown;
           let allowed: boolean;
           try {
-            allowed = mcpAllowed(JSON.parse(body.toString("utf8")), mcp.tools);
+            message = JSON.parse(body.toString("utf8"));
+            allowed = mcpAllowed(message, mcp.tools);
           } catch {
             allowed = false;
           }
           if (!allowed) {
             refused("mcp");
             return refuse(response, 403);
+          }
+          const messages: unknown[] = Array.isArray(message) ? message : [message];
+          if (
+            messages.some(
+              (one) => (one as Record<string, unknown> | null)?.["method"] === "initialize",
+            )
+          ) {
+            await endMcpSession();
           }
         } else if (request.method !== "GET" && request.method !== "DELETE") {
           refused("mcp");
@@ -550,7 +602,13 @@ export async function startAntigravityGate(
           body,
           () => refused("unreachable"),
           idleMs,
-          { headers: { authorization: `Bearer ${mcp.key}` } },
+          {
+            headers: { authorization: `Bearer ${mcp.key}` },
+            answered: (headers) => {
+              const session = headers["mcp-session-id"];
+              if (typeof session === "string" && request.method === "POST") mcpSession = session;
+            },
+          },
         );
       }
       const route =
@@ -674,13 +732,16 @@ export async function startAntigravityGate(
     baseUrl: `http://127.0.0.1:${port}${prefix}`,
     proxyUrl: `http://${USER}:${key}@127.0.0.1:${port}`,
     certificate: cert,
-    close: () =>
-      new Promise<void>((resolve) => {
+    close: async () => {
+      // Sondine's session closed first: the next CLI on this key finds its server open.
+      await endMcpSession();
+      await new Promise<void>((resolve) => {
         for (const socket of sockets) socket.destroy();
         sockets.clear();
         for (const server of relays.values()) server.closeAllConnections();
         service.closeAllConnections();
         service.close(() => resolve());
-      }),
+      });
+    },
   };
 }

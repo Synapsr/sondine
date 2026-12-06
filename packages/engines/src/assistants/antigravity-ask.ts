@@ -400,6 +400,10 @@ export function openAntigravitySession(
       if (turn) fail({ code: "crashed", message: "Antigravity stopped." });
     });
     process.stdin.on("error", () => undefined);
+    // It could not start (or its pipes failed): the discussion ends, its confinement given back.
+    process.on("error", () => {
+      if (child === process) fail({ code: "crashed", message: "Antigravity did not start." });
+    });
   };
 
   /** One step: an answer's words, Sondine's call, or what stops the discussion. */
@@ -455,6 +459,9 @@ export function openAntigravitySession(
       void (async () => {
         try {
           const ready = await prepare();
+          // The CLI an interrupted turn ended has exited before another starts:
+          // never two on one conversation, one gate, one MCP session.
+          if (child === null) await Promise.allSettled(exiting);
           if (ended || !turn || id !== turns) return;
           if (child === null) start(ready);
           child?.stdin.write(message(text));
