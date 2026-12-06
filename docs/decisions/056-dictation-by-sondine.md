@@ -512,9 +512,19 @@ off left the next press to end a recording still running.
   starts and stops even when its timer has not fired.
 - The tap is checked when the Mac wakes, the screens wake or the session
   comes back (notifications, no timer): turned on again if macOS disabled
-  it, made again if it was invalidated. After that, and after macOS says it
-  turned the tap off, the key's state is read back from the modifiers'
-  state: a release missed is said, a press missed counts as not alone.
+  it, made again if it was invalidated or if an earlier remake failed (the
+  keys alone then say « refused » until it is back). After that, and after
+  macOS says it turned the tap off, the keys' state is read back: Fn's from
+  the modifiers' bit, the others' from their own key codes
+  (`CGEventSource.keyState`, a state, not a keystroke), so left ⌥ is never
+  taken for right ⌥. A release missed is said, a press missed counts as not
+  alone; a key still held with another modifier beside it is spoiled, and
+  alone it can no longer start (what came meanwhile is unknown), while a
+  recording under way goes on.
+- After the release, an engine macOS stopped (another output, a sleep) is
+  started again at the next sound, on the sounds' queue: shown with the
+  helper's own `FeedbackSounds`, the engine stopped then a sound played, its
+  output back, no `NSSound`.
   Hex checks its taps every 5 s instead; the helper keeps no timer at rest.
 - The helper's stderr is kept: main passes only `sondine-dictation:
   <category>` lines of 64 bytes at most whose category it knows (the tap's,
@@ -542,7 +552,9 @@ droit. »
   holds one `shortcut`: it is read as a list of one, and written as a list
   at the next change; nothing is lost. The mode is shared; « Double appui »
   falls back to « Maintenir ou double appui » only when every shortcut is a
-  key alone (a chord keeps it, the keys take it as a hold, as before).
+  key alone (a chord keeps it, the keys take it as a hold, as before). The
+  list's first is also written as `shortcut`, so an older Sondine keeps it
+  rather than going back to ⌃⌥Space.
 - The helper's `config` carries `shortcuts`, and its `shortcut` event one
   status per shortcut in the same order (`statuses`); Settings says each
   one's. Core refuses a list with one twice, and « Recoller » on any of the
@@ -552,9 +564,11 @@ droit. »
   is the press; another chosen key moving before its release is another
   modifier, so the press is spoiled, as with any other modifier.
 - One dictation at a time: while a press of one kind is under way (a chord
-  held, Fn waiting or recording), the other kind waits; a hands-free
-  dictation ends at a press of any shortcut. Another chord's press or
-  release is never the held chord's.
+  held, Fn waiting or recording), the other kind waits. A hands-free
+  dictation is handed, its start kept, to the shortcut pressed, which ends
+  it as its own would: a chord at its press, a key alone in « Appuyer » at
+  its clean release. Another chord's press or release is never the held
+  chord's.
 
 ## Consequences
 

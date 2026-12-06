@@ -12,6 +12,9 @@ public struct SoloKeyTracker: Equatable, Sendable {
         case up
         /// Another modifier moved while the key was down.
         case other
+        /// The tap was off while the key stayed down: what came meanwhile is
+        /// unknown, so the press can no longer be taken as clean.
+        case gap
     }
 
     /// `kCGEventFlagMaskSecondaryFn`: Fn, or 🌐.
@@ -35,6 +38,7 @@ public struct SoloKeyTracker: Equatable, Sendable {
     static let sides: UInt64 = leftControl | leftShift | rightShift | leftCommand | rightCommand
         | leftOption | rightOption | rightControl
     static let everyModifier: UInt64 = sides | fnFlag | capsLock
+    static let sideBlindBits: UInt64 = option | command | shift | control
 
     public let keys: [SoloKey]
     /// The chosen key whose press is being watched; nil when none is down.
@@ -63,15 +67,26 @@ public struct SoloKeyTracker: Equatable, Sendable {
     }
 
     /// The tap was off or was made again: what it missed is read back from
-    /// the modifiers' state now. A release it missed is said; a press it
-    /// missed counts as not alone, since what came with it is unknown.
-    public mutating func resync(flags: UInt64) -> Change? {
+    /// the state now: `flags`, the modifiers' (Fn's bit), and `down`, the
+    /// chosen keys the keyboard holds by their own key codes (a state that
+    /// tells no side would take left ⌥ for right ⌥). A release it missed is
+    /// said; a press it missed counts as not alone; a key still held with
+    /// another modifier beside it is spoiled (`other`), and alone, its
+    /// cleanliness is unknown (`gap`).
+    public mutating func resync(flags: UInt64, down: Set<SoloKey>) -> Change? {
+        let isDown = { (key: SoloKey) in key == .fn ? flags & Self.fnFlag != 0 : down.contains(key) }
         if let held {
-            guard !held.isDown(in: flags) else { return nil }
-            self.held = nil
-            return .up
+            guard isDown(held) else {
+                self.held = nil
+                return .up
+            }
+            let others = keys.contains { $0 != held && isDown($0) }
+                || flags & Self.everyModifier & ~held.flag & ~Self.sides != 0
+                || flags & Self.sides & ~held.flag != 0
+                || flags & Self.sideBlindBits & ~held.sideBlind != 0
+            return others ? .other : .gap
         }
-        guard let key = keys.first(where: { $0.isDown(in: flags) }) else { return nil }
+        guard let key = keys.first(where: isDown) else { return nil }
         held = key
         return .down(alone: false)
     }
@@ -113,8 +128,28 @@ extension SoloKey {
         }
     }
 
-    /// Down in a modifiers' state; one without sides (some sources give none) is read by the modifier's own bit.
-    func isDown(in flags: UInt64) -> Bool {
-        flags & flag != 0 || (flags & SoloKeyTracker.sides == 0 && flags & sideBlind != 0)
+}
+
+/// What the keys' tap needs when it is checked (after a wake, ADR 056).
+public enum TapRepair: Equatable, Sendable {
+    case none
+    /// macOS turned it off: on again.
+    case reenable
+    /// Invalidated, or lost by a remake that failed before: made again.
+    case remake
+
+    /// `exists`: a tap is held; `valid`: macOS still has its port; `enabled`: it runs.
+    public static func needed(exists: Bool, valid: Bool, enabled: Bool) -> TapRepair {
+        guard exists, valid else { return .remake }
+        return enabled ? .none : .reenable
+    }
+
+    /// The shortcuts' statuses once the tap runs again (`ok`) or could not
+    /// be made again (`refused`): the chords' stay as they were.
+    public static func statuses(_ statuses: [ShortcutStatus], of shortcuts: [DictationShortcut], tapRunning: Bool) -> [ShortcutStatus] {
+        guard statuses.count == shortcuts.count else { return statuses }
+        return zip(shortcuts, statuses).map { shortcut, status in
+            if case .key = shortcut { tapRunning ? .ok : .refused } else { status }
+        }
     }
 }

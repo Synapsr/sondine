@@ -171,9 +171,11 @@ export function setDictationSettings(
   nowMs: number,
 ): DictationSettings {
   const stored = parseDictationSettings(next);
+  // An older Sondine reads one `shortcut`: the list's first, rather than its default.
+  const written = { ...stored, shortcut: stored.shortcuts[0] };
   db.statement(
     `INSERT INTO settings (key, value, updated_at_ms) VALUES (?, ?, ?)
      ON CONFLICT (key) DO UPDATE SET value = excluded.value, updated_at_ms = excluded.updated_at_ms`,
-  ).run(KEY, JSON.stringify(stored), nowMs);
+  ).run(KEY, JSON.stringify(written), nowMs);
   return stored;
 }

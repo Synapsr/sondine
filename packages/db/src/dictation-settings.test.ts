@@ -98,6 +98,25 @@ describe("Sondine's own dictation settings", () => {
     ]);
   });
 
+  it("keep the list's first as the single shortcut an older Sondine reads", () => {
+    setDictationSettings(
+      temp.db,
+      {
+        ...DEFAULT_DICTATION_SETTINGS,
+        shortcuts: [
+          { kind: "key", key: "fn" },
+          { kind: "key", key: "right-option" },
+        ],
+      },
+      t0,
+    );
+    const row = temp.db.statement("SELECT value FROM settings WHERE key = 'dictation.self'").get();
+    const stored: unknown = JSON.parse(String((row as { value: unknown }).value));
+    expect(stored).toMatchObject({ shortcut: { kind: "key", key: "fn" } });
+    // This version reads the list, never the single one.
+    expect(dictationSettings(temp.db).shortcuts).toHaveLength(2);
+  });
+
   it("keep each shortcut once, at least one, at most four", () => {
     const fn = { kind: "key", key: "fn" } as const;
     const chord = { kind: "chord", keyCode: 49, modifiers: ["control", "option"] } as const;

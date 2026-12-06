@@ -234,13 +234,18 @@ public struct DictationGesture: Equatable, Sendable {
     }
 
     /// The machine a press of `trigger` goes to, when several shortcuts start
-    /// the dictation (a chord and Fn): this one when it has that trigger or
-    /// records hands-free (any shortcut ends it), a new one when at rest, nil
-    /// while a press of the other kind is under way: one dictation at a time.
+    /// the dictation (a chord and Fn): this one when it has that trigger; a
+    /// hands-free recording handed to it, its start kept, so any shortcut
+    /// ends it as its own would (a chord's release, Fn's clean release in tap
+    /// mode); a new one when at rest; nil while a press of the other kind is
+    /// under way: one dictation at a time.
     public func taking(_ trigger: Trigger) -> DictationGesture? {
         if trigger == self.trigger { return self }
         switch state {
-        case .latched(_, held: false): return self
+        case .latched(_, held: false):
+            var handed = DictationGesture(mode: mode, trigger: trigger)
+            handed.state = state
+            return handed
         case .idle: return DictationGesture(mode: mode, trigger: trigger)
         case .pending, .tapping, .spoiled, .armed, .holding, .latched, .ending: return nil
         }

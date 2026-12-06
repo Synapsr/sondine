@@ -44,6 +44,7 @@ final class DictationController {
     init() {
         hotKeys.onKey = { [weak self] key, pressed in self?.hotKey(key, pressed: pressed) }
         soloTap.onChange = { [weak self] change in self?.soloKey(change) }
+        soloTap.onRunning = { [weak self] running in self?.tapRunning(running) }
         let center = DistributedNotificationCenter.default()
         observers = [
             // Some input methods drop hot keys when the layout changes: they are taken again.
@@ -165,6 +166,14 @@ final class DictationController {
         }
     }
 
+    /// The keys' tap was lost after a wake and could not be made again, or is
+    /// back: their statuses say so.
+    private func tapRunning(_ running: Bool) {
+        guard let shortcuts = config?.shortcuts else { return }
+        statuses = TapRepair.statuses(statuses, of: shortcuts, tapRunning: running)
+        sayShortcut()
+    }
+
     /// Takes the « Recoller » chord, or gives it back when there is none. One
     /// of the dictation's own chords is `taken`.
     private func installPasteLast(_ config: DictationConfig) {
@@ -240,6 +249,9 @@ final class DictationController {
             if let wakeAt { schedule(at: wakeAt) }
         case .other:
             press?.dirty = true
+        case .gap:
+            // Unseen for a while: not clean enough to start, but a recording under way goes on.
+            if !gesture.recording { press?.dirty = true }
         case .up:
             wake?.cancel()
             let clean = pressClean()

@@ -8,6 +8,8 @@ import SondineDictation
 @MainActor
 final class SoloKeyTap {
     var onChange: (SoloKeyTracker.Change) -> Void = { _ in }
+    /// The tap was lost and could not be made again (false), or is back (true).
+    var onRunning: (Bool) -> Void = { _ in }
 
     private var tap: CFMachPort?
     private var source: CFRunLoopSource?
@@ -32,18 +34,28 @@ final class SoloKeyTap {
     /// turned on again, a dead one made again, and what the key did meanwhile
     /// is read back from the modifiers' state. No timer: it is asked when
     /// something happened.
+    /// A tap that could not be made again stays missing until a later call
+    /// makes it, as long as keys are chosen.
     func refresh() {
-        guard tracker != nil, let tap else { return }
-        if !CFMachPortIsValid(tap) {
-            warn("tap-remade")
+        guard tracker != nil else { return }
+        let valid = tap.map { CFMachPortIsValid($0) } ?? false
+        let enabled = tap.map { CGEvent.tapIsEnabled(tap: $0) } ?? false
+        switch TapRepair.needed(exists: tap != nil, valid: valid, enabled: enabled) {
+        case .none:
+            break
+        case .reenable:
+            warn("tap-reenabled")
+            if let tap { CGEvent.tapEnable(tap: tap, enable: true) }
+        case .remake:
+            let lost = tap == nil
             dropTap()
             guard makeTap() else {
                 warn("tap-refused")
+                if !lost { onRunning(false) }
                 return
             }
-        } else if !CGEvent.tapIsEnabled(tap: tap) {
-            warn("tap-reenabled")
-            CGEvent.tapEnable(tap: tap, enable: true)
+            warn("tap-remade")
+            if lost { onRunning(true) }
         }
         resync()
     }
@@ -80,10 +92,16 @@ final class SoloKeyTap {
         source = nil
     }
 
-    /// What the key did while the tap was off, read from the modifiers' state now.
+    /// What the keys did while the tap was off, read from the state now: the
+    /// modifiers', and each chosen key's own by its key code (a state, not a
+    /// keystroke, read under the Input Monitoring the tap already has).
     private func resync() {
+        guard let keys = tracker?.keys else { return }
         let flags = CGEventSource.flagsState(.combinedSessionState).rawValue
-        if let change = tracker?.resync(flags: flags) { onChange(change) }
+        let down = Set(keys.filter { key in
+            key.keyCodes.contains { CGEventSource.keyState(.combinedSessionState, key: CGKeyCode($0)) }
+        })
+        if let change = tracker?.resync(flags: flags, down: down) { onChange(change) }
     }
 
     private func receive(_ type: CGEventType, _ event: CGEvent) {
