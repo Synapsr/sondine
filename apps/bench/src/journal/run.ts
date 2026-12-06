@@ -30,6 +30,7 @@ import {
   claudeConfinement,
   createClaudeTextEngine,
   createLlamaServerEngine,
+  EngineError,
   egressProxyOnDemand,
   LLAMA_CPP_RUNTIME,
   readClaudeAccessToken,
@@ -317,8 +318,10 @@ async function writeJournal(
       });
       if (answer?.ok === true) perWindow.push([...answer.items]);
     } catch (error) {
-      // Sondine wanted the memory back: the episode starts again later.
+      // Sondine wanted the memory back, or the bench is stopping and unloaded
+      // the engine: not the model's error, the episode starts again later.
       if (signal.aborted) throw error;
+      if (error instanceof EngineError && error.code === "cancelled") throw error;
       windows.push({
         ...base,
         promptTokens: 0,
@@ -467,6 +470,48 @@ export async function untilDone<T>(
   }
 }
 
+/** A request in flight this long by the wall clock: the run stops (exit 75). */
+const STALL_MS = 15 * 60_000;
+const TICK_MS = 10_000;
+/** Two ticks this far apart by the wall clock: the Mac slept, the run stops (exit 76). */
+const SLEPT_MS = 60_000;
+
+/**
+ * The engine's deadlines count no time while the Mac sleeps, so a request
+ * frozen by a sleep never ends by itself: the bench watches the wall clock
+ * and stops, its partial kept, for its caller to start it again later.
+ */
+function wallClockWatch(
+  engine: TextEngine,
+  onStop: (code: 75 | 76, why: string) => void,
+): { engine: TextEngine; stop(): void } {
+  let since: number | null = null;
+  let tick = Date.now();
+  const timer = setInterval(() => {
+    const now = Date.now();
+    if (now - tick > SLEPT_MS) {
+      onStop(76, `the Mac slept for ${Math.round((now - tick) / 60_000)} min`);
+    } else if (since !== null && now - since > STALL_MS) {
+      onStop(75, `a request took more than ${STALL_MS / 60_000} min`);
+    }
+    tick = now;
+  }, TICK_MS);
+  return {
+    engine: {
+      ...engine,
+      async generate(request, opts) {
+        since = Date.now();
+        try {
+          return await engine.generate(request, opts);
+        } finally {
+          since = null;
+        }
+      },
+    },
+    stop: () => clearInterval(timer),
+  };
+}
+
 /** What the CLI gets from the bench's environment: the variables Sondine passes it too. */
 const CLAUDE_ENV_NAMES = [
   "PATH",
@@ -578,14 +623,23 @@ export async function runJournalBench(options: JournalBenchOptions): Promise<str
   };
   const snapshot = join(options.out, "snapshot.db");
   rmSync(snapshot, { force: true });
+  // The copy holds transcripts: it and its -wal and -shm are the user's alone.
+  const umask = process.umask(0o077);
   const source = new DatabaseSync(options.database, { readOnly: true });
   await backup(source, snapshot);
   source.close();
   const db = openDatabase(snapshot, { migrate: false });
 
-  const engine = benchTextEngine(options);
-  const watch = sondineWatch(engine.capabilities.locality === "device");
+  const watch = sondineWatch(options.engine === "llama");
   let meter: ReturnType<typeof startMeter> | null = null;
+  const clock = wallClockWatch(benchTextEngine(options), (code, why) => {
+    log(`${why}: stopping, the partial kept`);
+    clock.stop();
+    watch.stop();
+    meter?.kill();
+    void engine.unload().finally(() => process.exit(code));
+  });
+  const { engine } = clock;
   try {
     log("measuring idle power for 20 s");
     const idle = powerSampler(2_000);
@@ -602,6 +656,7 @@ export async function runJournalBench(options: JournalBenchOptions): Promise<str
     const startedAt = new Date().toISOString();
     // A stopped bench must not leave the server or the meter running.
     const stop = () => {
+      clock.stop();
       watch.stop();
       meter?.kill();
       void engine.unload().finally(() => process.exit(130));
@@ -768,10 +823,12 @@ export async function runJournalBench(options: JournalBenchOptions): Promise<str
     return path;
   } finally {
     // Whatever stopped the run, nothing it started is left running.
+    clock.stop();
     watch.stop();
     meter?.kill();
     await engine.unload();
     db.close();
     rmSync(snapshot, { force: true });
+    process.umask(umask);
   }
 }
