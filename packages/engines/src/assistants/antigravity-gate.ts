@@ -430,9 +430,12 @@ function readEvents(
   let pending = "";
   let stopped = false;
   const pass = (block: string): boolean => {
+    const lines = events ? block.split(/\r?\n/u).filter((line) => line !== "") : [];
+    // Each line of an event is one of the protocol's fields, or a comment:
+    // anything else cannot be read, so it cannot go.
+    if (lines.some((line) => !/^(?:data|event|id|retry):|^:/u.test(line))) return check(null);
     const data = events
-      ? block
-          .split(/\r?\n/u)
+      ? lines
           .filter((line) => line.startsWith("data:"))
           .map((line) => line.slice(5).trimStart())
           .join("\n")

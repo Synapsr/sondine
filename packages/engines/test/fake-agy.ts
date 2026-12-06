@@ -65,7 +65,7 @@ const schema = JSON.parse(read(value("--json-schema")) ?? "{}") as {
 // « Demander » (FAKE_AGY_MODE `ask-…`): one turn per message line, the
 // session's call to Sondine's tool first, then the answer. Each start, its
 // arguments, the agent and the MCP configuration found are appended to
-// FAKE_AGY_RECORD, one JSON line each.
+// FAKE_AGY_RECORD, one JSON line each (its pid too), and each message read.
 //
 //   ask-normal       Sondine's `search_transcripts`, then the answer
 //   ask-other-server `call_mcp_tool` on another server
@@ -85,11 +85,15 @@ if (askMode !== null) {
     process.exitCode = 1;
     setTimeout(() => process.exit(1), 50);
   });
+  // Slow to end (FAKE_AGY_SLOW_EXIT ms after SIGTERM): what waits for its exit shows.
+  const slow = Number(process.env["FAKE_AGY_SLOW_EXIT"] ?? "0");
+  if (slow > 0) process.on("SIGTERM", () => setTimeout(() => process.exit(0), slow));
   const record = process.env["FAKE_AGY_RECORD"];
   if (record !== undefined) {
     appendFileSync(
       record,
       `${JSON.stringify({
+        pid: process.pid,
         args,
         agent,
         mcp: read(join(process.env["HOME"] ?? "", ".gemini", "config", "mcp_config.json")),
@@ -106,6 +110,7 @@ if (askMode !== null) {
   const lines = createInterface({ input: process.stdin });
   lines.on("line", (line) => {
     const text = (JSON.parse(line) as { message: { content: string } }).message.content;
+    if (record !== undefined) appendFileSync(record, `${JSON.stringify({ message: text })}\n`);
     if (!introduced) {
       introduced = true;
       out("init", {

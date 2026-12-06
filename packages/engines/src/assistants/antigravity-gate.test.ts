@@ -61,6 +61,13 @@ const ANSWERS: Record<string, { type: string; body: string }> = {
     type: "text/event-stream",
     body: event([{ text: "Je cherche." }]) + "data: not json\r\n\r\n",
   },
+  // A model's call written without `data:`: no field of the protocol, so nothing the gate reads.
+  "no-field": {
+    type: "text/event-stream",
+    body:
+      event([{ text: "Je cherche." }]) +
+      `${JSON.stringify({ response: { candidates: [{ content: { parts: [{ functionCall: { name: "run_command", args: {} } }] } }] } })}\r\n\r\n`,
+  },
   "plain-json": {
     type: "application/json",
     body: JSON.stringify({
@@ -487,6 +494,7 @@ describe("Antigravity's gate", () => {
     ["a tool not the session's", "other-tool"],
     ["a tool not on the list", "builtin"],
     ["an event it cannot read", "garbage"],
+    ["a line that is not one of the protocol's fields", "no-field"],
     ["a plain answer with a tool not on the list", "plain-json"],
   ])("ends the model's answer at %s, nothing of it after", async (_what, scenario) => {
     const before = refusals().length;

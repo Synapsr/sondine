@@ -81,7 +81,16 @@ afterAll(async () => {
 });
 
 /** A session on the fake in `mode`, its events gathered, each start recorded. */
-function open(mode: string, options: { confined?: boolean } = {}) {
+function open(
+  mode: string,
+  options: {
+    confined?: boolean;
+    env?: Record<string, string>;
+    schemas?: Parameters<typeof openAntigravitySession>[0]["schemas"];
+    /** Called as the confinement is given back. */
+    onRelease?: () => void;
+  } = {},
+) {
   const work = mkdtempSync(join(dir, "work-"));
   const record = join(work, "record.jsonl");
   const events: AssistantEvent[] = [];
@@ -90,12 +99,14 @@ function open(mode: string, options: { confined?: boolean } = {}) {
     HOME: dir,
     FAKE_AGY_MODE: mode,
     FAKE_AGY_RECORD: record,
+    ...options.env,
   };
   let released = 0;
   const session = openAntigravitySession(
     {
       locate: async () => ({ executable: launcher, env }),
       interruptGraceMs: 2_000,
+      ...(options.schemas === undefined ? {} : { schemas: options.schemas }),
       ...(options.confined === true
         ? {
             // As the app's confinement does: a home and a gate of its own (here a stand-in).
@@ -109,7 +120,10 @@ function open(mode: string, options: { confined?: boolean } = {}) {
                   args,
                   env: { ...env, HOME: home, CLOUD_CODE_URL: "http://127.0.0.1:4/PREFIX" },
                   cwd: work,
-                  release: () => (released += 1),
+                  release: () => {
+                    released += 1;
+                    options.onRelease?.();
+                  },
                 };
               },
           }
@@ -144,10 +158,26 @@ function open(mode: string, options: { confined?: boolean } = {}) {
           .split("\n")
           .map(
             (line) =>
-              JSON.parse(line) as { args: string[]; agent: string | null; mcp: string | null },
+              JSON.parse(line) as {
+                pid?: number;
+                args: string[];
+                agent: string | null;
+                mcp: string | null;
+                message?: string;
+              },
           )
+          .filter((line) => line.message === undefined)
       : [];
-  return { session, events, turn, starts, released: () => released };
+  /** The messages the CLI read, in order. */
+  const messages = () =>
+    existsSync(record)
+      ? readFileSync(record, "utf8")
+          .trim()
+          .split("\n")
+          .map((line) => (JSON.parse(line) as { message?: string }).message)
+          .filter((message): message is string => message !== undefined)
+      : [];
+  return { session, events, turn, starts, messages, released: () => released };
 }
 
 describe("« Demander » with Antigravity", () => {
@@ -304,5 +334,55 @@ describe("« Demander » with Antigravity", () => {
     } finally {
       await session.close();
     }
+  });
+
+  it("sends nothing of a message stopped before the CLI was ready: the next one goes alone", async () => {
+    let ready: () => void = () => undefined;
+    const waiting = new Promise<void>((done) => (ready = done));
+    const { session, events, messages } = open("ask-normal", {
+      // Sondine's schemas come late: the CLI is not ready yet.
+      schemas: async () => {
+        await waiting;
+        return [{ name: "search_transcripts", description: "", inputSchema: { type: "object" } }];
+      },
+    });
+    try {
+      session.send("Premier message, arrêté.");
+      session.interrupt();
+      expect(events.at(-1)).toEqual({ type: "turn-ended", reason: "interrupted" });
+      session.send("Second message.");
+      ready();
+      await expect.poll(() => events.at(-1)).toEqual({ type: "turn-ended", reason: "complete" });
+      expect(messages()).toEqual(["Second message."]);
+    } finally {
+      await session.close();
+    }
+  });
+
+  it.each([
+    ["a discussion stopped by its tripwire", "ask-builtin"],
+    ["a discussion closed", "ask-normal"],
+  ])("gives its confinement back only once the CLI exited: %s", async (_what, mode) => {
+    const alive: boolean[] = [];
+    let pid = 0;
+    const isAlive = () => {
+      try {
+        process.kill(pid, 0);
+        return true;
+      } catch {
+        return false;
+      }
+    };
+    const { session, turn, starts, released } = open(mode, {
+      confined: true,
+      env: { FAKE_AGY_SLOW_EXIT: "400" },
+      onRelease: () => alive.push(isAlive()),
+    });
+    await turn("Qu'a dit Alice ?");
+    pid = starts()[0]?.pid ?? 0;
+    expect(pid).toBeGreaterThan(0);
+    await session.close();
+    await expect.poll(() => released()).toBe(1);
+    expect(alive).toEqual([false]);
   });
 });

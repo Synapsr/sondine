@@ -242,6 +242,8 @@ export function openAntigravitySession(
   let interrupting = false;
   let child: ReturnType<typeof startProcess> | null = null;
   let conversation: string | null = null;
+  /** Counts the messages sent: a turn's work goes on only while it is the last one's. */
+  let turns = 0;
   /** The session's confinement, made once: each start of the CLI reuses its folder and gate. */
   let prepared: Promise<{
     command: ConfinedCommand;
@@ -251,8 +253,22 @@ export function openAntigravitySession(
   let own: string | null = null;
   const started = new Set<string>();
 
-  const release = (command: ConfinedCommand | null) => {
-    command?.release?.();
+  /** The CLIs being ended: the confinement is given back only once each has exited. */
+  const exiting = new Set<Promise<void>>();
+  const stop = (process: ReturnType<typeof startProcess>) => {
+    const ending = endProcess(process);
+    exiting.add(ending);
+    void ending.finally(() => exiting.delete(ending));
+    return ending;
+  };
+  let released = false;
+  /** Gives the confinement back (its gate, its folder), once, after every CLI exited. */
+  const release = async () => {
+    await Promise.allSettled(exiting);
+    const ready = await prepared?.catch(() => null);
+    if (released) return;
+    released = true;
+    ready?.command.release?.();
     if (own !== null) rmSync(own, { recursive: true, force: true });
     own = null;
   };
@@ -262,8 +278,8 @@ export function openAntigravitySession(
     turn = false;
     const running = child;
     child = null;
-    if (running !== null) void endProcess(running);
-    void prepared?.then(({ command }) => release(command)).catch(() => undefined);
+    if (running !== null) void stop(running);
+    void release();
     listener({ type: "failed", failure });
   };
   const trip = (what: string) => {
@@ -316,7 +332,7 @@ export function openAntigravitySession(
           { mode: 0o600, flag: "wx" },
         );
       } catch (error) {
-        release(command);
+        command.release?.();
         throw error;
       }
       return {
@@ -362,7 +378,7 @@ export function openAntigravitySession(
           interrupting = false;
           // An interrupted CLI ends (measured): the next message starts another, resumed.
           child = null;
-          void endProcess(process);
+          void stop(process);
           return listener({ type: "turn-ended", reason: "interrupted" });
         }
         if (status === "SUCCESS") return listener({ type: "turn-ended", reason: "complete" });
@@ -434,10 +450,12 @@ export function openAntigravitySession(
       if (ended) throw new Error("The discussion is over.");
       if (turn) throw new Error("A turn is already running.");
       turn = true;
+      // This message's own turn: one stopped before the CLI was ready never goes out.
+      const id = ++turns;
       void (async () => {
         try {
           const ready = await prepare();
-          if (ended || !turn) return;
+          if (ended || !turn || id !== turns) return;
           if (child === null) start(ready);
           child?.stdin.write(message(text));
         } catch (error) {
@@ -473,10 +491,9 @@ export function openAntigravitySession(
       child = null;
       if (running !== null) {
         running.stdin.end();
-        await endProcess(running);
+        void stop(running);
       }
-      const ready = await prepared?.catch(() => null);
-      release(ready?.command ?? null);
+      await release();
     },
     running: () => turn,
   };
