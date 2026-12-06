@@ -5,6 +5,10 @@ bien »). Proposed 2026-12-02, Téo's answers the same day (below, « Téo's
 choices »), Settings laid out as Hex's after his first look at the lab.
 Builds on ADR 020 (dictation apps), ADR 005 (engines), ADR 036 and 053 (the
 island, Carbon hot keys), ADR 046 (Vocabulary), ADR 060 (shortcuts).
+Amended 2026-12-06: the sounds through an output opened at the press, a
+strict threshold timer, a tap made sure of after a wake (« The key's
+answer », below); several shortcuts at once (« Several shortcuts »,
+below).
 
 ## Context
 
@@ -104,7 +108,11 @@ click:
 
 - « Dicter avec Sondine », a switch, off by default; under it, the
   permissions not granted yet, one row each with « Autoriser ».
-- « Raccourci »: one button; a click records. A chord (⌃⌥Space by default)
+- « Raccourcis »: one button per shortcut, one to four, each starting the
+  same dictation in the same mode; « Ajouter » records one more, a cross
+  takes one away (none while it is the last), and one already listed is
+  refused (« Déjà dans la liste »). « Raccourci pris » stands beside the
+  chord another app holds. A click on a button records. A chord (⌃⌥Space by default)
   is recorded by TanStack Hotkeys (`useHotkeyRecorder`, by physical key, ⎋
   cancels); one key alone (left or right ⌥, right ⌘, right ⇧, right ⌃) is a
   modifier pressed and let go with nothing else, read from the keys TanStack
@@ -172,8 +180,11 @@ click:
   into the field the text goes to, mid-sentence, then ends it as a clean
   release does. A key or another modifier always cancels (a shortcut,
   Fn+←), however long (Téo, 0.19.0: 19 s said, then lost to a click).
+  Caps Lock left on is no other modifier (its flag stays set while it is
+  on, and used to spoil every press, amended 2026-12-06); its key moving
+  during the press is.
 - **Fn / 🌐**: macOS may give it an action of its own (emoji, Apple's
-  dictation, input source). Core reads it while Fn is the shortcut, in
+  dictation, input source). Core reads it while Fn is a shortcut, in
   `dictation.status` (`fnKey`): `defaults read com.apple.HIToolbox
   AppleFnUsageType` through cfprefsd, a few milliseconds, again each time
   the window comes back to the front. 0 is « Ne rien faire », 1 « Changer la
@@ -324,7 +335,8 @@ the voice keeps the early text two times in three.
   entendu », « Aucun micro », « Erreur » for 1.2 s. Reduced motion: no
   growth, a fade.
 - Sounds at start, stop and cancel (macOS's own « Tink », « Pop »,
-  « Funk »), on by default, played by `sondine-dictation`. A cancel the
+  « Funk »), on by default, played by `sondine-dictation`, decoded once,
+  through an output engine of its own (« The key's answer », below). A cancel the
   user did not mean (`other-key`: a key or a click with one key alone) is
   also said: « Annulée : touche ou clic », with « · Dictées » when Sondine
   listens and speech was heard, so its episode is kept there. ⎋ and a tap say
@@ -455,10 +467,118 @@ the voice keeps the early text two times in three.
 Still to measure before « Accepted »: Téo's use in the lab, and
 `sondine-dictation` after its first dictation.
 
+## The key's answer (amended 2026-12-06)
+
+Téo: « des fois j'appuie sur FN et il se passe rien, et des fois […] le son
+[…] doit y avoir un petit délai, mais perceptible ».
+
+**Where the time went**, from Fn down to the « Tink » heard (a bench of
+synthetic presses, without any system tap, 15 per variant, an accessory
+app like the helper; and the unified log of Téo's installed helper,
+2026-12-03 to 12-06):
+
+| Step                                         | Before                                                                                 | After                             |
+| -------------------------------------------- | -------------------------------------------------------------------------------------- | --------------------------------- |
+| Threshold, one key alone held                | 300 ms                                                                                 | 300 ms                            |
+| The one-shot timer's lateness (`asyncAfter`) | 14 ms median (GCD's leeway)                                                            | 0.1 ms (strict source, no leeway) |
+| Sound call → first sample                    | 97 ms median, 110 p90, 188 max (bench); Téo's log: 91, 170 p90, 286 max over 62 sounds | 15–19 ms median, 21 p90           |
+| Main thread blocked by the sound             | 81 ms median, 178 max (`NSSound.play`)                                                 | none (its own queue)              |
+| Fn down → first sample                       | ≈ 411 ms median, ≈ 485 p90, up to ≈ 600                                                | ≈ 318 ms median, ≈ 321 p90        |
+
+`NSSound` started the output device at each sound (62 of Téo's 66 sounds
+found it stopped) and returned only once it ran. App Nap changed nothing
+measurable (the same lateness with and without an activity held), so the
+helper takes none.
+
+**Why a press could start nothing**, none of it countable from Téo's
+traces: the helper's stderr is not kept, and a short or spoiled press tells
+core nothing (2 h of spans: 12 starts, 12 stops, no cancel). What the code
+allowed: a press held past 300 ms but released before its timer fired (the
+main thread blocked 80–180 ms by the previous sound, or busy) was taken as
+a tap; a tap macOS turned off or invalidated (after a sleep: 13 display
+sleeps in the helper's log) lost the press, and an invalidated one every
+press after it until the helper restarted; a release missed while it was
+off left the next press to end a recording still running.
+
+**Decided**:
+
+- The sounds are decoded once and played by an `AVAudioEngine` of the
+  helper's own, on its own queue. As one key alone goes down, the output
+  opens (52 ms median, during the 300 ms wait), so the start sound is out
+  within one buffer at the threshold; it stays open while the press is held
+  or the dictation records, and closes 3 s after the gesture is back at
+  rest. A chord opens it at its start. Only the output: never the
+  microphone. Cost while open (bench): 0.3 % CPU in the helper, +1.2 MB;
+  the decoded sounds and the engine, +8.6 MB once loaded.
+- The threshold's timer is a strict dispatch source, without leeway.
+- At a release, the threshold is checked first: a press held past it
+  starts and stops even when its timer has not fired.
+- The tap is checked when the Mac wakes, the screens wake or the session
+  comes back (notifications, no timer): turned on again if macOS disabled
+  it, made again if it was invalidated or if an earlier remake failed (the
+  keys alone then say « refused » until it is back). After that, and after
+  macOS says it turned the tap off, the keys' state is read back: Fn's from
+  the modifiers' bit, every other modifier's from its own key code
+  (`CGEventSource.keyState`, a state, not a keystroke), so left ⌥ is never
+  taken for right ⌥ nor hidden beside it. A press missed counts as not
+  alone. For the key held, another modifier down beside it spoils the
+  press; alone, it can no longer start (what came meanwhile is unknown),
+  while a recording under way goes on; and a release missed is said after
+  that, so a press not yet started comes up spoiled.
+- After the release, an engine macOS stopped (another output, a sleep) is
+  started again at the next sound, on the sounds' queue: shown with the
+  helper's own `FeedbackSounds`, the engine stopped then a sound played, its
+  output back, no `NSSound`.
+  Hex checks its taps every 5 s instead; the helper keeps no timer at rest.
+- The helper's stderr is kept: main passes only `sondine-dictation:
+  <category>` lines of 64 bytes at most whose category it knows (the tap's,
+  the sounds', and a press of a key alone that started nothing and made no
+  sound: `press-short`, alone under 300 ms; `press-spoiled`, held 300 ms
+  at least with something else, so a quick Fn+← is none), 60 a minute at
+  most, what it dropped said as a count. Core writes them with their time
+  in `diagnostics/dictation-key.jsonl` (2 × 64 KiB), never a word typed or
+  said; never in a backup nor in the anonymous report (its procedure's
+  usage rule is `never`).
+- The 300 ms stay. A shorter threshold or Hex's start at the press (its
+  start tone 40 ms after the key, faded out when the press turns out to be
+  a chord) would put a sound on Fn+← and Fn+F-keys; how long Fn leads such
+  a key cannot be measured without watching keystrokes, which the tap
+  never does.
+
+## Several shortcuts (amended 2026-12-06)
+
+Téo: « ce qui serait bien, c'est de pouvoir ajouter plusieurs touches à la
+fois. Par exemple, j'aimerais avoir FN et aussi l'option du clavier
+droit. »
+
+- The settings hold `shortcuts`, a list of one to four, none twice (a
+  chord's modifiers in any order are one chord). A setting stored before
+  holds one `shortcut`: it is read as a list of one, and written as a list
+  at the next change; nothing is lost. The mode is shared; « Double appui »
+  falls back to « Maintenir ou double appui » only when every shortcut is a
+  key alone (a chord keeps it, the keys take it as a hold, as before). The
+  list's first is also written as `shortcut`, so an older Sondine keeps it
+  rather than going back to ⌃⌥Space.
+- The helper's `config` carries `shortcuts`, and its `shortcut` event one
+  status per shortcut in the same order (`statuses`); Settings says each
+  one's. Core refuses a list with one twice, and « Recoller » on any of the
+  dictation's chords.
+- Each chord is a Carbon hot key of its own. The keys alone share **one**
+  tap on `flagsChanged`, which follows every chosen key: the first one down
+  is the press; another chosen key moving before its release is another
+  modifier, so the press is spoiled, as with any other modifier.
+- One dictation at a time: while a press of one kind is under way (a chord
+  held, Fn waiting or recording), the other kind waits. A hands-free
+  dictation is handed, its start kept, to the shortcut pressed, which ends
+  it as its own would: a chord at its press, a key alone in « Appuyer » at
+  its clean release. Another chord's press or release is never the held
+  chord's, and the held chord's release always lets it go, even when a key
+  alone took the gesture meanwhile.
+
 ## Consequences
 
 - One more native process while the switch is on, unsandboxed;
-  Accessibility (and Input Monitoring for one key alone) granted to
-  Sondine.app.
+  Accessibility (and Input Monitoring for a key alone among the shortcuts)
+  granted to Sondine.app.
 - A new runtime, transcribe.cpp, staged and signed like speech.cpp's.
 - The helper's protocol is version 8: helper and core ship together.

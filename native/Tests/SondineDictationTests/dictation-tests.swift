@@ -25,38 +25,41 @@ private let id = "3f1c2b9e-8d7a-4e6f-9a1b-2c3d4e5f6a7b"
 struct DictationMessageTests {
     @Test func mainsCommandsDecode() throws {
         let commands = try lines("dictation-commands.jsonl").map { try DictationCommand.decode(line: Data($0.utf8)) }
-        #expect(commands.count == 16)
+        #expect(commands.count == 17)
         let labels = DictationLabels(copied: "Copié", secureInput: "Champ protégé", error: "Erreur")
         #expect(commands[0] == .config(DictationConfig(
-            shortcut: .chord(keyCode: 49, modifiers: [.control, .option]), mode: .holdOrDoubleTap,
+            shortcuts: [.chord(keyCode: 49, modifiers: [.control, .option])], mode: .holdOrDoubleTap,
             pasteLast: DictationChord(keyCode: 9, modifiers: [.control, .option]), sounds: true, labels: labels)))
         guard case let .config(fn) = commands[1] else { Issue.record("not a config"); return }
-        #expect(fn.shortcut == .key(.fn))
+        #expect(fn.shortcuts == [.key(.fn)])
         #expect(fn.mode == .tap)
         #expect(fn.pasteLast == nil)
         #expect(!fn.sounds)
         #expect(commands[2] == .config(DictationConfig(
-            shortcut: .chord(keyCode: 105, modifiers: []), mode: .hold, pasteLast: nil, sounds: true, labels: labels)))
+            shortcuts: [.key(.fn), .key(.rightOption), .chord(keyCode: 49, modifiers: [.control, .option])],
+            mode: .holdOrDoubleTap, pasteLast: nil, sounds: true, labels: labels)))
         #expect(commands[3] == .config(DictationConfig(
-            shortcut: .chord(keyCode: 49, modifiers: [.control, .option]), mode: .doubleTap,
+            shortcuts: [.chord(keyCode: 105, modifiers: [])], mode: .hold, pasteLast: nil, sounds: true, labels: labels)))
+        #expect(commands[4] == .config(DictationConfig(
+            shortcuts: [.chord(keyCode: 49, modifiers: [.control, .option])], mode: .doubleTap,
             pasteLast: DictationChord(keyCode: 105, modifiers: []), sounds: true, labels: labels)))
-        guard case let .indicator(level) = commands[4] else { Issue.record("not an indicator"); return }
+        guard case let .indicator(level) = commands[5] else { Issue.record("not an indicator"); return }
         #expect(level.id == id && level.phase == .recording && level.level == 0.42 && level.text == nil)
-        guard case let .indicator(words) = commands[5] else { Issue.record("not an indicator"); return }
+        guard case let .indicator(words) = commands[6] else { Issue.record("not an indicator"); return }
         #expect(words.level == 0)
         #expect(words.text?.hasPrefix("Bonjour") == true)
-        guard case let .indicator(transcribing) = commands[6] else { Issue.record("not an indicator"); return }
+        guard case let .indicator(transcribing) = commands[7] else { Issue.record("not an indicator"); return }
         #expect(transcribing.phase == .transcribing && transcribing.level == nil)
-        guard case let .indicator(hidden) = commands[7] else { Issue.record("not an indicator"); return }
+        guard case let .indicator(hidden) = commands[8] else { Issue.record("not an indicator"); return }
         #expect(hidden.phase == .hidden)
-        #expect(commands[8] == .flash(id: id, label: "Rien entendu", tone: .info))
-        #expect(commands[9] == .flash(id: id, label: "Aucun micro", tone: .error))
-        #expect(commands[10] == .deliver(id: id, text: "Bonjour, je voulais te dire que la réunion est décalée à jeudi.", output: .paste))
-        #expect(commands[11] == .deliver(id: "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d", text: "Ship it 🚢", output: .copy))
-        #expect(commands[12] == .checkPermissions)
-        #expect(commands[13] == .requestPermission(.accessibility))
-        #expect(commands[14] == .requestPermission(.postEvents))
-        #expect(commands[15] == .requestPermission(.listenEvents))
+        #expect(commands[9] == .flash(id: id, label: "Rien entendu", tone: .info))
+        #expect(commands[10] == .flash(id: id, label: "Aucun micro", tone: .error))
+        #expect(commands[11] == .deliver(id: id, text: "Bonjour, je voulais te dire que la réunion est décalée à jeudi.", output: .paste))
+        #expect(commands[12] == .deliver(id: "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d", text: "Ship it 🚢", output: .copy))
+        #expect(commands[13] == .checkPermissions)
+        #expect(commands[14] == .requestPermission(.accessibility))
+        #expect(commands[15] == .requestPermission(.postEvents))
+        #expect(commands[16] == .requestPermission(.listenEvents))
     }
 
     @Test func invalidCommandsAreRejected() throws {
@@ -94,9 +97,9 @@ struct DictationMessageTests {
     }
 
     @Test func theShortcutSaysTheRecollerChord() throws {
-        let none = DictationEvent.shortcut(.ok, pasteLast: nil)
+        let none = DictationEvent.shortcut([.ok], pasteLast: nil)
         #expect(try object(none.encodedLine().dropLast())["pasteLast"] is NSNull)
-        let taken = DictationEvent.shortcut(.needsPermission, pasteLast: .taken)
+        let taken = DictationEvent.shortcut([.ok, .needsPermission], pasteLast: .taken)
         #expect(try DictationEvent.decode(line: taken.encodedLine().dropLast()) == taken)
         #expect(try object(DictationEvent.pasteLast.encodedLine().dropLast()) == ["type": "paste-last"])
     }
@@ -191,6 +194,138 @@ struct DictationGestureTests {
         #expect(wake == 10.3)
         #expect(gesture.tick(at: 10.3, clean: true) == .start)
         #expect(gesture.release(at: 13, clean: true) == .stop)
+    }
+
+    @Test func aHoldWhoseTimerIsLateStartsAtItsRelease() {
+        var gesture = DictationGesture(mode: .holdOrDoubleTap, trigger: .key)
+        _ = gesture.press(at: 10, clean: true)
+        #expect(gesture.active)
+        // Released at 450 ms, the 300 ms timer not yet fired: the controller ticks first.
+        #expect(gesture.tick(at: 10.45, clean: true) == .start)
+        #expect(gesture.release(at: 10.45, clean: true) == .stop)
+        #expect(!gesture.active)
+    }
+
+    @Test func aTapTicksNothingAtItsRelease() {
+        var gesture = DictationGesture(mode: .holdOrDoubleTap, trigger: .key)
+        _ = gesture.press(at: 10, clean: true)
+        #expect(gesture.tick(at: 10.15, clean: true) == nil)
+        #expect(gesture.release(at: 10.15, clean: true) == nil)
+        #expect(!gesture.active)
+    }
+
+    @Test func aPressThatStartedNothingIsNamedNeverTyped() {
+        var gesture = DictationGesture(mode: .holdOrDoubleTap, trigger: .key)
+        _ = gesture.press(at: 10, clean: true)
+        #expect(PressMiss.of(state: gesture.state, clean: true, heldFor: 0.15) == .short)
+        // Fn+← quicker than the threshold: typing, no miss.
+        #expect(PressMiss.of(state: gesture.state, clean: false, heldFor: 0.2) == nil)
+        // Held long enough, spoiled before it started.
+        #expect(PressMiss.of(state: gesture.state, clean: false, heldFor: 0.6) == .spoiled)
+        var spoiled = DictationGesture(mode: .holdOrDoubleTap, trigger: .key)
+        _ = spoiled.press(at: 10, clean: false)
+        #expect(PressMiss.of(state: spoiled.state, clean: false, heldFor: 0.8) == .spoiled)
+        #expect(PressMiss.of(state: spoiled.state, clean: false, heldFor: 0.1) == nil)
+        // A dictation that started is no miss.
+        #expect(gesture.tick(at: 10.3, clean: true) == .start)
+        #expect(PressMiss.of(state: gesture.state, clean: false, heldFor: 3) == nil)
+        #expect(PressMiss.short.rawValue == "press-short" && PressMiss.spoiled.rawValue == "press-spoiled")
+    }
+
+    @Test func aSpoiledPressIsNotActive() {
+        var gesture = DictationGesture(mode: .holdOrDoubleTap, trigger: .key)
+        _ = gesture.press(at: 10, clean: false)
+        #expect(!gesture.active)
+    }
+
+    @Test func aChordAndAKeyAloneShareOneDictation() throws {
+        let gesture = DictationGesture(mode: .holdOrDoubleTap, trigger: .chord)
+        // At rest, Fn's press takes a machine of its own kind.
+        var fn = try #require(gesture.taking(.key))
+        #expect(fn.trigger == .key)
+        _ = fn.press(at: 10, clean: true)
+        // Fn under way: the chord waits.
+        #expect(fn.taking(.chord) == nil)
+        #expect(fn.tick(at: 10.3, clean: true) == .start)
+        #expect(fn.taking(.chord) == nil)
+        #expect(fn.release(at: 12, clean: true) == .stop)
+        #expect(fn.taking(.chord)?.trigger == .chord)
+    }
+
+    @Test func aChordEndsATapModeDictationFnStarted() throws {
+        var fn = DictationGesture(mode: .tap, trigger: .key)
+        _ = fn.press(at: 10, clean: true)
+        #expect(fn.release(at: 10.1, clean: true) == .start)
+        var chord = try #require(fn.taking(.chord))
+        #expect(chord.trigger == .chord)
+        #expect(chord.press(at: 14).action == .stop)
+        // Its release belongs to it: nothing more, and the machine is at rest.
+        let released = try #require(chord.taking(.chord))
+        var after = released
+        #expect(after.release(at: 14.1) == nil)
+        #expect(!after.recording && !after.active)
+    }
+
+    @Test func fnEndsATapModeDictationAChordStarted() throws {
+        var chord = DictationGesture(mode: .tap, trigger: .chord)
+        #expect(chord.press(at: 10).action == .start)
+        #expect(chord.release(at: 10.1) == nil)
+        var fn = try #require(chord.taking(.key))
+        #expect(fn.press(at: 14, clean: true).action == nil)
+        // Tap mode with a key alone: it ends at Fn's clean release, the start kept.
+        #expect(fn.release(at: 14.1, clean: true) == .stop)
+        #expect(!fn.recording)
+    }
+
+    @Test func eitherShortcutEndsADoubleTapLock() throws {
+        // Locked by a double tap on Fn: the chord ends it, its release is nothing.
+        var fn = DictationGesture(mode: .doubleTap, trigger: .key)
+        _ = fn.press(at: 10, clean: true)
+        _ = fn.release(at: 10.1, clean: true)
+        #expect(fn.press(at: 10.2, clean: true).action == .start)
+        #expect(fn.release(at: 10.25, clean: true) == nil)
+        var chord = try #require(fn.taking(.chord))
+        #expect(chord.press(at: 14).action == .stop)
+        #expect(chord.release(at: 14.1) == nil)
+        // Locked by a double tap on the chord: Fn ends it.
+        var locked = DictationGesture(mode: .doubleTap, trigger: .chord)
+        _ = locked.press(at: 20)
+        _ = locked.release(at: 20.1)
+        #expect(locked.press(at: 20.2).action == .start)
+        _ = locked.release(at: 20.25)
+        var key = try #require(locked.taking(.key))
+        #expect(key.press(at: 24, clean: true).action == .stop)
+        #expect(key.release(at: 24.1, clean: true) == nil)
+    }
+
+    @Test func aChordsReleaseLetsItGoEvenWhenFnTookTheGesture() {
+        var hold = ChordHold()
+        // Chord A ends a hands-free dictation: its press goes to the gesture.
+        let pressA = hold.press(0, taken: true)
+        #expect(pressA)
+        // Fn pressed before A's release: the gesture is Fn's, A's release goes nowhere…
+        let releaseA = hold.release(0, taken: false)
+        #expect(!releaseA)
+        // …but A is let go: chord B is not blocked once Fn is up.
+        #expect(hold.held == nil)
+        let pressB = hold.press(1, taken: true)
+        #expect(pressB)
+        // Another chord's release is never the held one's.
+        let releaseOther = hold.release(0, taken: true)
+        #expect(!releaseOther)
+        let releaseB = hold.release(1, taken: true)
+        #expect(releaseB)
+    }
+
+    @Test func anyShortcutEndsAHandsFreeDictation() throws {
+        var gesture = DictationGesture(mode: .holdOrDoubleTap, trigger: .chord)
+        _ = gesture.press(at: 10)
+        _ = gesture.release(at: 10.1)
+        #expect(gesture.press(at: 10.2).action == .start)
+        _ = gesture.release(at: 10.25)
+        // Locked by a double tap on the chord: Fn ends it.
+        var fn = try #require(gesture.taking(.key))
+        #expect(fn.press(at: 14, clean: true).action == .stop)
     }
 
     @Test func oneKeyAloneTappedIsNothingAndNeverStarts() {
@@ -431,7 +566,7 @@ struct DictationGestureTests {
 
 struct SoloKeyTrackerTests {
     @Test func rightOptionAloneGoesDownAndUp() {
-        var tracker = SoloKeyTracker(key: .rightOption)
+        var tracker = SoloKeyTracker(keys: [.rightOption])
         let down = SoloKeyTracker.rightOption | 0x8_0000 // and kCGEventFlagMaskAlternate
         #expect(tracker.handle(keyCode: 61, flags: down) == .down(alone: true))
         #expect(tracker.handle(keyCode: 61, flags: down) == nil)
@@ -439,7 +574,7 @@ struct SoloKeyTrackerTests {
     }
 
     @Test func theOtherSideIsAnotherKey() {
-        var tracker = SoloKeyTracker(key: .rightOption)
+        var tracker = SoloKeyTracker(keys: [.rightOption])
         #expect(tracker.handle(keyCode: 58, flags: SoloKeyTracker.leftOption) == nil)
         // Right ⌥ pressed while left ⌥ is down: not alone.
         #expect(tracker.handle(keyCode: 61, flags: SoloKeyTracker.leftOption | SoloKeyTracker.rightOption) == .down(alone: false))
@@ -447,27 +582,120 @@ struct SoloKeyTrackerTests {
     }
 
     @Test func fnAndTheGlobeKey() {
-        var tracker = SoloKeyTracker(key: .fn)
+        var tracker = SoloKeyTracker(keys: [.fn])
         #expect(tracker.handle(keyCode: 63, flags: SoloKeyTracker.fnFlag) == .down(alone: true))
         #expect(tracker.handle(keyCode: 56, flags: SoloKeyTracker.fnFlag | SoloKeyTracker.leftShift) == .other)
         #expect(tracker.handle(keyCode: 63, flags: SoloKeyTracker.leftShift) == .up)
-        var globe = SoloKeyTracker(key: .fn)
+        var globe = SoloKeyTracker(keys: [.fn])
         #expect(globe.handle(keyCode: 179, flags: SoloKeyTracker.fnFlag) == .down(alone: true))
         #expect(globe.handle(keyCode: 179, flags: 0) == .up)
     }
 
-    @Test func capsLockOnIsNotAlone() {
-        var tracker = SoloKeyTracker(key: .rightCommand)
-        #expect(tracker.handle(keyCode: 54, flags: SoloKeyTracker.rightCommand | SoloKeyTracker.capsLock) == .down(alone: false))
+    @Test func capsLockLeftOnNeverSpoilsAPressButItsKeyMovingDoes() {
+        var fn = SoloKeyTracker(keys: [.fn])
+        // Caps Lock on: its bit stays set, and Fn is still alone.
+        #expect(fn.handle(keyCode: 63, flags: SoloKeyTracker.fnFlag | SoloKeyTracker.capsLock) == .down(alone: true))
+        // Caps Lock's key pressed while Fn is held: another modifier.
+        #expect(fn.handle(keyCode: 57, flags: SoloKeyTracker.fnFlag) == .other)
+        #expect(fn.handle(keyCode: 63, flags: 0) == .up)
+        var command = SoloKeyTracker(keys: [.rightCommand])
+        #expect(command.handle(keyCode: 54, flags: SoloKeyTracker.rightCommand | SoloKeyTracker.command | SoloKeyTracker.capsLock) == .down(alone: true))
+        // After a gap with Caps Lock on: only unknown, not spoiled.
+        let seen = command.resync(flags: SoloKeyTracker.rightCommand | SoloKeyTracker.command | SoloKeyTracker.capsLock, keyCodesDown: [54])
+        #expect(seen == [.gap])
+        // Caps Lock's key is not read back: what it reports may be its lock, not the key.
+        #expect(!SoloKeyTracker.modifierKeyCodes.contains(57))
     }
 
-    @Test func aResetForgetsAKeyDown() {
-        var tracker = SoloKeyTracker(key: .rightShift)
-        _ = tracker.handle(keyCode: 60, flags: SoloKeyTracker.rightShift)
-        tracker.reset()
-        #expect(tracker.handle(keyCode: 56, flags: SoloKeyTracker.leftShift) == nil)
-        #expect(tracker.handle(keyCode: 60, flags: SoloKeyTracker.rightShift) == .down(alone: true))
+    @Test func aReleaseMissedWhileTheTapWasOffIsSaidAfterTheGap() {
+        var tracker = SoloKeyTracker(keys: [.fn])
+        _ = tracker.handle(keyCode: 63, flags: SoloKeyTracker.fnFlag)
+        // Fn let go while the tap was off: the gap first, so a press not yet started is not clean.
+        let seen1 = tracker.resync(flags: 0, keyCodesDown: [])
+        #expect(seen1 == [.gap, .up])
+        let seen2 = tracker.resync(flags: 0, keyCodesDown: [])
+        #expect(seen2 == [])
+        #expect(tracker.handle(keyCode: 63, flags: SoloKeyTracker.fnFlag) == .down(alone: true))
+        // Let go with right ⌥ still down: spoiled, then up.
+        let seen3 = tracker.resync(flags: SoloKeyTracker.option, keyCodesDown: [61])
+        #expect(seen3 == [.other, .up])
     }
+
+    @Test func aPressMissedWhileTheTapWasOffIsNotAlone() {
+        var tracker = SoloKeyTracker(keys: [.fn])
+        let seen4 = tracker.resync(flags: SoloKeyTracker.fnFlag, keyCodesDown: [63])
+        #expect(seen4 == [.down(alone: false)])
+        #expect(tracker.handle(keyCode: 63, flags: 0) == .up)
+    }
+
+    @Test func aKeyStillHeldAfterAGapIsNoLongerClean() {
+        var tracker = SoloKeyTracker(keys: [.fn])
+        _ = tracker.handle(keyCode: 63, flags: SoloKeyTracker.fnFlag)
+        // Fn still alone: what came meanwhile is unknown.
+        let seen5 = tracker.resync(flags: SoloKeyTracker.fnFlag, keyCodesDown: [63])
+        #expect(seen5 == [.gap])
+        // Right ⌥ went down while the tap was off: another modifier.
+        let both = SoloKeyTracker.fnFlag | SoloKeyTracker.rightOption | SoloKeyTracker.option
+        let seen6 = tracker.resync(flags: both, keyCodesDown: [63, 61])
+        #expect(seen6 == [.other])
+        // Without sides, the side-blind ⌥ bit still tells.
+        let seen7 = tracker.resync(flags: SoloKeyTracker.fnFlag | SoloKeyTracker.option, keyCodesDown: [63])
+        #expect(seen7 == [.other])
+    }
+
+    @Test func leftOptionIsNeverTakenForTheRightOneNorHiddenBesideIt() {
+        var tracker = SoloKeyTracker(keys: [.rightOption])
+        // Only left ⌥ is down, told by a state without sides: no press of right ⌥ is made up.
+        let seen8 = tracker.resync(flags: SoloKeyTracker.option, keyCodesDown: [58])
+        #expect(seen8 == [])
+        _ = tracker.handle(keyCode: 61, flags: SoloKeyTracker.rightOption | SoloKeyTracker.option)
+        // Right ⌥ held, left ⌥ pressed while the tap was off, a state without sides: its key code tells.
+        let seen9 = tracker.resync(flags: SoloKeyTracker.option, keyCodesDown: [61, 58])
+        #expect(seen9 == [.other])
+        // Right ⌥ let go while the tap was off, left ⌥ down: spoiled, and the release said.
+        let seen10 = tracker.resync(flags: SoloKeyTracker.option, keyCodesDown: [58])
+        #expect(seen10 == [.other, .up])
+    }
+
+    @Test func aTapLostAtAWakeIsMadeAgainAtTheNext() {
+        // Its remake failed once: no tap held, and the next check makes it again.
+        #expect(TapRepair.needed(exists: false, valid: false, enabled: false) == .remake)
+        #expect(TapRepair.needed(exists: true, valid: false, enabled: false) == .remake)
+        #expect(TapRepair.needed(exists: true, valid: true, enabled: false) == .reenable)
+        #expect(TapRepair.needed(exists: true, valid: true, enabled: true) == .none)
+    }
+
+    @Test func aLostTapSaysSoOnTheKeysAloneOnly() {
+        let shortcuts: [DictationShortcut] = [.key(.fn), .chord(keyCode: 49, modifiers: [.control]), .key(.rightOption)]
+        let lost = TapRepair.statuses([.ok, .taken, .ok], of: shortcuts, tapRunning: false)
+        #expect(lost == [.refused, .taken, .refused])
+        #expect(TapRepair.statuses(lost, of: shortcuts, tapRunning: true) == [.ok, .taken, .ok])
+    }
+
+    @Test func twoChosenKeysEachStartAlone() {
+        var tracker = SoloKeyTracker(keys: [.fn, .rightOption])
+        #expect(tracker.handle(keyCode: 63, flags: SoloKeyTracker.fnFlag) == .down(alone: true))
+        #expect(tracker.handle(keyCode: 63, flags: 0) == .up)
+        #expect(tracker.handle(keyCode: 61, flags: SoloKeyTracker.rightOption | SoloKeyTracker.option) == .down(alone: true))
+        #expect(tracker.held == .rightOption)
+        #expect(tracker.handle(keyCode: 61, flags: 0) == .up)
+    }
+
+    @Test func theSecondChosenKeyWhileTheFirstIsHeldSpoilsThePress() {
+        var tracker = SoloKeyTracker(keys: [.fn, .rightOption])
+        #expect(tracker.handle(keyCode: 63, flags: SoloKeyTracker.fnFlag) == .down(alone: true))
+        // Right ⌥ comes and goes while Fn is held: another modifier, as any other.
+        let both = SoloKeyTracker.fnFlag | SoloKeyTracker.rightOption | SoloKeyTracker.option
+        #expect(tracker.handle(keyCode: 61, flags: both) == .other)
+        #expect(tracker.handle(keyCode: 61, flags: SoloKeyTracker.fnFlag) == .other)
+        #expect(tracker.handle(keyCode: 63, flags: 0) == .up)
+        // Right ⌥ down first, then Fn: right ⌥'s press, Fn spoils it, and Fn let go after is nothing.
+        #expect(tracker.handle(keyCode: 61, flags: SoloKeyTracker.rightOption | SoloKeyTracker.option) == .down(alone: true))
+        #expect(tracker.handle(keyCode: 63, flags: both) == .other)
+        #expect(tracker.handle(keyCode: 61, flags: SoloKeyTracker.fnFlag) == .up)
+        #expect(tracker.handle(keyCode: 63, flags: 0) == nil)
+    }
+
 }
 
 /// The pasteboard of a test: items, and a count that moves on every write.

@@ -1,6 +1,6 @@
 import type { DictationShortcut } from "@sondine/api";
 import { Button } from "@sondine/ui/components/button";
-import { XIcon } from "@sondine/ui/icon";
+import { PlusIcon, XIcon } from "@sondine/ui/icon";
 import { useHeldKeyCodes, useHotkeyRecorder } from "@tanstack/react-hotkeys";
 import { useEffect, useRef } from "react";
 import { m } from "../../paraglide/messages.js";
@@ -39,6 +39,12 @@ export function ShortcutRecorder(
         readonly onChange: (next: DictationShortcut) => void;
       }
     | {
+        /** One more of the dictation's: a chord or one key alone. */
+        readonly kind: "add";
+        readonly label: string;
+        readonly onChange: (next: DictationShortcut) => void;
+      }
+    | {
         /** « Recoller »: a chord, or none. */
         readonly kind: "chord";
         readonly label: string;
@@ -61,16 +67,25 @@ export function ShortcutRecorder(
     ...(props.kind === "chord" ? { onClear: () => props.onChange(null) } : {}),
   });
   const recording = recorder.isRecording;
-  const allowsKeys = props.kind === "dictation";
+  const allowsKeys = props.kind !== "chord";
   useSoloKey(recording && allowsKeys, (key) => {
     recorder.stopRecording();
-    if (props.kind === "dictation") props.onChange({ kind: "key", key });
+    if (props.kind !== "chord") props.onChange({ kind: "key", key });
   });
   const shown =
-    props.value === null ? m.settings_dictate_shortcut_none() : shortcutLabel(props.value);
+    props.kind === "add" ? (
+      <>
+        <PlusIcon />
+        {m.settings_dictate_shortcut_add()}
+      </>
+    ) : props.value === null ? (
+      m.settings_dictate_shortcut_none()
+    ) : (
+      shortcutLabel(props.value)
+    );
   return (
     <span className="flex items-center gap-xs">
-      {recording && props.kind === "dictation" ? (
+      {recording && props.kind !== "chord" ? (
         <Button
           variant="ghost"
           onClick={() => {
@@ -92,11 +107,11 @@ export function ShortcutRecorder(
         </Button>
       ) : null}
       <Button
-        variant="secondary"
+        variant={props.kind === "add" && !recording ? "ghost" : "secondary"}
         aria-label={props.label}
         aria-pressed={recording}
         onClick={() => (recording ? recorder.cancelRecording() : recorder.startRecording())}
-        className="min-w-[7rem] font-mono"
+        className={props.kind === "add" && !recording ? "min-w-[7rem]" : "min-w-[7rem] font-mono"}
       >
         {recording
           ? allowsKeys

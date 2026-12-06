@@ -4,8 +4,8 @@ import { named } from "./registry";
 
 // Dictation by Sondine (ADR 056): main starts `sondine-dictation` while the
 // switch is on. The helper owns the key, the paste, the sounds and the
-// indicator; it has no model, no audio and no database. Main tells it which
-// shortcut to hold, what the indicator shows and which text to deliver; the
+// indicator; it has no model, no microphone and no database. Main tells it
+// which shortcuts to hold, what the indicator shows and which text to deliver; the
 // helper says when a dictation starts, stops or is cancelled, and how the
 // text went. Every word comes from main, translated: the helper has no
 // strings of its own.
@@ -57,6 +57,9 @@ const Label = named(
 
 export const DICTATION_MODIFIERS = ["command", "option", "control", "shift"] as const;
 export const DICTATION_MODES = ["hold-or-double-tap", "hold", "tap", "double-tap"] as const;
+/** How many shortcuts may start a dictation at once. */
+export const DICTATION_SHORTCUTS_MAX = 4;
+
 export const DICTATION_SOLO_KEYS = [
   "fn",
   "left-option",
@@ -96,10 +99,26 @@ export const DictationShortcut = named(
 );
 export type DictationShortcut = z.output<typeof DictationShortcut>;
 
-/** Which shortcut to hold, how, and the words the helper says by itself. Sent at start and on every change. */
+/** Which shortcuts to hold, how, and the words the helper says by itself. Sent at start and on every change. */
 const ConfigCommand = z.strictObject({
   type: z.literal("config"),
-  shortcut: DictationShortcut,
+  /**
+   * Each starts the same dictation, one at a time: one to four, none twice.
+   * The keys alone share one tap; a chosen key moving while another is held
+   * spoils that press, as any other modifier does.
+   */
+  shortcuts: z
+    .array(DictationShortcut)
+    .min(1)
+    .max(DICTATION_SHORTCUTS_MAX)
+    .refine((shortcuts) => {
+      const keys = shortcuts.map((shortcut) =>
+        shortcut.kind === "key"
+          ? shortcut.key
+          : `${shortcut.keyCode}:${[...shortcut.modifiers].sort().join("+")}`,
+      );
+      return new Set(keys).size === keys.length;
+    }, "repeated shortcut"),
   /**
    * `hold-or-double-tap`: held while speaking, a double tap locks hands-free
    * and a press ends it; `hold`: held while speaking, nothing locks; `tap`: a
@@ -191,15 +210,19 @@ export const DictationEvent = named(
     /** Running, waiting for its `config`; `notch`: a screen has a notch. */
     z.strictObject({ type: z.literal("ready"), notch: z.boolean() }),
     /**
-     * After each `config`: `ok` (listening for it), `taken` (another app holds
-     * the chord), `refused` (Carbon or macOS refused it), `needs-permission`
-     * (one key alone needs Input Monitoring). Nothing starts but on `ok`.
-     * `pasteLast`: the same for the « Recoller » chord (`taken` too when it
-     * is the dictation's own); null when there is none.
+     * After each `config`, one per shortcut in its order: `ok` (listening for
+     * it), `taken` (another app holds the chord), `refused` (Carbon or macOS
+     * refused it), `needs-permission` (one key alone needs Input Monitoring).
+     * A shortcut starts nothing but on `ok`. `pasteLast`: the same for the
+     * « Recoller » chord (`taken` too when it is one of the dictation's
+     * own); null when there is none.
      */
     z.strictObject({
       type: z.literal("shortcut"),
-      status: z.enum(["ok", "taken", "refused", "needs-permission"]),
+      statuses: z
+        .array(z.enum(["ok", "taken", "refused", "needs-permission"]))
+        .min(1)
+        .max(DICTATION_SHORTCUTS_MAX),
       pasteLast: z.enum(["ok", "taken", "refused"]).nullable(),
     }),
     /** A dictation begins: main starts the recording. */

@@ -44,6 +44,8 @@ export const DATA_LAYOUT = {
   spansFile: "diagnostics/spans.jsonl",
   /** The browser link's trace (ADR 023): links, reads and plays, never a page. */
   browserTraceFile: "diagnostics/browser-link.jsonl",
+  /** The dictation key's trace (ADR 056): categories with their time, never a word. */
+  dictationKeyTraceFile: "diagnostics/dictation-key.jsonl",
 } as const;
 
 /** macOS limits `sun_path` to 104 bytes including the terminator. */

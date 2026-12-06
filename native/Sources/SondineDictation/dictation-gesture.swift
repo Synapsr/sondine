@@ -93,6 +93,14 @@ public struct DictationGesture: Equatable, Sendable {
         }
     }
 
+    /// Whether a sound may come soon: a press is being watched, or a dictation records.
+    public var active: Bool {
+        switch state {
+        case .pending, .tapping, .armed, .holding, .latched, .ending: true
+        case .idle, .spoiled: false
+        }
+    }
+
     /// The key went down. `clean`: nothing else is down with it (always true for a chord).
     /// `wake`: when to call `tick`, if the machine waits.
     public mutating func press(at time: TimeInterval, clean: Bool = true) -> (action: Action?, wake: TimeInterval?) {
@@ -198,6 +206,8 @@ public struct DictationGesture: Equatable, Sendable {
     }
 
     /// The time `press` asked for. `clean`: still nothing else since the press.
+    /// Also called at the release, before `release`: a press held past the
+    /// threshold starts even when its timer has not fired yet.
     public mutating func tick(at time: TimeInterval, clean: Bool) -> Action? {
         guard case let .pending(since) = state, time - since >= Self.threshold - 0.001 else { return nil }
         guard clean else {
@@ -223,6 +233,24 @@ public struct DictationGesture: Equatable, Sendable {
         }
     }
 
+    /// The machine a press of `trigger` goes to, when several shortcuts start
+    /// the dictation (a chord and Fn): this one when it has that trigger; a
+    /// hands-free recording handed to it, its start kept, so any shortcut
+    /// ends it as its own would (a chord's release, Fn's clean release in tap
+    /// mode); a new one when at rest; nil while a press of the other kind is
+    /// under way: one dictation at a time.
+    public func taking(_ trigger: Trigger) -> DictationGesture? {
+        if trigger == self.trigger { return self }
+        switch state {
+        case .latched(_, held: false):
+            var handed = DictationGesture(mode: mode, trigger: trigger)
+            handed.state = state
+            return handed
+        case .idle: return DictationGesture(mode: mode, trigger: trigger)
+        case .pending, .tapping, .spoiled, .armed, .holding, .latched, .ending: return nil
+        }
+    }
+
     /// The shortcut changed under a recording: its release will not come, so
     /// the recording goes on hands-free and the next press of the new key ends it.
     public func carried(into mode: DictationMode, trigger: Trigger) -> DictationGesture {
@@ -234,5 +262,56 @@ public struct DictationGesture: Equatable, Sendable {
             break
         }
         return next
+    }
+}
+
+/// A press of one key alone that started nothing and made no sound (ADR
+/// 056), for the helper's log: its name only, never what was typed with it,
+/// so the misses can be counted.
+public enum PressMiss: String, Sendable {
+    /// Alone, let go under the threshold (also the first half of a double tap).
+    case short = "press-short"
+    /// Held the threshold at least, but another key, a click or a modifier came with it.
+    case spoiled = "press-spoiled"
+
+    /// `state`: the machine's just before `release`, its timer checked;
+    /// `clean` as given to `release`; `heldFor`: since the press. A quick key
+    /// combination (Fn+← under the threshold) is no miss.
+    public static func of(state: DictationGesture.State, clean: Bool, heldFor: TimeInterval) -> PressMiss? {
+        switch state {
+        case .pending:
+            if clean { return .short }
+            return heldFor >= DictationGesture.threshold ? .spoiled : nil
+        case .spoiled:
+            return heldFor >= DictationGesture.threshold ? .spoiled : nil
+        case .idle, .tapping, .armed, .holding, .latched, .ending:
+            return nil
+        }
+    }
+}
+
+/// Which of the dictation's chords is held (ADR 056): one at a time, so
+/// another chord's press or release is never this press's.
+public struct ChordHold: Equatable, Sendable {
+    public private(set) var held: Int?
+
+    public init() {}
+
+    /// A chord went down; `taken`: the gesture takes a chord's press now.
+    /// True when the press goes to the gesture.
+    public mutating func press(_ index: Int, taken: Bool) -> Bool {
+        guard held == nil || held == index, taken else { return false }
+        held = index
+        return true
+    }
+
+    /// A chord came up; `taken`: the gesture takes a chord's release now.
+    /// The held chord's release always lets it go, even when the gesture no
+    /// longer takes it (a key alone pressed meanwhile), so the next chord is
+    /// never blocked. True when the release goes to the gesture.
+    public mutating func release(_ index: Int, taken: Bool) -> Bool {
+        guard held == index else { return false }
+        held = nil
+        return taken
     }
 }

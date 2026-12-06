@@ -96,11 +96,13 @@ const analysisCheck: AnalysisCheck = {
 const dictationStatus = {
   settings: {
     enabled: false,
-    shortcut: {
-      kind: "chord" as const,
-      keyCode: 49,
-      modifiers: ["control" as const, "option" as const],
-    },
+    shortcuts: [
+      {
+        kind: "chord" as const,
+        keyCode: 49,
+        modifiers: ["control" as const, "option" as const],
+      },
+    ],
     mode: "hold-or-double-tap" as const,
     model: "parakeet-tdt-0.6b-v3-f16",
     language: "auto",
@@ -908,6 +910,7 @@ function fakeServices(overrides: Partial<ApiServices> = {}) {
       cancel: async () => undefined,
       delivered: async () => undefined,
       native: async () => undefined,
+      keyTrace: async () => undefined,
       pasteLast: async () => ({ text: null }),
       redo: async () => ({ text: "Bonjour." }),
       history: async () => ({ items: [], nextCursor: null }),
@@ -1175,6 +1178,7 @@ describe("contract metadata", () => {
       "dictation.delivered",
       "dictation.history",
       "dictation.historyApps",
+      "dictation.keyTrace",
       "dictation.native",
       "dictation.openKeyboardSettings",
       "dictation.pasteLast",

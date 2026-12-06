@@ -552,6 +552,9 @@ export const router = os.router({
     native: os.dictation.native.handler(({ context, input, errors }) =>
       guard(errors, () => context.services.dictation.native(input)),
     ),
+    keyTrace: os.dictation.keyTrace.handler(({ context, input, errors }) =>
+      guard(errors, () => context.services.dictation.keyTrace(input)),
+    ),
     pasteLast: os.dictation.pasteLast.handler(({ context, errors }) =>
       guard(errors, () => context.services.dictation.pasteLast()),
     ),

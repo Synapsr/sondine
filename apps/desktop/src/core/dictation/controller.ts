@@ -130,7 +130,7 @@ export class DictationController {
       settings: toApi(this.#deps.settings()),
       models: this.#deps.models().map((model) => ({ ...model, languages: [...model.languages] })),
       native: this.#native,
-      // Read by the service, while Fn is the shortcut (`withFnKey`).
+      // Read by the service, while Fn is a shortcut (`withFnKey`).
       fnKey: null,
       hasLast: this.#lastKept() !== null,
     };
@@ -142,10 +142,7 @@ export class DictationController {
     this.#deps.post({
       kind: "config",
       enabled: settings.enabled,
-      shortcut:
-        settings.shortcut.kind === "chord"
-          ? { ...settings.shortcut, modifiers: [...settings.shortcut.modifiers] }
-          : settings.shortcut,
+      shortcuts: settings.shortcuts.map(copyShortcut),
       mode: settings.mode,
       sounds: settings.sounds,
       pasteLast:
@@ -613,13 +610,17 @@ export class DictationController {
   }
 }
 
+/** A mutable copy, as the wire's types take it. */
+function copyShortcut(
+  shortcut: StoredSettings["shortcuts"][number],
+): DictationSettings["shortcuts"][number] {
+  return shortcut.kind === "chord" ? { ...shortcut, modifiers: [...shortcut.modifiers] } : shortcut;
+}
+
 function toApi(settings: StoredSettings): DictationSettings {
   return {
     ...settings,
-    shortcut:
-      settings.shortcut.kind === "chord"
-        ? { ...settings.shortcut, modifiers: [...settings.shortcut.modifiers] }
-        : settings.shortcut,
+    shortcuts: settings.shortcuts.map(copyShortcut),
     pasteLast:
       settings.pasteLast === null
         ? null

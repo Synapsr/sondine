@@ -29,9 +29,14 @@
               "type": "string",
               "const": "shortcut"
             },
-            "status": {
-              "type": "string",
-              "enum": ["ok", "taken", "refused", "needs-permission"]
+            "statuses": {
+              "minItems": 1,
+              "maxItems": 4,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": ["ok", "taken", "refused", "needs-permission"]
+              }
             },
             "pasteLast": {
               "anyOf": [
@@ -45,7 +50,7 @@
               ]
             }
           },
-          "required": ["type", "status", "pasteLast"],
+          "required": ["type", "statuses", "pasteLast"],
           "additionalProperties": false
         },
         {

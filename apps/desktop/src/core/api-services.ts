@@ -1,3 +1,4 @@
+import { join } from "node:path";
 import { cpus, homedir } from "node:os";
 import {
   ServiceFailure,
@@ -168,6 +169,7 @@ import {
   registryActionOnDictation,
   type DictationChord,
 } from "../shared/dictation-keys";
+import { DATA_LAYOUT } from "../shared/data-layout";
 import { overridesProblem } from "../shared/shortcut-rules";
 import { AGENT_DOCUMENT_TYPES, safeFileName } from "./context/context-files";
 import {
@@ -198,6 +200,7 @@ import { EpisodeMedia } from "./audio/episode-media";
 import { EpisodeBuilder } from "./episodes/episode-builder";
 import { Dictate, DictationNotes } from "./dictation/dictate-layer";
 import { withFnKey } from "./dictation/fn-key";
+import { fileKeyTrace } from "./dictation/key-trace";
 import { CoreConfig } from "./config";
 import { Importer } from "./capture/importer";
 import { installedApps } from "./installed-apps";
@@ -898,6 +901,7 @@ export const apiLayer = Layer.effect(
     const main = yield* MainChannel;
     const access = yield* AgentAccess;
     const config = yield* CoreConfig;
+    const keyTrace = fileKeyTrace(join(config.dataDir, DATA_LAYOUT.dictationKeyTraceFile));
     const helper = yield* HelperClient;
     const db = yield* Database;
     const queue = yield* AnalysisQueue;
@@ -2937,6 +2941,11 @@ export const apiLayer = Layer.effect(
             "dictation.native",
             Effect.sync(() => dictate.native(input)),
           ),
+        keyTrace: (input) =>
+          call(
+            "dictation.keyTrace",
+            Effect.sync(() => keyTrace.record(input)),
+          ),
         pasteLast: () =>
           call(
             "dictation.pasteLast",
@@ -3547,32 +3556,45 @@ export const apiLayer = Layer.effect(
   }),
 );
 
-/** The dictation's chords: its key when it is a chord, and « Recoller »'s. */
-function dictationChords(settings: {
-  readonly shortcut: { readonly kind: string } & Partial<DictationChord>;
+type DictationShortcutsOf = {
+  readonly shortcuts: readonly (
+    | { readonly kind: "key"; readonly key: string }
+    | ({ readonly kind: "chord" } & DictationChord)
+  )[];
   readonly pasteLast: DictationChord | null;
-}): DictationChord[] {
-  const { shortcut, pasteLast } = settings;
-  const own =
-    shortcut.kind === "chord" && shortcut.keyCode !== undefined && shortcut.modifiers !== undefined
-      ? [{ keyCode: shortcut.keyCode, modifiers: shortcut.modifiers }]
-      : [];
-  return [...own, ...(pasteLast === null ? [] : [pasteLast])];
+};
+
+/** The dictation's chords: those among its shortcuts, and « Recoller »'s. */
+function dictationChords(settings: DictationShortcutsOf): DictationChord[] {
+  const own = settings.shortcuts.flatMap((shortcut) =>
+    shortcut.kind === "chord" ? [{ keyCode: shortcut.keyCode, modifiers: shortcut.modifiers }] : [],
+  );
+  return [...own, ...(settings.pasteLast === null ? [] : [settings.pasteLast])];
 }
 
 /** Why the dictation cannot take these keys, or null. */
 function dictationKeysProblem(
-  settings: Parameters<typeof dictationChords>[0] & { readonly enabled: boolean },
+  settings: DictationShortcutsOf & { readonly enabled: boolean },
   overrides: Readonly<Record<string, string | null>>,
 ): string | null {
+  const named = settings.shortcuts.map((shortcut) =>
+    shortcut.kind === "key"
+      ? `key:${shortcut.key}`
+      : `chord:${shortcut.keyCode}:${[...shortcut.modifiers].sort().join()}`,
+  );
+  if (new Set(named).size !== named.length) return "A shortcut is listed twice.";
   if (!settings.enabled) return null;
   const chords = dictationChords(settings);
-  const [first, second] = chords;
+  const { pasteLast } = settings;
   if (
-    first !== undefined &&
-    second !== undefined &&
-    first.keyCode === second.keyCode &&
-    [...first.modifiers].sort().join() === [...second.modifiers].sort().join()
+    pasteLast !== null &&
+    chords
+      .slice(0, -1)
+      .some(
+        (chord) =>
+          chord.keyCode === pasteLast.keyCode &&
+          [...chord.modifiers].sort().join() === [...pasteLast.modifiers].sort().join(),
+      )
   ) {
     return "The dictation and « Recoller » cannot share a key.";
   }

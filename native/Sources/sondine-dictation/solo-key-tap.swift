@@ -1,24 +1,66 @@
 import AppKit
 import SondineDictation
 
-/// One modifier key alone (ADR 056): a listen-only event tap on modifier
-/// changes and nothing else (`CGEventMaskBit(kCGEventFlagsChanged)`). It
-/// never sees a keystroke and changes nothing; it exists only while such a
-/// key is the shortcut. macOS counts it as Input Monitoring.
+/// The keys alone (ADR 056): one listen-only event tap on modifier changes
+/// and nothing else (`CGEventMaskBit(kCGEventFlagsChanged)`), for all the
+/// keys chosen. It never sees a keystroke and changes nothing; it exists
+/// only while such a key is a shortcut. macOS counts it as Input Monitoring.
 @MainActor
 final class SoloKeyTap {
     var onChange: (SoloKeyTracker.Change) -> Void = { _ in }
+    /// The tap was lost and could not be made again (false), or is back (true).
+    var onRunning: (Bool) -> Void = { _ in }
 
     private var tap: CFMachPort?
     private var source: CFRunLoopSource?
     private var tracker: SoloKeyTracker?
 
-    var key: SoloKey? { tracker?.key }
-
-    /// Listens for `key`; false when macOS refused the tap (Input Monitoring not granted).
-    func start(_ key: SoloKey) -> Bool {
-        if tracker?.key == key, tap != nil { return true }
+    /// Listens for `keys`; false when macOS refused the tap (Input Monitoring not granted).
+    func start(_ keys: [SoloKey]) -> Bool {
+        if tracker?.keys == keys, tap != nil { return true }
         stop()
+        guard makeTap() else { return false }
+        tracker = SoloKeyTracker(keys: keys)
+        return true
+    }
+
+    func stop() {
+        dropTap()
+        tracker = nil
+    }
+
+    /// Makes sure the tap still runs, after a wake or a session switch: macOS
+    /// may disable or invalidate a tap and say nothing. A disabled tap is
+    /// turned on again, a dead one made again, and what the key did meanwhile
+    /// is read back from the modifiers' state. No timer: it is asked when
+    /// something happened.
+    /// A tap that could not be made again stays missing until a later call
+    /// makes it, as long as keys are chosen.
+    func refresh() {
+        guard tracker != nil else { return }
+        let valid = tap.map { CFMachPortIsValid($0) } ?? false
+        let enabled = tap.map { CGEvent.tapIsEnabled(tap: $0) } ?? false
+        switch TapRepair.needed(exists: tap != nil, valid: valid, enabled: enabled) {
+        case .none:
+            break
+        case .reenable:
+            warn("tap-reenabled")
+            if let tap { CGEvent.tapEnable(tap: tap, enable: true) }
+        case .remake:
+            let lost = tap == nil
+            dropTap()
+            guard makeTap() else {
+                warn("tap-refused")
+                if !lost { onRunning(false) }
+                return
+            }
+            warn("tap-remade")
+            if lost { onRunning(true) }
+        }
+        resync()
+    }
+
+    private func makeTap() -> Bool {
         let mask = CGEventMask(1) << CGEventMask(CGEventType.flagsChanged.rawValue)
         let me = Unmanaged.passUnretained(self).toOpaque()
         guard let tap = CGEvent.tapCreate(
@@ -40,24 +82,35 @@ final class SoloKeyTap {
         CGEvent.tapEnable(tap: tap, enable: true)
         self.tap = tap
         self.source = source
-        tracker = SoloKeyTracker(key: key)
         return true
     }
 
-    func stop() {
+    private func dropTap() {
         if let source { CFRunLoopRemoveSource(CFRunLoopGetMain(), source, .commonModes) }
         if let tap { CFMachPortInvalidate(tap) }
         tap = nil
         source = nil
-        tracker = nil
+    }
+
+    /// What the keys did while the tap was off, read from the state now: the
+    /// modifiers', and each modifier's own by its key code (a state, not a
+    /// keystroke, read under the Input Monitoring the tap already has).
+    private func resync() {
+        guard tracker != nil else { return }
+        let flags = CGEventSource.flagsState(.combinedSessionState).rawValue
+        let down = SoloKeyTracker.modifierKeyCodes.filter {
+            CGEventSource.keyState(.combinedSessionState, key: CGKeyCode($0))
+        }
+        for change in tracker?.resync(flags: flags, keyCodesDown: down) ?? [] { onChange(change) }
     }
 
     private func receive(_ type: CGEventType, _ event: CGEvent) {
         switch type {
         case .tapDisabledByTimeout, .tapDisabledByUserInput:
-            // macOS turns a slow tap off; what it missed is not guessed.
+            // macOS turned the tap off: on again, and what it missed read back.
+            warn(type == .tapDisabledByTimeout ? "tap-disabled-timeout" : "tap-disabled-user-input")
             if let tap { CGEvent.tapEnable(tap: tap, enable: true) }
-            tracker?.reset()
+            resync()
         case .flagsChanged:
             // The ⌘ of our own paste is not the user's.
             guard event.getIntegerValueField(.eventSourceUserData) != PasteKeys.marker else { return }

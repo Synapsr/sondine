@@ -9,19 +9,23 @@ func warn(_ category: String) {
 }
 
 /// The key, the paste, the sounds and the capsule (ADR 056). At rest it
-/// waits on its hot key or its tap, stdin and two distributed
-/// notifications: no timer, no polling.
+/// waits on its hot key or its tap, stdin, two distributed notifications and
+/// the wake of the Mac: no timer, no polling.
 @MainActor
 final class DictationController {
     private let hotKeys = HotKeys()
     private let soloTap = SoloKeyTap()
     private let indicator = Indicator()
     private let keys = PasteKeys()
+    private let sounds = FeedbackSounds()
     private lazy var paster = DictationPaster(pasteboard: GeneralPasteboard(), environment: keys)
 
     private var config: DictationConfig?
     private var gesture: DictationGesture?
-    private var status: ShortcutStatus?
+    /// Each shortcut's, in the config's order.
+    private var statuses: [ShortcutStatus] = []
+    /// The chord whose press is being watched: another chord's release is not its.
+    private var chordHold = ChordHold()
     /// How the « Recoller » chord went; nil when there is none.
     private var pasteLastStatus: PasteLastStatus?
     /// The latest dictation's id; main's lines for an older one are ignored.
@@ -31,12 +35,16 @@ final class DictationController {
     private var permissions: DictationPermissions?
     /// While one key alone is down: what had been typed and clicked at its press, and whether anything else came.
     private var press: PressMarks?
-    private var wake: DispatchWorkItem?
+    /// When that key went down: how long a press that started nothing was held.
+    private var pressedAt: TimeInterval?
+    private var wake: DispatchSourceTimer?
     private var observers: [NSObjectProtocol] = []
+    private var workspaceObservers: [NSObjectProtocol] = []
 
     init() {
         hotKeys.onKey = { [weak self] key, pressed in self?.hotKey(key, pressed: pressed) }
         soloTap.onChange = { [weak self] change in self?.soloKey(change) }
+        soloTap.onRunning = { [weak self] running in self?.tapRunning(running) }
         let center = DistributedNotificationCenter.default()
         observers = [
             // Some input methods drop hot keys when the layout changes: they are taken again.
@@ -51,6 +59,16 @@ final class DictationController {
                 }
             },
         ]
+        // macOS may turn the key's tap off across a sleep or a session switch, and say nothing.
+        let workspace = NSWorkspace.shared.notificationCenter
+        workspaceObservers = [
+            NSWorkspace.didWakeNotification, NSWorkspace.screensDidWakeNotification,
+            NSWorkspace.sessionDidBecomeActiveNotification,
+        ].map { name in
+            workspace.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.soloTap.refresh() }
+            }
+        }
     }
 
     func begin() {
@@ -93,9 +111,12 @@ final class DictationController {
         wake?.cancel()
         hotKeys.close()
         soloTap.stop()
+        sounds.close()
         indicator.close()
         for observer in observers { DistributedNotificationCenter.default().removeObserver(observer) }
         observers = []
+        for observer in workspaceObservers { NSWorkspace.shared.notificationCenter.removeObserver(observer) }
+        workspaceObservers = []
         if keys.pending == 0 { exit(0) }
         keys.onSettled = { exit(0) }
     }
@@ -105,42 +126,63 @@ final class DictationController {
     private func apply(_ next: DictationConfig) {
         let previous = config
         config = next
-        let trigger: DictationGesture.Trigger = if case .key = next.shortcut { .key } else { .chord }
-        if previous?.shortcut != next.shortcut || status != .ok {
-            // The « Recoller » chord may hold the dictation's new chord: it lets go first.
+        if previous?.shortcuts != next.shortcuts || statuses.contains(where: { $0 != .ok }) {
+            // The « Recoller » chord may hold one of the dictation's new chords: it lets go first.
             hotKeys.unregister(.pasteLast)
-            install(next.shortcut)
+            install(next.shortcuts)
         }
         installPasteLast(next)
         sayShortcut()
-        if gesture?.mode != next.mode || gesture?.trigger != trigger || previous?.shortcut != next.shortcut {
+        if gesture?.mode != next.mode || previous?.shortcuts != next.shortcuts {
+            let trigger: DictationGesture.Trigger = if case .key = next.shortcuts.first { .key } else { .chord }
             gesture = gesture?.carried(into: next.mode, trigger: trigger) ?? DictationGesture(mode: next.mode, trigger: trigger)
             press = nil
+            chordHold = ChordHold()
             wake?.cancel()
         }
     }
 
-    /// Takes the shortcut, and gives back the previous one.
-    private func install(_ shortcut: DictationShortcut) {
-        switch shortcut {
-        case let .chord(code, modifiers):
+    /// Takes the shortcuts, and gives back the previous ones: each chord a
+    /// Carbon hot key, every key alone through one tap.
+    private func install(_ shortcuts: [DictationShortcut]) {
+        for index in 0..<DictationLimits.shortcutsMax { hotKeys.unregister(.dictation(index)) }
+        let keys = shortcuts.compactMap { shortcut -> SoloKey? in
+            if case let .key(key) = shortcut { key } else { nil }
+        }
+        let listening: ShortcutStatus
+        if keys.isEmpty {
             soloTap.stop()
-            status = hotKeys.register(.dictation, code: code, modifiers: HotKeys.carbonModifiers(modifiers))
-        case let .key(key):
-            hotKeys.unregister(.dictation)
-            status = Permissions.canListen ? (soloTap.start(key) ? .ok : .needsPermission) : .needsPermission
+            listening = .ok
+        } else {
+            listening = Permissions.canListen && soloTap.start(keys) ? .ok : .needsPermission
+        }
+        statuses = shortcuts.enumerated().map { index, shortcut in
+            switch shortcut {
+            case let .chord(code, modifiers):
+                hotKeys.register(.dictation(index), code: code, modifiers: HotKeys.carbonModifiers(modifiers))
+            case .key:
+                listening
+            }
         }
     }
 
-    /// Takes the « Recoller » chord, or gives it back when there is none. The
-    /// dictation's own chord is `taken`.
+    /// The keys' tap was lost after a wake and could not be made again, or is
+    /// back: their statuses say so.
+    private func tapRunning(_ running: Bool) {
+        guard let shortcuts = config?.shortcuts else { return }
+        statuses = TapRepair.statuses(statuses, of: shortcuts, tapRunning: running)
+        sayShortcut()
+    }
+
+    /// Takes the « Recoller » chord, or gives it back when there is none. One
+    /// of the dictation's own chords is `taken`.
     private func installPasteLast(_ config: DictationConfig) {
         guard let chord = config.pasteLast else {
             hotKeys.unregister(.pasteLast)
             pasteLastStatus = nil
             return
         }
-        if config.shortcut == .chord(keyCode: chord.keyCode, modifiers: chord.modifiers) {
+        if config.shortcuts.contains(.chord(keyCode: chord.keyCode, modifiers: chord.modifiers)) {
             hotKeys.unregister(.pasteLast)
             pasteLastStatus = .taken
             return
@@ -153,7 +195,7 @@ final class DictationController {
     }
 
     private func sayShortcut() {
-        send(.shortcut(status ?? .refused, pasteLast: pasteLastStatus))
+        send(.shortcut(statuses.isEmpty ? [.refused] : statuses, pasteLast: pasteLastStatus))
     }
 
     private func layoutChanged() {
@@ -165,11 +207,20 @@ final class DictationController {
     private func hotKey(_ key: HotKeys.Key, pressed: Bool) {
         let now = ProcessInfo.processInfo.systemUptime
         switch key {
-        case .dictation:
-            guard var gesture else { return }
-            let action = pressed ? gesture.press(at: now).action : gesture.release(at: now)
-            self.gesture = gesture
-            act(action)
+        case let .dictation(index):
+            // One chord at a time: another one's press or release is not this press's.
+            let taking = gesture?.taking(.chord)
+            if pressed {
+                guard chordHold.press(index, taken: taking != nil), var gesture = taking else { return }
+                let action = gesture.press(at: now).action
+                self.gesture = gesture
+                act(action)
+            } else {
+                guard chordHold.release(index, taken: taking != nil), var gesture = taking else { return }
+                let action = gesture.release(at: now)
+                self.gesture = gesture
+                act(action)
+            }
         case .escape:
             guard pressed, var gesture else { return }
             let action = gesture.escape()
@@ -182,24 +233,42 @@ final class DictationController {
     }
 
     private func soloKey(_ change: SoloKeyTracker.Change) {
-        guard var gesture else { return }
+        // A chord's press under way: the keys alone wait (one dictation at a time).
+        guard var gesture = gesture?.taking(.key) else { return }
         let now = ProcessInfo.processInfo.systemUptime
         switch change {
         case let .down(alone):
+            // The output wakes during the wait, so the start sound is out at once.
+            if alone, config?.sounds == true { sounds.warm() }
             press = PressMarks(keyDowns: Self.keyDowns(), clicks: Self.clicks(), posted: keys.posted, dirty: !alone)
+            pressedAt = now
             let (action, wakeAt) = gesture.press(at: now, clean: alone)
             self.gesture = gesture
             act(action)
             if let wakeAt { schedule(at: wakeAt) }
         case .other:
             press?.dirty = true
+        case .gap:
+            // Unseen for a while: not clean enough to start, but a recording under way goes on.
+            if !gesture.recording { press?.dirty = true }
         case .up:
             wake?.cancel()
+            let clean = pressClean()
+            // Held past the threshold, its timer not yet fired (the main thread was busy): it started.
+            let started = gesture.tick(at: now, clean: clean)
+            self.gesture = gesture
+            act(started)
+            let before = gesture.state
             let action = gesture.release(
-                at: now, clean: pressClean(), onlyClicks: pressOnlyClicked(), speechHeard: speechHeard
+                at: now, clean: clean, onlyClicks: pressOnlyClicked(), speechHeard: speechHeard
             )
             self.gesture = gesture
+            // Nothing started, no sound: said, so the misses can be counted.
+            if action == nil, let pressedAt, let miss = PressMiss.of(state: before, clean: clean, heldFor: now - pressedAt) {
+                warn(miss.rawValue)
+            }
             press = nil
+            pressedAt = nil
             act(action)
         }
     }
@@ -226,15 +295,22 @@ final class DictationController {
         }
     }
 
-    /// One one-shot timer, only while one key alone is held.
+    /// One one-shot timer, only while one key alone is held: strict, so macOS
+    /// does not coalesce it (`asyncAfter` came 14 ms late, median).
     private func schedule(at time: TimeInterval) {
         wake?.cancel()
-        let item = DispatchWorkItem { [weak self] in
-            MainActor.assumeIsolated { self?.tick() }
-        }
-        wake = item
+        let timer = DispatchSource.makeTimerSource(flags: .strict, queue: .main)
         let delay = max(0, time - ProcessInfo.processInfo.systemUptime)
-        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: item)
+        timer.schedule(deadline: .now() + delay, leeway: .nanoseconds(0))
+        timer.setEventHandler { [weak self] in
+            MainActor.assumeIsolated {
+                self?.wake?.cancel()
+                self?.wake = nil
+                self?.tick()
+            }
+        }
+        wake = timer
+        timer.resume()
     }
 
     private func tick() {
@@ -245,6 +321,8 @@ final class DictationController {
     }
 
     private func act(_ action: DictationGesture.Action?) {
+        // Back at rest: the sounds' output closes a little later, once the last sound is out.
+        defer { if gesture?.active != true { sounds.rest() } }
         guard let action else { return }
         switch action {
         case .start:
@@ -252,18 +330,18 @@ final class DictationController {
             current = id
             speechHeard = false
             send(.start(id: id))
-            play("Tink")
+            play(.start)
             indicator.record()
         case .stop:
             guard let current else { return }
             send(.stop(id: current))
-            play("Pop")
+            play(.stop)
             indicator.transcribe()
         case let .cancel(reason):
             guard let current else { return }
             send(.cancel(id: current, reason: reason))
             // A tap is nothing: no sound for it.
-            if reason != .short { play("Funk") }
+            if reason != .short { play(.cancel) }
             indicator.hide()
         }
         syncEscape()
@@ -286,6 +364,7 @@ final class DictationController {
         gesture.end()
         self.gesture = gesture
         syncEscape()
+        sounds.rest()
     }
 
     // MARK: The capsule and the text
@@ -327,10 +406,9 @@ final class DictationController {
         indicator.flash(labels[keyPath: label], tone: tone)
     }
 
-    private func play(_ name: String) {
-        guard config?.sounds == true, let sound = NSSound(named: NSSound.Name(name)) else { return }
-        sound.stop()
-        sound.play()
+    private func play(_ sound: FeedbackSounds.Sound) {
+        guard config?.sounds == true else { return }
+        sounds.play(sound)
     }
 
     // MARK: Permissions
@@ -341,8 +419,8 @@ final class DictationController {
         let now = Permissions.current()
         if always || now != permissions { send(.permissions(now)) }
         permissions = now
-        if status == .needsPermission, let shortcut = config?.shortcut, Permissions.canListen {
-            install(shortcut)
+        if statuses.contains(.needsPermission), let shortcuts = config?.shortcuts, Permissions.canListen {
+            install(shortcuts)
             sayShortcut()
         }
     }

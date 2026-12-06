@@ -13,6 +13,8 @@ public enum DictationLimits {
     public static let textMax = 100_000
     public static let lineMax = 1024 * 1024
     public static let keyCodeMax = 255
+    /// How many shortcuts may start a dictation at once.
+    public static let shortcutsMax = 4
 }
 
 public enum DictationMessageError: Error, Equatable {
@@ -78,15 +80,16 @@ public struct DictationLabels: Equatable, Sendable {
 }
 
 public struct DictationConfig: Equatable, Sendable {
-    public let shortcut: DictationShortcut
+    /// Each starts the same dictation, one at a time: one to four, none twice.
+    public let shortcuts: [DictationShortcut]
     public let mode: DictationMode
     /// « Recoller la dernière dictée »: a second chord; nil for none.
     public let pasteLast: DictationChord?
     public let sounds: Bool
     public let labels: DictationLabels
 
-    public init(shortcut: DictationShortcut, mode: DictationMode, pasteLast: DictationChord? = nil, sounds: Bool, labels: DictationLabels) {
-        self.shortcut = shortcut
+    public init(shortcuts: [DictationShortcut], mode: DictationMode, pasteLast: DictationChord? = nil, sounds: Bool, labels: DictationLabels) {
+        self.shortcuts = shortcuts
         self.mode = mode
         self.pasteLast = pasteLast
         self.sounds = sounds
@@ -135,11 +138,11 @@ public enum DictationCommand: Equatable, Sendable {
         let object = try Fields(try json(line))
         switch try object.string("type") {
         case "config":
-            try object.only(["type", "shortcut", "mode", "pasteLast", "sounds", "labels"])
+            try object.only(["type", "shortcuts", "mode", "pasteLast", "sounds", "labels"])
             let labels = try object.child("labels")
             try labels.only(["copied", "secureInput", "error"])
             return .config(DictationConfig(
-                shortcut: try shortcut(object.child("shortcut")),
+                shortcuts: try shortcuts(object),
                 mode: try object.oneOf("mode", DictationMode.init(rawValue:)),
                 pasteLast: try object.nullable("pasteLast") { try chord($0.child("pasteLast")) },
                 sounds: try object.bool("sounds"),
@@ -195,6 +198,16 @@ public enum DictationCommand: Equatable, Sendable {
         let modifiers = Set(names)
         guard modifiers.count == names.count else { throw DictationMessageError.invalid("modifiers") }
         return DictationChord(keyCode: try object.count("keyCode", max: DictationLimits.keyCodeMax), modifiers: modifiers)
+    }
+
+    /// One to four, none twice (a chord's modifiers are a set).
+    private static func shortcuts(_ object: Fields) throws -> [DictationShortcut] {
+        let listed = try object.array("shortcuts").map { try shortcut(Fields($0)) }
+        guard (1...DictationLimits.shortcutsMax).contains(listed.count) else { throw DictationMessageError.invalid("shortcuts") }
+        for (index, shortcut) in listed.enumerated() where listed[..<index].contains(shortcut) {
+            throw DictationMessageError.invalid("shortcuts")
+        }
+        return listed
     }
 
     private static func shortcut(_ object: Fields) throws -> DictationShortcut {
@@ -266,7 +279,8 @@ public struct DictationPermissions: Equatable, Sendable {
 public enum DictationEvent: Equatable, Sendable {
     case ready(notch: Bool)
     /// `pasteLast`: nil when no « Recoller » chord is set.
-    case shortcut(ShortcutStatus, pasteLast: PasteLastStatus?)
+    /// One status per shortcut, in the config's order.
+    case shortcut([ShortcutStatus], pasteLast: PasteLastStatus?)
     /// The « Recoller » chord was pressed.
     case pasteLast
     case start(id: String)
@@ -280,8 +294,8 @@ public enum DictationEvent: Equatable, Sendable {
     public func encodedLine() -> Data {
         let object: [String: Any] = switch self {
         case let .ready(notch): ["type": "ready", "notch": notch]
-        case let .shortcut(status, pasteLast):
-            ["type": "shortcut", "status": status.rawValue, "pasteLast": pasteLast?.rawValue ?? NSNull()]
+        case let .shortcut(statuses, pasteLast):
+            ["type": "shortcut", "statuses": statuses.map(\.rawValue), "pasteLast": pasteLast?.rawValue ?? NSNull()]
         case .pasteLast: ["type": "paste-last"]
         case let .start(id): ["type": "start", "id": id]
         case let .stop(id): ["type": "stop", "id": id]
@@ -296,7 +310,7 @@ public enum DictationEvent: Equatable, Sendable {
                 "listenEvents": grants.listenEvents.rawValue,
             ]
         }
-        // Only strings, booleans and null: serialization cannot fail.
+        // Only strings, arrays of strings, booleans and null: serialization cannot fail.
         var line = (try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys, .withoutEscapingSlashes])) ?? Data()
         line.append(0x0A)
         return line
@@ -310,9 +324,16 @@ public enum DictationEvent: Equatable, Sendable {
             try object.only(["type", "notch"])
             return .ready(notch: try object.bool("notch"))
         case "shortcut":
-            try object.only(["type", "status", "pasteLast"])
+            try object.only(["type", "statuses", "pasteLast"])
+            let statuses = try object.array("statuses").map { value in
+                guard let name = value as? String, let status = ShortcutStatus(rawValue: name) else {
+                    throw DictationMessageError.invalid("statuses")
+                }
+                return status
+            }
+            guard (1...DictationLimits.shortcutsMax).contains(statuses.count) else { throw DictationMessageError.invalid("statuses") }
             return .shortcut(
-                try object.oneOf("status", ShortcutStatus.init(rawValue:)),
+                statuses,
                 pasteLast: try object.nullable("pasteLast") { try $0.oneOf("pasteLast", PasteLastStatus.init(rawValue:)) }
             )
         case "paste-last":

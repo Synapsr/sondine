@@ -4,7 +4,7 @@ import type { DictationFnKey, DictationStatus } from "@sondine/api";
 // What macOS does with Fn (ADR 056): System Settings ▸ Keyboard « Press 🌐
 // key to » keeps it in `com.apple.HIToolbox` `AppleFnUsageType`. Read through
 // `defaults` (cfprefsd), so a change made a moment ago is seen; a few
-// milliseconds, only while Fn is the shortcut. Sondine never writes it.
+// milliseconds, only while Fn is a shortcut. Sondine never writes it.
 
 /** `AppleFnUsageType`'s values, as System Settings writes them. */
 const ACTIONS: Readonly<Record<string, DictationFnKey>> = {
@@ -31,12 +31,14 @@ export function readFnKey(): Promise<DictationFnKey | null> {
   });
 }
 
-/** The status with Fn's action, read now when Fn is the shortcut. */
+/** The status with Fn's action, read now when Fn is among the shortcuts. */
 export async function withFnKey(
   status: DictationStatus,
   read: () => Promise<DictationFnKey | null> = readFnKey,
 ): Promise<DictationStatus> {
-  const { shortcut } = status.settings;
-  if (shortcut.kind !== "key" || shortcut.key !== "fn") return { ...status, fnKey: null };
+  const fn = status.settings.shortcuts.some(
+    (shortcut) => shortcut.kind === "key" && shortcut.key === "fn",
+  );
+  if (!fn) return { ...status, fnKey: null };
   return { ...status, fnKey: await read() };
 }

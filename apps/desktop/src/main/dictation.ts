@@ -6,8 +6,9 @@ import {
   createJsonLinesDecoder,
   encodeJsonLine,
 } from "@sondine/protocol";
-import type { DictationCancelReason, DictationNative } from "@sondine/api";
+import type { DictationCancelReason, DictationKeyTraceInput, DictationNative } from "@sondine/api";
 import type { DictationToMain } from "../shared/core-messages";
+import { dictationKeyLines } from "./dictation-key-lines";
 
 // Sondine's own dictation (ADR 056), main's part: while the user has it on,
 // main runs `sondine-dictation` (the key, the paste, the sounds, the capsule)
@@ -40,6 +41,8 @@ export interface DictationCore {
     app: string | null,
   ): void;
   native(native: DictationNative | null): void;
+  /** A category the helper said of its key, for core's trace. */
+  keyTrace(input: DictationKeyTraceInput): void;
   /** The « Recoller la dernière dictée » chord was pressed. */
   pasteLast(): void;
 }
@@ -94,7 +97,7 @@ export function createDictation(options: DictationOptions): Dictation {
   /** The dictation the helper said it started and has not ended: cancelled if the helper dies. */
   let recording: string | null = null;
   let native: DictationNative = {
-    shortcut: null,
+    shortcuts: [],
     pasteLast: null,
     permissions: { accessibility: "unknown", postEvents: "unknown", listenEvents: "unknown" },
   };
@@ -112,7 +115,7 @@ export function createDictation(options: DictationOptions): Dictation {
     const labels = options.labels();
     send({
       type: "config",
-      shortcut: config.shortcut,
+      shortcuts: config.shortcuts,
       mode: config.mode,
       sounds: config.sounds,
       pasteLast: config.pasteLast,
@@ -127,7 +130,7 @@ export function createDictation(options: DictationOptions): Dictation {
         sendConfig();
         return;
       case "shortcut":
-        native = { ...native, shortcut: event.status, pasteLast: event.pasteLast };
+        native = { ...native, shortcuts: event.statuses, pasteLast: event.pasteLast };
         core.native(native);
         return;
       case "paste-last":
@@ -192,7 +195,9 @@ export function createDictation(options: DictationOptions): Dictation {
         else log("dictation.bad-event", { kind: result.error.kind });
       }
     });
-    process.stderr?.on("data", () => undefined);
+    // Its categories only, bounded: never other text (dictation-key-lines.ts).
+    const keyLines = dictationKeyLines({ pass: (input) => core.keyTrace(input), now });
+    process.stderr?.on("data", (chunk: Buffer) => keyLines.push(chunk));
     process.stdin?.on("error", () => undefined);
     process.on("error", () => log("dictation.process-error"));
     process.on("exit", (code, signal) => {

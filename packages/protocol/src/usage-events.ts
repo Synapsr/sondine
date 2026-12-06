@@ -103,6 +103,7 @@ export const USAGE_RULES = {
   dictation_cancelled: "never",
   dictation_delivered: "never",
   dictation_native_reported: "never",
+  dictation_key_traced: "never",
   dictation_pasted_again: "never",
   dictation_redone: "never",
   dictation_history_viewed: "never",
