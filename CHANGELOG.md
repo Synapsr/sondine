@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.24.0 — 2026-12-06
+
+At your fingertips: the dictation key answers at once, and up to four keys can start a dictation.
+
+### New
+
+#### Several keys to dictate
+
+Settings › Dictation takes up to four shortcuts, each starting the same dictation: Fn and the right ⌥, for example, or a key and a chord. With one key, the row shows just that key; hover it for a « + » that adds another. Your current shortcut stays, as the first of the list.
+
+### Fixed
+
+#### The dictation key answers at once
+
+Fn now answers the moment you press it, as in Hex: the sound and the capsule come at once, and go away quietly if Fn was part of a shortcut such as Fn+← or released too soon. Other keys alone sound as soon as the dictation starts, no longer waiting for the speakers to wake. A press held long enough always starts, even when the Mac is busy, and the key keeps working after sleep and with Caps Lock on.
+
 ## 0.23.0 — 2026-12-06
 
 Trio: Antigravity joins Claude and Codex, for the journal and Ask.
