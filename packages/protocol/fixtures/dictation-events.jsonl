@@ -1,9 +1,10 @@
 {"type":"ready","notch":true}
 {"type":"ready","notch":false}
-{"type":"shortcut","status":"ok","pasteLast":"ok"}
-{"type":"shortcut","status":"taken","pasteLast":"taken"}
-{"type":"shortcut","status":"refused","pasteLast":null}
-{"type":"shortcut","status":"needs-permission","pasteLast":"refused"}
+{"type":"shortcut","statuses":["ok"],"pasteLast":"ok"}
+{"type":"shortcut","statuses":["taken"],"pasteLast":"taken"}
+{"type":"shortcut","statuses":["refused"],"pasteLast":null}
+{"type":"shortcut","statuses":["needs-permission"],"pasteLast":"refused"}
+{"type":"shortcut","statuses":["ok","needs-permission","taken"],"pasteLast":null}
 {"type":"paste-last"}
 {"type":"start","id":"3f1c2b9e-8d7a-4e6f-9a1b-2c3d4e5f6a7b"}
 {"type":"stop","id":"3f1c2b9e-8d7a-4e6f-9a1b-2c3d4e5f6a7b"}

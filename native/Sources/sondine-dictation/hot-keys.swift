@@ -11,10 +11,29 @@ import SondineDictation
 /// hot key at all.
 @MainActor
 final class HotKeys {
-    enum Key: UInt32 {
-        case dictation = 1
-        case escape = 2
-        case pasteLast = 3
+    enum Key: Hashable {
+        /// One of the dictation's chords, by its place among the shortcuts.
+        case dictation(Int)
+        case escape
+        case pasteLast
+
+        /// Carbon's id for it.
+        var id: UInt32 {
+            switch self {
+            case .escape: 2
+            case .pasteLast: 3
+            case let .dictation(index): 16 + UInt32(index)
+            }
+        }
+
+        init?(id: UInt32) {
+            switch id {
+            case 2: self = .escape
+            case 3: self = .pasteLast
+            case 16..<(16 + UInt32(DictationLimits.shortcutsMax)): self = .dictation(Int(id - 16))
+            default: return nil
+            }
+        }
     }
 
     private static let signature: OSType = 0x534E_4444 // 'SNDD'
@@ -35,7 +54,7 @@ final class HotKeys {
         let status = RegisterEventHotKey(
             UInt32(code),
             modifiers,
-            EventHotKeyID(signature: Self.signature, id: key.rawValue),
+            EventHotKeyID(signature: Self.signature, id: key.id),
             GetApplicationEventTarget(),
             OptionBits(kEventHotKeyExclusive),
             &ref
@@ -102,7 +121,7 @@ final class HotKeys {
                 event, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID),
                 nil, MemoryLayout<EventHotKeyID>.size, nil, &id
             )
-            guard read == noErr, id.signature == HotKeys.signature, let key = Key(rawValue: id.id) else {
+            guard read == noErr, id.signature == HotKeys.signature, let key = Key(id: id.id) else {
                 return OSStatus(eventNotHandledErr)
             }
             let pressed = GetEventKind(event) == UInt32(kEventHotKeyPressed)

@@ -43,7 +43,7 @@ function setup() {
     stop: (id) => calls.push(`stop ${id}`),
     cancel: (id, reason) => calls.push(`cancel ${id} ${reason}`),
     delivered: (id, outcome, app) => calls.push(`delivered ${id} ${outcome} ${app}`),
-    native: (native) => calls.push(`native ${native === null ? "gone" : native.shortcut}`),
+    native: (native) => calls.push(`native ${native === null ? "gone" : native.shortcuts.join()}`),
     pasteLast: () => calls.push("paste-last"),
   };
   const pids: (number | null)[] = [];
@@ -75,11 +75,14 @@ function setup() {
 const config = {
   kind: "config" as const,
   enabled: true,
-  shortcut: {
-    kind: "chord" as const,
-    keyCode: 49,
-    modifiers: ["control" as const, "option" as const],
-  },
+  shortcuts: [
+    {
+      kind: "chord" as const,
+      keyCode: 49,
+      modifiers: ["control" as const, "option" as const],
+    },
+    { kind: "key" as const, key: "fn" as const },
+  ],
   mode: "hold-or-double-tap" as const,
   sounds: true,
   pasteLast: {
@@ -100,19 +103,23 @@ describe("createDictation", () => {
     await tick();
     expect(helper.lines[0]).toMatchObject({
       type: "config",
+      shortcuts: [
+        { kind: "chord", keyCode: 49, modifiers: ["control", "option"] },
+        { kind: "key", key: "fn" },
+      ],
       mode: "hold-or-double-tap",
       pasteLast: { kind: "chord", keyCode: 9, modifiers: ["control", "option"] },
       labels: { copied: "Copié" },
     });
     expect(helper.lines[1]).toEqual({ type: "permissions.check" });
-    helper.say({ type: "shortcut", status: "ok", pasteLast: "ok" });
+    helper.say({ type: "shortcut", statuses: ["ok", "needs-permission"], pasteLast: "ok" });
     helper.say({ type: "start", id: ID });
     helper.say({ type: "stop", id: ID });
     helper.say({ type: "delivered", id: ID, outcome: "not-allowed", app: "com.apple.Notes" });
     helper.say({ type: "paste-last" });
     await tick();
     expect(calls).toEqual([
-      "native ok",
+      "native ok,needs-permission",
       `start ${ID}`,
       `stop ${ID}`,
       `delivered ${ID} copied com.apple.Notes`,

@@ -122,7 +122,7 @@ function ShortcutRow({
   const dictationKeys =
     dictation?.enabled === true
       ? [
-          ...(dictation.shortcut.kind === "chord" ? [dictation.shortcut] : []),
+          ...dictation.shortcuts.filter((shortcut) => shortcut.kind === "chord"),
           ...(dictation.pasteLast === null ? [] : [dictation.pasteLast]),
         ]
       : [];

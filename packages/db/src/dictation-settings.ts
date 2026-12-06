@@ -38,9 +38,13 @@ export type DictationMode = (typeof DICTATION_MODES)[number];
 /** A language tag (BCP 47 primary subtag), or « auto »: the model hears it. */
 export const DICTATION_LANGUAGE = /^(auto|[a-z]{2,3})$/;
 
+/** How many shortcuts may start a dictation at once (Fn and right ⌥, a chord…). */
+export const DICTATION_SHORTCUTS_MAX = 4;
+
 export interface DictationSettings {
   readonly enabled: boolean;
-  readonly shortcut: DictationShortcut;
+  /** Each starts the same dictation, in the same mode: one at least, none twice. */
+  readonly shortcuts: readonly DictationShortcut[];
   readonly mode: DictationMode;
   /** A catalog artifact id. */
   readonly model: string;
@@ -61,7 +65,7 @@ export const DEFAULT_DICTATION_SHORTCUT: DictationShortcut = {
 
 export const DEFAULT_DICTATION_SETTINGS: DictationSettings = {
   enabled: false,
-  shortcut: DEFAULT_DICTATION_SHORTCUT,
+  shortcuts: [DEFAULT_DICTATION_SHORTCUT],
   mode: "hold-or-double-tap",
   model: "parakeet-tdt-0.6b-v3-f16",
   language: "auto",
@@ -96,17 +100,49 @@ function chordOf(value: unknown): DictationChord | null {
   return modifiers.length === 0 ? null : { kind: "chord", keyCode, modifiers };
 }
 
+/** The same key, or the same chord whatever the modifiers' order. */
+export function sameDictationShortcut(a: DictationShortcut, b: DictationShortcut): boolean {
+  if (a.kind === "key" || b.kind === "key") {
+    return a.kind === "key" && b.kind === "key" && a.key === b.key;
+  }
+  return (
+    a.keyCode === b.keyCode &&
+    a.modifiers.length === b.modifiers.length &&
+    a.modifiers.every((modifier) => b.modifiers.includes(modifier))
+  );
+}
+
+/**
+ * The shortcuts, read in order, each once. Before the list, one `shortcut`
+ * was stored: it becomes a list of one, so nothing is lost.
+ */
+function shortcutsOf(value: Record<string, unknown>): DictationShortcut[] | null {
+  const listed = Array.isArray(value.shortcuts) ? value.shortcuts : [value.shortcut];
+  const shortcuts: DictationShortcut[] = [];
+  for (const item of listed) {
+    const shortcut = shortcutOf(item);
+    if (shortcut === null || shortcuts.some((known) => sameDictationShortcut(known, shortcut))) {
+      continue;
+    }
+    if (shortcuts.length < DICTATION_SHORTCUTS_MAX) shortcuts.push(shortcut);
+  }
+  return shortcuts.length === 0 ? null : shortcuts;
+}
+
 /** Reads what was stored over the defaults, field by field. */
 export function parseDictationSettings(value: unknown): DictationSettings {
   const d = DEFAULT_DICTATION_SETTINGS;
   if (!isRecord(value)) return d;
-  const shortcut = shortcutOf(value.shortcut) ?? d.shortcut;
+  const shortcuts = shortcutsOf(value) ?? d.shortcuts;
   const mode = DICTATION_MODES.find((known) => known === value.mode) ?? d.mode;
   return {
     enabled: typeof value.enabled === "boolean" ? value.enabled : d.enabled,
-    shortcut,
+    shortcuts,
     // A double tap needs a chord: one key alone is held or tapped.
-    mode: mode === "double-tap" && shortcut.kind === "key" ? "hold-or-double-tap" : mode,
+    mode:
+      mode === "double-tap" && shortcuts.every((shortcut) => shortcut.kind === "key")
+        ? "hold-or-double-tap"
+        : mode,
     model: typeof value.model === "string" && value.model !== "" ? value.model : d.model,
     language:
       typeof value.language === "string" && DICTATION_LANGUAGE.test(value.language)

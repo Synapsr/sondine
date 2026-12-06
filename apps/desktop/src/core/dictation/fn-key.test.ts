@@ -5,10 +5,10 @@ import { fnKeyOf, withFnKey } from "./fn-key";
 // What macOS does with Fn (ADR 056): read, never guessed, so Settings warns
 // only when Fn still has an action of its own.
 
-const status = (shortcut: DictationStatus["settings"]["shortcut"]): DictationStatus => ({
+const status = (...shortcuts: DictationStatus["settings"]["shortcuts"]): DictationStatus => ({
   settings: {
     enabled: true,
-    shortcut,
+    shortcuts,
     mode: "hold-or-double-tap",
     model: "parakeet",
     language: "auto",
@@ -34,7 +34,7 @@ describe("Fn's action in macOS", () => {
     expect(fnKeyOf("")).toBeNull();
   });
 
-  it("reads it only while Fn is the shortcut, and again at each status", async () => {
+  it("reads it only while Fn is a shortcut, and again at each status", async () => {
     let reads = 0;
     let value: "nothing" | "emoji" = "emoji";
     const read = async () => {
@@ -44,7 +44,10 @@ describe("Fn's action in macOS", () => {
     const chord = status({ kind: "chord", keyCode: 2, modifiers: ["option"] });
     expect((await withFnKey(chord, read)).fnKey).toBeNull();
     expect(reads).toBe(0);
-    const fn = status({ kind: "key", key: "fn" });
+    const fn = status(
+      { kind: "chord", keyCode: 2, modifiers: ["option"] },
+      { kind: "key", key: "fn" },
+    );
     expect((await withFnKey(fn, read)).fnKey).toBe("emoji");
     // The user chose « Do Nothing » in Keyboard, then came back.
     value = "nothing";

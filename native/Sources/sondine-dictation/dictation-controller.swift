@@ -22,7 +22,10 @@ final class DictationController {
 
     private var config: DictationConfig?
     private var gesture: DictationGesture?
-    private var status: ShortcutStatus?
+    /// Each shortcut's, in the config's order.
+    private var statuses: [ShortcutStatus] = []
+    /// The chord whose press is being watched: another chord's release is not its.
+    private var heldChord: Int?
     /// How the « Recoller » chord went; nil when there is none.
     private var pasteLastStatus: PasteLastStatus?
     /// The latest dictation's id; main's lines for an older one are ignored.
@@ -120,42 +123,55 @@ final class DictationController {
     private func apply(_ next: DictationConfig) {
         let previous = config
         config = next
-        let trigger: DictationGesture.Trigger = if case .key = next.shortcut { .key } else { .chord }
-        if previous?.shortcut != next.shortcut || status != .ok {
-            // The « Recoller » chord may hold the dictation's new chord: it lets go first.
+        if previous?.shortcuts != next.shortcuts || statuses.contains(where: { $0 != .ok }) {
+            // The « Recoller » chord may hold one of the dictation's new chords: it lets go first.
             hotKeys.unregister(.pasteLast)
-            install(next.shortcut)
+            install(next.shortcuts)
         }
         installPasteLast(next)
         sayShortcut()
-        if gesture?.mode != next.mode || gesture?.trigger != trigger || previous?.shortcut != next.shortcut {
+        if gesture?.mode != next.mode || previous?.shortcuts != next.shortcuts {
+            let trigger: DictationGesture.Trigger = if case .key = next.shortcuts.first { .key } else { .chord }
             gesture = gesture?.carried(into: next.mode, trigger: trigger) ?? DictationGesture(mode: next.mode, trigger: trigger)
             press = nil
+            heldChord = nil
             wake?.cancel()
         }
     }
 
-    /// Takes the shortcut, and gives back the previous one.
-    private func install(_ shortcut: DictationShortcut) {
-        switch shortcut {
-        case let .chord(code, modifiers):
+    /// Takes the shortcuts, and gives back the previous ones: each chord a
+    /// Carbon hot key, every key alone through one tap.
+    private func install(_ shortcuts: [DictationShortcut]) {
+        for index in 0..<DictationLimits.shortcutsMax { hotKeys.unregister(.dictation(index)) }
+        let keys = shortcuts.compactMap { shortcut -> SoloKey? in
+            if case let .key(key) = shortcut { key } else { nil }
+        }
+        let listening: ShortcutStatus
+        if keys.isEmpty {
             soloTap.stop()
-            status = hotKeys.register(.dictation, code: code, modifiers: HotKeys.carbonModifiers(modifiers))
-        case let .key(key):
-            hotKeys.unregister(.dictation)
-            status = Permissions.canListen ? (soloTap.start(key) ? .ok : .needsPermission) : .needsPermission
+            listening = .ok
+        } else {
+            listening = Permissions.canListen && soloTap.start(keys) ? .ok : .needsPermission
+        }
+        statuses = shortcuts.enumerated().map { index, shortcut in
+            switch shortcut {
+            case let .chord(code, modifiers):
+                hotKeys.register(.dictation(index), code: code, modifiers: HotKeys.carbonModifiers(modifiers))
+            case .key:
+                listening
+            }
         }
     }
 
-    /// Takes the « Recoller » chord, or gives it back when there is none. The
-    /// dictation's own chord is `taken`.
+    /// Takes the « Recoller » chord, or gives it back when there is none. One
+    /// of the dictation's own chords is `taken`.
     private func installPasteLast(_ config: DictationConfig) {
         guard let chord = config.pasteLast else {
             hotKeys.unregister(.pasteLast)
             pasteLastStatus = nil
             return
         }
-        if config.shortcut == .chord(keyCode: chord.keyCode, modifiers: chord.modifiers) {
+        if config.shortcuts.contains(.chord(keyCode: chord.keyCode, modifiers: chord.modifiers)) {
             hotKeys.unregister(.pasteLast)
             pasteLastStatus = .taken
             return
@@ -168,7 +184,7 @@ final class DictationController {
     }
 
     private func sayShortcut() {
-        send(.shortcut(status ?? .refused, pasteLast: pasteLastStatus))
+        send(.shortcut(statuses.isEmpty ? [.refused] : statuses, pasteLast: pasteLastStatus))
     }
 
     private func layoutChanged() {
@@ -180,11 +196,21 @@ final class DictationController {
     private func hotKey(_ key: HotKeys.Key, pressed: Bool) {
         let now = ProcessInfo.processInfo.systemUptime
         switch key {
-        case .dictation:
-            guard var gesture else { return }
-            let action = pressed ? gesture.press(at: now).action : gesture.release(at: now)
-            self.gesture = gesture
-            act(action)
+        case let .dictation(index):
+            // One chord at a time: another one's press or release is not this press's.
+            if pressed {
+                guard heldChord == nil || heldChord == index, var gesture = gesture?.taking(.chord) else { return }
+                heldChord = index
+                let action = gesture.press(at: now).action
+                self.gesture = gesture
+                act(action)
+            } else {
+                guard heldChord == index, var gesture = gesture?.taking(.chord) else { return }
+                heldChord = nil
+                let action = gesture.release(at: now)
+                self.gesture = gesture
+                act(action)
+            }
         case .escape:
             guard pressed, var gesture else { return }
             let action = gesture.escape()
@@ -197,7 +223,8 @@ final class DictationController {
     }
 
     private func soloKey(_ change: SoloKeyTracker.Change) {
-        guard var gesture else { return }
+        // A chord's press under way: the keys alone wait (one dictation at a time).
+        guard var gesture = gesture?.taking(.key) else { return }
         let now = ProcessInfo.processInfo.systemUptime
         switch change {
         case let .down(alone):
@@ -372,8 +399,8 @@ final class DictationController {
         let now = Permissions.current()
         if always || now != permissions { send(.permissions(now)) }
         permissions = now
-        if status == .needsPermission, let shortcut = config?.shortcut, Permissions.canListen {
-            install(shortcut)
+        if statuses.contains(.needsPermission), let shortcuts = config?.shortcuts, Permissions.canListen {
+            install(shortcuts)
             sayShortcut()
         }
     }

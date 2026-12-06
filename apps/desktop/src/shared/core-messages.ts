@@ -228,20 +228,25 @@ export const DictationToMain = z.discriminatedUnion("kind", [
   z.strictObject({
     kind: z.literal("config"),
     enabled: z.boolean(),
-    shortcut: z.discriminatedUnion("kind", [
-      DictationChord,
-      z.strictObject({
-        kind: z.literal("key"),
-        key: z.enum([
-          "fn",
-          "left-option",
-          "right-option",
-          "right-command",
-          "right-shift",
-          "right-control",
+    shortcuts: z
+      .array(
+        z.discriminatedUnion("kind", [
+          DictationChord,
+          z.strictObject({
+            kind: z.literal("key"),
+            key: z.enum([
+              "fn",
+              "left-option",
+              "right-option",
+              "right-command",
+              "right-shift",
+              "right-control",
+            ]),
+          }),
         ]),
-      }),
-    ]),
+      )
+      .min(1)
+      .max(4),
     mode: z.enum(["hold-or-double-tap", "hold", "tap", "double-tap"]),
     sounds: z.boolean(),
     /** « Recoller la dernière dictée »; null: none. */

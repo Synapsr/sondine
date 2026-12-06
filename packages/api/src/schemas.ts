@@ -713,7 +713,8 @@ export type DictationChord = z.output<typeof DictationChord>;
 
 export const DictationSettings = z.strictObject({
   enabled: z.boolean(),
-  shortcut: DictationShortcut,
+  /** Each starts the same dictation, in the same mode: one to four, none twice. */
+  shortcuts: z.array(DictationShortcut).min(1).max(4),
   /**
    * `hold-or-double-tap`: speak while the key is down, or double-tap to speak
    * hands-free; `hold`: only held; `tap`: tap to start, tap to end;
@@ -737,7 +738,8 @@ export type DictationPermissionName = z.output<typeof DictationPermissionName>;
 
 /** What `sondine-dictation` last said, through main; null while it does not run. */
 export const DictationNative = z.strictObject({
-  shortcut: z.enum(["ok", "taken", "refused", "needs-permission"]).nullable(),
+  /** Each shortcut's, in the settings' order; empty until the helper said. */
+  shortcuts: z.array(z.enum(["ok", "taken", "refused", "needs-permission"])).max(4),
   /** The « Recoller » chord's; null when there is none. */
   pasteLast: z.enum(["ok", "taken", "refused"]).nullable(),
   permissions: z.strictObject({

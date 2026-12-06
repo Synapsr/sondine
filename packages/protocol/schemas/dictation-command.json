@@ -15,8 +15,13 @@
               "type": "string",
               "const": "config"
             },
-            "shortcut": {
-              "$ref": "#/$defs/DictationShortcut"
+            "shortcuts": {
+              "minItems": 1,
+              "maxItems": 4,
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/DictationShortcut"
+              }
             },
             "mode": {
               "type": "string",
@@ -52,7 +57,7 @@
               "additionalProperties": false
             }
           },
-          "required": ["type", "shortcut", "mode", "pasteLast", "sounds", "labels"],
+          "required": ["type", "shortcuts", "mode", "pasteLast", "sounds", "labels"],
           "additionalProperties": false
         },
         {

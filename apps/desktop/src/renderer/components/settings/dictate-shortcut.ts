@@ -77,3 +77,22 @@ const SOLO_KEYS: Readonly<Record<string, SoloKey>> = {
 export function soloKeyOf(code: string): SoloKey | null {
   return SOLO_KEYS[code] ?? null;
 }
+
+const sameShortcut = (a: DictationShortcut, b: DictationShortcut) =>
+  a.kind === "key" || b.kind === "key"
+    ? a.kind === "key" && b.kind === "key" && a.key === b.key
+    : a.keyCode === b.keyCode &&
+      a.modifiers.length === b.modifiers.length &&
+      a.modifiers.every((modifier) => b.modifiers.includes(modifier));
+
+/** The same list with `next` at `index` (or added), each once: null when it would list one twice. */
+export function withShortcut(
+  shortcuts: readonly DictationShortcut[],
+  next: DictationShortcut,
+  index: number,
+): DictationShortcut[] | null {
+  if (shortcuts.some((known, at) => at !== index && sameShortcut(known, next))) return null;
+  const listed = [...shortcuts];
+  listed.splice(index, 1, next);
+  return listed;
+}

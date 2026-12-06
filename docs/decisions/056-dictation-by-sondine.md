@@ -7,7 +7,8 @@ Builds on ADR 020 (dictation apps), ADR 005 (engines), ADR 036 and 053 (the
 island, Carbon hot keys), ADR 046 (Vocabulary), ADR 060 (shortcuts).
 Amended 2026-12-06: the sounds through an output opened at the press, a
 strict threshold timer, a tap made sure of after a wake (« The key's
-answer », below).
+answer », below); several shortcuts at once (« Several shortcuts »,
+below).
 
 ## Context
 
@@ -107,7 +108,11 @@ click:
 
 - « Dicter avec Sondine », a switch, off by default; under it, the
   permissions not granted yet, one row each with « Autoriser ».
-- « Raccourci »: one button; a click records. A chord (⌃⌥Space by default)
+- « Raccourcis »: one button per shortcut, one to four, each starting the
+  same dictation in the same mode; « Ajouter » records one more, a cross
+  takes one away (none while it is the last), and one already listed is
+  refused (« Déjà dans la liste »). « Raccourci pris » stands beside the
+  chord another app holds. A click on a button records. A chord (⌃⌥Space by default)
   is recorded by TanStack Hotkeys (`useHotkeyRecorder`, by physical key, ⎋
   cancels); one key alone (left or right ⌥, right ⌘, right ⇧, right ⌃) is a
   modifier pressed and let go with nothing else, read from the keys TanStack
@@ -176,7 +181,7 @@ click:
   release does. A key or another modifier always cancels (a shortcut,
   Fn+←), however long (Téo, 0.19.0: 19 s said, then lost to a click).
 - **Fn / 🌐**: macOS may give it an action of its own (emoji, Apple's
-  dictation, input source). Core reads it while Fn is the shortcut, in
+  dictation, input source). Core reads it while Fn is a shortcut, in
   `dictation.status` (`fnKey`): `defaults read com.apple.HIToolbox
   AppleFnUsageType` through cfprefsd, a few milliseconds, again each time
   the window comes back to the front. 0 is « Ne rien faire », 1 « Changer la
@@ -517,10 +522,35 @@ off left the next press to end a recording still running.
   a key cannot be measured without watching keystrokes, which the tap
   never does.
 
+## Several shortcuts (amended 2026-12-06)
+
+Téo: « ce qui serait bien, c'est de pouvoir ajouter plusieurs touches à la
+fois. Par exemple, j'aimerais avoir FN et aussi l'option du clavier
+droit. »
+
+- The settings hold `shortcuts`, a list of one to four, none twice (a
+  chord's modifiers in any order are one chord). A setting stored before
+  holds one `shortcut`: it is read as a list of one, and written as a list
+  at the next change; nothing is lost. The mode is shared; « Double appui »
+  falls back to « Maintenir ou double appui » only when every shortcut is a
+  key alone (a chord keeps it, the keys take it as a hold, as before).
+- The helper's `config` carries `shortcuts`, and its `shortcut` event one
+  status per shortcut in the same order (`statuses`); Settings says each
+  one's. Core refuses a list with one twice, and « Recoller » on any of the
+  dictation's chords.
+- Each chord is a Carbon hot key of its own. The keys alone share **one**
+  tap on `flagsChanged`, which follows every chosen key: the first one down
+  is the press; another chosen key moving before its release is another
+  modifier, so the press is spoiled, as with any other modifier.
+- One dictation at a time: while a press of one kind is under way (a chord
+  held, Fn waiting or recording), the other kind waits; a hands-free
+  dictation ends at a press of any shortcut. Another chord's press or
+  release is never the held chord's.
+
 ## Consequences
 
 - One more native process while the switch is on, unsandboxed;
-  Accessibility (and Input Monitoring for one key alone) granted to
-  Sondine.app.
+  Accessibility (and Input Monitoring for a key alone among the shortcuts)
+  granted to Sondine.app.
 - A new runtime, transcribe.cpp, staged and signed like speech.cpp's.
 - The helper's protocol is version 8: helper and core ship together.

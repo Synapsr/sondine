@@ -1,4 +1,4 @@
-import type { DictationSettings, DictationStatus } from "@sondine/api";
+import type { DictationSettings, DictationShortcut, DictationStatus } from "@sondine/api";
 import { Button } from "@sondine/ui/components/button";
 import {
   Combobox,
@@ -20,7 +20,7 @@ import {
   SelectValue,
 } from "@sondine/ui/components/select";
 import { Switch } from "@sondine/ui/components/switch";
-import { ChevronRightIcon, InfoIcon } from "@sondine/ui/icon";
+import { ChevronRightIcon, InfoIcon, XIcon } from "@sondine/ui/icon";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { errorMessage, orpc } from "../../core/orpc";
@@ -30,6 +30,7 @@ import { dictationLanguages, languageName, ModelChooser, speaks } from "./dictat
 import { fnKeyNote } from "./dictate-fn-note";
 import { ModeChooser } from "./dictate-modes";
 import { ShortcutRecorder, shortcutLabel } from "./dictate-recorder";
+import { withShortcut } from "./dictate-shortcut";
 import { SettingsGroup, SettingsRow } from "./settings-rows";
 import { useVocabularyWordCount, VocabularyEditor } from "./vocabulary-section";
 
@@ -125,8 +126,8 @@ export function DictateSection() {
               control={
                 <ModeChooser
                   value={settings.mode}
-                  keyLabel={shortcutLabel(settings.shortcut)}
-                  oneKey={settings.shortcut.kind === "key"}
+                  keyLabel={settings.shortcuts.map(shortcutLabel)[0] ?? ""}
+                  oneKey={settings.shortcuts.every((shortcut) => shortcut.kind === "key")}
                   onChange={(mode) => save({ mode })}
                 />
               }
@@ -239,6 +240,9 @@ function Choice<V extends string>({
   );
 }
 
+/** At most four: Fn, right ⌥, a chord… */
+const SHORTCUTS_MAX = 4;
+
 function ShortcutRow({
   status,
   save,
@@ -246,18 +250,24 @@ function ShortcutRow({
   status: DictationStatus;
   save: (patch: Partial<DictationSettings>) => void;
 }) {
-  const shortcut = status.settings.shortcut;
+  const { shortcuts } = status.settings;
+  const [listedTwice, setListedTwice] = useState(false);
   const openKeyboard = useMutation(orpc.dictation.openKeyboardSettings.mutationOptions());
-  const taken = status.native?.shortcut === "taken" || status.native?.shortcut === "refused";
-  const fnNote = shortcut.kind === "key" && shortcut.key === "fn" ? fnKeyNote(status.fnKey) : null;
+  const hasFn = shortcuts.some((shortcut) => shortcut.kind === "key" && shortcut.key === "fn");
+  const fnNote = hasFn ? fnKeyNote(status.fnKey) : null;
+  const put = (next: DictationShortcut, index: number) => {
+    const listed = withShortcut(shortcuts, next, index);
+    setListedTwice(listed === null);
+    if (listed !== null) save({ shortcuts: listed });
+  };
   return (
     <SettingsRow
       anchor="dictate-shortcut"
       label={m.settings_dictate_shortcut()}
       description={
-        taken ? (
+        listedTwice ? (
           <span role="alert" className="text-error">
-            {m.settings_dictate_shortcut_taken()}
+            {m.settings_dictate_shortcut_listed()}
           </span>
         ) : fnNote !== null ? (
           <span className="flex flex-wrap items-center gap-xs">
@@ -269,12 +279,47 @@ function ShortcutRow({
         ) : undefined
       }
       control={
-        <ShortcutRecorder
-          kind="dictation"
-          label={m.settings_dictate_shortcut()}
-          value={shortcut}
-          onChange={(next) => save({ shortcut: next })}
-        />
+        <span className="flex flex-col items-end gap-xs">
+          {shortcuts.map((shortcut, index) => {
+            const native = status.native?.shortcuts[index];
+            const label = shortcutLabel(shortcut);
+            return (
+              <span key={label} className="flex items-center gap-xs">
+                {native === "taken" || native === "refused" ? (
+                  <span role="alert" className="text-body-s text-error">
+                    {m.settings_dictate_shortcut_taken()}
+                  </span>
+                ) : null}
+                {shortcuts.length > 1 ? (
+                  <Button
+                    variant="ghost"
+                    size="icon-s"
+                    aria-label={m.settings_dictate_shortcut_remove({ shortcut: label })}
+                    onClick={() => {
+                      setListedTwice(false);
+                      save({ shortcuts: shortcuts.filter((_, at) => at !== index) });
+                    }}
+                  >
+                    <XIcon />
+                  </Button>
+                ) : null}
+                <ShortcutRecorder
+                  kind="dictation"
+                  label={m.settings_dictate_shortcut()}
+                  value={shortcut}
+                  onChange={(next) => put(next, index)}
+                />
+              </span>
+            );
+          })}
+          {shortcuts.length < SHORTCUTS_MAX ? (
+            <ShortcutRecorder
+              kind="add"
+              label={m.settings_dictate_shortcut_add()}
+              onChange={(next) => put(next, shortcuts.length)}
+            />
+          ) : null}
+        </span>
       }
     />
   );
@@ -414,7 +459,7 @@ function Permissions({
       label: m.settings_dictate_permission_post_events(),
       state: native.permissions.postEvents,
     },
-    ...(status.settings.shortcut.kind === "key"
+    ...(status.settings.shortcuts.some((shortcut) => shortcut.kind === "key")
       ? [
           {
             which: "listen-events" as const,

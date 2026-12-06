@@ -94,7 +94,7 @@ export function createDictation(options: DictationOptions): Dictation {
   /** The dictation the helper said it started and has not ended: cancelled if the helper dies. */
   let recording: string | null = null;
   let native: DictationNative = {
-    shortcut: null,
+    shortcuts: [],
     pasteLast: null,
     permissions: { accessibility: "unknown", postEvents: "unknown", listenEvents: "unknown" },
   };
@@ -112,7 +112,7 @@ export function createDictation(options: DictationOptions): Dictation {
     const labels = options.labels();
     send({
       type: "config",
-      shortcut: config.shortcut,
+      shortcuts: config.shortcuts,
       mode: config.mode,
       sounds: config.sounds,
       pasteLast: config.pasteLast,
@@ -127,7 +127,7 @@ export function createDictation(options: DictationOptions): Dictation {
         sendConfig();
         return;
       case "shortcut":
-        native = { ...native, shortcut: event.status, pasteLast: event.pasteLast };
+        native = { ...native, shortcuts: event.statuses, pasteLast: event.pasteLast };
         core.native(native);
         return;
       case "paste-last":

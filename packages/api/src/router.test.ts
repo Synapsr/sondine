@@ -96,11 +96,13 @@ const analysisCheck: AnalysisCheck = {
 const dictationStatus = {
   settings: {
     enabled: false,
-    shortcut: {
-      kind: "chord" as const,
-      keyCode: 49,
-      modifiers: ["control" as const, "option" as const],
-    },
+    shortcuts: [
+      {
+        kind: "chord" as const,
+        keyCode: 49,
+        modifiers: ["control" as const, "option" as const],
+      },
+    ],
     mode: "hold-or-double-tap" as const,
     model: "parakeet-tdt-0.6b-v3-f16",
     language: "auto",

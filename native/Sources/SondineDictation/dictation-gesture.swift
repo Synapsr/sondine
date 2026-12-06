@@ -233,6 +233,19 @@ public struct DictationGesture: Equatable, Sendable {
         }
     }
 
+    /// The machine a press of `trigger` goes to, when several shortcuts start
+    /// the dictation (a chord and Fn): this one when it has that trigger or
+    /// records hands-free (any shortcut ends it), a new one when at rest, nil
+    /// while a press of the other kind is under way: one dictation at a time.
+    public func taking(_ trigger: Trigger) -> DictationGesture? {
+        if trigger == self.trigger { return self }
+        switch state {
+        case .latched(_, held: false): return self
+        case .idle: return DictationGesture(mode: mode, trigger: trigger)
+        case .pending, .tapping, .spoiled, .armed, .holding, .latched, .ending: return nil
+        }
+    }
+
     /// The shortcut changed under a recording: its release will not come, so
     /// the recording goes on hands-free and the next press of the new key ends it.
     public func carried(into mode: DictationMode, trigger: Trigger) -> DictationGesture {

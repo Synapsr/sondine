@@ -1,10 +1,10 @@
 import AppKit
 import SondineDictation
 
-/// One modifier key alone (ADR 056): a listen-only event tap on modifier
-/// changes and nothing else (`CGEventMaskBit(kCGEventFlagsChanged)`). It
-/// never sees a keystroke and changes nothing; it exists only while such a
-/// key is the shortcut. macOS counts it as Input Monitoring.
+/// The keys alone (ADR 056): one listen-only event tap on modifier changes
+/// and nothing else (`CGEventMaskBit(kCGEventFlagsChanged)`), for all the
+/// keys chosen. It never sees a keystroke and changes nothing; it exists
+/// only while such a key is a shortcut. macOS counts it as Input Monitoring.
 @MainActor
 final class SoloKeyTap {
     var onChange: (SoloKeyTracker.Change) -> Void = { _ in }
@@ -13,14 +13,12 @@ final class SoloKeyTap {
     private var source: CFRunLoopSource?
     private var tracker: SoloKeyTracker?
 
-    var key: SoloKey? { tracker?.key }
-
-    /// Listens for `key`; false when macOS refused the tap (Input Monitoring not granted).
-    func start(_ key: SoloKey) -> Bool {
-        if tracker?.key == key, tap != nil { return true }
+    /// Listens for `keys`; false when macOS refused the tap (Input Monitoring not granted).
+    func start(_ keys: [SoloKey]) -> Bool {
+        if tracker?.keys == keys, tap != nil { return true }
         stop()
         guard makeTap() else { return false }
-        tracker = SoloKeyTracker(key: key)
+        tracker = SoloKeyTracker(keys: keys)
         return true
     }
 

@@ -32,7 +32,7 @@ describe("Sondine's own dictation settings", () => {
       enabled: false,
       mode: "hold-or-double-tap",
       pasteLast: null,
-      shortcut: { kind: "chord", keyCode: 49, modifiers: ["control", "option"] },
+      shortcuts: [{ kind: "chord", keyCode: 49, modifiers: ["control", "option"] }],
       model: "parakeet-tdt-0.6b-v3-f16",
     });
   });
@@ -43,14 +43,14 @@ describe("Sondine's own dictation settings", () => {
       {
         ...DEFAULT_DICTATION_SETTINGS,
         enabled: true,
-        shortcut: { kind: "key", key: "fn" },
+        shortcuts: [{ kind: "key", key: "fn" }],
         mode: "tap",
         language: "de",
         pasteLast: { kind: "chord", keyCode: 9, modifiers: ["control", "option"] },
       },
       t0,
     );
-    expect(saved.shortcut).toEqual({ kind: "key", key: "fn" });
+    expect(saved.shortcuts).toEqual([{ kind: "key", key: "fn" }]);
     expect(dictationSettings(temp.db)).toMatchObject({
       enabled: true,
       mode: "tap",
@@ -59,12 +59,64 @@ describe("Sondine's own dictation settings", () => {
     });
     // A double tap needs a chord.
     expect(
-      parseDictationSettings({ shortcut: { kind: "key", key: "fn" }, mode: "double-tap" }).mode,
+      parseDictationSettings({ shortcuts: [{ kind: "key", key: "fn" }], mode: "double-tap" }).mode,
     ).toBe("hold-or-double-tap");
     expect(parseDictationSettings({ language: "Français" }).language).toBe("auto");
     expect(
       parseDictationSettings({ enabled: "yes", shortcut: { kind: "key", key: "caps" }, mode: 3 }),
     ).toEqual(DEFAULT_DICTATION_SETTINGS);
+  });
+
+  it("move a single stored shortcut into a list of one, and keep it from then on", () => {
+    // As stored before the list (0.23.0): Téo's Fn, held or double-tapped.
+    temp.db.statement("INSERT INTO settings (key, value, updated_at_ms) VALUES (?, ?, ?)").run(
+      "dictation.self",
+      JSON.stringify({
+        ...DEFAULT_DICTATION_SETTINGS,
+        shortcuts: undefined,
+        enabled: true,
+        shortcut: { kind: "key", key: "fn" },
+        language: "fr",
+      }),
+      t0,
+    );
+    const read = dictationSettings(temp.db);
+    expect(read).toMatchObject({
+      enabled: true,
+      shortcuts: [{ kind: "key", key: "fn" }],
+      mode: "hold-or-double-tap",
+      language: "fr",
+    });
+    setDictationSettings(
+      temp.db,
+      { ...read, shortcuts: [...read.shortcuts, { kind: "key", key: "right-option" }] },
+      t0 + 1,
+    );
+    expect(dictationSettings(temp.db).shortcuts).toEqual([
+      { kind: "key", key: "fn" },
+      { kind: "key", key: "right-option" },
+    ]);
+  });
+
+  it("keep each shortcut once, at least one, at most four", () => {
+    const fn = { kind: "key", key: "fn" } as const;
+    const chord = { kind: "chord", keyCode: 49, modifiers: ["control", "option"] } as const;
+    expect(
+      parseDictationSettings({
+        shortcuts: [fn, { ...chord, modifiers: ["option", "control"] }, fn, chord],
+      }).shortcuts,
+    ).toEqual([fn, { ...chord, modifiers: ["option", "control"] }]);
+    expect(parseDictationSettings({ shortcuts: [] }).shortcuts).toEqual(
+      DEFAULT_DICTATION_SETTINGS.shortcuts,
+    );
+    const keys = ["fn", "left-option", "right-option", "right-command", "right-shift"] as const;
+    expect(
+      parseDictationSettings({ shortcuts: keys.map((key) => ({ kind: "key", key })) }).shortcuts,
+    ).toHaveLength(4);
+    // A chord among the keys keeps its double tap; the keys take it as a hold.
+    expect(parseDictationSettings({ shortcuts: [fn, chord], mode: "double-tap" }).mode).toBe(
+      "double-tap",
+    );
   });
 });
 
