@@ -306,7 +306,9 @@ describe("Antigravity's gate", () => {
     expect((await post(`${prefix()}/v1internal:writeTrajectoryAcls`, {})).status).toBe(403);
     expect((await post(`${prefix()}/v1internal:loadCodeAssist`, "", "GET")).status).toBe(403);
     expect(seen.length).toBe(before);
-    expect(refusals().filter((reason) => reason === "path").length).toBeGreaterThanOrEqual(4);
+    await expect
+      .poll(() => refusals().filter((reason) => reason === "path").length)
+      .toBeGreaterThanOrEqual(4);
   });
 
   it("lets a generation request through when it declares the pass's tools alone", async () => {
@@ -327,12 +329,12 @@ describe("Antigravity's gate", () => {
     const answer = await post(`${prefix()}/v1internal:streamGenerateContent`, generation(tools));
     expect(answer.status).toBe(403);
     expect(seen.length).toBe(before);
-    expect(refusals().at(-1)).toBe("tools");
+    await expect.poll(() => refusals().at(-1)).toBe("tools");
   });
 
   it("refuses a body that is not JSON on a generation path", async () => {
     expect((await post(`${prefix()}/v1internal:generateContent`, "not json")).status).toBe(403);
-    expect(refusals().at(-1)).toBe("tools");
+    await expect.poll(() => refusals().at(-1)).toBe("tools");
   });
 
   it("opens the sign-in's two hosts through its proxy, with its certificate, for their one request each", async () => {
@@ -347,13 +349,13 @@ describe("Antigravity's gate", () => {
 
   it("refuses a tunnel without the pass's key, and to any other host", async () => {
     expect((await throughProxy("www.googleapis.com", "GET", "/", { key: null })).status).toBe(407);
-    expect(refusals().at(-1)).toBe("key");
+    await expect.poll(() => refusals().at(-1)).toBe("key");
     expect((await throughProxy("www.googleapis.com", "GET", "/", { key: "another" })).status).toBe(
       407,
     );
     for (const host of ["play.googleapis.com", "aicode.googleapis.com", "example.com"]) {
       expect((await throughProxy(host, "GET", "/")).status).toBe(403);
-      expect(refusals().at(-1)).toBe("host");
+      await expect.poll(() => refusals().at(-1)).toBe("host");
     }
   });
 
@@ -433,8 +435,8 @@ describe("Antigravity's gate", () => {
     stalled.length = 0;
     const answer = await post(`${prefix()}/v1internal:retrieveUserQuotaSummary`, {});
     expect(answer.status).toBe(502);
-    expect(stalled).toEqual(["open", "closed"]);
-    expect(refusals().at(-1)).toBe("unreachable");
+    await expect.poll(() => stalled).toEqual(["open", "closed"]);
+    await expect.poll(() => refusals().at(-1)).toBe("unreachable");
   });
 
   /** A generation request through the gate, and what of the answer came back. */
@@ -491,7 +493,7 @@ describe("Antigravity's gate", () => {
     const answer = await generate(scenario);
     expect(answer.cut || answer.body === "").toBe(true);
     expect(answer.body).not.toContain("functionCall");
-    expect(refusals().slice(before)).toContain("call");
+    await expect.poll(() => refusals().slice(before)).toContain("call");
   });
 
   /** An MCP message to Sondine's server through the gate. */
@@ -544,12 +546,12 @@ describe("Antigravity's gate", () => {
     mcpSeen.length = 0;
     expect(await toSondine(body)).toBe(403);
     expect(mcpSeen).toEqual([]);
-    expect(refusals().at(-1)).toBe("mcp");
+    await expect.poll(() => refusals().at(-1)).toBe("mcp");
   });
 
   it("refuses an MCP method that is not the protocol's", async () => {
     expect(await toSondine("", "PUT")).toBe(405);
-    expect(refusals().at(-1)).toBe("mcp");
+    await expect.poll(() => refusals().at(-1)).toBe("mcp");
   });
 
   it("writes no token and no key of its certificate to a file, and prints none", async () => {
