@@ -180,6 +180,9 @@ click:
   into the field the text goes to, mid-sentence, then ends it as a clean
   release does. A key or another modifier always cancels (a shortcut,
   Fn+←), however long (Téo, 0.19.0: 19 s said, then lost to a click).
+  Caps Lock left on is no other modifier (its flag stays set while it is
+  on, and used to spoil every press, amended 2026-12-06); its key moving
+  during the press is.
 - **Fn / 🌐**: macOS may give it an action of its own (emoji, Apple's
   dictation, input source). Core reads it while Fn is a shortcut, in
   `dictation.status` (`fnKey`): `defaults read com.apple.HIToolbox

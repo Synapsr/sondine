@@ -591,9 +591,20 @@ struct SoloKeyTrackerTests {
         #expect(globe.handle(keyCode: 179, flags: 0) == .up)
     }
 
-    @Test func capsLockOnIsNotAlone() {
-        var tracker = SoloKeyTracker(keys: [.rightCommand])
-        #expect(tracker.handle(keyCode: 54, flags: SoloKeyTracker.rightCommand | SoloKeyTracker.capsLock) == .down(alone: false))
+    @Test func capsLockLeftOnNeverSpoilsAPressButItsKeyMovingDoes() {
+        var fn = SoloKeyTracker(keys: [.fn])
+        // Caps Lock on: its bit stays set, and Fn is still alone.
+        #expect(fn.handle(keyCode: 63, flags: SoloKeyTracker.fnFlag | SoloKeyTracker.capsLock) == .down(alone: true))
+        // Caps Lock's key pressed while Fn is held: another modifier.
+        #expect(fn.handle(keyCode: 57, flags: SoloKeyTracker.fnFlag) == .other)
+        #expect(fn.handle(keyCode: 63, flags: 0) == .up)
+        var command = SoloKeyTracker(keys: [.rightCommand])
+        #expect(command.handle(keyCode: 54, flags: SoloKeyTracker.rightCommand | SoloKeyTracker.command | SoloKeyTracker.capsLock) == .down(alone: true))
+        // After a gap with Caps Lock on: only unknown, not spoiled.
+        let seen = command.resync(flags: SoloKeyTracker.rightCommand | SoloKeyTracker.command | SoloKeyTracker.capsLock, keyCodesDown: [54])
+        #expect(seen == [.gap])
+        // Caps Lock's key is not read back: what it reports may be its lock, not the key.
+        #expect(!SoloKeyTracker.modifierKeyCodes.contains(57))
     }
 
     @Test func aReleaseMissedWhileTheTapWasOffIsSaidAfterTheGap() {

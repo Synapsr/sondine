@@ -28,7 +28,9 @@ public struct SoloKeyTracker: Equatable, Sendable {
     public static let leftOption: UInt64 = 0x0020
     public static let rightOption: UInt64 = 0x0040
     public static let rightControl: UInt64 = 0x2000
-    /// `kCGEventFlagMaskAlphaShift`: Caps Lock, which another modifier moving is.
+    /// `kCGEventFlagMaskAlphaShift`: set as long as Caps Lock is on, so never
+    /// counted beside a key; only Caps Lock's key moving (key code 57) is
+    /// another modifier.
     public static let capsLock: UInt64 = 0x1_0000
     /// The modifiers' side-blind bits (`kCGEventFlagMaskAlternate`, …).
     public static let option: UInt64 = 0x8_0000
@@ -37,7 +39,7 @@ public struct SoloKeyTracker: Equatable, Sendable {
     public static let control: UInt64 = 0x4_0000
     static let sides: UInt64 = leftControl | leftShift | rightShift | leftCommand | rightCommand
         | leftOption | rightOption | rightControl
-    static let everyModifier: UInt64 = sides | fnFlag | capsLock
+    static let everyModifier: UInt64 = sides | fnFlag
     static let sideBlindBits: UInt64 = option | command | shift | control
 
     public let keys: [SoloKey]
@@ -68,7 +70,8 @@ public struct SoloKeyTracker: Equatable, Sendable {
 
     /// The modifiers' key codes, each side its own (`kVK_*`): read back one
     /// by one after a gap, since a state without sides hides the other one.
-    public static let modifierKeyCodes: Set<Int> = [54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 179]
+    /// Not Caps Lock's (57): what it reports may be its lock, not its key.
+    public static let modifierKeyCodes: Set<Int> = [54, 55, 56, 58, 59, 60, 61, 62, 63, 179]
 
     /// The tap was off or was made again: what it missed is read back from
     /// the state now: `flags`, the modifiers' (Fn's bit), and `keyCodesDown`,
