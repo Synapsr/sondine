@@ -45,6 +45,7 @@ function setup() {
     delivered: (id, outcome, app) => calls.push(`delivered ${id} ${outcome} ${app}`),
     native: (native) => calls.push(`native ${native === null ? "gone" : native.shortcuts.join()}`),
     pasteLast: () => calls.push("paste-last"),
+    keyTrace: (input) => calls.push(`key ${input.category} ${input.dropped}`),
   };
   const pids: (number | null)[] = [];
   const dictation = createDictation({
@@ -117,6 +118,8 @@ describe("createDictation", () => {
     helper.say({ type: "stop", id: ID });
     helper.say({ type: "delivered", id: ID, outcome: "not-allowed", app: "com.apple.Notes" });
     helper.say({ type: "paste-last" });
+    // Its stderr: the categories only, never other text.
+    helper.stderr.write("sondine-dictation: press-short\nun mot dicté\n");
     await tick();
     expect(calls).toEqual([
       "native ok,needs-permission",
@@ -124,6 +127,7 @@ describe("createDictation", () => {
       `stop ${ID}`,
       `delivered ${ID} copied com.apple.Notes`,
       "paste-last",
+      "key press-short 0",
     ]);
   });
 

@@ -1,3 +1,4 @@
+import { join } from "node:path";
 import { cpus, homedir } from "node:os";
 import {
   ServiceFailure,
@@ -168,6 +169,7 @@ import {
   registryActionOnDictation,
   type DictationChord,
 } from "../shared/dictation-keys";
+import { DATA_LAYOUT } from "../shared/data-layout";
 import { overridesProblem } from "../shared/shortcut-rules";
 import { AGENT_DOCUMENT_TYPES, safeFileName } from "./context/context-files";
 import {
@@ -198,6 +200,7 @@ import { EpisodeMedia } from "./audio/episode-media";
 import { EpisodeBuilder } from "./episodes/episode-builder";
 import { Dictate, DictationNotes } from "./dictation/dictate-layer";
 import { withFnKey } from "./dictation/fn-key";
+import { fileKeyTrace } from "./dictation/key-trace";
 import { CoreConfig } from "./config";
 import { Importer } from "./capture/importer";
 import { installedApps } from "./installed-apps";
@@ -898,6 +901,7 @@ export const apiLayer = Layer.effect(
     const main = yield* MainChannel;
     const access = yield* AgentAccess;
     const config = yield* CoreConfig;
+    const keyTrace = fileKeyTrace(join(config.dataDir, DATA_LAYOUT.dictationKeyTraceFile));
     const helper = yield* HelperClient;
     const db = yield* Database;
     const queue = yield* AnalysisQueue;
@@ -2936,6 +2940,11 @@ export const apiLayer = Layer.effect(
           call(
             "dictation.native",
             Effect.sync(() => dictate.native(input)),
+          ),
+        keyTrace: (input) =>
+          call(
+            "dictation.keyTrace",
+            Effect.sync(() => keyTrace.record(input)),
           ),
         pasteLast: () =>
           call(

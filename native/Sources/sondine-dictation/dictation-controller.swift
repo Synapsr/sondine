@@ -35,6 +35,8 @@ final class DictationController {
     private var permissions: DictationPermissions?
     /// While one key alone is down: what had been typed and clicked at its press, and whether anything else came.
     private var press: PressMarks?
+    /// When that key went down: how long a press that started nothing was held.
+    private var pressedAt: TimeInterval?
     private var wake: DispatchSourceTimer?
     private var observers: [NSObjectProtocol] = []
     private var workspaceObservers: [NSObjectProtocol] = []
@@ -231,6 +233,7 @@ final class DictationController {
             // The output wakes during the wait, so the start sound is out at once.
             if alone, config?.sounds == true { sounds.warm() }
             press = PressMarks(keyDowns: Self.keyDowns(), clicks: Self.clicks(), posted: keys.posted, dirty: !alone)
+            pressedAt = now
             let (action, wakeAt) = gesture.press(at: now, clean: alone)
             self.gesture = gesture
             act(action)
@@ -244,11 +247,17 @@ final class DictationController {
             let started = gesture.tick(at: now, clean: clean)
             self.gesture = gesture
             act(started)
+            let before = gesture.state
             let action = gesture.release(
                 at: now, clean: clean, onlyClicks: pressOnlyClicked(), speechHeard: speechHeard
             )
             self.gesture = gesture
+            // Nothing started, no sound: said, so the misses can be counted.
+            if action == nil, let pressedAt, let miss = PressMiss.of(state: before, clean: clean, heldFor: now - pressedAt) {
+                warn(miss.rawValue)
+            }
             press = nil
+            pressedAt = nil
             act(action)
         }
     }

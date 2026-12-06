@@ -259,3 +259,28 @@ public struct DictationGesture: Equatable, Sendable {
         return next
     }
 }
+
+/// A press of one key alone that started nothing and made no sound (ADR
+/// 056), for the helper's log: its name only, never what was typed with it,
+/// so the misses can be counted.
+public enum PressMiss: String, Sendable {
+    /// Alone, let go under the threshold (also the first half of a double tap).
+    case short = "press-short"
+    /// Held the threshold at least, but another key, a click or a modifier came with it.
+    case spoiled = "press-spoiled"
+
+    /// `state`: the machine's just before `release`, its timer checked;
+    /// `clean` as given to `release`; `heldFor`: since the press. A quick key
+    /// combination (Fn+← under the threshold) is no miss.
+    public static func of(state: DictationGesture.State, clean: Bool, heldFor: TimeInterval) -> PressMiss? {
+        switch state {
+        case .pending:
+            if clean { return .short }
+            return heldFor >= DictationGesture.threshold ? .spoiled : nil
+        case .spoiled:
+            return heldFor >= DictationGesture.threshold ? .spoiled : nil
+        case .idle, .tapping, .armed, .holding, .latched, .ending:
+            return nil
+        }
+    }
+}

@@ -214,6 +214,24 @@ struct DictationGestureTests {
         #expect(!gesture.active)
     }
 
+    @Test func aPressThatStartedNothingIsNamedNeverTyped() {
+        var gesture = DictationGesture(mode: .holdOrDoubleTap, trigger: .key)
+        _ = gesture.press(at: 10, clean: true)
+        #expect(PressMiss.of(state: gesture.state, clean: true, heldFor: 0.15) == .short)
+        // Fn+← quicker than the threshold: typing, no miss.
+        #expect(PressMiss.of(state: gesture.state, clean: false, heldFor: 0.2) == nil)
+        // Held long enough, spoiled before it started.
+        #expect(PressMiss.of(state: gesture.state, clean: false, heldFor: 0.6) == .spoiled)
+        var spoiled = DictationGesture(mode: .holdOrDoubleTap, trigger: .key)
+        _ = spoiled.press(at: 10, clean: false)
+        #expect(PressMiss.of(state: spoiled.state, clean: false, heldFor: 0.8) == .spoiled)
+        #expect(PressMiss.of(state: spoiled.state, clean: false, heldFor: 0.1) == nil)
+        // A dictation that started is no miss.
+        #expect(gesture.tick(at: 10.3, clean: true) == .start)
+        #expect(PressMiss.of(state: gesture.state, clean: false, heldFor: 3) == nil)
+        #expect(PressMiss.short.rawValue == "press-short" && PressMiss.spoiled.rawValue == "press-spoiled")
+    }
+
     @Test func aSpoiledPressIsNotActive() {
         var gesture = DictationGesture(mode: .holdOrDoubleTap, trigger: .key)
         _ = gesture.press(at: 10, clean: false)

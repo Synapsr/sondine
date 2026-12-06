@@ -516,6 +516,15 @@ off left the next press to end a recording still running.
   turned the tap off, the key's state is read back from the modifiers'
   state: a release missed is said, a press missed counts as not alone.
   Hex checks its taps every 5 s instead; the helper keeps no timer at rest.
+- The helper's stderr is kept: main passes only `sondine-dictation:
+  <category>` lines of 64 bytes at most whose category it knows (the tap's,
+  the sounds', and a press of a key alone that started nothing and made no
+  sound: `press-short`, alone under 300 ms; `press-spoiled`, held 300 ms
+  at least with something else, so a quick Fn+← is none), 60 a minute at
+  most, what it dropped said as a count. Core writes them with their time
+  in `diagnostics/dictation-key.jsonl` (2 × 64 KiB), never a word typed or
+  said; never in a backup nor in the anonymous report (its procedure's
+  usage rule is `never`).
 - The 300 ms stay. A shorter threshold or Hex's start at the press (its
   start tone 40 ms after the key, faded out when the press turns out to be
   a chord) would put a sound on Fn+← and Fn+F-keys; how long Fn leads such

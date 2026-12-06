@@ -378,6 +378,8 @@ function start(): void {
           .catch(logFailure("dictation.delivered")),
       native: (native) =>
         void core.client()?.dictation.native(native).catch(logFailure("dictation.native")),
+      keyTrace: (input) =>
+        void core.client()?.dictation.keyTrace(input).catch(logFailure("dictation.key-trace")),
       pasteLast: () =>
         void core.client()?.dictation.pasteLast().catch(logFailure("dictation.paste-last")),
     },

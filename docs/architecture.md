@@ -1435,6 +1435,11 @@ Fixtures for each are tested by TypeScript and by Swift.
 
 - **Spans** for every product stage, stored locally, shown on Diagnostics.
   High-rate stages keep histograms in the helper and send them in `health`.
+- **Local traces** in the data directory's `diagnostics/`, each rotated
+  with the file before kept, never in a backup nor in the anonymous report:
+  `spans.jsonl` (2 × 4 MiB), `browser-link.jsonl` (ADR 023, 2 × 256 KiB),
+  `dictation-key.jsonl` (ADR 056, 2 × 64 KiB: the dictation helper's
+  categories with their time, never a word).
 - **Anonymous statistics** (ADR 042, `docs/analytics.md`), only with the
   user's yes: one middleware of the router counts the events of the registry
   by surface (`core/usage/`), a report a day of counts leaves through

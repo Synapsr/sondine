@@ -70,6 +70,7 @@ import {
   DictationTextInput,
   DictationDeliveredInput,
   DictationCancelInput,
+  DictationKeyTraceInput,
   DictationIdInput,
   DictationNative,
   DictationPermissionInput,
@@ -993,6 +994,11 @@ export const contract = {
     native: base
       .meta({ event: "dictation_native_reported", mcp: null })
       .input(DictationNative.nullable())
+      .output(z.void()),
+    /** A category `sondine-dictation` said of its key, for its local trace. Main's client only. */
+    keyTrace: base
+      .meta({ event: "dictation_key_traced", mcp: null })
+      .input(DictationKeyTraceInput)
       .output(z.void()),
     /** Pastes the last dictation again (or copies it, as set). */
     pasteLast: base

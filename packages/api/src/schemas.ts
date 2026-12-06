@@ -801,6 +801,35 @@ export const DictationCancelInput = z.strictObject({
 });
 export type DictationCancelInput = z.input<typeof DictationCancelInput>;
 
+/**
+ * What `sondine-dictation` says of its key on stderr (ADR 056): a category,
+ * never a word typed or said. Kept in `diagnostics/dictation-key.jsonl`.
+ */
+export const DICTATION_KEY_CATEGORIES = [
+  // A press of one key alone that started nothing and made no sound.
+  "press-short",
+  "press-spoiled",
+  // The key's tap: macOS turned it off, it came back, or it could not.
+  "tap-disabled-timeout",
+  "tap-disabled-user-input",
+  "tap-reenabled",
+  "tap-remade",
+  "tap-refused",
+  // The rest of the helper.
+  "hot-key-handler",
+  "sounds-missing",
+  "sounds-unavailable",
+  "bad-command",
+  "line-too-long",
+] as const;
+
+export const DictationKeyTraceInput = z.strictObject({
+  category: z.enum(DICTATION_KEY_CATEGORIES),
+  /** Lines main dropped since the last one it passed, past its rate. */
+  dropped: z.int().min(0).max(1_000_000),
+});
+export type DictationKeyTraceInput = z.input<typeof DictationKeyTraceInput>;
+
 export const DictationDeliveredInput = z.strictObject({
   id: z.uuid(),
   outcome: z.enum(["pasted", "copied", "secure-input", "refused"]),

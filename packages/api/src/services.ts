@@ -68,6 +68,7 @@ import type {
   DictationDeliveredInput,
   DictationCancelInput,
   DictationIdInput,
+  DictationKeyTraceInput,
   DictationNative,
   DictationPermissionInput,
   DictationEpisodeInput,
@@ -468,6 +469,7 @@ export interface ApiServices {
     cancel(input: z.output<typeof DictationCancelInput>): Promise<void>;
     delivered(input: z.output<typeof DictationDeliveredInput>): Promise<void>;
     native(input: z.output<typeof DictationNative> | null): Promise<void>;
+    keyTrace(input: z.output<typeof DictationKeyTraceInput>): Promise<void>;
     pasteLast(): Promise<DictationText>;
     redo(input: z.output<typeof DictationRedoInput>): Promise<DictationText>;
     history(input: z.output<typeof DictationHistoryInput>): Promise<DictationHistory>;
