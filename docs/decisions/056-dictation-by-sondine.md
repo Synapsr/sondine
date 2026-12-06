@@ -6,8 +6,8 @@ choices »), Settings laid out as Hex's after his first look at the lab.
 Builds on ADR 020 (dictation apps), ADR 005 (engines), ADR 036 and 053 (the
 island, Carbon hot keys), ADR 046 (Vocabulary), ADR 060 (shortcuts).
 Amended 2026-12-06: the sounds through an output opened at the press, a
-strict threshold timer, a tap made sure of after a wake (« The key's
-answer », below); several shortcuts at once (« Several shortcuts »,
+strict threshold timer, a tap made sure of after a wake, Fn answering at
+its press as in Hex (« The key's answer », below); several shortcuts at once (« Several shortcuts »,
 below).
 
 ## Context
@@ -194,7 +194,8 @@ click:
   (`x-apple.systempreferences:com.apple.Keyboard-Settings.extension`), and
   no line once it is « Ne rien faire ». The key is written « Fn », never 🌐.
   Sondine never changes the setting.
-- Gestures, by mode: a press under 300 ms is nothing. « Maintenir ou
+- Gestures, by mode: a press under 300 ms is nothing (Fn's sound, played
+  at its press, then fades: « The key's answer » below). « Maintenir ou
   double appui »: held, it records until the release; a second press within
   300 ms of a tap's release locks (hands-free), and the next press ends.
   « Maintenir »: never locks. « Appuyer »: a press starts, the next ends.
@@ -539,11 +540,29 @@ off left the next press to end a recording still running.
   in `diagnostics/dictation-key.jsonl` (2 × 64 KiB), never a word typed or
   said; never in a backup nor in the anonymous report (its procedure's
   usage rule is `never`).
-- The 300 ms stay. A shorter threshold or Hex's start at the press (its
-  start tone 40 ms after the key, faded out when the press turns out to be
-  a chord) would put a sound on Fn+← and Fn+F-keys; how long Fn leads such
-  a key cannot be measured without watching keystrokes, which the tap
-  never does.
+- **Fn answers at its press, as in Hex** (Téo's choice, 2026-12-06, « comme
+  dans Hex »). A clean press of Fn (or 🌐) plays the start sound and shows
+  the capsule 40 ms after it (`EarlyAnswer.grace`: a key that comes sooner
+  makes no sound at all), the output having opened at the press. From the press to the first
+  sample (bench, 15 presses 4 to 25 s apart, the output closed each time):
+  136 ms median, 201 p90, against ≈ 318 ms before; what it waits for is the
+  output's start (121 ms median in that run, 52–65 ms in the afternoon's,
+  the same speakers). With the output still open (a press within 3 s of the
+  last, as a double tap or a second try): 57 ms median, 60 p90. Until the 300 ms,
+  the press is checked every 10 ms (a strict one-shot timer, only while Fn
+  is held): spoiled (another key, a modifier, a click: Fn+←, Fn+F-key) or
+  let go under 300 ms, the sound fades over 30 ms and the capsule goes, no
+  « Funk », and `press-spoiled` or `press-short` goes to the trace. The
+  dictation is sent to core at the 300 ms as before, so core never sees a
+  press taken back, and the helper's 0.5 s pre-roll covers the wait. A
+  double tap locks as before: the first tap's fade stops at the second
+  sound (each sound played ends any fade of an earlier one). The fade
+  makes no click: rendered offline, its largest step between two samples
+  is Tink's own (0.038), where stopping the player makes one of 0.21.
+  Tink's sound lasts about 50 ms: a key that comes 90 ms or more after Fn
+  hears it almost whole, the cost Téo accepted for the immediate answer.
+- The other keys alone (⌥, ⌘, ⇧, ⌃) keep their 300 ms: alone they also type
+  (⌥( is { on a French keyboard). Chords answer at their press, as always.
 
 ## Several shortcuts (amended 2026-12-06)
 

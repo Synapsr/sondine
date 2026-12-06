@@ -15,6 +15,9 @@ final class SoloKeyTap {
     private var source: CFRunLoopSource?
     private var tracker: SoloKeyTracker?
 
+    /// The chosen key whose press is under way.
+    var held: SoloKey? { tracker?.held }
+
     /// Listens for `keys`; false when macOS refused the tap (Input Monitoring not granted).
     func start(_ keys: [SoloKey]) -> Bool {
         if tracker?.keys == keys, tap != nil { return true }

@@ -38,6 +38,10 @@ final class DictationController {
     /// When that key went down: how long a press that started nothing was held.
     private var pressedAt: TimeInterval?
     private var wake: DispatchSourceTimer?
+    /// Fn answers at its press: its sound and capsule before the threshold, taken back if spoiled.
+    private var early = EarlyAnswer()
+    /// Its checks every 10 ms, only while Fn is held and under its threshold.
+    private var earlyTimer: DispatchSourceTimer?
     private var observers: [NSObjectProtocol] = []
     private var workspaceObservers: [NSObjectProtocol] = []
 
@@ -138,6 +142,7 @@ final class DictationController {
             gesture = gesture?.carried(into: next.mode, trigger: trigger) ?? DictationGesture(mode: next.mode, trigger: trigger)
             press = nil
             chordHold = ChordHold()
+            takeBackEarly()
             wake?.cancel()
         }
     }
@@ -246,18 +251,25 @@ final class DictationController {
             self.gesture = gesture
             act(action)
             if let wakeAt { schedule(at: wakeAt) }
+            // Fn answers at once (Hex's way); the other keys alone wait for their threshold.
+            if case .pending = gesture.state, let key = soloTap.held, EarlyAnswer.applies(to: key) {
+                scheduleEarly(at: early.press(at: now))
+            }
         case .other:
             press?.dirty = true
+            checkEarly()
         case .gap:
             // Unseen for a while: not clean enough to start, but a recording under way goes on.
             if !gesture.recording { press?.dirty = true }
+            checkEarly()
         case .up:
             wake?.cancel()
+            earlyTimer?.cancel()
             let clean = pressClean()
             // Held past the threshold, its timer not yet fired (the main thread was busy): it started.
             let started = gesture.tick(at: now, clean: clean)
             self.gesture = gesture
-            act(started)
+            act(started, soundOut: started == .start && early.started())
             let before = gesture.state
             let action = gesture.release(
                 at: now, clean: clean, onlyClicks: pressOnlyClicked(), speechHeard: speechHeard
@@ -269,6 +281,8 @@ final class DictationController {
             }
             press = nil
             pressedAt = nil
+            // Fn's early answer for a press that started nothing: taken back.
+            if started == nil, early.ended() == .retract { retract() }
             act(action)
         }
     }
@@ -315,12 +329,62 @@ final class DictationController {
 
     private func tick() {
         guard var gesture else { return }
+        earlyTimer?.cancel()
         let action = gesture.tick(at: ProcessInfo.processInfo.systemUptime, clean: pressClean())
         self.gesture = gesture
-        act(action)
+        if action == .start {
+            act(action, soundOut: early.started())
+        } else if case .spoiled = gesture.state, early.ended() == .retract {
+            // Spoiled by the threshold: Fn's early answer taken back.
+            retract()
+        }
     }
 
-    private func act(_ action: DictationGesture.Action?) {
+    // MARK: Fn's early answer
+
+    /// The next check of Fn's press, until its threshold: strict, like the threshold's.
+    private func scheduleEarly(at time: TimeInterval) {
+        earlyTimer?.cancel()
+        let timer = DispatchSource.makeTimerSource(flags: .strict, queue: .main)
+        timer.schedule(deadline: .now() + max(0, time - ProcessInfo.processInfo.systemUptime), leeway: .nanoseconds(0))
+        timer.setEventHandler { [weak self] in
+            MainActor.assumeIsolated { self?.checkEarly() }
+        }
+        earlyTimer = timer
+        timer.resume()
+    }
+
+    private func checkEarly() {
+        earlyTimer?.cancel()
+        earlyTimer = nil
+        let (step, next) = early.check(at: ProcessInfo.processInfo.systemUptime, clean: pressClean())
+        switch step {
+        case .show:
+            if config?.sounds == true { sounds.play(.start) }
+            indicator.record()
+        case .retract:
+            retract()
+        case nil:
+            break
+        }
+        if let next { scheduleEarly(at: next) }
+    }
+
+    /// The early sound fades and the capsule goes: nothing was sent, nothing is kept, no « Funk ».
+    private func retract() {
+        sounds.fade(.start)
+        if gesture?.recording != true { indicator.hide() }
+    }
+
+    /// The shortcut changed under a press: its early answer goes too.
+    private func takeBackEarly() {
+        earlyTimer?.cancel()
+        earlyTimer = nil
+        if early.ended() == .retract { retract() }
+    }
+
+    /// `soundOut`: Fn's early answer already played the start sound.
+    private func act(_ action: DictationGesture.Action?, soundOut: Bool = false) {
         // Back at rest: the sounds' output closes a little later, once the last sound is out.
         defer { if gesture?.active != true { sounds.rest() } }
         guard let action else { return }
@@ -330,7 +394,7 @@ final class DictationController {
             current = id
             speechHeard = false
             send(.start(id: id))
-            play(.start)
+            if !soundOut { play(.start) }
             indicator.record()
         case .stop:
             guard let current else { return }

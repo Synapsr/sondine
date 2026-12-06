@@ -315,3 +315,84 @@ public struct ChordHold: Equatable, Sendable {
         return taken
     }
 }
+
+/// Fn answers at its press, as Hex's key does (ADR 056, Téo's choice
+/// 2026-12-06): a clean press of Fn plays the start sound and shows the
+/// capsule `grace` after it, without waiting for the threshold. Until the
+/// threshold, the press is checked every `every`: spoiled (another key, a
+/// modifier, a click: Fn+←) or let go too soon, the sound fades and the
+/// capsule goes, and nothing was ever sent. At the threshold the dictation
+/// starts as before, its sound already out. Other keys alone keep the
+/// threshold: ⌥ and ⌘ alone also type (⌥( is { on a French keyboard).
+public struct EarlyAnswer: Equatable, Sendable {
+    /// A chord's key coming this soon after Fn is no press of Fn: no sound at all.
+    public static let grace: TimeInterval = 0.04
+    /// How often the press is checked until its threshold (only while Fn is held).
+    public static let every: TimeInterval = 0.01
+
+    public enum Step: Equatable, Sendable {
+        /// The start sound and the capsule.
+        case show
+        /// The sound fades, the capsule goes.
+        case retract
+    }
+
+    enum Phase: Equatable, Sendable {
+        case idle
+        case waiting(since: TimeInterval)
+        case shown
+    }
+
+    private(set) var phase: Phase = .idle
+
+    public init() {}
+
+    /// Only Fn (and 🌐) answers at its press.
+    public static func applies(to key: SoloKey) -> Bool {
+        key == .fn
+    }
+
+    /// Whether the start sound is out for the press under way.
+    public var shown: Bool { phase == .shown }
+
+    /// A clean press of Fn, waiting for its threshold: when to check it first.
+    public mutating func press(at time: TimeInterval) -> TimeInterval {
+        phase = .waiting(since: time)
+        return time + Self.every
+    }
+
+    /// A check while the press waits; `clean`: nothing else since it. Says
+    /// what to show or take back, and when to check again (nil: no more).
+    public mutating func check(at time: TimeInterval, clean: Bool) -> (step: Step?, wake: TimeInterval?) {
+        switch phase {
+        case .idle:
+            return (nil, nil)
+        case let .waiting(since):
+            guard clean else {
+                phase = .idle
+                return (nil, nil)
+            }
+            guard time - since >= Self.grace - 0.001 else { return (nil, time + Self.every) }
+            phase = .shown
+            return (.show, time + Self.every)
+        case .shown:
+            guard clean else {
+                phase = .idle
+                return (.retract, nil)
+            }
+            return (nil, time + Self.every)
+        }
+    }
+
+    /// The dictation started at the threshold: true when its sound is already out.
+    public mutating func started() -> Bool {
+        defer { phase = .idle }
+        return phase == .shown
+    }
+
+    /// The press ended without a start (too short, spoiled): what to take back.
+    public mutating func ended() -> Step? {
+        defer { phase = .idle }
+        return phase == .shown ? .retract : nil
+    }
+}

@@ -23,6 +23,9 @@ final class FeedbackSounds: @unchecked Sendable {
 
     /// How long the output stays open after the last sound or press.
     static let keepWarm: TimeInterval = 3
+    /// A sound taken back fades over this, in `fadeSteps`, never cut (a click).
+    static let fadeLength: TimeInterval = 0.03
+    static let fadeSteps = 10
 
     // Everything below is touched on `queue` only.
     private let queue = DispatchQueue(label: "sondine-dictation.sounds", qos: .userInteractive)
@@ -30,6 +33,8 @@ final class FeedbackSounds: @unchecked Sendable {
     private var voices: [Sound: (player: AVAudioPlayerNode, buffer: AVAudioPCMBuffer)] = [:]
     private var loaded = false
     private var cooling: DispatchWorkItem?
+    /// Bumped by each sound played: a fade of an earlier one stops there.
+    private var generation = 0
 
     /// Opens the output ahead of a sound that may come.
     func warm() {
@@ -54,9 +59,32 @@ final class FeedbackSounds: @unchecked Sendable {
                 DispatchQueue.main.async { NSSound(named: NSSound.Name(sound.rawValue))?.play() }
                 return
             }
+            generation += 1
             voice.player.stop()
+            voice.player.volume = 1
             voice.player.scheduleBuffer(voice.buffer, at: nil)
             voice.player.play()
+        }
+    }
+
+    /// Takes a sound back (Fn's early start sound, the press spoiled): its
+    /// volume falls to nothing over `fadeLength`, then it stops. A sound
+    /// played meanwhile (a double tap's) is left alone.
+    func fade(_ sound: Sound) {
+        queue.async { [self] in
+            guard let voice = voices[sound], voice.player.isPlaying else { return }
+            let fading = generation
+            for step in 1...Self.fadeSteps {
+                let at = Self.fadeLength * Double(step) / Double(Self.fadeSteps)
+                queue.asyncAfter(deadline: .now() + at) { [self] in
+                    guard generation == fading, let voice = voices[sound] else { return }
+                    voice.player.volume = Float(Self.fadeSteps - step) / Float(Self.fadeSteps)
+                    if step == Self.fadeSteps {
+                        voice.player.stop()
+                        voice.player.volume = 1
+                    }
+                }
+            }
         }
     }
 

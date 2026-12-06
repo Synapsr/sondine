@@ -232,6 +232,87 @@ struct DictationGestureTests {
         #expect(PressMiss.short.rawValue == "press-short" && PressMiss.spoiled.rawValue == "press-spoiled")
     }
 
+    @Test func aCleanFnPressAnswersAtOnce() {
+        #expect(EarlyAnswer.applies(to: .fn))
+        var gesture = DictationGesture(mode: .holdOrDoubleTap, trigger: .key)
+        var early = EarlyAnswer()
+        _ = gesture.press(at: 10, clean: true)
+        let first = early.press(at: 10)
+        #expect(abs(first - 10.01) < 1e-9)
+        let early1 = early.check(at: 10.01, clean: true).step
+        #expect(early1 == nil)
+        // 40 ms after Fn: the sound and the capsule, the dictation not yet sent.
+        let shown = early.check(at: 10.04, clean: true)
+        #expect(shown.step == .show && abs((shown.wake ?? 0) - 10.05) < 1e-9)
+        // At the threshold the dictation starts, its sound already out.
+        #expect(gesture.tick(at: 10.3, clean: true) == .start)
+        let early2 = early.started()
+        #expect(early2)
+        let early3 = early.check(at: 10.31, clean: true).step
+        #expect(early3 == nil)
+    }
+
+    @Test func fnArrowFadesAndKeepsNothing() {
+        var gesture = DictationGesture(mode: .holdOrDoubleTap, trigger: .key)
+        var early = EarlyAnswer()
+        _ = gesture.press(at: 10, clean: true)
+        _ = early.press(at: 10)
+        let early4 = early.check(at: 10.04, clean: true).step
+        #expect(early4 == .show)
+        // ← typed with Fn: the next check takes it back, and checks no more.
+        let back = early.check(at: 10.12, clean: false)
+        #expect(back.step == .retract && back.wake == nil)
+        // Nothing starts at the threshold nor at the release: nothing was sent.
+        #expect(gesture.tick(at: 10.3, clean: false) == nil)
+        #expect(gesture.release(at: 10.5, clean: false) == nil)
+        let early5 = early.ended()
+        #expect(early5 == nil)
+        // Under the grace, never heard at all.
+        var quick = EarlyAnswer()
+        _ = quick.press(at: 20)
+        let early6 = quick.check(at: 20.02, clean: false).step
+        #expect(early6 == nil)
+        let early7 = quick.ended()
+        #expect(early7 == nil)
+    }
+
+    @Test func aShortTapFadesAndKeepsNothing() {
+        var gesture = DictationGesture(mode: .holdOrDoubleTap, trigger: .key)
+        var early = EarlyAnswer()
+        _ = gesture.press(at: 10, clean: true)
+        _ = early.press(at: 10)
+        let early8 = early.check(at: 10.05, clean: true).step
+        #expect(early8 == .show)
+        #expect(gesture.tick(at: 10.15, clean: true) == nil)
+        #expect(gesture.release(at: 10.15, clean: true) == nil)
+        let early9 = early.ended()
+        #expect(early9 == .retract)
+    }
+
+    @Test func aDoubleTapOfFnStillLocksWithItsSound() {
+        var gesture = DictationGesture(mode: .holdOrDoubleTap, trigger: .key)
+        var early = EarlyAnswer()
+        _ = gesture.press(at: 10, clean: true)
+        _ = early.press(at: 10)
+        let early10 = early.check(at: 10.05, clean: true).step
+        #expect(early10 == .show)
+        #expect(gesture.release(at: 10.12, clean: true) == nil)
+        let early11 = early.ended()
+        #expect(early11 == .retract)
+        // The second press within 300 ms starts hands-free at once: its own sound, no early answer.
+        let second = gesture.press(at: 10.25, clean: true)
+        #expect(second.action == .start && second.wake == nil)
+        #expect(gesture.recording)
+    }
+
+    @Test func rightOptionKeepsItsThreshold() {
+        #expect(!EarlyAnswer.applies(to: .rightOption))
+        #expect(!EarlyAnswer.applies(to: .leftOption) && !EarlyAnswer.applies(to: .rightCommand))
+        var gesture = DictationGesture(mode: .holdOrDoubleTap, trigger: .key)
+        let (action, wake) = gesture.press(at: 10, clean: true)
+        #expect(action == nil && wake == 10.3)
+    }
+
     @Test func aSpoiledPressIsNotActive() {
         var gesture = DictationGesture(mode: .holdOrDoubleTap, trigger: .key)
         _ = gesture.press(at: 10, clean: false)
