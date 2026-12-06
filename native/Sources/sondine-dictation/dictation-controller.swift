@@ -9,14 +9,15 @@ func warn(_ category: String) {
 }
 
 /// The key, the paste, the sounds and the capsule (ADR 056). At rest it
-/// waits on its hot key or its tap, stdin and two distributed
-/// notifications: no timer, no polling.
+/// waits on its hot key or its tap, stdin, two distributed notifications and
+/// the wake of the Mac: no timer, no polling.
 @MainActor
 final class DictationController {
     private let hotKeys = HotKeys()
     private let soloTap = SoloKeyTap()
     private let indicator = Indicator()
     private let keys = PasteKeys()
+    private let sounds = FeedbackSounds()
     private lazy var paster = DictationPaster(pasteboard: GeneralPasteboard(), environment: keys)
 
     private var config: DictationConfig?
@@ -31,8 +32,9 @@ final class DictationController {
     private var permissions: DictationPermissions?
     /// While one key alone is down: what had been typed and clicked at its press, and whether anything else came.
     private var press: PressMarks?
-    private var wake: DispatchWorkItem?
+    private var wake: DispatchSourceTimer?
     private var observers: [NSObjectProtocol] = []
+    private var workspaceObservers: [NSObjectProtocol] = []
 
     init() {
         hotKeys.onKey = { [weak self] key, pressed in self?.hotKey(key, pressed: pressed) }
@@ -51,6 +53,16 @@ final class DictationController {
                 }
             },
         ]
+        // macOS may turn the key's tap off across a sleep or a session switch, and say nothing.
+        let workspace = NSWorkspace.shared.notificationCenter
+        workspaceObservers = [
+            NSWorkspace.didWakeNotification, NSWorkspace.screensDidWakeNotification,
+            NSWorkspace.sessionDidBecomeActiveNotification,
+        ].map { name in
+            workspace.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.soloTap.refresh() }
+            }
+        }
     }
 
     func begin() {
@@ -93,9 +105,12 @@ final class DictationController {
         wake?.cancel()
         hotKeys.close()
         soloTap.stop()
+        sounds.close()
         indicator.close()
         for observer in observers { DistributedNotificationCenter.default().removeObserver(observer) }
         observers = []
+        for observer in workspaceObservers { NSWorkspace.shared.notificationCenter.removeObserver(observer) }
+        workspaceObservers = []
         if keys.pending == 0 { exit(0) }
         keys.onSettled = { exit(0) }
     }
@@ -186,6 +201,8 @@ final class DictationController {
         let now = ProcessInfo.processInfo.systemUptime
         switch change {
         case let .down(alone):
+            // The output wakes during the wait, so the start sound is out at once.
+            if alone, config?.sounds == true { sounds.warm() }
             press = PressMarks(keyDowns: Self.keyDowns(), clicks: Self.clicks(), posted: keys.posted, dirty: !alone)
             let (action, wakeAt) = gesture.press(at: now, clean: alone)
             self.gesture = gesture
@@ -195,8 +212,13 @@ final class DictationController {
             press?.dirty = true
         case .up:
             wake?.cancel()
+            let clean = pressClean()
+            // Held past the threshold, its timer not yet fired (the main thread was busy): it started.
+            let started = gesture.tick(at: now, clean: clean)
+            self.gesture = gesture
+            act(started)
             let action = gesture.release(
-                at: now, clean: pressClean(), onlyClicks: pressOnlyClicked(), speechHeard: speechHeard
+                at: now, clean: clean, onlyClicks: pressOnlyClicked(), speechHeard: speechHeard
             )
             self.gesture = gesture
             press = nil
@@ -226,15 +248,22 @@ final class DictationController {
         }
     }
 
-    /// One one-shot timer, only while one key alone is held.
+    /// One one-shot timer, only while one key alone is held: strict, so macOS
+    /// does not coalesce it (`asyncAfter` came 14 ms late, median).
     private func schedule(at time: TimeInterval) {
         wake?.cancel()
-        let item = DispatchWorkItem { [weak self] in
-            MainActor.assumeIsolated { self?.tick() }
-        }
-        wake = item
+        let timer = DispatchSource.makeTimerSource(flags: .strict, queue: .main)
         let delay = max(0, time - ProcessInfo.processInfo.systemUptime)
-        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: item)
+        timer.schedule(deadline: .now() + delay, leeway: .nanoseconds(0))
+        timer.setEventHandler { [weak self] in
+            MainActor.assumeIsolated {
+                self?.wake?.cancel()
+                self?.wake = nil
+                self?.tick()
+            }
+        }
+        wake = timer
+        timer.resume()
     }
 
     private func tick() {
@@ -245,6 +274,8 @@ final class DictationController {
     }
 
     private func act(_ action: DictationGesture.Action?) {
+        // Back at rest: the sounds' output closes a little later, once the last sound is out.
+        defer { if gesture?.active != true { sounds.rest() } }
         guard let action else { return }
         switch action {
         case .start:
@@ -252,18 +283,18 @@ final class DictationController {
             current = id
             speechHeard = false
             send(.start(id: id))
-            play("Tink")
+            play(.start)
             indicator.record()
         case .stop:
             guard let current else { return }
             send(.stop(id: current))
-            play("Pop")
+            play(.stop)
             indicator.transcribe()
         case let .cancel(reason):
             guard let current else { return }
             send(.cancel(id: current, reason: reason))
             // A tap is nothing: no sound for it.
-            if reason != .short { play("Funk") }
+            if reason != .short { play(.cancel) }
             indicator.hide()
         }
         syncEscape()
@@ -286,6 +317,7 @@ final class DictationController {
         gesture.end()
         self.gesture = gesture
         syncEscape()
+        sounds.rest()
     }
 
     // MARK: The capsule and the text
@@ -327,10 +359,9 @@ final class DictationController {
         indicator.flash(labels[keyPath: label], tone: tone)
     }
 
-    private func play(_ name: String) {
-        guard config?.sounds == true, let sound = NSSound(named: NSSound.Name(name)) else { return }
-        sound.stop()
-        sound.play()
+    private func play(_ sound: FeedbackSounds.Sound) {
+        guard config?.sounds == true else { return }
+        sounds.play(sound)
     }
 
     // MARK: Permissions

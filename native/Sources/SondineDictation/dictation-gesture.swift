@@ -93,6 +93,14 @@ public struct DictationGesture: Equatable, Sendable {
         }
     }
 
+    /// Whether a sound may come soon: a press is being watched, or a dictation records.
+    public var active: Bool {
+        switch state {
+        case .pending, .tapping, .armed, .holding, .latched, .ending: true
+        case .idle, .spoiled: false
+        }
+    }
+
     /// The key went down. `clean`: nothing else is down with it (always true for a chord).
     /// `wake`: when to call `tick`, if the machine waits.
     public mutating func press(at time: TimeInterval, clean: Bool = true) -> (action: Action?, wake: TimeInterval?) {
@@ -198,6 +206,8 @@ public struct DictationGesture: Equatable, Sendable {
     }
 
     /// The time `press` asked for. `clean`: still nothing else since the press.
+    /// Also called at the release, before `release`: a press held past the
+    /// threshold starts even when its timer has not fired yet.
     public mutating func tick(at time: TimeInterval, clean: Bool) -> Action? {
         guard case let .pending(since) = state, time - since >= Self.threshold - 0.001 else { return nil }
         guard clean else {

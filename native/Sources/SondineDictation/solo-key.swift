@@ -24,6 +24,13 @@ public struct SoloKeyTracker: Equatable, Sendable {
     public static let rightControl: UInt64 = 0x2000
     /// `kCGEventFlagMaskAlphaShift`: Caps Lock, which another modifier moving is.
     public static let capsLock: UInt64 = 0x1_0000
+    /// The modifiers' side-blind bits (`kCGEventFlagMaskAlternate`, …).
+    public static let option: UInt64 = 0x8_0000
+    public static let command: UInt64 = 0x10_0000
+    public static let shift: UInt64 = 0x2_0000
+    public static let control: UInt64 = 0x4_0000
+    static let sides: UInt64 = leftControl | leftShift | rightShift | leftCommand | rightCommand
+        | leftOption | rightOption | rightControl
     static let everyModifier: UInt64 = leftControl | leftShift | rightShift | leftCommand | rightCommand
         | leftOption | rightOption | rightControl | fnFlag | capsLock
 
@@ -58,6 +65,17 @@ public struct SoloKeyTracker: Equatable, Sendable {
         }
     }
 
+    /// The side-blind bit of this key's modifier.
+    var sideBlind: UInt64 {
+        switch key {
+        case .fn: Self.fnFlag
+        case .leftOption, .rightOption: Self.option
+        case .rightCommand: Self.command
+        case .rightShift: Self.shift
+        case .rightControl: Self.control
+        }
+    }
+
     /// One modifier change; nil when it says nothing about this key.
     public mutating func handle(keyCode: Int, flags: UInt64) -> Change? {
         guard keyCodes.contains(keyCode) else { return down ? .other : nil }
@@ -67,8 +85,14 @@ public struct SoloKeyTracker: Equatable, Sendable {
         return isDown ? .down(alone: flags & Self.everyModifier & ~flag == 0) : .up
     }
 
-    /// The tap was off for a while: what it missed is not guessed.
-    public mutating func reset() {
-        down = false
+    /// The tap was off or was made again: what it missed is read back from
+    /// the modifiers' state now. A release it missed is said; a press it
+    /// missed counts as not alone, since what came with it is unknown.
+    public mutating func resync(flags: UInt64) -> Change? {
+        // A state without sides (some sources give none): the modifier's own bit tells.
+        let isDown = flags & flag != 0 || (flags & Self.sides == 0 && flags & sideBlind != 0)
+        guard isDown != down else { return nil }
+        down = isDown
+        return isDown ? .down(alone: false) : .up
     }
 }

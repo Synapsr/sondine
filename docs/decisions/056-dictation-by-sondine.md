@@ -5,6 +5,9 @@ bien »). Proposed 2026-12-02, Téo's answers the same day (below, « Téo's
 choices »), Settings laid out as Hex's after his first look at the lab.
 Builds on ADR 020 (dictation apps), ADR 005 (engines), ADR 036 and 053 (the
 island, Carbon hot keys), ADR 046 (Vocabulary), ADR 060 (shortcuts).
+Amended 2026-12-06: the sounds through an output opened at the press, a
+strict threshold timer, a tap made sure of after a wake (« The key's
+answer », below).
 
 ## Context
 
@@ -324,7 +327,8 @@ the voice keeps the early text two times in three.
   entendu », « Aucun micro », « Erreur » for 1.2 s. Reduced motion: no
   growth, a fade.
 - Sounds at start, stop and cancel (macOS's own « Tink », « Pop »,
-  « Funk »), on by default, played by `sondine-dictation`. A cancel the
+  « Funk »), on by default, played by `sondine-dictation`, decoded once,
+  through an output engine of its own (« The key's answer », below). A cancel the
   user did not mean (`other-key`: a key or a click with one key alone) is
   also said: « Annulée : touche ou clic », with « · Dictées » when Sondine
   listens and speech was heard, so its episode is kept there. ⎋ and a tap say
@@ -454,6 +458,64 @@ the voice keeps the early text two times in three.
 
 Still to measure before « Accepted »: Téo's use in the lab, and
 `sondine-dictation` after its first dictation.
+
+## The key's answer (amended 2026-12-06)
+
+Téo: « des fois j'appuie sur FN et il se passe rien, et des fois […] le son
+[…] doit y avoir un petit délai, mais perceptible ».
+
+**Where the time went**, from Fn down to the « Tink » heard (a bench of
+synthetic presses, without any system tap, 15 per variant, an accessory
+app like the helper; and the unified log of Téo's installed helper,
+2026-12-03 to 12-06):
+
+| Step                                         | Before                                                                                 | After                             |
+| -------------------------------------------- | -------------------------------------------------------------------------------------- | --------------------------------- |
+| Threshold, one key alone held                | 300 ms                                                                                 | 300 ms                            |
+| The one-shot timer's lateness (`asyncAfter`) | 14 ms median (GCD's leeway)                                                            | 0.1 ms (strict source, no leeway) |
+| Sound call → first sample                    | 97 ms median, 110 p90, 188 max (bench); Téo's log: 91, 170 p90, 286 max over 62 sounds | 15–19 ms median, 21 p90           |
+| Main thread blocked by the sound             | 81 ms median, 178 max (`NSSound.play`)                                                 | none (its own queue)              |
+| Fn down → first sample                       | ≈ 411 ms median, ≈ 485 p90, up to ≈ 600                                                | ≈ 318 ms median, ≈ 321 p90        |
+
+`NSSound` started the output device at each sound (62 of Téo's 66 sounds
+found it stopped) and returned only once it ran. App Nap changed nothing
+measurable (the same lateness with and without an activity held), so the
+helper takes none.
+
+**Why a press could start nothing**, none of it countable from Téo's
+traces: the helper's stderr is not kept, and a short or spoiled press tells
+core nothing (2 h of spans: 12 starts, 12 stops, no cancel). What the code
+allowed: a press held past 300 ms but released before its timer fired (the
+main thread blocked 80–180 ms by the previous sound, or busy) was taken as
+a tap; a tap macOS turned off or invalidated (after a sleep: 13 display
+sleeps in the helper's log) lost the press, and an invalidated one every
+press after it until the helper restarted; a release missed while it was
+off left the next press to end a recording still running.
+
+**Decided**:
+
+- The sounds are decoded once and played by an `AVAudioEngine` of the
+  helper's own, on its own queue. As one key alone goes down, the output
+  opens (52 ms median, during the 300 ms wait), so the start sound is out
+  within one buffer at the threshold; it stays open while the press is held
+  or the dictation records, and closes 3 s after the gesture is back at
+  rest. A chord opens it at its start. Only the output: never the
+  microphone. Cost while open (bench): 0.3 % CPU in the helper, +1.2 MB;
+  the decoded sounds and the engine, +8.6 MB once loaded.
+- The threshold's timer is a strict dispatch source, without leeway.
+- At a release, the threshold is checked first: a press held past it
+  starts and stops even when its timer has not fired.
+- The tap is checked when the Mac wakes, the screens wake or the session
+  comes back (notifications, no timer): turned on again if macOS disabled
+  it, made again if it was invalidated. After that, and after macOS says it
+  turned the tap off, the key's state is read back from the modifiers'
+  state: a release missed is said, a press missed counts as not alone.
+  Hex checks its taps every 5 s instead; the helper keeps no timer at rest.
+- The 300 ms stay. A shorter threshold or Hex's start at the press (its
+  start tone 40 ms after the key, faded out when the press turns out to be
+  a chord) would put a sound on Fn+← and Fn+F-keys; how long Fn leads such
+  a key cannot be measured without watching keystrokes, which the tap
+  never does.
 
 ## Consequences
 

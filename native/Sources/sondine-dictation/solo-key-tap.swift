@@ -19,6 +19,38 @@ final class SoloKeyTap {
     func start(_ key: SoloKey) -> Bool {
         if tracker?.key == key, tap != nil { return true }
         stop()
+        guard makeTap() else { return false }
+        tracker = SoloKeyTracker(key: key)
+        return true
+    }
+
+    func stop() {
+        dropTap()
+        tracker = nil
+    }
+
+    /// Makes sure the tap still runs, after a wake or a session switch: macOS
+    /// may disable or invalidate a tap and say nothing. A disabled tap is
+    /// turned on again, a dead one made again, and what the key did meanwhile
+    /// is read back from the modifiers' state. No timer: it is asked when
+    /// something happened.
+    func refresh() {
+        guard tracker != nil, let tap else { return }
+        if !CFMachPortIsValid(tap) {
+            warn("tap-remade")
+            dropTap()
+            guard makeTap() else {
+                warn("tap-refused")
+                return
+            }
+        } else if !CGEvent.tapIsEnabled(tap: tap) {
+            warn("tap-reenabled")
+            CGEvent.tapEnable(tap: tap, enable: true)
+        }
+        resync()
+    }
+
+    private func makeTap() -> Bool {
         let mask = CGEventMask(1) << CGEventMask(CGEventType.flagsChanged.rawValue)
         let me = Unmanaged.passUnretained(self).toOpaque()
         guard let tap = CGEvent.tapCreate(
@@ -40,24 +72,29 @@ final class SoloKeyTap {
         CGEvent.tapEnable(tap: tap, enable: true)
         self.tap = tap
         self.source = source
-        tracker = SoloKeyTracker(key: key)
         return true
     }
 
-    func stop() {
+    private func dropTap() {
         if let source { CFRunLoopRemoveSource(CFRunLoopGetMain(), source, .commonModes) }
         if let tap { CFMachPortInvalidate(tap) }
         tap = nil
         source = nil
-        tracker = nil
+    }
+
+    /// What the key did while the tap was off, read from the modifiers' state now.
+    private func resync() {
+        let flags = CGEventSource.flagsState(.combinedSessionState).rawValue
+        if let change = tracker?.resync(flags: flags) { onChange(change) }
     }
 
     private func receive(_ type: CGEventType, _ event: CGEvent) {
         switch type {
         case .tapDisabledByTimeout, .tapDisabledByUserInput:
-            // macOS turns a slow tap off; what it missed is not guessed.
+            // macOS turned the tap off: on again, and what it missed read back.
+            warn(type == .tapDisabledByTimeout ? "tap-disabled-timeout" : "tap-disabled-user-input")
             if let tap { CGEvent.tapEnable(tap: tap, enable: true) }
-            tracker?.reset()
+            resync()
         case .flagsChanged:
             // The ⌘ of our own paste is not the user's.
             guard event.getIntegerValueField(.eventSourceUserData) != PasteKeys.marker else { return }

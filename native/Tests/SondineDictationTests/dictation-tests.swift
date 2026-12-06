@@ -193,6 +193,30 @@ struct DictationGestureTests {
         #expect(gesture.release(at: 13, clean: true) == .stop)
     }
 
+    @Test func aHoldWhoseTimerIsLateStartsAtItsRelease() {
+        var gesture = DictationGesture(mode: .holdOrDoubleTap, trigger: .key)
+        _ = gesture.press(at: 10, clean: true)
+        #expect(gesture.active)
+        // Released at 450 ms, the 300 ms timer not yet fired: the controller ticks first.
+        #expect(gesture.tick(at: 10.45, clean: true) == .start)
+        #expect(gesture.release(at: 10.45, clean: true) == .stop)
+        #expect(!gesture.active)
+    }
+
+    @Test func aTapTicksNothingAtItsRelease() {
+        var gesture = DictationGesture(mode: .holdOrDoubleTap, trigger: .key)
+        _ = gesture.press(at: 10, clean: true)
+        #expect(gesture.tick(at: 10.15, clean: true) == nil)
+        #expect(gesture.release(at: 10.15, clean: true) == nil)
+        #expect(!gesture.active)
+    }
+
+    @Test func aSpoiledPressIsNotActive() {
+        var gesture = DictationGesture(mode: .holdOrDoubleTap, trigger: .key)
+        _ = gesture.press(at: 10, clean: false)
+        #expect(!gesture.active)
+    }
+
     @Test func oneKeyAloneTappedIsNothingAndNeverStarts() {
         var gesture = DictationGesture(mode: .holdOrDoubleTap, trigger: .key)
         _ = gesture.press(at: 10, clean: true)
@@ -461,12 +485,28 @@ struct SoloKeyTrackerTests {
         #expect(tracker.handle(keyCode: 54, flags: SoloKeyTracker.rightCommand | SoloKeyTracker.capsLock) == .down(alone: false))
     }
 
-    @Test func aResetForgetsAKeyDown() {
-        var tracker = SoloKeyTracker(key: .rightShift)
-        _ = tracker.handle(keyCode: 60, flags: SoloKeyTracker.rightShift)
-        tracker.reset()
-        #expect(tracker.handle(keyCode: 56, flags: SoloKeyTracker.leftShift) == nil)
-        #expect(tracker.handle(keyCode: 60, flags: SoloKeyTracker.rightShift) == .down(alone: true))
+    @Test func aReleaseMissedWhileTheTapWasOffIsSaid() {
+        var tracker = SoloKeyTracker(key: .fn)
+        _ = tracker.handle(keyCode: 63, flags: SoloKeyTracker.fnFlag)
+        #expect(tracker.resync(flags: 0) == .up)
+        #expect(tracker.resync(flags: 0) == nil)
+        #expect(tracker.handle(keyCode: 63, flags: SoloKeyTracker.fnFlag) == .down(alone: true))
+    }
+
+    @Test func aPressMissedWhileTheTapWasOffIsNotAlone() {
+        var tracker = SoloKeyTracker(key: .fn)
+        #expect(tracker.resync(flags: SoloKeyTracker.fnFlag) == .down(alone: false))
+        #expect(tracker.resync(flags: SoloKeyTracker.fnFlag) == nil)
+        #expect(tracker.handle(keyCode: 63, flags: 0) == .up)
+    }
+
+    @Test func aStateWithoutSidesStillTells() {
+        var tracker = SoloKeyTracker(key: .rightOption)
+        _ = tracker.handle(keyCode: 61, flags: SoloKeyTracker.rightOption | SoloKeyTracker.option)
+        // Still down, said without its side: nothing changed.
+        #expect(tracker.resync(flags: SoloKeyTracker.option) == nil)
+        // The left one only: the right one came up.
+        #expect(tracker.resync(flags: SoloKeyTracker.leftOption | SoloKeyTracker.option) == .up)
     }
 }
 
