@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.23.0 — 2026-12-06
+
+Trio: Antigravity joins Claude and Codex, for the journal and Ask.
+
+### New
+
+#### Antigravity for the journal
+
+Settings › AI can turn on Antigravity, with your Google subscription, to write the journal after each conversation. It runs confined, and Sondine lets through no request that offers Google's model a tool beyond giving its answer.
+
+#### Ask with Antigravity
+
+Ask can use Antigravity too, with your Google subscription. It reads Sondine through its tools alone: Sondine reads each of the model's answers on the way and stops any call to another tool.
+
 ## 0.22.0 — 2026-12-05
 
 Your choice: Codex for the journal and Ask, each AI provider with its own agreement, and Claude in a closed room.
