@@ -96,3 +96,7 @@ export function withShortcut(
   listed.splice(index, 1, next);
   return listed;
 }
+
+/** Shown at the shortcut row's hover, or a keyboard's focus in it. */
+export const ON_ROW_HOVER =
+  "opacity-0 transition-opacity group-hover/shortcuts:opacity-100 group-has-[:focus-visible]/shortcuts:opacity-100";

@@ -105,9 +105,15 @@ export function SettingsRow({
   children,
   className,
   anchor,
+  align = "center",
 }: {
   label: ReactNode;
   description?: ReactNode;
+  /**
+   * Where the name sits by a control taller than a line (a stack of keys):
+   * on its first line, the default control's height, not in its middle.
+   */
+  align?: "center" | "start";
   /** The switch, the choice or the button, at the row's end. */
   control?: ReactNode;
   /** What shows under the row (a list, a field, a model). */
@@ -119,9 +125,21 @@ export function SettingsRow({
   const links = useAnchorLinks(anchor, true);
   return (
     <div data-setting={anchor} className={cn("flex flex-col gap-s py-m", className)}>
-      <div className="flex flex-wrap items-center gap-x-m gap-y-xs">
+      <div
+        className={cn(
+          "flex flex-wrap gap-x-m gap-y-xs",
+          align === "start" ? "items-start" : "items-center",
+        )}
+      >
         {/* Easy to read (Téo, 2026-12-02): the name in the page's size and weight, its line apart. */}
-        <div className="flex min-w-[12rem] flex-1 flex-col gap-xxs">
+        <div
+          className={cn(
+            "flex min-w-[12rem] flex-1 flex-col gap-xxs",
+            // The name's line in the middle of a button's: its padding and line, less the name's.
+            align === "start" &&
+              "pt-[calc((var(--line-s)+var(--space-xs)+var(--space-s)-var(--line-m))/2)]",
+          )}
+        >
           {/* Its links at the far end of the name's line, by the control (Téo, 2026-12-02). */}
           <span className="flex flex-wrap items-center justify-between gap-x-s gap-y-xxs text-body-m">
             <span>{label}</span>

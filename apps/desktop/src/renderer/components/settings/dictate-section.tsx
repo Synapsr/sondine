@@ -30,7 +30,7 @@ import { dictationLanguages, languageName, ModelChooser, speaks } from "./dictat
 import { fnKeyNote } from "./dictate-fn-note";
 import { ModeChooser } from "./dictate-modes";
 import { ShortcutRecorder, shortcutLabel } from "./dictate-recorder";
-import { withShortcut } from "./dictate-shortcut";
+import { ON_ROW_HOVER, withShortcut } from "./dictate-shortcut";
 import { SettingsGroup, SettingsRow } from "./settings-rows";
 import { useVocabularyWordCount, VocabularyEditor } from "./vocabulary-section";
 
@@ -263,7 +263,12 @@ function ShortcutRow({
   return (
     <SettingsRow
       anchor="dictate-shortcut"
-      label={m.settings_dictate_shortcut()}
+      // Minimal (Téo, 2026-12-06): one key, as for nearly everyone, keeps
+      // the row's height; the + and the crosses show at the row's hover or
+      // focus; the name on the first key, not in the stack's middle.
+      className="group/shortcuts"
+      align="start"
+      label={shortcuts.length > 1 ? m.settings_dictate_shortcuts() : m.settings_dictate_shortcut()}
       description={
         listedTwice ? (
           <span role="alert" className="text-error">
@@ -283,6 +288,7 @@ function ShortcutRow({
           {shortcuts.map((shortcut, index) => {
             const native = status.native?.shortcuts[index];
             const label = shortcutLabel(shortcut);
+            const last = index === shortcuts.length - 1;
             return (
               <span key={label} className="flex items-center gap-xs">
                 {native === "taken" || native === "refused" ? (
@@ -290,11 +296,19 @@ function ShortcutRow({
                     {m.settings_dictate_shortcut_taken()}
                   </span>
                 ) : null}
+                {last && shortcuts.length < SHORTCUTS_MAX ? (
+                  <ShortcutRecorder
+                    kind="add"
+                    label={m.settings_dictate_shortcut_add()}
+                    onChange={(next) => put(next, shortcuts.length)}
+                  />
+                ) : null}
                 {shortcuts.length > 1 ? (
                   <Button
                     variant="ghost"
                     size="icon-s"
                     aria-label={m.settings_dictate_shortcut_remove({ shortcut: label })}
+                    className={ON_ROW_HOVER}
                     onClick={() => {
                       setListedTwice(false);
                       save({ shortcuts: shortcuts.filter((_, at) => at !== index) });
@@ -312,13 +326,6 @@ function ShortcutRow({
               </span>
             );
           })}
-          {shortcuts.length < SHORTCUTS_MAX ? (
-            <ShortcutRecorder
-              kind="add"
-              label={m.settings_dictate_shortcut_add()}
-              onChange={(next) => put(next, shortcuts.length)}
-            />
-          ) : null}
         </span>
       }
     />
