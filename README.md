@@ -44,7 +44,7 @@
 </p>
 
 <p align="center">
-  <sub>Free · Open source (AGPL-3.0) · Apple Silicon, macOS 27 · 32 GB to transcribe on the Mac</sub><br>
+  <sub>Free · Open source (AGPL-3.0) · Apple Silicon, macOS 27 · 32 GB for the complete transcription, a light one below</sub><br>
   <sub>If Sondine helps you, a ⭐ on GitHub helps others find it.</sub>
 </p>
 
@@ -66,16 +66,24 @@ companion records by hand and hands its recordings to the Mac.
   person they are recorded. During a call, drop a file on the notch, or press
   ⌘V with the pointer on it, to add it to the conversation without leaving
   the call.
-- **Transcribes** French and English, and separates the voices, on your Mac.
-  Name them, and after a few confirmed examples Sondine suggests or recognizes
-  them in later conversations. Each person can have a photo, a color and a few
+- **Transcribes** French and English, and separates the voices, on your Mac
+  (with a light transcription under 32 GB). Name them, and after a few
+  confirmed examples Sondine suggests or recognizes them in later
+  conversations. Each person can have a photo, a color and a few
   words on who they are, which the journal and agents read.
-- **Spells** your words your way: names and terms you add to the Vocabulary
-  in Settings, and the people you named, replace a word the transcript heard
-  that sounds the same. What was heard can always be brought back.
+- **Dictates** in any app: hold a shortcut, speak, let go, and the text lands
+  where your cursor is, with your clipboard put back. Up to four shortcuts,
+  Fn included. Nothing leaves the Mac. A Dictations page lists yours, and those
+  of Hex and other dictation apps, with search. Turn it on in Settings ▸
+  Dictation.
+- **Spells** your words your way: names and terms you add to Settings ▸
+  Vocabulary, with what Sondine hears instead under “Heard as”, and the people
+  you named, replace a word the transcript heard. Transcripts and dictations
+  use your spelling. What was heard can always be brought back.
   Double-click a word in a transcript to correct its sentence in place.
 - **Groups** speech into conversations and short moments, with a daily
-  journal and the commitments people made.
+  journal and the commitments people made. Today opens on what you have to do
+  this week, late first, and what others owe you.
 - **Searches** everything: words, people, apps, days and your own tags.
 - **Plays back** a call taken on the Mac's speakers with both sides at the
   same level and the other person's voice heard once. What was recorded is
@@ -83,10 +91,12 @@ companion records by hand and hands its recordings to the Mac.
 - **Exports** a conversation as Markdown, subtitles or JSON, and lets an
   agent read your memory through a local MCP server, off by default and
   read-only.
-- **Answers** questions about what was said, through your own Claude Code:
-  ⌘J on a conversation asks about that conversation alone, until you lift the
-  limit. What the agent reads goes to Anthropic; it is off until you turn it
-  on.
+- **Answers** questions about what was said, and can write the journal,
+  through your own Claude Code, Codex or Antigravity: ⌘J on a conversation
+  asks about that conversation alone, until you lift the limit. Each is off
+  until you turn it on in Settings ▸ AI, with its own agreement; what it reads
+  then goes to its provider. Each runs confined: Claude, for one, in a sandbox
+  that reads only Sondine and reaches only Anthropic.
 - **Backs up** all of Sondine to one `.sondine` file, protected by a passphrase
   unless you choose otherwise, and restores it after a reinstall or on another
   Mac. Models are downloaded again.
@@ -124,9 +134,9 @@ port: the agent starts a small relay inside Sondine's app
 socket only your user can open. Each agent gets its own key, which you can
 revoke at any time.
 
-1. Open **Settings ▸ Agents** and turn on **Let agents read Sondine**, then
+1. Open **Settings ▸ Agents** and turn on **Let apps read Sondine**, then
    **Allow**.
-2. Under **Connect an agent**, choose the app:
+2. Under **Connect an app**, choose the app:
    - **Claude** (the desktop app), **Cursor** or **Grok**: **Connect**.
      Sondine creates a key and adds a server named `sondine` to the app's own
      file (`~/Library/Application Support/Claude/claude_desktop_config.json`,
@@ -188,7 +198,8 @@ it back. [ADR 011](docs/decisions/011-agent-access.md) has the details.
 
 ## Pricing & Cloud
 
-- **On your Mac** (Apple Silicon, macOS 27, 32 GB of memory): free, under the
+- **On your Mac** (Apple Silicon, macOS 27; 32 GB, or the light transcription
+  with less): free, under the
   GNU AGPL-3.0, unlimited, with no account.
 - **On your own Linux PC with an NVIDIA card** (`sondine-compute`, in this
   repository): free and open source. Your Mac sends it the audio of finished
@@ -216,14 +227,17 @@ what you turn on or ask for:
 
 - downloading a model you chose, from Hugging Face;
 - checking for a new version on this project's GitHub releases, when you ask;
-  with your yes to one question, also once a day, then downloading and
-  installing it by itself, signed and notarized versions only;
+  with your yes to one question, also every 4 hours and when the Mac wakes,
+  then downloading it and installing it by itself when the Mac is not in use,
+  signed and notarized versions only;
 - syncing with an iPhone you paired, on your local network, or through
   Tailscale once you allow it;
-- a discussion with an agent, or a journal written or checked by one, through
-  your own Claude Code and your own subscription: what the agent reads goes to
-  Anthropic, under the terms of your plan. The journal is written by a local
-  model unless you choose Claude;
+- a discussion in Ask, or a journal written by an AI, through your own Claude
+  Code, Codex or Antigravity and your own subscription, each off until you
+  turn it on in Settings ▸ AI with its own agreement: what it reads goes to
+  Anthropic (or the cloud platform of your Claude account), OpenAI or Google,
+  under the terms of your plan. Each runs confined and reaches only its
+  provider. Otherwise the journal is written by a local model on your Mac;
 - transcription on another machine: the audio of finished conversations,
   voices and spoken names included, goes sealed to a computer of yours, or to
   Sondine Cloud, and the text comes back. Whoever administers that machine
@@ -260,17 +274,23 @@ tap is on its way.
 Requirements:
 
 - a Mac with Apple Silicon and macOS 27;
-- 32 GB of memory to transcribe on the Mac, the only size Sondine was measured
-  and tested on.
+- 32 GB of memory for the complete transcription on the Mac.
 
-With less memory, another machine can do the final transcription: a Linux PC
-with an NVIDIA card and 32 GB of RAM
+With less memory, pick the light transcription: “This Mac · light
+transcription” in Settings ▸ Transcription, or at the first run. It sends
+nothing and still tells the voices apart, but it is less precise: on French
+test meetings, about one word in three was missed, wrong or given to the wrong
+voice, against fewer than one in five with the complete transcription. Its
+models are a 2.3 GB download from 16 GB. It was tried on a 16 GB Mac, not yet
+on an 8 GB one. Each conversation it wrote carries a “Light” badge.
+
+Another machine can also do the final transcription: a Linux PC with an
+NVIDIA card and 32 GB of RAM
 ([how](docs/cloud/en/using-your-own-server.md)), or Sondine Cloud. This was
-measured from a 32 GB Mac with an RTX 5080; Sondine has not been tried yet on
-a Mac with less. Near-live text asks for 8 GB and the local journal for 16 GB,
-both measured on 32 GB only. The first run asks where to transcribe, on this
-Mac, on a computer of yours or on Sondine Cloud, and shows what that choice
-needs before anything leaves the Mac.
+measured from a 32 GB Mac with an RTX 5080. Near-live text asks for 8 GB and
+the local journal for 16 GB, both measured on 32 GB only. The first run asks
+where to transcribe, on this Mac, on a computer of yours or on Sondine Cloud,
+and shows what that choice needs before anything leaves the Mac.
 
 The iPhone app is in a public TestFlight beta:
 [join it from your iPhone](https://testflight.apple.com/join/mF4T1Gyk).
