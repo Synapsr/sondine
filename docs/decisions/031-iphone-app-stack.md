@@ -354,8 +354,8 @@ autoriser les gens à rejoindre le TestFlight simplement ». This replaces
   to the person, never for tracking. Nothing else: the sync goes to the
   person's own Mac, Sondine Cloud is the Mac's, and the iPhone has no
   usage report.
-- **The App Store review's submission**, left to Téo, was done: 1.0.0
-  (263361955) is on the App Store since 2026-12-02. The status under the
+- **The App Store review's submission** was sent on 2026-12-02: 1.0.0
+  (263361955) is on the App Store since that day. The status under the
   DSA (trader, for the whole account) and the agreements were already set.
 
 ## Rejected
