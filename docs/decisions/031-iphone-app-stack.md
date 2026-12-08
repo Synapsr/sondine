@@ -4,7 +4,8 @@ Status: Accepted — 2026-11-10 (Téo: « ok go » for SwiftUI, « j'aimerais
 faire le testflight direct », iOS 27 only). Step M5.1 built 2026-11-11
 (below, « Built at M5.1 »); step M5.6 built 2026-11-13 (« Built at M5.6 »).
 Amended 2026-12-02: TestFlight opens to everyone through a public link, and
-the App Store is prepared (« Amended 2026-12-02 », at the end). Amends ADR 001 (the
+the App Store is prepared (« Amended 2026-12-02 », at the end); 1.0.0
+(263361955) is on the App Store since 2026-12-02. Amends ADR 001 (the
 « Mobile » row) and replaces the stack lines of the first ADR 008.
 
 ## Context
@@ -353,7 +354,8 @@ autoriser les gens à rejoindre le TestFlight simplement ». This replaces
   to the person, never for tracking. Nothing else: the sync goes to the
   person's own Mac, Sondine Cloud is the Mac's, and the iPhone has no
   usage report.
-- **Left to Téo:** the App Store review's submission. The status under the
+- **The App Store review's submission**, left to Téo, was done: 1.0.0
+  (263361955) is on the App Store since 2026-12-02. The status under the
   DSA (trader, for the whole account) and the agreements were already set.
 
 ## Rejected

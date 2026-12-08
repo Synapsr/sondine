@@ -159,9 +159,11 @@ the Mac's Tailscale address if the Mac allows it). It sends recordings, their
 names, tags, notes and deletions, the pairing request with the phone's name,
 and searches; it reads the Mac's memory. Nothing of it goes to Synapsr but
 what the person sends through Gleap. The share sheet sends a recording
-wherever the user chooses. TestFlight: Apple gives the developer a beta
-build's sessions and crashes, and the feedback the tester sends; Sondine adds
-nothing to it.
+wherever the user chooses. TestFlight: Apple gives the developer a test
+build's sessions and crashes, and the feedback the tester sends. App Store:
+Apple gives the developer a build's sessions and crashes only if the person
+shares analytics with developers in iOS Settings. Sondine adds nothing to
+either.
 
 Its one third-party code is Gleap's SDK (Swift package, exactly 19.5.1, ADR
 051). It starts at the first tap on Réglages ▸ « Signaler un problème » or
