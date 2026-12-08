@@ -8,7 +8,9 @@ island, Carbon hot keys), ADR 046 (Vocabulary), ADR 060 (shortcuts).
 Amended 2026-12-06: the sounds through an output opened at the press, a
 strict threshold timer, a tap made sure of after a wake, Fn answering at
 its press as in Hex (« The key's answer », below); several shortcuts at once (« Several shortcuts »,
-below).
+below). Amended 2026-12-08: Cohere Transcribe 2 and 2 Nano on transcribe.cpp
+0.6.0, Cohere Transcribe 03-2026 kept only for whoever chose it (« Cohere
+Transcribe 2 », below).
 
 ## Context
 
@@ -46,7 +48,7 @@ episode.
 | Per-app modes (model, language, replacements, by app or browser host)                                   | Leave now | One mode first; the app is recorded, so a rule by app can come later                                    |
 | Vocabulary: decode-time bias for Parakeet (patched transcribe.cpp), prompt for Whisper, « sounds like » | Adapt     | ADR 046's list, applied after the engine; engine bias waits for an `asr` capability (ADR 046 « Later ») |
 | Words on screen, learning from the field after the paste (Accessibility, Labs)                          | Leave     | Reads other apps' windows                                                                               |
-| Model choice: about twenty GGUF models on transcribe.cpp, Apple Speech                                  | Adapt     | Parakeet by default; Cohere, Nemotron Streaming, Whisper on demand, or reused from Hex                  |
+| Model choice: about twenty GGUF models on transcribe.cpp, Apple Speech                                  | Adapt     | Parakeet by default; Cohere 2, Nemotron Streaming, Whisper on demand, or reused from Hex                |
 | Live text while speaking (streaming models, Labs), chunks at pauses for long dictations                 | Keep      | Téo wants it from the start; chunks at pauses give it on any model                                      |
 | Pre-roll 450 ms (mic kept open), release tail 200–600 ms, silence gate + Silero                         | Keep      | Sondine's helper has the mic and the VAD already                                                        |
 | Mute, lower or pause media while dictating                                                              | Leave     | Private MediaRemote calls and AppleScript to other apps                                                 |
@@ -136,7 +138,7 @@ click:
   named by `Intl.DisplayNames`). A model that does not take the language
   chosen is asked without one, and the row says to change the model. With
   « Automatique », a model that cannot find the language itself (Cohere
-  Transcribe) is told it: Parakeet writes the first 8 s, and the language is
+  Transcribe 03-2026) is told it: Parakeet writes the first 8 s, and the language is
   read from its words (script, then common words); the Mac's preferred
   languages would be wrong for someone whose Mac is in English and who
   speaks French (Téo, 2026-12-03).
@@ -239,7 +241,7 @@ click:
   near-live text's model) by default, on the worker it already shares
   (`shareEngine`), through its own handle, ahead of any queued request.
 - **On demand**, on a new runtime: **transcribe.cpp** (MIT,
-  `anomalyco/transcribe.cpp@762cd9f`, the revision Hex ships), built from
+  `anomalyco/transcribe.cpp@5c01a04`, 0.6.0, the revision Hex ships), built from
   source by the build script and staged as `Sondine Transcribe.app`
   (sandboxed, no network, like Sondine Speech.app). Its worker is Sondine's
   own small C program over transcribe.cpp's C API, speaking speech.cpp's
@@ -247,11 +249,13 @@ click:
   `fatal`), so `createSpeechWorkerEngine` drives it unchanged. Models, each
   pinned by URL, size and sha256, its license kept next to it:
 
-  | Model                           | File                                        | Size    | License     |
-  | ------------------------------- | ------------------------------------------- | ------- | ----------- |
-  | Cohere Transcribe 03-2026       | `cohere-transcribe-03-2026-Q8_0.gguf`       | 2.41 GB | Apache-2.0  |
-  | Nemotron 3.5 ASR Streaming 0.6B | `nemotron-3.5-asr-streaming-0.6b-Q8_0.gguf` | 751 MB  | OpenMDW-1.1 |
-  | Whisper large-v3-turbo          | `whisper-large-v3-turbo-Q8_0.gguf`          | 886 MB  | MIT         |
+  | Model                               | File                                        | Size    | License     |
+  | ----------------------------------- | ------------------------------------------- | ------- | ----------- |
+  | Cohere Transcribe 2                 | `cohere-transcribe-2.0-Q8_0.gguf`           | 2.35 GB | Apache-2.0  |
+  | Nemotron 3.5 ASR Streaming 0.6B     | `nemotron-3.5-asr-streaming-0.6b-Q8_0.gguf` | 751 MB  | OpenMDW-1.1 |
+  | Whisper large-v3-turbo              | `whisper-large-v3-turbo-Q8_0.gguf`          | 886 MB  | MIT         |
+  | Cohere Transcribe 2 Nano            | `cohere-transcribe-2.0-nano-Q8_0.gguf`      | 528 MB  | Apache-2.0  |
+  | Cohere Transcribe 03-2026 (retired) | `cohere-transcribe-03-2026-Q8_0.gguf`       | 2.41 GB | Apache-2.0  |
 
   from `huggingface.co/handy-computer/*-gguf` at pinned revisions. Hex keeps
   the same files (the same sha256) in
@@ -593,6 +597,41 @@ droit. »
   its clean release. Another chord's press or release is never the held
   chord's, and the held chord's release always lets it go, even when a key
   alone took the gesture meanwhile.
+
+## Cohere Transcribe 2 (amended 2026-12-08)
+
+Cohere released Cohere Transcribe 2 (2.15B parameters) and 2 Nano (0.45B) on
+2026-12-07, Apache-2.0: 2 has the fewest wrong words of the open models on
+the Open ASR Leaderboard, both hear which of their 14 languages is spoken.
+Hex added both the same day (`anomalyco/hex` #3538, #3576), on
+transcribe.cpp 0.6.0.
+
+- **The runtime** moves to transcribe.cpp 0.6.0, the revision Hex ships
+  (`anomalyco/transcribe.cpp@5c01a04`, branch `hex/0.6.0-cohere-v2`). The
+  worker builds unchanged; its notices are the same files. The build script
+  links conv.metal's tensor kernels into `ggml-tensor.metallib`, which
+  ggml's CMake leaves out when the kernels are compiled ahead: without them
+  Nemotron Streaming aborts at load on an M5.
+- **Both models on demand**, pinned like the others
+  (`handy-computer/cohere-transcribe-2.0-gguf@c5ee570`,
+  `…-2.0-nano-gguf@e964315`, Q8_0). Neither repository holds a license file:
+  the catalog keeps the Apache-2.0 text, as both cards and Cohere Labs' own
+  name it. Parakeet stays the default.
+- **Settings**: Cohere Transcribe 2 says « Le moins d'erreurs », and comes
+  second, after Parakeet, so the three models compared for a language are
+  Parakeet, Cohere 2 and Nemotron. Nano says « Le plus léger » (528 MB, the
+  smallest file) and is in « Tous les modèles ».
+- **Cohere Transcribe 03-2026** is retired, as Hex keeps v1 in its catalog
+  for saved selections: whoever dictates with it keeps it, listed, with the
+  language read from Parakeet's words under « Automatique »; nobody else is
+  offered it.
+- **Silence**: Nano writes a sentence on 3 s of digital silence when told
+  the language. The session asks no model anything for a dictation, or a
+  piece being said, that holds no speech (`hasSpeech`).
+- Measured (`bench/results/dictation-cohere-2-2026-12-08.md`): from the
+  request to the text, Cohere Transcribe 2 90–314 ms and Nano 52–178 ms on
+  clips of 2 to 15 s, against 115–566 ms for 03-2026; a footprint of 136 and
+  110 MB beside the mapped weights.
 
 ## Consequences
 

@@ -41,7 +41,10 @@ export interface DictationModelInfo {
     | "hears-language"
     | "fewest-errors"
     | "writes-while-speaking"
-    | "most-languages";
+    | "most-languages"
+    | "lightest";
+  /** Replaced by a newer model: listed only while it is the one chosen. */
+  readonly retired: boolean;
 }
 
 export interface DictationHelper {
@@ -126,9 +129,14 @@ export class DictationController {
   }
 
   status(): DictationStatus {
+    const settings = this.#deps.settings();
     return {
-      settings: toApi(this.#deps.settings()),
-      models: this.#deps.models().map((model) => ({ ...model, languages: [...model.languages] })),
+      settings: toApi(settings),
+      // A retired model only for whoever still dictates with it.
+      models: this.#deps
+        .models()
+        .filter((model) => !model.retired || model.artifactId === settings.model)
+        .map(({ retired: _retired, ...model }) => ({ ...model, languages: [...model.languages] })),
       native: this.#native,
       // Read by the service, while Fn is a shortcut (`withFnKey`).
       fnKey: null,
@@ -576,7 +584,7 @@ export class DictationController {
 
   /**
    * « Automatique » with a model that cannot find the language (Cohere
-   * Transcribe): a model that hears it (Parakeet) writes the first seconds,
+   * Transcribe 03-2026): a model that hears it (Parakeet) writes the first seconds,
    * and the language is read from its words. Its result is never shown.
    */
   #guesser(model: string, language: string): Pick<SessionDeps, "guessLanguage"> {

@@ -109,7 +109,48 @@ function buildLibraries(source, cache) {
     "-DGGML_NATIVE=OFF",
   ]);
   run("cmake", ["--build", build, "--config", "Release", "--parallel"]);
+  addConvToTensorLibrary(build);
   return build;
+}
+
+/**
+ * ggml 1.1 (transcribe.cpp 0.6.0) runs conv_2d through the tensor API where
+ * the GPU has it (M5): `kernel_conv_2d_mm_tensor_*`, in conv.metal under
+ * GGML_METAL_HAS_TENSOR. With the kernels compiled ahead, ggml's CMake puts
+ * only mul_mm_tensor.metal and fa_tensor.metal in ggml-tensor.metallib, so
+ * the first conv_2d (Nemotron Streaming's subsampling) finds no kernel and
+ * the worker aborts. conv.metal is compiled again as those two are and linked
+ * beside them; ggml then takes every conv kernel from ggml-tensor.metallib.
+ * Run after each build, as the library's own rule may have relinked it.
+ */
+function addConvToTensorLibrary(build) {
+  const bin = join(build, "bin");
+  const air = (name) => join(bin, `${name}_tensor.air`);
+  run("xcrun", [
+    "-sdk",
+    "macosx",
+    "metal",
+    "-O3",
+    "-mtargetos=macos26.0",
+    "-DGGML_METAL_HAS_TENSOR",
+    "-DGGML_METAL_HAS_BF16",
+    "-I",
+    bin,
+    "-c",
+    join(bin, "kernels", "conv.metal"),
+    "-o",
+    air("conv"),
+  ]);
+  run("xcrun", [
+    "-sdk",
+    "macosx",
+    "metallib",
+    air("mul_mm_tensor"),
+    air("fa_tensor"),
+    air("conv"),
+    "-o",
+    join(bin, "ggml-tensor.metallib"),
+  ]);
 }
 
 /** The worker, linked against the static libraries; system frameworks only. */

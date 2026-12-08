@@ -163,9 +163,80 @@ https://huggingface.co/unsloth/Qwen3.5-9B-GGUF
 const hexModel = (fileName: string) => `Library/Application Support/hex/models/${fileName}`;
 
 /**
+ * Dictation (ADR 056), on transcribe.cpp: Cohere Transcribe 2, 2.15B
+ * parameters, 14 languages, which it detects itself. Neither GGUF repository
+ * of Cohere Transcribe 2 holds a license file; both cards name Apache-2.0, as
+ * Cohere Labs' own do.
+ */
+export const COHERE_TRANSCRIBE_2_ARTIFACT: CatalogArtifact = {
+  artifactId: "cohere-transcribe-2.0-q8",
+  // The GGUF repository's revision, shortened.
+  version: "c5ee570",
+  label: "Cohere Transcribe 2 (Q8_0)",
+  fileName: "model.gguf",
+  url: "https://huggingface.co/handy-computer/cohere-transcribe-2.0-gguf/resolve/c5ee570b152bafdede71a08da15a10526d889209/cohere-transcribe-2.0-Q8_0.gguf",
+  sizeBytes: 2_352_361_856,
+  sha256: "5541edf296d1c2eac72aa299d653ad750dc1161c8986e1a3df560c3f1507d9ca",
+  license: {
+    id: "Apache-2.0",
+    text: APACHE_2_0_LICENSE,
+    sha256: "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+    url: "https://www.apache.org/licenses/LICENSE-2.0.txt",
+  },
+  notices: `cohere-transcribe-2.0
+Copyright (c) 2026 Cohere Labs.
+Licensed under the Apache License, Version 2.0 (LICENSE.txt), as its model card states.
+
+Source model: https://huggingface.co/CohereLabs/cohere-transcribe-2.0
+(revision 2562dea).
+GGUF conversion for transcribe.cpp, Q8_0 weights, by handy-computer:
+https://huggingface.co/handy-computer/cohere-transcribe-2.0-gguf
+(revision c5ee570b152bafdede71a08da15a10526d889209). Sondine uses the file unchanged.
+`,
+  distribution: "user-download",
+  minimumMemoryBytes: 16 * 1024 ** 3,
+  knownLocations: [hexModel("cohere-transcribe-2.0-Q8_0.gguf")],
+  role: "dictation",
+};
+
+/** Dictation (ADR 056): Cohere Transcribe 2 Nano, 0.45B parameters, the same 14 languages, detected. */
+export const COHERE_TRANSCRIBE_2_NANO_ARTIFACT: CatalogArtifact = {
+  artifactId: "cohere-transcribe-2.0-nano-q8",
+  // The GGUF repository's revision, shortened.
+  version: "e964315",
+  label: "Cohere Transcribe 2 Nano (Q8_0)",
+  fileName: "model.gguf",
+  url: "https://huggingface.co/handy-computer/cohere-transcribe-2.0-nano-gguf/resolve/e964315c3683c5c767418452ccce0819f455ac11/cohere-transcribe-2.0-nano-Q8_0.gguf",
+  sizeBytes: 527_797_280,
+  sha256: "2afb16bce03e75f2c25aefc3dbc0eaba8734a98a6ddb3bba50147d6b6fcbcd89",
+  license: {
+    id: "Apache-2.0",
+    text: APACHE_2_0_LICENSE,
+    sha256: "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+    url: "https://www.apache.org/licenses/LICENSE-2.0.txt",
+  },
+  notices: `cohere-transcribe-2.0-nano
+Copyright (c) 2026 Cohere Labs.
+Licensed under the Apache License, Version 2.0 (LICENSE.txt), as its model card states.
+
+Source model: https://huggingface.co/CohereLabs/cohere-transcribe-2.0-nano
+(revision f99c597).
+GGUF conversion for transcribe.cpp, Q8_0 weights, by handy-computer:
+https://huggingface.co/handy-computer/cohere-transcribe-2.0-nano-gguf
+(revision e964315c3683c5c767418452ccce0819f455ac11). Sondine uses the file unchanged.
+`,
+  distribution: "user-download",
+  minimumMemoryBytes: 8 * 1024 ** 3,
+  knownLocations: [hexModel("cohere-transcribe-2.0-nano-Q8_0.gguf")],
+  role: "dictation",
+};
+
+/**
  * Dictation (ADR 056), on transcribe.cpp: Cohere Transcribe 03-2026, 14
  * languages and no language detection (the worker picks one, see
- * native/transcribe-worker).
+ * native/transcribe-worker). Cohere Transcribe 2 replaces it: it stays for
+ * whoever chose it, and is offered to no one else (`retired` in
+ * dictation-models.ts).
  */
 export const COHERE_TRANSCRIBE_ARTIFACT: CatalogArtifact = {
   artifactId: "cohere-transcribe-03-2026-q8",
@@ -374,9 +445,11 @@ export const MODEL_CATALOG: readonly CatalogArtifact[] = [
   LIGHT_ASR_ARTIFACT,
   DIARIZER_ARTIFACT,
   JOURNAL_ARTIFACT,
-  COHERE_TRANSCRIBE_ARTIFACT,
+  COHERE_TRANSCRIBE_2_ARTIFACT,
   NEMOTRON_STREAMING_ARTIFACT,
   WHISPER_TURBO_ARTIFACT,
+  COHERE_TRANSCRIBE_2_NANO_ARTIFACT,
+  COHERE_TRANSCRIBE_ARTIFACT,
 ];
 
 /** The catalog entry for an artifact id, at `version` or the newest one listed. */

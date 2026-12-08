@@ -153,7 +153,8 @@ export class DictationSession {
     if (
       this.#state === "cancelled" ||
       end > this.#wholeMax() - SAMPLE_RATE ||
-      end < this.#tailMin()
+      end < this.#tailMin() ||
+      !hasSpeech(this.#samples, 0, end)
     ) {
       return null;
     }
@@ -226,7 +227,9 @@ export class DictationSession {
   async #finalPass(end: number, signal: AbortSignal, language?: Language): Promise<void> {
     if (end <= this.#wholeMax()) {
       this.#committed.length = 0;
-      if (end >= this.#tailMin()) {
+      // Silence gives no text, never a model's guess at words (Cohere
+      // Transcribe 2 Nano writes a sentence on 3 s of it).
+      if (end >= this.#tailMin() && hasSpeech(this.#samples, 0, end)) {
         this.#committed.push(await this.#transcribe(0, end, signal, false, language));
       }
       return;
@@ -303,7 +306,8 @@ export class DictationSession {
     const open = known - this.#committedEnd;
     if (
       open >= (PARTIAL_MIN_MS * SAMPLE_RATE) / 1000 &&
-      this.#now() - this.#lastPartialAtMs >= PARTIAL_EVERY_MS
+      this.#now() - this.#lastPartialAtMs >= PARTIAL_EVERY_MS &&
+      hasSpeech(this.#samples, this.#committedEnd, known)
     ) {
       this.#lastPartialAtMs = this.#now();
       const abort = new AbortController();

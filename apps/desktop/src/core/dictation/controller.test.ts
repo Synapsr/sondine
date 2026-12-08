@@ -120,6 +120,7 @@ function setup(
         detectsLanguage: true,
         waitMs: 160,
         highlight: "hears-language",
+        retired: false,
       },
     ],
     vocabulary: () => buildVocabulary({ names: ["Téo"], corrections: [] }),
@@ -156,6 +157,26 @@ describe("DictationController", () => {
       outcome: "pasted",
     });
     expect(controller.status().hasLast).toBe(true);
+  });
+
+  it("lists a retired model only to whoever dictates with it", () => {
+    const model = (artifactId: string, retired: boolean) => ({
+      artifactId,
+      runtime: "transcribe.cpp" as const,
+      available: true,
+      languages: ["fr", "en"],
+      detectsLanguage: false,
+      waitMs: 400,
+      highlight: "fewest-errors" as const,
+      retired,
+    });
+    const models = () => [model("cohere-2", false), model("cohere-1", true)];
+    const ids = (controller: DictationController) =>
+      controller.status().models.map((entry) => entry.artifactId);
+    expect(ids(setup({ model: "cohere-2" }, "", { models }).controller)).toEqual(["cohere-2"]);
+    const chosen = setup({ model: "cohere-1" }, "", { models }).controller;
+    expect(ids(chosen)).toEqual(["cohere-2", "cohere-1"]);
+    expect(chosen.status().models[1]).not.toHaveProperty("retired");
   });
 
   it("keeps nothing of a dictation made during a pause", async () => {
@@ -311,6 +332,7 @@ describe("readSamples", () => {
           detectsLanguage: true,
           waitMs: 160,
           highlight: "hears-language",
+          retired: false,
         },
         {
           artifactId: "cohere",
@@ -320,6 +342,7 @@ describe("readSamples", () => {
           detectsLanguage: false,
           waitMs: 400,
           highlight: "fewest-errors",
+          retired: false,
         },
       ],
     });

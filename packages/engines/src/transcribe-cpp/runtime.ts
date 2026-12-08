@@ -8,10 +8,13 @@
 export const TRANSCRIBE_CPP_RUNTIME = {
   name: "transcribe.cpp",
   /** `transcribe_version()` at the revision: what the worker's `ready` reports. */
-  version: "0.4.1",
+  version: "0.6.0",
   repository: "https://github.com/anomalyco/transcribe.cpp",
-  /** The revision Hex ships. */
-  revision: "762cd9f9df42975a91a2690012fa12c3f34d2528",
+  /**
+   * The revision Hex ships: upstream 0.6.0 (Cohere Transcribe 2) and Hex's
+   * four patches, on its fork's branch hex/0.6.0-cohere-v2.
+   */
+  revision: "5c01a045f55ba0068b61f1a82a2628aa7bf8919f",
   /** The protocol Sondine's worker speaks (speech.cpp's docs/worker.md). */
   workerProtocol: 3,
   executable: "sondine-transcribe-worker",

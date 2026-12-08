@@ -2426,6 +2426,7 @@
   "settings_dictate_model_fewest_errors": "The fewest wrong words, in {count} languages",
   "settings_dictate_model_writes_while_speaking": "Writes while you talk, in {count} languages",
   "settings_dictate_model_most_languages": "Almost any language",
+  "settings_dictate_model_lightest": "The lightest, in {count} languages",
   "settings_dictate_model_wait": "Wait when you stop",
   "settings_dictate_model_wait_none": "None",
   "settings_dictate_model_wait_under_second": "Under 1 s",

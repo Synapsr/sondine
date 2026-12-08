@@ -529,6 +529,13 @@ describe("DictationSession", () => {
     expect((await session.finish(audio.length)).text).toBe("");
   });
 
+  it("asks the model nothing for seconds of silence, whatever let the dictation through", async () => {
+    // Cohere Transcribe 2 Nano writes a sentence on 3 s of digital silence.
+    const { result, requests } = await dictate(synthetic([["silence", 3_000]]), 2_800);
+    expect(result.text).toBe("");
+    expect(requests).toEqual([]);
+  });
+
   it("refuses to finish twice and stops at cancel", async () => {
     const audio = synthetic([["speech", 1_000]]);
     const { engine, requests } = fakeEngine();

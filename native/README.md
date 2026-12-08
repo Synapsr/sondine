@@ -231,8 +231,8 @@ to the responsible app, so `scripts/tap-probe-app.sh` runs it from an ad-hoc sig
 ## Transcribe worker (`transcribe-worker/`)
 
 `sondine-transcribe-worker` runs the dictation models besides Parakeet
-(Cohere Transcribe, Nemotron 3.5 ASR Streaming, Whisper large-v3-turbo; ADR
-056). It is C over transcribe.cpp's C API, not Swift: transcribe.cpp builds
+(Cohere Transcribe 2 and 2 Nano, Nemotron 3.5 ASR Streaming, Whisper
+large-v3-turbo, and Cohere Transcribe 03-2026 for whoever kept it; ADR 056). It is C over transcribe.cpp's C API, not Swift: transcribe.cpp builds
 with CMake, so the worker links its static libraries rather than joining this
 package. It speaks speech.cpp's worker protocol 3 (the comment at the top of
 the file lists the messages), so `createSpeechWorkerEngine` drives it.
@@ -254,10 +254,12 @@ of the models under their upstream names) at it.
 
 Measured on a MacBook Air M5 (32 GB, macOS 27.2.1), warm, `nice -n 19`, Q8_0,
 release to text over the protocol for 2 to 19 s of synthetic French and
-English (`say`): Nemotron 50 to 440 ms, Cohere 115 to 870 ms, Whisper 760 ms
-to 1.2 s (it pads to 30 s). Load 0.15 to 1.6 s. The weights are mapped and
-read by the GPU in place: the worker's footprint stays at 140 to 240 MB, the
-weights (0.75 to 2.4 GB) sit in the page cache.
+English (`say`): Nemotron 50 to 440 ms, Cohere 03-2026 115 to 870 ms,
+Whisper 760 ms to 1.2 s (it pads to 30 s); on transcribe.cpp 0.6.0, 2 to
+15 s (2026-12-08), Cohere Transcribe 2 90 to 314 ms, Nano 52 to 178 ms. Load
+0.15 to 1.6 s. The weights are mapped and read by the GPU in place: the
+worker's footprint stays at 110 to 240 MB, the weights (0.5 to 2.4 GB) sit
+in the page cache.
 
 ## Environment
 

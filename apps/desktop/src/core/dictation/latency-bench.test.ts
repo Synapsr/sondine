@@ -237,6 +237,7 @@ describe.runIf(enabled)("dictation, release to text", { timeout: 1_800_000 }, ()
           detectsLanguage: true,
           waitMs: 160,
           highlight: "hears-language",
+          retired: false,
         },
       ],
       vocabulary: () => vocabulary,

@@ -76,6 +76,7 @@ export const dictationEnginesLayer = Layer.effect(
           detectsLanguage: model.detectsLanguage,
           waitMs: model.waitMs,
           highlight: model.highlight,
+          retired: model.retired,
           available:
             model.runtime === "speech.cpp"
               ? config.speechBinary !== null

@@ -763,7 +763,13 @@ export const DictationModel = z.strictObject({
   /** The usual wait between the release and the text, in ms. */
   waitMs: z.int().min(0),
   /** What it is best at. */
-  highlight: z.enum(["hears-language", "fewest-errors", "writes-while-speaking", "most-languages"]),
+  highlight: z.enum([
+    "hears-language",
+    "fewest-errors",
+    "writes-while-speaking",
+    "most-languages",
+    "lightest",
+  ]),
 });
 
 /**

@@ -1,5 +1,7 @@
 import type { AsrCapabilities, AsrEngine, EngineManifest, EngineResources } from "../contract.ts";
 import {
+  COHERE_TRANSCRIBE_2_ARTIFACT,
+  COHERE_TRANSCRIBE_2_NANO_ARTIFACT,
   COHERE_TRANSCRIBE_ARTIFACT,
   NEMOTRON_STREAMING_ARTIFACT,
   WHISPER_TURBO_ARTIFACT,
@@ -32,9 +34,9 @@ const device = (languages: readonly string[], maxRequestSeconds: number): AsrCap
   // while speaking (ADR 056 "Text while speaking").
   streaming: "none",
   nativeSpeakers: false,
-  // Whisper times segments only, Cohere nothing; Nemotron times words, not
-  // yet checked beyond two clips. The worker answers `untimed` when a model
-  // times no words.
+  // Whisper times segments only, Cohere 03-2026 nothing; Nemotron and
+  // Cohere 2 time words, which the dictation does not ask for. The worker
+  // answers `untimed` when a model times no words.
   wordTimestamps: false,
   languages,
   maxRequestSeconds,
@@ -42,10 +44,11 @@ const device = (languages: readonly string[], maxRequestSeconds: number): AsrCap
 });
 
 /**
- * The primary tags of the model's languages, as its `ready` lists them
- * (`model.languages`). Cohere Transcribe cannot detect the language: a
- * request without one gets the first of the user's preferred languages it
- * takes, else English (the worker's `default_language`).
+ * The primary tags of Cohere Transcribe's languages, as its `ready` lists
+ * them (`model.languages`), the same for 03-2026 and 2. Cohere Transcribe
+ * 03-2026 cannot detect the language: a request without one gets the first
+ * of the user's preferred languages it takes, else English (the worker's
+ * `default_language`). Cohere Transcribe 2 detects it.
  */
 const COHERE_LANGUAGES: readonly string[] = "ar de el en es fr it ja ko nl pl pt vi zh".split(" ");
 
@@ -65,22 +68,23 @@ const DICTATION_MAX_SECONDS = 10 * 60;
 
 /**
  * Measured on Téo's Mac (MacBook Air M5, 32 GB, macOS 27.2.1), `--device gpu
- * --threads 4`, under `nice -n 19`, 2026-12-02. The weights are mapped from
+ * --threads 4`, under `nice -n 19`, 2026-12-02 (Cohere Transcribe 2 and 2
+ * Nano: 2026-12-08, transcribe.cpp 0.6.0). The weights are mapped from
  * the file and read by the GPU in place: they sit in the page cache, not in
  * the worker's footprint (100 to 240 MB), so the peak counts both. Cold load
  * includes one second of silence through the model (Whisper pads it to 30 s).
  */
 export const TRANSCRIBE_MODELS: readonly TranscribeModel[] = [
   {
-    artifact: COHERE_TRANSCRIBE_ARTIFACT,
-    detectsLanguage: false,
-    // The model's own input limit (`max_audio_ms` in `ready`: 400 s).
-    capabilities: device(COHERE_LANGUAGES, 400),
+    artifact: COHERE_TRANSCRIBE_2_ARTIFACT,
+    detectsLanguage: true,
+    // No input limit of its own: longer audio is cut at quiet points inside.
+    capabilities: device(COHERE_LANGUAGES, DICTATION_MAX_SECONDS),
     resources: {
-      // 2.41 GB of weights, a 142 MB footprint at its peak.
-      peakBytesBase: 2_560_000_000,
+      // 2.35 GB of weights, a 136 MB footprint at its peak (2026-12-08).
+      peakBytesBase: 2_500_000_000,
       peakBytesPerAudioHour: 0,
-      coldLoadMs: 1_500,
+      coldLoadMs: 1_600,
       unloadLatencyMs: 500,
       computeUnits: ["gpu"],
     },
@@ -107,6 +111,33 @@ export const TRANSCRIBE_MODELS: readonly TranscribeModel[] = [
       peakBytesBase: 1_030_000_000,
       peakBytesPerAudioHour: 0,
       coldLoadMs: 1_600,
+      unloadLatencyMs: 500,
+      computeUnits: ["gpu"],
+    },
+  },
+  {
+    artifact: COHERE_TRANSCRIBE_2_NANO_ARTIFACT,
+    detectsLanguage: true,
+    capabilities: device(COHERE_LANGUAGES, DICTATION_MAX_SECONDS),
+    resources: {
+      // 528 MB of weights, a 110 MB footprint at its peak (2026-12-08).
+      peakBytesBase: 650_000_000,
+      peakBytesPerAudioHour: 0,
+      coldLoadMs: 1_100,
+      unloadLatencyMs: 500,
+      computeUnits: ["gpu"],
+    },
+  },
+  {
+    artifact: COHERE_TRANSCRIBE_ARTIFACT,
+    detectsLanguage: false,
+    // The model's own input limit (`max_audio_ms` in `ready`: 400 s).
+    capabilities: device(COHERE_LANGUAGES, 400),
+    resources: {
+      // 2.41 GB of weights, a 142 MB footprint at its peak.
+      peakBytesBase: 2_560_000_000,
+      peakBytesPerAudioHour: 0,
+      coldLoadMs: 1_500,
       unloadLatencyMs: 500,
       computeUnits: ["gpu"],
     },

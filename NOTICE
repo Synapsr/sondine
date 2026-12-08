@@ -73,7 +73,7 @@ license and notices next to its files.
 Sondine Transcribe.app, the worker of the dictation models (ADR 056), is
 Sondine's own program (native/transcribe-worker) linked at build time against
 transcribe.cpp (https://github.com/anomalyco/transcribe.cpp at
-762cd9f9df42975a91a2690012fa12c3f34d2528; MIT, Copyright (c) 2026 The
+5c01a045f55ba0068b61f1a82a2628aa7bf8919f; MIT, Copyright (c) 2026 The
 transcribe.cpp authors) and what it vendors: ggml (MIT, Copyright (c)
 2023-2026 The ggml authors), miniz (MIT) and Silero VAD (MIT). They are built
 from source by apps/desktop/scripts/transcribe-worker.mjs, are not in this

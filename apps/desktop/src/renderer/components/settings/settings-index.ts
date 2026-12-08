@@ -224,6 +224,7 @@ const LISTED: readonly SettingEntry[] = [
       "whisper",
       "parakeet",
       "cohere",
+      "nano",
       "importer",
       "import",
       "fichier",
