@@ -20,6 +20,7 @@ import { QrCode } from "@sondine/ui/components/qr-code";
 import { Switch, SwitchLabel } from "@sondine/ui/components/switch";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
+import { IPHONE_APP_STORE_URL } from "../../../shared/iphone-app";
 import { errorMessage, orpc } from "../../core/orpc";
 import { dayClock } from "../../lib/labels";
 import { Loading } from "../shell/loading-screen";
@@ -29,7 +30,8 @@ import { SettingsSwitchRow } from "./settings-rows";
 // Settings ▸ Téléphone (ADR 008): whether paired iPhones sync with this Mac
 // (off: the relay is stopped and nothing listens), the phones with their
 // last contact and counts of what they did, never the words; pairing by a
-// QR and six digits; Tailscale as a second path; and a reset that takes a
+// QR and six digits, or the App Store's QR for a phone without the app;
+// Tailscale as a second path; and a reset that takes a
 // new key and revokes every phone.
 
 /** How often the phones' last contact reads again while Settings is open. */
@@ -115,7 +117,11 @@ function useNow(active: boolean): number {
   return now;
 }
 
-function PairingDialog({
+/** A quiet link-like button, as the diagnostic's link to the issues. */
+const QUIET_LINK =
+  "corner-xs text-body-s text-cte-text-muted underline underline-offset-4 focus-ring";
+
+export function PairingDialog({
   open,
   status,
   opening,
@@ -132,6 +138,8 @@ function PairingDialog({
   const queryClient = useQueryClient();
   const store = (next: PhoneStatus) => queryClient.setQueryData(orpc.phone.status.queryKey(), next);
   const [ended, setEnded] = useState<Ending | null>(null);
+  // The App Store's QR in the code's place; the pairing goes on behind it.
+  const [appStore, setAppStore] = useState(false);
   // The pairing as last seen, to tell how it ended once core no longer shows it.
   const seen = useRef<PhonePairing | null>(null);
   const answer = useMutation(
@@ -165,6 +173,7 @@ function PairingDialog({
 
   const forget = () => {
     setEnded(null);
+    setAppStore(false);
     seen.current = null;
     answer.reset();
   };
@@ -245,6 +254,30 @@ function PairingDialog({
               </Button>
             </DialogFooter>
           </>
+        ) : appStore ? (
+          <>
+            <DialogDescription>{m.settings_phone_pair_store_scan()}</DialogDescription>
+            <div className="flex flex-col items-center gap-xs py-xs">
+              <QrCode
+                value={IPHONE_APP_STORE_URL}
+                label={m.settings_phone_pair_store_code()}
+                className="w-[16rem]"
+              />
+              <a
+                href={IPHONE_APP_STORE_URL}
+                target="_blank"
+                rel="noreferrer"
+                className={QUIET_LINK}
+              >
+                {m.settings_phone_pair_store_open()}
+              </a>
+            </div>
+            <DialogFooter>
+              <Button variant="ghost" onClick={() => setAppStore(false)}>
+                {m.settings_phone_pair_store_back()}
+              </Button>
+            </DialogFooter>
+          </>
         ) : (
           <>
             <DialogDescription>{m.settings_phone_pair_scan()}</DialogDescription>
@@ -263,6 +296,9 @@ function PairingDialog({
                   {m.settings_phone_pair_left({ time: countdown(pairing.expiresAtMs, now) })}
                 </p>
               )}
+              <button type="button" className={QUIET_LINK} onClick={() => setAppStore(true)}>
+                {m.settings_phone_pair_no_app()}
+              </button>
             </div>
             <DialogFooter>
               <Button variant="ghost" onClick={close}>

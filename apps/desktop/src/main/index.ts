@@ -65,6 +65,7 @@ import {
 import { statsEndpoint } from "../shared/stats";
 import { isContactMail, ISSUES_PAGE } from "../shared/contact";
 import { isCloudPrivacy, isCloudWaitlist, isComputeGuide } from "../shared/cloud";
+import { isIphoneAppStore } from "../shared/iphone-app";
 import type { CoreToMain, HelperProcessInfo, PrivacyPane } from "../shared/core-messages";
 import { DATA_LAYOUT } from "../shared/data-layout";
 import { isGraphicalSignIn } from "../shared/graphical";
@@ -317,7 +318,8 @@ function start(): void {
   const isAppUrl = appUrlGuard(devServerUrl);
   const licenses = externalLinkGuard(MODEL_CATALOG.map((artifact) => artifact.license.url));
   // Model licenses, the release pages the update check points to, the site's changelog, the cloud's
-  // sign-up page, its privacy and the guide to one's own machine (shared/cloud.ts), and in development the sign-in page of
+  // sign-up page, its privacy and the guide to one's own machine (shared/cloud.ts), the iPhone app's
+  // App Store page, and in development the sign-in page of
   // Graphical's theme editor (ADR 033).
   const isExternalLink = (url: string) =>
     !opensNoBrowser() &&
@@ -329,6 +331,7 @@ function start(): void {
       isCloudWaitlist(url) ||
       isCloudPrivacy(url) ||
       isComputeGuide(url) ||
+      isIphoneAppStore(url) ||
       (import.meta.env.DEV && devServerUrl !== undefined && isGraphicalSignIn(url)));
   hardenSession(session.defaultSession, requestGuard(devServerUrl));
   app.on("web-contents-created", (_event, contents) =>
