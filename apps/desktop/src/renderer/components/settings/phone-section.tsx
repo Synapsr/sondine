@@ -257,7 +257,7 @@ export function PairingDialog({
         ) : appStore ? (
           <>
             <DialogDescription>{m.settings_phone_pair_store_scan()}</DialogDescription>
-            <div className="flex flex-col items-center gap-xs py-xs">
+            <div className="flex flex-col items-center gap-s py-xs">
               <QrCode
                 value={IPHONE_APP_STORE_URL}
                 label={m.settings_phone_pair_store_code()}
