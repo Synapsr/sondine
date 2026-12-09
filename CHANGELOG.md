@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.25.0 — 2026-12-09
+
+Word for word: dictate with Cohere Transcribe 2, and the iPhone app on the App Store.
+
+### New
+
+#### Dictate with Cohere Transcribe 2
+
+Two new dictation models, downloaded when you ask: Cohere Transcribe 2, with the fewest wrong words, and Cohere Transcribe 2 Nano, a quarter of its size. Both hear which of their 14 languages you speak. Already dictating with Cohere Transcribe 03-2026? It keeps working.
+
+### Improved
+
+#### The iPhone app, on the App Store
+
+Sondine for iPhone is free on the App Store. Installed from there, it never expires: only a test version from TestFlight still stops opening after 90 days, and only it says when. Test versions stay open to anyone through TestFlight's public link. No Mac at hand? Under Mac, See a demo shows every screen on invented data, without touching your own recordings. No app on the phone yet? On the Mac, Pair an iPhone shows the App Store's QR code, for the iPhone's camera.
+
 ## 0.24.0 — 2026-12-06
 
 At your fingertips: the dictation key answers at once, and up to four keys can start a dictation.
