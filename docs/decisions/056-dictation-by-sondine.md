@@ -628,6 +628,8 @@ transcribe.cpp 0.6.0.
 - **Silence**: Nano writes a sentence on 3 s of digital silence when told
   the language. The session asks no model anything for a dictation, or a
   piece being said, that holds no speech (`hasSpeech`).
+  A single short word (« oui », « non ») under noise within about 4 dB of
+  the voice is then dropped; at 5 dB it passes.
 - Measured (`bench/results/dictation-cohere-2-2026-12-08.md`): from the
   request to the text, Cohere Transcribe 2 90–314 ms and Nano 52–178 ms on
   clips of 2 to 15 s, against 115–566 ms for 03-2026; a footprint of 136 and
