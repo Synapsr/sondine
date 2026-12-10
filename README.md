@@ -75,7 +75,11 @@ companion records by hand and hands its recordings to the Mac.
   where your cursor is, with your clipboard put back. Up to four shortcuts,
   Fn included. Nothing leaves the Mac. A Dictations page lists yours, and those
   of Hex and other dictation apps, with search. Turn it on in Settings ▸
-  Dictation.
+  Dictation. Parakeet writes by default; the other models download only when
+  you choose one there: Cohere Transcribe 2 (2.35 GB) or its Nano (528 MB),
+  which hear which of their 14 languages you speak, Nemotron 3.5 ASR
+  Streaming, which writes while you talk, or Whisper large-v3-turbo, for
+  almost any language.
 - **Spells** your words your way: names and terms you add to Settings ▸
   Vocabulary, with what Sondine hears instead under “Heard as”, and the people
   you named, replace a word the transcript heard. Transcripts and dictations
