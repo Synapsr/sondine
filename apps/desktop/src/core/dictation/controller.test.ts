@@ -225,6 +225,49 @@ describe("DictationController", () => {
     expect(controller.status().hasLast).toBe(true);
   });
 
+  it("keeps nothing of a dictation a zone's hold touched during a pause", async () => {
+    const { controller, recorded, marks, keptPaused, audio } = setup({}, undefined, {
+      paused: () => true,
+    });
+    await controller.start(ID);
+    // Held from its start: never kept.
+    controller.started(ID, true, true);
+    await controller.stopped(ID, audio.length, true, "stop", true, true);
+    controller.delivered(ID, "pasted", null);
+    // A hold that came during it, said by a progress: never kept either.
+    await controller.start(OTHER);
+    controller.started(OTHER, true, false);
+    controller.progress(OTHER, audio.length, 0.5, true, true, true);
+    await controller.cancel(OTHER, "escape");
+    expect(recorded).toEqual([]);
+    expect(marks).toEqual([]);
+    expect(keptPaused).toEqual([]);
+  });
+
+  it("keeps nothing of a cancelled dictation whose time is forgotten before its text is made", async () => {
+    let release = () => undefined as void;
+    const helperGate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const { controller, recorded, marks } = setup({}, undefined, {
+      helper: {
+        start: async (_id, path) => writeFileSync(path, Buffer.alloc(32_000)),
+        stop: async () => undefined,
+        cancel: async () => helperGate,
+      },
+    });
+    await controller.start(ID);
+    controller.started(ID, false);
+    controller.progress(ID, 16_000, 0.5, false, true);
+    const cancelling = controller.cancel(ID, "escape");
+    // « Effacer les N dernières minutes » while the helper closes the file.
+    controller.forget(0, Date.now() + 1_000);
+    release();
+    await cancelling;
+    expect(recorded).toEqual([]);
+    expect(marks).toEqual([]);
+  });
+
   it("keeps a dictation cancelled after speech was heard, marked, and never pastes it", async () => {
     const { controller, posted, recorded, marks, keptPaused, audio } = setup();
     await controller.start(ID);

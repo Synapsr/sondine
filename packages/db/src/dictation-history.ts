@@ -38,33 +38,40 @@ export interface DictationHistoryItem {
   readonly cancelled: boolean;
 }
 
+/**
+ * Where a page starts: older than this episode, or, with `skip`, this same
+ * episode past its first `skip` rows (one holding more dictations than a page).
+ */
+export interface DictationHistoryCursor {
+  readonly startedAtMs: number;
+  readonly episodeId: number;
+  readonly skip?: number;
+}
+
 export interface DictationHistoryOptions {
-  /** Rows wanted; a page ends with whole episodes, so it may hold a few more. */
+  /** Rows wanted, at most; a page cuts an episode only when that one alone holds more. */
   readonly limit: number;
-  /** Older than this episode: the next page. */
-  readonly before?: { readonly startedAtMs: number; readonly episodeId: number };
+  readonly before?: DictationHistoryCursor;
   /** Words its text holds, as Search finds them: accents and case ignored. */
   readonly query?: string;
   /** Only those dictated by this app (a bundle id). */
   readonly dictatedBy?: string;
 }
 
-/** Most rows one page may hold: an episode is never cut, however many dictations it holds. */
-export const DICTATION_HISTORY_ROWS_MAX = 400;
-
 export function dictationHistory(
   db: Database,
   options: DictationHistoryOptions,
 ): {
   readonly items: DictationHistoryItem[];
-  /** The last episode of the page, where the next one starts; null on the last page. */
-  readonly next: { readonly startedAtMs: number; readonly episodeId: number } | null;
+  /** Where the next page starts; null on the last page. */
+  readonly next: DictationHistoryCursor | null;
 } {
   const where = ["e.context = 'dictation'"];
   const params: (string | number)[] = [];
+  const skip = options.before?.skip ?? 0;
   if (options.before !== undefined) {
-    // A bounded seek on the dictations' index, its rowid the tie-break.
-    where.push("(e.started_at_ms, e.id) < (?, ?)");
+    // A bounded seek on the dictations' index, its rowid the tie-break; the same episode again past `skip`.
+    where.push(skip > 0 ? "(e.started_at_ms, e.id) <= (?, ?)" : "(e.started_at_ms, e.id) < (?, ?)");
     params.push(options.before.startedAtMs, options.before.episodeId);
   }
   if (options.dictatedBy !== undefined) {
@@ -98,11 +105,23 @@ export function dictationHistory(
   const rows = rowsOf(db, episodes.slice(0, options.limit), match);
   const items: DictationHistoryItem[] = [];
   let last: EpisodeRow | null = null;
-  for (const episode of episodes.slice(0, options.limit)) {
-    const own = rows.get(episode.id) ?? [];
-    // Whole episodes only, a page at least one (its newest rows, past a bound no one dictates to).
-    if (last !== null && items.length + own.length > options.limit) break;
-    items.push(...own.slice(0, DICTATION_HISTORY_ROWS_MAX));
+  for (const [index, episode] of episodes.slice(0, options.limit).entries()) {
+    const from = index === 0 && options.before?.episodeId === episode.id ? skip : 0;
+    const own = (rows.get(episode.id) ?? []).slice(from);
+    if (items.length + own.length > options.limit) {
+      // Whole episodes, unless this one alone holds more than a page: its next rows come next.
+      if (items.length > 0) break;
+      items.push(...own.slice(0, options.limit));
+      return {
+        items,
+        next: {
+          startedAtMs: episode.startedAtMs,
+          episodeId: episode.id,
+          skip: from + options.limit,
+        },
+      };
+    }
+    items.push(...own);
     last = episode;
   }
   const more = last !== null && episodes.indexOf(last) < episodes.length - 1;
@@ -173,6 +192,12 @@ function rowsOf(
         AND sp.ended_wall_ms > e.started_at_ms
        LEFT JOIN sondine_dictation_marks k ON k.uid = sp.uid
        LEFT JOIN apps a ON a.bundle_id = k.app_bundle_id
+       -- Sondine's episodes only: another app's dictation is never cut along Sondine's spans.
+       WHERE e.primary_app_id = (SELECT id FROM apps WHERE bundle_id = 'app.sondine')
+         -- A dictation deleted from its row (a passage over its span) is no row any more.
+         AND NOT EXISTS (SELECT 1 FROM deleted_ranges dr
+           WHERE dr.wall_start_ms <= sp.started_wall_ms + 250
+             AND dr.wall_end_ms >= sp.ended_wall_ms - 250)
        ORDER BY sp.started_wall_ms`,
     )
     .all(ids)) {

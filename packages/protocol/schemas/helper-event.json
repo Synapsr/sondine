@@ -1,9 +1,9 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:sondine:protocol:9:helper-event",
+  "$id": "urn:sondine:protocol:10:helper-event",
   "$comment": "Generated from packages/protocol/src by `pnpm --filter @sondine/protocol run gen`. Do not edit.",
   "title": "Sondine helper event",
-  "description": "One JSON line sent by sondine-audio to core, protocol 9.",
+  "description": "One JSON line sent by sondine-audio to core, protocol 10.",
   "oneOf": [
     {
       "$ref": "#/$defs/ReadyEvent"
@@ -94,7 +94,7 @@
         },
         "protocol": {
           "type": "number",
-          "const": 9
+          "const": 10
         },
         "sessionId": {
           "description": "Id of this helper launch.",
@@ -1686,11 +1686,15 @@
         },
         "private": {
           "type": "boolean"
+        },
+        "held": {
+          "type": "boolean",
+          "description": "A private zone's hold kept the microphone at some point since the dictation began. Once true it stays true; core then keeps nothing of the dictation, not even during a pause."
         }
       },
-      "required": ["type", "dictationId", "trackKey", "preRollSamples", "private"],
+      "required": ["type", "dictationId", "trackKey", "preRollSamples", "private", "held"],
       "additionalProperties": false,
-      "description": "A dictation records (ADR 056): its file holds `preRollSamples` of the microphone from before the request, then the live track. `private`: the microphone was paused by the user, held by a private zone, or off, and was opened for the dictation alone; nothing of it reaches the spool, a region or an episode, so core keeps nothing of it. A dictation that is not private is also reported as a `listen` span of `app.sondine` with the dictation's id, from its first sample to its last, or to where a pause or a hold made it private (`dictation.progress`). Replayed in snapshots while it records, as it started, with its `listen` span while the span lasts."
+      "description": "A dictation records (ADR 056): its file holds `preRollSamples` of the microphone from before the request, then the live track. `private`: the microphone was paused by the user, held by a private zone, or off, and was opened for the dictation alone; nothing of it reaches the spool, a region or an episode; core keeps one private for a pause alone from its own file, and nothing of another (`held`). A dictation that is not private is also reported as a `listen` span of `app.sondine` with the dictation's id, from its first sample to its last, or to where a pause or a hold made it private (`dictation.progress`). Replayed in snapshots while it records, as it started, with its `listen` span while the span lasts."
     },
     "DictationProgressEvent": {
       "type": "object",
@@ -1722,10 +1726,14 @@
         },
         "private": {
           "type": "boolean",
-          "description": "The dictation is private: it started during a pause, a private zone's hold or with the microphone off, or one of these began while it recorded. Once true it stays true; nothing said after that point reaches the spool or its `listen` span, and core keeps nothing of the dictation."
+          "description": "The dictation is private: it started during a pause, a private zone's hold or with the microphone off, or one of these began while it recorded. Once true it stays true; nothing said after that point reaches the spool or its `listen` span. Core keeps one private from its start by a pause alone from its own file (ADR 056, amended 2026-12-10), and nothing of any other."
+        },
+        "held": {
+          "type": "boolean",
+          "description": "A private zone's hold kept the microphone at some point since the dictation began. Once true it stays true; core then keeps nothing of the dictation, not even during a pause."
         }
       },
-      "required": ["type", "dictationId", "samples", "level", "speech", "private"],
+      "required": ["type", "dictationId", "samples", "level", "speech", "private", "held"],
       "additionalProperties": false,
       "description": "Every 100 ms while a dictation records, its tail included. Never replayed."
     },
@@ -1756,10 +1764,14 @@
         },
         "private": {
           "type": "boolean",
-          "description": "The dictation is private: it started during a pause, a private zone's hold or with the microphone off, or one of these began while it recorded. Once true it stays true; nothing said after that point reaches the spool or its `listen` span, and core keeps nothing of the dictation."
+          "description": "The dictation is private: it started during a pause, a private zone's hold or with the microphone off, or one of these began while it recorded. Once true it stays true; nothing said after that point reaches the spool or its `listen` span. Core keeps one private from its start by a pause alone from its own file (ADR 056, amended 2026-12-10), and nothing of any other."
+        },
+        "held": {
+          "type": "boolean",
+          "description": "A private zone's hold kept the microphone at some point since the dictation began. Once true it stays true; core then keeps nothing of the dictation, not even during a pause."
         }
       },
-      "required": ["type", "dictationId", "samples", "speechHeard", "reason", "private"],
+      "required": ["type", "dictationId", "samples", "speechHeard", "reason", "private", "held"],
       "additionalProperties": false,
       "description": "A dictation ended and its file is closed (none exists for `no-microphone`)."
     },

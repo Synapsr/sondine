@@ -3005,21 +3005,27 @@ export const apiLayer = Layer.effect(
           call(
             "dictation.history",
             Effect.sync(() => {
-              const [startedAtMs, episodeId] = (input.cursor ?? "").split(":").map(Number);
+              const [startedAtMs, episodeId, skip] = (input.cursor ?? "").split(":").map(Number);
               const page = dictationHistory(db, {
                 limit: input.limit,
                 ...(startedAtMs === undefined ||
                 episodeId === undefined ||
                 input.cursor === undefined
                   ? {}
-                  : { before: { startedAtMs, episodeId } }),
+                  : {
+                      before: { startedAtMs, episodeId, ...(skip === undefined ? {} : { skip }) },
+                    }),
                 ...(input.query === undefined ? {} : { query: input.query }),
                 ...(input.app === undefined ? {} : { dictatedBy: input.app }),
               });
               return {
                 items: page.items.map((item) => ({ ...item })),
                 nextCursor:
-                  page.next === null ? null : `${page.next.startedAtMs}:${page.next.episodeId}`,
+                  page.next === null
+                    ? null
+                    : [page.next.startedAtMs, page.next.episodeId, page.next.skip]
+                        .filter((part) => part !== undefined)
+                        .join(":"),
               };
             }),
           ),

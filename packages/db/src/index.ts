@@ -981,6 +981,7 @@ export {
   dictationHistory,
   dictationHistoryApps,
   touchesDictations,
+  type DictationHistoryCursor,
   type DictationHistoryItem,
   type DictationPart,
   type DictationHistoryOptions,

@@ -181,6 +181,9 @@ struct DictationTests {
         #expect(stopped.reason == .stop)
         #expect(stopped.isPrivate)
         #expect(dictating.progress.allSatisfy { $0.isPrivate })
+        // A pause, no zone's hold: core keeps it from its own file (amended 2026-12-10).
+        #expect(!stopped.held)
+        #expect(dictating.progress.allSatisfy { !$0.held })
         #expect(stopped.speechHeard)
         #expect(stopped.samples > 15_000)
         #expect(try dictating.samples().count == Int(stopped.samples))
@@ -277,9 +280,12 @@ struct DictationTests {
         #expect(ended.at.continuousNs.value <= close.at.continuousNs.value)
         harness.feedMicrophone(seconds: 0.5)
         #expect(dictating.progressAfterTick().last?.isPrivate == true)
+        // Held by a zone: said, so core keeps nothing of it, even during a pause.
+        #expect(dictating.progress.last?.held == true)
         harness.send(.dictationStop(id: "d2", dictationId: Self.id))
         dictating.feedUntilStopped(seconds: 2, amplitude: 0)
         #expect(dictating.stopped.first?.isPrivate == true)
+        #expect(dictating.stopped.first?.held == true)
         #expect(dictating.listens.count == 2)
         harness.engine.stop()
     }

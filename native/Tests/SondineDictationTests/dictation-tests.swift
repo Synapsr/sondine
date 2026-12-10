@@ -234,6 +234,69 @@ struct DictationGestureTests {
         #expect(EscapeEvent.repeated.passes(filtering: false))
     }
 
+    /// A key event as the session would carry it: ⎋ (53) or another key, its repeat flag set or not.
+    private func key(_ code: CGKeyCode, down: Bool, repeated: Bool = false) -> CGEvent {
+        let event = CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: down)!
+        if repeated { event.setIntegerValueField(.keyboardEventAutorepeat, value: 1) }
+        return event
+    }
+
+    @Test func theTapLetsAShortEscapeAndEveryOtherKeyThrough() {
+        var filter = EscapeFilter(filtering: true)
+        // Any other key goes on untouched, and counts for nothing.
+        let other = filter.receive(.keyDown, key(0, down: true))
+        #expect(other.passes && other.change == nil)
+        // A short ⎋: its press and its release reach the app.
+        let down = filter.receive(.keyDown, key(53, down: true))
+        #expect(down.passes && down.change == .down && filter.held)
+        let up = filter.receive(.keyUp, key(53, down: false))
+        #expect(up.passes && up.change == .up && !filter.held)
+        #expect(filter.escapes == PressMarks.Escapes(downs: 1, events: 1))
+    }
+
+    @Test func aHeldEscapeReachesTheAppOnceThroughTheTap() {
+        var filter = EscapeFilter(filtering: true)
+        var reached = 0
+        // A 1 s hold on this Mac: the press, then a repeat at 500 ms and every 83 ms.
+        let events = [(CGEventType.keyDown, key(53, down: true))]
+            + (0..<7).map { _ in (CGEventType.keyDown, key(53, down: true, repeated: true)) }
+            + [(CGEventType.keyUp, key(53, down: false))]
+        for (type, event) in events where type == .keyDown {
+            if filter.receive(type, event).passes { reached += 1 }
+        }
+        #expect(reached == 1)
+        #expect(filter.held)
+        #expect(filter.escapes == PressMarks.Escapes(downs: 1, events: 8))
+        // Listen-only (no Accessibility): the repeats cannot be held back.
+        var listening = EscapeFilter(filtering: false)
+        let passed = events.filter { $0.0 == .keyDown }.filter { listening.receive($0.0, $0.1).passes }.count
+        #expect(passed == 8)
+    }
+
+    @Test func aMissedEscapeReleaseIsNeverHeldBack() {
+        var filter = EscapeFilter(filtering: true)
+        _ = filter.receive(.keyDown, key(53, down: true))
+        // The tap was off when ⎋ came up (a timeout, a password field): its real state says so.
+        #expect(filter.reconcile(physicallyDown: true) == nil)
+        #expect(filter.reconcile(physicallyDown: false) == .up)
+        #expect(!filter.held)
+        #expect(filter.reconcile(physicallyDown: false) == nil)
+        // A new tap keeps what was counted.
+        let next = filter.carried(filtering: false)
+        #expect(next.escapes == filter.escapes && !next.filtering)
+    }
+
+    @Test func aShortEscapeDoesNotSpoilOneKeyAloneHeld() {
+        let marks = PressMarks(keyDowns: 100, clicks: 4, posted: 0, escapes: .init(downs: 2, events: 5), dirty: false)
+        // ⎋ once, whether the session counted its repeats or not.
+        #expect(marks.clean(keyDowns: 101, clicks: 4, posted: 0, escapes: .init(downs: 3, events: 6)))
+        #expect(marks.clean(keyDowns: 103, clicks: 4, posted: 0, escapes: .init(downs: 3, events: 8)))
+        #expect(marks.clean(keyDowns: 101, clicks: 4, posted: 0, escapes: .init(downs: 3, events: 8)))
+        // Another key is still another key.
+        #expect(!marks.clean(keyDowns: 101, clicks: 4, posted: 0, escapes: .init(downs: 2, events: 5)))
+        #expect(!marks.clean(keyDowns: 102, clicks: 4, posted: 0, escapes: .init(downs: 3, events: 6)))
+    }
+
     @Test func oneKeyAloneStartsAfter300MsHeldAlone() {
         var gesture = DictationGesture(mode: .holdOrDoubleTap, trigger: .key)
         let (action, wake) = gesture.press(at: 10, clean: true)

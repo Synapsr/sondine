@@ -109,6 +109,8 @@ interface Current {
   private: boolean;
   /** Private from its start because listening was paused: kept all the same, its audio its file. */
   paused: boolean;
+  /** A private zone's hold kept the microphone at some point: nothing of it is kept, paused or not. */
+  held: boolean;
   /** The microphone heard speech since it started: the key's helper then keeps it through a click. */
   heard: boolean;
   samples: number;
@@ -251,6 +253,7 @@ export class DictationController {
       startedWallMs: this.#now(),
       private: false,
       paused: false,
+      held: false,
       heard: false,
       samples: 0,
       level: 0,
@@ -281,12 +284,13 @@ export class DictationController {
   }
 
   /** The helper started writing: whether it is private (a pause or a hold). */
-  started(id: string, isPrivate: boolean): void {
+  started(id: string, isPrivate: boolean, held = false): void {
     const current = this.#current;
     if (current?.id === id) {
       current.private ||= isPrivate;
+      current.held ||= held;
       // A pause, not a zone's hold: kept all the same (Téo, 2026-12-10).
-      current.paused = isPrivate && this.#deps.paused();
+      current.paused = isPrivate && !current.held && this.#deps.paused();
       return;
     }
     // One this core never asked for (a core that died, a snapshot replayed):
@@ -298,11 +302,21 @@ export class DictationController {
 
   /**
    * `isPrivate`: a pause or a hold began during it; private for good from then (ADR 056).
-   * `speech`: the helper's energy gate is open now.
+   * `speech`: the helper's energy gate is open now. `held`: a zone's hold
+   * kept the microphone at some point since it began; nothing of it is kept.
    */
-  progress(id: string, samples: number, level: number, isPrivate = false, speech = false): void {
+  progress(
+    id: string,
+    samples: number,
+    level: number,
+    isPrivate = false,
+    speech = false,
+    held = false,
+  ): void {
     const current = this.#current;
-    if (current?.id !== id || current.stopped) return;
+    if (current?.id !== id) return;
+    current.held ||= held;
+    if (current.stopped) return;
     current.private ||= isPrivate;
     current.heard ||= speech;
     current.samples = samples;
@@ -346,11 +360,13 @@ export class DictationController {
     speechHeard: boolean,
     reason: string,
     isPrivate = false,
+    held = false,
   ): Promise<void> {
     const current = this.#current;
     if (current?.id !== id) return;
     this.#current = null;
     current.private ||= isPrivate;
+    current.held ||= held;
     current.samples = samples;
     current.endedWallMs = this.#now();
     if (current.stopTimer !== null) clearTimeout(current.stopTimer);
@@ -390,7 +406,8 @@ export class DictationController {
         return;
       }
       const text = dictationOutput(result.text, this.#deps.vocabulary());
-      const paused = current.private && current.paused;
+      // During a pause, never a zone's hold: kept with its own file.
+      const paused = current.private && current.paused && !current.held;
       this.#log("dictation.done", {
         model: current.settings.model,
         audioMs: result.audioMs,
@@ -463,9 +480,11 @@ export class DictationController {
     const kept =
       (reason === "escape" || reason === "other-key") &&
       current.heard &&
-      (!current.private || current.paused);
+      (!current.private || (current.paused && !current.held));
     current.dropped = !kept;
     if (!kept) current.session.cancel();
+    // Before any wait: a range forgotten meanwhile finds it there, and drops it.
+    if (kept) this.#finishing.add(current);
     // Its engine goes after the usual wait, as after a dictation.
     this.#keep(current.engine);
     this.#log("dictation.cancelled", {
@@ -495,8 +514,8 @@ export class DictationController {
    * came, kept with its mark, never pasted. A deletion meanwhile drops it.
    */
   async #keepCancelled(current: Current): Promise<void> {
-    this.#finishing.add(current);
     try {
+      if (current.dropped) return;
       current.session.release();
       const result = await current.session.finish(current.samples);
       if (current.dropped) return;

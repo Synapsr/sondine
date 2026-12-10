@@ -3,11 +3,12 @@ import Carbon.HIToolbox
 import SondineDictation
 
 /// ⎋ watched while a dictation records (ADR 056, amended 2026-12-10): a tap
-/// on key presses and releases that reads one thing of each, its key code,
-/// and lets every key but ⎋ by untouched. ⎋'s press and release go on to
-/// the app in front too; its repeats are held back, so a held ⎋ closes one
-/// window, not ten. The tap exists only while a dictation records, or while
-/// the ⎋ that cancelled one is still down, and never keeps or says a key.
+/// on key presses and releases whose callback is `EscapeFilter`: it reads one
+/// thing of each event, its code, and lets every key but ⎋ by untouched. ⎋'s
+/// press and release go on to the app in front too; its repeats are held
+/// back, so a held ⎋ closes one window, not ten. The tap exists only while a
+/// dictation records, or while the ⎋ that cancelled one is still down, and
+/// never keeps or says a key.
 ///
 /// Filtering needs Accessibility, which the paste already asks for. Without
 /// it, Input Monitoring alone gives a listen-only tap: the repeats then reach
@@ -15,31 +16,31 @@ import SondineDictation
 /// Carbon hot key, as before: held, it still cancels, but the app never gets it.
 @MainActor
 final class EscapeTap {
-    /// ⎋ went down (its first press) or up.
+    /// ⎋ went down (its first press) or up, a missed release included.
     var onKey: (_ down: Bool) -> Void = { _ in }
 
     private var tap: CFMachPort?
     private var source: CFRunLoopSource?
-    /// The tap may drop events: ⎋'s repeats are held back.
-    private(set) var filtering = false
-    /// ⎋'s press seen, its release not yet.
-    private(set) var held = false
+    /// What the callback decides; kept across taps, so its counts only grow.
+    private(set) var filter = EscapeFilter(filtering: false)
 
     var running: Bool { tap != nil }
+    /// ⎋'s press seen, its release not yet.
+    var held: Bool { filter.held }
 
     /// Watches ⎋; false when macOS gave no tap at all.
     func start() -> Bool {
         if tap != nil { return true }
         if make(options: .defaultTap) {
-            filtering = true
+            filter = filter.carried(filtering: true)
         } else if make(options: .listenOnly) {
-            filtering = false
+            filter = filter.carried(filtering: false)
             warn("escape-listen-only")
         } else {
             return false
         }
-        // ⎋ already down when the tap came: its release is still awaited.
-        held = CGEventSource.keyState(.combinedSessionState, key: CGKeyCode(kVK_Escape))
+        // ⎋ may have come up while no tap watched it.
+        reconcile()
         return true
     }
 
@@ -48,7 +49,15 @@ final class EscapeTap {
         if let tap { CFMachPortInvalidate(tap) }
         tap = nil
         source = nil
-        held = false
+        _ = filter.reconcile(physicallyDown: false)
+    }
+
+    /// Reads ⎋'s real state: a release the tap missed (turned off for a while,
+    /// a password field in front) is said now, so ⎋ is never held back for it.
+    func reconcile() {
+        guard tap != nil else { return }
+        let down = CGEventSource.keyState(.combinedSessionState, key: CGKeyCode(kVK_Escape))
+        if filter.reconcile(physicallyDown: down) == .up { say(.up) }
     }
 
     private func make(options: CGEventTapOptions) -> Bool {
@@ -82,31 +91,22 @@ final class EscapeTap {
         case .tapDisabledByTimeout, .tapDisabledByUserInput:
             warn(type == .tapDisabledByTimeout ? "escape-tap-disabled-timeout" : "escape-tap-disabled-user-input")
             if let tap { CGEvent.tapEnable(tap: tap, enable: true) }
+            // What came while it was off: a release it missed.
+            DispatchQueue.main.async { [weak self] in
+                MainActor.assumeIsolated { self?.reconcile() }
+            }
             return true
-        case .keyDown, .keyUp:
-            guard event.getIntegerValueField(.keyboardEventKeycode) == Int64(kVK_Escape) else { return true }
-            let escape: EscapeEvent = if type == .keyUp {
-                .up
-            } else if event.getIntegerValueField(.keyboardEventAutorepeat) != 0 {
-                .repeated
-            } else {
-                .down
-            }
-            switch escape {
-            case .down: held = true
-            case .up: held = false
-            case .repeated: break
-            }
-            // Said after the callback: the answer may stop this very tap.
-            if escape != .repeated {
-                let down = escape == .down
-                DispatchQueue.main.async { [weak self] in
-                    MainActor.assumeIsolated { self?.onKey(down) }
-                }
-            }
-            return escape.passes(filtering: filtering)
         default:
-            return true
+            let (passes, change) = filter.receive(type, event)
+            if let change { say(change) }
+            return passes
+        }
+    }
+
+    /// Said after the callback: the answer may stop this very tap.
+    private func say(_ change: EscapeFilter.Change) {
+        DispatchQueue.main.async { [weak self] in
+            MainActor.assumeIsolated { self?.onKey(change == .down) }
         }
     }
 }

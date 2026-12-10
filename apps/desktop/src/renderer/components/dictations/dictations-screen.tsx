@@ -311,7 +311,7 @@ function DictationRow({ item }: { item: DictationHistoryItem }) {
             episodeId={item.episodeId}
             label={time}
             variant="ghost"
-            atWallMs={item.part?.fromMs}
+            part={item.part ?? undefined}
           />
         )}
         <Menu>

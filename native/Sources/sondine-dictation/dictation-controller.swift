@@ -47,6 +47,10 @@ final class DictationController {
     private var escapeHold = EscapeHold()
     /// Its end, only while ⎋ is held during a recording.
     private var escapeTimer: DispatchSourceTimer?
+    /// Without a tap, ⎋ is a Carbon hot key: down since its press, until its release.
+    private var carbonEscapeHeld = false
+    /// While the tap stays only for a held ⎋ (a recording over): its real state, read every half second.
+    private var releaseCheck: DispatchSourceTimer?
     private var observers: [NSObjectProtocol] = []
     private var workspaceObservers: [NSObjectProtocol] = []
 
@@ -120,6 +124,7 @@ final class DictationController {
     func end() {
         wake?.cancel()
         escapeTimer?.cancel()
+        releaseCheck?.cancel()
         hotKeys.close()
         soloTap.stop()
         escapeTap.stop()
@@ -236,6 +241,7 @@ final class DictationController {
             }
         case .escape:
             // Without a tap, ⎋ is a Carbon hot key: the app never gets it, but held it still cancels.
+            carbonEscapeHeld = pressed
             escapeKey(down: pressed)
         case .pasteLast:
             // The press only: main delivers the last text again.
@@ -251,7 +257,9 @@ final class DictationController {
         case let .down(alone):
             // The output wakes during the wait, so the start sound is out at once.
             if alone, config?.sounds == true { sounds.warm() }
-            press = PressMarks(keyDowns: Self.keyDowns(), clicks: Self.clicks(), posted: keys.posted, dirty: !alone)
+            press = PressMarks(
+                keyDowns: Self.keyDowns(), clicks: Self.clicks(), posted: keys.posted, escapes: escapeTap.filter.escapes, dirty: !alone
+            )
             pressedAt = now
             let (action, wakeAt) = gesture.press(at: now, clean: alone)
             self.gesture = gesture
@@ -295,12 +303,12 @@ final class DictationController {
 
     /// Nothing typed or clicked since the key went down, nor another modifier moved.
     private func pressClean() -> Bool {
-        press?.clean(keyDowns: Self.keyDowns(), clicks: Self.clicks(), posted: keys.posted) ?? false
+        press?.clean(keyDowns: Self.keyDowns(), clicks: Self.clicks(), posted: keys.posted, escapes: escapeTap.filter.escapes) ?? false
     }
 
     /// Spoiled by clicks alone since the key went down.
     private func pressOnlyClicked() -> Bool {
-        press?.onlyClicks(keyDowns: Self.keyDowns(), clicks: Self.clicks(), posted: keys.posted) ?? false
+        press?.onlyClicks(keyDowns: Self.keyDowns(), clicks: Self.clicks(), posted: keys.posted, escapes: escapeTap.filter.escapes) ?? false
     }
 
     /// How many keys the session has seen go down: read twice, compared. No keystroke is seen.
@@ -428,16 +436,37 @@ final class DictationController {
             escapeTimer = nil
             indicator.releaseEscape()
         }
-        if recording || escapeTap.held {
+        if recording || escapeTap.held || carbonEscapeHeld {
             if escapeTap.start() {
                 hotKeys.unregister(.escape)
-            } else if recording, !hotKeys.isRegistered(.escape) {
+                carbonEscapeHeld = false
+            } else if !hotKeys.isRegistered(.escape) {
+                // Kept until the held ⎋ comes up, so its repeats never reach the app after a cancel.
                 _ = hotKeys.register(.escape, code: kVK_Escape, modifiers: 0)
             }
         } else {
             escapeTap.stop()
             hotKeys.unregister(.escape)
         }
+        checkRelease(!recording && escapeTap.held)
+    }
+
+    /// While the tap stays only for a held ⎋, its real state is read every half
+    /// second: a release the tap missed never leaves ⎋ held back at rest.
+    private func checkRelease(_ on: Bool) {
+        guard on else {
+            releaseCheck?.cancel()
+            releaseCheck = nil
+            return
+        }
+        guard releaseCheck == nil else { return }
+        let timer = DispatchSource.makeTimerSource(queue: .main)
+        timer.schedule(deadline: .now() + 0.5, repeating: 0.5, leeway: .milliseconds(100))
+        timer.setEventHandler { [weak self] in
+            MainActor.assumeIsolated { self?.escapeTap.reconcile() }
+        }
+        releaseCheck = timer
+        timer.resume()
     }
 
     /// ⎋ went down or up: a hold begins, or is let go before its end.
@@ -472,6 +501,11 @@ final class DictationController {
     private func escapeHeld() {
         escapeTimer?.cancel()
         escapeTimer = nil
+        // Let go while the tap was off: no cancel (the missed release is said now).
+        if escapeTap.running {
+            escapeTap.reconcile()
+            guard escapeTap.held else { return }
+        }
         let hold = config?.escapeHold ?? EscapeHold.defaultHold
         guard escapeHold.tick(at: ProcessInfo.processInfo.systemUptime, hold: hold), var gesture else { return }
         let action = gesture.escape()

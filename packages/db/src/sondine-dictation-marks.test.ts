@@ -19,7 +19,8 @@ afterEach(() => temp.cleanup());
 const UID = "6f1d6c1e-2f6b-4d61-9d0e-5c3a0f2b1a10";
 const SAMPLES = 3 * 16_000;
 
-function keep(cancelled = false) {
+/** Keeps it; null when its time was deleted. */
+function tryKeep(cancelled = false) {
   return keepPausedDictation(temp.db, {
     uid: UID,
     sampleRate: 16_000,
@@ -34,6 +35,12 @@ function keep(cancelled = false) {
     cancelled,
     nowMs: t0 + 4_000,
   });
+}
+
+function keep(cancelled = false) {
+  const kept = tryKeep(cancelled);
+  if (kept === null) throw new Error("kept");
+  return kept;
 }
 
 describe("a dictation kept during a pause", () => {
@@ -104,6 +111,18 @@ describe("a dictation kept during a pause", () => {
     expect(dictationHistory(temp.db, { limit: 10 }).items).toEqual([
       expect.objectContaining({ episodeId: kept.episodeId, part: null, cancelled: true }),
     ]);
+  });
+
+  it("is never kept over a time the user deleted meanwhile", () => {
+    forgetRange(temp.db, {
+      fromWallMs: t0 - 1_000,
+      toWallMs: t0 + 10_000,
+      origin: "app",
+      nowMs: t0 + 3_500,
+      checkpoint: false,
+    });
+    expect(tryKeep()).toBeNull();
+    expect(temp.db.client.prepare("SELECT count(*) AS n FROM track_runs").get()).toEqual({ n: 0 });
   });
 
   it("goes with a range the user forgets, mark and audio", () => {

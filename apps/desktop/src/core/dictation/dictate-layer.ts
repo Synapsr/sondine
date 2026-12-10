@@ -151,8 +151,9 @@ export const dictateLayer = Layer.effect(
           input.uid,
         );
         if (archived === null) return;
+        let kept: ReturnType<typeof keepPausedDictation>;
         try {
-          keepPausedDictation(db, {
+          kept = keepPausedDictation(db, {
             uid: input.uid,
             sampleRate: SAMPLE_RATE,
             sampleCount: archived.sampleCount,
@@ -166,6 +167,11 @@ export const dictateLayer = Layer.effect(
         } catch (error) {
           rmSync(dirname(archived.path), { recursive: true, force: true });
           throw error;
+        }
+        // Its time was deleted meanwhile: its audio goes too.
+        if (kept === null) {
+          rmSync(dirname(archived.path), { recursive: true, force: true });
+          return;
         }
         // Its transcript is the text delivered, at once.
         queue.wake();
@@ -197,7 +203,7 @@ export const dictateLayer = Layer.effect(
         Effect.sync(() => {
           switch (event.type) {
             case "dictation.started":
-              controller.started(event.dictationId, event.private);
+              controller.started(event.dictationId, event.private, event.held);
               return;
             case "dictation.progress":
               controller.progress(
@@ -206,6 +212,7 @@ export const dictateLayer = Layer.effect(
                 event.level,
                 event.private,
                 event.speech,
+                event.held,
               );
               return;
             case "dictation.stopped":
@@ -215,6 +222,7 @@ export const dictateLayer = Layer.effect(
                 event.speechHeard,
                 event.reason,
                 event.private,
+                event.held,
               );
               return;
             default:

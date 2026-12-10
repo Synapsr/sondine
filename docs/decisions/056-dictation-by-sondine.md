@@ -651,7 +651,7 @@ long échappe pour annuler ». The Carbon hot key also took ⎋ from the app
   helper watches ⎋ through a tap on key presses and releases
   (`EscapeTap`): every key but ⎋ goes on untouched, read no further than
   its code, and ⎋'s own press and release go on too. Only ⎋ held
-  « Maintenir ⎋ pour annuler » cancels (`EscapeHold`, a pure machine with a
+  « Maintenir esc pour annuler » cancels (`EscapeHold`, a pure machine with a
   strict one-shot timer, like the threshold's). The tap exists only while a
   dictation records, and until the ⎋ that cancelled one comes up; at rest
   ⎋ is not watched at all.
@@ -665,11 +665,24 @@ long échappe pour annuler ». The Carbon hot key also took ⎋ from the app
   listens and the repeats pass; with neither, ⎋ is the Carbon hot key as
   before (taken from the app), held to cancel all the same.
 - **How long:** a second by default, offered 0.5, 1, 2 and 3 s, in
-  Réglages ▸ Dictée, its ⓘ saying what a short press does. A press meant
+  Réglages ▸ Dictée, its ⓘ saying what a short press does. The key is
+  written « esc » in a keycap (`Kbd`), as printed on a Mac keyboard: the ⎋
+  glyph read as a circular arrow (Téo, 2026-12-10). A press meant
   for a window lasts about a tenth of a second; 3 s, Téo's first figure,
   is long to wait for a cancel, so it is offered, not chosen. On the wire
   `escapeHoldMs` (200 to 10,000 ms) in `config`; stored settings without it
   read as a second, so nobody has anything to do.
+- **Never held back by mistake** (Codex's review, 2026-12-10). The tap's
+  callback is a value (`EscapeFilter`), tested with synthetic key events. A
+  release the tap missed (turned off by a timeout, a password field) is read
+  back from the key's real state when the tap comes back, before a hold
+  cancels, and every half second while the tap stays only for a held ⎋:
+  ⎋ is never held back at rest. Without a tap, the Carbon hot key is kept
+  until the held ⎋ comes up. A short ⎋ while one key alone is held (Fn) is
+  no other key: it does not cancel that dictation (`PressMarks` counts the
+  ⎋ the tap saw apart). Not tried by hand with a real key yet: a real held
+  ⎋ through the tap, and its repeats held back, wait for the next
+  release's gate.
 - **The capsule fills while ⎋ is held,** from its left, at an even pace,
   and empties if ⎋ comes up before the end: a cancel is never a surprise.
   The fill is a Core Animation layer animated once per press: no timer.
@@ -701,9 +714,13 @@ dictations only: the pause still stops all other capture.
   lasts (30 days by default), « Refaire » reads it, deleting it or a range
   over it (« Effacer les N dernières minutes » included) takes it. Nothing
   else of the pause reaches the spool, a region or an episode: only the
-  dictation's own file, from the shortcut to its end. A dictation made
-  private by a zone's hold is still not kept; neither is one a pause began
-  during (its first part is already the spool's).
+  dictation's own file, from the shortcut to its end. A dictation a zone's
+  hold touched at any point is still not kept, even during a pause: the
+  helper says so (`held` in `dictation.*`, protocol 10), latched for the
+  whole dictation. Neither is one a pause began during (its first part is
+  already the spool's). Zones apply to a kept one as to any dictation said
+  on this Mac, though its run is `phone`; one whose time the user deleted
+  meanwhile is not kept.
 - **A cancelled dictation in which speech was heard is kept, marked.** ⎋
   held or another key with one key alone, after speech: its text is made
   from what came, as at a release, never pasted, and kept with its audio
@@ -717,7 +734,11 @@ dictations only: the pause still stops all other capture.
   dictations along their own spans (the helper's `listen` of each, or the
   run of one made during a pause), its grouping untouched: each sentence
   goes to the dictation it was said in, else the nearest, so no text is
-  lost. A page ends with whole episodes. Such a row copies, plays (from its
+  lost. Only Sondine's own episodes are split, and a dictation deleted from
+  its row is no row any more. A page cuts an episode only when that one
+  alone holds more dictations than a page (its cursor then says how many
+  rows were given). A passage deleted from a dictation keeps its episode's
+  app (it was reset to the microphone run's, none). Such a row copies, plays (from its
   start), redoes (its audio alone) and deletes (that span, as a passage)
   its own dictation; a Hex dictation or an episode with one dictation stays
   one row.

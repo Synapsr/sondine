@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 
 /// ⎋ held to cancel a recording (ADR 056, amended 2026-12-10): a short press
@@ -61,5 +62,77 @@ public enum EscapeEvent: Equatable, Sendable {
     /// Whether the event goes on to the app. `filtering`: the tap may drop events (Accessibility).
     public func passes(filtering: Bool) -> Bool {
         self != .repeated || !filtering
+    }
+}
+
+/// The tap's callback, as a value (ADR 056, amended 2026-12-10): it reads
+/// one thing of a key event, its code, and lets every key but ⎋ by. It
+/// knows whether ⎋ is down, counts the ⎋ it saw (so a short ⎋ is no other
+/// key under one key alone), and is told the key's real state after a gap
+/// (the tap off for a while, a password field), so ⎋ is never held back
+/// for a release it missed.
+public struct EscapeFilter: Equatable, Sendable {
+    public static let escapeKeyCode: Int64 = 53
+
+    /// The tap may drop events (Accessibility): ⎋'s repeats are held back.
+    public let filtering: Bool
+    /// ⎋'s press seen, its release not yet.
+    public private(set) var held = false
+    /// Every ⎋ press seen, and every press and repeat, since the helper began.
+    public private(set) var escapes = PressMarks.Escapes()
+
+    public enum Change: Equatable, Sendable {
+        case down
+        case up
+    }
+
+    public init(filtering: Bool, held: Bool = false) {
+        self.filtering = filtering
+        self.held = held
+    }
+
+    /// A key event of the tap: whether it goes on, and what changed for ⎋.
+    public mutating func receive(_ type: CGEventType, _ event: CGEvent) -> (passes: Bool, change: Change?) {
+        guard type == .keyDown || type == .keyUp,
+              event.getIntegerValueField(.keyboardEventKeycode) == Self.escapeKeyCode
+        else { return (true, nil) }
+        let escape: EscapeEvent = if type == .keyUp {
+            .up
+        } else if event.getIntegerValueField(.keyboardEventAutorepeat) != 0 {
+            .repeated
+        } else {
+            .down
+        }
+        return (escape.passes(filtering: filtering), take(escape))
+    }
+
+    /// ⎋'s real state, read after a gap: a release missed is said now.
+    public mutating func reconcile(physicallyDown: Bool) -> Change? {
+        guard held, !physicallyDown else { return nil }
+        held = false
+        return .up
+    }
+
+    /// Carries what was seen into a new tap (another kind, or made again).
+    public func carried(filtering: Bool) -> EscapeFilter {
+        var next = EscapeFilter(filtering: filtering, held: held)
+        next.escapes = escapes
+        return next
+    }
+
+    private mutating func take(_ escape: EscapeEvent) -> Change? {
+        switch escape {
+        case .down:
+            escapes = PressMarks.Escapes(downs: escapes.downs &+ 1, events: escapes.events &+ 1)
+            // A second press without its release in between: the first's release was missed.
+            held = true
+            return .down
+        case .repeated:
+            escapes = PressMarks.Escapes(downs: escapes.downs, events: escapes.events &+ 1)
+            return nil
+        case .up:
+            held = false
+            return .up
+        }
     }
 }

@@ -64,12 +64,23 @@ export interface PausedDictationInput {
  * Keeps a dictation made during a pause: its file becomes a run of its own
  * and a closed `dictation` episode of Sondine's, queued for its transcript
  * (the text delivered, while `sondine_dictations` has it), and its mark.
+ * Null when the user deleted that time meanwhile (« Effacer les N dernières
+ * minutes »): nothing of it comes back.
  */
 export function keepPausedDictation(
   db: Database,
   input: PausedDictationInput,
-): { readonly episodeId: number; readonly trackRunId: number } {
+): { readonly episodeId: number; readonly trackRunId: number } | null {
+  const endedWallMs =
+    input.startedWallMs + Math.round((input.sampleCount * 1000) / input.sampleRate);
   return transaction(db, () => {
+    const forgotten = db
+      .statement(
+        `SELECT 1 AS hit FROM deleted_ranges
+         WHERE scope = 'all' AND wall_start_ms < ? AND wall_end_ms > ? LIMIT 1`,
+      )
+      .get(endedWallMs, input.startedWallMs);
+    if (forgotten !== undefined) return null;
     const { appId } = upsertApp(db, {
       bundleId: SONDINE_DICTATION_APP,
       name: "Sondine",
@@ -92,8 +103,7 @@ export function keepPausedDictation(
       {
         uid: input.uid,
         startedWallMs: input.startedWallMs,
-        endedWallMs:
-          input.startedWallMs + Math.round((input.sampleCount * 1000) / input.sampleRate),
+        endedWallMs,
         cancelled: input.cancelled,
         paused: true,
         appBundleId: null,

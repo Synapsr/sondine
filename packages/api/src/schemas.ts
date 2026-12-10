@@ -1154,7 +1154,8 @@ export type EpisodeApp = z.output<typeof EpisodeApp>;
 export const DictationHistoryInput = z.strictObject({
   cursor: z
     .string()
-    .regex(/^\d{1,16}:\d{1,12}$/)
+    // An episode's start and id; past a page of its own rows, how many were given.
+    .regex(/^\d{1,16}:\d{1,12}(:\d{1,6})?$/)
     .optional(),
   /** Words the text holds. */
   query: z.string().max(100).optional(),
@@ -1187,8 +1188,7 @@ export const DictationHistoryItem = z.strictObject({
 export type DictationHistoryItem = z.output<typeof DictationHistoryItem>;
 
 export const DictationHistory = z.strictObject({
-  /** Whole episodes: a page may hold a few more rows than asked. */
-  items: z.array(DictationHistoryItem).max(400),
+  items: z.array(DictationHistoryItem).max(100),
   /** The next page's cursor; null on the last. */
   nextCursor: z.string().nullable(),
 });

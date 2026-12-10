@@ -440,7 +440,10 @@ export function redecide(
     ...(previous === null ? {} : { previous }),
   });
   db.statement(
-    `UPDATE episodes SET started_at_ms = ?, ended_at_ms = ?, voiced_ms = ?, primary_app_id = ?,
+    // A dictation's app is the one that dictated it (its listens, ADR 020), not its
+    // microphone run's: a passage deleted from it keeps it (« dicté par », its rows).
+    `UPDATE episodes SET started_at_ms = ?, ended_at_ms = ?, voiced_ms = ?,
+       primary_app_id = CASE WHEN context = 'dictation' THEN primary_app_id ELSE ? END,
        size = ?, size_state = ?, kind_inputs = ?, classifier_version = ?, updated_at_ms = ?
      WHERE id = ?`,
   ).run(

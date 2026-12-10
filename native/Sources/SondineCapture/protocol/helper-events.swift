@@ -437,18 +437,23 @@ public struct DictationStartedEvent: Codable, Sendable, Equatable {
     public var trackKey: String
     public var preRollSamples: Int
     public var isPrivate: Bool
+    /// A private zone's hold kept the microphone at some point since it began: nothing of it is
+    /// kept, not even during a pause (ADR 056, amended 2026-12-10). Never back to false.
+    public var held: Bool
 
     enum CodingKeys: String, CodingKey {
         case replyTo, dictationId, trackKey, preRollSamples
         case isPrivate = "private"
+        case held
     }
 
-    public init(replyTo: String? = nil, dictationId: String, trackKey: String, preRollSamples: Int, isPrivate: Bool) {
+    public init(replyTo: String? = nil, dictationId: String, trackKey: String, preRollSamples: Int, isPrivate: Bool, held: Bool = false) {
         self.replyTo = replyTo
         self.dictationId = dictationId
         self.trackKey = trackKey
         self.preRollSamples = preRollSamples
         self.isPrivate = isPrivate
+        self.held = held
     }
 }
 
@@ -462,19 +467,24 @@ public struct DictationProgressEvent: Codable, Sendable, Equatable {
     public var level: Double
     public var speech: Bool
     public var isPrivate: Bool
+    /// A private zone's hold kept the microphone at some point since it began: nothing of it is
+    /// kept, not even during a pause (ADR 056, amended 2026-12-10). Never back to false.
+    public var held: Bool
 
     enum CodingKeys: String, CodingKey {
         case replyTo, dictationId, samples, level, speech
         case isPrivate = "private"
+        case held
     }
 
-    public init(replyTo: String? = nil, dictationId: String, samples: Int64, level: Double, speech: Bool, isPrivate: Bool) {
+    public init(replyTo: String? = nil, dictationId: String, samples: Int64, level: Double, speech: Bool, isPrivate: Bool, held: Bool = false) {
         self.replyTo = replyTo
         self.dictationId = dictationId
         self.samples = samples
         self.level = level
         self.speech = speech
         self.isPrivate = isPrivate
+        self.held = held
     }
 }
 
@@ -496,19 +506,24 @@ public struct DictationStoppedEvent: Codable, Sendable, Equatable {
     public var speechHeard: Bool
     public var reason: DictationStopReason
     public var isPrivate: Bool
+    /// A private zone's hold kept the microphone at some point since it began: nothing of it is
+    /// kept, not even during a pause (ADR 056, amended 2026-12-10). Never back to false.
+    public var held: Bool
 
     enum CodingKeys: String, CodingKey {
         case replyTo, dictationId, samples, speechHeard, reason
         case isPrivate = "private"
+        case held
     }
 
-    public init(replyTo: String? = nil, dictationId: String, samples: Int64, speechHeard: Bool, reason: DictationStopReason, isPrivate: Bool) {
+    public init(replyTo: String? = nil, dictationId: String, samples: Int64, speechHeard: Bool, reason: DictationStopReason, isPrivate: Bool, held: Bool = false) {
         self.replyTo = replyTo
         self.dictationId = dictationId
         self.samples = samples
         self.speechHeard = speechHeard
         self.reason = reason
         self.isPrivate = isPrivate
+        self.held = held
     }
 }
 

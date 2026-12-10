@@ -338,7 +338,7 @@ while a zone at « Rien » applies, from the zones in its `config`:
 `packages/protocol` owns JSON Schemas and golden fixtures shared with Swift.
 
 - Socket at `<data>/run/audio.sock` (mode 0600, path passed in argv, at most
-  103 bytes), JSON lines, one core client at a time, protocol 9. Core →
+  103 bytes), JSON lines, one core client at a time, protocol 10. Core →
   helper: `hello`, `config` (the whole policy, private zones' `holds`
   included; core sends it again whenever they change), `exclude.pids`,
   `pin.input`, `pause`, `resume`, `snapshot`, `request.permissions`,

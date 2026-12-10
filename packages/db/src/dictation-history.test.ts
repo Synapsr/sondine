@@ -211,10 +211,11 @@ describe("the dictations' history", () => {
 function listen(uid: string, start: number, end: number) {
   temp.db.client
     .prepare(
-      `INSERT INTO listens (uid, session_id, bundle_id, via, started_wall_ms, started_continuous_us,
-         ended_wall_ms, ended_continuous_us, end_reason, last_seen_wall_ms, last_seen_continuous_us,
-         updated_at_ms)
-       VALUES (?, 'session', 'app.sondine', 'app', ?, ?, ?, ?, 'ended', ?, ?, ?)`,
+      `INSERT INTO listens (uid, session_id, bundle_id, app_id, via, started_wall_ms,
+         started_continuous_us, ended_wall_ms, ended_continuous_us, end_reason, last_seen_wall_ms,
+         last_seen_continuous_us, updated_at_ms)
+       VALUES (?, 'session', 'app.sondine', (SELECT id FROM apps WHERE bundle_id = 'app.sondine'),
+         'app', ?, ?, ?, ?, 'ended', ?, ?, ?)`,
     )
     .run(
       uid,
@@ -289,7 +290,14 @@ describe("one row per dictation (2026-12-10)", () => {
     expect(first.items.map((item) => item.episodeId)).toEqual([later]);
     expect(first.next?.episodeId).toBe(later);
     if (first.next === null) throw new Error("a next page");
-    expect(dictationHistory(temp.db, { limit: 2, before: first.next }).items).toHaveLength(3);
+    // The next page: two of the three, then the last one.
+    const second = dictationHistory(temp.db, { limit: 2, before: first.next });
+    expect(second.items.map((item) => item.text)).toEqual(["Rien.", "Appeler Léa."]);
+    expect(second.next).toEqual({ startedAtMs: t0 + 10_000, episodeId: episode, skip: 2 });
+    if (second.next === null) throw new Error("a last page");
+    expect(
+      dictationHistory(temp.db, { limit: 2, before: second.next }).items.map((item) => item.text),
+    ).toEqual(["Acheter du pain."]);
   });
 
   it("keeps one row for an episode with one dictation, marked when it was cancelled", () => {
@@ -312,5 +320,51 @@ describe("one row per dictation (2026-12-10)", () => {
     expect(dictationHistory(temp.db, { limit: 10 }).items).toEqual([
       expect.objectContaining({ episodeId: episode, part: null, cancelled: true }),
     ]);
+  });
+
+  it("never splits another app's dictation, and drops a row deleted from its episode", () => {
+    const run = seedTrackRun(temp.db);
+    const sondine = app("app.sondine", "Sondine");
+    const hex = app("anomaly.hex", "Hex");
+    // Hex dictated over the time two Sondine listens span: one row, Hex's.
+    const hexEpisode = dictation(run, 10, 40, hex, ["Par Hex."]);
+    listen("s1", 10, 19);
+    listen("s2", 20, 29);
+    expect(dictationHistory(temp.db, { limit: 10 }).items).toEqual([
+      expect.objectContaining({ episodeId: hexEpisode, part: null, text: "Par Hex." }),
+    ]);
+    // Three of Sondine's in one episode; the middle one deleted from its row.
+    const episode = dictation(run, 100, 130, sondine, ["Un.", "Deux.", "Trois."]);
+    listen("a", 100, 109);
+    listen("b", 110, 119);
+    listen("c", 120, 129);
+    deletePassage(temp.db, {
+      episodeId: episode,
+      fromMs: t0 + 110_000,
+      toMs: t0 + 119_000,
+      origin: "app",
+      nowMs: t0 + 400_000,
+    });
+    const rows = dictationHistory(temp.db, { limit: 10 }).items.filter(
+      (item) => item.episodeId === episode,
+    );
+    expect(rows.map((item) => item.text)).toEqual(["Trois.", "Un."]);
+  });
+
+  it("pages inside an episode that holds more dictations than a page", () => {
+    const run = seedTrackRun(temp.db);
+    const sondine = app("app.sondine", "Sondine");
+    const lines = Array.from({ length: 5 }, (_, i) => `Phrase ${i + 1}.`);
+    dictation(run, 0, 50, sondine, lines);
+    for (let i = 0; i < 5; i += 1) listen(`p${i}`, i * 10, i * 10 + 9);
+    const seen: string[] = [];
+    let before: Parameters<typeof dictationHistory>[1]["before"];
+    for (let page = 0; page < 5; page += 1) {
+      const result = dictationHistory(temp.db, { limit: 2, ...(before ? { before } : {}) });
+      seen.push(...result.items.map((item) => item.text));
+      if (result.next === null) break;
+      before = result.next;
+    }
+    expect(seen).toEqual(["Phrase 5.", "Phrase 4.", "Phrase 3.", "Phrase 2.", "Phrase 1."]);
   });
 });
