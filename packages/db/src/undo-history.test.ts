@@ -715,7 +715,8 @@ describe("⌘Z in sight", () => {
     const log: string[] = [];
     const tick = made(history, { journal: true }, log, "tick");
     made(history, { personIds: [4] }, log, "rename");
-    expect(history.undo(s(1), { step: tick })).toMatchObject({ outcome: "undone" });
+    // The step comes back with its id: the tick's notice closes, wherever it was undone from.
+    expect(history.undo(s(1), { step: tick })).toMatchObject({ outcome: "undone", step: tick });
     expect(history.undo(s(2), { step: tick })).toEqual({ outcome: "nothing" });
     // The rename is still the next ⌘Z; the tick waits for ⇧⌘Z.
     expect(history.undo(s(3))).toMatchObject({ outcome: "undone", action: "name" });

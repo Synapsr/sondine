@@ -14,7 +14,7 @@ import { createContext, use, useState } from "react";
 import { errorMessage, orpc } from "../../core/orpc";
 import { dayOf } from "../../lib/day";
 import { m } from "../../paraglide/messages.js";
-import { UNDO_NOTICE_MS, useUndoStep } from "../shell/edit-commands";
+import { useStepNotice } from "../shell/edit-commands";
 import { titleClassName } from "../shell/screen";
 import { CommitmentRow, headingClassName } from "./journal-block";
 import { commitmentBoard, commitmentKeys, commitmentSides, namesAny } from "./journal-view";
@@ -309,7 +309,7 @@ function ChoiceBar({
   const stale = commitments.filter(
     (commitment) => commitment.due === null && Date.now() - commitment.startMs > STALE_MS,
   );
-  const undo = useUndoStep();
+  const notify = useStepNotice();
   const apply = async (status: "done" | "dismissed" | "open") => {
     const [first, ...others] = picked;
     if (first === undefined) return;
@@ -334,17 +334,12 @@ function ChoiceBar({
       await queryClient.invalidateQueries({ queryKey: orpc.journal.key() });
     }
     onDone();
-    const made = step;
-    toasts.add({
-      title:
-        status === "dismissed"
-          ? m.commitments_removed({ count: picked.length })
-          : m.commitments_marked({ count: picked.length }),
-      timeout: UNDO_NOTICE_MS,
-      ...(made === null
-        ? {}
-        : { actionProps: { children: m.journal_undo(), onClick: () => undo(made) } }),
-    });
+    const title =
+      status === "dismissed"
+        ? m.commitments_removed({ count: picked.length })
+        : m.commitments_marked({ count: picked.length });
+    if (step === null) toasts.add({ title });
+    else notify(step, { title });
   };
   return (
     // A border, no shadow, near the bottom (Téo, 2026-12-02), and its own way out.

@@ -3559,6 +3559,8 @@ export type UndoPlace = z.output<typeof UndoPlace>;
 
 const UndoChange = {
   action: UndoAction,
+  /** The step, as the edit's own notice knows it (`JournalMarkResult.step`): that notice closes. */
+  step: z.int().positive(),
   /** Episodes the step took away: a window showing one opens one of `kept`. */
   removed: z.array(z.int().positive()),
   kept: z.array(z.int().positive()),

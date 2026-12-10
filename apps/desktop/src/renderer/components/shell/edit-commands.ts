@@ -1,15 +1,20 @@
-import type { UndoAction, UndoPlace, UndoSight, UndoStep } from "@sondine/api";
+import type { UndoPlace, UndoStep } from "@sondine/api";
 import { useToastManager } from "@sondine/ui/components/toast";
 import { useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "@tanstack/react-router";
 import { useCallback, useEffect, useRef } from "react";
 import type { EditCommand } from "../../../shared/bridge";
 import { errorMessage, orpc } from "../../core/orpc";
-import { dayOf } from "../../lib/day";
-import { dayAndTime } from "../../lib/labels";
 import { m } from "../../paraglide/messages.js";
-import { journalReading } from "../journal/journal-view";
 import { usePlayer } from "../player/player-provider";
+import {
+  EPISODE_PATH,
+  PERSON_PATH,
+  UNDO_NOTICE_MS,
+  sightOf,
+  stepNotice,
+  stepNoticeId,
+} from "./undo-notice";
 
 // Édition ▸ Annuler / Rétablir (⌘Z, ⇧⌘Z). Main sends both the menu and the
 // keys here, so one press does one thing: in a text field (or an open
@@ -45,106 +50,28 @@ export function inTextScope(element: Element | null): boolean {
   );
 }
 
-const DONE: Record<EditCommand, Record<UndoAction, () => string>> = {
-  undo: {
-    split: m.undo_split,
-    merge: m.undo_merge,
-    kind: m.undo_kind,
-    text: m.undo_text,
-    name: m.undo_name,
-    refusal: m.undo_refusal,
-    "people-merge": m.undo_people_merge,
-    profile: m.undo_profile,
-    context: m.undo_context,
-    "voice-merge": m.undo_voice_merge,
-    end: m.undo_end,
-    "commitment-done": m.undo_commitment_done,
-    "commitment-open": m.undo_commitment_open,
-    "commitment-dismiss": m.undo_commitment_dismiss,
-    "line-dismiss": m.undo_line_dismiss,
-    "journal-text": m.undo_text,
-    "journal-due": m.undo_journal_due,
-    "done-decline": m.undo_refusal,
-  },
-  redo: {
-    split: m.redo_split,
-    merge: m.redo_merge,
-    kind: m.redo_kind,
-    text: m.redo_text,
-    name: m.redo_name,
-    refusal: m.redo_refusal,
-    "people-merge": m.redo_people_merge,
-    profile: m.redo_profile,
-    context: m.redo_context,
-    "voice-merge": m.redo_voice_merge,
-    end: m.redo_end,
-    "commitment-done": m.redo_commitment_done,
-    "commitment-open": m.redo_commitment_open,
-    "commitment-dismiss": m.redo_commitment_dismiss,
-    "line-dismiss": m.redo_line_dismiss,
-    "journal-text": m.redo_text,
-    "journal-due": m.redo_journal_due,
-    "done-decline": m.redo_refusal,
-  },
-};
-
-/** What an edit is, to name it before it is undone elsewhere. */
-const WHAT: Record<UndoAction, () => string> = {
-  split: m.undo_what_split,
-  merge: m.undo_what_merge,
-  kind: m.undo_what_kind,
-  text: m.undo_what_text,
-  name: m.undo_what_name,
-  refusal: m.undo_what_refusal,
-  "people-merge": m.undo_what_people_merge,
-  profile: m.undo_what_profile,
-  context: m.undo_what_context,
-  "voice-merge": m.undo_what_voice_merge,
-  end: m.undo_what_end,
-  "commitment-done": m.undo_what_commitment_done,
-  "commitment-open": m.undo_what_commitment_open,
-  "commitment-dismiss": m.undo_what_commitment_dismiss,
-  "line-dismiss": m.undo_what_line_dismiss,
-  "journal-text": m.undo_what_journal_text,
-  "journal-due": m.undo_what_journal_due,
-  "done-decline": m.undo_what_done_decline,
-};
-
-/** How long a notice of an edit, or of one elsewhere, stays: a second ⌘Z counts while it shows. */
-export const UNDO_NOTICE_MS = 8000;
-
-const EPISODE_PATH = /^\/episode\/(\d+)/u;
-const PERSON_PATH = /^\/people\/(\d+)/u;
-/** Screens that show journal lines or commitments. */
-const JOURNAL_PATHS = new Set(["/", "/journal", "/commitments"]);
-
-/** What a screen shows, for core to tell an edit in sight from one elsewhere. */
-export function sightOf(pathname: string): UndoSight {
-  const episode = EPISODE_PATH.exec(pathname)?.[1];
-  const person = PERSON_PATH.exec(pathname)?.[1];
-  return {
-    episodeIds: episode === undefined ? [] : [Number(episode)],
-    personIds: person === undefined ? [] : [Number(person)],
-    // An episode's page lists its commitments too.
-    journal: JOURNAL_PATHS.has(pathname) || episode !== undefined,
-  };
-}
-
-/** Where an edit was, in a few words: the line, the conversation, the person. */
-export function placeLabel(place: UndoPlace, nowMs: number): string | null {
-  if (place === null) return null;
-  switch (place.kind) {
-    case "line": {
-      const text = journalReading(place.text, place.voices);
-      return place.others === 0
-        ? m.undo_place_line({ text })
-        : m.undo_place_others({ text, count: place.others });
-    }
-    case "episode":
-      return m.undo_place_episode({ when: dayAndTime(place.startedAtMs, dayOf(nowMs)) });
-    case "person":
-      return place.self ? m.voice_self() : place.name;
-  }
+/**
+ * A notice for an edit just made, with « Annuler » for its step, for
+ * UNDO_NOTICE_MS (paused under the pointer). ⌘Z undoes the same step; once
+ * it is undone, by either, the notice gives way to the undo's.
+ */
+export function useStepNotice(): (
+  step: number,
+  notice: { readonly title: string; readonly description?: string },
+) => void {
+  const toasts = useToastManager();
+  const undo = useUndoStep();
+  return useCallback(
+    (step, notice) => {
+      toasts.add({
+        ...notice,
+        id: stepNoticeId(step),
+        timeout: UNDO_NOTICE_MS,
+        actionProps: { children: m.journal_undo(), onClick: () => undo(step) },
+      });
+    },
+    [toasts, undo],
+  );
 }
 
 /** Shows a step's outcome, and leaves what it took away. */
@@ -167,42 +94,19 @@ function useSettle() {
   );
   return useCallback(
     async (command: EditCommand, step: UndoStep) => {
-      if (step.outcome === "nothing") return;
-      if (step.outcome === "refused") {
-        const changed = step.reason === "changed";
-        toasts.add({
-          title:
-            command === "undo"
-              ? changed
-                ? m.undo_changed()
-                : m.undo_impossible()
-              : changed
-                ? m.redo_changed()
-                : m.redo_impossible(),
-        });
-        return;
-      }
-      const where = placeLabel(step.place, Date.now());
-      if (step.outcome === "elsewhere") {
-        const again = command === "undo" ? m.undo_again() : m.redo_again();
-        const { place } = step;
-        toasts.add({
-          title:
-            command === "undo"
-              ? m.undo_elsewhere({ what: WHAT[step.action]() })
-              : m.redo_elsewhere({ what: WHAT[step.action]() }),
-          description: where === null ? again : `${where} · ${again}`,
-          timeout: UNDO_NOTICE_MS,
-          ...(place === null
-            ? {}
-            : { actionProps: { children: m.undo_show(), onClick: () => show(place) } }),
-        });
-        return;
-      }
+      const notice = stepNotice(command, step, Date.now());
+      if (notice === null) return;
+      if (notice.close !== null) toasts.close(notice.close);
+      const { show: place } = notice;
       toasts.add({
-        title: DONE[command][step.action](),
-        ...(where === null ? {} : { description: where }),
+        title: notice.title,
+        ...(notice.description === null ? {} : { description: notice.description }),
+        ...(step.outcome === "elsewhere" ? { timeout: UNDO_NOTICE_MS } : {}),
+        ...(place === null
+          ? {}
+          : { actionProps: { children: m.undo_show(), onClick: () => show(place) } }),
       });
+      if (step.outcome !== "undone" && step.outcome !== "redone") return;
       const gone = new Set(step.removed);
       const playing = player.getSnapshot().episodeId;
       if (playing !== null && gone.has(playing)) player.stop();

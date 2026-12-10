@@ -1063,6 +1063,7 @@ export const apiLayer = Layer.effect(
       return {
         outcome: step.outcome,
         action,
+        step: step.step,
         removed: [...removed],
         kept: [...kept],
         removedPeople: [...removedPeople],

@@ -65,6 +65,8 @@ export type UndoStep =
   | {
       readonly outcome: "undone" | "redone";
       readonly action: UndoAction;
+      /** The step's id, as `record` gave it: its notice closes. */
+      readonly step: number;
       /** Episodes this step took away: a window showing one opens a `kept` one. */
       readonly removed: readonly number[];
       readonly kept: readonly number[];
@@ -228,7 +230,16 @@ export class UndoHistory {
       }
       done(edit);
       const { removed, kept } = step;
-      return { outcome, action, removed, kept, removedPeople: [], keptPeople: [], where };
+      return {
+        outcome,
+        action,
+        step: entry.id,
+        removed,
+        kept,
+        removedPeople: [],
+        keptPeople: [],
+        where,
+      };
     }
     const restored = restoreUndo(this.#db, {
       target: way === "undo" ? edit.before : edit.after,
@@ -247,6 +258,7 @@ export class UndoHistory {
     return {
       outcome,
       action,
+      step: entry.id,
       removed: restored.removed,
       kept: restored.kept,
       removedPeople: restored.removedPeople,

@@ -40,7 +40,7 @@ import { useMediaQuery } from "../../lib/media-query";
 import { clock, confidenceLabel, dayAndTime } from "../../lib/labels";
 import { Hint } from "@sondine/ui/components/hint";
 import { m } from "../../paraglide/messages.js";
-import { UNDO_NOTICE_MS, useUndoStep } from "../shell/edit-commands";
+import { useStepNotice } from "../shell/edit-commands";
 import { useDisplaySettings } from "../today/display-settings";
 import {
   commitmentCitations,
@@ -439,8 +439,7 @@ function LineMenu({
 
 function JournalLineRow({ line }: { line: JournalLine }) {
   const mark = useMark();
-  const toasts = useToastManager();
-  const undo = useUndoStep();
+  const notify = useStepNotice();
   const [editing, setEditing] = useState(false);
   const target = { itemId: line.itemId, markId: line.markId };
   const text = journalText(line.text, line.voices);
@@ -474,17 +473,13 @@ function JournalLineRow({ line }: { line: JournalLine }) {
             icon: <XIcon />,
             danger: true,
             run: () =>
-              void mark.mutateAsync({ ...target, change: { status: "dismissed" } }).then(
-                ({ step }) =>
-                  toasts.add({
-                    title: m.journal_dismissed(),
-                    timeout: UNDO_NOTICE_MS,
-                    ...(step === null
-                      ? {}
-                      : { actionProps: { children: m.journal_undo(), onClick: () => undo(step) } }),
-                  }),
-                ignore,
-              ),
+              void mark
+                .mutateAsync({ ...target, change: { status: "dismissed" } })
+                .then(
+                  ({ step }) =>
+                    step === null ? undefined : notify(step, { title: m.journal_dismissed() }),
+                  ignore,
+                ),
           },
         ]}
       />
@@ -527,8 +522,7 @@ export function CommitmentRow({
   waited?: boolean;
 }) {
   const mark = useMark();
-  const toasts = useToastManager();
-  const undo = useUndoStep();
+  const notify = useStepNotice();
   const calm = useMediaQuery("(prefers-reduced-motion: reduce)");
   const [editing, setEditing] = useState(false);
   const [dating, setDating] = useState(false);
@@ -542,16 +536,14 @@ export function CommitmentRow({
   const due = commitment.due === null ? null : dueLabel(commitment.due, today);
   const change = (next: JournalMarkInput["change"]) => mark.mutate({ ...target, change: next });
   /**
-   * Checked: a notice names it, with « Annuler », for UNDO_NOTICE_MS (8 s,
-   * paused under the pointer); ⌘Z undoes it as well, then and later (ADR 017).
+   * Checked: a notice names it, with « Annuler » (useStepNotice); ⌘Z
+   * undoes it as well, then and later (ADR 017).
    */
   const tellChecked = ({ step }: { step: number | null }) => {
     if (step === null) return;
-    toasts.add({
+    notify(step, {
       title: m.journal_checked(),
       description: m.undo_place_line({ text: commitmentText(commitment) }),
-      timeout: UNDO_NOTICE_MS,
-      actionProps: { children: m.journal_undo(), onClick: () => undo(step) },
     });
   };
   const finish = () => {
@@ -692,22 +684,15 @@ export function CommitmentRow({
             </RowAction>
             <RemoveConfirm
               onConfirm={() =>
-                void mark.mutateAsync({ ...target, change: { status: "dismissed" } }).then(
-                  ({ step }) =>
-                    toasts.add({
-                      title: m.journal_not_commitment_done(),
-                      timeout: UNDO_NOTICE_MS,
-                      ...(step === null
-                        ? {}
-                        : {
-                            actionProps: {
-                              children: m.journal_undo(),
-                              onClick: () => undo(step),
-                            },
-                          }),
-                    }),
-                  ignore,
-                )
+                void mark
+                  .mutateAsync({ ...target, change: { status: "dismissed" } })
+                  .then(
+                    ({ step }) =>
+                      step === null
+                        ? undefined
+                        : notify(step, { title: m.journal_not_commitment_done() }),
+                    ignore,
+                  )
               }
             />
           </span>
