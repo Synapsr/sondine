@@ -81,7 +81,7 @@ companion records by hand and hands its recordings to the Mac.
 
 ![Today: the day's conversations, calls and commitments](docs/images/today.png)
 
-![A conversation, with its voices, tags and journal](docs/images/episode.png)
+![A conversation, word for word, with its voices and tags](docs/images/episode.png)
 
 The captures and the film show invented data.
 
