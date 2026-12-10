@@ -269,7 +269,7 @@ export function InfoTip({ info }: { info: string }) {
 }
 
 /** A row's name with its InfoTip. */
-export function InfoLabel({ children, info }: { children: string; info: string }) {
+export function InfoLabel({ children, info }: { children: ReactNode; info: string }) {
   return (
     <span className="inline-flex items-center gap-xxs">
       {children}

@@ -11,6 +11,7 @@ import {
   ComboboxTrigger,
 } from "@sondine/ui/components/combobox";
 import { Dialog, DialogCornerClose, DialogPopup, DialogTitle } from "@sondine/ui/components/dialog";
+import { Kbd } from "@sondine/ui/components/kbd";
 import { Popover, PopoverPopup, PopoverTrigger } from "@sondine/ui/components/popover";
 import {
   Select,
@@ -137,7 +138,11 @@ export function DictateSection() {
               anchor="dictate-escape"
               label={
                 <InfoLabel info={m.settings_dictate_escape_info()}>
-                  {m.settings_dictate_escape()}
+                  {/* The key as printed on a Mac keyboard (Téo, 2026-12-10): ⎋ read as an arrow. */}
+                  <span>
+                    {m.settings_dictate_escape_hold()} <Kbd>esc</Kbd>{" "}
+                    {m.settings_dictate_escape_cancel()}
+                  </span>
                 </InfoLabel>
               }
               control={
@@ -226,7 +231,7 @@ function About() {
   );
 }
 
-/** How long ⎋ may be held to cancel: a second by default. */
+/** How long esc may be held to cancel: a second by default. */
 const ESCAPE_HOLDS = [
   500, 1000, 2000, 3000,
 ] as const satisfies readonly DictationSettings["escapeHoldMs"][];
