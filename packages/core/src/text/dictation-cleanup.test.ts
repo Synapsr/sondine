@@ -138,6 +138,15 @@ describe("checkCleanup", () => {
       ok: false,
       refusal: "number",
     });
+    // Codex's second pass: « no » is a negation, a decimal a whole number.
+    expect(checkCleanup("light", "Um, send no invoices.", "Send invoices.", TERMS)).toEqual({
+      ok: false,
+      refusal: "negation",
+    });
+    expect(checkCleanup("light", "Uh, transfer 1.25 euros.", "Transfer 1 euros.", TERMS)).toEqual({
+      ok: false,
+      refusal: "number",
+    });
     // A self-correction's first number goes, the others stay in their order.
     expect(
       checkCleanup(

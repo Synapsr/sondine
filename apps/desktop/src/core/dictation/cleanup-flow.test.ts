@@ -321,8 +321,10 @@ describe("a dictation cleaned before its paste", () => {
     await controller.stop(ID);
     const first = controller.stopped(ID, audio.length, true, "stop");
     await vi.waitFor(() => expect(slow.asked).toHaveLength(1));
-    // The next dictation starts while the first is cleaned.
+    // The next dictation starts while the first is cleaned, and is even over
+    // before the first's cleanup ends (Codex's second pass).
     await controller.start(OTHER);
+    await controller.cancel(OTHER, "short");
     await first;
     expect(deliveredText(posted)).toEqual([]);
     expect(recorded.at(-1)).toMatchObject({ uid: ID, outcome: "none", cleanup: "done" });

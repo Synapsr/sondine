@@ -167,8 +167,8 @@ const tokens = (text: string) =>
 
 const contentWords = (text: string) => new Set(tokens(text).filter((t) => !LIGHT_WORDS.has(t)));
 
-/** The digit runs of a text, in their order: « 1,250.40 » is 1, 250, 40. */
-const numbers = (text: string) => text.match(/\p{N}+/gu) ?? [];
+/** The numbers of a text, in their order, each whole: « 1,250.40 » is one, « 12 500 » two. */
+const numbers = (text: string) => text.match(/\p{N}+(?:[.,]\p{N}+)*/gu) ?? [];
 
 /** Whether `part` is `whole` with some items left out, in the same order. */
 function within(part: readonly string[], whole: readonly string[]): boolean {
@@ -181,20 +181,21 @@ function within(part: readonly string[], whole: readonly string[]): boolean {
   return true;
 }
 
-/** Words that turn a sentence around; « non » and « no » aside, which a self-correction drops. */
+/** Words that turn a sentence around: « non » and « no » too, but in a self-correction. */
 const NEGATIONS = new Set(
-  "ne pas jamais rien aucun aucune ni not never nothing none nor nobody cannot".split(" "),
+  "ne pas jamais rien aucun aucune ni non not no never nothing none nor nobody cannot".split(" "),
 );
 
-/** How many times a text says no: its negating words, and English's « n't ». */
-const negations = (text: string) =>
-  (
-    text
-      .normalize("NFC")
-      .toLowerCase()
-      .match(/[\p{L}]+/gu) ?? []
-  ).filter((token) => NEGATIONS.has(token)).length +
-  (text.match(/n['’]t(?![\p{L}])/giu)?.length ?? 0);
+/** A self-correction's « non »: « mardi, non, mercredi », « 3, no wait, 4 », « non non ». */
+const CORRECTION =
+  /[,;]\s*(?:non|no)\s*[,;]|(?<![\p{L}])no wait(?![\p{L}])|(?<![\p{L}])non,? non(?![\p{L}])/giu;
+
+/** How many times a text says no: its negating words and English's « n't », a correction's aside. */
+function negations(said: string): number {
+  const text = said.normalize("NFC").toLowerCase().replace(CORRECTION, " ");
+  const words = (text.match(/\p{L}+/gu) ?? []).filter((token) => NEGATIONS.has(token)).length;
+  return words + (text.match(/n['’]t(?![\p{L}])/gu)?.length ?? 0);
+}
 
 export type CleanupRefusal = "empty" | "length" | "lost" | "negation" | "number" | "word";
 

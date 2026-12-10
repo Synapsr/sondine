@@ -264,6 +264,26 @@ Eight findings, all fixed in the same change:
   delete » → « delete ») is refused, and the numbers must be the raw text's
   in the same order (« 1.2 » → « 2.1 » is refused).
 
+A second pass found six of them closed only in part, and two new faults;
+all fixed:
+
+- The deadline is read by the clock just before the text is sent, not by
+  its timer alone, which may not have run yet.
+- « Refaire » checks that its episode is still there before it sends and
+  before it copies: erasing a range takes whole episodes, wider than the
+  range `forget` is told.
+- The two servers' starts take one gate, each holding it until its server is
+  up, so the other always sees it (claims could cross after a failed load).
+- A request takes a prepared CLI only when it is its own dictation's
+  (`takePrepared`); one cancelled while its CLI started ends it, never
+  leaving it idle.
+- A dictation is pasted only if no other started after it, even one already
+  over.
+- « no » and « non » count as negations, but in a self-correction (« mardi,
+  non, mercredi », « no wait »); a decimal is one number (« 1.25 » never
+  becomes « 1 »). A self-correction that drops a negation (« ne supprime
+  pas, pardon, supprime ») now gives the raw text: safe, and rare.
+
 ## Measured in the product (2026-12-10)
 
 `bench/results/dictation-cleanup-2026-12-10.md`, « The product path »: the

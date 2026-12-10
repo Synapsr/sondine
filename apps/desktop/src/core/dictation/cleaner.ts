@@ -162,8 +162,9 @@ export class DictationCleaner {
       return raw("unavailable");
     }
     if (choice.with === "mac") this.#keep(engine);
-    // Claude's CLI started at this one's press: `generate` takes it.
-    if (this.#prepared !== null && this.#prepared.owner === options.owner) this.#prepared = null;
+    // Claude's CLI started at this one's press: `generate` takes it, or ends it unused.
+    const own = this.#prepared !== null && this.#prepared.owner === options.owner;
+    if (own) this.#prepared = null;
     const terms = this.#deps.terms();
     const request = buildCleanupRequest(choice.level, text, terms);
     const deadlineMs = cleanupDeadlineMs(text);
@@ -188,9 +189,13 @@ export class DictationCleaner {
         { id: `cleanup-${Math.round(started)}`, ...request },
         {
           signal: controller.signal,
-          // Asked again just before the text is sent: in time, and still agreed to.
+          takePrepared: own,
+          // Asked again just before the text is sent: before the deadline by the
+          // clock (its timer may not have run yet), and still agreed to.
           ready: () =>
-            !controller.signal.aborted && (choice.with === "mac" || this.#deps.claude() !== null),
+            !controller.signal.aborted &&
+            this.#now() - started < deadlineMs &&
+            (choice.with === "mac" || this.#deps.claude() !== null),
         },
       );
       // The deadline returns at once: an engine's teardown is not waited for.

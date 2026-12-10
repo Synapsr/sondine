@@ -168,6 +168,8 @@ interface Delivered {
 
 export class DictationController {
   #current: Current | null = null;
+  /** The dictation started last: one finished before it is never pasted after it began. */
+  #lastStarted: string | null = null;
   #last: Delivered | null = null;
   /** Dictations stopped, their text still being made: still cancelled or forgotten. */
   readonly #finishing = new Set<Current>();
@@ -310,6 +312,7 @@ export class DictationController {
       told: false,
     };
     this.#current = current;
+    this.#lastStarted = id;
     this.#keep(engine);
     // The cleanup's model loads, or Claude's CLI starts, while the user speaks (ADR 064).
     const choice = cleanupOf(settings);
@@ -508,7 +511,7 @@ export class DictationController {
         });
       }
       // Another dictation started meanwhile: the capsule and the cursor are its own.
-      const overtaken = this.#recordingOther(id);
+      const overtaken = this.#lastStarted !== id;
       if (!overtaken) this.#deps.post({ kind: "indicator", id, phase: "hidden" });
       this.#last = {
         id,
@@ -780,7 +783,9 @@ export class DictationController {
       audioMs: Math.round((audio.length * 1000) / SAMPLE_RATE),
       ms: result.releaseToTextMs,
     });
-    if (text === "" || stopped.aborted) return { text: null };
+    // Its episode deleted meanwhile, by any way (a range takes whole episodes): nothing goes.
+    const gone = () => stopped.aborted || this.#deps.episodeSpan?.(episodeId) === null;
+    if (text === "" || gone()) return { text: null };
     // Cleaned at the current level, as a dictation is now (ADR 064).
     const choice = cleanupOf(settings);
     const cleaner = this.#deps.cleaner;
@@ -788,7 +793,7 @@ export class DictationController {
       choice === null || cleaner === undefined
         ? text
         : (await cleaner.clean(choice, text, { signal: stopped })).text;
-    if (stopped.aborted) return { text: null };
+    if (gone()) return { text: null };
     this.#deps.post({ kind: "deliver", id: randomUUID(), text: out, output: "copy" });
     return { text: out };
   }
@@ -827,12 +832,6 @@ export class DictationController {
     for (const redo of this.#redoing) {
       if (redo.toMs >= fromMs && redo.fromMs < toMs) redo.stop.abort();
     }
-  }
-
-  /** Whether another dictation than `id` records now (read after a wait, so never narrowed). */
-  #recordingOther(id: string): boolean {
-    const current = this.#current;
-    return current !== null && current.id !== id;
   }
 
   /** Stops whatever goes on and lets the engine go: core is closing. */

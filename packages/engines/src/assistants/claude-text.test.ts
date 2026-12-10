@@ -270,7 +270,7 @@ describe("a CLI started before the text (ADR 064)", () => {
   it("answers the request with the CLI prepared for its instructions", async () => {
     const { engine: prepared, starts } = counted();
     prepared.prepare?.({ system: request.system, schema: request.schema });
-    const result = await prepared.generate(request);
+    const result = await prepared.generate(request, { takePrepared: true });
     expect(JSON.parse(result.text)).toEqual({ count: request.user.length });
     expect(starts()).toBe(1);
     await prepared.unload();
@@ -279,12 +279,18 @@ describe("a CLI started before the text (ADR 064)", () => {
   it("starts another for other instructions, and none is kept once released", async () => {
     const { engine: prepared, starts } = counted();
     prepared.prepare?.({ system: "Something else.", schema: request.schema });
-    await prepared.generate(request);
+    await prepared.generate(request, { takePrepared: true });
     expect(starts()).toBe(2);
     prepared.prepare?.({ system: request.system, schema: request.schema });
     prepared.release?.();
-    await prepared.generate(request);
+    await prepared.generate(request, { takePrepared: true });
     expect(starts()).toBe(4);
+    // Another dictation's request leaves a prepared CLI to its owner.
+    prepared.prepare?.({ system: request.system, schema: request.schema });
+    await prepared.generate(request);
+    expect(starts()).toBe(6);
+    await prepared.generate(request, { takePrepared: true });
+    expect(starts()).toBe(6);
     await prepared.unload();
   });
 });

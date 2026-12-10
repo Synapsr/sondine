@@ -254,6 +254,11 @@ export interface GenerateOptions {
    * 064): false sends nothing, as a cancel does. A device engine ignores it.
    */
   readonly ready?: () => boolean;
+  /**
+   * Whether the request may take what `prepare` started (its own dictation's
+   * CLI); without it, a new one starts and the prepared one stays for its owner.
+   */
+  readonly takePrepared?: boolean;
   /** Output tokens written so far. */
   readonly onProgress?: (outputTokens: number) => void;
 }

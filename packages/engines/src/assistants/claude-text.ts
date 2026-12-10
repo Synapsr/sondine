@@ -195,14 +195,18 @@ export function createClaudeTextEngine(options: ClaudeTextEngineOptions): TextEn
     if (signal?.aborted === true) {
       throw new EngineError("cancelled", `request ${request.id} was cancelled`);
     }
-    // The CLI started for these instructions, while it still waits; else a new one.
-    if (preparing !== null) await preparing;
-    // Its start may have taken the sign-in's refresh: a cancel meanwhile sends nothing.
+    // The CLI started for these instructions, when it is the caller's own and
+    // still waits; else a new one, the prepared one left to its owner.
+    const takes = generateOptions.takePrepared === true;
+    if (takes && preparing !== null) await preparing;
+    // Its start may have taken the sign-in's refresh: a cancel meanwhile sends
+    // nothing, and the CLI started for it goes unused.
     if (isAborted(signal)) {
+      if (takes && prepared?.key === keyOf(request)) await dropPrepared();
       throw new EngineError("cancelled", `request ${request.id} was cancelled`);
     }
     let spawned: Spawned | null = null;
-    const waiting = prepared;
+    const waiting = takes ? prepared : null;
     if (
       waiting !== null &&
       waiting.key === keyOf(request) &&
@@ -213,8 +217,8 @@ export function createClaudeTextEngine(options: ClaudeTextEngineOptions): TextEn
       if (waiting.timer !== null) clearTimeout(waiting.timer);
       spawned = waiting;
     } else {
-      // Only when one waits: finding the CLI starts in this same turn otherwise.
-      if (prepared !== null) await dropPrepared();
+      // Its own CLI, for other instructions: it goes. Another's stays.
+      if (takes && prepared !== null) await dropPrepared();
       spawned = await spawnFor(request, signal);
     }
     if (spawned === null) {
