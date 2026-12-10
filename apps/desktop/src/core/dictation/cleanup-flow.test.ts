@@ -34,6 +34,7 @@ import { synthetic } from "./synthetic-audio";
 // refused, or cancelled, what was said goes, or nothing.
 
 const ID = "6f1d6c1e-2f6b-4d61-9d0e-5c3a0f2b1a10";
+const OTHER = "0a1b2c3d-0000-4000-8000-000000000001";
 
 function speech(text: string): AsrEngine {
   return {
@@ -118,7 +119,12 @@ beforeEach(() => {
 });
 afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
-function setup(said: string, overrides: Partial<DictationSettings>, mac: TextEngine | null) {
+function setup(
+  said: string,
+  overrides: Partial<DictationSettings>,
+  mac: TextEngine | null,
+  claude: TextEngine | null = null,
+) {
   let settings: DictationSettings = {
     ...DEFAULT_DICTATION_SETTINGS,
     enabled: true,
@@ -134,7 +140,7 @@ function setup(said: string, overrides: Partial<DictationSettings>, mac: TextEng
   ]);
   const cleaner = new DictationCleaner({
     mac: () => mac,
-    claude: () => null,
+    claude: () => claude,
     terms: () => ["Maëlle Kervella"],
   });
   const controller = new DictationController({
@@ -164,6 +170,7 @@ function setup(said: string, overrides: Partial<DictationSettings>, mac: TextEng
     keepPaused: () => undefined,
     isKept: (uid) => recorded.some((entry) => entry.uid === uid),
     episodeAudio: () => audio,
+    episodeSpan: () => ({ fromMs: 1_000, toMs: 9_000 }),
   });
   const dictate = async () => {
     await controller.start(ID);
@@ -277,5 +284,59 @@ describe("a dictation cleaned before its paste", () => {
     expect(fake.asked).toHaveLength(0);
     expect(deliveredText(posted)).toEqual([said]);
     expect(posted).not.toContainEqual(expect.objectContaining({ phase: "cleaning" }));
+  });
+
+  it("sends nothing to Claude when the helper never said the dictation ended (Codex's review)", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const said = "Euh, on se voit mardi, non, mercredi.";
+      const claude = cleanupEngine(() => JSON.stringify({ text: "On se voit mercredi." }));
+      const { posted, controller, audio } = setup(
+        said,
+        { cleanupWith: "claude" },
+        null,
+        claude.engine,
+      );
+      await controller.start(ID);
+      controller.started(ID, false);
+      controller.progress(ID, audio.length, 0.5, false, true);
+      // The helper's `dictation.stopped` never comes: core ends it after 3 s.
+      const stopping = controller.stop(ID);
+      await vi.advanceTimersByTimeAsync(3_500);
+      await stopping;
+      await vi.waitFor(() => expect(deliveredText(posted)).toEqual([said]));
+      expect(claude.asked).toHaveLength(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("never pastes a dictation once the next one records, and keeps it (Codex's review)", async () => {
+    const said = "Euh, on se voit mardi, non, mercredi.";
+    const slow = cleanupEngine(() => JSON.stringify({ text: "On se voit mercredi." }), 200);
+    const { controller, posted, recorded, audio } = setup(said, {}, slow.engine);
+    await controller.start(ID);
+    controller.started(ID, false);
+    controller.progress(ID, audio.length, 0.5, false, true);
+    await controller.stop(ID);
+    const first = controller.stopped(ID, audio.length, true, "stop");
+    await vi.waitFor(() => expect(slow.asked).toHaveLength(1));
+    // The next dictation starts while the first is cleaned.
+    await controller.start(OTHER);
+    await first;
+    expect(deliveredText(posted)).toEqual([]);
+    expect(recorded.at(-1)).toMatchObject({ uid: ID, outcome: "none", cleanup: "done" });
+    expect(controller.pasteLast()).toEqual({ text: "On se voit mercredi." });
+  });
+
+  it("drops a « Refaire » whose dictation is deleted meanwhile: nothing sent, nothing copied", async () => {
+    const said = "Euh, on se voit mardi, non, mercredi.";
+    const claude = cleanupEngine(() => JSON.stringify({ text: "On se voit mercredi." }), 200);
+    const { controller, posted } = setup(said, { cleanupWith: "claude" }, null, claude.engine);
+    const redo = controller.redo(7, undefined);
+    controller.forget(2_000, 3_000);
+    expect(await redo).toEqual({ text: null });
+    expect(claude.asked).toHaveLength(0);
+    expect(deliveredText(posted)).toEqual([]);
   });
 });

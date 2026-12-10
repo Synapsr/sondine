@@ -247,25 +247,26 @@ describe("the journal on the user's Claude", () => {
   });
 });
 
-describe("a CLI started before the text (ADR 064)", () => {
-  const counted = () => {
-    let starts = 0;
-    const counting = createClaudeTextEngine({
-      locate: async () => {
-        starts += 1;
-        return {
-          executable: launcher,
-          env: { PATH: process.env["PATH"] ?? "", HOME: dir, FAKE_CLAUDE_MODE: "text" },
-        };
-      },
-      model: "sonnet",
-      effort: null,
-      workDirectory: dir,
-      requestDeadlineMs: 5_000,
-    });
-    return { engine: counting, starts: () => starts };
-  };
+/** A Claude engine on the fake CLI, counting the CLIs it starts. */
+function counted() {
+  let starts = 0;
+  const counting = createClaudeTextEngine({
+    locate: async () => {
+      starts += 1;
+      return {
+        executable: launcher,
+        env: { PATH: process.env["PATH"] ?? "", HOME: dir, FAKE_CLAUDE_MODE: "text" },
+      };
+    },
+    model: "sonnet",
+    effort: null,
+    workDirectory: dir,
+    requestDeadlineMs: 5_000,
+  });
+  return { engine: counting, starts: () => starts };
+}
 
+describe("a CLI started before the text (ADR 064)", () => {
   it("answers the request with the CLI prepared for its instructions", async () => {
     const { engine: prepared, starts } = counted();
     prepared.prepare?.({ system: request.system, schema: request.schema });

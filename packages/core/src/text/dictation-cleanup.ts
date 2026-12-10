@@ -167,16 +167,45 @@ const tokens = (text: string) =>
 
 const contentWords = (text: string) => new Set(tokens(text).filter((t) => !LIGHT_WORDS.has(t)));
 
-const numbers = (text: string) => new Set(text.match(/\p{N}+/gu) ?? []);
+/** The digit runs of a text, in their order: « 1,250.40 » is 1, 250, 40. */
+const numbers = (text: string) => text.match(/\p{N}+/gu) ?? [];
 
-export type CleanupRefusal = "empty" | "length" | "lost" | "number" | "word";
+/** Whether `part` is `whole` with some items left out, in the same order. */
+function within(part: readonly string[], whole: readonly string[]): boolean {
+  let at = 0;
+  for (const item of part) {
+    while (at < whole.length && whole[at] !== item) at += 1;
+    if (at === whole.length) return false;
+    at += 1;
+  }
+  return true;
+}
+
+/** Words that turn a sentence around; « non » and « no » aside, which a self-correction drops. */
+const NEGATIONS = new Set(
+  "ne pas jamais rien aucun aucune ni not never nothing none nor nobody cannot".split(" "),
+);
+
+/** How many times a text says no: its negating words, and English's « n't ». */
+const negations = (text: string) =>
+  (
+    text
+      .normalize("NFC")
+      .toLowerCase()
+      .match(/[\p{L}]+/gu) ?? []
+  ).filter((token) => NEGATIONS.has(token)).length +
+  (text.match(/n['’]t(?![\p{L}])/giu)?.length ?? 0);
+
+export type CleanupRefusal = "empty" | "length" | "lost" | "negation" | "number" | "word";
 
 /**
  * Whether `cleaned` may be pasted for `raw` (ADR 064): not empty; no longer
  * than 1.2 × the raw text + 40 characters (1.5 × rewritten); at most two
  * words in five of the raw text's content lost, one at least allowed (a
- * self-correction drops its first choice); no number it did not hold; at the
- * light level, no content word it did not hold, but the user's own terms.
+ * self-correction drops its first choice); no negation lost (« do not
+ * delete » never becomes « delete »); its numbers those of the raw text, in
+ * the same order, some perhaps left out (« 1.2 » never becomes « 2.1 »); at
+ * the light level, no content word it did not hold, but the user's own terms.
  */
 export function checkCleanup(
   level: CleanupLevel,
@@ -192,9 +221,8 @@ export function checkCleanup(
   let lost = 0;
   for (const token of want) if (!got.has(token)) lost += 1;
   if (lost > Math.max(1, Math.floor(want.size * 0.4))) return { ok: false, refusal: "lost" };
-  const had = numbers(raw);
-  for (const value of numbers(cleaned))
-    if (!had.has(value)) return { ok: false, refusal: "number" };
+  if (negations(cleaned) < negations(raw)) return { ok: false, refusal: "negation" };
+  if (!within(numbers(cleaned), numbers(raw))) return { ok: false, refusal: "number" };
   if (level === "light") {
     const allowed = new Set([...want, ...terms.flatMap((term) => tokens(term))]);
     for (const token of got) if (!allowed.has(token)) return { ok: false, refusal: "word" };

@@ -2459,7 +2459,7 @@
   "settings_dictate_cleanup_mac_memory": "Not on this Mac: 16 GB of memory at least.",
   "settings_dictate_cleanup_claude_leaves": "The text goes to Anthropic.",
   "settings_dictate_cleanup_claude_allow": "Allow…",
-  "chat_point_dictation": "If you choose Claude to clean up your dictations, each dictation to clean goes too, as you say it.",
+  "chat_point_dictation": "If you choose Claude to clean up your dictations, each dictation to clean goes too, as you say it, with the words of your Vocabulary and the names of people, so they stay spelled right.",
   "settings_dictate_permission_accessibility": "Accessibility",
   "settings_dictate_permission_post_events": "Paste into apps",
   "settings_dictate_permission_listen_events": "Input Monitoring",

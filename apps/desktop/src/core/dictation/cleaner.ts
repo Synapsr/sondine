@@ -56,8 +56,8 @@ export class DictationCleaner {
   readonly #now: () => number;
   #loaded: TextEngine | null = null;
   #unloadTimer: ReturnType<typeof setTimeout> | null = null;
-  /** Claude's CLI started at a press, for these instructions. */
-  #prepared: TextEngine | null = null;
+  /** Claude's CLI started at a press, for the dictation `owner`. */
+  #prepared: { readonly engine: TextEngine; readonly owner: string } | null = null;
   /** The Mac's model loading at a press and reading the instructions once: a cleanup waits for it. */
   #warming: Promise<void> | null = null;
 
@@ -71,7 +71,7 @@ export class DictationCleaner {
    * CLI starts, confined, with the instructions alone. Nothing of what is said
    * goes before the release.
    */
-  prepare(choice: CleanupChoice): void {
+  prepare(choice: CleanupChoice, owner: string): void {
     if (choice.with === "mac") {
       const engine = this.#deps.mac();
       if (engine === null || this.#warming !== null) return;
@@ -98,26 +98,38 @@ export class DictationCleaner {
     }
     const engine = this.#deps.claude();
     if (engine?.prepare === undefined) return;
-    this.#prepared = engine;
+    this.#prepared = { engine, owner };
     engine.prepare(cleanupInstructions(choice.level, this.#deps.terms()));
   }
 
-  /** A dictation that will not be cleaned (cancelled, nothing heard): Claude's CLI goes unused. */
-  release(): void {
+  /**
+   * Dictation `owner` will not be cleaned (cancelled, forgotten, nothing
+   * heard): the CLI started at its press goes unused. Another dictation's
+   * stays; without an owner (the setting changed, core closes), any goes.
+   */
+  release(owner?: string): void {
     const prepared = this.#prepared;
+    if (prepared === null || (owner !== undefined && prepared.owner !== owner)) return;
     this.#prepared = null;
-    prepared?.release?.();
+    prepared.engine.release?.();
   }
 
   /**
-   * The text to deliver for `text`, as said or cleaned. `held`: said under a
-   * private zone's hold, so it never leaves the Mac. `signal`: the dictation
-   * was cancelled or forgotten meanwhile.
+   * The text to deliver for `text`, as said or cleaned. `owner`: the
+   * dictation it is, whose CLI started at the press it takes. `local`: it
+   * may not leave the Mac (said under a private zone's hold, or its end not
+   * told by the helper, so not known to be outside one). `signal`: the
+   * dictation was cancelled or forgotten meanwhile. Returns by the deadline
+   * whatever the engine does.
    */
   async clean(
     choice: CleanupChoice,
     text: string,
-    options: { readonly held?: boolean; readonly signal?: AbortSignal } = {},
+    options: {
+      readonly owner?: string;
+      readonly local?: boolean;
+      readonly signal?: AbortSignal;
+    } = {},
   ): Promise<CleanupResult> {
     const raw = (outcome: SondineDictationCleanup, ms = 0): CleanupResult => ({
       text,
@@ -125,7 +137,7 @@ export class DictationCleaner {
       ms,
     });
     if (!needsCleanup(choice.level, text) || text.length > CLEANUP_MAX_CHARS) {
-      this.release();
+      this.release(options.owner);
       this.#log("dictation.cleanup", {
         outcome: "skipped",
         long: text.length > CLEANUP_MAX_CHARS,
@@ -135,9 +147,13 @@ export class DictationCleaner {
       return raw("skipped");
     }
     const engine =
-      choice.with === "mac" ? this.#deps.mac() : options.held === true ? null : this.#deps.claude();
+      choice.with === "mac"
+        ? this.#deps.mac()
+        : options.local === true
+          ? null
+          : this.#deps.claude();
     if (engine === null) {
-      this.release();
+      this.release(options.owner);
       this.#log("dictation.cleanup", {
         outcome: "unavailable",
         level: choice.level,
@@ -146,8 +162,8 @@ export class DictationCleaner {
       return raw("unavailable");
     }
     if (choice.with === "mac") this.#keep(engine);
-    // Claude's CLI was started for this one: `generate` takes it.
-    this.#prepared = null;
+    // Claude's CLI started at this one's press: `generate` takes it.
+    if (this.#prepared !== null && this.#prepared.owner === options.owner) this.#prepared = null;
     const terms = this.#deps.terms();
     const request = buildCleanupRequest(choice.level, text, terms);
     const deadlineMs = cleanupDeadlineMs(text);
@@ -168,10 +184,26 @@ export class DictationCleaner {
         ]);
       }
       if (controller.signal.aborted) throw new EngineError("cancelled", "the deadline came first");
-      const result = await engine.generate(
+      const answer = engine.generate(
         { id: `cleanup-${Math.round(started)}`, ...request },
-        { signal: controller.signal },
+        {
+          signal: controller.signal,
+          // Asked again just before the text is sent: in time, and still agreed to.
+          ready: () =>
+            !controller.signal.aborted && (choice.with === "mac" || this.#deps.claude() !== null),
+        },
       );
+      // The deadline returns at once: an engine's teardown is not waited for.
+      const late = new Promise<never>((_, reject) =>
+        controller.signal.addEventListener(
+          "abort",
+          () => reject(new EngineError("cancelled", "the deadline came first")),
+          { once: true },
+        ),
+      );
+      answer.catch(() => undefined);
+      late.catch(() => undefined);
+      const result = await Promise.race([answer, late]);
       const ms = Math.round(this.#now() - started);
       const cleaned = result.stop === "complete" ? readCleanup(result.text) : null;
       const check =

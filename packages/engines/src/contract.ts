@@ -249,6 +249,11 @@ export interface TextResult {
 
 export interface GenerateOptions {
   readonly signal?: AbortSignal;
+  /**
+   * Asked just before what the request carries leaves for a provider (ADR
+   * 064): false sends nothing, as a cancel does. A device engine ignores it.
+   */
+  readonly ready?: () => boolean;
   /** Output tokens written so far. */
   readonly onProgress?: (outputTokens: number) => void;
 }

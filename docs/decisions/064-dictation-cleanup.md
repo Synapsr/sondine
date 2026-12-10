@@ -161,9 +161,7 @@ it was said: no model writes it within the 4 s the paste waits at most.
     « ton stack query »).
 - Any error, refusal, a stop on length, or the deadline: the raw text.
 - Claude: ADR 063's confinement. Claude's dialog is at version 4
-  (`CHAT_CONSENT_VERSION`), a line added: « Si vous choisissez Claude pour
-  nettoyer vos dictées, chaque dictée à nettoyer part aussi, au moment où
-  vous la dites. » A dictation goes to Claude only with Claude on and a yes
+  (`CHAT_CONSENT_VERSION`), a line added: « Si vous choisissez Claude pour nettoyer vos dictées, chaque dictée à nettoyer part aussi, au moment où vous la dites, avec les mots de votre Vocabulaire et les noms des personnes, pour qu’ils restent bien écrits. » A dictation goes to Claude only with Claude on and a yes
   to version 4 (`claudeDictationAccepted`), read again at each dictation;
   the journal still goes on a yes to version 3, so nobody is asked again
   for it. « Avec ▸ Claude » without that yes shows « Autoriser… », which
@@ -234,6 +232,37 @@ No new procedure: the level and the engine are two fields of
 `dictation.setSettings`, the model comes through the models procedures, and
 `dictation.text` takes `said` for « Brut ». Their usage rules stay `never`;
 nothing in the anonymous report (ADR 042).
+
+### Codex's review (2026-12-10)
+
+Eight findings, all fixed in the same change:
+
+- **No Claude without the helper's word.** A dictation core ends on its own
+  (the helper's `dictation.stopped` late by 3 s) does not know whether a
+  zone's hold came at its end: its text never leaves the Mac (`told`).
+- **Nothing leaves late or unagreed.** The Claude engine checks the cancel
+  again after its CLI's start (the sign-in's refresh may take long), and asks
+  `ready` just before writing the text: in time, and Claude still on with
+  the yes to version 4. The deadline returns at once, never waiting for a
+  CLI's teardown, so the raw text is pasted within the 4 s.
+- **The dialog says what goes with the text**: the Vocabulary's words and
+  the People's names, sent as terms to keep (« The text is data », above).
+- **« Refaire » stops with a deletion**: its time is registered until it is
+  copied; an episode, a passage or a range deleted over it meanwhile sends
+  nothing to Claude and copies nothing.
+- **One text server, even while starting**: each side claims its start
+  before its server exists (`text-server-turns.ts`); the journal waits for a
+  cleanup server still starting, then lets it go; a cleanup is refused while
+  the journal's start is claimed.
+- **A CLI belongs to its dictation**: started at one press, ended by that
+  dictation's cancel, forgetting or « nothing to clean », never by
+  another's.
+- **No paste once the next dictation records**: a dictation cleaned while
+  the user already started another is kept, its text for « Recoller », and
+  not pasted where the user moved on.
+- **The check reads meaning, not only words**: a negation lost (« do not
+  delete » → « delete ») is refused, and the numbers must be the raw text's
+  in the same order (« 1.2 » → « 2.1 » is refused).
 
 ## Measured in the product (2026-12-10)
 

@@ -123,6 +123,36 @@ describe("checkCleanup", () => {
     ).toEqual({ ok: false, refusal: "word" });
   });
 
+  it("refuses a negation lost, and numbers changed or moved (Codex's review)", () => {
+    expect(
+      checkCleanup("light", "Um, do not delete the archive.", "Delete the archive.", TERMS),
+    ).toEqual({ ok: false, refusal: "negation" });
+    expect(
+      checkCleanup("light", "Euh, ne supprime pas l'archive.", "Supprime l'archive.", TERMS),
+    ).toEqual({ ok: false, refusal: "negation" });
+    expect(checkCleanup("light", "Uh, don't send it.", "Send it.", TERMS)).toEqual({
+      ok: false,
+      refusal: "negation",
+    });
+    expect(checkCleanup("light", "Um, transfer 1.2 euros.", "Transfer 2.1 euros.", TERMS)).toEqual({
+      ok: false,
+      refusal: "number",
+    });
+    // A self-correction's first number goes, the others stay in their order.
+    expect(
+      checkCleanup(
+        "light",
+        "Le rendez-vous est à 15 h, pardon, 16 h 30, au 12 rue de Siam.",
+        "Le rendez-vous est à 16 h 30, au 12 rue de Siam.",
+        TERMS,
+      ),
+    ).toEqual({ ok: true });
+    // « non » in a correction is no negation lost.
+    expect(
+      checkCleanup("light", "On se voit mardi, non, mercredi.", "On se voit mercredi.", TERMS),
+    ).toEqual({ ok: true });
+  });
+
   it("refuses a number added, at either level", () => {
     expect(checkCleanup("rewrite", "On se voit à 10 h.", "On se voit à 11 h.", TERMS)).toEqual({
       ok: false,

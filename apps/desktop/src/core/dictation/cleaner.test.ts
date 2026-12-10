@@ -75,7 +75,7 @@ describe("DictationCleaner", () => {
       terms: () => [],
       log: (event) => events.push(event),
     });
-    cleaner.prepare({ level: "light", with: "mac" });
+    cleaner.prepare({ level: "light", with: "mac" }, "a");
     await vi.advanceTimersByTimeAsync(0);
     expect(mac.calls).toEqual(["load"]);
     // The instructions read once while the user speaks: one token, nothing said in it.
@@ -96,15 +96,18 @@ describe("DictationCleaner", () => {
       claude: () => claude.engine,
       terms: () => ["Maëlle Kervella"],
     });
-    cleaner.prepare({ level: "rewrite", with: "claude" });
+    cleaner.prepare({ level: "rewrite", with: "claude" }, "a");
     expect(claude.prepared).toHaveLength(1);
     expect(claude.prepared[0]?.system).toContain("Maëlle Kervella");
     expect(claude.prepared[0]?.system).toContain("Rewrite");
-    cleaner.release();
+    // Another dictation's release leaves it; its own ends it.
+    cleaner.release("b");
+    expect(claude.calls).toEqual(["prepare"]);
+    cleaner.release("a");
     expect(claude.calls).toEqual(["prepare", "release"]);
   });
 
-  it("sends nothing to Claude from a private zone's hold, nor what is too long or has nothing to clean", async () => {
+  it("sends nothing to Claude from a private zone's hold or an end the helper did not tell, nor what is too long or has nothing to clean", async () => {
     const claude = fake();
     const cleaner = new DictationCleaner({
       mac: () => null,
@@ -112,7 +115,7 @@ describe("DictationCleaner", () => {
       terms: () => [],
     });
     const light = { level: "light", with: "claude" } as const;
-    expect((await cleaner.clean(light, "Euh, on décale à jeudi.", { held: true })).outcome).toBe(
+    expect((await cleaner.clean(light, "Euh, on décale à jeudi.", { local: true })).outcome).toBe(
       "unavailable",
     );
     const long = `Euh, ${"on décale encore à jeudi. ".repeat(60)}`;

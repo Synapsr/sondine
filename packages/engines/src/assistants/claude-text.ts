@@ -197,6 +197,10 @@ export function createClaudeTextEngine(options: ClaudeTextEngineOptions): TextEn
     }
     // The CLI started for these instructions, while it still waits; else a new one.
     if (preparing !== null) await preparing;
+    // Its start may have taken the sign-in's refresh: a cancel meanwhile sends nothing.
+    if (isAborted(signal)) {
+      throw new EngineError("cancelled", `request ${request.id} was cancelled`);
+    }
     let spawned: Spawned | null = null;
     const waiting = prepared;
     if (
@@ -292,6 +296,11 @@ export function createClaudeTextEngine(options: ClaudeTextEngineOptions): TextEn
         child.stdin.on("error", () =>
           fail(new EngineError("crashed", "claude stopped reading", { reason: "stdin" })),
         );
+        // Last check before anything of the request leaves: cancelled, or no longer agreed to.
+        if (isAborted(signal) || generateOptions.ready?.() === false) {
+          fail(new EngineError("cancelled", `request ${request.id} was cancelled`));
+          return;
+        }
         child.stdin.write(
           `${JSON.stringify({ type: "user", message: { role: "user", content: request.user } })}\n`,
         );

@@ -12,6 +12,7 @@ import {
   dictationSettings,
   pruneSondineDictations,
   sondineDictationKept,
+  episodeWallTime,
   loadAnalysisInput,
   recordSondineDictation,
   setDictationSettings,
@@ -263,6 +264,7 @@ export const dictateLayer = Layer.effect(
         queue.wake();
       },
       isKept: (uid) => sondineDictationKept(db, uid),
+      episodeSpan: (episodeId) => episodeWallTime(db, episodeId, Date.now()),
       episodeAudio: (episodeId, part) => {
         const reader = audio.reader();
         const input = loadAnalysisInput(db, episodeId);
