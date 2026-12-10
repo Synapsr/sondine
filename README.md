@@ -87,17 +87,18 @@ The captures and the film show invented data.
 
 ## How it compares
 
-|                                     | Sondine                                     | Granola                                   | Limitless                               | Meetily                                            |
-| ----------------------------------- | ------------------------------------------- | ----------------------------------------- | --------------------------------------- | -------------------------------------------------- |
-| No bot in your calls                | Yes                                         | Yes                                       | A pendant you wear                      | Yes                                                |
-| Captures outside meetings           | Yes, every audio source of the Mac, all day | Meetings                                  | Yes, in person, with the pendant        | Meetings                                           |
-| Speaker diarization, local and free | Yes                                         | No                                        | No                                      | In Pro only                                        |
-| Local MCP server                    | Yes, read-only, free                        | Remote server (`mcp.granola.ai`)          | Remote server (`api.limitless.ai`)      | Local, in Pro only                                 |
-| Open-source license                 | GNU AGPL-3.0                                | No                                        | No                                      | MIT (Community edition)                            |
-| Price                               | Free on your Mac; Cloud optional            | Free (Basic), $14 or $35 per user a month | Pendant no longer sold (bought by Meta) | Free (Community), Pro $10 per user a month, yearly |
+|                                     | Sondine                                     | ElevenAI                                             | Granola                                   | Limitless                               | Meetily                                            |
+| ----------------------------------- | ------------------------------------------- | ---------------------------------------------------- | ----------------------------------------- | --------------------------------------- | -------------------------------------------------- |
+| No bot in your calls                | Yes                                         | Yes                                                  | Yes                                       | A pendant you wear                      | Yes                                                |
+| Captures outside meetings           | Yes, every audio source of the Mac, all day | Meetings, in person too; dictation                   | Meetings                                  | Yes, in person, with the pendant        | Meetings                                           |
+| Speaker diarization, local and free | Yes                                         | Speaker labels; where they run, not stated           | No                                        | No                                      | In Pro only                                        |
+| Local MCP server                    | Yes, read-only, free                        | Yes, read-only                                       | Remote server (`mcp.granola.ai`)          | Remote server (`api.limitless.ai`)      | Local, in Pro only                                 |
+| Open-source license                 | GNU AGPL-3.0                                | No                                                   | No                                        | No                                      | MIT (Community edition)                            |
+| Price                               | Free on your Mac; Cloud optional            | Free in early access (fair use); Enterprise on quote | Free (Basic), $14 or $35 per user a month | Pendant no longer sold (bought by Meta) | Free (Community), Pro $10 per user a month, yearly |
 
 From each product's own pages in December 2026:
 [Granola](https://www.granola.ai/pricing) and [its MCP](https://www.granola.ai/mcp),
+[ElevenAI](https://elevenlabs.io/elevenai),
 [Limitless](https://www.limitless.ai/) and [its developer page](https://www.limitless.ai/developers),
 [Meetily](https://meetily.ai/pricing), [its diarization](https://meetily.ai/speaker-diarization)
 and [its MCP](https://meetily.ai/mcp). Prices change: check them there.
