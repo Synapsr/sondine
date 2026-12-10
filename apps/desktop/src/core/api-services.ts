@@ -1053,7 +1053,8 @@ export const apiLayer = Layer.effect(
       });
       if (step.outcome === "nothing" || step.outcome === "refused") return step;
       if (step.outcome === "elsewhere") {
-        return { outcome: "elsewhere", action: step.action, place: undoPlace(step.where, []) };
+        const { action, where } = step;
+        return { outcome: "elsewhere", action, step: step.step, place: undoPlace(where, []) };
       }
       access.contentChanged();
       catchUp();
@@ -3433,10 +3434,10 @@ export const apiLayer = Layer.effect(
             Effect.suspend(() =>
               contextStep(
                 stepped(
-                  history.redo(
-                    Date.now(),
-                    input?.sight === undefined ? {} : { sight: input.sight },
-                  ),
+                  history.redo(Date.now(), {
+                    ...(input?.step === undefined ? {} : { step: input.step }),
+                    ...(input?.sight === undefined ? {} : { sight: input.sight }),
+                  }),
                 ),
               ),
             ).pipe(Effect.tap(() => Effect.sync(() => notes.maybe()))),

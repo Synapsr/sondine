@@ -677,7 +677,7 @@ describe("⌘Z on « Terminer »", () => {
     });
     expect(history.heldFiles()).toEqual(new Set());
     expect(history.undo(1)).toMatchObject({ outcome: "undone", action: "end", kept: [7] });
-    expect(history.redo(2)).toEqual({ outcome: "refused", action: "end", reason: "changed" });
+    expect(history.redo(2)).toMatchObject({ outcome: "refused", action: "end", reason: "changed" });
     expect(history.redo(3)).toEqual({ outcome: "nothing" });
   });
 });

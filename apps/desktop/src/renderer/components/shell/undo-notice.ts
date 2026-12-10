@@ -88,8 +88,8 @@ export function sightOf(pathname: string): UndoSight {
   return {
     episodeIds: episode === undefined ? [] : [Number(episode)],
     personIds: person === undefined ? [] : [Number(person)],
-    // An episode's page lists its commitments too.
-    journal: JOURNAL_PATHS.has(pathname) || episode !== undefined,
+    // An episode's page lists its own commitments: core matches them by its id.
+    journal: JOURNAL_PATHS.has(pathname),
   };
 }
 
@@ -128,7 +128,8 @@ export function stepNotice(command: EditCommand, step: UndoStep, nowMs: number):
   if (step.outcome === "refused") {
     const changed = step.reason === "changed";
     return {
-      close: null,
+      // The step left the history: its own notice's « Annuler » would do nothing.
+      close: stepNoticeId(step.step),
       title:
         command === "undo"
           ? changed
@@ -161,3 +162,56 @@ export function stepNotice(command: EditCommand, step: UndoStep, nowMs: number):
     show: null,
   };
 }
+
+/** The notice naming an edit elsewhere: one at a time. */
+export const ELSEWHERE_NOTICE_ID = "undo-elsewhere";
+
+/**
+ * What the window remembers of the steps between notices and keys: the step
+ * a first ⌘Z named elsewhere (a second ⌘Z undoes that one, while its notice
+ * shows), and the steps already undone or dropped, whose own notice must not
+ * appear late (a tick's notice waits for the journal to read again).
+ */
+export class UndoLedger {
+  #named: { readonly command: EditCommand; readonly step: number } | null = null;
+  readonly #settled = new Set<number>();
+
+  /** A first ⌘Z (or ⇧⌘Z) named this step. */
+  name(command: EditCommand, step: number): void {
+    this.#named = { command, step };
+  }
+
+  /** Its notice closed: the next key looks again. */
+  unname(step: number): void {
+    if (this.#named?.step === step) this.#named = null;
+  }
+
+  /** The step a second press of the same key undoes, once; null otherwise. */
+  take(command: EditCommand): number | null {
+    const named = this.#named;
+    this.#named = null;
+    return named !== null && named.command === command ? named.step : null;
+  }
+
+  /**
+   * What a step's outcome means for notices still to come. True when it was
+   * the step named elsewhere (undone meanwhile by its own « Annuler »): that
+   * notice is out of date too.
+   */
+  settle(step: UndoStep): boolean {
+    if (step.outcome === "nothing" || step.outcome === "elsewhere") return false;
+    if (step.outcome === "redone") this.#settled.delete(step.step);
+    else this.#settled.add(step.step);
+    if (this.#named?.step !== step.step) return false;
+    this.#named = null;
+    return true;
+  }
+
+  /** Whether a notice offering to undo this step would come too late. */
+  settled(step: number): boolean {
+    return this.#settled.has(step);
+  }
+}
+
+/** The window's. */
+export const undoLedger = new UndoLedger();

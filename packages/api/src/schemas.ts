@@ -3582,6 +3582,7 @@ export const UndoStep = z.discriminatedUnion("outcome", [
   z.strictObject({
     outcome: z.literal("refused"),
     action: UndoAction,
+    step: z.int().positive(),
     reason: z.enum(["changed", "refused"]),
   }),
   /**
@@ -3589,7 +3590,13 @@ export const UndoStep = z.discriminatedUnion("outcome", [
    * nothing was done; the window names it, and a second ⌘Z without `sight`
    * does it.
    */
-  z.strictObject({ outcome: z.literal("elsewhere"), action: UndoAction, place: UndoPlace }),
+  z.strictObject({
+    outcome: z.literal("elsewhere"),
+    action: UndoAction,
+    /** The second ⌘Z names it: never another step that came on top meanwhile. */
+    step: z.int().positive(),
+    place: UndoPlace,
+  }),
 ]);
 export type UndoStep = z.output<typeof UndoStep>;
 
@@ -3611,7 +3618,13 @@ export const HistoryUndoInput = z
   .optional();
 export type HistoryUndoInput = z.input<typeof HistoryUndoInput>;
 
-export const HistoryRedoInput = z.strictObject({ sight: UndoSight.optional() }).optional();
+export const HistoryRedoInput = z
+  .strictObject({
+    /** That step, named elsewhere by a first ⇧⌘Z. */
+    step: z.int().positive().optional(),
+    sight: UndoSight.optional(),
+  })
+  .optional();
 export type HistoryRedoInput = z.input<typeof HistoryRedoInput>;
 
 /** A sentence a line cites: a click opens it at its moment. */
@@ -3806,8 +3819,8 @@ const JournalTarget = {
 
 export const JournalMarkInput = z.strictObject({
   ...JournalTarget,
-  /** Other lines taking the same word (several chosen): one ⌘Z step for all. */
-  also: z.array(z.strictObject(JournalTarget)).max(200).optional(),
+  /** Other lines taking the same word (several chosen): all or none, one ⌘Z step. */
+  also: z.array(z.strictObject(JournalTarget)).max(5000).optional(),
   /** One change: a status, the user's text (null: the model's again), or a date (null clears it). */
   change: z.union([
     z.strictObject({ status: JournalStatus }),

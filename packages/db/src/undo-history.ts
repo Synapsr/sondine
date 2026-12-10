@@ -75,12 +75,23 @@ export type UndoStep =
       readonly keptPeople: readonly number[];
       readonly where: UndoWhere;
     }
-  | { readonly outcome: "refused"; readonly action: UndoAction; readonly reason: UndoRefusal }
+  | {
+      readonly outcome: "refused";
+      readonly action: UndoAction;
+      readonly step: number;
+      readonly reason: UndoRefusal;
+    }
   /**
    * The next step was made out of sight, a while ago: nothing was done, the
    * window says what and where, and a second ⌘Z without a sight does it.
    */
-  | { readonly outcome: "elsewhere"; readonly action: UndoAction; readonly where: UndoWhere };
+  | {
+      readonly outcome: "elsewhere";
+      readonly action: UndoAction;
+      /** Undone by a second ⌘Z naming it: never another step that came on top meanwhile. */
+      readonly step: number;
+      readonly where: UndoWhere;
+    };
 
 /** What a step of an operation did. */
 export type OperationStep =
@@ -226,7 +237,7 @@ export class UndoHistory {
       const step = edit[way](nowMs);
       if (!step.ok) {
         this.#onRelease();
-        return { outcome: "refused", action, reason: step.reason };
+        return { outcome: "refused", action, step: entry.id, reason: step.reason };
       }
       done(edit);
       const { removed, kept } = step;
@@ -248,7 +259,7 @@ export class UndoHistory {
     });
     if (!restored.ok) {
       this.#onRelease();
-      return { outcome: "refused", action, reason: restored.reason };
+      return { outcome: "refused", action, step: entry.id, reason: restored.reason };
     }
     done(
       way === "undo"
@@ -277,17 +288,24 @@ export class UndoHistory {
     nowMs: number,
     options: { readonly step?: number; readonly sight?: UndoSight } = {},
   ): UndoStep {
-    if (options.step !== undefined) {
-      const index = this.#undos.findIndex((entry) => entry.id === options.step);
-      const [entry] = index === -1 ? [] : this.#undos.splice(index, 1);
-      return entry === undefined ? { outcome: "nothing" } : this.#run(entry, "undo", nowMs);
-    }
+    if (options.step !== undefined) return this.#named(this.#undos, "undo", nowMs, options.step);
     return this.#next(this.#undos, "undo", nowMs, options.sight);
   }
 
-  /** ⇧⌘Z, with the same sight as ⌘Z. */
-  redo(nowMs: number, options: { readonly sight?: UndoSight } = {}): UndoStep {
+  /** ⇧⌘Z, with the same sight as ⌘Z; `step`: that one, once it was named elsewhere. */
+  redo(
+    nowMs: number,
+    options: { readonly step?: number; readonly sight?: UndoSight } = {},
+  ): UndoStep {
+    if (options.step !== undefined) return this.#named(this.#redos, "redo", nowMs, options.step);
     return this.#next(this.#redos, "redo", nowMs, options.sight);
+  }
+
+  /** One step by its id, wherever it is in its stack; nothing once it left it. */
+  #named(stack: Entry[], way: "undo" | "redo", nowMs: number, step: number): UndoStep {
+    const index = stack.findIndex((entry) => entry.id === step);
+    const [entry] = index === -1 ? [] : stack.splice(index, 1);
+    return entry === undefined ? { outcome: "nothing" } : this.#run(entry, way, nowMs);
   }
 
   #next(
@@ -299,7 +317,12 @@ export class UndoHistory {
     const entry = stack.at(-1);
     if (entry === undefined) return { outcome: "nothing" };
     if (sight !== undefined && !inSight(entry, sight, nowMs)) {
-      return { outcome: "elsewhere", action: entry.edit.action, where: whereOf(entry.edit) };
+      return {
+        outcome: "elsewhere",
+        action: entry.edit.action,
+        step: entry.id,
+        where: whereOf(entry.edit),
+      };
     }
     stack.pop();
     return this.#run(entry, way, nowMs);

@@ -2,18 +2,20 @@ import type { UndoPlace, UndoStep } from "@sondine/api";
 import { useToastManager } from "@sondine/ui/components/toast";
 import { useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "@tanstack/react-router";
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback, useEffect } from "react";
 import type { EditCommand } from "../../../shared/bridge";
 import { errorMessage, orpc } from "../../core/orpc";
 import { m } from "../../paraglide/messages.js";
 import { usePlayer } from "../player/player-provider";
 import {
+  ELSEWHERE_NOTICE_ID,
   EPISODE_PATH,
   PERSON_PATH,
   UNDO_NOTICE_MS,
   sightOf,
   stepNotice,
   stepNoticeId,
+  undoLedger,
 } from "./undo-notice";
 
 // Édition ▸ Annuler / Rétablir (⌘Z, ⇧⌘Z). Main sends both the menu and the
@@ -63,6 +65,8 @@ export function useStepNotice(): (
   const undo = useUndoStep();
   return useCallback(
     (step, notice) => {
+      // Undone already (⌘Z while the journal read again): no « Annuler » left that does nothing.
+      if (undoLedger.settled(step)) return;
       toasts.add({
         ...notice,
         id: stepNoticeId(step),
@@ -94,14 +98,28 @@ function useSettle() {
   );
   return useCallback(
     async (command: EditCommand, step: UndoStep) => {
+      if (undoLedger.settle(step)) toasts.close(ELSEWHERE_NOTICE_ID);
       const notice = stepNotice(command, step, Date.now());
       if (notice === null) return;
       if (notice.close !== null) toasts.close(notice.close);
       const { show: place } = notice;
+      const elsewhere =
+        step.outcome === "elsewhere"
+          ? (() => {
+              const named = step.step;
+              undoLedger.name(command, named);
+              return {
+                id: ELSEWHERE_NOTICE_ID,
+                timeout: UNDO_NOTICE_MS,
+                // Its × or its time: a later ⌘Z looks again, from what the screen shows.
+                onClose: () => undoLedger.unname(named),
+              };
+            })()
+          : {};
       toasts.add({
         title: notice.title,
         ...(notice.description === null ? {} : { description: notice.description }),
-        ...(step.outcome === "elsewhere" ? { timeout: UNDO_NOTICE_MS } : {}),
+        ...elsewhere,
         ...(place === null
           ? {}
           : { actionProps: { children: m.undo_show(), onClick: () => show(place) } }),
@@ -163,8 +181,6 @@ export function useEditCommands(): void {
   const toasts = useToastManager();
   const router = useRouter();
   const settle = useSettle();
-  /** An edit named elsewhere: the same key again, while its notice shows, does it. */
-  const named = useRef<{ command: EditCommand; untilMs: number } | null>(null);
 
   useEffect(() => {
     return window.sondine.onEditCommand((command) => {
@@ -173,20 +189,17 @@ export function useEditCommands(): void {
         document.execCommand(command);
         return;
       }
-      const again = named.current;
-      const confirmed = again !== null && again.command === command && Date.now() < again.untilMs;
-      named.current = null;
-      const sight = confirmed ? {} : { sight: sightOf(router.state.location.pathname) };
+      // The same key again, while the notice naming an edit elsewhere shows:
+      // that edit, by its id, never another that came on top meanwhile.
+      const named = undoLedger.take(command);
+      if (named !== null) toasts.close(ELSEWHERE_NOTICE_ID);
+      const input =
+        named === null ? { sight: sightOf(router.state.location.pathname) } : { step: named };
       // Every press counts: core takes the steps one after the other, in order.
       const step =
-        command === "undo" ? orpc.history.undo.call(sight) : orpc.history.redo.call(sight);
+        command === "undo" ? orpc.history.undo.call(input) : orpc.history.redo.call(input);
       void step
-        .then((result) => {
-          if (result.outcome === "elsewhere") {
-            named.current = { command, untilMs: Date.now() + UNDO_NOTICE_MS };
-          }
-          return settle(command, result);
-        })
+        .then((result) => settle(command, result))
         .catch((error: unknown) => toasts.add({ title: errorMessage(error) }));
     });
   }, [router, settle, toasts]);

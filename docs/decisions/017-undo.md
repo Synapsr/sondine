@@ -59,15 +59,21 @@ he was not looking at.
   conversation's time, the person.
 - **⌘Z never undoes unseen.** Each step keeps where it was made (episodes,
   people, the journal) and when. ⌘Z sends what the window shows: an episode's
-  page, a person's page, or the journal's lines (Today, Journal, Engagements,
-  an episode's page). The last step undoes at once when it was made there, or
-  less than a minute ago anywhere; otherwise nothing is done, the notice names
-  the step and where it was, with « Voir », and a second ⌘Z while it shows
-  (8 s) undoes it. ⇧⌘Z follows the same rule. Restricting ⌘Z to the screen
-  alone was left aside: it would leave the key dead after a glance elsewhere,
-  and hide a step the user can still name.
+  page (its own commitments with it), a person's page, or every journal line
+  (Today, Journal, Engagements). The last step undoes at once when it was
+  made there, or less than a minute ago anywhere; otherwise nothing is done,
+  the notice names the step and where it was, with « Voir », and a second ⌘Z
+  while that notice shows undoes that step by its id, never one that came on
+  top meanwhile. Closing the notice disarms it. ⇧⌘Z follows the same rule.
+  Restricting ⌘Z to the screen alone was left aside: it would leave the key
+  dead after a glance elsewhere, and hide a step the user can still name.
 - A notice's « Annuler » undoes its own step, wherever it is in the history:
-  each step checks its own state, so the order does not matter there.
+  each step checks its own state, so the order does not matter there. Once
+  the step is undone, refused or redone, by any way, its notice closes and
+  the undo's own takes its place; a notice that would come after its step
+  was undone is not shown.
+- Several commitments chosen at once take one word all or none: a line
+  changed since refuses the whole word.
 
 ## Consequences
 

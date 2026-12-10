@@ -196,7 +196,7 @@ describe("undoing a split", () => {
     temp.db.client
       .prepare("UPDATE segments SET text = 'autre chose' WHERE episode_id = ?")
       .run(outcome.value.newEpisodeId);
-    expect(history.undo(s(300))).toEqual({
+    expect(history.undo(s(300))).toMatchObject({
       outcome: "refused",
       action: "split",
       reason: "changed",
@@ -251,7 +251,7 @@ describe("undoing a merge", () => {
     // A new recording takes the free id.
     const next = seedEpisode(temp.db, [[200, 210]], track);
     expect(next.episodeId).toBe(second.episodeId);
-    expect(history.undo(s(300))).toEqual({
+    expect(history.undo(s(300))).toMatchObject({
       outcome: "refused",
       action: "merge",
       reason: "changed",
@@ -616,7 +616,7 @@ describe("undoing the user's word", () => {
     expect(
       mergeVoices(temp.db, { episodeId, runId, links: new Map([["B", "A"]]), nowMs: s(70) }),
     ).toBe(true);
-    expect(history.undo(s(80))).toEqual({
+    expect(history.undo(s(80))).toMatchObject({
       outcome: "refused",
       action: "people-merge",
       reason: "changed",
@@ -709,6 +709,32 @@ describe("⌘Z in sight", () => {
     made(timed, { episodeIds: [9], journal: true }, log, "tick");
     now = s(600);
     expect(timed.undo(now, { sight: { ...nowhere, journal: true } }).outcome).toBe("undone");
+  });
+
+  it("keeps an old tick in sight on its own episode's page, not on another's", () => {
+    let now = s(0);
+    const timed = new UndoHistory(temp.db, { now: () => now });
+    const log: string[] = [];
+    made(timed, { episodeIds: [9], journal: true }, log, "tick");
+    now = s(600);
+    expect(timed.undo(now, { sight: { ...nowhere, episodeIds: [8] } }).outcome).toBe("elsewhere");
+    expect(timed.undo(now, { sight: { ...nowhere, episodeIds: [9] } }).outcome).toBe("undone");
+  });
+
+  it("redoes the step a first ⇧⌘Z named, not one undone on top of it since", () => {
+    let now = s(0);
+    const timed = new UndoHistory(temp.db, { now: () => now });
+    const log: string[] = [];
+    made(timed, { personIds: [4] }, log, "rename");
+    made(timed, { journal: true }, log, "tick");
+    timed.undo(now);
+    timed.undo(now);
+    now = s(300);
+    const named = timed.redo(now, { sight: nowhere });
+    expect(named).toMatchObject({ outcome: "elsewhere", action: "name" });
+    const step = named.outcome === "elsewhere" ? named.step : 0;
+    expect(timed.redo(now, { step })).toMatchObject({ outcome: "redone", action: "name" });
+    expect(log).toEqual(["undo tick", "undo rename", "redo rename"]);
   });
 
   it("undoes the edit a notice names, under newer ones", () => {

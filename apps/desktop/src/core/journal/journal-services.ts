@@ -26,6 +26,7 @@ import {
   transaction,
   type Database,
   type JournalMarkChange,
+  type JournalMarkResult,
   type JournalMarksState,
   type JournalRange,
   type StoredJournalItem,
@@ -318,18 +319,27 @@ export function makeJournalServices(deps: JournalServiceDeps): ApiServices["jour
     },
     mark: async (input) => {
       const targets = [{ itemId: input.itemId, markId: input.markId }, ...(input.also ?? [])];
-      // One word, on one line or several chosen: one transaction, one ⌘Z step.
-      const words = transaction(db, () =>
-        targets.map((target) => setJournalMark(db, target, input.change, now())),
-      );
-      const [first] = words;
-      const done = words.flatMap((word) => (word.ok ? [word] : []));
+      // One word, on one line or several chosen: all or none, one ⌘Z step. A
+      // line changed since refuses the whole word, so none is reported done unseen.
+      let done: Extract<JournalMarkResult, { ok: true }>[];
+      try {
+        done = transaction(db, () =>
+          targets.map((target) => {
+            const word = setJournalMark(db, target, input.change, now());
+            if (!word.ok) throw new MarkChanged();
+            return word;
+          }),
+        );
+      } catch (error) {
+        if (!(error instanceof MarkChanged)) throw error;
+        throw new ServiceFailure("not-found", "this line changed since: read the journal again");
+      }
       const [shown] = done;
-      if (first === undefined || shown === undefined || (targets.length === 1 && !first.ok)) {
+      if (shown === undefined) {
         throw new ServiceFailure("not-found", "this line changed since: read the journal again");
       }
       deps.contentChanged();
-      const markId = first.ok ? first.markId : null;
+      const { markId } = shown;
       const changed = done.filter(
         (word) => JSON.stringify(word.before) !== JSON.stringify(word.after),
       );
