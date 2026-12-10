@@ -11,8 +11,11 @@ export function PlayButton({
   episodeId,
   label,
   variant = "secondary",
+  atWallMs,
 }: {
   episodeId: number;
+  /** Where it starts when it is not the one loaded: one dictation of several in its episode. */
+  atWallMs?: number | undefined;
   /** What plays, for the accessible name: « Écouter 16:31 ». */
   label: string;
   variant?: "secondary" | "ghost";
@@ -30,7 +33,11 @@ export function PlayButton({
           : m.player_play_episode({ episode: label })
       }
       isPending={state === "loading"}
-      onClick={() => player.toggle(episodeId)}
+      onClick={() =>
+        atWallMs !== undefined && player.getSnapshot().episodeId !== episodeId
+          ? void player.play(episodeId, atWallMs)
+          : player.toggle(episodeId)
+      }
     >
       {playing ? <PauseIcon /> : <PlayIcon />}
     </Button>

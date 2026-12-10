@@ -377,7 +377,12 @@ while a zone at « Rien » applies, from the zones in its `config`:
   (`device-lost`); nothing to open: `no-microphone` right after the request,
   without a file. One at a time; `DICTATION_MAX_SECONDS` (10 min) at most,
   then the helper ends it itself (`limit`). Core's connection gone, it
-  cancels it and deletes its file.
+  cancels it and deletes its file. Core keeps a dictation made during a
+  pause all the same (ADR 056, amended 2026-12-10): before the file goes, it
+  copies it into the archive as a run of its own (`phone:<id>`, 2 s blocks),
+  a closed `dictation` episode of Sondine's whose transcript is the text
+  delivered; nothing else of the pause reaches the spool. One private for a
+  zone's hold is still not kept.
 - Every request ends with exactly one reply carrying `replyTo`: `ready` for
   `hello`, `ack` otherwise, or `error`. `snapshot` replays the current state
   (permissions, devices, processes, activity, open tracks with their first

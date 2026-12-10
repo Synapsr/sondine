@@ -41,6 +41,24 @@ describe("a dictation's audio, from its episode", () => {
     ).toEqual([{ trackRunId: 7, sampleStart: 200_000, sampleEnd: 300_000 }]);
   });
 
+  it("reads a dictation kept during a pause, its run its own", () => {
+    expect(
+      dictationStretches([
+        region({ trackKey: "phone:uid", sourceKind: "phone", sliceEnd: 48_000, sliceStart: 0 }),
+      ]),
+    ).toEqual([{ trackRunId: 7, sampleStart: 0, sampleEnd: 48_000 }]);
+  });
+
+  it("reads one dictation of several in the episode, by its wall span", () => {
+    // The region's first sample (160 000) was heard at 10 000 ms.
+    const said = region({ wallStartMs: 10_000 });
+    expect(dictationStretches([said], { fromMs: 12_000, toMs: 15_000 })).toEqual([
+      { trackRunId: 7, sampleStart: 192_000, sampleEnd: 240_000 },
+    ]);
+    // A span outside it reads nothing of it.
+    expect(dictationStretches([said], { fromMs: 40_000, toMs: 41_000 })).toEqual([]);
+  });
+
   it("leaves out speech still going on: nothing ends it yet", () => {
     expect(dictationStretches([region({ sampleEnd: null })])).toEqual([]);
   });

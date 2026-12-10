@@ -970,10 +970,18 @@ export {
   type SondineDictationOutcome,
 } from "./sondine-dictations";
 export {
+  keepPausedDictation,
+  markSondineDictation,
+  pausedDictationText,
+  type PausedDictationInput,
+  type SondineDictationMark,
+} from "./sondine-dictation-marks";
+export {
   dictationEpisodeText,
   dictationHistory,
   dictationHistoryApps,
   touchesDictations,
   type DictationHistoryItem,
+  type DictationPart,
   type DictationHistoryOptions,
 } from "./dictation-history";

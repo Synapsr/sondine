@@ -242,6 +242,9 @@ describe.runIf(enabled)("dictation, release to text", { timeout: 1_800_000 }, ()
       ],
       vocabulary: () => vocabulary,
       record: () => undefined,
+      mark: () => undefined,
+      paused: () => false,
+      keepPaused: () => undefined,
       isKept: () => false,
       episodeAudio: () => null,
       log: (event, fields) => {

@@ -62,10 +62,14 @@ export function pruneSondineDictations(db: Database, nowMs: number): number {
 }
 
 /**
- * Forgets the texts of dictations said over `[fromMs, toMs)`: what the user
- * deleted (an episode, a passage, a range) takes its dictations' text too.
+ * Forgets the texts and marks of dictations said over `[fromMs, toMs)`: what
+ * the user deleted (an episode, a passage, a range) takes its dictations too.
  */
 export function forgetSondineDictationsBetween(db: Database, fromMs: number, toMs: number): number {
+  // Their marks too: nothing says a dictation was there any more.
+  db.statement(
+    "DELETE FROM sondine_dictation_marks WHERE ended_wall_ms >= ? AND started_wall_ms < ?",
+  ).run(fromMs, toMs);
   return Number(
     db
       .statement("DELETE FROM sondine_dictations WHERE ended_wall_ms >= ? AND started_wall_ms < ?")

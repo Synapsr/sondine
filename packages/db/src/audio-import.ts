@@ -17,6 +17,12 @@ import { int } from "./rows";
 // remembers its id, so the same file is one recording, other bytes under
 // that id are refused, and a deleted one never comes back. Those three are
 // checked again here, inside the transaction that publishes it.
+//
+// A dictation Sondine made during a pause is kept the same way (ADR 056,
+// amended 2026-12-10): the helper's file for it alone, from the shortcut's
+// press to its end, as a run of its own; its episode is a `dictation`
+// dictated by Sondine, so the history, « Refaire » and the durations by type
+// treat it as any dictation.
 
 /** What the iPhone app's header says of a file, and what the Mac made of it. */
 export interface PhoneOrigin {
@@ -52,6 +58,12 @@ export interface ImportRecordingInput {
   readonly nowMs: number;
   /** Set when the file carries the iPhone app's header. */
   readonly phone?: PhoneOrigin;
+  /**
+   * Set for a dictation Sondine made during a pause (ADR 056, amended
+   * 2026-12-10): the helper's own file for it, an episode of context
+   * `dictation` dictated by `appId` (Sondine), with no label.
+   */
+  readonly dictation?: { readonly appId: number };
 }
 
 /** The track key of an imported recording. */
@@ -70,7 +82,9 @@ export function importRecording(
   const wallAt = (sample: number) =>
     input.startedWallMs + Math.round((sample * 1000) / input.sampleRate);
   const phone = input.phone;
-  const context = phone === undefined ? "imported" : "in_person";
+  const dictation = input.dictation;
+  const context =
+    dictation !== undefined ? "dictation" : phone === undefined ? "imported" : "in_person";
   return transaction(db, () => {
     if (phone !== undefined) {
       // Checked again here: another import may have published it meanwhile.
@@ -159,9 +173,9 @@ export function importRecording(
       db
         .statement(
           `INSERT INTO episodes (state, context, size, size_state, analysis_state, started_at_ms,
-             ended_at_ms, voiced_ms, label, grouping_version, grouping_key, classifier_version,
-             kind_inputs, created_at_ms, updated_at_ms)
-           VALUES ('closed', ?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
+             ended_at_ms, voiced_ms, primary_app_id, label, grouping_version, grouping_key,
+             classifier_version, kind_inputs, created_at_ms, updated_at_ms)
+           VALUES ('closed', ?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
         )
         .get(
           context,
@@ -170,8 +184,9 @@ export function importRecording(
           input.startedWallMs,
           endedWallMs,
           durationMs,
-          // A phone recording is a conversation like the Mac's: no file name.
-          phone === undefined ? input.fileName : null,
+          dictation?.appId ?? null,
+          // A phone recording is a conversation like the Mac's, a dictation a dictation: no file name.
+          phone === undefined && dictation === undefined ? input.fileName : null,
           GROUPING_VERSION,
           String(regionId),
           SIZE_TABLE_VERSION,

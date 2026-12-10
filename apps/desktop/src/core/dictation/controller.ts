@@ -9,7 +9,11 @@ import type {
   DictationStatus,
 } from "@sondine/api";
 import type { Vocabulary } from "@sondine/core";
-import type { DictationSettings as StoredSettings, SondineDictationInput } from "@sondine/db";
+import type {
+  SondineDictationInput,
+  SondineDictationMark,
+  DictationSettings as StoredSettings,
+} from "@sondine/db";
 import { PARAKEET_ARTIFACT, type AsrEngine } from "@sondine/engines";
 import type { DictationToMain } from "../../shared/core-messages";
 import { guessLanguage } from "./language-guess";
@@ -22,6 +26,8 @@ import { DictationSession, type SessionDeps } from "./session";
 // the microphone to a file and says how far; a session turns it into text
 // while it is said; the text goes back to main to paste. A dictation made
 // while Sondine listens is recorded, so its episode takes that text (ADR 020).
+// One made during a pause is kept too, its audio the helper's file (amended
+// 2026-12-10), and one cancelled after speech was heard is kept, marked.
 
 /** The engine stays loaded this long after the last dictation. */
 export /** A text not kept (private, or not delivered yet) stays for « Recoller » this long. */
@@ -63,12 +69,33 @@ export interface ControllerDeps {
   readonly models: () => readonly DictationModelInfo[];
   readonly vocabulary: () => Vocabulary;
   readonly record: (input: SondineDictationInput) => void;
+  /** What is kept of a dictation beyond its text: its span, cancelled, paused. */
+  readonly mark: (mark: SondineDictationMark) => void;
+  /** Whether listening is paused now: a dictation made then is kept; one a zone's hold made private is not. */
+  readonly paused: () => boolean;
+  /** Keeps a dictation made during a pause: its file becomes a run and an episode of its own. */
+  readonly keepPaused: (input: PausedDictation) => void;
   /** Whether a recorded dictation's text is still kept: gone once the user deleted it. */
   readonly isKept: (uid: string) => boolean;
-  /** An episode's microphone audio, for « Refaire »; null when it has none any more. */
-  readonly episodeAudio: (episodeId: number) => Int16Array | null;
+  /**
+   * An episode's microphone audio, for « Refaire », or one dictation's part of
+   * it (wall clock); null when it has none any more.
+   */
+  readonly episodeAudio: (
+    episodeId: number,
+    part?: { readonly fromMs: number; readonly toMs: number },
+  ) => Int16Array | null;
   readonly now?: () => number;
   readonly log?: (event: string, fields: Record<string, string | number | boolean | null>) => void;
+}
+
+/** A dictation made during a pause, its audio the helper's file for it alone. */
+export interface PausedDictation {
+  readonly uid: string;
+  readonly path: string;
+  readonly samples: number;
+  readonly startedWallMs: number;
+  readonly cancelled: boolean;
 }
 
 interface Current {
@@ -78,8 +105,10 @@ interface Current {
   readonly engine: AsrEngine;
   readonly session: DictationSession;
   readonly startedWallMs: number;
-  /** Paused or held: nothing of it is kept. */
+  /** Paused or held: nothing of it reaches the spool. */
   private: boolean;
+  /** Private from its start because listening was paused: kept all the same, its audio its file. */
+  paused: boolean;
   /** The microphone heard speech since it started: the key's helper then keeps it through a click. */
   heard: boolean;
   samples: number;
@@ -101,7 +130,10 @@ interface Delivered {
   readonly model: string;
   readonly startedWallMs: number;
   readonly endedWallMs: number;
+  /** Nothing of it is kept: a zone's hold made it private. */
   readonly private: boolean;
+  /** Made during a pause: kept already, with its audio, at its end. */
+  readonly paused: boolean;
   /** Its text went to the database: « Recoller » follows it there. */
   recorded: boolean;
   readonly deliveredAtMs: number;
@@ -218,6 +250,7 @@ export class DictationController {
       session,
       startedWallMs: this.#now(),
       private: false,
+      paused: false,
       heard: false,
       samples: 0,
       level: 0,
@@ -249,8 +282,11 @@ export class DictationController {
 
   /** The helper started writing: whether it is private (a pause or a hold). */
   started(id: string, isPrivate: boolean): void {
-    if (this.#current?.id === id) {
-      this.#current.private ||= isPrivate;
+    const current = this.#current;
+    if (current?.id === id) {
+      current.private ||= isPrivate;
+      // A pause, not a zone's hold: kept all the same (Téo, 2026-12-10).
+      current.paused = isPrivate && this.#deps.paused();
       return;
     }
     // One this core never asked for (a core that died, a snapshot replayed):
@@ -315,6 +351,7 @@ export class DictationController {
     if (current?.id !== id) return;
     this.#current = null;
     current.private ||= isPrivate;
+    current.samples = samples;
     current.endedWallMs = this.#now();
     if (current.stopTimer !== null) clearTimeout(current.stopTimer);
     current.stopped = true;
@@ -353,6 +390,7 @@ export class DictationController {
         return;
       }
       const text = dictationOutput(result.text, this.#deps.vocabulary());
+      const paused = current.private && current.paused;
       this.#log("dictation.done", {
         model: current.settings.model,
         audioMs: result.audioMs,
@@ -361,8 +399,11 @@ export class DictationController {
         pieces: result.pieces,
         reason,
         private: current.private,
+        paused,
         empty: text === "",
       });
+      // Made during a pause: kept now, its audio with it, before its file goes.
+      if (paused) this.#keepPaused(current, result.text, text, false);
       this.#deps.post({ kind: "indicator", id, phase: "hidden" });
       if (text === "") {
         this.#deps.post({ kind: "flash", id, flash: "nothing-heard" });
@@ -375,8 +416,9 @@ export class DictationController {
         model: current.settings.model,
         startedWallMs: current.startedWallMs,
         endedWallMs: current.endedWallMs ?? this.#now(),
-        private: current.private,
-        recorded: false,
+        private: current.private && !paused,
+        paused,
+        recorded: paused && text !== "",
         deliveredAtMs: this.#now(),
       };
       this.#deps.post({ kind: "deliver", id, text, output: current.settings.output });
@@ -399,7 +441,10 @@ export class DictationController {
 
   /**
    * `reason`, from the key's helper: `other-key` (a key or a click came with
-   * one key alone) is said in the capsule; ⎋ and a tap were meant.
+   * one key alone) is said in the capsule; ⎋ and a tap were meant. One the
+   * user cancelled (⎋, another key) after speech was heard is kept, marked
+   * cancelled, its text made as for any dictation and never pasted; one
+   * cancelled for a deletion, the switch or core closing is not.
    */
   async cancel(id: string, reason?: DictationCancelReason): Promise<void> {
     const finishing = [...this.#finishing].find((entry) => entry.id === id);
@@ -413,9 +458,14 @@ export class DictationController {
     const current = this.#current;
     if (current?.id !== id) return;
     this.#current = null;
-    current.dropped = true;
     if (current.stopTimer !== null) clearTimeout(current.stopTimer);
-    current.session.cancel();
+    current.endedWallMs = this.#now();
+    const kept =
+      (reason === "escape" || reason === "other-key") &&
+      current.heard &&
+      (!current.private || current.paused);
+    current.dropped = !kept;
+    if (!kept) current.session.cancel();
     // Its engine goes after the usual wait, as after a dictation.
     this.#keep(current.engine);
     this.#log("dictation.cancelled", {
@@ -423,12 +473,12 @@ export class DictationController {
       ms: this.#now() - current.startedWallMs,
       heard: current.heard,
       private: current.private,
+      paused: current.paused,
+      kept,
     });
     this.#deps.post({ kind: "indicator", id, phase: "hidden" });
-    // Not meant: the capsule says so, and where it is kept: Sondine listening,
-    // its speech made an episode of Dictées (silence makes none).
+    // Not meant: the capsule says so, and whether it is kept in Dictées.
     if (reason === "other-key") {
-      const kept = !current.private && current.heard;
       this.#deps.post({ kind: "flash", id, flash: kept ? "cancelled-kept" : "cancelled" });
     }
     try {
@@ -436,7 +486,80 @@ export class DictationController {
     } catch {
       // The file goes either way.
     }
+    if (kept) await this.#keepCancelled(current);
     rmSync(current.path, { force: true });
+  }
+
+  /**
+   * A cancelled dictation in which speech was heard: its text made from what
+   * came, kept with its mark, never pasted. A deletion meanwhile drops it.
+   */
+  async #keepCancelled(current: Current): Promise<void> {
+    this.#finishing.add(current);
+    try {
+      current.session.release();
+      const result = await current.session.finish(current.samples);
+      if (current.dropped) return;
+      const text = dictationOutput(result.text, this.#deps.vocabulary());
+      if (current.paused) {
+        this.#keepPaused(current, result.text, text, true);
+      } else if (text !== "") {
+        this.#recordKept(current, result.text, text);
+        this.#deps.mark({
+          uid: current.id,
+          startedWallMs: current.startedWallMs,
+          endedWallMs: current.endedWallMs ?? this.#now(),
+          cancelled: true,
+          paused: false,
+          appBundleId: null,
+        });
+      }
+    } catch (error) {
+      if (!current.dropped) {
+        this.#log("dictation.failed", {
+          model: current.settings.model,
+          code: error instanceof Error ? error.name : "error",
+          cancelled: true,
+        });
+      }
+    } finally {
+      this.#finishing.delete(current);
+    }
+  }
+
+  /**
+   * Keeps a dictation made during a pause before its file goes: its text (none
+   * when nothing was written) and its audio, a run and an episode of its own.
+   */
+  #keepPaused(current: Current, engineText: string, text: string, cancelled: boolean): void {
+    try {
+      if (text !== "") this.#recordKept(current, engineText, text);
+      this.#deps.keepPaused({
+        uid: current.id,
+        path: current.path,
+        samples: current.samples,
+        startedWallMs: current.startedWallMs,
+        cancelled,
+      });
+    } catch (error) {
+      this.#log("dictation.keep-failed", {
+        code: error instanceof Error ? error.name : "error",
+      });
+    }
+  }
+
+  /** Its text kept before any delivery: its episode may be transcribed at once. */
+  #recordKept(current: Current, engineText: string, text: string): void {
+    this.#deps.record({
+      uid: current.id,
+      startedWallMs: current.startedWallMs,
+      endedWallMs: current.endedWallMs ?? this.#now(),
+      engineText,
+      text,
+      model: current.settings.model,
+      appBundleId: null,
+      outcome: "none",
+    });
   }
 
   delivered(
@@ -446,9 +569,18 @@ export class DictationController {
   ): void {
     const last = this.#last;
     if (last?.id !== id) return;
-    // During a pause nothing is kept (ADR 056).
+    // Under a zone's hold nothing is kept (ADR 056); during a pause, it is (2026-12-10).
     if (last.private) return;
     last.recorded = true;
+    // Where it went; during a pause, its mark was made at its end, and this adds the app.
+    this.#deps.mark({
+      uid: last.id,
+      startedWallMs: last.startedWallMs,
+      endedWallMs: last.endedWallMs,
+      cancelled: false,
+      paused: last.paused,
+      appBundleId,
+    });
     this.#deps.record({
       uid: last.id,
       startedWallMs: last.startedWallMs,
@@ -473,12 +605,16 @@ export class DictationController {
     return { text: last.text };
   }
 
-  async redo(episodeId: number, model: string | undefined): Promise<{ text: string | null }> {
+  async redo(
+    episodeId: number,
+    model: string | undefined,
+    part?: { readonly fromMs: number; readonly toMs: number },
+  ): Promise<{ text: string | null }> {
     const settings = this.#deps.settings();
     const chosen = model ?? settings.model;
     const engine = this.#deps.engineFor(chosen);
     if (engine === null) return { text: null };
-    const audio = this.#deps.episodeAudio(episodeId);
+    const audio = this.#deps.episodeAudio(episodeId, part);
     if (audio === null || audio.length === 0) return { text: null };
     this.#keep(engine);
     const session = new DictationSession(`redo-${episodeId}-${randomUUID()}`, {

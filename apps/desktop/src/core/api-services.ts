@@ -2999,7 +2999,7 @@ export const apiLayer = Layer.effect(
         redo: (input) =>
           call(
             "dictation.redo",
-            Effect.promise(() => dictate.redo(input.episodeId, input.model)),
+            Effect.promise(() => dictate.redo(input.episodeId, input.model, input.part)),
           ),
         history: (input) =>
           call(
@@ -3016,11 +3016,10 @@ export const apiLayer = Layer.effect(
                 ...(input.query === undefined ? {} : { query: input.query }),
                 ...(input.app === undefined ? {} : { dictatedBy: input.app }),
               });
-              const last = page.items.at(-1);
               return {
                 items: page.items.map((item) => ({ ...item })),
                 nextCursor:
-                  page.more && last !== undefined ? `${last.startedAtMs}:${last.episodeId}` : null,
+                  page.next === null ? null : `${page.next.startedAtMs}:${page.next.episodeId}`,
               };
             }),
           ),
@@ -3034,7 +3033,7 @@ export const apiLayer = Layer.effect(
           call(
             "dictation.text",
             Effect.suspend(() => {
-              const text = dictationEpisodeText(db, input.episodeId);
+              const text = dictationEpisodeText(db, input.episodeId, input.part);
               return text === null
                 ? Effect.fail(notFound(input.episodeId))
                 : Effect.succeed({ text });

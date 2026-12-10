@@ -849,10 +849,18 @@ export type DictationDeliveredInput = z.input<typeof DictationDeliveredInput>;
 export const DictationPermissionInput = z.strictObject({ which: DictationPermissionName });
 export type DictationPermissionInput = z.input<typeof DictationPermissionInput>;
 
+/** A dictation's own span inside its episode, wall clock: a row that is part of one. */
+export const DictationPart = z
+  .strictObject({ fromMs: z.int().nonnegative(), toMs: z.int().positive() })
+  .refine((part) => part.fromMs < part.toMs, { message: "The part is empty." });
+export type DictationPart = z.output<typeof DictationPart>;
+
 export const DictationRedoInput = z.strictObject({
   episodeId: z.int().positive(),
   /** The current model when omitted. */
   model: z.string().min(1).max(128).optional(),
+  /** One row's part of its episode: that dictation's audio alone. */
+  part: DictationPart.optional(),
 });
 export type DictationRedoInput = z.input<typeof DictationRedoInput>;
 
@@ -1160,6 +1168,11 @@ export const DictationHistoryItem = z.strictObject({
   episodeId: z.int().positive(),
   startedAtMs: z.int(),
   endedAtMs: z.int().nullable(),
+  /**
+   * The episode holds several of Sondine's dictations, said close together:
+   * this row is the one said over this span. Null when the row is all of it.
+   */
+  part: DictationPart.nullable(),
   /** The app that dictated it: Sondine, Hex… */
   dictatedBy: EpisodeApp.nullable(),
   /** The app in front when it was said, where its text went; null when unknown. */
@@ -1168,11 +1181,14 @@ export const DictationHistoryItem = z.strictObject({
   text: z.string(),
   /** Its audio is gone (retention, a private zone): it cannot be heard again. */
   audioGone: z.boolean(),
+  /** Cancelled after speech was heard: kept, never pasted (« Annulée »). */
+  cancelled: z.boolean(),
 });
 export type DictationHistoryItem = z.output<typeof DictationHistoryItem>;
 
 export const DictationHistory = z.strictObject({
-  items: z.array(DictationHistoryItem).max(100),
+  /** Whole episodes: a page may hold a few more rows than asked. */
+  items: z.array(DictationHistoryItem).max(400),
   /** The next page's cursor; null on the last. */
   nextCursor: z.string().nullable(),
 });
@@ -1185,7 +1201,11 @@ export const DictationHistoryApps = z.strictObject({
 export type DictationHistoryApps = z.output<typeof DictationHistoryApps>;
 
 /** A dictation of the history, its text read again for « Copier »: none once deleted. */
-export const DictationEpisodeInput = z.strictObject({ episodeId: z.int().positive() });
+export const DictationEpisodeInput = z.strictObject({
+  episodeId: z.int().positive(),
+  /** One row's part of its episode: that dictation's text alone. */
+  part: DictationPart.optional(),
+});
 export type DictationEpisodeInput = z.input<typeof DictationEpisodeInput>;
 
 export const EpisodeSize = z.enum(["trace", "moment", "conversation"]);

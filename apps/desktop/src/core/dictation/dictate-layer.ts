@@ -1,4 +1,8 @@
+import { rmSync } from "node:fs";
+import { dirname } from "node:path";
 import {
+  keepPausedDictation,
+  markSondineDictation,
   touchesDictations,
   dictationSettings,
   pruneSondineDictations,
@@ -17,6 +21,8 @@ import {
 import { Context, Effect, Layer, PubSub } from "effect";
 import { ParakeetEngineProvider, TrackAudioSource } from "../analysis/analysis-layer";
 import { CoreConfig } from "../config";
+import { DATA_LAYOUT } from "../../shared/data-layout";
+import { microphonePaused } from "../listening";
 import { Database } from "../database";
 import { HelperClient } from "../helper/helper-client";
 import { log } from "../log";
@@ -27,7 +33,9 @@ import { EpisodeBuilder } from "../episodes/episode-builder";
 import { CoreState } from "../status/core-state";
 import { dictationNotes, type DictationNotes as Notes } from "./dictation-changes";
 import { DictationController, type DictationModelInfo } from "./controller";
+import { SAMPLE_RATE } from "./pieces";
 import { dictationStretches } from "./episode-audio";
+import { archiveDictation } from "./keep-paused";
 
 // Sondine's own dictation (ADR 056) in core's runtime: the controller, the
 // helper's dictation events, the engines a dictation may use, and what main
@@ -101,6 +109,7 @@ export const dictateLayer = Layer.effect(
     const helper = yield* HelperClient;
     const engines = yield* DictationEngines;
     const audio = yield* TrackAudioSource;
+    const queue = yield* AnalysisQueue;
     const run = <A, E>(effect: Effect.Effect<A, E>) => Effect.runPromise(effect);
     const request = (message: Parameters<typeof helper.request>[0]) =>
       run(
@@ -128,18 +137,53 @@ export const dictateLayer = Layer.effect(
       models: engines.models,
       vocabulary: () => vocabularyOf(db),
       record: (input) => recordSondineDictation(db, input, Date.now()),
+      mark: (mark) => markSondineDictation(db, mark, Date.now()),
+      paused: () => microphonePaused(db),
+      keepPaused: (input) => {
+        const archived = archiveDictation(
+          input.path,
+          input.samples,
+          {
+            dataDir: config.dataDir,
+            archiveDir: DATA_LAYOUT.archiveDir,
+            spoolDir: config.spoolDir,
+          },
+          input.uid,
+        );
+        if (archived === null) return;
+        try {
+          keepPausedDictation(db, {
+            uid: input.uid,
+            sampleRate: SAMPLE_RATE,
+            sampleCount: archived.sampleCount,
+            startedWallMs: input.startedWallMs,
+            archiveRelPath: archived.archiveRelPath,
+            spoolRelPath: archived.spoolRelPath,
+            chunks: archived.chunks,
+            cancelled: input.cancelled,
+            nowMs: Date.now(),
+          });
+        } catch (error) {
+          rmSync(dirname(archived.path), { recursive: true, force: true });
+          throw error;
+        }
+        // Its transcript is the text delivered, at once.
+        queue.wake();
+      },
       isKept: (uid) => sondineDictationKept(db, uid),
-      episodeAudio: (episodeId) => {
+      episodeAudio: (episodeId, part) => {
         const reader = audio.reader();
         const input = loadAnalysisInput(db, episodeId);
         if (reader === null || input === null || input.context !== "dictation") return null;
-        const parts = dictationStretches(input.regions).map((stretch) => reader(stretch).samples);
-        const total = parts.reduce((sum, part) => sum + part.length, 0);
+        const pieces = dictationStretches(input.regions, part).map(
+          (stretch) => reader(stretch).samples,
+        );
+        const total = pieces.reduce((sum, piece) => sum + piece.length, 0);
         const out = new Int16Array(total);
         let at = 0;
-        for (const part of parts) {
-          out.set(part, at);
-          at += part.length;
+        for (const piece of pieces) {
+          out.set(piece, at);
+          at += piece.length;
         }
         return out;
       },

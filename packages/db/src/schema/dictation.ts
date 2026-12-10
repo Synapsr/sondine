@@ -42,3 +42,31 @@ export const sondineDictations = sqliteTable(
     check("sondine_dictations_text_check", sql`length(${t.text}) <= 100000`),
   ],
 );
+
+/**
+ * Every dictation Sondine keeps (ADR 056, amended 2026-12-10), for good
+ * while its episode lasts, never its text: its own span, so the history
+ * shows it as one row even when its episode holds others said close by;
+ * whether it was cancelled after speech was heard (« Annulée »); the app its
+ * text went to; and whether it was said during a pause, its audio then a run of its own (the helper's
+ * file for it, kept as an imported recording is, `phone:<uid>`), not the
+ * spool's.
+ */
+export const sondineDictationMarks = sqliteTable(
+  "sondine_dictation_marks",
+  {
+    id: integer("id").primaryKey(),
+    uid: text("uid").notNull().unique(),
+    startedWallMs: integer("started_wall_ms").notNull(),
+    endedWallMs: integer("ended_wall_ms").notNull(),
+    cancelled: integer("cancelled", { mode: "boolean" }).notNull(),
+    paused: integer("paused", { mode: "boolean" }).notNull(),
+    /** The app in front when its text was delivered: where it went; null when none was. */
+    appBundleId: text("app_bundle_id"),
+    createdAtMs: integer("created_at_ms").notNull(),
+  },
+  (t) => [
+    index("sondine_dictation_marks_started_idx").on(t.startedWallMs),
+    check("sondine_dictation_marks_span_check", sql`${t.endedWallMs} >= ${t.startedWallMs}`),
+  ],
+);

@@ -31,9 +31,10 @@ export function episodesInRange(
     .statement(
       // What the Mac heard then: a phone recording or an imported file is no
       // part of it, told by its track run's kind (ADR 032), not its context.
+      // A dictation said during a pause is (ADR 056): its run is the helper's.
       `SELECT e.id, e.started_at_ms, e.ended_at_ms FROM episodes e
        WHERE e.started_at_ms < ? AND coalesce(e.ended_at_ms, ?) > ?
-         AND NOT ${phoneHeldSql("e")}
+         AND (e.context = 'dictation' OR NOT ${phoneHeldSql("e")})
        ORDER BY e.started_at_ms, e.id`,
     )
     .all(toWallMs, toWallMs, fromWallMs)

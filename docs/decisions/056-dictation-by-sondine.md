@@ -11,7 +11,9 @@ its press as in Hex (« The key's answer », below); several shortcuts at once (
 below). Amended 2026-12-08: Cohere Transcribe 2 and 2 Nano on transcribe.cpp
 0.6.0, Cohere Transcribe 03-2026 kept only for whoever chose it (« Cohere
 Transcribe 2 », below). Amended 2026-12-10: ⎋ held to cancel, a short
-press left to the app in front (« ⎋ held to cancel », below).
+press left to the app in front (« ⎋ held to cancel », below); dictations
+made during a pause kept, cancelled ones kept and marked, one row per
+dictation in the history (« Kept during a pause », below).
 
 ## Context
 
@@ -366,7 +368,8 @@ the voice keeps the early text two times in three.
   as the analysis reads it: Sondine listens all day, so the microphone's
   run is open for hours and its end is unknown (0.19.0 read nothing). The transcript stays
   as it is: what was pasted is what was said to the app.
-- During a pause, nothing is kept. A pause or a hold that begins during a
+- During a pause, nothing was kept until 2026-12-10; now a dictation is (« Kept
+  during a pause », below). A pause or a hold that begins during a
   dictation makes it private for good: the helper ends its `listen` span
   there and says `private` in the next progress and at its end; core
   records nothing of it, so no text joins a transcript (Codex's review of
@@ -423,8 +426,9 @@ the voice keeps the early text two times in three.
   sidebar with it. A scroll never asks for the next page while a read runs:
   it would cancel the refresh. No timer: nothing runs while nothing is
   dictated.
-- A dictation made during a pause was never kept, so it is never there: the
-  title's ⓘ says so.
+- A dictation made during a pause was never kept until 2026-12-10, so it
+  was never there; it is now, and the title's ⓘ says so (« Kept during a
+  pause », below).
 - `dictation.history`, `dictation.historyApps` and `dictation.text` are in
   the window only; all three « never » in `USAGE_RULES`.
 
@@ -669,6 +673,54 @@ long échappe pour annuler ». The Carbon hot key also took ⎋ from the app
 - **The capsule fills while ⎋ is held,** from its left, at an even pace,
   and empties if ⎋ comes up before the end: a cancel is never a surprise.
   The fill is a Core Animation layer animated once per press: no timer.
+
+## Kept during a pause (amended 2026-12-10)
+
+Téo, 2026-12-10: « quand je vais dans l'historique, il n'y a pas tout ».
+Measured on his database and diagnostics, read-only, counts and times only,
+2026-12-09 11:09 to 2026-12-10 10:57: 131 dictations started, 129 delivered,
+2 cancelled, none « nothing heard », none failed. The microphone was paused
+from 2026-12-09 13:03 on: **101 of the 131** were made during that pause,
+and none of them was kept (choice 2 of 2026-12-02). The 30 before it were
+all kept, but as **20 rows**: 7 episodes held 2 to 4 dictations said 1 to
+31 s apart. ⎋ was not the cause: 2 cancels in 24 h.
+
+Téo's answer the same day: « Pendant une pause, gardez quand même toutes les
+dictées, gardez l'audio pendant un certain nombre de temps et le texte.
+Comme ça, si je fais une dictée et que je suis pas content du résultat, je
+peux la refaire avec un autre modèle. » This reverses choice 2, for
+dictations only: the pause still stops all other capture.
+
+- **A dictation made during a pause is kept like any other.** The helper
+  writes its file as before (no pre-roll during a pause: the microphone was
+  closed or muted); core, before the file goes, copies it into the archive
+  as a run of its own (`phone:<id>`, 2 s blocks with their CRC, as an
+  imported recording), a closed `dictation` episode dictated by Sondine,
+  and records its text: the episode's transcript is the text delivered
+  (`pausedDictationText`), at once. Its audio lasts what dictations' audio
+  lasts (30 days by default), « Refaire » reads it, deleting it or a range
+  over it (« Effacer les N dernières minutes » included) takes it. Nothing
+  else of the pause reaches the spool, a region or an episode: only the
+  dictation's own file, from the shortcut to its end. A dictation made
+  private by a zone's hold is still not kept; neither is one a pause began
+  during (its first part is already the spool's).
+- **A cancelled dictation in which speech was heard is kept, marked.** ⎋
+  held or another key with one key alone, after speech: its text is made
+  from what came, as at a release, never pasted, and kept with its audio
+  (the spool's while Sondine listens, its file during a pause); the history
+  says « Annulée ». A tap, a deletion, the switch turned off or core closing
+  keep nothing, as before.
+- **One row per dictation.** `sondine_dictation_marks` keeps, for good
+  while its episode lasts and never with a word, each kept dictation's span,
+  whether it was cancelled or made during a pause, and the app its text
+  went to. The history splits an episode that holds several of Sondine's
+  dictations along their own spans (the helper's `listen` of each, or the
+  run of one made during a pause), its grouping untouched: each sentence
+  goes to the dictation it was said in, else the nearest, so no text is
+  lost. A page ends with whole episodes. Such a row copies, plays (from its
+  start), redoes (its audio alone) and deletes (that span, as a passage)
+  its own dictation; a Hex dictation or an episode with one dictation stays
+  one row.
 
 ## Consequences
 

@@ -20,7 +20,16 @@ import { errorMessage, orpc } from "../../core/orpc";
 import { dayOf } from "../../lib/day";
 import { clock, dayTitle, formatDuration } from "../../lib/labels";
 import { m } from "../../paraglide/messages.js";
+import {
+  AlertDialog,
+  AlertDialogClose,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogPopup,
+  AlertDialogTitle,
+} from "@sondine/ui/components/alert-dialog";
 import { DeleteDialog, RedoMenu } from "../episode/episode-menu";
+import { usePlayer } from "../player/player-provider";
 import { PlayButton } from "../player/play-button";
 import { dictationActions } from "./dictation-actions";
 import { ALL_APPS, keptFilter, mayFetchNext } from "./dictations-follow";
@@ -35,9 +44,11 @@ import { rowDivider } from "../today/today-rows";
 // core, so nothing deleted is copied), hear it while its audio is kept, redo it
 // with another model, delete it. « Recoller la dernière dictée » stays the
 // shortcut's, for the other apps: from here, ⌘V would land in Sondine.
-// A dictation made during a pause was never kept: the ⓘ says so. The next
-// page comes on its own near the bottom, after the last one's cursor, so days
-// run on from page to page.
+// Sondine's dictations are one row each, even several said close together
+// in one episode; one cancelled after speech was heard says « Annulée ».
+// Those made during a pause are here too (amended 2026-12-10): the ⓘ says so.
+// The next page comes on its own near the bottom, after the last one's
+// cursor, so days run on from page to page.
 
 const ALL = ALL_APPS;
 const PAGE = 40;
@@ -92,7 +103,7 @@ export function DictationsScreen() {
         <h1 className={cn(titleClassName, "flex items-center gap-xs")}>
           {m.nav_dictations()}
           <span className="text-body-m">
-            <InfoTip info={m.dictations_pause_info()} />
+            <InfoTip info={m.dictations_kept_info()} />
           </span>
         </h1>
         <Tooltip>
@@ -146,7 +157,7 @@ export function DictationsScreen() {
             </h2>
             <ul className="flex flex-col corner-m bg-cte-canvas px-s ring-[1px] ring-neutral-4">
               {list.map((item) => (
-                <DictationRow key={item.episodeId} item={item} />
+                <DictationRow key={`${item.episodeId}:${item.part?.fromMs ?? ""}`} item={item} />
               ))}
             </ul>
           </section>
@@ -210,6 +221,8 @@ function DictationRow({ item }: { item: DictationHistoryItem }) {
   // Made here by « Transcrire », shown until the analysis writes the episode's own.
   const [transcribed, setTranscribed] = useState<string | null>(null);
   const actions = dictationActions(item, transcribed);
+  // One dictation of several in its episode: its own text, audio and deletion.
+  const part = item.part === null ? {} : { part: { ...item.part } };
   const transcribe = useMutation(
     orpc.dictation.redo.mutationOptions({
       // Copied as core gives it: its audio was read just now, deleted audio left out.
@@ -231,7 +244,7 @@ function DictationRow({ item }: { item: DictationHistoryItem }) {
   const copy = () =>
     void queryClient
       .fetchQuery({
-        ...orpc.dictation.text.queryOptions({ input: { episodeId: item.episodeId } }),
+        ...orpc.dictation.text.queryOptions({ input: { episodeId: item.episodeId, ...part } }),
         staleTime: 0,
       })
       .then((result) => {
@@ -272,8 +285,8 @@ function DictationRow({ item }: { item: DictationHistoryItem }) {
         <span className="flex items-center gap-xs text-body-s text-cte-text-muted">
           {where === null ? null : <AppIcon app={{ bundleId: where.bundleId }} name={where.name} />}
           <span className="truncate">
-            {[where?.name, length]
-              .filter((part) => part !== undefined && part !== null)
+            {[where?.name, length, item.cancelled ? m.dictations_cancelled() : null]
+              .filter((piece) => piece !== undefined && piece !== null)
               .join(" · ")}
           </span>
         </span>
@@ -288,13 +301,18 @@ function DictationRow({ item }: { item: DictationHistoryItem }) {
           <Button
             variant="ghost"
             disabled={transcribe.isPending}
-            onClick={() => transcribe.mutate({ episodeId: item.episodeId })}
+            onClick={() => transcribe.mutate({ episodeId: item.episodeId, ...part })}
           >
             {m.dictations_transcribe()}
           </Button>
         ) : null}
         {item.audioGone ? null : (
-          <PlayButton episodeId={item.episodeId} label={time} variant="ghost" />
+          <PlayButton
+            episodeId={item.episodeId}
+            label={time}
+            variant="ghost"
+            atWallMs={item.part?.fromMs}
+          />
         )}
         <Menu>
           <MenuTrigger
@@ -303,19 +321,86 @@ function DictationRow({ item }: { item: DictationHistoryItem }) {
             <EllipsisIcon />
           </MenuTrigger>
           <MenuPopup align="end">
-            {item.audioGone ? null : <RedoMenu episodeId={item.episodeId} separated />}
+            {item.audioGone ? null : (
+              <RedoMenu episodeId={item.episodeId} part={item.part ?? undefined} separated />
+            )}
             <MenuItem onClick={() => setDeleting(true)}>{m.dictations_delete()}</MenuItem>
           </MenuPopup>
         </Menu>
-        <DeleteDialog
-          episodeId={item.episodeId}
-          open={deleting}
-          onOpenChange={setDeleting}
-          onDeleted={() =>
-            void queryClient.invalidateQueries({ queryKey: orpc.dictation.history.key() })
-          }
-        />
+        {item.part === null ? (
+          <DeleteDialog
+            episodeId={item.episodeId}
+            open={deleting}
+            onOpenChange={setDeleting}
+            onDeleted={() =>
+              void queryClient.invalidateQueries({ queryKey: orpc.dictation.history.key() })
+            }
+          />
+        ) : (
+          <DeletePartDialog
+            episodeId={item.episodeId}
+            part={item.part}
+            open={deleting}
+            onOpenChange={setDeleting}
+          />
+        )}
       </div>
     </li>
+  );
+}
+
+/**
+ * « Supprimer… » on one dictation of several in its episode: that span alone,
+ * its text and audio, as a passage of a transcript is deleted; the others stay.
+ */
+function DeletePartDialog({
+  episodeId,
+  part,
+  open,
+  onOpenChange,
+}: {
+  episodeId: number;
+  part: { readonly fromMs: number; readonly toMs: number };
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+}) {
+  const queryClient = useQueryClient();
+  const player = usePlayer();
+  const remove = useMutation(
+    orpc.episodes.deletePassage.mutationOptions({
+      onSuccess: async () => {
+        // Its audio may be in the player's buffer: nothing more of it plays.
+        if (player.getSnapshot().episodeId === episodeId) void player.revalidate();
+        onOpenChange(false);
+        await Promise.all([
+          queryClient.invalidateQueries({ queryKey: orpc.dictation.history.key() }),
+          queryClient.invalidateQueries({ queryKey: orpc.episodes.key() }),
+          queryClient.invalidateQueries({ queryKey: orpc.search.key() }),
+        ]);
+      },
+    }),
+  );
+  return (
+    <AlertDialog open={open} onOpenChange={onOpenChange}>
+      <AlertDialogPopup>
+        <AlertDialogTitle>{m.dictations_delete_one_title()}</AlertDialogTitle>
+        <AlertDialogDescription>{m.dictations_delete_one_description()}</AlertDialogDescription>
+        {remove.error === null ? null : (
+          <p role="alert" className="text-error">
+            {errorMessage(remove.error)}
+          </p>
+        )}
+        <AlertDialogFooter>
+          <AlertDialogClose>{m.cancel()}</AlertDialogClose>
+          <Button
+            variant="danger"
+            isPending={remove.isPending}
+            onClick={() => remove.mutate({ episodeId, fromMs: part.fromMs, toMs: part.toMs })}
+          >
+            {m.episode_delete_confirm()}
+          </Button>
+        </AlertDialogFooter>
+      </AlertDialogPopup>
+    </AlertDialog>
   );
 }

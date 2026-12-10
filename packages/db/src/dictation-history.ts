@@ -1,19 +1,31 @@
 import type { Database } from "./database";
 import type { EpisodeApp } from "./episode-sources";
 import { appColumns, appOf, segmentAppIdSql } from "./foreground";
-import { int, intOrNull, str } from "./rows";
+import { int, intOrNull, str, type Row } from "./rows";
 import { compileSearch } from "./search";
 
 // The dictations' history (ADR 056): every dictation episode, whatever app
 // dictated it (Sondine, Hex…), newest first across days, with its text, how
 // long it lasted, the app it was said to when known (ADR 022) and whether its
-// audio is still kept. A dictation made during a pause was never kept, so it
-// is never here.
+// audio is still kept. Sondine's own dictations are one row each (amended
+// 2026-12-10): an episode that holds several said close together is split
+// along their own spans (the helper's `listen` of each, or the run of one
+// said during a pause), its grouping untouched; each says whether it was
+// cancelled. A dictation made under a zone's hold was never kept, so it is
+// never here.
+
+/** A dictation's own span inside its episode: the row is that part of it. */
+export interface DictationPart {
+  readonly fromMs: number;
+  readonly toMs: number;
+}
 
 export interface DictationHistoryItem {
   readonly episodeId: number;
   readonly startedAtMs: number;
   readonly endedAtMs: number | null;
+  /** The span of the episode this row is; null when the row is all of it. */
+  readonly part: DictationPart | null;
   /** The app that dictated it: Sondine, Hex… */
   readonly dictatedBy: EpisodeApp | null;
   /** The app in front when it was said, where its text went; null when unknown. */
@@ -22,11 +34,14 @@ export interface DictationHistoryItem {
   readonly text: string;
   /** Retention or a private zone took its audio: it cannot be heard again. */
   readonly audioGone: boolean;
+  /** Cancelled after speech was heard: kept, never pasted. */
+  readonly cancelled: boolean;
 }
 
 export interface DictationHistoryOptions {
+  /** Rows wanted; a page ends with whole episodes, so it may hold a few more. */
   readonly limit: number;
-  /** Older than this one: the next page. */
+  /** Older than this episode: the next page. */
   readonly before?: { readonly startedAtMs: number; readonly episodeId: number };
   /** Words its text holds, as Search finds them: accents and case ignored. */
   readonly query?: string;
@@ -34,10 +49,17 @@ export interface DictationHistoryOptions {
   readonly dictatedBy?: string;
 }
 
+/** Most rows one page may hold: an episode is never cut, however many dictations it holds. */
+export const DICTATION_HISTORY_ROWS_MAX = 400;
+
 export function dictationHistory(
   db: Database,
   options: DictationHistoryOptions,
-): { readonly items: DictationHistoryItem[]; readonly more: boolean } {
+): {
+  readonly items: DictationHistoryItem[];
+  /** The last episode of the page, where the next one starts; null on the last page. */
+  readonly next: { readonly startedAtMs: number; readonly episodeId: number } | null;
+} {
   const where = ["e.context = 'dictation'"];
   const params: (string | number)[] = [];
   if (options.before !== undefined) {
@@ -50,64 +72,225 @@ export function dictationHistory(
     params.push(options.dictatedBy);
   }
   const query = options.query?.trim() ?? "";
+  let match: string | null = null;
   if (query !== "") {
     // The search's own index and normalization (accents, case, numbers), as Search reads it.
-    const match = compileSearch(db, query, { prefix: true }).match;
-    if (match === null) return { items: [], more: false };
+    match = compileSearch(db, query, { prefix: true }).match;
+    if (match === null) return { items: [], next: null };
     where.push(
       `e.id IN (SELECT s.episode_id FROM segments_fts JOIN segments s ON s.id = segments_fts.rowid
          WHERE segments_fts MATCH ?)`,
     );
     params.push(match);
   }
-  const rows = db
+  const episodes = db
     .statement(
       `SELECT e.id, e.started_at_ms, e.ended_at_ms, e.audio_gone_at_ms,
-         d.bundle_id AS dictated_bundle_id, coalesce(d.name, d.bundle_id) AS dictated_name,
-         (SELECT group_concat(text, ' ') FROM (SELECT s.text FROM segments s
-            WHERE s.episode_id = e.id ORDER BY s.start_ms, s.seq, s.id)) AS text
+         d.bundle_id AS dictated_bundle_id, coalesce(d.name, d.bundle_id) AS dictated_name
        FROM episodes e
        LEFT JOIN apps d ON d.id = e.primary_app_id
        WHERE ${where.join(" AND ")}
        ORDER BY e.started_at_ms DESC, e.id DESC
        LIMIT ?`,
     )
-    .all(...params, options.limit + 1);
-  const page = rows.slice(0, options.limit);
-  const saidTo = saidToOf(
-    db,
-    page.map((row) => int(row, "id")),
-  );
-  const items = page.map((row) => ({
-    episodeId: int(row, "id"),
-    startedAtMs: int(row, "started_at_ms"),
-    endedAtMs: intOrNull(row, "ended_at_ms"),
-    dictatedBy: appOf({ app_bundle_id: row["dictated_bundle_id"], app_name: row["dictated_name"] }),
-    saidTo: saidTo.get(int(row, "id")) ?? null,
-    text: typeof row["text"] === "string" ? str(row, "text") : "",
-    audioGone: row["audio_gone_at_ms"] !== null,
-  }));
-  return { items, more: rows.length > options.limit };
+    .all(...params, options.limit + 1)
+    .map(episodeOf);
+  const rows = rowsOf(db, episodes.slice(0, options.limit), match);
+  const items: DictationHistoryItem[] = [];
+  let last: EpisodeRow | null = null;
+  for (const episode of episodes.slice(0, options.limit)) {
+    const own = rows.get(episode.id) ?? [];
+    // Whole episodes only, a page at least one (its newest rows, past a bound no one dictates to).
+    if (last !== null && items.length + own.length > options.limit) break;
+    items.push(...own.slice(0, DICTATION_HISTORY_ROWS_MAX));
+    last = episode;
+  }
+  const more = last !== null && episodes.indexOf(last) < episodes.length - 1;
+  return {
+    items,
+    next: more && last !== null ? { startedAtMs: last.startedAtMs, episodeId: last.id } : null,
+  };
 }
 
-/** The app in front for each dictation's first sentence (ADR 022), in one query. */
-function saidToOf(db: Database, episodeIds: readonly number[]): Map<number, EpisodeApp> {
-  const out = new Map<number, EpisodeApp>();
-  if (episodeIds.length === 0) return out;
-  const rows = db
+interface EpisodeRow {
+  readonly id: number;
+  readonly startedAtMs: number;
+  readonly endedAtMs: number | null;
+  readonly audioGone: boolean;
+  readonly dictatedBy: EpisodeApp | null;
+}
+
+const episodeOf = (row: Row): EpisodeRow => ({
+  id: int(row, "id"),
+  startedAtMs: int(row, "started_at_ms"),
+  endedAtMs: intOrNull(row, "ended_at_ms"),
+  audioGone: row["audio_gone_at_ms"] !== null,
+  dictatedBy: appOf({ app_bundle_id: row["dictated_bundle_id"], app_name: row["dictated_name"] }),
+});
+
+interface Span {
+  readonly fromMs: number;
+  readonly toMs: number;
+  readonly cancelled: boolean;
+  readonly saidTo: EpisodeApp | null;
+}
+
+interface Line {
+  readonly id: number;
+  readonly startMs: number;
+  readonly endMs: number;
+  readonly text: string;
+  readonly app: EpisodeApp | null;
+}
+
+/**
+ * Each episode's rows, newest first: one per Sondine dictation it holds when
+ * it holds several, else one for all of it. `match`: only the rows whose
+ * text the search finds, when an episode is split.
+ */
+function rowsOf(
+  db: Database,
+  episodes: readonly EpisodeRow[],
+  match: string | null,
+): Map<number, DictationHistoryItem[]> {
+  const out = new Map<number, DictationHistoryItem[]>();
+  if (episodes.length === 0) return out;
+  const ids = JSON.stringify(episodes.map((episode) => episode.id));
+  const spans = new Map<number, Span[]>();
+  for (const row of db
     .statement(
-      `SELECT x.value AS episode_id, ${appColumns("a")}
+      // Sondine's dictations: the helper's listen of each, or a paused one's own run.
+      `SELECT x.value AS episode_id, sp.started_wall_ms, sp.ended_wall_ms,
+         coalesce(k.cancelled, 0) AS cancelled, ${appColumns("a")}
        FROM json_each(?) x
-       JOIN segments s ON s.id = (SELECT f.id FROM segments f WHERE f.episode_id = x.value
-         ORDER BY f.start_ms, f.seq, f.id LIMIT 1)
-       JOIN apps a ON a.id = ${segmentAppIdSql("s")}`,
+       JOIN episodes e ON e.id = x.value
+       JOIN (SELECT uid, started_wall_ms, ended_wall_ms FROM listens
+               WHERE bundle_id = 'app.sondine' AND end_reason = 'ended'
+             UNION ALL
+             SELECT uid, started_wall_ms, ended_wall_ms FROM sondine_dictation_marks
+               WHERE paused = 1) sp
+         ON sp.started_wall_ms < coalesce(e.ended_at_ms, 9e15)
+        AND sp.ended_wall_ms > e.started_at_ms
+       LEFT JOIN sondine_dictation_marks k ON k.uid = sp.uid
+       LEFT JOIN apps a ON a.bundle_id = k.app_bundle_id
+       ORDER BY sp.started_wall_ms`,
     )
-    .all(JSON.stringify(episodeIds));
-  for (const row of rows) {
-    const app = appOf(row);
-    if (app !== null) out.set(int(row, "episode_id"), app);
+    .all(ids)) {
+    const episodeId = int(row, "episode_id");
+    spans.set(episodeId, [
+      ...(spans.get(episodeId) ?? []),
+      {
+        fromMs: int(row, "started_wall_ms"),
+        toMs: int(row, "ended_wall_ms"),
+        cancelled: int(row, "cancelled") !== 0,
+        saidTo: appOf(row),
+      },
+    ]);
+  }
+  const lines = new Map<number, Line[]>();
+  for (const row of db
+    .statement(
+      `SELECT s.id, s.episode_id, s.start_ms, s.end_ms, s.text, ${appColumns("a")}
+       FROM json_each(?) x
+       JOIN segments s ON s.episode_id = x.value
+       LEFT JOIN apps a ON a.id = ${segmentAppIdSql("s")}
+       ORDER BY s.start_ms, s.seq, s.id`,
+    )
+    .all(ids)) {
+    const episodeId = int(row, "episode_id");
+    lines.set(episodeId, [
+      ...(lines.get(episodeId) ?? []),
+      {
+        id: int(row, "id"),
+        startMs: int(row, "start_ms"),
+        endMs: int(row, "end_ms"),
+        text: str(row, "text"),
+        app: appOf(row),
+      },
+    ]);
+  }
+  const found =
+    match === null
+      ? null
+      : new Set(
+          db
+            .statement(
+              `SELECT s.id FROM segments_fts JOIN segments s ON s.id = segments_fts.rowid
+               WHERE segments_fts MATCH ? AND s.episode_id IN (SELECT value FROM json_each(?))`,
+            )
+            .all(match, ids)
+            .map((row) => int(row, "id")),
+        );
+  for (const episode of episodes) {
+    out.set(
+      episode.id,
+      episodeRows(episode, spans.get(episode.id) ?? [], lines.get(episode.id) ?? [], found),
+    );
   }
   return out;
+}
+
+/** One episode's rows, newest first. */
+function episodeRows(
+  episode: EpisodeRow,
+  spans: readonly Span[],
+  lines: readonly Line[],
+  found: ReadonlySet<number> | null,
+): DictationHistoryItem[] {
+  const base = {
+    episodeId: episode.id,
+    dictatedBy: episode.dictatedBy,
+    audioGone: episode.audioGone,
+  };
+  if (spans.length <= 1) {
+    const span = spans[0];
+    return [
+      {
+        ...base,
+        startedAtMs: episode.startedAtMs,
+        endedAtMs: episode.endedAtMs,
+        part: null,
+        saidTo: lines[0]?.app ?? span?.saidTo ?? null,
+        text: lines.map((line) => line.text).join(" "),
+        cancelled: span?.cancelled ?? false,
+      },
+    ];
+  }
+  // Each sentence to the dictation it was said in, else the nearest: no text is lost.
+  const owned = spans.map((): Line[] => []);
+  for (const line of lines) {
+    let best = 0;
+    let bestScore = -Infinity;
+    for (const [index, span] of spans.entries()) {
+      const overlap = Math.min(line.endMs, span.toMs) - Math.max(line.startMs, span.fromMs);
+      const middle = (line.startMs + line.endMs) / 2;
+      const distance =
+        middle < span.fromMs ? span.fromMs - middle : Math.max(0, middle - span.toMs);
+      const score = overlap > 0 ? overlap : -distance;
+      if (score > bestScore) {
+        best = index;
+        bestScore = score;
+      }
+    }
+    owned[best]?.push(line);
+  }
+  return spans
+    .map((span, index): DictationHistoryItem & { readonly lines: readonly Line[] } => {
+      const mine = owned[index] ?? [];
+      return {
+        ...base,
+        startedAtMs: span.fromMs,
+        endedAtMs: span.toMs,
+        part: { fromMs: span.fromMs, toMs: span.toMs },
+        saidTo: mine[0]?.app ?? span.saidTo,
+        text: mine.map((line) => line.text).join(" "),
+        cancelled: span.cancelled,
+        lines: mine,
+      };
+    })
+    .filter((row) => found === null || row.lines.some((line) => found.has(line.id)))
+    .toReversed()
+    .map(({ lines: _lines, ...row }) => row);
 }
 
 /**
@@ -140,15 +323,34 @@ export function dictationHistoryApps(db: Database): EpisodeApp[] {
     });
 }
 
-/** A dictation's whole text, for « Recoller »; null when it is no dictation or has no text. */
-export function dictationEpisodeText(db: Database, episodeId: number): string | null {
-  const row = db
+/**
+ * A dictation's text, for « Copier »: its episode's whole, or one row's when
+ * `part` is that row's span; null when it is no dictation or has no text.
+ */
+export function dictationEpisodeText(
+  db: Database,
+  episodeId: number,
+  part?: DictationPart,
+): string | null {
+  const episode = db
     .statement(
-      `SELECT group_concat(text, ' ') AS text FROM (SELECT s.text FROM segments s
-         JOIN episodes e ON e.id = s.episode_id AND e.context = 'dictation'
-         WHERE s.episode_id = ? ORDER BY s.start_ms, s.seq, s.id)`,
+      `SELECT e.id, e.started_at_ms, e.ended_at_ms, e.audio_gone_at_ms,
+         NULL AS dictated_bundle_id, NULL AS dictated_name
+       FROM episodes e WHERE e.id = ? AND e.context = 'dictation'`,
     )
     .get(episodeId);
-  const text = row?.["text"];
-  return typeof text === "string" && text.trim() !== "" ? text : null;
+  if (episode === undefined) return null;
+  const rows = rowsOf(db, [episodeOf(episode)], null).get(episodeId) ?? [];
+  const row =
+    part === undefined
+      ? null
+      : rows.find((entry) => entry.part?.fromMs === part.fromMs && entry.part.toMs === part.toMs);
+  const text =
+    part === undefined
+      ? rows
+          .toReversed()
+          .map((entry) => entry.text)
+          .join(" ")
+      : row?.text;
+  return text !== undefined && text.trim() !== "" ? text : null;
 }
