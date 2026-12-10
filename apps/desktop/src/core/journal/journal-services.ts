@@ -12,15 +12,25 @@ import {
   type JournalVoice,
 } from "@sondine/api";
 import {
+  captureJournalDecline,
   journalPending,
   journalSettings,
   loadJournalItems,
+  loadJournalLine,
   declineJournalDone,
+  putJournalDecline,
+  removeJournalDecline,
+  restoreJournalMarks,
   setJournalMark,
   setJournalSettings,
+  transaction,
   type Database,
+  type JournalMarkChange,
+  type JournalMarksState,
   type JournalRange,
   type StoredJournalItem,
+  type UndoAction,
+  type UndoOperation,
 } from "@sondine/db";
 import { lineLanguage, selfAsPronoun, selfLabelAsRef } from "@sondine/core";
 import { SweepRefused, type JournalWork } from "./journal-work";
@@ -40,12 +50,46 @@ export interface JournalServiceDeps {
   readonly wake: () => void;
   /** An agent's answer read before the user's word does not leave with the old line (ADR 011). */
   readonly contentChanged: () => void;
+  /** Keeps the user's word for ⌘Z (ADR 017); its id undoes it from its notice. */
+  readonly record: (operation: UndoOperation) => number;
   readonly now?: () => number;
 }
 
 const DAY_MS = 86_400_000;
 
-function voicesOf(item: StoredJournalItem): JournalVoice[] {
+/** What a word on a line is, for ⌘Z's notice. */
+export function markAction(change: JournalMarkChange, kind: string): UndoAction {
+  if ("text" in change) return "journal-text";
+  if ("due" in change) return "journal-due";
+  if (change.status === "done") return "commitment-done";
+  if (change.status === "open") return "commitment-open";
+  return kind === "commitment" ? "commitment-dismiss" : "line-dismiss";
+}
+
+/** A mark no longer reads as the step left it: the whole step is refused. */
+class MarkChanged extends Error {
+  override readonly name = "MarkChanged";
+}
+
+/** Marks put back in order (⌘Z: the last word first), all or none. */
+function restoreAll(
+  db: Database,
+  steps: readonly { readonly target: JournalMarksState; readonly expected: JournalMarksState }[],
+): boolean {
+  try {
+    transaction(db, () => {
+      for (const step of steps) {
+        if (!restoreJournalMarks(db, step.target, step.expected)) throw new MarkChanged();
+      }
+    });
+    return true;
+  } catch (error) {
+    if (error instanceof MarkChanged) return false;
+    throw error;
+  }
+}
+
+export function voicesOf(item: StoredJournalItem): JournalVoice[] {
   return Object.entries(item.voices).map(([ref, voice]) => ({
     ref,
     name: voice.name,
@@ -273,17 +317,51 @@ export function makeJournalServices(deps: JournalServiceDeps): ApiServices["jour
       return { commitments: kept.map(commitmentOf), nextBeforeMs: boundary };
     },
     mark: async (input) => {
-      const result = setJournalMark(
-        db,
-        { itemId: input.itemId, markId: input.markId },
-        input.change,
-        now(),
+      const targets = [{ itemId: input.itemId, markId: input.markId }, ...(input.also ?? [])];
+      // One word, on one line or several chosen: one transaction, one ⌘Z step.
+      const words = transaction(db, () =>
+        targets.map((target) => setJournalMark(db, target, input.change, now())),
       );
-      if (!result.ok) {
+      const [first] = words;
+      const done = words.flatMap((word) => (word.ok ? [word] : []));
+      const [shown] = done;
+      if (first === undefined || shown === undefined || (targets.length === 1 && !first.ok)) {
         throw new ServiceFailure("not-found", "this line changed since: read the journal again");
       }
       deps.contentChanged();
-      return { markId: result.markId };
+      const markId = first.ok ? first.markId : null;
+      const changed = done.filter(
+        (word) => JSON.stringify(word.before) !== JSON.stringify(word.after),
+      );
+      if (changed.length === 0) return { markId, step: null };
+      const kind = shown.line?.kind ?? shown.after.marks[0]?.kind ?? shown.before.marks[0]?.kind;
+      const lines = done.flatMap((word) => (word.line === null ? [] : [word.line]));
+      const step = deps.record({
+        action: markAction(input.change, kind ?? "commitment"),
+        where: {
+          episodeIds: [...new Set(lines.map((line) => line.episodeId))],
+          personIds: [],
+          journal: true,
+          line: shown.line,
+          others: done.length - 1,
+        },
+        undo: () => {
+          const back = changed.toReversed().map((word) => ({
+            target: word.before,
+            expected: word.after,
+          }));
+          if (!restoreAll(db, back)) return { ok: false, reason: "changed" };
+          deps.contentChanged();
+          return { ok: true, removed: [], kept: [] };
+        },
+        redo: () => {
+          const again = changed.map((word) => ({ target: word.after, expected: word.before }));
+          if (!restoreAll(db, again)) return { ok: false, reason: "changed" };
+          deps.contentChanged();
+          return { ok: true, removed: [], kept: [] };
+        },
+      });
+      return { markId, step };
     },
     sweep: async () => work.sweepStatus(),
     setSweep: async (input) => {
@@ -299,10 +377,38 @@ export function makeJournalServices(deps: JournalServiceDeps): ApiServices["jour
       }
     },
     declineDone: async (input) => {
-      if (!declineJournalDone(db, { itemId: input.itemId, doneId: input.doneId, nowMs: now() })) {
+      const declineId = declineJournalDone(db, {
+        itemId: input.itemId,
+        doneId: input.doneId,
+        nowMs: now(),
+      });
+      const decline = declineId === null ? null : captureJournalDecline(db, declineId);
+      if (decline === null) {
         throw new ServiceFailure("not-found", "this line changed since: read the journal again");
       }
       deps.contentChanged();
+      const line = loadJournalLine(db, input.itemId);
+      const step = deps.record({
+        action: "done-decline",
+        where: {
+          episodeIds: line === null ? [] : [line.episodeId],
+          personIds: [],
+          journal: true,
+          line,
+          others: 0,
+        },
+        undo: () => {
+          if (!removeJournalDecline(db, decline)) return { ok: false, reason: "changed" };
+          deps.contentChanged();
+          return { ok: true, removed: [], kept: [] };
+        },
+        redo: () => {
+          if (!putJournalDecline(db, decline)) return { ok: false, reason: "changed" };
+          deps.contentChanged();
+          return { ok: true, removed: [], kept: [] };
+        },
+      });
+      return { step };
     },
     request: async (input) => {
       const range = deps.dayRange(input.day);

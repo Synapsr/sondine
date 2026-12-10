@@ -116,6 +116,7 @@ import {
   JournalDay,
   JournalDayInput,
   JournalDeclineDoneInput,
+  JournalDeclineDoneResult,
   JournalMarkInput,
   JournalSweep,
   JournalSweepInput,
@@ -201,6 +202,8 @@ import {
   TranscriptCorrectResult,
   TranscriptEditResult,
   TranscriptRestoreInput,
+  HistoryRedoInput,
+  HistoryUndoInput,
   UndoStep,
   UpdatesAutomaticInput,
   UpdatesStatus,
@@ -618,7 +621,7 @@ export const contract = {
       })
       .input(JournalCommitmentsInput)
       .output(JournalCommitmentsOutput),
-    /** « Fait », « Pas un engagement », « Modifier », a date: the user's word, kept through regeneration. */
+    /** « Fait », « Pas un engagement », « Modifier », a date: the user's word, kept through regeneration; undoable. */
     mark: base
       .meta({ event: "journal_marked", mcp: null })
       .input(JournalMarkInput)
@@ -630,11 +633,11 @@ export const contract = {
       .meta({ event: "journal_sweep_set", mcp: null })
       .input(JournalSweepInput)
       .output(JournalSweep),
-    /** « Non » to a « Fait ? »: the commitment stays open, that later conversation is not offered again. */
+    /** « Non » to a « Fait ? »: the commitment stays open, that later conversation is not offered again; undoable. */
     declineDone: base
       .meta({ event: "journal_done_declined", mcp: null })
       .input(JournalDeclineDoneInput)
-      .output(z.strictObject({})),
+      .output(JournalDeclineDoneResult),
     /** « Écrire maintenant » (`rewrite`: « Réécrire ce jour »): the day first, without waiting for idle or power. */
     request: base
       .meta({ event: "journal_requested", mcp: null })
@@ -1063,8 +1066,8 @@ export const contract = {
   },
   // The window's ⌘Z: the user's own edits only, never an agent's.
   history: {
-    undo: base.meta({ event: "edit_undone", mcp: null }).input(NoInput).output(UndoStep),
-    redo: base.meta({ event: "edit_redone", mcp: null }).input(NoInput).output(UndoStep),
+    undo: base.meta({ event: "edit_undone", mcp: null }).input(HistoryUndoInput).output(UndoStep),
+    redo: base.meta({ event: "edit_redone", mcp: null }).input(HistoryRedoInput).output(UndoStep),
   },
   // Agents are managed in the app only: an agent never grants itself access.
   agents: {

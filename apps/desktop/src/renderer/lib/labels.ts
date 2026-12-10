@@ -193,6 +193,20 @@ export function clock(ms: number): string {
   return formatClock(ms, getLocale());
 }
 
+/** « 14:03 », or « 7 nov. 14:03 » among several days. */
+export function dayAndTime(ms: number, today: string): string {
+  const date = new Date(ms);
+  const day = dayOf(ms);
+  if (day === today) return clock(ms);
+  // Short: the due date beside it is the one that matters.
+  const label = new Intl.DateTimeFormat(getLocale(), {
+    day: "numeric",
+    month: "short",
+    ...(day.slice(0, 4) === today.slice(0, 4) ? {} : { year: "numeric" }),
+  }).format(date);
+  return `${label} ${clock(ms)}`;
+}
+
 /** « 11:10 – 11:34 », « 16:31 – en cours », « 14:22 » within one minute. */
 export function timeRange(startMs: number, endMs: number | null): string {
   const start = clock(startMs);

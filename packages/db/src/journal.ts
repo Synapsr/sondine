@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { journalTextSimilarity, sameCommitmentWords } from "@sondine/core";
 import { transaction, type Database } from "./database";
 import { loadRunSpeakers, loadSelfSpeakers } from "./episode-sources";
+import { captureJournalMarks, type JournalMarksState } from "./journal-undo";
 import { journalEpisodeSql, loadJournalSource } from "./journal-input";
 import { resolveSpeakers, type Person } from "./people";
 import { int, intOrNull, oneOfValues, str, strOrNull, type Row } from "./rows";
@@ -961,16 +962,16 @@ export function journalDoneDeclined(db: Database, itemId: number, doneId: number
  * The user's « Non » to a « Fait ? »: anchored to the audio of the
  * commitment's sentences and of the done line's, so it holds when either
  * journal is written again, and goes with a tombstone over any of them.
- * False when a side is gone.
+ * Its id; null when a side is gone.
  */
 export function declineJournalDone(
   db: Database,
   input: { readonly itemId: number; readonly doneId: number; readonly nowMs: number },
-): boolean {
+): number | null {
   return transaction(db, () => {
     const promise = itemSpans(db, input.itemId);
     const done = doneSpans(db, input.doneId);
-    if (promise.length === 0 || done.length === 0) return false;
+    if (promise.length === 0 || done.length === 0) return null;
     const declineId = Number(
       db.statement("INSERT INTO journal_done_declines (created_at_ms) VALUES (?)").run(input.nowMs)
         .lastInsertRowid,
@@ -995,7 +996,7 @@ export function declineJournalDone(
         );
       }
     }
-    return true;
+    return declineId;
   });
 }
 
@@ -1682,7 +1683,15 @@ export type JournalMarkChange =
   | { readonly due: string | null };
 
 export type JournalMarkResult =
-  | { readonly ok: true; readonly markId: number | null }
+  | {
+      readonly ok: true;
+      readonly markId: number | null;
+      /** The marks the word touched, before and after it: what ⌘Z puts back (journal-undo.ts). */
+      readonly before: JournalMarksState;
+      readonly after: JournalMarksState;
+      /** The line as the window read it before the word; null for a mark shown on its own. */
+      readonly line: StoredJournalItem | null;
+    }
   | { readonly ok: false; readonly reason: "item_missing" | "mark_missing" };
 
 /**
@@ -1700,6 +1709,19 @@ const lineRange = (item: Row) => {
     kind: oneOfValues(item, "kind", journalItemKinds),
   };
 };
+
+/** One item as the window reads it; null once its journal is written again. */
+export function loadJournalLine(db: Database, itemId: number): StoredJournalItem | null {
+  const item = db
+    .statement(
+      `SELECT i.kind, e.started_at_ms FROM journal_items i
+       JOIN journal_runs r ON r.id = i.run_id AND r.status = 'published'
+       JOIN episodes e ON e.id = i.episode_id WHERE i.id = ?`,
+    )
+    .get(itemId);
+  if (item === undefined) return null;
+  return readJournalItems(db, lineRange(item)).items.find((line) => line.itemId === itemId) ?? null;
+}
 
 export function setJournalMark(
   db: Database,
@@ -1767,6 +1789,13 @@ export function setJournalMark(
       );
     };
     let markId = target.markId;
+    let created = false;
+    const line =
+      item === undefined
+        ? null
+        : (readJournalItems(db, lineRange(item)).items.find(
+            (shown) => shown.itemId === target.itemId,
+          ) ?? null);
     if (markId !== null) {
       const mark = db.statement("SELECT kind FROM journal_marks WHERE id = ?").get(markId);
       if (mark === undefined) return { ok: false, reason: "mark_missing" };
@@ -1784,12 +1813,11 @@ export function setJournalMark(
       // to the mark the line shows, as reading gives it. Never to another
       // line's mark over the same audio: a near line of the same conversation
       // keeps its own, and this one would never change.
-      const shown = readJournalItems(db, lineRange(item)).items.find(
-        (line) => line.itemId === target.itemId,
-      );
+      const shown = line;
       if (shown?.markId !== null && shown?.markId !== undefined) {
         markId = shown.markId;
       } else {
+        created = true;
         markId = Number(
           db
             .statement(
@@ -1829,6 +1857,11 @@ export function setJournalMark(
         : (readJournalItems(db, lineRange(item)).marksOf.get(target.itemId) ?? []).filter(
             (id) => id !== markId,
           );
+    const touched = [markId, ...copies];
+    const before = captureJournalMarks(
+      db,
+      touched.filter((id) => !(created && id === markId)),
+    );
     const deleteIfBack = db.statement(
       `DELETE FROM journal_marks WHERE id = ? AND status = 'open' AND text IS NULL
          AND due_edited = 0`,
@@ -1855,6 +1888,13 @@ export function setJournalMark(
       const gone = Number(deleteIfBack.run(id).changes) > 0;
       if (id === markId && gone) deleted = 1;
     }
-    return { ok: true, markId: deleted > 0 ? null : markId };
+    const after = captureJournalMarks(db, touched);
+    return {
+      ok: true,
+      markId: deleted > 0 ? null : markId,
+      before: { ids: after.ids, marks: before.marks },
+      after,
+      line,
+    };
   });
 }

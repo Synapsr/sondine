@@ -671,6 +671,7 @@ describe("⌘Z on « Terminer »", () => {
     const history = new UndoHistory(db);
     history.record({
       action: "end",
+      where: { episodeIds: [7], personIds: [], journal: false, line: null, others: 0 },
       undo: () => ({ ok: true, removed: [], kept: [7] }),
       redo: () => ({ ok: false, reason: "changed" }),
     });

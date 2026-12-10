@@ -806,10 +806,11 @@ function fakeServices(overrides: Partial<ApiServices> = {}) {
       },
       declineDone: async (input) => {
         calls.push({ method: "journal.declineDone", input });
+        return { step: 1 };
       },
       mark: async (input) => {
         calls.push({ method: "journal.mark", input });
-        return { markId: 1 };
+        return { markId: 1, step: 1 };
       },
       request: async (input) => {
         calls.push({ method: "journal.request", input });

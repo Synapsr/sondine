@@ -2914,51 +2914,6 @@ export const TranscriptCorrectResult = z.strictObject({
 });
 export type TranscriptCorrectResult = z.output<typeof TranscriptCorrectResult>;
 
-// ⌘Z and ⇧⌘Z (M2): the user's edits of this session, undone and redone by core.
-
-/** What an undo or redo step changed. */
-export const UndoAction = z.enum([
-  "split",
-  "merge",
-  "kind",
-  "text",
-  "name",
-  "refusal",
-  "people-merge",
-  "profile",
-  "context",
-  "voice-merge",
-  "end",
-]);
-export type UndoAction = z.output<typeof UndoAction>;
-
-const UndoChange = {
-  action: UndoAction,
-  /** Episodes the step took away: a window showing one opens one of `kept`. */
-  removed: z.array(z.int().positive()),
-  kept: z.array(z.int().positive()),
-  /** People the step took away (a merge redone): a page showing one opens one of `keptPeople`. */
-  removedPeople: z.array(z.int().positive()),
-  keptPeople: z.array(z.int().positive()),
-};
-
-export const UndoStep = z.discriminatedUnion("outcome", [
-  /** Nothing to undo (or redo). */
-  z.strictObject({ outcome: z.literal("nothing") }),
-  z.strictObject({ outcome: z.literal("undone"), ...UndoChange }),
-  z.strictObject({ outcome: z.literal("redone"), ...UndoChange }),
-  /**
-   * The state changed since (`changed`), or a transcript could not be put
-   * back (`refused`): nothing was done, and the step is dropped.
-   */
-  z.strictObject({
-    outcome: z.literal("refused"),
-    action: UndoAction,
-    reason: z.enum(["changed", "refused"]),
-  }),
-]);
-export type UndoStep = z.output<typeof UndoStep>;
-
 // Boundaries (M2): splitting a closed episode, or merging two neighbours.
 
 export const EpisodeSplitInput = z.strictObject({
@@ -3546,6 +3501,117 @@ export const JournalVoice = z.strictObject({
 });
 export type JournalVoice = z.output<typeof JournalVoice>;
 
+// ⌘Z and ⇧⌘Z (M2): the user's edits of this session, undone and redone by core.
+
+/** What an undo or redo step changed. */
+export const UndoAction = z.enum([
+  "split",
+  "merge",
+  "kind",
+  "text",
+  "name",
+  "refusal",
+  "people-merge",
+  "profile",
+  "context",
+  "voice-merge",
+  "end",
+  // The user's word in the journal (ADR 028).
+  "commitment-done",
+  "commitment-open",
+  "commitment-dismiss",
+  "line-dismiss",
+  "journal-text",
+  "journal-due",
+  "done-decline",
+]);
+export type UndoAction = z.output<typeof UndoAction>;
+
+/**
+ * Where the edit was made, for the notice to name: a journal line or a
+ * commitment (its words, `others` lines more that took the same word), a
+ * conversation (when it started), a person. Null when it no longer exists.
+ */
+export const UndoPlace = z
+  .discriminatedUnion("kind", [
+    z.strictObject({
+      kind: z.literal("line"),
+      episodeId: z.int().positive(),
+      commitment: z.boolean(),
+      text: z.string(),
+      voices: z.array(JournalVoice),
+      others: Count,
+    }),
+    z.strictObject({
+      kind: z.literal("episode"),
+      episodeId: z.int().positive(),
+      startedAtMs: WallMs,
+    }),
+    z.strictObject({
+      kind: z.literal("person"),
+      personId: z.int().positive(),
+      name: z.string(),
+      self: z.boolean(),
+    }),
+  ])
+  .nullable();
+export type UndoPlace = z.output<typeof UndoPlace>;
+
+const UndoChange = {
+  action: UndoAction,
+  /** Episodes the step took away: a window showing one opens one of `kept`. */
+  removed: z.array(z.int().positive()),
+  kept: z.array(z.int().positive()),
+  /** People the step took away (a merge redone): a page showing one opens one of `keptPeople`. */
+  removedPeople: z.array(z.int().positive()),
+  keptPeople: z.array(z.int().positive()),
+  place: UndoPlace,
+};
+
+export const UndoStep = z.discriminatedUnion("outcome", [
+  /** Nothing to undo (or redo). */
+  z.strictObject({ outcome: z.literal("nothing") }),
+  z.strictObject({ outcome: z.literal("undone"), ...UndoChange }),
+  z.strictObject({ outcome: z.literal("redone"), ...UndoChange }),
+  /**
+   * The state changed since (`changed`), or a transcript could not be put
+   * back (`refused`): nothing was done, and the step is dropped.
+   */
+  z.strictObject({
+    outcome: z.literal("refused"),
+    action: UndoAction,
+    reason: z.enum(["changed", "refused"]),
+  }),
+  /**
+   * The next step was made a while ago, somewhere the window does not show:
+   * nothing was done; the window names it, and a second ⌘Z without `sight`
+   * does it.
+   */
+  z.strictObject({ outcome: z.literal("elsewhere"), action: UndoAction, place: UndoPlace }),
+]);
+export type UndoStep = z.output<typeof UndoStep>;
+
+/** What the window shows, so ⌘Z never undoes an older edit out of sight. */
+export const UndoSight = z.strictObject({
+  episodeIds: z.array(z.int().positive()).max(64),
+  personIds: z.array(z.int().positive()).max(64),
+  /** The journal, Today or the commitments: journal lines are in sight. */
+  journal: z.boolean(),
+});
+export type UndoSight = z.input<typeof UndoSight>;
+
+export const HistoryUndoInput = z
+  .strictObject({
+    /** That edit, from its notice's « Annuler », wherever it is in the history. */
+    step: z.int().positive().optional(),
+    sight: UndoSight.optional(),
+  })
+  .optional();
+export type HistoryUndoInput = z.input<typeof HistoryUndoInput>;
+
+export const HistoryRedoInput = z.strictObject({ sight: UndoSight.optional() }).optional();
+export type HistoryRedoInput = z.input<typeof HistoryRedoInput>;
+
 /** A sentence a line cites: a click opens it at its moment. */
 export const JournalCitation = z.strictObject({
   episodeId: z.int().positive(),
@@ -3738,6 +3804,8 @@ const JournalTarget = {
 
 export const JournalMarkInput = z.strictObject({
   ...JournalTarget,
+  /** Other lines taking the same word (several chosen): one ⌘Z step for all. */
+  also: z.array(z.strictObject(JournalTarget)).max(200).optional(),
   /** One change: a status, the user's text (null: the model's again), or a date (null clears it). */
   change: z.union([
     z.strictObject({ status: JournalStatus }),
@@ -3747,7 +3815,11 @@ export const JournalMarkInput = z.strictObject({
 });
 export type JournalMarkInput = z.input<typeof JournalMarkInput>;
 
-export const JournalMarkResult = z.strictObject({ markId: z.int().positive().nullable() });
+export const JournalMarkResult = z.strictObject({
+  markId: z.int().positive().nullable(),
+  /** The ⌘Z step it made, for its notice's « Annuler »; null when nothing changed. */
+  step: z.int().positive().nullable(),
+});
 
 /** « Non » to a « Fait ? »: that later conversation is not this commitment done. */
 export const JournalDeclineDoneInput = z.strictObject({
@@ -3755,6 +3827,9 @@ export const JournalDeclineDoneInput = z.strictObject({
   doneId: z.int().positive(),
 });
 export type JournalDeclineDoneInput = z.input<typeof JournalDeclineDoneInput>;
+
+export const JournalDeclineDoneResult = z.strictObject({ step: z.int().positive() });
+export type JournalDeclineDoneResult = z.output<typeof JournalDeclineDoneResult>;
 export type JournalMarkResult = z.output<typeof JournalMarkResult>;
 
 export const JournalRequestInput = z.strictObject({

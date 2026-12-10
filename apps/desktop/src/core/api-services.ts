@@ -2,6 +2,7 @@ import { join } from "node:path";
 import { cpus, homedir } from "node:os";
 import {
   ServiceFailure,
+  commitmentShown,
   type ApiServices,
   type CallContext as CallContextOutput,
   type ContextAddResult,
@@ -16,6 +17,7 @@ import {
   type SpeakerNameInput,
   type VoiceMatch as ApiVoiceMatch,
   type TranscriptFormat,
+  type UndoPlace,
   type UndoStep,
 } from "@sondine/api";
 import { correctionLessons, pageLinkAt, positionAt, siteName, webPageOf } from "@sondine/core";
@@ -61,6 +63,7 @@ import {
   forgetRange,
   KEEP_RECENT_MS,
   keepRecentAudio,
+  episodeStartedAt,
   getEpisodeDetail,
   getPerson,
   highlightRanges,
@@ -131,6 +134,7 @@ import {
   type UndoOperation,
   type UndoScope,
   type UndoStep as HistoryStep,
+  type UndoWhere,
   type DayHour,
   type EpisodeCursor,
   type EpisodePageRows,
@@ -186,7 +190,7 @@ import { makeAgentServices } from "./agents/agent-services";
 import { AnalysisQueue } from "./analysis/analysis-layer";
 import { Compute } from "./compute/compute-layer";
 import { Journal } from "./journal/journal-layer";
-import { makeJournalServices } from "./journal/journal-services";
+import { commitmentOf, makeJournalServices, voicesOf } from "./journal/journal-services";
 import { LiveText } from "./live/live-layer";
 import { diagnosticText, DIAGNOSTIC_DAYS } from "./diagnostic";
 import { GoingOnActions } from "./going-on";
@@ -1016,10 +1020,11 @@ export const apiLayer = Layer.effect(
       log.info("episodes.boundaries", { episodeId });
     };
     /** ⌘Z on « Terminer » (ADR 044): what was heard since joins it again, in the same turn. */
-    const endOperation = (end: StoredEnd): UndoOperation => {
+    const endOperation = (end: StoredEnd, episodeId: number): UndoOperation => {
       const regroup = () => Effect.runSyncWith(context)(builder.pass)?.deleted ?? [];
       return {
         action: "end",
+        where: { episodeIds: [episodeId], personIds: [], journal: false, line: null, others: 0 },
         undo: (nowMs) => {
           const undone = undoEnd(db, end, nowMs);
           if (!undone.ok) return undone;
@@ -1047,6 +1052,9 @@ export const apiLayer = Layer.effect(
         action: step.outcome === "nothing" ? null : step.action,
       });
       if (step.outcome === "nothing" || step.outcome === "refused") return step;
+      if (step.outcome === "elsewhere") {
+        return { outcome: "elsewhere", action: step.action, place: undoPlace(step.where, []) };
+      }
       access.contentChanged();
       catchUp();
       voices.wake();
@@ -1059,7 +1067,41 @@ export const apiLayer = Layer.effect(
         kept: [...kept],
         removedPeople: [...removedPeople],
         keptPeople: [...keptPeople],
+        place: undoPlace(step.where, kept, keptPeople),
       };
+    };
+    /**
+     * Where an edit was made, as its notice names it: the journal line, else
+     * a conversation that still exists (one a step kept first), else a person.
+     */
+    const undoPlace = (
+      where: UndoWhere,
+      kept: readonly number[],
+      keptPeople: readonly number[] = [],
+    ): UndoPlace => {
+      if (where.line !== null) {
+        // A commitment reads as its row does: its brief when shown.
+        const commitment = where.line.kind === "commitment" ? commitmentOf(where.line) : null;
+        return {
+          kind: "line",
+          episodeId: where.line.episodeId,
+          commitment: commitment !== null,
+          text: commitment === null ? where.line.text : commitmentShown(commitment).text,
+          voices: commitment === null ? voicesOf(where.line) : commitment.voices,
+          others: where.others,
+        };
+      }
+      for (const episodeId of [...kept, ...where.episodeIds]) {
+        const startedAtMs = episodeStartedAt(db, episodeId);
+        if (startedAtMs !== null) return { kind: "episode", episodeId, startedAtMs };
+      }
+      for (const personId of [...keptPeople, ...where.personIds]) {
+        const person = getPerson(db, personId);
+        if (person !== null) {
+          return { kind: "person", personId, name: person.name, self: person.isSelf };
+        }
+      }
+      return null;
     };
     /** A segment's text changed, or the edit was refused. */
     const corrected = (outcome: EditOutcome, segmentId: number) => {
@@ -1685,7 +1727,7 @@ export const apiLayer = Layer.effect(
                 case "over":
                   return { ended: false };
                 case "ended":
-                  history.record(endOperation(result.end));
+                  history.record(endOperation(result.end, input.episodeId));
                   changed();
                   yield* callOffers.refresh;
                   return { ended: true };
@@ -2773,6 +2815,7 @@ export const apiLayer = Layer.effect(
         dayRange: (day) => dayRange(day),
         wake: () => queue.wake(),
         contentChanged: () => access.contentChanged(),
+        record: (operation) => history.record(operation),
       }),
       player: {
         // Renewed every few seconds while something plays: not logged per call.
@@ -3366,20 +3409,36 @@ export const apiLayer = Layer.effect(
           ),
       },
       history: {
-        undo: () =>
+        undo: (input) =>
           call(
             "history.undo",
-            Effect.suspend(() => contextStep(stepped(history.undo(Date.now())))).pipe(
+            Effect.suspend(() =>
+              contextStep(
+                stepped(
+                  history.undo(Date.now(), {
+                    ...(input?.step === undefined ? {} : { step: input.step }),
+                    ...(input?.sight === undefined ? {} : { sight: input.sight }),
+                  }),
+                ),
+              ),
+            ).pipe(
               // It may give a dictation its text back: its history reads it again.
               Effect.tap(() => Effect.sync(() => notes.maybe())),
             ),
           ),
-        redo: () =>
+        redo: (input) =>
           call(
             "history.redo",
-            Effect.suspend(() => contextStep(stepped(history.redo(Date.now())))).pipe(
-              Effect.tap(() => Effect.sync(() => notes.maybe())),
-            ),
+            Effect.suspend(() =>
+              contextStep(
+                stepped(
+                  history.redo(
+                    Date.now(),
+                    input?.sight === undefined ? {} : { sight: input.sight },
+                  ),
+                ),
+              ),
+            ).pipe(Effect.tap(() => Effect.sync(() => notes.maybe()))),
           ),
       },
       chat: {

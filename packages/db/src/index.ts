@@ -393,12 +393,24 @@ export {
 } from "./undo";
 export {
   UNDO_LIMIT,
+  UNDO_RECENT_MS,
   UndoHistory,
   type OperationStep,
   type UndoAction,
   type UndoOperation,
+  type UndoSight,
   type UndoStep,
+  type UndoWhere,
 } from "./undo-history";
+export {
+  captureJournalDecline,
+  captureJournalMarks,
+  putJournalDecline,
+  removeJournalDecline,
+  restoreJournalMarks,
+  type JournalDeclineState,
+  type JournalMarksState,
+} from "./journal-undo";
 export { endOfEpisode, loadEnds, recordEnd, type StoredEnd } from "./episode-ends";
 export { endedEpisodeId, redoEnd, undoEnd, type EndRedone, type EndUndone } from "./undo-end";
 export { deletePassage, type DeletePassageResult, type PassageRefusal } from "./delete-passage";
@@ -634,6 +646,7 @@ export {
   listEpisodes,
   loadAnalysisInput,
   loadClosedEpisodesBetween,
+  episodeStartedAt,
   loadEpisodeSizeInput,
   loadEpisodeSummaries,
   loadOpenEpisodes,
@@ -829,6 +842,7 @@ export {
   journalPending,
   loadJournalDone,
   loadJournalItems,
+  loadJournalLine,
   nextJournalBrief,
   nextJournalEpisode,
   nextJournalFallback,

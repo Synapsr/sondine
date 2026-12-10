@@ -237,9 +237,15 @@ citing its transcript span.
   model's words it kept, which may draw on a sentence they do not cite. A
   mark left so goes only to the one item of its kind over its audio, and
   shows on its own only with the user's own words.
-- Marks are not ⌘Z steps (ADR 017): « Annuler » in the toast after « Pas un
-  engagement » or « Pas juste » brings the line back, and the checkbox
-  undoes « Fait ».
+- Marks are ⌘Z steps (ADR 017, amended 2026-12-10; they were not before):
+  « Fait » and unchecking it, « Pas un engagement », « Pas juste », « Modifier »,
+  a date, and « Non » to a « Fait ? ». A step is the marks it touched, whole,
+  before and after (`journal-undo.ts`), so ⌘Z gives back a mark a word deleted
+  and takes away one it made; several commitments chosen at once are one
+  step. « Annuler » in a notice undoes that same step: after « Fait » (8 s, a
+  notice of its own, Téo 2026-12-10: « quand je coche un engagement, il
+  faudrait que je puisse faire CTRL Z pour annuler »), « Pas un engagement »,
+  « Pas juste », and the several chosen.
 
 ### Who writes it, since 2026-12-03
 

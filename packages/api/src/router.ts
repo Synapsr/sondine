@@ -229,11 +229,11 @@ export const router = os.router({
     ),
   },
   history: {
-    undo: os.history.undo.handler(({ context, errors }) =>
-      guard(errors, () => context.services.history.undo()),
+    undo: os.history.undo.handler(({ context, input, errors }) =>
+      guard(errors, () => context.services.history.undo(input)),
     ),
-    redo: os.history.redo.handler(({ context, errors }) =>
-      guard(errors, () => context.services.history.redo()),
+    redo: os.history.redo.handler(({ context, input, errors }) =>
+      guard(errors, () => context.services.history.redo(input)),
     ),
   },
   chat: {
@@ -438,10 +438,7 @@ export const router = os.router({
       guard(errors, () => context.services.journal.setSweep(input)),
     ),
     declineDone: os.journal.declineDone.handler(({ context, input, errors }) =>
-      guard(errors, async () => {
-        await context.services.journal.declineDone(input);
-        return {};
-      }),
+      guard(errors, () => context.services.journal.declineDone(input)),
     ),
     request: os.journal.request.handler(({ context, input, errors }) =>
       guard(errors, () => context.services.journal.request(input)),

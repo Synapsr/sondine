@@ -514,7 +514,7 @@ describe("what the journal leaves out follows the source", () => {
         { status: "open" },
         s(4_200),
       ),
-    ).toEqual({ ok: true, markId: null });
+    ).toMatchObject({ ok: true, markId: null });
     expect(count(temp.db, "journal_marks")).toBe(0);
   });
 });

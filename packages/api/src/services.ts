@@ -113,6 +113,7 @@ import type {
   JournalDay,
   JournalDayInput,
   JournalDeclineDoneInput,
+  JournalDeclineDoneResult,
   JournalMarkInput,
   JournalSweep,
   JournalSweepInput,
@@ -197,6 +198,8 @@ import type {
   TranscriptEditInput,
   TranscriptEditResult,
   TranscriptRestoreInput,
+  HistoryRedoInput,
+  HistoryUndoInput,
   UndoStep,
   UpdatesAutomaticInput,
   UpdatesStatus,
@@ -423,7 +426,7 @@ export interface ApiServices {
     mark(input: z.output<typeof JournalMarkInput>): Promise<JournalMarkResult>;
     sweep(): Promise<JournalSweep>;
     setSweep(input: z.output<typeof JournalSweepInput>): Promise<JournalSweep>;
-    declineDone(input: z.output<typeof JournalDeclineDoneInput>): Promise<void>;
+    declineDone(input: z.output<typeof JournalDeclineDoneInput>): Promise<JournalDeclineDoneResult>;
     request(input: z.output<typeof JournalRequestInput>): Promise<JournalState>;
     settings(input: z.output<typeof JournalSettingsInput>): Promise<JournalSettings>;
     claude(): Promise<ChatProvider>;
@@ -498,8 +501,8 @@ export interface ApiServices {
   };
   /** ⌘Z and ⇧⌘Z over the edits made in the app this session (splits, merges, types, text, names). */
   readonly history: {
-    undo(): Promise<UndoStep>;
-    redo(): Promise<UndoStep>;
+    undo(input?: z.output<typeof HistoryUndoInput>): Promise<UndoStep>;
+    redo(input?: z.output<typeof HistoryRedoInput>): Promise<UndoStep>;
   };
   /**
    * Agents connected through MCP (ADR 011). `revoke` and `remove` throw

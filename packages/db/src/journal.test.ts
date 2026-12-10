@@ -31,6 +31,12 @@ import {
   type StoredJournalItem,
 } from "./journal";
 import { loadJournalSource } from "./journal-input";
+import {
+  captureJournalDecline,
+  putJournalDecline,
+  removeJournalDecline,
+  restoreJournalMarks,
+} from "./journal-undo";
 import { JOURNAL_TRIGGERS } from "./journal-triggers";
 import { publishAnalysis } from "./publish";
 import {
@@ -765,9 +771,9 @@ describe("« Fait ? »", () => {
   it("keeps the user's « Non » through a new journal, anchored to the audio", () => {
     const { episodeId, line, itemId, segmentIds } = withDone();
     answer(itemId, line?.doneId ?? 0, "same");
-    expect(declineJournalDone(temp.db, { itemId, doneId: line?.doneId ?? 0, nowMs: s(121) })).toBe(
-      true,
-    );
+    expect(
+      declineJournalDone(temp.db, { itemId, doneId: line?.doneId ?? 0, nowMs: s(121) }),
+    ).toBeTypeOf("number");
     expect(hintOf(itemId)).toBeNull();
     // The journal written again: new ids, the same sentences; the model says yes again.
     const runId = start(episodeId);
@@ -854,10 +860,12 @@ describe("the user's marks", () => {
     expect(alone).toMatchObject({ itemId: null, text: "envoyer le devis signé", edited: true });
     expect(alone?.citations.map((citation) => citation.segmentId)).toEqual([segmentIds[1]]);
     const markId = mark.ok ? mark.markId : null;
-    expect(setJournalMark(temp.db, { itemId: null, markId }, { text: null }, s(160))).toEqual({
-      ok: true,
-      markId: null,
-    });
+    expect(setJournalMark(temp.db, { itemId: null, markId }, { text: null }, s(160))).toMatchObject(
+      {
+        ok: true,
+        markId: null,
+      },
+    );
     expect(count(temp.db, "journal_marks")).toBe(0);
   });
 
@@ -917,7 +925,7 @@ describe("the user's marks", () => {
     const first = setJournalMark(temp.db, target, { status: "done" }, s(150));
     // A second window still holding the line without its mark.
     const second = setJournalMark(temp.db, target, { text: "envoyer le devis signé" }, s(151));
-    expect(second).toEqual(first);
+    expect(second).toMatchObject({ ok: true, markId: first.ok ? first.markId : -1 });
     expect(count(temp.db, "journal_marks")).toBe(1);
     // Written again without that commitment: the old line and its mark no longer go together.
     publish(
@@ -1132,5 +1140,102 @@ describe("the user's marks", () => {
         s(170),
       ),
     ).toEqual({ ok: false, reason: "item_missing" });
+  });
+});
+
+describe("⌘Z on the user's word", () => {
+  /** The commitment of a published conversation, as the window reads it. */
+  function commitment() {
+    const { episodeId, segmentIds } = seedConversation();
+    publish(start(episodeId), items(segmentIds));
+    const line = loadJournalItems(temp.db, day).find((item) => item.kind === "commitment");
+    if (line?.itemId == null) throw new Error("no commitment");
+    return { episodeId, segmentIds, itemId: line.itemId };
+  }
+  const read = () => loadJournalItems(temp.db, day).find((item) => item.kind === "commitment");
+
+  it("takes a tick back to the open line, and puts it back", () => {
+    const { itemId } = commitment();
+    const done = setJournalMark(temp.db, { itemId, markId: null }, { status: "done" }, s(150));
+    if (!done.ok) throw new Error("not marked");
+    expect(done.line).toMatchObject({ itemId, status: "open", text: "envoyer le devis" });
+    expect(done.before.marks).toEqual([]);
+    expect(read()?.status).toBe("done");
+    expect(restoreJournalMarks(temp.db, done.before, done.after)).toBe(true);
+    expect(read()).toMatchObject({ status: "open", markId: null });
+    expect(count(temp.db, "journal_marks")).toBe(0);
+    expect(restoreJournalMarks(temp.db, done.after, done.before)).toBe(true);
+    expect(read()).toMatchObject({ status: "done", markId: done.markId });
+  });
+
+  it("takes an untick back to done, though the mark went with it", () => {
+    const { itemId } = commitment();
+    setJournalMark(temp.db, { itemId, markId: null }, { status: "done" }, s(150));
+    const open = setJournalMark(
+      temp.db,
+      { itemId, markId: read()?.markId ?? null },
+      { status: "open" },
+      s(151),
+    );
+    if (!open.ok) throw new Error("not marked");
+    // Back to the model's line: the mark is deleted, and comes back whole.
+    expect(count(temp.db, "journal_marks")).toBe(0);
+    expect(restoreJournalMarks(temp.db, open.before, open.after)).toBe(true);
+    expect(read()?.status).toBe("done");
+    expect(count(temp.db, "journal_mark_spans")).toBe(1);
+  });
+
+  it("puts a date and words back as they were", () => {
+    const { itemId } = commitment();
+    const dated = setJournalMark(temp.db, { itemId, markId: null }, { due: "2026-12-24" }, s(150));
+    const worded = setJournalMark(
+      temp.db,
+      { itemId, markId: read()?.markId ?? null },
+      { text: "envoyer le devis signé" },
+      s(151),
+    );
+    if (!dated.ok || !worded.ok) throw new Error("not marked");
+    expect(read()).toMatchObject({ due: "2026-12-24", text: "envoyer le devis signé" });
+    expect(restoreJournalMarks(temp.db, worded.before, worded.after)).toBe(true);
+    expect(read()).toMatchObject({ due: "2026-12-24", text: "envoyer le devis" });
+    expect(restoreJournalMarks(temp.db, dated.before, dated.after)).toBe(true);
+    expect(read()).toMatchObject({ due: "2026-11-03", text: "envoyer le devis", markId: null });
+  });
+
+  it("refuses once the line changed since, or its audio is gone", () => {
+    const { episodeId, itemId } = commitment();
+    const done = setJournalMark(temp.db, { itemId, markId: null }, { status: "done" }, s(150));
+    if (!done.ok) throw new Error("not marked");
+    expect(
+      setJournalMark(
+        temp.db,
+        { itemId, markId: done.markId },
+        { text: "envoyer le devis signé" },
+        s(151),
+      ),
+    ).toMatchObject({ ok: true });
+    expect(restoreJournalMarks(temp.db, done.before, done.after)).toBe(false);
+    expect(read()).toMatchObject({ status: "done", text: "envoyer le devis signé" });
+    deleteEpisode(temp.db, episodeId, { origin: "app", nowMs: s(160) });
+    expect(restoreJournalMarks(temp.db, done.after, done.before)).toBe(false);
+    expect(count(temp.db, "journal_marks")).toBe(0);
+  });
+
+  it("takes a « Non » to « Fait ? » back, and says it again", () => {
+    const { line, itemId } = withDone();
+    answer(itemId, line?.doneId ?? 0, "same");
+    const declineId = declineJournalDone(temp.db, {
+      itemId,
+      doneId: line?.doneId ?? 0,
+      nowMs: s(121),
+    });
+    const decline = declineId === null ? null : captureJournalDecline(temp.db, declineId);
+    if (decline === null) throw new Error("not declined");
+    expect(hintOf(itemId)).toBeNull();
+    expect(removeJournalDecline(temp.db, decline)).toBe(true);
+    expect(hintOf(itemId)).not.toBeNull();
+    expect(removeJournalDecline(temp.db, decline)).toBe(false);
+    expect(putJournalDecline(temp.db, decline)).toBe(true);
+    expect(hintOf(itemId)).toBeNull();
   });
 });

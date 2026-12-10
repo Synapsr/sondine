@@ -1009,7 +1009,10 @@ See [ADR 012](decisions/012-third-parties-and-biometrics.md).
   page from main; outside a text field it calls `history.undo` / `redo`.
   Core captures what each window edit may change, in its transaction, and
   restores the other capture only while the state still matches it; the
-  history lives in core's memory and a deletion forgets it.
+  history lives in core's memory and a deletion forgets it. The journal's
+  marks are steps too (`journal-undo.ts`). The page sends what it shows
+  (`sight`): a step made elsewhere more than a minute ago is named, not
+  undone, until a second ⌘Z; a notice's « Annuler » undoes its own `step`.
 - Playback (in the app only, never on MCP). An episode plays as a mono
   16 kHz PCM16 WAV that exists only as a plan: the extents transcription
   reads (region slices with roll, deleted ranges cut out and never read),
