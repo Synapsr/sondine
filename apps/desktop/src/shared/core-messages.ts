@@ -249,6 +249,8 @@ export const DictationToMain = z.discriminatedUnion("kind", [
       .max(4),
     mode: z.enum(["hold-or-double-tap", "hold", "tap", "double-tap"]),
     sounds: z.boolean(),
+    /** How long ⎋ is held, while recording, to cancel. */
+    escapeHoldMs: z.int().min(200).max(10_000),
     /** « Recoller la dernière dictée »; null: none. */
     pasteLast: DictationChord.nullable(),
   }),

@@ -27,7 +27,7 @@ import Foundation
 ///   recording lasted `clickKeeps` and speech was heard: a click into the
 ///   field the text goes to, mid-sentence, ends it as a clean release would.
 ///   A key or another modifier always cancels (a shortcut, Fn+←).
-/// - ⎋ cancels while recording.
+/// - ⎋ held while recording cancels (`EscapeHold` says when).
 public struct DictationGesture: Equatable, Sendable {
     /// Under it, a press is a tap; within it after a tap, a second press locks.
     public static let threshold: TimeInterval = 0.3
@@ -85,7 +85,7 @@ public struct DictationGesture: Equatable, Sendable {
         behaviour == .holdOrDoubleTap || behaviour == .doubleTap
     }
 
-    /// Whether a dictation is being recorded (⎋ is taken only then).
+    /// Whether a dictation is being recorded (⎋ is watched only then).
     public var recording: Bool {
         switch state {
         case .holding, .latched, .ending: true
@@ -218,7 +218,7 @@ public struct DictationGesture: Equatable, Sendable {
         return .start
     }
 
-    /// ⎋.
+    /// ⎋, held long enough.
     public mutating func escape() -> Action? {
         guard recording else { return nil }
         state = .idle(lastTap: nil)

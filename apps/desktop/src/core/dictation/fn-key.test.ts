@@ -13,6 +13,7 @@ const status = (...shortcuts: DictationStatus["settings"]["shortcuts"]): Dictati
     model: "parakeet",
     language: "auto",
     sounds: true,
+    escapeHoldMs: 1000,
     output: "paste",
     pasteLast: null,
   },

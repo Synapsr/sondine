@@ -5,10 +5,10 @@ import SondineDictation
 /// The dictation's chord, the « Recoller » chord and ⎋, as exclusive Carbon
 /// hot keys (ADR 053's way):
 /// no permission asked, no keyboard watched, and the keystroke reaches the
-/// helper alone. Carbon says the press and the release of each. ⎋ exists
-/// only while a dictation records, so it stays every other app's the rest of
-/// the time. With a password field in front (secure input), macOS sends no
-/// hot key at all.
+/// helper alone. Carbon says the press and the release of each. ⎋ is one
+/// only when its tap could not be made (`EscapeTap`: no Accessibility, no
+/// Input Monitoring), and only while a dictation records. With a password
+/// field in front (secure input), macOS sends no hot key at all.
 @MainActor
 final class HotKeys {
     enum Key: Hashable {

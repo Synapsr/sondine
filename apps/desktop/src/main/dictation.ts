@@ -118,6 +118,7 @@ export function createDictation(options: DictationOptions): Dictation {
       shortcuts: config.shortcuts,
       mode: config.mode,
       sounds: config.sounds,
+      escapeHoldMs: config.escapeHoldMs,
       pasteLast: config.pasteLast,
       labels: { copied: labels.copied, secureInput: labels.secureInput, error: labels.error },
     });

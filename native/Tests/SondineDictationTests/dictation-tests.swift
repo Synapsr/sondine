@@ -35,14 +35,16 @@ struct DictationMessageTests {
         #expect(fn.mode == .tap)
         #expect(fn.pasteLast == nil)
         #expect(!fn.sounds)
+        #expect(fn.escapeHold == 0.5)
         #expect(commands[2] == .config(DictationConfig(
             shortcuts: [.key(.fn), .key(.rightOption), .chord(keyCode: 49, modifiers: [.control, .option])],
             mode: .holdOrDoubleTap, pasteLast: nil, sounds: true, labels: labels)))
         #expect(commands[3] == .config(DictationConfig(
-            shortcuts: [.chord(keyCode: 105, modifiers: [])], mode: .hold, pasteLast: nil, sounds: true, labels: labels)))
+            shortcuts: [.chord(keyCode: 105, modifiers: [])], mode: .hold, pasteLast: nil, sounds: true, escapeHold: 3,
+            labels: labels)))
         #expect(commands[4] == .config(DictationConfig(
             shortcuts: [.chord(keyCode: 49, modifiers: [.control, .option])], mode: .doubleTap,
-            pasteLast: DictationChord(keyCode: 105, modifiers: []), sounds: true, labels: labels)))
+            pasteLast: DictationChord(keyCode: 105, modifiers: []), sounds: true, escapeHold: 2, labels: labels)))
         guard case let .indicator(level) = commands[5] else { Issue.record("not an indicator"); return }
         #expect(level.id == id && level.phase == .recording && level.level == 0.42 && level.text == nil)
         guard case let .indicator(words) = commands[6] else { Issue.record("not an indicator"); return }
@@ -185,6 +187,51 @@ struct DictationGestureTests {
         _ = locked.release(at: 10.1)
         #expect(locked.escape() == .cancel(.escape))
         #expect(!locked.recording)
+    }
+
+    @Test func escapeCancelsOnlyHeldItsTime() {
+        var hold = EscapeHold()
+        // At rest, ⎋ is the app's: nothing to wait for.
+        let r1 = hold.down(at: 10, recording: false, hold: 1)
+        #expect(r1 == nil)
+        let r2 = hold.up()
+        #expect(!r2)
+        // A press to close a window, mid-dictation: let go before its time, nothing cancelled.
+        let r3 = hold.down(at: 20, recording: true, hold: 1)
+        #expect(r3 == 21)
+        let r4 = hold.tick(at: 20.12, hold: 1)
+        #expect(!r4)
+        let r5 = hold.up()
+        #expect(r5)
+        let r6 = hold.tick(at: 21, hold: 1)
+        #expect(!r6)
+        // Held: its repeats change nothing, and at its time it cancels, once.
+        let r7 = hold.down(at: 30, recording: true, hold: 1)
+        #expect(r7 == 31)
+        let r8 = hold.down(at: 30.5, recording: true, hold: 1)
+        #expect(r8 == nil)
+        #expect(hold.progress(at: 30.5, hold: 1) == 0.5)
+        let r9 = hold.tick(at: 31, hold: 1)
+        #expect(r9)
+        let r10 = hold.tick(at: 31.1, hold: 1)
+        #expect(!r10)
+        let r11 = hold.up()
+        #expect(!r11)
+        // The recording ended meanwhile: the hold counts no more.
+        let r12 = hold.down(at: 40, recording: true, hold: 3)
+        #expect(r12 == 43)
+        hold.reset()
+        let r13 = hold.tick(at: 43, hold: 3)
+        #expect(!r13)
+        #expect(hold.progress(at: 42, hold: 3) == 0)
+    }
+
+    @Test func aHeldEscapeReachesTheAppOnce() {
+        // Its press and release always go on; its repeats only when the tap cannot filter.
+        #expect(EscapeEvent.down.passes(filtering: true))
+        #expect(EscapeEvent.up.passes(filtering: true))
+        #expect(!EscapeEvent.repeated.passes(filtering: true))
+        #expect(EscapeEvent.repeated.passes(filtering: false))
     }
 
     @Test func oneKeyAloneStartsAfter300MsHeldAlone() {

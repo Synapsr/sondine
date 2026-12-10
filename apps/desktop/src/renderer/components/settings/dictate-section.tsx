@@ -25,13 +25,14 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { errorMessage, orpc } from "../../core/orpc";
 import { m } from "../../paraglide/messages.js";
+import { getLocale } from "../../paraglide/runtime.js";
 import { Loading } from "../shell/loading-screen";
 import { dictationLanguages, languageName, ModelChooser, speaks } from "./dictate-models";
 import { fnKeyNote } from "./dictate-fn-note";
 import { ModeChooser } from "./dictate-modes";
 import { ShortcutRecorder, shortcutLabel } from "./dictate-recorder";
 import { ON_ROW_HOVER, withShortcut } from "./dictate-shortcut";
-import { SettingsGroup, SettingsRow } from "./settings-rows";
+import { InfoLabel, SettingsGroup, SettingsRow } from "./settings-rows";
 import { useVocabularyWordCount, VocabularyEditor } from "./vocabulary-section";
 
 // Settings ▸ « Dictée » (ADR 056): Sondine's own dictation, laid out as Hex
@@ -133,6 +134,25 @@ export function DictateSection() {
               }
             />
             <SettingsRow
+              anchor="dictate-escape"
+              label={
+                <InfoLabel info={m.settings_dictate_escape_info()}>
+                  {m.settings_dictate_escape()}
+                </InfoLabel>
+              }
+              control={
+                <Choice
+                  label={m.settings_dictate_escape()}
+                  value={String(settings.escapeHoldMs)}
+                  items={ESCAPE_HOLDS.map((ms) => ({ value: String(ms), label: seconds(ms) }))}
+                  onChange={(value) => {
+                    const escapeHoldMs = ESCAPE_HOLDS.find((ms) => String(ms) === value);
+                    if (escapeHoldMs !== undefined) save({ escapeHoldMs });
+                  }}
+                />
+              }
+            />
+            <SettingsRow
               anchor="dictate-model"
               label={m.settings_dictate_model()}
               control={<ModelChooser status={current} onUse={(model) => save({ model })} />}
@@ -204,6 +224,16 @@ function About() {
       </PopoverPopup>
     </Popover>
   );
+}
+
+/** How long ⎋ may be held to cancel: a second by default. */
+const ESCAPE_HOLDS = [
+  500, 1000, 2000, 3000,
+] as const satisfies readonly DictationSettings["escapeHoldMs"][];
+
+/** « 0,5 s », « 1 s »… */
+function seconds(ms: number): string {
+  return `${new Intl.NumberFormat(getLocale()).format(ms / 1000)} s`;
 }
 
 function Choice<V extends string>({

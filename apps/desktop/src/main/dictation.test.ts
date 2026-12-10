@@ -86,6 +86,7 @@ const config = {
   ],
   mode: "hold-or-double-tap" as const,
   sounds: true,
+  escapeHoldMs: 1000,
   pasteLast: {
     kind: "chord" as const,
     keyCode: 9,
@@ -110,6 +111,7 @@ describe("createDictation", () => {
       ],
       mode: "hold-or-double-tap",
       pasteLast: { kind: "chord", keyCode: 9, modifiers: ["control", "option"] },
+      escapeHoldMs: 1000,
       labels: { copied: "Copié" },
     });
     expect(helper.lines[1]).toEqual({ type: "permissions.check" });

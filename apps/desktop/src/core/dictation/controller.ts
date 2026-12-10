@@ -153,6 +153,7 @@ export class DictationController {
       shortcuts: settings.shortcuts.map(copyShortcut),
       mode: settings.mode,
       sounds: settings.sounds,
+      escapeHoldMs: settings.escapeHoldMs,
       pasteLast:
         settings.pasteLast === null
           ? null

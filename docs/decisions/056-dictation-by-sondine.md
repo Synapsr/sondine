@@ -10,7 +10,8 @@ strict threshold timer, a tap made sure of after a wake, Fn answering at
 its press as in Hex (« The key's answer », below); several shortcuts at once (« Several shortcuts »,
 below). Amended 2026-12-08: Cohere Transcribe 2 and 2 Nano on transcribe.cpp
 0.6.0, Cohere Transcribe 03-2026 kept only for whoever chose it (« Cohere
-Transcribe 2 », below).
+Transcribe 2 », below). Amended 2026-12-10: ⎋ held to cancel, a short
+press left to the app in front (« ⎋ held to cancel », below).
 
 ## Context
 
@@ -206,7 +207,7 @@ click:
 - « Recoller la dernière dictée », when the user set a chord: a second
   Carbon hot key (no permission), its status said beside the first's
   (« Raccourci pris » when another app or the dictation's own chord holds
-  it); a press sends `paste-last`, and core delivers the last text. ⎋ is an exclusive Carbon hot key only while recording, and cancels.
+  it); a press sends `paste-last`, and core delivers the last text. ⎋ held cancels while recording; a short press is the app's (« ⎋ held to cancel », below).
   A chord Carbon refuses, or a tap macOS refuses, says so in Settings
   (« Raccourci pris », « Autoriser »), and nothing starts.
 - The process's own sounds and windows come from Sondine: main adds its pid
@@ -634,6 +635,40 @@ transcribe.cpp 0.6.0.
   request to the text, Cohere Transcribe 2 90–314 ms and Nano 52–178 ms on
   clips of 2 to 15 s, against 115–566 ms for 03-2026; a footprint of 136 and
   110 MB beside the mapped weights.
+
+## ⎋ held to cancel (amended 2026-12-10)
+
+Téo presses ⎋ while he speaks, to close windows, and lost the dictation
+each time: « il faudrait avoir un setting qui dit combien […] je préfère un
+long échappe pour annuler ». The Carbon hot key also took ⎋ from the app
+(`kEventHotKeyExclusive`): the window he meant to close never got it.
+
+- **A short press of ⎋ is the app's.** While a dictation records, the
+  helper watches ⎋ through a tap on key presses and releases
+  (`EscapeTap`): every key but ⎋ goes on untouched, read no further than
+  its code, and ⎋'s own press and release go on too. Only ⎋ held
+  « Maintenir ⎋ pour annuler » cancels (`EscapeHold`, a pure machine with a
+  strict one-shot timer, like the threshold's). The tap exists only while a
+  dictation records, and until the ⎋ that cancelled one comes up; at rest
+  ⎋ is not watched at all.
+- **A held ⎋ reaches the app once.** Measured on Téo's Mac (`HIDParameters`):
+  the first repeat comes 500 ms after the press, then one every 83 ms, so a
+  1 s hold would send the app 7 ⎋, and 3 s 31: a stack of sheets or
+  panels would close one after another. The tap holds the repeats back
+  (`EscapeEvent`): the app gets the press, as a short press would, and
+  nothing more. Dropping events needs an active tap, so Accessibility,
+  which the paste already asks for. With Input Monitoring only, the tap
+  listens and the repeats pass; with neither, ⎋ is the Carbon hot key as
+  before (taken from the app), held to cancel all the same.
+- **How long:** a second by default, offered 0.5, 1, 2 and 3 s, in
+  Réglages ▸ Dictée, its ⓘ saying what a short press does. A press meant
+  for a window lasts about a tenth of a second; 3 s, Téo's first figure,
+  is long to wait for a cancel, so it is offered, not chosen. On the wire
+  `escapeHoldMs` (200 to 10,000 ms) in `config`; stored settings without it
+  read as a second, so nobody has anything to do.
+- **The capsule fills while ⎋ is held,** from its left, at an even pace,
+  and empties if ⎋ comes up before the end: a cancel is never a surprise.
+  The fill is a Core Animation layer animated once per press: no timer.
 
 ## Consequences
 

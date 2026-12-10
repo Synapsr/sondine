@@ -24,7 +24,7 @@ import { named } from "./registry";
 //   helper  delivered {id, outcome, app} pasted (the capsule goes), or « Copié »
 //
 // A gesture may end without a dictation: `cancel {id, reason}` (a press under
-// 300 ms, ⎋, another key pressed with the one key alone). A second chord,
+// 300 ms, ⎋ held, another key pressed with the one key alone). A second chord,
 // « Recoller la dernière dictée », may be set: its press is `paste-last`, and
 // main delivers the last text again. Main may end a
 // recording itself (no microphone, too long): a `flash`, or an `indicator`
@@ -59,6 +59,9 @@ export const DICTATION_MODIFIERS = ["command", "option", "control", "shift"] as 
 export const DICTATION_MODES = ["hold-or-double-tap", "hold", "tap", "double-tap"] as const;
 /** How many shortcuts may start a dictation at once. */
 export const DICTATION_SHORTCUTS_MAX = 4;
+/** How long ⎋ may have to be held to cancel a recording, in ms. */
+export const DICTATION_ESCAPE_HOLD_MIN_MS = 200;
+export const DICTATION_ESCAPE_HOLD_MAX_MS = 10_000;
 
 export const DICTATION_SOLO_KEYS = [
   "fn",
@@ -131,6 +134,11 @@ const ConfigCommand = z.strictObject({
   pasteLast: DictationChord.nullable(),
   /** « Tink » at the start, « Pop » at the stop, « Funk » at a cancel. */
   sounds: z.boolean(),
+  /**
+   * How long ⎋ is held, while recording, to cancel. A shorter press goes on
+   * to the app in front and cancels nothing; the capsule fills while it is held.
+   */
+  escapeHoldMs: z.int().min(DICTATION_ESCAPE_HOLD_MIN_MS).max(DICTATION_ESCAPE_HOLD_MAX_MS),
   /** What the capsule says after a delivery the helper made. */
   labels: z.strictObject({
     /** « Copié »: the text is on the clipboard. */
@@ -232,7 +240,7 @@ export const DictationEvent = named(
     /** The user is done speaking: main stops the recording and transcribes. */
     z.strictObject({ type: z.literal("stop"), id: DictationId }),
     /**
-     * Nothing to transcribe: `short` (a press under 300 ms), `escape` (⎋),
+     * Nothing to transcribe: `short` (a press under 300 ms), `escape` (⎋ held `escapeHoldMs`),
      * `other-key` (another key or a click came with the one key alone).
      */
     z.strictObject({

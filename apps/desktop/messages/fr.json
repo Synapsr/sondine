@@ -2424,6 +2424,8 @@
   "settings_dictate_language": "Langue",
   "settings_dictate_language_auto": "Automatique",
   "settings_dictate_language_none": "Aucune langue trouvée",
+  "settings_dictate_escape": "Maintenir ⎋ pour annuler",
+  "settings_dictate_escape_info": "Pendant une dictée, ⎋ appuyé brièvement va à l'app devant vous ; maintenu ce temps, il annule la dictée.",
   "settings_dictate_sounds": "Sons",
   "settings_dictate_output": "Résultat",
   "settings_dictate_output_paste": "Coller",

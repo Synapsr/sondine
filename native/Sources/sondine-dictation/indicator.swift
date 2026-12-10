@@ -40,7 +40,8 @@ final class CapsulePanel: NSPanel {
 
 /// The dictation's capsule (ADR 056), drawn after Hex's: a small dark
 /// capsule at the top centre of the screen in use. Recording: a dot whose
-/// size follows the level, and the text so far on one line (its end).
+/// size follows the level, and the text so far on one line (its end); ⎋
+/// held fills it from the left, cancelled once full.
 /// Transcribing: three dots. A word for 1.2 s. Then it shrinks away; with
 /// Reduce Motion it only fades. The window is as large as the capsule ever
 /// is and transparent around it; the capsule moves inside it, in Core
@@ -71,6 +72,9 @@ final class Indicator {
     private let dot = CALayer()
     private let text = CATextLayer()
     private let dots = (0..<3).map { _ in CALayer() }
+    /// ⎋ held: the capsule fills from its left, and is cancelled once full.
+    private let holdClip = CALayer()
+    private let holdFill = CALayer()
     private var content: Content?
     private var shown = false
     /// Counts the changes, so a flash's end or a finished fade that a newer change replaced does nothing.
@@ -92,6 +96,14 @@ final class Indicator {
         capsule.masksToBounds = false
         capsule.opacity = 0
         root.layer?.addSublayer(capsule)
+        holdClip.masksToBounds = true
+        holdClip.cornerRadius = Self.height / 2
+        holdClip.cornerCurve = .continuous
+        holdFill.backgroundColor = CGColor(gray: 1, alpha: 0.2)
+        holdFill.anchorPoint = CGPoint(x: 0, y: 0.5)
+        holdFill.transform = CATransform3DMakeScale(0, 1, 1)
+        holdClip.addSublayer(holdFill)
+        capsule.addSublayer(holdClip)
         dot.cornerRadius = 4
         capsule.addSublayer(dot)
         text.font = Self.font
@@ -113,6 +125,38 @@ final class Indicator {
 
     func record(level: Double = 0, text: String? = nil) {
         show(.recording(level: level, text: text))
+    }
+
+    /// ⎋ went down while recording: the capsule fills in `duration`, at an even pace.
+    func holdEscape(for duration: TimeInterval) {
+        holdFill.removeAnimation(forKey: "hold")
+        let fill = CABasicAnimation(keyPath: "transform.scale.x")
+        fill.fromValue = 0
+        fill.toValue = 1
+        fill.duration = duration
+        fill.timingFunction = CAMediaTimingFunction(name: .linear)
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        holdFill.transform = CATransform3DIdentity
+        CATransaction.commit()
+        holdFill.add(fill, forKey: "hold")
+    }
+
+    /// ⎋ let go before the end, or the recording ended: the fill empties.
+    func releaseEscape() {
+        guard holdFill.animation(forKey: "hold") != nil || holdFill.transform.m11 != 0 else { return }
+        let now = holdFill.presentation()?.transform.m11 ?? 0
+        holdFill.removeAnimation(forKey: "hold")
+        // From where it was shown, back to empty.
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        holdFill.transform = CATransform3DMakeScale(now, 1, 1)
+        CATransaction.commit()
+        CATransaction.begin()
+        CATransaction.setAnimationDuration(0.15)
+        CATransaction.setAnimationTimingFunction(CAMediaTimingFunction(name: .easeOut))
+        holdFill.transform = CATransform3DMakeScale(0, 1, 1)
+        CATransaction.commit()
     }
 
     func transcribe() {
@@ -221,6 +265,9 @@ final class Indicator {
         capsule.anchorPoint = CGPoint(x: 0.5, y: 1)
         capsule.bounds = CGRect(origin: .zero, size: frame.size)
         capsule.position = CGPoint(x: frame.midX, y: frame.maxY)
+        holdClip.frame = capsule.bounds
+        holdFill.bounds = capsule.bounds
+        holdFill.position = CGPoint(x: 0, y: frame.height / 2)
         var x = Self.padding
         dot.opacity = showsDot ? 1 : 0
         dot.backgroundColor = dotColor

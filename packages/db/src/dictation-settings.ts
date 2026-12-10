@@ -41,6 +41,14 @@ export const DICTATION_LANGUAGE = /^(auto|[a-z]{2,3})$/;
 /** How many shortcuts may start a dictation at once (Fn and right ⌥, a chord…). */
 export const DICTATION_SHORTCUTS_MAX = 4;
 
+/**
+ * How long ⎋ is held to cancel a recording, in ms: a shorter press goes on to
+ * the app in front (a window to close while one speaks). A second by
+ * default: a press meant for a window lasts about a tenth of one.
+ */
+export const DICTATION_ESCAPE_HOLDS_MS = [500, 1000, 2000, 3000] as const;
+export type DictationEscapeHoldMs = (typeof DICTATION_ESCAPE_HOLDS_MS)[number];
+
 export interface DictationSettings {
   readonly enabled: boolean;
   /** Each starts the same dictation, in the same mode: one at least, none twice. */
@@ -51,6 +59,8 @@ export interface DictationSettings {
   /** `auto`, or a language the model takes (`fr`, `de`…). */
   readonly language: string;
   readonly sounds: boolean;
+  /** How long ⎋ is held to cancel; one of `DICTATION_ESCAPE_HOLDS_MS`. */
+  readonly escapeHoldMs: DictationEscapeHoldMs;
   readonly output: "paste" | "copy";
   /** « Recoller la dernière dictée »: none by default. */
   readonly pasteLast: DictationChord | null;
@@ -70,6 +80,7 @@ export const DEFAULT_DICTATION_SETTINGS: DictationSettings = {
   model: "parakeet-tdt-0.6b-v3-f16",
   language: "auto",
   sounds: true,
+  escapeHoldMs: 1000,
   output: "paste",
   pasteLast: null,
 };
@@ -149,6 +160,9 @@ export function parseDictationSettings(value: unknown): DictationSettings {
         ? value.language
         : d.language,
     sounds: typeof value.sounds === "boolean" ? value.sounds : d.sounds,
+    // Stored before ⎋ was held (0.26.0): the default, with nothing to do.
+    escapeHoldMs:
+      DICTATION_ESCAPE_HOLDS_MS.find((known) => known === value.escapeHoldMs) ?? d.escapeHoldMs,
     output: value.output === "copy" || value.output === "paste" ? value.output : d.output,
     pasteLast: chordOf(value.pasteLast),
   };

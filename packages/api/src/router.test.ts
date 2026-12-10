@@ -107,6 +107,7 @@ const dictationStatus = {
     model: "parakeet-tdt-0.6b-v3-f16",
     language: "auto",
     sounds: true,
+    escapeHoldMs: 1000 as const,
     output: "paste" as const,
     pasteLast: null,
   },

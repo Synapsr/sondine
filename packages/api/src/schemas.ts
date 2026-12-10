@@ -726,6 +726,8 @@ export const DictationSettings = z.strictObject({
   /** `auto`, or a language tag among the models' (`fr`, `de`…). */
   language: z.string().regex(/^(auto|[a-z]{2,3})$/),
   sounds: z.boolean(),
+  /** How long ⎋ is held, while recording, to cancel; a shorter press goes to the app in front. */
+  escapeHoldMs: z.union([z.literal(500), z.literal(1000), z.literal(2000), z.literal(3000)]),
   output: z.enum(["paste", "copy"]),
   /** « Recoller la dernière dictée »; null: no shortcut. */
   pasteLast: DictationChord.nullable(),

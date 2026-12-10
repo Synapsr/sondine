@@ -40,6 +40,11 @@
             "sounds": {
               "type": "boolean"
             },
+            "escapeHoldMs": {
+              "type": "integer",
+              "minimum": 200,
+              "maximum": 10000
+            },
             "labels": {
               "type": "object",
               "properties": {
@@ -57,7 +62,15 @@
               "additionalProperties": false
             }
           },
-          "required": ["type", "shortcuts", "mode", "pasteLast", "sounds", "labels"],
+          "required": [
+            "type",
+            "shortcuts",
+            "mode",
+            "pasteLast",
+            "sounds",
+            "escapeHoldMs",
+            "labels"
+          ],
           "additionalProperties": false
         },
         {

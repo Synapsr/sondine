@@ -67,6 +67,15 @@ describe("Sondine's own dictation settings", () => {
     ).toEqual(DEFAULT_DICTATION_SETTINGS);
   });
 
+  it("hold ⎋ a second to cancel, for settings stored before it, and keep a known choice", () => {
+    const stored = { enabled: true, shortcuts: [{ kind: "key", key: "fn" }], sounds: false };
+    expect(parseDictationSettings(stored).escapeHoldMs).toBe(1000);
+    expect(parseDictationSettings({ ...stored, escapeHoldMs: 3000 }).escapeHoldMs).toBe(3000);
+    // A value no row offers is the default.
+    expect(parseDictationSettings({ ...stored, escapeHoldMs: 1500 }).escapeHoldMs).toBe(1000);
+    expect(parseDictationSettings({ ...stored, escapeHoldMs: "2000" }).escapeHoldMs).toBe(1000);
+  });
+
   it("move a single stored shortcut into a list of one, and keep it from then on", () => {
     // As stored before the list (0.23.0): Téo's Fn, held or double-tapped.
     temp.db.statement("INSERT INTO settings (key, value, updated_at_ms) VALUES (?, ?, ?)").run(

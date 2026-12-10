@@ -238,6 +238,12 @@ const LISTED: readonly SettingEntry[] = [
     words: ["langue", "language", "automatique", "automatic"],
   },
   {
+    id: "dictate-escape",
+    page: "dictation",
+    label: m.settings_dictate_escape,
+    words: ["échap", "escape", "esc", "annuler", "cancel", "maintenir", "hold"],
+  },
+  {
     id: "dictate-sounds",
     page: "dictation",
     label: m.settings_dictate_sounds,

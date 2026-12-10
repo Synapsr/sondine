@@ -15,6 +15,7 @@ func warn(_ category: String) {
 final class DictationController {
     private let hotKeys = HotKeys()
     private let soloTap = SoloKeyTap()
+    private let escapeTap = EscapeTap()
     private let indicator = Indicator()
     private let keys = PasteKeys()
     private let sounds = FeedbackSounds()
@@ -42,6 +43,10 @@ final class DictationController {
     private var early = EarlyAnswer()
     /// Its checks every 10 ms, only while Fn is held and under its threshold.
     private var earlyTimer: DispatchSourceTimer?
+    /// ⎋ held while recording: cancels once held the time chosen.
+    private var escapeHold = EscapeHold()
+    /// Its end, only while ⎋ is held during a recording.
+    private var escapeTimer: DispatchSourceTimer?
     private var observers: [NSObjectProtocol] = []
     private var workspaceObservers: [NSObjectProtocol] = []
 
@@ -49,6 +54,7 @@ final class DictationController {
         hotKeys.onKey = { [weak self] key, pressed in self?.hotKey(key, pressed: pressed) }
         soloTap.onChange = { [weak self] change in self?.soloKey(change) }
         soloTap.onRunning = { [weak self] running in self?.tapRunning(running) }
+        escapeTap.onKey = { [weak self] down in self?.escapeKey(down: down) }
         let center = DistributedNotificationCenter.default()
         observers = [
             // Some input methods drop hot keys when the layout changes: they are taken again.
@@ -113,8 +119,10 @@ final class DictationController {
     /// Main is gone: everything is given back, and the helper exits once the user's clipboard is back.
     func end() {
         wake?.cancel()
+        escapeTimer?.cancel()
         hotKeys.close()
         soloTap.stop()
+        escapeTap.stop()
         sounds.close()
         indicator.close()
         for observer in observers { DistributedNotificationCenter.default().removeObserver(observer) }
@@ -227,10 +235,8 @@ final class DictationController {
                 act(action)
             }
         case .escape:
-            guard pressed, var gesture else { return }
-            let action = gesture.escape()
-            self.gesture = gesture
-            act(action)
+            // Without a tap, ⎋ is a Carbon hot key: the app never gets it, but held it still cancels.
+            escapeKey(down: pressed)
         case .pasteLast:
             // The press only: main delivers the last text again.
             if pressed { send(.pasteLast) }
@@ -411,15 +417,66 @@ final class DictationController {
         syncEscape()
     }
 
-    /// ⎋ is taken only while recording.
+    /// ⎋ is watched only while recording, and while the ⎋ that cancelled is
+    /// still down, so its repeats never reach the app: by a tap that lets it
+    /// through, or, without one, a Carbon hot key that takes it.
     private func syncEscape() {
-        if gesture?.recording == true {
-            if !hotKeys.isRegistered(.escape) {
+        let recording = gesture?.recording == true
+        if !recording {
+            escapeHold.reset()
+            escapeTimer?.cancel()
+            escapeTimer = nil
+            indicator.releaseEscape()
+        }
+        if recording || escapeTap.held {
+            if escapeTap.start() {
+                hotKeys.unregister(.escape)
+            } else if recording, !hotKeys.isRegistered(.escape) {
                 _ = hotKeys.register(.escape, code: kVK_Escape, modifiers: 0)
             }
         } else {
+            escapeTap.stop()
             hotKeys.unregister(.escape)
         }
+    }
+
+    /// ⎋ went down or up: a hold begins, or is let go before its end.
+    private func escapeKey(down: Bool) {
+        let hold = config?.escapeHold ?? EscapeHold.defaultHold
+        let now = ProcessInfo.processInfo.systemUptime
+        if down {
+            guard let end = escapeHold.down(at: now, recording: gesture?.recording == true, hold: hold) else { return }
+            indicator.holdEscape(for: hold)
+            scheduleEscape(at: end)
+        } else {
+            escapeTimer?.cancel()
+            escapeTimer = nil
+            if escapeHold.up() { indicator.releaseEscape() }
+            // The ⎋ that cancelled is up: the tap goes.
+            syncEscape()
+        }
+    }
+
+    /// The hold's end: strict, like the threshold's.
+    private func scheduleEscape(at time: TimeInterval) {
+        escapeTimer?.cancel()
+        let timer = DispatchSource.makeTimerSource(flags: .strict, queue: .main)
+        timer.schedule(deadline: .now() + max(0, time - ProcessInfo.processInfo.systemUptime), leeway: .nanoseconds(0))
+        timer.setEventHandler { [weak self] in
+            MainActor.assumeIsolated { self?.escapeHeld() }
+        }
+        escapeTimer = timer
+        timer.resume()
+    }
+
+    private func escapeHeld() {
+        escapeTimer?.cancel()
+        escapeTimer = nil
+        let hold = config?.escapeHold ?? EscapeHold.defaultHold
+        guard escapeHold.tick(at: ProcessInfo.processInfo.systemUptime, hold: hold), var gesture else { return }
+        let action = gesture.escape()
+        self.gesture = gesture
+        act(action)
     }
 
     /// Main ended the recording (no microphone, too long): no `stop` back.

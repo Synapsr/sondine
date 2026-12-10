@@ -15,6 +15,9 @@ public enum DictationLimits {
     public static let keyCodeMax = 255
     /// How many shortcuts may start a dictation at once.
     public static let shortcutsMax = 4
+    /// How long ⎋ may have to be held to cancel, in ms.
+    public static let escapeHoldMin = 200
+    public static let escapeHoldMax = 10_000
 }
 
 public enum DictationMessageError: Error, Equatable {
@@ -86,13 +89,19 @@ public struct DictationConfig: Equatable, Sendable {
     /// « Recoller la dernière dictée »: a second chord; nil for none.
     public let pasteLast: DictationChord?
     public let sounds: Bool
+    /// How long ⎋ is held to cancel a recording, in seconds; a shorter press only reaches the app in front.
+    public let escapeHold: TimeInterval
     public let labels: DictationLabels
 
-    public init(shortcuts: [DictationShortcut], mode: DictationMode, pasteLast: DictationChord? = nil, sounds: Bool, labels: DictationLabels) {
+    public init(
+        shortcuts: [DictationShortcut], mode: DictationMode, pasteLast: DictationChord? = nil, sounds: Bool,
+        escapeHold: TimeInterval = EscapeHold.defaultHold, labels: DictationLabels
+    ) {
         self.shortcuts = shortcuts
         self.mode = mode
         self.pasteLast = pasteLast
         self.sounds = sounds
+        self.escapeHold = escapeHold
         self.labels = labels
     }
 }
@@ -138,7 +147,9 @@ public enum DictationCommand: Equatable, Sendable {
         let object = try Fields(try json(line))
         switch try object.string("type") {
         case "config":
-            try object.only(["type", "shortcuts", "mode", "pasteLast", "sounds", "labels"])
+            try object.only(["type", "shortcuts", "mode", "pasteLast", "sounds", "escapeHoldMs", "labels"])
+            let escapeHoldMs = try object.count("escapeHoldMs", max: DictationLimits.escapeHoldMax)
+            guard escapeHoldMs >= DictationLimits.escapeHoldMin else { throw DictationMessageError.invalid("escapeHoldMs") }
             let labels = try object.child("labels")
             try labels.only(["copied", "secureInput", "error"])
             return .config(DictationConfig(
@@ -146,6 +157,7 @@ public enum DictationCommand: Equatable, Sendable {
                 mode: try object.oneOf("mode", DictationMode.init(rawValue:)),
                 pasteLast: try object.nullable("pasteLast") { try chord($0.child("pasteLast")) },
                 sounds: try object.bool("sounds"),
+                escapeHold: TimeInterval(escapeHoldMs) / 1000,
                 labels: DictationLabels(
                     copied: try labels.label("copied"),
                     secureInput: try labels.label("secureInput"),

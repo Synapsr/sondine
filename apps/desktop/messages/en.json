@@ -2433,6 +2433,8 @@
   "settings_dictate_language": "Language",
   "settings_dictate_language_auto": "Automatic",
   "settings_dictate_language_none": "No language found",
+  "settings_dictate_escape": "Hold ⎋ to cancel",
+  "settings_dictate_escape_info": "During a dictation, a short press of ⎋ goes to the app in front; held this long, it cancels the dictation.",
   "settings_dictate_sounds": "Sounds",
   "settings_dictate_output": "Result",
   "settings_dictate_output_paste": "Paste",
