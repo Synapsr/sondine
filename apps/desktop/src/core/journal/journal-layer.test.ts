@@ -65,7 +65,7 @@ describe("who writes the journal after an update", () => {
     expect(journalAwaitsYes(temp.db)).toBe(true);
     // The dialog seen again, and agreed to.
     setChatEnabled(temp.db, true, 3);
-    expect(claudeConsent(temp.db)).toBe(3);
+    expect(claudeConsent(temp.db)).toBe(4);
     expect(journalWriterOf(temp.db)).toBe("claude");
     expect(journalAwaitsYes(temp.db)).toBe(false);
   });

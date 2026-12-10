@@ -265,6 +265,23 @@ const LISTED: readonly SettingEntry[] = [
     ],
   },
   {
+    id: "dictate-cleanup",
+    page: "dictation",
+    label: m.settings_dictate_cleanup,
+    words: [
+      "nettoyer",
+      "nettoyage",
+      "clean up",
+      "cleanup",
+      "euh",
+      "um",
+      "réécrire",
+      "rewrite",
+      "claude",
+      "qwen",
+    ],
+  },
+  {
     id: "dictate-paste-last",
     page: "dictation",
     label: m.tray_dictate_paste_last,

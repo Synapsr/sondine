@@ -25,7 +25,7 @@ private let id = "3f1c2b9e-8d7a-4e6f-9a1b-2c3d4e5f6a7b"
 struct DictationMessageTests {
     @Test func mainsCommandsDecode() throws {
         let commands = try lines("dictation-commands.jsonl").map { try DictationCommand.decode(line: Data($0.utf8)) }
-        #expect(commands.count == 17)
+        #expect(commands.count == 18)
         let labels = DictationLabels(copied: "Copié", secureInput: "Champ protégé", error: "Erreur")
         #expect(commands[0] == .config(DictationConfig(
             shortcuts: [.chord(keyCode: 49, modifiers: [.control, .option])], mode: .holdOrDoubleTap,
@@ -62,6 +62,8 @@ struct DictationMessageTests {
         #expect(commands[14] == .requestPermission(.accessibility))
         #expect(commands[15] == .requestPermission(.postEvents))
         #expect(commands[16] == .requestPermission(.listenEvents))
+        guard case let .indicator(cleaning) = commands[17] else { Issue.record("not an indicator"); return }
+        #expect(cleaning.phase == .cleaning && cleaning.text == "Nettoyage" && cleaning.level == nil)
     }
 
     @Test func invalidCommandsAreRejected() throws {

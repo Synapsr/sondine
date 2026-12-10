@@ -154,8 +154,12 @@ const ConfigCommand = z.strictObject({
 const IndicatorCommand = z.strictObject({
   type: z.literal("indicator"),
   id: DictationId,
-  /** `recording` is taken only while the helper records `id`; `hidden` lets the capsule go. */
-  phase: z.enum(["recording", "transcribing", "hidden"]),
+  /**
+   * `recording` is taken only while the helper records `id`; `cleaning`: the
+   * text is cleaned before the paste (ADR 064), `text` its word; `hidden`
+   * lets the capsule go.
+   */
+  phase: z.enum(["recording", "transcribing", "cleaning", "hidden"]),
   /** The microphone's level, for the dot; null outside `recording`. */
   level: z.number().min(0).max(1).nullable(),
   /** The text written so far, or its end; the capsule shows the end of it on one line. */

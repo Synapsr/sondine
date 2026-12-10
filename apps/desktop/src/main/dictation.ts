@@ -28,6 +28,10 @@ export interface DictationLabels {
   readonly cancelledKept: string;
   /** « 10 min max »: the longest dictation was reached. */
   readonly limit: string;
+  /** « Nettoyage »: the text is cleaned before the paste (ADR 064). */
+  readonly cleaning: string;
+  /** « Brut »: what was said went, the cleanup gave nothing in time or was refused. */
+  readonly raw: string;
 }
 
 /** What main tells core, through its own oRPC client. */
@@ -261,7 +265,11 @@ export function createDictation(options: DictationOptions): Dictation {
             phase: message.phase,
             level: message.phase === "recording" ? (message.level ?? null) : null,
             text:
-              message.text === undefined || message.text === "" ? null : message.text.slice(-2_000),
+              message.phase === "cleaning"
+                ? options.labels().cleaning
+                : message.text === undefined || message.text === ""
+                  ? null
+                  : message.text.slice(-2_000),
             speechHeard: message.phase === "recording" && message.speechHeard === true,
           });
           return;
@@ -275,6 +283,7 @@ export function createDictation(options: DictationOptions): Dictation {
             error: labels.error,
             cancelled: labels.cancelled,
             "cancelled-kept": labels.cancelledKept,
+            raw: labels.raw,
           }[message.flash];
           send({
             type: "flash",

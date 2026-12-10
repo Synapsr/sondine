@@ -2,7 +2,7 @@
 // redesign's captures and click paths (docs/ux-redesign.md §8). The data is
 // src/main/flow-lab/invented-data.ts, which the flow lab seeds too.
 //
-// Usage: node scripts/ux/seed.ts <data-folder> [--ask]
+// Usage: node scripts/ux/seed.ts <data-folder> [--ask] [--dictate]
 
 import { registerHooks } from "node:module";
 import { mkdirSync } from "node:fs";
@@ -24,7 +24,8 @@ registerHooks({
   },
 });
 
-const { openDatabase } = await import("@sondine/db");
+const { openDatabase, setDictationSettings, DEFAULT_DICTATION_SETTINGS } =
+  await import("@sondine/db");
 const { seedInvented } = await import("../../src/main/flow-lab/invented-data.ts");
 
 const folder = process.argv[2];
@@ -32,5 +33,13 @@ if (folder === undefined) throw new Error("usage: node scripts/ux/seed.ts <data-
 mkdirSync(folder, { recursive: true });
 const db = openDatabase(join(folder, "sondine.db"));
 seedInvented(db, { now: Date.now(), askUsage: process.argv.includes("--ask") });
+// Settings ▸ Dictée with its cleanup on (ADR 064), its key a chord: never Fn beside the user's own app.
+if (process.argv.includes("--dictate")) {
+  setDictationSettings(
+    db,
+    { ...DEFAULT_DICTATION_SETTINGS, enabled: true, cleanup: "light", cleanupWith: "mac" },
+    Date.now(),
+  );
+}
 db.close();
 console.log(`seeded ${folder}`);

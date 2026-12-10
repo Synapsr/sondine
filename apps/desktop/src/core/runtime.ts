@@ -36,6 +36,7 @@ import { type CoreConfig, coreConfigLayer, type CoreConfigShape } from "./config
 import { dictationApps } from "@sondine/db";
 import { Database, databaseLayer } from "./database";
 import { filePickerLayer } from "./file-picker";
+import { textServerTurnsLayer } from "./text-server-turns";
 import { importsLayer } from "./imports/imports-layer";
 import {
   journalEngineLayer,
@@ -207,6 +208,8 @@ export function coreLayer(
     computeLayer(options.compute ?? developmentCompute(config)),
     agentAccessLayer,
     chatKeysLayer,
+    // The journal's server and the dictation's cleanup take turns (ADR 064).
+    textServerTurnsLayer,
   ).pipe(Layer.provideMerge(infrastructure));
   const onboarding = onboardingLayer(options.onboarding).pipe(Layer.provideMerge(domain));
   // Retention follows the importer's reconciliations.

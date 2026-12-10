@@ -61,6 +61,8 @@ function setup() {
       limit: "10 min max",
       cancelled: "Annulée : touche ou clic",
       cancelledKept: "Annulée : touche ou clic · Dictées",
+      cleaning: "Nettoyage",
+      raw: "Brut",
     }),
     onPid: (pid) => pids.push(pid),
     log: () => undefined,

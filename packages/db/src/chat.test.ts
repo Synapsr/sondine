@@ -16,6 +16,7 @@ import {
   journalChoice,
   setJournalChoice,
   chatJournalAccepted,
+  claudeDictationAccepted,
   chatEnabled,
   chatMessages,
   chatReadCount,
@@ -106,8 +107,21 @@ describe("chat settings", () => {
     // A yes to version 2 did not say the names go: the journal waits for version 3's.
     expect(chatJournalAccepted(temp.db)).toBe(false);
     setChatEnabled(temp.db, true, t0 + 1);
-    expect(claudeConsent(temp.db)).toBe(3);
+    expect(claudeConsent(temp.db)).toBe(4);
     expect(chatJournalAccepted(temp.db)).toBe(true);
+  });
+
+  it("lets a dictation go to Claude only on the dialog that names dictations (ADR 064)", () => {
+    // A yes to version 3: the journal goes on, no dictation does.
+    setting("chat.enabled", "true");
+    setting("ai.consent", JSON.stringify({ claude: { version: 3 } }));
+    expect(chatJournalAccepted(temp.db)).toBe(true);
+    expect(claudeDictationAccepted(temp.db)).toBe(false);
+    setChatEnabled(temp.db, true, t0);
+    expect(claudeDictationAccepted(temp.db)).toBe(true);
+    // Claude turned off: the yes stays, nothing leaves.
+    setChatEnabled(temp.db, false, t0 + 1);
+    expect(claudeDictationAccepted(temp.db)).toBe(false);
   });
 
   it("counts a yes given before the journal was in it as a yes to the discussion alone", () => {
@@ -118,10 +132,10 @@ describe("chat settings", () => {
     expect(chatJournalAccepted(temp.db)).toBe(false);
     // Turned on again, after the dialog that says what the journal sends.
     setChatEnabled(temp.db, true, t0);
-    expect(claudeConsent(temp.db)).toBe(3);
+    expect(claudeConsent(temp.db)).toBe(4);
     expect(chatJournalAccepted(temp.db)).toBe(true);
     setChatEnabled(temp.db, false, t0 + 1);
-    expect(claudeConsent(temp.db)).toBe(3);
+    expect(claudeConsent(temp.db)).toBe(4);
   });
 
   it("keeps the yes of whoever had chosen Claude for the journal before it moved to Agents, as version 2", () => {
@@ -140,7 +154,7 @@ describe("chat settings", () => {
     // A lower old key (an older Sondine run meanwhile) changes nothing here.
     setting("chat.consent", "1");
     carryAiSettings(temp.db, t0 + 2);
-    expect(claudeConsent(temp.db)).toBe(3);
+    expect(claudeConsent(temp.db)).toBe(4);
   });
 
   it("finds again a yes given in 0.19 after going back to it, without turning anything on", () => {

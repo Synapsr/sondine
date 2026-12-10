@@ -46,6 +46,7 @@ export {
   lightTextFor,
 } from "./light-engines.ts";
 export {
+  CLEANUP_ARTIFACT,
   COHERE_TRANSCRIBE_2_ARTIFACT,
   COHERE_TRANSCRIBE_2_NANO_ARTIFACT,
   COHERE_TRANSCRIBE_ARTIFACT,
@@ -323,6 +324,13 @@ export {
   createJournalEngine,
   type JournalEngineOptions,
 } from "./journal-model.ts";
+export {
+  CLEANUP_CAPABILITIES,
+  CLEANUP_MANIFEST,
+  CLEANUP_RESOURCES,
+  createCleanupEngine,
+  type CleanupEngineOptions,
+} from "./cleanup-model.ts";
 export {
   SAME_MOMENT_THRESHOLDS,
   createEnvelopeDetector,

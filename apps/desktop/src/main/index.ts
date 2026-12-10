@@ -396,6 +396,8 @@ function start(): void {
       cancelled: m.dictate_cancelled({}, { locale }),
       cancelledKept: m.dictate_cancelled_kept({}, { locale }),
       limit: m.dictate_limit({}, { locale }),
+      cleaning: m.dictate_cleaning({}, { locale }),
+      raw: m.dictate_raw({}, { locale }),
     }),
     onPid: () => refreshOwnPids(),
     log: (event, fields) => log.info(event, fields),

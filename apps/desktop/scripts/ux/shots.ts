@@ -6,6 +6,7 @@
 // Usage: pnpm ux:shots [output-folder] [--only <name,...>] [--light|--dark] [--locale fr|en]
 //        [--first-run]: an empty data folder, and the first run's steps instead
 //        [--ask]: the question about anonymous statistics not answered yet (ADR 042)
+//        [--dictate]: Sondine's dictation on, its cleanup « Léger » (ADR 064)
 
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -26,6 +27,7 @@ const { values, positionals } = parseArgs({
     locale: { type: "string", default: "fr" },
     "first-run": { type: "boolean", default: false },
     ask: { type: "boolean", default: false },
+    dictate: { type: "boolean", default: false },
     width: { type: "string", default: "1280" },
   },
 });
@@ -112,6 +114,30 @@ const shots: readonly Shot[] = [
     },
   },
   { name: "settings", route: "/settings" },
+  // ADR 064, with --dictate: « Nettoyer » and « Avec » under « Résultat », the ⓘ open.
+  {
+    name: "settings-dictation-cleanup",
+    route: "/settings/dictation",
+    prepare: async (page) => {
+      await page.waitFor("document.querySelector('[data-setting=dictate-cleanup]') !== null");
+      await page.eval(
+        "document.querySelector('[data-setting=dictate-cleanup]').scrollIntoView({ block: 'center' })",
+      );
+      await sleep(400);
+      await pointTo(page, "[data-setting=dictate-cleanup] [tabindex='0']");
+      await sleep(900);
+    },
+  },
+  // ADR 064: a dictation cleaned, what was pasted shown, « Brut » on hover.
+  {
+    name: "dictations-cleaned",
+    route: "/dictations",
+    prepare: async (page) => {
+      await sleep(800);
+      await pointTo(page, "li.group", "On se voit mercredi");
+      await sleep(400);
+    },
+  },
   { name: "settings-general", route: "/settings/general" },
   { name: "settings-voices", route: "/settings?tab=voices" },
   { name: "settings-devices", route: "/settings?tab=devices" },
@@ -174,6 +200,19 @@ const shots: readonly Shot[] = [
       ),
   },
 ];
+
+/** The pointer over the first element `selector` finds, holding `text` when given (a row's hover, a tooltip). */
+async function pointTo(page: Page, selector: string, text = ""): Promise<void> {
+  const box = await page.eval<{ x: number; y: number } | null>(`(() => {
+    const found = [...document.querySelectorAll(${JSON.stringify(selector)})].find((element) =>
+      element.textContent.includes(${JSON.stringify(text)}));
+    if (found === undefined) return null;
+    const box = found.getBoundingClientRect();
+    return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  })()`);
+  if (box === null) throw new Error(`nothing to point at: ${selector}`);
+  await page.move(box.x, box.y);
+}
 
 /** The agent panel stays open across screens: open it only when it is closed. */
 async function openAgent(page: Page): Promise<void> {
@@ -257,7 +296,12 @@ const modes = values.light ? ["light"] : values.dark ? ["dark"] : ["light", "dar
 const data = mkdtempSync(join(tmpdir(), "sux-"));
 
 if (!values["first-run"]) {
-  await run("node", ["scripts/ux/seed.ts", data, ...(values.ask ? ["--ask"] : [])]);
+  await run("node", [
+    "scripts/ux/seed.ts",
+    data,
+    ...(values.ask ? ["--ask"] : []),
+    ...(values.dictate ? ["--dictate"] : []),
+  ]);
 }
 const { page, stop } = await launch({
   data,

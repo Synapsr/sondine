@@ -1,12 +1,13 @@
-import { sondineDictationOutcomes } from "./schema/dictation";
+import { sondineDictationCleanups, sondineDictationOutcomes } from "./schema/dictation";
 import type { Database } from "./database";
 import { int, str, strOrNull } from "./rows";
 
-// Sondine's own dictations (ADR 056): the text it delivered, kept a day so
-// the scheduler takes it as the dictation's transcript (ADR 020) once its
-// episode closes. Only dictations made while Sondine listened come here.
+// Sondine's own dictations (ADR 056): what was said, kept a day so the
+// scheduler takes it as the dictation's transcript (ADR 020) once its
+// episode closes, and what was pasted when a cleanup changed it (ADR 064). Only dictations made while Sondine listened come here.
 
 export type SondineDictationOutcome = (typeof sondineDictationOutcomes)[number];
+export type SondineDictationCleanup = (typeof sondineDictationCleanups)[number];
 
 /** How long a delivered text is kept: by then its episode has its transcript. */
 export const SONDINE_DICTATION_KEEP_MS = 24 * 3_600_000;
@@ -16,7 +17,12 @@ export interface SondineDictationInput {
   readonly startedWallMs: number;
   readonly endedWallMs: number;
   readonly engineText: string;
+  /** What was said: the engine's text with the Vocabulary, the episode's transcript. */
   readonly text: string;
+  /** What was pasted when a cleanup changed it (ADR 064); null when it is `text`. */
+  readonly pastedText?: string | null;
+  /** What came of its cleanup; null when none was asked. */
+  readonly cleanup?: SondineDictationCleanup | null;
   readonly model: string;
   readonly appBundleId: string | null;
   readonly outcome: SondineDictationOutcome;
@@ -24,6 +30,8 @@ export interface SondineDictationInput {
 
 export interface SondineDictation extends SondineDictationInput {
   readonly id: number;
+  readonly pastedText: string | null;
+  readonly cleanup: SondineDictationCleanup | null;
 }
 
 /** Records a delivered dictation, and forgets those older than a day. */
@@ -33,10 +41,11 @@ export function recordSondineDictation(
   nowMs: number,
 ): void {
   db.statement(
-    `INSERT INTO sondine_dictations (uid, started_wall_ms, ended_wall_ms, engine_text, text, model,
-       app_bundle_id, outcome, created_at_ms)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `INSERT INTO sondine_dictations (uid, started_wall_ms, ended_wall_ms, engine_text, text,
+       pasted_text, cleanup, model, app_bundle_id, outcome, created_at_ms)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT (uid) DO UPDATE SET text = excluded.text, engine_text = excluded.engine_text,
+       pasted_text = excluded.pasted_text, cleanup = excluded.cleanup,
        model = excluded.model, outcome = excluded.outcome`,
   ).run(
     input.uid,
@@ -44,6 +53,8 @@ export function recordSondineDictation(
     Math.max(input.startedWallMs, input.endedWallMs),
     input.engineText,
     input.text,
+    input.pastedText ?? null,
+    input.cleanup ?? null,
     input.model,
     input.appBundleId,
     input.outcome,
@@ -96,6 +107,8 @@ export function sondineDictationsBetween(
       endedWallMs: int(row, "ended_wall_ms"),
       engineText: str(row, "engine_text"),
       text: str(row, "text"),
+      pastedText: strOrNull(row, "pasted_text"),
+      cleanup: sondineDictationCleanups.find((known) => known === row["cleanup"]) ?? null,
       model: str(row, "model"),
       appBundleId: strOrNull(row, "app_bundle_id"),
       outcome: sondineDictationOutcomes.find((known) => known === str(row, "outcome")) ?? "none",

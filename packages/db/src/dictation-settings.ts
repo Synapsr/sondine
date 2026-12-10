@@ -49,6 +49,17 @@ export const DICTATION_SHORTCUTS_MAX = 4;
 export const DICTATION_ESCAPE_HOLDS_MS = [500, 1000, 2000, 3000] as const;
 export type DictationEscapeHoldMs = (typeof DICTATION_ESCAPE_HOLDS_MS)[number];
 
+/**
+ * The cleanup before the paste (ADR 064): none by default; light (fillers,
+ * repeats, self-corrections); rewritten (written prose, lists), with Claude only.
+ */
+export const DICTATION_CLEANUPS = ["off", "light", "rewrite"] as const;
+export type DictationCleanup = (typeof DICTATION_CLEANUPS)[number];
+
+/** Who cleans: this Mac (Qwen3.5 4B) or the user's Claude (ADR 063). */
+export const DICTATION_CLEANUP_ENGINES = ["mac", "claude"] as const;
+export type DictationCleanupEngine = (typeof DICTATION_CLEANUP_ENGINES)[number];
+
 export interface DictationSettings {
   readonly enabled: boolean;
   /** Each starts the same dictation, in the same mode: one at least, none twice. */
@@ -64,6 +75,8 @@ export interface DictationSettings {
   readonly output: "paste" | "copy";
   /** « Recoller la dernière dictée »: none by default. */
   readonly pasteLast: DictationChord | null;
+  readonly cleanup: DictationCleanup;
+  readonly cleanupWith: DictationCleanupEngine;
 }
 
 /** ⌃⌥Space: ⌥Space alone types a non-breaking space in French. */
@@ -83,6 +96,8 @@ export const DEFAULT_DICTATION_SETTINGS: DictationSettings = {
   escapeHoldMs: 1000,
   output: "paste",
   pasteLast: null,
+  cleanup: "off",
+  cleanupWith: "mac",
 };
 
 const KEY = "dictation.self";
@@ -146,6 +161,9 @@ export function parseDictationSettings(value: unknown): DictationSettings {
   if (!isRecord(value)) return d;
   const shortcuts = shortcutsOf(value) ?? d.shortcuts;
   const mode = DICTATION_MODES.find((known) => known === value.mode) ?? d.mode;
+  const cleanupWith =
+    DICTATION_CLEANUP_ENGINES.find((known) => known === value.cleanupWith) ?? d.cleanupWith;
+  const cleanup = DICTATION_CLEANUPS.find((known) => known === value.cleanup) ?? d.cleanup;
   return {
     enabled: typeof value.enabled === "boolean" ? value.enabled : d.enabled,
     shortcuts,
@@ -165,6 +183,9 @@ export function parseDictationSettings(value: unknown): DictationSettings {
       DICTATION_ESCAPE_HOLDS_MS.find((known) => known === value.escapeHoldMs) ?? d.escapeHoldMs,
     output: value.output === "copy" || value.output === "paste" ? value.output : d.output,
     pasteLast: chordOf(value.pasteLast),
+    // Rewritten only with Claude: on this Mac it drops and changes words (ADR 064).
+    cleanup: cleanup === "rewrite" && cleanupWith === "mac" ? "light" : cleanup,
+    cleanupWith,
   };
 }
 

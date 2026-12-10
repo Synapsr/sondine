@@ -30,6 +30,7 @@ import { Models } from "../models/models-layer";
 import { prepareWorkDirectory, providerOf } from "../chat/chat-service";
 import { ChatKeys, type ChatKeysService } from "../chat/chat-keys";
 import { JournalWork } from "./journal-work";
+import { TextServerTurns } from "../text-server-turns";
 import { VocabularyWork } from "./vocabulary-work";
 import { UsageStatistics } from "../usage/usage-layer";
 
@@ -57,8 +58,11 @@ export const journalEngineLayer = Layer.effect(
   Effect.gen(function* () {
     const config = yield* CoreConfig;
     const models = yield* Models;
+    const turns = yield* TextServerTurns;
     const server = config.textServer;
     let engine: { readonly path: string; readonly engine: TextEngine } | null = null;
+    // A dictation's cleanup lets this model go when it is idle (ADR 064).
+    turns.registerJournal(() => engine?.engine ?? null);
     return JournalEngineProvider.of({
       current: () => {
         if (server === null) return null;
@@ -71,6 +75,8 @@ export const journalEngineLayer = Layer.effect(
               server: server.binary,
               socket: server.socket,
               artifact: installed,
+              // The dictation's cleanup server goes first: one text server at a time.
+              beforeSpawn: () => turns.beforeJournal(),
               onExit: (exit) => {
                 if (!exit.expected) {
                   log.warn("journal.server-exited", {

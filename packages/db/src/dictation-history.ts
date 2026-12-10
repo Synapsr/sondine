@@ -30,8 +30,13 @@ export interface DictationHistoryItem {
   readonly dictatedBy: EpisodeApp | null;
   /** The app in front when it was said, where its text went; null when unknown. */
   readonly saidTo: EpisodeApp | null;
-  /** Its transcript, whole; empty while it is not transcribed. */
+  /** Its transcript, whole: what was said; empty while it is not transcribed. */
   readonly text: string;
+  /**
+   * What was pasted when a cleanup changed what was said (ADR 064), shown in
+   * its place, « Brut » copying `text`; null otherwise.
+   */
+  readonly pasted: string | null;
   /** Retention or a private zone took its audio: it cannot be heard again. */
   readonly audioGone: boolean;
   /** Cancelled after speech was heard: kept, never pasted. */
@@ -152,6 +157,7 @@ interface Span {
   readonly toMs: number;
   readonly cancelled: boolean;
   readonly saidTo: EpisodeApp | null;
+  readonly pasted: string | null;
 }
 
 interface Line {
@@ -180,7 +186,7 @@ function rowsOf(
     .statement(
       // Sondine's dictations: the helper's listen of each, or a paused one's own run.
       `SELECT x.value AS episode_id, sp.started_wall_ms, sp.ended_wall_ms,
-         coalesce(k.cancelled, 0) AS cancelled, ${appColumns("a")}
+         coalesce(k.cancelled, 0) AS cancelled, k.pasted_text, ${appColumns("a")}
        FROM json_each(?) x
        JOIN episodes e ON e.id = x.value
        JOIN (SELECT uid, started_wall_ms, ended_wall_ms FROM listens
@@ -209,6 +215,7 @@ function rowsOf(
         toMs: int(row, "ended_wall_ms"),
         cancelled: int(row, "cancelled") !== 0,
         saidTo: appOf(row),
+        pasted: typeof row["pasted_text"] === "string" ? row["pasted_text"] : null,
       },
     ]);
   }
@@ -277,6 +284,7 @@ function episodeRows(
         part: null,
         saidTo: lines[0]?.app ?? span?.saidTo ?? null,
         text: lines.map((line) => line.text).join(" "),
+        pasted: span?.pasted ?? null,
         cancelled: span?.cancelled ?? false,
       },
     ];
@@ -309,6 +317,7 @@ function episodeRows(
         part: { fromMs: span.fromMs, toMs: span.toMs },
         saidTo: mine[0]?.app ?? span.saidTo,
         text: mine.map((line) => line.text).join(" "),
+        pasted: span.pasted,
         cancelled: span.cancelled,
         lines: mine,
       };
@@ -356,6 +365,8 @@ export function dictationEpisodeText(
   db: Database,
   episodeId: number,
   part?: DictationPart,
+  /** What was said, rather than what was pasted when a cleanup changed it (ADR 064). */
+  said = false,
 ): string | null {
   const episode = db
     .statement(
@@ -374,8 +385,10 @@ export function dictationEpisodeText(
     part === undefined
       ? rows
           .toReversed()
-          .map((entry) => entry.text)
+          .map((entry) => (said ? entry.text : (entry.pasted ?? entry.text)))
           .join(" ")
-      : row?.text;
+      : said
+        ? row?.text
+        : (row?.pasted ?? row?.text);
   return text !== undefined && text.trim() !== "" ? text : null;
 }

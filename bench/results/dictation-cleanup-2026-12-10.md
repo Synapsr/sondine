@@ -160,3 +160,33 @@ self-corrections. The self-correction count is an upper bound (« plutôt »
 and « pardon » are often meant). A text with none of the light level's cues
 (hesitation, « genre », « tu vois », a closing « quoi », a repeated word, a
 self-correction or list cue) is at least 81 % of them.
+
+## The product path (phase 2)
+
+The controller's own cleaner (`apps/desktop/src/core/dictation/cleaner.ts`)
+over the product's engine (`createCleanupEngine`: Qwen3.5 4B, llama.cpp
+`b12233`, its own socket), on the 34 invented cases at the light level,
+under `nice -n 19`, the load between 3 and 10. What the paste waits more
+than without a cleanup, from the text to the answer checked:
+
+| Case                                                             | Added wait                                |
+| ---------------------------------------------------------------- | ----------------------------------------- |
+| Cleanup off                                                      | none: nothing loads, nothing runs         |
+| Nothing to clean (13 of the 34: the gate's regular expressions)  | 0.01 ms median, 0.14 ms at most           |
+| Cleaned, model warm (20 of 34)                                   | 0.84 s median, 1.32 s p95, 1.97 s at most |
+| The first after a load, released 3 s after the press (5 cases)   | 1.32–1.57 s; one past its deadline, raw   |
+| The same, with the instructions read once at the press (5 cases) | 0.84–1.38 s, all cleaned                  |
+| Released at once after the press, the model still loading        | the deadline (1.4 s), then the raw text   |
+| A long message (60 words, `fr-prose-1`)                          | its deadline (2.8 s), then the raw text   |
+
+So a sentence with something to clean is in the field about 1.1 s after
+the release (0.25 s of transcription and paste, ADR 056, and 0.84 s of
+cleanup) instead of 0.25 s; one with nothing to clean, as before. The
+reading of the instructions at the press (`prepare`: the model loaded,
+then asked one token with them, nothing of what is said) became part of
+the product after this measure.
+
+**Memory**: the server with the 4B loaded, 3.0 GB resident (RSS), 0.50 GB
+of footprint (the weights mapped from the file). **Unloaded** 300.1 s after
+the last cleanup, by the cleaner's timer (`dictation.cleanup-unloaded`),
+measured; nothing of it runs while the setting is off.

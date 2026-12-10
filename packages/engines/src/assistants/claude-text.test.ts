@@ -246,3 +246,44 @@ describe("the journal on the user's Claude", () => {
     expect(stubborn.pid()).toBeUndefined();
   });
 });
+
+describe("a CLI started before the text (ADR 064)", () => {
+  const counted = () => {
+    let starts = 0;
+    const counting = createClaudeTextEngine({
+      locate: async () => {
+        starts += 1;
+        return {
+          executable: launcher,
+          env: { PATH: process.env["PATH"] ?? "", HOME: dir, FAKE_CLAUDE_MODE: "text" },
+        };
+      },
+      model: "sonnet",
+      effort: null,
+      workDirectory: dir,
+      requestDeadlineMs: 5_000,
+    });
+    return { engine: counting, starts: () => starts };
+  };
+
+  it("answers the request with the CLI prepared for its instructions", async () => {
+    const { engine: prepared, starts } = counted();
+    prepared.prepare?.({ system: request.system, schema: request.schema });
+    const result = await prepared.generate(request);
+    expect(JSON.parse(result.text)).toEqual({ count: request.user.length });
+    expect(starts()).toBe(1);
+    await prepared.unload();
+  });
+
+  it("starts another for other instructions, and none is kept once released", async () => {
+    const { engine: prepared, starts } = counted();
+    prepared.prepare?.({ system: "Something else.", schema: request.schema });
+    await prepared.generate(request);
+    expect(starts()).toBe(2);
+    prepared.prepare?.({ system: request.system, schema: request.schema });
+    prepared.release?.();
+    await prepared.generate(request);
+    expect(starts()).toBe(4);
+    await prepared.unload();
+  });
+});

@@ -235,6 +235,7 @@ export function ChatConfirmDialog({
                     leavesPoint(provider),
                     trainingPoint(provider),
                     m.chat_point_journal(),
+                    m.chat_point_dictation(),
                     m.chat_point_limits(),
                     m.chat_point_back(),
                   ]}

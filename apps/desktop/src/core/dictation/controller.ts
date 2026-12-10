@@ -3,6 +3,7 @@ import { mkdirSync, openSync, readSync, closeSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import type {
   DictationCancelReason,
+  DictationCleanupStatus,
   DictationNative,
   DictationPermissionName,
   DictationSettings,
@@ -10,12 +11,14 @@ import type {
 } from "@sondine/api";
 import type { Vocabulary } from "@sondine/core";
 import type {
+  SondineDictationCleanup,
   SondineDictationInput,
   SondineDictationMark,
   DictationSettings as StoredSettings,
 } from "@sondine/db";
 import { PARAKEET_ARTIFACT, type AsrEngine } from "@sondine/engines";
 import type { DictationToMain } from "../../shared/core-messages";
+import type { CleanupChoice, DictationCleaner } from "./cleaner";
 import { guessLanguage } from "./language-guess";
 import { dictationOutput } from "./output";
 import { SAMPLE_RATE } from "./pieces";
@@ -28,6 +31,8 @@ import { DictationSession, type SessionDeps } from "./session";
 // while Sondine listens is recorded, so its episode takes that text (ADR 020).
 // One made during a pause is kept too, its audio the helper's file (amended
 // 2026-12-10), and one cancelled after speech was heard is kept, marked.
+// Before the paste, the text may be cleaned (ADR 064): what was said stays
+// the transcript, what was pasted is kept beside it.
 
 /** The engine stays loaded this long after the last dictation. */
 export /** A text not kept (private, or not delivered yet) stays for « Recoller » this long. */
@@ -68,6 +73,10 @@ export interface ControllerDeps {
   readonly engineFor: (model: string) => AsrEngine | null;
   readonly models: () => readonly DictationModelInfo[];
   readonly vocabulary: () => Vocabulary;
+  /** The cleanup before the paste (ADR 064); none in tests that do not ask for it. */
+  readonly cleaner?: DictationCleaner;
+  /** Whether each cleanup engine can clean now, for Settings ▸ Dictée. */
+  readonly cleanupStatus?: () => DictationCleanupStatus;
   readonly record: (input: SondineDictationInput) => void;
   /** What is kept of a dictation beyond its text: its span, cancelled, paused. */
   readonly mark: (mark: SondineDictationMark) => void;
@@ -123,11 +132,18 @@ interface Current {
   /** When its recording ended; null while it records. */
   endedWallMs: number | null;
   stopTimer: ReturnType<typeof setTimeout> | null;
+  /** Stops its cleanup when it is cancelled or forgotten meanwhile. */
+  readonly cleaning: AbortController;
 }
 
 interface Delivered {
   readonly id: string;
+  /** What was pasted: cleaned, or what was said. */
   readonly text: string;
+  /** What was said: the engine's text with the Vocabulary, the transcript. */
+  readonly said: string;
+  /** What came of its cleanup; null when none was asked. */
+  readonly cleanup: SondineDictationCleanup | null;
   readonly engineText: string;
   readonly model: string;
   readonly startedWallMs: number;
@@ -175,6 +191,11 @@ export class DictationController {
       // Read by the service, while Fn is a shortcut (`withFnKey`).
       fnKey: null,
       hasLast: this.#lastKept() !== null,
+      cleanup: this.#deps.cleanupStatus?.() ?? {
+        mac: "unavailable",
+        macModel: "none",
+        claude: "consent",
+      },
     };
   }
 
@@ -200,6 +221,14 @@ export class DictationController {
     const saved = this.#deps.saveSettings(next);
     if (!saved.enabled && this.#current !== null) void this.cancel(this.#current.id);
     if (saved.model !== before.model || !saved.enabled) this.#unloadNow();
+    // Another level or engine: the Mac's model and a CLI started for the last go now.
+    if (
+      saved.cleanup !== before.cleanup ||
+      saved.cleanupWith !== before.cleanupWith ||
+      !saved.enabled
+    ) {
+      this.#deps.cleaner?.unload();
+    }
     this.announce();
     return this.status();
   }
@@ -262,9 +291,13 @@ export class DictationController {
       dropped: false,
       endedWallMs: null,
       stopTimer: null,
+      cleaning: new AbortController(),
     };
     this.#current = current;
     this.#keep(engine);
+    // The cleanup's model loads, or Claude's CLI starts, while the user speaks (ADR 064).
+    const choice = cleanupOf(settings);
+    if (choice !== null) this.#deps.cleaner?.prepare(choice);
     this.#deps.post({ kind: "indicator", id, phase: "recording", level: 0 });
     // Loaded while the user speaks.
     if (engine.state() === "absent") void engine.load().catch(() => undefined);
@@ -274,6 +307,7 @@ export class DictationController {
       if (this.#current !== current) return;
       this.#current = null;
       rmSync(path, { force: true });
+      this.#deps.cleaner?.release();
       // The helper's `permission.denied`: no microphone access.
       const noMicrophone =
         error instanceof Error && /permission\.denied|micro/iu.test(error.message);
@@ -374,6 +408,7 @@ export class DictationController {
     const done = () => rmSync(current.path, { force: true });
     if (reason === "no-microphone" || reason === "error") {
       current.session.cancel();
+      this.#deps.cleaner?.release();
       done();
       this.#deps.post({ kind: "indicator", id, phase: "hidden" });
       this.#deps.post({ kind: "flash", id, flash: reason === "error" ? "error" : "no-microphone" });
@@ -381,6 +416,7 @@ export class DictationController {
     }
     if (reason === "cancel") {
       current.session.cancel();
+      this.#deps.cleaner?.release();
       done();
       this.#deps.post({ kind: "indicator", id, phase: "hidden" });
       return;
@@ -392,6 +428,7 @@ export class DictationController {
         ...levelsOf(current.path, samples),
       });
       current.session.cancel();
+      this.#deps.cleaner?.release();
       done();
       this.#deps.post({ kind: "indicator", id, phase: "hidden" });
       this.#deps.post({ kind: "flash", id, flash: "nothing-heard" });
@@ -421,14 +458,40 @@ export class DictationController {
       });
       // Made during a pause: kept now, its audio with it, before its file goes.
       if (paused) this.#keepPaused(current, result.text, text, false);
-      this.#deps.post({ kind: "indicator", id, phase: "hidden" });
       if (text === "") {
+        this.#deps.cleaner?.release();
+        this.#deps.post({ kind: "indicator", id, phase: "hidden" });
         this.#deps.post({ kind: "flash", id, flash: "nothing-heard" });
         return;
       }
+      // The cleanup, when asked (ADR 064): the capsule says so while the paste waits.
+      const choice = cleanupOf(current.settings);
+      let pasted = text;
+      let cleanup: SondineDictationCleanup | null = null;
+      if (choice !== null && this.#deps.cleaner !== undefined) {
+        this.#deps.post({ kind: "indicator", id, phase: "cleaning" });
+        const cleaned = await this.#deps.cleaner.clean(choice, text, {
+          held: current.held,
+          signal: current.cleaning.signal,
+        });
+        if (current.dropped) {
+          this.#deps.post({ kind: "indicator", id, phase: "hidden" });
+          return;
+        }
+        pasted = cleaned.text;
+        cleanup = cleaned.outcome;
+        this.#log("dictation.cleaned", {
+          outcome: cleaned.outcome,
+          cleanupMs: cleaned.ms,
+          releaseToPasteMs: result.releaseToTextMs + cleaned.ms,
+        });
+      }
+      this.#deps.post({ kind: "indicator", id, phase: "hidden" });
       this.#last = {
         id,
-        text,
+        text: pasted,
+        said: text,
+        cleanup,
         engineText: result.text,
         model: current.settings.model,
         startedWallMs: current.startedWallMs,
@@ -438,9 +501,13 @@ export class DictationController {
         recorded: paused && text !== "",
         deliveredAtMs: this.#now(),
       };
-      this.#deps.post({ kind: "deliver", id, text, output: current.settings.output });
+      this.#deps.post({ kind: "deliver", id, text: pasted, output: current.settings.output });
       // The longest dictation reached: what was said went, and the capsule says why.
       if (reason === "limit") this.#deps.post({ kind: "flash", id, flash: "limit" });
+      // A cleanup asked for that gave nothing in time, or was refused: what was said went.
+      else if (cleanup !== null && cleanup !== "done" && cleanup !== "skipped") {
+        this.#deps.post({ kind: "flash", id, flash: "raw" });
+      }
     } catch (error) {
       if (current.dropped) return;
       this.#log("dictation.failed", {
@@ -466,9 +533,10 @@ export class DictationController {
   async cancel(id: string, reason?: DictationCancelReason): Promise<void> {
     const finishing = [...this.#finishing].find((entry) => entry.id === id);
     if (finishing !== undefined) {
-      // Its text is being made: dropped when it comes, and nothing is pasted.
+      // Its text is being made or cleaned: dropped when it comes, and nothing is pasted.
       finishing.dropped = true;
       finishing.session.cancel();
+      finishing.cleaning.abort();
       this.#deps.post({ kind: "indicator", id, phase: "hidden" });
       return;
     }
@@ -483,6 +551,8 @@ export class DictationController {
       (!current.private || (current.paused && !current.held));
     current.dropped = !kept;
     if (!kept) current.session.cancel();
+    // Never pasted, so never cleaned: Claude's CLI started at the press goes unused.
+    this.#deps.cleaner?.release();
     // Before any wait: a range forgotten meanwhile finds it there, and drops it.
     if (kept) this.#finishing.add(current);
     // Its engine goes after the usual wait, as after a dictation.
@@ -599,13 +669,17 @@ export class DictationController {
       cancelled: false,
       paused: last.paused,
       appBundleId,
+      pastedText: last.text === last.said ? null : last.text,
     });
     this.#deps.record({
       uid: last.id,
       startedWallMs: last.startedWallMs,
       endedWallMs: last.endedWallMs,
       engineText: last.engineText,
-      text: last.text,
+      // The transcript is what was said; what was pasted is kept beside it.
+      text: last.said,
+      pastedText: last.text === last.said ? null : last.text,
+      cleanup: last.cleanup,
       model: last.model,
       appBundleId,
       outcome: outcome === "secure-input" ? "secure_input" : outcome,
@@ -652,8 +726,13 @@ export class DictationController {
       ms: result.releaseToTextMs,
     });
     if (text === "") return { text: null };
-    this.#deps.post({ kind: "deliver", id: randomUUID(), text, output: "copy" });
-    return { text };
+    // Cleaned at the current level, as a dictation is now (ADR 064).
+    const choice = cleanupOf(settings);
+    const cleaner = this.#deps.cleaner;
+    const out =
+      choice === null || cleaner === undefined ? text : (await cleaner.clean(choice, text)).text;
+    this.#deps.post({ kind: "deliver", id: randomUUID(), text: out, output: "copy" });
+    return { text: out };
   }
 
   /**
@@ -698,10 +777,12 @@ export class DictationController {
     for (const entry of this.#finishing) {
       entry.dropped = true;
       entry.session.cancel();
+      entry.cleaning.abort();
       rmSync(entry.path, { force: true });
     }
     this.#finishing.clear();
     this.#unloadNow();
+    this.#deps.cleaner?.unload();
   }
 
   #keep(engine: AsrEngine): void {
@@ -772,6 +853,13 @@ export class DictationController {
   #log(event: string, fields: Record<string, string | number | boolean | null>): void {
     this.#deps.log?.(event, fields);
   }
+}
+
+/** The cleanup the settings ask for (ADR 064); null when it is off. */
+function cleanupOf(settings: StoredSettings): CleanupChoice | null {
+  return settings.cleanup === "off"
+    ? null
+    : { level: settings.cleanup, with: settings.cleanupWith };
 }
 
 /** A mutable copy, as the wire's types take it. */

@@ -322,6 +322,40 @@ describe("one row per dictation (2026-12-10)", () => {
     ]);
   });
 
+  it("shows what was pasted when a cleanup changed what was said, the transcript kept (ADR 064)", () => {
+    const run = seedTrackRun(temp.db);
+    const sondine = app("app.sondine", "Sondine");
+    dictation(run, 10, 20, sondine, ["Euh, on se voit mardi, non, mercredi."]);
+    listen("cleaned", 10, 19);
+    const mark = {
+      uid: "cleaned",
+      startedWallMs: t0 + 10_000,
+      endedWallMs: t0 + 19_000,
+      cancelled: false,
+      paused: false,
+      appBundleId: "com.apple.mail",
+    };
+    markSondineDictation(temp.db, { ...mark, pastedText: "On se voit mercredi." }, t0);
+    // The same dictation marked again (nothing pasted said): what was pasted stays.
+    markSondineDictation(temp.db, mark, t0 + 1);
+    expect(dictationHistory(temp.db, { limit: 10 }).items).toEqual([
+      expect.objectContaining({
+        text: "Euh, on se voit mardi, non, mercredi.",
+        pasted: "On se voit mercredi.",
+      }),
+    ]);
+    // Deleted with its time, as the transcript is.
+    forgetRange(temp.db, {
+      fromWallMs: t0 + 9_000,
+      toWallMs: t0 + 21_000,
+      origin: "app",
+      nowMs: t0 + 2,
+    });
+    expect(dictationHistory(temp.db, { limit: 10 }).items.map((item) => item.pasted)).not.toContain(
+      "On se voit mercredi.",
+    );
+  });
+
   it("never splits another app's dictation, and drops a row deleted from its episode", () => {
     const run = seedTrackRun(temp.db);
     const sondine = app("app.sondine", "Sondine");

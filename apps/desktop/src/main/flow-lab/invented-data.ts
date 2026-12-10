@@ -15,6 +15,7 @@ import {
   saveJournalDoneChecks,
   loadJournalDone,
   loadJournalItems,
+  markSondineDictation,
   doneFingerprint,
   commitmentDoneSide,
   doneLineSide,
@@ -64,6 +65,8 @@ interface Episode {
   readonly names?: Readonly<Record<string, string>>;
   readonly lines: readonly Line[];
   readonly journal?: readonly Item[];
+  /** A Sondine dictation cleaned before its paste (ADR 064): what was pasted; its line is what was said. */
+  readonly pasted?: string;
   /** What a voice says it already did (`done`), for « Fait ? » (ADR 028). */
   readonly done?: readonly { readonly text: string; readonly line: number; readonly who: string }[];
 }
@@ -211,6 +214,39 @@ export function seedInvented(db: Database, { now, askUsage = false }: InventedOp
     }
     if (ep.audioGone === true) {
       db.statement(`UPDATE episodes SET audio_gone_at_ms = ? WHERE id = ?`).run(now, episodeId);
+    }
+    if (ep.pasted !== undefined) {
+      // Its own span, as the helper's `listen` of Sondine's dictation, and its mark with what was pasted.
+      const uid = `invented-dictation-${base + ep.at * 1000}`;
+      db.statement(
+        `INSERT INTO listens (uid, session_id, bundle_id, app_id, via, started_wall_ms,
+           started_continuous_us, ended_wall_ms, ended_continuous_us, end_reason, last_seen_wall_ms,
+           last_seen_continuous_us, updated_at_ms)
+         VALUES (?, 'invented', 'app.sondine', (SELECT id FROM apps WHERE bundle_id = 'app.sondine'),
+           'app', ?, ?, ?, ?, 'ended', ?, ?, ?)`,
+      ).run(
+        uid,
+        base + ep.at * 1000,
+        ep.at * 1e6,
+        base + end * 1000,
+        end * 1e6,
+        base + end * 1000,
+        end * 1e6,
+        base + end * 1000,
+      );
+      markSondineDictation(
+        db,
+        {
+          uid,
+          startedWallMs: base + ep.at * 1000,
+          endedWallMs: base + end * 1000,
+          cancelled: false,
+          paused: false,
+          appBundleId: ep.saidTo?.bundleId ?? null,
+          pastedText: ep.pasted,
+        },
+        base + end * 1000,
+      );
     }
     if (ep.lines.length === 0) return;
     const runId = Number(
@@ -420,6 +456,17 @@ export function seedInvented(db: Database, { now, askUsage = false }: InventedOp
       saidTo: { bundleId: "com.tinyspeck.slackmacgap", name: "Slack" },
       voicedMin: 1,
       lines: [["A", "Je serai là dans dix minutes, commencez sans moi."]],
+    },
+    {
+      at: 2 * H + 10 * M,
+      size: "moment",
+      context: "dictation",
+      app: SONDINE,
+      saidTo: { bundleId: "com.tinyspeck.slackmacgap", name: "Slack" },
+      voicedMin: 1,
+      // Cleaned before its paste (ADR 064): the transcript keeps what was said.
+      lines: [["A", "Euh, on se voit mardi, non, mercredi à dix heures devant la gare."]],
+      pasted: "On se voit mercredi à dix heures devant la gare.",
     },
     {
       at: 3 * H + 30 * M,

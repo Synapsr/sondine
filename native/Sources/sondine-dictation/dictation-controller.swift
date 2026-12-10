@@ -534,6 +534,10 @@ final class DictationController {
         case .transcribing:
             endRecording()
             indicator.transcribe()
+        case .cleaning:
+            // « Nettoyage », its word from main, then the dots (ADR 064).
+            endRecording()
+            indicator.transcribe(label: update.text)
         case .hidden:
             endRecording()
             indicator.hide()

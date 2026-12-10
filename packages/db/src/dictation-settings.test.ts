@@ -76,6 +76,25 @@ describe("Sondine's own dictation settings", () => {
     expect(parseDictationSettings({ ...stored, escapeHoldMs: "2000" }).escapeHoldMs).toBe(1000);
   });
 
+  it("clean nothing by default, and rewrite only with Claude (ADR 064)", () => {
+    const stored = { enabled: true, shortcuts: [{ kind: "key", key: "fn" }] };
+    expect(parseDictationSettings(stored)).toMatchObject({ cleanup: "off", cleanupWith: "mac" });
+    expect(parseDictationSettings({ ...stored, cleanup: "light" }).cleanup).toBe("light");
+    expect(
+      parseDictationSettings({ ...stored, cleanup: "rewrite", cleanupWith: "claude" }),
+    ).toMatchObject({ cleanup: "rewrite", cleanupWith: "claude" });
+    // On this Mac the rewritten level drops words: the light one instead.
+    expect(
+      parseDictationSettings({ ...stored, cleanup: "rewrite", cleanupWith: "mac" }).cleanup,
+    ).toBe("light");
+    expect(parseDictationSettings({ ...stored, cleanup: "all", cleanupWith: "gpt" })).toMatchObject(
+      {
+        cleanup: "off",
+        cleanupWith: "mac",
+      },
+    );
+  });
+
   it("move a single stored shortcut into a list of one, and keep it from then on", () => {
     // As stored before the list (0.23.0): Téo's Fn, held or double-tapped.
     temp.db.statement("INSERT INTO settings (key, value, updated_at_ms) VALUES (?, ?, ?)").run(

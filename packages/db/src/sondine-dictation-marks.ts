@@ -6,8 +6,9 @@ import { int, str } from "./rows";
 
 // What Sondine keeps of each of its dictations beyond its text (ADR 056,
 // amended 2026-12-10): its own span, cancelled or not, said during a pause or
-// not. Never a word: the text is `sondine_dictations`', kept a day, then the
-// episode's transcript.
+// not; and what was pasted when a cleanup changed what was said (ADR 064).
+// What was said is `sondine_dictations`', kept a day, then the episode's
+// transcript.
 
 export interface SondineDictationMark {
   readonly uid: string;
@@ -19,11 +20,14 @@ export interface SondineDictationMark {
   readonly paused: boolean;
   /** Where its text went, by bundle ID; null when it went nowhere (cancelled) or none was in front. */
   readonly appBundleId: string | null;
+  /** What was pasted when a cleanup changed what was said (ADR 064); null otherwise. */
+  readonly pastedText?: string | null;
 }
 
 /**
  * Records a kept dictation's mark. The same dictation again (its delivery,
- * after a pause kept it at its end) adds only the app its text went to.
+ * after a pause kept it at its end) adds only the app its text went to and
+ * what was pasted.
  */
 export function markSondineDictation(
   db: Database,
@@ -32,9 +36,10 @@ export function markSondineDictation(
 ): void {
   db.statement(
     `INSERT INTO sondine_dictation_marks (uid, started_wall_ms, ended_wall_ms, cancelled, paused,
-       app_bundle_id, created_at_ms)
-     VALUES (?, ?, ?, ?, ?, ?, ?)
-     ON CONFLICT (uid) DO UPDATE SET app_bundle_id = coalesce(excluded.app_bundle_id, app_bundle_id)`,
+       app_bundle_id, pasted_text, created_at_ms)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+     ON CONFLICT (uid) DO UPDATE SET app_bundle_id = coalesce(excluded.app_bundle_id, app_bundle_id),
+       pasted_text = coalesce(excluded.pasted_text, pasted_text)`,
   ).run(
     mark.uid,
     mark.startedWallMs,
@@ -42,6 +47,7 @@ export function markSondineDictation(
     mark.cancelled ? 1 : 0,
     mark.paused ? 1 : 0,
     mark.appBundleId,
+    mark.pastedText ?? null,
     nowMs,
   );
 }

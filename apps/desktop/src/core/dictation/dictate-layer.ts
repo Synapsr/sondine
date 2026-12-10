@@ -1,6 +1,11 @@
+import { createHash } from "node:crypto";
 import { rmSync } from "node:fs";
-import { dirname } from "node:path";
+import { tmpdir, totalmem } from "node:os";
+import { basename, dirname, join } from "node:path";
+import type { DictationCleanupStatus } from "@sondine/api";
 import {
+  claudeDictationAccepted,
+  listVocabulary,
   keepPausedDictation,
   markSondineDictation,
   touchesDictations,
@@ -13,10 +18,13 @@ import {
   vocabularyOf,
 } from "@sondine/db";
 import {
+  CLEANUP_ARTIFACT,
+  createCleanupEngine,
   DICTATION_MODELS,
   dictationEngineFor,
   PARAKEET_ARTIFACT,
   type AsrEngine,
+  type TextEngine,
 } from "@sondine/engines";
 import { Context, Effect, Layer, PubSub } from "effect";
 import { ParakeetEngineProvider, TrackAudioSource } from "../analysis/analysis-layer";
@@ -36,6 +44,10 @@ import { DictationController, type DictationModelInfo } from "./controller";
 import { SAMPLE_RATE } from "./pieces";
 import { dictationStretches } from "./episode-audio";
 import { archiveDictation } from "./keep-paused";
+import { DictationCleaner } from "./cleaner";
+import { aiProviders } from "../chat/ai-providers";
+import { prepareWorkDirectory } from "../chat/chat-service";
+import { TextServerTurns } from "../text-server-turns";
 
 // Sondine's own dictation (ADR 056) in core's runtime: the controller, the
 // helper's dictation events, the engines a dictation may use, and what main
@@ -47,8 +59,18 @@ export class DictationEngines extends Context.Service<
   {
     readonly engineFor: (model: string) => AsrEngine | null;
     readonly models: () => readonly DictationModelInfo[];
+    /** The cleanup's model on this Mac (ADR 064), once installed; null otherwise. */
+    readonly cleanupEngine: () => TextEngine | null;
+    /** Whether this Mac can clean: `unavailable` without a text server, `memory` under 16 GB. */
+    readonly cleanupOnMac: () => DictationCleanupStatus["mac"];
   }
 >()("sondine/core/DictationEngines") {}
+
+/** The cleanup server's socket, beside the journal's: `sondine-text.sock` → `sondine-text-cleanup.sock`. */
+export function cleanupSocket(journalSocket: string): string {
+  const name = basename(journalSocket).replace(/\.sock$/u, "");
+  return join(dirname(journalSocket), `${name}-cleanup.sock`);
+}
 
 /**
  * Parakeet through its own handle on the worker it shares (ADR 020), and the
@@ -61,8 +83,48 @@ export const dictationEnginesLayer = Layer.effect(
     const parakeet = yield* ParakeetEngineProvider;
     const config = yield* CoreConfig;
     const models = yield* Models;
+    const turns = yield* TextServerTurns;
     const engines = new Map<string, { readonly path: string; readonly engine: AsrEngine }>();
+    const server = config.textServer;
+    let cleanup: { readonly path: string; readonly engine: TextEngine } | null = null;
+    const cleanupOnMac = (): DictationCleanupStatus["mac"] => {
+      if (server === null) return "unavailable";
+      if (totalmem() < CLEANUP_ARTIFACT.minimumMemoryBytes) return "memory";
+      return models.installed(CLEANUP_ARTIFACT.artifactId) === null ? "missing" : "ready";
+    };
+    // The journal lets this model go before it loads its own (ADR 064).
+    turns.registerCleanup(() => cleanup?.engine ?? null);
     return DictationEngines.of({
+      cleanupOnMac,
+      cleanupEngine: () => {
+        const can = cleanupOnMac();
+        if (server === null || can === "unavailable" || can === "memory") return null;
+        const installed = models.installed(CLEANUP_ARTIFACT.artifactId);
+        if (installed === null) return null;
+        if (cleanup?.path !== installed.path) {
+          // A file replaced while core runs: the old server goes.
+          if (cleanup !== null) void cleanup.engine.unload().catch(() => undefined);
+          cleanup = {
+            path: installed.path,
+            engine: createCleanupEngine({
+              server: server.binary,
+              socket: cleanupSocket(server.socket),
+              artifact: installed,
+              beforeSpawn: () => turns.beforeCleanup(),
+              onExit: (exit) => {
+                if (!exit.expected) {
+                  log.warn("dictation.cleanup-server-exited", {
+                    code: exit.code,
+                    signal: exit.signal,
+                    during: exit.during,
+                  });
+                }
+              },
+            }),
+          };
+        }
+        return cleanup.engine;
+      },
       engineFor: (model) => {
         if (model === PARAKEET_ARTIFACT.artifactId) return parakeet.dictate();
         const installed = models.installed(model);
@@ -111,6 +173,24 @@ export const dictateLayer = Layer.effect(
     const audio = yield* TrackAudioSource;
     const queue = yield* AnalysisQueue;
     const run = <A, E>(effect: Effect.Effect<A, E>) => Effect.runPromise(effect);
+    // The user's Claude for the cleanup (ADR 063, ADR 064): confined as the
+    // journal's, Sonnet, in a private empty folder of its own.
+    const claude = aiProviders(config).find((provider) => provider.id === "claude");
+    const tag = createHash("sha256").update(config.dataDir).digest("hex").slice(0, 12);
+    const workDirectory = join(tmpdir(), `app.sondine.dictation-${tag}`);
+    prepareWorkDirectory(workDirectory);
+    const claudeText =
+      claude === undefined ? null : claude.text({ model: "sonnet", effort: null, workDirectory });
+    const cleaner = new DictationCleaner({
+      mac: engines.cleanupEngine,
+      // Asked again at each use: a yes withdrawn, or Claude turned off, sends nothing.
+      claude: () => (claudeDictationAccepted(db) ? claudeText : null),
+      terms: () => {
+        const { words, people } = listVocabulary(db);
+        return [...words.map((entry) => entry.word), ...people];
+      },
+      log: (event, fields) => log.info(event, fields),
+    });
     const request = (message: Parameters<typeof helper.request>[0]) =>
       run(
         helper.request(message).pipe(
@@ -136,6 +216,12 @@ export const dictateLayer = Layer.effect(
       engineFor: engines.engineFor,
       models: engines.models,
       vocabulary: () => vocabularyOf(db),
+      cleaner,
+      cleanupStatus: () => ({
+        mac: engines.cleanupOnMac(),
+        macModel: CLEANUP_ARTIFACT.artifactId,
+        claude: claudeDictationAccepted(db) ? "ready" : "consent",
+      }),
       record: (input) => recordSondineDictation(db, input, Date.now()),
       mark: (mark) => markSondineDictation(db, mark, Date.now()),
       paused: () => microphonePaused(db),

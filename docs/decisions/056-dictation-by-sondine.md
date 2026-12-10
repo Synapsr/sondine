@@ -13,7 +13,9 @@ below). Amended 2026-12-08: Cohere Transcribe 2 and 2 Nano on transcribe.cpp
 Transcribe 2 », below). Amended 2026-12-10: ⎋ held to cancel, a short
 press left to the app in front (« ⎋ held to cancel », below); dictations
 made during a pause kept, cancelled ones kept and marked, one row per
-dictation in the history (« Kept during a pause », below).
+dictation in the history (« Kept during a pause », below). Amended again
+2026-12-10 by ADR 064: the text may be cleaned before its paste, on request;
+the transcript stays what was said, what was pasted is kept beside it.
 
 ## Context
 
@@ -367,7 +369,8 @@ the voice keeps the early text two times in three.
   microphone slice to its own end or its speech's (`dictationStretches`),
   as the analysis reads it: Sondine listens all day, so the microphone's
   run is open for hours and its end is unknown (0.19.0 read nothing). The transcript stays
-  as it is: what was pasted is what was said to the app.
+  as it is: what was said to the app (with a cleanup, ADR 064, what was
+  pasted is kept beside it).
 - During a pause, nothing was kept until 2026-12-10; now a dictation is (« Kept
   during a pause », below). A pause or a hold that begins during a
   dictation makes it private for good: the helper ends its `listen` span

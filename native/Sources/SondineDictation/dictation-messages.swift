@@ -107,7 +107,7 @@ public struct DictationConfig: Equatable, Sendable {
 }
 
 public enum IndicatorPhase: String, Sendable {
-    case recording, transcribing, hidden
+    case recording, transcribing, cleaning, hidden
 }
 
 public struct DictationIndicator: Equatable, Sendable {

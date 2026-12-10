@@ -1,10 +1,11 @@
 # 064 — Dictation cleanup: the text tidied before it is pasted, on request
 
-Status: Proposed — 2026-12-10. Amends ADR 056 (« Hex's rewrites by a
-language model are out of scope »). Builds on ADR 028 (the journal's local
-model and its runtime), ADR 046 (Vocabulary), ADR 063 (the user's Claude,
-confined). Measured in `bench/results/dictation-cleanup-2026-12-10.md`.
-Téo's questions are at the end; nothing is built until Téo answers.
+Status: Accepted — 2026-12-10 (Téo: « oui » to the eight questions, each as
+recommended; « Téo's answers », below). Proposed the same day. Amends ADR
+056 (« Hex's rewrites by a language model are out of scope »). Builds on ADR
+028 (the journal's local model and its runtime), ADR 046 (Vocabulary), ADR
+063 (the user's Claude, confined). Measured in
+`bench/results/dictation-cleanup-2026-12-10.md`.
 
 ## Context
 
@@ -53,7 +54,18 @@ from Parakeet's text and wrote « oRPC » and « TanStack Query » from the
 vocabulary for Parakeet's « ORPC » and « ton stack query ». A warm server
 idles at 0.2 % CPU; it costs memory, not energy.
 
-## Decision (proposed)
+## Téo's answers (2026-12-10)
+
+All eight as recommended: Léger first, on this Mac or with Claude, Réécrit
+with Claude only; « Non » by default, Léger proposed first; the capsule's
+« Nettoyage », the raw text after 1 s + 30 ms a word (4 s at most), never a
+paste replaced; the 4B downloaded, not the journal's 9B; the model asked
+only when there is something to clean; the transcript keeps what was said,
+« Dictées » shows what was pasted with « Brut »; a new version of Claude's
+consent naming dictations, Sonnet, the CLI started at the press; no setting
+by app for now.
+
+## Decision
 
 ### Levels
 
@@ -72,19 +84,34 @@ idles at 0.2 % CPU; it costs memory, not energy.
 
 ### Engines
 
-- **Ce Mac**: Qwen3.5 4B Q4_K_M (Apache-2.0, 2.74 GB, a download the user
-  starts, pinned by URL, size and sha256 in the catalog, role `cleanup`), on
-  the same `Sondine Text.app` runtime, a second server with its own socket.
-  Not the journal's 9B: twice as slow and twice the memory for a lower
-  score; offered instead of the download only if Téo says so (question 4).
+- **Ce Mac**: Qwen3.5 4B Q4_K_M (`CLEANUP_ARTIFACT`, `qwen3.5-4b-q4km`,
+  2.74 GB, a download the user starts, pinned by URL, size and sha256 in the
+  catalog, role `cleanup`; « Importer » when the same file is already on
+  the Mac), on the same `Sondine Text.app` runtime, a second server with
+  its own socket beside the journal's (`sondine-text-cleanup.sock`). Not
+  the journal's 9B: twice as slow and twice the memory for a lower score.
   A Mac under 16 GB gets no local cleanup (the 4B beside Parakeet and the
-  helper is about 4.5 GB).
+  helper is about 4.5 GB): « Avec » says so.
+- **License**: Apache-2.0, checked at the source: `Qwen/Qwen3.5-4B` at
+  `851bf6e` names it in its card and ships the LICENSE file, the same text
+  byte for byte as Qwen3.5 9B's (sha256 `50cbab8a…` once in LF), and
+  Unsloth's GGUF repository names Apache-2.0 too. It allows commercial use,
+  so a paid Sondine Cloud changes nothing; the license and notices are kept
+  next to the file, as for every model.
+- **One text server at a time** (ADR 028's guard): the journal's 9B and the
+  cleanup's 4B run the same `llama-server`. A dictation is the user
+  waiting: its cleanup lets an idle journal model go (the scheduler loads
+  it again for its next pass), never one at work (the text goes raw); the
+  journal, before it loads, lets the cleanup's model go
+  (`text-server-turns.ts`).
 - **Claude**: ADR 063's adapter, confined exactly as the journal's (no tool,
   the schema's only, the egress proxy to `api.anthropic.com`), Sonnet
   recommended. A CLI is started at the key's press when the level needs
   Claude, and given the text at the release: 1.0–1.8 s after the text
   instead of 2.2–3.9 s. A press that ends with nothing (cancelled, too
-  short, nothing heard) stops it unsent.
+  short, nothing heard) stops it unsent. The engine's `prepare` starts the
+  confined CLI with the instructions alone (they do not depend on what is
+  said); its next request with the same instructions takes it.
 - **Codex and Antigravity**, a follow-up: both have a confined text adapter
   for the journal already (`codex-text.ts`, `antigravity-text.ts`). Each
   needs: the cleanup prompt and schema through it, its own latency measured
@@ -98,7 +125,8 @@ hesitation, « genre », « tu vois », a closing « quoi », a word repeated, a
 self-correction cue such as « , non, », « pardon », « je veux dire »,
 « I mean », « no wait », a list cue). None: the text is pasted at once, as
 today. At least 81 % of Téo's dictations would pay nothing. Réécrit always
-asks the model.
+asks the model. A dictation over 1,200 characters (about 200 words) goes as
+it was said: no model writes it within the 4 s the paste waits at most.
 
 ### The wait, and the fallback
 
@@ -108,9 +136,9 @@ asks the model.
   on the field's word boundaries, the cursor not having moved, and no
   autocomplete; a chat app may already have sent it on Return; the undo stack
   gets two edits. No app tells us it is safe, so it never is.
-- **Deadline: 1 s + 30 ms a word, 4 s at most**, from the release; past it,
-  the raw text is pasted, the capsule says « Brut », and the late answer is
-  dropped. (The 4B's p95 is 1.9 s on short sentences; 30 ms a word follows
+- **Deadline: 1 s + 30 ms a word, 4 s at most**, from the cleanup's start
+  (the transcription's own wait comes before it); past it, the raw text is
+  pasted, the capsule says « Brut », and the late answer is dropped. (The 4B's p95 is 1.9 s on short sentences; 30 ms a word follows
   its 33 tokens/s.)
 
 ### The text is data
@@ -124,28 +152,42 @@ asks the model.
 - Checked before it is pasted, else the raw text goes:
   - length at most 1.2 × the raw text + 40 characters (Léger), 1.5 × + 40
     (Réécrit), and output tokens capped from the input's length;
-  - at least 80 % of the raw text's content words still there (Haiku's
-    « None » for a whole dictation fails here);
-  - Léger only: no number and no content word the raw text did not hold,
-    except the Vocabulary's own terms (how « TanStack Query » replaces
+  - at most two in five of the raw text's content words lost, one at least
+    allowed (a self-correction drops its first choice; Haiku's « None » for
+    a whole dictation fails here);
+  - no number the raw text did not hold, at either level;
+  - Léger only: no content word the raw text did not hold, except the
+    Vocabulary's own terms (how « TanStack Query » replaces
     « ton stack query »).
 - Any error, refusal, a stop on length, or the deadline: the raw text.
-- Claude: ADR 063's confinement; turning Claude on for dictation asks
-  Claude's consent again with a new version that says the dictated text goes
-  to Anthropic (or the cloud running the user's Claude), each dictation
-  cleaned, as it is said.
+- Claude: ADR 063's confinement. Claude's dialog is at version 4
+  (`CHAT_CONSENT_VERSION`), a line added: « Si vous choisissez Claude pour
+  nettoyer vos dictées, chaque dictée à nettoyer part aussi, au moment où
+  vous la dites. » A dictation goes to Claude only with Claude on and a yes
+  to version 4 (`claudeDictationAccepted`), read again at each dictation;
+  the journal still goes on a yes to version 3, so nobody is asked again
+  for it. « Avec ▸ Claude » without that yes shows « Autoriser… », which
+  opens the dialog. A dictation said under a private zone's hold never goes
+  to Claude: its text is pasted as said.
 
 ### What is kept
 
 - `sondine_dictations` keeps the raw text as today (`text`, the Vocabulary
-  applied) and gains the pasted one (`pasted_text`, null when the same) and
-  how (`cleanup`: the level, the engine, and `done`, `skipped`, `deadline`
-  or `refused`).
+  applied: what the scheduler takes as the transcript) and gains the pasted
+  one (`pasted_text`, null when the same) and what came of the cleanup
+  (`cleanup`: `done`, `skipped`, `deadline`, `refused`, `failed`,
+  `unavailable`; null when none was asked). The level and the engine go to
+  the log (`dictation.cleanup`), with the wait and never a word.
+- `sondine_dictation_marks` gains `pasted_text`: the mark lives as long as
+  the episode, so « Dictées » shows what was pasted after the day the
+  dictation's row lasts. It goes with the mark, as the transcript does (an
+  episode, a passage or a range deleted).
 - The episode's transcript is the raw text: Sondine remembers what was
   said, and search finds the words spoken. ADR 056's « what was pasted is
   what was said » becomes « what was said ».
-- « Dictées »: the row shows what was pasted; on hover, « Copier », and
-  « Brut » when it differs, which copies the raw text. « Refaire » transcribes
+- « Dictées »: the row shows what was pasted; on hover, « Copier » (what
+  was pasted), and « Brut » when it differs, which copies the raw text
+  (`dictation.text` with `said`). Search finds the words said. « Refaire » transcribes
   again and cleans at the current level. « Recoller la dernière dictée »
   pastes what was pasted. No shortcut for the raw text.
 - Same lifetime as the rest (ADR 056): the texts go with a deleted episode,
@@ -158,34 +200,57 @@ asks the model.
   dictation lasts 10 s at the median) and stops 5 minutes after the last
   dictation, as the speech worker does; never resident otherwise. While up:
   about 3 GB resident (the mapped weights, which macOS can take back),
-  0.2 % CPU idle. Capture, VAD and the helper are untouched. The scheduler
-  counts it like the journal's model: never beside the journal's 9B on a
-  16 GB Mac (the journal waits).
+  0.2 % CPU idle. Capture, VAD and the helper are untouched. Never beside
+  the journal's 9B: the two take turns (« Engines », above).
 
 ### Settings ▸ Dictée
 
-Two rows under « Modèle »; the explanation behind the ⓘ, on hover:
+Two rows under « Sortie », after « Résultat »; the explanation behind the
+ⓘ, on hover:
 
 ```
 Nettoyer  ⓘ                       [ Non | Léger | Réécrit ]
-Avec                                          Ce Mac  ›
+Avec                                           Ce Mac ⌄
+Qwen3.5 4B (Q4_K_M), à installer  [Importer]
 ```
 
 - ⓘ: « Léger retire les euh, les mots répétés et ce que vous corrigez en
-  parlant. Réécrit en fait un texte écrit, avec des listes. Trop long : le
-  texte brut est collé. »
-- « Avec » opens two rows: « Ce Mac » (the model and its size, the download
-  when missing) and « Claude » (« le texte part chez Anthropic », « Activer… »
-  opening the consent). « Réécrit » is greyed with Ce Mac, its ⓘ « Avec
-  Claude ».
+  parlant. Réécrit en fait un texte écrit, avec des listes, avec Claude. Si
+  le nettoyage tarde (1 s et 30 ms par mot, 4 s au plus), le texte brut est
+  collé. »
+- « Avec », shown once a level is on: « Ce Mac » or « Claude ». Under it,
+  what is missing: the model to install (« Importer » when the file is on
+  the Mac, else its size to download, then its progress), « Pas sur ce Mac :
+  16 Go de mémoire au moins », or, for Claude, « Le texte part chez
+  Anthropic. » with « Autoriser… » until the yes to version 4 is given.
+  « Réécrit » chosen with Ce Mac moves « Avec » to Claude; Ce Mac chosen
+  with « Réécrit » moves the level to « Léger ».
 - The capsule: « Nettoyage » with the transcribing dots; « Brut » for 1.2 s
   when the raw text went.
 
 ### Usage rules and the report
 
-New procedures (`dictation.setCleanup`, the model's download through the
-existing models procedures) are `never` in `USAGE_RULES`; nothing in the
-anonymous report (ADR 042).
+No new procedure: the level and the engine are two fields of
+`dictation.setSettings`, the model comes through the models procedures, and
+`dictation.text` takes `said` for « Brut ». Their usage rules stay `never`;
+nothing in the anonymous report (ADR 042).
+
+## Measured in the product (2026-12-10)
+
+`bench/results/dictation-cleanup-2026-12-10.md`, « The product path »: the
+controller's cleaner over the shipped runtime and the 4B, the 34 invented
+cases, light level.
+
+- **Release to paste**: unchanged with the cleanup off, and for a dictation
+  with nothing to clean (the gate costs 0.14 ms at most). With something to
+  clean, 0.84 s more at the median, 1.32 s p95, the model warm: a sentence
+  lands about 1.1 s after the release instead of 0.25 s.
+- **At the press**, the model loads and reads the instructions once (one
+  token asked, nothing said in it): the first cleanup after a load then
+  costs 0.84–1.38 s instead of 1.32–1.57 s. Released before the model is
+  up, the deadline gives the raw text.
+- **Memory**: 3.0 GB resident, 0.50 GB footprint while loaded; unloaded
+  300 s after the last cleanup (measured), nothing while the setting is off.
 
 ## Consequences
 
@@ -202,21 +267,8 @@ anonymous report (ADR 042).
 - **Réécrit on the Mac**: drops dictated sentences that sound like orders.
 - **Cleaning everything**: four dictations in five have nothing to clean.
 
-## Questions for Téo (each with the recommendation)
+## Questions put to Téo (answered above)
 
-1. **Levels**: ship Léger first (Ce Mac, Claude), Réécrit with Claude only?
-   Recommended: yes.
-2. **Default**: « Non » until you choose, Léger proposed first? Recommended:
-   yes, as the dictation itself was off by default.
-3. **The wait**: the capsule « Nettoyage », raw after 1 s + 30 ms a word (4 s
-   at most)? Recommended: yes; never paste then replace.
-4. **The model**: download the 4B (2.7 GB), or reuse the journal's 9B already
-   here (no download, about 2× slower)? Recommended: the 4B.
-5. **Skip when nothing to clean** (≥ 81 % of your dictations at no cost)?
-   Recommended: yes.
-6. **Storage**: the transcript keeps what you said, the history shows what
-   was pasted with « Brut » to copy the raw? Recommended: yes, no raw-paste
-   shortcut.
-7. **Claude**: a new consent version naming dictations, Sonnet recommended,
-   the CLI started at the press? Recommended: yes, in the same change.
-8. **Per-app**: later? Recommended: later; nothing to vary with Léger alone.
+The eight questions of the proposal, each answered « oui » as recommended:
+the levels, the default, the wait, the model, skipping when there is
+nothing to clean, the storage, Claude's consent, and no setting by app.

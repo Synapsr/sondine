@@ -28,6 +28,7 @@ import { errorMessage, orpc } from "../../core/orpc";
 import { m } from "../../paraglide/messages.js";
 import { getLocale } from "../../paraglide/runtime.js";
 import { Loading } from "../shell/loading-screen";
+import { CleanupRows } from "./dictate-cleanup";
 import { dictationLanguages, languageName, ModelChooser, speaks } from "./dictate-models";
 import { fnKeyNote } from "./dictate-fn-note";
 import { ModeChooser } from "./dictate-modes";
@@ -192,6 +193,7 @@ export function DictateSection() {
                 />
               }
             />
+            <CleanupRows status={current} save={save} />
             <SettingsRow
               anchor="dictate-paste-last"
               label={m.tray_dictate_paste_last()}

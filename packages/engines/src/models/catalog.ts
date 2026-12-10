@@ -45,8 +45,9 @@ export interface CatalogArtifact extends ArtifactRef {
    * `journal`: the daily journal's language model (ADR 028), from Settings ▸ Journal.
    * `dictation`: a model of Sondine's dictation (ADR 056) besides Parakeet, on demand.
    * `light`: the light final transcription of a Mac under 32 GB (ADR 062), when the user picks it.
+   * `cleanup`: the dictation's cleanup on this Mac (ADR 064), from Settings ▸ Dictée.
    */
-  readonly role: "final" | "live" | "journal" | "dictation" | "light";
+  readonly role: "final" | "live" | "journal" | "dictation" | "light" | "cleanup";
 }
 
 export const NEMOTRON_ARTIFACT: CatalogArtifact = {
@@ -157,6 +158,48 @@ https://huggingface.co/unsloth/Qwen3.5-9B-GGUF
     "Library/Caches/sondine-bench/models/textgen/qwen3.5-9b-q4_k_m.gguf",
   ],
   role: "journal",
+};
+
+/**
+ * The dictation's cleanup on this Mac (ADR 064): Qwen3.5 4B, the light
+ * level's best on the invented set (every filler, 89 % of self-corrections,
+ * nothing invented, no order obeyed), 0.85 s warm at the median against the
+ * 9B's 1.8 s (`bench/results/dictation-cleanup-2026-12-10.md`).
+ */
+export const CLEANUP_ARTIFACT: CatalogArtifact = {
+  artifactId: "qwen3.5-4b-q4km",
+  // The GGUF repository's revision, shortened.
+  version: "e87f176",
+  label: "Qwen3.5 4B (Q4_K_M)",
+  fileName: "model.gguf",
+  url: "https://huggingface.co/unsloth/Qwen3.5-4B-GGUF/resolve/e87f176479d0855a907a41277aca2f8ee7a09523/Qwen3.5-4B-Q4_K_M.gguf",
+  sizeBytes: 2_740_937_888,
+  sha256: "00fe7986ff5f6b463e62455821146049db6f9313603938a70800d1fb69ef11a4",
+  license: {
+    id: "Apache-2.0",
+    // The same text as Qwen3.5 9B's, byte for byte once in LF.
+    text: QWEN_APACHE_2_0_LICENSE,
+    sha256: "50cbab8a892c5f2993b8c7351a99182507472def3b1374558308605d99b86b32",
+    url: "https://huggingface.co/Qwen/Qwen3.5-4B/blob/851bf6e806efd8d0a36b00ddf55e13ccb7b8cd0a/LICENSE",
+  },
+  notices: `Qwen3.5-4B
+Copyright 2026 Alibaba Cloud.
+Licensed under the Apache License, Version 2.0 (LICENSE.txt).
+
+Source model: https://huggingface.co/Qwen/Qwen3.5-4B
+(revision 851bf6e806efd8d0a36b00ddf55e13ccb7b8cd0a).
+GGUF conversion, Q4_K_M weights, by Unsloth:
+https://huggingface.co/unsloth/Qwen3.5-4B-GGUF
+(revision e87f176479d0855a907a41277aca2f8ee7a09523). Sondine uses the file unchanged.
+`,
+  distribution: "user-download",
+  // 3 GB resident while it works, beside Parakeet and the helper (ADR 064).
+  minimumMemoryBytes: 16 * 1024 ** 3,
+  knownLocations: [
+    // The cleanup study's copy (bench/results/dictation-cleanup-2026-12-10.md).
+    "Library/Caches/sondine-bench/models/textgen/qwen3.5-4b-q4_k_m.gguf",
+  ],
+  role: "cleanup",
 };
 
 /** Hex keeps the same files under their upstream names (ADR 056 "The engines"). */
@@ -445,6 +488,7 @@ export const MODEL_CATALOG: readonly CatalogArtifact[] = [
   LIGHT_ASR_ARTIFACT,
   DIARIZER_ARTIFACT,
   JOURNAL_ARTIFACT,
+  CLEANUP_ARTIFACT,
   COHERE_TRANSCRIBE_2_ARTIFACT,
   NEMOTRON_STREAMING_ARTIFACT,
   WHISPER_TURBO_ARTIFACT,

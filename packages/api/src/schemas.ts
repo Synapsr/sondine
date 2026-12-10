@@ -731,8 +731,30 @@ export const DictationSettings = z.strictObject({
   output: z.enum(["paste", "copy"]),
   /** « Recoller la dernière dictée »; null: no shortcut. */
   pasteLast: DictationChord.nullable(),
+  /**
+   * The cleanup before the paste (ADR 064): `off`; `light` (fillers, repeats,
+   * self-corrections); `rewrite` (written prose, lists), with Claude only.
+   */
+  cleanup: z.enum(["off", "light", "rewrite"]),
+  /** `mac`: Qwen3.5 4B on this Mac; `claude`: the user's Claude, confined (ADR 063). */
+  cleanupWith: z.enum(["mac", "claude"]),
 });
 export type DictationSettings = z.output<typeof DictationSettings>;
+
+/**
+ * Whether each cleanup engine can clean now (ADR 064). `mac`: `ready`, its
+ * model is installed; `missing`, it is to download (`models.status` has its
+ * state); `memory`, the Mac has less than 16 GB; `unavailable`, this build
+ * has no text server. `claude`: `ready`; `consent`, Claude is off or its yes
+ * predates the dialog that names dictations.
+ */
+export const DictationCleanupStatus = z.strictObject({
+  mac: z.enum(["ready", "missing", "memory", "unavailable"]),
+  /** The catalog artifact the Mac cleans with, for `models.status`. */
+  macModel: z.string().min(1).max(128),
+  claude: z.enum(["ready", "consent"]),
+});
+export type DictationCleanupStatus = z.output<typeof DictationCleanupStatus>;
 
 export const DictationPermission = z.enum(["granted", "denied", "unknown"]);
 export const DictationPermissionName = z.enum(["accessibility", "post-events", "listen-events"]);
@@ -790,6 +812,7 @@ export const DictationStatus = z.strictObject({
   fnKey: DictationFnKey.nullable(),
   /** The last text delivered, for « Recoller la dernière dictée ». */
   hasLast: z.boolean(),
+  cleanup: DictationCleanupStatus,
 });
 export type DictationStatus = z.output<typeof DictationStatus>;
 
@@ -1178,8 +1201,13 @@ export const DictationHistoryItem = z.strictObject({
   dictatedBy: EpisodeApp.nullable(),
   /** The app in front when it was said, where its text went; null when unknown. */
   saidTo: EpisodeApp.nullable(),
-  /** Its whole transcript; empty until it is transcribed. */
+  /** Its whole transcript: what was said; empty until it is transcribed. */
   text: z.string(),
+  /**
+   * What was pasted when a cleanup changed what was said (ADR 064): shown in
+   * the text's place, « Brut » copying `text`. Null otherwise.
+   */
+  pasted: z.string().nullable(),
   /** Its audio is gone (retention, a private zone): it cannot be heard again. */
   audioGone: z.boolean(),
   /** Cancelled after speech was heard: kept, never pasted (« Annulée »). */
@@ -1205,6 +1233,11 @@ export const DictationEpisodeInput = z.strictObject({
   episodeId: z.int().positive(),
   /** One row's part of its episode: that dictation's text alone. */
   part: DictationPart.optional(),
+  /**
+   * For « Copier », what was pasted when a cleanup changed it (ADR 064); with
+   * `said`, what was said: « Brut ». Read by `dictation.text` alone.
+   */
+  said: z.boolean().optional(),
 });
 export type DictationEpisodeInput = z.input<typeof DictationEpisodeInput>;
 
@@ -2264,9 +2297,10 @@ export const ModelArtifactStatus = z.strictObject({
    * `final`: the transcript, which onboarding asks for; `live`: near-live
    * text, from its setting; `journal`: the daily journal's model (ADR 028);
    * `dictation`: a dictation model besides Parakeet, on demand (ADR 056);
-   * `light`: the light final transcription of a Mac under 32 GB (ADR 062).
+   * `light`: the light final transcription of a Mac under 32 GB (ADR 062);
+   * `cleanup`: the dictation's cleanup on this Mac (ADR 064).
    */
-  role: z.enum(["final", "live", "journal", "dictation", "light"]),
+  role: z.enum(["final", "live", "journal", "dictation", "light", "cleanup"]),
   phase: ModelPhase,
   /** 0 to 1 within the current phase (importing by copy, downloading, verifying); null otherwise. */
   progress: z.number().min(0).max(1).nullable(),

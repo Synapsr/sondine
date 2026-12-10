@@ -257,4 +257,12 @@ export interface GenerateOptions {
 export interface TextEngine extends ResidentEngine {
   readonly capabilities: TextCapabilities;
   generate(request: TextRequest, options?: GenerateOptions): Promise<TextResult>;
+  /**
+   * Starts what a request with these instructions needs before its text is
+   * known (a provider's CLI, at a dictation's press, ADR 064); the next
+   * `generate` with the same instructions uses it. Nothing is sent.
+   */
+  prepare?(shape: Pick<TextRequest, "system" | "schema">): void;
+  /** Lets go what `prepare` started, unused. */
+  release?(): void;
 }

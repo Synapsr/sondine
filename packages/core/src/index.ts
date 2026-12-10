@@ -64,6 +64,20 @@ export {
   type NormLanguage,
   type NormSpan,
 } from "./text/fr-norm";
+export {
+  CLEANUP_DEADLINE_MAX_MS,
+  CLEANUP_PROMPT_VERSION,
+  CLEANUP_SCHEMA,
+  buildCleanupRequest,
+  checkCleanup,
+  cleanupDeadlineMs,
+  cleanupInstructions,
+  needsCleanup,
+  readCleanup,
+  type CleanupLevel,
+  type CleanupRefusal,
+  type CleanupRequest,
+} from "./text/dictation-cleanup";
 export { PHONETIC_VERSION, phoneticInitials, phoneticKey } from "./text/phonetic";
 export {
   VOCABULARY_VERSION,

@@ -3039,7 +3039,12 @@ export const apiLayer = Layer.effect(
           call(
             "dictation.text",
             Effect.suspend(() => {
-              const text = dictationEpisodeText(db, input.episodeId, input.part);
+              const text = dictationEpisodeText(
+                db,
+                input.episodeId,
+                input.part,
+                input.said === true,
+              );
               return text === null
                 ? Effect.fail(notFound(input.episodeId))
                 : Effect.succeed({ text });

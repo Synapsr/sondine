@@ -27,10 +27,17 @@ const CODEX_CHECKS_KEY = "ai.codexChecks";
  * nothing without a message. 2 (2026-12-03): also, on its own after every
  * conversation, its transcript for the journal written by their Claude
  * (ADR 028). 3 (2026-12-05): the journal's transcript goes with the names
- * the user gave its voices. A yes to one version never becomes a yes to a
- * later one.
+ * the user gave its voices. 4 (2026-12-10): also each dictation to clean
+ * when the user chooses Claude for it (ADR 064). A yes to one version never
+ * becomes a yes to a later one; the journal still goes on a yes to 3.
  */
-export const CHAT_CONSENT_VERSION = 3;
+export const CHAT_CONSENT_VERSION = 4;
+
+/** Claude's journal, as version 3 of its dialog said it (ADR 063): a yes to 3 or later. */
+const CLAUDE_JOURNAL_CONSENT_VERSION = 3;
+
+/** Claude's dialog that names dictations (ADR 064): what a cleanup with Claude needs. */
+export const CLAUDE_DICTATION_CONSENT_VERSION = 4;
 
 /**
  * Codex's dialog (ADR 063), apart from Claude's: changing one provider's
@@ -245,7 +252,18 @@ export function setChatEnabled(db: Database, enabled: boolean, nowMs: number): v
  * yes to Claude's discussion alone, given before, is not one.
  */
 export function chatJournalAccepted(db: Database, provider = "claude"): boolean {
-  return providerConsent(db, provider) >= consentVersion(provider);
+  return (
+    providerConsent(db, provider) >=
+    (provider === "claude" ? CLAUDE_JOURNAL_CONSENT_VERSION : consentVersion(provider))
+  );
+}
+
+/**
+ * Whether a dictation may go to the user's Claude to be cleaned (ADR 064):
+ * Claude turned on, and a yes to the dialog that names dictations.
+ */
+export function claudeDictationAccepted(db: Database): boolean {
+  return chatEnabled(db) && claudeConsent(db) >= CLAUDE_DICTATION_CONSENT_VERSION;
 }
 
 /**

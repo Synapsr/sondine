@@ -240,11 +240,14 @@ function DictationRow({ item }: { item: DictationHistoryItem }) {
       onError: (error) => toasts.add({ title: errorMessage(error), type: "error" }),
     }),
   );
-  // The text read again from core: one deleted meanwhile is not copied.
-  const copy = () =>
+  // The text read again from core: one deleted meanwhile is not copied. What
+  // was pasted, or with `said`, what was said (« Brut », ADR 064).
+  const copy = (said = false) =>
     void queryClient
       .fetchQuery({
-        ...orpc.dictation.text.queryOptions({ input: { episodeId: item.episodeId, ...part } }),
+        ...orpc.dictation.text.queryOptions({
+          input: { episodeId: item.episodeId, ...part, ...(said ? { said } : {}) },
+        }),
         staleTime: 0,
       })
       .then((result) => {
@@ -275,7 +278,7 @@ function DictationRow({ item }: { item: DictationHistoryItem }) {
           )}
         >
           {item.text !== "" ? (
-            item.text
+            (item.pasted ?? item.text)
           ) : transcribed !== null ? (
             transcribed
           ) : (
@@ -293,8 +296,13 @@ function DictationRow({ item }: { item: DictationHistoryItem }) {
       </div>
       <div className="flex shrink-0 items-center gap-xxs opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100">
         {actions.copy ? (
-          <Button variant="ghost" onClick={copy}>
+          <Button variant="ghost" onClick={() => copy()}>
             {m.dictations_copy()}
+          </Button>
+        ) : null}
+        {actions.copy && item.pasted !== null && item.text !== "" ? (
+          <Button variant="ghost" onClick={() => copy(true)}>
+            {m.dictations_copy_said()}
           </Button>
         ) : null}
         {actions.transcribe ? (

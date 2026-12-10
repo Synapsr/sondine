@@ -16,11 +16,14 @@ const status = (...shortcuts: DictationStatus["settings"]["shortcuts"]): Dictati
     escapeHoldMs: 1000,
     output: "paste",
     pasteLast: null,
+    cleanup: "off",
+    cleanupWith: "mac",
   },
   models: [],
   native: null,
   fnKey: null,
   hasLast: false,
+  cleanup: { mac: "missing", macModel: "qwen3.5-4b-q4km", claude: "consent" },
 });
 
 describe("Fn's action in macOS", () => {
