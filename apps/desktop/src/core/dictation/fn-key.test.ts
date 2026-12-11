@@ -23,7 +23,7 @@ const status = (...shortcuts: DictationStatus["settings"]["shortcuts"]): Dictati
   native: null,
   fnKey: null,
   hasLast: false,
-  cleanup: { mac: "missing", macModel: "qwen3.5-4b-q4km", claude: "consent" },
+  cleanup: { mac: "missing", macTooSlow: false, macModel: "qwen3.5-4b-q4km", claude: "consent" },
 });
 
 describe("Fn's action in macOS", () => {

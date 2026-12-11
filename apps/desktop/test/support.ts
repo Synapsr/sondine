@@ -38,6 +38,7 @@ export function tempDataDir(): TempDataDir {
       macosVersion: "27.0.1",
       statsEndpoint: null,
       updates: { blocked: "development", testFeed: null, note: false, ready: null },
+      cleanupDev: null,
       modelsDir: join(dir, "models"),
       speechBinary: null,
       transcribeBinary: null,

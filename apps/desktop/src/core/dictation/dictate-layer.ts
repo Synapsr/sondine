@@ -219,7 +219,9 @@ export const dictateLayer = Layer.effect(
       vocabulary: () => vocabularyOf(db),
       cleaner,
       cleanupStatus: () => ({
-        mac: engines.cleanupOnMac(),
+        // Development only (devCleanup): as if the model were in, and with `slow` its last cleanups late.
+        mac: config.cleanupDev === null ? engines.cleanupOnMac() : "ready",
+        macTooSlow: config.cleanupDev === "slow" || cleaner.macTooSlow(),
         macModel: CLEANUP_ARTIFACT.artifactId,
         claude: claudeDictationAccepted(db) ? "ready" : "consent",
       }),

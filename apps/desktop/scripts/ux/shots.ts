@@ -128,6 +128,18 @@ const shots: readonly Shot[] = [
       await sleep(900);
     },
   },
+  // ADR 064, with --dictate: « Avec » and what it says under it (SONDINE_DEV_CLEANUP=ready or =slow).
+  {
+    name: "settings-dictation-cleanup-with",
+    route: "/settings/dictation",
+    prepare: async (page) => {
+      await page.waitFor("document.querySelector('[data-setting=dictate-cleanup-with]') !== null");
+      await page.eval(
+        "document.querySelector('[data-setting=dictate-cleanup-with]').scrollIntoView({ block: 'center' })",
+      );
+      await sleep(900);
+    },
+  },
   // ADR 064: a dictation cleaned, what was pasted shown, « Brut » on hover.
   {
     name: "dictations-cleaned",

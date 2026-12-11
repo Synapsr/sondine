@@ -1,6 +1,7 @@
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import type { UpdateBlock } from "@sondine/api";
+import type { DevCleanup } from "../shared/dictation-keys";
 import type { DevUpdateReady } from "../shared/updates";
 import { Context, Layer } from "effect";
 import { CoreArguments } from "../shared/core-messages";
@@ -29,6 +30,8 @@ export interface CoreConfigShape {
     /** Development only: a version ready, and what holds it (devUpdateReady). */
     readonly ready: DevUpdateReady | null;
   };
+  /** Development only: Settings shows this Mac's cleanup ready, or too slow (devCleanup, ADR 064). */
+  readonly cleanupDev: DevCleanup | null;
   /** `~/Library/Application Support/Sondine/models` (packages/engines model store). */
   readonly modelsDir: string;
   /** The speech.cpp worker executable, or null: analysis then waits for one. */
@@ -89,6 +92,7 @@ export function coreConfigFrom(args: CoreArguments): CoreConfigShape {
       note: args.updateNote,
       ready: args.updateReady,
     },
+    cleanupDev: args.cleanupDev,
     modelsDir: args.modelsDir,
     speechBinary: args.speechBinary,
     transcribeBinary: args.transcribeBinary,
@@ -149,6 +153,7 @@ export function parseCoreArguments(argv: readonly string[]): CoreArguments {
       "update-test-feed": { type: "string" },
       "update-note": { type: "boolean" },
       "update-ready": { type: "string" },
+      "cleanup-dev": { type: "string" },
       "models-dir": { type: "string" },
       "speech-binary": { type: "string" },
       "transcribe-binary": { type: "string" },
@@ -179,6 +184,7 @@ export function parseCoreArguments(argv: readonly string[]): CoreArguments {
     updateTestFeed: values["update-test-feed"] ?? null,
     updateNote: values["update-note"] === true,
     updateReady: values["update-ready"] ?? null,
+    cleanupDev: values["cleanup-dev"] ?? null,
     modelsDir: values["models-dir"],
     speechBinary: values["speech-binary"] ?? null,
     transcribeBinary: values["transcribe-binary"] ?? null,

@@ -750,6 +750,8 @@ export type DictationSettings = z.output<typeof DictationSettings>;
  */
 export const DictationCleanupStatus = z.strictObject({
   mac: z.enum(["ready", "missing", "memory", "unavailable"]),
+  /** This Mac's last cleanups all came past their deadline: pasted raw (ADR 064). */
+  macTooSlow: z.boolean(),
   /** The catalog artifact the Mac cleans with, for `models.status`. */
   macModel: z.string().min(1).max(128),
   claude: z.enum(["ready", "consent"]),

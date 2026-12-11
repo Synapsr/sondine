@@ -22,6 +22,13 @@ import { EngineError, type TextEngine } from "@sondine/engines";
 const KEEP_LOADED_MS = 5 * 60_000;
 
 /**
+ * This many of this Mac's cleanups in a row past their deadline, and Settings
+ * says the light level is too slow here for now (ADR 064): each of them pasted
+ * the raw text. One answer within its deadline clears it.
+ */
+export const MAC_TOO_SLOW_AFTER = 3;
+
+/**
  * Longer than this, the text goes as it was said: no model writes it within
  * the 4 s the paste waits at most (the 4B writes about 33 tokens a second).
  */
@@ -60,6 +67,8 @@ export class DictationCleaner {
   #prepared: { readonly engine: TextEngine; readonly owner: string } | null = null;
   /** The Mac's model loading at a press and reading the instructions once: a cleanup waits for it. */
   #warming: Promise<void> | null = null;
+  /** This Mac's cleanups in a row past their deadline; none is kept across launches. */
+  #macLate = 0;
 
   constructor(deps: CleanerDeps) {
     this.#deps = deps;
@@ -225,12 +234,15 @@ export class DictationCleaner {
         outputTokens: result.metrics.outputTokens,
         prompt: CLEANUP_PROMPT_VERSION,
       });
+      // Answered within its deadline, kept or refused: fast enough on this Mac.
+      if (choice.with === "mac") this.#macLate = 0;
       if (!check.ok || cleaned === null) return raw("refused", ms);
       return { text: cleaned, outcome: "done", ms };
     } catch (error) {
       const ms = Math.round(this.#now() - started);
       const cancelled = options.signal?.aborted === true;
       const late = !cancelled && controller.signal.aborted;
+      if (late && choice.with === "mac") this.#macLate += 1;
       this.#log("dictation.cleanup", {
         outcome: late ? "deadline" : "failed",
         code: error instanceof EngineError ? (error.reason ?? error.code) : "internal",
@@ -243,6 +255,11 @@ export class DictationCleaner {
       clearTimeout(timer);
       options.signal?.removeEventListener("abort", onAbort);
     }
+  }
+
+  /** Whether this Mac missed its last `MAC_TOO_SLOW_AFTER` deadlines in a row. */
+  macTooSlow(): boolean {
+    return this.#macLate >= MAC_TOO_SLOW_AFTER;
   }
 
   /** The level or the engine changed, or core closes: the Mac's model and Claude's CLI go now. */

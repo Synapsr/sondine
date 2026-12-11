@@ -7,7 +7,7 @@ import {
   type TextRequest,
 } from "@sondine/engines";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { CLEANUP_MAX_CHARS, DictationCleaner } from "./cleaner";
+import { CLEANUP_MAX_CHARS, DictationCleaner, MAC_TOO_SLOW_AFTER } from "./cleaner";
 
 // The cleaner's own rules (ADR 064): what it loads at the press and lets go
 // after 5 minutes, what it starts for Claude and ends unused, and what it
@@ -87,6 +87,54 @@ describe("DictationCleaner", () => {
     await vi.advanceTimersByTimeAsync(60_000 + 1);
     expect(mac.calls).toContain("unload");
     expect(events).toContain("dictation.cleanup-unloaded");
+  });
+
+  it("says this Mac is too slow after its deadlines in a row, and not after one answer in time", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const mac = fake();
+    const claude = fake();
+    // Each answer takes `wait` ms: past the deadline (1 s + 30 ms a word) or well within it.
+    let wait = 5_000;
+    for (const one of [mac, claude]) {
+      const generate = one.engine.generate;
+      one.engine.generate = async (request, options) => {
+        await new Promise((resolve) => setTimeout(resolve, wait));
+        return generate(request, options);
+      };
+    }
+    const cleaner = new DictationCleaner({
+      mac: () => mac.engine,
+      claude: () => claude.engine,
+      terms: () => [],
+    });
+    const light = { level: "light", with: "mac" } as const;
+    const said = "Euh, on se voit mardi, non, mercredi.";
+    const clean = async (choice: Parameters<typeof cleaner.clean>[0], text = said) => {
+      const done = cleaner.clean(choice, text);
+      await vi.advanceTimersByTimeAsync(wait + 1);
+      return done;
+    };
+    for (let late = 1; late < MAC_TOO_SLOW_AFTER; late += 1) {
+      expect((await clean(light)).outcome).toBe("deadline");
+      expect(cleaner.macTooSlow()).toBe(false);
+    }
+    expect((await clean(light)).outcome).toBe("deadline");
+    expect(cleaner.macTooSlow()).toBe(true);
+    // Nothing to clean asks no model: it says nothing of its speed.
+    expect((await clean(light, "Le devis est parti ce matin.")).outcome).toBe("skipped");
+    expect(cleaner.macTooSlow()).toBe(true);
+    // Claude's deadlines and answers are not this Mac's.
+    wait = 200;
+    expect((await clean({ level: "light", with: "claude" })).outcome).toBe("done");
+    expect(cleaner.macTooSlow()).toBe(true);
+    // One answer within its deadline clears it.
+    expect((await clean(light)).outcome).toBe("done");
+    expect(cleaner.macTooSlow()).toBe(false);
+    wait = 5_000;
+    expect((await clean({ level: "light", with: "claude" })).outcome).toBe("deadline");
+    expect((await clean({ level: "light", with: "claude" })).outcome).toBe("deadline");
+    expect((await clean({ level: "light", with: "claude" })).outcome).toBe("deadline");
+    expect(cleaner.macTooSlow()).toBe(false);
   });
 
   it("starts Claude's CLI at the press with the instructions alone, and ends it unused", async () => {

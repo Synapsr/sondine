@@ -12,6 +12,7 @@ const args: CoreArguments = {
   updateTestFeed: null,
   updateNote: false,
   updateReady: null,
+  cleanupDev: null,
   statsEndpoint: "https://stats.sondine.app/v1/report",
   modelsDir: "/Users/t/Library/Application Support/Sondine/models",
   speechBinary:

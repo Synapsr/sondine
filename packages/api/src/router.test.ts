@@ -127,7 +127,12 @@ const dictationStatus = {
   native: null,
   fnKey: null,
   hasLast: false,
-  cleanup: { mac: "missing" as const, macModel: "qwen3.5-4b-q4km", claude: "consent" as const },
+  cleanup: {
+    mac: "missing" as const,
+    macTooSlow: false,
+    macModel: "qwen3.5-4b-q4km",
+    claude: "consent" as const,
+  },
 };
 
 const models: ModelsStatus = {

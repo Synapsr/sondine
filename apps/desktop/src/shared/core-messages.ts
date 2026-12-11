@@ -5,6 +5,7 @@ export const PickPurpose = z.enum(["model", "audio", "backup"]);
 export type PickPurpose = z.output<typeof PickPurpose>;
 import { MEDIA_SLICE_BYTES } from "./byte-range";
 import { STATS_ENDPOINT } from "./stats";
+import { DEV_CLEANUP } from "./dictation-keys";
 import { DEV_UPDATE_READY, TEST_UPDATE_FEED, UPDATE_BLOCKS } from "./updates";
 
 // Messages between Electron main and the core utility process over
@@ -451,6 +452,8 @@ export const CoreArguments = z.strictObject({
   updateNote: z.boolean(),
   /** Development only (shared/updates.ts, devUpdateReady): a version ready, and what holds it. */
   updateReady: z.enum(DEV_UPDATE_READY).nullable().default(null),
+  /** Development only (shared/dictation-keys.ts, devCleanup): this Mac's cleanup shown ready, or too slow. */
+  cleanupDev: z.enum(DEV_CLEANUP).nullable().default(null),
   /** The model store, outside the group container (ADR 013). */
   modelsDir: z.string().min(1),
   /** The speech.cpp executable; null when this build has none (see main/paths.ts). */
@@ -503,6 +506,7 @@ export function coreArgv(args: CoreArguments): string[] {
     ...(args.updateTestFeed === null ? [] : [`--update-test-feed=${args.updateTestFeed}`]),
     ...(args.updateNote ? ["--update-note"] : []),
     ...(args.updateReady === null ? [] : [`--update-ready=${args.updateReady}`]),
+    ...(args.cleanupDev === null ? [] : [`--cleanup-dev=${args.cleanupDev}`]),
     `--models-dir=${args.modelsDir}`,
     ...(args.speechBinary === null ? [] : [`--speech-binary=${args.speechBinary}`]),
     ...(args.transcribeBinary === null ? [] : [`--transcribe-binary=${args.transcribeBinary}`]),

@@ -225,6 +225,17 @@ Qwen3.5 4B (Q4_K_M), à installer  [Importer]
   with « Réécrit » moves the level to « Léger ».
 - The capsule: « Nettoyage » with the transcribing dots; « Brut » for 1.2 s
   when the raw text went.
+- **Too slow here** (2026-12-11): after 3 of this Mac's cleanups in a row
+  past their deadline, « Avec » says « Trop lent sur ce Mac en ce moment :
+  collé brut. » with « Avec Claude » and « Désactiver ». One answer within
+  its deadline (kept or refused) clears it; a dictation with nothing to
+  clean, a failure and Claude's deadlines leave it as it is. Kept in memory
+  only: a launch starts clean. Nothing of it goes to the anonymous report.
+  Why 3: on Téo's M5 a deadline comes alone (the first after a load, a long
+  dictation); on a 16 GB M2 Air busy with other apps every cleanup missed
+  (7 of 7, below), so the third dictation says it. Why not a threshold by
+  memory or chip: the same Air cleans or not depending on what else runs;
+  measured at rest, it may (see « Measured on a 16 GB Air »).
 
 ### Usage rules and the report
 
@@ -300,6 +311,30 @@ cases, light level.
   up, the deadline gives the raw text.
 - **Memory**: 3.0 GB resident, 0.50 GB footprint while loaded; unloaded
   300 s after the last cleanup (measured), nothing while the setting is off.
+
+## Measured on a 16 GB Air (2026-12-11)
+
+runner-mac-01, MacBook Air M2 (Mac14,15), 16 GB, macOS 27; the signed
+0.26.0 `Sondine Text.app` and the pinned Qwen3.5 4B, through the product's
+`DictationCleaner` and `createCleanupEngine`; 10 invented `say` dictations
+transcribed by Cohere Transcribe 2 Nano. Its owner's apps kept the load
+at 17 to 73 (four processes near 100 % CPU each) and 5.6 GB in swap; it
+never went under 4 in two hours.
+
+|                                          | Air M2 16 GB, busy                           | M5 32 GB (above)          |
+| ---------------------------------------- | -------------------------------------------- | ------------------------- |
+| First load after the download            | 16.1 s; 157 s in an earlier run              | —                         |
+| Load, file warm                          | 4.6 s                                        | 1.5–2.5 s                 |
+| Press to ready (load, instructions read) | 7.8 s                                        | —                         |
+| Writing                                  | ~6 tokens/s                                  | ~33 tokens/s              |
+| 5 dictations to clean (6–38 words)       | 5 past their deadline; 2.1–20.4 s without it | 0.84 s median, 1.32 s p95 |
+| 5 with nothing to clean                  | skipped, 0 ms                                | the same                  |
+
+Both first loads read the same 2.8 GB from the disk: 180 MB/s in the
+first, 20 MB/s in the slow one, with 75 MB free and the compressor
+growing. Memory pressure from the other apps, not the disk. The answers
+were right where they came (4 of 5 kept by the check, one refused): the
+Air cleans, too late for a paste.
 
 ## Consequences
 

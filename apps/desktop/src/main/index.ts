@@ -66,6 +66,7 @@ import { statsEndpoint } from "../shared/stats";
 import { isContactMail, ISSUES_PAGE } from "../shared/contact";
 import { isCloudPrivacy, isCloudWaitlist, isComputeGuide } from "../shared/cloud";
 import { isIphoneAppStore } from "../shared/iphone-app";
+import { devCleanup } from "../shared/dictation-keys";
 import type { CoreToMain, HelperProcessInfo, PrivacyPane } from "../shared/core-messages";
 import { DATA_LAYOUT } from "../shared/data-layout";
 import { isGraphicalSignIn } from "../shared/graphical";
@@ -767,6 +768,7 @@ function start(): void {
       updateTestFeed: testFeed,
       updateNote: showsUpdateNote(app.isPackaged, process.env),
       updateReady: devUpdateReady(app.isPackaged, process.env),
+      cleanupDev: devCleanup(app.isPackaged, process.env),
       modelsDir: modelsDirectory(homeFolder()),
       speechBinary,
       transcribeBinary,

@@ -210,6 +210,7 @@ export class DictationController {
       hasLast: this.#lastKept() !== null,
       cleanup: this.#deps.cleanupStatus?.() ?? {
         mac: "unavailable",
+        macTooSlow: false,
         macModel: "none",
         claude: "consent",
       },

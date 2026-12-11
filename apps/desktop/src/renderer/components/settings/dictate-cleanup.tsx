@@ -108,6 +108,19 @@ function EngineRow({
                 </Button>
               </span>
             )
+          ) : status.cleanup.mac === "ready" && status.cleanup.macTooSlow ? (
+            // Its last cleanups all came past their deadline: pasted raw (ADR 064).
+            <span className="flex flex-col items-start gap-xs">
+              <span className="text-error">{m.settings_dictate_cleanup_mac_slow()}</span>
+              <span className="flex items-center gap-s">
+                <Button variant="secondary" onClick={() => save({ cleanupWith: "claude" })}>
+                  {m.settings_dictate_cleanup_use_claude()}
+                </Button>
+                <Button variant="ghost" onClick={() => save({ cleanup: "off" })}>
+                  {m.settings_dictate_cleanup_turn_off()}
+                </Button>
+              </span>
+            </span>
           ) : status.cleanup.mac === "memory" ? (
             <span className="text-error">{m.settings_dictate_cleanup_mac_memory()}</span>
           ) : status.cleanup.mac === "unavailable" ? (
