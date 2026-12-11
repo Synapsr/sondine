@@ -1,5 +1,35 @@
 # Changelog
 
+## 0.26.0 — 2026-12-11
+
+Clean copy: dictation cleans up what you said, Escape held to cancel, and Undo for commitments.
+
+### New
+
+#### Dictation can clean up what you said
+
+Settings › Dictation › Clean up takes the ums, repeated words and what you correct as you speak (« Tuesday, no, Wednesday ») out of the text before it is pasted. Light cleans on this Mac with a model you download once (2.7 GB), or through your own Claude; Rewritten turns what you said into written text, with lists, through your own Claude. Only a dictation that holds something to clean waits, a second or so, with « Cleaning up » in the capsule; if it takes too long, what you said is pasted as it was. Dictations keeps what you said, shows what was pasted, and Raw copies what you said.
+
+### Improved
+
+#### Escape no longer cancels a dictation by accident
+
+While you dictate, a short press of Escape now goes to the app in front, so you can close a window without losing what you said. To cancel, hold Escape: the capsule fills up, and the dictation is cancelled once it is full, after a second. Settings › Dictation › Hold esc to cancel sets how long, from half a second to three.
+
+#### Every dictation in Dictées, even during a pause
+
+Dictations you make while listening is paused are now kept, with their text and their audio, so you can find them in Dictées and redo them with another model. The pause still records nothing else. A dictation you cancel after speaking is kept too, marked Cancelled, and dictations said a few seconds apart now show as separate rows.
+
+#### Undo a commitment you just checked
+
+Checked a commitment by mistake? A notice names it for 8 seconds with Undo, and ⌘Z unchecks it, then or later. Unchecking, removing one, changing its words or its date, and « No » to « Done? » undo the same way. ⌘Z no longer undoes an older edit you can't see: it first says what it is and where, and a second ⌘Z undoes it.
+
+### Fixed
+
+#### A server outage counted once in the anonymous report
+
+When your compute server fails or goes offline, the daily report you agreed to share now counts it once, not again at each new try while it stays down.
+
 ## 0.25.0 — 2026-12-09
 
 Word for word: dictate with Cohere Transcribe 2, and the iPhone app on the App Store.
