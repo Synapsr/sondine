@@ -2099,6 +2099,12 @@ export class AnalysisScheduler {
       }
       const waits = serverFailing ? "server-failing" : remote ? REMOTE_WAITS.get(code) : undefined;
       if (waits !== undefined) {
+        // The same trouble found again after its pause, nothing transcribed
+        // since, is not a new failure: the anonymous report counts an outage
+        // once, not each look at it (2026-12-03: one server outage of ten
+        // hours reported as about 45 crashes).
+        const again =
+          this.remotePauses > 0 && (this.remotePause === null || this.remotePause.reason === waits);
         // The server's trouble is not the episode's: its attempts are not counted.
         const retryInMs = this.pauseRemote(engine, waits);
         cancelAttempt(db, {
@@ -2108,7 +2114,7 @@ export class AnalysisScheduler {
           // Another job goes first after the pause: if it passes, the server is well.
           ...(serverFailing ? { notBeforeMs: nowMs + 2 * retryInMs } : {}),
         });
-        this.deps.onFailed?.(code);
+        if (!again) this.deps.onFailed?.(code);
         each.waitingFor = [waits];
         each.waitingEpisodeId = job.episodeId;
         log.info("analysis.cancelled", { jobId: claim.jobId, reason: code, retryInMs });

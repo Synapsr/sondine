@@ -29,6 +29,8 @@ let statuses: AnalysisStatus[];
 let events: string[];
 let episodeId: number;
 let current: AsrEngine | null;
+/** The failure codes the anonymous report would count (ADR 042). */
+let counted: string[];
 
 beforeEach(() => {
   temp = tempDb();
@@ -40,6 +42,7 @@ beforeEach(() => {
   episodeId = Number(scalar(temp.db, "SELECT id FROM episodes"));
   statuses = [];
   events = [];
+  counted = [];
   scheduler = null;
   current = null;
 });
@@ -110,6 +113,7 @@ function start(
       residentBytes: async () => null,
     },
     onStatus: (status) => void statuses.push(status),
+    onFailed: (code) => void counted.push(code),
     log: { info: record, warn: record },
     timing: {
       admissionIntervalMs: options.admissionIntervalMs ?? 20,
@@ -182,6 +186,40 @@ describe("a compute server", () => {
     failing.error = null;
     expect(started.request(episodeId)?.outcome).toBe("already-queued");
     await waitUntil(() => jobState() === "succeeded", { label: "published" });
+  });
+
+  it("counts a server that stays offline once, and again after it came back", async () => {
+    const failing: { error: EngineError | null } = {
+      error: new EngineError("network_unavailable", "down"),
+    };
+    const base = remoteEngine();
+    const engine: FakeEngine = {
+      ...base,
+      transcribe: (request, options) =>
+        failing.error === null ? base.transcribe(request, options) : Promise.reject(failing.error),
+    };
+    const clock = { now: Date.now() };
+    const started = start(engine, { now: () => clock.now });
+    const looks = () => attempts().length;
+    for (let index = 0; index < 4; index += 1) {
+      const before = looks();
+      clock.now += 3_600_000;
+      started.wake();
+      await waitUntil(() => looks() > before, { label: "next look" });
+    }
+    expect(counted).toEqual(["network_unavailable"]);
+    // It transcribes, then goes down again: another outage, counted.
+    failing.error = null;
+    clock.now += 3_600_000;
+    started.wake();
+    await waitUntil(() => jobState() === "succeeded", { label: "published" });
+    failing.error = new EngineError("network_unavailable", "down");
+    boot.chunks(mic, 120, 300);
+    boot.region(mic, 200, 210);
+    runEpisodePass(temp.db, { nowMs: boot.wallMs(300), fullScan: true });
+    started.wake();
+    await waitUntil(() => counted.length === 2, { label: "second outage" });
+    expect(counted).toEqual(["network_unavailable", "network_unavailable"]);
   });
 
   it.each([
@@ -272,6 +310,25 @@ describe("a compute server", () => {
       for (let index = 0; index < 6; index += 1) await later(started, clock, tried);
       expect(attempts().filter((row) => row["outcome"] === "failed")).toHaveLength(1);
       expect([stateOf(a), stateOf(b)]).toEqual(["queued", "queued"]);
+    });
+
+    it("counts an outage once in the report, not each look at the server after a pause", async () => {
+      threeEpisodes();
+      const clock = { now: Date.now() };
+      const tried = () => attempts().length;
+      const started = start(
+        failingOn(() => true),
+        { now: () => clock.now },
+      );
+      await waitUntil(() => last()?.waitingFor.includes("server-failing") === true, {
+        label: "server-failing",
+      });
+      // The first episode's failure, then the outage itself.
+      expect(counted).toEqual(["crashed", "crashed"]);
+      // Ten hours of looks every pause (2026-12-03): the same outage, not new crashes.
+      for (let index = 0; index < 8; index += 1) await later(started, clock, tried);
+      expect(attempts().length).toBeGreaterThan(8);
+      expect(counted).toEqual(["crashed", "crashed"]);
     });
 
     it("is the episode's when only its audio fails, the server transcribing the others: it fails for good", async () => {
