@@ -77,14 +77,15 @@ swap, where it would outlive the request. Without that line, turn the
 machine's swap off, or encrypt it with a key made at each start.
 
 On a machine that runs other work too, bound the service in the same file. Its
-worker keeps in RAM the layers of experts the card does not hold, 0.72 GB each
-(about 6 GB beside a 16 GB card), and the kernel caches pages of the model file
-on top:
+worker keeps in RAM the layers of experts the card does not hold, 0.72 GB each:
+about 6 GB beside a free 16 GB card, but 14.5 GB when other work leaves it only
+5 GB of the card, and more during a long request. The kernel caches pages of
+the model file on top:
 
 ```ini
 [Service]
-MemoryHigh=10G
-MemoryMax=12G
+MemoryHigh=22G
+MemoryMax=24G
 ```
 
 Past `MemoryHigh` the kernel takes the service's own cache back first. Past
@@ -111,7 +112,10 @@ docker compose run --rm compute add "Marie's Mac" --endpoint http://100.x.y.z:84
 
 The image fetches speech.cpp 0.9.3 and checks it. The model is mounted read-only, and
 `state/` holds what the server keeps; its other settings go in `.env` too. The container
-listens on the machine's network, out of swap and without crash dumps. speech.cpp reaches
+listens on the machine's network, out of swap and without crash dumps. It may use 24 GB
+of RAM (`mem_limit`): the worker holds up to about 14.5 GB once loaded when other work
+shares the card (see above), more during a long request, and below that the kernel kills
+it in the middle of one. speech.cpp reaches
 the card through Vulkan: `NVIDIA_DRIVER_CAPABILITIES=all` and the image's EGL and X11
 libraries let the driver start; without them it finds only the CPU.
 

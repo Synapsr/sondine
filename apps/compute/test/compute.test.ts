@@ -42,7 +42,7 @@ import {
   type BetaOptions,
 } from "../src/server.ts";
 import { Sessions, type ServerLog, type SessionLimits } from "../src/sessions.ts";
-import { workerExitFields } from "../src/worker-failure.ts";
+import { causeOf, cgroupMemoryFields, workerExitFields } from "../src/worker-failure.ts";
 
 const RATE = 16_000;
 let state: string;
@@ -267,8 +267,9 @@ describe("a transcription", () => {
         },
         { log: (event, fields) => logged.push({ event, ...fields }) },
       );
+      // A model that did not load is the server's trouble: its Mac waits (`server_busy`).
       await expect(remote(link()).transcribe(request(audio(RATE)))).rejects.toMatchObject({
-        code: "crashed",
+        code: error.code === "load_failed" ? "server_busy" : "crashed",
       });
       return logged;
     }
@@ -325,17 +326,78 @@ describe("a transcription", () => {
       });
     });
 
+    it("tells a full card by Vulkan's words, and the worker's fatal code, never its message", async () => {
+      const logged = await loggedFor(
+        new EngineError(
+          "load_failed",
+          `the worker could not start: model_load (device): /home/alice/model.gguf did not fit${STDERR}ggml_vulkan: Found 1 Vulkan devices:\nggml_vulkan: 0 = Some Card (Vendor) | uma: 0 | fp16: 1\nggml_vulkan: Device memory allocation of size 5312000000 failed.\nvk::Device::allocateMemory: ErrorOutOfDeviceMemory`,
+        ),
+      );
+      expect(logged.filter((entry) => entry["event"] === "failed")).toEqual([
+        {
+          event: "failed",
+          code: "load_failed",
+          phase: "start",
+          fatal: "model_load",
+          cause: "memory",
+        },
+      ]);
+      expect(JSON.stringify(logged)).not.toContain("alice");
+    });
+
+    it("takes no cause from the Vulkan banner, only from a Vulkan error", () => {
+      const banner =
+        "ggml_vulkan: Found 1 Vulkan devices:\nggml_vulkan: 0 = Some Card (Vendor) | uma: 0";
+      expect(causeOf(banner)).toBeNull();
+      expect(causeOf(`${banner}\nggml_vulkan: vk::Queue::submit: ErrorDeviceLost`)).toBe("vulkan");
+      expect(causeOf(`${banner}\nggml_vulkan: pipeline creation failed`)).toBe("vulkan");
+      expect(causeOf(`${banner}\nVK_ERROR_INITIALIZATION_FAILED`)).toBe("vulkan");
+    });
+
+    it("says the container's memory when the worker was killed, and nothing it cannot read", () => {
+      const cgroup: Record<string, string> = {
+        "memory.peak": `${16 * 1024 ** 3}\n`,
+        "memory.max": `${16 * 1024 ** 3}\n`,
+        "memory.events": "low 0\nhigh 0\nmax 12\noom 3\noom_kill 3\n",
+      };
+      const killed = {
+        pid: 12,
+        code: null,
+        signal: "SIGKILL",
+        during: "busy",
+        expected: false,
+        stderrTail: "",
+      } as const;
+      expect(workerExitFields(killed, (name) => cgroup[name] ?? null)).toEqual({
+        code: -1,
+        signal: "SIGKILL",
+        during: "busy",
+        peakMiB: 16_384,
+        limitMiB: 16_384,
+        oomKills: 3,
+      });
+      // No limit set, or no cgroup v2: only what is there.
+      expect(cgroupMemoryFields((name) => (name === "memory.max" ? "max\n" : null))).toEqual({});
+      // Another way to die says nothing of memory.
+      expect(
+        workerExitFields({ ...killed, signal: "SIGSEGV" }, (name) => cgroup[name] ?? null),
+      ).toEqual({ code: -1, signal: "SIGSEGV", during: "busy" });
+    });
+
     it("says a worker that died unasked how it ended and why, and nothing of one asked to stop", () => {
       expect(
-        workerExitFields({
-          pid: 12,
-          code: null,
-          signal: "SIGKILL",
-          during: "busy",
-          expected: false,
-          stderrTail: "C:\\Users\\Alice\\x.gguf\nggml_vulkan: Device lost",
-        }),
-      ).toEqual({ code: -1, signal: "SIGKILL", during: "busy", cause: "vulkan" });
+        workerExitFields(
+          {
+            pid: 12,
+            code: null,
+            signal: "SIGKILL",
+            during: "busy",
+            expected: false,
+            stderrTail: "C:\\Users\\Alice\\x.gguf\nggml_vulkan: Device lost",
+          },
+          () => null,
+        ),
+      ).toEqual({ code: -1, signal: "SIGKILL", during: "busy", cause: "gpu-lost" });
       expect(
         workerExitFields({
           pid: 12,
@@ -346,6 +408,28 @@ describe("a transcription", () => {
           stderrTail: "out of memory",
         }),
       ).toBeNull();
+    });
+  });
+
+  it("answers busy when the model does not load: the Mac waits and sends it again, nothing counted", async () => {
+    let loads = 0;
+    const { link, sessions, clients } = await serve(async (asked) => {
+      loads += 1;
+      if (loads === 1) throw new EngineError("load_failed", "the worker could not start: x");
+      return heard(asked);
+    });
+    const own = link();
+    const id = clients.list()[0]?.id ?? "";
+    const before = JSON.stringify(clients.usage(id));
+    await expect(remote(own).transcribe(request(audio(RATE)))).rejects.toMatchObject({
+      code: "server_busy",
+    });
+    // Forgotten at once, and not charged.
+    expect(sessions.size).toBe(0);
+    expect(JSON.stringify(clients.usage(id))).toBe(before);
+    // The card free again: the same audio goes through.
+    await expect(remote(own).transcribe(request(audio(RATE)))).resolves.toMatchObject({
+      text: "bonjour",
     });
   });
 

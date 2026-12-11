@@ -20,8 +20,12 @@ services:
       - ./state:/state
     stop_grace_period: 30s
     # Out of swap and without crash dumps, as MemorySwapMax=0 and LimitCORE=1 in the service.
-    mem_limit: 16g
-    memswap_limit: 16g
+    # 24g: the worker keeps in RAM the experts the card does not hold, 14.5 GB
+    # once loaded when other work shares the card (README), more during a long
+    # request; at 16g the kernel killed it in the middle of requests
+    # (3 Dec 2026: 23 times, the container once).
+    mem_limit: 24g
+    memswap_limit: 24g
     ulimits:
       core: 1
     security_opt:
