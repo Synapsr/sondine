@@ -29,7 +29,7 @@ The audio of finished conversations: the speech, up to 1.5 s before and 0.8 s af
 
 1. **Settings ▸ Transcription ▸ Sondine Cloud**, or the same choice in the first run of a Mac under 32 GB. The screen shows the share of places taken: for that, the app asks the server, and sends nothing else.
 2. Read what leaves, then **Try 60 minutes free**. Sondine takes a place for you; if none is left, it says so and offers to tell you of the next wave.
-3. In **Settings ▸ Transcription**, the Cloud's card shows your minutes or hours. **Subscribe**, **Add 10 h** and **Manage subscription** (card, invoices, cancellation) open Stripe's page in your browser; Sondine updates by itself once you have paid.
+3. In **Settings ▸ Subscription**, the Cloud's card shows your minutes or hours. **Subscribe**, **Add 10 h** and **Manage subscription** (card, invoices, cancellation) open Stripe's page in your browser; Sondine updates by itself once you have paid.
 
 **This Mac** stops what is leaving and keeps your place. A subscription is cancelled in Stripe's portal, at the end of its period; your top-up hours stay usable after. A place is one person: a second Mac restored from your backup shares the same hours.
 

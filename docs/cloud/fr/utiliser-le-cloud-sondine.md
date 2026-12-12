@@ -29,7 +29,7 @@ L'audio des conversations terminées : la parole, jusqu'à 1,5 s avant et 0,8 s 
 
 1. **Réglages ▸ Transcription ▸ Cloud Sondine**, ou le même choix au premier lancement d'un Mac de moins de 32 Go. L'écran montre la part des places prises : pour cela, l'app pose la question au serveur, sans rien envoyer d'autre.
 2. Lisez ce qui part, puis **Essayer 60 min gratuites**. Sondine prend une place pour vous ; s'il n'en reste pas, l'app le dit et propose d'être prévenu de la vague suivante.
-3. Dans **Réglages ▸ Transcription**, la carte du Cloud montre vos minutes ou vos heures. **S'abonner**, **Ajouter 10 h** et **Gérer l'abonnement** (carte, factures, résiliation) ouvrent la page de Stripe dans votre navigateur ; Sondine se met à jour seul une fois le paiement fait.
+3. Dans **Réglages ▸ Abonnement**, la carte du Cloud montre vos minutes ou vos heures. **S'abonner**, **Ajouter 10 h** et **Gérer l'abonnement** (carte, factures, résiliation) ouvrent la page de Stripe dans votre navigateur ; Sondine se met à jour seul une fois le paiement fait.
 
 **Ce Mac** arrête ce qui part et garde votre place. Un abonnement se résilie dans le portail Stripe, en fin de période ; vos heures de recharge restent ensuite utilisables. Une place correspond à une personne : un second Mac restauré depuis votre sauvegarde partage les mêmes heures.
 
