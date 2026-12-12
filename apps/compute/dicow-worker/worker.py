@@ -27,6 +27,14 @@ import threading
 from pathlib import Path
 from typing import Any
 
+# Support arbitrary container UIDs (--user UID:GID) not listed in /etc/passwd:
+# torch._inductor calls getpass.getuser() unless USER/TORCHINDUCTOR_CACHE_DIR are set.
+os.environ.setdefault("USER", "sondine")
+os.environ.setdefault("TORCHINDUCTOR_CACHE_DIR", "/tmp/torchinductor")
+os.environ.setdefault("TOKENIZERS_PARALLELISM", "false")
+os.environ.setdefault("HF_HUB_DISABLE_TELEMETRY", "1")
+os.environ.setdefault("HF_HUB_DISABLE_PROGRESS_BARS", "1")
+
 import numpy as np
 import torch
 import torch.nn.functional as F
