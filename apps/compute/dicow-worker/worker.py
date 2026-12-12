@@ -216,9 +216,21 @@ class DicowWorker:
         else:
             self.dtype = torch.bfloat16
 
-        local_dir = Path(model_ref).exists()
+        local_dir = Path(model_ref).is_dir()
         load_kwargs: dict[str, Any] = {"trust_remote_code": True}
-        if not local_dir:
+        if local_dir:
+            # transformers 4.55 copies only auto_map targets for local directories,
+            # missing transitive relative imports like decoding.py / layers.py.
+            import shutil
+            from transformers.dynamic_module_utils import HF_MODULES_CACHE
+
+            mod_dir = Path(HF_MODULES_CACHE) / "transformers_modules" / Path(model_ref).resolve().name
+            mod_dir.mkdir(parents=True, exist_ok=True)
+            for py_file in Path(model_ref).glob("*.py"):
+                dst = mod_dir / py_file.name
+                if not dst.exists():
+                    shutil.copy2(py_file, dst)
+        else:
             load_kwargs["revision"] = revision
 
         self.feature_extractor = AutoFeatureExtractor.from_pretrained(model_ref, **load_kwargs)
