@@ -17,13 +17,7 @@ import {
   SPEECH_CPP_RUNTIME,
   type AsrEngine,
 } from "@sondine/engines";
-import {
-  formatServerLink,
-  parseEndpoint,
-  QuotaPlan,
-  REMOTE_ENGINES,
-  type RemoteEngineSpec,
-} from "@sondine/engines/remote";
+import { formatServerLink, parseEndpoint, QuotaPlan } from "@sondine/engines/remote";
 import { BillingService } from "./billing.ts";
 import { ClientStore, planOf, SERVING_BEAT_MS, TOPUP_SECONDS } from "./clients.ts";
 import { createComputeServer } from "./server.ts";
@@ -232,7 +226,6 @@ export async function runCli(args: readonly string[], io: CliIo = {}): Promise<n
         };
 
         let engine: AsrEngine;
-        let remoteSpec: RemoteEngineSpec;
         if (engineChoice === "dicow") {
           const diarizerPath = env("DIARIZER_MODEL", join("model", "diarizer.gguf"));
           const workerScript = env("DICOW_WORKER", join("dicow-worker", "worker.py"));
@@ -274,7 +267,6 @@ export async function runCli(args: readonly string[], io: CliIo = {}): Promise<n
             ...(Object.keys(workerEnv).length === 0 ? {} : { env: workerEnv }),
             onExit,
           });
-          remoteSpec = REMOTE_ENGINES.dicow;
         } else {
           const weights = env("MODEL", join("model", "model.gguf"));
           if (!existsSync(weights)) throw new CliError(`no model at ${weights}`);
@@ -296,7 +288,6 @@ export async function runCli(args: readonly string[], io: CliIo = {}): Promise<n
             wordTimes: repairWordTimes,
             onExit,
           });
-          remoteSpec = REMOTE_ENGINES.nemotron;
         }
         const idleUnloadSec = positive("IDLE_UNLOAD_SEC", "180");
         const places = positive("BETA_PLACES", "0");
@@ -314,7 +305,6 @@ export async function runCli(args: readonly string[], io: CliIo = {}): Promise<n
         const server = createComputeServer({
           clients,
           sessions,
-          engine: remoteSpec,
           billing,
           name: env("NAME", hostname()).slice(0, 64),
           beta:
