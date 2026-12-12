@@ -244,6 +244,7 @@ export async function runCli(args: readonly string[], io: CliIo = {}): Promise<n
             "CUDA_VISIBLE_DEVICES",
             "PYTORCH_CUDA_ALLOC_CONF",
             "SONDINE_DICOW_DTYPE",
+            "SONDINE_DICOW_DIAR_DEVICE",
           ]) {
             const value = envMap[key];
             if (value !== undefined && value !== "") workerEnv[key] = value;

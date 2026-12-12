@@ -32,7 +32,7 @@ ENV SONDINE_COMPUTE_ENGINE=dicow \
     SONDINE_COMPUTE_DICOW_MODEL=/models/dicow \
     SONDINE_COMPUTE_PYTHON=/opt/dicow-venv/bin/python \
     SONDINE_COMPUTE_STATE=/state \
-    HF_HOME=/models/hf-cache \
+    HF_HOME=/tmp/hf-cache \
     PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True \
     HOME=/tmp
 WORKDIR /srv
