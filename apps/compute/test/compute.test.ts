@@ -4,6 +4,7 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
+  DICOW_RUNTIME,
   EngineError,
   NEMOTRON_CAPABILITIES,
   NEMOTRON_MANIFEST,
@@ -1119,6 +1120,41 @@ describe("plans, trial and top-ups (Wave 1)", () => {
     expect((await cli(["list"])).stdout).toContain("0.00/40.0 h (+10.5 h)");
     expect((await cli(["remove", id])).code).toBe(0);
     expect((await cli(["list"])).stdout).toBe("");
+  });
+});
+
+describe("dicow compute engine", () => {
+  it("serves DiCoW transcripts transparently to unmodified clients", async () => {
+    const dicowRuntime = `${DICOW_RUNTIME.name} ${DICOW_RUNTIME.version}`;
+    const { link } = await serve(async (req) => {
+      const base = heard(req, "bonjour dicow");
+      return {
+        ...base,
+        provenance: { ...base.provenance, runtime: dicowRuntime },
+      };
+    });
+    const mac = link("mac-dicow");
+
+    const client = createRemoteAsrEngine({ link: mac, locality: "own" });
+    const result = await client.transcribe({
+      id: "dicow-1",
+      samples: new Int16Array(RATE),
+      sampleRate: 16_000,
+      speakers: true,
+      timestamps: true,
+    });
+    expect(result.text).toBe("bonjour dicow");
+    expect(result.provenance.runtime).toBe(`sondine-compute, ${dicowRuntime}`);
+  });
+
+  it("refuses an unknown SONDINE_COMPUTE_ENGINE value in the CLI", async () => {
+    const stderr: string[] = [];
+    const code = await runCli(["serve"], {
+      env: { SONDINE_COMPUTE_STATE: state, SONDINE_COMPUTE_ENGINE: "unknown" },
+      err: (line) => stderr.push(line),
+    });
+    expect(code).toBe(1);
+    expect(stderr.join("\n")).toContain("nemotron or dicow");
   });
 });
 

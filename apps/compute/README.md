@@ -119,6 +119,31 @@ it in the middle of one. speech.cpp reaches
 the card through Vulkan: `NVIDIA_DRIVER_CAPABILITIES=all` and the image's EGL and X11
 libraries let the driver start; without them it finds only the CPU.
 
+## Lightweight engine: DiCoW + Nemotron-3-Diarization (~4 GB VRAM, 99 languages)
+
+For smaller GPUs (6–8 GB VRAM and up) or higher throughput without CPU MoE offloading,
+`sondine-compute` can run `SONDINE_COMPUTE_ENGINE=dicow` ([ADR 065](../../docs/decisions/065-dicow-compute-engine.md)):
+`speech.cpp`'s pinned `Nemotron-3-Diarization 99M Q8_0` (106 MB, 8 speakers) guides
+`BUT-FIT/DiCoW_v3_3_large` (1.6 B Whisper-large-v3 with diagonal FDDT adapters, 99 languages)
+inside `dicow-worker/worker.py`.
+
+```bash
+cp <repository>/apps/compute/Dockerfile.dicow <repository>/apps/compute/compose.dicow.yaml .
+cp -r <repository>/apps/compute/dicow-worker .
+cp <repository>/apps/compute/dist/sondine-compute.js .
+mkdir -p model state
+# Diarizer (106 MB, SHA-256 checked at startup)
+curl -fL -o model/diarizer.gguf \
+  https://huggingface.co/sakasegawa/Nemotron-3-Diarization-GGUF/resolve/9096d41cb78bba7ac882b96d453e25239eac692b/Nemotron-3-Diarization-99M-Q8_0.gguf
+# Pre-download pinned DiCoW v3.3 Large snapshot (3.1 GB, CC-BY-4.0)
+huggingface-cli download BUT-FIT/DiCoW_v3_3_large \
+  --revision e4198692189ff6058eaa1e7b63401911e0d78974 --local-dir model/dicow
+docker compose -f compose.dicow.yaml up -d --build
+```
+
+Existing Sondine Macs work as-is over the same Noise v1 protocol; no change to
+pairing links or the desktop app is needed.
+
 ## The beta and invited waves
 
 > **Upgrading from 0.9.0:** back up `state/` before updating `sondine-compute`.

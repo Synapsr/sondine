@@ -1,0 +1,42 @@
+# sondine-compute with DiCoW v3.3 Large (1.6B) + Nemotron-3-Diarization 99M (ADR 065).
+# Needs ~4.0 GB VRAM on any CUDA-capable NVIDIA card (no CPU MoE offload, 99 languages).
+# Built from a folder holding this file, sondine-compute.js and dicow-worker/.
+
+FROM node:24-bookworm-slim AS speech
+ARG SPEECH_VERSION=0.9.3
+RUN apt-get update \
+ && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ca-certificates curl unzip \
+ && rm -rf /var/lib/apt/lists/*
+WORKDIR /tmp/speech
+RUN base=https://github.com/nyosegawa/speech.cpp/releases/download/v${SPEECH_VERSION} \
+ && curl -fsSLO "$base/speech-${SPEECH_VERSION}-linux-x64-vulkan.zip" \
+ && curl -fsSL "$base/SHA256SUMS" | grep linux-x64-vulkan | sha256sum -c - \
+ && unzip -q "speech-${SPEECH_VERSION}-linux-x64-vulkan.zip" -d /opt/speech
+
+FROM node:24-bookworm-slim
+ARG PYTORCH_INDEX=https://download.pytorch.org/whl/cu128
+RUN apt-get update \
+ && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+      python3 python3-venv libvulkan1 libegl1 libx11-6 libxext6 libgomp1 ca-certificates \
+ && rm -rf /var/lib/apt/lists/*
+COPY --from=speech /opt/speech /opt/speech
+COPY dicow-worker /opt/dicow-worker
+RUN python3 -m venv /opt/dicow-venv \
+ && /opt/dicow-venv/bin/pip install --no-cache-dir --upgrade pip \
+ && /opt/dicow-venv/bin/pip install --no-cache-dir --index-url "${PYTORCH_INDEX}" torch \
+ && /opt/dicow-venv/bin/pip install --no-cache-dir -r /opt/dicow-worker/requirements.txt
+COPY sondine-compute.js /srv/sondine-compute.js
+ENV SONDINE_COMPUTE_ENGINE=dicow \
+    SONDINE_COMPUTE_SPEECH=/opt/speech/speech \
+    SONDINE_COMPUTE_DIARIZER_MODEL=/models/diarizer.gguf \
+    SONDINE_COMPUTE_DICOW_WORKER=/opt/dicow-worker/worker.py \
+    SONDINE_COMPUTE_DICOW_MODEL=/models/dicow \
+    SONDINE_COMPUTE_PYTHON=/opt/dicow-venv/bin/python \
+    SONDINE_COMPUTE_STATE=/state \
+    HF_HOME=/tmp/hf-cache \
+    PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True \
+    HOME=/tmp
+WORKDIR /srv
+USER node
+ENTRYPOINT ["node", "/srv/sondine-compute.js"]
+CMD ["serve"]
