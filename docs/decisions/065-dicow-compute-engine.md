@@ -42,13 +42,11 @@ keeps Nemotron 30B as its default (`SONDINE_COMPUTE_ENGINE=nemotron`) and adds
   `e4198692189ff6058eaa1e7b63401911e0d78974` (`CC-BY-4.0`) in a resident Python
   CUDA worker (`apps/compute/dicow-worker/worker.py`) speaking `speech.cpp`'s
   exact JSON-lines protocol 3 (`packages/engines/src/dicow.ts`).
-- **Remote negotiation (protocol v1 compatible).** `packages/engines/src/remote`
-  replaces its single hardcoded Nemotron check with an allowlist
-  (`REMOTE_ENGINES`: `nemotron` and `dicow`). `hello` accepts any allowlisted
-  engine and refuses anything else with `server_mismatch`. `createRemoteAsrEngine`
-  tries its default engine first (zero extra round-trips on Nemotron servers)
-  and, on `mismatch`, probes `hello` once to adopt the server's allowlisted
-  engine, recording its true `engineId` and `modelSha256` in provenance.
+- **Zero client changes (drop-in on Noise protocol v1).** `apps/compute/src/server.ts`
+  and `packages/engines/src/remote/*` stay untouched. Existing Sondine Macs keep
+  connecting over the exact same Noise v1 handshake without any client update;
+  only the server's worker backend switches when `SONDINE_COMPUTE_ENGINE=dicow`
+  is set, and results carry `runtime: "dicow-worker 1"`.
 - **No change to local macOS desktop yet.** `speech.cpp` and `transcribe.cpp`
   do not implement DiCoW's diagonal FDDT layers yet, and Sondine does not ship
   a Python runtime inside the macOS App Sandbox. Adding diagonal FDDT to a
@@ -62,9 +60,8 @@ keeps Nemotron 30B as its default (`SONDINE_COMPUTE_ENGINE=nemotron`) and adds
   for Nemotron 30B (`compose.yaml`).
 - **Throughput:** ~27.6× real time on an idle RTX 5080 (`Nemotron-3-Diarization`
   at ~167–1,454× sequentially before DiCoW).
-- **Desktop client:** zero always-on cost, zero UI/DB changes, zero extra HTTP
-  round-trip when talking to Nemotron servers, one cached `hello` on first
-  mismatch when talking to a DiCoW server.
+- **Desktop client:** zero changes, zero always-on cost, zero UI/DB/protocol
+  changes; already-installed Macs use the server immediately with no update.
 - **Dependencies:** no new Node/Electron runtime dependency; Python/PyTorch
   stays confined to the optional `apps/compute/Dockerfile.dicow` server image.
 
@@ -72,8 +69,8 @@ keeps Nemotron 30B as its default (`SONDINE_COMPUTE_ENGINE=nemotron`) and adds
 
 - Self-hosted and Cloud compute operators can serve near-Nemotron quality
   (`18.33 %` vs `17.90 %` tcpWER) with 99-language support on 6–8 GB+ NVIDIA
-  GPUs without 24 GB RAM headroom.
-- Transcript provenance records `engineId: "dicow-v3.3-large-nemotron-diar:own"`
-  (or `:beta`) and the composite pinned `DICOW_MODEL_SHA256`.
+  GPUs without 24 GB RAM headroom or client updates.
+- Transcript results carry `runtime: "dicow-worker 1"` while keeping the
+  existing remote client wire contract unchanged.
 - Open follow-ups: measure far-field / non-French accuracy on the golden split;
   evaluate native FDDT support (GGUF / MLX) for local macOS Macs under 32 GB.

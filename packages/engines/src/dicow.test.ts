@@ -10,7 +10,6 @@ import {
   DICOW_MODEL_SHA256,
   DICOW_RUNTIME,
 } from "./index.ts";
-import { REMOTE_ENGINES, remoteEngineFor } from "./remote/index.ts";
 
 let dir: string;
 
@@ -30,7 +29,6 @@ describe("dicow engine", () => {
     expect(DICOW_CAPABILITIES.languages).toContain("fr");
     expect(DICOW_CAPABILITIES.languages).toContain("en");
     expect(DICOW_MODEL_SHA256).toMatch(/^[0-9a-f]{64}$/u);
-    expect(remoteEngineFor(DICOW_MODEL_SHA256, DICOW_MANIFEST.version)).toBe(REMOTE_ENGINES.dicow);
   });
 
   it("refuses a diarizer artifact whose sha256 does not match DIARIZER_ARTIFACT", () => {

@@ -9,18 +9,10 @@ import {
   type EngineState,
   type TranscribeOptions,
 } from "../contract.ts";
+import { NEMOTRON_ARTIFACT } from "../models/catalog.ts";
+import { NEMOTRON_CAPABILITIES, NEMOTRON_MANIFEST } from "../nemotron.ts";
 import { END_TOLERANCE_SEC } from "../speech-cpp/output.ts";
-import {
-  exchange,
-  hello,
-  octets,
-  open,
-  parseJson,
-  RefusedError,
-  refuseStatus,
-  type Fetch,
-} from "./client.ts";
-import { REMOTE_ENGINES, remoteEngineFor, type RemoteEngineSpec } from "./engines.ts";
+import { exchange, octets, open, parseJson, refuseStatus, type Fetch } from "./client.ts";
 import { NoiseError, type Channel } from "./noise.ts";
 import {
   CHUNK_BYTES,
@@ -47,8 +39,6 @@ export type RemoteLocality = "own" | "beta";
 export interface RemoteAsrOptions {
   readonly link: ServerLink;
   readonly locality: RemoteLocality;
-  /** Pin one remote engine; omitted negotiates against `REMOTE_ENGINES` on mismatch. */
-  readonly engine?: RemoteEngineSpec;
   readonly fetch?: Fetch;
   /** How long to keep asking a server that stopped answering mid-request. */
   readonly patienceMs?: number;
@@ -68,6 +58,7 @@ const MAX_RESENDS = 3;
 
 /** The share of progress the upload takes: seconds of minutes, usually. */
 const UPLOAD_SHARE = 0.1;
+const CAPABILITIES: AsrCapabilities = { ...NEMOTRON_CAPABILITIES, locality: "remote" };
 
 /** No model here: the request's audio, one sealed chunk, and the answer. */
 export const REMOTE_RESOURCES: EngineResources = {
@@ -78,14 +69,11 @@ export const REMOTE_RESOURCES: EngineResources = {
   computeUnits: ["cpu"],
 };
 
-export function remoteManifest(
-  locality: RemoteLocality,
-  engine: RemoteEngineSpec = REMOTE_ENGINES.nemotron,
-): EngineManifest {
+export function remoteManifest(locality: RemoteLocality): EngineManifest {
   return {
-    ...engine.manifest,
-    id: `${engine.manifest.id}:${locality}`,
-    runtime: `sondine-compute, ${engine.manifest.runtime}`,
+    ...NEMOTRON_MANIFEST,
+    id: `${NEMOTRON_MANIFEST.id}:${locality}`,
+    runtime: `sondine-compute, ${NEMOTRON_MANIFEST.runtime}`,
   };
 }
 
@@ -104,57 +92,8 @@ export function createRemoteAsrEngine(options: RemoteAsrOptions): AsrEngine {
   const patienceMs = options.patienceMs ?? 120_000;
   const stalledMs = options.stalledMs ?? STALLED_MS;
   const retryMs = options.retryMs ?? 2_000;
-  const pinnedEngine = options.engine;
-  let activeEngine: RemoteEngineSpec = pinnedEngine ?? REMOTE_ENGINES.nemotron;
-  const manifest = remoteManifest(locality, activeEngine);
-  const capabilities: AsrCapabilities = { ...activeEngine.capabilities, locality: "remote" };
+  const manifest = remoteManifest(locality);
   let busy = false;
-
-  async function openAsr(
-    request: AsrRequest,
-    spec: RemoteEngineSpec,
-    signal: AbortSignal | undefined,
-  ) {
-    return open(
-      link,
-      {
-        kind: "asr",
-        token: link.token,
-        job: {
-          modelSha256: spec.modelSha256,
-          engineVersion: spec.engineVersion,
-          samples: request.samples.length,
-          speakers: request.speakers,
-          timestamps: request.timestamps,
-          ...(request.language === undefined ? {} : { language: request.language }),
-        },
-      },
-      { fetch: fetchImpl, signal },
-    );
-  }
-
-  async function openWithNegotiation(request: AsrRequest, signal: AbortSignal | undefined) {
-    try {
-      const opened = await openAsr(request, activeEngine, signal);
-      return { opened, engine: activeEngine };
-    } catch (error) {
-      if (
-        pinnedEngine !== undefined ||
-        !(error instanceof RefusedError) ||
-        error.refusal !== "mismatch"
-      ) {
-        throw error;
-      }
-      const greeting = await hello(link, { fetch: fetchImpl, signal });
-      const negotiated = remoteEngineFor(greeting.modelSha256, greeting.engineVersion);
-      if (negotiated === undefined || negotiated.name === activeEngine.name) {
-        throw error;
-      }
-      activeEngine = negotiated;
-      const opened = await openAsr(request, activeEngine, signal);
-      return { opened, engine: activeEngine };
-    }
-  }
 
   async function transcribe(
     request: AsrRequest,
@@ -162,7 +101,7 @@ export function createRemoteAsrEngine(options: RemoteAsrOptions): AsrEngine {
   ): Promise<AsrResult> {
     if (busy) throw new EngineError("rejected", "one request at a time");
     const durationSec = request.samples.length / request.sampleRate;
-    if (request.samples.length === 0 || durationSec > capabilities.maxRequestSeconds) {
+    if (request.samples.length === 0 || durationSec > CAPABILITIES.maxRequestSeconds) {
       throw new EngineError("rejected", "the request's length is out of bounds");
     }
     busy = true;
@@ -173,7 +112,22 @@ export function createRemoteAsrEngine(options: RemoteAsrOptions): AsrEngine {
     };
     try {
       mayGoOn();
-      const { opened, engine: usedEngine } = await openWithNegotiation(request, signal);
+      const opened = await open(
+        link,
+        {
+          kind: "asr",
+          token: link.token,
+          job: {
+            modelSha256: NEMOTRON_ARTIFACT.sha256,
+            engineVersion: NEMOTRON_MANIFEST.version,
+            samples: request.samples.length,
+            speakers: request.speakers,
+            timestamps: request.timestamps,
+            ...(request.language === undefined ? {} : { language: request.language }),
+          },
+        },
+        { fetch: fetchImpl, signal },
+      );
       if (opened.reply.kind !== "session") {
         throw new EngineError("server_mismatch", "not a session");
       }
@@ -197,7 +151,7 @@ export function createRemoteAsrEngine(options: RemoteAsrOptions): AsrEngine {
       const result = await wait(session, send, signal, (done) =>
         onProgress?.(UPLOAD_SHARE + done * (1 - UPLOAD_SHARE)),
       );
-      return toResult(request, result, durationSec, usedEngine);
+      return toResult(request, result, durationSec);
     } finally {
       busy = false;
       if (session !== null) void forget(session);
@@ -338,14 +292,8 @@ export function createRemoteAsrEngine(options: RemoteAsrOptions): AsrEngine {
     ).catch(() => undefined);
   }
 
-  function toResult(
-    request: AsrRequest,
-    result: RemoteResult,
-    durationSec: number,
-    usedEngine: RemoteEngineSpec,
-  ): AsrResult {
+  function toResult(request: AsrRequest, result: RemoteResult, durationSec: number): AsrResult {
     checkTimes(result, durationSec);
-    const usedManifest = remoteManifest(locality, usedEngine);
     return {
       requestId: request.id,
       text: result.text,
@@ -353,11 +301,11 @@ export function createRemoteAsrEngine(options: RemoteAsrOptions): AsrEngine {
       segments: result.segments,
       languages: result.languages,
       provenance: {
-        engineId: usedManifest.id,
-        engineVersion: usedEngine.engineVersion,
+        engineId: manifest.id,
+        engineVersion: manifest.version,
         runtime: `sondine-compute, ${result.runtime}`,
-        adapterClass: usedManifest.adapterClass,
-        modelSha256: usedEngine.modelSha256,
+        adapterClass: manifest.adapterClass,
+        modelSha256: NEMOTRON_ARTIFACT.sha256,
         config: {
           locality,
           speakers: request.speakers,
@@ -371,7 +319,7 @@ export function createRemoteAsrEngine(options: RemoteAsrOptions): AsrEngine {
 
   return {
     manifest,
-    capabilities,
+    capabilities: CAPABILITIES,
     resources: REMOTE_RESOURCES,
     // Nothing is loaded here, so there is never a worker to keep or let go.
     state: (): EngineState => (busy ? "busy" : "absent"),

@@ -141,7 +141,7 @@ huggingface-cli download BUT-FIT/DiCoW_v3_3_large \
 docker compose -f compose.dicow.yaml up -d --build
 ```
 
-Existing Sondine Macs negotiate the engine automatically through `hello`; no change to
+Existing Sondine Macs work as-is over the same Noise v1 protocol; no change to
 pairing links or the desktop app is needed.
 
 ## The beta and invited waves

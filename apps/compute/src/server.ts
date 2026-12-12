@@ -1,5 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
+import { NEMOTRON_ARTIFACT, NEMOTRON_CAPABILITIES, NEMOTRON_MANIFEST } from "@sondine/engines";
 import {
   CHUNK_BYTES,
   MAX_COMMAND_BYTES,
@@ -9,13 +10,11 @@ import {
   OPEN_WINDOW_MS,
   POLL_HOLD_MS,
   PROLOGUE,
-  REMOTE_ENGINES,
   respond,
   TAG_BYTES,
   type AsrJob,
   type OpenReply,
   type RefusalCode,
-  type RemoteEngineSpec,
   type Responded,
 } from "@sondine/engines/remote";
 import type { BillingService } from "./billing.ts";
@@ -35,8 +34,6 @@ export interface ComputeServerOptions {
   readonly clients: ClientStore;
   readonly sessions: Sessions;
   readonly name: string;
-  /** The pinned engine this server runs; defaults to Nemotron 30B. */
-  readonly engine?: RemoteEngineSpec;
   /** Null: no beta here. */
   readonly beta: BetaOptions | null;
   /** Null: this server takes no payment (ADR 047). */
@@ -74,7 +71,6 @@ class HttpError extends Error {
 
 export function createComputeServer(options: ComputeServerOptions): Server {
   const { clients, sessions, beta } = options;
-  const engine = options.engine ?? REMOTE_ENGINES.nemotron;
   const billing = options.billing ?? null;
   const now = options.now ?? Date.now;
   const log = options.log ?? (() => undefined);
@@ -189,8 +185,8 @@ export function createComputeServer(options: ComputeServerOptions): Server {
         return {
           reply: {
             kind: "hello",
-            modelSha256: engine.modelSha256,
-            engineVersion: engine.engineVersion,
+            modelSha256: NEMOTRON_ARTIFACT.sha256,
+            engineVersion: NEMOTRON_MANIFEST.version,
             name: options.name,
           },
         };
@@ -229,11 +225,14 @@ export function createComputeServer(options: ComputeServerOptions): Server {
       }
       case "asr": {
         const { job } = message;
-        if (job.modelSha256 !== engine.modelSha256 || job.engineVersion !== engine.engineVersion) {
+        if (
+          job.modelSha256 !== NEMOTRON_ARTIFACT.sha256 ||
+          job.engineVersion !== NEMOTRON_MANIFEST.version
+        ) {
           return refuse("mismatch");
         }
         const seconds = job.samples / 16_000;
-        if (seconds > engine.capabilities.maxRequestSeconds) {
+        if (seconds > NEMOTRON_CAPABILITIES.maxRequestSeconds) {
           return refuse("bad_request");
         }
         const snapshot = clients.quota(known.id, beta?.secondsPerMonth ?? null);

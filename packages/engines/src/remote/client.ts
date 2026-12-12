@@ -1,5 +1,6 @@
 import { EngineError, type EngineErrorCode } from "../contract.ts";
-import { remoteEngineFor } from "./engines.ts";
+import { NEMOTRON_ARTIFACT } from "../models/catalog.ts";
+import { NEMOTRON_MANIFEST } from "../nemotron.ts";
 import { initiate, NoiseError, type Channel } from "./noise.ts";
 import {
   MAX_OPEN_BYTES,
@@ -149,14 +150,17 @@ export async function open(
   return { reply: reply.data, channel: finished };
 }
 
-/** Checks that the link's server answers, knows its token and runs a pinned engine Sondine knows. */
+/** Checks that the link's server answers, knows its token and runs this Mac's model. */
 export async function hello(
   link: ServerLink,
   options: Parameters<typeof open>[2] = {},
 ): Promise<Extract<OpenReply, { kind: "hello" }>> {
   const { reply } = await open(link, { kind: "hello", token: link.token }, options);
   if (reply.kind !== "hello") throw new EngineError("server_mismatch", "not a greeting");
-  if (remoteEngineFor(reply.modelSha256, reply.engineVersion) === undefined) {
+  if (
+    reply.modelSha256 !== NEMOTRON_ARTIFACT.sha256 ||
+    reply.engineVersion !== NEMOTRON_MANIFEST.version
+  ) {
     throw new EngineError("server_mismatch", "the server runs another model or version");
   }
   return reply;
