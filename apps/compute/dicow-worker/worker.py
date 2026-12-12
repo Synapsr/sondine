@@ -252,26 +252,51 @@ class DicowWorker:
 
     def diarize(self, req_id: str, pcm16_bytes: bytes) -> list[tuple[int, float, float]]:
         wav = wave_bytes(pcm16_bytes)
-        diar_device = "cpu" if self.device_arg == "cpu" else "gpu"
-        proc = subprocess.Popen(
-            [self.speech_bin, "diarize", self.diarizer_path, "--format", "json", "--device", diar_device, "/dev/stdin"],
-            stdin=subprocess.PIPE,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-        )
-        with self._cancel_lock:
-            self._active_proc = proc
-        try:
-            stdout, _stderr = proc.communicate(input=wav)
-        finally:
-            with self._cancel_lock:
-                if self._active_proc is proc:
-                    self._active_proc = None
+        preferred = os.environ.get("SONDINE_DICOW_DIAR_DEVICE", "").strip().lower()
+        if preferred in ("cpu", "gpu", "auto"):
+            devices = [preferred]
+        elif self.device_arg == "cpu":
+            devices = ["cpu"]
+        else:
+            devices = ["gpu", "cpu"]
 
-        if self.is_cancelled(req_id):
-            return []
-        if proc.returncode != 0:
-            raise RuntimeError(f"speech diarize exited with code {proc.returncode}")
+        stdout = b""
+        returncode = 1
+        for diar_device in devices:
+            proc = subprocess.Popen(
+                [
+                    self.speech_bin,
+                    "diarize",
+                    self.diarizer_path,
+                    "--format",
+                    "json",
+                    "--device",
+                    diar_device,
+                    "--threads",
+                    str(self.threads),
+                    "/dev/stdin",
+                ],
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+            )
+            with self._cancel_lock:
+                self._active_proc = proc
+            try:
+                stdout, _stderr = proc.communicate(input=wav)
+            finally:
+                with self._cancel_lock:
+                    if self._active_proc is proc:
+                        self._active_proc = None
+
+            if self.is_cancelled(req_id):
+                return []
+            returncode = proc.returncode
+            if returncode == 0:
+                break
+
+        if returncode != 0:
+            raise RuntimeError(f"speech diarize exited with code {returncode}")
 
         text = stdout.decode("utf-8", errors="replace").strip()
         last_line = next((ln for ln in reversed(text.splitlines()) if ln.strip()), "")
