@@ -22,6 +22,7 @@ RUN apt-get update \
 COPY --from=speech /opt/speech /opt/speech
 COPY dicow-worker /opt/dicow-worker
 RUN python3 -m venv /opt/dicow-venv \
+ && /opt/dicow-venv/bin/pip install --no-cache-dir --upgrade pip \
  && /opt/dicow-venv/bin/pip install --no-cache-dir --index-url "${PYTORCH_INDEX}" torch \
  && /opt/dicow-venv/bin/pip install --no-cache-dir -r /opt/dicow-worker/requirements.txt
 COPY sondine-compute.js /srv/sondine-compute.js
