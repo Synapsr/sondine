@@ -105,6 +105,17 @@ export {
   type VerifyResult,
 } from "./models/store.ts";
 export {
+  DICOW_CAPABILITIES,
+  DICOW_LANGUAGES,
+  DICOW_MANIFEST,
+  DICOW_MODEL,
+  DICOW_MODEL_SHA256,
+  DICOW_RESOURCES,
+  DICOW_RUNTIME,
+  createDicowEngine,
+  type DicowEngineOptions,
+} from "./dicow.ts";
+export {
   NEMOTRON_CAPABILITIES,
   NEMOTRON_MANIFEST,
   NEMOTRON_RESOURCES,

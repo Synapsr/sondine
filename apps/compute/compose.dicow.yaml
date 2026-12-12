@@ -1,0 +1,33 @@
+# sondine-compute in Docker with DiCoW v3.3 Large + Nemotron-3-Diarization 99M (ADR 065).
+# Needs ~4 GB VRAM and 8 GB RAM (no MoE CPU offload). Settings go in .env beside this file.
+services:
+  compute:
+    build:
+      context: .
+      dockerfile: Dockerfile.dicow
+    image: sondine-compute-dicow
+    restart: unless-stopped
+    user: "${SONDINE_UID:-1000}:${SONDINE_GID:-1000}"
+    network_mode: host
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      NVIDIA_DRIVER_CAPABILITIES: all
+    volumes:
+      - ./model:/models:ro
+      - ./state:/state
+    stop_grace_period: 30s
+    mem_limit: 8g
+    memswap_limit: 8g
+    ulimits:
+      core: 1
+    security_opt:
+      - no-new-privileges:true
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]

@@ -71,3 +71,4 @@ and link the replacement.
 | [063](063-ai-subscriptions.md)              | AI subscriptions on the Mac, for « Demander » and the journal       | Accepted |
 | [064](064-dictation-cleanup.md)             | Dictation cleanup: the text tidied before it is pasted, on request  | Accepted |
 | [065](065-annotating-a-call.md)             | Annotating a call: the screen filmed while you speak, ⇧ to draw     | Proposed |
+| [065](065-dicow-compute-engine.md)          | DiCoW + Nemotron-3-Diarization as a lightweight compute engine      | Proposed |
