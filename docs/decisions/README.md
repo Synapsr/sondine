@@ -70,3 +70,4 @@ and link the replacement.
 | [062](062-light-transcription.md)           | A light transcription on this Mac, under 32 GB                      | Accepted |
 | [063](063-ai-subscriptions.md)              | AI subscriptions on the Mac, for « Demander » and the journal       | Accepted |
 | [064](064-dictation-cleanup.md)             | Dictation cleanup: the text tidied before it is pasted, on request  | Accepted |
+| [065](065-dicow-compute-engine.md)          | DiCoW + Nemotron-3-Diarization as a lightweight compute engine      | Proposed |

@@ -1,0 +1,6 @@
+# Pinned runtime dependencies for BUT-FIT/DiCoW_v3_3_large (ADR 065).
+# Install PyTorch for your CUDA toolkit separately (e.g. torch>=2.6 cu128).
+transformers==4.55.0
+numpy>=1.26,<3
+huggingface_hub>=0.25,<1
+safetensors>=0.4

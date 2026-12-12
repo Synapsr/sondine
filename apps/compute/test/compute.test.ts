@@ -23,7 +23,10 @@ import {
   leavePlace,
   parseServerLink,
   readQuota,
+  REMOTE_ENGINES,
+  remoteManifest,
   type Fetch,
+  type RemoteEngineSpec,
   type ServerLink,
 } from "@sondine/engines/remote";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -123,6 +126,7 @@ async function serve(
   transcribe: Transcribe = async (request) => heard(request),
   options: {
     readonly beta?: BetaOptions;
+    readonly engine?: RemoteEngineSpec;
     readonly limits?: Partial<SessionLimits>;
     readonly now?: () => number;
     readonly log?: ServerLog;
@@ -142,6 +146,7 @@ async function serve(
     clients,
     sessions,
     name: "test",
+    ...(options.engine === undefined ? {} : { engine: options.engine }),
     beta: options.beta ?? null,
     pollHoldMs: 50,
     ...(options.now === undefined ? {} : { now: options.now }),
@@ -1119,6 +1124,43 @@ describe("plans, trial and top-ups (Wave 1)", () => {
     expect((await cli(["list"])).stdout).toContain("0.00/40.0 h (+10.5 h)");
     expect((await cli(["remove", id])).code).toBe(0);
     expect((await cli(["list"])).stdout).toBe("");
+  });
+});
+
+describe("dicow compute engine", () => {
+  it("negotiates DiCoW via hello and transcribes with DiCoW provenance", async () => {
+    const { link } = await serve(async (req) => heard(req, "bonjour dicow"), {
+      engine: REMOTE_ENGINES.dicow,
+    });
+    const mac = link("mac-dicow");
+
+    const greeting = await hello(mac);
+    expect(greeting.modelSha256).toBe(REMOTE_ENGINES.dicow.modelSha256);
+    expect(greeting.engineVersion).toBe(REMOTE_ENGINES.dicow.engineVersion);
+
+    // Client without a pinned engine discovers DiCoW automatically on mismatch and caches it.
+    const client = createRemoteAsrEngine({ link: mac, locality: "own" });
+    const result = await client.transcribe({
+      id: "dicow-1",
+      samples: new Int16Array(RATE),
+      sampleRate: 16_000,
+      speakers: true,
+      timestamps: true,
+    });
+    expect(result.text).toBe("bonjour dicow");
+    expect(result.provenance.engineId).toBe(remoteManifest("own", REMOTE_ENGINES.dicow).id);
+    expect(result.provenance.modelSha256).toBe(REMOTE_ENGINES.dicow.modelSha256);
+    expect(result.provenance.engineVersion).toBe(REMOTE_ENGINES.dicow.engineVersion);
+  });
+
+  it("refuses an unknown SONDINE_COMPUTE_ENGINE value in the CLI", async () => {
+    const stderr: string[] = [];
+    const code = await runCli(["serve"], {
+      env: { SONDINE_COMPUTE_STATE: state, SONDINE_COMPUTE_ENGINE: "unknown" },
+      err: (line) => stderr.push(line),
+    });
+    expect(code).toBe(1);
+    expect(stderr.join("\n")).toContain("nemotron or dicow");
   });
 });
 

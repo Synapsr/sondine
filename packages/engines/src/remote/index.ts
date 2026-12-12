@@ -24,6 +24,13 @@ export {
   type Responded,
 } from "./noise.ts";
 export {
+  REMOTE_ENGINE_LIST,
+  REMOTE_ENGINES,
+  remoteEngineFor,
+  type RemoteEngineName,
+  type RemoteEngineSpec,
+} from "./engines.ts";
+export {
   createRemoteAsrEngine,
   REMOTE_RESOURCES,
   remoteManifest,
