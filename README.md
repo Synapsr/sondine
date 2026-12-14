@@ -73,13 +73,18 @@ companion records by hand and hands its recordings to the Mac.
   words on who they are, which the journal and agents read.
 - **Dictates** in any app: hold a shortcut, speak, let go, and the text lands
   where your cursor is, with your clipboard put back. Up to four shortcuts,
-  Fn included. Nothing leaves the Mac. A Dictations page lists yours, and those
-  of Hex and other dictation apps, with search. Turn it on in Settings ▸
-  Dictation. Parakeet writes by default; the other models download only when
-  you choose one there: Cohere Transcribe 2 (2.35 GB) or its Nano (528 MB),
-  which hear which of their 14 languages you speak, Nemotron 3.5 ASR
-  Streaming, which writes while you talk, or Whisper large-v3-turbo, for
-  almost any language.
+  Fn included. Nothing leaves the Mac unless you choose Claude to clean up. A
+  Dictations page lists yours, and those of Hex and other dictation apps, with
+  search. Turn it on in Settings ▸ Dictation. Parakeet writes by default; the
+  other models download only when you choose one there: Cohere Transcribe 2
+  (2.35 GB) or its Nano (528 MB), which hear which of their 14 languages you
+  speak, Nemotron 3.5 ASR Streaming, which writes while you talk, or Whisper
+  large-v3-turbo, for almost any language. Clean up, off until you pick a
+  level, takes the ums, repeated words and what you correct as you speak out
+  of the text before it is pasted: Light on this Mac (a 2.7 GB model, with
+  16 GB of memory at least) or with your own Claude Code, Rewritten, as
+  written text with lists, with Claude only. A short press of Escape goes to
+  the app in front; hold it to cancel a dictation.
 - **Spells** your words your way: names and terms you add to Settings ▸
   Vocabulary, with what Sondine hears instead under “Heard as”, and the people
   you named, replace a word the transcript heard. Transcripts and dictations
@@ -242,6 +247,10 @@ what you turn on or ask for:
   Anthropic (or the cloud platform of your Claude account), OpenAI or Google,
   under the terms of your plan. Each runs confined and reaches only its
   provider. Otherwise the journal is written by a local model on your Mac;
+- cleaning up a dictation with Claude, once Claude is on and you chose it in
+  Settings ▸ Dictation ▸ Clean up, with its agreement: the text of each
+  dictation to clean (never its audio) goes to the same provider, with your
+  Vocabulary's words and the names of people, so they stay spelled right;
 - transcription on another machine: the audio of finished conversations,
   voices and spoken names included, goes sealed to a computer of yours, or to
   Sondine Cloud, and the text comes back. Whoever administers that machine
