@@ -300,7 +300,7 @@ export function annotationForAgent(
     durationMs: annotation.durationMs,
     pauses: annotation.filmExpired ? null : filmPauses(annotation.pieces),
     filmExpired: annotation.filmExpired,
-    marks: annotation.marks,
+    marks: annotation.marks.map((mark) => mark.description),
     keyframes: annotation.keyframes.map((keyframe) => {
       const at = atMs + keyframe.tMs;
       const said = sentences

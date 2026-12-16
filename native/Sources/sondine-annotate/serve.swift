@@ -194,7 +194,8 @@ final class ServeController {
         current = link
         keyStatus = Self.status(session.callStarted())
         if demo {
-            for (time, action) in demoGesture(session, shot: nil) {
+            let start = ProcessInfo.processInfo.systemUptime + 2
+            for (time, action) in demoGesture(session, shot: nil, startUptime: start) {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 2 + time) { MainActor.assumeIsolated { action() } }
             }
         }

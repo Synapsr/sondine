@@ -20,7 +20,8 @@ final class AnnotateKeys {
 
     private static let signature: OSType = 0x534E_4441 // 'SNDA'
 
-    var onKey: (Key, _ pressed: Bool) -> Void = { _, _ in }
+    /// A key's press or release, with when it happened (uptime, seconds).
+    var onKey: (Key, _ pressed: Bool, _ atUptime: Double) -> Void = { _, _, _ in }
 
     private var handler: EventHandlerRef?
     private var registered: [Key: EventHotKeyRef] = [:]
@@ -91,8 +92,9 @@ final class AnnotateKeys {
                 return OSStatus(eventNotHandledErr)
             }
             let pressed = GetEventKind(event) == UInt32(kEventHotKeyPressed)
+            let at = GetEventTime(event)
             let keys = Unmanaged<AnnotateKeys>.fromOpaque(userData).takeUnretainedValue()
-            MainActor.assumeIsolated { keys.onKey(key, pressed) }
+            MainActor.assumeIsolated { keys.onKey(key, pressed, at) }
             return noErr
         }, specs.count, &specs, me, &handler)
         guard status == noErr else {

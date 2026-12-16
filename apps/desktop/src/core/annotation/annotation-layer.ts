@@ -258,9 +258,8 @@ export const annotationLayer = Layer.effect(
         startUs: input.startUs,
         endUs: input.endUs,
       });
-      const name = ["Annotation", ...manifest.marks.map((mark) => mark.description)]
-        .join(" · ")
-        .slice(0, 200);
+      // Its name in the window; the marks' sentences stay in its manifest, for agents.
+      const name = "Annotation";
       const written = await store.commit(prepared, () =>
         anchor === null
           ? { ok: false as const }

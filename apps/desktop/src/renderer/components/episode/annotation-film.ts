@@ -1,4 +1,5 @@
 import type { ContextAnnotation } from "@sondine/api";
+import { m } from "../../paraglide/messages.js";
 
 // An annotation's film in the conversation (ADR 065), environment-free so it
 // is tested in Node: which piece of film shows at a moment of the
@@ -88,6 +89,18 @@ export function saidBetween<
     .toSorted((a, b) => a.startMs - b.startMs)
     .map((segment) => ({ who: who(segment), text: segment.text, startMs: segment.startMs }));
 }
+
+/** What a mark is, for people: « Cercle », « Flèche »… (agents read Hex's sentence). */
+export const markLabel: Record<ContextAnnotation["marks"][number]["shape"], () => string> = {
+  circle: m.context_annotation_mark_circle,
+  underline: m.context_annotation_mark_underline,
+  line: m.context_annotation_mark_line,
+  arrow: m.context_annotation_mark_arrow,
+  tap: m.context_annotation_mark_tap,
+  pin: m.context_annotation_mark_pin,
+  mark: m.context_annotation_mark_area,
+  flag: m.context_annotation_mark_flag,
+};
 
 /** « 1:05 », the time into an annotation. */
 export function filmClock(ms: number): string {

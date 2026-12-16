@@ -227,7 +227,7 @@ describe("annotations in core", () => {
     expect(row.item?.["track_run_id"]).toBe(trackRunId);
     expect(row.item?.["anchor_sample"]).toBe(12 * 16_000);
     expect(row.item?.["span_end"]).toBe(18 * 16_000);
-    expect(row.item?.["title"]).toBe("Annotation · circled region x 0.30–0.41, y 0.25–0.32");
+    expect(row.item?.["title"]).toBe("Annotation");
     expect(row.annotation?.files.map((file) => `${file.role} ${file.name}`).toSorted()).toEqual([
       "film ../piece-001.mp4",
       "frame frames/frame-01.jpg",
@@ -254,7 +254,7 @@ describe("annotations in core", () => {
       filmExpired: false,
       pieces: [{ startMs: 0, durationMs: 6_000 }],
       keyframes: [{ index: 1, tMs: 0, said: null }],
-      marks: ["circled region x 0.30–0.41, y 0.25–0.32"],
+      marks: [{ shape: "mark", tMs: 0, description: "circled region x 0.30–0.41, y 0.25–0.32" }],
     });
     const store = await runtime.runPromise(ContextStore);
     const read = (url: string | null | undefined) => {

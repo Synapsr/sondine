@@ -214,7 +214,7 @@ func runLabDemo(folder: URL, shot: URL?) -> Never {
     let session = AnnotationSession(folder: folder, exclusions: FilmExclusions(), idleMs: FilmSchedule.idlePauseMs, listensToPointer: false, inkInScreenshots: shot != nil)
     session.delegate = recorder
     _ = session.callStarted()
-    var steps = demoGesture(session, shot: shot)
+    var steps = demoGesture(session, shot: shot, startUptime: ProcessInfo.processInfo.systemUptime)
     let t = (steps.last?.0 ?? 0) + 1.5
     steps.append((t, { session.callEnded() }))
     for (time, action) in steps {

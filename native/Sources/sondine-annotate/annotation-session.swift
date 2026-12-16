@@ -131,7 +131,7 @@ final class AnnotationSession {
         self.exclusions = exclusions
         self.idleMs = idleMs
         schedule = FilmSchedule(idleMs: idleMs)
-        keys.onKey = { [weak self] key, pressed in self?.key(key, pressed: pressed) }
+        keys.onKey = { [weak self] key, pressed, at in self?.key(key, pressed: pressed, atUptime: at) }
         pointer.onInput = { [weak self] input, uptime in self?.pointerInput(input, uptime: uptime) }
     }
 
@@ -207,12 +207,16 @@ final class AnnotationSession {
         send(.tick, atMs: last + idleMs)
     }
 
-    /// The lab's scripted gestures (`lab-demo`): the same paths as the key and the pointer.
-    func simulate(key: AnnotateKeys.Key, pressed: Bool) { self.key(key, pressed: pressed) }
+    /// The lab's scripted gestures (`lab-demo`): the same paths as the key and the pointer, a key
+    /// at the time the script meant it.
+    func simulate(key: AnnotateKeys.Key, pressed: Bool, atUptime: Double? = nil) {
+        self.key(key, pressed: pressed, atUptime: atUptime)
+    }
     func simulate(pointer input: PointerInput) { pointerInput(input, uptime: ProcessInfo.processInfo.systemUptime) }
 
-    private func key(_ key: AnnotateKeys.Key, pressed: Bool) {
-        let now = nowMs
+    /// The key at its event's time (`keyEventMs`): a tap stays a tap however late it is handled.
+    private func key(_ key: AnnotateKeys.Key, pressed: Bool, atUptime: Double?) {
+        let now = keyEventMs(eventUptime: atUptime, handledUptime: ProcessInfo.processInfo.systemUptime)
         switch key {
         case .escape:
             guard pressed else { return }
@@ -234,7 +238,7 @@ final class AnnotationSession {
                 if end { endStroke() }
                 updatePointerTaking()
                 // Presses within 400 ms of the start are ignored (Hex's shortcut debounce).
-                if up == .tap, let open = current, ProcessInfo.processInfo.systemUptime - open.startUptime >= 0.4 {
+                if up == .tap, let open = current, Double(now) / 1_000 - open.startUptime >= 0.4 {
                     send(.keyTap)
                 }
             } else if !pressed {

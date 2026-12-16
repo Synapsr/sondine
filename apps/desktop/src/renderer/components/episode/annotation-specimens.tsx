@@ -19,7 +19,7 @@ const ITEM: ContextItem = {
   segmentId: null,
   pinned: true,
   text: "",
-  title: "Annotation · circled region x 0.30–0.41, y 0.25–0.32",
+  title: "Annotation",
   file: null,
   annotation: {
     durationMs: 47_000,
@@ -32,7 +32,14 @@ const ITEM: ContextItem = {
       { index: 2, tMs: 31_500, image: SHEET, said: null },
     ],
     sheet: SHEET,
-    marks: ["circled region x 0.30–0.41, y 0.25–0.32"],
+    marks: [
+      { shape: "circle", tMs: 2_400, description: "circled region x 0.30–0.41, y 0.25–0.32" },
+      {
+        shape: "arrow",
+        tMs: 30_800,
+        description: "drew an arrow from x 0.50, y 0.65 pointing to x 0.70, y 0.50",
+      },
+    ],
   },
 };
 

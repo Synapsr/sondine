@@ -20,7 +20,17 @@ const Manifest = z.object({
     strokes: z
       .array(z.object({ t0: time, t1: time, pts: z.array(z.int()).default([]) }))
       .default([]),
-    marks: z.array(z.object({ description: z.string() })).default([]),
+    marks: z
+      .array(
+        z.object({
+          description: z.string(),
+          shape: z
+            .enum(["circle", "underline", "line", "arrow", "tap", "pin", "mark", "flag"])
+            .catch("mark"),
+          t0: time,
+        }),
+      )
+      .default([]),
     keyframes: z
       .array(
         z.object({
@@ -96,6 +106,10 @@ export function annotationView(itemId: number, row: AnnotationRow): ContextAnnot
       said: keyframe.said ?? null,
     })),
     sheet: manifest.contactSheet === "" ? null : url(manifest.contactSheet),
-    marks: manifest.marks.map((mark) => mark.description),
+    marks: manifest.marks.map((mark) => ({
+      shape: mark.shape,
+      tMs: Math.round(mark.t0),
+      description: mark.description,
+    })),
   };
 }

@@ -9,7 +9,14 @@ import { PlayButton } from "../player/play-button";
 import { usePlayer, usePlayerState } from "../player/player-provider";
 import type { PlayerSnapshot } from "../player/player-store";
 import { wallAt } from "../player/player-time";
-import { FILM_DRIFT_S, filmClock, filmPlace, inkAt, type SaidLine } from "./annotation-film";
+import {
+  FILM_DRIFT_S,
+  filmClock,
+  filmPlace,
+  inkAt,
+  markLabel,
+  type SaidLine,
+} from "./annotation-film";
 
 // An annotation of a call in the conversation (ADR 065): its card in the
 // Contexte tab, and the panel it opens there. The film follows the
@@ -17,7 +24,9 @@ import { FILM_DRIFT_S, filmClock, filmPlace, inkAt, type SaidLine } from "./anno
 // the conversation's); between pieces it holds the last frame, « En pause ».
 // The ink is drawn over it from the strokes, as Hex draws it. Under the film,
 // the keyframes with what was said there (both tracks, by who said it), the
-// marks, and what was said over the whole annotation. Once the film has gone
+// marks by name and moment (« Cercle · 0:02 », a click seeks there), and what
+// was said over the whole annotation; never Hex's coordinates, which agents
+// read. Once the film has gone
 // (7 days), the keyframes and the sheet stay.
 
 /** What was said between two wall times, by who said it. */
@@ -67,6 +76,16 @@ export function AnnotationCard({
 }
 
 const wholeSnapshot = (snapshot: PlayerSnapshot) => snapshot;
+
+/** « Annotation · 0:07 · 3 marques »: no coordinates, few words. */
+export function annotationHeading(annotation: ContextAnnotation | null): string {
+  if (annotation === null) return m.context_annotation();
+  const parts = [m.context_annotation(), filmClock(annotation.durationMs)];
+  if (annotation.marks.length > 0) {
+    parts.push(m.context_annotation_marks({ count: annotation.marks.length }));
+  }
+  return parts.join(" · ");
+}
 
 /** The panel an annotation's card opens, under the strip. */
 export function AnnotationPanel({
@@ -156,7 +175,9 @@ export function AnnotationPanel({
     >
       <header className="flex items-center gap-s">
         <VideoIcon className="shrink-0 text-cte-text-muted" />
-        <h3 className="min-w-0 flex-1 truncate text-body-s font-medium">{item.title ?? time}</h3>
+        <h3 className="min-w-0 flex-1 truncate text-body-s font-medium">
+          {annotationHeading(annotation)}
+        </h3>
         {annotation?.sheet == null ? null : (
           <Button variant="ghost" onClick={onOpenImages}>
             <ImageIcon />
@@ -284,16 +305,24 @@ export function AnnotationPanel({
             </div>
           )}
           {annotation.marks.length === 0 ? null : (
-            <div className="flex flex-col gap-xs">
-              <h4 className="text-body-xs text-cte-text-muted">
-                {m.context_annotation_marks_title()}
-              </h4>
-              <ul className="flex flex-col gap-xxs text-body-s">
-                {annotation.marks.map((mark, index) => (
-                  <li key={index}>{mark}</li>
-                ))}
-              </ul>
-            </div>
+            <ul className="flex flex-wrap gap-xs">
+              {annotation.marks.map((mark, index) => (
+                <li key={index}>
+                  <button
+                    type="button"
+                    aria-label={m.context_annotation_mark_seek({
+                      mark: markLabel[mark.shape](),
+                      time: filmClock(mark.tMs),
+                    })}
+                    onClick={() => seek(mark.tMs)}
+                    className="corner-xs bg-neutral-3 px-xs text-body-xs focus-ring control-hover:text-cte-text"
+                  >
+                    {markLabel[mark.shape]()} ·{" "}
+                    <span className="font-data tabular-nums">{filmClock(mark.tMs)}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
           )}
           <div className="flex flex-col gap-xs">
             <h4 className="text-body-xs text-cte-text-muted">{m.context_annotation_said()}</h4>

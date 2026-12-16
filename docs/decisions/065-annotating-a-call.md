@@ -574,8 +574,12 @@ end:
   - under the film, the keyframes with their number, time and « said »: the
     sentences of both tracks 2.5 s on each side, by who said them, or what
     the helper heard while the transcript has nothing there. A click seeks
-    there. Below them, the marks' sentences and what was said over the
-    whole annotation;
+    there. Below them, the marks by name and moment (« Cercle · 0:02 »,
+    « Flèche · 0:05 »; a click seeks there) and what was said over the
+    whole annotation. The heading is « Annotation · 0:07 · 3 marques ».
+    No coordinates in the window: Hex's sentences (« circled region x 0.30–
+    0.41, y 0.25–0.32 ») are for agents and the JSON export; the Markdown
+    export names the marks as the window does;
   - « Ouvrir les images » opens the sheet. « Retirer » removes the item,
     and ⌘Z brings it back (ADR 017).
 - **Film expired** (7 days): the keyframes and the sheet stay, and the
@@ -604,7 +608,7 @@ end:
     The film never reaches an agent, as audio never does (ADR 024).
 - **Export.**
   - Markdown: in « Contexte », the annotation by time and length, then its
-    keyframes' times and « said », and its marks.
+    keyframes' times and « said », and its marks by name and moment.
   - JSON: **version 3** (`sondine.transcript/3`, `sondine.day/3`,
     `sondine.search/3`, settled in the last PR). `context` items of kind
     `annotation` carry an `annotation` object: start, end, length, pauses,

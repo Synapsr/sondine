@@ -1727,8 +1727,20 @@ export const ContextAnnotation = z.strictObject({
     )
     .max(1_000),
   sheet: ContextFileUrl.nullable(),
-  /** The marks' sentences (« circled region x 0.30–0.41, y 0.25–0.32 »). */
-  marks: z.array(z.string()).max(1_000),
+  /**
+   * What the user drew: its shape (the window names it: « Cercle »,
+   * « Flèche »…), when, and Hex's sentence for agents (« circled region
+   * x 0.30–0.41, y 0.25–0.32 »).
+   */
+  marks: z
+    .array(
+      z.strictObject({
+        shape: z.enum(["circle", "underline", "line", "arrow", "tap", "pin", "mark", "flag"]),
+        tMs: Count,
+        description: z.string(),
+      }),
+    )
+    .max(1_000),
 });
 export type ContextAnnotation = z.output<typeof ContextAnnotation>;
 

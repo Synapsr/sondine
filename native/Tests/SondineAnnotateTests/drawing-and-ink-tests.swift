@@ -6,6 +6,35 @@ import SondineAnnotate
 import Testing
 
 struct DrawingTests {
+    /// Sondine's own: a tap is timed by its events, not by when the main thread handled them, so a
+    /// release handled 600 ms late (a busy main thread) still ends the annotation.
+    @Test func aTapHandledLateIsStillATap() {
+        let press = keyEventMs(eventUptime: 100.000, handledUptime: 100.010)
+        let release = keyEventMs(eventUptime: 100.080, handledUptime: 100.680)
+        #expect(press == 100_000)
+        #expect(release == 100_080)
+        var d = Drawing()
+        d.keyDown(now: press)
+        do {
+            let holds = d.keyUp(now: release) == (.tap, false)
+            #expect(holds)
+        }
+        // Timed when handled, the same release would have read as a hold that drew.
+        var late = Drawing()
+        late.keyDown(now: press)
+        do {
+            let holds = late.keyUp(now: 100_680).0 == .drew
+            #expect(holds)
+        }
+    }
+
+    /// An event time missing, or later than its handling (a clock it is not), gives way.
+    @Test func aKeyWithoutATrustworthyTimeTakesItsHandlingTime() {
+        #expect(keyEventMs(eventUptime: nil, handledUptime: 5.5) == 5_500)
+        #expect(keyEventMs(eventUptime: 0, handledUptime: 5.5) == 5_500)
+        #expect(keyEventMs(eventUptime: 9, handledUptime: 5.5) == 5_500)
+    }
+
     /// drawing.rs `capture_end_while_key_held_resets_so_next_tap_stops`.
     @Test func anEndWhileTheKeyIsHeldResetsSoTheNextTapStops() {
         var d = Drawing()

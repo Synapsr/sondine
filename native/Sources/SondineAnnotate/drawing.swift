@@ -6,6 +6,15 @@
 /// A press shorter than this is a tap; held longer while filming, it draws.
 public let drawHoldMs: UInt64 = 250
 
+/// When a key event happened, in ms of uptime: its own time (Carbon's `GetEventTime`, on the
+/// uptime clock), not when the main thread got to it. A press handled on time and a release
+/// handled late would otherwise read a tap as a hold, and the annotation would go on filming.
+/// The handling time stands in for an event time that is missing or later than it.
+public func keyEventMs(eventUptime: Double?, handledUptime: Double) -> UInt64 {
+    let at = eventUptime.flatMap { $0 > 0 && $0 <= handledUptime + 0.001 ? $0 : nil } ?? handledUptime
+    return UInt64(max(at, 0) * 1_000)
+}
+
 /// What the annotation key's release while filming was.
 public enum KeyUp: Sendable, Equatable {
     /// Not pressed while filming: nothing.

@@ -355,7 +355,9 @@ describe("what an answer carries of Sondine", () => {
         { index: 2, tMs: 25_000, image: null, said: "là" },
       ],
       sheet: "sondine-media://context/9?v=4123456789abcdef",
-      marks: ["circled region x 0.30–0.41, y 0.25–0.32"],
+      marks: [
+        { shape: "circle", tMs: 2_000, description: "circled region x 0.30–0.41, y 0.25–0.32" },
+      ],
     };
     const { json } = agentOutput(tool("get_episode"), {
       segments: [

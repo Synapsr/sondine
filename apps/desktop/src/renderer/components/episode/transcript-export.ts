@@ -20,7 +20,7 @@ import {
 import { formatOffset } from "../../lib/time";
 import { voiceOfLabel, voicesByLabel } from "../../lib/voices";
 import { filmPauses, SAID_AROUND_MS } from "../../../shared/annotation";
-import { filmClock, saidBetween } from "./annotation-film";
+import { filmClock, markLabel, saidBetween } from "./annotation-film";
 import { m } from "../../paraglide/messages.js";
 import { getLocale } from "../../paraglide/runtime.js";
 import { groupTurns } from "./transcript-view";
@@ -106,7 +106,7 @@ export function transcriptJson(detail: EpisodeDetail): TranscriptJsonV3 {
               durationMs: item.annotation.durationMs,
               pauses: item.annotation.filmExpired ? null : filmPauses(item.annotation.pieces),
               filmExpired: item.annotation.filmExpired,
-              marks: item.annotation.marks,
+              marks: item.annotation.marks.map((mark) => mark.description),
               keyframes: item.annotation.keyframes.map((keyframe) => ({
                 index: keyframe.index,
                 at: instant(item.atMs + keyframe.tMs),
@@ -168,7 +168,9 @@ function markdownContext(detail: EpisodeDetail, heading: string): string[] {
           `  - #${keyframe.index} (${filmClock(keyframe.tMs)})${said.length === 0 ? "" : ` ${markdownText(said.join(" "))}`}`,
         );
       }
-      for (const mark of annotation?.marks ?? []) lines.push(`  - ${markdownText(mark)}`);
+      for (const mark of annotation?.marks ?? []) {
+        lines.push(`  - ${markLabel[mark.shape]()} (${filmClock(mark.tMs)})`);
+      }
       continue;
     }
     const line =

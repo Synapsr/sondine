@@ -249,7 +249,7 @@ describe("transcript export", () => {
           segmentId: 1,
           pinned: true,
           text: "",
-          title: "Annotation · circled region",
+          title: "Annotation",
           file: null,
           annotation: {
             durationMs: 47_000,
@@ -278,16 +278,23 @@ describe("transcript export", () => {
               { index: 2, tMs: 40_000, image: null, said: "là" },
             ],
             sheet: "sondine-media://context/4?v=3123456789abcdef",
-            marks: ["circled region x 0.30–0.41, y 0.25–0.32"],
+            marks: [
+              {
+                shape: "circle",
+                tMs: 2_000,
+                description: "circled region x 0.30–0.41, y 0.25–0.32",
+              },
+            ],
           },
         },
       ],
     };
     const md = transcriptDocument(annotated, "md", null) ?? "";
     expect(md).toMatch(
-      /- \d.* · Annotation · circled region \(0:47\)\n {2}- #1 \(0:00\) .+\n {2}- #2 \(0:40\) là\n {2}- circled region x 0\.30–0\.41, y 0\.25–0\.32\n/u,
+      /- \d.* · Annotation \(0:47\)\n {2}- #1 \(0:00\) .+\n {2}- #2 \(0:40\) là\n {2}- Circle \(0:02\)\n/u,
     );
     expect(md).not.toContain("sondine-media");
+    expect(md).not.toContain("x 0.30");
     const json = TranscriptJsonV3.parse(
       JSON.parse(transcriptDocument(annotated, "json", null) ?? ""),
     );

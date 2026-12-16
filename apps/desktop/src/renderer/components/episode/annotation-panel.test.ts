@@ -36,7 +36,10 @@ describe("an annotation in the conversation", () => {
     );
     expect(markup).toContain("Ouvrir l’annotation de 12:40");
     expect(markup).toContain("0:47");
-    expect(markup).toContain("1 marque");
+    expect(markup).toContain("Annotation · 0:47 · 2 marques");
+    expect(markup).toContain("Aller à Cercle, à 0:02");
+    expect(markup).toContain("Flèche");
+    expect(markup).not.toContain("x 0.30");
     expect(markup).toContain("Aller à l’image 1, à 0:03");
     expect(markup).toContain("Moi : Regardez ici, le total ne tombe pas juste.");
     // Nothing said around the second keyframe: nothing under it.

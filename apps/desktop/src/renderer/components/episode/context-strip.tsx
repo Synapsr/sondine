@@ -69,6 +69,7 @@ export const contextItemDomId = (itemId: number) => `context-item-${itemId}`;
 /** What an item is called on screen and for screen readers. */
 export function contextName(item: ContextItem): string {
   if (item.kind === "note") return m.context_note();
+  if (item.kind === "annotation") return m.context_annotation();
   if (item.kind === "link") return item.title ?? hostOf(item.text);
   return item.title ?? "";
 }
