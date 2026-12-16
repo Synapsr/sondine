@@ -47,6 +47,31 @@ public struct NotchEpisode: Equatable, Sendable {
     public let end: String
 }
 
+/// The call's annotation while it films or waits paused (ADR 065): Hex's capsule controls, in the island.
+public struct NotchAnnotation: Equatable, Sendable {
+    public enum State: String, Sendable {
+        case filming, paused
+    }
+
+    public let state: State
+    /// When it began, in ms since the epoch: the island counts the time from it.
+    public let since: Int
+    /// The pen is on: clicks go to the ink.
+    public let pen: Bool
+    /// « Annotation », said with the time for VoiceOver.
+    public let title: String
+    /// « En pause ».
+    public let pause: String
+    /// « Crayon », the pen's button for VoiceOver.
+    public let penLabel: String
+    /// « Supprimer l’annotation », ✕ for VoiceOver.
+    public let discard: String
+    /// « Supprimer ? », what ✕ becomes for a moment.
+    public let confirm: String
+
+    public var began: Date { Date(timeIntervalSince1970: Double(since) / 1_000) }
+}
+
 /// The call going on, with its switch.
 public struct NotchCall: Equatable, Sendable {
     public let callId: String
@@ -63,6 +88,8 @@ public struct NotchCall: Equatable, Sendable {
     public let mute: String
     /// « Prévenez votre interlocuteur », while Sondine may record the call.
     public let consent: String?
+    /// The annotation filming or paused, over the call.
+    public let annotation: NotchAnnotation?
 }
 
 public struct NotchCardAction: Equatable, Sendable {
@@ -174,7 +201,7 @@ public enum NotchCommand: Equatable, Sendable {
     }
 
     private static func call(_ object: Fields) throws -> NotchCall {
-        try object.only(["callId", "title", "detail", "icon", "monogram", "on", "toggle", "announce", "episode", "mute", "consent"])
+        try object.only(["callId", "title", "detail", "icon", "monogram", "on", "toggle", "announce", "episode", "mute", "consent", "annotation"])
         return NotchCall(
             callId: try object.text("callId", max: NotchLimits.callKeyMax),
             title: try object.label("title"),
@@ -191,7 +218,25 @@ public enum NotchCommand: Equatable, Sendable {
                     episodeId: try episode.id("episodeId"), open: try episode.label("open"), end: try episode.label("end"))
             },
             mute: try object.label("mute"),
-            consent: try object.nullable("consent") { try $0.label("consent") }
+            consent: try object.nullable("consent") { try $0.label("consent") },
+            annotation: try object.nullable("annotation") { try annotation($0.child("annotation")) }
+        )
+    }
+
+    private static func annotation(_ object: Fields) throws -> NotchAnnotation {
+        try object.only(["state", "since", "pen", "title", "pause", "penLabel", "discard", "confirm"])
+        guard let state = NotchAnnotation.State(rawValue: try object.string("state")) else {
+            throw NotchMessageError.invalid("state")
+        }
+        return NotchAnnotation(
+            state: state,
+            since: try object.count("since"),
+            pen: try object.bool("pen"),
+            title: try object.label("title"),
+            pause: try object.label("pause"),
+            penLabel: try object.label("penLabel"),
+            discard: try object.label("discard"),
+            confirm: try object.label("confirm")
         )
     }
 
@@ -243,6 +288,10 @@ public enum NotchEvent: Equatable, Sendable {
     case mute(view: Int, callId: String)
     case endEpisode(view: Int, episodeId: Int)
     case resume(view: Int)
+    /// The annotation's pen: what it asks for.
+    case annotationPen(view: Int, on: Bool)
+    /// « Supprimer ? » clicked: the annotation is thrown away.
+    case annotationDiscard(view: Int)
     /// The card has had its time, or was answered.
     case done(view: Int, key: String)
     /// Dropped on the island: files by their paths, at most 20 (`more` counts the
@@ -263,6 +312,8 @@ public enum NotchEvent: Equatable, Sendable {
         case let .mute(view, callId): ["type": "mute", "view": view, "callId": callId]
         case let .endEpisode(view, episodeId): ["type": "end-episode", "view": view, "episodeId": episodeId]
         case let .resume(view): ["type": "resume", "view": view]
+        case let .annotationPen(view, on): ["type": "annotation-pen", "view": view, "on": on]
+        case let .annotationDiscard(view): ["type": "annotation-discard", "view": view]
         case let .done(view, key): ["type": "done", "view": view, "key": key]
         case let .drop(view, request, paths, link, more):
             ["type": "drop", "view": view, "request": request, "paths": paths, "link": link ?? NSNull(), "more": more]
@@ -309,6 +360,12 @@ public enum NotchEvent: Equatable, Sendable {
         case "resume":
             try object.only(["type", "view"])
             return .resume(view: try object.id("view"))
+        case "annotation-pen":
+            try object.only(["type", "view", "on"])
+            return .annotationPen(view: try object.id("view"), on: try object.bool("on"))
+        case "annotation-discard":
+            try object.only(["type", "view"])
+            return .annotationDiscard(view: try object.id("view"))
         case "done":
             try object.only(["type", "view", "key"])
             return .done(view: try object.id("view"), key: try object.text("key", max: NotchLimits.callKeyMax))

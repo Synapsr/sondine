@@ -87,6 +87,28 @@ const CallKey = named(
 const Icon = z.base64().min(1).max(NOTCH_ICON_MAX).nullable();
 const Monogram = z.string().min(1).max(NOTCH_MONOGRAM_MAX);
 
+const NotchAnnotation = named(
+  "NotchAnnotation",
+  "The call's annotation, while one films or waits paused (ADR 065): Hex's capsule controls, in the island.",
+  z.strictObject({
+    state: z.enum(["filming", "paused"]),
+    /** When it began, in ms since the epoch: the island counts the time from it. */
+    since: z.int().min(0).max(Number.MAX_SAFE_INTEGER),
+    /** The pen is on: clicks go to the ink. */
+    pen: z.boolean(),
+    /** « Annotation », said with the time for VoiceOver. */
+    title: Label,
+    /** « En pause ». */
+    pause: Label,
+    /** « Crayon », the pen's button for VoiceOver. */
+    penLabel: Label,
+    /** « Supprimer l’annotation », ✕ for VoiceOver. */
+    discard: Label,
+    /** « Supprimer ? », what ✕ becomes for a moment; a second click throws the annotation away. */
+    confirm: Label,
+  }),
+);
+
 const NotchCall = named(
   "NotchCall",
   "The call going on, with its switch.",
@@ -110,6 +132,8 @@ const NotchCall = named(
     mute: Label,
     /** « Prévenez votre interlocuteur », while Sondine may record the call; null otherwise. */
     consent: Label.nullable(),
+    /** The annotation filming or paused, over the call; null otherwise. */
+    annotation: NotchAnnotation.nullable(),
   }),
 );
 
@@ -209,6 +233,10 @@ export const NotchEvent = named(
     z.strictObject({ type: z.literal("mute"), view: ViewNumber, callId: CallKey }),
     z.strictObject({ type: z.literal("end-episode"), view: ViewNumber, episodeId: RowId }),
     z.strictObject({ type: z.literal("resume"), view: ViewNumber }),
+    /** The annotation's pen: what it asks for. */
+    z.strictObject({ type: z.literal("annotation-pen"), view: ViewNumber, on: z.boolean() }),
+    /** « Supprimer ? » clicked: the annotation is thrown away. */
+    z.strictObject({ type: z.literal("annotation-discard"), view: ViewNumber }),
     /** The card has had its time, or was answered. */
     z.strictObject({ type: z.literal("done"), view: ViewNumber, key: CallKey }),
     /**

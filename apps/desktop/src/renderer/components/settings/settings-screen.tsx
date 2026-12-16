@@ -62,6 +62,8 @@ import { DictationSection } from "./dictation-section";
 import { DictationVoiceSwitch } from "./dictation-voice-switch";
 import { JournalSection } from "./journal-section";
 import { LiveTextSection } from "./live-text-section";
+import { AnnotationSection } from "./annotation-section";
+import { ANNOTATION_SHOWN } from "../../../shared/annotation";
 import { LoginItemRow } from "./login-item-row";
 import { SettingsFindField, SettingsFound, useFindKey, useSettingsFind } from "./settings-find";
 import { useSummaries } from "./settings-glance";
@@ -319,6 +321,11 @@ const PAGES: Record<SettingsPage, Page> = {
         <SettingAnchor id="live">
           <LiveTextSection />
         </SettingAnchor>
+        {ANNOTATION_SHOWN ? (
+          <SettingAnchor id="annotation">
+            <AnnotationSection />
+          </SettingAnchor>
+        ) : null}
       </SettingsGroup>
     ),
   },

@@ -891,6 +891,7 @@ function fakeServices(overrides: Partial<ApiServices> = {}) {
     annotation: {
       status: async () => ({ enabled: false, screen: "unknown" }),
       setEnabled: async (input) => ({ enabled: input.enabled, screen: "unknown" }),
+      openScreenSettings: async () => undefined,
       started: async () => undefined,
       finished: async () => undefined,
       words: async () => ({ segments: [], words: [], estimated: false }),
@@ -1136,6 +1137,7 @@ describe("contract metadata", () => {
       "analysis.request",
       "analysis.setWaitFor",
       "annotation.finished",
+      "annotation.openScreenSettings",
       "annotation.setEnabled",
       "annotation.started",
       "annotation.status",

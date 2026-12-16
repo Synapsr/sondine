@@ -86,6 +86,8 @@ final class ServeController {
     private let writer = EventWriter()
     private var folder: URL?
     private var exclusions = FilmExclusions()
+    /// The annotation key from the last config; nil when the user unbound it.
+    private var shortcut: AnnotateShortcut? = .standard
     private var current: CallLink?
     /// Calls ended whose last annotations are still ending or finishing.
     private var retired: [CallLink] = []
@@ -115,12 +117,17 @@ final class ServeController {
             return
         }
         switch command {
-        case let .config(folder, excludedBundleIds):
+        case let .config(folder, excludedBundleIds, shortcut):
             let url = URL(filePath: folder, directoryHint: .isDirectory)
             do { try FilmFolder.create(url) } catch { warn("the folder could not be made: \(error)") }
             self.folder = url
             // Sondine's own prefix stays (FilmExclusions' default); a call already filmed keeps its own.
             exclusions = FilmExclusions(bundleIds: Set(excludedBundleIds))
+            // The key, unlike the exclusions, changes during a call: said with the next `call`.
+            self.shortcut = shortcut
+            if let session = current?.session {
+                keyStatus = Self.status(session.changeShortcut(shortcut))
+            }
         case let .call(episodeId?):
             if current?.episodeId != episodeId { startCall(episodeId) }
             send(.key(keyStatus))
@@ -167,7 +174,8 @@ final class ServeController {
             return
         }
         let callName = "call-\(episodeId)-\(callStamp.string(from: Date()))"
-        let session = AnnotationSession(folder: folder.appending(path: callName, directoryHint: .isDirectory), exclusions: exclusions)
+        let session = AnnotationSession(
+            folder: folder.appending(path: callName, directoryHint: .isDirectory), exclusions: exclusions, shortcut: shortcut)
         let link = CallLink(session: session, episodeId: episodeId, callName: callName)
         link.owner = self
         session.delegate = link
@@ -176,7 +184,11 @@ final class ServeController {
             self.requestWords(annotation: link.name(record), episodeId: episodeId, record: record, done: done)
         }
         current = link
-        keyStatus = switch session.callStarted() {
+        keyStatus = Self.status(session.callStarted())
+    }
+
+    private static func status(_ status: AnnotateKeys.Status) -> AnnotateKeyStatus {
+        switch status {
         case .ok: .ok
         case .taken: .taken
         case .refused: .refused

@@ -26,9 +26,22 @@
               "items": {
                 "$ref": "#/$defs/BundleId"
               }
+            },
+            "shortcut": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 64,
+                  "pattern": "^((Control|Alt|Shift|Mod)\\+)+[^+\\s]$"
+                },
+                {
+                  "type": "null"
+                }
+              ]
             }
           },
-          "required": ["type", "folder", "excludedBundleIds"],
+          "required": ["type", "folder", "excludedBundleIds", "shortcut"],
           "additionalProperties": false
         },
         {

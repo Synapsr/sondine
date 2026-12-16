@@ -74,9 +74,53 @@ public struct AnnotateTranscript: Equatable, Sendable {
     }
 }
 
+/// The annotation key as Raccourcis keeps it, by what it types (« Control+Alt+Mod+A »: Mod is
+/// ⌘): its modifiers, and the character the key types, which the helper finds on the current
+/// layout.
+public struct AnnotateShortcut: Equatable, Sendable {
+    public let control: Bool
+    public let option: Bool
+    public let shift: Bool
+    public let command: Bool
+    /// Lowercased: the key is found by what it types.
+    public let character: Character
+
+    /// ⌃⌥⌘A, the key by default and the lab's.
+    public static let standard = AnnotateShortcut(control: true, option: true, shift: false, command: true, character: "a")
+
+    public init(control: Bool, option: Bool, shift: Bool, command: Bool, character: Character) {
+        self.control = control
+        self.option = option
+        self.shift = shift
+        self.command = command
+        self.character = Character(String(character).lowercased())
+    }
+
+    /// From the wire's text, as the TypeScript side checks it (`^((Control|Alt|Shift|Mod)\+)+[^+\s]$`,
+    /// at most 64 code points); nil when it is not one.
+    public init?(_ text: String) {
+        guard (1...64).contains(text.unicodeScalars.count) else { return nil }
+        var parts = text.components(separatedBy: "+")
+        guard parts.count >= 2, let last = parts.popLast(), last.unicodeScalars.count == 1,
+              let scalar = last.unicodeScalars.first, !CharacterSet.whitespacesAndNewlines.contains(scalar)
+        else { return nil }
+        var control = false, option = false, shift = false, command = false
+        for part in parts {
+            switch part {
+            case "Control": control = true
+            case "Alt": option = true
+            case "Shift": shift = true
+            case "Mod": command = true
+            default: return nil
+            }
+        }
+        self.init(control: control, option: option, shift: shift, command: command, character: Character(last))
+    }
+}
+
 public enum AnnotateCommand: Equatable, Sendable {
-    /// Where the film goes, and the apps the film leaves out.
-    case config(folder: String, excludedBundleIds: [String])
+    /// Where the film goes, the apps the film leaves out, and the annotation key (nil: none).
+    case config(folder: String, excludedBundleIds: [String], shortcut: AnnotateShortcut?)
     /// The recorded call, by its episode; nil when none is.
     case call(episodeId: UInt64?)
     /// Answers a `words-request`.
@@ -90,7 +134,7 @@ public enum AnnotateCommand: Equatable, Sendable {
         let object = try Fields(try json(line))
         switch try object.string("type") {
         case "config":
-            try object.only(["type", "folder", "excludedBundleIds"])
+            try object.only(["type", "folder", "excludedBundleIds", "shortcut"])
             let ids = try object.array("excludedBundleIds")
             guard ids.count <= AnnotateLimits.excludedMax else { throw AnnotateMessageError.invalid("excludedBundleIds") }
             return .config(
@@ -98,6 +142,12 @@ public enum AnnotateCommand: Equatable, Sendable {
                 excludedBundleIds: try ids.map { value in
                     guard let id = value as? String, isBundleId(id) else { throw AnnotateMessageError.invalid("excludedBundleIds") }
                     return id
+                },
+                shortcut: try object.nullable("shortcut") { fields in
+                    guard let shortcut = AnnotateShortcut(try fields.string("shortcut")) else {
+                        throw AnnotateMessageError.invalid("shortcut")
+                    }
+                    return shortcut
                 }
             )
         case "call":

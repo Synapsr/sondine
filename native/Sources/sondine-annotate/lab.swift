@@ -30,7 +30,8 @@ final class LabController: NSObject, AnnotationSessionDelegate {
         )
         super.init()
         panel.title = "Labo d'annotation (dev)"
-        panel.level = .floating
+        // The island's level: above the ink while the pen takes the pointer.
+        panel.level = NSWindow.Level(rawValue: NSWindow.Level.statusBar.rawValue + 1)
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         panel.isReleasedWhenClosed = false
         panel.becomesKeyOnlyIfNeeded = true

@@ -468,6 +468,7 @@ export interface ApiServices {
   readonly annotation: {
     status(): Promise<AnnotationStatus>;
     setEnabled(input: z.output<typeof AnnotationEnabledInput>): Promise<AnnotationStatus>;
+    openScreenSettings(): Promise<void>;
     started(input: z.output<typeof AnnotationStartedInput>): Promise<void>;
     finished(input: z.output<typeof AnnotationFinishedInput>): Promise<void>;
     words(input: z.output<typeof AnnotationWordsInput>): Promise<AnnotationWords>;

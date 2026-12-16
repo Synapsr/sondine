@@ -27,9 +27,10 @@ struct AnnotateMessageTests {
         #expect(commands == [
             .config(
                 folder: "/Users/someone/Library/Group Containers/P5G8WAJ2G2.app.sondine/annotations",
-                excludedBundleIds: ["com.example.secret", "org.example.Bank"]
+                excludedBundleIds: ["com.example.secret", "org.example.Bank"],
+                shortcut: .standard
             ),
-            .config(folder: "/tmp/annotations", excludedBundleIds: []),
+            .config(folder: "/tmp/annotations", excludedBundleIds: [], shortcut: nil),
             .call(episodeId: 42),
             .call(episodeId: nil),
             .words(request: 1, transcript: AnnotateTranscript(
@@ -107,15 +108,29 @@ struct AnnotateWireTests {
     }
 
     @Test func configRefusesABadBundleIdAndTooMany() throws {
-        let bad = Data(#"{"type":"config","folder":"/tmp/a","excludedBundleIds":["com.example app"]}"#.utf8)
+        let bad = Data(#"{"type":"config","folder":"/tmp/a","excludedBundleIds":["com.example app"],"shortcut":null}"#.utf8)
         #expect(throws: AnnotateMessageError.self) { try AnnotateCommand.decode(line: bad) }
         let many = try JSONSerialization.data(withJSONObject: [
-            "type": "config", "folder": "/tmp/a",
+            "type": "config", "folder": "/tmp/a", "shortcut": NSNull(),
             "excludedBundleIds": (0...AnnotateLimits.excludedMax).map { "com.example.app\($0)" },
         ])
         #expect(throws: AnnotateMessageError.self) { try AnnotateCommand.decode(line: many) }
         let unknown = Data(#"{"type":"words","request":1,"transcript":{"segments":[{"t0":0,"t1":1,"text":"a","speaker":1}],"words":[],"estimated":false}}"#.utf8)
         #expect(throws: AnnotateMessageError.unknownFields(["speaker"])) { try AnnotateCommand.decode(line: unknown) }
+    }
+
+    @Test func theKeyIsReadByWhatItTypes() throws {
+        #expect(AnnotateShortcut("Control+Alt+Mod+A") == .standard)
+        #expect(AnnotateShortcut("Shift+Mod+é") == AnnotateShortcut(control: false, option: false, shift: true, command: true, character: "é"))
+        #expect(AnnotateShortcut("Alt+1")?.character == "1")
+        // As the TypeScript side refuses them: no modifier, a word, a space, an unknown modifier, too long.
+        for text in ["A", "Mod+Space", "Mod+ ", "Mod+", "Hyper+A", "Mod+A+", "+A", String(repeating: "Mod+", count: 16) + "A"] {
+            #expect(AnnotateShortcut(text) == nil, "accepted \(text)")
+        }
+        let line = Data(#"{"type":"config","folder":"/tmp/a","excludedBundleIds":[],"shortcut":"Mod+Space bar"}"#.utf8)
+        #expect(throws: AnnotateMessageError.invalid("shortcut")) { try AnnotateCommand.decode(line: line) }
+        let missing = Data(#"{"type":"config","folder":"/tmp/a","excludedBundleIds":[]}"#.utf8)
+        #expect(throws: AnnotateMessageError.invalid("shortcut")) { try AnnotateCommand.decode(line: missing) }
     }
 
     @Test func aTranscriptKeepsItsTimesForTheFinish() throws {
@@ -153,7 +168,7 @@ struct AnnotateWireTests {
 
     @Test func aLineOverTheLimitIsRefused() throws {
         let text = String(repeating: "a", count: AnnotateLimits.lineMax)
-        let line = try JSONSerialization.data(withJSONObject: ["type": "config", "folder": text, "excludedBundleIds": []])
+        let line = try JSONSerialization.data(withJSONObject: ["type": "config", "folder": text, "excludedBundleIds": [], "shortcut": NSNull()])
         #expect(throws: AnnotateMessageError.invalid("line")) { try AnnotateCommand.decode(line: line) }
     }
 }

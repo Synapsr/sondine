@@ -115,8 +115,17 @@ final class AnnotationSession {
         }
     }
 
-    init(folder: URL, exclusions: FilmExclusions, idleMs: UInt64 = FilmSchedule.idlePauseMs, listensToPointer: Bool = true, inkInScreenshots: Bool = false) {
+    /// The annotation key; nil when the user unbound it (no key, no annotation).
+    private var shortcut: AnnotateShortcut?
+    /// Between `callStarted` and `callEnded`: the key exists.
+    private var callOn = false
+
+    init(
+        folder: URL, exclusions: FilmExclusions, shortcut: AnnotateShortcut? = .standard, idleMs: UInt64 = FilmSchedule.idlePauseMs,
+        listensToPointer: Bool = true, inkInScreenshots: Bool = false
+    ) {
         self.folder = folder
+        self.shortcut = shortcut
         self.listensToPointer = listensToPointer
         self.inkInScreenshots = inkInScreenshots
         self.exclusions = exclusions
@@ -145,13 +154,29 @@ final class AnnotationSession {
     /// A recorded call began: the key exists from now on.
     func callStarted() -> AnnotateKeys.Status {
         try? FilmFolder.create(folder)
-        let status = keys.registerAnnotate()
+        callOn = true
+        let status = registerAnnotate()
         delegate?.sessionChanged(state)
         return status
     }
 
+    /// The user chose another key, or none, during the call: the old one goes at once.
+    func changeShortcut(_ shortcut: AnnotateShortcut?) -> AnnotateKeys.Status {
+        guard shortcut != self.shortcut || !keys.isRegistered(.annotate) else { return .ok }
+        self.shortcut = shortcut
+        keys.unregister(.annotate)
+        return callOn ? registerAnnotate() : .ok
+    }
+
+    /// Without a key, nothing is registered and nothing failed.
+    private func registerAnnotate() -> AnnotateKeys.Status {
+        guard let shortcut else { return .ok }
+        return keys.registerAnnotate(shortcut)
+    }
+
     /// The call's recording ended: the annotation ends, the stream and the key go.
     func callEnded() {
+        callOn = false
         send(.callEnded)
         keys.close()
         tick?.invalidate()

@@ -2948,12 +2948,17 @@ export const apiLayer = Layer.effect(
         status: () =>
           call(
             "annotation.status",
-            Effect.sync(() => annotations.status()),
+            Effect.promise(() => annotations.status()),
           ),
         setEnabled: (input) =>
           call(
             "annotation.setEnabled",
-            Effect.sync(() => annotations.setEnabled(input.enabled)),
+            Effect.promise(() => annotations.setEnabled(input.enabled)),
+          ),
+        openScreenSettings: () =>
+          call(
+            "annotation.openScreenSettings",
+            Effect.sync(() => annotations.openScreenSettings()),
           ),
         started: (input) =>
           call(

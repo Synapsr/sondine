@@ -154,6 +154,37 @@
           "properties": {
             "type": {
               "type": "string",
+              "const": "annotation-pen"
+            },
+            "view": {
+              "$ref": "#/$defs/ViewNumber"
+            },
+            "on": {
+              "type": "boolean"
+            }
+          },
+          "required": ["type", "view", "on"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "annotation-discard"
+            },
+            "view": {
+              "$ref": "#/$defs/ViewNumber"
+            }
+          },
+          "required": ["type", "view"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
               "const": "done"
             },
             "view": {

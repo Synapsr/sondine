@@ -30,6 +30,10 @@ export interface NotchActions {
   resume(): void;
   /** The card has had its time, or was answered. */
   cardDone(key: string): void;
+  /** The annotation's pen, on or off (ADR 065). */
+  annotationPen(on: boolean): void;
+  /** « Supprimer ? » clicked: the annotation is thrown away. */
+  discardAnnotation(): void;
   /**
    * Files dropped on the island, or ⌘V on it, for the call's recording
    * (ADR 053), or why they cannot go anywhere. Says how it went.
@@ -302,6 +306,19 @@ export function createNotch(options: NotchOptions): Notch {
           return;
         }
         break;
+      case "annotation-pen":
+        if (call?.annotation != null) {
+          // Asked for what it already is: the view has moved on.
+          if (event.on !== call.annotation.pen) options.actions.annotationPen(event.on);
+          return;
+        }
+        break;
+      case "annotation-discard":
+        if (call?.annotation != null) {
+          options.actions.discardAnnotation();
+          return;
+        }
+        break;
       case "done":
         break;
     }
@@ -458,6 +475,7 @@ function command(
                   },
             mute: call.mute,
             consent: call.consent,
+            annotation: call.annotation === null ? null : { ...call.annotation },
           },
     // Her name alone, which opens her page (ADR 053): her conversations stay in the menu.
     people: view.people.map(({ personId, label, monogram }) => ({ personId, label, monogram })),

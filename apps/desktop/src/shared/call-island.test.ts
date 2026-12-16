@@ -1,6 +1,13 @@
 import type { ListeningStatus } from "@sondine/api";
 import { describe, expect, it } from "vitest";
-import { CARD_MAX_AGE_MS, islandCard, islandView, type CaptureView } from "./call-island";
+import {
+  CARD_MAX_AGE_MS,
+  followAnnotation,
+  islandCard,
+  islandView,
+  type AnnotationNow,
+  type CaptureView,
+} from "./call-island";
 import type { CallView } from "./call-menu";
 
 const now = new Date(2026, 10, 25, 15, 0).getTime();
@@ -38,6 +45,7 @@ const view = (
   status: ListeningStatus | null,
   capture: CaptureView,
   with_: CallView | null = null,
+  annotation: AnnotationNow | null = null,
 ) =>
   islandView({
     listening: status,
@@ -45,6 +53,7 @@ const view = (
     people: with_,
     card: status === null ? null : islandCard(status, "fr", now, new Set()),
     openOnHover: true,
+    annotation,
     locale: "fr",
   });
 
@@ -63,6 +72,7 @@ describe("the island's view", () => {
         episode: { episodeId: 31, open: "Ouvrir", end: "Terminer" },
         mute: "Ne plus prévenir",
         consent: "Prévenez votre interlocuteur",
+        annotation: null,
       },
       people: people.people,
       dismiss: { label: "Masquer les personnes", callId: 4 },
@@ -75,6 +85,68 @@ describe("the island's view", () => {
         adding: "Ajout à la conversation…",
       },
     });
+  });
+
+  it("shows the annotation filming or paused over its call, with Hex's controls (ADR 065)", () => {
+    const filming: AnnotationNow = {
+      episodeId: 31,
+      state: "filming",
+      sinceMs: now - 42_000,
+      pen: false,
+    };
+    expect(view(listening({ call }), on, null, filming)?.call?.annotation).toEqual({
+      state: "filming",
+      since: now - 42_000,
+      pen: false,
+      title: "Annotation",
+      pause: "En pause",
+      penLabel: "Crayon",
+      discard: "Supprimer l’annotation",
+      confirm: "Supprimer ?",
+    });
+    // Another recording's annotation never shows over this call; nor without a call.
+    expect(
+      view(listening({ call: { ...call, episodeId: 32 } }), on, null, filming)?.call?.annotation,
+    ).toBeNull();
+    expect(view(listening(), on, people, filming)?.call).toBeNull();
+    expect(
+      islandView({
+        listening: listening({ call }),
+        capture: on,
+        people: null,
+        card: null,
+        openOnHover: true,
+        annotation: { ...filming, state: "paused", pen: true },
+        locale: "en",
+      })?.call?.annotation,
+    ).toMatchObject({
+      state: "paused",
+      pen: true,
+      pause: "Paused",
+      penLabel: "Pen",
+      confirm: "Delete?",
+    });
+  });
+
+  it("follows the helper's state: one start per annotation, kept through its pauses", () => {
+    const filming = followAnnotation(null, { state: "filming", pen: false }, 31, 1_000);
+    expect(filming).toEqual({ episodeId: 31, state: "filming", sinceMs: 1_000, pen: false });
+    const paused = followAnnotation(filming, { state: "paused", pen: false }, 31, 300_000);
+    expect(paused).toEqual({ episodeId: 31, state: "paused", sinceMs: 1_000, pen: false });
+    expect(followAnnotation(paused, { state: "filming", pen: true }, 31, 400_000)).toEqual({
+      episodeId: 31,
+      state: "filming",
+      sinceMs: 1_000,
+      pen: true,
+    });
+    // It ended (the buffer goes on, or nothing does), or the call has: nothing shows.
+    expect(followAnnotation(paused, { state: "buffering", pen: false }, 31, 500_000)).toBeNull();
+    expect(followAnnotation(paused, { state: "off", pen: false }, 31, 500_000)).toBeNull();
+    expect(followAnnotation(paused, { state: "filming", pen: false }, null, 500_000)).toBeNull();
+    // Another call's annotation starts its own time.
+    expect(followAnnotation(paused, { state: "filming", pen: false }, 32, 600_000)?.sinceMs).toBe(
+      600_000,
+    );
   });
 
   it("takes files and ⌘V only for a recording of the call (ADR 053)", () => {

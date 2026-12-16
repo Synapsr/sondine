@@ -7,6 +7,7 @@ import {
   encodeJsonLine,
   type AnnotateTranscript,
 } from "@sondine/protocol";
+import { ANNOTATE_DEFAULT_SHORTCUT } from "../shared/annotation";
 
 // Annotating a call (ADR 065), main's part: while the user has it on and a
 // call is recorded, main runs `sondine-annotate serve` (the key, the film,
@@ -58,6 +59,7 @@ export function createAnnotate(options: AnnotateOptions): Annotate {
   const { log, core } = options;
   let enabled = false;
   let excluded: readonly string[] = [];
+  let shortcut: string | null = ANNOTATE_DEFAULT_SHORTCUT;
   let episodeId: number | null = null;
   /** The helper of the call being recorded. */
   let child: ChildProcess | null = null;
@@ -72,6 +74,14 @@ export function createAnnotate(options: AnnotateOptions): Annotate {
     if (encoded.ok) stdin.write(encoded.line);
     else log("annotate.bad-command", { kind: encoded.error.kind });
   };
+
+  const sendConfig = (process: ChildProcess | null) =>
+    send(process, {
+      type: "config",
+      folder: options.folder,
+      excludedBundleIds: [...excluded],
+      shortcut,
+    });
 
   const handle = (process: ChildProcess, event: AnnotateEvent) => {
     switch (event.type) {
@@ -141,7 +151,7 @@ export function createAnnotate(options: AnnotateOptions): Annotate {
       finishing.delete(process);
       log("annotate.exit", { code, signal });
     });
-    send(process, { type: "config", folder: options.folder, excludedBundleIds: [...excluded] });
+    sendConfig(process);
     send(process, { type: "call", episodeId });
   };
 
@@ -165,8 +175,7 @@ export function createAnnotate(options: AnnotateOptions): Annotate {
       excluded = [...input.excludedBundleIds];
       if (!enabled) release();
       else if (child === null) launch();
-      else if (changed)
-        send(child, { type: "config", folder: options.folder, excludedBundleIds: [...excluded] });
+      else if (changed) sendConfig(child);
     },
     call(next) {
       if (next === episodeId) return;

@@ -955,6 +955,11 @@ export const contract = {
       .meta({ event: "annotation_setting_set", mcp: null })
       .input(AnnotationEnabledInput)
       .output(AnnotationStatus),
+    /** Opens System Settings where Screen Recording is granted. */
+    openScreenSettings: base
+      .meta({ event: "annotation_screen_settings_opened", mcp: null })
+      .input(NoInput)
+      .output(z.void()),
     /** An annotation began. Main's client only. */
     started: base
       .meta({ event: "annotation_started", mcp: null })

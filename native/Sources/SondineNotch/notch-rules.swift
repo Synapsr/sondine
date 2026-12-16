@@ -28,6 +28,12 @@ public enum NotchRules {
         return dropping ? .afterDrop : .peek
     }
 
+    /// An annotation films or waits paused over the view's call (ADR 065): the
+    /// island at rest shows its controls instead of folding to compact.
+    public static func annotates(_ show: NotchShow?) -> Bool {
+        show?.call?.annotation != nil
+    }
+
     /// The recording a view takes files and ⌘V for: the call's, while the
     /// view takes context. A change resets what the drop zone says.
     public static func destination(_ show: NotchShow?) -> Int? {

@@ -32,11 +32,19 @@ afterEach(async () => {
   for (const cleanup of cleanups.splice(0).toReversed()) await cleanup();
 });
 
-function setup() {
+/** A stand-in sondine-annotate: `probe` and `request` answer `screen`, as the helper prints them. */
+function fakeHelper(dir: string, screen: "granted" | "refused") {
+  const path = join(dir, "fake-sondine-annotate");
+  writeFileSync(path, `#!/bin/sh\necho '{"screen":"${screen}"}'\n`, { mode: 0o755 });
+  return path;
+}
+
+function setup(screen: "granted" | "refused" | null = null) {
   const data = tempDataDir();
   cleanups.push(() => data.cleanup());
   const main = recordingMain();
-  const runtime = makeCoreRuntime(data.config(), main, captureOptions(data));
+  const annotateBinary = screen === null ? null : fakeHelper(data.dir, screen);
+  const runtime = makeCoreRuntime(data.config({ annotateBinary }), main, captureOptions(data));
   cleanups.push(() => runtime.dispose());
   return { data, main, runtime };
 }
@@ -142,23 +150,46 @@ const contextFiles = (dir: string) =>
   readdirSync(join(dir, DATA_LAYOUT.contextDir)).filter((file) => /^[0-9a-f]{64}$/u.test(file));
 
 describe("annotations in core", () => {
-  it("tells main when the setting changes, with the apps a zone holds", async () => {
-    const { main, runtime } = setup();
+  it("turns on once Screen Recording is granted, and tells main", async () => {
+    const { main, runtime } = setup("granted");
     const services = await runtime.runPromise(Api);
+    const last = () => main.posted.filter((m) => m.type === "annotate").at(-1);
+    expect(last()).toEqual({ type: "annotate", enabled: false, excludedBundleIds: [] });
+    expect(await services.annotation.status()).toEqual({ enabled: false, screen: "granted" });
+    expect(await services.annotation.setEnabled({ enabled: true })).toEqual({
+      enabled: true,
+      screen: "granted",
+    });
+    expect(last()).toEqual({ type: "annotate", enabled: true, excludedBundleIds: [] });
+    expect(await services.annotation.setEnabled({ enabled: false })).toEqual({
+      enabled: false,
+      screen: "granted",
+    });
+    expect(last()).toEqual({ type: "annotate", enabled: false, excludedBundleIds: [] });
+  });
+
+  it("stays off while Screen Recording is refused, and opens its pane", async () => {
+    const { main, runtime } = setup("refused");
+    const services = await runtime.runPromise(Api);
+    expect(await services.annotation.setEnabled({ enabled: true })).toEqual({
+      enabled: false,
+      screen: "refused",
+    });
     expect(main.posted.filter((m) => m.type === "annotate").at(-1)).toEqual({
       type: "annotate",
       enabled: false,
       excludedBundleIds: [],
     });
-    expect(await services.annotation.status()).toEqual({ enabled: false, screen: "unknown" });
+    await services.annotation.openScreenSettings();
+    expect(main.posted.at(-1)).toEqual({ type: "open-privacy-settings", pane: "system-audio" });
+  });
+
+  it("without a helper in this build, stays off", async () => {
+    const { runtime } = setup();
+    const services = await runtime.runPromise(Api);
     expect(await services.annotation.setEnabled({ enabled: true })).toEqual({
-      enabled: true,
+      enabled: false,
       screen: "unknown",
-    });
-    expect(main.posted.filter((m) => m.type === "annotate").at(-1)).toEqual({
-      type: "annotate",
-      enabled: true,
-      excludedBundleIds: [],
     });
   });
 

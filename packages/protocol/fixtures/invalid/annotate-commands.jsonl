@@ -1,4 +1,6 @@
-{"type":"config","folder":"","excludedBundleIds":[]}
+{"type":"config","folder":"","excludedBundleIds":[],"shortcut":null}
+{"type":"config","folder":"/tmp/a","excludedBundleIds":[],"shortcut":"A"}
+{"type":"config","folder":"/tmp/a","excludedBundleIds":[],"shortcut":"Mod+Space bar"}
 {"type":"config","folder":"/tmp/a"}
 {"type":"call","episodeId":0}
 {"type":"call"}

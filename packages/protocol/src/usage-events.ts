@@ -96,6 +96,7 @@ export const USAGE_RULES = {
   // Annotating a call (ADR 065): not in what the user said yes to.
   annotation_status_viewed: "never",
   annotation_setting_set: "never",
+  annotation_screen_settings_opened: "never",
   annotation_started: "never",
   annotation_finished: "never",
   annotation_words_read: "never",

@@ -89,6 +89,17 @@ export const AnnotateCommand = named(
       type: z.literal("config"),
       folder: z.string().min(1).max(ANNOTATE_PATH_MAX),
       excludedBundleIds: z.array(BundleId).max(ANNOTATE_EXCLUDED_MAX),
+      /**
+       * The annotation key as Raccourcis keeps it, by what it types (« Control+Alt+Mod+A »:
+       * Mod is ⌘); null when the user unbound it. The helper finds the key typing its last
+       * part on the current layout.
+       */
+      shortcut: z
+        .string()
+        .min(1)
+        .max(64)
+        .regex(/^((Control|Alt|Shift|Mod)\+)+[^+\s]$/u)
+        .nullable(),
     }),
     /** The recorded call, by its episode; null when none is (the key goes, the call's film ends). */
     z.strictObject({ type: z.literal("call"), episodeId: z.int().positive().nullable() }),

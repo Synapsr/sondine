@@ -44,7 +44,13 @@ import {
   type AppInfo,
   type EditCommand,
 } from "../shared/bridge";
-import { islandCard, islandView, type IslandCardAction } from "../shared/call-island";
+import {
+  followAnnotation,
+  islandCard,
+  islandView,
+  type AnnotationNow,
+  type IslandCardAction,
+} from "../shared/call-island";
 import { systemLanguage, type Language } from "../shared/language";
 import { devFakeCodex } from "../shared/dev-providers";
 import { callMenu, callView } from "../shared/call-menu";
@@ -369,6 +375,8 @@ function start(): void {
   let coreCrashes = 0;
 
   // Annotating calls (ADR 065): `sondine-annotate` while it is on and a call is recorded.
+  /** The annotation the helper says it films or keeps paused, for the island. */
+  let annotation: AnnotationNow | null = null;
   const annotate = createAnnotate({
     binary: annotateTool(),
     folder: join(paths.root, DATA_LAYOUT.annotationsDir),
@@ -382,6 +390,11 @@ function start(): void {
         if (client === null) return { segments: [], words: [], estimated: false };
         return client.annotation.words(input);
       },
+    },
+    onState: (event) => {
+      const episodeId = coreStatus.current()?.listening.call?.episodeId ?? null;
+      annotation = followAnnotation(annotation, event, episodeId, Date.now());
+      updateTray();
     },
     log: (event, fields) => log.info(event, fields),
   });
@@ -538,6 +551,8 @@ function start(): void {
         cardsDone.add(key);
         updateTray();
       },
+      annotationPen: (on) => annotate.pen(on),
+      discardAnnotation: () => annotate.discard(),
       addContext: (target, gift) =>
         addFromNotch(
           core.client()?.context ?? null,
@@ -652,6 +667,8 @@ function start(): void {
     const listening = status?.listening ?? null;
     // A call with its recording: the annotation key exists (ADR 065).
     annotate.call(listening?.call?.episodeId ?? null);
+    // No helper (the call ended, it exited): no annotation stays in the island.
+    if (annotate.pid() === null) annotation = null;
     const card = listening === null ? null : islandCard(listening, locale, Date.now(), cardsDone);
     notch.update(
       islandView({
@@ -664,6 +681,7 @@ function start(): void {
         people: call,
         card,
         openOnHover: context?.notch.openOnHover ?? true,
+        annotation,
         locale,
       }),
     );

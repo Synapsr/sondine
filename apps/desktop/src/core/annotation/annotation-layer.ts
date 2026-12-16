@@ -54,8 +54,11 @@ const EXPIRY_INTERVAL_MS = 60 * 60 * 1_000;
 const KEYFRAMES_TIMEOUT_MS = 120_000;
 
 export interface AnnotationsService {
-  status(): AnnotationStatus;
-  setEnabled(enabled: boolean): AnnotationStatus;
+  status(): Promise<AnnotationStatus>;
+  /** On asks macOS for Screen Recording first, and stays off until it is granted (ADR 065). */
+  setEnabled(enabled: boolean): Promise<AnnotationStatus>;
+  /** System Settings ▸ Screen & System Audio Recording, where the grant is given. */
+  openScreenSettings(): void;
   started(input: { annotation: string; episodeId: number; startUs: number }): void;
   finished(input: {
     annotation: string;
@@ -397,13 +400,59 @@ export const annotationLayer = Layer.effect(
     const timer = setInterval(() => void expireFilms(), EXPIRY_INTERVAL_MS);
     yield* Effect.addFinalizer(() => Effect.sync(() => clearInterval(timer)));
 
+    /**
+     * Whether Sondine may film the screen: `sondine-annotate probe`, a fresh process taking a
+     * real 64×40 shot (macOS keeps an older answer in a running one). Never a prompt. At most
+     * every 2 s (Hex's throttle).
+     */
+    let probed: { atMs: number; screen: AnnotationStatus["screen"] } | null = null;
+    const askHelper = async (command: "probe" | "request"): Promise<AnnotationStatus["screen"]> => {
+      if (config.annotateBinary === null) return "unknown";
+      try {
+        const { stdout } = await execFileAsync(config.annotateBinary, [command], {
+          timeout: 15_000,
+          env: {},
+        });
+        const parsed: unknown = JSON.parse(stdout.trim().split("\n").at(-1) ?? "{}");
+        const screen =
+          typeof parsed === "object" && parsed !== null ? Reflect.get(parsed, "screen") : null;
+        return screen === "granted" || screen === "refused" ? screen : "unknown";
+      } catch {
+        return "unknown";
+      }
+    };
+    const screenAccess = async (): Promise<AnnotationStatus["screen"]> => {
+      const now = Date.now();
+      if (probed !== null && now - probed.atMs < 2_000) return probed.screen;
+      const screen = await askHelper("probe");
+      probed = { atMs: Date.now(), screen };
+      return screen;
+    };
+
     return Annotations.of({
-      status: () => ({ enabled: annotationEnabled(db), screen: "unknown" }),
-      setEnabled: (enabled) => {
-        setAnnotationEnabled(db, enabled, Date.now());
-        tellMain();
-        return { enabled, screen: "unknown" };
+      status: async () => ({ enabled: annotationEnabled(db), screen: await screenAccess() }),
+      setEnabled: async (enabled) => {
+        if (!enabled) {
+          setAnnotationEnabled(db, false, Date.now());
+          tellMain();
+          return { enabled: false, screen: await screenAccess() };
+        }
+        let screen = await screenAccess();
+        if (screen !== "granted") {
+          // macOS's prompt the first time; its answer after. Credited to Sondine.app.
+          screen = await askHelper("request");
+          probed = null;
+          if (screen === "granted") screen = await screenAccess();
+        }
+        const on = screen === "granted";
+        if (on) {
+          setAnnotationEnabled(db, true, Date.now());
+          tellMain();
+        }
+        log.info("annotation.setting", { on, screen });
+        return { enabled: on, screen };
       },
+      openScreenSettings: () => main.post({ type: "open-privacy-settings", pane: "system-audio" }),
       started: (input) => {
         open.set(input.annotation, input.episodeId);
         demand();

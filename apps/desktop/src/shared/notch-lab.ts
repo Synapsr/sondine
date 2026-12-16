@@ -74,6 +74,16 @@ export const LAB_SCENARIOS = {
     [1_200, { type: "hang-up" }],
     [1_500, { type: "start" }],
   ],
+  /** An annotation over a recorded call (ADR 065): filming, the pen, a pause, filming again. */
+  annotation: [
+    [0, { type: "set", settings: { capture: "listening", people: 0, recording: true } }],
+    [0, { type: "start" }],
+    [3_000, { type: "annotate", state: "filming" }],
+    [7_000, { type: "annotation-pen", on: true }],
+    [10_000, { type: "annotation-pen", on: false }],
+    [13_000, { type: "annotate", state: "paused" }],
+    [18_000, { type: "annotate", state: "filming" }],
+  ],
 } as const satisfies Record<string, readonly (readonly [number, LabStep])[]>;
 export type LabScenario = keyof typeof LAB_SCENARIOS;
 
@@ -89,9 +99,19 @@ export type LabStep =
   | { readonly type: "mute" }
   | { readonly type: "dismiss" }
   | { readonly type: "resume" }
-  | { readonly type: "card-done" };
+  | { readonly type: "card-done" }
+  /** What the annotation helper would say it does (ADR 065); null: none open. */
+  | { readonly type: "annotate"; readonly state: LabAnnotationState | null }
+  /** The island's pen, as a click on it, answered as the helper would. */
+  | { readonly type: "annotation-pen"; readonly on: boolean }
+  /** « Supprimer ? » clicked. */
+  | { readonly type: "annotation-discard" };
+
+export const LabAnnotationState = z.enum(["filming", "paused"]);
+export type LabAnnotationState = z.output<typeof LabAnnotationState>;
 
 export const LabCommand = z.discriminatedUnion("type", [
+  z.strictObject({ type: z.literal("annotate"), state: LabAnnotationState.nullable() }),
   z.strictObject({ type: z.literal("set"), settings: LabPatch }),
   z.strictObject({ type: z.literal("start") }),
   z.strictObject({ type: z.literal("hang-up") }),
@@ -99,7 +119,7 @@ export const LabCommand = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("hide") }),
   z.strictObject({
     type: z.literal("scenario"),
-    name: z.enum(["listening", "paused", "full", "restored", "interrupted"]),
+    name: z.enum(["listening", "paused", "full", "restored", "interrupted", "annotation"]),
   }),
 ]);
 export type LabCommand = z.output<typeof LabCommand>;
@@ -120,6 +140,12 @@ export interface LabState {
     readonly restored: "listening" | "paused" | null;
   } | null;
   readonly calls: number;
+  /** The call's annotation, filming or paused, in its recording; null for none. */
+  readonly annotation: {
+    readonly state: LabAnnotationState;
+    readonly sinceMs: number;
+    readonly pen: boolean;
+  } | null;
 }
 
 /** What the page shows. */
@@ -148,6 +174,7 @@ export const LAB_START: LabState = {
   offered: false,
   card: null,
   calls: 0,
+  annotation: null,
 };
 
 const capture = (state: LabState, value: LabCapture): LabState => ({
@@ -172,6 +199,7 @@ export function labReduce(state: LabState, step: LabStep, nowMs: number): LabSta
         offered: true,
         answer: null,
         card: null,
+        annotation: null,
       };
     case "hang-up": {
       if (state.call === null) return state;
@@ -184,6 +212,7 @@ export function labReduce(state: LabState, step: LabStep, nowMs: number): LabSta
         call: null,
         answer: null,
         offered: false,
+        annotation: null,
         card:
           recorded || restored !== null
             ? { kind: "ended", atMs: nowMs, recorded, open: recorded, restored }
@@ -196,10 +225,11 @@ export function labReduce(state: LabState, step: LabStep, nowMs: number): LabSta
         call: null,
         answer: null,
         offered: false,
+        annotation: null,
         card: { kind: "paused", atMs: nowMs, recorded: false, open: false, restored: null },
       };
     case "hide":
-      return { ...state, call: null, answer: null, offered: false, card: null };
+      return { ...state, call: null, answer: null, offered: false, card: null, annotation: null };
     case "toggle": {
       if (state.call === null) return state;
       const kind = step.on ? "listen" : "skip";
@@ -221,12 +251,30 @@ export function labReduce(state: LabState, step: LabStep, nowMs: number): LabSta
         card: state.card === null ? null : { ...state.card, open: false },
       };
     case "mute":
-      return { ...state, call: null, answer: null, offered: false };
+      return { ...state, call: null, answer: null, offered: false, annotation: null };
     case "dismiss":
       return { ...state, settings: { ...state.settings, people: 0 } };
     case "resume":
       return { ...capture(state, "listening"), answer: null };
     case "card-done":
       return { ...state, card: null };
+    case "annotate": {
+      // Only during a recorded call, as the helper runs then; one already open keeps its start.
+      if (step.state === null || state.call === null || !state.settings.recording) {
+        return { ...state, annotation: null };
+      }
+      const sinceMs = state.annotation?.sinceMs ?? nowMs;
+      return {
+        ...state,
+        annotation: { state: step.state, sinceMs, pen: state.annotation?.pen ?? false },
+      };
+    }
+    case "annotation-pen":
+      // The pen films again, as Hex's does.
+      return state.annotation === null
+        ? state
+        : { ...state, annotation: { ...state.annotation, state: "filming", pen: step.on } };
+    case "annotation-discard":
+      return { ...state, annotation: null };
   }
 }

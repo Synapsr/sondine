@@ -76,7 +76,12 @@ describe("main's sondine-annotate (ADR 065)", () => {
     annotate.config({ enabled: true, excludedBundleIds: ["com.example.bank"] });
     expect(helpers).toHaveLength(1);
     expect(helpers[0]?.lines).toEqual([
-      { type: "config", folder: "/data/annotations", excludedBundleIds: ["com.example.bank"] },
+      {
+        type: "config",
+        folder: "/data/annotations",
+        excludedBundleIds: ["com.example.bank"],
+        shortcut: "Control+Alt+Mod+A",
+      },
       { type: "call", episodeId: 42 },
     ]);
   });
@@ -163,6 +168,7 @@ describe("main's sondine-annotate (ADR 065)", () => {
       type: "config",
       folder: "/data/annotations",
       excludedBundleIds: ["org.example.Secret"],
+      shortcut: "Control+Alt+Mod+A",
     });
     annotate.config({ enabled: false, excludedBundleIds: [] });
     expect(helpers[0]?.stdin.writableEnded).toBe(true);

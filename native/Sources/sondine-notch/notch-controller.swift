@@ -34,6 +34,8 @@ final class NotchModel {
     var dropTargeted = false
     /// What the drop zone says after a drop or ⌘V, and which answer it waits for.
     var drop = NotchDropZone()
+    /// ✕ was clicked on the annotation: it says « Supprimer ? » for a moment (ADR 065).
+    var confirmingDiscard = false
 }
 
 enum NotchAction {
@@ -50,6 +52,10 @@ enum NotchAction {
     case dragOver(Bool)
     /// It was dropped: the drag pasteboard holds it.
     case drop
+    /// The annotation's pen, to on or off (ADR 065).
+    case annotationPen(Bool)
+    /// ✕, then « Supprimer ? ».
+    case annotationDiscard
 }
 
 /// Above the menu bar and its items, below the menus they open. It never
@@ -146,6 +152,8 @@ final class NotchController {
     private static let openLeaveDelay: TimeInterval = 0.6
     /// How long the island says how a drop or ⌘V went, and how long it waits for main to say it.
     private static let flashTime: TimeInterval = 2.5
+    /// How long ✕ asks « Supprimer ? » before it is ✕ again (ADR 065, as Hex).
+    private static let confirmTime: TimeInterval = 4
     private static let answerWait: TimeInterval = 30
     private static let morph = Animation.spring(response: 0.36, dampingFraction: 0.82).speed(1 / slow)
     private static let peekFont = NSFont.systemFont(ofSize: 13, weight: .medium)
@@ -189,6 +197,8 @@ final class NotchController {
     private var peekAfterDrop = false
     /// False while the Mac or its displays sleep.
     private var awake = true
+    /// Ends « Supprimer ? ».
+    private var confirmTimer: DispatchWorkItem?
 
     init() {
         drags.zone = { [weak self] point in self?.geometry?.approaches(point) ?? false }
@@ -248,6 +258,8 @@ final class NotchController {
             let says = show.card.map { $0.key != before?.card?.key } ?? (show.call?.announce == true)
             // Another recording: what the drop zone said, or waits for, was about the one before.
             if NotchRules.destination(before) != NotchRules.destination(show) { resetDrop() }
+            // « Supprimer ? » was asked of this annotation only.
+            if !NotchRules.annotates(show) { endConfirm() }
             model.show = show
             guard locate() else { return }
             let arrival = NotchRules.arrival(
@@ -358,6 +370,7 @@ final class NotchController {
         // The card has gone; the call was not announced.
         case .announce where before?.card != nil && show.card == nil: .compact
         case .drop where show.context == nil: .compact
+        case .annotate where !NotchRules.annotates(show): .compact
         default: state
         }
     }
@@ -411,8 +424,10 @@ final class NotchController {
 
     /// Morphs the island to `state`; the window holds the old and the new
     /// island while it moves, then fits the new one.
-    private func go(_ state: IslandState) {
+    private func go(_ asked: IslandState) {
         guard let geometry, let show = model.show else { return }
+        // While an annotation films or waits paused, the island at rest keeps its controls.
+        let state: IslandState = NotchRules.annotates(show) && (asked == .compact || asked == .peek) ? .annotate : asked
         let size = geometry.size(measured(state, show, geometry))
         let target = geometry.frame(size)
         // ⌘V goes back before the island shrinks or moves away from the pointer.
@@ -456,6 +471,12 @@ final class NotchController {
             let width = geometry.size(.announce(contentHeight: 0)).width
             let content = NSHostingView(rootView: AnnounceContent(show: show, act: { _ in }).frame(width: width))
             return .announce(contentHeight: content.fittingSize.height)
+        case .annotate:
+            // As wide as the announced and the open island: its controls stay where they are when it opens.
+            guard let annotation = show.call?.annotation else { return .compact }
+            let width = geometry.size(.announce(contentHeight: 0)).width
+            let content = NSHostingView(rootView: AnnotateContent(annotation: annotation, confirming: false, act: { _ in }).frame(width: width))
+            return .announce(contentHeight: content.fittingSize.height)
         case .open:
             let width = geometry.size(.open(contentHeight: 0)).width
             let content = NSHostingView(rootView: OpenContent(show: show, drop: .idle, targeted: false, act: { _ in }).frame(width: width))
@@ -471,6 +492,7 @@ final class NotchController {
         switch state {
         case .compact: 10
         case .peek: 14
+        case .annotate: 16
         case .announce: 18
         case .open, .drop: 22
         }
@@ -488,6 +510,23 @@ final class NotchController {
             return
         case .drop:
             dropped(show)
+            return
+        case let .annotationPen(on):
+            // The pen lights once main says what the helper does.
+            guard show.call?.annotation != nil else { return }
+            send(.annotationPen(view: show.view, on: on))
+            return
+        case .annotationDiscard:
+            guard show.call?.annotation != nil else { return }
+            if model.confirmingDiscard {
+                endConfirm()
+                send(.annotationDiscard(view: show.view))
+            } else {
+                model.confirmingDiscard = true
+                let timer = DispatchWorkItem { MainActor.assumeIsolated { [weak self] in self?.endConfirm() } }
+                confirmTimer = timer
+                DispatchQueue.main.asyncAfter(deadline: .now() + Self.confirmTime, execute: timer)
+            }
             return
         case let .toggle(on):
             // The switch moves once main says what the capture does.
@@ -518,6 +557,12 @@ final class NotchController {
         go(.compact)
     }
 
+    private func endConfirm() {
+        confirmTimer?.cancel()
+        confirmTimer = nil
+        model.confirmingDiscard = false
+    }
+
     private func pointerCame() {
         // While the window holds a morph, its transparent part is not the island.
         guard let geometry, geometry.holds(NSEvent.mouseLocation, size: model.size) else { return }
@@ -531,6 +576,9 @@ final class NotchController {
         let opensOnHover = model.show?.openOnHover == true
         switch model.state {
         case .open:
+            pending?.cancel()
+        case .annotate:
+            // The pointer comes for the pen or ✕: the controls stay put; a click opens it.
             pending?.cancel()
         case .drop:
             // It stays while the pointer is on it; what a drop said keeps its own time.
@@ -551,6 +599,8 @@ final class NotchController {
         pointerInside = false
         refreshPasteKey()
         switch model.state {
+        case .annotate:
+            break
         case .compact:
             // A card that is closing still says it is done.
             if model.show?.card == nil { pending?.cancel() }
