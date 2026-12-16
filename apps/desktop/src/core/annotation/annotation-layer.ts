@@ -7,6 +7,7 @@ import { promisify } from "node:util";
 import type { AnnotationStatus, AnnotationWords } from "@sondine/api";
 import {
   addContextItems,
+  annotationFilmNames,
   ANNOTATION_FILM_MS,
   annotationDrawKey,
   annotationEnabled,
@@ -18,6 +19,7 @@ import {
   episodeAudioKept,
   episodePrivacy,
   expireAnnotationFilm,
+  growAnnotation,
   heardWords,
   listZones,
   planAnnotationAnchor,
@@ -80,6 +82,7 @@ export interface AnnotationsService {
     episodeId: number;
     startUs: number;
     endUs: number;
+    final: boolean;
   }): Promise<void>;
   words(input: { episodeId: number; fromUs: number; toUs: number }): AnnotationWords;
   /** Lets films go whose time is up (also hourly). */
@@ -120,7 +123,11 @@ export function annotationSummary(
   filmExpired: boolean,
 ): string {
   const lines = [
-    `Annotation, ${clock(durationMs)}${filmExpired ? " (film expired: kept 7 days)" : ""}`,
+    `Annotation, ${
+      manifest.videoSegments.length > 1
+        ? `${manifest.videoSegments.length} moments over ${clock(durationMs)}`
+        : clock(durationMs)
+    }${filmExpired ? " (film expired: kept 7 days)" : ""}`,
     "",
     ...manifest.keyframes.map(
       (keyframe) =>
@@ -238,14 +245,18 @@ export const annotationLayer = Layer.effect(
     };
     tellMain();
 
-    /** Moves a file of the helper's into context staging, hashed there (the film may be large). */
-    const stage = async (path: string, maxBytes: number) => {
+    /**
+     * Brings a file of the helper's into context staging, hashed there (the film may be large):
+     * moved, or cloned when the helper still needs it (a call's film, until its last revision).
+     */
+    const stage = async (path: string, maxBytes: number, keep = false) => {
       const into = join(store.paths.staging, `${randomUUID()}-${basename(path)}`);
-      await rename(path, into);
+      if (keep) await copyFile(path, into, constants.COPYFILE_FICLONE);
+      else await rename(path, into);
       return stageFile(into, store.paths, { maxBytes });
     };
 
-    /** Removes what the helper left of an annotation, and its call's folder once empty. */
+    /** Removes a revision's folder and record, and, at the last, the call's film and folder. */
     const cleanUp = async (folder: string, record: string, pieces: readonly string[]) => {
       await rm(folder, { recursive: true, force: true });
       await rm(record, { force: true });
@@ -255,29 +266,50 @@ export const annotationLayer = Layer.effect(
       await rmdir(dirname(folder)).catch(() => undefined);
     };
 
+    /**
+     * Each call's one annotation (ADR 065), by the helper's call folder: the item its
+     * revisions grow. A call whose item the user removed grows nothing more.
+     */
+    const callItems = new Map<string, number>();
+    /** The latest revision applied, by call: one finished later (out of order) changes nothing. */
+    const callRevisions = new Map<string, number>();
+
     const finished: AnnotationsService["finished"] = async (input) => {
-      open.delete(input.annotation);
+      const callKey = input.annotation.split("/")[0] ?? input.annotation;
+      open.delete(`${callKey}/annotation-001`);
       demand();
       const folder = within(root, root, input.annotation);
       if (folder === null) throw new Error("annotation outside its folder");
       const call = dirname(folder);
       const recordPath = `${folder}.json`;
+      const revision = Number(/-r(\d+)$/u.exec(input.annotation)?.[1] ?? "0");
+      if (revision !== 0 && revision <= (callRevisions.get(callKey) ?? 0)) {
+        await cleanUp(folder, recordPath, []);
+        log.info("annotation.stale-revision", { episodeId: input.episodeId, revision });
+        return;
+      }
+      if (revision !== 0) callRevisions.set(callKey, revision);
       const manifestJson = await readFile(join(folder, "annotation.json"), "utf8");
       const record = await readFile(recordPath, "utf8");
       const manifest = manifestOf(manifestJson);
-      const named = filesOf(manifest);
-      const sources = named.map((file) => {
+      const itemId = callItems.get(callKey);
+      // The pieces it holds already are not taken again (each would be hashed whole).
+      const held = new Set(itemId === undefined ? [] : annotationFilmNames(db, itemId));
+      const sources = filesOf(manifest).map((file) => {
         const path = within(call, folder, file.name);
         if (path === null) throw new Error("a file outside the call's folder");
         return { ...file, path };
       });
+      const pieces = sources.filter((s) => s.role === "film").map((s) => s.path);
       const prepared: PreparedItem[] = [];
       const files: AnnotationFile[] = [];
       try {
         for (const source of sources) {
+          if (source.role === "film" && held.has(source.name)) continue;
           const staged = await stage(
             source.path,
             source.role === "film" ? MAX_FILM_BYTES : 64 * 1024 * 1024,
+            source.role === "film" && !input.final,
           );
           prepared.push({ kind: "file", staged, preview: null });
           files.push({
@@ -290,50 +322,60 @@ export const annotationLayer = Layer.effect(
         }
       } catch (error) {
         await store.discard(prepared);
-        await cleanUp(
-          folder,
-          recordPath,
-          sources.filter((s) => s.role === "film").map((s) => s.path),
-        );
+        await cleanUp(folder, recordPath, input.final ? pieces : []);
         throw error;
       }
-      const anchor = planAnnotationAnchor(db, {
-        episodeId: input.episodeId,
-        startUs: input.startUs,
-        endUs: input.endUs,
-      });
-      // Its name in the window; the marks' sentences stay in its manifest, for agents.
-      const name = "Annotation";
-      const written = await store.commit(prepared, () =>
-        anchor === null
-          ? { ok: false as const }
-          : addContextItems(db, {
-              anchor,
-              origin: "app",
-              nowMs: Date.now(),
-              items: [
-                {
-                  kind: "annotation",
-                  name,
-                  annotation: {
-                    startUs: input.startUs,
-                    endUs: input.endUs,
-                    manifest: manifestJson,
-                    record,
-                    files,
+      let added = false;
+      if (itemId !== undefined) {
+        // A moment more on the call's card.
+        const grown = await store.commit(prepared, () =>
+          growAnnotation(db, { itemId, endUs: input.endUs, manifest: manifestJson, record, files })
+            ? { ok: true as const, itemIds: [itemId] }
+            : { ok: false as const },
+        );
+        if (!grown.ok) log.info("annotation.removed-call", { episodeId: input.episodeId });
+      } else {
+        const anchor = planAnnotationAnchor(db, {
+          episodeId: input.episodeId,
+          startUs: input.startUs,
+          endUs: input.endUs,
+        });
+        // Its name in the window; the marks' sentences stay in its manifest, for agents.
+        const written = await store.commit(prepared, () =>
+          anchor === null
+            ? { ok: false as const }
+            : addContextItems(db, {
+                anchor,
+                origin: "app",
+                nowMs: Date.now(),
+                items: [
+                  {
+                    kind: "annotation",
+                    name: "Annotation",
+                    annotation: {
+                      startUs: input.startUs,
+                      endUs: input.endUs,
+                      manifest: manifestJson,
+                      record,
+                      files,
+                    },
                   },
-                },
-              ],
-            }),
-      );
-      await cleanUp(
-        folder,
-        recordPath,
-        sources.filter((s) => s.role === "film").map((s) => s.path),
-      );
+                ],
+              }),
+        );
+        added = written.ok;
+        const id = written.ok ? written.itemIds[0] : undefined;
+        if (id !== undefined) callItems.set(callKey, id);
+      }
+      await cleanUp(folder, recordPath, input.final ? pieces : []);
+      if (input.final) callItems.delete(callKey);
+      // The final revision is the last: a late one is stale, whatever its number.
+      if (input.final) callRevisions.set(callKey, Number.MAX_SAFE_INTEGER);
       log.info("annotation.adopted", {
         episodeId: input.episodeId,
-        added: written.ok,
+        added,
+        grown: itemId !== undefined,
+        final: input.final,
         files: files.length,
         keyframes: manifest.keyframes.length,
       });

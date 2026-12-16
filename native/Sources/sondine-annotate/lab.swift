@@ -154,7 +154,7 @@ final class LabController: NSObject, AnnotationSessionDelegate {
         for piece in record.pieces where piece.error != nil { note("  ⚠︎ \(piece.file) : \(piece.error ?? "")") }
     }
 
-    func annotationFinished(_ annotation: HexAnnotation, record: AnnotationRecord, in folder: URL) {
+    func annotationFinished(_ annotation: HexAnnotation, record: AnnotationRecord, in folder: URL, final: Bool) {
         note("  → \(annotation.keyframes.count) image(s) clé(s), planche : \(folder.lastPathComponent)/\(annotation.contactSheet)\(annotation.autocrop.map { " · recadré : \($0.label)" } ?? "")")
     }
 
@@ -186,7 +186,7 @@ func runLabDemo(folder: URL, shot: URL?) -> Never {
         var finished: HexAnnotation?
         func sessionChanged(capturing: Bool) {}
         func annotationSaved(_ record: AnnotationRecord, in folder: URL) { saved = record }
-        func annotationFinished(_ annotation: HexAnnotation, record: AnnotationRecord, in folder: URL) { finished = annotation }
+        func annotationFinished(_ annotation: HexAnnotation, record: AnnotationRecord, in folder: URL, final: Bool) { finished = annotation }
         func sessionFailed(_ failure: AnnotationSession.Failure) { FileHandle.standardError.write(Data("failed: \(failure.message)\n".utf8)) }
     }
     let recorder = Recorder()

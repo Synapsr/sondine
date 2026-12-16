@@ -34,19 +34,25 @@ import { captureOptions, recordingMain, tempDataDir } from "./support";
 // that runs this) into a data folder of its own, in the group container when
 // the helper is sandboxed, deleted at the end with the films. The call is
 // seeded in core's database on the Mac's continuous clock. Its triggers, one
-// every 25 s: the key and ⇧ strokes played by the helper (`--demo-plan`, the
-// events made inside it as the monitors would), and « regarde ici » said by
-// `say`, read by Parakeet as the live text does, turned into words by core's
-// `heardWords` and sent through main's relay (`heard`). The call ends during
-// the last capture. Prints the count of captures started and annotations
-// adopted, and the local trace (`diagnostics/annotate.jsonl`); keeps nothing.
+// every 25 s, the first 2 s after the helper started: ⇧ strokes and the key
+// played by the helper (`--demo-plan`, the events made inside it as the
+// monitors would), and « regarde ici » said by `say`, read by Parakeet as the
+// live text does, turned into words by core's `heardWords` and sent through
+// main's relay (`heard`). The call ends during the last capture. One
+// annotation per call (ADR 065): every capture must be a moment of the call's
+// one annotation, each stroke filmed, each mark's keyframe from under its ink.
+// Prints the counts and the local trace (`diagnostics/annotate.jsonl`); keeps
+// nothing.
 
 const enabled = process.env["SONDINE_ANNOTATE_E2E"] === "1";
 const helper = process.env["SONDINE_ANNOTATE_HELPER"] ?? "";
 const speechBinary = process.env["SONDINE_SPEECH_BINARY"] ?? "";
 const modelPath = process.env["SONDINE_PARAKEET_MODEL"] ?? "";
 /** The helper's slots, one every `EVERY_S`; `none` is a slot this test fills with a phrase. */
-const PLAN = (process.env["SONDINE_E2E_PLAN"] ?? "key,stroke,none,key,stroke,none,key").split(",");
+/** A ⇧ stroke first, 2 s after the helper started: the first press must draw. */
+const PLAN = (process.env["SONDINE_E2E_PLAN"] ?? "stroke,key,none,stroke,key,none,stroke").split(
+  ",",
+);
 const EVERY_S = Number(process.env["SONDINE_E2E_EVERY_S"] ?? "25");
 const RATE = 16_000;
 const GROUP = join(homedir(), "Library", "Group Containers", "P5G8WAJ2G2.app.sondine");
@@ -278,8 +284,37 @@ describe.runIf(enabled)("several captures in one call, end to end (ADR 065)", ()
           "n"
         ],
       );
+      // The call's one annotation: its moments, and each mark's keyframe under its ink.
+      const manifestText = db.statement("SELECT manifest FROM context_annotations").get()?.[
+        "manifest"
+      ];
+      const manifest = (
+        JSON.parse(typeof manifestText === "string" ? manifestText : "{}") as {
+          annotation?: {
+            videoSegments?: { startMs: number; durationMs: number }[];
+            strokes?: { t0: number; t1: number }[];
+            marks?: { t0: number; t1: number; frame?: string | null }[];
+            keyframes?: { t: number; file: string }[];
+          };
+        }
+      ).annotation;
+      const moments = manifest?.videoSegments ?? [];
+      const keyframes = manifest?.keyframes ?? [];
+      const underInk = (manifest?.marks ?? []).map((mark) => {
+        const keyframe = keyframes.find((k) => k.file === mark.frame);
+        return keyframe !== undefined && keyframe.t >= mark.t0 && keyframe.t <= mark.t1 + 650;
+      });
+      // Each stroke is filmed: a moment's film covers part of it.
+      const filmed = (manifest?.strokes ?? []).map((stroke) =>
+        moments.some((m) => m.startMs <= stroke.t1 && m.startMs + m.durationMs >= stroke.t0),
+      );
+      const traceLines = existsSync(tracePath)
+        ? readFileSync(tracePath, "utf8").trim().split("\n")
+        : [];
+      const captures = traceLines.filter((line) => line.includes('"capture-start"')).length;
       const trace = existsSync(tracePath) ? readFileSync(tracePath, "utf8").trim() : "";
-      const spans = readFileSync(join(data.dir, DATA_LAYOUT.spansFile), "utf8")
+      const spansPath = join(data.dir, DATA_LAYOUT.spansFile);
+      const spans = (existsSync(spansPath) ? readFileSync(spansPath, "utf8") : "")
         .split("\n")
         .filter(
           (line) =>
@@ -294,7 +329,11 @@ describe.runIf(enabled)("several captures in one call, end to end (ADR 065)", ()
       console.log(
         [
           `plan ${PLAN.join(",")}, one every ${EVERY_S} s, call ended ${lastAt + 4} s in`,
-          `captures started ${started.length}, finished ${finished.length}, annotations adopted ${annotations}`,
+          `captures ${captures}, revisions finished ${finished.length}, annotations ${annotations}, moments ${moments.length}, keyframes ${keyframes.length}`,
+          `marks with a keyframe under their ink ${underInk.filter(Boolean).length}/${underInk.length}, strokes filmed ${filmed.filter(Boolean).length}/${filmed.length}`,
+          `moments (ms): ${moments.map((m) => `${Math.round(m.startMs)}+${Math.round(m.durationMs)}`).join(" ")}`,
+          `strokes (ms): ${(manifest?.strokes ?? []).map((x) => `${Math.round(x.t0)}–${Math.round(x.t1)}`).join(" ")}`,
+          `marks → keyframe (ms): ${(manifest?.marks ?? []).map((x) => `${Math.round(x.t0)}–${Math.round(x.t1)}→${keyframes.find((k) => k.file === x.frame)?.t ?? "none"}`).join(" ")}`,
           `spans: ${spans.join(" ")}`,
           "trace:",
           trace
@@ -306,7 +345,12 @@ describe.runIf(enabled)("several captures in one call, end to end (ADR 065)", ()
             .join("\n"),
         ].join("\n"),
       );
-      expect(annotations).toBe(started.length);
+      expect(annotations).toBe(1);
+      expect(captures).toBe(PLAN.length);
+      expect(moments).toHaveLength(captures);
+      expect(underInk.every(Boolean)).toBe(true);
+      expect(filmed.every(Boolean)).toBe(true);
+      expect(started).toHaveLength(1);
     } finally {
       await engine?.unload();
       await runtime.dispose();

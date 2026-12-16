@@ -40,6 +40,8 @@ const ContextJson = z.strictObject({
       end: Instant,
       durationMs: z.int().min(0),
       filmExpired: z.boolean(),
+      /** Its moments, one per capture of the call (ADR 065): when, and how long filmed. */
+      moments: z.array(z.strictObject({ start: Instant, durationMs: z.int().min(0) })),
       /** The marks' sentences (« circled region x 0.30–0.41, y 0.25–0.32 »). */
       marks: z.array(z.string()),
       keyframes: z.array(

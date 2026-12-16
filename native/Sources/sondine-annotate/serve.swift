@@ -38,22 +38,23 @@ private final class CallLink: AnnotationSessionDelegate {
         self.callName = callName
     }
 
-    func name(_ index: Int) -> String { "\(callName)/\(AnnotationSession.annotationName(index))" }
+    /// The call's one annotation (ADR 065).
+    var annotationName: String { "\(callName)/\(AnnotationSession.annotationName)" }
 
     func name(_ record: AnnotationRecord) -> String { "\(callName)/\((record.name as NSString).deletingPathExtension)" }
 
     func sessionChanged(capturing: Bool) {}
 
     func annotationStarted(index: Int, startNs: UInt64) {
-        owner?.send(.started(annotation: name(index), episodeId: episodeId, startUs: AnnotateTime.startUs(startNs)))
+        owner?.send(.started(annotation: annotationName, episodeId: episodeId, startUs: AnnotateTime.startUs(startNs)))
     }
 
     func annotationSaved(_ record: AnnotationRecord, in folder: URL) {}
 
-    func annotationFinished(_ annotation: HexAnnotation, record: AnnotationRecord, in folder: URL) {
+    func annotationFinished(_ annotation: HexAnnotation, record: AnnotationRecord, in folder: URL, final: Bool) {
         owner?.send(.finished(
             annotation: name(record), episodeId: episodeId,
-            startUs: AnnotateTime.startUs(record.startNs), endUs: AnnotateTime.endUs(record.endNs)
+            startUs: AnnotateTime.startUs(record.startNs), endUs: AnnotateTime.endUs(record.endNs), final: final
         ))
         owner?.prune()
     }
@@ -70,7 +71,7 @@ private final class CallLink: AnnotationSessionDelegate {
         case .film: .film
         case .finish: .finish
         }
-        owner?.send(.failed(reason, annotation: failure.index.map(name)))
+        owner?.send(.failed(reason, annotation: failure.index.map { _ in annotationName }))
         owner?.prune()
     }
 }
@@ -164,7 +165,8 @@ final class ServeController {
     /// done, or after `exitGrace`.
     func end() {
         ended = true
-        for done in pendingWords.values { done(TranscriptData()) }
+        // In the order asked: each revision finishes after the one before, the final one last.
+        for request in pendingWords.keys.sorted() { pendingWords[request]?(TranscriptData()) }
         pendingWords = [:]
         endCall()
         let deadline = Date().addingTimeInterval(Self.exitGrace)
@@ -202,10 +204,17 @@ final class ServeController {
         keyStatus = Self.status(session.callStarted())
         if demo, !demoPlan.isEmpty {
             for (index, kind) in demoPlan.enumerated() {
+                // GCD may fire a far timer late (its leeway): each slot takes its times when it
+                // comes, so its events say when they really were.
                 let offset = 2 + Double(index) * demoEvery
-                let start = ProcessInfo.processInfo.systemUptime + offset
-                for (time, action) in demoTrigger(session, kind: kind, startUptime: start) {
-                    DispatchQueue.main.asyncAfter(deadline: .now() + offset + time) { MainActor.assumeIsolated { action() } }
+                DispatchQueue.main.asyncAfter(deadline: .now() + offset) { [weak session] in
+                    MainActor.assumeIsolated {
+                        guard let session else { return }
+                        let start = ProcessInfo.processInfo.systemUptime
+                        for (time, action) in demoTrigger(session, kind: kind, startUptime: start) {
+                            DispatchQueue.main.asyncAfter(deadline: .now() + time) { MainActor.assumeIsolated { action() } }
+                        }
+                    }
                 }
             }
         } else if demo {

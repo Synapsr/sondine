@@ -299,6 +299,11 @@ export function annotationForAgent(
     endMs: atMs + annotation.durationMs,
     durationMs: annotation.durationMs,
     filmExpired: annotation.filmExpired,
+    // The call's moments (one per capture), in time order.
+    moments: annotation.moments.map((moment) => ({
+      atMs: atMs + moment.startMs,
+      durationMs: moment.durationMs,
+    })),
     marks: annotation.marks.map((mark) => mark.description),
     keyframes: annotation.keyframes.map((keyframe) => {
       const at = atMs + keyframe.tMs;

@@ -217,6 +217,12 @@ public struct InkRecorder: Sendable {
         return (strokes, events)
     }
 
+    /// The strokes and events so far, the stroke under way left out: a revision of a call's
+    /// annotation, which goes on growing.
+    public func snapshot() -> (strokes: [Stroke], events: [InteractionEvent]) {
+        (strokes, events)
+    }
+
     /// Drops the stroke under way, kept nowhere: the draw key met a click, a scroll or a keystroke.
     public mutating func discardLive() {
         live = nil

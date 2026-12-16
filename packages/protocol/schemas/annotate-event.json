@@ -110,9 +110,12 @@
             },
             "endUs": {
               "$ref": "#/$defs/AnnotateMicroseconds"
+            },
+            "final": {
+              "type": "boolean"
             }
           },
-          "required": ["type", "annotation", "episodeId", "startUs", "endUs"],
+          "required": ["type", "annotation", "episodeId", "startUs", "endUs", "final"],
           "additionalProperties": false
         },
         {
@@ -130,14 +133,32 @@
                 "capture-end",
                 "piece",
                 "no-film",
-                "phrase-heard"
+                "phrase-heard",
+                "capture-dropped",
+                "draw-key"
               ]
             },
             "detail": {
               "anyOf": [
                 {
                   "type": "string",
-                  "enum": ["key", "stroke", "phrase", "quiet", "end", "screen", "film"]
+                  "enum": [
+                    "key",
+                    "stroke",
+                    "phrase",
+                    "quiet",
+                    "end",
+                    "screen",
+                    "film",
+                    "press-seen",
+                    "ink-started",
+                    "refused-click",
+                    "refused-drag",
+                    "refused-scroll",
+                    "refused-typing",
+                    "refused-chord",
+                    "too-short"
+                  ]
                 },
                 {
                   "type": "null"

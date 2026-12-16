@@ -46,7 +46,10 @@ function setup(binary: string | null = "/fake/sondine-annotate") {
   const core: AnnotateCore = {
     started: (input) =>
       calls.push(`started ${input.annotation} ${input.episodeId} ${input.startUs}`),
-    finished: (input) => calls.push(`finished ${input.annotation} ${input.startUs}-${input.endUs}`),
+    finished: (input) =>
+      calls.push(
+        `finished ${input.annotation} ${input.startUs}-${input.endUs}${input.final ? " final" : ""}`,
+      ),
     words: async (input) => {
       calls.push(`words ${input.episodeId} ${input.fromUs}-${input.toUs}`);
       return { segments: [{ t0: 0, t1: 500, text: "regardez ici" }], words: [], estimated: true };
@@ -119,6 +122,7 @@ describe("main's sondine-annotate (ADR 065)", () => {
       episodeId: 42,
       startUs: 1_000,
       endUs: 9_000,
+      final: false,
     });
     await tick();
     expect(calls).toEqual([
@@ -146,9 +150,16 @@ describe("main's sondine-annotate (ADR 065)", () => {
     expect(first?.lines.at(-1)).toEqual({ type: "call", episodeId: null });
     expect(first?.stdin.writableEnded).toBe(true);
     // Its last annotation still lands.
-    first?.say({ type: "finished", annotation: NAME, episodeId: 42, startUs: 1, endUs: 2 });
+    first?.say({
+      type: "finished",
+      annotation: NAME,
+      episodeId: 42,
+      startUs: 1,
+      endUs: 2,
+      final: true,
+    });
     await tick();
-    expect(calls).toEqual([`finished ${NAME} 1-2`]);
+    expect(calls).toEqual([`finished ${NAME} 1-2 final`]);
     annotate.call(43);
     expect(helpers).toHaveLength(2);
     expect(helpers[1]?.lines.at(-1)).toEqual({ type: "call", episodeId: 43 });

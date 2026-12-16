@@ -152,9 +152,9 @@ struct DrawKeyTests {
 
     @Test func aDragUnderWayIsAButton() {
         let point = PointerInput.moved(x: 1, y: 1, modifiers: leftShift)
-        #expect(DrawGate.Input.of(point, buttonsDown: true) == .button)
+        #expect(DrawGate.Input.of(point, buttonsDown: true) == .drag)
         #expect(DrawGate.Input.of(point, buttonsDown: false) == .move)
-        #expect(DrawGate.Input.of(.button(down: false, right: false, x: 1, y: 1, modifiers: leftShift), buttonsDown: true) == .button)
+        #expect(DrawGate.Input.of(.button(down: false, right: false, x: 1, y: 1, modifiers: leftShift), buttonsDown: true) == .drag)
         #expect(DrawGate.Input.of(.scroll(x: 1, y: 1, dx: 0, dy: 2), buttonsDown: false) == .scroll)
         // A drag in a design app, then ⇧ to lock its axis: nothing drawn, and so nothing filmed.
         var g = gate()
@@ -435,40 +435,5 @@ struct InkRecorderTests {
             recorder.handle(.move(tMs: UInt64(i), x: Double(i * 2 % 9_000), y: Double(i / 4_500 * 10 + 10), shiftOnly: true))
         }
         #expect(recorder.live?.pts.count == 2_400 * 3)
-    }
-}
-
-/// The captures of a call (ADR 065, amended 2026-12-16): a stroke is taken by one capture, once.
-struct CaptureLedgerTests {
-    final class Item {
-        let name: String
-        init(_ name: String) { self.name = name }
-    }
-
-    @Test func aCaptureTakesThePreparedStrokeOnce() {
-        var ledger = CaptureLedger<Item>()
-        let stroke = Item("stroke")
-        ledger.prepare(stroke)
-        // A phrase heard in the middle of the stroke: the capture begins with it.
-        #expect(ledger.begin { Item("new") } === stroke)
-        #expect(ledger.prepared == nil)
-        ledger.end()
-        // The next capture never finds the ended one's stroke.
-        let next = ledger.begin { Item("next") }
-        #expect(next.name == "next")
-        #expect(ledger.closing.map(\.name) == ["stroke"])
-    }
-
-    @Test func endedCapturesWaitUntilSettled() {
-        var ledger = CaptureLedger<Item>()
-        let first = ledger.begin { Item("a") }
-        ledger.end()
-        let second = ledger.begin { Item("b") }
-        #expect(ledger.item { $0 === first } === first)
-        #expect(ledger.item { $0 === second } === second)
-        ledger.settle { $0 === first }
-        #expect(ledger.closing.isEmpty)
-        #expect(ledger.end() === second)
-        #expect(ledger.end() == nil)
     }
 }

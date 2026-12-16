@@ -192,6 +192,8 @@ export const ANNOTATE_TRACE_EVENTS = [
   "piece",
   "no-film",
   "phrase-heard",
+  "capture-dropped",
+  "draw-key",
 ] as const;
 /** Its detail: a capture's trigger, why it ended, or why it has no film. */
 export const ANNOTATE_TRACE_DETAILS = [
@@ -202,6 +204,14 @@ export const ANNOTATE_TRACE_DETAILS = [
   "end",
   "screen",
   "film",
+  "press-seen",
+  "ink-started",
+  "refused-click",
+  "refused-drag",
+  "refused-scroll",
+  "refused-typing",
+  "refused-chord",
+  "too-short",
 ] as const;
 
 export const AnnotateEvent = named(
@@ -228,13 +238,19 @@ export const AnnotateEvent = named(
       fromUs: Microseconds,
       toUs: Microseconds,
     }),
-    /** Finished: its folder holds `annotation.json`, `frames/` and the sheet; its film is beside. */
+    /**
+     * The call's annotation, finished again with one more moment: `annotation` names this
+     * revision's folder (`annotation.json`, `frames/`, the sheet), the film's pieces beside it.
+     * One annotation per call grows this way (ADR 065); `final` once the call ended and no
+     * revision will follow, so core may take the pieces and clear the call's folder.
+     */
     z.strictObject({
       type: z.literal("finished"),
       annotation: AnnotationName,
       episodeId: z.int().positive(),
       startUs: Microseconds,
       endUs: Microseconds,
+      final: z.boolean(),
     }),
     /**
      * For the local diagnostics only (`diagnostics/annotate.jsonl`): a capture started (and by

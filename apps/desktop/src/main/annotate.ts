@@ -27,7 +27,13 @@ export interface HeardWord {
 /** What main tells core, through its own oRPC client. */
 export interface AnnotateCore {
   started(input: { annotation: string; episodeId: number; startUs: number }): void;
-  finished(input: { annotation: string; episodeId: number; startUs: number; endUs: number }): void;
+  finished(input: {
+    annotation: string;
+    episodeId: number;
+    startUs: number;
+    endUs: number;
+    final: boolean;
+  }): void;
   words(input: { episodeId: number; fromUs: number; toUs: number }): Promise<AnnotateTranscript>;
 }
 
@@ -136,12 +142,16 @@ export function createAnnotate(options: AnnotateOptions): Annotate {
           );
         return;
       case "finished":
-        trace("finished", { ms: Math.round((event.endUs - event.startUs) / 1_000) });
+        trace("finished", {
+          ms: Math.round((event.endUs - event.startUs) / 1_000),
+          final: event.final,
+        });
         core.finished({
           annotation: event.annotation,
           episodeId: event.episodeId,
           startUs: event.startUs,
           endUs: event.endUs,
+          final: event.final,
         });
         return;
       case "failed":

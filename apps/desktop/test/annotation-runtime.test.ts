@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   annotationOf,
@@ -126,11 +126,15 @@ function seedCall(runtime: CoreRuntime) {
 }
 
 /** What sondine-annotate leaves for one annotation, with stand-in bytes. */
-function writeHelperOutput(root: string, name: string) {
+function writeHelperOutput(root: string, name: string, pieces = ["piece-001.mp4"]) {
   const call = join(root, name.split("/")[0] ?? "");
   const folder = join(root, name);
   mkdirSync(join(folder, "frames"), { recursive: true });
-  writeFileSync(join(call, "piece-001.mp4"), "film bytes");
+  for (const piece of pieces)
+    writeFileSync(
+      join(call, piece),
+      piece === "piece-001.mp4" ? "film bytes" : `film bytes of ${piece}`,
+    );
   writeFileSync(`${folder}.json`, JSON.stringify({ version: 1, name: "annotation-001.json" }));
   writeFileSync(join(folder, "frames", "frame-01.jpg"), "frame bytes");
   writeFileSync(join(folder, "contact-sheet.jpg"), "sheet bytes");
@@ -141,7 +145,12 @@ function writeHelperOutput(root: string, name: string) {
       annotation: {
         keyframes: [{ index: 1, file: "frames/frame-01.jpg" }],
         contactSheet: "contact-sheet.jpg",
-        videoSegments: [{ file: "../piece-001.mp4", kind: "filmed", startMs: 0, durationMs: 6000 }],
+        videoSegments: pieces.map((piece, index) => ({
+          file: `../${piece}`,
+          kind: "filmed",
+          startMs: index * 60_000,
+          durationMs: 6000,
+        })),
         marks: [{ description: "circled region x 0.30–0.41, y 0.25–0.32" }],
       },
     }),
@@ -172,23 +181,63 @@ describe("the draw key beside the dictation (ADR 065)", () => {
   });
 });
 
-describe("a call's folder while the call goes on (ADR 065)", () => {
-  it("is never taken from under the next capture: only an empty one goes", async () => {
+describe("one annotation per call (ADR 065)", () => {
+  it("grows the call's card by a moment at each revision, takes the film at the last", async () => {
     const { data, runtime } = setup("granted");
     const services = await runtime.runPromise(Api);
     const { episodeId } = await seedCall(runtime);
     const root = join(data.dir, DATA_LAYOUT.annotationsDir);
-    const name = "call-1-2026-12-16T09-00-12/annotation-001";
-    const { call } = writeHelperOutput(root, name);
-    // The call's next capture films into the same folder while the first is adopted.
-    writeFileSync(join(call, "annotation-002.mp4"), "the next capture's film");
+    const callName = "call-1-2026-12-16T09-00-12";
+    const { call } = writeHelperOutput(root, `${callName}/annotation-001-r01`, [
+      "annotation-001-m01.mp4",
+    ]);
+    const first = { episodeId, startUs: us(12), endUs: us(14) };
     await services.annotation.finished({
-      annotation: name,
-      episodeId,
-      startUs: us(12),
-      endUs: us(18),
+      ...first,
+      annotation: `${callName}/annotation-001-r01`,
+      final: false,
     });
-    expect(readFileSync(join(call, "annotation-002.mp4"), "utf8")).toBe("the next capture's film");
+    // The helper still films into the call's folder: its first piece stays there.
+    expect(existsSync(join(call, "annotation-001-m01.mp4"))).toBe(true);
+    writeHelperOutput(root, `${callName}/annotation-001-r02`, [
+      "annotation-001-m01.mp4",
+      "annotation-001-m02.mp4",
+    ]);
+    await services.annotation.finished({
+      ...first,
+      endUs: us(30),
+      annotation: `${callName}/annotation-001-r02`,
+      final: true,
+    });
+    const rows = await runtime.runPromise(
+      Effect.map(Database, (db: Db) =>
+        db
+          .statement(
+            `SELECT i.id, a.end_us, (SELECT count(*) FROM context_annotation_files f
+               WHERE f.item_id = i.id AND f.role = 'film') AS films
+             FROM context_items i JOIN context_annotations a ON a.item_id = i.id`,
+          )
+          .all(),
+      ),
+    );
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.["films"]).toBe(2);
+    expect(rows[0]?.["end_us"]).toBe(us(30));
+    // The last revision took the film and cleared the call's folder.
+    expect(existsSync(call)).toBe(false);
+    // A revision finished late (out of order) changes nothing.
+    writeHelperOutput(root, `${callName}/annotation-001-r01`, ["annotation-001-m01.mp4"]);
+    await services.annotation.finished({
+      ...first,
+      annotation: `${callName}/annotation-001-r01`,
+      final: false,
+    });
+    const after = await runtime.runPromise(
+      Effect.map(Database, (db: Db) =>
+        db.statement("SELECT end_us FROM context_annotations").all(),
+      ),
+    );
+    expect(after).toEqual([{ end_us: us(30) }]);
   });
 });
 
@@ -279,6 +328,7 @@ describe("annotations in core", () => {
       episodeId,
       startUs: us(12),
       endUs: us(18),
+      final: true,
     });
 
     expect(contextFiles(data.dir)).toHaveLength(3);
@@ -402,6 +452,7 @@ describe("annotations in core", () => {
       episodeId,
       startUs: us(12),
       endUs: us(18),
+      final: true,
     });
     expect(contextFiles(data.dir)).toHaveLength(0);
   });

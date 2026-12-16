@@ -226,11 +226,21 @@ public enum AnnotateTraceEvent: String, Sendable {
     case piece
     case noFilm = "no-film"
     case phraseHeard = "phrase-heard"
+    case captureDropped = "capture-dropped"
+    case drawKey = "draw-key"
 }
 
 /// A trace's detail: a capture's trigger, why it ended, or why it has no film.
 public enum AnnotateTraceDetail: String, Sendable {
     case key, stroke, phrase, quiet, end, screen, film
+    case pressSeen = "press-seen"
+    case inkStarted = "ink-started"
+    case refusedClick = "refused-click"
+    case refusedDrag = "refused-drag"
+    case refusedScroll = "refused-scroll"
+    case refusedTyping = "refused-typing"
+    case refusedChord = "refused-chord"
+    case tooShort = "too-short"
 }
 
 public enum AnnotateEvent: Equatable, Sendable {
@@ -243,7 +253,7 @@ public enum AnnotateEvent: Equatable, Sendable {
     /// What was said between two times, for the keyframes; answered by `words`.
     case wordsRequest(request: UInt64, annotation: String, episodeId: UInt64, fromUs: UInt64, toUs: UInt64)
     /// Its folder holds `annotation.json`, `frames/` and the sheet.
-    case finished(annotation: String, episodeId: UInt64, startUs: UInt64, endUs: UInt64)
+    case finished(annotation: String, episodeId: UInt64, startUs: UInt64, endUs: UInt64, final: Bool)
     case failed(AnnotateFailure, annotation: String?)
     /// For the local diagnostics only.
     case trace(AnnotateTraceEvent, detail: AnnotateTraceDetail?, ms: UInt64?)
@@ -260,10 +270,10 @@ public enum AnnotateEvent: Equatable, Sendable {
                 "type": "words-request", "request": NSNumber(value: request), "annotation": annotation,
                 "episodeId": NSNumber(value: episodeId), "fromUs": NSNumber(value: fromUs), "toUs": NSNumber(value: toUs),
             ]
-        case let .finished(annotation, episodeId, startUs, endUs):
+        case let .finished(annotation, episodeId, startUs, endUs, final):
             [
                 "type": "finished", "annotation": annotation, "episodeId": NSNumber(value: episodeId),
-                "startUs": NSNumber(value: startUs), "endUs": NSNumber(value: endUs),
+                "startUs": NSNumber(value: startUs), "endUs": NSNumber(value: endUs), "final": final,
             ]
         case let .failed(reason, annotation): ["type": "failed", "reason": reason.rawValue, "annotation": annotation ?? NSNull()]
         case let .trace(event, detail, ms):
@@ -298,10 +308,10 @@ public enum AnnotateEvent: Equatable, Sendable {
                 episodeId: try object.positive("episodeId"), fromUs: try object.whole("fromUs"), toUs: try object.whole("toUs")
             )
         case "finished":
-            try object.only(["type", "annotation", "episodeId", "startUs", "endUs"])
+            try object.only(["type", "annotation", "episodeId", "startUs", "endUs", "final"])
             return .finished(
                 annotation: try object.annotation("annotation"), episodeId: try object.positive("episodeId"),
-                startUs: try object.whole("startUs"), endUs: try object.whole("endUs")
+                startUs: try object.whole("startUs"), endUs: try object.whole("endUs"), final: try object.bool("final")
             )
         case "trace":
             try object.only(["type", "event", "detail", "ms"])

@@ -35,8 +35,9 @@ describe("an annotation in the conversation", () => {
       createElement(PlayerContext, { value: player }, createElement(AnnotationSpecimens)),
     );
     expect(markup).toContain("Ouvrir l’annotation de 12:40");
-    expect(markup).toContain("0:47");
-    expect(markup).toContain("Annotation · 0:47 · 2 marques");
+    // A call's annotation of two moments (ADR 065): counted, not timed.
+    expect(markup).toContain("2 moments");
+    expect(markup).toContain("Annotation · 2 moments · 2 marques");
     expect(markup).toContain("Aller à Cercle, à 0:02");
     expect(markup).toContain("Flèche");
     expect(markup).not.toContain("x 0.30");

@@ -331,12 +331,11 @@ describe("what an answer carries of Sondine", () => {
       durationMs: 30_000,
       aspect: 1.6,
       filmExpired: false,
+      moments: [
+        { startMs: 0, durationMs: 10_000 },
+        { startMs: 20_000, durationMs: 10_000 },
+      ],
       pieces: [
-        {
-          url: "sondine-media://context/9?v=0123456789abcdef",
-          startMs: -15_000,
-          durationMs: 15_000,
-        },
         { url: "sondine-media://context/9?v=1123456789abcdef", startMs: 0, durationMs: 10_000 },
         {
           url: "sondine-media://context/9?v=2123456789abcdef",
@@ -371,6 +370,10 @@ describe("what an answer carries of Sondine", () => {
       endMs: 1_030_000,
       durationMs: 30_000,
       filmExpired: false,
+      moments: [
+        { atMs: 1_000_000, durationMs: 10_000 },
+        { atMs: 1_020_000, durationMs: 10_000 },
+      ],
       marks: ["circled region x 0.30–0.41, y 0.25–0.32"],
       keyframes: [
         { index: 1, atMs: 1_002_000, said: [{ speakerLabel: "mic/0/1", text: "Regardez ici" }] },

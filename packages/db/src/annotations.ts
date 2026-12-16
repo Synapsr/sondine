@@ -134,6 +134,63 @@ export function replaceAnnotationKeyframes(
   });
 }
 
+/**
+ * A call's one annotation grows by a moment (ADR 065): its end, manifest and
+ * record are the helper's latest revision; its keyframes and sheet are
+ * replaced; its film gains the pieces it did not hold yet; its span on the
+ * microphone reaches the new end. False when the item is gone (removed by the
+ * user): it does not come back.
+ */
+export function growAnnotation(
+  db: Database,
+  input: {
+    readonly itemId: number;
+    readonly endUs: number;
+    readonly manifest: string;
+    readonly record: string;
+    readonly files: readonly AnnotationFile[];
+  },
+): boolean {
+  return transaction(db, () => {
+    const item = db
+      .statement("SELECT track_run_id, span_start, span_end FROM context_items WHERE id = ?")
+      .get(input.itemId);
+    if (item === undefined) return false;
+    const changed = db
+      .statement(
+        `UPDATE context_annotations SET end_us = max(end_us, ?), manifest = ?, record = ?
+         WHERE item_id = ?`,
+      )
+      .run(input.endUs, input.manifest, input.record, input.itemId).changes;
+    if (changed === 0) return false;
+    db.statement(
+      "DELETE FROM context_annotation_files WHERE item_id = ? AND role IN ('frame', 'sheet')",
+    ).run(input.itemId);
+    const held = new Set(filesOf(db, input.itemId).map((file) => file.name));
+    insertFiles(
+      db,
+      input.itemId,
+      input.files.filter((file) => file.role !== "film" || !held.has(file.name)),
+    );
+    const spanStart = intOrNull(item, "span_start");
+    const spanEnd = intOrNull(item, "span_end");
+    const end = sampleAtContinuous(db, int(item, "track_run_id"), input.endUs);
+    if (spanStart !== null && spanEnd !== null && end !== null && end > spanEnd) {
+      db.statement(
+        "UPDATE context_items SET span_end = ?, updated_at_ms = updated_at_ms WHERE id = ?",
+      ).run(end, input.itemId);
+    }
+    return true;
+  });
+}
+
+/** The names of an annotation's film pieces it holds, to adopt only the new ones. */
+export function annotationFilmNames(db: Database, itemId: number): string[] {
+  return filesOf(db, itemId)
+    .filter((file) => file.role === "film")
+    .map((file) => file.name);
+}
+
 /** The items of an episode's annotations whose film is still kept, with their start. */
 export function annotationsWithFilm(db: Database): {
   readonly itemId: number;

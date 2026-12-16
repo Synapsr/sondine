@@ -47,14 +47,16 @@ public enum AnnotationFinish {
         let durationMs = (record.endNs >= record.startNs ? record.endNs - record.startNs : 0) / 1_000_000
         let target = TargetFrame(x: record.display.frame.x, y: record.display.frame.y, width: record.display.frame.width, height: record.display.frame.height, scale: record.display.scale)
 
-        // The stills: those taken while filming, else small frames from the film every 220 ms.
+        // The stills: those taken while filming, else small frames from the film every 220 ms,
+        // within its pieces only (a call's annotation has long gaps between its moments).
         var stills = input.stills
+        let moments = annotationMoments(record)
         if stills.isEmpty {
-            let times = Array(stride(from: UInt64(0), through: durationMs, by: Int(candidateSampleIntervalMs)))
+            let times = moments.flatMap { Array(stride(from: $0.fromMs, through: $0.toMs, by: Int(candidateSampleIntervalMs))) }
             stills = (try? decodeFilmFrames(atMs: times, annotationStartNs: record.startNs, pieces: record.pieces, folder: input.filmFolder, maxEdge: Int(candidateLongEdge))) ?? []
         }
         var marks = record.marks
-        var selected = selectKeyframes(frames: stills, marks: &marks, events: record.events, transcript: input.transcript, maxKeyframes: keyframeBudget(durationMs: durationMs))
+        var selected = selectMomentKeyframes(stills: stills, moments: moments, marks: &marks, events: record.events, transcript: input.transcript, durationMs: durationMs)
         let baseline = stills.first
         stills = []
 
@@ -81,7 +83,7 @@ public enum AnnotationFinish {
             with.frame = frame
             return (keyframe, with)
         }
-        let sheet = renderContactSheet(durationMs: durationMs, frames: annotated)
+        let sheet = renderContactSheet(durationMs: durationMs, frames: sheetFrames(annotated, marks: marks))
         let stamped = stampKeyframeBadges(annotated)
 
         // The files: the old frames go first, so a keyframe chosen again leaves none behind.
@@ -129,4 +131,88 @@ private final class BadgeBox: @unchecked Sendable {
 
     func set(_ index: Int, _ frame: AnnotatedFrame) { lock.withLock { byIndex[index] = frame } }
     func get(_ index: Int) -> AnnotatedFrame? { lock.withLock { byIndex[index] } }
+}
+
+
+/// One moment of an annotation: a piece of film, in ms from the annotation's start (ADR 065: a
+/// call's annotation grows by a moment at each capture).
+public struct AnnotationMoment: Sendable, Equatable {
+    public let fromMs: UInt64
+    public let toMs: UInt64
+
+    public init(fromMs: UInt64, toMs: UInt64) {
+        self.fromMs = fromMs
+        self.toMs = toMs
+    }
+}
+
+/// The moments of a record: its pieces in time order; the whole span when it has none.
+public func annotationMoments(_ record: AnnotationRecord) -> [AnnotationMoment] {
+    let duration = (record.endNs >= record.startNs ? record.endNs - record.startNs : 0) / 1_000_000
+    let pieces = record.pieces.filter { $0.error == nil }.sorted { $0.startNs < $1.startNs }
+    guard !pieces.isEmpty else { return [AnnotationMoment(fromMs: 0, toMs: duration)] }
+    return pieces.map { piece in
+        let from = piece.startNs > record.startNs ? (piece.startNs - record.startNs) / 1_000_000 : 0
+        return AnnotationMoment(fromMs: from, toMs: from + piece.durationMs)
+    }
+}
+
+/// A sheet past this many frames becomes unreadable: it shows the marked ones first, then the
+/// latest, in time order; every keyframe stays a file of its own (an agent's `frame`).
+public let sheetMaxFrames = 16
+
+/// The frames the sheet shows, at most `sheetMaxFrames`.
+func sheetFrames(_ frames: [(Keyframe, AnnotatedFrame)], marks: [Mark]) -> [(Keyframe, AnnotatedFrame)] {
+    guard frames.count > sheetMaxFrames else { return frames }
+    let marked = Set(marks.compactMap(\.frame))
+    let ranked = frames.indices.sorted { a, b in
+        let (ma, mb) = (marked.contains(frames[a].0.file), marked.contains(frames[b].0.file))
+        return ma != mb ? ma : a > b
+    }
+    let kept = Set(ranked.prefix(sheetMaxFrames))
+    return frames.indices.filter(kept.contains).map { frames[$0] }
+}
+
+/// Hex's keyframe selection, moment by moment: each moment gets its keyframes from its own stills,
+/// marks, events and words, so a moment with no mark still has one; the budget is shared so the
+/// whole stays near Hex's 12. With one moment, Hex's selection as it is.
+public func selectMomentKeyframes(
+    stills: [RgbaFrame], moments: [AnnotationMoment], marks: inout [Mark], events: [InteractionEvent], transcript: TranscriptData, durationMs: UInt64
+) -> [(keyframe: Keyframe, frame: RgbaFrame)] {
+    guard moments.count > 1 else {
+        return selectKeyframes(frames: stills, marks: &marks, events: events, transcript: transcript, maxKeyframes: keyframeBudget(durationMs: durationMs))
+    }
+    var selected: [(keyframe: Keyframe, frame: RgbaFrame)] = []
+    let share = max(2, maxKeyframes / moments.count)
+    for (index, moment) in moments.enumerated() {
+        // A moment holds what came since the one before ended: the stroke that started it
+        // precedes its film; the last one holds the rest.
+        let since = index == 0 ? 0 : moments[index - 1].toMs
+        let until = index + 1 < moments.count ? moment.toMs : UInt64.max
+        let inside: (UInt64) -> Bool = { $0 >= since && $0 < until }
+        let frames = stills.filter { inside($0.tMs) }
+        guard !frames.isEmpty else { continue }
+        let markIndices = marks.indices.filter { inside(marks[$0].t0) }
+        var own = markIndices.map { marks[$0] }
+        let budget = min(share, keyframeBudget(durationMs: moment.toMs - moment.fromMs))
+        let chosen = selectKeyframes(
+            frames: frames, marks: &own, events: events.filter { inside($0.tMs) }, transcript: transcript, maxKeyframes: max(budget, 1)
+        )
+        // Numbered after the moments before; the marks follow their frame's new name.
+        var renamed: [String: String] = [:]
+        for (keyframe, frame) in chosen {
+            var keyframe = keyframe
+            let file = String(format: "frames/frame-%02d.png", selected.count + 1)
+            renamed[keyframe.file] = file
+            keyframe.index = selected.count + 1
+            keyframe.file = file
+            selected.append((keyframe, frame))
+        }
+        for (position, markIndex) in markIndices.enumerated() {
+            var mark = own[position]
+            mark.frame = mark.frame.map { renamed[$0] ?? $0 }
+            marks[markIndex] = mark
+        }
+    }
+    return selected
 }

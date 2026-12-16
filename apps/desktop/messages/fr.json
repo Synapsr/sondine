@@ -1124,6 +1124,16 @@
       }
     }
   ],
+  "context_annotation_moments": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "{count} moment",
+        "countPlural=other": "{count} moments"
+      }
+    }
+  ],
   "context_annotation_remove": "Retirer",
   "context_annotation_close": "Fermer l’annotation",
   "context_annotation_images": "Ouvrir les images",

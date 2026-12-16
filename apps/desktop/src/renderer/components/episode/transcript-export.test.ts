@@ -255,6 +255,10 @@ describe("transcript export", () => {
             durationMs: 47_000,
             aspect: 1.6,
             filmExpired: false,
+            moments: [
+              { startMs: 0, durationMs: 10_000 },
+              { startMs: 20_000, durationMs: 27_000 },
+            ],
             pieces: [
               {
                 url: "sondine-media://context/4?v=0123456789abcdef",
@@ -291,7 +295,7 @@ describe("transcript export", () => {
     };
     const md = transcriptDocument(annotated, "md", null) ?? "";
     expect(md).toMatch(
-      /- \d.* · Annotation \(0:47\)\n {2}- #1 \(0:00\) .+\n {2}- #2 \(0:40\) là\n {2}- Circle \(0:02\)\n/u,
+      /- \d.* · Annotation \(2 moments\)\n {2}- #1 \(0:00\) .+\n {2}- #2 \(0:40\) là\n {2}- Circle \(0:02\)\n/u,
     );
     expect(md).not.toContain("sondine-media");
     expect(md).not.toContain("x 0.30");
@@ -302,6 +306,7 @@ describe("transcript export", () => {
     expect(json.context[0]?.annotation).toMatchObject({
       durationMs: 47_000,
       filmExpired: false,
+      moments: [{ durationMs: 10_000 }, { durationMs: 27_000 }],
       marks: ["circled region x 0.30–0.41, y 0.25–0.32"],
       keyframes: [{ index: 1 }, { index: 2, said: ["là"] }],
     });

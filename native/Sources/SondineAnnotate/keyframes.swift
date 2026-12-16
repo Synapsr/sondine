@@ -227,6 +227,18 @@ private func nearestFrame(_ frames: [RgbaFrame], _ t: UInt64) -> Int {
     return absDiff(frames[after].tMs, t) < absDiff(frames[after - 1].tMs, t) ? after : after - 1
 }
 
+/// The frame for a mark, from an instant its ink was on the filmed screen (Sondine's, ADR 065):
+/// the last at or before the mark's end, within it, else the first while its ink is held after
+/// it. Hex takes the nearest to the end, which may be after the user moved to another app; with
+/// a capture that starts on a stroke, the next frame can already show another window. Nearest
+/// only when nothing was filmed under the ink.
+func frameUnderInk(_ frames: [RgbaFrame], from t0: UInt64, to t1: UInt64) -> Int {
+    let after = partitionPoint(frames) { $0.tMs <= t1 }
+    if after > 0, frames[after - 1].tMs >= t0 { return after - 1 }
+    if after < frames.count, frames[after].tMs <= t1 + inkHoldMs { return after }
+    return nearestFrame(frames, t1)
+}
+
 /// Speech that starts a new thought: after clause punctuation, a pause, or a recognizer segment.
 private let clauseGapMs: UInt64 = 1_500
 /// A spoken cue only cuts a keyframe if its image differs from every keyframe already chosen.
@@ -991,7 +1003,7 @@ public func selectKeyframes(
     var candidates: [KeyframeCandidate] = groupMarks(frames, markSnapshot, actions, requested - navigationSlots).map { group in
         let (first, last) = (markSnapshot[group[0]], markSnapshot[group.last!])
         return KeyframeCandidate(
-            frame: nearestFrame(frames, last.t1),
+            frame: frameUnderInk(frames, from: first.t0, to: last.t1),
             span: (first.t0, last.t1),
             score: 100,
             reason: .mark,

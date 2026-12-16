@@ -123,6 +123,25 @@ public enum DrawVerdict: Sendable, Equatable {
     case cancel
 }
 
+/// What a gate's step decided that a trace says (ADR 065's local trace): never a key's name.
+public enum DrawGateNote: String, Sendable, Equatable {
+    /// The key went down alone: a press begins.
+    case pressSeen = "press-seen"
+    /// Held past the hold and moved: ink flows.
+    case inkStarted = "ink-started"
+    /// A button pressed while the key was held: a selection.
+    case refusedClick = "refused-click"
+    /// A button held from before (a drag): an axis locked, not ink.
+    case refusedDrag = "refused-drag"
+    case refusedScroll = "refused-scroll"
+    /// A key typed since the key went down.
+    case refusedTyping = "refused-typing"
+    /// The key held with another modifier, or left over from a chord: it waits to come up.
+    case refusedChord = "refused-chord"
+    /// Let go before the hold.
+    case tooShort = "too-short"
+}
+
 /// The draw key's guards, for calls an hour long:
 ///
 /// - **Pure.** The key must be held alone; a key left over from a chord must come up once (Hex's
@@ -138,17 +157,22 @@ public enum DrawVerdict: Sendable, Equatable {
 /// it ends as real ink (Hex's two points over 6 pt), so a press voided after it began films nothing.
 /// Clock-injected: milliseconds on any monotonic clock.
 public struct DrawGate: Sendable, Equatable {
+    /// How long after the key went down a key-down counts as typing.
+    public static let keystrokeMarginMs: UInt64 = 30
+
     public enum Input: Sendable, Equatable {
         case move
         case button
+        /// A move with a button held from before: a drag under way.
+        case drag
         case scroll
 
         /// What a pointer event is to the gate: a move with a button held (a drag under way, the
         /// key pressed after it began, as in a design app to lock an axis) counts as a button.
         public static func of(_ input: PointerInput, buttonsDown: Bool) -> Input {
             switch input {
-            case let .button(down, _, _, _, _): down || buttonsDown ? .button : .move
-            case .moved, .modifiersChanged: buttonsDown ? .button : .move
+            case let .button(down, _, _, _, _): down ? .button : buttonsDown ? .drag : .move
+            case .moved, .modifiersChanged: buttonsDown ? .drag : .move
             case .scroll: .scroll
             }
         }
@@ -162,6 +186,10 @@ public struct DrawGate: Sendable, Equatable {
 
     var phase: Phase = .idle
     var awaitRelease = false
+    /// Whether the press under way already inked (for the note).
+    var inked = false
+    /// What the last step decided, when it was worth a trace.
+    public private(set) var note: DrawGateNote?
     /// The modifiers' change count when the press was voided or left waiting for its release.
     var blockedAt: UInt64?
     public let key: DrawKey
@@ -182,16 +210,21 @@ public struct DrawGate: Sendable, Equatable {
     public mutating func step(
         _ input: Input, held: Modifiers, now: UInt64, keyDownAt: UInt64?, lastKeystrokeAt: UInt64?, flagsCount: UInt64? = nil
     ) -> DrawVerdict {
+        note = nil
         let state = key.state(held)
         if let blockedAt, let flagsCount, flagsCount >= blockedAt + 2, state.key, !state.others {
             awaitRelease = false
             phase = .idle
             self.blockedAt = nil
         }
+        let wasAwaiting = awaitRelease
         let pure = pureShiftState(shift: state.key, otherModifiers: state.others, awaitShiftRelease: &awaitRelease)
         if awaitRelease, blockedAt == nil { blockedAt = flagsCount }
         guard pure else {
+            if case .held = phase, !inked, !state.key { note = .tooShort }
+            if awaitRelease, !wasAwaiting, state.key { note = .refusedChord }
             phase = .idle
+            inked = false
             if !awaitRelease { blockedAt = nil }
             return .idle
         }
@@ -201,17 +234,33 @@ public struct DrawGate: Sendable, Equatable {
             return .idle
         case .idle:
             blockedAt = nil
+            inked = false
             since = min(keyDownAt ?? now, now)
             phase = .held(since: since)
+            note = .pressSeen
         case let .held(start):
             since = start
         }
-        if input != .move || (lastKeystrokeAt.map { $0 >= since } ?? false) {
+        // A keystroke counts once it came after the key: macOS may count the key's own press
+        // as a key-down at the same instant (seen on this Mac), which is no typing.
+        let typed = lastKeystrokeAt.map { $0 > since + Self.keystrokeMarginMs } ?? false
+        if input != .move || typed {
             phase = .void
             blockedAt = flagsCount
+            note = switch input {
+            case .button: .refusedClick
+            case .drag: .refusedDrag
+            case .scroll: .refusedScroll
+            case .move: .refusedTyping
+            }
             return .cancel
         }
-        return now - since >= drawHoldMs ? .ink : .idle
+        guard now - since >= drawHoldMs else { return .idle }
+        if !inked {
+            inked = true
+            note = .inkStarted
+        }
+        return .ink
     }
 
     /// Whether the press under way was voided.

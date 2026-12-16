@@ -1695,6 +1695,12 @@ export const ContextAnnotation = z.strictObject({
   aspect: z.number().positive().max(100),
   /** The film is kept 7 days; after, `pieces` is empty and the keyframes stay. */
   filmExpired: z.boolean(),
+  /**
+   * Its moments: one per capture of the call (ADR 065, one annotation per call), each a piece
+   * of film when it was filmed; their start and length in ms from the annotation's start,
+   * kept after the film went.
+   */
+  moments: z.array(z.strictObject({ startMs: Count, durationMs: Count })).max(10_000),
   pieces: z
     .array(
       z.strictObject({
@@ -4386,10 +4392,13 @@ export const AnnotationStartedInput = z.strictObject({
 
 /** An annotation is finished in its folder (the helper's `finished`). Main's client only. */
 export const AnnotationFinishedInput = z.strictObject({
+  /** The revision's folder: the call's one annotation, finished again with a moment more. */
   annotation: AnnotationNameField,
   episodeId: z.int().positive(),
   startUs: z.int().min(0),
   endUs: z.int().min(0),
+  /** The call ended: no revision follows, core takes the film and clears the call's folder. */
+  final: z.boolean(),
 });
 
 /** What was said between two times of an episode, for an annotation's keyframes. */

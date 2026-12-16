@@ -75,11 +75,12 @@ struct AnnotateMessageTests {
         #expect(events[3] == .key(.taken))
         #expect(events[4] == .started(annotation: name, episodeId: 42, startUs: 426_160_365_468))
         #expect(events[5] == .wordsRequest(request: 1, annotation: name, episodeId: 42, fromUs: 426_160_365_468, toUs: 426_170_365_468))
-        #expect(events[6] == .finished(annotation: name, episodeId: 42, startUs: 426_160_365_468, endUs: 426_170_365_468))
+        #expect(events[6] == .finished(annotation: name, episodeId: 42, startUs: 426_160_365_468, endUs: 426_170_365_468, final: false))
         #expect(events[7] == .failed(.screen, annotation: nil))
         #expect(events[8] == .failed(.finish, annotation: name))
         #expect(events[9] == .trace(.captureStart, detail: .phrase, ms: nil))
         #expect(events[10] == .trace(.captureEnd, detail: .quiet, ms: 14_250))
+        #expect(events[11] == .trace(.drawKey, detail: .refusedTyping, ms: nil))
     }
 
     @Test func invalidEventsAreRejected() throws {

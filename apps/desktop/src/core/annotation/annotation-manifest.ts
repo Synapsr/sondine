@@ -47,7 +47,15 @@ const Manifest = z.object({
      * amendment, which may start after the stroke that began it.
      */
     videoSegments: z
-      .array(z.object({ file: z.string(), startMs: z.number().default(0), durationMs: time }))
+      .array(
+        z.object({
+          file: z.string(),
+          /** `filmed`; `buffer` in annotations made before ADR 065's amendment. */
+          kind: z.string().optional(),
+          startMs: z.number().default(0),
+          durationMs: time,
+        }),
+      )
       .default([]),
   }),
 });
@@ -83,6 +91,14 @@ export function annotationView(itemId: number, row: AnnotationRow): ContextAnnot
     durationMs: Math.max(0, Math.round((row.endUs - row.startUs) / 1_000)),
     aspect: frame === undefined ? DEFAULT_ASPECT : Math.min(frame.width / frame.height, 100),
     filmExpired,
+    // An older annotation's buffer piece is no moment of its own.
+    moments: manifest.videoSegments
+      .filter((piece) => piece.kind !== "buffer")
+      .map((piece) => ({
+        startMs: Math.max(0, Math.round(piece.startMs)),
+        durationMs: Math.round(piece.durationMs),
+      }))
+      .toSorted((a, b) => a.startMs - b.startMs),
     pieces: filmExpired
       ? []
       : manifest.videoSegments.flatMap((piece) => {

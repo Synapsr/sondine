@@ -17,6 +17,12 @@ func demoGesture(_ session: AnnotationSession, shot: URL?, startUptime: Double) 
         t += delay
         steps.append((t, action))
     }
+    /// A pointer event at the time the script means it, however late the main thread plays it.
+    func pointer(_ delay: Double, _ input: PointerInput) {
+        t += delay
+        let at = startUptime + t
+        steps.append((t, { session.simulate(pointer: input, atUptime: at) }))
+    }
     /// The key at the time the script means it, however late the main thread plays the step.
     func key(_ delay: Double, pressed: Bool) {
         t += delay
@@ -27,7 +33,7 @@ func demoGesture(_ session: AnnotationSession, shot: URL?, startUptime: Double) 
     /// ⇧ held still at a point past the draw key's hold, before its stroke.
     func hold(_ x: Double, _ y: Double) {
         let (px, py) = at(x, y)
-        for _ in 0 ..< 6 { step(0.06) { session.simulate(pointer: .moved(x: px, y: py, modifiers: shift)) } }
+        for _ in 0 ..< 6 { pointer(0.06, .moved(x: px, y: py, modifiers: shift)) }
     }
     key(0, pressed: true)
     key(0.08, pressed: false)
@@ -37,9 +43,12 @@ func demoGesture(_ session: AnnotationSession, shot: URL?, startUptime: Double) 
     for i in 0 ... 48 {
         let a = 2 * Double.pi * Double(i) / 46
         let (x, y) = at(0.35 + 0.08 * cos(a), 0.4 + 0.08 * sin(a) * display.width / display.height)
-        step(0.012) { session.simulate(pointer: .moved(x: x, y: y, modifiers: shift)) }
+        pointer(0.012, .moved(x: x, y: y, modifiers: shift))
     }
-    step(0.02) { let (x, y) = at(0.43, 0.4); session.simulate(pointer: .moved(x: x, y: y, modifiers: Modifiers())) }
+    do {
+        let (x, y) = at(0.43, 0.4)
+        pointer(0.02, .moved(x: x, y: y, modifiers: Modifiers()))
+    }
     // An arrow in one stroke: a shaft, then two barbs.
     step(1.5) {}
     let corners: [(Double, Double)] = [(0.5, 0.65), (0.7, 0.5), (0.675, 0.505), (0.7, 0.5), (0.69, 0.525)]
@@ -49,10 +58,13 @@ func demoGesture(_ session: AnnotationSession, shot: URL?, startUptime: Double) 
         for j in 0 ..< 20 {
             let f = Double(j) / 20
             let (x, y) = at(a.0 + (b.0 - a.0) * f, a.1 + (b.1 - a.1) * f)
-            step(0.01) { session.simulate(pointer: .moved(x: x, y: y, modifiers: shift)) }
+            pointer(0.01, .moved(x: x, y: y, modifiers: shift))
         }
     }
-    step(0.01) { let (x, y) = at(0.69, 0.525); session.simulate(pointer: .moved(x: x, y: y, modifiers: shift)) }
+    do {
+        let (x, y) = at(0.69, 0.525)
+        pointer(0.01, .moved(x: x, y: y, modifiers: shift))
+    }
     if let shot {
         step(0.05) {
             let task = Process()
@@ -62,16 +74,25 @@ func demoGesture(_ session: AnnotationSession, shot: URL?, startUptime: Double) 
             task.waitUntilExit()
         }
     }
-    step(0.05) { let (x, y) = at(0.69, 0.525); session.simulate(pointer: .moved(x: x, y: y, modifiers: Modifiers())) }
+    do {
+        let (x, y) = at(0.69, 0.525)
+        pointer(0.05, .moved(x: x, y: y, modifiers: Modifiers()))
+    }
     // A click on the page.
-    step(0.8) { let (x, y) = at(0.2, 0.2); session.simulate(pointer: .button(down: true, right: false, x: x, y: y, modifiers: Modifiers())) }
-    step(0.05) { let (x, y) = at(0.2, 0.2); session.simulate(pointer: .button(down: false, right: false, x: x, y: y, modifiers: Modifiers())) }
+    do {
+        let (x, y) = at(0.2, 0.2)
+        pointer(0.8, .button(down: true, right: false, x: x, y: y, modifiers: Modifiers()))
+    }
+    do {
+        let (x, y) = at(0.2, 0.2)
+        pointer(0.05, .button(down: false, right: false, x: x, y: y, modifiers: Modifiers()))
+    }
     // The key held: an underline drawn with no click and no ⇧.
     key(0.8, pressed: true)
     step(0.35) {}
     for j in 0 ... 30 {
         let (x, y) = at(0.25 + 0.3 * Double(j) / 30, 0.8)
-        step(0.01) { session.simulate(pointer: .moved(x: x, y: y, modifiers: Modifiers(command: true, control: true, option: true))) }
+        pointer(0.01, .moved(x: x, y: y, modifiers: Modifiers(command: true, control: true, option: true)))
     }
     key(0.05, pressed: false)
     return steps
@@ -86,9 +107,11 @@ func demoTrigger(_ session: AnnotationSession, kind: String, startUptime: Double
     func at(_ x: Double, _ y: Double) -> (Double, Double) { (display.minX + x * display.width, display.minY + y * display.height) }
     var steps: [(Double, () -> Void)] = []
     var t = 0.0
-    func step(_ delay: Double, _ action: @escaping () -> Void) {
+    /// A pointer event at the time the script means it, however late the main thread plays it.
+    func pointer(_ delay: Double, _ input: PointerInput) {
         t += delay
-        steps.append((t, action))
+        let at = startUptime + t
+        steps.append((t, { session.simulate(pointer: input, atUptime: at) }))
     }
     switch kind {
     case "none":
@@ -100,13 +123,13 @@ func demoTrigger(_ session: AnnotationSession, kind: String, startUptime: Double
     default:
         let shift = Modifiers(shift: true, device: DeviceModifier.leftShift)
         let (sx, sy) = at(0.6, 0.45)
-        for _ in 0 ..< 6 { step(0.06) { session.simulate(pointer: .moved(x: sx, y: sy, modifiers: shift)) } }
+        for _ in 0 ..< 6 { pointer(0.06, .moved(x: sx, y: sy, modifiers: shift)) }
         for i in 0 ... 40 {
             let a = 2 * Double.pi * Double(i) / 38
             let (x, y) = at(0.52 + 0.08 * cos(a), 0.45 + 0.08 * sin(a) * display.width / display.height)
-            step(0.012) { session.simulate(pointer: .moved(x: x, y: y, modifiers: shift)) }
+            pointer(0.012, .moved(x: x, y: y, modifiers: shift))
         }
-        step(0.05) { session.simulate(pointer: .moved(x: sx, y: sy, modifiers: Modifiers())) }
+        pointer(0.05, .moved(x: sx, y: sy, modifiers: Modifiers()))
     }
     return steps
 }

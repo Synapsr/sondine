@@ -25,6 +25,10 @@ const ITEM: ContextItem = {
     durationMs: 47_000,
     aspect: 16 / 10,
     filmExpired: true,
+    moments: [
+      { startMs: 0, durationMs: 12_000 },
+      { startMs: 29_000, durationMs: 18_000 },
+    ],
     pieces: [],
     strokes: [],
     keyframes: [

@@ -1259,7 +1259,8 @@ See [ADR 012](decisions/012-third-parties-and-biometrics.md).
   `sondine-annotate`'s `started`, `finished` and `words-request` to
   `annotation.started`, `annotation.finished` and `annotation.words`, and
   core's live words on the recorded call's microphone to the helper
-  (`heard`). Nothing shows in the notch island. A finished annotation is a context item of kind `annotation`, pinned on
+  (`heard`). Nothing shows in the notch island. A call has one annotation,
+  grown by each capture (a moment) as it ends. A finished annotation is a context item of kind `annotation`, pinned on
   the microphone over the stretch it filmed, its pieces of film, keyframes
   and sheet kept as context files; the window plays the film from
   `sondine-media://context/<id>?v=<hash prefix>` (main accepts `video/mp4`

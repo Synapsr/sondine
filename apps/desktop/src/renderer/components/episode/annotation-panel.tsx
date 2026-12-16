@@ -65,7 +65,11 @@ export function AnnotationCard({
       )}
       <span className="flex items-center gap-xxs px-s py-xs text-body-s">
         <VideoIcon className="shrink-0 text-cte-text-muted" />
-        <span className="font-data tabular-nums">{filmClock(annotation?.durationMs ?? 0)}</span>
+        <span className="font-data tabular-nums">
+          {annotation !== null && annotation.moments.length > 1
+            ? m.context_annotation_moments({ count: annotation.moments.length })
+            : filmClock(annotation?.durationMs ?? 0)}
+        </span>
         {annotation === null || annotation.marks.length === 0 ? null : (
           <span className="text-body-xs text-cte-text-muted">
             · {m.context_annotation_marks({ count: annotation.marks.length })}
@@ -78,10 +82,18 @@ export function AnnotationCard({
 
 const wholeSnapshot = (snapshot: PlayerSnapshot) => snapshot;
 
-/** « Annotation · 0:07 · 3 marques »: no coordinates, few words. */
+/**
+ * « Annotation · 0:07 · 3 marques »; a call's annotation of several moments, « Annotation ·
+ * 5 moments · 9 marques ». No coordinates, few words.
+ */
 export function annotationHeading(annotation: ContextAnnotation | null): string {
   if (annotation === null) return m.context_annotation();
-  const parts = [m.context_annotation(), filmClock(annotation.durationMs)];
+  const parts = [
+    m.context_annotation(),
+    annotation.moments.length > 1
+      ? m.context_annotation_moments({ count: annotation.moments.length })
+      : filmClock(annotation.durationMs),
+  ];
   if (annotation.marks.length > 0) {
     parts.push(m.context_annotation_marks({ count: annotation.marks.length }));
   }

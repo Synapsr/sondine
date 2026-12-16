@@ -7,6 +7,8 @@ import {
   annotationWords,
   continuousAtSample,
   expireAnnotationFilm,
+  annotationFilmNames,
+  growAnnotation,
   heardWords,
   wholeWords,
   planAnnotationAnchor,
@@ -344,5 +346,68 @@ describe("annotations (ADR 065)", () => {
       { text: "ou", startMs: 700, endMs: 800 },
       { text: "ici,", startMs: 850, endMs: 1_000 },
     ]);
+  });
+
+  it("grows a call's one annotation by a moment, never brings back a removed one", () => {
+    const { episodeId, trackRunId } = seedEpisode(temp.db, [[10, 40]]);
+    chunks(trackRunId, 40);
+    const { itemId } = annotate(episodeId, 12, 18);
+    const moment2: AnnotationFile[] = [
+      { ...(files[0] as AnnotationFile) },
+      {
+        name: "../annotation-001-m02.mp4",
+        role: "film",
+        sha256: "d".repeat(64),
+        bytes: 2_000,
+        mediaType: "video/mp4",
+      },
+      {
+        name: "frames/frame-02.jpg",
+        role: "frame",
+        sha256: "e".repeat(64),
+        bytes: 100,
+        mediaType: "image/jpeg",
+      },
+      {
+        name: "contact-sheet.jpg",
+        role: "sheet",
+        sha256: "f".repeat(64),
+        bytes: 200,
+        mediaType: "image/jpeg",
+      },
+    ];
+    expect(
+      growAnnotation(temp.db, {
+        itemId,
+        endUs: us(30),
+        manifest: '{"v":2}',
+        record: '{"r":2}',
+        files: moment2,
+      }),
+    ).toBe(true);
+    expect(annotationFilmNames(temp.db, itemId)).toEqual([
+      "../annotation-001-m02.mp4",
+      "../piece-001.mp4",
+    ]);
+    const row = annotationOf(temp.db, itemId);
+    expect(row?.endUs).toBe(us(30));
+    expect(row?.manifest).toBe('{"v":2}');
+    expect(row?.files.filter((file) => file.role === "frame").map((file) => file.name)).toEqual([
+      "frames/frame-02.jpg",
+    ]);
+    const span = temp.db
+      .statement("SELECT span_start, span_end FROM context_items WHERE id = ?")
+      .get(itemId);
+    expect(span).toEqual({ span_start: at(12), span_end: at(30) });
+    removeContextItem(temp.db, itemId);
+    expect(
+      growAnnotation(temp.db, {
+        itemId,
+        endUs: us(35),
+        manifest: "{}",
+        record: "{}",
+        files: moment2,
+      }),
+    ).toBe(false);
   });
 });

@@ -56,6 +56,8 @@ public final class ScreenFilm: NSObject, SCStreamOutput, SCStreamDelegate, @unch
     private var outputAttached = false
     /// The piece's file name.
     private let pieceName: String
+    /// The display filmed: the call's annotation's; the pointer's when nil.
+    private let displayId: CGDirectDisplayID?
 
     /// Guarded by `sampleLock`: touched on the samples' queue.
     private let sampleLock = NSLock()
@@ -65,11 +67,12 @@ public final class ScreenFilm: NSObject, SCStreamOutput, SCStreamDelegate, @unch
     private var annotationStartTicks: UInt64?
 
     public init(
-        folder: URL, pieceName: String, exclusions: FilmExclusions, clock: ClockPair = .now(),
+        folder: URL, pieceName: String, exclusions: FilmExclusions, displayId: CGDirectDisplayID? = nil, clock: ClockPair = .now(),
         report: @escaping @Sendable (ScreenFilmEvent) -> Void
     ) {
         self.folder = folder
         self.pieceName = pieceName
+        self.displayId = displayId
         self.clock = clock
         self.exclusions = exclusions
         self.report = report
@@ -125,7 +128,6 @@ public final class ScreenFilm: NSObject, SCStreamOutput, SCStreamDelegate, @unch
         switch action {
         case .startCapture:
             startStream(fps: FilmPlan.filmingFps)
-            openPiece()
         case .annotationStarted:
             // Its start as the session set it (a stroke may have begun before the film), else now.
             let start = sampleLock.withLock { () -> UInt64 in
@@ -158,13 +160,29 @@ public final class ScreenFilm: NSObject, SCStreamOutput, SCStreamDelegate, @unch
         let exclusions = exclusions
         Task { [self] in
             do {
-                let (filter, scDisplay) = try await contentFilter(displayId: nil, exclusions: exclusions)
+                let (filter, scDisplay) = try await contentFilter(displayId: displayId, exclusions: exclusions)
                 let scale = Double(filter.pointPixelScale)
                 let frame = scDisplay.frame
                 guard let size = filmOutputSize(points: (frame.width, frame.height), scale: scale, longEdge: FilmPlan.displayLongEdge, codec: .h264) else {
                     throw ScreenWriterError.refused("the display has no size")
                 }
                 let stream = SCStream(filter: filter, configuration: streamConfiguration(size: size, fps: fps), delegate: self)
+                // The writer and our output before the stream starts: its first frame, the screen
+                // under the stroke that started the capture, is filmed (ScreenCaptureKit sends the
+                // next only when the screen changes).
+                let writer = try ScreenWriter(url: folder.appending(path: pieceName), size: size, fps: FilmPlan.filmingFps)
+                writer.attach(atTicks: mach_absolute_time())
+                sampleLock.withLock { self.writer = writer }
+                try stream.addStreamOutput(self, type: .screen, sampleHandlerQueue: samples)
+                // The screen now, as the film's first frame: a stream takes 0.2 to 1 s to its
+                // first picture, a still 40 to 160 ms, and the stroke that started the capture is
+                // drawn meanwhile, the user may already be on to another app after it.
+                let asked = mach_absolute_time()
+                if let still = try? await SCScreenshotManager.captureSampleBuffer(
+                    contentFilter: filter, configuration: streamConfiguration(size: size, fps: fps)
+                ), let image = still.imageBuffer {
+                    appendFirst(image, ticks: asked)
+                }
                 try await stream.startCapture()
                 let display = FilmDisplay(
                     id: scDisplay.displayID,
@@ -188,12 +206,15 @@ public final class ScreenFilm: NSObject, SCStreamOutput, SCStreamDelegate, @unch
         switch box.value {
         case let .success(started):
             stream = started.stream
+            outputAttached = true
             outputSize = started.size
             display = started.display
             report(.streamStarted(ms: (DispatchTime.now().uptimeNanoseconds - asked.uptimeNanoseconds) / 1_000_000))
         case let .failure(error):
+            dropWriter()
             report(.failed("the screen could not be filmed: \(error.localizedDescription)"))
         case nil:
+            dropWriter()
             report(.failed("the screen could not be filmed"))
         }
     }
@@ -214,20 +235,37 @@ public final class ScreenFilm: NSObject, SCStreamOutput, SCStreamDelegate, @unch
         return configuration
     }
 
-    private func openPiece() {
-        guard let stream else { return }
-        let url = folder.appending(path: pieceName)
-        do {
-            let writer = try ScreenWriter(url: url, size: outputSize, fps: FilmPlan.filmingFps)
-            writer.attach(atTicks: mach_absolute_time())
-            sampleLock.withLock { self.writer = writer }
-            if !outputAttached {
-                try stream.addStreamOutput(self, type: .screen, sampleHandlerQueue: samples)
-                outputAttached = true
-            }
-        } catch {
-            report(.failed("a piece of film could not start: \(error.localizedDescription)"))
+    /// The still taken as the stream starts: the film's first frame at the time it was asked, and
+    /// the capture's first still.
+    private func appendFirst(_ image: CVPixelBuffer, ticks: UInt64) {
+        guard let format = try? CMVideoFormatDescription(imageBuffer: image),
+              let sample = try? CMSampleBuffer(
+                  imageBuffer: image, formatDescription: format,
+                  sampleTiming: CMSampleTimingInfo(duration: .invalid, presentationTimeStamp: CMClockMakeHostTimeFromSystemUnits(ticks), decodeTimeStamp: .invalid)
+              ) else { return }
+        sampleLock.lock()
+        let writer = self.writer
+        let start = annotationStartTicks
+        sampleLock.unlock()
+        writer?.append(sample, status: .complete, displayTicks: ticks)
+        guard let start, ticks >= start,
+              let still = downscaled(image, tMs: hostDeltaMillis(HostTime(ticks: start), HostTime(ticks: ticks), timebase: clock.timebase) ?? 0)
+        else { return }
+        sampleLock.withLock {
+            candidates.push(still, urgent: false)
+            nextStillTicks = ticks + clock.timebase.ticks(nanos: candidates.intervalMs * 1_000_000)
         }
+        report(.still(still))
+    }
+
+    /// A stream that did not start: its writer goes, with its file.
+    private func dropWriter() {
+        let writer = sampleLock.withLock { () -> ScreenWriter? in
+            defer { self.writer = nil }
+            return self.writer
+        }
+        writer?.cancel()
+        if let writer { try? FileManager.default.removeItem(at: writer.url) }
     }
 
     /// Ends the capture in Hex's order: our output comes off the stream, the writer finishes with

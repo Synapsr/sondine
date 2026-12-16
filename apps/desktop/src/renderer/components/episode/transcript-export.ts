@@ -105,6 +105,10 @@ export function transcriptJson(detail: EpisodeDetail): TranscriptJsonV3 {
               end: instant(item.atMs + item.annotation.durationMs),
               durationMs: item.annotation.durationMs,
               filmExpired: item.annotation.filmExpired,
+              moments: item.annotation.moments.map((moment) => ({
+                start: instant(item.atMs + moment.startMs),
+                durationMs: moment.durationMs,
+              })),
               marks: item.annotation.marks.map((mark) => mark.description),
               keyframes: item.annotation.keyframes.map((keyframe) => ({
                 index: keyframe.index,
@@ -159,7 +163,13 @@ function markdownContext(detail: EpisodeDetail, heading: string): string[] {
     if (item.kind === "annotation") {
       const annotation = item.annotation;
       lines.push(
-        `- ${pin}${markdownText(name)}${annotation === null ? "" : ` (${filmClock(annotation.durationMs)})`}`,
+        `- ${pin}${markdownText(name)}${
+          annotation === null
+            ? ""
+            : annotation.moments.length > 1
+              ? ` (${m.context_annotation_moments({ count: annotation.moments.length })})`
+              : ` (${filmClock(annotation.durationMs)})`
+        }`,
       );
       for (const keyframe of annotation?.keyframes ?? []) {
         const said = saidAt(detail, voices, item.atMs + keyframe.tMs, keyframe.said);

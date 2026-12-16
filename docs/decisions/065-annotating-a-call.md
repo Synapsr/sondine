@@ -1004,7 +1004,8 @@ A capture ends on its own after **10 s** with no stroke, no pointing phrase,
 no key press and no scene change (Hex's luma test on the 220 ms stills,
 over 0.08). While a stroke is being drawn (the draw key or the capture key
 held) it never ends, however long the stroke. Triggers within it join the
-same annotation; one after it starts the next. With scene changes alone a
+same capture; one after it starts the next (each capture a moment of the call's
+one annotation, « One annotation per call » below). With scene changes alone a
 capture ends at most 20 s after its last trigger: windows changing all the
 time, or a video in the call, never fold gestures 25 s apart into one
 annotation (first set at 60 s; the end-to-end run on a Mac in use joined
@@ -1139,7 +1140,9 @@ stop was not found in Apple's documents: a manual test on a signed build.
 
 ### Fixed after review (2026-12-16)
 
-A stroke begun before a capture is taken by one capture only (`CaptureLedger`);
+A stroke begun before a capture is taken by one capture only (then
+`CaptureLedger`; since « One annotation per call », the capture starts as
+the stroke inks, so no stroke waits for one);
 a capture's stills are timed from its own start, the stroke's when one began
 it; the apps in a private zone are read when each capture starts, so a zone
 added during the call counts from the next one; ScreenCaptureKit gets 10 s to

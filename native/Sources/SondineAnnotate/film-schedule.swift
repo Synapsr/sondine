@@ -5,7 +5,7 @@
 /// the pointer, and the capture goes on while something happens: a stroke, a pointing phrase, the
 /// key again, or a scene change. After `quietMs` with none of them, it ends on its own: our output
 /// and the stream stop, and macOS's recording indicator goes with them. Triggers close together
-/// join one annotation. There is no buffer of the last seconds and no pause: the screen is filmed
+/// join one capture; each capture is a moment of the call's one annotation. There is no buffer of the last seconds and no pause: the screen is filmed
 /// only during a capture, as Hex with its replay off.
 ///
 /// While a stroke is being drawn (the draw key or the capture key held), the capture never ends.
