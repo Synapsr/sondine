@@ -197,7 +197,8 @@ describe("Claude adapter", { timeout: 30_000 }, () => {
     });
     await provider.detect();
     const opened = provider.open(session(false), () => {});
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    // The session's confinement comes once its start reached it, however long that takes.
+    await expect.poll(() => confined.length, { timeout: 10_000 }).toBe(2);
     await opened.close();
     expect(confined).toEqual(["detect", "session"]);
   });

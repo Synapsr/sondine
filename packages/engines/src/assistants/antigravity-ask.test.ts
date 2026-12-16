@@ -33,6 +33,13 @@ let launcher: string;
 let sondine: Server;
 let mcpUrl = "";
 const mcpAsked: { auth: string | undefined; method: string }[] = [];
+/**
+ * How long a wait on the fake CLI may take: each start is a shell, then
+ * Node reading a TypeScript file, which a loaded Mac (CI's runner) takes
+ * more than `expect.poll`'s 1 s default to do. The waits are on conditions
+ * the session always reaches; only how soon depends on the machine.
+ */
+const CLI = { timeout: 10_000 } as const;
 
 beforeAll(async () => {
   dir = mkdtempSync(join(tmpdir(), "sondine-agy-ask-test-"));
@@ -148,7 +155,7 @@ function open(
   const turn = async (text: string) => {
     const from = events.length;
     session.send(text);
-    await expect.poll(() => ended(from), { timeout: 10_000 }).toBeDefined();
+    await expect.poll(() => ended(from), CLI).toBeDefined();
     return events.slice(from);
   };
   const starts = () =>
@@ -195,7 +202,8 @@ function open(
   return { session, events, turn, starts, messages, exits, released: () => released };
 }
 
-describe("« Demander » with Antigravity", () => {
+// Each test starts real processes, some two: a loaded Mac needs more than vitest's 5 s.
+describe("« Demander » with Antigravity", { timeout: 30_000 }, () => {
   it("starts the run's agent, the model, Sondine's server allowed and the rest denied, never a prompt as an argument", () => {
     const args = antigravityAskArguments("gemini-4-neon-high", null);
     const value = (flag: string) => args[args.indexOf(flag) + 1];
@@ -340,11 +348,13 @@ describe("« Demander » with Antigravity", () => {
     const { session, events, starts } = open("ask-stall");
     try {
       session.send("Premier message.");
-      await expect.poll(() => starts().length).toBe(1);
+      await expect.poll(() => starts().length, CLI).toBe(1);
       session.interrupt();
-      await expect.poll(() => events.at(-1)).toEqual({ type: "turn-ended", reason: "interrupted" });
+      await expect
+        .poll(() => events.at(-1), CLI)
+        .toEqual({ type: "turn-ended", reason: "interrupted" });
       session.send("Second message.");
-      await expect.poll(() => starts().length).toBe(2);
+      await expect.poll(() => starts().length, CLI).toBe(2);
       expect(starts()[1]?.args.slice(-2)).toEqual(["--conversation", "c0ffee"]);
     } finally {
       await session.close();
@@ -367,7 +377,9 @@ describe("« Demander » with Antigravity", () => {
       expect(events.at(-1)).toEqual({ type: "turn-ended", reason: "interrupted" });
       session.send("Second message.");
       ready();
-      await expect.poll(() => events.at(-1)).toEqual({ type: "turn-ended", reason: "complete" });
+      await expect
+        .poll(() => events.at(-1), CLI)
+        .toEqual({ type: "turn-ended", reason: "complete" });
       expect(messages()).toEqual(["Second message."]);
     } finally {
       await session.close();
@@ -397,7 +409,7 @@ describe("« Demander » with Antigravity", () => {
     pid = starts()[0]?.pid ?? 0;
     expect(pid).toBeGreaterThan(0);
     await session.close();
-    await expect.poll(() => released()).toBe(1);
+    await expect.poll(() => released(), CLI).toBe(1);
     expect(alive).toEqual([false]);
   });
 
@@ -408,11 +420,13 @@ describe("« Demander » with Antigravity", () => {
     });
     try {
       session.send("Premier message.");
-      await expect.poll(() => starts().length).toBe(1);
+      await expect.poll(() => starts().length, CLI).toBe(1);
       session.interrupt();
-      await expect.poll(() => events.at(-1)).toEqual({ type: "turn-ended", reason: "interrupted" });
+      await expect
+        .poll(() => events.at(-1), CLI)
+        .toEqual({ type: "turn-ended", reason: "interrupted" });
       session.send("Second message.");
-      await expect.poll(() => starts().length, { timeout: 5_000 }).toBe(2);
+      await expect.poll(() => starts().length, CLI).toBe(2);
       const [first, second] = starts();
       const exited = exits().get(first?.pid ?? 0);
       expect(exited).toBeDefined();
@@ -441,7 +455,7 @@ describe("« Demander » with Antigravity", () => {
     );
     session.send("Bonjour.");
     await expect
-      .poll(() => events.at(-1))
+      .poll(() => events.at(-1), CLI)
       .toEqual({
         type: "failed",
         failure: { code: "crashed", message: "Antigravity did not start." },

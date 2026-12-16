@@ -79,7 +79,9 @@ const until = async (check: () => boolean, ms = 10_000) => {
 const ended = (events: AssistantEvent[]) =>
   events.some((event) => ["turn-ended", "turn-failed", "failed"].includes(event.type));
 
-describe("« Demander » with Codex", () => {
+// Each test starts real processes: a loaded Mac needs more than vitest's 5 s,
+// which would cut `until`'s own deadline short.
+describe("« Demander » with Codex", { timeout: 30_000 }, () => {
   it("starts its app server locked, with Sondine's server alone and its key on stdin", async () => {
     const { session, events, asked } = open("normal");
     session.send("Dis ok");
