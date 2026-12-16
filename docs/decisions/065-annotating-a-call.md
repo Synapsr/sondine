@@ -115,6 +115,30 @@ Paths are relative to Hex's repository: `cc/` is `crates/capture-core/src/`,
   IOSurface leak check over 51 captures (`perf/run-encoder-memory.py`). No
   CPU budget.
 
+- **The last 15 seconds** (`src/capture_host/replay.rs`,
+  `replay/sck.rs`; Labs › « Annotate last 15 seconds », macOS 27 and
+  later). One `SCStream` with an `SCClipBufferingOutput` on the focused
+  display:
+  - 15 fps, long edge 2,560 px, queue depth 4 (`replay/sck.rs:27-35`);
+  - Hex's overlays excluded;
+  - the frames are encoded in `replayd` and none enters Hex's process.
+    A press exports the last 15 s with `exportClipToURL:duration:` (8 s at
+    most) into a package. Holding the key adds narration while it is held
+    (300 ms at least). The clip goes through the normal pipeline (stills
+    every 220 ms at 640 px, keyframes, sheet). A display change restarts the
+    stream. Nothing runs while the Lab is off.
+- **Visible parts of Annotate**, the rule for the first version (below):
+  - the capsule at the top of the screen: red dot, timer, the pen, ✕ with
+    « Discard? », « Processing… », then a check or a warning
+    (`src/rune_ui/capture_capsule/surface.rs:206`);
+  - the ink, the pointer's dot while ⇧ is held, a red edge glow for 1.1 s
+    on a whole display;
+  - autocropped keyframes and the sheet;
+  - the summary on the clipboard;
+  - zoom, asked by an agent (`hex annotate zoom`).
+  - The area and window picker and the recording dim belong to Labs ›
+    Screenshots, not to Annotate.
+
 ### Sizes
 
 - **Rust, macOS part:**
@@ -145,6 +169,39 @@ Paths are relative to Hex's repository: `cc/` is `crates/capture-core/src/`,
   `Sondine Notch.app` (sandboxed, no entitlement) and
   `Sondine Dictation.app` (unsandboxed, Carbon hot keys, TCC credited to
   Sondine.app). There is no Rust anywhere in the repository.
+- Parakeet TDT 0.6B v3 (1.25 GB, CC-BY-4.0) in the near-live text's
+  shared speech.cpp worker (ADR 019), used by near-live text and
+  dictations. ADR 028's one-heavy-model rule leaves it loaded beside
+  Nemotron or the text model.
+- Words without times: the light transcription's Qwen3-ASR gives none
+  (ADR 062, `words` empty), and the Cloud's relay interpolates them for now.
+
+### Téo's answers (2026-12-16, on the first draft)
+
+The Swift port is accepted. Then:
+
+1. **Hex's experience, whole.** « J'aimerais avoir vraiment la même
+   expérience que Hex. » Everything a user sees or does in Hex's Annotate
+   is in the first version: autocrop, spoken cue words, zoom. Departures
+   from Hex's code only where they do not show (Swift, `AVAssetWriter`,
+   JPEG and PNG). Each visible departure left is a question below.
+2. **Cue words live, in every language.** « Faire tourner un petit modèle
+   qu'on a, pour la transcription live, et voir les mots comme "regarde
+   ici". » Parakeet transcribes the microphone during the annotation; the
+   final transcript recomputes the keyframes when it comes.
+3. **The film is kept 7 days**, as in Hex. Keyframes, sheet and strokes
+   stay with the conversation.
+4. **Long calls** (« oui »): no 30-minute limit. The film runs while the
+   user annotates and pauses after 5 minutes without a stroke, a click or a
+   scene change. The annotation stays open until the call ends or the user
+   ends it. A ⇧ stroke or the key starts filming again, and a buffer of the
+   last 15 seconds (Hex's « Annotate last 15 seconds ») loses nothing at
+   the restart. The buffer starts at the call's first annotation, never at
+   the call's start. Its cost while paused is measured.
+5. **Apps in a private zone are left out of the film.**
+6. **The recording shows in the notch's island**, with the capsule's
+   controls: red dot, time, ✕ confirmed by a second click.
+7. **Words without times** take their segment's time.
 
 ## Decision
 
@@ -177,12 +234,10 @@ Hex commit ported (`2bf034f`) and maps each Swift file to its Hex source
 `sketch.swift` ← `cap/sketch.rs`, and so on).
 `native/scripts/hex-upstream.sh <commit>` lists the commits and the diff of
 the mapped files since the one ported. Updating means porting that diff and
-moving the line. Hex's unit tests for shapes, marks, keyframes, pure ⇧,
-the drawing state, the sheet layout and the plan become Swift tests, with
-the same inputs and the same expected outputs. A port that drifts fails
-them.
+moving the line. Hex's unit tests become Swift tests, with the same inputs
+and the same expected outputs. A port that drifts fails them.
 
-**What changes from Hex, and why:**
+**Departures from Hex's code, none of them visible:**
 
 - **Our own writer.** Hex's annotations use `SCRecordingOutput` and then
   patch the MP4 to hold the last frame. Sondine writes with its own
@@ -197,12 +252,14 @@ them.
     220 ms stills too, downscaled, so there is no `SCScreenshotManager` call
     every 220 ms. The stop order (outputs, then the stream, with Hex's
     timeouts) is kept.
-- **No second audio.** See « The sound » below.
-- **No event tap.** See « The gesture » below.
+- **No second audio, Parakeet for the live words.** See « The sound ».
+- **No event tap.** See « The gesture ».
 - **Ink drawn with Core Graphics** rather than Hex's CPU rasterizer, with
   its widths, colour and fade.
 - **JPEG and PNG images**, as ADR 024's previews (1,568 px, q80, no
-  metadata), not WebP: Hex re-encodes WebP as PNG for some agents anyway.
+  metadata), not WebP. Hex re-encodes WebP as PNG for some agents anyway.
+- **The window log** keeps each window's app and frame, not its title:
+  autocrop needs frames only.
 
 ### The gesture
 
@@ -211,35 +268,53 @@ rule) and the setting is on. Otherwise the key does not exist.
 
 1. **⌃⌥⌘A** (« Annoter »). A tap starts filming the display under the
    pointer. Filming starts when the key comes up, as in Hex. The island
-   turns to **recording**: a red dot, the time, ✕.
+   turns to **recording**, with Hex's capsule controls:
+   - a red dot and the time;
+   - the pen;
+   - ✕.
+     On a whole display, a red edge glows for 1.1 s, as in Hex.
 2. **Draw** with ⇧ alone. A ⇧ left over from the chord must come up once
-   (`pure_shift_state`, ported as is). Or hold ⌃⌥⌘A for 250 ms or more:
-   the pointer draws until the key comes up. The ink shows in red on
-   screen, holds 650 ms, then fades. Clicks still reach the app.
-3. **End** with a tap on ⌃⌥⌘A (presses within 400 ms of the start are
-   ignored), or ✕ then « Supprimer ? » (4 s) to throw it away. The
-   annotation also ends when the call's recording ends, at 30 minutes
-   (the island says so 1 minute before), when the Mac sleeps or locks, on
-   a display change, or when listening is paused.
-4. **After.** The island says « Annotation ajoutée » for 2.5 s, as ADR 053
-   does. The helper finishes the film, the keyframes, the ink drawn onto
-   them and the sheet, then hands them to core (below). A failure says
-   « Annotation non enregistrée » with its reason (« Autorisez
-   l'enregistrement de l'écran », « Plus assez d'espace »).
+   (`pure_shift_state`, ported as is), and the pointer shows Hex's dot
+   while ⇧ is held. Two other ways to draw:
+   - hold ⌃⌥⌘A for 250 ms or more: the pointer draws until the key comes
+     up;
+   - the island's pen: ink flows while the button is down, until the pen is
+     clicked again. Clicks then go to the ink, not the app, as in Hex.
+     The ink shows in red on screen, holds 650 ms, then fades. Outside the
+     pen, clicks still reach the app.
+3. **Pause, when nothing happens.** After 5 minutes with no stroke, no
+   click and no scene change (Hex's luma test on the stills), filming
+   pauses. The annotation stays open, and the island says « En pause ».
+   A ⇧ stroke, the pen or a tap on ⌃⌥⌘A films again at once. The 15 s
+   buffer (below) gives the seconds before the restart, so the stroke that
+   restarted it is filmed with what led to it.
+4. **End** with a tap on ⌃⌥⌘A while filming (presses within 400 ms of the
+   start are ignored), or ✕ then « Supprimer ? » (4 s) to throw it away.
+   The annotation also ends:
+   - when the call's recording ends;
+   - when the Mac sleeps or locks, on a display change;
+   - when listening is paused.
+     There is no length limit.
+5. **After.** The island shows Hex's « Traitement… », then « Annotation
+   ajoutée » with a check for 2.5 s, as ADR 053's outcome. The helper
+   finishes the film, the keyframes, the ink drawn onto them, the autocrop
+   and the sheet, then hands them to core (below). A failure shows the
+   warning with its reason (« Autorisez l'enregistrement de l'écran »,
+   « Plus assez d'espace »).
 
 ⎋ while armed (before filming starts) cancels. As in Hex, ⎋ during filming
-only ends a hold-to-draw.
+only ends a hold or the pen.
 
 **How the helper hears it, with no new permission:**
 
 - **The key** is a Carbon hot key (`RegisterEventHotKey`), registered only
   while a call is recorded and the setting is on. Carbon gives both press
-  and release, which tap-or-hold needs. Electron's `globalShortcut` gives
+  and release, which tap-or-hold needs; Electron's `globalShortcut` gives
   the press only. This is ADR 053's and ADR 056's way: no Accessibility, no
   Input Monitoring. With a password field in front, macOS sends no hot
-  key, so no annotation starts.
-- **⇧ and the pointer**, during filming only:
-  - global `NSEvent` monitors for mouse-moved and dragged events (no
+  key.
+- **⇧ and the pointer**, while an annotation is open (filming or paused):
+  - global `NSEvent` monitors for mouse moves, drags and button events (no
     permission, ADR 053);
   - the modifiers read on each event from `NSEvent.modifierFlags`, which
     needs no permission either;
@@ -247,15 +322,63 @@ only ends a hold-to-draw.
     without a move.
     Hex uses an event tap with Accessibility. Sondine needs neither: the
     helper never keeps or changes an event, it only reads where the pointer
-    is.
-- Clicks and ⌘/⌃ chords are timed as events, as in Hex (they make
-  keyframe candidates), through the same mouse monitors. Typed text is
-  never read.
+    is. The pen makes the overlay take the pointer (`ignoresMouseEvents`
+    off), which needs no permission.
+- Clicks, drags and scrolls are timed as events, as in Hex. They make
+  keyframe candidates and feed autocrop. Typed text is never read. Hex
+  logs ⌘/⌃ chords by name; Sondine cannot without a tap, and they only
+  label events, so it does not.
 
 To verify in the first PR: monitors and `modifierFlags` without
-Accessibility on macOS 27, on a signed build. If they need a permission, the
-helper takes Hex's listen-only tap and the setting asks for Input
-Monitoring too. The ADR is then amended.
+Accessibility on macOS 27, on a signed build. If they need a permission,
+the helper takes Hex's listen-only tap, the setting asks for Input
+Monitoring too, and this decision is amended.
+
+### The film, the pause and the last 15 seconds
+
+**One stream per call, from its first annotation:**
+
+- the display under the pointer at the press;
+- two outputs on that stream:
+  - **our screen output** to the writer, at 60 fps, while filming;
+  - **an `SCClipBufferingOutput`** (macOS 27, which Sondine requires),
+    kept from the call's first annotation until the call's recording ends.
+    It is encoded in `replayd`, and its frames never enter Sondine.
+
+**Pausing** removes the screen output and drops the stream to Hex's buffer
+rate (15 fps, `updateConfiguration`); the writer's piece is closed with
+Hex's stop order and final frame.
+
+**Filming again:**
+
+1. export the buffer's last 15 s (`exportClipToURL:duration:`, 8 s at
+   most, Hex's numbers);
+2. add the screen output back at 60 fps, opening a new piece.
+
+**After an annotation ended**, the buffer goes on until the call's
+recording ends. A new annotation in the same call starts with the 15 s
+before its press, as Hex's « Annotate last 15 seconds ». See question 2.
+
+**Pieces.**
+
+- An annotation's film is a list of pieces, each an MP4 with its start on
+  the continuous clock: the filmed stretches at 60 fps, and before each
+  restart the buffer's 15 s at 15 fps.
+- The manifest carries them as `videoSegments`, an additive field Hex's v1
+  format allows, with `video` naming the first.
+- Pieces are not joined: their rates and encoders differ, and joining them
+  would mean encoding them again.
+
+**Which display.**
+
+- A display change ends the annotation, as before. The stream follows the
+  display under the pointer at each new annotation.
+- When the buffer's display is not the one under the pointer at a press,
+  the stream is rebuilt on the new display, without the 15 s.
+
+**To measure in the first PR:** one stream with both outputs against
+Hex's two streams (its replay stream beside its recording). The first PR
+keeps whichever costs less, with the measures written here.
 
 ### The setting and its permission
 
@@ -271,60 +394,69 @@ Monitoring too. The ADR is then amended.
   - Already granted: the switch turns on.
   - Refused or pending: the switch stays off, with « Ouvrir Réglages
     Système » (the `Privacy_ScreenCapture` pane main already opens for
-    system audio) and Hex's tile to drag, ported from
-    `permission_guide.m` without the private `TCCAccessPreflight`: the
-    probe below says when it is granted.
+    system audio) and Hex's tile to drag, ported from `permission_guide.m`
+    without the private `TCCAccessPreflight`; the probe below says when it
+    is granted.
+- **And offers Parakeet** when it is not on the Mac: « Repérer les mots
+  comme "regardez ici" pendant l'annotation » with the model's size
+  (1.25 GB) and license, a download the user starts (ADR 005). Without it,
+  keyframes take cue words only when the final transcript comes.
 - **Probe.** `CGPreflightScreenCaptureAccess` keeps its launch-time answer,
   so the probe is Hex's: a 64×40 `SCScreenshotManager` shot in a fresh
-  `sondine-annotate probe` process. It runs when Settings shows and when
-  the switch turns on, at most every 2 s. It tells « granted », « refused »
+  `sondine-annotate probe` process, when Settings shows and when the
+  switch turns on, at most every 2 s. It tells « granted », « refused »
   and « granted, relaunch needed ».
 - **Withdrawn later.** The next annotation fails with « Autorisez
   l'enregistrement de l'écran » and Settings says so. The switch stays on.
 - **No other permission.** No microphone (the audio is `sondine-audio`'s),
   no Accessibility, no Input Monitoring. macOS may remind the user from
   time to time that Sondine can see the screen (macOS 15's periodic
-  confirmation); the first PR notes what macOS 27 does.
+  confirmation); the first PR writes down what macOS 27 does.
 - The anonymous report gains nothing (ADR 042). `annotation.setEnabled`,
   `annotation.status` and the internal hand-off are « never » in
   `USAGE_RULES`.
 
 ### What is recorded, and where
 
-- **Filmed:** the display under the pointer at the press. ScreenCaptureKit
-  is asked for 60 fps; it sends a frame only when the screen changes. The
-  long edge is 2,560 px at most, H.264, cursor drawn, no sound.
+- **Filmed:** the display under the pointer at the press, 60 fps asked
+  (ScreenCaptureKit sends a frame only when the screen changes), long edge
+  2,560 px at most, H.264, cursor drawn, no sound. The buffer's pieces:
+  15 fps, same size.
 - **Left out of the film**, through `SCContentFilter` (applications and
   windows, not `sharingType`, which ScreenCaptureKit ignores, ADR 025):
-  - every Sondine process, the window, the island and the ink overlay;
+  - every Sondine process: the window, the island and the ink overlay
+    (the ink is drawn onto the keyframes from its vectors, as in Hex);
   - macOS's own prompts, as in Hex;
   - **the apps in a private zone** (ADR 029, « Une app »), whatever its
-    outcome: their windows are left out of the frames.
+    outcome. The filter is updated live when a zone changes, as Hex
+    updates its exclusions.
 - **Where.** The helper is sandboxed (App Sandbox, the application group,
   no network, no file access outside the group). It writes into
   `<data>/annotations/staging/<id>/`. When done, core adopts the files as
   ADR 024's context files, `<data>/context/<sha256>`:
-  - the film (`video/mp4`);
-  - each keyframe with its ink (`image/jpeg`, or PNG where it is
-    lossless);
+  - the film's pieces (`video/mp4`);
+  - each keyframe, autocropped, with its ink (`image/jpeg`, or PNG where
+    it is lossless);
   - the sheet.
-    So one collection, one deletion path, one backup path cover them.
+    So one collection, one deletion path and one backup path cover them.
     Staging is emptied at each start, like the context's.
 - **The manifest.** The helper writes Hex's `annotation.json`
-  (`formatVersion: 1`) in staging, published last by an atomic rename.
-  Core reads it and keeps in a new table, `context_annotations`, one row
-  per item:
+  (`formatVersion: 1`, plus `videoSegments`), published last by an atomic
+  rename. Core keeps, in a new table `context_annotations`, one row per
+  item:
   - the strokes (Hex's `[x, y, dt]` triples, as a blob);
-  - the marks and their sentences, and the keyframes (time, file, marks);
-  - the target (display size, scale), the clock pair, the film's offset
-    and duration.
-    The rest of the manifest is not kept: transcript fields, routing,
-    destination.
+  - the marks and their sentences, the events, the cursor, the window log;
+  - the keyframe candidates (scene changes with their scores, clicks) and
+    the chosen keyframes (time, file, marks, crop);
+  - the target (display size, scale), the clock pair and the pieces.
+    These are what the keyframes are chosen again from. The routing, the
+    destination and Hex's transcript fields are not kept.
 - **Size.** On a static screen, a few MB a minute; on scrolling text, up
-  to Hex's caps (about 2 MB/s at 1440p). A minute is 120 MB at most. A
-  copy needs its size plus 512 MiB free, as ADR 024's. At the start the
-  helper needs 2 GiB free, or the island says « Plus assez d'espace » and
-  nothing films.
+  to Hex's caps (about 2 MB/s at 1440p), so 120 MB a minute at most. The
+  pause bounds a long call: filming happens only near activity, plus 15 s
+  at each restart. At the start the helper needs 2 GiB free, or the island
+  says « Plus assez d'espace » and nothing films. Adopting a piece needs
+  its size plus 512 MiB free, as ADR 024's copies.
 
 ### The anchor
 
@@ -333,22 +465,23 @@ Monitoring too. The ADR is then amended.
 - It is anchored and pinned at once:
   - **anchor**: the microphone's track run at the press,
     `(track_run_id, anchor_sample)`;
-  - **span**: the press to the end on that track (`span_start`,
-    `span_end`). The span is where the strokes happen.
+  - **span**: from the start of its first piece (the 15 s before a press,
+    when the buffer gives them) to its end, on that track (`span_start`,
+    `span_end`).
 - **The clock.** At the start, the helper reads `mach_absolute_time` and
-  `mach_continuous_time` together. Frame and pointer times (host time) are
-  turned into continuous time with that pair; no sleep happens inside an
-  annotation, which ends when the Mac sleeps. Core maps continuous time to
-  the track's samples with the chunk records, as it aligns tracks
-  (architecture §3).
+  `mach_continuous_time` together. Frame, pointer and piece times (host
+  time) are turned into continuous time with that pair. No sleep happens
+  inside an annotation, since it ends when the Mac sleeps. Core maps
+  continuous time to the track's samples with the chunk records, as it
+  aligns tracks (architecture §3).
 - **Adding** follows ADR 024. The anchor is planned when the helper says
   the annotation started, on the episode `call.episode` named, and checked
   again in the add's transaction. A call whose episode was deleted
-  meanwhile refuses the add and the files are collected.
+  meanwhile refuses the add, and the files are collected.
 - **Splits, merges, regrouping, settling, ⌘Z:** as any pinned item. A
   tombstone meeting the span deletes it (below).
 
-### The sound: Sondine's own tracks, no second recording
+### The sound: Sondine's tracks, and Parakeet for the live words
 
 Hex records the microphone to `audio.wav` because it has nothing else.
 Sondine already keeps, for the same minutes:
@@ -358,32 +491,66 @@ Sondine already keeps, for the same minutes:
 - transcribed, with word times (`segments.words`), voices named,
   corrections applied.
 
-So the annotation records no audio, and **links strokes to words through
-Sondine's segments**, read when the annotation is shown, not frozen at
-the end:
+So the annotation records no audio. Strokes are linked to words through
+Sondine's segments, read when the annotation is shown, not frozen at the
+end:
 
 - Each keyframe's « said » is Hex's rule (`said_per_keyframe`): from the
-  clause holding its moment to the next keyframe. It is computed by core
-  from the segments of both tracks over the span, with the speaker's name
+  clause holding its moment to the next keyframe. Core computes it from the
+  segments of both tracks over the span, with the speaker's name
   (« Téo : … », « Marie : … »).
-- A transcript that comes later (near-live, a deferred job, the Cloud), a
-  correction, a reanalysis or a voice named later shows in the annotation
-  with no code of its own.
+- A transcript that comes later, a correction, a reanalysis or a voice
+  named later shows in the annotation with no code of its own.
 - The film plays **with the conversation's audio** through the existing
-  player (below), so it has the call's both sides, levelled (ADR 054),
-  which Hex's mic-only film lacks.
+  player (below): the call's both sides, levelled (ADR 054), which Hex's
+  mic-only film lacks.
 - Private zones and retention already apply to that audio and text. Hex's
   parallel copy would have escaped them: a « Texte seul » zone would have
   left a WAV behind.
-- Costs avoided: a second microphone stream during the call (Hex's
-  `audio.wav`), a second transcription and its model, the lag correction.
 
-What it costs: before the call is transcribed, keyframes have no words
-yet, and the window shows « Transcription en attente ». Hex's spoken cue
-words (« look », « here ») cannot pick keyframes at the end, since the
-words come later. Marks, clicks and scene changes choose them, which
-Hex's own tests show cover most of the cases. Cue words are left out of
-the first version.
+**Spoken cue words, live (Téo's answer 2).**
+
+- While an annotation is open, core sends the microphone's finished
+  slices over its span to Parakeet. It uses ADR 019's units (every 2 s,
+  each slice once, in pieces of 5 min at most), whatever the « Texte en
+  direct » setting and the power source, since the user asked for this
+  moment.
+- The words stay in core's memory, for this annotation. They are
+  published as nothing: no run, no text in the conversation. The
+  near-live text, when on, publishes its own as before, and the two share
+  the cache by samples, so a slice is transcribed once.
+- **Worker.** Parakeet's one shared worker (ADR 019, ADR 062's handles). A
+  dictation goes first: its units are ahead in the queue, so its 0.25 s
+  budget (ADR 056) holds; the annotation's slices wait behind. Parakeet
+  (1.3 GB) may stay loaded beside one heavy model under ADR 028's rule,
+  which this does not change. Without Parakeet on the Mac, nothing runs
+  during the annotation.
+- **At the end**, the helper asks main for the span's words; core answers
+  with Parakeet's words on the microphone, and the far side's live words
+  if the near-live text has them. The words go as JSON lines with their
+  times. No audio crosses the wire. The helper chooses the keyframes with
+  Hex's `select_keyframes`, cue words included, then autocrops and draws
+  them.
+- **When the final transcript comes** (or a reanalysis), core starts
+  `sondine-annotate keyframes` on the annotation. It is a short process:
+  the manifest and the final words of both tracks in, new keyframes and a
+  new sheet out, read from the film's pieces. Core adopts them in one
+  turn, as at the add, and collects the old ones. This covers the
+  languages Parakeet does not know, and corrects the live words. When the
+  film has expired (7 days, below), the keyframes stay as they are.
+- **Cue words.**
+  - Hex's list (`SPOKEN_CUES`, `cap/keyframes.rs:300`) is ported whole,
+    with its weights and its « strong » flag.
+  - It is completed for every language Parakeet or Sondine transcribes,
+    French first (« regarde », « regardez », « ici », « là », « voilà »,
+    « maintenant », « ça », « ceci »…), each language with its own tests.
+  - `SPOKEN_CUES` is data in `SondineAnnotate`, kept next to its tests.
+- **Words without times** (decision 7). The light transcription's
+  Qwen3-ASR leaves `words` empty, and the Cloud's relay interpolates them
+  for now. A word then takes its segment's span: « said » splits at the
+  segment, and a cue word in a segment snaps to the scene change nearest
+  that segment's start, within its span, as Hex snaps a cue to a
+  transition around the word.
 
 ### Shown and played in the conversation
 
@@ -392,29 +559,30 @@ the first version.
   the length and the number of marks. The transcript marks the sentences
   of its span with its pin.
 - **Opened:** a panel in the conversation (not another app). It holds:
-  - the film in a `<video>` element, from `sondine-media://annotation/<itemId>`,
-    streamed by bounded ranges from core through main like episode audio,
-    never cached (architecture §11). Main accepts `video/mp4` on that
-    route only;
+  - the film's pieces in a `<video>` element, from
+    `sondine-media://annotation/<itemId>/<piece>`, streamed by bounded
+    ranges from core through main like episode audio, never cached
+    (architecture §11). Main accepts `video/mp4` on that route only;
   - the ink drawn over the film from the vectors (an SVG layer), each
     stroke at its time with its 650 ms hold and fade;
   - the conversation's audio, played by the player at the matching time.
     The film follows the player's clock: play, pause, seek and speed are
-    the player's;
-  - under the film, the keyframes with their number, time and « said ».
-    A click seeks there. Below them, the marks' sentences and the
-    transcript of the span;
-  - « Ouvrir les images » opens the sheet. « Retirer » removes the item;
-    ⌘Z brings it back (ADR 017).
-- **Audio expired** (30 days, ADR 015): the film plays silent, the text
-  stays. **Film expired** (below): the keyframes and the sheet stay, and
-  the panel shows them in place of the film.
+    the player's. A pause between pieces shows the last frame and
+    « En pause »; playing goes on to the next piece;
+  - under the film, the keyframes with their number, time and « said ». A
+    click seeks there. Below them, the marks' sentences and the transcript
+    of the span;
+  - « Ouvrir les images » opens the sheet. « Retirer » removes the item,
+    and ⌘Z brings it back (ADR 017).
+- **Film expired** (7 days): the keyframes and the sheet stay, and the
+  panel shows them in place of the film. **Audio expired** (30 days, ADR
+  015): nothing plays; the text stays.
 
 ### Agents, MCP and export
 
 - **`get_episode`** lists the annotation in `context` (ADR 024's fields).
   It adds:
-  - `annotation`: start and end (Unix ms, local time), length;
+  - `annotation`: start and end (Unix ms and local time), length, pauses;
   - the marks' sentences;
   - the keyframes, each with its time and its « said » with speakers.
     No coordinates beyond the marks' sentences.
@@ -422,16 +590,20 @@ the first version.
   - the contact sheet as MCP image content (1 MiB at most, ADR 024);
   - a text in Hex's `summary.md` form (`#N (M:SS) « said »`, the marks),
     built by core at read time.
-    A new optional `frame` argument (1-based) gives one keyframe with its
-    ink instead of the sheet. The film never reaches an agent, as audio
-    never does (ADR 024).
+    Two optional arguments:
+  - `frame` (1-based) gives one keyframe with its ink instead of the
+    sheet;
+  - `zoomAt` (ms from the start) gives Hex's zoom: frames around that
+    moment, ink drawn, each labelled `M:SS.mmm`, 3 or 4 a row
+    (`cap/zoom.rs`). Core starts `sondine-annotate zoom` for it. It works
+    while the film is kept, and says « film expiré » after.
+    The film never reaches an agent, as audio never does (ADR 024).
 - **Export.**
   - Markdown: in « Contexte », the annotation by time and length, then its
     keyframes' times and « said », and its marks.
-  - JSON (`sondine.transcript/2` and `sondine.day/2`): `context` items of
+  - JSON (`sondine.transcript/2`, `sondine.day/2`): `context` items of
     kind `annotation` carry the same fields. The `/2` schemas take a new
-    kind as data; the first PR checks that they are not strict on
-    `kind`.
+    kind as data; the fourth PR checks that they are not strict on `kind`.
   - Image and film bytes never leave in an export. The backup (ADR 048)
     holds them, as every context file.
 - Logs: kinds, counts, sizes and times; never a window title, an app name
@@ -444,77 +616,96 @@ the first version.
     tombstone meeting the span deletes the annotation and its files;
   - « Retirer » removes it, with ⌘Z while the history holds it;
   - the files go at the next collection.
-- **The film follows the conversation's audio.** It expires 30 days after
-  the episode closes (ADR 015), with that audio, in the same job. Its
-  hash leaves the row (`video_expired_at`), and the file is collected.
-  « Garder l'audio » on the conversation keeps the film too.
-- **The disk cap.** Films count in ADR 015's archived audio cap (20 GiB),
-  oldest first, as audio does. Keyframes, the sheet, the strokes and the
-  marks stay like text, until the user deletes them.
-- **Hex's 7 and 30 days are not copied.** In Sondine the context lives as
-  long as its conversation, and the heavy part as long as its audio. One
-  rule for the user.
+- **The film is kept 7 days** after the annotation ends, as in Hex
+  (Téo's answer 3). Core's retention job then clears the pieces' hashes
+  from the row (`video_expired_at`), and the collection removes the files.
+  « Garder l'audio » on the conversation (ADR 029) keeps the film too:
+  the user's gesture comes first.
+- **The rest stays with the conversation:** keyframes, the sheet, the
+  strokes, the marks, the events. They are deleted with it, never by
+  time.
+- Films do not count in ADR 015's audio cap: 7 days bounds them.
+  Diagnostics shows their total size.
 
 ### Private zones (ADR 029)
 
 - No recorded call, no annotation: a zone that keeps nothing of a call
   (« Rien » on its app, « Appels et réunions ») leaves no `call.episode`,
   so the key does not exist.
-- A zone that takes the **audio** (« Texte seul ») takes the **film**
-  too, when it takes the audio. The keyframes, sheet and strokes are kept
-  as text is.
+- A zone that takes the **audio** (« Texte seul ») takes the **film** too,
+  at the same moment. The keyframes, sheet and strokes are kept, as text
+  is.
 - A zone that takes the **text** (« Audio seul ») takes the keyframes'
-  « said » (there is none to show). The images stay: they are the
-  user's gesture, not a transcription.
+  « said » and the live words. The images stay: they are the user's
+  gesture, not a transcription.
 - « Effacé après N jours » and a site left out (ADR 023) delete the
   annotation with its conversation.
-- Apps in any zone are left out of the frames (above).
+- Apps in any zone are left out of the frames (Téo's answer 5).
 
 ### What runs when
 
 - **Setting off:** nothing. No helper, no hot key.
 - **Setting on, no recorded call:** nothing.
-- **Setting on, during a recorded call:** `Sondine Annotate.app` runs
-  idle, holding one Carbon hot key, with no monitor, no stream and no
-  timer. Main starts it with the call's recording and ends it after
-  (stdin EOF, as the other helpers). Its target is under 15 MiB and
-  0 wakeups/s idle; the first PR measures it.
-- **During an annotation:**
-  - one `SCStream` on one display, one `AVAssetWriter` on the hardware
-    encoder;
+- **Setting on, a recorded call, no annotation yet:** `Sondine
+  Annotate.app` runs idle, holding one Carbon hot key, with no monitor, no
+  stream and no timer. Main starts it with the call's recording and ends it
+  after (stdin EOF, as the other helpers). Target: under 15 MiB, 0
+  wakeups/s.
+- **Filming:**
+  - one `SCStream` at 60 fps with its two outputs, one `AVAssetWriter` on
+    the hardware encoder;
   - a downscaled still every 220 ms into a buffer bounded at 384 MB, as
     Hex's;
-  - the mouse monitors, the overlay redrawing at 60 Hz while ink shows,
-    100 ms otherwise.
-- **After an annotation:** decoding the chosen keyframes, drawing the ink,
-  the sheet, the manifest. Then the helper idles again. The capture path
-  (`sondine-audio`) is not touched at any time.
+  - the mouse monitors, and the overlay redrawing at 60 Hz while ink shows,
+    100 ms otherwise;
+  - in core, Parakeet's units every 2 s on the microphone's finished
+    slices.
+- **Paused, and after an annotation until the call ends:** the stream at
+  15 fps with the buffer only, encoded in `replayd`, frames never in
+  Sondine. While an annotation is open, the mouse monitors too. macOS's
+  purple screen-recording indicator stays in the menu bar for that whole
+  time.
+- **After an annotation:** decoding the chosen keyframes, autocrop, the
+  ink, the sheet, the manifest. Then the helper is idle or buffering.
+- **When the final transcript comes:** one short `sondine-annotate
+  keyframes` process per annotation.
+- The capture path (`sondine-audio`) is never touched.
 
-### Measures, during an annotation
+### Measures
 
-`sondine-meter` over every PID involved: `sondine-annotate`, and the
-system's `replayd` and `WindowServer` deltas, which carry ScreenCaptureKit.
-The results go to `bench/results/annotation-<date>.md`. Each is measured
-over 2 minutes in four scenes:
+`sondine-meter` over every PID involved: `sondine-annotate`, core, the
+speech worker, and the system's `replayd` and `WindowServer` deltas, which
+carry ScreenCaptureKit. GPU time from `powermetrics` where it can be read
+without root, otherwise marked as not measured. The results go to
+`bench/results/annotation-<date>.md`.
+
+The scenes, 2 minutes each:
 
 - a still slide;
 - scrolling text;
 - a video playing;
-- the same three on a 5K external display.
+- the same three on a 5K external display;
+- 10 minutes paused, buffer only;
+- one hour of a call with three annotations and their pauses.
 
 On the MacBook Air M5, on AC and on battery, it reports:
 
-| Measure                                         | Target to confirm       |
-| ----------------------------------------------- | ----------------------- |
-| Helper idle during a call: footprint, wakeups/s | ≤ 15 MiB, ≤ 0.1         |
-| Helper while filming: CPU mean, footprint peak  | ≤ 8 %, ≤ 200 MiB        |
-| `replayd` + `WindowServer` delta: CPU           | recorded, no target yet |
-| System power delta while filming                | ≤ 1.5 W                 |
-| Press to first frame                            | ≤ 300 ms                |
-| End tap to « Annotation ajoutée » (1 min)       | ≤ 3 s                   |
-| Film size per minute, per scene                 | recorded                |
-| IOSurface growth over 50 annotations (Hex's)    | < 4 MiB                 |
-| `sondine-audio` during an annotation            | unchanged within noise  |
+| Measure                                                     | Target to confirm       |
+| ----------------------------------------------------------- | ----------------------- |
+| Helper idle during a call: footprint, wakeups/s             | ≤ 15 MiB, ≤ 0.1         |
+| Helper filming: CPU mean, footprint peak                    | ≤ 8 %, ≤ 200 MiB        |
+| Paused (buffer only): helper, `replayd`, `WindowServer` CPU | ≤ 2 % in all            |
+| Paused: system power delta                                  | ≤ 300 mW                |
+| Filming: system power delta                                 | ≤ 1.5 W                 |
+| `replayd` + `WindowServer` while filming: CPU, GPU          | recorded, no target yet |
+| Parakeet during an annotation: worker CPU, delay to a word  | recorded; ≤ 4 s delay   |
+| A dictation during an annotation: time to paste             | unchanged (ADR 056)     |
+| Press to first frame; restart with its 15 s                 | ≤ 300 ms; ≤ 1 s         |
+| End tap to « Annotation ajoutée » (1 min)                   | ≤ 3 s                   |
+| `sondine-annotate keyframes` on a 10 min annotation         | ≤ 10 s                  |
+| Film size per minute, per scene                             | recorded                |
+| IOSurface growth over 50 annotations (Hex's check)          | < 4 MiB                 |
+| `sondine-audio` during an annotation                        | unchanged within noise  |
 
 Targets become the measures plus 15 %, as the always-on budget does
 (architecture §5).
@@ -522,24 +713,38 @@ Targets become the measures plus 15 %, as the always-on budget does
 ### What is not copied
 
 - The router, OpenCode, sending to coding agents, retries, the outbox, the
-  receipts, the clipboard and « Paste Last » hand-off. The context goes
-  into the conversation; agents read it through MCP.
-- Hex's audio and transcription (above), and its spoken cue words.
-- Windows, Linux, the iPhone mirror, region and window modes (the display
-  under the pointer only), system audio in the film, the pen toggle, the
-  laser and flags, zoom on demand, slim ZIPs, the Captures window.
-- Autocrop, in the first version. The panel shows whole frames; an agent
-  gets them whole. Its port (1.8k lines, and it needs a window log) is a
-  later decision, if the sheets turn out too wide to read.
-- `.hexannotation` folders on disk. The manifest's format is kept, so a
-  later export of one annotation as a Hex package is possible, but that
-  is not part of this decision.
+  receipts, the Undo of a send. The context goes into the conversation,
+  and agents read it through MCP.
+- Hex's audio and its transcription (above).
+- Windows, Linux, the iPhone mirror.
+- Labs › Screenshots' area and window recording, its toolbar and dim.
+  They are not part of Annotate.
+- Hex's narration while the replay key is held. Sondine's tracks already
+  hold the voice.
+- The capsule's mode picker, « Inspect », the Captures window, slim ZIPs,
+  `.hexannotation` folders on disk. The manifest's format is kept, so a
+  later export as a Hex package stays possible.
+
+### Visible departures left (questions 1 to 3)
+
+- **The clipboard.** Hex copies the summary at the end, and a paste gives
+  the sheet then the text. Sondine puts it in the conversation, and leaves
+  the clipboard alone.
+- **The capsule's place.** Hex's capsule is at the top of the screen;
+  Sondine's controls are in the island (Téo's answer 6). On a Mac without
+  a notch the island is where ADR 036 puts it.
+- **The buffer after an annotation.** It goes on until the call ends, so
+  the next annotation has its 15 s. This keeps the purple indicator on for
+  the rest of the call.
+- **⌘/⌃ chords** are not named in the events, without a tap (above). Only
+  agents would see the difference.
 
 ### Translations and the change note
 
-- Every word (the setting, the help, the island's states, the panel, the
-  failures, Raccourcis' entry) in French and English through Paraglide.
-  The island's words come from main with each `show`, as ADR 053's.
+- Every word (the setting, the help, Parakeet's offer, the island's states,
+  the panel, the failures, Raccourcis' entry) in French and English
+  through Paraglide. The island's words come from main with each `show`, as
+  ADR 053's.
 - `changes/annotate-calls.md`, `type: new`, in the last PR. A draft:
   « Pendant un appel, ⌃⌥⌘A filme l'écran pendant que vous parlez ; ⇧ pour
   dessiner. Le film, vos traits et les images clés vont dans le contexte
@@ -547,18 +752,28 @@ Targets become the measures plus 15 %, as the always-on budget does
 
 ### Pull requests
 
-| #   | What                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           | Estimate |
-| --- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------- |
-| 1   | **Filming core and spikes.** `SondineAnnotate`: the plan (sizes, encoder caps, `cc/plan.rs`), `SCStream` and writer, stop order and timeouts, final frame, clock pair, the stills buffer; `sondine-annotate probe` and `permissions request`; `Sondine Annotate.app` staged, sandboxed and checked by `check-package.mjs`; `UPSTREAM.md`, `HEX-LICENSE`, `hex-upstream.sh`. Spikes on a signed build: ScreenCaptureKit under App Sandbox with the group, TCC credited to Sondine, monitors and `modifierFlags` without permission, macOS 27's periodic prompt. | 4 days   |
-| 2   | **Gesture and ink, with the lab.** The Carbon key's tap-or-hold, pure ⇧, strokes, the overlay and its fade, shapes and marks (`sketch.rs`), each with Hex's tests ported. `dev:annotate-lab` (below).                                                                                                                                                                                                                                                                                                                                                          | 4 days   |
-| 3   | **The finish.** Keyframe selection (`keyframes.rs` without cue words), frames decoded from the film, ink drawn with Core Graphics, the sheet's layout (`render/sheet_layout.rs`), the manifest written and published atomically; Hex's tests ported.                                                                                                                                                                                                                                                                                                           | 3–4 days |
-| 4   | **Wire, main and core.** `annotate-messages` in `packages/protocol` with golden fixtures for both sides; main starts the helper during a recorded call; core: the `annotation` kind, `context_annotations`, the migration, the anchor from the clock pair, adoption of the staging files, deletion, settling, orphans, retention with the audio, zones, ⌘Z.                                                                                                                                                                                                    | 4–5 days |
-| 5   | **Settings, permission and island.** The switch and its permission flow, the probe, the tile to drag, Raccourcis' entry (`shortcut-rules.ts`, core's clash checks with the dictation's keys), the island's recording, warning and outcome states, translations.                                                                                                                                                                                                                                                                                                | 3 days   |
-| 6   | **In the conversation.** The card, the panel, the film on `sondine-media:` with the ink layer, synced to the player, keyframes with their « said » from both tracks, the transcript's pins, the design system page.                                                                                                                                                                                                                                                                                                                                            | 3–4 days |
-| 7   | **Agents and export, then the note.** `get_episode`, `get_context_item` (sheet, `frame`, the summary text), Markdown and JSON exports, the measures in `bench/results/`, architecture §2 and §11, `changes/annotate-calls.md`.                                                                                                                                                                                                                                                                                                                                 | 2–3 days |
+| #   | What                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   | Estimate |
+| --- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------- |
+| 1   | **Filming core, buffer and pause.** `SondineAnnotate`: the plan (sizes, encoder caps, `cc/plan.rs`), the stream and its two outputs, the writer, the stop order and timeouts, the final frame, the clock pair, the stills buffer, pieces and the pause, the 15 s export; `sondine-annotate probe`, `permissions request` and a `film` command for the lab; `Sondine Annotate.app` staged, sandboxed, checked by `check-package.mjs`; `UPSTREAM.md`, `HEX-LICENSE`, `hex-upstream.sh`; Hex's plan, stop and final-frame tests ported. Spikes on a signed build (below). | 6 days   |
+| 2   | **Gesture and ink, with the lab.** The Carbon key's tap-or-hold, pure ⇧, the pen, strokes, the overlay, its fade, the pointer's dot and edge glow, shapes and marks (`sketch.rs`), the 5-minute idle rule, each with Hex's tests ported. `dev:annotate-lab` (below).                                                                                                                                                                                                                                                                                                   | 5 days   |
+| 3   | **The finish.** The window log, scene diffs, keyframe selection with cue words (`keyframes.rs`, the cue list completed per language), autocrop (`autocrop.rs`), frames decoded from the pieces, ink drawn with Core Graphics, the sheet (`render/sheet_layout.rs`), zoom (`zoom.rs`), the manifest published atomically, `keyframes` and `zoom` commands; Hex's tests ported.                                                                                                                                                                                          | 6 days   |
+| 4   | **Wire, main and core.** `annotate-messages` in `packages/protocol` with golden fixtures for both sides; main starts the helper during a recorded call; core: the `annotation` kind, `context_annotations`, the migration, the anchor from the clock pair, adoption of pieces and images, deletion, settling, orphans, the 7-day film, zones, ⌘Z; Parakeet's live units during an annotation, the words for the helper, keyframes chosen again at the final transcript, segment times for words without times.                                                         | 6 days   |
+| 5   | **Settings, permission, Parakeet's offer and the island.** The switch, its permission flow, the probe, the tile, the model offered, Raccourcis' entry (`shortcut-rules.ts`, clash checks with the dictation's keys), the island's recording, pen, pause, processing, outcome and warning states, translations.                                                                                                                                                                                                                                                         | 4 days   |
+| 6   | **In the conversation.** The card, the panel, the pieces on `sondine-media:` with the ink layer, synced to the player across pauses, keyframes with their « said » from both tracks, the transcript's pins, the expired film, the design system page.                                                                                                                                                                                                                                                                                                                  | 4 days   |
+| 7   | **Agents and export, then the note.** `get_episode`, `get_context_item` (sheet, `frame`, `zoomAt`, the summary), Markdown and JSON exports, the measures in `bench/results/`, architecture §2, §5 and §11, `changes/annotate-calls.md`.                                                                                                                                                                                                                                                                                                                                | 3 days   |
 
-About 23 to 27 days of work in all. PRs 2 and 3 can go in parallel once 1
-is in; 6 and 7 once 4 is in.
+About 34 days of work in all. Once 1 is in, 2 and 3 can go in parallel;
+once 4 is in, 5, 6 and 7 can.
+
+**Spikes in PR 1, on a signed build:**
+
+- ScreenCaptureKit and `SCClipBufferingOutput` under App Sandbox with the
+  group;
+- the TCC grant credited to Sondine.app for a helper main starts;
+- mouse monitors and `modifierFlags` without Accessibility;
+- macOS 27's periodic Screen Recording confirmation.
+  Each needs a TCC click on a test identity, never on Téo's Sondine. They are
+  listed for the maintainer, and their results are written here.
 
 ### Tests
 
@@ -566,14 +781,21 @@ is in; 6 and 7 once 4 is in.
   and outputs:
   - pure ⇧ and the drawing state (16);
   - shapes and marks (23);
-  - keyframes (32);
+  - keyframes (32), and the cue words per language;
+  - autocrop (14);
   - the sheet's layout and rendering (15);
   - the plan's sizes and caps (8);
-  - the stop order (18, against a fake stream).
-    Also: the writer on synthetic `CVPixelBuffer`s, checked for the final
-    frame at the stop time, the offset and the duration; the clock pair's
-    conversion; the manifest's atomic publish. No real screen and no real
-    capture in the repository: fixtures are drawn by the tests.
+  - the stop order (18, against a fake stream);
+  - the final frame (13, as the writer's last frame).
+    Also:
+  - the writer on synthetic `CVPixelBuffer`s: final frame at the stop
+    time, offset, duration;
+  - pieces and pause against a fake stream and a fake clip buffer: what is
+    exported at a restart and with which start;
+  - the clock pair's conversion;
+  - the manifest's atomic publish, `videoSegments` read back.
+    No real screen and no real capture in the repository: fixtures are drawn
+    by the tests.
 - **Protocol**: golden fixtures read by Swift and TypeScript, as the
   others.
 - **Core** (vitest, synthetic rows):
@@ -581,15 +803,16 @@ is in; 6 and 7 once 4 is in.
   - adding refused when the episode changed;
   - adoption from staging, deletion by a tombstone, settling, the orphan
     sweep;
-  - the film expiring with the audio, and with « Texte seul »;
-  - « said » per keyframe from segments with words on two tracks;
-  - `get_context_item`'s sheet, `frame` and text;
+  - the film expiring at 7 days, at « Texte seul », kept by « Garder
+    l'audio »;
+  - « said » per keyframe from two tracks, with words and with segment
+    times only;
+  - Parakeet's units over a span, queued behind a dictation's;
+  - keyframes chosen again at the final transcript;
+  - `get_context_item`'s sheet, `frame`, `zoomAt` and text;
   - the exports.
 - **Renderer**: the card and the panel on the design system page; the ink
-  layer's timing; the film following the player.
-- **Signed build** (first PR, recorded in the ADR): the four spikes above.
-  `check-package.mjs` asserts the helper's entitlements (sandbox, group,
-  no network).
+  layer's timing; the film following the player across a pause.
 
 ### A lab to try the gesture before merging
 
@@ -598,42 +821,49 @@ is in; 6 and 7 once 4 is in.
 
 - a data folder of its own (`~/.sondine-annotate-lab`);
 - the protocol fake of `sondine-audio`, so no second capture helper. It
-  speaks every two seconds on the microphone and the far side;
+  speaks every two seconds on the microphone and the far side, with
+  invented words including cue words;
 - a fake call with its recording, started from the lab's HUD, and the
   notch lab's island;
 - the **real** `sondine-annotate`, on the real screen, with Screen
-  Recording credited to the development build.
+  Recording credited to the development build;
+- a HUD button that skips the 5-minute idle wait, to try the pause and the
+  15 s.
 
-Téo presses ⌃⌥⌘A, draws, ends, and finds the annotation in the fake call's
-conversation with the invented words. It never opens Sondine's container
-or `Sondine Dev`, never changes `capture.paused` and starts no second
-dictation helper. It arrives with PR 2 (filming, ink, the raw film and
-strokes) and grows with each PR. As the flow lab does, it reaches no
-network.
+Téo presses ⌃⌥⌘A, draws, waits, starts again, ends, and finds the
+annotation in the fake call's conversation with the invented words. The
+lab:
+
+- never opens Sondine's container or `Sondine Dev`;
+- never changes `capture.paused`;
+- starts no second dictation helper;
+- reaches no network, as the flow lab.
+  It arrives with PR 2 (filming, ink, the raw pieces and strokes) and grows
+  with each PR.
 
 ## Questions for Téo
 
-1. **How long the film is kept.** Recommended: as long as the
-   conversation's audio (30 days, inside its disk cap), keyframes and
-   sheet for as long as the conversation. Hex keeps the film 7 days and
-   everything 30.
-2. **The longest annotation.** Recommended: 30 minutes, the island
-   warning one minute before. Hex allows hours.
-3. **Apps in a private zone left out of the film.** Recommended: yes,
-   whatever the zone's outcome.
-4. **Recording shown in the island**, rather than Hex's capsule at the top
-   of the screen. Recommended: the island, which is already there for the
-   call.
+1. **The clipboard.** Copy the summary and the sheet at the end, as Hex
+   does? Recommended: no. The conversation holds them, and the clipboard
+   is the user's.
+2. **The buffer after an annotation.** Keep the last 15 s until the call
+   ends, so the next annotation starts 15 s back, with the purple
+   indicator on meanwhile? Recommended: yes, as your « le tampon démarre à
+   la première annotation de l'appel » reads. The other choice is to stop
+   it at the annotation's end.
+3. **⌘/⌃ chords in the events**, which only agents would see: drop them,
+   rather than ask for Input Monitoring? Recommended: drop them.
 
 ## Consequences
 
 - One gesture gives the conversation what was shown, timed with what was
-  said by both sides, and agents see it as images and text.
+  said by both sides. Agents see it as images, text and zooms.
 - Sondine asks for Screen Recording, only when the user turns the setting
   on. Its film leaves out Sondine and the apps the user made private.
 - The always-on path is unchanged. A recorded call with the setting on
-  costs one idle helper.
-- The film is the heaviest thing Sondine keeps. It shares the audio's
-  lifetime and disk cap.
+  costs one idle helper, and after the first annotation the buffer in
+  `replayd` and the purple indicator until the call ends.
+- A long call films only near activity, plus 15 s at each restart. The
+  film is kept 7 days, the rest as long as the conversation.
 - Following Hex is a manual port with a file map and Hex's own tests.
   Updates are deliberate, never automatic.
