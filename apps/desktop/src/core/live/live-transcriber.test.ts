@@ -54,7 +54,9 @@ function live(
       : {
           demanded: () => demand.demanded,
           onRead: (episodeId, segments) =>
-            demand.reads.push(...segments.map((segment): [number, string] => [episodeId, segment.text])),
+            demand.reads.push(
+              ...segments.map((segment): [number, string] => [episodeId, segment.text]),
+            ),
         }),
     db: temp.db,
     engine: () => engine,

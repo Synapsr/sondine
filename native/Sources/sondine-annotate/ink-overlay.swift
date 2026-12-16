@@ -17,7 +17,7 @@ struct InkScene {
 
 /// The red ink on screen, as Hex draws it (`ink.rs`): a borderless, transparent panel over the
 /// filmed display, above open menus (level 102), on every Space and over full-screen apps. It
-/// lets the pointer through, except while drawing with the held key or the pen, when it takes
+/// lets the pointer through, except while drawing with the annotation key held, when it takes
 /// it so the app under it gets no click. Sondine's processes are left out of the film, so the
 /// ink never shows in it; the keyframes draw it again from the strokes.
 @MainActor
@@ -49,8 +49,8 @@ final class InkOverlay {
 
     func hide() { panel.orderOut(nil) }
 
-    /// While drawing, the overlay takes the pointer (Hex's `OverlayInput::All`), with Hex's pen
-    /// cursor; otherwise every click goes through to the app.
+    /// While the held key draws, the overlay takes the pointer (Hex's `OverlayInput::All`), with
+    /// Hex's crosshair; otherwise every click goes through to the app.
     func setTakesPointer(_ takes: Bool) {
         panel.ignoresMouseEvents = !takes
         if takes { NSCursor.crosshair.set() } else { NSCursor.arrow.set() }

@@ -30,7 +30,7 @@ const ContextJson = z.strictObject({
   title: z.string().nullable(),
   file: z.strictObject({ mediaType: z.string(), bytes: z.int().min(0) }).nullable(),
   /**
-   * An annotation of the call (ADR 065): its length, pauses, marks and
+   * An annotation of the call (ADR 065): its length, marks and
    * keyframes with what was said there; never its film, images or ink.
    * Null for any other kind.
    */
@@ -39,8 +39,6 @@ const ContextJson = z.strictObject({
       start: Instant,
       end: Instant,
       durationMs: z.int().min(0),
-      /** Gaps of a second or more in the film; null once the film has gone (7 days). */
-      pauses: z.int().min(0).nullable(),
       filmExpired: z.boolean(),
       /** The marks' sentences (« circled region x 0.30–0.41, y 0.25–0.32 »). */
       marks: z.array(z.string()),

@@ -22,11 +22,13 @@ import {
   listZones,
   planAnnotationAnchor,
   replaceAnnotationKeyframes,
+  setAnnotationDrawKey,
   setAnnotationEnabled,
   type AnnotationFile,
   type AnnotationRow,
   type Database as Db,
 } from "@sondine/db";
+import { ANNOTATE_HEARD_MAX } from "@sondine/protocol";
 import { Context, Effect, Layer, Stream, SubscriptionRef } from "effect";
 import { DATA_LAYOUT } from "../../shared/data-layout";
 import { AnalysisQueue } from "../analysis/analysis-layer";
@@ -36,26 +38,25 @@ import { stageFile } from "../context/context-files";
 import { Database } from "../database";
 import { LiveText } from "../live/live-layer";
 import { log } from "../log";
-import { filmPauses } from "../../shared/annotation";
 import { manifestOf, type AnnotationManifest } from "./annotation-manifest";
 import { MainChannel } from "../main-channel";
 import { CoreState } from "../status/core-state";
-
-/** How far back the words sent for the pointing phrases reach, from the last one read. */
-const HEARD_WINDOW_US = 30_000_000;
-/** Words one `annotate-heard` carries at most (the wire's `ANNOTATE_HEARD_MAX`). */
-const HEARD_MAX = 2_000;
 
 // Annotating a call (ADR 065), core's part. `sondine-annotate` films, inks
 // and finishes each annotation in `<data>/annotations/`; main relays its
 // events. Core adopts a finished annotation as a context item of kind
 // `annotation`, pinned on the episode's microphone over the stretch it was
-// filmed, its files kept as context files; tells the helper what was said
+// filmed, its files kept as context files; reads the recorded call's
+// microphone live while the setting is on and sends the helper its words, for
+// the pointing phrases; tells the helper what was said over an annotation
 // (the conversation's own transcript, or what the live model read for it);
 // makes its keyframes again when the final transcript comes; and lets its
 // film go after 7 days, or when a private zone takes the audio.
 
 const execFileAsync = promisify(execFile);
+
+/** How far back the words sent for the pointing phrases reach, from the last one read. */
+const HEARD_WINDOW_US = 30_000_000;
 
 /** A film piece may be larger than a file the user adds (1 GiB): a long, busy annotation. */
 const MAX_FILM_BYTES = 8 * 1024 * 1024 * 1024;
@@ -68,6 +69,8 @@ export interface AnnotationsService {
   status(): Promise<AnnotationStatus>;
   /** On asks macOS for Screen Recording first, and stays off until it is granted (ADR 065). */
   setEnabled(enabled: boolean): Promise<AnnotationStatus>;
+  /** Keeps the draw key (already checked against the dictation's and the capture key). */
+  setDrawKey(drawKey: string | null): Promise<AnnotationStatus>;
   /** System Settings ▸ Screen & System Audio Recording, where the grant is given. */
   openScreenSettings(): void;
   started(input: { annotation: string; episodeId: number; startUs: number }): void;
@@ -115,9 +118,8 @@ export function annotationSummary(
   durationMs: number,
   filmExpired: boolean,
 ): string {
-  const pauses = filmPauses(manifest.videoSegments);
   const lines = [
-    `Annotation, ${clock(durationMs)}${pauses === 0 ? "" : `, ${pauses} pause${pauses === 1 ? "" : "s"}`}${filmExpired ? " (film expired: kept 7 days)" : ""}`,
+    `Annotation, ${clock(durationMs)}${filmExpired ? " (film expired: kept 7 days)" : ""}`,
     "",
     ...manifest.keyframes.map(
       (keyframe) =>
@@ -218,7 +220,9 @@ export const annotationLayer = Layer.effect(
       const words = heardWords(db, segments, 0);
       const last = words.at(-1)?.endUs;
       if (last === undefined) return;
-      const recent = words.filter((word) => word.endUs > last - HEARD_WINDOW_US).slice(-HEARD_MAX);
+      const recent = words
+        .filter((word) => word.endUs > last - HEARD_WINDOW_US)
+        .slice(-ANNOTATE_HEARD_MAX);
       main.post({ type: "annotate-heard", episodeId, words: recent });
     });
 
@@ -576,12 +580,25 @@ export const annotationLayer = Layer.effect(
     };
 
     return Annotations.of({
-      status: async () => ({ enabled: annotationEnabled(db), screen: await screenAccess() }),
+      status: async () => ({
+        enabled: annotationEnabled(db),
+        screen: await screenAccess(),
+        drawKey: annotationDrawKey(db),
+      }),
+      setDrawKey: async (drawKey) => {
+        setAnnotationDrawKey(db, drawKey, Date.now());
+        tellMain();
+        return {
+          enabled: annotationEnabled(db),
+          screen: await screenAccess(),
+          drawKey: annotationDrawKey(db),
+        };
+      },
       setEnabled: async (enabled) => {
         if (!enabled) {
           setAnnotationEnabled(db, false, Date.now());
           tellMain();
-          return { enabled: false, screen: await screenAccess() };
+          return { enabled: false, screen: await screenAccess(), drawKey: annotationDrawKey(db) };
         }
         let screen = await screenAccess();
         if (screen !== "granted") {
@@ -596,7 +613,7 @@ export const annotationLayer = Layer.effect(
           tellMain();
         }
         log.info("annotation.setting", { on, screen });
-        return { enabled: on, screen };
+        return { enabled: on, screen, drawKey: annotationDrawKey(db) };
       },
       openScreenSettings: () => main.post({ type: "open-privacy-settings", pane: "system-audio" }),
       started: (input) => {

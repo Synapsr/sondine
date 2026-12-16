@@ -33,7 +33,9 @@ export class LiveText extends Context.Service<
      */
     readonly demand: (episodeIds: readonly number[]) => void;
     /** Each read of a demanded episode, as it comes (ADR 065's pointing phrases). */
-    readonly onRead: (listener: (episodeId: number, segments: readonly SegmentInput[]) => void) => void;
+    readonly onRead: (
+      listener: (episodeId: number, segments: readonly SegmentInput[]) => void,
+    ) => void;
   }
 >()("sondine/core/LiveText") {}
 

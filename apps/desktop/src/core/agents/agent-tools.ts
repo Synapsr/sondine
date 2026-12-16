@@ -11,7 +11,7 @@ import {
   type UsageCounter,
 } from "@sondine/api";
 import type { AgentCallDetail, ChatReads } from "@sondine/db";
-import { filmPauses, SAID_AROUND_MS } from "../../shared/annotation";
+import { SAID_AROUND_MS } from "../../shared/annotation";
 import { log } from "../log";
 
 // How an agent's tool call runs (ADR 011): the procedure the app calls, with
@@ -267,8 +267,8 @@ export function agentOutput(
 }
 
 /**
- * What an agent reads of an annotation (ADR 065): its start, end, length and
- * pauses, its marks' sentences, and its keyframes with their time and what
+ * What an agent reads of an annotation (ADR 065): its start, end and length,
+ * its marks' sentences, and its keyframes with their time and what
  * was said there (the transcript's sentences sent with it, by speaker, else
  * what the helper heard). Never a file's address nor the ink's coordinates.
  */
@@ -298,7 +298,6 @@ export function annotationForAgent(
     startMs: atMs,
     endMs: atMs + annotation.durationMs,
     durationMs: annotation.durationMs,
-    pauses: annotation.filmExpired ? null : filmPauses(annotation.pieces),
     filmExpired: annotation.filmExpired,
     marks: annotation.marks.map((mark) => mark.description),
     keyframes: annotation.keyframes.map((keyframe) => {

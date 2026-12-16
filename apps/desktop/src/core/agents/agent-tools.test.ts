@@ -326,7 +326,7 @@ describe("what an answer carries of Sondine", () => {
     expect(readsOf(null)).toEqual({ episodes: [], people: [], items: [] });
   });
 
-  it("gives agents an annotation's times, pauses, marks and keyframes, never its files or ink", () => {
+  it("gives agents an annotation's times, marks and keyframes, never its files or ink", () => {
     const annotation = {
       durationMs: 30_000,
       aspect: 1.6,
@@ -370,7 +370,6 @@ describe("what an answer carries of Sondine", () => {
       startMs: 1_000_000,
       endMs: 1_030_000,
       durationMs: 30_000,
-      pauses: 1,
       filmExpired: false,
       marks: ["circled region x 0.30–0.41, y 0.25–0.32"],
       keyframes: [

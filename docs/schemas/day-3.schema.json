@@ -244,18 +244,6 @@
                           "minimum": 0,
                           "maximum": 9007199254740991
                         },
-                        "pauses": {
-                          "anyOf": [
-                            {
-                              "type": "integer",
-                              "minimum": 0,
-                              "maximum": 9007199254740991
-                            },
-                            {
-                              "type": "null"
-                            }
-                          ]
-                        },
                         "filmExpired": {
                           "type": "boolean"
                         },
@@ -296,7 +284,6 @@
                         "start",
                         "end",
                         "durationMs",
-                        "pauses",
                         "filmExpired",
                         "marks",
                         "keyframes"

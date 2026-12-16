@@ -1,6 +1,7 @@
 import type { UsageError, UsageSurface } from "@sondine/protocol";
 import type * as z from "zod";
 import type {
+  AnnotationDrawKeyInput,
   AnnotationEnabledInput,
   AnnotationFinishedInput,
   AnnotationStartedInput,
@@ -469,6 +470,7 @@ export interface ApiServices {
   readonly annotation: {
     status(): Promise<AnnotationStatus>;
     setEnabled(input: z.output<typeof AnnotationEnabledInput>): Promise<AnnotationStatus>;
+    setDrawKey(input: z.output<typeof AnnotationDrawKeyInput>): Promise<AnnotationStatus>;
     openScreenSettings(): Promise<void>;
     started(input: z.output<typeof AnnotationStartedInput>): Promise<void>;
     finished(input: z.output<typeof AnnotationFinishedInput>): Promise<void>;

@@ -3,6 +3,7 @@ import * as z from "zod";
 import { apiErrors } from "./errors";
 import type { ProcedureMeta } from "./meta";
 import {
+  AnnotationDrawKeyInput,
   AnnotationEnabledInput,
   AnnotationFinishedInput,
   AnnotationStartedInput,
@@ -955,6 +956,14 @@ export const contract = {
     setEnabled: base
       .meta({ event: "annotation_setting_set", mcp: null })
       .input(AnnotationEnabledInput)
+      .output(AnnotationStatus),
+    /**
+     * The key held to draw during a recorded call (Settings ▸ Raccourcis):
+     * refused when it is no draw key, or the dictation's or the capture key's.
+     */
+    setDrawKey: base
+      .meta({ event: "annotation_draw_key_set", mcp: null })
+      .input(AnnotationDrawKeyInput)
       .output(AnnotationStatus),
     /** Opens System Settings where Screen Recording is granted. */
     openScreenSettings: base

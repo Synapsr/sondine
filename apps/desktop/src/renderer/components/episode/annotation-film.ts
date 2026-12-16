@@ -14,8 +14,8 @@ type Stroke = ContextAnnotation["strokes"][number];
 export type FilmPlace =
   /** Piece `index`, `seconds` into it. */
   | { readonly kind: "piece"; readonly index: number; readonly seconds: number }
-  /** Between pieces, or after the last: the last frame of piece `index`, « En pause ». */
-  | { readonly kind: "paused"; readonly index: number }
+  /** Between pieces, or after the last: the last frame of piece `index`. */
+  | { readonly kind: "held"; readonly index: number }
   /** No piece yet (before the first), or none at all. */
   | { readonly kind: "none" };
 
@@ -29,7 +29,7 @@ export function filmPlace(pieces: readonly Piece[], tMs: number): FilmPlace {
     }
     before = index;
   }
-  return before === -1 ? { kind: "none" } : { kind: "paused", index: before };
+  return before === -1 ? { kind: "none" } : { kind: "held", index: before };
 }
 
 /** How far the film may drift from the player's clock before it is set again, in seconds. */

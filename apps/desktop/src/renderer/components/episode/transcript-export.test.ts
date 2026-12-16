@@ -301,7 +301,6 @@ describe("transcript export", () => {
     expect(json.schema).toBe("sondine.transcript/3");
     expect(json.context[0]?.annotation).toMatchObject({
       durationMs: 47_000,
-      pauses: 1,
       filmExpired: false,
       marks: ["circled region x 0.30–0.41, y 0.25–0.32"],
       keyframes: [{ index: 1 }, { index: 2, said: ["là"] }],

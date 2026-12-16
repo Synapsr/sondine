@@ -1,13 +1,15 @@
 // `pnpm dev:annotate-lab`: annotating a call (ADR 065) to try, with nothing of
 // the user's touched. It builds sondine-annotate and starts its lab: a small
-// window with a fake call, so ⌃⌥⌘A, ⇧ to draw, the pen, ✕, the pause and the
-// last 15 seconds can be tried on the real screen. Each fake call films into
-// `~/.sondine-annotate-lab/films` (SONDINE_ANNOTATE_LAB_ROOT to move it): the
-// pieces of film, `film.json`, and one `annotation-NNN.json` per annotation,
-// with its strokes and the marks Hex's rules found. No Sondine data folder, no
-// capture helper, no network.
+// window with a fake call, so the captures can be tried on the real screen:
+// ⌃⌥⌘A, a stroke of the draw key (⇧ alone, held 250 ms), « regarde ici »
+// heard (a button), the guards (⇧ + click, scroll or typing draw nothing), and
+// the end after 10 s of quiet (a button skips it). Each fake call films into
+// `~/.sondine-annotate-lab/films` (SONDINE_ANNOTATE_LAB_ROOT to move it): one
+// film and one `annotation-NNN.json` per capture, with its strokes and the
+// marks Hex's rules found. No Sondine data folder, no capture helper, no
+// network.
 //
-//   pnpm --filter @sondine/desktop dev:annotate-lab [--fresh] [--idle-ms <ms>]
+//   pnpm --filter @sondine/desktop dev:annotate-lab [--fresh] [--quiet-ms <ms>] [--draw-key <key>]
 //   pnpm --filter @sondine/desktop dev:annotate-lab --app [--fresh]
 //
 // `--app` starts the development app instead, on a data folder and a home of
@@ -99,9 +101,11 @@ if (process.argv.includes("--app")) {
 }
 
 function startLab() {
-  const idle = process.argv.indexOf("--idle-ms");
   const args = ["lab", "--folder", join(root, "films")];
-  if (idle !== -1 && process.argv[idle + 1]) args.push("--idle-ms", process.argv[idle + 1]);
+  for (const flag of ["--quiet-ms", "--draw-key"]) {
+    const at = process.argv.indexOf(flag);
+    if (at !== -1 && process.argv[at + 1]) args.push(flag, process.argv[at + 1]);
+  }
   const lab = spawn(disclaim, args, {
     env: { ...process.env, SONDINE_LAB_ELECTRON: join(native, ".build/release/sondine-annotate") },
     stdio: "inherit",

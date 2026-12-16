@@ -19,7 +19,7 @@ import {
 } from "../../lib/labels";
 import { formatOffset } from "../../lib/time";
 import { voiceOfLabel, voicesByLabel } from "../../lib/voices";
-import { filmPauses, SAID_AROUND_MS } from "../../../shared/annotation";
+import { SAID_AROUND_MS } from "../../../shared/annotation";
 import { filmClock, markLabel, saidBetween } from "./annotation-film";
 import { m } from "../../paraglide/messages.js";
 import { getLocale } from "../../paraglide/runtime.js";
@@ -104,7 +104,6 @@ export function transcriptJson(detail: EpisodeDetail): TranscriptJsonV3 {
               start: instant(item.atMs),
               end: instant(item.atMs + item.annotation.durationMs),
               durationMs: item.annotation.durationMs,
-              pauses: item.annotation.filmExpired ? null : filmPauses(item.annotation.pieces),
               filmExpired: item.annotation.filmExpired,
               marks: item.annotation.marks.map((mark) => mark.description),
               keyframes: item.annotation.keyframes.map((keyframe) => ({

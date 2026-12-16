@@ -2,7 +2,7 @@ import { Button } from "@sondine/ui/components/button";
 import { Kbd, KbdGroup } from "@sondine/ui/components/kbd";
 import { useHotkeyRecorder } from "@tanstack/react-hotkeys";
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { orpc } from "../../core/orpc";
 import { m } from "../../paraglide/messages.js";
 import { isDictationKey } from "../../../shared/dictation-keys";
@@ -19,6 +19,7 @@ import {
   type ShortcutId,
 } from "../../shortcuts/registry";
 import { useShortcuts } from "../../shortcuts/shortcuts-provider";
+import { AnnotationDrawKeyRow } from "./annotation-draw-key-row";
 import { DictateShortcutRows } from "./dictate-shortcut-row";
 import { shortcutAnchor } from "./settings-index";
 import { InfoTip, SettingsGroup, SettingsRow } from "./settings-rows";
@@ -52,20 +53,23 @@ export function ShortcutsSection() {
           hint={group === "system" ? <InfoTip info={m.shortcuts_system_info()} /> : undefined}
         >
           {idsOf(group).map((id) => (
-            <ShortcutRow
-              key={id}
-              id={id}
-              recording={recording === id}
-              problem={problems[id] ?? null}
-              onProblem={(problem) =>
-                setProblems(({ [id]: _old, ...rest }) =>
-                  problem === null ? rest : { ...rest, [id]: problem },
-                )
-              }
-              onRecording={(on) =>
-                setRecording((current) => (on ? id : current === id ? null : current))
-              }
-            />
+            <Fragment key={id}>
+              <ShortcutRow
+                id={id}
+                recording={recording === id}
+                problem={problems[id] ?? null}
+                onProblem={(problem) =>
+                  setProblems(({ [id]: _old, ...rest }) =>
+                    problem === null ? rest : { ...rest, [id]: problem },
+                  )
+                }
+                onRecording={(on) =>
+                  setRecording((current) => (on ? id : current === id ? null : current))
+                }
+              />
+              {/* The key held to draw, beside the capture key (ADR 065). */}
+              {id === "annotation.start" ? <AnnotationDrawKeyRow /> : null}
+            </Fragment>
           ))}
           {group === "system" ? <DictateShortcutRows /> : null}
         </SettingsGroup>

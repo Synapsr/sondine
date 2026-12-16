@@ -22,6 +22,7 @@ import {
 } from "@sondine/api";
 import { correctionLessons, pageLinkAt, positionAt, siteName, webPageOf } from "@sondine/core";
 import {
+  annotationDrawKey,
   analysisJobOf,
   analysisRequested,
   browseTag,
@@ -175,6 +176,8 @@ import {
   type DictationChord,
 } from "../shared/dictation-keys";
 import { DATA_LAYOUT } from "../shared/data-layout";
+import { drawKeyProblem, isDictationSoloKey } from "../shared/draw-key";
+import { annotateShortcut } from "../shared/main-shortcuts";
 import { overridesProblem } from "../shared/shortcut-rules";
 import { AGENT_DOCUMENT_TYPES, safeFileName } from "./context/context-files";
 import {
@@ -2969,6 +2972,23 @@ export const apiLayer = Layer.effect(
             "annotation.setEnabled",
             Effect.promise(() => annotations.setEnabled(input.enabled)),
           ),
+        // Only a draw key (modifiers alone) neither the dictation nor the capture key holds.
+        setDrawKey: (input) =>
+          call(
+            "annotation.setDrawKey",
+            Effect.suspend(() => {
+              if (input.drawKey !== null) {
+                const problem = drawKeyProblem(
+                  input.drawKey,
+                  takenByOthers(dictationSettings(db), shortcutOverrides(db)),
+                );
+                if (problem !== null) {
+                  return Effect.fail(new ServiceFailure("invalid-input", `Draw key: ${problem}.`));
+                }
+              }
+              return Effect.promise(() => annotations.setDrawKey(input.drawKey));
+            }),
+          ),
         openScreenSettings: () =>
           call(
             "annotation.openScreenSettings",
@@ -3032,7 +3052,13 @@ export const apiLayer = Layer.effect(
             Effect.suspend(() => {
               // Its keys are global to the Mac: never one the app's registry
               // holds (ADR 060), nor one key for both.
-              const taken = dictationKeysProblem(input, shortcutOverrides(db));
+              const drawKey = annotationDrawKey(db);
+              const taken =
+                dictationKeysProblem(input, shortcutOverrides(db)) ??
+                (drawKey !== null &&
+                drawKeyProblem(drawKey, takenByOthers(input, shortcutOverrides(db))) === "dictation"
+                  ? "The draw key of annotations (Raccourcis) is this key."
+                  : null);
               return taken === null
                 ? Effect.promise(() => withFnKey(dictate.setSettings(input)))
                 : Effect.fail(new ServiceFailure("invalid-input", taken));
@@ -3332,6 +3358,17 @@ export const apiLayer = Layer.effect(
                     "invalid-input",
                     `Shortcut ${onDictation}: the dictation's key.`,
                   ),
+                );
+              }
+              // The capture key's modifiers held would draw (ADR 065).
+              const drawKey = annotationDrawKey(db);
+              if (
+                problem === null &&
+                drawKey !== null &&
+                drawKeyProblem(drawKey, takenByOthers(dictation, input.overrides)) === "shortcut"
+              ) {
+                return Effect.fail(
+                  new ServiceFailure("invalid-input", "Shortcut annotation.start: the draw key's."),
                 );
               }
               return problem === null
@@ -3724,6 +3761,22 @@ type DictationShortcutsOf = {
   )[];
   readonly pasteLast: DictationChord | null;
 };
+
+/** The keys the draw key may not be (ADR 065): the dictation's, and the capture key's modifiers. */
+function takenByOthers(
+  dictation: DictationShortcutsOf & { readonly enabled: boolean },
+  overrides: Readonly<Record<string, string | null>>,
+): Parameters<typeof drawKeyProblem>[1] {
+  return {
+    dictationKeys: dictation.enabled
+      ? dictation.shortcuts.flatMap((shortcut) =>
+          shortcut.kind === "key" && isDictationSoloKey(shortcut.key) ? [shortcut.key] : [],
+        )
+      : [],
+    dictationChords: dictation.enabled ? dictationChords(dictation) : [],
+    annotateShortcut: annotateShortcut(overrides),
+  };
+}
 
 /** The dictation's chords: those among its shortcuts, and « Recoller »'s. */
 function dictationChords(settings: DictationShortcutsOf): DictationChord[] {

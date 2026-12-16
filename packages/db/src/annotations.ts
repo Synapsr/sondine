@@ -494,16 +494,7 @@ export function annotationDrawKey(db: Database): string | null {
   return typeof value === "string" ? value : null;
 }
 
-/** `undefined` gives the default back. */
-export function setAnnotationDrawKey(
-  db: Database,
-  key: string | null | undefined,
-  nowMs: number,
-): void {
-  if (key === undefined) {
-    db.statement("DELETE FROM settings WHERE key = ?").run(DRAW_KEY);
-    return;
-  }
+export function setAnnotationDrawKey(db: Database, key: string | null, nowMs: number): void {
   db.statement(
     `INSERT INTO settings (key, value, updated_at_ms) VALUES (?, ?, ?)
      ON CONFLICT (key) DO UPDATE SET value = excluded.value, updated_at_ms = excluded.updated_at_ms`,

@@ -21,7 +21,8 @@ import {
 // An annotation of a call in the conversation (ADR 065): its card in the
 // Contexte tab, and the panel it opens there. The film follows the
 // player's clock (play, pause, seek and speed are the player's, the sound is
-// the conversation's); between pieces it holds the last frame, « En pause ».
+// the conversation's); before its first frame it shows that frame, after its
+// last it holds the last one.
 // The ink is drawn over it from the strokes, as Hex draws it. Under the film,
 // the keyframes with what was said there (both tracks, by who said it), the
 // marks by name and moment (« Cercle · 0:02 », a click seeks there), and what
@@ -242,11 +243,6 @@ export function AnnotationPanel({
                     />
                   ))}
                 </svg>
-                {place.kind === "paused" && playerMs < durationMs ? (
-                  <span className="absolute start-s top-s corner-xs bg-cte-surface px-xs text-body-xs">
-                    {m.context_annotation_paused()}
-                  </span>
-                ) : null}
               </>
             )}
           </div>

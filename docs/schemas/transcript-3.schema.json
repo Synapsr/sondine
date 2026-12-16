@@ -226,18 +226,6 @@
                     "minimum": 0,
                     "maximum": 9007199254740991
                   },
-                  "pauses": {
-                    "anyOf": [
-                      {
-                        "type": "integer",
-                        "minimum": 0,
-                        "maximum": 9007199254740991
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
                   "filmExpired": {
                     "type": "boolean"
                   },
@@ -274,15 +262,7 @@
                     }
                   }
                 },
-                "required": [
-                  "start",
-                  "end",
-                  "durationMs",
-                  "pauses",
-                  "filmExpired",
-                  "marks",
-                  "keyframes"
-                ],
+                "required": ["start", "end", "durationMs", "filmExpired", "marks", "keyframes"],
                 "additionalProperties": false
               },
               {

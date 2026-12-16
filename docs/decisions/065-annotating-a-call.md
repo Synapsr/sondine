@@ -1,7 +1,9 @@
 # 065 — Annotating a call: the screen filmed while you speak, ⇧ to draw, after Hex
 
 Status: Proposed — 2026-12-16 (draft, phase 1: study and decision, no
-product code). Builds on ADR 024 (context added to a conversation), ADR 053
+product code). Amended 2026-12-16 after Téo's first test: « Capturing at
+once » below replaces the toggle, the island's controls, the pause and the
+15 s buffer. Builds on ADR 024 (context added to a conversation), ADR 053
 (context through the notch), ADR 061 (calls from any app), ADR 060
 (shortcuts), ADR 029 (private zones), ADR 015 (audio retention), ADR 011
 (agents), ADR 010 (signing). Copies Hex's Annotate
@@ -261,7 +263,7 @@ and the same expected outputs. A port that drifts fails them.
 - **The window log** keeps each window's app and frame, not its title:
   autocrop needs frames only.
 
-### The gesture
+### The gesture (superseded: see « Capturing at once »)
 
 Available only **while a call is recorded** (`call.episode`, ADR 053's
 rule) and the setting is on. Otherwise the key does not exist.
@@ -334,7 +336,7 @@ Accessibility on macOS 27, on a signed build. If they need a permission,
 the helper takes Hex's listen-only tap, the setting asks for Input
 Monitoring too, and this decision is amended.
 
-### The film, the pause and the last 15 seconds
+### The film, the pause and the last 15 seconds (superseded: see « Capturing at once »)
 
 **One stream per call, from its first annotation:**
 
@@ -662,7 +664,7 @@ end:
   annotation with its conversation.
 - Apps in any zone are left out of the frames (Téo's answer 5).
 
-### What runs when
+### What runs when (superseded: see « Capturing at once »)
 
 - **Setting off:** nothing. No helper, no hot key.
 - **Setting on, no recorded call:** nothing.
@@ -751,12 +753,11 @@ Targets become the measures plus 15 %, as the always-on budget does
   sheet then the text. Sondine copies nothing and offers no « Copier »
   either. Téo: « nous, ça nous sert à rien, c'est juste pour ajouter du
   contexte dans les discussions ».
-- **The capsule's place.** Hex's capsule is at the top of the screen;
-  Sondine's controls are in the island (Téo's answer 6). On a Mac without
-  a notch the island is where ADR 036 puts it.
-- **The buffer after an annotation** goes on until the call ends, so the
-  next annotation has its 15 s, with the purple indicator on meanwhile.
-  Téo: « oui ».
+- **No capsule** (amended 2026-12-16): nothing of an annotation shows in the
+  island or elsewhere; Hex's capsule was first placed in the island (Téo's
+  answer 6), then removed (« Capturing at once »).
+- **No buffer** (amended 2026-12-16): the screen is filmed only during a
+  capture, as Hex with its replay off.
 - **⌘/⌃ chords** stay out of the events: no Input Monitoring. Only agents
   would see the difference. Téo: « ok ».
 
@@ -902,10 +903,10 @@ targets' measures.
   notch lab's island;
 - the **real** `sondine-annotate`, on the real screen, with Screen
   Recording credited to the development build;
-- a HUD button that skips the 5-minute idle wait, to try the pause and the
-  15 s.
+- a HUD button that ends the capture without waiting for its quiet, and one
+  that says « regarde ici » heard (amended 2026-12-16).
 
-Téo presses ⌃⌥⌘A, draws, waits, starts again, ends, and finds the
+Téo draws with ⇧, presses ⌃⌥⌘A or says « regarde ici », waits, and finds the
 annotation in the fake call's conversation with the invented words. The
 lab:
 
@@ -917,9 +918,10 @@ lab:
 It grows with each PR:
 
 - **From PR 2:** `sondine-annotate lab` alone, in a small window of its
-  own. A fake call, ⌃⌥⌘A, ⇧, the held key, the pen, ✕, « Passer les 5 min
-  sans rien ». Each annotation is written to the lab's folder with its
-  pieces, strokes and marks, listed in the window.
+  own. A fake call, ⌃⌥⌘A, the draw key (`--draw-key`, ⇧ by default), the
+  held key, « Entendu : regarde ici », « Finir la capture maintenant »
+  (`--quiet-ms` shortens the quiet). Each annotation is written to the lab's
+  folder with its film, strokes and marks, listed in the window.
 - **From PR 7:** `dev:annotate-lab --app`: the development app on a data
   folder and a home of its own (`~/.sondine-annotate-lab/app`), the protocol
   fake of `sondine-audio` speaking on the microphone and starting a call in
@@ -932,11 +934,189 @@ It grows with each PR:
   asked). It was how the card, the panel, the film following the player and
   the ink were first seen on a real film.
 - **`sondine-annotate lab-demo`** plays the gesture scripted for the checks,
-  with no one at the Mac: the key, a circle and an arrow drawn with ⇧, a
-  click, an underline drawn with the key held, the end. Its key and pointer
+  with no one at the Mac: the key, a circle and an arrow drawn with ⇧ (each
+  held 250 ms first), a click, an underline drawn with the key held, then the
+  quiet that ends the capture. Its key and pointer
   events are made there and go through the session as the monitors' would.
   The film and the ink on screen are real. `--shot` lets a screenshot show
   the ink, which is otherwise kept out of every capture, as Hex keeps it.
+
+## Amendment, 2026-12-16: capturing at once
+
+Téo tried the signed build of `989f8765` alone in a Discord voice channel. ⇧
+alone did nothing; ⌃⌥⌘A then ⇧ worked. His words:
+
+1. « Mon problème, c'est que j'ai pas envie d'avoir un shortcut qui toggle
+   ce state. J'aimerais que si je suis dans une discussion et qu'à un moment
+   ça entend ici ou que j'active le shortcut, que directement ça
+   fonctionne. »
+2. « Sur l'indicateur top notch, j'aimerais en fait le rendre invisible,
+   j'aimerais ne pas l'avoir. Pour moi, ça rajoute pas d'informations vu
+   que ça doit marcher tout le temps en invisible. »
+3. « Sur certaines fenêtres, notamment mon navigateur, il y a l'icône bleue
+   de Apple sur les trois petits points en haut à gauche qui indique que
+   l'écran est enregistré. Mais quand j'utilise Hex, j'ai pas l'impression
+   qu'on ait ce comportement. Est-ce qu'on pourrait pas éviter ça ? »
+4. On the guards for ⇧: « On peut mettre un autre shortcut, on est
+   d'accord ? »
+
+His Hex has « Annotate last 15 seconds » off (`labs.annotate_replay` false,
+`capture.replay_hotkey` null): Hex films only during a capture, which is why
+it shows no indicator the rest of the time. This amendment replaces, where
+they differ, « The gesture », « The film, the pause and the last 15
+seconds », the island in « The setting and its permission », « What runs
+when », and the visible departures on the island and the buffer.
+
+### Nothing to toggle
+
+During a recorded call with the setting on, three things capture at once,
+with no start or end to give:
+
+- **The draw key** (⇧ alone by default, as in Hex): held and moved, it draws
+  Hex's red ink, and the stroke starts a capture when it ends as real ink
+  (Hex's two points over 6 pt). `pure_shift_state` and the 250 ms hold are
+  kept (below).
+- **A pointing phrase heard live** on the microphone (« regarde ici », « look
+  here », « mira aquí »…): two of Hex's spoken cues (`SPOKEN_CUES`, every
+  language ported) at most 3 words and 2 s apart, one of them strong, two
+  different words. One word alone does not count: in Téo's 2 h 37 Discord
+  call of 2026-12-16, « voilà » is in 74 segments and « regard… » in 43,
+  every speaker counted; a capture per word would film all the time. Only
+  the microphone counts: the far side saying « regarde » films nothing.
+- **The capture key** (⌃⌥⌘A by default, Raccourcis): a press captures the
+  moment. It is no toggle any more. Held past 250 ms it still draws without
+  a click, as Hex's key does, and the edge glows when it starts a capture:
+  the one sign of a capture the user asked for, with no island now.
+
+A capture ends on its own after **10 s** with no stroke, no pointing phrase,
+no key press and no scene change (Hex's luma test on the 220 ms stills,
+over 0.08). Triggers within it join the same annotation; one after it starts
+the next. Scene changes alone keep a capture going at most 60 s after its
+last trigger, so a video in the call cannot film forever.
+
+Why 10 s, from Hex: Hex never ends a capture on its own (the user ends it),
+so it has no such number; its nearest is the moment it keeps around a press
+in « Annotate last 15 seconds ». A capture of one trigger is its trigger
+plus 10 s of quiet, under those 15 s. It must also outlast what joins one
+gesture: a stroke and the sentence said with it (3 to 6 s), and the phrase's
+live delay (2.0 s at p95, measured below), so « regarde ici » said while
+drawing lands in the stroke's capture. Hex's own grouping (strokes within
+1.2 s are one mark, the ink held 650 ms and faded 650 ms) is far below it.
+
+### The draw key and its guards, for calls an hour long
+
+The draw key is chosen in **Settings ▸ Raccourcis**, beside the capture key
+(Téo's answer 4): ⇧ alone by default; any modifier alone on either side or
+one side (⇧, ⌥, ⌘, ⌃, left or right), Fn (🌐), a combination of modifiers
+(⌃⌥, ⌥⇧…), or none. It is read from the modifier flags of each pointer
+event (their device bits say the side), which needs no permission: Screen
+Recording stays the only one asked. A letter is not offered: holding one
+would need the keyboard watched (Input Monitoring) or the key taken from
+every app. Core refuses a draw key the dictation holds (a key alone it
+listens to, on a side that meets it, or the modifiers of one of its chords)
+or the capture key's modifiers, and the dictation and Raccourcis refuse a key
+the draw key holds, as the other shortcuts do.
+
+Hex has no guard for this: its ⇧ draws only during a recording the user
+started. Sondine's draws at any time of a call, so its rule (`DrawGate`):
+
+- **Pure.** The key alone; a key left over from a chord must come up once
+  (Hex's `pure_shift_state`, for any draw key).
+- **Held.** Ink flows once the key has been down 250 ms (the hold Hex gives
+  its key). A quick ⇧ for a capital or a selection never draws.
+- **Not a click, a scroll or typing.** A button pressed or a scroll while
+  the key is held, or a keystroke since it went down, makes that press a
+  selection, a sideways scroll or typing: what it drew goes at once, kept
+  nowhere, and it draws no more until the key comes up. The keystroke's time
+  is `CGEventSourceSecondsSinceLastEventType`, which says when a key last
+  went down, never which, with no permission. Since a stroke starts a
+  capture only when it ends as ink, such a press films nothing.
+
+Tested in Swift for ⇧ and right ⌥ (`DrawKeyTests`): the hold, ⇧ + click,
+⇧ + scroll, typing with ⇧, a ⇧ left over from a chord, a one-sided key and
+the other side; the pointing phrases per language and the words alone that
+do not count (`PointingPhraseTests`); the schedule (`FilmScheduleTests`).
+
+### Nothing in the island
+
+The island of the call (ADR 036, ADR 053) is as it was before annotations:
+no red dot, time, pen, ✕, « Traitement… », « Annotation ajoutée » nor
+warning. The pen and ✕ go with it. An annotation is removed from the
+conversation's window: ✕ on its card in Contexte, or « Retirer » in its
+panel, and ⌘Z brings it back (the toast says so), as any context item.
+
+### No buffer: the screen is filmed only during a capture
+
+The `SCClipBufferingOutput` is gone, with the pause and its 15 s: it kept a
+stream, and macOS's recording indicator, from the call's first annotation to
+its end. Each capture starts its stream cold (as Hex does) and stops it when
+it ends, in Hex's stop order; an annotation is one piece of film. No stream
+runs between captures.
+
+So a pointing phrase is filmed from when it is heard, not when it is said.
+Measured on this Mac (MacBook Air M5, macOS 27.2, under `nice -n 19`, load
+about 3): from a phrase's last word to its text, 1.06 s median, 1.96 s at
+p95, over an hour (the 2 s commits, then a request of about 40 ms); from the
+trigger to the stream's first frame, 215–233 ms (`sondine-annotate film`,
+three runs). A still taken at detection (`SCScreenshotManager`) takes about
+40 ms warm, 160 ms cold: it would win under 0.2 s over the stream's first
+frame, against 1 to 2 s already lost to the live text, and shows the same
+screen. It is not taken.
+
+### The live text during the whole call
+
+While the setting is on and a call is recorded, core reads the call's
+microphone with Parakeet from its start to its end, whatever the « Texte en
+direct » setting and the power source, and sends its words to the helper
+(`heard`, words with their times on the continuous clock, never audio). It
+reuses the near-live transcriber: when that is on, the same reads serve
+both, a slice read once; when it is off, nothing is published. The sentence
+being said is read too (the near-live text's tail), so a phrase is heard
+before its sentence ends.
+
+Its cost, measured with `annotate-live-bench.test.ts` (synthetic `say` voice,
+40 % of the call voiced, the requests LiveTranscriber makes): an hour of
+call is 1,089 requests of 40 ms (median; 56 ms at most), 41 s of compute,
+the worker's CPU 8.6 s (0.24 % of a core; Parakeet runs on the GPU, whose
+time and power were not measured without root), and the worker's 1.3 GB
+resident for the whole call instead of unloading 60 s after its last
+request. That is the cost of hearing « regarde ici »: with the setting off,
+nothing changes.
+
+### What macOS shows while a capture films
+
+Searched, public APIs only (no private API): nothing captures the screen, as
+a stream or a single still, without macOS's indicators, or hides them.
+
+- `SCStreamConfiguration` and `SCContentSharingPicker` have no setting for
+  the indicator ([SCStreamConfiguration](https://developer.apple.com/documentation/screencapturekit/scstreamconfiguration),
+  [SCContentSharingPicker](https://developer.apple.com/documentation/screencapturekit/sccontentsharingpicker)).
+  Apple's DTS names two ways to consent to capture, the permission and the
+  picker, and nothing else ([forum 849969](https://developer.apple.com/forums/thread/849969)).
+- `CGWindowListCreateImage` and `CGDisplayCreateImage` are obsoleted in the
+  macOS 15 SDK ([WebKit 277564](https://bugs.webkit.org/show_bug.cgi?id=277564)),
+  and return gray images from macOS 27 beta 4 ([forum 849969](https://developer.apple.com/forums/thread/849969)).
+- A single `SCScreenshotManager` still already badges the title bars of the
+  windows it captures ([forum 732962](https://developer.apple.com/forums/thread/732962)):
+  a still would not avoid the badge either.
+- `com.apple.developer.persistent-content-capture` is granted on request to
+  VNC-like apps ([docs](https://developer.apple.com/documentation/bundleresources/entitlements/com.apple.developer.persistent-content-capture));
+  nothing says it hides the indicators, and annotating would not qualify.
+
+What Hex avoids is the buffer, not the indicator: with its replay off it
+shows the indicator only while it films. Sondine now does the same; the
+indicator and the badge show during a capture, about 10 s after its last
+trigger, and go when its stream stops. How long macOS keeps them after the
+stop was not found in Apple's documents: a manual test on a signed build.
+
+### Still to check on a signed build
+
+Listed for the maintainer, never run on Téo's Sondine: the modifier flags'
+device bits (left and right) and Fn on the pointer's events, from the
+sandboxed helper; `CGEventSourceSecondsSinceLastEventType` for key-down from
+the sandboxed helper (if it says nothing, a keystroke is not seen, and the
+hold and the pointer's stillness while typing remain the guard); the
+indicator and the badge going when a capture's stream stops.
 
 ## Questions for Téo
 
@@ -950,9 +1130,12 @@ None open. The three questions of the second draft are answered above
 - Sondine asks for Screen Recording, only when the user turns the setting
   on. Its film leaves out Sondine and the apps the user made private.
 - The always-on path is unchanged. A recorded call with the setting on
-  costs one idle helper, and after the first annotation the buffer in
-  `replayd` and the purple indicator until the call ends.
-- A long call films only near activity, plus 15 s at each restart. The
-  film is kept 7 days, the rest as long as the conversation.
+  costs one helper watching the pointer, and Parakeet reading the
+  microphone for the whole call (41 s of compute and 1.3 GB resident an
+  hour). The screen is filmed, and macOS's indicator shows, only during a
+  capture.
+- A long call films only around what the user does or says, 10 s past the
+  last of it. The film is kept 7 days, the rest as long as the
+  conversation.
 - Following Hex is a manual port with a file map and Hex's own tests.
   Updates are deliberate, never automatic.

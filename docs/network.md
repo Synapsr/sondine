@@ -13,8 +13,8 @@ or from a program named here. A development build also talks to its own
 development server and, where Graphical's editor is installed (ADR 033), to
 Graphical's site.
 
-Annotating a call (ADR 065) films the screen into the data folder while the
-user annotates; the film, the keyframes and the ink stay on this Mac, and
+Annotating a call (ADR 065) films the screen into the data folder during a
+capture only; the film, the keyframes and the ink stay on this Mac, and
 `sondine-annotate` has no network (App Sandbox, no network entitlement). Only
 the rows below that name annotations send any of it, and never the film.
 

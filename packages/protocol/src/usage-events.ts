@@ -100,6 +100,7 @@ export const USAGE_RULES = {
   annotation_started: "never",
   annotation_finished: "never",
   annotation_words_read: "never",
+  annotation_draw_key_set: "never",
   // Sondine's own dictation (ADR 056): not in what the user said yes to.
   dictation_status_viewed: "never",
   dictation_settings_set: "never",

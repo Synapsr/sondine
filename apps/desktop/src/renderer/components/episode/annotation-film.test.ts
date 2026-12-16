@@ -16,7 +16,7 @@ const piece = (startMs: number, durationMs: number) => ({
 });
 
 describe("an annotation's film (ADR 065)", () => {
-  // Filmed 0–6 s, paused, filmed again 20–25 s; the buffer's piece before it.
+  // Pieces of one film, the format allows several: a gap between two holds the frame before it.
   const pieces = [piece(-15_000, 15_000), piece(0, 6_000), piece(20_000, 5_000)];
 
   it("shows the piece of the moment, and where in it", () => {
@@ -25,10 +25,10 @@ describe("an annotation's film (ADR 065)", () => {
     expect(filmPlace(pieces, 21_000)).toEqual({ kind: "piece", index: 2, seconds: 1 });
   });
 
-  it("holds the last frame through a pause and after the end", () => {
-    expect(filmPlace(pieces, 6_000)).toEqual({ kind: "paused", index: 1 });
-    expect(filmPlace(pieces, 19_999)).toEqual({ kind: "paused", index: 1 });
-    expect(filmPlace(pieces, 90_000)).toEqual({ kind: "paused", index: 2 });
+  it("holds the last frame through a gap and after the end", () => {
+    expect(filmPlace(pieces, 6_000)).toEqual({ kind: "held", index: 1 });
+    expect(filmPlace(pieces, 19_999)).toEqual({ kind: "held", index: 1 });
+    expect(filmPlace(pieces, 90_000)).toEqual({ kind: "held", index: 2 });
   });
 
   it("shows nothing before the first piece, or without film", () => {

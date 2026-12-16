@@ -4353,10 +4353,17 @@ export type ShortcutsSetInput = z.input<typeof ShortcutsSetInput>;
 export const AnnotationStatus = z.strictObject({
   enabled: z.boolean(),
   screen: z.enum(["granted", "refused", "unknown"]),
+  /** The key held to draw (« shift », « right-option », « control+option »); null: none. */
+  drawKey: z.string().min(1).max(64).nullable(),
 });
 export type AnnotationStatus = z.output<typeof AnnotationStatus>;
 
 export const AnnotationEnabledInput = z.strictObject({ enabled: z.boolean() });
+
+/** The key held to draw; null takes it away (the capture key still draws when held). */
+export const AnnotationDrawKeyInput = z.strictObject({
+  drawKey: z.string().min(1).max(64).nullable(),
+});
 
 const AnnotationNameField = z
   .string()

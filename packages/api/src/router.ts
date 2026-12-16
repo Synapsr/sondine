@@ -519,6 +519,9 @@ export const router = os.router({
     setEnabled: os.annotation.setEnabled.handler(({ context, input, errors }) =>
       guard(errors, () => context.services.annotation.setEnabled(input)),
     ),
+    setDrawKey: os.annotation.setDrawKey.handler(({ context, input, errors }) =>
+      guard(errors, () => context.services.annotation.setDrawKey(input)),
+    ),
     openScreenSettings: os.annotation.openScreenSettings.handler(({ context, errors }) =>
       guard(errors, () => context.services.annotation.openScreenSettings()),
     ),

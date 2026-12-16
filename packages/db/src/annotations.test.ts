@@ -283,13 +283,11 @@ describe("annotations (ADR 065)", () => {
     expect(heardWords(temp.db, live, us(21.5)).map((word) => word.text)).toEqual(["here"]);
   });
 
-  it("keeps the draw key: shift by default, another, none, the default back", () => {
+  it("keeps the draw key: shift by default, another, none", () => {
     expect(annotationDrawKey(temp.db)).toBe("shift");
     setAnnotationDrawKey(temp.db, "right-option", t0);
     expect(annotationDrawKey(temp.db)).toBe("right-option");
     setAnnotationDrawKey(temp.db, null, t0);
     expect(annotationDrawKey(temp.db)).toBeNull();
-    setAnnotationDrawKey(temp.db, undefined, t0);
-    expect(annotationDrawKey(temp.db)).toBe("shift");
   });
 });
