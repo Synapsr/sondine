@@ -308,7 +308,9 @@ export const contextLayer = Layer.effect(
     /** Whether an item still exists with these bytes: what a slow read or copy checks at its end. */
     const stillHolds = (itemId: number, sha256: string) =>
       getContextItem(db, itemId)?.file?.sha256 === sha256 ||
-      (annotationOf(db, itemId)?.files.some((file) => file.sha256 === sha256) ?? false);
+      // A removed card (✕, ADR 065) serves nothing more: a playback under way stops.
+      (annotationOf(db, itemId)?.removedAtMs === null &&
+        (annotationOf(db, itemId)?.files.some((file) => file.sha256 === sha256) ?? false));
 
     /** The file a context URL names, by the start of its SHA-256; null when none is kept. */
     const servedFile = (

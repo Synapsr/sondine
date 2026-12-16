@@ -1010,6 +1010,9 @@ function start(): void {
       case "annotate-heard":
         annotate.heard({ episodeId: message.episodeId, words: message.words });
         return;
+      case "annotate-forget":
+        annotate.forget(message.startUs);
+        return;
     }
   }
 

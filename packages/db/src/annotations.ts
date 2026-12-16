@@ -778,13 +778,21 @@ export function callAnnotationForgotten(db: Database, startUs: number): boolean 
   return forgottenCalls(db).includes(startUs);
 }
 
-/** Removed cards (✕, hidden) that no ⌘Z holds any more: to forget for good. */
-export function removedAnnotationsOutside(db: Database, held: ReadonlySet<number>): number[] {
+/**
+ * What ⌘Z holds of a removed card (ADR 065): its item and its start, which no
+ * other annotation shares; an item's id alone may come back as another's.
+ */
+export function annotationKey(itemId: number, startUs: number): string {
+  return `${itemId}:${startUs}`;
+}
+
+/** Removed cards (✕, hidden) that no ⌘Z holds any more (`held`, by `annotationKey`): to forget for good. */
+export function removedAnnotationsOutside(db: Database, held: ReadonlySet<string>): number[] {
   return db
-    .statement("SELECT item_id FROM context_annotations WHERE removed_at_ms IS NOT NULL")
+    .statement("SELECT item_id, start_us FROM context_annotations WHERE removed_at_ms IS NOT NULL")
     .all()
-    .map((row) => int(row, "item_id"))
-    .filter((itemId) => !held.has(itemId));
+    .filter((row) => !held.has(annotationKey(int(row, "item_id"), int(row, "start_us"))))
+    .map((row) => int(row, "item_id"));
 }
 
 /** The draw key until the user chooses one: ⌃ alone, either side (ADR 065, Téo's choice). */

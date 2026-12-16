@@ -162,6 +162,8 @@ final class ServeController {
             done(transcript.transcriptData)
         case let .heard(words):
             current?.session.heard(words)
+        case let .forget(startUs):
+            for link in [current].compactMap(\.self) + retired { link.session.forget(startUs: startUs) }
         }
     }
 

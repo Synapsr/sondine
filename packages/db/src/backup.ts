@@ -79,6 +79,14 @@ export function prepareExportCopy(path: string, options: { readonly includeAudio
          WHERE track_run_id IN (SELECT id FROM track_runs WHERE derived_from_run_id IS NOT NULL)`,
       );
       client.exec("DELETE FROM call_echoes");
+      // An annotation whose card the user removed (ADR 065) never leaves: out of the index,
+      // then its item, its rows and files' rows with it.
+      const removed = "SELECT item_id FROM context_annotations WHERE removed_at_ms IS NOT NULL";
+      client.exec(
+        `INSERT INTO context_fts (context_fts, rowid, search_text)
+         SELECT 'delete', id, search_text FROM context_items WHERE id IN (${removed})`,
+      );
+      client.exec(`DELETE FROM context_items WHERE id IN (${removed})`);
       client.exec("UPDATE spool_files SET state = 'expired' WHERE state IN ('open', 'closed')");
       const drop = client.prepare("DELETE FROM settings WHERE key = ?");
       for (const key of TRANSIENT_SETTING_KEYS) drop.run(key);

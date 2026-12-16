@@ -505,8 +505,14 @@ const NO_READS: ChatReads = { episodes: [], people: [], items: [] };
 const positiveId = (value: unknown): value is number =>
   typeof value === "number" && Number.isSafeInteger(value) && value > 0;
 
-/** Kinds of context items (ADR 024): a journal's `itemId` is not one of them. */
-const CONTEXT_KINDS: ReadonlySet<unknown> = new Set(["note", "link", "image", "file"]);
+/** Kinds of context items (ADR 024, ADR 065): a journal's `itemId` is not one of them. */
+const CONTEXT_KINDS: ReadonlySet<unknown> = new Set([
+  "note",
+  "link",
+  "image",
+  "file",
+  "annotation",
+]);
 
 /**
  * The ids of Sondine's content in an output, found by shape rather than by

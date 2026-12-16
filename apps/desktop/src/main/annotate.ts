@@ -71,6 +71,8 @@ export interface Annotate {
   call(episodeId: number | null): void;
   /** Core's live words on the call's microphone, for the pointing phrases. */
   heard(input: { episodeId: number; words: readonly HeardWord[] }): void;
+  /** A call's annotation forgotten (its start): every helper running drops what it holds of it. */
+  forget(startUs: number): void;
   pid(): number | null;
   /** Ends it and waits for it to exit and for core to have taken its last revision. */
   stop(): Promise<void>;
@@ -276,6 +278,10 @@ export function createAnnotate(options: AnnotateOptions): Annotate {
       if (input.episodeId !== episodeId || input.words.length === 0) return;
       trace("heard", { words: input.words.length });
       send(child, { type: "heard", words: [...input.words] });
+    },
+    forget(startUs) {
+      // The helper filming the call, and those finishing theirs: whichever holds it drops it.
+      for (const process of [child, ...finishing]) send(process, { type: "forget", startUs });
     },
     pid: () => child?.pid ?? null,
     stop() {

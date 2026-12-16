@@ -99,6 +99,7 @@ export {
   callAnnotationForgotten,
   onCallAnnotationForgotten,
   removedAnnotationsOutside,
+  annotationKey,
   annotationSpanForgotten,
   markCallAnnotationForgotten,
   forgetCallAnnotation,

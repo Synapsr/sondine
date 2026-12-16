@@ -3,6 +3,7 @@ import { basename, join } from "node:path";
 import {
   annotationOf,
   expireAnnotationFilm,
+  annotationKey,
   closeSpeechRegion,
   dropPinnedContext,
   listContextItems,
@@ -522,6 +523,45 @@ describe("one annotation per call (ADR 065)", () => {
     expect(existsSync(join(root, callName, "annotation-001-m01.mp4"))).toBe(false);
   });
 
+  it("finds a forgotten call's film after core restarted during the call, and tells the helper", async () => {
+    const { data, runtime } = setup("granted");
+    const services = await runtime.runPromise(Api);
+    const { episodeId } = await seedCall(runtime);
+    const root = join(data.dir, DATA_LAYOUT.annotationsDir);
+    const callName = "call-1-2026-12-16T09-00-12";
+    writeHelperOutput(root, `${callName}/annotation-001-r01`, ["annotation-001-m01.mp4"]);
+    await services.annotation.finished({
+      episodeId,
+      startUs: us(12),
+      endUs: us(14),
+      annotation: `${callName}/annotation-001-r01`,
+      final: false,
+    });
+    await runtime.dispose();
+    // A new core knows nothing of the call: its record went at adoption, its mark stays.
+    const main = recordingMain();
+    const again = makeCoreRuntime(
+      data.config({ annotateBinary: fakeHelper(data.dir, "granted") }),
+      main,
+      captureOptions(data),
+    );
+    cleanups.push(() => again.dispose());
+    await again.runPromise(Api);
+    writeFileSync(join(root, callName, "annotation-001-m02.mp4"), "the next moment");
+    await again.runPromise(
+      Effect.map(Database, (db: Db) => {
+        const run = db.statement("SELECT track_run_id FROM context_items").get();
+        return dropPinnedContext(db, Number(run?.["track_run_id"]), 0, 40 * 16_000);
+      }),
+    );
+    await waitUntil(
+      () =>
+        !existsSync(join(root, callName, "annotation-001-m01.mp4")) &&
+        !existsSync(join(root, callName, "annotation-001-m02.mp4")),
+    );
+    expect(main.posted).toContainEqual({ type: "annotate-forget", startUs: us(12) });
+  });
+
   it("forgets a removed card once no ⌘Z can show it again", async () => {
     const { data, runtime } = setup("granted");
     const services = await runtime.runPromise(Api);
@@ -540,7 +580,9 @@ describe("one annotation per call (ADR 065)", () => {
     await services.context.remove({ itemId });
     // While a ⌘Z holds it, it stays (hidden); once none does, it goes for good.
     await runtime.runPromise(
-      Effect.map(Annotations, (annotations) => annotations.forgetRemoved(new Set([itemId]))),
+      Effect.map(Annotations, (annotations) =>
+        annotations.forgetRemoved(new Set([annotationKey(itemId, us(12))])),
+      ),
     );
     expect(await filmRows(runtime)).toHaveLength(1);
     // A deletion clears the history: the hidden card goes for good.

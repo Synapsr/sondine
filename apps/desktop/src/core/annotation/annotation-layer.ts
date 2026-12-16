@@ -108,7 +108,7 @@ export interface AnnotationsService {
    * Removed cards no ⌘Z holds any more (`held`, the history's items) are
    * forgotten for good, their film with them (ADR 065).
    */
-  forgetRemoved(held: ReadonlySet<number>): void;
+  forgetRemoved(held: ReadonlySet<string>): number;
   /** Lets films go whose time is up (also hourly). */
   expireFilms(): Promise<number>;
   /** The private zones changed: main's helper leaves out their apps. */
@@ -241,6 +241,9 @@ export async function finishedRevisions(folder: string): Promise<string[]> {
   }
   return done;
 }
+
+/** Beside a call's pieces, which annotation they are of (its start), never removed before the call. */
+const CALL_START_MARK = ".annotation-start";
 
 /** How long a call's folder must have rested before the sweep takes it: a helper finishing goes first. */
 const SWEEP_REST_MS = 5 * 60 * 1_000;
@@ -443,8 +446,11 @@ export const annotationLayer = Layer.effect(
         if (callFolderEpisode(name) === null) continue;
         const call = join(root, name);
         const inside = await readdir(call).catch((): string[] => []);
-        // The call this core adopted it from, else one holding a record of it.
-        let ours = callOfStart.get(startUs) === name;
+        // The call it grew from: its mark (written at its first adoption, kept to the call's
+        // end, so a core restarted during the call still knows), this core's memory, or a
+        // record of it still there.
+        const mark = await readFile(join(call, CALL_START_MARK), "utf8").catch(() => "");
+        let ours = mark.trim() === String(startUs) || callOfStart.get(startUs) === name;
         for (const file of inside.filter((entry) =>
           /^annotation-\d{3}(-r\d+)?\.json$/u.test(entry),
         )) {
@@ -461,19 +467,35 @@ export const annotationLayer = Layer.effect(
       }
       if (removed > 0) log.info("annotation.forgotten-film", { removed });
     };
+    /**
+     * Never throws: a folder the helper writes meanwhile (ENOTEMPTY) is tried again 3 s later,
+     * then by the call's last revision (refused as forgotten) or the sweep.
+     */
+    const forgetFilm = (startUs: number) => {
+      // The helper drops what it holds of it, and films nothing more into it.
+      main.post({ type: "annotate-forget", startUs });
+      void removeForgottenFilm(startUs).catch(() => {
+        setTimeout(() => {
+          void removeForgottenFilm(startUs).catch((error: unknown) =>
+            log.warn("annotation.forgotten-film-failed", {
+              error: error instanceof Error ? error.name : "unknown",
+            }),
+          );
+        }, 3_000).unref();
+      });
+    };
     /** The helper's call folder of each call annotation this core adopted, by its start. */
     const callOfStart = new Map<number, string>();
-    const stopForgotten = onCallAnnotationForgotten((startUs) => {
-      void removeForgottenFilm(startUs);
-    });
+    const stopForgotten = onCallAnnotationForgotten(forgetFilm);
     yield* Effect.addFinalizer(() => Effect.sync(stopForgotten));
 
     const forgetRemoved: AnnotationsService["forgetRemoved"] = (held) => {
       const gone = removedAnnotationsOutside(db, held);
-      if (gone.length === 0) return;
+      if (gone.length === 0) return 0;
       forgetContextItems(db, gone);
       void store.collect();
       log.info("annotation.removed-for-good", { items: gone.length });
+      return gone.length;
     };
     // At start no ⌘Z holds anything: a card removed in an earlier session goes for good.
     forgetRemoved(new Set());
@@ -537,6 +559,9 @@ export const annotationLayer = Layer.effect(
       const row = itemId === undefined ? null : annotationOf(db, itemId);
       if (itemId !== undefined) callOfItem.set(itemId, callKey);
       callOfStart.set(input.startUs, callKey);
+      if (forgotten) forgetFilm(input.startUs);
+      // The call's mark: which annotation its folder holds, for a forgetting to find it later.
+      else await writeFile(join(call, CALL_START_MARK), String(input.startUs), { mode: 0o600 });
       if (forgotten || (row !== null && recordRevision(record) <= recordRevision(row.record))) {
         await cleanUp(folder, recordPath, []);
         log.info("annotation.stale-revision", {
@@ -611,35 +636,35 @@ export const annotationLayer = Layer.effect(
           startUs: input.startUs,
           endUs: input.endUs,
         });
-        // A first revision over a stretch already erased: forgotten, never a card.
-        const erased =
-          planned !== null &&
-          annotationSpanForgotten(db, planned.trackRunId, input.startUs, input.endUs);
-        if (erased) forgetCallAnnotation(db, input.startUs, Date.now());
-        const anchor = erased ? null : planned;
-        // Its name in the window; the marks' sentences stay in its manifest, for agents.
-        const written = await store.commit(prepared, () =>
-          anchor === null
-            ? { ok: false as const }
-            : addContextItems(db, {
-                anchor,
-                origin: "app",
-                nowMs: Date.now(),
-                items: [
-                  {
-                    kind: "annotation",
-                    name: "Annotation",
-                    annotation: {
-                      startUs: input.startUs,
-                      endUs: input.endUs,
-                      manifest: manifestJson,
-                      record,
-                      files,
-                    },
-                  },
-                ],
-              }),
-        );
+        // Its name in the window; the marks' sentences stay in its manifest, for agents. A first
+        // revision over a stretch already erased is forgotten, never a card: checked as it is
+        // written.
+        const anchor = planned;
+        const written = await store.commit(prepared, () => {
+          if (anchor === null) return { ok: false as const };
+          if (annotationSpanForgotten(db, anchor.trackRunId, input.startUs, input.endUs)) {
+            forgetCallAnnotation(db, input.startUs, Date.now());
+            return { ok: false as const };
+          }
+          return addContextItems(db, {
+            anchor,
+            origin: "app",
+            nowMs: Date.now(),
+            items: [
+              {
+                kind: "annotation",
+                name: "Annotation",
+                annotation: {
+                  startUs: input.startUs,
+                  endUs: input.endUs,
+                  manifest: manifestJson,
+                  record,
+                  files,
+                },
+              },
+            ],
+          });
+        });
         added = written.ok;
         const id = written.ok ? written.itemIds[0] : undefined;
         if (id !== undefined) callOfItem.set(id, callKey);

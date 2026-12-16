@@ -340,6 +340,11 @@ export const CoreToMain = z.discriminatedUnion("type", [
     drawKey: DrawKeyWire.nullable(),
   }),
   /**
+   * A call's annotation forgotten (ADR 065), by its start on the continuous
+   * clock: the helper drops all it holds of it and films nothing more into it.
+   */
+  z.strictObject({ type: z.literal("annotate-forget"), startUs: z.int().min(0) }),
+  /**
    * What the live model just read on the recorded call's microphone, on the
    * continuous clock, for the helper's pointing phrases (ADR 065). Words
    * only: never audio.

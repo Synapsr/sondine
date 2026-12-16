@@ -297,6 +297,9 @@ describe("what an answer carries of Sondine", () => {
       total: 1,
     };
     expect(readsOf(search)).toEqual({ episodes: [4], people: [9], items: [30] });
+    // An annotation read is a read of its item too (ADR 065): its discussion goes with it.
+    expect(readsOf({ item: { id: 31, kind: "annotation", addedAtMs: 1 } }).items).toEqual([31]);
+    expect(readsOf({ itemId: 32, kind: "annotation" }).items).toEqual([32]);
     const day = {
       momentHours: [{ previews: [{ episodeId: 5, firstWords: "bonjour" }] }],
       ongoing: [summary(6)],

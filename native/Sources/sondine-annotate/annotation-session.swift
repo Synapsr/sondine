@@ -303,6 +303,25 @@ final class AnnotationSession {
     static let heardFreshMs: UInt64 = 10_000
     private var lastPhraseEndUs: UInt64 = 0
 
+    /// The call's annotation forgotten in Sondine (its stretch erased, its removed card past any
+    /// ⌘Z, ADR 065): a capture under way ends, writing nothing; everything held of it goes (its
+    /// stills, ink, windows, pieces on disk); a next moment starts a new annotation. Another
+    /// start (an annotation since begun afresh) is not this one.
+    func forget(startUs: UInt64) {
+        guard let annotation, AnnotateTime.startUs(annotation.startNs) == startUs else { return }
+        if let capture {
+            capture.dropped = true
+            capture.provisional = false
+            ending = .end
+            send(.end)
+        }
+        for ending in closing { ending.dropped = true }
+        for piece in annotation.pieces { try? FileManager.default.removeItem(at: folder.appending(path: piece.file)) }
+        if self.annotation === annotation { self.annotation = nil }
+        lifted = []
+        delegate?.sessionTrace(.captureDropped, detail: .end, ms: nil)
+    }
+
     /// The lab's shortcut through the quiet: the capture ends now.
     func skipQuiet() {
         guard case let .capturing(_, last) = schedule.state else { return }
@@ -369,9 +388,9 @@ final class AnnotationSession {
             // Typing is read from the keyboard itself (HID): the session's count also holds the
             // key-downs apps post (Discord, a paste, a utility's shortcut), which refused a first
             // ⇧ in Téo's fifth test. Those are only said. The modifiers' count is the keyboard's too.
-            // The key's own press: the latest of the keyboard's and the session's. A modifier an app
-            // posted (Universal Control, Screen Sharing, a KVM, the Accessibility Keyboard) is in the
-            // session's only; then that source is the keyboard, its keystrokes are typing too.
+            // The key's own press: the keyboard's when the keyboard holds the key; the session's
+            // only when it does not (a modifier an app posted: Universal Control, Screen Sharing, a
+            // KVM, the Accessibility Keyboard), whose keystrokes are then typing (`drawPressTimes`).
             let live = down && !scripted
             let times = drawPressTimes(
                 keyboardHolds: live && drawKey.state(heldNow(.hidSystemState)).key,

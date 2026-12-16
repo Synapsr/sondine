@@ -102,8 +102,8 @@ export type OperationStep =
 export interface UndoOperation {
   readonly action: UndoAction;
   readonly where: UndoWhere;
-  /** Items it can bring back (an annotation's card removed, ADR 065): kept while it is kept. */
-  readonly holds?: readonly number[];
+  /** What it can bring back (an annotation's card removed, ADR 065, by `annotationKey`): kept while it is kept. */
+  readonly holds?: readonly string[];
   undo(nowMs: number): OperationStep;
   redo(nowMs: number): OperationStep;
 }
@@ -174,8 +174,8 @@ export class UndoHistory {
   }
 
   /** The items the steps' operations could bring back (removed annotation cards, ADR 065). */
-  heldItems(): Set<number> {
-    const held = new Set<number>();
+  heldItems(): Set<string> {
+    const held = new Set<string>();
     for (const { edit } of [...this.#undos, ...this.#redos]) {
       if ("undo" in edit) for (const id of edit.holds ?? []) held.add(id);
     }

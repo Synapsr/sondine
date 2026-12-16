@@ -159,6 +159,12 @@ export const AnnotateCommand = named(
     /** The recorded call, by its episode; null when none is (the keys go, a capture ends). */
     z.strictObject({ type: z.literal("call"), episodeId: z.int().positive().nullable() }),
     /**
+     * A call's annotation forgotten, by its start on the continuous clock (`started`'s
+     * `startUs`): the helper drops everything it holds of it (stills, ink, windows, pieces),
+     * stops a capture under way writing nothing, and starts afresh at a next moment.
+     */
+    z.strictObject({ type: z.literal("forget"), startUs: Microseconds }),
+    /**
      * What the live model just read on the call's microphone, in time order:
      * the helper looks for a pointing phrase (« regarde ici ») in it.
      */

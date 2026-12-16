@@ -577,7 +577,8 @@ export function recordChatReads(db: Database, discussionId: number, reads: ChatR
 /**
  * Discussions that read something since deleted or changed: an episode gone
  * or at another input generation (a passage deleted, regrouped), a person
- * or an item of context gone.
+ * or an item of context gone, or an annotation whose card the user removed
+ * (hidden, ADR 065: its discussions go then, and never come back with ⌘Z).
  */
 export function staleChatDiscussions(db: Database): number[] {
   return db
@@ -588,7 +589,9 @@ export function staleChatDiscussions(db: Database): number[] {
        LEFT JOIN context_items c ON r.kind = 'item' AND c.id = r.ref_id
        WHERE (r.kind = 'episode' AND (e.id IS NULL OR e.input_generation IS NOT r.generation))
           OR (r.kind = 'person' AND p.id IS NULL)
-          OR (r.kind = 'item' AND c.id IS NULL)
+          OR (r.kind = 'item' AND (c.id IS NULL OR EXISTS (
+               SELECT 1 FROM context_annotations a
+               WHERE a.item_id = r.ref_id AND a.removed_at_ms IS NOT NULL)))
        ORDER BY r.discussion_id`,
     )
     .all()

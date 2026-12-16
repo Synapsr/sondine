@@ -161,6 +161,7 @@ import {
   ongoingEpisode,
   planContextAnchor,
   removeContextItem,
+  annotationKey,
   hideAnnotation,
   showAnnotation,
   type OperationStep,
@@ -1020,8 +1021,19 @@ export const apiLayer = Layer.effect(
      */
     const history = new UndoHistory(db, {
       onRelease: () => {
-        // A removed annotation card no step can show again is forgotten, its film with it.
-        annotations.forgetRemoved(history.heldItems());
+        // A removed annotation card no step can show again is forgotten, its film with it;
+        // after the edit under way (a step dropped inside `track` must not change what it
+        // captured).
+        setTimeout(() => {
+          try {
+            annotations.forgetRemoved(history.heldItems());
+          } catch (error) {
+            // Core stopping meanwhile (its database closed): the next start forgets it.
+            log.warn("annotation.forget-removed-failed", {
+              error: error instanceof Error ? error.name : "unknown",
+            });
+          }
+        }, 0).unref();
         void store.collect();
       },
     });
@@ -2711,7 +2723,8 @@ export const apiLayer = Layer.effect(
                 // An annotation's card is hidden, never deleted (ADR 065): it grows on during
                 // its call, ⌘Z shows it again as it is then; past any ⌘Z it is forgotten.
                 const itemId = input.itemId;
-                if (hideAnnotation(db, itemId, Date.now())) {
+                const startUs = annotationOf(db, itemId)?.startUs ?? 0;
+                if (hideAnnotation(db, itemId, Date.now(), startUs)) {
                   const where = {
                     episodeIds: [item.episodeId],
                     personIds: [],
@@ -2719,18 +2732,27 @@ export const apiLayer = Layer.effect(
                     line: null,
                     others: 0,
                   };
+                  // By its item and its start: an id that comes back as another's is not it.
                   const flip = (show: boolean): OperationStep =>
-                    (show ? showAnnotation(db, itemId) : hideAnnotation(db, itemId, Date.now()))
+                    (
+                      show
+                        ? showAnnotation(db, itemId, startUs)
+                        : hideAnnotation(db, itemId, Date.now(), startUs)
+                    )
                       ? { ok: true, removed: [], kept: [] }
                       : { ok: false, reason: "changed" };
                   history.record({
                     action: "context",
                     where,
-                    holds: [itemId],
+                    holds: [annotationKey(itemId, startUs)],
                     undo: () => flip(true),
                     redo: () => flip(false),
                   });
                 }
+                // Like a deletion for what read it: discussions that read it go (ADR 027),
+                // never back with ⌘Z; the next backup leaves it out.
+                backup.noteRemoval();
+                yield* deleted;
                 yield* contextChanged;
                 log.info("context.removed", { episodeId: item.episodeId, kind: item.kind });
                 return {};

@@ -46,6 +46,7 @@ struct AnnotateMessageTests {
                 estimated: false
             )),
             .words(request: 2, transcript: AnnotateTranscript(segments: [], words: [], estimated: true)),
+            .forget(startUs: 426_160_365_468),
         ])
     }
 

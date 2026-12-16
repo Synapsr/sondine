@@ -241,6 +241,14 @@ describe("main's sondine-annotate (ADR 065)", () => {
     helper?.exit();
   });
 
+  it("tells every helper running a call's annotation was forgotten", () => {
+    const { annotate, helpers } = setup();
+    annotate.config({ enabled: true, excludedBundleIds: [], drawKey: "control" });
+    annotate.call(42);
+    annotate.forget(1_234);
+    expect(helpers[0]?.lines.at(-1)).toEqual({ type: "forget", startUs: 1_234 });
+  });
+
   it("turning the setting off releases the helper; zone changes reach it", () => {
     const { annotate, helpers } = setup();
     annotate.config({ enabled: true, excludedBundleIds: [], drawKey: "shift" });

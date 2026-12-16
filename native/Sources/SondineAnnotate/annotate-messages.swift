@@ -130,6 +130,9 @@ public enum AnnotateCommand: Equatable, Sendable {
     case heard(words: [PointingPhrase.Word])
     /// Answers a `words-request`.
     case words(request: UInt64, transcript: AnnotateTranscript)
+    /// A call's annotation forgotten, by its start (µs on the continuous clock): all it holds of it
+    /// goes.
+    case forget(startUs: UInt64)
 
     public static func decode(line: Data) throws -> AnnotateCommand {
         let object = try Fields(try json(line))
@@ -158,6 +161,9 @@ public enum AnnotateCommand: Equatable, Sendable {
         case "call":
             try object.only(["type", "episodeId"])
             return .call(episodeId: try object.nullable("episodeId") { try $0.positive("episodeId") })
+        case "forget":
+            try object.only(["type", "startUs"])
+            return .forget(startUs: try object.whole("startUs"))
         case "heard":
             try object.only(["type", "words"])
             let values = try object.array("words")

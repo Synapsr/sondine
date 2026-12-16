@@ -1488,6 +1488,32 @@ times come first, the session's only when the keyboard does not hold the key
 the keyboard holds it; Zoom's gesture with its modifiers never written is
 macOS's default, ⌃; the default draw key's check at start is off its path.
 
+### After the sixth review (2026-12-17)
+
+- **A removed card is gone for what read it.** An agent's read of an
+  annotation is recorded (`annotation` among the kinds `readsOf` knows), a
+  hidden annotation counts as gone for the discussions that read it (ADR
+  027), and ✕ runs their erasing pass, as a deletion does; ⌘Z shows the card,
+  never the discussions. A backup's copy leaves hidden cards out, their rows
+  and files with them, and ✕ tells the backup a removal happened.
+- **Forgetting goes by what an annotation filmed.** Deleting a stretch
+  forgets an annotation whose film meets it on the continuous clock, pinned
+  or not (« Désépingler » leaves it no span).
+- **The helper is told, and its folder found.** Core writes a mark in a
+  call's folder (`.annotation-start`, its annotation's start) at its first
+  adoption, kept to the call's end: a forgetting finds the call's pieces even
+  after core restarted. A new command, `forget` (core → main → every helper
+  running), makes the helper drop all it holds of that annotation (stills,
+  ink, windows, its pieces on disk), end a capture under way writing nothing,
+  and start a new annotation at a next moment. Removing the film never
+  throws: a folder written meanwhile is tried again 3 s later, then by the
+  call's last revision or the sweep.
+- **⌘Z holds a removed card by its item and its start**, never by an id
+  that may come back as another item's; a card no step holds is forgotten
+  after the edit under way, never inside it; a hidden card's files are served
+  no more (a playback under way stops); a first revision over an erased
+  stretch is checked as it is written.
+
 ## Questions for Téo
 
 None open. The three questions of the second draft are answered above

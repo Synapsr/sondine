@@ -15,3 +15,5 @@
 {"type":"pen","on":true}
 {"type":"discard"}
 {"type":"record"}
+{"type":"forget"}
+{"type":"forget","startUs":-1}

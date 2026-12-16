@@ -5,6 +5,7 @@ import { int, intOrNull, str, strOrNull, type Row } from "./rows";
 import type { AssertionOrigin, ContextKind, ContextPreview } from "./schema/enums";
 import {
   insertAnnotation,
+  continuousAtSample,
   markCallAnnotationForgotten,
   sampleAtContinuous,
   type NewAnnotation,
@@ -640,25 +641,35 @@ export function forgetContextItems(db: Database, ids: readonly number[]): number
  * conversation, agents, exports, search), its rows kept: it goes on growing
  * during its call, and ⌘Z shows it again. False when there is none.
  */
-export function hideAnnotation(db: Database, itemId: number, nowMs: number): boolean {
+export function hideAnnotation(
+  db: Database,
+  itemId: number,
+  nowMs: number,
+  startUs?: number,
+): boolean {
   return transaction(db, () => {
     const changed = db
       .statement(
-        "UPDATE context_annotations SET removed_at_ms = ? WHERE item_id = ? AND removed_at_ms IS NULL",
+        `UPDATE context_annotations SET removed_at_ms = ?
+         WHERE item_id = ? AND removed_at_ms IS NULL AND (? IS NULL OR start_us = ?)`,
       )
-      .run(nowMs, itemId).changes;
+      .run(nowMs, itemId, startUs ?? null, startUs ?? null).changes;
     return changed > 0;
   });
 }
 
-/** ⌘Z on a removal: the card shows again, as it is now. False when it is gone (forgotten). */
-export function showAnnotation(db: Database, itemId: number): boolean {
+/**
+ * ⌘Z on a removal: the card shows again, as it is now. False when it is gone
+ * (forgotten), or its id now another's (`startUs`, its own start).
+ */
+export function showAnnotation(db: Database, itemId: number, startUs?: number): boolean {
   return transaction(db, () => {
     const changed = db
       .statement(
-        "UPDATE context_annotations SET removed_at_ms = NULL WHERE item_id = ? AND removed_at_ms IS NOT NULL",
+        `UPDATE context_annotations SET removed_at_ms = NULL
+         WHERE item_id = ? AND removed_at_ms IS NOT NULL AND (? IS NULL OR start_us = ?)`,
       )
-      .run(itemId).changes;
+      .run(itemId, startUs ?? null, startUs ?? null).changes;
     return changed > 0;
   });
 }
@@ -679,18 +690,27 @@ export function dropPinnedContext(
   to: number,
 ): number {
   if (!(to > from)) return 0;
-  return transaction(db, () =>
-    deleteItems(
-      db,
-      db
-        .statement(
-          `SELECT id FROM context_items
-           WHERE track_run_id = ? AND span_start IS NOT NULL AND span_start < ? AND span_end > ?`,
-        )
-        .all(trackRunId, to, from)
-        .map((row) => int(row, "id")),
-    ),
-  );
+  return transaction(db, () => {
+    const pinned = db
+      .statement(
+        `SELECT id FROM context_items
+         WHERE track_run_id = ? AND span_start IS NOT NULL AND span_start < ? AND span_end > ?`,
+      )
+      .all(trackRunId, to, from)
+      .map((row) => int(row, "id"));
+    // An annotation by what it filmed (ADR 065), on the continuous clock: pinned or not
+    // (« Désépingler » leaves no span), shown or removed.
+    const fromUs = continuousAtSample(db, trackRunId, from);
+    const toUs = continuousAtSample(db, trackRunId, to);
+    const filmed =
+      fromUs === null || toUs === null
+        ? []
+        : db
+            .statement("SELECT item_id FROM context_annotations WHERE start_us < ? AND end_us > ?")
+            .all(toUs, fromUs)
+            .map((row) => int(row, "item_id"));
+    return deleteItems(db, [...new Set([...pinned, ...filmed])]);
+  });
 }
 
 /** Where items lived before a change: their episode, and its regions in time order. */

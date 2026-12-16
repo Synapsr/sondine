@@ -82,6 +82,20 @@
           "properties": {
             "type": {
               "type": "string",
+              "const": "forget"
+            },
+            "startUs": {
+              "$ref": "#/$defs/AnnotateMicroseconds"
+            }
+          },
+          "required": ["type", "startUs"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
               "const": "heard"
             },
             "words": {

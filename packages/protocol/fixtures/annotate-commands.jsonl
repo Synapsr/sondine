@@ -8,3 +8,4 @@
 {"type":"heard","words":[]}
 {"type":"words","request":1,"transcript":{"segments":[{"t0":400,"t1":1050,"text":"Téo : regardez ici"}],"words":[{"t0":400,"t1":650,"text":"regardez"},{"t0":700,"t1":1050,"text":"ici"}],"estimated":false}}
 {"type":"words","request":2,"transcript":{"segments":[],"words":[],"estimated":true}}
+{"type":"forget","startUs":426160365468}

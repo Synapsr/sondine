@@ -14,6 +14,7 @@ import {
   callAnnotationForgotten,
   onCallAnnotationForgotten,
   removedAnnotationsOutside,
+  annotationKey,
   recordRevision,
   annotationFilmUpAtMs,
   ANNOTATION_FILM_MS,
@@ -37,6 +38,10 @@ import {
   unpinContextItem,
 } from "./context-items";
 import { searchEpisodes } from "./search";
+import { createChatDiscussion, recordChatReads, staleChatDiscussions } from "./chat";
+import { prepareExportCopy } from "./backup";
+import { openDatabase } from "./database";
+import { join } from "node:path";
 import { deleteEpisode } from "./delete-episode";
 import { openSpeechRegion, upsertTrackRun } from "./capture-import";
 import { publishAnalysis } from "./publish";
@@ -530,7 +535,13 @@ describe("annotations (ADR 065)", () => {
     ).toBe(1);
     // Past any ⌘Z it goes for good.
     hideAnnotation(temp.db, itemId, t0);
-    expect(removedAnnotationsOutside(temp.db, new Set([itemId]))).toEqual([]);
+    expect(removedAnnotationsOutside(temp.db, new Set([annotationKey(itemId, us(12))]))).toEqual(
+      [],
+    );
+    // Held by an id that came back as another's (another start): not it.
+    expect(removedAnnotationsOutside(temp.db, new Set([annotationKey(itemId, us(99))]))).toEqual([
+      itemId,
+    ]);
     expect(removedAnnotationsOutside(temp.db, new Set())).toEqual([itemId]);
   });
 
@@ -629,6 +640,47 @@ describe("annotations (ADR 065)", () => {
       .statement("SELECT span_start, span_end FROM context_items WHERE id = ?")
       .get(itemId);
     expect(span).toEqual({ span_start: at(12), span_end: at(30) });
+  });
+
+  it("takes a removed card for gone in discussions that read it, and out of a backup", () => {
+    const { episodeId, trackRunId } = seedEpisode(temp.db, [[10, 40]]);
+    chunks(trackRunId, 40);
+    const { itemId } = annotate(episodeId, 12, 18);
+    const id = createChatDiscussion(temp.db, {
+      title: "L'annotation",
+      provider: "claude",
+      model: "opus",
+      effort: "high",
+      nowMs: t0,
+    });
+    recordChatReads(temp.db, id, { episodes: [], people: [], items: [itemId] });
+    expect(staleChatDiscussions(temp.db)).toEqual([]);
+    hideAnnotation(temp.db, itemId, t0);
+    expect(staleChatDiscussions(temp.db)).toEqual([id]);
+    // A backup's copy leaves it out, its rows and files' rows with it.
+    const copy = join(temp.dir, "copy.db");
+    temp.db.client.exec(`VACUUM INTO '${copy}'`);
+    prepareExportCopy(copy, { includeAudio: true });
+    const copied = openDatabase(copy, { migrate: false });
+    try {
+      expect(copied.statement("SELECT count(*) AS n FROM context_items").get()?.["n"]).toBe(0);
+      expect(
+        copied.statement("SELECT count(*) AS n FROM context_annotation_files").get()?.["n"],
+      ).toBe(0);
+      expect(copied.statement("PRAGMA quick_check").get()?.["quick_check"]).toBe("ok");
+    } finally {
+      copied.close();
+    }
+  });
+
+  it("forgets an unpinned annotation when a stretch it filmed is deleted", () => {
+    const { episodeId, trackRunId } = seedEpisode(temp.db, [[10, 40]]);
+    chunks(trackRunId, 40);
+    const { itemId } = annotate(episodeId, 12, 18);
+    expect(unpinContextItem(temp.db, { itemId, nowMs: t0 + 30_000 })).toBe(true);
+    // Pinned nowhere now: still what it filmed, 12–18 s, meets a stretch of 14–16 s.
+    expect(dropPinnedContext(temp.db, trackRunId, at(14), at(16))).toBe(1);
+    expect(annotationOf(temp.db, itemId)).toBeNull();
   });
 
   it("reads a record's revision", () => {
