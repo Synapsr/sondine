@@ -1226,6 +1226,106 @@ public func selectKeyframes(
     return out
 }
 
+/// Two neighbouring keyframes this close (Hex's scene test, `sceneTransitionDiff`) show the same
+/// scene: under Hex's own bar for a scene change (`sceneChangeDiff`, 0.08), Hex itself would not
+/// cut between them. On Téo's annotations of 2026-12-16 the neighbours fell in three groups: 0
+/// to 0.001 (the same frame twice), 0.043 to 0.056 (the same window, the pointer or a caret
+/// moved), and from 0.082 up (a page scrolled to new lines, another app): the first two go, the
+/// third stays.
+public let repeatedKeyframeDiff: Float = sceneChangeDiff
+
+/// Two neighbours on the same front window (the same window, at the same place and size) this
+/// close show the same screen moved a little: the page scrolled by a few lines, a panel opened.
+/// Téo's « trois fois le même screen » were one conversation scrolled, 0.082 to 0.121 apart;
+/// another app is 0.7 and more. A scroll past this stays: most of its screen is new.
+public let sameWindowRepeatDiff: Float = 0.15
+
+/// The front window at `t` (ms): the frontmost app's frontmost normal window in the last
+/// snapshot at or before it.
+func frontWindow(_ windows: [WindowSnapshot], at t: UInt64) -> WindowEntry? {
+    windows.last { $0.t <= t }?.windows.first { $0.frontmost }
+}
+
+/// Keyframes without their near-repeats (Sondine's, ADR 065, « Fewer repeated keyframes »): of
+/// two neighbours in time that show the same screen (`repeatedKeyframeDiff`), one goes and the
+/// other takes its words, in order, and its click when it had one. A keyframe drawn with ink (a
+/// mark's, or a stroke's of its moment) never goes: of an inked one and a bare one, the bare one
+/// goes; two inked ones both stay. Otherwise the one made by the stronger reason stays (a click,
+/// then a spoken cue, then a scene change), the later at a tie (the screen as it settled). On
+/// the same front window, neighbours closer than `sameWindowRepeatDiff` are repeats too. Every
+/// moment (`moments[i]`, the keyframe's) keeps at least one. Files are numbered again and the
+/// marks follow.
+public func dropRepeatedKeyframes(
+    _ selected: [SelectedKeyframe], moments: [Int], strokes: [Stroke], marks: inout [Mark], windows: [WindowSnapshot] = []
+) -> [SelectedKeyframe] {
+    guard selected.count > 1, moments.count == selected.count else { return selected }
+    let thumbnails = selected.count >= 16
+        ? concurrentMap(selected.count) { lumaThumbnail(selected[$0].frame) }
+        : selected.map { lumaThumbnail($0.frame) }
+    let marksNow = marks
+    let inked = selected.map { keyframeShowsInk($0.keyframe, strokes: strokes, marks: marksNow) }
+    let fronts = selected.map { frontWindow(windows, at: $0.keyframe.t) }
+    func bar(_ a: Int, _ b: Int) -> Float {
+        guard let wa = fronts[a], let wb = fronts[b], wa.id == wb.id, wa.bounds == wb.bounds else { return repeatedKeyframeDiff }
+        return sameWindowRepeatDiff
+    }
+    func rank(_ reason: KeyframeReason) -> Int {
+        switch reason {
+        case .mark: 5
+        case .click: 4
+        case .laser: 3
+        case .speech: 2
+        case .sceneChange: 1
+        case .initial: 0
+        }
+    }
+    var out = selected
+    var perMoment: [Int: Int] = [:]
+    for moment in moments { perMoment[moment, default: 0] += 1 }
+    var kept: [Int] = []
+    for i in selected.indices {
+        guard let last = kept.last,
+              sceneTransitionDiff(thumbnails[last], thumbnails[i]) < bar(last, i),
+              !(inked[last] && inked[i])
+        else {
+            kept.append(i)
+            continue
+        }
+        let dropLater = inked[last] || (!inked[i] && rank(out[last].keyframe.reason) > rank(out[i].keyframe.reason))
+        let (gone, stays) = dropLater ? (i, last) : (last, i)
+        // A moment keeps one keyframe, even when it shows what the moment before showed.
+        if moments[gone] != moments[stays], perMoment[moments[gone]] == 1 {
+            kept.append(i)
+            continue
+        }
+        perMoment[moments[gone], default: 1] -= 1
+        let (earlier, later) = (out[last].keyframe, out[i].keyframe)
+        var keyframe = out[stays].keyframe
+        keyframe.said = [earlier.said, later.said].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " ")
+        if keyframe.said?.isEmpty == true { keyframe.said = nil }
+        let goneFrame = out[gone].keyframe
+        if goneFrame.reason == .click || goneFrame.reason == .speech, goneFrame.event != keyframe.event {
+            keyframe.event = gone < stays ? "\(goneFrame.event); \(keyframe.event)" : "\(keyframe.event); \(goneFrame.event)"
+        }
+        if keyframe.cursor == nil { keyframe.cursor = goneFrame.cursor }
+        out[stays].keyframe = keyframe
+        if !dropLater { kept[kept.count - 1] = i }
+    }
+    var renamed: [String: String] = [:]
+    let result: [SelectedKeyframe] = kept.enumerated().map { position, index in
+        var (keyframe, frame) = out[index]
+        let file = String(format: "frames/frame-%02d.png", position + 1)
+        renamed[keyframe.file] = file
+        keyframe.index = position + 1
+        keyframe.file = file
+        return (keyframe, frame)
+    }
+    for index in marks.indices {
+        marks[index].frame = marks[index].frame.map { renamed[$0] ?? $0 }
+    }
+    return result
+}
+
 /// Splits stretches a keyframe owns that hold more than `coverageWords` or `coverageMs`, with a
 /// frame from inside them when the screen changed there: the best-ranked candidate that leaves no
 /// part above three quarters of the stretch, else the most even split. Like the transcript, the

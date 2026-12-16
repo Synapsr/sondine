@@ -46,10 +46,13 @@ function setup(binary: string | null = "/fake/sondine-annotate") {
   const core: AnnotateCore = {
     started: (input) =>
       calls.push(`started ${input.annotation} ${input.episodeId} ${input.startUs}`),
-    finished: (input) =>
+    finished: async (input) => {
       calls.push(
         `finished ${input.annotation} ${input.startUs}-${input.endUs}${input.final ? " final" : ""}`,
-      ),
+      );
+      await tick();
+      calls.push(`taken ${input.annotation}`);
+    },
     words: async (input) => {
       calls.push(`words ${input.episodeId} ${input.fromUs}-${input.toUs}`);
       return { segments: [{ t0: 0, t1: 500, text: "regardez ici" }], words: [], estimated: true };
@@ -129,6 +132,7 @@ describe("main's sondine-annotate (ADR 065)", () => {
       `started ${NAME} 42 1000`,
       "words 42 1000-9000",
       `finished ${NAME} 1000-9000`,
+      `taken ${NAME}`,
     ]);
     expect(helper?.lines.at(-1)).toEqual({
       type: "words",
@@ -146,6 +150,7 @@ describe("main's sondine-annotate (ADR 065)", () => {
     annotate.config({ enabled: true, excludedBundleIds: [], drawKey: "shift" });
     annotate.call(42);
     const first = helpers[0];
+    // No annotation in that call: its input closes at once.
     annotate.call(null);
     expect(first?.lines.at(-1)).toEqual({ type: "call", episodeId: null });
     expect(first?.stdin.writableEnded).toBe(true);
@@ -159,7 +164,7 @@ describe("main's sondine-annotate (ADR 065)", () => {
       final: true,
     });
     await tick();
-    expect(calls).toEqual([`finished ${NAME} 1-2 final`]);
+    expect(calls).toEqual([`finished ${NAME} 1-2 final`, `taken ${NAME}`]);
     annotate.call(43);
     expect(helpers).toHaveLength(2);
     expect(helpers[1]?.lines.at(-1)).toEqual({ type: "call", episodeId: 43 });
@@ -167,6 +172,43 @@ describe("main's sondine-annotate (ADR 065)", () => {
     first?.exit();
     helpers[1]?.exit();
     await stopped;
+  });
+
+  it("keeps an annotating helper's input open for its last revision's words, then lets it go", async () => {
+    const { annotate, helpers, calls } = setup();
+    annotate.config({ enabled: true, excludedBundleIds: [], drawKey: "shift" });
+    annotate.call(42);
+    const helper = helpers[0];
+    helper?.say({ type: "started", annotation: NAME, episodeId: 42, startUs: 1_000 });
+    await tick();
+    annotate.call(null);
+    expect(helper?.stdin.writableEnded).toBe(false);
+    // The last revision asks for its words after the call ended, and gets them.
+    helper?.say({
+      type: "words-request",
+      request: 7,
+      annotation: `${NAME}-r03`,
+      episodeId: 42,
+      fromUs: 1_000,
+      toUs: 9_000,
+    });
+    await tick();
+    expect(helper?.lines.at(-1)).toMatchObject({ type: "words", request: 7 });
+    // The quit waits for the helper, then for core to take its last revision.
+    const stopped = annotate.stop();
+    helper?.say({
+      type: "finished",
+      annotation: `${NAME}-r03`,
+      episodeId: 42,
+      startUs: 1_000,
+      endUs: 9_000,
+      final: true,
+    });
+    await tick();
+    expect(helper?.stdin.writableEnded).toBe(true);
+    helper?.exit();
+    await stopped;
+    expect(calls.at(-1)).toBe(`taken ${NAME}-r03`);
   });
 
   it("turning the setting off releases the helper; zone changes reach it", () => {

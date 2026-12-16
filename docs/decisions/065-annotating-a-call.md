@@ -1089,8 +1089,11 @@ p95, over an hour (the 2 s commits, then a request of about 40 ms); from the
 trigger to the stream's first frame, 215–233 ms (`sondine-annotate film`,
 three runs). A still taken at detection (`SCScreenshotManager`) takes about
 40 ms warm, 160 ms cold: it would win under 0.2 s over the stream's first
-frame, against 1 to 2 s already lost to the live text, and shows the same
-screen. It is not taken.
+frame, against 1 to 2 s already lost to the live text. It was not taken at
+first; since Téo's third test it is: a stroke starts its capture as its ink
+flows, and the still taken then is the film's first frame, so the screen
+under the stroke is filmed even when the user moves to another app at once
+(« Téo's third test » below).
 
 ### The live text during the whole call
 
@@ -1186,6 +1189,138 @@ device bits (left and right) and Fn on the pointer's events and in
 helper (if it says nothing, a keystroke is not seen, and the
 hold and the pointer's stillness while typing remain the guard); the
 indicator and the badge going when a capture's stream stops.
+
+### One annotation per call (2026-12-16, after Téo's third test)
+
+Téo, on the separate annotations of one call: « Pour moi, en vrai, je ne
+sais même pas s'il faut faire plusieurs annotations. J'aurais bien vu toutes
+les annotations à la suite, au fur et à mesure du temps. Je ne sais pas s'il
+faut vraiment séparer. Et non, je pense pas qu'il faut séparer par app non
+plus. »
+
+So a recorded call has **one annotation, which grows during the call**:
+
+- Each capture (a stroke, a pointing phrase, the key) is a **moment** of it:
+  one more piece of film (`annotation-001-mNN.mp4`), its keyframes, its marks
+  and its words, in time order. Never split by app.
+- A capture ending after its 10 s of quiet makes no new card: the helper
+  finishes the whole annotation again (a revision, `annotation-001-rNN`) and
+  core grows the call's card at once, during the call. A capture under way
+  when the call ends is finished and added, the last revision said `final`.
+- The card and the panel show every moment in turn: « Annotation · 5
+  moments · 9 marques » (one moment keeps « Annotation · 0:07 · 3
+  marques »). A click on a keyframe or a mark goes there.
+- Agents and exports read the same annotation with all its moments
+  (`moments` in the export, « N moments over M:SS » in the summary). Each
+  moment has keyframes of its own; the sheet shows at most 16 (the marked
+  ones first, then the latest), and every keyframe stays a file of its own
+  (`frame`) and `zoomAt` reaches any moment while the film is kept.
+- ✕ removes the call's whole annotation (⌘Z brings it back). Removing one
+  moment is not simple (its keyframes, marks and film are one manifest):
+  left for later.
+- The film is kept 7 days for the whole annotation, counted from its last
+  moment (« After the second review » below); the keyframes, the sheet and
+  the strokes stay with the conversation.
+- Annotations made before (one per capture) stay as they are; none is
+  merged.
+
+### Téo's third test (2026-12-16, build 21b88b17)
+
+- **The first ⇧ press did not draw.** macOS sometimes counts a modifier's
+  own press as a key-down at the same instant (3 of 11 changes on this Mac):
+  the press was voided as typing. A keystroke now counts only 30 ms after
+  the key went down. The local trace says each of the guard's decisions
+  (`press-seen`, `ink-started`, refused as a click, a drag, a scroll,
+  typing, a chord's leftover, too short).
+- **The stroke that started a capture was not filmed.** The capture started
+  when the stroke ended, and its stream's first frame came 0.3 to 1.2 s
+  after the ink. A stroke now starts its capture as its ink flows; the still
+  taken then (40 to 160 ms) is the film's first frame; a mark's keyframe is
+  taken from an instant its ink was on the filmed screen, never from the app
+  opened right after. A press then voided throws its capture away: its film
+  is deleted, nothing is added.
+
+### Téo's fourth test: fewer repeated keyframes, the black player (build f39312c9)
+
+It worked: the first ⇧ inked, four strokes, two moments, one annotation. Téo:
+« C'est juste qu'on a beaucoup de screens qui ne sont pas forcément
+nécessaires… quitte à avoir des data, autant avoir plus que moins », « j'ai
+trois fois le même screen, ces trois-là », « deux fois le même », and
+« Peut-être voir si on garde autant d'informations ou si on essaye de
+rectifier légèrement pour ne pas avoir trop de doublons. »
+
+- **Repeated keyframes go** (`dropRepeatedKeyframes`): of two neighbours in
+  time that show the same screen, one goes and the other takes its words, in
+  order, and its click. The same screen is Hex's own scene test under its bar
+  for a scene change (0.08); on the same front window (same window, same
+  place and size), under 0.15: a page scrolled by a few lines. On Téo's
+  annotations the neighbours fell in three groups: 0 to 0.001 (the same frame
+  twice), 0.043 to 0.056 (the pointer or a caret moved), 0.082 to 0.121 (his
+  « trois fois le même screen »: one conversation scrolled); another app is
+  0.7 and more.
+- A keyframe drawn with ink (a mark's, or a stroke's of its moment) **never
+  goes**: of an inked one and a bare one, the bare one goes; two inked ones
+  both stay. Otherwise the stronger reason stays (a click, a spoken cue, a
+  scene change), the later at a tie (the screen as it settled).
+- « At least 2 per moment » was a budget, never a floor: a moment may still
+  pick up to 2 keyframes when the call has many moments (12 shared out). Each
+  moment now keeps **at least one** after the repeats go, even when it shows
+  what the moment before showed.
+- Measured on Téo's annotations 7, 8 and 9 (read-only, a copy of the
+  database and the films in a temporary folder, deleted after; their
+  keyframes made again with the same input by the old and the new helper):
+  3 → 2, 5 → 3 and 12 → 8 keyframes; 8 marks of 8 keep their keyframe; the
+  words over the keyframes are the same (31, 40 and 242).
+- **The black player.** The films have no black frame (their luma at each
+  second, all three). The panel set the film again at each of the player's
+  updates once it was 0.3 s off; a 60 fps screen film seeks to a frame from
+  its last keyframe, a few hundred ms here, so while playing (or opened while
+  playing) it kept seeking and never showed a frame. It now never seeks while
+  a seek is under way, catches a small drift up by playing up to 10 % faster
+  or slower, and seeks only past 1.5 s. Each moment's piece has a video of
+  its own, loaded once and shown in turn: between two moments the last frame
+  of the moment before stays, as before the first the first frame.
+
+### After the second review (2026-12-16)
+
+- **Each moment films the display under the pointer** as it starts, and the
+  ink lands there: a call's first moment on one display no longer holds the
+  next ones. Each piece names its display (`display` in the record,
+  `target` in the manifest's segment when it is not the annotation's);
+  keyframes and autocrop work moment by moment on their piece's display;
+  the panel takes each piece's shape. `zoomAt` draws normalized ink on the
+  film's own frames, whatever their display.
+- **Nothing is left behind.** At quit, main waits (25 s at most) for the
+  helper's last revision and for core to take it, before core stops. The
+  helper's input stays open after the call ends until its last revision
+  came (20 s at most), so that revision gets its words; if it gets none (main
+  gone, a timeout), it keeps the words of the revision before. The final
+  revision is said once it is written. At start, core adopts what a call's
+  folder still holds (the app quit or updated during a call, the Mac went
+  off, the helper crashed or was killed): its latest finished revision as its
+  last; then the folder goes, with what it holds. Never the call being
+  recorded, nor a folder touched in the last 5 minutes.
+- **Pieces are numbered only up**: a capture thrown away never frees its
+  number, so no film is written over another, nor removed in its place.
+- **A film a private zone took never comes back**: a later revision adds no
+  piece to it. The film's 7 days count from the annotation's **last
+  moment**, the whole film at once: it is one film the panel plays whole, and
+  a call lasts hours at most, so its first moments are kept that much longer.
+- **A call's revisions are taken one after the other**, and a revision older
+  than the card's is refused as it is written (`growAnnotation`). The card is
+  found in the database (the episode and the annotation's start), so a core
+  restarted during the call grows the same card.
+- **The draw key's press seen again**: a release with no pointer event left
+  the gate on the old press (refused as typing, or drawing without its hold).
+  A new press is seen when the key went down again since (30 ms past the
+  press's start, a reading's jitter) or the modifiers changed since. The
+  30 ms stay for the key's own press read as a key-down at the same instant.
+- A capture thrown away leaves nothing: its strokes, clicks, windows and
+  cursor go, and a call annotation it began with nothing kept starts afresh
+  at the next capture. A stroke still drawn when the call ends is kept only
+  if it is ink, and then the annotation is said started. A stream that
+  starts past its 10 s leaves no writer behind. The summary for agents
+  counts no `buffer` piece as a moment.
 
 ## Questions for Téo
 

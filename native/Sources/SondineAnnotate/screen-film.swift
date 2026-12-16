@@ -159,6 +159,8 @@ public final class ScreenFilm: NSObject, SCStreamOutput, SCStreamDelegate, @unch
         let box = OnceBox<Result<Started, Error>>()
         let exclusions = exclusions
         Task { [self] in
+            var made: ScreenWriter?
+            var handed = false
             do {
                 let (filter, scDisplay) = try await contentFilter(displayId: displayId, exclusions: exclusions)
                 let scale = Double(filter.pointPixelScale)
@@ -172,7 +174,11 @@ public final class ScreenFilm: NSObject, SCStreamOutput, SCStreamDelegate, @unch
                 // next only when the screen changes).
                 let writer = try ScreenWriter(url: folder.appending(path: pieceName), size: size, fps: FilmPlan.filmingFps)
                 writer.attach(atTicks: mach_absolute_time())
+                made = writer
+                // Past the limit, the capture went on without this stream: its writer is nobody's.
+                guard box.value == nil else { throw ScreenWriterError.refused("the stream started too late") }
                 sampleLock.withLock { self.writer = writer }
+                handed = true
                 try stream.addStreamOutput(self, type: .screen, sampleHandlerQueue: samples)
                 // The screen now, as the film's first frame: a stream takes 0.2 to 1 s to its
                 // first picture, a still 40 to 160 ms, and the stroke that started the capture is
@@ -189,12 +195,13 @@ public final class ScreenFilm: NSObject, SCStreamOutput, SCStreamDelegate, @unch
                     frame: FilmRect(x: frame.minX, y: frame.minY, width: frame.width, height: frame.height),
                     scale: scale
                 )
-                // Started after the limit: nobody films with it, it stops at once.
+                // Started after the limit: nobody films with it, it stops at once, its writer too.
                 if !box.set(.success(Started(stream: stream, size: size, display: display))) {
                     try? await stream.stopCapture()
+                    dropLate(made, handed: handed)
                 }
             } catch {
-                _ = box.set(.failure(error))
+                if !box.set(.failure(error)) { dropLate(made, handed: handed) }
             }
             wait.signal()
         }
@@ -258,6 +265,23 @@ public final class ScreenFilm: NSObject, SCStreamOutput, SCStreamDelegate, @unch
         report(.still(still))
     }
 
+    /// A writer made for a stream that started past `startTimeout` (or failed after it): the
+    /// capture gave up on it, maybe stopped already, so nobody else finishes or removes it.
+    /// It goes with its file, unless a stop took it as the capture's piece.
+    private func dropLate(_ writer: ScreenWriter?, handed: Bool) {
+        guard let writer else { return }
+        let ours = sampleLock.withLock { () -> Bool in
+            // Handed over and taken since (a stop, a drop): its taker has it.
+            guard handed else { return true }
+            guard self.writer === writer else { return false }
+            self.writer = nil
+            return true
+        }
+        guard ours else { return }
+        writer.cancel()
+        try? FileManager.default.removeItem(at: writer.url)
+    }
+
     /// A stream that did not start: its writer goes, with its file.
     private func dropWriter() {
         let writer = sampleLock.withLock { () -> ScreenWriter? in
@@ -284,7 +308,8 @@ public final class ScreenFilm: NSObject, SCStreamOutput, SCStreamDelegate, @unch
                         file: writer.url.lastPathComponent, kind: .filmed, startNs: start,
                         durationMs: duration.map { UInt64(max($0.seconds, 0) * 1_000) } ?? 0,
                         width: writer.size.width, height: writer.size.height, fps: writer.fps,
-                        error: result.error.flatMap { if case let .recording(message) = $0 { message } else { nil } }
+                        error: result.error.flatMap { if case let .recording(message) = $0 { message } else { nil } },
+                        display: display
                     )))
                 }
                 stream = nil

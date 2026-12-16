@@ -120,6 +120,15 @@ func demoTrigger(_ session: AnnotationSession, kind: String, startUptime: Double
         let (down, up) = (startUptime, startUptime + 0.08)
         steps.append((0, { session.simulate(key: .annotate, pressed: true, atUptime: down) }))
         steps.append((0.08, { session.simulate(key: .annotate, pressed: false, atUptime: up) }))
+    case "dropped":
+        // ⇧ held past its hold, ink flows (a capture starts), then a ⇧-click: it was a click,
+        // the capture is thrown away and its piece's number never given again.
+        let shift = Modifiers(shift: true, device: DeviceModifier.leftShift)
+        let (sx, sy) = at(0.4, 0.4)
+        for i in 0 ..< 8 { pointer(0.06, .moved(x: sx + Double(i) * 6, y: sy, modifiers: shift)) }
+        pointer(0.05, .button(down: true, right: false, x: sx + 48, y: sy, modifiers: shift))
+        pointer(0.05, .button(down: false, right: false, x: sx + 48, y: sy, modifiers: shift))
+        pointer(0.05, .moved(x: sx + 48, y: sy, modifiers: Modifiers()))
     default:
         let shift = Modifiers(shift: true, device: DeviceModifier.leftShift)
         let (sx, sy) = at(0.6, 0.45)

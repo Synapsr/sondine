@@ -1708,6 +1708,8 @@ export const ContextAnnotation = z.strictObject({
         /** The buffer's piece may start before the annotation. */
         startMs: z.int().min(-Number.MAX_SAFE_INTEGER).max(Number.MAX_SAFE_INTEGER),
         durationMs: Count,
+        /** Width over height of the display it filmed: a call's moments may film different ones. */
+        aspect: z.number().positive().max(100),
       }),
     )
     .max(10_000),

@@ -130,6 +130,16 @@ public struct WindowLog: Sendable, Equatable {
 
     public init() {}
 
+    /// Forgets what was logged from `tMs` on (a capture thrown away, ADR 065): the next
+    /// snapshot is due at once.
+    public mutating func drop(from tMs: UInt64) {
+        windows.removeAll { $0.t >= tMs }
+        cursor.removeAll { $0.t >= tMs }
+        lastSnapshotMs = nil
+        lastFront = nil
+        cursorAtSnapshot = nil
+    }
+
     /// Whether a window snapshot is due at `tMs`: the first one, a `requested` one (ink started,
     /// a click), the frontmost app changed, the cursor moved and 500 ms passed, or 2 s passed.
     public func isDue(at tMs: UInt64, requested: Bool = false, frontPid: Int32? = nil, cursor: SIMD2<Double>? = nil) -> Bool {

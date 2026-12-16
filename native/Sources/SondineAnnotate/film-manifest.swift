@@ -91,8 +91,11 @@ public struct FilmPiece: Codable, Sendable, Equatable {
     public var fps: Int32
     /// What went wrong with this piece; the file may be missing.
     public var error: String?
+    /// The display it filmed (ADR 065: each moment of a call films the display under the pointer);
+    /// absent in a piece made before, which filmed its record's display.
+    public var display: FilmDisplay?
 
-    public init(file: String, kind: Kind, startNs: UInt64, durationMs: UInt64, width: UInt32, height: UInt32, fps: Int32, error: String? = nil) {
+    public init(file: String, kind: Kind, startNs: UInt64, durationMs: UInt64, width: UInt32, height: UInt32, fps: Int32, error: String? = nil, display: FilmDisplay? = nil) {
         self.file = file
         self.kind = kind
         self.startNs = startNs
@@ -101,6 +104,7 @@ public struct FilmPiece: Codable, Sendable, Equatable {
         self.height = height
         self.fps = fps
         self.error = error
+        self.display = display
     }
 }
 

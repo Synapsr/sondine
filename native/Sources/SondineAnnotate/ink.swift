@@ -223,6 +223,17 @@ public struct InkRecorder: Sendable {
         (strokes, events)
     }
 
+    /// Forgets the strokes begun and the events made from `tMs` on (a capture thrown away, ADR
+    /// 065), the stroke under way with them.
+    public mutating func drop(from tMs: UInt64) {
+        strokes.removeAll { $0.t0 >= tMs }
+        events.removeAll { $0.tMs >= tMs }
+        live = nil
+        shiftHeld = false
+        dragStart = nil
+        shiftPress = false
+    }
+
     /// Drops the stroke under way, kept nowhere: the draw key met a click, a scroll or a keystroke.
     public mutating func discardLive() {
         live = nil

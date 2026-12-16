@@ -54,6 +54,12 @@ const Manifest = z.object({
           kind: z.string().optional(),
           startMs: z.number().default(0),
           durationMs: time,
+          /** The display it filmed, when not the annotation's (a call's moment on another). */
+          target: z
+            .object({
+              frame: z.object({ width: z.number().positive(), height: z.number().positive() }),
+            })
+            .optional(),
         }),
       )
       .default([]),
@@ -86,10 +92,12 @@ export function annotationView(itemId: number, row: AnnotationRow): ContextAnnot
       : contextMediaUrl({ itemId, version: file.sha256.slice(0, 16) });
   };
   const filmExpired = row.filmExpiredAtMs !== null;
-  const frame = manifest.target?.frame;
+  const aspectOf = (frame: { width: number; height: number } | undefined) =>
+    frame === undefined ? DEFAULT_ASPECT : Math.min(frame.width / frame.height, 100);
+  const aspect = aspectOf(manifest.target?.frame);
   return {
     durationMs: Math.max(0, Math.round((row.endUs - row.startUs) / 1_000)),
-    aspect: frame === undefined ? DEFAULT_ASPECT : Math.min(frame.width / frame.height, 100),
+    aspect,
     filmExpired,
     // An older annotation's buffer piece is no moment of its own.
     moments: manifest.videoSegments
@@ -110,6 +118,7 @@ export function annotationView(itemId: number, row: AnnotationRow): ContextAnnot
                   url: pieceUrl,
                   startMs: Math.round(piece.startMs),
                   durationMs: Math.round(piece.durationMs),
+                  aspect: piece.target === undefined ? aspect : aspectOf(piece.target.frame),
                 },
               ];
         }),

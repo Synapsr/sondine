@@ -157,7 +157,11 @@ public enum DrawGateNote: String, Sendable, Equatable {
 /// it ends as real ink (Hex's two points over 6 pt), so a press voided after it began films nothing.
 /// Clock-injected: milliseconds on any monotonic clock.
 public struct DrawGate: Sendable, Equatable {
-    /// How long after the key went down a key-down counts as typing.
+    /// How long after the key went down a key-down counts as typing, and how much later than a
+    /// press's start the key may read as gone down and still be that press: two readings of
+    /// `CGEventSourceSecondsSinceLastEventType` differ by a millisecond or so, and macOS may
+    /// count the key's own press as a key-down at that instant; a person's next key or next
+    /// press comes 50 ms later or more.
     public static let keystrokeMarginMs: UInt64 = 30
 
     public enum Input: Sendable, Equatable {
@@ -192,6 +196,8 @@ public struct DrawGate: Sendable, Equatable {
     public private(set) var note: DrawGateNote?
     /// The modifiers' change count when the press was voided or left waiting for its release.
     var blockedAt: UInt64?
+    /// The modifiers' change count when the press under way began.
+    var pressFlags: UInt64?
     public let key: DrawKey
 
     public init(key: DrawKey = .standard, heldAtStart: Bool = false) {
@@ -228,6 +234,14 @@ public struct DrawGate: Sendable, Equatable {
             if !awaitRelease { blockedAt = nil }
             return .idle
         }
+        // A press held from before, let go and pressed again with no pointer event between: the
+        // gate saw no release, but the key went down again since (`keyDownAt` after the press's
+        // start by more than a reading's jitter, or the modifiers changed since). It is a new
+        // press: its hold and its typing are counted from it, never from the old one.
+        if case let .held(start) = phase,
+           (keyDownAt.map { $0 > start + Self.keystrokeMarginMs } ?? false) || (pressFlags != nil && flagsCount != nil && flagsCount != pressFlags) {
+            phase = .idle
+        }
         let since: UInt64
         switch phase {
         case .void:
@@ -237,6 +251,7 @@ public struct DrawGate: Sendable, Equatable {
             inked = false
             since = min(keyDownAt ?? now, now)
             phase = .held(since: since)
+            pressFlags = flagsCount
             note = .pressSeen
         case let .held(start):
             since = start

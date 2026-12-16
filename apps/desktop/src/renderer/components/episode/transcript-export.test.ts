@@ -264,11 +264,13 @@ describe("transcript export", () => {
                 url: "sondine-media://context/4?v=0123456789abcdef",
                 startMs: 0,
                 durationMs: 10_000,
+                aspect: 1.6,
               },
               {
                 url: "sondine-media://context/4?v=1123456789abcdef",
                 startMs: 20_000,
                 durationMs: 27_000,
+                aspect: 1.6,
               },
             ],
             strokes: [{ t0: 100, t1: 300, pts: [1, 2, 0] }],

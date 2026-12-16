@@ -45,7 +45,7 @@ public enum AnnotationFinish {
         let folder = folder(for: record, in: input.filmFolder)
         try FilmFolder.create(folder)
         let durationMs = (record.endNs >= record.startNs ? record.endNs - record.startNs : 0) / 1_000_000
-        let target = TargetFrame(x: record.display.frame.x, y: record.display.frame.y, width: record.display.frame.width, height: record.display.frame.height, scale: record.display.scale)
+        let target = targetFrame(record.display)
 
         // The stills: those taken while filming, else small frames from the film every 220 ms,
         // within its pieces only (a call's annotation has long gaps between its moments).
@@ -56,8 +56,9 @@ public enum AnnotationFinish {
             stills = (try? decodeFilmFrames(atMs: times, annotationStartNs: record.startNs, pieces: record.pieces, folder: input.filmFolder, maxEdge: Int(candidateLongEdge))) ?? []
         }
         var marks = record.marks
-        var selected = selectMomentKeyframes(stills: stills, moments: moments, marks: &marks, events: record.events, transcript: input.transcript, durationMs: durationMs)
-        let baseline = stills.first
+        var selected = selectMomentKeyframes(stills: stills, moments: moments, marks: &marks, strokes: record.strokes, events: record.events, transcript: input.transcript, durationMs: durationMs, windows: input.windows)
+        // Each moment's first still: the screen before its first keyframe, for autocrop.
+        let baselines = moments.indices.map { index in stills.first { momentIndex(of: $0.tMs, in: moments) == index } }
         stills = []
 
         // Full size from the film; a keyframe whose frame cannot be decoded keeps its still.
@@ -66,18 +67,30 @@ public enum AnnotationFinish {
         }
 
         // Autocrop, drawing each keyframe's ink in the crop's coordinates; the badges each
-        // drawing places are kept for the sheet and the files.
+        // drawing places are kept for the sheet and the files. Moment by moment: each on the
+        // display it filmed (ADR 065), its windows and cursor in that display's points.
         let badges = BadgeBox()
-        let (cropped, autocrop) = Autocrop.annotateAndCrop(
-            selected.map { ($0.keyframe, $0.frame) }, baseline: baseline, settings: Autocrop.Settings(), target: target,
-            durationMs: durationMs, strokes: record.strokes, marks: marks, events: record.events,
-            windows: input.windows, cursor: input.cursor,
-            draw: { frame, view in
-                let annotated = annotateKeyframeMarks(frame, keyframe: view.keyframe, strokes: view.strokes, marks: view.marks, events: view.events)
-                frame = annotated.frame
-                badges.set(view.keyframe.index, annotated)
-            }
-        )
+        var cropped: [(Keyframe, RgbaFrame)] = []
+        var crops: [AutocropInfo] = []
+        for (index, moment) in moments.enumerated() {
+            let own = selected.filter { momentIndex(of: $0.keyframe.t, in: moments) == index }
+            guard !own.isEmpty else { continue }
+            let inside: (UInt64) -> Bool = { momentIndex(of: $0, in: moments) == index }
+            let (frames, info) = Autocrop.annotateAndCrop(
+                own.map { ($0.keyframe, $0.frame) }, baseline: baselines[index], settings: Autocrop.Settings(),
+                target: moment.display.map(targetFrame) ?? target,
+                durationMs: durationMs, strokes: record.strokes, marks: marks, events: record.events,
+                windows: input.windows.filter { inside($0.t) }, cursor: input.cursor.filter { inside($0.t) },
+                draw: { frame, view in
+                    let annotated = annotateKeyframeMarks(frame, keyframe: view.keyframe, strokes: view.strokes, marks: view.marks, events: view.events)
+                    frame = annotated.frame
+                    badges.set(view.keyframe.index, annotated)
+                }
+            )
+            cropped += frames
+            if let info { crops.append(info) }
+        }
+        let autocrop = mergedAutocrop(crops)
         let annotated = cropped.map { keyframe, frame -> (Keyframe, AnnotatedFrame) in
             var with = badges.get(keyframe.index) ?? AnnotatedFrame(frame: frame)
             with.frame = frame
@@ -109,7 +122,8 @@ public enum AnnotationFinish {
             HexAnnotation.Segment(
                 file: "../\(piece.file)", kind: piece.kind,
                 startMs: (Int64(bitPattern: piece.startNs) - Int64(bitPattern: record.startNs)) / 1_000_000,
-                durationMs: piece.durationMs
+                durationMs: piece.durationMs,
+                target: piece.display.flatMap { $0 == record.display ? nil : HexAnnotation.Target(displayId: $0.id, frame: targetFrame($0)) }
             )
         }
         let annotation = HexAnnotation(
@@ -122,6 +136,20 @@ public enum AnnotationFinish {
         try annotation.publish(in: folder)
         return annotation
     }
+}
+
+/// A display as Hex's target frame.
+func targetFrame(_ display: FilmDisplay) -> TargetFrame {
+    TargetFrame(x: display.frame.x, y: display.frame.y, width: display.frame.width, height: display.frame.height, scale: display.scale)
+}
+
+/// The moments' autocrops as one: every keyframe's crop, in keyframe order, and their labels.
+func mergedAutocrop(_ infos: [AutocropInfo]) -> AutocropInfo? {
+    guard let first = infos.first else { return nil }
+    guard infos.count > 1 else { return first }
+    var labels: [String] = []
+    for info in infos where !labels.contains(info.label) { labels.append(info.label) }
+    return AutocropInfo(label: labels.joined(separator: "; "), crops: infos.flatMap(\.crops), changes: infos.flatMap(\.changes))
 }
 
 /// The badges each keyframe's drawing placed, by keyframe index (the draw closure is `@Sendable`).
@@ -139,10 +167,13 @@ private final class BadgeBox: @unchecked Sendable {
 public struct AnnotationMoment: Sendable, Equatable {
     public let fromMs: UInt64
     public let toMs: UInt64
+    /// The display it filmed; nil: the record's.
+    public let display: FilmDisplay?
 
-    public init(fromMs: UInt64, toMs: UInt64) {
+    public init(fromMs: UInt64, toMs: UInt64, display: FilmDisplay? = nil) {
         self.fromMs = fromMs
         self.toMs = toMs
+        self.display = display
     }
 }
 
@@ -153,7 +184,7 @@ public func annotationMoments(_ record: AnnotationRecord) -> [AnnotationMoment] 
     guard !pieces.isEmpty else { return [AnnotationMoment(fromMs: 0, toMs: duration)] }
     return pieces.map { piece in
         let from = piece.startNs > record.startNs ? (piece.startNs - record.startNs) / 1_000_000 : 0
-        return AnnotationMoment(fromMs: from, toMs: from + piece.durationMs)
+        return AnnotationMoment(fromMs: from, toMs: from + piece.durationMs, display: piece.display)
     }
 }
 
@@ -173,23 +204,30 @@ func sheetFrames(_ frames: [(Keyframe, AnnotatedFrame)], marks: [Mark]) -> [(Key
     return frames.indices.filter(kept.contains).map { frames[$0] }
 }
 
+/// Which moment a time belongs to: a moment holds what came since the one before ended (the
+/// stroke that started it precedes its film); the last one holds the rest.
+public func momentIndex(of t: UInt64, in moments: [AnnotationMoment]) -> Int {
+    guard moments.count > 1 else { return 0 }
+    return moments.indices.dropLast().first { t < moments[$0].toMs } ?? moments.count - 1
+}
+
 /// Hex's keyframe selection, moment by moment: each moment gets its keyframes from its own stills,
 /// marks, events and words, so a moment with no mark still has one; the budget is shared so the
-/// whole stays near Hex's 12. With one moment, Hex's selection as it is.
+/// whole stays near Hex's 12, each moment allowed two at least. With one moment, Hex's selection
+/// as it is. Then near-repeats go (`dropRepeatedKeyframes`), each moment keeping one.
 public func selectMomentKeyframes(
-    stills: [RgbaFrame], moments: [AnnotationMoment], marks: inout [Mark], events: [InteractionEvent], transcript: TranscriptData, durationMs: UInt64
+    stills: [RgbaFrame], moments: [AnnotationMoment], marks: inout [Mark], strokes: [Stroke], events: [InteractionEvent], transcript: TranscriptData, durationMs: UInt64,
+    windows: [WindowSnapshot] = []
 ) -> [(keyframe: Keyframe, frame: RgbaFrame)] {
     guard moments.count > 1 else {
-        return selectKeyframes(frames: stills, marks: &marks, events: events, transcript: transcript, maxKeyframes: keyframeBudget(durationMs: durationMs))
+        let selected = selectKeyframes(frames: stills, marks: &marks, events: events, transcript: transcript, maxKeyframes: keyframeBudget(durationMs: durationMs))
+        return dropRepeatedKeyframes(selected, moments: selected.map { _ in 0 }, strokes: strokes, marks: &marks, windows: windows)
     }
     var selected: [(keyframe: Keyframe, frame: RgbaFrame)] = []
+    var momentOf: [Int] = []
     let share = max(2, maxKeyframes / moments.count)
     for (index, moment) in moments.enumerated() {
-        // A moment holds what came since the one before ended: the stroke that started it
-        // precedes its film; the last one holds the rest.
-        let since = index == 0 ? 0 : moments[index - 1].toMs
-        let until = index + 1 < moments.count ? moment.toMs : UInt64.max
-        let inside: (UInt64) -> Bool = { $0 >= since && $0 < until }
+        let inside: (UInt64) -> Bool = { momentIndex(of: $0, in: moments) == index }
         let frames = stills.filter { inside($0.tMs) }
         guard !frames.isEmpty else { continue }
         let markIndices = marks.indices.filter { inside(marks[$0].t0) }
@@ -207,6 +245,7 @@ public func selectMomentKeyframes(
             keyframe.index = selected.count + 1
             keyframe.file = file
             selected.append((keyframe, frame))
+            momentOf.append(index)
         }
         for (position, markIndex) in markIndices.enumerated() {
             var mark = own[position]
@@ -214,5 +253,5 @@ public func selectMomentKeyframes(
             marks[markIndex] = mark
         }
     }
-    return selected
+    return dropRepeatedKeyframes(selected, moments: momentOf, strokes: strokes, marks: &marks, windows: windows)
 }

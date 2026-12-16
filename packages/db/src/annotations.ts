@@ -2,6 +2,7 @@ import { transaction, type Database } from "./database";
 import { int, intOrNull, str } from "./rows";
 import type { SegmentInput } from "./publish";
 import { unpackWords, type WordTiming } from "./words";
+import { contextEpisodeOf } from "./context-items";
 import type { AnnotationFileRole } from "./schema/enums";
 
 // An annotation of a call (ADR 065): a context item of kind `annotation`
@@ -135,11 +136,28 @@ export function replaceAnnotationKeyframes(
 }
 
 /**
+ * The revision a helper's record names (`annotation-001-r07.json` → 7); 0
+ * for a record of one annotation alone (`annotation-001.json`).
+ */
+export function recordRevision(record: string): number {
+  let name: unknown;
+  try {
+    const parsed: unknown = JSON.parse(record);
+    name = typeof parsed === "object" && parsed !== null ? Reflect.get(parsed, "name") : null;
+  } catch {
+    return 0;
+  }
+  const match = typeof name === "string" ? /-r(\d+)\.json$/u.exec(name) : null;
+  return match === null ? 0 : Number(match[1]);
+}
+
+/**
  * A call's one annotation grows by a moment (ADR 065): its end, manifest and
  * record are the helper's latest revision; its keyframes and sheet are
- * replaced; its film gains the pieces it did not hold yet; its span on the
- * microphone reaches the new end. False when the item is gone (removed by the
- * user): it does not come back.
+ * replaced; its film gains the pieces it did not hold yet, unless its film
+ * already went (7 days, or a private zone): then no piece comes back. `gone`
+ * when the item is gone (removed by the user): it does not come back;
+ * `stale` when the card holds this revision or a later one already.
  */
 export function growAnnotation(
   db: Database,
@@ -150,27 +168,29 @@ export function growAnnotation(
     readonly record: string;
     readonly files: readonly AnnotationFile[];
   },
-): boolean {
+): "grown" | "gone" | "stale" {
   return transaction(db, () => {
     const item = db
       .statement("SELECT track_run_id, span_start, span_end FROM context_items WHERE id = ?")
       .get(input.itemId);
-    if (item === undefined) return false;
-    const changed = db
-      .statement(
-        `UPDATE context_annotations SET end_us = max(end_us, ?), manifest = ?, record = ?
-         WHERE item_id = ?`,
-      )
-      .run(input.endUs, input.manifest, input.record, input.itemId).changes;
-    if (changed === 0) return false;
+    if (item === undefined) return "gone";
+    const current = annotationOf(db, input.itemId);
+    if (current === null) return "gone";
+    // Checked as it is written: a revision finished late never overwrites a later one.
+    if (recordRevision(input.record) <= recordRevision(current.record)) return "stale";
+    db.statement(
+      `UPDATE context_annotations SET end_us = max(end_us, ?), manifest = ?, record = ?
+       WHERE item_id = ?`,
+    ).run(input.endUs, input.manifest, input.record, input.itemId);
     db.statement(
       "DELETE FROM context_annotation_files WHERE item_id = ? AND role IN ('frame', 'sheet')",
     ).run(input.itemId);
-    const held = new Set(filesOf(db, input.itemId).map((file) => file.name));
+    const held = new Set(current.files.map((file) => file.name));
+    const filmGone = current.filmExpiredAtMs !== null;
     insertFiles(
       db,
       input.itemId,
-      input.files.filter((file) => file.role !== "film" || !held.has(file.name)),
+      input.files.filter((file) => file.role !== "film" || (!filmGone && !held.has(file.name))),
     );
     const spanStart = intOrNull(item, "span_start");
     const spanEnd = intOrNull(item, "span_end");
@@ -180,8 +200,24 @@ export function growAnnotation(
         "UPDATE context_items SET span_end = ?, updated_at_ms = updated_at_ms WHERE id = ?",
       ).run(end, input.itemId);
     }
-    return true;
+    return "grown";
   });
+}
+
+/**
+ * The card of a call's annotation (ADR 065), found again after core
+ * restarted: an annotation of that episode starting at `startUs` (every
+ * revision of a call's annotation starts there); null when none.
+ */
+export function callAnnotationOf(db: Database, episodeId: number, startUs: number): number | null {
+  const rows = db
+    .statement("SELECT item_id FROM context_annotations WHERE start_us = ? ORDER BY item_id")
+    .all(startUs);
+  for (const row of rows) {
+    const itemId = int(row, "item_id");
+    if (contextEpisodeOf(db, itemId) === episodeId) return itemId;
+  }
+  return null;
 }
 
 /** The names of an annotation's film pieces it holds, to adopt only the new ones. */
@@ -197,10 +233,12 @@ export function annotationsWithFilm(db: Database): {
   readonly createdAtMs: number;
   readonly trackRunId: number;
   readonly anchorSample: number;
+  readonly startUs: number;
+  readonly endUs: number;
 }[] {
   return db
     .statement(
-      `SELECT a.item_id, i.created_at_ms, i.track_run_id, i.anchor_sample
+      `SELECT a.item_id, i.created_at_ms, i.track_run_id, i.anchor_sample, a.start_us, a.end_us
        FROM context_annotations a JOIN context_items i ON i.id = a.item_id
        WHERE a.film_expired_at_ms IS NULL`,
     )
@@ -210,7 +248,29 @@ export function annotationsWithFilm(db: Database): {
       createdAtMs: int(row, "created_at_ms"),
       trackRunId: int(row, "track_run_id"),
       anchorSample: int(row, "anchor_sample"),
+      startUs: int(row, "start_us"),
+      endUs: int(row, "end_us"),
     }));
+}
+
+/**
+ * When an annotation's film is up (ADR 065): 7 days after its last moment.
+ * A call's annotation is one film the panel plays whole: it goes whole, its
+ * clock started by its last moment, so its last moments get their 7 days
+ * too (its first ones keep theirs, plus the call's length). The card was made
+ * at the first moment's end, `createdAtMs`; the last moment ended the span
+ * between its start and its end later.
+ */
+export function annotationFilmUpAtMs(row: {
+  readonly createdAtMs: number;
+  readonly startUs: number;
+  readonly endUs: number;
+}): number {
+  return (
+    row.createdAtMs +
+    Math.max(0, Math.round((row.endUs - row.startUs) / 1_000)) +
+    ANNOTATION_FILM_MS
+  );
 }
 
 /** The film of an annotation goes: its rows (the files are collected); the rest stays. */

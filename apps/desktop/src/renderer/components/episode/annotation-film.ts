@@ -32,8 +32,43 @@ export function filmPlace(pieces: readonly Piece[], tMs: number): FilmPlace {
   return before === -1 ? { kind: "none" } : { kind: "held", index: before };
 }
 
-/** How far the film may drift from the player's clock before it is set again, in seconds. */
+/** How far a paused film may be from the player's clock before it is set again, in seconds. */
 export const FILM_DRIFT_S = 0.3;
+/** How far a playing film may drift before it is set again; less is caught up by its speed. */
+export const FILM_PLAYING_DRIFT_S = 1.5;
+/** How much faster or slower a playing film runs to catch up a small drift. */
+const FILM_CATCH_UP = 0.1;
+
+/**
+ * How the film follows the player: where to seek, if anywhere, and at what
+ * speed to play. Never a seek while one is under way: a 60 fps screen film
+ * seeks to the frame from its last keyframe, a few hundred ms here, and a new
+ * seek each time the player moved on would keep it seeking, never showing a
+ * frame (the black panel of Téo's fourth test). A playing film within
+ * `FILM_PLAYING_DRIFT_S` runs a little faster or slower instead.
+ */
+export function filmSync(input: {
+  readonly current: number;
+  readonly want: number;
+  readonly seeking: boolean;
+  readonly playing: boolean;
+  readonly rate: number;
+}): { readonly seekTo: number | null; readonly playbackRate: number } {
+  const drift = input.want - input.current;
+  if (input.seeking) return { seekTo: null, playbackRate: input.rate };
+  if (!input.playing) {
+    return { seekTo: Math.abs(drift) > FILM_DRIFT_S ? input.want : null, playbackRate: input.rate };
+  }
+  if (Math.abs(drift) > FILM_PLAYING_DRIFT_S)
+    return { seekTo: input.want, playbackRate: input.rate };
+  const nudge = Math.min(Math.max(drift * 0.5, -FILM_CATCH_UP), FILM_CATCH_UP);
+  return { seekTo: null, playbackRate: input.rate * (1 + nudge) };
+}
+
+/** Which piece the panel shows at `place`: its own, the one held, or the first before any. */
+export function shownPiece(place: FilmPlace): number {
+  return place.kind === "none" ? 0 : place.index;
+}
 
 /** Lifted ink stays this long, then fades over as long again (Hex's 650 ms). */
 export const INK_HOLD_MS = 650;

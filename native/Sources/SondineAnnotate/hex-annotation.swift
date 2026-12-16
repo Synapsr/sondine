@@ -51,12 +51,16 @@ public struct HexAnnotation: Codable, Sendable, Equatable {
         public var kind: FilmPiece.Kind
         public var startMs: Int64
         public var durationMs: UInt64
+        /// The display it filmed, when it is not the annotation's `target` (a moment of a call
+        /// filmed on another display).
+        public var target: Target?
 
-        public init(file: String, kind: FilmPiece.Kind, startMs: Int64, durationMs: UInt64) {
+        public init(file: String, kind: FilmPiece.Kind, startMs: Int64, durationMs: UInt64, target: Target? = nil) {
             self.file = file
             self.kind = kind
             self.startMs = startMs
             self.durationMs = durationMs
+            self.target = target
         }
     }
 

@@ -1,7 +1,8 @@
-import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, mkdirSync, readdirSync, utimesSync, writeFileSync } from "node:fs";
+import { basename, join } from "node:path";
 import {
   annotationOf,
+  expireAnnotationFilm,
   closeSpeechRegion,
   getContextItem,
   openSpeechRegion,
@@ -11,7 +12,7 @@ import {
 import type { DictationSettings } from "@sondine/api";
 import { Effect } from "effect";
 import { afterEach, describe, expect, it } from "vitest";
-import { Annotations } from "../src/core/annotation/annotation-layer";
+import { Annotations, sweepCallFolders } from "../src/core/annotation/annotation-layer";
 import { Api, contextItemOf } from "../src/core/api-services";
 import { ContextStore } from "../src/core/context/context-layer";
 import { Database } from "../src/core/database";
@@ -126,7 +127,12 @@ function seedCall(runtime: CoreRuntime) {
 }
 
 /** What sondine-annotate leaves for one annotation, with stand-in bytes. */
-function writeHelperOutput(root: string, name: string, pieces = ["piece-001.mp4"]) {
+function writeHelperOutput(
+  root: string,
+  name: string,
+  pieces = ["piece-001.mp4"],
+  span = { startUs: us(12), endUs: us(14) },
+) {
   const call = join(root, name.split("/")[0] ?? "");
   const folder = join(root, name);
   mkdirSync(join(folder, "frames"), { recursive: true });
@@ -135,7 +141,11 @@ function writeHelperOutput(root: string, name: string, pieces = ["piece-001.mp4"
       join(call, piece),
       piece === "piece-001.mp4" ? "film bytes" : `film bytes of ${piece}`,
     );
-  writeFileSync(`${folder}.json`, JSON.stringify({ version: 1, name: "annotation-001.json" }));
+  // The record as the helper names it (its revision), its span in ns on the continuous clock.
+  writeFileSync(
+    `${folder}.json`,
+    `{"version":1,"name":"${basename(name)}.json","startNs":${span.startUs}000,"endNs":${span.endUs}000}`,
+  );
   writeFileSync(join(folder, "frames", "frame-01.jpg"), "frame bytes");
   writeFileSync(join(folder, "contact-sheet.jpg"), "sheet bytes");
   writeFileSync(
@@ -238,6 +248,167 @@ describe("one annotation per call (ADR 065)", () => {
       ),
     );
     expect(after).toEqual([{ end_us: us(30) }]);
+  });
+
+  const filmRows = (runtime: CoreRuntime) =>
+    runtime.runPromise(
+      Effect.map(Database, (db: Db) =>
+        db
+          .statement(
+            `SELECT i.id, a.end_us, (SELECT count(*) FROM context_annotation_files f
+               WHERE f.item_id = i.id AND f.role = 'film') AS films
+             FROM context_items i JOIN context_annotations a ON a.item_id = i.id`,
+          )
+          .all(),
+      ),
+    );
+
+  it("takes two revisions arriving at once one after the other: one card, the later one wins", async () => {
+    const { data, runtime } = setup("granted");
+    const services = await runtime.runPromise(Api);
+    const { episodeId } = await seedCall(runtime);
+    const root = join(data.dir, DATA_LAYOUT.annotationsDir);
+    const callName = "call-1-2026-12-16T09-00-12";
+    writeHelperOutput(root, `${callName}/annotation-001-r01`, ["annotation-001-m01.mp4"]);
+    writeHelperOutput(root, `${callName}/annotation-001-r02`, [
+      "annotation-001-m01.mp4",
+      "annotation-001-m02.mp4",
+    ]);
+    const first = { episodeId, startUs: us(12), endUs: us(14) };
+    // r01 on a quiet, r02 the final one right after: neither waits for the other.
+    await Promise.all([
+      services.annotation.finished({
+        ...first,
+        annotation: `${callName}/annotation-001-r01`,
+        final: false,
+      }),
+      services.annotation.finished({
+        ...first,
+        endUs: us(30),
+        annotation: `${callName}/annotation-001-r02`,
+        final: true,
+      }),
+    ]);
+    const rows = await filmRows(runtime);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.["films"]).toBe(2);
+    expect(rows[0]?.["end_us"]).toBe(us(30));
+  });
+
+  it("grows the same card after core restarted during the call", async () => {
+    const { data, runtime } = setup("granted");
+    const services = await runtime.runPromise(Api);
+    const { episodeId } = await seedCall(runtime);
+    const root = join(data.dir, DATA_LAYOUT.annotationsDir);
+    const callName = "call-1-2026-12-16T09-00-12";
+    writeHelperOutput(root, `${callName}/annotation-001-r01`, ["annotation-001-m01.mp4"]);
+    const first = { episodeId, startUs: us(12), endUs: us(14) };
+    await services.annotation.finished({
+      ...first,
+      annotation: `${callName}/annotation-001-r01`,
+      final: false,
+    });
+    await runtime.dispose();
+    // A new core on the same data: it knows nothing of the call but its card.
+    const again = makeCoreRuntime(
+      data.config({ annotateBinary: fakeHelper(data.dir, "granted") }),
+      recordingMain(),
+      captureOptions(data),
+    );
+    cleanups.push(() => again.dispose());
+    const restarted = await again.runPromise(Api);
+    writeHelperOutput(root, `${callName}/annotation-001-r02`, [
+      "annotation-001-m01.mp4",
+      "annotation-001-m02.mp4",
+    ]);
+    await restarted.annotation.finished({
+      ...first,
+      endUs: us(30),
+      annotation: `${callName}/annotation-001-r02`,
+      final: true,
+    });
+    const rows = await filmRows(again);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.["films"]).toBe(2);
+  });
+
+  it("never brings back a film a private zone took during the call", async () => {
+    const { data, runtime } = setup("granted");
+    const services = await runtime.runPromise(Api);
+    const { episodeId } = await seedCall(runtime);
+    const root = join(data.dir, DATA_LAYOUT.annotationsDir);
+    const callName = "call-1-2026-12-16T09-00-12";
+    writeHelperOutput(root, `${callName}/annotation-001-r01`, ["annotation-001-m01.mp4"]);
+    const first = { episodeId, startUs: us(12), endUs: us(14) };
+    await services.annotation.finished({
+      ...first,
+      annotation: `${callName}/annotation-001-r01`,
+      final: false,
+    });
+    const itemId = Number((await filmRows(runtime))[0]?.["id"]);
+    await runtime.runPromise(
+      Effect.map(Database, (db: Db) => expireAnnotationFilm(db, itemId, Date.now())),
+    );
+    const { call } = writeHelperOutput(root, `${callName}/annotation-001-r02`, [
+      "annotation-001-m01.mp4",
+      "annotation-001-m02.mp4",
+    ]);
+    await services.annotation.finished({
+      ...first,
+      endUs: us(30),
+      annotation: `${callName}/annotation-001-r02`,
+      final: true,
+    });
+    const rows = await filmRows(runtime);
+    expect(rows[0]?.["films"]).toBe(0);
+    expect(rows[0]?.["end_us"]).toBe(us(30));
+    expect(existsSync(call)).toBe(false);
+  });
+
+  it("adopts at start what a quit left: the call's latest revision, then its folder goes", async () => {
+    const { data, runtime } = setup("granted");
+    const services = await runtime.runPromise(Api);
+    const { episodeId } = await seedCall(runtime);
+    const root = join(data.dir, DATA_LAYOUT.annotationsDir);
+    const left = "call-1-2026-12-16T09-00-12";
+    writeHelperOutput(root, `${left}/annotation-001-r01`, ["annotation-001-m01.mp4"]);
+    writeHelperOutput(
+      root,
+      `${left}/annotation-001-r02`,
+      ["annotation-001-m01.mp4", "annotation-001-m02.mp4"],
+      { startUs: us(12), endUs: us(30) },
+    );
+    // A capture thrown away left its piece; a crash left a copy.
+    writeFileSync(join(root, left, "annotation-001-m03.mp4"), "dropped");
+    mkdirSync(join(root, "rework-9-x"));
+    // The call being recorded, and a call that ended a minute ago, stay.
+    writeHelperOutput(root, "call-7-2026-12-16T10-00-00/annotation-001-r01", [
+      "annotation-001-m01.mp4",
+    ]);
+    writeHelperOutput(root, "call-8-2026-12-16T10-00-00/annotation-001-r01", [
+      "annotation-001-m01.mp4",
+    ]);
+    const nowMs = Date.now();
+    const old = new Date(nowMs - 10 * 60_000);
+    const age = (path: string) => {
+      for (const name of readdirSync(path, { recursive: true }))
+        utimesSync(join(path, String(name)), old, old);
+      utimesSync(path, old, old);
+    };
+    for (const name of [left, "rework-9-x", "call-7-2026-12-16T10-00-00"]) age(join(root, name));
+    expect(
+      await sweepCallFolders(root, 7, nowMs, (input) =>
+        services.annotation.finished({ ...input, episodeId }),
+      ),
+    ).toEqual({ adopted: 1, removed: 2 });
+    expect(readdirSync(root).toSorted()).toEqual([
+      "call-7-2026-12-16T10-00-00",
+      "call-8-2026-12-16T10-00-00",
+    ]);
+    const rows = await filmRows(runtime);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.["films"]).toBe(2);
+    expect(rows[0]?.["end_us"]).toBe(us(30));
   });
 });
 

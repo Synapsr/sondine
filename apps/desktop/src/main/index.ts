@@ -382,8 +382,9 @@ function start(): void {
     core: {
       started: (input) =>
         void core.client()?.annotation.started(input).catch(logFailure("annotation.started")),
-      finished: (input) =>
-        void core.client()?.annotation.finished(input).catch(logFailure("annotation.finished")),
+      finished: async (input) => {
+        await core.client()?.annotation.finished(input).catch(logFailure("annotation.finished"));
+      },
       words: async (input) => {
         const client = core.client();
         if (client === null) return { segments: [], words: [], estimated: false };
@@ -1419,8 +1420,14 @@ function start(): void {
     // Destroying skips "close": the size and place are kept here (an update's relaunch too).
     if (window !== null) keepWindowState(window);
     const dictationStopped = dictation.stop();
+    // The call's annotation gets its last revision, its words and core's adoption before core
+    // stops (ADR 065), within a bound; what does not make it is adopted at the next start.
     const annotateStopped = annotate.stop();
     window?.destroy();
+    await Promise.race([
+      annotateStopped,
+      new Promise<void>((resolve) => setTimeout(resolve, ANNOTATE_QUIT_WAIT_MS).unref()),
+    ]);
     await core.stop();
     await helper.stop();
     await notchStopped;
@@ -1542,3 +1549,8 @@ function logFailure(event: string) {
   return (error: unknown) =>
     log.warn(event, { message: error instanceof Error ? error.message : String(error) });
 }
+
+// At quit, how long the call's annotation may take to finish its last revision
+// and be taken by core (ADR 065): the helper's 20 s for its words and its
+// finish, and a margin. Only a quit during a call with an annotation waits.
+const ANNOTATE_QUIT_WAIT_MS = 25_000;

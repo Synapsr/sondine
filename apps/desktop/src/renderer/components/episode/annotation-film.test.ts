@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import {
   filmClock,
   filmPlace,
+  filmSync,
+  shownPiece,
   inkAlpha,
   inkAt,
   pinsBySentence,
@@ -13,6 +15,7 @@ const piece = (startMs: number, durationMs: number) => ({
   url: "sondine-media://context/1?v=0123456789abcdef",
   startMs,
   durationMs,
+  aspect: 1.6,
 });
 
 describe("an annotation's film (ADR 065)", () => {
@@ -34,6 +37,49 @@ describe("an annotation's film (ADR 065)", () => {
   it("shows nothing before the first piece, or without film", () => {
     expect(filmPlace(pieces, -20_000)).toEqual({ kind: "none" });
     expect(filmPlace([], 1_000)).toEqual({ kind: "none" });
+  });
+});
+
+describe("the film following the player", () => {
+  it("shows the moment before between two moments, the first before any", () => {
+    const pieces = [
+      { url: "a", startMs: 135, durationMs: 21_874, aspect: 1.6 },
+      { url: "b", startMs: 23_850, durationMs: 34_970, aspect: 1.6 },
+    ];
+    expect(shownPiece(filmPlace(pieces, -2_000))).toBe(0);
+    expect(shownPiece(filmPlace(pieces, 15_000))).toBe(0);
+    expect(filmPlace(pieces, 22_500)).toEqual({ kind: "held", index: 0 });
+    expect(shownPiece(filmPlace(pieces, 22_500))).toBe(0);
+    expect(shownPiece(filmPlace(pieces, 30_000))).toBe(1);
+    expect(shownPiece(filmPlace(pieces, 58_900))).toBe(1);
+  });
+
+  it("never seeks while a seek is under way", () => {
+    // The panel opened at 0:15 while playing: the film seeks, the player moves on meanwhile.
+    expect(filmSync({ current: 15, want: 15.6, seeking: true, playing: false, rate: 1 })).toEqual({
+      seekTo: null,
+      playbackRate: 1,
+    });
+  });
+
+  it("sets a paused film to the player's place", () => {
+    expect(filmSync({ current: 0, want: 15, seeking: false, playing: false, rate: 1 }).seekTo).toBe(
+      15,
+    );
+    expect(
+      filmSync({ current: 15.1, want: 15, seeking: false, playing: false, rate: 1 }).seekTo,
+    ).toBeNull();
+  });
+
+  it("catches a small drift up by its speed while playing, seeks only past a large one", () => {
+    const behind = filmSync({ current: 15, want: 15.5, seeking: false, playing: true, rate: 1 });
+    expect(behind.seekTo).toBeNull();
+    expect(behind.playbackRate).toBeCloseTo(1.1);
+    const ahead = filmSync({ current: 15.2, want: 15, seeking: false, playing: true, rate: 2 });
+    expect(ahead.playbackRate).toBeCloseTo(1.8);
+    expect(filmSync({ current: 10, want: 15, seeking: false, playing: true, rate: 1 }).seekTo).toBe(
+      15,
+    );
   });
 });
 

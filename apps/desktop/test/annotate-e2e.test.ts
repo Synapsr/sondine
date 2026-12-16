@@ -1,5 +1,5 @@
 import { execFileSync, spawn } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -38,11 +38,15 @@ import { captureOptions, recordingMain, tempDataDir } from "./support";
 // played by the helper (`--demo-plan`, the events made inside it as the
 // monitors would), and « regarde ici » said by `say`, read by Parakeet as the
 // live text does, turned into words by core's `heardWords` and sent through
-// main's relay (`heard`). The call ends during the last capture. One
-// annotation per call (ADR 065): every capture must be a moment of the call's
-// one annotation, each stroke filmed, each mark's keyframe from under its ink.
-// Prints the counts and the local trace (`diagnostics/annotate.jsonl`); keeps
-// nothing.
+// main's relay (`heard`). A ⇧ press that turns out a click (`dropped`) starts
+// a capture thrown away: its piece's number is never given again. Core
+// restarts in the middle of the call (`SONDINE_E2E_RESTART_AFTER`, a slot),
+// and the app quits during the last capture, as main's shutdown does: the
+// helper's last revision, its words and core's adoption before core stops.
+// One annotation per call (ADR 065): every capture kept must be a moment of
+// the call's one annotation, each stroke filmed, each mark's keyframe from
+// under its ink, nothing left in `annotations/`. Prints the counts and the
+// local trace (`diagnostics/annotate.jsonl`); keeps nothing.
 
 const enabled = process.env["SONDINE_ANNOTATE_E2E"] === "1";
 const helper = process.env["SONDINE_ANNOTATE_HELPER"] ?? "";
@@ -50,9 +54,11 @@ const speechBinary = process.env["SONDINE_SPEECH_BINARY"] ?? "";
 const modelPath = process.env["SONDINE_PARAKEET_MODEL"] ?? "";
 /** The helper's slots, one every `EVERY_S`; `none` is a slot this test fills with a phrase. */
 /** A ⇧ stroke first, 2 s after the helper started: the first press must draw. */
-const PLAN = (process.env["SONDINE_E2E_PLAN"] ?? "stroke,key,none,stroke,key,none,stroke").split(
-  ",",
-);
+const PLAN = (
+  process.env["SONDINE_E2E_PLAN"] ?? "stroke,dropped,key,none,stroke,key,none,stroke"
+).split(",");
+/** Core restarts after this slot's capture (its index), before the next one. */
+const RESTART_AFTER = Number(process.env["SONDINE_E2E_RESTART_AFTER"] ?? "3");
 const EVERY_S = Number(process.env["SONDINE_E2E_EVERY_S"] ?? "25");
 const RATE = 16_000;
 const GROUP = join(homedir(), "Library", "Group Containers", "P5G8WAJ2G2.app.sondine");
@@ -95,15 +101,20 @@ describe.runIf(enabled)("several captures in one call, end to end (ADR 065)", ()
     if (previousTmp === undefined) delete process.env["TMPDIR"];
     else process.env["TMPDIR"] = previousTmp;
     const voiceDir = mkdtempSync(join(tmpdir(), "e2e-voice-"));
-    const runtime = makeCoreRuntime(
-      data.config({ annotateBinary: helper }),
-      recordingMain(),
-      captureOptions(data),
-    );
-    let engine: AsrEngine | null = null;
-    try {
+    const startCore = async () => {
+      const runtime = makeCoreRuntime(
+        data.config({ annotateBinary: helper }),
+        recordingMain(),
+        captureOptions(data),
+      );
       const services = await runtime.runPromise(Api);
       const db = await runtime.runPromise(Effect.map(Database, (database: Db) => database));
+      return { runtime, services, db };
+    };
+    let core = await startCore();
+    let engine: AsrEngine | null = null;
+    try {
+      const { db } = core;
       setAnnotationEnabled(db, true, Date.now());
       // The call: a microphone whose chunks are timed on the continuous clock from now.
       const t0Us = continuousUs() - 5_000_000;
@@ -176,6 +187,7 @@ describe.runIf(enabled)("several captures in one call, end to end (ADR 065)", ()
       // Main's relay, its trace in the data folder, the helper with the plan.
       const started: number[] = [];
       const finished: number[] = [];
+      const wordsAsked: number[] = [];
       const tracePath = join(data.dir, DATA_LAYOUT.annotateTraceFile);
       let exited: Promise<void> = Promise.resolve();
       const annotate = createAnnotate({
@@ -185,15 +197,19 @@ describe.runIf(enabled)("several captures in one call, end to end (ADR 065)", ()
         core: {
           started: (input) => {
             started.push(Date.now());
-            void services.annotation.started(input);
+            void core.services.annotation.started(input);
           },
-          finished: (input) => {
-            void services.annotation
+          finished: (input) =>
+            core.services.annotation
               .finished(input)
-              .then(() => finished.push(Date.now()))
-              .catch((error: unknown) => console.log("finished refused", String(error)));
+              .then(() => {
+                finished.push(Date.now());
+              })
+              .catch((error: unknown) => console.log("finished refused", String(error))),
+          words: (input) => {
+            wordsAsked.push(Date.now());
+            return core.services.annotation.words(input);
           },
-          words: (input) => services.annotation.words(input),
         },
         log: () => undefined,
         trace: fileAnnotateTrace(tracePath),
@@ -238,7 +254,20 @@ describe.runIf(enabled)("several captures in one call, end to end (ADR 065)", ()
       );
       const lastAt = 2 + (PLAN.length - 1) * EVERY_S;
       const heardDelays: number[] = [];
+      // Core goes down after the slot's capture ended, and comes back before the next one.
+      const restartAt = 2 + RESTART_AFTER * EVERY_S + 14;
+      let restarted = false;
+      const restartIfDue = async (before: number) => {
+        if (restarted || before < restartAt) return;
+        await sleep(Math.max(0, callAt + restartAt * 1_000 - Date.now()));
+        restarted = true;
+        await core.runtime.dispose();
+        await sleep(1_000);
+        core = await startCore();
+        setAnnotationEnabled(core.db, true, Date.now());
+      };
       for (const at of phraseAt) {
+        await restartIfDue(at);
         await sleep(Math.max(0, callAt + at * 1_000 - Date.now()));
         // Said just now: its last sample is now, its words as Parakeet timed them (pieces).
         const endSample = Math.round(((continuousUs() - t0Us) / 1_000_000) * RATE);
@@ -270,28 +299,33 @@ describe.runIf(enabled)("several captures in one call, end to end (ADR 065)", ()
           };
         });
         const heardAt = Date.now();
-        annotate.heard({ episodeId, words: heardWords(db, episodeId, segments, 0) });
+        annotate.heard({ episodeId, words: heardWords(core.db, episodeId, segments, 0) });
         heardDelays.push(Date.now() - heardAt);
       }
-      // The call ends during the last capture, 4 s after its trigger.
+      await restartIfDue(lastAt);
+      // The app quits during the last capture, 4 s after its trigger, as main's shutdown does:
+      // the helper finishes its last revision with its words, core takes it, then core stops.
       await sleep(Math.max(0, callAt + (lastAt + 4) * 1_000 - Date.now()));
-      annotate.call(null);
-      await Promise.race([exited, sleep(60_000)]);
-      await sleep(2_000);
+      const quitAt = Date.now();
+      await Promise.race([annotate.stop(), sleep(25_000)]);
+      const quitMs = Date.now() - quitAt;
+      await Promise.race([exited, sleep(5_000)]);
+      const quitDb = core.db;
+      const left = readdirSync(join(data.dir, DATA_LAYOUT.annotationsDir));
 
       const annotations = Number(
-        db.statement("SELECT count(*) AS n FROM context_items WHERE kind = 'annotation'").get()?.[
-          "n"
-        ],
+        quitDb
+          .statement("SELECT count(*) AS n FROM context_items WHERE kind = 'annotation'")
+          .get()?.["n"],
       );
       // The call's one annotation: its moments, and each mark's keyframe under its ink.
-      const manifestText = db.statement("SELECT manifest FROM context_annotations").get()?.[
+      const manifestText = quitDb.statement("SELECT manifest FROM context_annotations").get()?.[
         "manifest"
       ];
       const manifest = (
         JSON.parse(typeof manifestText === "string" ? manifestText : "{}") as {
           annotation?: {
-            videoSegments?: { startMs: number; durationMs: number }[];
+            videoSegments?: { file: string; startMs: number; durationMs: number }[];
             strokes?: { t0: number; t1: number }[];
             marks?: { t0: number; t1: number; frame?: string | null }[];
             keyframes?: { t: number; file: string }[];
@@ -299,6 +333,10 @@ describe.runIf(enabled)("several captures in one call, end to end (ADR 065)", ()
         }
       ).annotation;
       const moments = manifest?.videoSegments ?? [];
+      // Pieces numbered in the order captures started, a dropped one's number never given again.
+      const numbers = moments.map((m) => Number(/-m(\d+)\.mp4$/u.exec(m.file)?.[1] ?? "0"));
+      const dropped = PLAN.flatMap((kind, index) => (kind === "dropped" ? [index + 1] : []));
+
       const keyframes = manifest?.keyframes ?? [];
       const underInk = (manifest?.marks ?? []).map((mark) => {
         const keyframe = keyframes.find((k) => k.file === mark.frame);
@@ -322,13 +360,13 @@ describe.runIf(enabled)("several captures in one call, end to end (ADR 065)", ()
             line.includes("api.annotation.finished") ||
             line.includes("api.annotation.words"),
         )
-        .map((line) => {
-          const span = JSON.parse(line) as { name: string; startMs?: number; start?: number };
-          return span.name;
-        });
+        .map((line) => (JSON.parse(line) as { name: string }).name);
+      // The last revision asked core for its words after the quit began, the helper's input open.
+      const wordsAfterQuit = wordsAsked.filter((at) => at >= quitAt).length;
       console.log(
         [
-          `plan ${PLAN.join(",")}, one every ${EVERY_S} s, call ended ${lastAt + 4} s in`,
+          `plan ${PLAN.join(",")}, one every ${EVERY_S} s, core restarted ${restartAt} s in, app quit ${lastAt + 4} s in (took ${quitMs} ms)`,
+          `pieces ${numbers.join(",")} (dropped slots ${dropped.join(",")}), left in annotations/ [${left.join(", ")}], words asked after the quit ${wordsAfterQuit}`,
           `captures ${captures}, revisions finished ${finished.length}, annotations ${annotations}, moments ${moments.length}, keyframes ${keyframes.length}`,
           `marks with a keyframe under their ink ${underInk.filter(Boolean).length}/${underInk.length}, strokes filmed ${filmed.filter(Boolean).length}/${filmed.length}`,
           `moments (ms): ${moments.map((m) => `${Math.round(m.startMs)}+${Math.round(m.durationMs)}`).join(" ")}`,
@@ -347,13 +385,21 @@ describe.runIf(enabled)("several captures in one call, end to end (ADR 065)", ()
       );
       expect(annotations).toBe(1);
       expect(captures).toBe(PLAN.length);
-      expect(moments).toHaveLength(captures);
+      expect(moments).toHaveLength(captures - dropped.length);
+      expect(new Set(numbers).size).toBe(numbers.length);
+      expect(numbers.some((n) => dropped.includes(n))).toBe(false);
+      expect(numbers).toEqual(
+        PLAN.flatMap((kind, index) => (kind === "dropped" ? [] : [index + 1])),
+      );
+      expect(left).toEqual([]);
+      expect(wordsAfterQuit).toBeGreaterThanOrEqual(1);
+      expect(restarted).toBe(true);
       expect(underInk.every(Boolean)).toBe(true);
       expect(filmed.every(Boolean)).toBe(true);
       expect(started).toHaveLength(1);
     } finally {
       await engine?.unload();
-      await runtime.dispose();
+      await core.runtime.dispose();
       // The films are of this Mac's screen: nothing stays.
       rmSync(data.dir, { recursive: true, force: true });
       rmSync(voiceDir, { recursive: true, force: true });

@@ -42,7 +42,7 @@ struct CallAnnotationTests {
             + stride(from: 60_000, to: 70_000, by: 220).map { gray(UInt64($0), 120) }
             + stride(from: 120_000, to: 130_000, by: 220).map { gray(UInt64($0), 220) }
         var marks = [tap("m1", 4_000), tap("m2", 125_000)]
-        let selected = selectMomentKeyframes(stills: stills, moments: moments, marks: &marks, events: [], transcript: TranscriptData(), durationMs: 130_000)
+        let selected = selectMomentKeyframes(stills: stills, moments: moments, marks: &marks, strokes: [], events: [], transcript: TranscriptData(), durationMs: 130_000)
         for moment in moments {
             #expect(selected.contains { $0.keyframe.t >= moment.fromMs && $0.keyframe.t < moment.toMs }, "no keyframe in \(moment)")
         }

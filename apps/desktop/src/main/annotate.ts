@@ -21,8 +21,9 @@ export interface HeardWord {
 // call is recorded, main runs `sondine-annotate serve` (the keys, the film,
 // the ink, the finish) and relays between it and core: core's live words on
 // the microphone go to the helper, which looks for a pointing phrase. When the
-// call's recording ends, main closes its input: the helper ends the capture,
-// finishes what it filmed, says so, and exits. Nothing runs otherwise.
+// call's recording ends, main says so: the helper ends the capture, finishes
+// what it filmed, asks for its words and says so; main closes its input once
+// the last revision came (or none will), and it exits. Nothing runs otherwise.
 
 /** What main tells core, through its own oRPC client. */
 export interface AnnotateCore {
@@ -33,7 +34,7 @@ export interface AnnotateCore {
     startUs: number;
     endUs: number;
     final: boolean;
-  }): void;
+  }): Promise<void>;
   words(input: { episodeId: number; fromUs: number; toUs: number }): Promise<AnnotateTranscript>;
 }
 
@@ -70,7 +71,7 @@ export interface Annotate {
   /** Core's live words on the call's microphone, for the pointing phrases. */
   heard(input: { episodeId: number; words: readonly HeardWord[] }): void;
   pid(): number | null;
-  /** Ends it and waits for it to exit. */
+  /** Ends it and waits for it to exit and for core to have taken its last revision. */
   stop(): Promise<void>;
 }
 
@@ -79,6 +80,11 @@ const spawnHelper = (binary: string, args: readonly string[]) =>
 
 /** How long a helper whose call ended may take to finish its last annotation. */
 const FINISH_GRACE_MS = 30_000;
+/**
+ * How long a helper whose call ended keeps its input open for its last
+ * revision's words; then it is closed (the helper keeps the words it had).
+ */
+const LAST_REVISION_WAIT_MS = 20_000;
 
 export function createAnnotate(options: AnnotateOptions): Annotate {
   const start = options.spawn ?? spawnHelper;
@@ -93,6 +99,10 @@ export function createAnnotate(options: AnnotateOptions): Annotate {
   let child: ChildProcess | null = null;
   /** Helpers whose call ended, finishing their last annotation. */
   const finishing = new Set<ChildProcess>();
+  /** Helpers that said `started`: their call has an annotation, its last revision will come. */
+  const annotating = new WeakSet<ChildProcess>();
+  /** Revisions handed to core and not taken yet: the quit waits for them. */
+  const handing = new Set<Promise<void>>();
   let stopping = false;
 
   const send = (process: ChildProcess | null, command: AnnotateCommand) => {
@@ -126,6 +136,7 @@ export function createAnnotate(options: AnnotateOptions): Annotate {
         trace(event.event, { detail: event.detail, ms: event.ms });
         return;
       case "started":
+        annotating.add(process);
         trace("started");
         core.started({
           annotation: event.annotation,
@@ -146,13 +157,21 @@ export function createAnnotate(options: AnnotateOptions): Annotate {
           ms: Math.round((event.endUs - event.startUs) / 1_000),
           final: event.final,
         });
-        core.finished({
-          annotation: event.annotation,
-          episodeId: event.episodeId,
-          startUs: event.startUs,
-          endUs: event.endUs,
-          final: event.final,
-        });
+        {
+          const handed = core
+            .finished({
+              annotation: event.annotation,
+              episodeId: event.episodeId,
+              startUs: event.startUs,
+              endUs: event.endUs,
+              final: event.final,
+            })
+            .catch(() => undefined);
+          handing.add(handed);
+          void handed.then(() => handing.delete(handed));
+        }
+        // The last revision is in: nothing more to ask, the helper may go.
+        if (event.final && finishing.has(process)) process.stdin?.end();
         return;
       case "failed":
         log("annotate.failed", { reason: event.reason });
@@ -192,17 +211,30 @@ export function createAnnotate(options: AnnotateOptions): Annotate {
     send(process, { type: "call", episodeId });
   };
 
-  /** Ends the current helper's call: it finishes what it filmed, then exits. */
+  /**
+   * Ends the current helper's call: it finishes what it filmed, then exits.
+   * Its input stays open for its last revision's words, until that revision
+   * comes (or at once, when its call made no annotation), at most
+   * `LAST_REVISION_WAIT_MS`.
+   */
   const release = () => {
     const process = child;
     if (process === null) return;
     child = null;
     finishing.add(process);
     send(process, { type: "call", episodeId: null });
-    process.stdin?.end();
-    const killer = setTimeout(() => process.kill("SIGKILL"), FINISH_GRACE_MS);
+    if (!annotating.has(process)) process.stdin?.end();
+    const closer = setTimeout(() => process.stdin?.end(), LAST_REVISION_WAIT_MS);
+    closer.unref();
+    const killer = setTimeout(
+      () => process.kill("SIGKILL"),
+      LAST_REVISION_WAIT_MS + FINISH_GRACE_MS,
+    );
     killer.unref();
-    process.once("exit", () => clearTimeout(killer));
+    process.once("exit", () => {
+      clearTimeout(closer);
+      clearTimeout(killer);
+    });
   };
 
   return {
@@ -241,15 +273,20 @@ export function createAnnotate(options: AnnotateOptions): Annotate {
       stopping = true;
       release();
       const all = [...finishing];
-      return Promise.all(
-        all.map(
-          (process) =>
-            new Promise<void>((resolve) => {
-              if (process.exitCode !== null || process.signalCode !== null) return resolve();
-              process.once("exit", () => resolve());
-            }),
-        ),
-      ).then(() => undefined);
+      return (
+        Promise.all(
+          all.map(
+            (process) =>
+              new Promise<void>((resolve) => {
+                if (process.exitCode !== null || process.signalCode !== null) return resolve();
+                process.once("exit", () => resolve());
+              }),
+          ),
+        )
+          // Then core takes what they said last.
+          .then(() => Promise.all(handing))
+          .then(() => undefined)
+      );
     },
   };
 }

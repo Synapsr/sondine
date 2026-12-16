@@ -224,6 +224,17 @@ func markIsOnKeyframe(_ mark: Mark, _ keyframe: Keyframe) -> Bool {
     keyframe.markId == mark.id || (!keyframe.file.isEmpty && mark.frame == keyframe.file)
 }
 
+/// Whether a keyframe is drawn with ink: a mark of its screen, or a stroke of its moment that
+/// belongs to no mark (as `annotateKeyframeMarks` draws them).
+func keyframeShowsInk(_ keyframe: Keyframe, strokes: [Stroke], marks: [Mark]) -> Bool {
+    if !marksShown(on: keyframe, marks).isEmpty { return true }
+    let t = keyframe.t
+    return strokes.indices.contains { index in
+        let stroke = strokes[index]
+        return !marks.contains { $0.strokes.contains(index) } && stroke.t0 <= t && (t >= stroke.t1 ? t - stroke.t1 : 0) <= markGapMs
+    }
+}
+
 /// The inked marks a keyframe draws (every mark of its screen's group), in drawing order.
 func marksShown(on keyframe: Keyframe, _ marks: [Mark]) -> [Mark] {
     marks.enumerated()

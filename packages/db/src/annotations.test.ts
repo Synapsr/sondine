@@ -9,6 +9,10 @@ import {
   expireAnnotationFilm,
   annotationFilmNames,
   growAnnotation,
+  callAnnotationOf,
+  recordRevision,
+  annotationFilmUpAtMs,
+  ANNOTATION_FILM_MS,
   heardWords,
   wholeWords,
   planAnnotationAnchor,
@@ -381,10 +385,10 @@ describe("annotations (ADR 065)", () => {
         itemId,
         endUs: us(30),
         manifest: '{"v":2}',
-        record: '{"r":2}',
+        record: '{"name":"annotation-001-r02.json"}',
         files: moment2,
       }),
-    ).toBe(true);
+    ).toBe("grown");
     expect(annotationFilmNames(temp.db, itemId)).toEqual([
       "../annotation-001-m02.mp4",
       "../piece-001.mp4",
@@ -399,15 +403,82 @@ describe("annotations (ADR 065)", () => {
       .statement("SELECT span_start, span_end FROM context_items WHERE id = ?")
       .get(itemId);
     expect(span).toEqual({ span_start: at(12), span_end: at(30) });
+    // A revision finished late (r01 after r02) changes nothing, checked as it is written.
+    expect(
+      growAnnotation(temp.db, {
+        itemId,
+        endUs: us(20),
+        manifest: '{"v":1}',
+        record: '{"name":"annotation-001-r01.json"}',
+        files: [],
+      }),
+    ).toBe("stale");
+    expect(annotationOf(temp.db, itemId)?.manifest).toBe('{"v":2}');
+    // Found again after a restart: the episode's annotation starting where it starts.
+    expect(callAnnotationOf(temp.db, episodeId, us(12))).toBe(itemId);
+    expect(callAnnotationOf(temp.db, episodeId, us(13))).toBeNull();
+    expect(callAnnotationOf(temp.db, episodeId + 1, us(12))).toBeNull();
     removeContextItem(temp.db, itemId);
     expect(
       growAnnotation(temp.db, {
         itemId,
         endUs: us(35),
         manifest: "{}",
-        record: "{}",
+        record: '{"name":"annotation-001-r03.json"}',
         files: moment2,
       }),
-    ).toBe(false);
+    ).toBe("gone");
+  });
+
+  it("never brings back a film that went: a private zone took it during the call", () => {
+    const { episodeId, trackRunId } = seedEpisode(temp.db, [[10, 40]]);
+    chunks(trackRunId, 40);
+    const { itemId } = annotate(episodeId, 12, 18);
+    expect(expireAnnotationFilm(temp.db, itemId, t0 + 30_000)).toBe(true);
+    expect(
+      growAnnotation(temp.db, {
+        itemId,
+        endUs: us(30),
+        manifest: '{"v":2}',
+        record: '{"name":"annotation-001-r02.json"}',
+        files: [
+          {
+            name: "../annotation-001-m02.mp4",
+            role: "film",
+            sha256: "d".repeat(64),
+            bytes: 2_000,
+            mediaType: "video/mp4",
+          },
+          {
+            name: "contact-sheet.jpg",
+            role: "sheet",
+            sha256: "f".repeat(64),
+            bytes: 200,
+            mediaType: "image/jpeg",
+          },
+        ],
+      }),
+    ).toBe("grown");
+    expect(annotationFilmNames(temp.db, itemId)).toEqual([]);
+    expect(annotationOf(temp.db, itemId)?.filmExpiredAtMs).toBe(t0 + 30_000);
+    expect(annotationsWithFilm(temp.db)).toEqual([]);
+  });
+
+  it("reads a record's revision", () => {
+    expect(recordRevision('{"name":"annotation-001-r07.json"}')).toBe(7);
+    expect(recordRevision('{"name":"annotation-001.json"}')).toBe(0);
+    expect(recordRevision("not json")).toBe(0);
+  });
+
+  it("keeps a call's film 7 days after its last moment", () => {
+    const createdAtMs = 1_000_000;
+    // An annotation of one moment: 7 days after it was made.
+    expect(annotationFilmUpAtMs({ createdAtMs, startUs: 0, endUs: 0 })).toBe(
+      createdAtMs + ANNOTATION_FILM_MS,
+    );
+    // A call's, whose last moment ended an hour after its first began.
+    expect(annotationFilmUpAtMs({ createdAtMs, startUs: 5_000_000, endUs: 3_605_000_000 })).toBe(
+      createdAtMs + 3_600_000 + ANNOTATION_FILM_MS,
+    );
   });
 });

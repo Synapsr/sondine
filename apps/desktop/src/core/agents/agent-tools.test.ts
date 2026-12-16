@@ -336,11 +336,17 @@ describe("what an answer carries of Sondine", () => {
         { startMs: 20_000, durationMs: 10_000 },
       ],
       pieces: [
-        { url: "sondine-media://context/9?v=1123456789abcdef", startMs: 0, durationMs: 10_000 },
+        {
+          url: "sondine-media://context/9?v=1123456789abcdef",
+          startMs: 0,
+          durationMs: 10_000,
+          aspect: 1.6,
+        },
         {
           url: "sondine-media://context/9?v=2123456789abcdef",
           startMs: 20_000,
           durationMs: 10_000,
+          aspect: 1.6,
         },
       ],
       strokes: [{ t0: 100, t1: 300, pts: [1, 2, 0] }],

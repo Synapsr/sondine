@@ -10,19 +10,22 @@ import { usePlayer, usePlayerState } from "../player/player-provider";
 import type { PlayerSnapshot } from "../player/player-store";
 import { wallAt } from "../player/player-time";
 import {
-  FILM_DRIFT_S,
   filmClock,
   filmPlace,
+  filmSync,
   inkAt,
   markLabel,
+  shownPiece,
   type SaidLine,
 } from "./annotation-film";
 
 // An annotation of a call in the conversation (ADR 065): its card in the
 // Contexte tab, and the panel it opens there. The film follows the
 // player's clock (play, pause, seek and speed are the player's, the sound is
-// the conversation's); before its first frame it shows that frame, after its
-// last it holds the last one.
+// the conversation's); before its first frame it shows that frame, between
+// two moments and after the last it holds the last frame of the moment
+// before. Each moment's piece has a video of its own, loaded once and shown
+// in turn, so passing from one moment to the next never empties the panel.
 // The ink is drawn over it from the strokes, as Hex draws it. Under the film,
 // the keyframes with what was said there (both tracks, by who said it), the
 // marks by name and moment (« Cercle · 0:02 », a click seeks there), and what
@@ -128,29 +131,39 @@ export function AnnotationPanel({
   const timeline = snapshot.episodeId === episodeId ? snapshot.timeline : null;
   const playerMs = timeline === null ? 0 : wallAt(snapshot.seconds, timeline) - startMs;
   const playing = timeline !== null && snapshot.status === "playing";
-  const video = useRef<HTMLVideoElement>(null);
+  const videos = useRef<(HTMLVideoElement | null)[]>([]);
   const [tMs, setTMs] = useState(playerMs);
   const pieces = annotation?.pieces ?? [];
   const place = filmPlace(pieces, playerMs);
   const placeIndex = place.kind === "none" ? -1 : place.index;
+  const shown = shownPiece(place);
 
-  // The film follows the player: its piece, its place, its speed, playing or not.
+  // The film follows the player: its piece shown, its place, its speed, playing or not; the
+  // other pieces wait, paused.
   useEffect(() => {
-    const element = video.current;
-    if (element === null) return;
-    // Before the first piece (the player earlier in the conversation): its first frame.
-    const piece = pieces[place.kind === "none" ? 0 : place.index];
-    if (piece === undefined) return;
-    if (element.getAttribute("src") !== piece.url) element.setAttribute("src", piece.url);
+    for (const [index, element] of videos.current.entries()) {
+      if (element !== null && index !== shown) element.pause();
+    }
+    const element = videos.current[shown] ?? null;
+    const piece = pieces[shown];
+    if (element === null || piece === undefined) return;
     const want =
       place.kind === "piece"
         ? place.seconds
         : place.kind === "none"
           ? 0
           : Math.max(0, piece.durationMs / 1_000 - 0.05);
-    if (Math.abs(element.currentTime - want) > FILM_DRIFT_S) element.currentTime = want;
-    element.playbackRate = snapshot.rate;
-    if (playing && place.kind === "piece") void element.play().catch(() => undefined);
+    const moving = playing && place.kind === "piece";
+    const sync = filmSync({
+      current: element.currentTime,
+      want,
+      seeking: element.seeking,
+      playing: moving && !element.paused,
+      rate: snapshot.rate,
+    });
+    if (sync.seekTo !== null) element.currentTime = sync.seekTo;
+    element.playbackRate = sync.playbackRate;
+    if (moving) void element.play().catch(() => undefined);
     else element.pause();
   });
 
@@ -163,7 +176,7 @@ export function AnnotationPanel({
     const piece = pieces[placeIndex];
     let frame = 0;
     const tick = () => {
-      const element = video.current;
+      const element = videos.current[placeIndex] ?? null;
       setTMs(
         element === null || piece === undefined || element.paused
           ? playerMs
@@ -215,7 +228,7 @@ export function AnnotationPanel({
         <>
           <div
             className="relative w-full max-w-[48rem] overflow-hidden corner-s bg-neutral-10"
-            style={{ aspectRatio: annotation.aspect }}
+            style={{ aspectRatio: pieces[shown]?.aspect ?? annotation.aspect }}
           >
             {pieces.length === 0 ? (
               annotation.sheet === null ? null : (
@@ -228,13 +241,23 @@ export function AnnotationPanel({
               )
             ) : (
               <>
-                <video
-                  ref={video}
-                  muted
-                  playsInline
-                  preload="auto"
-                  className="absolute inset-0 size-full object-fill"
-                />
+                {pieces.map((piece, index) => (
+                  <video
+                    key={piece.url}
+                    ref={(element) => {
+                      videos.current[index] = element;
+                    }}
+                    src={piece.url}
+                    muted
+                    playsInline
+                    preload={index === shown ? "auto" : "metadata"}
+                    aria-hidden={index !== shown}
+                    className={cn(
+                      "absolute inset-0 size-full object-fill",
+                      index === shown ? "visible" : "invisible",
+                    )}
+                  />
+                ))}
                 <svg
                   aria-hidden
                   viewBox="0 0 10000 10000"
