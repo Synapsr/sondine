@@ -83,7 +83,7 @@ final class ServeController {
     /// pointer left out (ADR 065's lab).
     private let demo: Bool
     private var folder: URL?
-    private var exclusions = FilmExclusions()
+    private(set) var exclusions = FilmExclusions()
     /// The annotation key from the last config; nil when the user unbound it.
     private var shortcut: AnnotateShortcut? = .standard
     /// The draw key from the last config; nil when the user unbound it.
@@ -124,9 +124,10 @@ final class ServeController {
             let url = URL(filePath: folder, directoryHint: .isDirectory)
             do { try FilmFolder.create(url) } catch { warn("the folder could not be made: \(error)") }
             self.folder = url
-            // Sondine's own prefix stays (FilmExclusions' default); a call already filmed keeps its own.
+            // Sondine's own prefix stays (FilmExclusions' default). Read at each capture's start, so a
+            // zone added during the call counts from the next capture.
             exclusions = FilmExclusions(bundleIds: Set(excludedBundleIds))
-            // The key, unlike the exclusions, changes during a call: said with the next `call`.
+            // The key changes during a call too: its fate is said with the next `call`.
             self.shortcut = shortcut
             self.drawKey = drawKey
             if let session = current?.session {
@@ -177,7 +178,8 @@ final class ServeController {
         }
         let callName = "call-\(episodeId)-\(callStamp.string(from: Date()))"
         let session = AnnotationSession(
-            folder: folder.appending(path: callName, directoryHint: .isDirectory), exclusions: exclusions, shortcut: shortcut,
+            folder: folder.appending(path: callName, directoryHint: .isDirectory), exclusions: { [weak self] in self?.exclusions ?? FilmExclusions() },
+            shortcut: shortcut,
             drawKey: drawKey, listensToPointer: !demo)
         let link = CallLink(session: session, episodeId: episodeId, callName: callName)
         link.owner = self

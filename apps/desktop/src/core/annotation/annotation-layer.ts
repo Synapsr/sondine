@@ -40,6 +40,7 @@ import { LiveText } from "../live/live-layer";
 import { log } from "../log";
 import { manifestOf, type AnnotationManifest } from "./annotation-manifest";
 import { MainChannel } from "../main-channel";
+import { readFnKey } from "../dictation/fn-key";
 import { CoreState } from "../status/core-state";
 
 // Annotating a call (ADR 065), core's part. `sondine-annotate` films, inks
@@ -217,7 +218,7 @@ export const annotationLayer = Layer.effect(
     // The microphone's words, as the live model reads them, go to main's helper.
     live.onRead((episodeId, segments) => {
       if (episodeId !== call) return;
-      const words = heardWords(db, segments, 0);
+      const words = heardWords(db, episodeId, segments, 0);
       const last = words.at(-1)?.endUs;
       if (last === undefined) return;
       const recent = words
@@ -579,26 +580,28 @@ export const annotationLayer = Layer.effect(
       return screen;
     };
 
+    /** The setting's state, with the draw key and, when Fn is in it, what macOS does with Fn. */
+    const statusOf = async (
+      enabled: boolean,
+      screen: AnnotationStatus["screen"],
+    ): Promise<AnnotationStatus> => {
+      const drawKey = annotationDrawKey(db);
+      const fn = drawKey !== null && drawKey.split("+").includes("fn");
+      return { enabled, screen, drawKey, fnKey: fn ? await readFnKey() : null };
+    };
+
     return Annotations.of({
-      status: async () => ({
-        enabled: annotationEnabled(db),
-        screen: await screenAccess(),
-        drawKey: annotationDrawKey(db),
-      }),
+      status: async () => statusOf(annotationEnabled(db), await screenAccess()),
       setDrawKey: async (drawKey) => {
         setAnnotationDrawKey(db, drawKey, Date.now());
         tellMain();
-        return {
-          enabled: annotationEnabled(db),
-          screen: await screenAccess(),
-          drawKey: annotationDrawKey(db),
-        };
+        return statusOf(annotationEnabled(db), await screenAccess());
       },
       setEnabled: async (enabled) => {
         if (!enabled) {
           setAnnotationEnabled(db, false, Date.now());
           tellMain();
-          return { enabled: false, screen: await screenAccess(), drawKey: annotationDrawKey(db) };
+          return statusOf(false, await screenAccess());
         }
         let screen = await screenAccess();
         if (screen !== "granted") {
@@ -613,7 +616,7 @@ export const annotationLayer = Layer.effect(
           tellMain();
         }
         log.info("annotation.setting", { on, screen });
-        return { enabled: on, screen, drawKey: annotationDrawKey(db) };
+        return statusOf(on, screen);
       },
       openScreenSettings: () => main.post({ type: "open-privacy-settings", pane: "system-audio" }),
       started: (input) => {

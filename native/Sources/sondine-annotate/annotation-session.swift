@@ -47,7 +47,9 @@ final class AnnotationSession {
     /// answers once. Without one (the lab), the finish has no transcript.
     var transcriptProvider: (@MainActor (AnnotationRecord, @escaping @MainActor (TranscriptData) -> Void) -> Void)?
     let folder: URL
-    private let exclusions: FilmExclusions
+    /// Who the film leaves out, read when each capture starts: a private zone added during the
+    /// call counts from the next capture.
+    private let exclusions: @MainActor () -> FilmExclusions
     /// False for the scripted demo, so the person at the Mac does not draw in it.
     private let listensToPointer: Bool
     /// The lab's screenshots only: the overlay shareable, so `screencapture` shows the ink.
@@ -70,12 +72,11 @@ final class AnnotationSession {
     private var scenes = SceneWatch()
     private let finishQueue = DispatchQueue(label: "annotate.finish", qos: .utility)
 
-    /// The capture under way.
-    private var current: Open?
-    /// A stroke drawn before any capture: it becomes one when it ends as real ink.
-    private var prepared: Open?
-    /// Captures ended, waiting for their piece of film.
-    private var closing: [Open] = []
+    /// A stroke drawn before any capture, the capture under way, and those ended waiting for
+    /// their film.
+    private var ledger = CaptureLedger<Open>()
+    private var current: Open? { ledger.current }
+    private var prepared: Open? { ledger.prepared }
     private var index = 0
     /// Annotations written and not finished yet: waiting for their words, or in the finish.
     private var finishing = 0
@@ -122,7 +123,7 @@ final class AnnotationSession {
     private var callOn = false
 
     init(
-        folder: URL, exclusions: FilmExclusions, shortcut: AnnotateShortcut? = .standard, drawKey: DrawKey? = .standard,
+        folder: URL, exclusions: @escaping @MainActor () -> FilmExclusions, shortcut: AnnotateShortcut? = .standard, drawKey: DrawKey? = .standard,
         quietMs: UInt64 = FilmSchedule.quietMs, listensToPointer: Bool = true, inkInScreenshots: Bool = false
     ) {
         self.folder = folder
@@ -138,7 +139,7 @@ final class AnnotationSession {
     }
 
     /// A capture under way, ending, or finishing: the session still has something to say.
-    var hasWork: Bool { current != nil || !closing.isEmpty || finishing > 0 }
+    var hasWork: Bool { current != nil || !ledger.closing.isEmpty || finishing > 0 }
 
     var capturing: Bool { schedule.capturing }
 
@@ -248,9 +249,10 @@ final class AnnotationSession {
             // When the key went down and the last keystroke, asked only while the key is held.
             let down = drawKey.state(held).key
             verdict = gate.step(
-                gateInput(input), held: held, now: now,
+                .of(input, buttonsDown: !scripted && NSEvent.pressedMouseButtons != 0), held: held, now: now,
                 keyDownAt: down && !scripted ? eventAge(.flagsChanged, now: now) : nil,
-                lastKeystrokeAt: down && !scripted ? eventAge(.keyDown, now: now) : nil
+                lastKeystrokeAt: down && !scripted ? eventAge(.keyDown, now: now) : nil,
+                flagsCount: scripted ? nil : UInt64(CGEventSource.counterForEventType(.combinedSessionState, eventType: .flagsChanged))
             )
         }
         if verdict == .cancel { cancelStroke() }
@@ -305,7 +307,7 @@ final class AnnotationSession {
         if ink {
             let open = prepared ?? Open(displayId: displayUnderPointer(), startUptime: uptime)
             if prepared == nil {
-                prepared = open
+                ledger.prepare(open)
                 showOverlay(on: open.display)
             }
             open.recorder.handle(.move(tMs: open.ms(uptime), x: point.x, y: point.y, shiftOnly: true))
@@ -313,15 +315,15 @@ final class AnnotationSession {
             return
         }
         guard let open = prepared else { return }
-        prepared = nil
         pointer.setPolling(false)
         open.recorder.handle(.move(tMs: open.ms(uptime), x: point.x, y: point.y, shiftOnly: false))
-        guard let stroke = open.recorder.strokes.last else { return }
+        guard let stroke = open.recorder.strokes.last else {
+            ledger.dropPrepared()
+            return
+        }
         lifted.append((stroke, ProcessInfo.processInfo.systemUptime))
-        // A real stroke: the capture starts, with this stroke as its first.
-        prepared = open
+        // A real stroke: the capture starts, with this stroke as its first (the ledger takes it).
         send(.trigger)
-        prepared = nil
     }
 
     private func cancelStroke() {
@@ -331,7 +333,7 @@ final class AnnotationSession {
     }
 
     private func dropPrepared() {
-        prepared = nil
+        ledger.dropPrepared()
     }
 
     private func endStroke() {
@@ -364,7 +366,7 @@ final class AnnotationSession {
             }
         }
         // The film of the capture under way, or of the one just ended.
-        (current?.film ?? closing.last?.film)?.perform(actions)
+        (current?.film ?? ledger.closing.last?.film)?.perform(actions)
         if !schedule.capturing {
             tick?.invalidate()
             tick = nil
@@ -380,7 +382,7 @@ final class AnnotationSession {
     private func startFilm() {
         let name = AnnotationSession.annotationName(index + 1)
         let made = FilmRef()
-        let film = ScreenFilm(folder: folder, pieceName: "\(name).mp4", exclusions: exclusions) { [weak self] event in
+        let film = ScreenFilm(folder: folder, pieceName: "\(name).mp4", exclusions: exclusions()) { [weak self] event in
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
                     guard let self, let film = made.film else { return }
@@ -392,7 +394,12 @@ final class AnnotationSession {
         startingFilm = film
         if tick == nil {
             let timer = Timer(timeInterval: 1, repeats: true) { [weak self] _ in
-                MainActor.assumeIsolated { self?.send(.tick) }
+                MainActor.assumeIsolated {
+                    guard let self else { return }
+                    // A stroke under way keeps the capture open, however long it is drawn.
+                    if self.current?.recorder.live != nil || self.drawing.drawing(now: self.nowMs) { self.send(.drawing) }
+                    self.send(.tick)
+                }
             }
             RunLoop.main.add(timer, forMode: .common)
             tick = timer
@@ -401,14 +408,16 @@ final class AnnotationSession {
 
     private func beginAnnotation() {
         index += 1
-        let open = prepared ?? Open(displayId: displayUnderPointer())
+        // A stroke under way (or just ended) is the capture's first; it is taken once.
+        let open = ledger.begin { Open(displayId: displayUnderPointer()) }
         open.index = index
         open.film = startingFilm
         startingFilm = nil
+        // Its stills are timed from its own start, the stroke's when one began it.
+        open.film?.beginStills(atTicks: open.startTicks)
         // The film's clock; the stroke that started it may be a moment older than the film.
         open.clock = open.film?.clock
         open.startNs = (open.clock ?? ClockPair.now()).continuousNanos(HostTime(ticks: open.startTicks))
-        current = open
         scenes = SceneWatch()
         showOverlay(on: open.display)
         if listensToPointer { pointer.start() }
@@ -428,11 +437,10 @@ final class AnnotationSession {
         activity?.invalidate()
         activity = nil
         let (strokes, events) = open.recorder.finish()
-        current = nil
+        ledger.end()
         open.ended = (strokes, events, mach_absolute_time())
         drawing.reset()
         open.stills = open.film?.takeStills() ?? []
-        closing.append(open)
         settle()
     }
 
@@ -445,7 +453,7 @@ final class AnnotationSession {
     }
 
     private func filmEvent(_ event: ScreenFilmEvent, from film: ScreenFilm) {
-        let owner = ([current].compactMap(\.self) + closing).first { $0.film === film }
+        let owner = ledger.item { $0.film === film }
         switch event {
         case let .piece(piece):
             owner?.piece = piece
@@ -470,10 +478,13 @@ final class AnnotationSession {
     /// Writes each ended capture once its piece is in; `force` when its stream stopped and no piece
     /// will come.
     private func settle(force: Open? = nil) {
-        closing.removeAll { open in
+        ledger.settle { open in
             guard let ended = open.ended, open.piece != nil || open === force else { return false }
-            guard let clock = open.clock else {
-                delegate?.sessionFailed(Failure(kind: .film, index: open.index, message: "the film never started"))
+            // No film (the stream never started, Screen Recording withdrawn): no annotation.
+            guard let clock = open.clock, hasFilm(open.piece.map { [$0] } ?? [], in: folder) else {
+                if let piece = open.piece { try? FileManager.default.removeItem(at: folder.appending(path: piece.file)) }
+                let kind: Failure.Kind = CGPreflightScreenCaptureAccess() ? .film : .screen
+                delegate?.sessionFailed(Failure(kind: kind, index: open.index, message: "the capture has no film: nothing is kept"))
                 return true
             }
             let display = FilmDisplay(
@@ -603,20 +614,12 @@ private final class FilmRef: @unchecked Sendable {
     weak var film: ScreenFilm?
 }
 
-/// The modifiers an event was made with: its own flags, sides and Fn included; a scroll's are read
-/// as the event came (`NSEvent.modifierFlags`), which needs no permission.
+/// The modifiers an event was made with: its own flags, sides and Fn included; a scroll's are the
+/// session's state now (`heldNow`).
 private func heldModifiers(_ input: PointerInput) -> Modifiers {
     switch input {
     case let .button(_, _, _, _, held), let .moved(_, _, held), let .modifiersChanged(_, _, held): held
-    case .scroll: modifiers(NSEvent.modifierFlags)
-    }
-}
-
-private func gateInput(_ input: PointerInput) -> DrawGate.Input {
-    switch input {
-    case let .button(down, _, _, _, _): down ? .button : .move
-    case .moved, .modifiersChanged: .move
-    case .scroll: .scroll
+    case .scroll: heldNow()
     }
 }
 

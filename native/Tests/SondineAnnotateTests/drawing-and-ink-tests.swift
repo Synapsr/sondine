@@ -51,8 +51,11 @@ struct DrawingTests {
     }
 }
 
-private func step(_ gate: inout DrawGate, _ input: DrawGate.Input, held: Modifiers, now: UInt64, keyDownAt: UInt64?, lastKeystrokeAt: UInt64?) -> DrawVerdict {
-    gate.step(input, held: held, now: now, keyDownAt: keyDownAt, lastKeystrokeAt: lastKeystrokeAt)
+private func step(
+    _ gate: inout DrawGate, _ input: DrawGate.Input, held: Modifiers, now: UInt64, keyDownAt: UInt64?, lastKeystrokeAt: UInt64?,
+    flagsCount: UInt64? = nil
+) -> DrawVerdict {
+    gate.step(input, held: held, now: now, keyDownAt: keyDownAt, lastKeystrokeAt: lastKeystrokeAt, flagsCount: flagsCount)
 }
 
 private func keyUp(_ drawing: inout Drawing, now: UInt64) -> Bool { drawing.keyUp(now: now) }
@@ -147,6 +150,32 @@ struct DrawKeyTests {
         #expect(step(&g, .move, held: leftShift, now: 1_450, keyDownAt: 1_200, lastKeystrokeAt: nil) == .ink)
     }
 
+    @Test func aDragUnderWayIsAButton() {
+        let point = PointerInput.moved(x: 1, y: 1, modifiers: leftShift)
+        #expect(DrawGate.Input.of(point, buttonsDown: true) == .button)
+        #expect(DrawGate.Input.of(point, buttonsDown: false) == .move)
+        #expect(DrawGate.Input.of(.button(down: false, right: false, x: 1, y: 1, modifiers: leftShift), buttonsDown: true) == .button)
+        #expect(DrawGate.Input.of(.scroll(x: 1, y: 1, dx: 0, dy: 2), buttonsDown: false) == .scroll)
+        // A drag in a design app, then ⇧ to lock its axis: nothing drawn, and so nothing filmed.
+        var g = gate()
+        #expect(step(&g, .of(point, buttonsDown: true), held: leftShift, now: 1_400, keyDownAt: 1_000, lastKeystrokeAt: nil) == .cancel)
+        #expect(step(&g, .move, held: leftShift, now: 1_600, keyDownAt: 1_000, lastKeystrokeAt: nil) == .idle)
+    }
+
+    @Test func aNewPressMadeWithThePointerStillDrawsAgain() {
+        // ⇧-click: voided at the 10th change of the modifiers.
+        var g = gate()
+        #expect(step(&g, .button, held: leftShift, now: 1_000, keyDownAt: 900, lastKeystrokeAt: nil, flagsCount: 10) == .cancel)
+        // ⇧ up and down again with no pointer event between: two changes.
+        #expect(step(&g, .move, held: leftShift, now: 3_300, keyDownAt: 3_000, lastKeystrokeAt: nil, flagsCount: 12) == .ink)
+        // A ⇧ left over from ⌘⇧T: ⌘ let go is one change, ⇧ stays blocked.
+        var h = gate()
+        #expect(step(&h, .move, held: Modifiers(command: true, shift: true), now: 0, keyDownAt: 0, lastKeystrokeAt: nil, flagsCount: 20) == .idle)
+        #expect(step(&h, .move, held: leftShift, now: 1_000, keyDownAt: 500, lastKeystrokeAt: nil, flagsCount: 21) == .idle)
+        // Let go and pressed again: two more.
+        #expect(step(&h, .move, held: leftShift, now: 2_000, keyDownAt: 1_500, lastKeystrokeAt: nil, flagsCount: 23) == .ink)
+    }
+
     @Test func aRightModifierKeyHasTheSameGuards() {
         var g = gate(DrawKey(parts: [.init(.option, .right)]))
         #expect(step(&g, .move, held: rightOption, now: 1_250, keyDownAt: 1_000, lastKeystrokeAt: nil) == .ink)
@@ -161,7 +190,7 @@ struct DrawKeyTests {
     }
 }
 
-/// Pointing phrases (ADR 065, amended 2026-12-16): two cues, one strong, close together.
+/// Pointing phrases (ADR 065, amended 2026-12-16): an attention verb and a word that points.
 struct PointingPhraseTests {
     private func words(_ texts: [String], gapMs: UInt64 = 100) -> [PointingPhrase.Word] {
         var t: UInt64 = 1_000_000
@@ -172,19 +201,29 @@ struct PointingPhraseTests {
     }
 
     @Test func aPhraseInEachLanguageIsHeard() {
-        for phrase in [["regarde", "ici"], ["look", "here"], ["look", "at", "this"], ["regardez", "ça"], ["mira", "aquí"], ["schau", "mal", "hier"]] {
+        for phrase in [
+            ["regarde", "ici"], ["regardez", "ça"], ["regarde", "là"], ["ici", "regarde"], ["look", "here"],
+            ["look", "at", "this"], ["mira", "aquí"], ["schau", "mal", "hier"], ["guarda", "qui"], ["kijk", "daar"],
+            ["смотри", "сюда", "здесь"],
+        ] {
             #expect(PointingPhrase.ends(in: words(phrase)).count == 1, "missed \(phrase)")
         }
     }
 
-    @Test func oneWordAloneIsNot() {
-        for phrase in [["voilà"], ["maintenant", "on", "passe", "à", "autre", "chose"], ["now", "we", "can", "go"], ["ok", "voilà", "voilà"], ["je", "regarde", "demain"]] {
+    /// Téo's calls over a month: these came back 2 to 15 times an hour, as filler.
+    @Test func fillerPairsAreNot() {
+        for phrase in [
+            ["c'est", "ça", "voilà"], ["voilà", "là"], ["là", "maintenant"], ["tu", "vois", "ça"], ["tu", "vois", "là"],
+            ["now", "that"], ["here's", "that"], ["here", "this"], ["voilà", "voilà"], ["maintenant", "ici"],
+        ] {
             #expect(PointingPhrase.ends(in: words(phrase)).isEmpty, "heard \(phrase)")
         }
     }
 
-    @Test func twoWeakCuesAreNot() {
-        #expect(PointingPhrase.ends(in: words(["ça", "là"])).isEmpty)
+    @Test func aVerbAloneIsNot() {
+        for phrase in [["regarde"], ["je", "regarde", "demain"], ["look", "we", "can", "go"], ["regarde", "regardez"]] {
+            #expect(PointingPhrase.ends(in: words(phrase)).isEmpty, "heard \(phrase)")
+        }
     }
 
     @Test func cuesTooFarApartAreNot() {
@@ -396,5 +435,40 @@ struct InkRecorderTests {
             recorder.handle(.move(tMs: UInt64(i), x: Double(i * 2 % 9_000), y: Double(i / 4_500 * 10 + 10), shiftOnly: true))
         }
         #expect(recorder.live?.pts.count == 2_400 * 3)
+    }
+}
+
+/// The captures of a call (ADR 065, amended 2026-12-16): a stroke is taken by one capture, once.
+struct CaptureLedgerTests {
+    final class Item {
+        let name: String
+        init(_ name: String) { self.name = name }
+    }
+
+    @Test func aCaptureTakesThePreparedStrokeOnce() {
+        var ledger = CaptureLedger<Item>()
+        let stroke = Item("stroke")
+        ledger.prepare(stroke)
+        // A phrase heard in the middle of the stroke: the capture begins with it.
+        #expect(ledger.begin { Item("new") } === stroke)
+        #expect(ledger.prepared == nil)
+        ledger.end()
+        // The next capture never finds the ended one's stroke.
+        let next = ledger.begin { Item("next") }
+        #expect(next.name == "next")
+        #expect(ledger.closing.map(\.name) == ["stroke"])
+    }
+
+    @Test func endedCapturesWaitUntilSettled() {
+        var ledger = CaptureLedger<Item>()
+        let first = ledger.begin { Item("a") }
+        ledger.end()
+        let second = ledger.begin { Item("b") }
+        #expect(ledger.item { $0 === first } === first)
+        #expect(ledger.item { $0 === second } === second)
+        ledger.settle { $0 === first }
+        #expect(ledger.closing.isEmpty)
+        #expect(ledger.end() === second)
+        #expect(ledger.end() == nil)
     }
 }

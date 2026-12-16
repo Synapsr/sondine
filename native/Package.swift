@@ -160,7 +160,7 @@ let package = Package(
         .testTarget(name: "SondineVoiceTests", dependencies: ["SondineVoice"]),
         .testTarget(name: "SondineNotchTests", dependencies: ["SondineNotch"]),
         .testTarget(name: "SondineDictationTests", dependencies: ["SondineDictation"]),
-        .testTarget(name: "SondineAnnotateTests", dependencies: ["SondineAnnotate"]),
+        .testTarget(name: "SondineAnnotateTests", dependencies: ["SondineAnnotate", "sondine-annotate"]),
         .testTarget(name: "SondineLanTests", dependencies: ["SondineLan", "sondine-lan"]),
     ]
 )

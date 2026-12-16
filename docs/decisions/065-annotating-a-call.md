@@ -976,13 +976,25 @@ with no start or end to give:
   Hex's red ink, and the stroke starts a capture when it ends as real ink
   (Hex's two points over 6 pt). `pure_shift_state` and the 250 ms hold are
   kept (below).
-- **A pointing phrase heard live** on the microphone (« regarde ici », « look
-  here », « mira aquí »…): two of Hex's spoken cues (`SPOKEN_CUES`, every
-  language ported) at most 3 words and 2 s apart, one of them strong, two
-  different words. One word alone does not count: in Téo's 2 h 37 Discord
-  call of 2026-12-16, « voilà » is in 74 segments and « regard… » in 43,
-  every speaker counted; a capture per word would film all the time. Only
-  the microphone counts: the far side saying « regarde » films nothing.
+- **A pointing phrase heard live** on the microphone (« regarde ici »,
+  « regarde ça », « look at this », « mira aquí »…): an attention verb said
+  to someone (« regarde », « regardez », « look », « schau »…, in every
+  language of Hex's `SPOKEN_CUES`) and a word that points (« ici », « là »,
+  « ça », « this », « hier »…), at most 3 words and 2 s apart. Time words
+  (« maintenant », « now »), presentatives (« voilà », « voici ») and « tu
+  vois » never count. Measured on Téo's calls over a month (26 calls,
+  24.8 h, read only through MCP): « tu vois là » and « tu vois ça » come
+  back 13 to 15 times an hour, « ça, voilà » 8, « voilà là » 6.5, « là
+  maintenant » 2.4, all filler; « regarde ça » or « regarde là » with the
+  two words close together came from Téo 3 times in the month, one of them
+  his own test. One word alone counts even less: in one 2 h 37 call,
+  « voilà » is in 74 segments.
+- **Only the user's voice.** Without headphones the microphone hears the far
+  side too, and its copy without the far voice (ADR 055) is made only once
+  the call closed. So a word heard while the far side speaks (its app or
+  system track's speech, the open region included, 300 ms around it) is left
+  out: the user rarely says « regarde ici » over the other, a speaker often
+  plays it.
 - **The capture key** (⌃⌥⌘A by default, Raccourcis): a press captures the
   moment. It is no toggle any more. Held past 250 ms it still draws without
   a click, as Hex's key does, and the edge glows when it starts a capture:
@@ -990,9 +1002,14 @@ with no start or end to give:
 
 A capture ends on its own after **10 s** with no stroke, no pointing phrase,
 no key press and no scene change (Hex's luma test on the 220 ms stills,
-over 0.08). Triggers within it join the same annotation; one after it starts
-the next. Scene changes alone keep a capture going at most 60 s after its
-last trigger, so a video in the call cannot film forever.
+over 0.08). While a stroke is being drawn (the draw key or the capture key
+held) it never ends, however long the stroke. Triggers within it join the
+same annotation; one after it starts the next. With scene changes alone a
+capture ends at most 60 s after its last trigger, so a video in the call
+cannot film forever. A capture whose stream never started (Screen Recording
+withdrawn, ScreenCaptureKit silent past 10 s) films nothing and leaves no
+annotation; Settings ▸ Écoute then says « Sondine ne peut plus enregistrer
+l'écran : rien n'est filmé », since nothing else shows a capture.
 
 Why 10 s, from Hex: Hex never ends a capture on its own (the user ends it),
 so it has no such number; its nearest is the moment it keeps around a press
@@ -1006,7 +1023,11 @@ drawing lands in the stroke's capture. Hex's own grouping (strokes within
 ### The draw key and its guards, for calls an hour long
 
 The draw key is chosen in **Settings ▸ Raccourcis**, beside the capture key
-(Téo's answer 4): ⇧ alone by default; any modifier alone on either side or
+(Téo's answer 4), shown and checked only while annotating is on: off, it holds
+nothing, and the dictation may take ⇧ droite. Turned on, a draw key the
+dictation or the capture key holds gives way to the first free choice
+(⇧ gauche when the dictation has ⇧ droite), which Raccourcis shows. With Fn,
+Raccourcis says what macOS does with 🌐, as the dictation does. ⇧ alone by default; any modifier alone on either side or
 one side (⇧, ⌥, ⌘, ⌃, left or right), Fn (🌐), a combination of modifiers
 (⌃⌥, ⌥⇧…), or none. It is read from the modifier flags of each pointer
 event (their device bits say the side), which needs no permission: Screen
@@ -1024,10 +1045,15 @@ started. Sondine's draws at any time of a call, so its rule (`DrawGate`):
   (Hex's `pure_shift_state`, for any draw key).
 - **Held.** Ink flows once the key has been down 250 ms (the hold Hex gives
   its key). A quick ⇧ for a capital or a selection never draws.
-- **Not a click, a scroll or typing.** A button pressed or a scroll while
-  the key is held, or a keystroke since it went down, makes that press a
-  selection, a sideways scroll or typing: what it drew goes at once, kept
-  nowhere, and it draws no more until the key comes up. The keystroke's time
+- **Not a click, a drag, a scroll or typing.** A button pressed or held (a
+  drag under way, ⇧ added to lock its axis), a scroll while the key is held,
+  or a keystroke since it went down, makes that press a selection, a drag, a
+  sideways scroll or typing: what it drew goes at once, kept nowhere, and it
+  draws no more until the key comes up. The gate sees keys only through the
+  pointer's events, so a new press made with the pointer still is told by
+  the modifiers' change count (`CGEventSourceCounterForEventType`): two
+  changes since it was blocked, the key held alone, are a release and a new
+  press; one is not (⌘ let go of ⌘⇧ leaves ⇧ held from the chord). The keystroke's time
   is `CGEventSourceSecondsSinceLastEventType`, which says when a key last
   went down, never which, with no permission. Since a stroke starts a
   capture only when it ends as ink, such a press films nothing.
@@ -1109,12 +1135,24 @@ indicator and the badge show during a capture, about 10 s after its last
 trigger, and go when its stream stops. How long macOS keeps them after the
 stop was not found in Apple's documents: a manual test on a signed build.
 
+### Fixed after review (2026-12-16)
+
+A stroke begun before a capture is taken by one capture only (`CaptureLedger`);
+a capture's stills are timed from its own start, the stroke's when one began
+it; the apps in a private zone are read when each capture starts, so a zone
+added during the call counts from the next one; ScreenCaptureKit gets 10 s to
+start a stream; the 60 Hz poll and scrolls read the modifiers with their
+sides from `CGEventSource.flagsState`; annotations made before keep reading a
+`buffer` piece.
+
 ### Still to check on a signed build
 
 Listed for the maintainer, never run on Téo's Sondine: the modifier flags'
-device bits (left and right) and Fn on the pointer's events, from the
-sandboxed helper; `CGEventSourceSecondsSinceLastEventType` for key-down from
-the sandboxed helper (if it says nothing, a keystroke is not seen, and the
+device bits (left and right) and Fn on the pointer's events and in
+`CGEventSource.flagsState`, from the sandboxed helper;
+`CGEventSourceSecondsSinceLastEventType` for key-down and
+`CGEventSourceCounterForEventType` for the modifiers, from the sandboxed
+helper (if it says nothing, a keystroke is not seen, and the
 hold and the pointer's stillness while typing remain the guard); the
 indicator and the badge going when a capture's stream stops.
 

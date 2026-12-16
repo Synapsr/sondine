@@ -45,11 +45,28 @@ struct FilmScheduleTests {
         _ = schedule.handle(.trigger, atMs: 0)
         _ = schedule.handle(.sceneChange, atMs: 9_000)
         #expect(schedule.handle(.tick, atMs: 18_999) == [])
-        // A video playing: the screen changes all the time, the capture still ends.
+        // A video playing: the screen changes all the time, the capture still ends by 60 s.
+        _ = schedule.handle(.sceneChange, atMs: 50_000)
+        _ = schedule.handle(.sceneChange, atMs: 50_001)
         _ = schedule.handle(.sceneChange, atMs: 59_000)
-        _ = schedule.handle(.sceneChange, atMs: 61_000)
-        #expect(schedule.state == .capturing(lastTriggerMs: 0, lastActivityMs: 59_000))
-        #expect(schedule.handle(.tick, atMs: 69_000) == [.stopCapture, .annotationEnded])
+        #expect(schedule.state == .capturing(lastTriggerMs: 0, lastActivityMs: 50_000))
+        #expect(schedule.handle(.tick, atMs: 59_999) == [])
+        #expect(schedule.handle(.tick, atMs: 60_000) == [.stopCapture, .annotationEnded])
+    }
+
+    @Test func drawingKeepsACaptureOpenHoweverLong() {
+        var schedule = FilmSchedule()
+        _ = schedule.handle(.trigger, atMs: 0)
+        // A stroke held 30 s: each second it is still being drawn.
+        for second in 1 ... 30 {
+            _ = schedule.handle(.drawing, atMs: UInt64(second) * 1_000)
+            #expect(schedule.handle(.tick, atMs: UInt64(second) * 1_000) == [])
+        }
+        #expect(schedule.handle(.tick, atMs: 39_999) == [])
+        #expect(schedule.handle(.tick, atMs: 40_000) == [.stopCapture, .annotationEnded])
+        // Drawing never starts a capture: a stroke does, once it is ink.
+        #expect(schedule.handle(.drawing, atMs: 50_000) == [])
+        #expect(schedule.state == .off)
     }
 
     @Test func theEndStopsACaptureAtOnce() {

@@ -42,7 +42,10 @@ const Manifest = z.object({
       )
       .default([]),
     contactSheet: z.string().default(""),
-    /** Pieces start on the annotation's clock; the buffer's may start before it. */
+    /**
+     * Pieces on the annotation's clock: one per capture since ADR 065's
+     * amendment, which may start after the stroke that began it.
+     */
     videoSegments: z
       .array(z.object({ file: z.string(), startMs: z.number().default(0), durationMs: time }))
       .default([]),

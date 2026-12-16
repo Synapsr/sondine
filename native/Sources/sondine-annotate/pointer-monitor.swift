@@ -48,7 +48,7 @@ final class PointerMonitor {
             let timer = Timer(timeInterval: 1.0 / 60, repeats: true) { [weak self] _ in
                 MainActor.assumeIsolated {
                     let (x, y) = currentPointer()
-                    self?.onInput(.modifiersChanged(x: x, y: y, modifiers: modifiers(NSEvent.modifierFlags)), ProcessInfo.processInfo.systemUptime)
+                    self?.onInput(.modifiersChanged(x: x, y: y, modifiers: heldNow()), ProcessInfo.processInfo.systemUptime)
                 }
             }
             RunLoop.main.add(timer, forMode: .common)
@@ -83,6 +83,13 @@ func modifiers(_ flags: NSEvent.ModifierFlags) -> Modifiers {
         command: flags.contains(.command), control: flags.contains(.control), option: flags.contains(.option), shift: flags.contains(.shift),
         function: flags.contains(.function), device: UInt32(truncatingIfNeeded: flags.rawValue & 0xFFFF)
     )
+}
+
+/// The modifiers held now, with their sides: the session's flag state as Quartz keeps it
+/// (`CGEventSource.flagsState`), whose low word holds the device bits `NSEvent.modifierFlags` may
+/// leave out. No permission: it says which modifiers are down, never a keystroke.
+func heldNow() -> Modifiers {
+    modifiers(NSEvent.ModifierFlags(rawValue: UInt(CGEventSource.flagsState(.combinedSessionState).rawValue)))
 }
 
 /// The pointer in global top-left points.

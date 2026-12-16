@@ -416,17 +416,48 @@ function wordsOf(
   return { segments, words, estimated };
 }
 
+/** A word heard this close to the far side's speech is taken for it: its echo lags a little. */
+const FAR_MARGIN_US = 300_000;
+
 /**
  * The words the live model read on an episode's microphone (its input track,
  * not a copy derived from it), on the continuous clock: what the helper looks
  * for a pointing phrase in (ADR 065). Words without times take their
  * segment's span, spread evenly. Only words ending after `afterUs`.
+ *
+ * The far side's voice: without headphones the microphone hears it too, and
+ * its microphone without the far voice (ADR 055) is made only once the call
+ * closed. So a word said while the episode's far side speaks (its app or
+ * system track's speech, the open region included) is left out: a phrase the
+ * user says over the other is rare, one heard from the speakers is not.
  */
 export function heardWords(
   db: Database,
+  episodeId: number,
   segments: readonly SegmentInput[],
   afterUs: number,
 ): { readonly startUs: number; readonly endUs: number; readonly text: string }[] {
+  const far = db
+    .statement(
+      `SELECT r.track_run_id, m.slice_sample_start AS start,
+         coalesce(m.slice_sample_end, r.sample_end) AS end
+       FROM episode_regions m
+       JOIN speech_regions r ON r.id = m.speech_region_id
+       JOIN track_runs t ON t.id = r.track_run_id
+       WHERE m.episode_id = ? AND t.source_kind <> 'input'`,
+    )
+    .all(episodeId)
+    .flatMap((row) => {
+      const run = int(row, "track_run_id");
+      const startUs = continuousAtSample(db, run, int(row, "start"));
+      const end = intOrNull(row, "end");
+      const endUs = end === null ? Number.MAX_SAFE_INTEGER : continuousAtSample(db, run, end);
+      return startUs === null || endUs === null ? [] : [{ startUs, endUs }];
+    });
+  const overFar = (startUs: number, endUs: number) =>
+    far.some(
+      (span) => startUs < span.endUs + FAR_MARGIN_US && endUs > span.startUs - FAR_MARGIN_US,
+    );
   const microphone = new Map<number, boolean>();
   const isMicrophone = (trackRunId: number) => {
     const known = microphone.get(trackRunId);
@@ -463,7 +494,9 @@ export function heardWords(
       heard.push({ startUs: Math.round(startUs + step * index), endUs: wordEnd, text });
     }
   }
-  return heard.toSorted((a, b) => a.startUs - b.startUs);
+  return heard
+    .filter((word) => !overFar(word.startUs, word.endUs))
+    .toSorted((a, b) => a.startUs - b.startUs);
 }
 
 const ENABLED_KEY = "annotate.enabled";

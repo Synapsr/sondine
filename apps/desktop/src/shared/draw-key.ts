@@ -52,6 +52,18 @@ export function drawKeyParts(
   }));
 }
 
+/**
+ * The draw key once annotating is turned on: `current` when nothing holds it,
+ * else the first choice nothing holds, else none.
+ */
+export function freeDrawKey(
+  current: string | null,
+  taken: Parameters<typeof drawKeyProblem>[1],
+): string | null {
+  if (current === null || drawKeyProblem(current, taken) === null) return current;
+  return DRAW_KEY_CHOICES.find((choice) => drawKeyProblem(choice, taken) === null) ?? null;
+}
+
 /** The dictation's own keys alone (ADR 056), as its settings name them. */
 const DICTATION_SOLO_KEYS = [
   "fn",

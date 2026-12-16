@@ -142,6 +142,16 @@ public struct DrawGate: Sendable, Equatable {
         case move
         case button
         case scroll
+
+        /// What a pointer event is to the gate: a move with a button held (a drag under way, the
+        /// key pressed after it began, as in a design app to lock an axis) counts as a button.
+        public static func of(_ input: PointerInput, buttonsDown: Bool) -> Input {
+            switch input {
+            case let .button(down, _, _, _, _): down || buttonsDown ? .button : .move
+            case .moved, .modifiersChanged: buttonsDown ? .button : .move
+            case .scroll: .scroll
+            }
+        }
     }
 
     enum Phase: Sendable, Equatable {
@@ -152,6 +162,8 @@ public struct DrawGate: Sendable, Equatable {
 
     var phase: Phase = .idle
     var awaitRelease = false
+    /// The modifiers' change count when the press was voided or left waiting for its release.
+    var blockedAt: UInt64?
     public let key: DrawKey
 
     public init(key: DrawKey = .standard, heldAtStart: Bool = false) {
@@ -160,12 +172,27 @@ public struct DrawGate: Sendable, Equatable {
     }
 
     /// One pointer event. `keyDownAt`: when the modifiers last changed (the key going down), when
-    /// known; `lastKeystrokeAt`: when a key last went down, when known.
-    public mutating func step(_ input: Input, held: Modifiers, now: UInt64, keyDownAt: UInt64?, lastKeystrokeAt: UInt64?) -> DrawVerdict {
+    /// known; `lastKeystrokeAt`: when a key last went down, when known; `flagsCount`: how many
+    /// times the modifiers changed so far (`CGEventSourceCounterForEventType`), when known.
+    ///
+    /// The gate sees the keys only through pointer events, so a press voided (or a key left over
+    /// from a chord) would stay blocked through a release and a new press made with the pointer
+    /// still. Two changes of the modifiers since it was blocked, the key now held alone, are that
+    /// new press. One change is not: ⌘ let go of ⌘⇧ leaves ⇧ held from the chord.
+    public mutating func step(
+        _ input: Input, held: Modifiers, now: UInt64, keyDownAt: UInt64?, lastKeystrokeAt: UInt64?, flagsCount: UInt64? = nil
+    ) -> DrawVerdict {
         let state = key.state(held)
+        if let blockedAt, let flagsCount, flagsCount >= blockedAt + 2, state.key, !state.others {
+            awaitRelease = false
+            phase = .idle
+            self.blockedAt = nil
+        }
         let pure = pureShiftState(shift: state.key, otherModifiers: state.others, awaitShiftRelease: &awaitRelease)
+        if awaitRelease, blockedAt == nil { blockedAt = flagsCount }
         guard pure else {
             phase = .idle
+            if !awaitRelease { blockedAt = nil }
             return .idle
         }
         let since: UInt64
@@ -173,17 +200,15 @@ public struct DrawGate: Sendable, Equatable {
         case .void:
             return .idle
         case .idle:
+            blockedAt = nil
             since = min(keyDownAt ?? now, now)
             phase = .held(since: since)
         case let .held(start):
             since = start
         }
-        if input != .move {
+        if input != .move || (lastKeystrokeAt.map { $0 >= since } ?? false) {
             phase = .void
-            return .cancel
-        }
-        if let lastKeystrokeAt, lastKeystrokeAt >= since {
-            phase = .void
+            blockedAt = flagsCount
             return .cancel
         }
         return now - since >= drawHoldMs ? .ink : .idle
@@ -193,13 +218,43 @@ public struct DrawGate: Sendable, Equatable {
     public var voided: Bool { phase == .void }
 }
 
-/// A pointing phrase heard on the microphone (« regarde ici », « look here », « mira aquí »):
-/// two of Hex's spoken cues (`spokenCues`, every language) at most `spokenPairWords` words and
-/// `spokenPairMs` apart, one of them strong, two different words. One word alone does not count:
-/// « voilà », « maintenant » or « now » come back dozens of times an hour in a call.
+/// A pointing phrase heard on the microphone (« regarde ici », « regarde ça », « look at this »,
+/// « mira aquí »): an attention verb said to someone (« regarde », « look », « schau »…) and a
+/// word that points (« ici », « là », « ça », « this », « hier »…), both among Hex's spoken cues
+/// (`spokenCues`, every language), at most `spokenPairWords` words and `spokenPairMs` apart.
+///
+/// Two cues alone are not enough: in Téo's calls over a month (24.8 h), « ça, voilà », « voilà
+/// là », « là maintenant » and « tu vois ça » came back 2 to 15 times an hour, as filler; time
+/// words (« maintenant », « now »), presentatives (« voilà », « voici ») and « tu vois » never
+/// count. « regarde ça » or « regarde là » close together came from the user 3 times that month.
 public enum PointingPhrase {
     public static let spokenPairWords = 3
     public static let spokenPairMs: UInt64 = 2_000
+
+    /// Attention verbs, said to someone, in every language `spokenCues` lists.
+    public static let attentionVerbs: Set<String> = [
+        "look", "watch", "mira", "mire", "miren", "fíjate", "fijate", "regarde", "regardez", "regardons",
+        "schau", "schauen", "guck", "guckt", "olha", "olhe", "veja", "guarda", "guardate", "bak", "bakın",
+        "bakalım", "kijk", "kijken", "kig", "kigge", "titta", "kolla", "katso", "katsokaa", "vaata",
+        "vaadake", "nézd", "nézze", "nézzük", "patrz", "patrzcie", "spójrz", "spojrz", "zobacz", "podívej",
+        "podívejte", "koukej", "koukni", "pozri", "pozrite", "poglej", "poglejte", "glej", "gledaj",
+        "gledajte", "pogledaj", "pogledajte", "uite", "uitați", "uitaţi", "privește", "priveşte", "skaties",
+        "skatieties", "paskaties", "žiūrėk", "žiūrėkite", "pažiūrėk", "pažiūrėkite", "ara", "ħares", "ħarsu",
+        "κοίτα", "κοιτα", "κοιτάξτε", "κοιταξτε", "δες", "δείτε", "δειτε", "виж", "вижте", "гледай",
+        "погледни", "смотри", "смотрите", "посмотри", "посмотрите", "гляди", "дивись", "дивіться", "подивись",
+        "подивіться",
+    ]
+
+    /// Cues that never point: time words, presentatives, « you see » (a filler in every language).
+    public static let notPointing: Set<String> = [
+        "now", "ahora", "maintenant", "jetzt", "agora", "ora", "adesso", "şimdi", "nu", "nyt", "nüüd",
+        "praegu", "most", "teraz", "teď", "nyní", "zdaj", "sedaj", "sada", "sad", "acum", "tagad", "dabar",
+        "issa", "τώρα", "τωρα", "сега", "сейчас", "теперь", "зараз", "тепер",
+        "voilà", "voila", "voici", "ecco", "işte", "dikkat", "oto", "evo", "eto", "iată", "lūk", "štai",
+        "íme", "вот", "ось", "ето",
+        "see", "ves", "vois", "voyez", "siehst", "vê", "vedi", "zie", "látod", "widzisz", "vidíš", "vidiš",
+        "vezi", "redzi", "matai", "βλέπεις", "βλεπεις", "виждаш", "видишь", "бачиш",
+    ]
 
     public struct Word: Sendable, Equatable {
         public let startUs: UInt64
@@ -213,20 +268,27 @@ public enum PointingPhrase {
         }
     }
 
+    enum Role { case verb, points }
+
+    static func role(_ text: String) -> Role? {
+        guard let cue = spokenCue(text) else { return nil }
+        if attentionVerbs.contains(cue.word) { return .verb }
+        return notPointing.contains(cue.word) ? nil : .points
+    }
+
     /// The end of each pointing phrase in `words` (in time order), on the words' clock.
     public static func ends(in words: [Word]) -> [UInt64] {
-        let cues = words.map { spokenCue($0.text) }
+        let roles = words.map { role($0.text) }
         var ends: [UInt64] = []
         var index = 0
         while index < words.count {
             defer { index += 1 }
-            guard let first = cues[index] else { continue }
+            guard let first = roles[index] else { continue }
             let window = words.indices.dropFirst(index + 1).prefix(spokenPairWords)
             guard let pair = window.first(where: { other in
-                guard let second = cues[other] else { return false }
+                guard let second = roles[other], second != first else { return false }
                 let (end, start) = (words[index].endUs, words[other].startUs)
-                return second.word != first.word && (first.strong || second.strong)
-                    && (start > end ? start - end : 0) / 1_000 <= spokenPairMs
+                return (start > end ? start - end : 0) / 1_000 <= spokenPairMs
             }) else { continue }
             ends.append(words[pair].endUs)
             index = pair

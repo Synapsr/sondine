@@ -4355,6 +4355,8 @@ export const AnnotationStatus = z.strictObject({
   screen: z.enum(["granted", "refused", "unknown"]),
   /** The key held to draw (« shift », « right-option », « control+option »); null: none. */
   drawKey: z.string().min(1).max(64).nullable(),
+  /** What macOS does with Fn, read when Fn is in the draw key; null otherwise or unknown. */
+  fnKey: DictationFnKey.nullable(),
 });
 export type AnnotationStatus = z.output<typeof AnnotationStatus>;
 

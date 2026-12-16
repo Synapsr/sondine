@@ -6,5 +6,18 @@ export const ANNOTATE_DEFAULT_SHORTCUT = "Control+Alt+Mod+A";
 /** The key held to draw by default: ⇧ alone, either side, as in Hex. */
 export const ANNOTATE_DEFAULT_DRAW_KEY = "shift";
 
+/**
+ * Whether Settings says Screen Recording is missing: once the switch was
+ * refused for it, or while it is on and the grant was withdrawn since. Nothing
+ * else tells: no capture shows anywhere (ADR 065), and one without the grant
+ * films nothing and leaves no annotation.
+ */
+export function screenRefused(
+  status: { readonly enabled: boolean; readonly screen: string } | undefined,
+  justAsked: boolean,
+): boolean {
+  return status !== undefined && status.screen === "refused" && (status.enabled || justAsked);
+}
+
 /** How far around a keyframe its « said » reaches, on each side: the window's, agents' and exports'. */
 export const SAID_AROUND_MS = 2_500;

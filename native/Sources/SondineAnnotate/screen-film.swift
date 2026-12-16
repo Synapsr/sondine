@@ -32,7 +32,7 @@ public struct FilmExclusions: Sendable, Equatable {
         self.bundlePrefixes = bundlePrefixes
     }
 
-    func excludes(_ bundleId: String) -> Bool {
+    public func excludes(_ bundleId: String) -> Bool {
         bundleIds.contains(bundleId) || bundlePrefixes.contains { bundleId == $0 || bundleId.hasPrefix($0 + ".") }
     }
 }
@@ -83,6 +83,19 @@ public final class ScreenFilm: NSObject, SCStreamOutput, SCStreamDelegate, @unch
     /// The display filmed, once the stream started.
     public var filmedDisplay: FilmDisplay? { queue.sync { display } }
 
+    /// The annotation's start (host ticks), which its stills are timed from: its first stroke's,
+    /// which may be before the film. Set before the schedule's `annotationStarted`.
+    public func beginStills(atTicks ticks: UInt64) {
+        sampleLock.withLock {
+            annotationStartTicks = ticks
+            candidates = CandidateBuffer()
+            nextStillTicks = 0
+        }
+    }
+
+    /// How long ScreenCaptureKit may take to start a stream before the capture gives up.
+    public static let startTimeout: Double = 10
+
     /// The stills of the capture, for its keyframes, handed over once: the buffer is emptied.
     public func takeStills() -> [CandidateFrame] {
         sampleLock.withLock {
@@ -112,13 +125,16 @@ public final class ScreenFilm: NSObject, SCStreamOutput, SCStreamDelegate, @unch
             startStream(fps: FilmPlan.filmingFps)
             openPiece()
         case .annotationStarted:
-            let now = mach_absolute_time()
-            sampleLock.withLock {
+            // Its start as the session set it (a stroke may have begun before the film), else now.
+            let start = sampleLock.withLock { () -> UInt64 in
+                if let set = annotationStartTicks { return set }
+                let now = mach_absolute_time()
                 annotationStartTicks = now
                 candidates = CandidateBuffer()
                 nextStillTicks = 0
+                return now
             }
-            report(.annotationStarted(hostTicks: now))
+            report(.annotationStarted(hostTicks: start))
         case .annotationEnded:
             sampleLock.withLock { annotationStartTicks = nil }
             report(.annotationEnded(hostTicks: mach_absolute_time()))
@@ -152,14 +168,20 @@ public final class ScreenFilm: NSObject, SCStreamOutput, SCStreamDelegate, @unch
                     frame: FilmRect(x: frame.minX, y: frame.minY, width: frame.width, height: frame.height),
                     scale: scale
                 )
-                _ = box.set(.success(Started(stream: stream, size: size, display: display)))
+                // Started after the limit: nobody films with it, it stops at once.
+                if !box.set(.success(Started(stream: stream, size: size, display: display))) {
+                    try? await stream.stopCapture()
+                }
             } catch {
                 _ = box.set(.failure(error))
             }
             wait.signal()
         }
-        // The film's queue waits for the stream: the actions after it need it.
-        wait.wait()
+        // The film's queue waits for the stream: the actions after it need it. ScreenCaptureKit can
+        // stop answering; past the limit the capture has no stream.
+        if wait.wait(timeout: .now() + Self.startTimeout) == .timedOut {
+            _ = box.set(.failure(ScreenWriterError.refused("ScreenCaptureKit did not start the stream within \(Int(Self.startTimeout)) s")))
+        }
         switch box.value {
         case let .success(started):
             stream = started.stream

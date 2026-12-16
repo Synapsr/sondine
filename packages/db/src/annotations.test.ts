@@ -16,6 +16,7 @@ import {
 } from "./annotations";
 import { addContextItems, referencedContextFiles, removeContextItem } from "./context-items";
 import { deleteEpisode } from "./delete-episode";
+import { openSpeechRegion, upsertTrackRun } from "./capture-import";
 import { publishAnalysis } from "./publish";
 import {
   at,
@@ -260,7 +261,7 @@ describe("annotations (ADR 065)", () => {
   });
 
   it("hears the microphone's live words on the continuous clock, spread when untimed", () => {
-    const { trackRunId } = seedEpisode(temp.db, [[10, 40]]);
+    const { episodeId, trackRunId } = seedEpisode(temp.db, [[10, 40]]);
     chunks(trackRunId, 40);
     const live = [
       {
@@ -272,15 +273,48 @@ describe("annotations (ADR 065)", () => {
       },
       segment(trackRunId, 20, 22, "look here"),
     ];
-    expect(heardWords(temp.db, live, 0)).toEqual([
+    expect(heardWords(temp.db, episodeId, live, 0)).toEqual([
       { startUs: us(14), endUs: us(14.6), text: "regarde" },
       { startUs: us(14.8), endUs: us(15.2), text: "ici" },
       { startUs: us(20), endUs: us(21), text: "look" },
       { startUs: us(21), endUs: us(22), text: "here" },
     ]);
     // Only what ends after a time.
-    expect(heardWords(temp.db, live, us(20.5)).map((word) => word.text)).toEqual(["look", "here"]);
-    expect(heardWords(temp.db, live, us(21.5)).map((word) => word.text)).toEqual(["here"]);
+    expect(heardWords(temp.db, episodeId, live, us(20.5)).map((word) => word.text)).toEqual([
+      "look",
+      "here",
+    ]);
+    expect(heardWords(temp.db, episodeId, live, us(21.5)).map((word) => word.text)).toEqual([
+      "here",
+    ]);
+    // The far side speaks over 19.5–23 s: what the microphone heard then is taken for its echo.
+    const far = upsertTrackRun(temp.db, {
+      uid: "tap-far",
+      trackKey: "app:us.zoom.xos",
+      sourceKind: "app",
+      app: { bundleId: "us.zoom.xos", name: "zoom.us", seenAtMs: t0 },
+      startedWallMs: t0,
+      nowMs: t0,
+    }).trackRunId;
+    chunks(far, 40);
+    const region = openSpeechRegion(temp.db, {
+      trackRunId: far,
+      sampleStart: at(19.5),
+      wallStartMs: t0 + 19_500,
+      vadVersion: "silero-6.2",
+    }).speechRegionId;
+    if (region === null) throw new Error("no region");
+    temp.db
+      .statement(
+        `INSERT INTO episode_regions (episode_id, speech_region_id, grouping_version, slice_sample_start)
+         VALUES (?, ?, 'g1', ?)`,
+      )
+      .run(episodeId, region, at(19.5));
+    // Still open: until it closes, it goes on.
+    expect(heardWords(temp.db, episodeId, live, 0).map((word) => word.text)).toEqual([
+      "regarde",
+      "ici",
+    ]);
   });
 
   it("keeps the draw key: shift by default, another, none", () => {

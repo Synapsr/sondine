@@ -265,3 +265,46 @@ struct AnnotationRecordTests {
         #expect(throws: FilmManifestError.newer(2)) { try AnnotationRecord.read(url) }
     }
 }
+
+/// A capture without film leaves no annotation (ADR 065, amended 2026-12-16).
+struct CaptureFilmTests {
+    @Test func aCaptureHasFilmOnlyWithAFileHoldingFrames() throws {
+        let folder = try temporaryFolder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let piece = FilmPiece(file: "annotation-001.mp4", kind: .filmed, startNs: 1, durationMs: 1_500, width: 2, height: 2, fps: 60)
+        #expect(!hasFilm([], in: folder), "the stream never started")
+        #expect(!hasFilm([piece], in: folder), "no file")
+        try Data([0]).write(to: folder.appending(path: piece.file))
+        #expect(hasFilm([piece], in: folder))
+        var empty = piece
+        empty.durationMs = 0
+        #expect(!hasFilm([empty], in: folder), "no frame")
+    }
+
+    @Test func anOlderBufferPieceStillReads() throws {
+        let json = #"{"durationMs":8683,"file":"piece-002.mp4","fps":15,"height":1656,"kind":"buffer","startNs":1,"width":2560}"#
+        let piece = try JSONDecoder().decode(FilmPiece.self, from: Data(json.utf8))
+        #expect(piece.kind == .buffer)
+    }
+
+    /// A capture a stroke began: its stills are timed from the stroke, not from the film's start.
+    @Test func stillsAreTimedFromTheAnnotationsOwnStart() async throws {
+        let folder = try temporaryFolder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let seen = StartBox()
+        let film = ScreenFilm(folder: folder, pieceName: "a.mp4", exclusions: FilmExclusions()) { event in
+            if case let .annotationStarted(ticks) = event { seen.set(ticks) }
+        }
+        film.beginStills(atTicks: 12_345)
+        film.perform([.annotationStarted])
+        for _ in 0 ..< 100 where seen.value == nil { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(seen.value == 12_345)
+    }
+}
+
+private final class StartBox: @unchecked Sendable {
+    private let lock = NSLock()
+    private var stored: UInt64?
+    func set(_ value: UInt64) { lock.withLock { stored = value } }
+    var value: UInt64? { lock.withLock { stored } }
+}

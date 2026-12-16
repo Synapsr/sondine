@@ -8,6 +8,7 @@ import {
   upsertTrackRun,
   type Database as Db,
 } from "@sondine/db";
+import type { DictationSettings } from "@sondine/api";
 import { Effect } from "effect";
 import { afterEach, describe, expect, it } from "vitest";
 import { Annotations } from "../src/core/annotation/annotation-layer";
@@ -152,6 +153,26 @@ function writeHelperOutput(root: string, name: string) {
 const contextFiles = (dir: string) =>
   readdirSync(join(dir, DATA_LAYOUT.contextDir)).filter((file) => /^[0-9a-f]{64}$/u.test(file));
 
+describe("the draw key beside the dictation (ADR 065)", () => {
+  it("holds nothing while annotating is off, gives way when turned on, then is checked", async () => {
+    const { runtime } = setup("granted");
+    const services = await runtime.runPromise(Api);
+    const base = (await services.dictation.status()).settings;
+    const dictation = (key: "right-shift" | "right-option"): DictationSettings => ({
+      ...base,
+      enabled: true,
+      shortcuts: [{ kind: "key", key }],
+    });
+    // Off: ⇧ by default holds nothing, so the dictation may take right ⇧.
+    await expect(services.dictation.setSettings(dictation("right-shift"))).resolves.toBeDefined();
+    // On: ⇧ meets right ⇧, so the draw key becomes the first free one.
+    expect((await services.annotation.setEnabled({ enabled: true })).drawKey).toBe("left-shift");
+    await services.annotation.setDrawKey({ drawKey: "right-option" });
+    await expect(services.dictation.setSettings(dictation("right-option"))).rejects.toThrow();
+    await expect(services.annotation.setDrawKey({ drawKey: "shift" })).rejects.toThrow();
+  });
+});
+
 describe("annotations in core", () => {
   it("turns on once Screen Recording is granted, and tells main", async () => {
     const { main, runtime } = setup("granted");
@@ -167,11 +188,13 @@ describe("annotations in core", () => {
       enabled: false,
       screen: "granted",
       drawKey: "shift",
+      fnKey: null,
     });
     expect(await services.annotation.setEnabled({ enabled: true })).toEqual({
       enabled: true,
       screen: "granted",
       drawKey: "shift",
+      fnKey: null,
     });
     expect(last()).toEqual({
       type: "annotate",
@@ -183,6 +206,7 @@ describe("annotations in core", () => {
       enabled: false,
       screen: "granted",
       drawKey: "shift",
+      fnKey: null,
     });
     expect(last()).toEqual({
       type: "annotate",
@@ -199,6 +223,7 @@ describe("annotations in core", () => {
       enabled: false,
       screen: "refused",
       drawKey: "shift",
+      fnKey: null,
     });
     expect(main.posted.filter((m) => m.type === "annotate").at(-1)).toEqual({
       type: "annotate",
@@ -217,6 +242,7 @@ describe("annotations in core", () => {
       enabled: false,
       screen: "unknown",
       drawKey: "shift",
+      fnKey: null,
     });
   });
 

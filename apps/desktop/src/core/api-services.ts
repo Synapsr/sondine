@@ -23,6 +23,7 @@ import {
 import { correctionLessons, pageLinkAt, positionAt, siteName, webPageOf } from "@sondine/core";
 import {
   annotationDrawKey,
+  annotationEnabled,
   analysisJobOf,
   analysisRequested,
   browseTag,
@@ -176,7 +177,7 @@ import {
   type DictationChord,
 } from "../shared/dictation-keys";
 import { DATA_LAYOUT } from "../shared/data-layout";
-import { drawKeyProblem, isDictationSoloKey } from "../shared/draw-key";
+import { drawKeyProblem, freeDrawKey, isDictationSoloKey } from "../shared/draw-key";
 import { annotateShortcut } from "../shared/main-shortcuts";
 import { overridesProblem } from "../shared/shortcut-rules";
 import { AGENT_DOCUMENT_TYPES, safeFileName } from "./context/context-files";
@@ -2970,7 +2971,17 @@ export const apiLayer = Layer.effect(
         setEnabled: (input) =>
           call(
             "annotation.setEnabled",
-            Effect.promise(() => annotations.setEnabled(input.enabled)),
+            Effect.promise(async () => {
+              const status = await annotations.setEnabled(input.enabled);
+              if (!status.enabled) return status;
+              // Turned on: a draw key the dictation or the capture key holds gives way to
+              // the first free one, which Raccourcis then shows (ADR 065).
+              const free = freeDrawKey(
+                status.drawKey,
+                takenByOthers(dictationSettings(db), shortcutOverrides(db)),
+              );
+              return free === status.drawKey ? status : annotations.setDrawKey(free);
+            }),
           ),
         // Only a draw key (modifiers alone) neither the dictation nor the capture key holds.
         setDrawKey: (input) =>
@@ -3052,7 +3063,8 @@ export const apiLayer = Layer.effect(
             Effect.suspend(() => {
               // Its keys are global to the Mac: never one the app's registry
               // holds (ADR 060), nor one key for both.
-              const drawKey = annotationDrawKey(db);
+              // The draw key counts only while annotating is on (ADR 065).
+              const drawKey = annotationEnabled(db) ? annotationDrawKey(db) : null;
               const taken =
                 dictationKeysProblem(input, shortcutOverrides(db)) ??
                 (drawKey !== null &&
@@ -3361,7 +3373,7 @@ export const apiLayer = Layer.effect(
                 );
               }
               // The capture key's modifiers held would draw (ADR 065).
-              const drawKey = annotationDrawKey(db);
+              const drawKey = annotationEnabled(db) ? annotationDrawKey(db) : null;
               if (
                 problem === null &&
                 drawKey !== null &&

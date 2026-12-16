@@ -78,7 +78,7 @@ final class LabController: NSObject, AnnotationSessionDelegate {
             note("Appel terminé.")
         } else {
             let folder = root.appending(path: callName())
-            let session = AnnotationSession(folder: folder, exclusions: FilmExclusions(), drawKey: drawKey, quietMs: quietMs)
+            let session = AnnotationSession(folder: folder, exclusions: { FilmExclusions() }, drawKey: drawKey, quietMs: quietMs)
             session.delegate = self
             self.session = session
             switch session.callStarted() {
@@ -191,7 +191,7 @@ func runLabDemo(folder: URL, shot: URL?) -> Never {
     }
     let recorder = Recorder()
     // The ink shows in the screenshot, not in the film: the film leaves Sondine's windows out.
-    let session = AnnotationSession(folder: folder, exclusions: FilmExclusions(), listensToPointer: false, inkInScreenshots: shot != nil)
+    let session = AnnotationSession(folder: folder, exclusions: { FilmExclusions() }, listensToPointer: false, inkInScreenshots: shot != nil)
     session.delegate = recorder
     _ = session.callStarted()
     var steps = demoGesture(session, shot: shot, startUptime: ProcessInfo.processInfo.systemUptime)

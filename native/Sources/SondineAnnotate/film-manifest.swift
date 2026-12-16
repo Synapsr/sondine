@@ -74,8 +74,11 @@ public struct FilmDisplay: Codable, Sendable, Equatable {
 /// One MP4 of a film.
 public struct FilmPiece: Codable, Sendable, Equatable {
     public enum Kind: String, Codable, Sendable {
-        /// Filmed at 60 fps by our writer: the only kind since the last seconds' buffer went (ADR 065).
+        /// Filmed at 60 fps by our writer: the only kind made since the last seconds' buffer went
+        /// (ADR 065).
         case filmed
+        /// The buffer's last seconds, at 15 fps: still read in annotations made before.
+        case buffer
     }
 
     public var file: String
@@ -112,5 +115,14 @@ public enum FilmFolder {
     public static func isPlainName(_ name: String) -> Bool {
         !name.isEmpty && name != FilmManifest.fileName && !name.hasPrefix(".")
             && !name.contains("/") && !name.contains("\\") && !name.contains("\0")
+    }
+}
+
+/// Whether a capture left a film to show: a piece whose file is there, with frames in it. A
+/// capture whose stream never started (Screen Recording withdrawn, ScreenCaptureKit silent) has
+/// none, and leaves no annotation (ADR 065).
+public func hasFilm(_ pieces: [FilmPiece], in folder: URL) -> Bool {
+    pieces.contains { piece in
+        piece.durationMs > 0 && FileManager.default.fileExists(atPath: folder.appending(path: piece.file).path(percentEncoded: false))
     }
 }

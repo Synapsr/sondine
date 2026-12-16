@@ -1,6 +1,12 @@
 import { parseDrawKey } from "@sondine/protocol";
 import { describe, expect, it } from "vitest";
-import { DRAW_KEY_CHOICES, drawKeyParts, drawKeyProblem, isDictationSoloKey } from "./draw-key";
+import {
+  DRAW_KEY_CHOICES,
+  drawKeyParts,
+  drawKeyProblem,
+  freeDrawKey,
+  isDictationSoloKey,
+} from "./draw-key";
 
 const free = { dictationKeys: [], dictationChords: [], annotateShortcut: "Control+Alt+Mod+A" };
 
@@ -55,5 +61,12 @@ describe("the draw key (ADR 065)", () => {
   it("knows the dictation's keys alone", () => {
     expect(isDictationSoloKey("right-shift")).toBe(true);
     expect(isDictationSoloKey("left-shift")).toBe(false);
+  });
+
+  it("gives way to the first free key once annotating is turned on", () => {
+    const taken = { ...free, dictationKeys: ["right-shift" as const] };
+    expect(freeDrawKey("shift", taken)).toBe("left-shift");
+    expect(freeDrawKey("right-option", taken)).toBe("right-option");
+    expect(freeDrawKey(null, taken)).toBeNull();
   });
 });

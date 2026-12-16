@@ -327,7 +327,7 @@ const LISTED: readonly SettingEntry[] = [
     id: "annotation",
     page: "listening",
     label: m.settings_annotation,
-    detail: m.settings_annotation_detail,
+    detail: m.settings_annotation_detail_no_draw,
     words: [
       "annoter",
       "annotate",

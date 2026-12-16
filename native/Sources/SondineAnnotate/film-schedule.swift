@@ -8,14 +8,16 @@
 /// join one annotation. There is no buffer of the last seconds and no pause: the screen is filmed
 /// only during a capture, as Hex with its replay off.
 ///
-/// Scene changes keep a capture going only up to `sceneLimitMs` after its last trigger, so a
-/// video playing in the call cannot keep it filming forever.
+/// While a stroke is being drawn (the draw key or the capture key held), the capture never ends.
+/// Scene changes keep a capture going, but it ends at most `sceneLimitMs` after its last trigger,
+/// so a video playing in the call cannot keep it filming forever.
 ///
 /// Pure: it says what to do; `ScreenFilm` does it. Times are host-clock milliseconds.
 public struct FilmSchedule: Sendable, Equatable {
     /// How long nothing happens before a capture ends.
     public static let quietMs: UInt64 = 10_000
-    /// How long after its last trigger scene changes alone may keep a capture going.
+    /// How long after its last trigger scene changes alone may keep a capture going, its quiet
+    /// included.
     public static let sceneLimitMs: UInt64 = 60_000
 
     public enum State: Sendable, Equatable {
@@ -30,6 +32,8 @@ public struct FilmSchedule: Sendable, Equatable {
         case trigger
         /// The screen changed: keeps a capture going, never starts one.
         case sceneChange
+        /// A stroke is being drawn now: keeps a capture going as a trigger does, never starts one.
+        case drawing
         /// A clock tick, to notice the quiet.
         case tick
         /// The call's recording ended, the Mac slept or locked, the display changed, or listening
@@ -67,11 +71,12 @@ public struct FilmSchedule: Sendable, Equatable {
         case (.off, .trigger):
             state = .capturing(lastTriggerMs: now, lastActivityMs: now)
             return [.startCapture, .annotationStarted]
-        case (.capturing, .trigger):
+        case (.capturing, .trigger), (.capturing, .drawing):
             state = .capturing(lastTriggerMs: now, lastActivityMs: now)
             return []
         case let (.capturing(trigger, last), .sceneChange):
-            guard now >= trigger, now - trigger < sceneLimitMs else { return [] }
+            // Its quiet must still end within the limit.
+            guard now >= trigger, now - trigger + quietMs <= sceneLimitMs else { return [] }
             state = .capturing(lastTriggerMs: trigger, lastActivityMs: max(last, now))
             return []
         case let (.capturing(_, last), .tick):
