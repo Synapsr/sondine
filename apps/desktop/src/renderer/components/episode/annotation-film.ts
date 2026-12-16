@@ -79,9 +79,6 @@ export interface SaidLine {
   readonly startMs: number;
 }
 
-/** How far around a keyframe its « said » reaches, on each side. */
-export const SAID_AROUND_MS = 2_500;
-
 /** The sentences of either track that overlap `fromMs`–`toMs` (wall clock), in order. */
 export function saidBetween<
   T extends { readonly startMs: number; readonly endMs: number; readonly text: string },

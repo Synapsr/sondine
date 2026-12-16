@@ -11,7 +11,7 @@ import {
 import { Effect } from "effect";
 import { afterEach, describe, expect, it } from "vitest";
 import { Annotations } from "../src/core/annotation/annotation-layer";
-import { Api, contextItemOf, isShownContext } from "../src/core/api-services";
+import { Api, contextItemOf } from "../src/core/api-services";
 import { ContextStore } from "../src/core/context/context-layer";
 import { Database } from "../src/core/database";
 import { makeCoreRuntime, type CoreRuntime } from "../src/core/runtime";
@@ -233,15 +233,16 @@ describe("annotations in core", () => {
       "frame frames/frame-01.jpg",
       "sheet contact-sheet.jpg",
     ]);
-    // Annotations stay out of the window until the feature is whole.
-    expect((await services.episodes.get({ episodeId })).context).toEqual([]);
+    // The conversation lists it, with its film, keyframe and sheet.
+    expect((await services.episodes.get({ episodeId })).context.map((item) => item.kind)).toEqual([
+      "annotation",
+    ]);
     const itemId = Number(row.item?.["id"]);
     const shown = () =>
       runtime.runPromise(
         Effect.map(Database, (db: Db) => {
           const item = getContextItem(db, itemId);
           if (item === null) throw new Error("no item");
-          expect(isShownContext(item, true)).toBe(true);
           return contextItemOf(db, item);
         }),
       );
@@ -273,6 +274,30 @@ describe("annotations in core", () => {
     const sheet = await read(view.annotation?.sheet);
     expect(sheet.type === "media-bytes" && sheet.mediaType).toBe("image/jpeg");
 
+    // An agent reads the sheet, a keyframe, and Hex's summary; the film never.
+    const annotations = await runtime.runPromise(Annotations);
+    const decoded = (data: string | undefined) => Buffer.from(data ?? "", "base64").toString();
+    const forAgent = await annotations.forAgent(itemId, episodeId, {});
+    expect(forAgent.image?.mediaType).toBe("image/jpeg");
+    expect(decoded(forAgent.image?.data)).toBe("sheet bytes");
+    const got = await services.context.get({ itemId, frame: 1 });
+    expect(got.image?.mediaType).toBe("image/jpeg");
+    expect(got.content?.text).toContain("#1 (0:00)");
+    expect(got.item.annotation?.keyframes).toHaveLength(1);
+    expect(forAgent.text).toBe(
+      "Annotation, 0:06\n\n#1 (0:00)\n\nMarks:\n- circled region x 0.30–0.41, y 0.25–0.32\n",
+    );
+    expect(decoded((await annotations.forAgent(itemId, episodeId, { frame: 1 })).image?.data)).toBe(
+      "frame bytes",
+    );
+    expect(await annotations.forAgent(itemId, episodeId, { frame: 2 })).toMatchObject({
+      image: null,
+      text: expect.stringMatching(/^No keyframe 2\./u),
+    });
+    expect((await annotations.forAgent(itemId, episodeId, { zoomAt: 1_000 })).text).toMatch(
+      /^No zoom in this build\./u,
+    );
+
     // Seven days later the film goes; the keyframe and the sheet stay.
     await runtime.runPromise(
       Effect.map(Database, (db: Db) =>
@@ -281,13 +306,15 @@ describe("annotations in core", () => {
           .run(Date.now() - 8 * 86_400_000),
       ),
     );
-    const annotations = await runtime.runPromise(Annotations);
     expect(await annotations.expireFilms()).toBe(1);
     expect(contextFiles(data.dir)).toHaveLength(2);
     const expired = await shown();
     expect(expired.annotation).toMatchObject({ filmExpired: true, pieces: [] });
     expect(expired.annotation?.keyframes[0]?.image).toMatch(/^sondine-media:\/\/context\//u);
     expect((await read(piece)).type).toBe("media-failed");
+    expect((await annotations.forAgent(itemId, episodeId, { zoomAt: 1_000 })).text).toMatch(
+      /^No zoom: the film has expired/u,
+    );
   });
 
   it("refuses an annotation whose episode holds no microphone audio there, and collects its files", async () => {

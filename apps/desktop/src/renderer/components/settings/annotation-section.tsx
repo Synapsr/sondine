@@ -8,8 +8,7 @@ import { SettingsSwitchRow } from "./settings-rows";
 // « Annoter pendant un appel » (ADR 065): the switch, which asks macOS for
 // Screen Recording when it is turned on and stays off until it is granted;
 // where to grant it when refused; and the live model, offered for the cue
-// words (« regardez ici »). Shown only once the feature is whole
-// (`ANNOTATION_SHOWN`).
+// words (« regardez ici »).
 
 export function AnnotationSection() {
   const queryClient = useQueryClient();

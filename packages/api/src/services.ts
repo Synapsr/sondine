@@ -63,6 +63,7 @@ import type {
   ContextAddInput,
   ContextAddResult,
   ContextEditInput,
+  ContextGetInput,
   ContextItemDetail,
   ContextItemInput,
   ContextOngoingResult,
@@ -418,7 +419,7 @@ export interface ApiServices {
     unpin(input: z.output<typeof ContextItemInput>): Promise<Record<string, never>>;
     remove(input: z.output<typeof ContextItemInput>): Promise<Record<string, never>>;
     open(input: z.output<typeof ContextItemInput>): Promise<ContextOpenResult>;
-    get(input: z.output<typeof ContextItemInput>): Promise<ContextItemDetail>;
+    get(input: z.output<typeof ContextGetInput>): Promise<ContextItemDetail>;
     transcribe(input: z.output<typeof ContextItemInput>): Promise<ImportPickResult>;
     pasteOngoing(): Promise<ContextOngoingResult>;
   };

@@ -33,12 +33,19 @@ export interface AnnotateOptions {
   /** What the helper says it does, for the island (filming, paused…). */
   readonly onState?: (state: AnnotateEvent & { type: "state" }) => void;
   readonly log: (event: string, fields?: LogFields) => void;
-  readonly spawn?: (binary: string) => ChildProcess;
+  /** The development app's lab only (`dev:annotate-lab --app`): each call plays the scripted gesture. */
+  readonly demo?: boolean;
+  readonly spawn?: (binary: string, args: readonly string[]) => ChildProcess;
 }
 
 export interface Annotate {
   /** The setting and the apps the film leaves out, from core. */
   config(input: { enabled: boolean; excludedBundleIds: readonly string[] }): void;
+  /**
+   * The annotation key as the helper reads it (« Control+Alt+Mod+A »), from
+   * Settings ▸ Raccourcis; null when the user unbound it.
+   */
+  shortcut(value: string | null): void;
   /** The recorded call's episode, or null when none is. */
   call(episodeId: number | null): void;
   pen(on: boolean): void;
@@ -48,8 +55,8 @@ export interface Annotate {
   stop(): Promise<void>;
 }
 
-const spawnHelper = (binary: string) =>
-  spawn(binary, ["serve"], { stdio: ["pipe", "pipe", "ignore"], env: {} });
+const spawnHelper = (binary: string, args: readonly string[]) =>
+  spawn(binary, args, { stdio: ["pipe", "pipe", "ignore"], env: {} });
 
 /** How long a helper whose call ended may take to finish its last annotation. */
 const FINISH_GRACE_MS = 30_000;
@@ -131,7 +138,7 @@ export function createAnnotate(options: AnnotateOptions): Annotate {
       return;
     let process: ChildProcess;
     try {
-      process = start(options.binary);
+      process = start(options.binary, options.demo === true ? ["serve", "--demo"] : ["serve"]);
     } catch {
       log("annotate.spawn-error");
       return;
@@ -176,6 +183,11 @@ export function createAnnotate(options: AnnotateOptions): Annotate {
       if (!enabled) release();
       else if (child === null) launch();
       else if (changed) sendConfig(child);
+    },
+    shortcut(value) {
+      if (value === shortcut) return;
+      shortcut = value;
+      sendConfig(child);
     },
     call(next) {
       if (next === episodeId) return;

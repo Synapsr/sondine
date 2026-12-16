@@ -2210,7 +2210,7 @@ export type EpisodeExportResult = z.output<typeof EpisodeExportResult>;
 
 /**
  * A transcript as a file: Markdown, subtitles timed on the exported audio, or
- * versioned JSON (`TranscriptJsonV2`).
+ * versioned JSON (`TranscriptJsonV3`).
  */
 export const TranscriptFormat = z.enum(["md", "srt", "vtt", "json"]);
 export type TranscriptFormat = z.output<typeof TranscriptFormat>;
@@ -3242,6 +3242,20 @@ export type ContextAddResult = z.output<typeof ContextAddResult>;
 export const ContextItemInput = z.strictObject({ itemId: z.int().positive() });
 export type ContextItemInput = z.input<typeof ContextItemInput>;
 
+/**
+ * One item for an agent; for an annotation of a call (ADR 065), `frame`
+ * gives one keyframe with its ink instead of the contact sheet, and
+ * `zoomAt` frames around a moment, while the film is kept.
+ */
+export const ContextGetInput = z.strictObject({
+  itemId: z.int().positive(),
+  /** An annotation's keyframe, from 1. */
+  frame: z.int().positive().max(1_000).optional(),
+  /** Milliseconds from an annotation's start: Hex's zoom, frames around that moment. */
+  zoomAt: z.int().min(0).max(86_400_000).optional(),
+});
+export type ContextGetInput = z.input<typeof ContextGetInput>;
+
 /** A note's new text, or a link's address and title. */
 export const ContextEditInput = z.discriminatedUnion("kind", [
   z.strictObject({
@@ -3274,7 +3288,10 @@ export const ContextItemDetail = z.strictObject({
   item: ContextItem,
   /** A text file's text (valid UTF-8 without NUL), at most 100,000 characters. */
   content: z.strictObject({ text: z.string(), truncated: z.boolean() }).nullable(),
-  /** An image's preview, base64; the MCP relay sends it as image content. */
+  /**
+   * An image's preview, base64; for an annotation, its contact sheet, a
+   * keyframe or a zoom. The MCP relay sends it as image content.
+   */
   image: z
     .strictObject({ mediaType: z.enum(["image/jpeg", "image/png"]), data: z.string() })
     .nullable(),

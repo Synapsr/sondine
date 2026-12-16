@@ -53,8 +53,24 @@ describe("shortcut registry", () => {
       "calendar.zoomOut": "Mod+-",
       "context.paste": "Control+Alt+Meta+V",
       "recent.keep": "Control+Alt+Meta+K",
+      "annotation.start": "Control+Alt+Meta+A",
     });
     expect(findConflicts(resolveBindings({}, "mac"))).toEqual([]);
+  });
+
+  it("keeps the annotation key apart from ⌃⌥⌘V, and on a key that types a character", () => {
+    expect(rebind({}, "annotation.start", "Control+Alt+Meta+V", "mac")).toEqual({
+      ok: false,
+      reason: "conflict",
+      conflictsWith: "context.paste",
+    });
+    expect(rebind({}, "annotation.start", "Control+Alt+Meta+F5", "mac")).toEqual({
+      ok: false,
+      reason: "needs-character",
+    });
+    expect(rebind({}, "annotation.start", "Control+Alt+Meta+N", "mac")).toMatchObject({
+      ok: true,
+    });
   });
 
   it("lets a page's key win over the player's, and two pages share a key", () => {

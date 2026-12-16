@@ -605,9 +605,21 @@ end:
 - **Export.**
   - Markdown: in « Contexte », the annotation by time and length, then its
     keyframes' times and « said », and its marks.
-  - JSON (`sondine.transcript/2`, `sondine.day/2`): `context` items of
-    kind `annotation` carry the same fields. The `/2` schemas take a new
-    kind as data; the fourth PR checks that they are not strict on `kind`.
+  - JSON: **version 3** (`sondine.transcript/3`, `sondine.day/3`,
+    `sondine.search/3`, settled in the last PR). `context` items of kind
+    `annotation` carry an `annotation` object: start, end, length, pauses,
+    film expired, the marks' sentences, and each keyframe's time with what
+    was said there (« speaker: text »); null for every other kind.
+    Why not stay at `/2` with an additive change: the `/2` schemas are
+    strict (`additionalProperties: false`, a closed `kind` enum), as `/1`
+    was. A reader that validates against `transcript-2.schema.json` would
+    reject a file holding an annotation, silently for a script that skips
+    files it cannot read. A new `schema` value makes the change explicit:
+    a strict reader sees a version it does not know and says so, as when
+    `/1` became `/2` for the context (ADR 024). A file with no annotation
+    differs from `/2` only by that value and `annotation: null` on each item.
+    The published `docs/schemas/*-3.schema.json` replace the `-2` ones,
+    as the `-1` ones went.
   - Image and film bytes never leave in an export. The backup (ADR 048)
     holds them, as every context file.
 - Logs: kinds, counts, sizes and times; never a window title, an app name
@@ -904,7 +916,17 @@ It grows with each PR:
   own. A fake call, ⌃⌥⌘A, ⇧, the held key, the pen, ✕, « Passer les 5 min
   sans rien ». Each annotation is written to the lab's folder with its
   pieces, strokes and marks, listed in the window.
-- **From PR 4:** the development app with the fake call, as above.
+- **From PR 7:** `dev:annotate-lab --app`: the development app on a data
+  folder and a home of its own (`~/.sondine-annotate-lab/app`), the protocol
+  fake of `sondine-audio` speaking on the microphone and starting a call in
+  Zoom (`SONDINE_FAKE_CALL`, its continuous clock the Mac's own, which
+  `sondine-annotate` reads), annotating on, and main running
+  `sondine-annotate serve --demo`: each call plays the scripted gesture
+  below, the real pointer left out, on the real screen, and the annotation
+  lands in the conversation. Screen Recording goes to whatever started the
+  app: a terminal that has it (Localify's launchd job has none and is never
+  asked). It was how the card, the panel, the film following the player and
+  the ink were first seen on a real film.
 - **`sondine-annotate lab-demo`** plays the gesture scripted for the checks,
   with no one at the Mac: the key, a circle and an arrow drawn with ⇧, a
   click, an underline drawn with the key held, the end. Its key and pointer

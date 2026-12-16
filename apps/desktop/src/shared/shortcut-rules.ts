@@ -7,6 +7,8 @@
 // (`shortcuts.set`), and main turns them into Electron's accelerators
 // (main-shortcuts.ts).
 
+import { ANNOTATE_DEFAULT_SHORTCUT } from "./annotation";
+
 export const SHORTCUT_IDS = [
   "theme.toggle",
   "search.open",
@@ -28,6 +30,7 @@ export const SHORTCUT_IDS = [
   "calendar.zoomOut",
   "context.paste",
   "recent.keep",
+  "annotation.start",
 ] as const;
 export type ShortcutId = (typeof SHORTCUT_IDS)[number];
 
@@ -54,6 +57,12 @@ export interface ShortcutRule {
   readonly defaultBinding: string | null;
   /** A second key the default also answers to, while the person keeps the default. */
   readonly alsoDefault?: string;
+  /**
+   * Its key must type one character (a letter, a digit, a sign), never a
+   * named key (F5, ←) nor « + »: the helper that holds it finds the key by
+   * what it types on the current layout (ADR 065).
+   */
+  readonly characterKey?: true;
 }
 
 export const SHORTCUT_RULES: Readonly<Record<ShortcutId, ShortcutRule>> = {
@@ -79,6 +88,12 @@ export const SHORTCUT_RULES: Readonly<Record<ShortcutId, ShortcutRule>> = {
   "calendar.zoomOut": { scope: "calendar", defaultBinding: "Mod+-" },
   "context.paste": { scope: "system", defaultBinding: "Control+Alt+Mod+V" },
   "recent.keep": { scope: "system", defaultBinding: "Control+Alt+Mod+K" },
+  // Held by sondine-annotate during a recorded call, not by main (ADR 065).
+  "annotation.start": {
+    scope: "system",
+    defaultBinding: ANNOTATE_DEFAULT_SHORTCUT,
+    characterKey: true,
+  },
 };
 
 /** A page's own keys: only one page shows at a time. */
@@ -210,7 +225,7 @@ export const RESERVED_BINDINGS: readonly string[] = [
   "Mod+Shift+5",
 ];
 
-export type BindingProblem = "invalid" | "reserved" | "needs-modifier";
+export type BindingProblem = "invalid" | "reserved" | "needs-modifier" | "needs-character";
 
 /** What is wrong with `binding` for `id`, or null when it may be used. */
 export function bindingProblem(
@@ -225,6 +240,8 @@ export function bindingProblem(
   // From any app, a key without ⌘, ⌃ or ⌥ would take what the person types.
   if (SHORTCUT_RULES[id].scope === "system" && !parsed.meta && !parsed.control && !parsed.alt)
     return "needs-modifier";
+  if (SHORTCUT_RULES[id].characterKey === true && (parsed.key.length !== 1 || parsed.key === "+"))
+    return "needs-character";
   return null;
 }
 

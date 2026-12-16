@@ -66,6 +66,7 @@ import {
   ContextAddResult,
   ContextEditInput,
   ContextItemDetail,
+  ContextGetInput,
   ContextItemInput,
   ContextOngoingResult,
   ContextOpenResult,
@@ -846,13 +847,13 @@ export const contract = {
         mcp: {
           name: "get_context_item",
           description:
-            "Returns one item the user added to an episode (get_episode lists them under `context`, search_transcripts under `contextHits`): a note's full text, a link's address and the title the user typed, or a file's name, type and size; for an image, the image itself (a preview, at most 1568 px, without its metadata); for a text file, its text (at most 100,000 characters, `truncated` when cut); a PDF or an office document up to 5 MiB as it is, as an embedded resource; other files give their name and type only. Audio and video are never sent: an audio file the user transcribed has `file.transcript.episodeId`, an episode get_episode reads. Sondine never fetched a link: the title is the user's.",
+            "Returns one item the user added to an episode (get_episode lists them under `context`, search_transcripts under `contextHits`): a note's full text, a link's address and the title the user typed, or a file's name, type and size; for an image, the image itself (a preview, at most 1568 px, without its metadata); for a text file, its text (at most 100,000 characters, `truncated` when cut); a PDF or an office document up to 5 MiB as it is, as an embedded resource; other files give their name and type only. Audio and video are never sent: an audio file the user transcribed has `file.transcript.episodeId`, an episode get_episode reads. Sondine never fetched a link: the title is the user's. An annotation (kind `annotation`: the screen filmed during a call while the user drew on it) gives its contact sheet as an image (keyframes with the ink drawn in) and, as text, each keyframe's time and what was said there, and its marks; `frame` (from 1) gives one keyframe instead, `zoomAt` (ms from its start) frames around that moment, labelled M:SS.mmm, while the film is kept (7 days). The film itself is never sent.",
           readOnlyHint: true,
           destructiveHint: false,
           idempotentHint: true,
         },
       })
-      .input(ContextItemInput)
+      .input(ContextGetInput)
       .output(ContextItemDetail),
   },
   // The window's player, renewing every few seconds while it plays: the mic

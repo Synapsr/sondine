@@ -96,6 +96,8 @@ function problemOf(result: RebindResult): string | null {
       return m.shortcuts_reserved();
     case "needs-modifier":
       return m.shortcuts_needs_modifier();
+    case "needs-character":
+      return m.shortcuts_needs_character();
     case "invalid":
       return m.shortcuts_invalid();
   }
@@ -117,6 +119,7 @@ function ShortcutRow({
 }) {
   const { bindings, overrides, platform, rebind, reset } = useShortcuts();
   const label = SHORTCUT_ACTIONS[id].label();
+  const detail = SHORTCUT_ACTIONS[id].detail?.();
   const dictation = useQuery(orpc.dictation.status.queryOptions()).data?.settings;
   // The dictation's keys are the Mac's while it is on (ADR 056).
   const dictationKeys =
@@ -160,7 +163,9 @@ function ShortcutRow({
       anchor={shortcutAnchor(id)}
       label={label}
       description={
-        problem === null ? undefined : (
+        problem === null ? (
+          detail
+        ) : (
           <span role="alert" className="text-error">
             {problem}
           </span>

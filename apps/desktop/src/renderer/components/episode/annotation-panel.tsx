@@ -3,19 +3,13 @@ import { cn } from "@sondine/ui";
 import { Button } from "@sondine/ui/components/button";
 import { ImageIcon, VideoIcon, XIcon } from "@sondine/ui/icon";
 import { useEffect, useRef, useState } from "react";
+import { SAID_AROUND_MS } from "../../../shared/annotation";
 import { m } from "../../paraglide/messages.js";
 import { PlayButton } from "../player/play-button";
 import { usePlayer, usePlayerState } from "../player/player-provider";
 import type { PlayerSnapshot } from "../player/player-store";
 import { wallAt } from "../player/player-time";
-import {
-  FILM_DRIFT_S,
-  filmClock,
-  filmPlace,
-  inkAt,
-  SAID_AROUND_MS,
-  type SaidLine,
-} from "./annotation-film";
+import { FILM_DRIFT_S, filmClock, filmPlace, inkAt, type SaidLine } from "./annotation-film";
 
 // An annotation of a call in the conversation (ADR 065): its card in the
 // Contexte tab, and the panel it opens there. The film follows the
@@ -112,15 +106,16 @@ export function AnnotationPanel({
   useEffect(() => {
     const element = video.current;
     if (element === null) return;
-    if (place.kind === "none") {
-      element.pause();
-      return;
-    }
-    const piece = pieces[place.index];
+    // Before the first piece (the player earlier in the conversation): its first frame.
+    const piece = pieces[place.kind === "none" ? 0 : place.index];
     if (piece === undefined) return;
     if (element.getAttribute("src") !== piece.url) element.setAttribute("src", piece.url);
     const want =
-      place.kind === "piece" ? place.seconds : Math.max(0, piece.durationMs / 1_000 - 0.05);
+      place.kind === "piece"
+        ? place.seconds
+        : place.kind === "none"
+          ? 0
+          : Math.max(0, piece.durationMs / 1_000 - 0.05);
     if (Math.abs(element.currentTime - want) > FILM_DRIFT_S) element.currentTime = want;
     element.playbackRate = snapshot.rate;
     if (playing && place.kind === "piece") void element.play().catch(() => undefined);
@@ -185,7 +180,7 @@ export function AnnotationPanel({
       ) : (
         <>
           <div
-            className="relative w-full max-w-[48rem] overflow-hidden corner-s bg-neutral-12"
+            className="relative w-full max-w-[48rem] overflow-hidden corner-s bg-neutral-10"
             style={{ aspectRatio: annotation.aspect }}
           >
             {pieces.length === 0 ? (

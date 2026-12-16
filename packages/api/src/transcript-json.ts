@@ -6,12 +6,15 @@ import { ContextKind, EpisodeContext, EpisodeSize } from "./schemas";
  * reads it the same way later. Times are UTC ISO 8601 with the Mac's time
  * zone beside them; `offsetMs` counts from the episode's start. Speaker names
  * are the ones on screen, in the user's language; voice data is never in it.
- * `docs/schemas/transcript-2.schema.json` is this schema as JSON Schema
+ * `docs/schemas/transcript-3.schema.json` is this schema as JSON Schema
  * (`pnpm --filter @sondine/api run gen` writes it). Version 2 (2026-11-09)
- * adds the context the user added to the conversation (ADR 024); version 1
- * was strict, so it could not take a new field.
+ * added the context the user added to the conversation (ADR 024); version 1
+ * was strict, so it could not take a new field. Version 3 (2026-12-16) adds
+ * the annotations of a call (ADR 065): a context `kind` and a field version 2
+ * closed to, so a strict reader of version 2 sees a new version, not a file
+ * it rejects.
  */
-export const TRANSCRIPT_JSON_SCHEMA = "sondine.transcript/2";
+export const TRANSCRIPT_JSON_SCHEMA = "sondine.transcript/3";
 
 const Instant = z.iso.datetime();
 
@@ -26,9 +29,34 @@ const ContextJson = z.strictObject({
   /** A link's title the user typed, or a file's name; null when none. */
   title: z.string().nullable(),
   file: z.strictObject({ mediaType: z.string(), bytes: z.int().min(0) }).nullable(),
+  /**
+   * An annotation of the call (ADR 065): its length, pauses, marks and
+   * keyframes with what was said there; never its film, images or ink.
+   * Null for any other kind.
+   */
+  annotation: z
+    .strictObject({
+      start: Instant,
+      end: Instant,
+      durationMs: z.int().min(0),
+      /** Gaps of a second or more in the film; null once the film has gone (7 days). */
+      pauses: z.int().min(0).nullable(),
+      filmExpired: z.boolean(),
+      /** The marks' sentences (« circled region x 0.30–0.41, y 0.25–0.32 »). */
+      marks: z.array(z.string()),
+      keyframes: z.array(
+        z.strictObject({
+          index: z.int().positive(),
+          at: Instant,
+          /** The sentences said there (2.5 s on each side), as « speaker: text ». */
+          said: z.array(z.string()),
+        }),
+      ),
+    })
+    .nullable(),
 });
 
-export const TranscriptJsonV2 = z.strictObject({
+export const TranscriptJsonV3 = z.strictObject({
   schema: z.literal(TRANSCRIPT_JSON_SCHEMA),
   episode: z.strictObject({
     id: z.int().positive(),
@@ -70,24 +98,24 @@ export const TranscriptJsonV2 = z.strictObject({
   /** What the user added to the conversation, oldest first. */
   context: z.array(ContextJson),
 });
-export type TranscriptJsonV2 = z.output<typeof TranscriptJsonV2>;
+export type TranscriptJsonV3 = z.output<typeof TranscriptJsonV3>;
 
 /** A day's transcripts in one JSON file: the episodes in time order, each as above. */
-export const DAY_JSON_SCHEMA = "sondine.day/2";
+export const DAY_JSON_SCHEMA = "sondine.day/3";
 
-export const DayJsonV2 = z.strictObject({
+export const DayJsonV3 = z.strictObject({
   schema: z.literal(DAY_JSON_SCHEMA),
   /** The local day, `YYYY-MM-DD`. */
   day: z.iso.date(),
   timeZone: z.string().min(1),
-  episodes: z.array(TranscriptJsonV2),
+  episodes: z.array(TranscriptJsonV3),
 });
-export type DayJsonV2 = z.output<typeof DayJsonV2>;
+export type DayJsonV3 = z.output<typeof DayJsonV3>;
 
 /** Search results as JSON: each matching episode with its best matches. */
-export const SEARCH_JSON_SCHEMA = "sondine.search/2";
+export const SEARCH_JSON_SCHEMA = "sondine.search/3";
 
-export const SearchJsonV2 = z.strictObject({
+export const SearchJsonV3 = z.strictObject({
   schema: z.literal(SEARCH_JSON_SCHEMA),
   /** The words searched, as typed. */
   query: z.string(),
@@ -120,25 +148,25 @@ export const SearchJsonV2 = z.strictObject({
     }),
   ),
 });
-export type SearchJsonV2 = z.output<typeof SearchJsonV2>;
+export type SearchJsonV3 = z.output<typeof SearchJsonV3>;
 
 /** The JSON Schemas published in `docs/schemas`, by file name. */
 export function exportJsonSchemas(): Record<string, Record<string, unknown>> {
   return {
-    "transcript-2.schema.json": {
-      $id: "https://sondine.app/schemas/transcript-2.schema.json",
-      title: "Sondine transcript, version 2",
-      ...z.toJSONSchema(TranscriptJsonV2),
+    "transcript-3.schema.json": {
+      $id: "https://sondine.app/schemas/transcript-3.schema.json",
+      title: "Sondine transcript, version 3",
+      ...z.toJSONSchema(TranscriptJsonV3),
     },
-    "day-2.schema.json": {
-      $id: "https://sondine.app/schemas/day-2.schema.json",
-      title: "Sondine day of transcripts, version 2",
-      ...z.toJSONSchema(DayJsonV2),
+    "day-3.schema.json": {
+      $id: "https://sondine.app/schemas/day-3.schema.json",
+      title: "Sondine day of transcripts, version 3",
+      ...z.toJSONSchema(DayJsonV3),
     },
-    "search-2.schema.json": {
-      $id: "https://sondine.app/schemas/search-2.schema.json",
-      title: "Sondine search results, version 2",
-      ...z.toJSONSchema(SearchJsonV2),
+    "search-3.schema.json": {
+      $id: "https://sondine.app/schemas/search-3.schema.json",
+      title: "Sondine search results, version 3",
+      ...z.toJSONSchema(SearchJsonV3),
     },
   };
 }

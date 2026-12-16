@@ -17,7 +17,7 @@ signal(SIGPIPE, SIG_IGN)
 umask(0o077)
 
 let usage = """
-usage: sondine-annotate serve
+usage: sondine-annotate serve [--demo]
        sondine-annotate probe
        sondine-annotate request
        sondine-annotate film --out <folder> [--seconds <s>] [--pause-at <s>] [--resume-at <s>]
@@ -52,7 +52,7 @@ func option(_ name: String, in arguments: [String] = arguments) -> String? {
 
 switch command {
 case "serve":
-    MainActor.assumeIsolated { runServe() }
+    MainActor.assumeIsolated { runServe(demo: arguments.contains("--demo")) }
 case "probe":
     Task {
         emit(["screen": await ScreenAccess.probe().rawValue])

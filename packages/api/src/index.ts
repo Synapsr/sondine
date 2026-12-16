@@ -14,12 +14,12 @@ export { AGENT_TOOLS, agentTools, type AgentTool, type AgentToolName } from "./a
 export { PHONE_MEMORY_READS, PHONE_PROCEDURES, type PhoneProcedure } from "./phone-procedures";
 export {
   DAY_JSON_SCHEMA,
-  DayJsonV2,
+  DayJsonV3,
   exportJsonSchemas,
   SEARCH_JSON_SCHEMA,
-  SearchJsonV2,
+  SearchJsonV3,
   TRANSCRIPT_JSON_SCHEMA,
-  TranscriptJsonV2,
+  TranscriptJsonV3,
 } from "./transcript-json";
 export {
   personTintNumber,

@@ -1,4 +1,4 @@
-import { SearchJsonV2, type SearchEpisode } from "@sondine/api";
+import { SearchJsonV3, type SearchEpisode } from "@sondine/api";
 import { describe, expect, it } from "vitest";
 import { searchDocument } from "./search-export";
 
@@ -72,7 +72,7 @@ describe("search export", () => {
     expect(md).toContain("**Marie** · ");
     expect(md).toContain("**Context**\nbudget validé");
 
-    const json = SearchJsonV2.parse(
+    const json = SearchJsonV3.parse(
       JSON.parse(
         searchDocument({ text: "budget", from: "2026-11-01" }, [result], 12, "json") ?? "",
       ),

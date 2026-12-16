@@ -84,6 +84,9 @@ final class ServeController {
     static let exitGrace: TimeInterval = 20
 
     private let writer = EventWriter()
+    /// `serve --demo`, the development app's only: each call plays the lab's gesture, the real
+    /// pointer left out (ADR 065's lab).
+    private let demo: Bool
     private var folder: URL?
     private var exclusions = FilmExclusions()
     /// The annotation key from the last config; nil when the user unbound it.
@@ -105,6 +108,10 @@ final class ServeController {
     }()
 
     func send(_ event: AnnotateEvent) { writer.send(event) }
+
+    init(demo: Bool) {
+        self.demo = demo
+    }
 
     func ready(_ screen: ScreenAccess) { send(.ready(screen: screen)) }
 
@@ -175,7 +182,8 @@ final class ServeController {
         }
         let callName = "call-\(episodeId)-\(callStamp.string(from: Date()))"
         let session = AnnotationSession(
-            folder: folder.appending(path: callName, directoryHint: .isDirectory), exclusions: exclusions, shortcut: shortcut)
+            folder: folder.appending(path: callName, directoryHint: .isDirectory), exclusions: exclusions, shortcut: shortcut,
+            listensToPointer: !demo)
         let link = CallLink(session: session, episodeId: episodeId, callName: callName)
         link.owner = self
         session.delegate = link
@@ -185,6 +193,11 @@ final class ServeController {
         }
         current = link
         keyStatus = Self.status(session.callStarted())
+        if demo {
+            for (time, action) in demoGesture(session, shot: nil) {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 2 + time) { MainActor.assumeIsolated { action() } }
+            }
+        }
     }
 
     private static func status(_ status: AnnotateKeys.Status) -> AnnotateKeyStatus {
@@ -260,10 +273,10 @@ final class ServeController {
 /// `sondine-annotate serve`: an accessory app (no Dock icon) that says `ready`, then reads main's
 /// commands until stdin closes.
 @MainActor
-func runServe() -> Never {
+func runServe(demo: Bool) -> Never {
     let app = NSApplication.shared
     app.setActivationPolicy(.accessory)
-    let controller = ServeController()
+    let controller = ServeController(demo: demo)
     Task { @MainActor in
         controller.ready(await ScreenAccess.probe())
         readLines(

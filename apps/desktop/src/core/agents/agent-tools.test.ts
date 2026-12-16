@@ -325,4 +325,58 @@ describe("what an answer carries of Sondine", () => {
     });
     expect(readsOf(null)).toEqual({ episodes: [], people: [], items: [] });
   });
+
+  it("gives agents an annotation's times, pauses, marks and keyframes, never its files or ink", () => {
+    const annotation = {
+      durationMs: 30_000,
+      aspect: 1.6,
+      filmExpired: false,
+      pieces: [
+        {
+          url: "sondine-media://context/9?v=0123456789abcdef",
+          startMs: -15_000,
+          durationMs: 15_000,
+        },
+        { url: "sondine-media://context/9?v=1123456789abcdef", startMs: 0, durationMs: 10_000 },
+        {
+          url: "sondine-media://context/9?v=2123456789abcdef",
+          startMs: 20_000,
+          durationMs: 10_000,
+        },
+      ],
+      strokes: [{ t0: 100, t1: 300, pts: [1, 2, 0] }],
+      keyframes: [
+        {
+          index: 1,
+          tMs: 2_000,
+          image: "sondine-media://context/9?v=3123456789abcdef",
+          said: "ici",
+        },
+        { index: 2, tMs: 25_000, image: null, said: "là" },
+      ],
+      sheet: "sondine-media://context/9?v=4123456789abcdef",
+      marks: ["circled region x 0.30–0.41, y 0.25–0.32"],
+    };
+    const { json } = agentOutput(tool("get_episode"), {
+      segments: [
+        { startMs: 1_001_000, endMs: 1_003_000, text: "Regardez ici", speakerLabel: "mic/0/1" },
+      ],
+      context: [{ id: 9, kind: "annotation", atMs: 1_000_000, text: "", file: null, annotation }],
+    });
+    const [item] = (json as { context: Record<string, unknown>[] }).context;
+    expect(item?.["annotation"]).toEqual({
+      startMs: 1_000_000,
+      endMs: 1_030_000,
+      durationMs: 30_000,
+      pauses: 1,
+      filmExpired: false,
+      marks: ["circled region x 0.30–0.41, y 0.25–0.32"],
+      keyframes: [
+        { index: 1, atMs: 1_002_000, said: [{ speakerLabel: "mic/0/1", text: "Regardez ici" }] },
+        { index: 2, atMs: 1_025_000, said: [{ speakerLabel: null, text: "là" }] },
+      ],
+    });
+    expect(JSON.stringify(json)).not.toContain("sondine-media");
+    expect(JSON.stringify(json)).not.toContain("pts");
+  });
 });

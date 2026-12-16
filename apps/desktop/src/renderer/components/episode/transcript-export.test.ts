@@ -1,4 +1,4 @@
-import { DayJsonV2, TranscriptJsonV2, type EpisodeDetail } from "@sondine/api";
+import { DayJsonV3, TranscriptJsonV3, type EpisodeDetail } from "@sondine/api";
 import { describe, expect, it } from "vitest";
 import { dayDocument, transcriptDocument } from "./transcript-export";
 
@@ -129,7 +129,7 @@ describe("transcript export", () => {
     expect(text).toContain("00:01:05.250 --> 00:01:06.750\n<v Voice 1>D'accord → &lt;je note&gt;.");
   });
 
-  it("writes JSON that validates against sondine.transcript/2", () => {
+  it("writes JSON that validates against sondine.transcript/3", () => {
     const text =
       transcriptDocument(
         detail([
@@ -139,7 +139,7 @@ describe("transcript export", () => {
         "json",
         null,
       ) ?? "";
-    const parsed = TranscriptJsonV2.parse(JSON.parse(text));
+    const parsed = TranscriptJsonV3.parse(JSON.parse(text));
     expect(parsed.episode).toMatchObject({ id: 7, startedAt: "2026-11-06T13:05:00.000Z" });
     expect(parsed.speakers.map((speaker) => [speaker.label, speaker.name, speaker.self])).toEqual([
       ["mic/0/1", "Me", true],
@@ -167,7 +167,7 @@ describe("transcript export", () => {
     const md = dayDocument("2026-11-06", [later, empty, morning], "md") ?? "";
     expect(md.indexOf("Bonjour")).toBeLessThan(md.indexOf("Plus tard"));
     expect(md.match(/^## /gmu)).toHaveLength(2);
-    const json = DayJsonV2.parse(
+    const json = DayJsonV3.parse(
       JSON.parse(dayDocument("2026-11-06", [later, morning], "json") ?? ""),
     );
     expect(json.episodes.map((episode) => episode.episode.id)).toEqual([7, 8]);
@@ -226,7 +226,7 @@ describe("transcript export", () => {
     expect(md).toMatch(/- \d.* · \[Budget\]\(https:\/\/example\.com\/a%20%28b%29\)/u);
     expect(md).toContain("- capture.png (image/png, 2");
     expect(md).not.toContain("sondine-media");
-    const json = TranscriptJsonV2.parse(
+    const json = TranscriptJsonV3.parse(
       JSON.parse(transcriptDocument(withContext, "json", null) ?? ""),
     );
     expect(json.context.map((item) => [item.kind, item.pinnedAt !== null])).toEqual([
@@ -235,6 +235,72 @@ describe("transcript export", () => {
       ["image", false],
     ]);
     expect(json.context[2]?.file).toEqual({ mediaType: "image/png", bytes: 2_048 });
+  });
+
+  it("takes an annotation by its length, keyframes, what was said and marks; never its files (ADR 065)", () => {
+    const annotated: EpisodeDetail = {
+      ...call,
+      context: [
+        {
+          id: 4,
+          kind: "annotation",
+          addedAtMs: START + 60_000,
+          atMs: START + 2_000,
+          segmentId: 1,
+          pinned: true,
+          text: "",
+          title: "Annotation · circled region",
+          file: null,
+          annotation: {
+            durationMs: 47_000,
+            aspect: 1.6,
+            filmExpired: false,
+            pieces: [
+              {
+                url: "sondine-media://context/4?v=0123456789abcdef",
+                startMs: 0,
+                durationMs: 10_000,
+              },
+              {
+                url: "sondine-media://context/4?v=1123456789abcdef",
+                startMs: 20_000,
+                durationMs: 27_000,
+              },
+            ],
+            strokes: [{ t0: 100, t1: 300, pts: [1, 2, 0] }],
+            keyframes: [
+              {
+                index: 1,
+                tMs: 0,
+                image: "sondine-media://context/4?v=2123456789abcdef",
+                said: null,
+              },
+              { index: 2, tMs: 40_000, image: null, said: "là" },
+            ],
+            sheet: "sondine-media://context/4?v=3123456789abcdef",
+            marks: ["circled region x 0.30–0.41, y 0.25–0.32"],
+          },
+        },
+      ],
+    };
+    const md = transcriptDocument(annotated, "md", null) ?? "";
+    expect(md).toMatch(
+      /- \d.* · Annotation · circled region \(0:47\)\n {2}- #1 \(0:00\) .+\n {2}- #2 \(0:40\) là\n {2}- circled region x 0\.30–0\.41, y 0\.25–0\.32\n/u,
+    );
+    expect(md).not.toContain("sondine-media");
+    const json = TranscriptJsonV3.parse(
+      JSON.parse(transcriptDocument(annotated, "json", null) ?? ""),
+    );
+    expect(json.schema).toBe("sondine.transcript/3");
+    expect(json.context[0]?.annotation).toMatchObject({
+      durationMs: 47_000,
+      pauses: 1,
+      filmExpired: false,
+      marks: ["circled region x 0.30–0.41, y 0.25–0.32"],
+      keyframes: [{ index: 1 }, { index: 2, said: ["là"] }],
+    });
+    expect(json.context[0]?.annotation?.keyframes[0]?.said.length).toBeGreaterThan(0);
+    expect(JSON.stringify(json)).not.toContain("sondine-media");
   });
 
   it("has nothing to take without words", () => {

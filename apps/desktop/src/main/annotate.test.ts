@@ -174,6 +174,27 @@ describe("main's sondine-annotate (ADR 065)", () => {
     expect(helpers[0]?.stdin.writableEnded).toBe(true);
   });
 
+  it("hands a changed annotation key to the running helper, and null unbinds it", () => {
+    const { annotate, helpers } = setup();
+    annotate.shortcut("Control+Alt+Mod+N");
+    annotate.config({ enabled: true, excludedBundleIds: [] });
+    annotate.call(42);
+    const helper = helpers[0];
+    expect(helper?.lines[0]).toMatchObject({ type: "config", shortcut: "Control+Alt+Mod+N" });
+    annotate.shortcut("Shift+Mod+;");
+    expect(helper?.lines.at(-1)).toEqual({
+      type: "config",
+      folder: "/data/annotations",
+      excludedBundleIds: [],
+      shortcut: "Shift+Mod+;",
+    });
+    const sent = helper?.lines.length;
+    annotate.shortcut("Shift+Mod+;");
+    expect(helper?.lines.length).toBe(sent);
+    annotate.shortcut(null);
+    expect(helper?.lines.at(-1)).toMatchObject({ type: "config", shortcut: null });
+  });
+
   it("passes the island's pen and ✕", () => {
     const { annotate, helpers } = setup();
     annotate.config({ enabled: true, excludedBundleIds: [] });

@@ -324,6 +324,27 @@ const LISTED: readonly SettingEntry[] = [
     related: ["where"],
   },
   {
+    id: "annotation",
+    page: "listening",
+    label: m.settings_annotation,
+    detail: m.settings_annotation_detail,
+    words: [
+      "annoter",
+      "annotate",
+      "annotation",
+      "appel",
+      "call",
+      "écran",
+      "screen",
+      "filmer",
+      "film",
+      "dessiner",
+      "draw",
+      "capture",
+    ],
+    related: [shortcutAnchor("annotation.start")],
+  } satisfies SettingEntry,
+  {
     id: "retention",
     page: "retention",
     label: m.settings_privacy_retention,
@@ -532,13 +553,16 @@ const LISTED: readonly SettingEntry[] = [
 ];
 
 /** Settings ▸ Raccourcis anchors each shortcut's row by its action. */
-export const shortcutAnchor = (id: ShortcutId) => `shortcut-${id}`;
+export function shortcutAnchor(id: ShortcutId): string {
+  return `shortcut-${id}`;
+}
 
-/** Every shortcut of the registry, found by its name and its words (Téo, 2026-12-02). */
+/** Every shortcut shown, found by its name and its words (Téo, 2026-12-02). */
 const SHORTCUTS: readonly SettingEntry[] = SHORTCUT_IDS.map((id) => ({
   id: shortcutAnchor(id),
   page: "shortcuts",
   label: SHORTCUT_ACTIONS[id].label,
+  ...(SHORTCUT_ACTIONS[id].detail === undefined ? {} : { detail: SHORTCUT_ACTIONS[id].detail }),
   words: [...SHORTCUT_ACTIONS[id].keywords, "raccourci", "shortcut", "touche", "key"],
 }));
 

@@ -8,6 +8,18 @@
 // capture helper, no network.
 //
 //   pnpm --filter @sondine/desktop dev:annotate-lab [--fresh] [--idle-ms <ms>]
+//   pnpm --filter @sondine/desktop dev:annotate-lab --app [--fresh]
+//
+// `--app` starts the development app instead, on a data folder and a home of
+// its own (`<root>/app`): the protocol fake of `sondine-audio` speaks on the
+// microphone and starts a call in Zoom, so the conversation is a recorded
+// call; annotating is on; main runs the real `sondine-annotate serve --demo`,
+// which plays the lab's scripted gesture in each call (the real pointer left
+// out), films the real screen, and leaves an annotation in the conversation.
+// Only the lab's own database is written. Screen Recording goes to whatever
+// started the app: run it from a terminal that has it (Localify's launchd job
+// has none, and macOS never asks it). SONDINE_LAB_DEBUG_PORT opens DevTools'
+// port.
 //
 // sondine-annotate runs responsible for itself (scripts/lab-disclaim.c): started
 // by launchd through Localify, macOS would otherwise credit Screen Recording to
@@ -37,13 +49,64 @@ if (!existsSync(disclaim) || statSync(disclaim).mtimeMs < statSync(disclaimSourc
   run("cc", ["-O2", "-o", disclaim, disclaimSource], desktop);
 }
 
-const idle = process.argv.indexOf("--idle-ms");
-const args = ["lab", "--folder", join(root, "films")];
-if (idle !== -1 && process.argv[idle + 1]) args.push("--idle-ms", process.argv[idle + 1]);
-const lab = spawn(disclaim, args, {
-  env: { ...process.env, SONDINE_LAB_ELECTRON: join(native, ".build/release/sondine-annotate") },
-  stdio: "inherit",
-});
-console.log(`[dev-annotate-lab] ${root}, pid ${process.pid}`);
-for (const signal of ["SIGINT", "SIGTERM"]) process.on(signal, () => lab.kill(signal));
-lab.on("exit", (code) => process.exit(code ?? 0));
+if (process.argv.includes("--app")) {
+  const appRoot = join(root, "app");
+  for (const dir of ["data", "home"]) mkdirSync(join(appRoot, dir), { recursive: true });
+  run(process.execPath, ["scripts/compile-messages.mjs"], desktop);
+  const env = {
+    ...process.env,
+    HOME: join(appRoot, "home"),
+    SONDINE_DATA_DIR: join(appRoot, "data"),
+    SONDINE_DEV_NO_BROWSER: "1",
+    SONDINE_LAB_LABEL: "Test annotation",
+    SONDINE_FAKE_HELPER: "1",
+    SONDINE_FAKE_CALL: "1",
+    SONDINE_ANNOTATE_DEMO: "1",
+    VITE_SONDINE_NO_EDITOR: "1",
+  };
+  delete env.ELECTRON_RUN_AS_NODE;
+  delete env.SONDINE_HELPER_HAL;
+  const debugPort = process.env.SONDINE_LAB_DEBUG_PORT;
+  const app = spawn(
+    join(desktop, "node_modules/.bin/electron-vite"),
+    ["dev", ...(debugPort === undefined ? [] : ["--remoteDebuggingPort", debugPort])],
+    { cwd: desktop, env, stdio: "inherit" },
+  );
+  console.log(`[dev-annotate-lab] app in ${appRoot}, pid ${process.pid}`);
+  // The first run counts as done, listening on and annotating on: the lab's
+  // own database only, once core made it.
+  const database = join(appRoot, "data", "sondine.db");
+  const ready = setInterval(() => {
+    const now = Date.now();
+    const { status, stdout } = spawnSync("sqlite3", [
+      database,
+      `UPDATE settings SET value = json_set(value, '$.step', 'start', '$.completedAtMs', ${now})
+         WHERE key = 'onboarding' AND json_extract(value, '$.completedAtMs') IS NULL;
+       DELETE FROM settings WHERE key = 'capture.paused';
+       INSERT INTO settings (key, value, updated_at_ms) VALUES ('annotate.enabled', 'true', ${now})
+         ON CONFLICT(key) DO UPDATE SET value = 'true', updated_at_ms = ${now};
+       SELECT count(*) FROM settings WHERE key = 'onboarding';`,
+    ]);
+    if (status === 0 && String(stdout).trim() === "1") {
+      clearInterval(ready);
+      console.log("[dev-annotate-lab] onboarding done, listening and annotating on");
+    }
+  }, 1_000);
+  for (const signal of ["SIGINT", "SIGTERM"]) process.on(signal, () => app.kill(signal));
+  app.on("exit", (code) => process.exit(code ?? 0));
+} else {
+  startLab();
+}
+
+function startLab() {
+  const idle = process.argv.indexOf("--idle-ms");
+  const args = ["lab", "--folder", join(root, "films")];
+  if (idle !== -1 && process.argv[idle + 1]) args.push("--idle-ms", process.argv[idle + 1]);
+  const lab = spawn(disclaim, args, {
+    env: { ...process.env, SONDINE_LAB_ELECTRON: join(native, ".build/release/sondine-annotate") },
+    stdio: "inherit",
+  });
+  console.log(`[dev-annotate-lab] ${root}, pid ${process.pid}`);
+  for (const signal of ["SIGINT", "SIGTERM"]) process.on(signal, () => lab.kill(signal));
+  lab.on("exit", (code) => process.exit(code ?? 0));
+}

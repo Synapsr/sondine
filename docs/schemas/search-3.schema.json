@@ -1,12 +1,12 @@
 {
-  "$id": "https://sondine.app/schemas/search-2.schema.json",
-  "title": "Sondine search results, version 2",
+  "$id": "https://sondine.app/schemas/search-3.schema.json",
+  "title": "Sondine search results, version 3",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "type": "object",
   "properties": {
     "schema": {
       "type": "string",
-      "const": "sondine.search/2"
+      "const": "sondine.search/3"
     },
     "query": {
       "type": "string"

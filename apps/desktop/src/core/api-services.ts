@@ -185,7 +185,6 @@ import {
 } from "./context/context-layer";
 import { Annotations } from "./annotation/annotation-layer";
 import { annotationView } from "./annotation/annotation-manifest";
-import { ANNOTATION_SHOWN } from "../shared/annotation";
 import { BrowserLink } from "./browser/browser-link";
 import { PhoneSync } from "./phone/phone-layer";
 import { AgentAccess } from "./agents/agent-access";
@@ -563,15 +562,6 @@ function speakerChange<T, A>(
 }
 
 /**
- * Whether the API gives an item. Annotations of calls (ADR 065) stay out of
- * the window, the search and agents until the feature is whole: it is built
- * in parts, and its setting is hidden meanwhile (`ANNOTATION_SHOWN`).
- */
-export function isShownContext(item: ContextItemView, shown = ANNOTATION_SHOWN): boolean {
-  return shown || item.kind !== "annotation";
-}
-
-/**
  * An item as the API gives it (ADR 024): its preview as a `sondine-media:`
  * URL; an annotation with its film, ink and keyframes (ADR 065).
  */
@@ -695,9 +685,7 @@ export function episodeDetail(
       app: segment.app,
       mediaMs: marks.length === 0 ? null : positionAt(marks, segment.startMs),
     })),
-    context: listContextItems(db, episodeId)
-      .filter((item) => isShownContext(item))
-      .map((item) => contextItemOf(db, item)),
+    context: listContextItems(db, episodeId).map((item) => contextItemOf(db, item)),
     privacy: episodePrivacyView(db, episodeId, nowMs),
     sameMoments: sameMomentsOf(db, episodeId).map((moment) => ({
       episodeId: moment.otherEpisodeId,
@@ -1231,8 +1219,7 @@ export const apiLayer = Layer.effect(
         return step;
       });
     const itemOrFail = (itemId: number) => {
-      const found = getContextItem(db, itemId);
-      const item = found !== null && isShownContext(found) ? found : null;
+      const item = getContextItem(db, itemId);
       return item === null
         ? Effect.fail(
             new ServiceFailure("not-found", `No item ${itemId}; it may have been removed.`),
@@ -2001,19 +1988,10 @@ export const apiLayer = Layer.effect(
                 ...(tagIds.length === 0 ? {} : { tagIds }),
                 ...(episodeIds === undefined ? {} : { episodeIds }),
               };
-              const found =
+              const result =
                 input.text === undefined
                   ? browseTag(db, { ...options, tagIds })
                   : searchEpisodes(db, input.text, options);
-              const result = {
-                ...found,
-                episodes: found.episodes.map((match) => ({
-                  ...match,
-                  contextHits: match.contextHits.flatMap((hit) =>
-                    hit.kind === "annotation" && !ANNOTATION_SHOWN ? [] : [hit],
-                  ),
-                })),
-              };
               const ids = result.episodes.map((match) => match.episode.id);
               const evidence = voiceEvidence(db);
               // Recognized voices of the hits' transcripts, by episode and label (ADR 030).
@@ -2807,6 +2785,22 @@ export const apiLayer = Layer.effect(
             "context.get",
             Effect.gen(function* () {
               const item = yield* itemOrFail(input.itemId);
+              // An annotation (ADR 065): its sheet, a keyframe or a zoom, and Hex's summary.
+              if (item.kind === "annotation") {
+                const read = yield* Effect.promise(() =>
+                  annotations.forAgent(item.id, item.episodeId, {
+                    frame: input.frame,
+                    zoomAt: input.zoomAt,
+                  }),
+                );
+                return {
+                  episodeId: item.episodeId,
+                  item: contextItemOf(db, item),
+                  content: { text: read.text, truncated: false },
+                  image: read.image,
+                  file: null,
+                };
+              }
               const preview =
                 item.kind === "image"
                   ? yield* Effect.promise(() => store.previewBytes(item))

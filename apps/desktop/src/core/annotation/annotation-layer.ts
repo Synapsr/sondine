@@ -22,6 +22,7 @@ import {
   replaceAnnotationKeyframes,
   setAnnotationEnabled,
   type AnnotationFile,
+  type AnnotationRow,
   type Database as Db,
 } from "@sondine/db";
 import { Context, Effect, Layer } from "effect";
@@ -33,6 +34,7 @@ import { stageFile } from "../context/context-files";
 import { Database } from "../database";
 import { LiveText } from "../live/live-layer";
 import { log } from "../log";
+import { filmPauses } from "../../shared/annotation";
 import { manifestOf, type AnnotationManifest } from "./annotation-manifest";
 import { MainChannel } from "../main-channel";
 
@@ -72,6 +74,52 @@ export interface AnnotationsService {
   expireFilms(): Promise<number>;
   /** The private zones changed: main's helper leaves out their apps. */
   zonesChanged(): void;
+  /**
+   * What an agent reads of an annotation (`get_context_item`): the contact
+   * sheet, one keyframe (`frame`) or Hex's zoom around a moment (`zoomAt`,
+   * while the film is kept), and a text in Hex's `summary.md` form.
+   */
+  forAgent(
+    itemId: number,
+    episodeId: number,
+    ask: { readonly frame?: number | undefined; readonly zoomAt?: number | undefined },
+  ): Promise<AnnotationForAgent>;
+}
+
+export interface AnnotationForAgent {
+  readonly image: { readonly mediaType: "image/jpeg" | "image/png"; readonly data: string } | null;
+  readonly text: string;
+}
+
+/** An image an agent receives, at most (ADR 024's 1 MiB). */
+const AGENT_IMAGE_BYTES = 1024 * 1024;
+/** How long `sondine-annotate zoom` may take. */
+const ZOOM_TIMEOUT_MS = 60_000;
+
+const clock = (ms: number) => {
+  const seconds = Math.max(0, Math.floor(ms / 1_000));
+  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+};
+
+/** Hex's `summary.md`: the length, each keyframe's time and what was said there, the marks. */
+export function annotationSummary(
+  manifest: AnnotationManifest,
+  durationMs: number,
+  filmExpired: boolean,
+): string {
+  const pauses = filmPauses(manifest.videoSegments);
+  const lines = [
+    `Annotation, ${clock(durationMs)}${pauses === 0 ? "" : `, ${pauses} pause${pauses === 1 ? "" : "s"}`}${filmExpired ? " (film expired: kept 7 days)" : ""}`,
+    "",
+    ...manifest.keyframes.map(
+      (keyframe) =>
+        `#${keyframe.index} (${clock(keyframe.t)})${keyframe.said == null || keyframe.said === "" ? "" : ` « ${keyframe.said} »`}`,
+    ),
+  ];
+  if (manifest.marks.length > 0) {
+    lines.push("", "Marks:", ...manifest.marks.map((mark) => `- ${mark.description}`));
+  }
+  return `${lines.join("\n")}\n`;
 }
 
 export class Annotations extends Context.Service<Annotations, AnnotationsService>()(
@@ -251,19 +299,27 @@ export const annotationLayer = Layer.effect(
     const words: AnnotationsService["words"] = (input) =>
       annotationWords(db, { ...input, live: live.segments(input.episodeId) });
 
-    /** The keyframes again, with the final transcript: `sondine-annotate keyframes` on a copy of the film. */
-    const rework = async (itemId: number, episodeId: number) => {
-      const binary = config.annotateBinary;
-      const row = annotationOf(db, itemId);
-      if (binary === null || row === null || row.filmExpiredAtMs !== null) return;
+    /** The helper's record's file name, as the helper wrote it. */
+    const recordNameOf = (row: AnnotationRow) => {
       const parsed: unknown = JSON.parse(row.record);
-      const recordName =
-        typeof parsed === "object" &&
+      return typeof parsed === "object" &&
         parsed !== null &&
         typeof Reflect.get(parsed, "name") === "string"
-          ? String(Reflect.get(parsed, "name"))
-          : "annotation-001.json";
-      const folder = join(root, `rework-${itemId}-${randomUUID()}`);
+        ? basename(String(Reflect.get(parsed, "name")))
+        : "annotation-001.json";
+    };
+
+    /**
+     * A private folder holding the helper's record, the film's pieces (cloned)
+     * and what was said, for `keyframes` and `zoom`; the caller removes it.
+     */
+    const filmCopy = async (
+      row: AnnotationRow,
+      recordName: string,
+      episodeId: number,
+      purpose: "rework" | "zoom",
+    ) => {
+      const folder = join(root, `${purpose}-${row.itemId}-${randomUUID()}`);
       await mkdir(folder, { recursive: true, mode: 0o700 });
       try {
         await writeFile(join(folder, recordName), row.record, { mode: 0o600 });
@@ -284,6 +340,21 @@ export const annotationLayer = Layer.effect(
           }),
           { mode: 0o600 },
         );
+        return folder;
+      } catch (error) {
+        await rm(folder, { recursive: true, force: true });
+        throw error;
+      }
+    };
+
+    /** The keyframes again, with the final transcript: `sondine-annotate keyframes` on a copy of the film. */
+    const rework = async (itemId: number, episodeId: number) => {
+      const binary = config.annotateBinary;
+      const row = annotationOf(db, itemId);
+      if (binary === null || row === null || row.filmExpiredAtMs !== null) return;
+      const recordName = recordNameOf(row);
+      const folder = await filmCopy(row, recordName, episodeId, "rework");
+      try {
         await execFileAsync(
           binary,
           [
@@ -334,6 +405,81 @@ export const annotationLayer = Layer.effect(
         );
       }
     });
+
+    /** A kept file's bytes as base64 for an agent; null when gone or past 1 MiB. */
+    const imageOf = async (sha256: string) => {
+      try {
+        const bytes = await readFile(join(store.paths.root, sha256));
+        return bytes.byteLength > AGENT_IMAGE_BYTES ? null : bytes.toString("base64");
+      } catch {
+        return null;
+      }
+    };
+
+    const forAgent: AnnotationsService["forAgent"] = async (itemId, episodeId, ask) => {
+      const row = annotationOf(db, itemId);
+      if (row === null) return { image: null, text: "This annotation is no longer kept.\n" };
+      const manifest = manifestOf(row.manifest);
+      const filmExpired = row.filmExpiredAtMs !== null;
+      const durationMs = Math.round((row.endUs - row.startUs) / 1_000);
+      const summary = annotationSummary(manifest, durationMs, filmExpired);
+      const named = (name: string) => row.files.find((file) => file.name === name) ?? null;
+      if (ask.zoomAt !== undefined) {
+        const binary = config.annotateBinary;
+        if (filmExpired || binary === null) {
+          return {
+            image: null,
+            text: `${filmExpired ? "No zoom: the film has expired (it is kept 7 days); the keyframes and the sheet remain." : "No zoom in this build."}\n\n${summary}`,
+          };
+        }
+        const recordName = recordNameOf(row);
+        const folder = await filmCopy(row, recordName, episodeId, "zoom");
+        try {
+          const out = join(folder, "zoom.png");
+          await execFileAsync(
+            binary,
+            [
+              "zoom",
+              "--folder",
+              folder,
+              "--record",
+              recordName,
+              "--at",
+              String(ask.zoomAt),
+              "--transcript",
+              join(folder, "words.json"),
+              "--out",
+              out,
+            ],
+            { timeout: ZOOM_TIMEOUT_MS, env: {} },
+          );
+          const bytes = await readFile(out);
+          log.info("annotation.zoomed", { itemId, bytes: bytes.byteLength });
+          return bytes.byteLength > AGENT_IMAGE_BYTES
+            ? { image: null, text: `The zoom is larger than 1 MiB.\n\n${summary}` }
+            : { image: { mediaType: "image/png", data: bytes.toString("base64") }, text: summary };
+        } catch (error) {
+          log.warn("annotation.zoom-failed", {
+            itemId,
+            error: error instanceof Error ? error.name : "unknown",
+          });
+          return { image: null, text: `No zoom at ${clock(ask.zoomAt)}.\n\n${summary}` };
+        } finally {
+          await rm(folder, { recursive: true, force: true });
+        }
+      }
+      if (ask.frame !== undefined) {
+        const keyframe = manifest.keyframes.find((frame) => frame.index === ask.frame);
+        const file = keyframe === undefined ? null : named(keyframe.file);
+        const data = file === null ? null : await imageOf(file.sha256);
+        return data === null
+          ? { image: null, text: `No keyframe ${ask.frame}.\n\n${summary}` }
+          : { image: { mediaType: "image/jpeg", data }, text: summary };
+      }
+      const sheet = manifest.contactSheet === "" ? null : named(manifest.contactSheet);
+      const data = sheet === null ? null : await imageOf(sheet.sha256);
+      return { image: data === null ? null : { mediaType: "image/jpeg", data }, text: summary };
+    };
 
     const expireFilms = async () => {
       const nowMs = Date.now();
@@ -418,6 +564,7 @@ export const annotationLayer = Layer.effect(
       words,
       expireFilms,
       zonesChanged: tellMain,
+      forAgent,
     });
   }),
 );

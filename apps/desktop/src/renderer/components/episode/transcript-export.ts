@@ -1,10 +1,10 @@
 import {
   DAY_JSON_SCHEMA,
   TRANSCRIPT_JSON_SCHEMA,
-  type DayJsonV2,
+  type DayJsonV3,
   type EpisodeDetail,
   type TranscriptFormat,
-  type TranscriptJsonV2,
+  type TranscriptJsonV3,
 } from "@sondine/api";
 import { formatBytes } from "../../lib/bytes";
 import { dayOf } from "../../lib/day";
@@ -19,6 +19,8 @@ import {
 } from "../../lib/labels";
 import { formatOffset } from "../../lib/time";
 import { voiceOfLabel, voicesByLabel } from "../../lib/voices";
+import { filmPauses, SAID_AROUND_MS } from "../../../shared/annotation";
+import { filmClock, saidBetween } from "./annotation-film";
 import { m } from "../../paraglide/messages.js";
 import { getLocale } from "../../paraglide/runtime.js";
 import { groupTurns } from "./transcript-view";
@@ -29,7 +31,7 @@ import { groupTurns } from "./transcript-view";
 // editor: the date and times as a heading, the length and context, then the
 // turns with their offset in the recording. Subtitles (SRT, WebVTT) are timed
 // on the exported audio, which starts at the playback timeline's first
-// sample: one cue per segment, with its voice. JSON is `sondine.transcript/2`
+// sample: one cue per segment, with its voice. JSON is `sondine.transcript/3`
 // (packages/api/src/transcript-json.ts), for scripts and agents.
 
 /** The document, or null when there is no transcript to take. */
@@ -54,8 +56,8 @@ export function transcriptDocument(
 
 const instant = (ms: number) => new Date(ms).toISOString();
 
-/** The transcript as `sondine.transcript/2`, voices named by the user. */
-export function transcriptJson(detail: EpisodeDetail): TranscriptJsonV2 {
+/** The transcript as `sondine.transcript/3`, voices named by the user. */
+export function transcriptJson(detail: EpisodeDetail): TranscriptJsonV3 {
   const { episode } = detail;
   const voices = voicesByLabel(detail.speakers, { recognized: false });
   return {
@@ -95,8 +97,43 @@ export function transcriptJson(detail: EpisodeDetail): TranscriptJsonV2 {
       text: item.text,
       title: item.title,
       file: item.file === null ? null : { mediaType: item.file.mediaType, bytes: item.file.bytes },
+      annotation:
+        item.annotation === null
+          ? null
+          : {
+              start: instant(item.atMs),
+              end: instant(item.atMs + item.annotation.durationMs),
+              durationMs: item.annotation.durationMs,
+              pauses: item.annotation.filmExpired ? null : filmPauses(item.annotation.pieces),
+              filmExpired: item.annotation.filmExpired,
+              marks: item.annotation.marks,
+              keyframes: item.annotation.keyframes.map((keyframe) => ({
+                index: keyframe.index,
+                at: instant(item.atMs + keyframe.tMs),
+                said: saidAt(detail, voices, item.atMs + keyframe.tMs, keyframe.said),
+              })),
+            },
     })),
   };
+}
+
+/**
+ * What was said around a moment of an annotation (ADR 065), as « Moi : … »:
+ * the sentences of both tracks 2.5 s on each side, else what the helper heard.
+ */
+function saidAt(
+  detail: EpisodeDetail,
+  voices: ReturnType<typeof voicesByLabel>,
+  atMs: number,
+  heard: string | null,
+): string[] {
+  const lines = saidBetween(
+    detail.segments,
+    atMs - SAID_AROUND_MS,
+    atMs + SAID_AROUND_MS,
+    (segment) => voiceName(voiceOfLabel(voices, segment.speakerLabel)),
+  ).map((line) => m.context_annotation_said_line({ who: line.who, text: oneLine(line.text) }));
+  return lines.length > 0 || heard === null || heard === "" ? lines : [oneLine(heard)];
 }
 
 /** A link's address as a Markdown destination: nothing in it can end the link. */
@@ -108,13 +145,32 @@ const markdownUrl = (url: string) =>
     .replaceAll("<", "%3C")
     .replaceAll(">", "%3E");
 
-/** « ## Contexte » and one line per item: notes, links, files by name (ADR 024). */
+/**
+ * « ## Contexte » and one line per item: notes, links, files by name (ADR
+ * 024); an annotation by its length, then its keyframes with what was said
+ * there, and its marks (ADR 065).
+ */
 function markdownContext(detail: EpisodeDetail, heading: string): string[] {
   if (detail.context.length === 0) return [];
   const lines = ["", `${heading} ${m.context_title()}`, ""];
+  const voices = voicesByLabel(detail.speakers, { recognized: false });
   for (const item of detail.context) {
     const pin = item.pinned ? `${clock(item.atMs)} · ` : "";
     const name = item.title ?? "";
+    if (item.kind === "annotation") {
+      const annotation = item.annotation;
+      lines.push(
+        `- ${pin}${markdownText(name)}${annotation === null ? "" : ` (${filmClock(annotation.durationMs)})`}`,
+      );
+      for (const keyframe of annotation?.keyframes ?? []) {
+        const said = saidAt(detail, voices, item.atMs + keyframe.tMs, keyframe.said);
+        lines.push(
+          `  - #${keyframe.index} (${filmClock(keyframe.tMs)})${said.length === 0 ? "" : ` ${markdownText(said.join(" "))}`}`,
+        );
+      }
+      for (const mark of annotation?.marks ?? []) lines.push(`  - ${markdownText(mark)}`);
+      continue;
+    }
     const line =
       item.kind === "note"
         ? markdownText(item.text)
@@ -161,7 +217,7 @@ function markdownBody(detail: EpisodeDetail, heading = "##"): string[] {
 }
 
 /**
- * A day's transcripts in one document (Markdown or `sondine.day/2`), in time
+ * A day's transcripts in one document (Markdown or `sondine.day/3`), in time
  * order; null when none of them has words.
  */
 export function dayDocument(
@@ -178,7 +234,7 @@ export function dayDocument(
     .toSorted((a, b) => a.episode.startedAtMs - b.episode.startedAtMs);
   if (transcripts.length === 0) return null;
   if (format === "json") {
-    const document: DayJsonV2 = {
+    const document: DayJsonV3 = {
       schema: DAY_JSON_SCHEMA,
       day,
       timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,

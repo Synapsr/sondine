@@ -55,7 +55,11 @@ import { systemLanguage, type Language } from "../shared/language";
 import { devFakeCodex } from "../shared/dev-providers";
 import { callMenu, callView } from "../shared/call-menu";
 import { keepFeedback } from "../shared/keep-recent";
-import { mainAccelerators, type MainAccelerators } from "../shared/main-shortcuts";
+import {
+  annotateShortcut,
+  mainAccelerators,
+  type MainAccelerators,
+} from "../shared/main-shortcuts";
 import {
   ackFrom,
   isReleaseBuild,
@@ -379,6 +383,8 @@ function start(): void {
   let annotation: AnnotationNow | null = null;
   const annotate = createAnnotate({
     binary: annotateTool(),
+    // The annotation lab's app (dev:annotate-lab --app): a scripted gesture in each call.
+    demo: !app.isPackaged && process.env.SONDINE_ANNOTATE_DEMO === "1",
     folder: join(paths.root, DATA_LAYOUT.annotationsDir),
     core: {
       started: (input) =>
@@ -508,12 +514,16 @@ function start(): void {
     }
   };
   registerGlobals();
-  /** The user's keys, from core: the menu, the menu bar and the shortcuts from any app follow. */
+  /**
+   * The user's keys, from core: the menu, the menu bar, the shortcuts from
+   * any app and the annotation key (ADR 065) follow.
+   */
   const readShortcuts = async () => {
     try {
       const overrides = await core.client()?.shortcuts.get();
       if (overrides === undefined) return;
       accelerators = mainAccelerators(overrides);
+      annotate.shortcut(annotateShortcut(overrides));
       installMenu();
       registerGlobals();
       updateTray();
