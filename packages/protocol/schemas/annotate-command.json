@@ -39,9 +39,19 @@
                   "type": "null"
                 }
               ]
+            },
+            "drawKey": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/AnnotateDrawKey"
+                },
+                {
+                  "type": "null"
+                }
+              ]
             }
           },
-          "required": ["type", "folder", "excludedBundleIds", "shortcut"],
+          "required": ["type", "folder", "excludedBundleIds", "shortcut", "drawKey"],
           "additionalProperties": false
         },
         {
@@ -72,6 +82,38 @@
           "properties": {
             "type": {
               "type": "string",
+              "const": "heard"
+            },
+            "words": {
+              "maxItems": 2000,
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "startUs": {
+                    "$ref": "#/$defs/AnnotateMicroseconds"
+                  },
+                  "endUs": {
+                    "$ref": "#/$defs/AnnotateMicroseconds"
+                  },
+                  "text": {
+                    "type": "string",
+                    "maxLength": 10000
+                  }
+                },
+                "required": ["startUs", "endUs", "text"],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": ["type", "words"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
               "const": "words"
             },
             "request": {
@@ -85,31 +127,6 @@
           },
           "required": ["type", "request", "transcript"],
           "additionalProperties": false
-        },
-        {
-          "type": "object",
-          "properties": {
-            "type": {
-              "type": "string",
-              "const": "pen"
-            },
-            "on": {
-              "type": "boolean"
-            }
-          },
-          "required": ["type", "on"],
-          "additionalProperties": false
-        },
-        {
-          "type": "object",
-          "properties": {
-            "type": {
-              "type": "string",
-              "const": "discard"
-            }
-          },
-          "required": ["type"],
-          "additionalProperties": false
         }
       ],
       "description": "One line main sends sondine-annotate."
@@ -118,6 +135,18 @@
       "type": "string",
       "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,254}$",
       "description": "Bundle identifier of an app or daemon."
+    },
+    "AnnotateDrawKey": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "description": "The key held to draw (ADR 065): modifiers only, e.g. shift, right-option, control+option."
+    },
+    "AnnotateMicroseconds": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991,
+      "description": "A time on the continuous clock, in microseconds, as Sondine's audio chunks are timed."
     },
     "AnnotateTranscript": {
       "type": "object",

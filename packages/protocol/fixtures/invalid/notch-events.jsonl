@@ -16,7 +16,3 @@
 {"type":"paste"}
 {"type":"paste","view":8}
 {"type":"drop","view":8,"request":0,"paths":["/a"],"link":null,"more":0}
-{"type":"annotation-pen","view":9}
-{"type":"annotation-pen","view":9,"on":1}
-{"type":"annotation-discard"}
-{"type":"annotation-discard","view":9,"annotation":"call-42/annotation-001"}

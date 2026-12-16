@@ -182,9 +182,6 @@ export function createNotchLab(
           note("done");
           apply({ type: "card-done" });
         },
-        annotationPen: (on) =>
-          clicked(`annotation-pen ${on ? "on" : "off"}`, { type: "annotation-pen", on }),
-        discardAnnotation: () => clicked("annotation-discard", { type: "annotation-discard" }),
         // Nothing reaches core: it says what core would after adding it all.
         addContext: async (target, gift) => {
           said(
@@ -239,10 +236,6 @@ export function createNotchLab(
       people: peopleView(state),
       card: islandCard(listening, locale, nowMs, new Set()),
       openOnHover,
-      annotation:
-        state.annotation === null || listening.call?.episodeId == null
-          ? null
-          : { episodeId: listening.call.episodeId, ...state.annotation },
       locale,
     });
     if (next !== null) notch ??= open();

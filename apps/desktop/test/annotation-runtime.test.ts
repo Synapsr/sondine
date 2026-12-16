@@ -157,18 +157,18 @@ describe("annotations in core", () => {
     const { main, runtime } = setup("granted");
     const services = await runtime.runPromise(Api);
     const last = () => main.posted.filter((m) => m.type === "annotate").at(-1);
-    expect(last()).toEqual({ type: "annotate", enabled: false, excludedBundleIds: [] });
+    expect(last()).toEqual({ type: "annotate", enabled: false, excludedBundleIds: [], drawKey: "shift" });
     expect(await services.annotation.status()).toEqual({ enabled: false, screen: "granted" });
     expect(await services.annotation.setEnabled({ enabled: true })).toEqual({
       enabled: true,
       screen: "granted",
     });
-    expect(last()).toEqual({ type: "annotate", enabled: true, excludedBundleIds: [] });
+    expect(last()).toEqual({ type: "annotate", enabled: true, excludedBundleIds: [], drawKey: "shift" });
     expect(await services.annotation.setEnabled({ enabled: false })).toEqual({
       enabled: false,
       screen: "granted",
     });
-    expect(last()).toEqual({ type: "annotate", enabled: false, excludedBundleIds: [] });
+    expect(last()).toEqual({ type: "annotate", enabled: false, excludedBundleIds: [], drawKey: "shift" });
   });
 
   it("stays off while Screen Recording is refused, and opens its pane", async () => {
@@ -182,6 +182,7 @@ describe("annotations in core", () => {
       type: "annotate",
       enabled: false,
       excludedBundleIds: [],
+      drawKey: "shift",
     });
     await services.annotation.openScreenSettings();
     expect(main.posted.at(-1)).toEqual({ type: "open-privacy-settings", pane: "system-audio" });

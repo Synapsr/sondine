@@ -53,10 +53,6 @@ final class InkOverlay {
     /// cursor; otherwise every click goes through to the app.
     func setTakesPointer(_ takes: Bool) {
         panel.ignoresMouseEvents = !takes
-        // Taking the pointer, the ink drops under the island (status bar + 1), so the island's
-        // pen and ✕ stay clickable, as Hex drops its ink under its capsule (`ink.rs`). Above
-        // open menus otherwise.
-        panel.level = takes ? .statusBar : NSWindow.Level(rawValue: NSWindow.Level.popUpMenu.rawValue + 1)
         if takes { NSCursor.crosshair.set() } else { NSCursor.arrow.set() }
     }
 

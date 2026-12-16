@@ -1,9 +1,8 @@
 import Foundation
 
 // The annotation's wire (packages/protocol/src/annotate-messages.ts, ADR 065): main sends
-// `config`, `call`, `words`, `pen` and `discard` lines on stdin; the helper sends `ready`, the
-// key's fate, its state, an annotation's start, a `words-request`, the annotation finished,
-// discarded or failed on stdout. Objects are strict, as on the TypeScript side: an unknown
+// `config`, `call`, `heard` and `words` lines on stdin; the helper sends `ready`, the key's fate,
+// an annotation's start, a `words-request`, and the annotation finished or failed on stdout. Objects are strict, as on the TypeScript side: an unknown
 // field, a missing one or a value out of bounds rejects the line. Times are microseconds on the
 // continuous clock (`AnnotateTime` converts the helper's nanoseconds); a transcript's times are
 // milliseconds from the request's `fromUs`.
@@ -17,6 +16,8 @@ public enum AnnotateLimits {
     public static let excludedMax = 512
     /// Words and segments a `words` answer carries at most.
     public static let wordsMax = 100_000
+    /// Words a `heard` line carries at most.
+    public static let heardMax = 2_000
     /// Longest word or segment text, in code points.
     public static let timedTextMax = 10_000
     /// The largest whole number both sides read exactly (`Number.MAX_SAFE_INTEGER`, zod's `int()`).
@@ -119,22 +120,22 @@ public struct AnnotateShortcut: Equatable, Sendable {
 }
 
 public enum AnnotateCommand: Equatable, Sendable {
-    /// Where the film goes, the apps the film leaves out, and the annotation key (nil: none).
-    case config(folder: String, excludedBundleIds: [String], shortcut: AnnotateShortcut?)
+    /// Where the film goes, the apps the film leaves out, the annotation key and the draw key
+    /// (nil: none).
+    case config(folder: String, excludedBundleIds: [String], shortcut: AnnotateShortcut?, drawKey: DrawKey?)
     /// The recorded call, by its episode; nil when none is.
     case call(episodeId: UInt64?)
+    /// What the live model just read on the call's microphone, in time order, on the continuous
+    /// clock: the helper looks for a pointing phrase.
+    case heard(words: [PointingPhrase.Word])
     /// Answers a `words-request`.
     case words(request: UInt64, transcript: AnnotateTranscript)
-    /// The island's pen, on or off.
-    case pen(on: Bool)
-    /// ✕ confirmed: the annotation ends and nothing of it is kept.
-    case discard
 
     public static func decode(line: Data) throws -> AnnotateCommand {
         let object = try Fields(try json(line))
         switch try object.string("type") {
         case "config":
-            try object.only(["type", "folder", "excludedBundleIds", "shortcut"])
+            try object.only(["type", "folder", "excludedBundleIds", "shortcut", "drawKey"])
             let ids = try object.array("excludedBundleIds")
             guard ids.count <= AnnotateLimits.excludedMax else { throw AnnotateMessageError.invalid("excludedBundleIds") }
             return .config(
@@ -148,20 +149,30 @@ public enum AnnotateCommand: Equatable, Sendable {
                         throw AnnotateMessageError.invalid("shortcut")
                     }
                     return shortcut
+                },
+                drawKey: try object.nullable("drawKey") { fields in
+                    guard let key = DrawKey(wire: try fields.string("drawKey")) else { throw AnnotateMessageError.invalid("drawKey") }
+                    return key
                 }
             )
         case "call":
             try object.only(["type", "episodeId"])
             return .call(episodeId: try object.nullable("episodeId") { try $0.positive("episodeId") })
+        case "heard":
+            try object.only(["type", "words"])
+            let values = try object.array("words")
+            guard values.count <= AnnotateLimits.heardMax else { throw AnnotateMessageError.invalid("words") }
+            return .heard(words: try values.map { value in
+                let item = try Fields(value)
+                try item.only(["startUs", "endUs", "text"])
+                return PointingPhrase.Word(
+                    startUs: try item.whole("startUs"), endUs: try item.whole("endUs"),
+                    text: try item.text("text", min: 0, max: AnnotateLimits.timedTextMax)
+                )
+            })
         case "words":
             try object.only(["type", "request", "transcript"])
             return .words(request: try object.positive("request"), transcript: try transcript(object.child("transcript")))
-        case "pen":
-            try object.only(["type", "on"])
-            return .pen(on: try object.bool("on"))
-        case "discard":
-            try object.only(["type"])
-            return .discard
         default:
             throw AnnotateMessageError.invalid("type")
         }
@@ -195,9 +206,6 @@ public enum AnnotateKeyStatus: String, Sendable {
     case ok, taken, refused
 }
 
-public enum AnnotateState: String, Sendable {
-    case off, buffering, filming, paused
-}
 
 public enum AnnotateFailure: String, Sendable {
     /// Screen Recording refused.
@@ -215,16 +223,12 @@ public enum AnnotateEvent: Equatable, Sendable {
     case ready(screen: ScreenAccess)
     /// After each `call` with an episode: the key's fate.
     case key(AnnotateKeyStatus)
-    /// What the film does now, and whether the pen is on.
-    case state(AnnotateState, pen: Bool)
-    /// ⌃⌥⌘A: an annotation began, filmed from `startUs`.
+    /// A capture began (the key, a stroke, a pointing phrase), filmed from `startUs`.
     case started(annotation: String, episodeId: UInt64, startUs: UInt64)
     /// What was said between two times, for the keyframes; answered by `words`.
     case wordsRequest(request: UInt64, annotation: String, episodeId: UInt64, fromUs: UInt64, toUs: UInt64)
     /// Its folder holds `annotation.json`, `frames/` and the sheet.
     case finished(annotation: String, episodeId: UInt64, startUs: UInt64, endUs: UInt64)
-    /// ✕ confirmed: nothing of it is kept.
-    case discarded(annotation: String)
     case failed(AnnotateFailure, annotation: String?)
 
     /// One JSON line, newline included.
@@ -232,7 +236,6 @@ public enum AnnotateEvent: Equatable, Sendable {
         let object: [String: Any] = switch self {
         case let .ready(screen): ["type": "ready", "screen": screen.rawValue]
         case let .key(status): ["type": "key", "status": status.rawValue]
-        case let .state(state, pen): ["type": "state", "state": state.rawValue, "pen": pen]
         case let .started(annotation, episodeId, startUs):
             ["type": "started", "annotation": annotation, "episodeId": NSNumber(value: episodeId), "startUs": NSNumber(value: startUs)]
         case let .wordsRequest(request, annotation, episodeId, fromUs, toUs):
@@ -245,7 +248,6 @@ public enum AnnotateEvent: Equatable, Sendable {
                 "type": "finished", "annotation": annotation, "episodeId": NSNumber(value: episodeId),
                 "startUs": NSNumber(value: startUs), "endUs": NSNumber(value: endUs),
             ]
-        case let .discarded(annotation): ["type": "discarded", "annotation": annotation]
         case let .failed(reason, annotation): ["type": "failed", "reason": reason.rawValue, "annotation": annotation ?? NSNull()]
         }
         // Only strings, numbers, booleans and null: serialization cannot fail.
@@ -264,9 +266,6 @@ public enum AnnotateEvent: Equatable, Sendable {
         case "key":
             try object.only(["type", "status"])
             return .key(try object.oneOf("status", AnnotateKeyStatus.init(rawValue:)))
-        case "state":
-            try object.only(["type", "state", "pen"])
-            return .state(try object.oneOf("state", AnnotateState.init(rawValue:)), pen: try object.bool("pen"))
         case "started":
             try object.only(["type", "annotation", "episodeId", "startUs"])
             return .started(
@@ -285,9 +284,6 @@ public enum AnnotateEvent: Equatable, Sendable {
                 annotation: try object.annotation("annotation"), episodeId: try object.positive("episodeId"),
                 startUs: try object.whole("startUs"), endUs: try object.whole("endUs")
             )
-        case "discarded":
-            try object.only(["type", "annotation"])
-            return .discarded(annotation: try object.annotation("annotation"))
         case "failed":
             try object.only(["type", "reason", "annotation"])
             return .failed(

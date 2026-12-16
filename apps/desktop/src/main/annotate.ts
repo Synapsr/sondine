@@ -7,12 +7,20 @@ import {
   encodeJsonLine,
   type AnnotateTranscript,
 } from "@sondine/protocol";
-import { ANNOTATE_DEFAULT_SHORTCUT } from "../shared/annotation";
+import { ANNOTATE_DEFAULT_DRAW_KEY, ANNOTATE_DEFAULT_SHORTCUT } from "../shared/annotation";
+
+/** A word core's live model read, on the continuous clock. */
+export interface HeardWord {
+  readonly startUs: number;
+  readonly endUs: number;
+  readonly text: string;
+}
 
 // Annotating a call (ADR 065), main's part: while the user has it on and a
-// call is recorded, main runs `sondine-annotate serve` (the key, the film,
-// the ink, the finish) and relays between it and core. When the call's
-// recording ends, main closes its input: the helper ends the annotation,
+// call is recorded, main runs `sondine-annotate serve` (the keys, the film,
+// the ink, the finish) and relays between it and core: core's live words on
+// the microphone go to the helper, which looks for a pointing phrase. When the
+// call's recording ends, main closes its input: the helper ends the capture,
 // finishes what it filmed, says so, and exits. Nothing runs otherwise.
 
 /** What main tells core, through its own oRPC client. */
@@ -30,8 +38,6 @@ export interface AnnotateOptions {
   /** `<data>/annotations`: where the helper films and finishes. */
   readonly folder: string;
   readonly core: AnnotateCore;
-  /** What the helper says it does, for the island (filming, paused…). */
-  readonly onState?: (state: AnnotateEvent & { type: "state" }) => void;
   readonly log: (event: string, fields?: LogFields) => void;
   /** The development app's lab only (`dev:annotate-lab --app`): each call plays the scripted gesture. */
   readonly demo?: boolean;
@@ -39,8 +45,12 @@ export interface AnnotateOptions {
 }
 
 export interface Annotate {
-  /** The setting and the apps the film leaves out, from core. */
-  config(input: { enabled: boolean; excludedBundleIds: readonly string[] }): void;
+  /** The setting, the apps the film leaves out, and the draw key (null: none), from core. */
+  config(input: {
+    enabled: boolean;
+    excludedBundleIds: readonly string[];
+    drawKey: string | null;
+  }): void;
   /**
    * The annotation key as the helper reads it (« Control+Alt+Mod+A »), from
    * Settings ▸ Raccourcis; null when the user unbound it.
@@ -48,8 +58,8 @@ export interface Annotate {
   shortcut(value: string | null): void;
   /** The recorded call's episode, or null when none is. */
   call(episodeId: number | null): void;
-  pen(on: boolean): void;
-  discard(): void;
+  /** Core's live words on the call's microphone, for the pointing phrases. */
+  heard(input: { episodeId: number; words: readonly HeardWord[] }): void;
   pid(): number | null;
   /** Ends it and waits for it to exit. */
   stop(): Promise<void>;
@@ -67,6 +77,7 @@ export function createAnnotate(options: AnnotateOptions): Annotate {
   let enabled = false;
   let excluded: readonly string[] = [];
   let shortcut: string | null = ANNOTATE_DEFAULT_SHORTCUT;
+  let drawKey: string | null = ANNOTATE_DEFAULT_DRAW_KEY;
   let episodeId: number | null = null;
   /** The helper of the call being recorded. */
   let child: ChildProcess | null = null;
@@ -88,6 +99,7 @@ export function createAnnotate(options: AnnotateOptions): Annotate {
       folder: options.folder,
       excludedBundleIds: [...excluded],
       shortcut,
+      drawKey,
     });
 
   const handle = (process: ChildProcess, event: AnnotateEvent) => {
@@ -97,9 +109,6 @@ export function createAnnotate(options: AnnotateOptions): Annotate {
         return;
       case "key":
         log("annotate.key", { status: event.status });
-        return;
-      case "state":
-        if (process === child) options.onState?.(event);
         return;
       case "started":
         core.started({
@@ -123,9 +132,6 @@ export function createAnnotate(options: AnnotateOptions): Annotate {
           startUs: event.startUs,
           endUs: event.endUs,
         });
-        return;
-      case "discarded":
-        log("annotate.discarded");
         return;
       case "failed":
         log("annotate.failed", { reason: event.reason });
@@ -177,9 +183,12 @@ export function createAnnotate(options: AnnotateOptions): Annotate {
 
   return {
     config(input) {
-      const changed = JSON.stringify(input.excludedBundleIds) !== JSON.stringify(excluded);
+      const changed =
+        JSON.stringify(input.excludedBundleIds) !== JSON.stringify(excluded) ||
+        input.drawKey !== drawKey;
       enabled = input.enabled;
       excluded = [...input.excludedBundleIds];
+      drawKey = input.drawKey;
       if (!enabled) release();
       else if (child === null) launch();
       else if (changed) sendConfig(child);
@@ -189,6 +198,7 @@ export function createAnnotate(options: AnnotateOptions): Annotate {
       shortcut = value;
       sendConfig(child);
     },
+
     call(next) {
       if (next === episodeId) return;
       episodeId = next;
@@ -196,8 +206,11 @@ export function createAnnotate(options: AnnotateOptions): Annotate {
       release();
       launch();
     },
-    pen: (on) => send(child, { type: "pen", on }),
-    discard: () => send(child, { type: "discard" }),
+    heard(input) {
+      // Only the call the helper films: a late word of another call stays out.
+      if (input.episodeId !== episodeId || input.words.length === 0) return;
+      send(child, { type: "heard", words: [...input.words] });
+    },
     pid: () => child?.pid ?? null,
     stop() {
       stopping = true;

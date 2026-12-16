@@ -1,6 +1,7 @@
 // Ported from Hex (github.com/anomalyco/hex, MIT, Copyright (c) 2026 Christopher Langton):
-// src/capture_host.rs and src/capture_host/drawing.rs (the gesture's glue: the shortcut,
-// `as_pen`, the debounce), at commit 2bf034f.
+// src/capture_host.rs and src/capture_host/drawing.rs (the gesture's glue: the shortcut, the key
+// held to draw), at commit 2bf034f. The capture at once, the draw key's guards and the pointing
+// phrases are Sondine's (ADR 065, amended 2026-12-16).
 // See SondineAnnotate/HEX-LICENSE and UPSTREAM.md.
 
 import AppKit
@@ -9,13 +10,12 @@ import SondineAnnotate
 /// What the session tells its owner: the lab's HUD, or main's wire (`serve`, ADR 065).
 @MainActor
 protocol AnnotationSessionDelegate: AnyObject {
-    func sessionChanged(_ state: AnnotationSession.State)
+    func sessionChanged(capturing: Bool)
     /// An annotation began (its number in the call), filmed from `startNs` on the continuous clock.
     func annotationStarted(index: Int, startNs: UInt64)
     func annotationSaved(_ record: AnnotationRecord, in folder: URL)
     /// The finish wrote its keyframes, sheet and `annotation.json`.
     func annotationFinished(_ annotation: HexAnnotation, record: AnnotationRecord, in folder: URL)
-    func annotationDiscarded(index: Int)
     func sessionFailed(_ failure: AnnotationSession.Failure)
 }
 
@@ -23,17 +23,12 @@ extension AnnotationSessionDelegate {
     func annotationStarted(index: Int, startNs: UInt64) {}
 }
 
-/// One call's annotations: the gesture (Hex's drawing machine and pure ⇧), the ink on screen, the
-/// film's schedule and stream, and what each annotation leaves. On the main thread.
+/// One call's captures (ADR 065, « Capturing at once »): nothing films until the annotation key is
+/// pressed, a stroke is drawn with the draw key, or a pointing phrase is heard; then the display
+/// under the pointer is filmed until `FilmSchedule.quietMs` pass with nothing new. Each capture is
+/// one annotation. On the main thread.
 @MainActor
 final class AnnotationSession {
-    enum State: Equatable {
-        case off
-        case buffering
-        case filming(since: Date, pen: Bool)
-        case paused(since: Date)
-    }
-
     /// What went wrong, for the wire's `failed`: which annotation, when one is concerned.
     struct Failure {
         enum Kind { case screen, disk, film, finish }
@@ -53,7 +48,6 @@ final class AnnotationSession {
     var transcriptProvider: (@MainActor (AnnotationRecord, @escaping @MainActor (TranscriptData) -> Void) -> Void)?
     let folder: URL
     private let exclusions: FilmExclusions
-    private let idleMs: UInt64
     /// False for the scripted demo, so the person at the Mac does not draw in it.
     private let listensToPointer: Bool
     /// The lab's screenshots only: the overlay shareable, so `screencapture` shows the ink.
@@ -61,22 +55,26 @@ final class AnnotationSession {
 
     private let keys = AnnotateKeys()
     private let pointer = PointerMonitor()
-    private var film: ScreenFilm?
     private var schedule: FilmSchedule
     private var drawing = Drawing()
-    private var translator = PointerTranslator()
-    private var recorder: InkRecorder?
+    private var gate: DrawGate
+    private var drawKey: DrawKey?
+    /// The draw key inks now: the pointer's dot shows.
+    private var inking = false
     private var overlay: InkOverlay?
     private var tick: Timer?
     private var frame: Timer?
-    /// Hex's activity sampler: the cursor, and the window list when due, while an annotation is open.
+    /// Hex's activity sampler: the cursor, and the window list when due, while a capture runs.
     private var activity: Timer?
     private var windowRequest = false
+    private var scenes = SceneWatch()
     private let finishQueue = DispatchQueue(label: "annotate.finish", qos: .utility)
 
-    /// The open annotation.
+    /// The capture under way.
     private var current: Open?
-    /// Annotations ended, waiting for their last pieces.
+    /// A stroke drawn before any capture: it becomes one when it ends as real ink.
+    private var prepared: Open?
+    /// Captures ended, waiting for their piece of film.
     private var closing: [Open] = []
     private var index = 0
     /// Annotations written and not finished yet: waiting for their words, or in the finish.
@@ -85,18 +83,20 @@ final class AnnotationSession {
     private var glowStart: TimeInterval?
 
     private final class Open {
-        let index: Int
         let startUptime: TimeInterval
         let startTicks: UInt64
+        /// Its number in the call, once it is a capture.
+        var index = 0
         /// The start on the continuous clock, as `started` told it.
         var startNs: UInt64 = 0
-        let started: Date
         let display: CGRect
         let displayId: CGDirectDisplayID
-        var pieces: [FilmPiece] = []
-        var expected = 0
+        var recorder: InkRecorder
+        var film: ScreenFilm?
+        /// The film's clock pair, kept once the film is gone.
+        var clock: ClockPair?
+        var piece: FilmPiece?
         var ended: (strokes: [Stroke], events: [InteractionEvent], endTicks: UInt64)?
-        var discarded = false
         var windowLog = WindowLog()
         var apps: [Int32: AppMeta] = [:]
         var stills: [RgbaFrame] = []
@@ -105,58 +105,52 @@ final class AnnotationSession {
             return TargetFrame(x: display.minX, y: display.minY, width: display.width, height: display.height, scale: pixels / max(display.width, 1))
         }
 
-        init(index: Int, displayId: CGDirectDisplayID) {
-            self.index = index
+        init(displayId: CGDirectDisplayID, startUptime: TimeInterval = ProcessInfo.processInfo.systemUptime) {
             self.displayId = displayId
             display = CGDisplayBounds(displayId)
-            startUptime = ProcessInfo.processInfo.systemUptime
+            self.startUptime = startUptime
             startTicks = mach_absolute_time()
-            started = Date()
+            recorder = InkRecorder(target: InkTarget(x: display.minX, y: display.minY, width: display.width, height: display.height))
         }
+
+        func ms(_ uptime: TimeInterval) -> UInt64 { UInt64(max(uptime - startUptime, 0) * 1_000) }
     }
 
-    /// The annotation key; nil when the user unbound it (no key, no annotation).
+    /// The annotation key; nil when the user unbound it.
     private var shortcut: AnnotateShortcut?
-    /// Between `callStarted` and `callEnded`: the key exists.
+    /// Between `callStarted` and `callEnded`: the keys exist.
     private var callOn = false
 
     init(
-        folder: URL, exclusions: FilmExclusions, shortcut: AnnotateShortcut? = .standard, idleMs: UInt64 = FilmSchedule.idlePauseMs,
-        listensToPointer: Bool = true, inkInScreenshots: Bool = false
+        folder: URL, exclusions: FilmExclusions, shortcut: AnnotateShortcut? = .standard, drawKey: DrawKey? = .standard,
+        quietMs: UInt64 = FilmSchedule.quietMs, listensToPointer: Bool = true, inkInScreenshots: Bool = false
     ) {
         self.folder = folder
         self.shortcut = shortcut
+        self.drawKey = drawKey
         self.listensToPointer = listensToPointer
         self.inkInScreenshots = inkInScreenshots
         self.exclusions = exclusions
-        self.idleMs = idleMs
-        schedule = FilmSchedule(idleMs: idleMs)
+        schedule = FilmSchedule(quietMs: quietMs)
+        gate = DrawGate(key: drawKey ?? .standard)
         keys.onKey = { [weak self] key, pressed, at in self?.key(key, pressed: pressed, atUptime: at) }
         pointer.onInput = { [weak self] input, uptime in self?.pointerInput(input, uptime: uptime) }
     }
 
-    /// An annotation open, ending, or finishing: the session still has something to say.
+    /// A capture under way, ending, or finishing: the session still has something to say.
     var hasWork: Bool { current != nil || !closing.isEmpty || finishing > 0 }
 
-    var penIsOn: Bool { drawing.penIsOn }
-
-    var state: State {
-        switch schedule.state {
-        case .off: .off
-        case .buffering: .buffering
-        case .filming: .filming(since: current?.started ?? Date(), pen: drawing.penIsOn)
-        case let .paused(since): .paused(since: current?.started.addingTimeInterval(Double(since) / 1_000) ?? Date())
-        }
-    }
+    var capturing: Bool { schedule.capturing }
 
     // MARK: The call
 
-    /// A recorded call began: the key exists from now on.
+    /// A recorded call began: the keys exist from now on, and the pointer is watched for the draw key.
     func callStarted() -> AnnotateKeys.Status {
         try? FilmFolder.create(folder)
         callOn = true
         let status = registerAnnotate()
-        delegate?.sessionChanged(state)
+        if listensToPointer, drawKey != nil { pointer.start() }
+        delegate?.sessionChanged(capturing: capturing)
         return status
     }
 
@@ -168,43 +162,52 @@ final class AnnotationSession {
         return callOn ? registerAnnotate() : .ok
     }
 
+    /// The user chose another draw key, or none, during the call.
+    func changeDrawKey(_ key: DrawKey?) {
+        guard key != drawKey else { return }
+        drawKey = key
+        gate = DrawGate(key: key ?? .standard, heldAtStart: true)
+        dropPrepared()
+        if callOn, listensToPointer, key != nil || current != nil { pointer.start() } else if current == nil { pointer.stop() }
+    }
+
     /// Without a key, nothing is registered and nothing failed.
     private func registerAnnotate() -> AnnotateKeys.Status {
         guard let shortcut else { return .ok }
         return keys.registerAnnotate(shortcut)
     }
 
-    /// The call's recording ended: the annotation ends, the stream and the key go.
+    /// The call's recording ended: the capture ends, the keys and the pointer go.
     func callEnded() {
         callOn = false
-        send(.callEnded)
+        dropPrepared()
+        send(.end)
         keys.close()
-        tick?.invalidate()
-        tick = nil
+        pointer.stop()
     }
 
-    // MARK: Gestures
+    // MARK: Triggers
 
-    func togglePen() {
-        guard schedule.annotationOpen else { return }
-        let transition = drawing.setPen(!drawing.penIsOn, armed: true)
-        if transition.endStroke { endStroke() }
-        if drawing.penIsOn { keys.registerEscape() } else { keys.unregister(.escape) }
-        updatePointerTaking()
-        delegate?.sessionChanged(state)
+    /// Words the live model read on the call's microphone: a pointing phrase heard lately starts a
+    /// capture or keeps it going. A phrase older than `heardFreshMs` (a backlog) does nothing.
+    func heard(_ words: [PointingPhrase.Word], nowUs: UInt64 = ClockPair.now().continuousNanos(HostTime(ticks: mach_absolute_time())) / 1_000) {
+        guard callOn else { return }
+        let fresh = PointingPhrase.ends(in: words).filter { end in
+            end > lastPhraseEndUs && (nowUs < end || (nowUs - end) / 1_000 <= Self.heardFreshMs)
+        }
+        guard let last = fresh.max() else { return }
+        lastPhraseEndUs = last
+        send(.trigger)
     }
 
-    /// ✕ confirmed: the annotation ends and nothing of it is kept.
-    func discard() {
-        guard let open = current else { return }
-        open.discarded = true
-        send(.endAnnotation)
-    }
+    /// How old a heard phrase may be and still start a capture: the live text's delay and a margin.
+    static let heardFreshMs: UInt64 = 10_000
+    private var lastPhraseEndUs: UInt64 = 0
 
-    /// The lab's shortcut through the 5 minutes of nothing.
-    func skipIdle() {
-        guard case let .filming(last) = schedule.state else { return }
-        send(.tick, atMs: last + idleMs)
+    /// The lab's shortcut through the quiet: the capture ends now.
+    func skipQuiet() {
+        guard case let .capturing(_, last) = schedule.state else { return }
+        send(.tick, atMs: last + schedule.quietMs)
     }
 
     /// The lab's scripted gestures (`lab-demo`): the same paths as the key and the pointer, a key
@@ -212,97 +215,137 @@ final class AnnotationSession {
     func simulate(key: AnnotateKeys.Key, pressed: Bool, atUptime: Double? = nil) {
         self.key(key, pressed: pressed, atUptime: atUptime)
     }
-    func simulate(pointer input: PointerInput) { pointerInput(input, uptime: ProcessInfo.processInfo.systemUptime) }
+    func simulate(pointer input: PointerInput) { pointerInput(input, uptime: ProcessInfo.processInfo.systemUptime, scripted: true) }
 
-    /// The key at its event's time (`keyEventMs`): a tap stays a tap however late it is handled.
+    /// The key at its event's time (`keyEventMs`): a short press stays short however late it is
+    /// handled. A press captures; held past `drawHoldMs`, the pointer draws until it comes up.
     private func key(_ key: AnnotateKeys.Key, pressed: Bool, atUptime: Double?) {
         let now = keyEventMs(eventUptime: atUptime, handledUptime: ProcessInfo.processInfo.systemUptime)
-        switch key {
-        case .escape:
-            guard pressed else { return }
-            if drawing.exit(armed: schedule.annotationOpen, now: now) { endStroke() }
-            keys.unregister(.escape)
-            updatePointerTaking()
-            delegate?.sessionChanged(state)
-        case .annotate:
-            if schedule.annotationOpen {
-                if pressed {
-                    drawing.keyDown(now: now)
-                    // Drawing starts once the key has been held past the hold.
-                    DispatchQueue.main.asyncAfter(deadline: .now() + Double(drawHoldMs) / 1_000 + 0.01) { [weak self] in
-                        self?.updatePointerTaking()
-                    }
-                    return
-                }
-                let (up, end) = drawing.keyUp(now: now)
-                if end { endStroke() }
-                updatePointerTaking()
-                // Presses within 400 ms of the start are ignored (Hex's shortcut debounce).
-                if up == .tap, let open = current, Double(now) / 1_000 - open.startUptime >= 0.4 {
-                    send(.keyTap)
-                }
-            } else if !pressed {
-                // Filming starts when the key comes up, as in Hex.
-                send(.keyTap)
+        guard key == .annotate else { return }
+        if pressed {
+            let started = !schedule.capturing
+            send(.trigger)
+            // The key, unlike a stroke or a phrase, is a deliberate act: the edge glows as in Hex.
+            if started, current != nil { glowStart = ProcessInfo.processInfo.systemUptime }
+            drawing.keyDown(now: now)
+            startFrames()
+            // Drawing starts once the key has been held past the hold.
+            DispatchQueue.main.asyncAfter(deadline: .now() + Double(drawHoldMs) / 1_000 + 0.01) { [weak self] in
+                self?.updatePointerTaking()
             }
+            return
         }
+        if drawing.keyUp(now: now) { endStroke() }
+        updatePointerTaking()
     }
 
-    private func pointerInput(_ input: PointerInput, uptime: TimeInterval) {
-        guard schedule.annotationOpen, let open = current, var recorder else { return }
-        let tMs = UInt64(max(uptime - open.startUptime, 0) * 1_000)
-        let now = nowMs
+    private func pointerInput(_ input: PointerInput, uptime: TimeInterval, scripted: Bool = false) {
+        let now = UInt64(max(uptime, 0) * 1_000)
+        let keyDraws = drawing.drawing(now: now)
+        var verdict = DrawVerdict.idle
+        if let drawKey {
+            let held = heldModifiers(input)
+            // When the key went down and the last keystroke, asked only while the key is held.
+            let down = drawKey.state(held).key
+            verdict = gate.step(
+                gateInput(input), held: held, now: now,
+                keyDownAt: down && !scripted ? eventAge(.flagsChanged, now: now) : nil,
+                lastKeystrokeAt: down && !scripted ? eventAge(.keyDown, now: now) : nil
+            )
+        }
+        if verdict == .cancel { cancelStroke() }
+        inking = verdict == .ink
+        let ink = inking || keyDraws
+        if let open = current {
+            record(input, in: open, ink: ink, keyDraws: keyDraws, uptime: uptime)
+        } else if listensToPointer || scripted {
+            prepare(input, ink: ink, uptime: uptime)
+        }
+        if inking || keyDraws || !lifted.isEmpty { startFrames() }
+    }
+
+    /// An event during a capture: ink, clicks, drags and scrolls, as Hex records them.
+    private func record(_ input: PointerInput, in open: Open, ink: Bool, keyDraws: Bool, uptime: TimeInterval) {
+        let tMs = open.ms(uptime)
         let event: InkInput?
-        if drawing.drawing(armed: true, now: now) {
-            // While drawing, every pointer event draws as if ⇧ alone were held (Hex's `as_pen`).
-            switch input {
-            case let .button(down, right, x, y, _):
-                if !right, drawing.penButton(down: down, armed: true, now: now) { endStroke() }
-                event = down ? .buttonDown(tMs: tMs, x: x, y: y, right: right, shiftOnly: true) : .buttonUp(tMs: tMs, x: x, y: y, right: right, shiftOnly: true)
-            case let .moved(x, y, _), let .modifiersChanged(x, y, _):
-                event = .move(tMs: tMs, x: x, y: y, shiftOnly: drawing.inking(armed: true, now: now))
-            case .scroll:
-                event = translator.translate(tMs: tMs, input)
-            }
-        } else {
-            event = translator.translate(tMs: tMs, input)
+        switch input {
+        case let .button(down, right, x, y, _):
+            // While the key draws, a click is ink, as Hex's `as_pen`; otherwise a click.
+            event = down ? .buttonDown(tMs: tMs, x: x, y: y, right: right, shiftOnly: keyDraws) : .buttonUp(tMs: tMs, x: x, y: y, right: right, shiftOnly: keyDraws)
+        case let .moved(x, y, _), let .modifiersChanged(x, y, _):
+            event = .move(tMs: tMs, x: x, y: y, shiftOnly: ink)
+        case let .scroll(x, y, dx, dy):
+            event = dx != 0 || dy != 0 ? .scroll(tMs: tMs, x: x, y: y, dx: dx, dy: dy) : nil
         }
         guard let event else { return }
-        let wasDrawing = recorder.live != nil
-        let before = recorder.strokes.count
-        recorder.handle(event)
-        let nowDrawing = recorder.live != nil
-        if recorder.strokes.count > before, let stroke = recorder.strokes.last {
+        let wasDrawing = open.recorder.live != nil
+        let before = open.recorder.strokes.count
+        open.recorder.handle(event)
+        let nowDrawing = open.recorder.live != nil
+        if open.recorder.strokes.count > before, let stroke = open.recorder.strokes.last {
             lifted.append((stroke, ProcessInfo.processInfo.systemUptime))
         }
-        self.recorder = recorder
         pointer.setPolling(nowDrawing && listensToPointer)
         if nowDrawing, !wasDrawing {
             windowRequest = true
-            send(.stroke)
-        } else {
-            switch event {
-            case .buttonDown: windowRequest = true
-            case .buttonUp, .scroll: send(.activity)
-            default: break
-            }
+            send(.trigger)
+        } else if case .buttonDown = event {
+            windowRequest = true
         }
-        startFrames()
+    }
+
+    /// An event with no capture under way: a stroke of the draw key is drawn, and becomes a capture
+    /// when it ends as real ink. Clicks and scrolls are not kept: nothing is filmed.
+    private func prepare(_ input: PointerInput, ink: Bool, uptime: TimeInterval) {
+        let point: (x: Double, y: Double)
+        switch input {
+        case let .moved(x, y, _), let .modifiersChanged(x, y, _): point = (x, y)
+        case .button, .scroll: return
+        }
+        if ink {
+            let open = prepared ?? Open(displayId: displayUnderPointer(), startUptime: uptime)
+            if prepared == nil {
+                prepared = open
+                showOverlay(on: open.display)
+            }
+            open.recorder.handle(.move(tMs: open.ms(uptime), x: point.x, y: point.y, shiftOnly: true))
+            pointer.setPolling(listensToPointer)
+            return
+        }
+        guard let open = prepared else { return }
+        prepared = nil
+        pointer.setPolling(false)
+        open.recorder.handle(.move(tMs: open.ms(uptime), x: point.x, y: point.y, shiftOnly: false))
+        guard let stroke = open.recorder.strokes.last else { return }
+        lifted.append((stroke, ProcessInfo.processInfo.systemUptime))
+        // A real stroke: the capture starts, with this stroke as its first.
+        prepared = open
+        send(.trigger)
+        prepared = nil
+    }
+
+    private func cancelStroke() {
+        current?.recorder.discardLive()
+        dropPrepared()
+        pointer.setPolling(false)
+    }
+
+    private func dropPrepared() {
+        prepared = nil
     }
 
     private func endStroke() {
-        guard var recorder else { return }
-        let before = recorder.strokes.count
-        recorder.endStroke(atMs: current.map { UInt64(max(ProcessInfo.processInfo.systemUptime - $0.startUptime, 0) * 1_000) } ?? 0)
-        if recorder.strokes.count > before, let stroke = recorder.strokes.last {
+        guard let open = current else { return }
+        let before = open.recorder.strokes.count
+        open.recorder.endStroke(atMs: open.ms(ProcessInfo.processInfo.systemUptime))
+        if open.recorder.strokes.count > before, let stroke = open.recorder.strokes.last {
             lifted.append((stroke, ProcessInfo.processInfo.systemUptime))
         }
-        self.recorder = recorder
         pointer.setPolling(false)
     }
 
     private func updatePointerTaking() {
-        overlay?.setTakesPointer(drawing.drawing(armed: schedule.annotationOpen, now: nowMs))
+        overlay?.setTakesPointer(schedule.capturing && drawing.drawing(now: nowMs))
     }
 
     private var nowMs: UInt64 { UInt64(ProcessInfo.processInfo.systemUptime * 1_000) }
@@ -310,39 +353,43 @@ final class AnnotationSession {
     // MARK: The schedule
 
     private func send(_ event: FilmSchedule.Event, atMs override: UInt64? = nil) {
-        let actions = schedule.handle(event, atMs: override ?? scheduleMs)
+        let actions = schedule.handle(event, atMs: override ?? nowMs)
         guard !actions.isEmpty else { return }
         for action in actions {
             switch action {
+            case .startCapture: startFilm()
             case .annotationStarted: beginAnnotation()
             case .annotationEnded: endAnnotation()
-            case .openPiece, .exportBuffer: current?.expected += 1
-            default: break
+            case .stopCapture: break
             }
         }
-        if actions.contains(.startStream(fps: FilmPlan.filmingFps)) { startFilm() }
-        film?.perform(actions)
-        if actions.contains(.closePiece) || actions.contains(.setRate(fps: FilmPlan.bufferFps)) {
-            // Pausing puts the pen down and lifts any stroke.
+        // The film of the capture under way, or of the one just ended.
+        (current?.film ?? closing.last?.film)?.perform(actions)
+        if !schedule.capturing {
+            tick?.invalidate()
+            tick = nil
             drawing.reset()
-            keys.unregister(.escape)
             updatePointerTaking()
+            if drawKey == nil || !callOn { pointer.stop() }
         }
-        if actions.contains(.stopStream) {
-            overlay?.hide()
-            overlay = nil
-        }
-        delegate?.sessionChanged(state)
+        delegate?.sessionChanged(capturing: schedule.capturing)
     }
 
-    /// Milliseconds on the schedule's clock: since the call's first annotation began.
-    private var scheduleMs: UInt64 { nowMs }
+    private var startingFilm: ScreenFilm?
 
     private func startFilm() {
-        let film = ScreenFilm(folder: folder, exclusions: exclusions) { [weak self] event in
-            DispatchQueue.main.async { MainActor.assumeIsolated { self?.filmEvent(event) } }
+        let name = AnnotationSession.annotationName(index + 1)
+        let made = FilmRef()
+        let film = ScreenFilm(folder: folder, pieceName: "\(name).mp4", exclusions: exclusions) { [weak self] event in
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    guard let self, let film = made.film else { return }
+                    self.filmEvent(event, from: film)
+                }
+            }
         }
-        self.film = film
+        made.film = film
+        startingFilm = film
         if tick == nil {
             let timer = Timer(timeInterval: 1, repeats: true) { [weak self] _ in
                 MainActor.assumeIsolated { self?.send(.tick) }
@@ -354,21 +401,16 @@ final class AnnotationSession {
 
     private func beginAnnotation() {
         index += 1
-        let open = Open(index: index, displayId: displayUnderPointer())
-        // The film's clock when it runs; before the call's first stream, both clocks now.
-        open.startNs = (film?.clock ?? ClockPair.now()).continuousNanos(HostTime(ticks: open.startTicks))
-        let display = open.display
+        let open = prepared ?? Open(displayId: displayUnderPointer())
+        open.index = index
+        open.film = startingFilm
+        startingFilm = nil
+        // The film's clock; the stroke that started it may be a moment older than the film.
+        open.clock = open.film?.clock
+        open.startNs = (open.clock ?? ClockPair.now()).continuousNanos(HostTime(ticks: open.startTicks))
         current = open
-        recorder = InkRecorder(target: InkTarget(x: display.minX, y: display.minY, width: display.width, height: display.height))
-        translator = PointerTranslator(shiftHeld: NSEvent.modifierFlags.contains(.shift))
-        drawing.reset()
-        lifted = []
-        if overlay?.display != display {
-            overlay?.hide()
-            overlay = InkOverlay(display: display, shareable: inkInScreenshots)
-        }
-        overlay?.show()
-        glowStart = ProcessInfo.processInfo.systemUptime
+        scenes = SceneWatch()
+        showOverlay(on: open.display)
         if listensToPointer { pointer.start() }
         startFrames()
         let sampler = Timer(timeInterval: Double(WindowLog.tickMs) / 1_000, repeats: true) { [weak self] _ in
@@ -381,63 +423,56 @@ final class AnnotationSession {
     }
 
     private func endAnnotation() {
-        guard let open = current, var recorder else { return }
+        guard let open = current else { return }
         sampleActivity(final: true)
         activity?.invalidate()
         activity = nil
-        let (strokes, events) = recorder.finish()
-        self.recorder = nil
+        let (strokes, events) = open.recorder.finish()
         current = nil
         open.ended = (strokes, events, mach_absolute_time())
         drawing.reset()
-        keys.unregister(.escape)
-        pointer.stop()
-        updatePointerTaking()
-        open.stills = film?.takeStills() ?? []
+        open.stills = open.film?.takeStills() ?? []
         closing.append(open)
         settle()
     }
 
-    private func filmEvent(_ event: ScreenFilmEvent) {
+    private func showOverlay(on display: CGRect) {
+        if overlay?.display != display {
+            overlay?.hide()
+            overlay = InkOverlay(display: display, shareable: inkInScreenshots)
+        }
+        overlay?.show()
+    }
+
+    private func filmEvent(_ event: ScreenFilmEvent, from film: ScreenFilm) {
+        let owner = ([current].compactMap(\.self) + closing).first { $0.film === film }
         switch event {
         case let .piece(piece):
-            // A piece belongs to the open annotation, else to the last one still waiting.
-            let owner = current ?? closing.last
-            owner?.pieces.append(piece)
+            owner?.piece = piece
             settle()
+        case let .still(still):
+            if owner === current, current != nil, scenes.changed(still) { send(.sceneChange) }
         case let .failed(message):
             // A refused grant shows as a stream that would not start.
             let kind: Failure.Kind = CGPreflightScreenCaptureAccess() ? .film : .screen
-            delegate?.sessionFailed(Failure(kind: kind, index: (current ?? closing.last)?.index, message: message))
+            delegate?.sessionFailed(Failure(kind: kind, index: owner?.index, message: message))
         case let .streamStopped(result):
-            if let error = result.error {
-                delegate?.sessionFailed(Failure(kind: .film, index: (current ?? closing.last)?.index, message: error.message))
+            if let error = result.error, case .ancillary = error {
+                delegate?.sessionFailed(Failure(kind: .film, index: owner?.index, message: error.message))
             }
-            film = nil
-            settle(force: true)
-        case .still, .annotationStarted, .annotationEnded:
+            owner?.film = nil
+            settle(force: owner)
+        case .annotationStarted, .annotationEnded:
             break
         }
     }
 
-    /// Writes (or throws away) each ended annotation once its pieces are in; `force` when the
-    /// stream stopped and no more pieces will come.
-    private func settle(force: Bool = false) {
-        if let film { lastClock = film.clock }
-        finishClosing(clock: lastClock, force: force)
-    }
-
-    private var lastClock: ClockPair?
-
-    private func finishClosing(clock: ClockPair?, force: Bool) {
+    /// Writes each ended capture once its piece is in; `force` when its stream stopped and no piece
+    /// will come.
+    private func settle(force: Open? = nil) {
         closing.removeAll { open in
-            guard let ended = open.ended, force || open.pieces.count >= open.expected else { return false }
-            if open.discarded {
-                for piece in open.pieces { try? FileManager.default.removeItem(at: folder.appending(path: piece.file)) }
-                delegate?.annotationDiscarded(index: open.index)
-                return true
-            }
-            guard let clock else {
+            guard let ended = open.ended, open.piece != nil || open === force else { return false }
+            guard let clock = open.clock else {
                 delegate?.sessionFailed(Failure(kind: .film, index: open.index, message: "the film never started"))
                 return true
             }
@@ -450,7 +485,7 @@ final class AnnotationSession {
                 name: AnnotationRecord.fileName(open.index),
                 startNs: open.startNs,
                 endNs: clock.continuousNanos(HostTime(ticks: ended.endTicks)),
-                display: display, pieces: open.pieces, strokes: ended.strokes, events: ended.events,
+                display: display, pieces: open.piece.map { [$0] } ?? [], strokes: ended.strokes, events: ended.events,
                 windows: open.windowLog.windows, cursor: open.windowLog.cursor
             )
             do {
@@ -508,9 +543,9 @@ final class AnnotationSession {
     /// cursor moves, every 2 s otherwise) and once more at the end.
     private func sampleActivity(final: Bool) {
         guard let open = current else { return }
-        let tMs = UInt64(max(ProcessInfo.processInfo.systemUptime - open.startUptime, 0) * 1_000)
+        let tMs = open.ms(ProcessInfo.processInfo.systemUptime)
         let target = open.target
-        let (x, y) = listensToPointer ? currentPointer() : (recorder?.pointer ?? (0, 0))
+        let (x, y) = listensToPointer ? currentPointer() : open.recorder.pointer
         open.windowLog.recordCursor(at: tMs, xPt: x - target.x, yPt: y - target.y, frame: target)
         let front = frontmostExternalPid()
         let point = SIMD2(x, y)
@@ -546,20 +581,53 @@ final class AnnotationSession {
         for (stroke, at) in lifted {
             scene.strokes.append((onScreen(stroke), inkAlpha(ageMs: UInt64((now - at) * 1_000))))
         }
-        if let live = recorder?.live { scene.strokes.append((onScreen(live), 1)) }
-        if schedule.annotationOpen, NSEvent.modifierFlags.intersection([.shift, .command, .control, .option]) == .shift, let recorder {
-            let (x, y) = recorder.pointer
+        let live = current?.recorder.live ?? prepared?.recorder.live
+        if let live { scene.strokes.append((onScreen(live), 1)) }
+        if inking || drawing.drawing(now: nowMs) {
+            let (x, y) = currentPointer()
             scene.tip = InkPoint(Float(x - overlay.display.minX), Float(y - overlay.display.minY))
         }
         if let glowStart { scene.glow = startGlow(ms: Float((now - glowStart) * 1_000)) }
         overlay.draw(scene)
         // Nothing to draw and nothing coming: stop ticking until the next input.
-        if scene.isEmpty, !schedule.annotationOpen || recorder?.live == nil, lifted.isEmpty, (glowStart.map { now - $0 > 1.2 } ?? true) {
+        if scene.isEmpty, live == nil, lifted.isEmpty, (glowStart.map { now - $0 > 1.2 } ?? true) {
             glowStart = nil
             frame?.invalidate()
             frame = nil
         }
     }
+}
+
+/// Which film an event comes from, set once the film exists.
+private final class FilmRef: @unchecked Sendable {
+    weak var film: ScreenFilm?
+}
+
+/// The modifiers an event was made with: its own flags, sides and Fn included; a scroll's are read
+/// as the event came (`NSEvent.modifierFlags`), which needs no permission.
+private func heldModifiers(_ input: PointerInput) -> Modifiers {
+    switch input {
+    case let .button(_, _, _, _, held), let .moved(_, _, held), let .modifiersChanged(_, _, held): held
+    case .scroll: modifiers(NSEvent.modifierFlags)
+    }
+}
+
+private func gateInput(_ input: PointerInput) -> DrawGate.Input {
+    switch input {
+    case let .button(down, _, _, _, _): down ? .button : .move
+    case .moved, .modifiersChanged: .move
+    case .scroll: .scroll
+    }
+}
+
+/// When the last event of `type` happened, in ms on the uptime clock, from
+/// `CGEventSourceSecondsSinceLastEventType`: the system's own count, which says when, never which
+/// key, and needs no permission. Nil when it has no answer.
+private func eventAge(_ type: CGEventType, now: UInt64) -> UInt64? {
+    let seconds = CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: type)
+    guard seconds.isFinite, seconds >= 0, seconds < 3_600 else { return nil }
+    let ms = UInt64(seconds * 1_000)
+    return now > ms ? now - ms : 0
 }
 
 /// No room left on the disk, as Foundation or POSIX says it.

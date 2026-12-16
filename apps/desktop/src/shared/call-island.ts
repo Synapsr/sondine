@@ -8,52 +8,7 @@ import { pauseEndLabel } from "./timed-pause";
 // on with its switch, whom it may be with, what may be done with its
 // recording, files and ⌘V for it (ADR 053); or, with no call, a card (the call that has just ended, a pause
 // forgotten). Made here with every word translated. Environment-free, so it is
-// tested in Node. While the call's annotation films or waits paused (ADR 065),
-// the call carries it, with Hex's capsule controls.
-
-/** The annotation main's helper says it films or keeps paused, for the call recorded. */
-export interface AnnotationNow {
-  /** The recording it is made in. */
-  readonly episodeId: number;
-  readonly state: "filming" | "paused";
-  /** When main first heard it film, in ms since the epoch: the island counts from it. */
-  readonly sinceMs: number;
-  readonly pen: boolean;
-}
-
-/**
- * What the annotation is after the helper's `state`: only filming or paused
- * shows; the same call's annotation keeps its start through its pauses, and
- * one after `buffering` or `off` starts again.
- */
-export function followAnnotation(
-  previous: AnnotationNow | null,
-  event: { readonly state: "off" | "buffering" | "filming" | "paused"; readonly pen: boolean },
-  /** The call recorded now; null when none is. */
-  episodeId: number | null,
-  nowMs: number,
-): AnnotationNow | null {
-  if (episodeId === null || (event.state !== "filming" && event.state !== "paused")) return null;
-  const sinceMs = previous?.episodeId === episodeId ? previous.sinceMs : nowMs;
-  return { episodeId, state: event.state, sinceMs, pen: event.pen };
-}
-
-/** The annotation over the call, with its words. */
-export interface IslandAnnotation {
-  readonly state: "filming" | "paused";
-  readonly since: number;
-  readonly pen: boolean;
-  /** « Annotation », said with the time for VoiceOver. */
-  readonly title: string;
-  /** « En pause ». */
-  readonly pause: string;
-  /** « Crayon ». */
-  readonly penLabel: string;
-  /** « Supprimer l’annotation », ✕ for VoiceOver. */
-  readonly discard: string;
-  /** « Supprimer ? », what ✕ becomes for a moment. */
-  readonly confirm: string;
-}
+// tested in Node.
 
 export interface IslandCall {
   /** Core's id of the call, the same while it goes on. */
@@ -79,8 +34,6 @@ export interface IslandCall {
    * ADR 036). A line of the grown and open island, never said on its own.
    */
   readonly consent: string | null;
-  /** The annotation filming or paused in its recording (ADR 065); null otherwise. */
-  readonly annotation: IslandAnnotation | null;
 }
 
 export interface IslandCardAction {
@@ -139,7 +92,6 @@ export const CARD_MAX_AGE_MS = 60_000;
 function islandCall(
   listening: Listening,
   capture: CaptureView,
-  annotation: AnnotationNow | null,
   locale: "en" | "fr",
 ): IslandCall | null {
   const { call, forCall, callOffer } = listening;
@@ -171,20 +123,6 @@ function islandCall(
           },
     mute: m.call_island_mute({}, options),
     consent: capture.mayRecord ? m.call_island_consent({}, options) : null,
-    // Only the annotation of this call's recording: a helper's last word about another one stays out.
-    annotation:
-      annotation === null || annotation.episodeId !== call.episodeId
-        ? null
-        : {
-            state: annotation.state,
-            since: annotation.sinceMs,
-            pen: annotation.pen,
-            title: m.call_island_annotation({}, options),
-            pause: m.call_island_annotation_paused({}, options),
-            penLabel: m.call_island_annotation_pen({}, options),
-            discard: m.call_island_annotation_discard({}, options),
-            confirm: m.call_island_annotation_confirm({}, options),
-          },
   };
 }
 
@@ -284,15 +222,10 @@ export function islandView(input: {
   readonly people: CallView | null;
   readonly card: IslandCard | null;
   readonly openOnHover: boolean;
-  /** The annotation the helper says it films or keeps paused (ADR 065). */
-  readonly annotation: AnnotationNow | null;
   readonly locale: "en" | "fr";
 }): IslandView | null {
   const { listening, people, openOnHover } = input;
-  const call =
-    listening === null
-      ? null
-      : islandCall(listening, input.capture, input.annotation, input.locale);
+  const call = listening === null ? null : islandCall(listening, input.capture, input.locale);
   if (call === null && people === null && input.card === null) return null;
   // A card waits for nobody: it shows when no call does.
   const card = call === null ? input.card : null;

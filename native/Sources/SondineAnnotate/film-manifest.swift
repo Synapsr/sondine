@@ -74,10 +74,8 @@ public struct FilmDisplay: Codable, Sendable, Equatable {
 /// One MP4 of a film.
 public struct FilmPiece: Codable, Sendable, Equatable {
     public enum Kind: String, Codable, Sendable {
-        /// Filmed at 60 fps by our writer.
+        /// Filmed at 60 fps by our writer: the only kind since the last seconds' buffer went (ADR 065).
         case filmed
-        /// The buffer's last seconds before a restart, at 15 fps.
-        case buffer
     }
 
     public var file: String

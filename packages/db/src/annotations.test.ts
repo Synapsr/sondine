@@ -1,14 +1,17 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
+  annotationDrawKey,
   annotationFile,
   annotationOf,
   annotationsWithFilm,
   annotationWords,
   continuousAtSample,
   expireAnnotationFilm,
+  heardWords,
   planAnnotationAnchor,
   replaceAnnotationKeyframes,
   sampleAtContinuous,
+  setAnnotationDrawKey,
   type AnnotationFile,
 } from "./annotations";
 import { addContextItems, referencedContextFiles, removeContextItem } from "./context-items";
@@ -254,5 +257,39 @@ describe("annotations (ADR 065)", () => {
       words: [],
       estimated: true,
     });
+  });
+
+  it("hears the microphone's live words on the continuous clock, spread when untimed", () => {
+    const { trackRunId } = seedEpisode(temp.db, [[10, 40]]);
+    chunks(trackRunId, 40);
+    const live = [
+      {
+        ...segment(trackRunId, 14, 16, "regarde ici"),
+        words: [
+          { charStart: 0, charEnd: 7, startMs: 0, endMs: 600, confidence: null },
+          { charStart: 8, charEnd: 11, startMs: 800, endMs: 1_200, confidence: null },
+        ],
+      },
+      segment(trackRunId, 20, 22, "look here"),
+    ];
+    expect(heardWords(temp.db, live, 0)).toEqual([
+      { startUs: us(14), endUs: us(14.6), text: "regarde" },
+      { startUs: us(14.8), endUs: us(15.2), text: "ici" },
+      { startUs: us(20), endUs: us(21), text: "look" },
+      { startUs: us(21), endUs: us(22), text: "here" },
+    ]);
+    // Only what ends after a time.
+    expect(heardWords(temp.db, live, us(20.5)).map((word) => word.text)).toEqual(["look", "here"]);
+    expect(heardWords(temp.db, live, us(21.5)).map((word) => word.text)).toEqual(["here"]);
+  });
+
+  it("keeps the draw key: shift by default, another, none, the default back", () => {
+    expect(annotationDrawKey(temp.db)).toBe("shift");
+    setAnnotationDrawKey(temp.db, "right-option", t0);
+    expect(annotationDrawKey(temp.db)).toBe("right-option");
+    setAnnotationDrawKey(temp.db, null, t0);
+    expect(annotationDrawKey(temp.db)).toBeNull();
+    setAnnotationDrawKey(temp.db, undefined, t0);
+    expect(annotationDrawKey(temp.db)).toBe("shift");
   });
 });

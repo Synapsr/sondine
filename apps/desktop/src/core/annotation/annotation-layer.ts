@@ -8,6 +8,7 @@ import type { AnnotationStatus, AnnotationWords } from "@sondine/api";
 import {
   addContextItems,
   ANNOTATION_FILM_MS,
+  annotationDrawKey,
   annotationEnabled,
   annotationOf,
   annotationsOfEpisode,
@@ -17,6 +18,7 @@ import {
   episodeAudioKept,
   episodePrivacy,
   expireAnnotationFilm,
+  heardWords,
   listZones,
   planAnnotationAnchor,
   replaceAnnotationKeyframes,
@@ -25,7 +27,7 @@ import {
   type AnnotationRow,
   type Database as Db,
 } from "@sondine/db";
-import { Context, Effect, Layer } from "effect";
+import { Context, Effect, Layer, Stream, SubscriptionRef } from "effect";
 import { DATA_LAYOUT } from "../../shared/data-layout";
 import { AnalysisQueue } from "../analysis/analysis-layer";
 import { CoreConfig } from "../config";
@@ -37,6 +39,12 @@ import { log } from "../log";
 import { filmPauses } from "../../shared/annotation";
 import { manifestOf, type AnnotationManifest } from "./annotation-manifest";
 import { MainChannel } from "../main-channel";
+import { CoreState } from "../status/core-state";
+
+/** How far back the words sent for the pointing phrases reach, from the last one read. */
+const HEARD_WINDOW_US = 30_000_000;
+/** Words one `annotate-heard` carries at most (the wire's `ANNOTATE_HEARD_MAX`). */
+const HEARD_MAX = 2_000;
 
 // Annotating a call (ADR 065), core's part. `sondine-annotate` films, inks
 // and finishes each annotation in `<data>/annotations/`; main relays its
@@ -174,19 +182,55 @@ export const annotationLayer = Layer.effect(
     const main = yield* MainChannel;
     const queue = yield* AnalysisQueue;
     const live = yield* LiveText;
+    const state = yield* CoreState;
     const root = join(config.dataDir, DATA_LAYOUT.annotationsDir);
     yield* Effect.promise(() => mkdir(root, { recursive: true, mode: 0o700 }));
 
     /** Episodes an annotation is open on, by annotation: read live for its cue words. */
     const open = new Map<string, number>();
-    const demand = () => live.demand([...new Set(open.values())]);
+    /**
+     * The recorded call while annotating is on: read live for its whole length,
+     * so a pointing phrase is heard as it is said (ADR 065).
+     */
+    let call: number | null = null;
+    /** The call being recorded, whatever the setting. */
+    let recorded: number | null = null;
+    const demand = () =>
+      live.demand([...new Set([...open.values(), ...(call === null ? [] : [call])])]);
+    const followCall = () => {
+      const next = annotationEnabled(db) ? recorded : null;
+      if (next === call) return;
+      call = next;
+      demand();
+    };
+    yield* SubscriptionRef.changes(state.status).pipe(
+      Stream.runForEach((status) =>
+        Effect.sync(() => {
+          recorded = status.listening.call?.episodeId ?? null;
+          followCall();
+        }),
+      ),
+      Effect.forkScoped,
+    );
+    // The microphone's words, as the live model reads them, go to main's helper.
+    live.onRead((episodeId, segments) => {
+      if (episodeId !== call) return;
+      const words = heardWords(db, segments, 0);
+      const last = words.at(-1)?.endUs;
+      if (last === undefined) return;
+      const recent = words.filter((word) => word.endUs > last - HEARD_WINDOW_US).slice(-HEARD_MAX);
+      main.post({ type: "annotate-heard", episodeId, words: recent });
+    });
 
-    const tellMain = () =>
+    const tellMain = () => {
       main.post({
         type: "annotate",
         enabled: annotationEnabled(db),
         excludedBundleIds: filmExcludedApps(db),
+        drawKey: annotationDrawKey(db),
       });
+      followCall();
+    };
     tellMain();
 
     /** Moves a file of the helper's into context staging, hashed there (the film may be large). */

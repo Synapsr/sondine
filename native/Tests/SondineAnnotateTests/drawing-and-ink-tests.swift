@@ -6,26 +6,20 @@ import SondineAnnotate
 import Testing
 
 struct DrawingTests {
-    /// Sondine's own: a tap is timed by its events, not by when the main thread handled them, so a
-    /// release handled 600 ms late (a busy main thread) still ends the annotation.
-    @Test func aTapHandledLateIsStillATap() {
+    /// Sondine's own: a press is timed by its events, not by when the main thread handled them, so
+    /// a release handled 600 ms late (a busy main thread) does not draw.
+    @Test func aShortPressHandledLateDoesNotDraw() {
         let press = keyEventMs(eventUptime: 100.000, handledUptime: 100.010)
         let release = keyEventMs(eventUptime: 100.080, handledUptime: 100.680)
         #expect(press == 100_000)
         #expect(release == 100_080)
         var d = Drawing()
         d.keyDown(now: press)
-        do {
-            let holds = d.keyUp(now: release) == (.tap, false)
-            #expect(holds)
-        }
+        #expect(!keyUp(&d, now: release))
         // Timed when handled, the same release would have read as a hold that drew.
         var late = Drawing()
         late.keyDown(now: press)
-        do {
-            let holds = late.keyUp(now: 100_680).0 == .drew
-            #expect(holds)
-        }
+        #expect(keyUp(&late, now: 100_680))
     }
 
     /// An event time missing, or later than its handling (a clock it is not), gives way.
@@ -35,121 +29,172 @@ struct DrawingTests {
         #expect(keyEventMs(eventUptime: 9, handledUptime: 5.5) == 5_500)
     }
 
-    /// drawing.rs `capture_end_while_key_held_resets_so_next_tap_stops`.
-    @Test func anEndWhileTheKeyIsHeldResetsSoTheNextTapStops() {
+    /// drawing.rs: held past the hold, the key draws until it comes up; autorepeat keeps the press.
+    @Test func theKeyHeldDrawsAfterTheHold() {
         var d = Drawing()
         d.keyDown(now: 0)
-        let held = 2 * drawHoldMs
-        #expect(d.drawing(armed: true, now: held))
-        #expect(d.inking(armed: true, now: held))
+        #expect(!d.drawing(now: 249))
+        d.keyDown(now: 200)
+        #expect(d.drawing(now: 250))
+        #expect(keyUp(&d, now: 400))
+        #expect(!d.drawing(now: 500))
+    }
+
+    /// drawing.rs `capture_end_while_key_held_resets_so_next_tap_stops`: a capture ending while the
+    /// key is held forgets it.
+    @Test func aResetForgetsTheKey() {
+        var d = Drawing()
+        d.keyDown(now: 0)
         d.reset()
-        #expect(!d.drawing(armed: true, now: held))
-        #expect(!d.inking(armed: true, now: held))
-        let next = held + 1_000
-        d.keyDown(now: next)
-        do {
-            let holds = d.keyUp(now: next + 40) == (.tap, false)
-            #expect(holds)
+        #expect(!d.drawing(now: 1_000))
+        #expect(!keyUp(&d, now: 1_000))
+    }
+}
+
+private func step(_ gate: inout DrawGate, _ input: DrawGate.Input, held: Modifiers, now: UInt64, keyDownAt: UInt64?, lastKeystrokeAt: UInt64?) -> DrawVerdict {
+    gate.step(input, held: held, now: now, keyDownAt: keyDownAt, lastKeystrokeAt: lastKeystrokeAt)
+}
+
+private func keyUp(_ drawing: inout Drawing, now: UInt64) -> Bool { drawing.keyUp(now: now) }
+
+/// The draw key and its guards (ADR 065, amended 2026-12-16): Sondine's own.
+struct DrawKeyTests {
+    private let leftShift = Modifiers(shift: true, device: DeviceModifier.leftShift)
+    private let rightOption = Modifiers(option: true, device: DeviceModifier.rightOption)
+
+    @Test func theWireNamesModifiersSidesAndFn() {
+        #expect(DrawKey(wire: "shift") == .standard)
+        #expect(DrawKey(wire: "right-option") == DrawKey(parts: [.init(.option, .right)]))
+        #expect(DrawKey(wire: "control+option")?.parts.count == 2)
+        #expect(DrawKey(wire: "fn") == DrawKey(parts: [.init(.fn)]))
+        for bad in ["", "a", "left-fn", "shift+right-shift", "shift+", "hyper", "shift+control+option+command+fn"] {
+            #expect(DrawKey(wire: bad) == nil, "accepted \(bad)")
         }
     }
 
-    /// drawing.rs `mouse_button_during_key_hold_never_leaves_stale_pen_button`.
-    @Test func aButtonDuringAKeyHoldNeverLeavesAStalePenButton() {
-        var d = Drawing()
-        d.keyDown(now: 0)
-        let held = drawHoldMs
-        #expect(d.drawing(armed: true, now: held))
-        #expect(d.inking(armed: true, now: held))
-        do {
-            let holds = !d.penButton(down: true, armed: true, now: held)
-            #expect(holds)
-        }
-        do {
-            let holds = !d.penButton(down: false, armed: true, now: held)
-            #expect(holds)
-        }
-        do {
-            let holds = d.keyUp(now: held + 10) == (.drew, true)
-            #expect(holds)
-        }
-        do {
-            let holds = d.setPen(true, armed: true).changed
-            #expect(holds)
-        }
-        #expect(d.drawing(armed: true, now: held))
-        #expect(!d.inking(armed: true, now: held))
+    @Test func aOneSidedKeyNeedsItsSideAndNotTheOther() {
+        let key = DrawKey(parts: [.init(.option, .right)])
+        #expect(key.state(rightOption) == (true, false))
+        #expect(key.state(Modifiers(option: true, device: DeviceModifier.leftOption)).key == false)
+        #expect(key.state(Modifiers(option: true, device: DeviceModifier.leftOption | DeviceModifier.rightOption)) == (true, true))
+        // No device bits: no guess.
+        #expect(key.state(Modifiers(option: true)).key == false)
+        #expect(key.state(Modifiers(option: true, shift: true, device: DeviceModifier.rightOption)) == (true, true))
     }
 
-    /// drawing.rs `pen_mode_inks_only_while_button_down_and_ends_stroke_on_release`.
-    @Test func thePenInksOnlyWhileTheButtonIsDown() {
-        var d = Drawing()
-        do {
-            let holds = d.setPen(true, armed: true).changed
-            #expect(holds)
-        }
-        #expect(d.drawing(armed: true, now: 0))
-        #expect(!d.inking(armed: true, now: 0))
-        do {
-            let holds = !d.penButton(down: true, armed: true, now: 0)
-            #expect(holds)
-        }
-        #expect(d.inking(armed: true, now: 0))
-        do {
-            let holds = d.penButton(down: false, armed: true, now: 0)
-            #expect(holds)
-        }
-        #expect(!d.inking(armed: true, now: 0))
-        #expect(d.drawing(armed: true, now: 0))
-        // Holding the key past the hold and letting go turns off the pen too.
-        d.keyDown(now: 0)
-        #expect(d.drawing(armed: true, now: 20))
-        do {
-            let holds = d.keyUp(now: drawHoldMs) == (.drew, true)
-            #expect(holds)
-        }
-        #expect(!d.drawing(armed: true, now: drawHoldMs))
+    @Test func eitherShiftIsTheDefaultAndFnIsItsOwn() {
+        #expect(DrawKey.standard.state(leftShift) == (true, false))
+        #expect(DrawKey.standard.state(Modifiers(shift: true, device: DeviceModifier.rightShift)) == (true, false))
+        #expect(DrawKey.standard.state(Modifiers(shift: true, function: true)) == (true, true))
+        let fn = DrawKey(parts: [.init(.fn)])
+        #expect(fn.state(Modifiers(function: true)) == (true, false))
+        let chord = DrawKey(wire: "control+option")!
+        #expect(chord.state(Modifiers(control: true, option: true)) == (true, false))
+        #expect(chord.state(Modifiers(control: true)).key == false)
     }
 
-    /// drawing.rs `escape_exits_drawing_and_reports_whether_anything_drew`.
-    @Test func escapeExitsDrawingAndSaysWhetherAnythingDrew() {
-        var d = Drawing()
-        do {
-            let holds = !d.exit(armed: true, now: 0)
-            #expect(holds)
-        }
-        d.keyDown(now: 0)
-        do {
-            let holds = !d.exit(armed: true, now: 50)
-            #expect(holds)
-        }
-        do {
-            let holds = d.keyUp(now: drawHoldMs) == (.unpressed, false)
-            #expect(holds)
-        }
-        d.keyDown(now: 0)
-        do {
-            let holds = d.exit(armed: true, now: drawHoldMs)
-            #expect(holds)
-        }
-        #expect(!d.drawing(armed: true, now: drawHoldMs))
-        _ = d.setPen(true, armed: true)
-        do {
-            let holds = d.exit(armed: true, now: drawHoldMs)
-            #expect(holds)
-        }
-        #expect(!d.drawing(armed: true, now: drawHoldMs))
+    private func gate(_ key: DrawKey = .standard) -> DrawGate { DrawGate(key: key) }
+
+    @Test func shiftInksOnlyOnceHeld250Ms() {
+        var g = gate()
+        #expect(step(&g, .move, held: leftShift, now: 1_000, keyDownAt: 1_000, lastKeystrokeAt: nil) == .idle)
+        #expect(step(&g, .move, held: leftShift, now: 1_249, keyDownAt: 1_000, lastKeystrokeAt: nil) == .idle)
+        #expect(step(&g, .move, held: leftShift, now: 1_250, keyDownAt: 1_000, lastKeystrokeAt: nil) == .ink)
+        #expect(step(&g, .move, held: Modifiers(), now: 1_300, keyDownAt: nil, lastKeystrokeAt: nil) == .idle)
     }
 
-    /// Nothing draws while no annotation is filmed.
-    @Test func nothingDrawsUnarmed() {
-        var d = Drawing()
-        d.keyDown(now: 0)
-        #expect(!d.drawing(armed: false, now: 1_000))
-        #expect(!d.inking(armed: false, now: 1_000))
-        do {
-            let holds = !d.setPen(true, armed: false).on
-            #expect(holds)
+    @Test func withoutTheKeysTimeTheHoldCountsFromItsFirstEvent() {
+        var g = gate()
+        #expect(step(&g, .move, held: leftShift, now: 5_000, keyDownAt: nil, lastKeystrokeAt: nil) == .idle)
+        #expect(step(&g, .move, held: leftShift, now: 5_250, keyDownAt: nil, lastKeystrokeAt: nil) == .ink)
+    }
+
+    @Test func shiftClickIsASelectionNeverInk() {
+        var g = gate()
+        _ = g.step(.move, held: leftShift, now: 1_300, keyDownAt: 1_000, lastKeystrokeAt: nil)
+        #expect(step(&g, .button, held: leftShift, now: 1_400, keyDownAt: 1_000, lastKeystrokeAt: nil) == .cancel)
+        #expect(g.voided)
+        // Moving on with ⇧ still down, after the click: still nothing.
+        #expect(step(&g, .move, held: leftShift, now: 2_000, keyDownAt: 1_000, lastKeystrokeAt: nil) == .idle)
+        // ⇧ up, then down again: it draws once more.
+        _ = g.step(.move, held: Modifiers(), now: 2_100, keyDownAt: nil, lastKeystrokeAt: nil)
+        _ = g.step(.move, held: leftShift, now: 3_000, keyDownAt: 3_000, lastKeystrokeAt: nil)
+        #expect(step(&g, .move, held: leftShift, now: 3_300, keyDownAt: 3_000, lastKeystrokeAt: nil) == .ink)
+    }
+
+    @Test func shiftScrollIsASidewaysScrollNeverInk() {
+        var g = gate()
+        #expect(step(&g, .scroll, held: leftShift, now: 1_000, keyDownAt: 900, lastKeystrokeAt: nil) == .cancel)
+        #expect(step(&g, .move, held: leftShift, now: 1_500, keyDownAt: 900, lastKeystrokeAt: nil) == .idle)
+    }
+
+    @Test func typingWithShiftIsNeverInk() {
+        var g = gate()
+        // A capital typed while ⇧ is down: a keystroke after the key went down.
+        #expect(step(&g, .move, held: leftShift, now: 1_400, keyDownAt: 1_000, lastKeystrokeAt: 1_100) == .cancel)
+        #expect(step(&g, .move, held: leftShift, now: 1_600, keyDownAt: 1_000, lastKeystrokeAt: 1_100) == .idle)
+        // Typing before ⇧ went down does not count.
+        var h = gate()
+        #expect(step(&h, .move, held: leftShift, now: 3_300, keyDownAt: 3_000, lastKeystrokeAt: 2_900) == .ink)
+    }
+
+    @Test func aShiftLeftOverFromAChordWaitsToComeUp() {
+        var g = gate()
+        #expect(step(&g, .move, held: Modifiers(command: true, shift: true), now: 0, keyDownAt: 0, lastKeystrokeAt: nil) == .idle)
+        #expect(step(&g, .move, held: leftShift, now: 1_000, keyDownAt: 0, lastKeystrokeAt: nil) == .idle)
+        _ = g.step(.move, held: Modifiers(), now: 1_100, keyDownAt: nil, lastKeystrokeAt: nil)
+        _ = g.step(.move, held: leftShift, now: 1_200, keyDownAt: 1_200, lastKeystrokeAt: nil)
+        #expect(step(&g, .move, held: leftShift, now: 1_450, keyDownAt: 1_200, lastKeystrokeAt: nil) == .ink)
+    }
+
+    @Test func aRightModifierKeyHasTheSameGuards() {
+        var g = gate(DrawKey(parts: [.init(.option, .right)]))
+        #expect(step(&g, .move, held: rightOption, now: 1_250, keyDownAt: 1_000, lastKeystrokeAt: nil) == .ink)
+        #expect(step(&g, .button, held: rightOption, now: 1_300, keyDownAt: 1_000, lastKeystrokeAt: nil) == .cancel)
+        var typing = gate(DrawKey(parts: [.init(.option, .right)]))
+        #expect(step(&typing, .move, held: rightOption, now: 1_300, keyDownAt: 1_000, lastKeystrokeAt: 1_200) == .cancel)
+        var scrolling = gate(DrawKey(parts: [.init(.option, .right)]))
+        #expect(step(&scrolling, .scroll, held: rightOption, now: 1_300, keyDownAt: 1_000, lastKeystrokeAt: nil) == .cancel)
+        // ⇧ alone is not this key.
+        var other = gate(DrawKey(parts: [.init(.option, .right)]))
+        #expect(step(&other, .move, held: leftShift, now: 2_000, keyDownAt: 1_000, lastKeystrokeAt: nil) == .idle)
+    }
+}
+
+/// Pointing phrases (ADR 065, amended 2026-12-16): two cues, one strong, close together.
+struct PointingPhraseTests {
+    private func words(_ texts: [String], gapMs: UInt64 = 100) -> [PointingPhrase.Word] {
+        var t: UInt64 = 1_000_000
+        return texts.map { text in
+            defer { t += 300_000 + gapMs * 1_000 }
+            return PointingPhrase.Word(startUs: t, endUs: t + 300_000, text: text)
         }
+    }
+
+    @Test func aPhraseInEachLanguageIsHeard() {
+        for phrase in [["regarde", "ici"], ["look", "here"], ["look", "at", "this"], ["regardez", "ça"], ["mira", "aquí"], ["schau", "mal", "hier"]] {
+            #expect(PointingPhrase.ends(in: words(phrase)).count == 1, "missed \(phrase)")
+        }
+    }
+
+    @Test func oneWordAloneIsNot() {
+        for phrase in [["voilà"], ["maintenant", "on", "passe", "à", "autre", "chose"], ["now", "we", "can", "go"], ["ok", "voilà", "voilà"], ["je", "regarde", "demain"]] {
+            #expect(PointingPhrase.ends(in: words(phrase)).isEmpty, "heard \(phrase)")
+        }
+    }
+
+    @Test func twoWeakCuesAreNot() {
+        #expect(PointingPhrase.ends(in: words(["ça", "là"])).isEmpty)
+    }
+
+    @Test func cuesTooFarApartAreNot() {
+        #expect(PointingPhrase.ends(in: words(["regarde", "ici"], gapMs: 2_500)).isEmpty)
+        #expect(PointingPhrase.ends(in: words(["regarde", "bien", "le", "truc", "ici"])).isEmpty)
+    }
+
+    @Test func thePhraseEndsAtItsSecondCue() {
+        let heard = words(["alors", "regarde", "ici"])
+        #expect(PointingPhrase.ends(in: heard) == [heard[2].endUs])
     }
 }
 

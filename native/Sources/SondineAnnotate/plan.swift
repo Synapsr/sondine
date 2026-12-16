@@ -8,17 +8,10 @@ import Foundation
 public enum FilmPlan {
     /// Frames a second while filming (Hex's `macos_recording.rs`).
     public static let filmingFps: Int32 = 60
-    /// Frames a second while only the last 15 seconds are kept (Hex's `replay/sck.rs`).
-    public static let bufferFps: Int32 = 15
     /// The longest side of a whole display's film, in pixels.
     public static let displayLongEdge: UInt32 = 2_560
-    /// What the buffer exports at a restart: its most, 15 seconds.
-    public static let bufferSeconds: Double = 15
-    /// How long an export may take (Hex's `EXPORT_WAIT`).
-    public static let exportTimeout: Double = 8
-    /// The stream's sample queue while filming, and while only the buffer runs.
+    /// The stream's sample queue while filming.
     public static let filmingQueueDepth = 8
-    public static let bufferQueueDepth = 4
     /// How much detail the writer keeps, from 0 to 1: the knee measured on Retina text.
     public static let quality: Double = 0.7
 }

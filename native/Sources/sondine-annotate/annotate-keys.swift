@@ -2,16 +2,15 @@ import AppKit
 import Carbon.HIToolbox
 import SondineAnnotate
 
-/// The annotation key (⌃⌥⌘A by default, the one the user chose in Raccourcis) and ⎋, as exclusive Carbon hot keys (ADR 053's and ADR 056's
-/// way): no permission asked, no keyboard watched, and Carbon says the press and the release,
-/// which tap-or-hold needs. The key exists only while a call is recorded (in the lab: while its
-/// fake call runs); ⎋ only while the pen is on, to put it down. With a password field in front
+/// The annotation key (⌃⌥⌘A by default, the one the user chose in Raccourcis), as an exclusive
+/// Carbon hot key (ADR 053's and ADR 056's way): no permission asked, no keyboard watched, and
+/// Carbon says the press and the release, which the key held to draw needs. The key exists only
+/// while a call is recorded (in the lab: while its fake call runs). With a password field in front
 /// (secure input), macOS sends no hot key at all.
 @MainActor
 final class AnnotateKeys {
     enum Key: UInt32 {
         case annotate = 1
-        case escape = 2
     }
 
     enum Status: Equatable {
@@ -37,11 +36,6 @@ final class AnnotateKeys {
         if shortcut.shift { modifiers |= shiftKey }
         if shortcut.command { modifiers |= cmdKey }
         return register(.annotate, code: code, modifiers: UInt32(modifiers))
-    }
-
-    @discardableResult
-    func registerEscape() -> Status {
-        register(.escape, code: kVK_Escape, modifiers: 0)
     }
 
     func unregister(_ key: Key) {

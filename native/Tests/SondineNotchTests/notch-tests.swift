@@ -23,7 +23,7 @@ private func object(_ line: some DataProtocol) throws -> NSDictionary {
 struct NotchMessageTests {
     @Test func mainsCommandsDecode() throws {
         let commands = try lines("notch-commands.jsonl").map { try NotchCommand.decode(line: Data($0.utf8)) }
-        #expect(commands.count == 11)
+        #expect(commands.count == 9)
         guard case let .show(first) = commands[0] else { Issue.record("not a show"); return }
         #expect(first.view == 1)
         #expect(first.call == nil)
@@ -61,21 +61,8 @@ struct NotchMessageTests {
         guard case let .show(seventh) = commands[6] else { Issue.record("not a show"); return }
         #expect(seventh.context == NotchContext(
             hint: "Déposez des fichiers ou ⌘V", release: "Relâchez pour ajouter à la conversation", adding: "Ajout à la conversation…"))
-        #expect(seventh.call?.annotation == nil)
-        // An annotation filming over the call, then paused with the pen on (ADR 065).
-        guard case let .show(filming) = commands[7] else { Issue.record("not a show"); return }
-        let annotation = try #require(filming.call?.annotation)
-        #expect(annotation.state == .filming)
-        #expect(annotation.since == 1_793_610_000_000)
-        #expect(annotation.began == Date(timeIntervalSince1970: 1_793_610_000))
-        #expect(!annotation.pen)
-        #expect([annotation.title, annotation.pause, annotation.penLabel, annotation.discard, annotation.confirm]
-            == ["Annotation", "En pause", "Crayon", "Supprimer l’annotation", "Supprimer ?"])
-        guard case let .show(paused) = commands[8] else { Issue.record("not a show"); return }
-        #expect(paused.call?.annotation?.state == .paused)
-        #expect(paused.call?.annotation?.pen == true)
-        #expect(commands[9] == .flash(request: 1, NotchFlash(text: "2 éléments ajoutés à la conversation", ok: true)))
-        #expect(commands[10] == .flash(request: 2, NotchFlash(text: "Presse-papiers vide", ok: false)))
+        #expect(commands[7] == .flash(request: 1, NotchFlash(text: "2 éléments ajoutés à la conversation", ok: true)))
+        #expect(commands[8] == .flash(request: 2, NotchFlash(text: "Presse-papiers vide", ok: false)))
     }
 
     @Test func invalidCommandsAreRejected() throws {
@@ -98,7 +85,7 @@ struct NotchMessageTests {
         // Every event the helper sends appears in the fixtures.
         #expect(types == [
             "ready", "no-notch", "open-person", "open-episode", "dismiss", "toggle", "mute", "end-episode", "resume", "done",
-            "drop", "paste", "annotation-pen", "annotation-discard",
+            "drop", "paste",
         ])
     }
 
@@ -164,8 +151,8 @@ struct NotchDropTests {
 }
 
 struct NotchRulesTests {
-    private func show(episode: Int?, context: Bool, annotation: String = "null") throws -> NotchShow {
-        let call = episode.map { #"{"callId":"c","title":"Appel","detail":"À l’écoute","icon":null,"monogram":"D","on":true,"toggle":"Écouter","announce":false,"episode":{"episodeId":\#($0),"open":"Ouvrir","end":"Terminer"},"mute":"Ne plus prévenir","consent":null,"annotation":\#(annotation)}"# } ?? "null"
+    private func show(episode: Int?, context: Bool) throws -> NotchShow {
+        let call = episode.map { #"{"callId":"c","title":"Appel","detail":"À l’écoute","icon":null,"monogram":"D","on":true,"toggle":"Écouter","announce":false,"episode":{"episodeId":\#($0),"open":"Ouvrir","end":"Terminer"},"mute":"Ne plus prévenir","consent":null}"# } ?? "null"
         let words = context ? #"{"hint":"Déposez","release":"Relâchez","adding":"Ajout…"}"# : "null"
         let line = #"{"type":"show","view":1,"call":\#(call),"people":[],"dismiss":null,"card":null,"openOnHover":true,"context":\#(words)}"#
         guard case let .show(show) = try NotchCommand.decode(line: Data(line.utf8)) else { throw NotchMessageError.invalid("show") }
@@ -199,15 +186,6 @@ struct NotchRulesTests {
         #expect(NotchRules.destination(nil) == nil)
         // Another recording: the drop zone's state was about the one before.
         #expect(NotchRules.destination(try show(episode: 31, context: true)) != NotchRules.destination(try show(episode: 99, context: true)))
-    }
-
-    @Test func theIslandKeepsItsAnnotationControlsOnlyWhileOneFilmsOrWaits() throws {
-        let paused = #"{"state":"paused","since":0,"pen":false,"title":"Annotation","pause":"En pause","penLabel":"Crayon","discard":"Supprimer l’annotation","confirm":"Supprimer ?"}"#
-        #expect(NotchRules.annotates(try show(episode: 31, context: true, annotation: paused)))
-        // No annotation, or no call: the island folds to compact as before.
-        #expect(!NotchRules.annotates(try show(episode: 31, context: true)))
-        #expect(!NotchRules.annotates(try show(episode: nil, context: false)))
-        #expect(!NotchRules.annotates(nil))
     }
 }
 

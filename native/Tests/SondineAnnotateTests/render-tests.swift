@@ -567,7 +567,7 @@ private func near(_ frame: RgbaFrame, _ color: [UInt8]) -> (Bool, RenderColor) {
             FilmPiece(file: "a.mp4", kind: .filmed, startNs: start, durationMs: 500, width: 160, height: 96, fps: 10),
             // Paused from 0.5 s to 2 s.
             FilmPiece(file: "b.mp4", kind: .filmed, startNs: start + 2_000_000_000, durationMs: 300, width: 160, height: 96, fps: 10),
-            FilmPiece(file: "missing.mp4", kind: .buffer, startNs: start + 3_000_000_000, durationMs: 300, width: 160, height: 96, fps: 15, error: "failed"),
+            FilmPiece(file: "missing.mp4", kind: .filmed, startNs: start + 3_000_000_000, durationMs: 300, width: 160, height: 96, fps: 60, error: "failed"),
         ]
         let times: [UInt64] = [0, 150, 250, 1_200, 2_000, 2_150, 9_000]
         let frames = try decodeFilmFrames(atMs: times, annotationStartNs: start, pieces: pieces, folder: folder)

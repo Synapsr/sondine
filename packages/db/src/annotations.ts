@@ -416,6 +416,56 @@ function wordsOf(
   return { segments, words, estimated };
 }
 
+/**
+ * The words the live model read on an episode's microphone (its input track,
+ * not a copy derived from it), on the continuous clock: what the helper looks
+ * for a pointing phrase in (ADR 065). Words without times take their
+ * segment's span, spread evenly. Only words ending after `afterUs`.
+ */
+export function heardWords(
+  db: Database,
+  segments: readonly SegmentInput[],
+  afterUs: number,
+): { readonly startUs: number; readonly endUs: number; readonly text: string }[] {
+  const microphone = new Map<number, boolean>();
+  const isMicrophone = (trackRunId: number) => {
+    const known = microphone.get(trackRunId);
+    if (known !== undefined) return known;
+    const row = db
+      .statement("SELECT source_kind, derived_from_run_id FROM track_runs WHERE id = ?")
+      .get(trackRunId);
+    const yes =
+      row !== undefined && row["source_kind"] === "input" && row["derived_from_run_id"] === null;
+    microphone.set(trackRunId, yes);
+    return yes;
+  };
+  const heard: { startUs: number; endUs: number; text: string }[] = [];
+  for (const segment of segments) {
+    if (!isMicrophone(segment.trackRunId)) continue;
+    const startUs = continuousAtSample(db, segment.trackRunId, segment.sampleStart);
+    const endUs = continuousAtSample(db, segment.trackRunId, segment.sampleEnd);
+    if (startUs === null || endUs === null || endUs <= afterUs) continue;
+    const words = segment.words ?? [];
+    if (words.length > 0) {
+      for (const word of words) {
+        const text = segment.text.slice(word.charStart, word.charEnd).trim();
+        const wordEnd = startUs + word.endMs * 1_000;
+        if (text.length === 0 || wordEnd <= afterUs) continue;
+        heard.push({ startUs: startUs + word.startMs * 1_000, endUs: wordEnd, text });
+      }
+      continue;
+    }
+    const texts = segment.text.split(/\s+/u).filter((text) => text.length > 0);
+    const step = (endUs - startUs) / Math.max(texts.length, 1);
+    for (const [index, text] of texts.entries()) {
+      const wordEnd = Math.round(startUs + step * (index + 1));
+      if (wordEnd <= afterUs) continue;
+      heard.push({ startUs: Math.round(startUs + step * index), endUs: wordEnd, text });
+    }
+  }
+  return heard.toSorted((a, b) => a.startUs - b.startUs);
+}
+
 const ENABLED_KEY = "annotate.enabled";
 
 /** Whether the user turned annotating calls on (off by default, ADR 065). */
@@ -429,6 +479,35 @@ export function setAnnotationEnabled(db: Database, enabled: boolean, nowMs: numb
     `INSERT INTO settings (key, value, updated_at_ms) VALUES (?, ?, ?)
      ON CONFLICT (key) DO UPDATE SET value = excluded.value, updated_at_ms = excluded.updated_at_ms`,
   ).run(ENABLED_KEY, JSON.stringify(enabled), nowMs);
+}
+
+const DRAW_KEY = "annotate.drawKey";
+
+/**
+ * The key held to draw during a recorded call (ADR 065): « shift » unless the
+ * user chose another in Raccourcis; null when they took it away.
+ */
+export function annotationDrawKey(db: Database): string | null {
+  const row = db.statement("SELECT value FROM settings WHERE key = ?").get(DRAW_KEY);
+  if (row === undefined) return "shift";
+  const value: unknown = JSON.parse(str(row, "value"));
+  return typeof value === "string" ? value : null;
+}
+
+/** `undefined` gives the default back. */
+export function setAnnotationDrawKey(
+  db: Database,
+  key: string | null | undefined,
+  nowMs: number,
+): void {
+  if (key === undefined) {
+    db.statement("DELETE FROM settings WHERE key = ?").run(DRAW_KEY);
+    return;
+  }
+  db.statement(
+    `INSERT INTO settings (key, value, updated_at_ms) VALUES (?, ?, ?)
+     ON CONFLICT (key) DO UPDATE SET value = excluded.value, updated_at_ms = excluded.updated_at_ms`,
+  ).run(DRAW_KEY, JSON.stringify(key), nowMs);
 }
 
 /** The annotations of an episode (by their item), with their film still kept. */

@@ -45,8 +45,17 @@ afterEach(async () => {
   temp.cleanup();
 });
 
-function live(): LiveTranscriber {
+function live(
+  demand: { demanded: ReadonlySet<number>; reads: [number, string][] } | null = null,
+): LiveTranscriber {
   transcriber = new LiveTranscriber({
+    ...(demand === null
+      ? {}
+      : {
+          demanded: () => demand.demanded,
+          onRead: (episodeId, segments) =>
+            demand.reads.push(...segments.map((segment): [number, string] => [episodeId, segment.text])),
+        }),
     db: temp.db,
     engine: () => engine,
     readAudio: () => reader?.() ?? regionAudioReader(temp.db),
@@ -291,6 +300,29 @@ describe("near-live text", () => {
     await transcriber.tickOnce();
     expect(liveText(episodeId)).toEqual(["Bonjour Sondine"]);
     expect(transcriber.partial(episodeId)).toBeNull();
+  });
+
+  it("reads a demanded call off and on battery, the sentence being said too, and publishes nothing", async () => {
+    setLiveEnabled(temp.db, false, BOOT);
+    conditions = { ...conditions, onBattery: true };
+    const episodeId = speech(10, null, 14);
+    reader = speaking;
+    const demand = { demanded: new Set([episodeId]), reads: [] as [number, string][] };
+    const transcriber = live(demand);
+    await transcriber.tickOnce();
+    // The sentence being said is heard at once, and shown nowhere.
+    expect(demand.reads).toEqual([[episodeId, "Bonjour Sondine"]]);
+    expect(transcriber.partial(episodeId)).toBeNull();
+    // Nothing new imported: not read again.
+    await transcriber.tickOnce();
+    expect(engine.requests).toHaveLength(1);
+    boot.close(mic, 10, 15);
+    boot.chunks(mic, 14, 20);
+    runEpisodePass(temp.db, { nowMs: boot.wallMs(20), fullScan: true });
+    await transcriber.tickOnce();
+    expect(demand.reads.at(-1)).toEqual([episodeId, "Bonjour Sondine"]);
+    expect(liveText(episodeId)).toEqual([]);
+    expect(liveRuns()).toBe(0);
   });
 
   it("sends the sentence being said from its pre-roll to what is imported", async () => {

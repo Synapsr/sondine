@@ -52,20 +52,18 @@ function setup(binary: string | null = "/fake/sondine-annotate") {
       return { segments: [{ t0: 0, t1: 500, text: "regardez ici" }], words: [], estimated: true };
     },
   };
-  const states: string[] = [];
   const annotate = createAnnotate({
     binary,
     folder: "/data/annotations",
     core,
     log: () => undefined,
-    onState: (event) => states.push(event.state),
     spawn: () => {
       const helper = new FakeHelper();
       helpers.push(helper);
       return helper as unknown as ChildProcess;
     },
   });
-  return { annotate, helpers, calls, states };
+  return { annotate, helpers, calls };
 }
 
 describe("main's sondine-annotate (ADR 065)", () => {
@@ -73,7 +71,7 @@ describe("main's sondine-annotate (ADR 065)", () => {
     const { annotate, helpers } = setup();
     annotate.call(42);
     expect(helpers).toHaveLength(0);
-    annotate.config({ enabled: true, excludedBundleIds: ["com.example.bank"] });
+    annotate.config({ enabled: true, excludedBundleIds: ["com.example.bank"], drawKey: "shift" });
     expect(helpers).toHaveLength(1);
     expect(helpers[0]?.lines).toEqual([
       {
@@ -81,6 +79,7 @@ describe("main's sondine-annotate (ADR 065)", () => {
         folder: "/data/annotations",
         excludedBundleIds: ["com.example.bank"],
         shortcut: "Control+Alt+Mod+A",
+        drawKey: "shift",
       },
       { type: "call", episodeId: 42 },
     ]);
@@ -88,22 +87,21 @@ describe("main's sondine-annotate (ADR 065)", () => {
 
   it("starts nothing without a recorded call, nor without a binary", () => {
     const off = setup();
-    off.annotate.config({ enabled: true, excludedBundleIds: [] });
+    off.annotate.config({ enabled: true, excludedBundleIds: [], drawKey: "shift" });
     expect(off.helpers).toHaveLength(0);
     const none = setup(null);
-    none.annotate.config({ enabled: true, excludedBundleIds: [] });
+    none.annotate.config({ enabled: true, excludedBundleIds: [], drawKey: "shift" });
     none.annotate.call(42);
     expect(none.helpers).toHaveLength(0);
   });
 
   it("relays an annotation's start, words and finish between the helper and core", async () => {
-    const { annotate, helpers, calls, states } = setup();
-    annotate.config({ enabled: true, excludedBundleIds: [] });
+    const { annotate, helpers, calls } = setup();
+    annotate.config({ enabled: true, excludedBundleIds: [], drawKey: "shift" });
     annotate.call(42);
     const helper = helpers[0];
     helper?.say({ type: "ready", screen: "granted" });
     helper?.say({ type: "started", annotation: NAME, episodeId: 42, startUs: 1_000 });
-    helper?.say({ type: "state", state: "filming", pen: false });
     helper?.say({
       type: "words-request",
       request: 1,
@@ -126,7 +124,6 @@ describe("main's sondine-annotate (ADR 065)", () => {
       "words 42 1000-9000",
       `finished ${NAME} 1000-9000`,
     ]);
-    expect(states).toEqual(["filming"]);
     expect(helper?.lines.at(-1)).toEqual({
       type: "words",
       request: 1,
@@ -140,7 +137,7 @@ describe("main's sondine-annotate (ADR 065)", () => {
 
   it("lets the helper of an ended call finish, and starts a new one for the next call", async () => {
     const { annotate, helpers, calls } = setup();
-    annotate.config({ enabled: true, excludedBundleIds: [] });
+    annotate.config({ enabled: true, excludedBundleIds: [], drawKey: "shift" });
     annotate.call(42);
     const first = helpers[0];
     annotate.call(null);
@@ -161,23 +158,24 @@ describe("main's sondine-annotate (ADR 065)", () => {
 
   it("turning the setting off releases the helper; zone changes reach it", () => {
     const { annotate, helpers } = setup();
-    annotate.config({ enabled: true, excludedBundleIds: [] });
+    annotate.config({ enabled: true, excludedBundleIds: [], drawKey: "shift" });
     annotate.call(42);
-    annotate.config({ enabled: true, excludedBundleIds: ["org.example.Secret"] });
+    annotate.config({ enabled: true, excludedBundleIds: ["org.example.Secret"], drawKey: "shift" });
     expect(helpers[0]?.lines.at(-1)).toEqual({
       type: "config",
       folder: "/data/annotations",
       excludedBundleIds: ["org.example.Secret"],
       shortcut: "Control+Alt+Mod+A",
+      drawKey: "shift",
     });
-    annotate.config({ enabled: false, excludedBundleIds: [] });
+    annotate.config({ enabled: false, excludedBundleIds: [], drawKey: "shift" });
     expect(helpers[0]?.stdin.writableEnded).toBe(true);
   });
 
   it("hands a changed annotation key to the running helper, and null unbinds it", () => {
     const { annotate, helpers } = setup();
     annotate.shortcut("Control+Alt+Mod+N");
-    annotate.config({ enabled: true, excludedBundleIds: [] });
+    annotate.config({ enabled: true, excludedBundleIds: [], drawKey: "shift" });
     annotate.call(42);
     const helper = helpers[0];
     expect(helper?.lines[0]).toMatchObject({ type: "config", shortcut: "Control+Alt+Mod+N" });
@@ -187,6 +185,7 @@ describe("main's sondine-annotate (ADR 065)", () => {
       folder: "/data/annotations",
       excludedBundleIds: [],
       shortcut: "Shift+Mod+;",
+      drawKey: "shift",
     });
     const sent = helper?.lines.length;
     annotate.shortcut("Shift+Mod+;");
@@ -195,12 +194,20 @@ describe("main's sondine-annotate (ADR 065)", () => {
     expect(helper?.lines.at(-1)).toMatchObject({ type: "config", shortcut: null });
   });
 
-  it("passes the island's pen and ✕", () => {
+  it("passes the draw key and the call's microphone words, never another call's", () => {
     const { annotate, helpers } = setup();
-    annotate.config({ enabled: true, excludedBundleIds: [] });
+    annotate.config({ enabled: true, excludedBundleIds: [], drawKey: "shift" });
     annotate.call(42);
-    annotate.pen(true);
-    annotate.discard();
-    expect(helpers[0]?.lines.slice(-2)).toEqual([{ type: "pen", on: true }, { type: "discard" }]);
+    annotate.config({ enabled: true, excludedBundleIds: [], drawKey: "right-option" });
+    expect(helpers[0]?.lines.at(-1)).toMatchObject({ type: "config", drawKey: "right-option" });
+    const words = [
+      { startUs: 1_000, endUs: 2_000, text: "regarde" },
+      { startUs: 2_100, endUs: 2_500, text: "ici" },
+    ];
+    annotate.heard({ episodeId: 7, words });
+    annotate.heard({ episodeId: 42, words: [] });
+    annotate.heard({ episodeId: 42, words });
+    expect(helpers[0]?.lines.at(-1)).toEqual({ type: "heard", words });
+    expect(helpers[0]?.lines.filter((line) => line.type === "heard")).toHaveLength(1);
   });
 });

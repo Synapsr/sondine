@@ -217,6 +217,12 @@ public struct InkRecorder: Sendable {
         return (strokes, events)
     }
 
+    /// Drops the stroke under way, kept nowhere: the draw key met a click, a scroll or a keystroke.
+    public mutating func discardLive() {
+        live = nil
+        shiftHeld = false
+    }
+
     /// Ends the stroke under way where the pointer is, as letting go of ⇧ does.
     @discardableResult
     public mutating func endStroke(atMs t: UInt64) -> Bool {

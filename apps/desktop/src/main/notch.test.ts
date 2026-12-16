@@ -77,20 +77,6 @@ const call = (patch: Partial<IslandCall> = {}): IslandCall => ({
   episode: { episodeId: 31, open: "Ouvrir", end: "Terminer" },
   mute: "Ne plus prévenir",
   consent: "Prévenez votre interlocuteur",
-  annotation: null,
-  ...patch,
-});
-
-/** An annotation filming over the call (ADR 065). */
-const annotation = (patch: Partial<NonNullable<IslandCall["annotation"]>> = {}) => ({
-  state: "filming" as const,
-  since: 1_793_610_000_000,
-  pen: false,
-  title: "Annotation",
-  pause: "En pause",
-  penLabel: "Crayon",
-  discard: "Supprimer l’annotation",
-  confirm: "Supprimer ?",
   ...patch,
 });
 
@@ -137,8 +123,6 @@ function setup(options: { stopGraceMs?: number } = {}) {
     endEpisode: vi.fn(),
     resume: vi.fn(),
     cardDone: vi.fn(),
-    annotationPen: vi.fn(),
-    discardAnnotation: vi.fn(),
     addContext: vi.fn<NotchActions["addContext"]>(async () => ({ text: "Ajouté", ok: true })),
   };
   const icons = new Map<string, string>();
@@ -444,39 +428,6 @@ describe("the notch helper", () => {
     expect(actions.muteCall).toHaveBeenCalledWith("discord-1");
     expect(actions.resume).not.toHaveBeenCalled();
     expect(actions.cardDone).not.toHaveBeenCalled();
-  });
-
-  it("carries the annotation's controls, and acts on them only while it shows (ADR 065)", async () => {
-    const { notch, helpers, actions, logged } = setup();
-    notch.update(alone({ call: call({ annotation: annotation() }) }));
-    await settle();
-    const helper = helpers[0]!;
-    expect(helper.lines).toEqual([
-      expect.objectContaining({
-        call: expect.objectContaining({ annotation: annotation() }),
-      }),
-    ]);
-    helper.say({ type: "annotation-pen", view: 1, on: true });
-    // Already so: the view has moved on.
-    helper.say({ type: "annotation-pen", view: 1, on: false });
-    helper.say({ type: "annotation-discard", view: 1 });
-    await settle();
-    expect(actions.annotationPen).toHaveBeenCalledTimes(1);
-    expect(actions.annotationPen).toHaveBeenCalledWith(true);
-    expect(actions.discardAnnotation).toHaveBeenCalledTimes(1);
-    // The annotation has ended: a click on its old view, or on a view without it, does nothing.
-    notch.update(alone({ call: call() }));
-    await settle();
-    expect(helper.lines.at(-1)).toMatchObject({ view: 2, call: { annotation: null } });
-    helper.say({ type: "annotation-discard", view: 1 });
-    helper.say({ type: "annotation-discard", view: 2 });
-    helper.say({ type: "annotation-pen", view: 2, on: true });
-    await settle();
-    expect(actions.discardAnnotation).toHaveBeenCalledTimes(1);
-    expect(actions.annotationPen).toHaveBeenCalledTimes(1);
-    expect(logged.map(({ event }) => event)).toEqual(
-      expect.arrayContaining(["notch.stale-click", "notch.unknown-click"]),
-    );
   });
 
   it("announces a call once, whatever helper shows it", async () => {

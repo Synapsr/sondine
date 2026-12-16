@@ -43,24 +43,6 @@
           "properties": {
             "type": {
               "type": "string",
-              "const": "state"
-            },
-            "state": {
-              "type": "string",
-              "enum": ["off", "buffering", "filming", "paused"]
-            },
-            "pen": {
-              "type": "boolean"
-            }
-          },
-          "required": ["type", "state", "pen"],
-          "additionalProperties": false
-        },
-        {
-          "type": "object",
-          "properties": {
-            "type": {
-              "type": "string",
               "const": "started"
             },
             "annotation": {
@@ -131,20 +113,6 @@
             }
           },
           "required": ["type", "annotation", "episodeId", "startUs", "endUs"],
-          "additionalProperties": false
-        },
-        {
-          "type": "object",
-          "properties": {
-            "type": {
-              "type": "string",
-              "const": "discarded"
-            },
-            "annotation": {
-              "$ref": "#/$defs/AnnotationName"
-            }
-          },
-          "required": ["type", "annotation"],
           "additionalProperties": false
         },
         {

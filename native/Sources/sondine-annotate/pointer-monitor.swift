@@ -1,12 +1,13 @@
 import AppKit
 import SondineAnnotate
 
-/// The pointer, while an annotation is open, without a permission (ADR 065): global `NSEvent`
+/// The pointer, during a recorded call with a draw key (or during a capture), without a permission
+/// (ADR 065): global `NSEvent`
 /// monitors for moves, drags, buttons and scrolls (ADR 053 relies on them, no permission), local
 /// ones for the same events while the overlay takes the pointer, and each event's own modifier
 /// flags. A stroke that ends with ⇧ coming up and no move is ended by a 60 Hz poll of
 /// `NSEvent.modifierFlags`, which needs no permission either, and runs only while a stroke is
-/// open. No keyboard event is ever read.
+/// open. The draw key is read from each event's flags. No keyboard event is ever read.
 @MainActor
 final class PointerMonitor {
     private var monitors: [Any] = []
@@ -75,8 +76,13 @@ final class PointerMonitor {
     }
 }
 
+/// The modifiers in an event's flags, with Fn and each key's side (the device-dependent bits the
+/// flags carry in their low word).
 func modifiers(_ flags: NSEvent.ModifierFlags) -> Modifiers {
-    Modifiers(command: flags.contains(.command), control: flags.contains(.control), option: flags.contains(.option), shift: flags.contains(.shift))
+    Modifiers(
+        command: flags.contains(.command), control: flags.contains(.control), option: flags.contains(.option), shift: flags.contains(.shift),
+        function: flags.contains(.function), device: UInt32(truncatingIfNeeded: flags.rawValue & 0xFFFF)
+    )
 }
 
 /// The pointer in global top-left points.

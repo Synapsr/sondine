@@ -1,9 +1,10 @@
-{"type":"config","folder":"/Users/someone/Library/Group Containers/P5G8WAJ2G2.app.sondine/annotations","excludedBundleIds":["com.example.secret","org.example.Bank"],"shortcut":"Control+Alt+Mod+A"}
-{"type":"config","folder":"/tmp/annotations","excludedBundleIds":[],"shortcut":null}
+{"type":"config","folder":"/Users/someone/Library/Group Containers/P5G8WAJ2G2.app.sondine/annotations","excludedBundleIds":["com.example.secret","org.example.Bank"],"shortcut":"Control+Alt+Mod+A","drawKey":"shift"}
+{"type":"config","folder":"/tmp/annotations","excludedBundleIds":[],"shortcut":null,"drawKey":null}
+{"type":"config","folder":"/tmp/annotations","excludedBundleIds":[],"shortcut":"Control+Alt+Mod+A","drawKey":"right-option"}
+{"type":"config","folder":"/tmp/annotations","excludedBundleIds":[],"shortcut":"Control+Alt+Mod+A","drawKey":"control+option"}
 {"type":"call","episodeId":42}
 {"type":"call","episodeId":null}
+{"type":"heard","words":[{"startUs":426160365468,"endUs":426160615468,"text":"regarde"},{"startUs":426160665468,"endUs":426160915468,"text":"ici"}]}
+{"type":"heard","words":[]}
 {"type":"words","request":1,"transcript":{"segments":[{"t0":400,"t1":1050,"text":"Téo : regardez ici"}],"words":[{"t0":400,"t1":650,"text":"regardez"},{"t0":700,"t1":1050,"text":"ici"}],"estimated":false}}
 {"type":"words","request":2,"transcript":{"segments":[],"words":[],"estimated":true}}
-{"type":"pen","on":true}
-{"type":"pen","on":false}
-{"type":"discard"}

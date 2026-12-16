@@ -2,10 +2,11 @@ import AppKit
 import SondineAnnotate
 
 /// The lab's gesture, scripted (ADR 065), as `lab-demo` plays it and `serve --demo` in the
-/// development app's fake call: ⌃⌥⌘A tapped, a circle and an arrow drawn with ⇧ alone, a click,
-/// a stroke held with the key, ⌃⌥⌘A again. Each step is a time from `startUptime` and what it
-/// does; the key and pointer events go through the session as the monitors' would. `shot` saves a
-/// screenshot while the ink shows.
+/// development app's fake call: ⌃⌥⌘A pressed (the capture starts), a circle and an arrow drawn
+/// with ⇧ alone (each held past the draw key's 250 ms first), a click, a stroke held with the key;
+/// the capture then ends on its own after the quiet. Each step is a time from `startUptime` and
+/// what it does; the key and pointer events go through the session as the monitors' would.
+/// `shot` saves a screenshot while the ink shows.
 @MainActor
 func demoGesture(_ session: AnnotationSession, shot: URL?, startUptime: Double) -> [(Double, () -> Void)] {
     let display = CGDisplayBounds(displayUnderPointer())
@@ -22,11 +23,17 @@ func demoGesture(_ session: AnnotationSession, shot: URL?, startUptime: Double) 
         let at = startUptime + t
         steps.append((t, { session.simulate(key: .annotate, pressed: pressed, atUptime: at) }))
     }
-    let shift = Modifiers(shift: true)
+    let shift = Modifiers(shift: true, device: DeviceModifier.leftShift)
+    /// ⇧ held still at a point past the draw key's hold, before its stroke.
+    func hold(_ x: Double, _ y: Double) {
+        let (px, py) = at(x, y)
+        for _ in 0 ..< 6 { step(0.06) { session.simulate(pointer: .moved(x: px, y: py, modifiers: shift)) } }
+    }
     key(0, pressed: true)
     key(0.08, pressed: false)
     // A circle with ⇧ alone, 0.6 s.
     step(1.0) {}
+    hold(0.43, 0.4)
     for i in 0 ... 48 {
         let a = 2 * Double.pi * Double(i) / 46
         let (x, y) = at(0.35 + 0.08 * cos(a), 0.4 + 0.08 * sin(a) * display.width / display.height)
@@ -36,6 +43,7 @@ func demoGesture(_ session: AnnotationSession, shot: URL?, startUptime: Double) 
     // An arrow in one stroke: a shaft, then two barbs.
     step(1.5) {}
     let corners: [(Double, Double)] = [(0.5, 0.65), (0.7, 0.5), (0.675, 0.505), (0.7, 0.5), (0.69, 0.525)]
+    hold(0.5, 0.65)
     for k in 0 ..< corners.count - 1 {
         let (a, b) = (corners[k], corners[k + 1])
         for j in 0 ..< 20 {
@@ -66,8 +74,5 @@ func demoGesture(_ session: AnnotationSession, shot: URL?, startUptime: Double) 
         step(0.01) { session.simulate(pointer: .moved(x: x, y: y, modifiers: Modifiers(command: true, control: true, option: true))) }
     }
     key(0.05, pressed: false)
-    // The end.
-    key(1.0, pressed: true)
-    key(0.08, pressed: false)
     return steps
 }

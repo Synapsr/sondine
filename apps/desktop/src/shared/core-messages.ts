@@ -3,6 +3,7 @@ import * as z from "zod";
 /** What an open panel is for: its message and starting folder. */
 export const PickPurpose = z.enum(["model", "audio", "backup"]);
 export type PickPurpose = z.output<typeof PickPurpose>;
+import { ANNOTATE_HEARD_MAX, DrawKeyWire } from "@sondine/protocol";
 import { MEDIA_SLICE_BYTES } from "./byte-range";
 import { STATS_ENDPOINT } from "./stats";
 import { DEV_CLEANUP } from "./dictation-keys";
@@ -329,12 +330,32 @@ export const CoreToMain = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("dictation"), message: DictationToMain }),
   /**
    * Annotating calls (ADR 065): whether main runs `sondine-annotate` during a
-   * recorded call, and the apps its film leaves out (every app in a private zone).
+   * recorded call, the apps its film leaves out (every app in a private zone),
+   * and the key held to draw (null: none).
    */
   z.strictObject({
     type: z.literal("annotate"),
     enabled: z.boolean(),
     excludedBundleIds: z.array(z.string().min(1).max(255)).max(512),
+    drawKey: DrawKeyWire.nullable(),
+  }),
+  /**
+   * What the live model just read on the recorded call's microphone, on the
+   * continuous clock, for the helper's pointing phrases (ADR 065). Words
+   * only: never audio.
+   */
+  z.strictObject({
+    type: z.literal("annotate-heard"),
+    episodeId: z.int().positive(),
+    words: z
+      .array(
+        z.strictObject({
+          startUs: z.int().min(0),
+          endUs: z.int().min(0),
+          text: z.string().max(10_000),
+        }),
+      )
+      .max(ANNOTATE_HEARD_MAX),
   }),
   /**
    * One slice of a `media-read`: `bytes` are the WAV's bytes from `start`, at

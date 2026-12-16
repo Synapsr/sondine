@@ -3,12 +3,13 @@ import { BundleId } from "./primitives";
 import { named } from "./registry";
 
 // Annotating a call (ADR 065): main starts `sondine-annotate serve` while a
-// call is recorded and the user has the setting on. The helper owns the key
-// (⌃⌥⌘A), the film, the ink and the finish (keyframes, sheet, Hex's
-// `annotation.json`); it has no microphone, no model and no database. Main
-// tells it where to write, which apps to leave out of the film, which call is
-// recorded, and, when it asks, what was said; the helper says what it is doing
-// and when an annotation starts and is finished, so core adopts it.
+// call is recorded and the user has the setting on. The helper owns the keys
+// (⌃⌥⌘A, the draw key), the film, the ink and the finish (keyframes, sheet,
+// Hex's `annotation.json`); it has no microphone, no model and no database.
+// Main tells it where to write, which apps to leave out of the film, which
+// call is recorded, what the live model hears on the microphone (for the
+// pointing phrases), and, when it asks, what was said; the helper says when a
+// capture starts and when its annotation is finished, so core adopts it.
 //
 //   main → helper   AnnotateCommand, one per line; closing stdin ends the
 //                   helper (an annotation going on ends where it is)
@@ -16,10 +17,10 @@ import { named } from "./registry";
 //
 // The flow of one annotation:
 //
-//   main    config {folder, excludedBundleIds}   once, then on each change
-//   main    call {episodeId}                     a recorded call: the key exists
-//   helper  started {annotation, startUs}        ⌃⌥⌘A: filming; core plans the anchor
-//   helper  state {state, pen}                   filming, paused, buffering…
+//   main    config {folder, excludedBundleIds, shortcut, drawKey}   once, then on each change
+//   main    call {episodeId}                     a recorded call: the keys exist
+//   main    heard {words}                        the microphone's live words, as they come
+//   helper  started {annotation, startUs}        a capture: the key, a stroke, a phrase
 //   helper  words-request {request, …, fromUs, toUs}
 //   main    words {request, transcript}          what was said, from core
 //   helper  finished {annotation, folder, …}     keyframes and manifest written
@@ -37,6 +38,58 @@ export const ANNOTATE_PATH_MAX = 1024;
 export const ANNOTATE_EXCLUDED_MAX = 512;
 /** Words and segments a `words` answer carries at most. */
 export const ANNOTATE_WORDS_MAX = 100_000;
+/** Words a `heard` line carries at most. */
+export const ANNOTATE_HEARD_MAX = 2_000;
+
+/**
+ * The draw key's parts (ADR 065): a modifier on either side, one side of it,
+ * or Fn (🌐). Read from each pointer event's flags: no permission.
+ */
+export const DRAW_KEY_PARTS = [
+  "shift",
+  "left-shift",
+  "right-shift",
+  "control",
+  "left-control",
+  "right-control",
+  "option",
+  "left-option",
+  "right-option",
+  "command",
+  "left-command",
+  "right-command",
+  "fn",
+] as const;
+export type DrawKeyPart = (typeof DRAW_KEY_PARTS)[number];
+
+/** The modifier a part names, whatever its side. */
+export function drawKeyModifier(part: DrawKeyPart): string {
+  return part.replace(/^(left|right)-/u, "");
+}
+
+/** `shift`, `right-option`, `control+option`: one to four parts, each modifier once. */
+export function parseDrawKey(value: string): readonly DrawKeyPart[] | null {
+  const parts = value.split("+");
+  if (parts.length < 1 || parts.length > 4) return null;
+  const known: DrawKeyPart[] = [];
+  for (const part of parts) {
+    const found = DRAW_KEY_PARTS.find((candidate) => candidate === part);
+    if (found === undefined) return null;
+    known.push(found);
+  }
+  const modifiers = new Set(known.map(drawKeyModifier));
+  return modifiers.size === known.length ? known : null;
+}
+
+export const DrawKeyWire = named(
+  "AnnotateDrawKey",
+  "The key held to draw (ADR 065): modifiers only, e.g. shift, right-option, control+option.",
+  z
+    .string()
+    .min(1)
+    .max(64)
+    .refine((value) => parseDrawKey(value) !== null, "a draw key"),
+);
 
 const Microseconds = named(
   "AnnotateMicroseconds",
@@ -100,15 +153,29 @@ export const AnnotateCommand = named(
         .max(64)
         .regex(/^((Control|Alt|Shift|Mod)\+)+[^+\s]$/u)
         .nullable(),
+      /** The key held to draw; null when the user unbound it. */
+      drawKey: DrawKeyWire.nullable(),
     }),
-    /** The recorded call, by its episode; null when none is (the key goes, the call's film ends). */
+    /** The recorded call, by its episode; null when none is (the keys go, a capture ends). */
     z.strictObject({ type: z.literal("call"), episodeId: z.int().positive().nullable() }),
+    /**
+     * What the live model just read on the call's microphone, in time order:
+     * the helper looks for a pointing phrase (« regarde ici ») in it.
+     */
+    z.strictObject({
+      type: z.literal("heard"),
+      words: z
+        .array(
+          z.strictObject({
+            startUs: Microseconds,
+            endUs: Microseconds,
+            text: z.string().max(10_000),
+          }),
+        )
+        .max(ANNOTATE_HEARD_MAX),
+    }),
     /** Answers a `words-request`. */
     z.strictObject({ type: z.literal("words"), request: Request, transcript: AnnotateTranscript }),
-    /** The island's pen, on or off. */
-    z.strictObject({ type: z.literal("pen"), on: z.boolean() }),
-    /** ✕ confirmed on the island: the annotation ends and nothing of it is kept. */
-    z.strictObject({ type: z.literal("discard") }),
   ]),
 );
 export type AnnotateCommand = z.output<typeof AnnotateCommand>;
@@ -116,8 +183,6 @@ export type AnnotateCommandType = AnnotateCommand["type"];
 export const ANNOTATE_COMMAND_TYPES: readonly AnnotateCommandType[] = AnnotateCommand.options.map(
   (option) => option.shape.type.value,
 );
-
-export const ANNOTATE_STATES = ["off", "buffering", "filming", "paused"] as const;
 
 export const AnnotateEvent = named(
   "AnnotateEvent",
@@ -127,9 +192,7 @@ export const AnnotateEvent = named(
     z.strictObject({ type: z.literal("ready"), screen: z.enum(["granted", "refused"]) }),
     /** After each `call` with an episode: the key's fate (`taken` by another app, `refused` by macOS). */
     z.strictObject({ type: z.literal("key"), status: z.enum(["ok", "taken", "refused"]) }),
-    /** What the film does now, and whether the pen is on. */
-    z.strictObject({ type: z.literal("state"), state: z.enum(ANNOTATE_STATES), pen: z.boolean() }),
-    /** ⌃⌥⌘A: an annotation began, filmed from `startUs`. */
+    /** A capture began (the key, a stroke, a pointing phrase), filmed from `startUs`. */
     z.strictObject({
       type: z.literal("started"),
       annotation: AnnotationName,
@@ -153,8 +216,6 @@ export const AnnotateEvent = named(
       startUs: Microseconds,
       endUs: Microseconds,
     }),
-    /** ✕ confirmed: nothing of it is kept. */
-    z.strictObject({ type: z.literal("discarded"), annotation: AnnotationName }),
     /**
      * Something failed: `screen` (Screen Recording refused), `disk` (no room),
      * `film` (the film stopped), `finish` (no keyframes were made).

@@ -6,9 +6,9 @@ import SondineAnnotate
 //
 // `probe` says whether this process may film the screen (a fresh process, as Hex asks, since
 // macOS keeps an older answer in a running one); `request` asks macOS for Screen Recording;
-// `film` films the display under the pointer into a folder, with the pause and the last 15
-// seconds, for the measures; `lab` is the gesture whole on a fake call: ⌃⌥⌘A, ⇧ to draw, the pen,
-// the ink and its shapes, into the lab's folder; `serve` is the helper main runs during a recorded
+// `film` films one capture of the display under the pointer into a folder, for the measures;
+// `screenshot` times one `SCScreenshotManager` still; `lab` is the gesture whole on a fake call:
+// ⌃⌥⌘A, the draw key, a heard phrase, the ink and its shapes, into the lab's folder; `serve` is the helper main runs during a recorded
 // call, on the JSON-lines wire of packages/protocol (annotate-messages.ts). No microphone, no
 // model, no network.
 
@@ -20,9 +20,10 @@ let usage = """
 usage: sondine-annotate serve [--demo]
        sondine-annotate probe
        sondine-annotate request
-       sondine-annotate film --out <folder> [--seconds <s>] [--pause-at <s>] [--resume-at <s>]
-                             [--idle-ms <ms>] [--exclude <bundle-id,...>]
-       sondine-annotate lab --folder <folder> [--idle-ms <ms>]
+       sondine-annotate film --out <folder> [--seconds <s>] [--trigger-every <s>] [--quiet-ms <ms>]
+                             [--exclude <bundle-id,...>]
+       sondine-annotate screenshot [--times <n>]
+       sondine-annotate lab --folder <folder> [--quiet-ms <ms>] [--draw-key <key>]
        sondine-annotate lab-demo --folder <folder> [--shot <png>]
        sondine-annotate keyframes --folder <film folder> --record <annotation-NNN.json> [--transcript <json>]
        sondine-annotate zoom --folder <film folder> --record <annotation-NNN.json> --at <moment|mark id>
@@ -64,15 +65,26 @@ case "request":
 case "film":
     guard let out = option("--out") else { fail("film needs --out", code: 64) }
     let seconds = option("--seconds").flatMap(Double.init) ?? 10
-    let pauseAt = option("--pause-at").flatMap(Double.init)
-    let resumeAt = option("--resume-at").flatMap(Double.init)
-    let idleMs = option("--idle-ms").flatMap(UInt64.init) ?? FilmSchedule.idlePauseMs
+    let triggerEvery = option("--trigger-every").flatMap(Double.init)
+    let quietMs = option("--quiet-ms").flatMap(UInt64.init) ?? FilmSchedule.quietMs
     let excluded = Set((option("--exclude") ?? "").split(separator: ",").map(String.init))
-    runFilm(folder: URL(filePath: out), seconds: seconds, pauseAt: pauseAt, resumeAt: resumeAt, idleMs: idleMs, excluded: excluded)
+    runFilm(folder: URL(filePath: out), seconds: seconds, triggerEvery: triggerEvery, quietMs: quietMs, excluded: excluded)
+case "screenshot":
+    let times = option("--times").flatMap(Int.init) ?? 5
+    Task {
+        emit(["screenshotMs": await timeScreenshots(times)])
+        exit(0)
+    }
+    dispatchMain()
 case "lab":
     guard let folder = option("--folder") else { fail("lab needs --folder", code: 64) }
-    let idleMs = option("--idle-ms").flatMap(UInt64.init) ?? FilmSchedule.idlePauseMs
-    MainActor.assumeIsolated { runLab(folder: URL(filePath: folder), idleMs: idleMs) }
+    let quietMs = option("--quiet-ms").flatMap(UInt64.init) ?? FilmSchedule.quietMs
+    var drawKey: DrawKey? = .standard
+    if let wire = option("--draw-key") {
+        guard wire == "none" || DrawKey(wire: wire) != nil else { fail("--draw-key: shift, right-option, control+option, fn, none…", code: 64) }
+        drawKey = DrawKey(wire: wire)
+    }
+    MainActor.assumeIsolated { runLab(folder: URL(filePath: folder), quietMs: quietMs, drawKey: drawKey) }
 case "lab-demo":
     guard let folder = option("--folder") else { fail("lab-demo needs --folder", code: 64) }
     let shot = option("--shot").map { URL(filePath: $0) }

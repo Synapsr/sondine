@@ -182,7 +182,7 @@ private func manifest() -> FilmManifest {
         display: FilmDisplay(id: 1, frame: FilmRect(x: 0, y: 0, width: 1_710, height: 1_107), scale: 2),
         pieces: [
             FilmPiece(file: "piece-001.mp4", kind: .filmed, startNs: 426_160_365_468_374, durationMs: 3_565, width: 2_560, height: 1_656, fps: 60),
-            FilmPiece(file: "piece-002.mp4", kind: .buffer, startNs: 426_159_317_063_041, durationMs: 8_683, width: 2_560, height: 1_656, fps: 15, error: nil),
+            FilmPiece(file: "piece-002.mp4", kind: .filmed, startNs: 426_159_317_063_041, durationMs: 8_683, width: 2_560, height: 1_656, fps: 60, error: nil),
         ]
     )
 }
@@ -209,7 +209,7 @@ struct FilmManifestTests {
     /// manifest.rs `manifest_json_shape_is_stable`.
     @Test func itsJSONShapeIsStable() throws {
         let json = try #require(String(data: try manifest().encoded(), encoding: .utf8))
-        #expect(json == #"{"clock":{"continuousTicks":10227782138887,"hostTicks":6916492412444,"timebase":{"denom":3,"numer":125}},"display":{"frame":{"height":1107,"width":1710,"x":0,"y":0},"id":1,"scale":2},"missingPermissions":[],"pieces":[{"durationMs":3565,"file":"piece-001.mp4","fps":60,"height":1656,"kind":"filmed","startNs":426160365468374,"width":2560},{"durationMs":8683,"file":"piece-002.mp4","fps":15,"height":1656,"kind":"buffer","startNs":426159317063041,"width":2560}],"version":1}"#)
+        #expect(json == #"{"clock":{"continuousTicks":10227782138887,"hostTicks":6916492412444,"timebase":{"denom":3,"numer":125}},"display":{"frame":{"height":1107,"width":1710,"x":0,"y":0},"id":1,"scale":2},"missingPermissions":[],"pieces":[{"durationMs":3565,"file":"piece-001.mp4","fps":60,"height":1656,"kind":"filmed","startNs":426160365468374,"width":2560},{"durationMs":8683,"file":"piece-002.mp4","fps":60,"height":1656,"kind":"filmed","startNs":426159317063041,"width":2560}],"version":1}"#)
     }
 
     /// manifest.rs `newer_manifests_are_refused`.
@@ -239,7 +239,7 @@ struct AnnotationRecordTests {
             display: FilmDisplay(id: 1, frame: FilmRect(x: 0, y: 0, width: 1_710, height: 1_107), scale: 2),
             pieces: [
                 FilmPiece(file: "piece-003.mp4", kind: .filmed, startNs: 9_000_000_000, durationMs: 3_000, width: 2_560, height: 1_656, fps: 60),
-                FilmPiece(file: "piece-002.mp4", kind: .buffer, startNs: 4_000_000_000, durationMs: 5_000, width: 2_560, height: 1_656, fps: 15),
+                FilmPiece(file: "piece-002.mp4", kind: .filmed, startNs: 4_000_000_000, durationMs: 5_000, width: 2_560, height: 1_656, fps: 60),
             ],
             strokes: [stroke], events: [.click(t: 2_000, x: 0.5, y: 0.5, button: "left")]
         )

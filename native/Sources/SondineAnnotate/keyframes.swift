@@ -123,6 +123,25 @@ private func sceneTransitionDiff(_ a: [Float], _ b: [Float]) -> Float {
     return max(global, min(max(top[3] * 1.4, 0), 1))
 }
 
+/// A scene change Hex counts for navigation: a thumbnail difference over this.
+public let sceneChangeDiff: Float = 0.08
+
+/// Watches a capture's stills as they come (ADR 065): each one against the one before, with Hex's
+/// scene test. A change keeps the capture going.
+public struct SceneWatch: Sendable {
+    private var last: [Float]?
+
+    public init() {}
+
+    /// Whether `frame` shows another scene than the still before it.
+    public mutating func changed(_ frame: RgbaFrame) -> Bool {
+        let thumbnail = lumaThumbnail(frame)
+        defer { last = thumbnail }
+        guard let last else { return false }
+        return sceneTransitionDiff(last, thumbnail) > sceneChangeDiff
+    }
+}
+
 /// The luma difference of two frames' thumbnails, in `0...1` (Hex's test helper `luma_diff`).
 func lumaDiff(_ a: RgbaFrame, _ b: RgbaFrame) -> Float {
     thumbnailDiff(lumaThumbnail(a), lumaThumbnail(b))
@@ -967,7 +986,7 @@ public func selectKeyframes(
     }
     let deltas = frames.indices.dropLast().map { sceneTransitionDiff(thumbnails[$0], thumbnails[$0 + 1]) }
     // Leave a third of the ordinary budget for navigation, compressing redundant ink first.
-    let navigationSlots = !actions.isEmpty || deltas.contains(where: { $0 > 0.08 }) ? (requested + 2) / 3 : 0
+    let navigationSlots = !actions.isEmpty || deltas.contains(where: { $0 > sceneChangeDiff }) ? (requested + 2) / 3 : 0
     let markSnapshot = marks
     var candidates: [KeyframeCandidate] = groupMarks(frames, markSnapshot, actions, requested - navigationSlots).map { group in
         let (first, last) = (markSnapshot[group[0]], markSnapshot[group.last!])

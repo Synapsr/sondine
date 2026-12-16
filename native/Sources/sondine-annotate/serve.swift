@@ -42,7 +42,7 @@ private final class CallLink: AnnotationSessionDelegate {
 
     func name(_ record: AnnotationRecord) -> String { "\(callName)/\((record.name as NSString).deletingPathExtension)" }
 
-    func sessionChanged(_ state: AnnotationSession.State) { owner?.stateChanged(self, state) }
+    func sessionChanged(capturing: Bool) {}
 
     func annotationStarted(index: Int, startNs: UInt64) {
         owner?.send(.started(annotation: name(index), episodeId: episodeId, startUs: AnnotateTime.startUs(startNs)))
@@ -55,11 +55,6 @@ private final class CallLink: AnnotationSessionDelegate {
             annotation: name(record), episodeId: episodeId,
             startUs: AnnotateTime.startUs(record.startNs), endUs: AnnotateTime.endUs(record.endNs)
         ))
-        owner?.prune()
-    }
-
-    func annotationDiscarded(index: Int) {
-        owner?.send(.discarded(annotation: name(index)))
         owner?.prune()
     }
 
@@ -91,12 +86,13 @@ final class ServeController {
     private var exclusions = FilmExclusions()
     /// The annotation key from the last config; nil when the user unbound it.
     private var shortcut: AnnotateShortcut? = .standard
+    /// The draw key from the last config; nil when the user unbound it.
+    private var drawKey: DrawKey? = .standard
     private var current: CallLink?
     /// Calls ended whose last annotations are still ending or finishing.
     private var retired: [CallLink] = []
     private var retiredCheck: Timer?
     private var keyStatus: AnnotateKeyStatus = .ok
-    private var lastState: AnnotateEvent?
     private var nextRequest: UInt64 = 1
     private var pendingWords: [UInt64: @MainActor (TranscriptData) -> Void] = [:]
     private var ended = false
@@ -124,7 +120,7 @@ final class ServeController {
             return
         }
         switch command {
-        case let .config(folder, excludedBundleIds, shortcut):
+        case let .config(folder, excludedBundleIds, shortcut, drawKey):
             let url = URL(filePath: folder, directoryHint: .isDirectory)
             do { try FilmFolder.create(url) } catch { warn("the folder could not be made: \(error)") }
             self.folder = url
@@ -132,8 +128,10 @@ final class ServeController {
             exclusions = FilmExclusions(bundleIds: Set(excludedBundleIds))
             // The key, unlike the exclusions, changes during a call: said with the next `call`.
             self.shortcut = shortcut
+            self.drawKey = drawKey
             if let session = current?.session {
                 keyStatus = Self.status(session.changeShortcut(shortcut))
+                session.changeDrawKey(drawKey)
             }
         case let .call(episodeId?):
             if current?.episodeId != episodeId { startCall(episodeId) }
@@ -146,11 +144,8 @@ final class ServeController {
                 return
             }
             done(transcript.transcriptData)
-        case let .pen(on):
-            guard let session = current?.session, session.penIsOn != on else { return }
-            session.togglePen()
-        case .discard:
-            current?.session.discard()
+        case let .heard(words):
+            current?.session.heard(words)
         }
     }
 
@@ -183,7 +178,7 @@ final class ServeController {
         let callName = "call-\(episodeId)-\(callStamp.string(from: Date()))"
         let session = AnnotationSession(
             folder: folder.appending(path: callName, directoryHint: .isDirectory), exclusions: exclusions, shortcut: shortcut,
-            listensToPointer: !demo)
+            drawKey: drawKey, listensToPointer: !demo)
         let link = CallLink(session: session, episodeId: episodeId, callName: callName)
         link.owner = self
         session.delegate = link
@@ -216,7 +211,6 @@ final class ServeController {
         link.session.callEnded()
         current = nil
         retired.append(link)
-        emitState(.state(.off, pen: false))
         prune()
     }
 
@@ -237,23 +231,6 @@ final class ServeController {
                 done(TranscriptData())
             }
         }
-    }
-
-    fileprivate func stateChanged(_ link: CallLink, _ state: AnnotationSession.State) {
-        guard link === current else { return }
-        let event: AnnotateEvent = switch state {
-        case .off: .state(.off, pen: false)
-        case .buffering: .state(.buffering, pen: false)
-        case let .filming(_, pen): .state(.filming, pen: pen)
-        case .paused: .state(.paused, pen: false)
-        }
-        emitState(event)
-    }
-
-    private func emitState(_ event: AnnotateEvent) {
-        guard event != lastState else { return }
-        lastState = event
-        send(event)
     }
 
     /// Drops the ended calls with nothing left to say; checks again each second while one waits

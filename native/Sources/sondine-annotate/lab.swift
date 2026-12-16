@@ -12,38 +12,39 @@ final class LabController: NSObject, AnnotationSessionDelegate {
     private let panel: NSPanel
     private let status = NSTextField(labelWithString: "Pas d'appel")
     private let callButton = NSButton(title: "Démarrer l'appel factice", target: nil, action: nil)
-    private let penButton = NSButton(title: "Crayon", target: nil, action: nil)
-    private let discardButton = NSButton(title: "✕", target: nil, action: nil)
-    private let skipButton = NSButton(title: "Passer les 5 min sans rien", target: nil, action: nil)
+    private let heardButton = NSButton(title: "Entendu : « regarde ici »", target: nil, action: nil)
+    private let skipButton = NSButton(title: "Finir la capture maintenant", target: nil, action: nil)
     private let folderButton = NSButton(title: "Ouvrir le dossier", target: nil, action: nil)
     private let log = NSTextView()
-    private var confirmUntil: Date?
+    private var since: Date?
     private var clock: Timer?
-    private let idleMs: UInt64
+    private let quietMs: UInt64
+    private let drawKey: DrawKey?
 
-    init(root: URL, idleMs: UInt64) {
+    init(root: URL, quietMs: UInt64, drawKey: DrawKey?) {
         self.root = root
-        self.idleMs = idleMs
+        self.quietMs = quietMs
+        self.drawKey = drawKey
         panel = NSPanel(
             contentRect: NSRect(x: 40, y: 40, width: 420, height: 380),
             styleMask: [.titled, .closable, .utilityWindow, .nonactivatingPanel], backing: .buffered, defer: false
         )
         super.init()
         panel.title = "Labo d'annotation (dev)"
-        // The island's level: above the ink while the pen takes the pointer.
+        // Above the ink while the held key takes the pointer.
         panel.level = NSWindow.Level(rawValue: NSWindow.Level.statusBar.rawValue + 1)
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         panel.isReleasedWhenClosed = false
         panel.becomesKeyOnlyIfNeeded = true
         for (button, action) in [
-            (callButton, #selector(toggleCall)), (penButton, #selector(togglePen)),
-            (discardButton, #selector(discard)), (skipButton, #selector(skipIdle)), (folderButton, #selector(openFolder)),
+            (callButton, #selector(toggleCall)), (heardButton, #selector(heard)), (skipButton, #selector(skipQuiet)),
+            (folderButton, #selector(openFolder)),
         ] {
             button.target = self
             button.action = action
             button.bezelStyle = .rounded
         }
-        let help = NSTextField(wrappingLabelWithString: "⌃⌥⌘A pendant l'appel : l'écran est filmé. ⇧ seul pour dessiner, ou ⌃⌥⌘A tenu, ou le crayon. ⌃⌥⌘A encore : fin. Après 5 min sans rien, le film se met en pause ; un trait ou ⌃⌥⌘A le relance, avec les 15 s d'avant.")
+        let help = NSTextField(wrappingLabelWithString: "Pendant l'appel, rien n'est filmé jusqu'à : ⌃⌥⌘A, un trait tenu avec la touche de dessin (⇧ seul par défaut, 250 ms avant l'encre), ou « regarde ici » entendu. La capture finit seule après \(quietMs / 1_000) s sans trait, sans phrase et sans changement d'écran. ⇧ + clic, ⇧ + défilement ou une frappe pendant ⇧ ne dessinent ni ne filment.")
         help.font = .systemFont(ofSize: 11)
         help.textColor = .secondaryLabelColor
         status.font = .monospacedDigitSystemFont(ofSize: 13, weight: .semibold)
@@ -54,7 +55,7 @@ final class LabController: NSObject, AnnotationSessionDelegate {
         scroll.hasVerticalScroller = true
         log.autoresizingMask = [.width]
         scroll.heightAnchor.constraint(greaterThanOrEqualToConstant: 150).isActive = true
-        let row = NSStackView(views: [penButton, discardButton, skipButton])
+        let row = NSStackView(views: [heardButton, skipButton])
         let stack = NSStackView(views: [callButton, status, row, help, scroll, folderButton])
         stack.orientation = .vertical
         stack.alignment = .leading
@@ -77,7 +78,7 @@ final class LabController: NSObject, AnnotationSessionDelegate {
             note("Appel terminé.")
         } else {
             let folder = root.appending(path: callName())
-            let session = AnnotationSession(folder: folder, exclusions: FilmExclusions(), idleMs: idleMs)
+            let session = AnnotationSession(folder: folder, exclusions: FilmExclusions(), drawKey: drawKey, quietMs: quietMs)
             session.delegate = self
             self.session = session
             switch session.callStarted() {
@@ -89,20 +90,16 @@ final class LabController: NSObject, AnnotationSessionDelegate {
         refresh()
     }
 
-    @objc private func togglePen() { session?.togglePen() }
-
-    /// ✕, then « Supprimer ? » for 4 s: a second click throws the annotation away (Hex's capsule).
-    @objc private func discard() {
-        if let until = confirmUntil, until > Date() {
-            confirmUntil = nil
-            session?.discard()
-        } else {
-            confirmUntil = Date().addingTimeInterval(4)
-        }
-        refresh()
+    /// A pointing phrase, as the live model would hear it now.
+    @objc private func heard() {
+        let now = ClockPair.now().continuousNanos(HostTime(ticks: mach_absolute_time())) / 1_000
+        session?.heard([
+            PointingPhrase.Word(startUs: now - 900_000, endUs: now - 600_000, text: "regarde"),
+            PointingPhrase.Word(startUs: now - 550_000, endUs: now - 300_000, text: "ici"),
+        ], nowUs: now)
     }
 
-    @objc private func skipIdle() { session?.skipIdle() }
+    @objc private func skipQuiet() { session?.skipQuiet() }
 
     @objc private func openFolder() {
         try? FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
@@ -117,34 +114,20 @@ final class LabController: NSObject, AnnotationSessionDelegate {
 
     private func refresh() {
         callButton.title = session == nil ? "Démarrer l'appel factice" : "Terminer l'appel factice"
-        let state = session?.state ?? .off
-        let open: Bool
-        switch state {
-        case .off:
-            status.stringValue = session == nil ? "Pas d'appel" : "Appel en cours · ⌃⌥⌘A pour annoter"
-            open = false
-        case .buffering:
-            status.stringValue = "Appel · les 15 dernières secondes sont gardées"
-            open = false
-        case let .filming(since, pen):
-            status.stringValue = "● \(elapsed(since))\(pen ? " · crayon" : "")"
-            open = true
-        case let .paused(since):
-            status.stringValue = "❚❚ En pause depuis \(elapsed(since))"
-            open = true
+        let capturing = session?.capturing ?? false
+        if capturing, since == nil { since = Date() } else if !capturing { since = nil }
+        if let since {
+            status.stringValue = "● capture \(elapsed(since))"
+        } else {
+            status.stringValue = session == nil ? "Pas d'appel" : "Appel en cours · rien n'est filmé"
         }
-        penButton.isEnabled = open
-        discardButton.isEnabled = open
-        discardButton.title = (confirmUntil.map { $0 > Date() } ?? false) ? "Supprimer ?" : "✕"
-        skipButton.isEnabled = {
-            if case .filming = state { return true }
-            return false
-        }()
-        if open, clock == nil {
+        heardButton.isEnabled = session != nil
+        skipButton.isEnabled = capturing
+        if capturing, clock == nil {
             let timer = Timer(timeInterval: 0.5, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.refresh() } }
             RunLoop.main.add(timer, forMode: .common)
             clock = timer
-        } else if !open, confirmUntil == nil {
+        } else if !capturing {
             clock?.invalidate()
             clock = nil
         }
@@ -162,11 +145,11 @@ final class LabController: NSObject, AnnotationSessionDelegate {
 
     // MARK: AnnotationSessionDelegate
 
-    func sessionChanged(_ state: AnnotationSession.State) { refresh() }
+    func sessionChanged(capturing: Bool) { refresh() }
 
     func annotationSaved(_ record: AnnotationRecord, in folder: URL) {
         let seconds = Double(record.endNs - record.startNs) / 1e9
-        note("Annotation \(record.name) · \(String(format: "%.1f", seconds)) s · \(record.pieces.count) morceau(x) · \(record.strokes.count) trait(s)")
+        note("Annotation \(record.name) · \(String(format: "%.1f", seconds)) s · \(record.strokes.count) trait(s)")
         for mark in record.marks { note("  \(mark.id) \(mark.shape.rawValue) : \(mark.description)") }
         for piece in record.pieces where piece.error != nil { note("  ⚠︎ \(piece.file) : \(piece.error ?? "")") }
     }
@@ -175,25 +158,23 @@ final class LabController: NSObject, AnnotationSessionDelegate {
         note("  → \(annotation.keyframes.count) image(s) clé(s), planche : \(folder.lastPathComponent)/\(annotation.contactSheet)\(annotation.autocrop.map { " · recadré : \($0.label)" } ?? "")")
     }
 
-    func annotationDiscarded(index: Int) { note("Annotation supprimée.") }
-
     func sessionFailed(_ failure: AnnotationSession.Failure) { note("⚠︎ \(failure.message)") }
 }
 
-/// `sondine-annotate lab --folder <dir> [--idle-ms <ms>]`.
+/// `sondine-annotate lab --folder <dir> [--quiet-ms <ms>] [--draw-key <key>]`.
 @MainActor
-func runLab(folder: URL, idleMs: UInt64) -> Never {
+func runLab(folder: URL, quietMs: UInt64, drawKey: DrawKey?) -> Never {
     let app = NSApplication.shared
     app.setActivationPolicy(.accessory)
-    let lab = LabController(root: folder, idleMs: idleMs)
+    let lab = LabController(root: folder, quietMs: quietMs, drawKey: drawKey)
     lab.show()
     withExtendedLifetime(lab) { app.run() }
     exit(0)
 }
 
 /// `sondine-annotate lab-demo --folder <dir> [--shot <png>]`: the lab's gesture, scripted, for the
-/// checks of ADR 065 without anyone at the Mac: a fake call, ⌃⌥⌘A tapped, a circle and an arrow
-/// drawn with ⇧ alone, a click, a stroke held with the key, ⌃⌥⌘A again, the call's end. The key
+/// checks of ADR 065 without anyone at the Mac: a fake call, ⌃⌥⌘A pressed, a circle and an arrow
+/// drawn with ⇧ alone, a click, a stroke held with the key, the quiet, the call's end. The key
 /// and pointer events are made here and go through the session as the monitors' would; the film
 /// and the ink on screen are real. `--shot` saves a screenshot while the ink shows.
 @MainActor
@@ -203,19 +184,19 @@ func runLabDemo(folder: URL, shot: URL?) -> Never {
     final class Recorder: AnnotationSessionDelegate {
         var saved: AnnotationRecord?
         var finished: HexAnnotation?
-        func sessionChanged(_ state: AnnotationSession.State) {}
+        func sessionChanged(capturing: Bool) {}
         func annotationSaved(_ record: AnnotationRecord, in folder: URL) { saved = record }
         func annotationFinished(_ annotation: HexAnnotation, record: AnnotationRecord, in folder: URL) { finished = annotation }
-        func annotationDiscarded(index: Int) {}
         func sessionFailed(_ failure: AnnotationSession.Failure) { FileHandle.standardError.write(Data("failed: \(failure.message)\n".utf8)) }
     }
     let recorder = Recorder()
     // The ink shows in the screenshot, not in the film: the film leaves Sondine's windows out.
-    let session = AnnotationSession(folder: folder, exclusions: FilmExclusions(), idleMs: FilmSchedule.idlePauseMs, listensToPointer: false, inkInScreenshots: shot != nil)
+    let session = AnnotationSession(folder: folder, exclusions: FilmExclusions(), listensToPointer: false, inkInScreenshots: shot != nil)
     session.delegate = recorder
     _ = session.callStarted()
     var steps = demoGesture(session, shot: shot, startUptime: ProcessInfo.processInfo.systemUptime)
-    let t = (steps.last?.0 ?? 0) + 1.5
+    // The capture ends on its own after the quiet; the call ends after it.
+    let t = (steps.last?.0 ?? 0) + Double(FilmSchedule.quietMs) / 1_000 + 2
     steps.append((t, { session.callEnded() }))
     for (time, action) in steps {
         DispatchQueue.main.asyncAfter(deadline: .now() + time) { MainActor.assumeIsolated { action() } }

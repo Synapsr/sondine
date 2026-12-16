@@ -15,14 +15,7 @@ const SCENARIOS: readonly { readonly name: LabScenario; readonly label: string }
   { name: "full", label: "Appel complet (20 s)" },
   { name: "restored", label: "Pause qui revient (14 s)" },
   { name: "interrupted", label: "Changements en pleine animation" },
-  { name: "annotation", label: "Annotation (20 s)" },
 ];
-
-const ANNOTATIONS = [
-  { value: "none", label: "Aucune" },
-  { value: "filming", label: "Filme" },
-  { value: "paused", label: "En pause" },
-] as const;
 
 const CAPTURES: readonly { readonly value: LabSettings["capture"]; readonly label: string }[] = [
   { value: "listening", label: "À l’écoute" },
@@ -62,7 +55,7 @@ export function NotchLabRoute() {
     return bridge.onChange(setView);
   }, [bridge]);
   if (bridge === undefined || view === null) return null;
-  const { settings, call, annotation } = view.state;
+  const { settings, call } = view.state;
   const run = (command: LabCommand) => void bridge.run(command).then(setView);
   const set = (next: Partial<LabSettings>) => run({ type: "set", settings: next });
   return (
@@ -95,14 +88,6 @@ export function NotchLabRoute() {
         <Button variant="ghost" onClick={() => run({ type: "hide" })}>
           Masquer
         </Button>
-      </Group>
-      <Group title="Annotation">
-        <Choice
-          value={annotation?.state ?? "none"}
-          options={ANNOTATIONS}
-          disabled={call === null || !settings.recording}
-          onChange={(value) => run({ type: "annotate", state: value === "none" ? null : value })}
-        />
       </Group>
       <Group title="Vitesse">
         <Choice

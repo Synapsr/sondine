@@ -1,6 +1,6 @@
 // Ported from Hex (github.com/anomalyco/hex, MIT, Copyright (c) 2026 Christopher Langton):
-// crates/capture-core/src/session.rs's stop order and timeouts, video_writer.rs's finish timeout
-// and capture_host/replay.rs's export wait, at commit 2bf034f.
+// crates/capture-core/src/session.rs's stop order and timeouts and video_writer.rs's finish
+// timeout, at commit 2bf034f.
 // See HEX-LICENSE and UPSTREAM.md beside this file.
 
 import Dispatch
@@ -10,16 +10,13 @@ import Foundation
 public struct FilmStopTimeouts: Sendable, Equatable {
     /// The writer's finish (`video_writer.rs`'s `FINISH_TIMEOUT`); past it the writing is cancelled.
     public var writer: Double
-    /// A buffer export in flight (`replay.rs`'s `EXPORT_WAIT`).
-    public var export: Double
     /// The stream's stop (`session.rs`'s `STREAM_STOP_TIMEOUT`): the capture service can stop answering.
     public var stream: Double
 
-    public static let hex = FilmStopTimeouts(writer: 20, export: FilmPlan.exportTimeout, stream: 10)
+    public static let hex = FilmStopTimeouts(writer: 20, stream: 10)
 
-    public init(writer: Double, export: Double, stream: Double) {
+    public init(writer: Double, stream: Double) {
         self.writer = writer
-        self.export = export
         self.stream = stream
     }
 }
@@ -28,7 +25,7 @@ public struct FilmStopTimeouts: Sendable, Equatable {
 public enum FilmStopError: Error, Sendable, Equatable {
     /// The film's own failure: the writer failed, or never finished in time.
     case recording(String)
-    /// Everything else: the stream's stop failed or hung, an export never ended.
+    /// Everything else: the stream's stop failed or hung.
     case ancillary(String)
 
     public var message: String {
@@ -38,8 +35,8 @@ public enum FilmStopError: Error, Sendable, Equatable {
     }
 }
 
-/// What a stop drives: the stream, our output on it and the writer behind it, and the buffer's
-/// exports. `ScreenFilm` is the real one; the tests drive a fake.
+/// What a stop drives: the stream, our output on it and the writer behind it. `ScreenFilm` is the
+/// real one; the tests drive a fake.
 public protocol FilmStopTarget: AnyObject, Sendable {
     /// Takes our output off the stream. Its frames stop; the stream keeps running.
     func detachOutput() throws
@@ -47,8 +44,6 @@ public protocol FilmStopTarget: AnyObject, Sendable {
     func finishWriter(_ done: @escaping @Sendable (String?) -> Void)
     /// Abandons the writer, after its finish timed out.
     func cancelWriter()
-    /// Calls back once no buffer export is in flight.
-    func whenExportsDone(_ done: @escaping @Sendable () -> Void)
     /// Stops the stream; calls back once with nil or the failure.
     func stopStream(_ done: @escaping @Sendable (String?) -> Void)
 }
@@ -68,16 +63,13 @@ public struct FilmStopResult: Sendable, Equatable {
 ///
 /// 1. our output comes off the stream (a failure there is noted, and the rest still runs);
 /// 2. the writer finishes, within its timeout, or is cancelled;
-/// 3. every buffer export in flight ends, within its timeout;
-/// 4. only then does the stream stop, within its timeout.
+/// 3. only then does the stream stop, within its timeout.
 ///
-/// Stopping a stream while ScreenCaptureKit still exports from it can make the export run twice
-/// and abort (Hex's `session.rs`). With `stopStream` false (pausing, or an annotation ending while
-/// the call goes on), steps 3 and 4 are left out: the stream keeps buffering.
+/// Stopping the stream before its outputs can make ScreenCaptureKit abort what it still writes
+/// (Hex's `session.rs`).
 public enum FilmStopper {
     public static func stop(
         _ target: FilmStopTarget,
-        stopStream: Bool,
         timeouts: FilmStopTimeouts = .hex,
         queue: DispatchQueue = DispatchQueue(label: "annotate.film-stop"),
         done: @escaping @Sendable (FilmStopResult) -> Void
@@ -100,22 +92,13 @@ public enum FilmStopper {
                 target.cancelWriter()
                 recording = .recording("the film's writer did not finish within \(Int(timeouts.writer)) s")
             }
-            if stopStream {
-                let exported = wait(timeouts.export) { (finish: @escaping @Sendable (Bool) -> Void) in
-                    target.whenExportsDone { finish(true) }
-                }
-                if exported == nil {
-                    ancillary = .ancillary("an export of the last seconds did not end within \(Int(timeouts.export)) s")
-                }
-                switch wait(timeouts.stream, target.stopStream) {
-                case .some(nil):
-                    break
-                case let .some(.some(failure)):
-                    if ancillary == nil { ancillary = .ancillary(failure) } else { notes.append("stream: \(failure)") }
-                case .none:
-                    let hung = "ScreenCaptureKit stopped responding while stopping the film"
-                    if ancillary == nil { ancillary = .ancillary(hung) } else { notes.append(hung) }
-                }
+            switch wait(timeouts.stream, target.stopStream) {
+            case .some(nil):
+                break
+            case let .some(.some(failure)):
+                ancillary = .ancillary(failure)
+            case .none:
+                ancillary = .ancillary("ScreenCaptureKit stopped responding while stopping the film")
             }
             if recording != nil, let ancillary { notes.append(ancillary.message) }
             done(FilmStopResult(error: recording ?? ancillary, notes: notes))
