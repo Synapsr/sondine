@@ -4,11 +4,9 @@ import { endingSql } from "./episode-ends";
 import { int, intOrNull, str, strOrNull, type Row } from "./rows";
 import type { AssertionOrigin, ContextKind, ContextPreview } from "./schema/enums";
 import {
-  annotationOf,
   insertAnnotation,
-  markCallAnnotationRemoved,
-  restoreAnnotation,
-  type AnnotationRow,
+  markCallAnnotationForgotten,
+  sampleAtContinuous,
   type NewAnnotation,
 } from "./annotations";
 import { searchTextOf } from "./search-text";
@@ -359,7 +357,10 @@ export function listContextItems(db: Database, episodeId: number): ContextItemVi
   const rows = db
     .statement(
       `SELECT DISTINCT c.*, r.sample_start AS region_start, r.wall_start_ms, t.sample_rate
-       ${MEMBER_SQL} WHERE m.episode_id = ? ORDER BY c.created_at_ms, c.id`,
+       ${MEMBER_SQL} WHERE m.episode_id = ?
+         AND NOT EXISTS (SELECT 1 FROM context_annotations a
+                         WHERE a.item_id = c.id AND a.removed_at_ms IS NOT NULL)
+       ORDER BY c.created_at_ms, c.id`,
     )
     .all(episodeId);
   if (rows.length === 0) return [];
@@ -626,7 +627,40 @@ function deleteItems(db: Database, ids: readonly number[], forget = true): numbe
  */
 function forgetCallAnnotations(db: Database, ids: readonly number[]): void {
   const nowMs = Date.now();
-  for (const id of ids) markCallAnnotationRemoved(db, id, nowMs, true);
+  for (const id of ids) markCallAnnotationForgotten(db, id, nowMs);
+}
+
+/** Forgets items for good, a call's annotation among them remembered as forgotten (ADR 065). */
+export function forgetContextItems(db: Database, ids: readonly number[]): number {
+  return transaction(db, () => deleteItems(db, ids));
+}
+
+/**
+ * The user removed an annotation's card (✕, ADR 065): hidden everywhere (the
+ * conversation, agents, exports, search), its rows kept: it goes on growing
+ * during its call, and ⌘Z shows it again. False when there is none.
+ */
+export function hideAnnotation(db: Database, itemId: number, nowMs: number): boolean {
+  return transaction(db, () => {
+    const changed = db
+      .statement(
+        "UPDATE context_annotations SET removed_at_ms = ? WHERE item_id = ? AND removed_at_ms IS NULL",
+      )
+      .run(nowMs, itemId).changes;
+    return changed > 0;
+  });
+}
+
+/** ⌘Z on a removal: the card shows again, as it is now. False when it is gone (forgotten). */
+export function showAnnotation(db: Database, itemId: number): boolean {
+  return transaction(db, () => {
+    const changed = db
+      .statement(
+        "UPDATE context_annotations SET removed_at_ms = NULL WHERE item_id = ? AND removed_at_ms IS NOT NULL",
+      )
+      .run(itemId).changes;
+    return changed > 0;
+  });
 }
 
 /** Deleting an episode: every item it holds, read while its slices are still there. */
@@ -861,25 +895,6 @@ export interface ContextItemState {
   readonly transcriptRunId: number | null;
 }
 
-/**
- * The annotations' own rows of these items (ADR 065), kept beside a ⌘Z
- * capture, out of its print: ⌘Z brings a removed card back whole, and a
- * card's growth, its keyframes made again or its film expired never make an
- * unrelated ⌘Z refuse.
- */
-export function annotationRowsOf(
-  db: Database,
-  states: readonly ContextItemState[],
-): ReadonlyMap<number, AnnotationRow> {
-  const rows = new Map<number, AnnotationRow>();
-  for (const state of states) {
-    if (state.kind !== "annotation") continue;
-    const row = annotationOf(db, state.id);
-    if (row !== null) rows.set(state.id, row);
-  }
-  return rows;
-}
-
 /** The items anchored in these stretches of capture, by id. */
 export function contextStatesIn(
   db: Database,
@@ -917,23 +932,46 @@ export function contextStatesIn(
 
 /**
  * Puts captured items back exactly, ids included, replacing the ones in `now`
- * (undo.ts); an annotation with its rows from `annotations`, its film gone
- * when its time is up meanwhile (expiry wins over ⌘Z).
+ * (undo.ts). An annotation is never deleted nor put back here (ADR 065): its
+ * removal is ⌘Z's own operation (`hideAnnotation`), its rows grow on their
+ * own; only where it is pinned comes back, in place, its span still reaching
+ * its last moment. One gone (forgotten) stays gone.
  */
 export function restoreContextStates(
   db: Database,
   target: readonly ContextItemState[],
   now: readonly ContextItemState[],
-  annotations: ReadonlyMap<number, AnnotationRow> = new Map(),
-  nowMs: number = Date.now(),
 ): void {
   const wanted = new Map(target.map((item) => [item.id, item]));
   const same = (a: ContextItemState, b: ContextItemState) =>
     JSON.stringify(a) === JSON.stringify(b);
   for (const item of now) {
+    if (item.kind === "annotation") continue;
     const keep = wanted.get(item.id);
     if (keep !== undefined && same(keep, item)) continue;
     deleteItems(db, [item.id], false);
+  }
+  const repin = db.statement(
+    "UPDATE context_items SET track_run_id = ?, anchor_sample = ?, span_start = ?, span_end = ? WHERE id = ?",
+  );
+  for (const item of target) {
+    if (item.kind !== "annotation") continue;
+    const current = now.find((other) => other.id === item.id);
+    if (current === undefined || same(current, item)) continue;
+    const end = db
+      .statement("SELECT end_us FROM context_annotations WHERE item_id = ?")
+      .get(item.id);
+    const reach =
+      item.spanEnd === null || end === undefined
+        ? null
+        : sampleAtContinuous(db, item.trackRunId, int(end, "end_us"));
+    repin.run(
+      item.trackRunId,
+      item.anchorSample,
+      item.spanStart,
+      item.spanEnd === null ? null : Math.max(item.spanEnd, reach ?? 0),
+      item.id,
+    );
   }
   const present = new Map(now.map((item) => [item.id, item]));
   const insert = db.statement(
@@ -943,6 +981,7 @@ export function restoreContextStates(
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   );
   for (const item of target) {
+    if (item.kind === "annotation") continue;
     const current = present.get(item.id);
     if (current !== undefined && same(current, item)) continue;
     insert.run(
@@ -964,10 +1003,6 @@ export function restoreContextStates(
       item.updatedAtMs,
       item.transcriptRunId,
     );
-    const annotation = annotations.get(item.id);
-    if (item.kind === "annotation" && annotation !== undefined) {
-      restoreAnnotation(db, annotation, item.createdAtMs, nowMs);
-    }
     indexItem(db, item.id, item.searchText);
   }
 }

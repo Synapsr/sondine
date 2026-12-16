@@ -24,7 +24,12 @@ import {
   annotationFilmUpAtMs,
   annotationsOfEpisode,
   callAnnotationOf,
-  callAnnotationRemoved,
+  callAnnotationForgotten,
+  annotationSpanForgotten,
+  forgetCallAnnotation,
+  forgetContextItems,
+  onCallAnnotationForgotten,
+  removedAnnotationsOutside,
   annotationsWithFilm,
   annotationWords,
   contextEpisodeOf,
@@ -100,10 +105,10 @@ export interface AnnotationsService {
   }): Promise<void>;
   words(input: { episodeId: number; fromUs: number; toUs: number }): AnnotationWords;
   /**
-   * ⌘Z or ⇧⌘Z ran: a call's card back from its removal takes the call's latest
-   * revision, kept meanwhile (ADR 065).
+   * Removed cards no ⌘Z holds any more (`held`, the history's items) are
+   * forgotten for good, their film with them (ADR 065).
    */
-  cardsBack(): void;
+  forgetRemoved(held: ReadonlySet<number>): void;
   /** Lets films go whose time is up (also hourly). */
   expireFilms(): Promise<number>;
   /** The private zones changed: main's helper leaves out their apps. */
@@ -427,19 +432,51 @@ export const annotationLayer = Layer.effect(
       await rmdir(dirname(folder)).catch(() => undefined);
     };
 
-    /** A removed call card's latest revision, by call, while ⌘Z may bring the card back. */
-    const waiting = new Map<string, Parameters<AnnotationsService["finished"]>[0]>();
-    const cardsBack = () => {
-      for (const [callKey, input] of waiting) {
-        if (callAnnotationOf(db, input.episodeId, input.startUs) === null) continue;
-        waiting.delete(callKey);
-        void finished(input).catch((error: unknown) =>
-          log.warn("annotation.card-back-failed", {
-            error: error instanceof Error ? error.name : "unknown",
-          }),
-        );
+    /**
+     * A call's annotation forgotten (its stretch erased, its removed card past any ⌘Z): its
+     * film goes from the helper's folder at once, every piece and revision of that call, its
+     * call still going or not (later revisions are refused as forgotten).
+     */
+    const removeForgottenFilm = async (startUs: number) => {
+      let removed = 0;
+      for (const name of await readdir(root).catch((): string[] => [])) {
+        if (callFolderEpisode(name) === null) continue;
+        const call = join(root, name);
+        const inside = await readdir(call).catch((): string[] => []);
+        // The call this core adopted it from, else one holding a record of it.
+        let ours = callOfStart.get(startUs) === name;
+        for (const file of inside.filter((entry) =>
+          /^annotation-\d{3}(-r\d+)?\.json$/u.test(entry),
+        )) {
+          const span = recordSpanUs(await readFile(join(call, file), "utf8").catch(() => ""));
+          if (span?.startUs === startUs) ours = true;
+        }
+        if (!ours) continue;
+        for (const file of inside) {
+          if (/^annotation-\d{3}(-[rm]\d+)?(\.json|\.mp4)?$/u.test(file)) {
+            await rm(join(call, file), { recursive: true, force: true });
+            removed += 1;
+          }
+        }
       }
+      if (removed > 0) log.info("annotation.forgotten-film", { removed });
     };
+    /** The helper's call folder of each call annotation this core adopted, by its start. */
+    const callOfStart = new Map<number, string>();
+    const stopForgotten = onCallAnnotationForgotten((startUs) => {
+      void removeForgottenFilm(startUs);
+    });
+    yield* Effect.addFinalizer(() => Effect.sync(stopForgotten));
+
+    const forgetRemoved: AnnotationsService["forgetRemoved"] = (held) => {
+      const gone = removedAnnotationsOutside(db, held);
+      if (gone.length === 0) return;
+      forgetContextItems(db, gone);
+      void store.collect();
+      log.info("annotation.removed-for-good", { items: gone.length });
+    };
+    // At start no ⌘Z holds anything: a card removed in an earlier session goes for good.
+    forgetRemoved(new Set());
 
     /** A call's folder and all it holds. */
     const removeCall = async (callKey: string) => {
@@ -475,8 +512,8 @@ export const annotationLayer = Layer.effect(
           await adopt(input, callKey);
         } finally {
           // The last revision: what the call's folder still holds (a capture thrown away, an
-          // older revision) is nobody's now; unless it waits for ⌘Z (the sweep takes it later).
-          if (input.final && !waiting.has(callKey)) await removeCall(callKey);
+          // older revision) is nobody's now.
+          if (input.final) await removeCall(callKey);
         }
       });
     };
@@ -492,30 +529,15 @@ export const annotationLayer = Layer.effect(
       const call = dirname(folder);
       const recordPath = `${folder}.json`;
       const record = await readFile(recordPath, "utf8");
-      // The call's card, found in the database (core may have restarted during the call); none
-      // when the user removed it (remembered, so no revision makes it again; ⌘Z brings it back,
-      // and then its revisions grow it).
+      // The call's card, found in the database (core may have restarted during the call),
+      // shown or removed (✕ hides it: it grows all the same, ⌘Z shows it as it is then). None
+      // once forgotten: no revision makes it again.
       const itemId = callAnnotationOf(db, input.episodeId, input.startUs) ?? undefined;
-      const removed = itemId === undefined ? callAnnotationRemoved(db, input.startUs) : null;
+      const forgotten = itemId === undefined && callAnnotationForgotten(db, input.startUs);
       const row = itemId === undefined ? null : annotationOf(db, itemId);
       if (itemId !== undefined) callOfItem.set(itemId, callKey);
-      // A card the user removed: its latest revision waits on disk while ⌘Z can bring the card
-      // back (this session), the one before goes. Forgotten (a stretch dropped): nothing waits.
-      if (removed === "removed") {
-        const before = waiting.get(callKey);
-        if (before !== undefined && before.annotation !== input.annotation) {
-          const old = within(root, root, before.annotation);
-          if (old !== null) await cleanUp(old, `${old}.json`, []);
-        }
-        waiting.set(callKey, input);
-        log.info("annotation.removed-call", { episodeId: input.episodeId });
-        return;
-      }
-      waiting.delete(callKey);
-      if (
-        removed === "forgotten" ||
-        (row !== null && recordRevision(record) <= recordRevision(row.record))
-      ) {
+      callOfStart.set(input.startUs, callKey);
+      if (forgotten || (row !== null && recordRevision(record) <= recordRevision(row.record))) {
         await cleanUp(folder, recordPath, []);
         log.info("annotation.stale-revision", {
           episodeId: input.episodeId,
@@ -577,18 +599,24 @@ export const annotationLayer = Layer.effect(
         });
         if (grown.outcome !== "grown") {
           log.info(
-            grown.outcome === "gone" ? "annotation.removed-call" : "annotation.stale-revision",
+            grown.outcome === "stale" ? "annotation.stale-revision" : `annotation.${grown.outcome}`,
             {
               episodeId: input.episodeId,
             },
           );
         }
       } else {
-        const anchor = planAnnotationAnchor(db, {
+        const planned = planAnnotationAnchor(db, {
           episodeId: input.episodeId,
           startUs: input.startUs,
           endUs: input.endUs,
         });
+        // A first revision over a stretch already erased: forgotten, never a card.
+        const erased =
+          planned !== null &&
+          annotationSpanForgotten(db, planned.trackRunId, input.startUs, input.endUs);
+        if (erased) forgetCallAnnotation(db, input.startUs, Date.now());
+        const anchor = erased ? null : planned;
         // Its name in the window; the marks' sentences stay in its manifest, for agents.
         const written = await store.commit(prepared, () =>
           anchor === null
@@ -959,7 +987,7 @@ export const annotationLayer = Layer.effect(
         demand();
       },
       finished,
-      cardsBack,
+      forgetRemoved,
       words,
       expireFilms,
       zonesChanged: tellMain,

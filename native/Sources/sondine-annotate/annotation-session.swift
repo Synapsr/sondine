@@ -250,6 +250,8 @@ final class AnnotationSession {
         drawKey = key
         gate = DrawGate(key: key ?? .standard, heldAtStart: true)
         if callOn, listensToPointer, key != nil || capture != nil { pointer.start() } else if capture == nil { pointer.stop() }
+        // A key chosen during the call: its release is watched from now on.
+        if callOn, key != nil { startWatchingModifiers() }
     }
 
     /// Without a key, nothing is registered and nothing failed.
@@ -372,6 +374,7 @@ final class AnnotationSession {
             // session's only; then that source is the keyboard, its keystrokes are typing too.
             let live = down && !scripted
             let times = drawPressTimes(
+                keyboardHolds: live && drawKey.state(heldNow(.hidSystemState)).key,
                 hidKeyDown: live ? eventAge(.flagsChanged, now: now, source: .hidSystemState) : nil,
                 sessionKeyDown: live ? eventAge(.flagsChanged, now: now) : nil,
                 hidKeystroke: live ? eventAge(.keyDown, now: now, source: .hidSystemState) : nil,

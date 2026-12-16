@@ -35,8 +35,10 @@ export function zoomScrollMeets(
   toggle: string | null,
   modifiers: string | null,
 ): boolean {
-  if (toggle !== "1" || modifiers === null || !/^\d+$/u.test(modifiers)) return false;
-  const mask = Number(modifiers);
+  if (toggle !== "1") return false;
+  // Never written: macOS's own, ⌃.
+  const mask =
+    modifiers === null || !/^\d+$/u.test(modifiers) ? (FLAGS.control ?? 0) : Number(modifiers);
   const own = drawKey
     .split("+")
     .map((part) => part.replace(/^(left|right)-/u, ""))

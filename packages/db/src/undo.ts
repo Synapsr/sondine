@@ -1,11 +1,5 @@
 import { createHash } from "node:crypto";
-import {
-  annotationRowsOf,
-  contextStatesIn,
-  restoreContextStates,
-  type ContextItemState,
-} from "./context-items";
-import type { AnnotationRow } from "./annotations";
+import { contextStatesIn, restoreContextStates, type ContextItemState } from "./context-items";
 import { transaction, type Database } from "./database";
 import { personProfile, writePersonProfile, type PersonProfile } from "./person-profiles";
 import {
@@ -153,8 +147,6 @@ export interface UndoSnapshot {
   readonly assertions: readonly AssertionState[];
   /** The context items anchored in the window (ADR 024), whatever the level. */
   readonly context: readonly ContextItemState[];
-  /** Their annotations' own rows (ADR 065), out of the print: a removed card comes back whole. */
-  readonly annotations: ReadonlyMap<number, AnnotationRow>;
   /** At `text` level: the sentences of current transcripts over the window. */
   readonly segments: readonly SegmentState[];
   /**
@@ -351,7 +343,6 @@ export function captureUndo(
   );
   const assertions = assertionsIn(db, window);
   const context = contextStatesIn(db, window);
-  const annotations = annotationRowsOf(db, context);
   const segments = scope.level === "text" ? segmentsIn(db, window).map(({ state }) => state) : [];
   const linked = scope.level === "people" ? linkedIn(db, window) : [];
   const print = printOf(episodes, people, assertions, context, segments, linked);
@@ -362,7 +353,6 @@ export function captureUndo(
     people,
     assertions,
     context,
-    annotations,
     segments,
     linked,
     sources,
@@ -437,7 +427,10 @@ function printOf(
         episodes: [...episodes].toSorted(([a], [b]) => a - b),
         people: [...people].toSorted(([a], [b]) => a - b),
         assertions,
-        context,
+        // An annotation's span grows with its call (ADR 065): no edit's mark of its state.
+        context: context.map((item) =>
+          item.kind === "annotation" ? { ...item, spanEnd: null, updatedAtMs: 0 } : item,
+        ),
         segments,
         linked,
       }),
@@ -532,7 +525,7 @@ export function restoreUndo(
       // The user's voice read follows the user back (ADR 034).
       settleVoiceRead(db);
       restoreAssertions(db, target, now);
-      restoreContextStates(db, target.context, now.context, target.annotations, nowMs);
+      restoreContextStates(db, target.context, now.context);
       if (target.scope.level === "structure") restoreStructure(db, target, now, nowMs);
       else if (target.scope.level === "kind") restoreKind(db, target, nowMs);
       else if (target.scope.level === "text") restoreSegments(db, target, nowMs);

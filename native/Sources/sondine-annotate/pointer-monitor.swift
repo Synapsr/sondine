@@ -88,8 +88,8 @@ func modifiers(_ flags: NSEvent.ModifierFlags) -> Modifiers {
 /// The modifiers held now, with their sides: the session's flag state as Quartz keeps it
 /// (`CGEventSource.flagsState`), whose low word holds the device bits `NSEvent.modifierFlags` may
 /// leave out. No permission: it says which modifiers are down, never a keystroke.
-func heldNow() -> Modifiers {
-    modifiers(NSEvent.ModifierFlags(rawValue: UInt(CGEventSource.flagsState(.combinedSessionState).rawValue)))
+func heldNow(_ source: CGEventSourceStateID = .combinedSessionState) -> Modifiers {
+    modifiers(NSEvent.ModifierFlags(rawValue: UInt(CGEventSource.flagsState(source).rawValue)))
 }
 
 /// The pointer in global top-left points.

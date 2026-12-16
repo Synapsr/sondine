@@ -161,7 +161,9 @@ import {
   ongoingEpisode,
   planContextAnchor,
   removeContextItem,
-  markCallAnnotationRemoved,
+  hideAnnotation,
+  showAnnotation,
+  type OperationStep,
   unpinContextItem,
   type ContextItemView,
   type DroppedEpisodes,
@@ -953,7 +955,8 @@ export const apiLayer = Layer.effect(
         current,
         takenByOthers(dictationSettings(db), shortcutOverrides(db)),
       );
-      if (free !== current) yield* Effect.promise(() => annotations.setDrawKey(free));
+      // Off the start's path: its status reads the helper's probe and macOS's settings.
+      if (free !== current) void annotations.setDrawKey(free);
     }
     const callOffers = yield* CallOffers;
     const store = yield* ContextStore;
@@ -1015,7 +1018,13 @@ export const apiLayer = Layer.effect(
      * ⌘Z: the edits made in the window this session (undo.ts); a deletion
      * forgets them. A context file a step held may go once the step does.
      */
-    const history = new UndoHistory(db, { onRelease: () => void store.collect() });
+    const history = new UndoHistory(db, {
+      onRelease: () => {
+        // A removed annotation card no step can show again is forgotten, its film with it.
+        annotations.forgetRemoved(history.heldItems());
+        void store.collect();
+      },
+    });
     store.holdWith(() => history.heldFiles());
     /** The person a naming reaches, when they exist already (the user's row may not yet). */
     const namedBefore = (person: SpeakerNameInput["person"]): number[] => {
@@ -2698,8 +2707,34 @@ export const apiLayer = Layer.effect(
             "context.remove",
             Effect.gen(function* () {
               const item = yield* itemOrFail(input.itemId);
-              // A call's annotation removed stays removed: its later revisions make no card.
-              markCallAnnotationRemoved(db, input.itemId, Date.now());
+              if (item.kind === "annotation") {
+                // An annotation's card is hidden, never deleted (ADR 065): it grows on during
+                // its call, ⌘Z shows it again as it is then; past any ⌘Z it is forgotten.
+                const itemId = input.itemId;
+                if (hideAnnotation(db, itemId, Date.now())) {
+                  const where = {
+                    episodeIds: [item.episodeId],
+                    personIds: [],
+                    journal: false,
+                    line: null,
+                    others: 0,
+                  };
+                  const flip = (show: boolean): OperationStep =>
+                    (show ? showAnnotation(db, itemId) : hideAnnotation(db, itemId, Date.now()))
+                      ? { ok: true, removed: [], kept: [] }
+                      : { ok: false, reason: "changed" };
+                  history.record({
+                    action: "context",
+                    where,
+                    holds: [itemId],
+                    undo: () => flip(true),
+                    redo: () => flip(false),
+                  });
+                }
+                yield* contextChanged;
+                log.info("context.removed", { episodeId: item.episodeId, kind: item.kind });
+                return {};
+              }
               history.track("context", episodeScope("assertions", [item.episodeId]), () =>
                 removeContextItem(db, input.itemId),
               );
@@ -3588,8 +3623,6 @@ export const apiLayer = Layer.effect(
             ).pipe(
               // It may give a dictation its text back: its history reads it again.
               Effect.tap(() => Effect.sync(() => notes.maybe())),
-              // It may give a call's annotation card back: its latest revision grows it.
-              Effect.tap(() => Effect.sync(() => annotations.cardsBack())),
             ),
           ),
         redo: (input) =>
@@ -3604,10 +3637,7 @@ export const apiLayer = Layer.effect(
                   }),
                 ),
               ),
-            ).pipe(
-              Effect.tap(() => Effect.sync(() => notes.maybe())),
-              Effect.tap(() => Effect.sync(() => annotations.cardsBack())),
-            ),
+            ).pipe(Effect.tap(() => Effect.sync(() => notes.maybe()))),
           ),
       },
       chat: {

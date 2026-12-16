@@ -369,19 +369,18 @@ public struct DrawGate: Sendable, Equatable {
     public var voided: Bool { phase == .void }
 }
 
-/// Which times the gate reads for a press, from the keyboard's (HID) and the session's counts:
-/// the key's press is the latest of the two; when only the session saw it (a modifier an app
-/// posted: Universal Control, Screen Sharing, a KVM, the Accessibility Keyboard), that source is
-/// the keyboard and its keystrokes are typing; otherwise typing is the keyboard's, and a key-down
-/// only the session saw is one an app posted (Téo's fifth test, the fourth review).
+/// Which times the gate reads for a press. The keyboard's first (HID): when the keyboard holds the
+/// key, the press, its typing and its new presses are the keyboard's, and a key-down only the
+/// session saw is one an app posted (Discord, a paste, a utility), never typing (Téo's fifth test).
+/// Only when the keyboard does not hold it (a modifier an app posted: Universal Control, Screen
+/// Sharing, a KVM, the Accessibility Keyboard) are the session's times the press's and its
+/// keystrokes typing (the fourth and fifth reviews).
 public func drawPressTimes(
-    hidKeyDown: UInt64?, sessionKeyDown: UInt64?, hidKeystroke: UInt64?, sessionKeystroke: UInt64?
+    keyboardHolds: Bool, hidKeyDown: UInt64?, sessionKeyDown: UInt64?, hidKeystroke: UInt64?, sessionKeystroke: UInt64?
 ) -> (keyDownAt: UInt64?, lastKeystrokeAt: UInt64?, postedKeystrokeAt: UInt64?) {
-    let posted = (sessionKeyDown ?? 0) > (hidKeyDown ?? 0) + DrawGate.keystrokeMarginMs
-    let keyDownAt = [hidKeyDown, sessionKeyDown].compactMap(\.self).max()
-    return posted
-        ? (keyDownAt, sessionKeystroke, nil)
-        : (keyDownAt, hidKeystroke ?? sessionKeystroke, sessionKeystroke)
+    keyboardHolds
+        ? (hidKeyDown ?? sessionKeyDown, hidKeystroke, sessionKeystroke)
+        : (sessionKeyDown ?? hidKeyDown, sessionKeystroke, nil)
 }
 
 /// A pointing phrase heard on the microphone (« regarde ici », « regarde ça », « look at this »,

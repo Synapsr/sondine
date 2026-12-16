@@ -1450,6 +1450,44 @@ sweep at start removed the empty folder of a call left before.
   call ends (`call` null), before the last revision is finished, so macOS's
   indicator goes then, not when the helper exits.
 
+### After the fifth review (2026-12-17): removing a card hides it, forgetting deletes it
+
+Each pass on removing, ⌘Z and forgetting an annotation that grows made new
+faults, two of them leaks of film the user had forgotten. The model is now
+two rules, each with one path:
+
+- **✕ hides, never deletes.** It sets `context_annotations.removed_at_ms`
+  (a new column, migration `annotation_removed`): the card is out of the
+  conversation, its panel, agents, exports and search, its rows kept. It goes
+  on growing during its call by the same path as a shown one. ⌘Z (and ⇧⌘Z)
+  is an operation that shows (hides) it again as it is then: no rows put back
+  over newer ones, no files held by the history, no print of its rows. Once
+  no ⌘Z can show it (the step left the history: its 50 steps, a deletion
+  that clears it, the next start), it is forgotten.
+- **Forgetting deletes, now, on disk too.** A stretch erased (« Effacer les N
+  dernières minutes », a passage, a conversation deleted, its audio taken),
+  a removed card past any ⌘Z, or a revision reaching into a stretch erased
+  meanwhile (checked against the tombstones as it grows, and before a first
+  card is made) forgets the call's annotation: its rows go, it is remembered
+  as forgotten by its start (no later revision, nor the sweep, makes it
+  again), and core removes every piece and revision of that call from the
+  helper's folder at once, its call still going or not.
+- What the history captured of an annotation is only where it is pinned:
+  ⌘Z of a pin or an unpin moves it in place, its span still reaching its
+  last moment; its span's growth is out of the print, so a moment more never
+  makes an unrelated ⌘Z refuse.
+
+Removed with it: the revisions kept on disk for ⌘Z (`waiting`, `cardsBack`),
+an annotation's rows beside each ⌘Z capture (`annotationRowsOf`,
+`restoreAnnotation`, the snapshots' `annotations`), the files ⌘Z held for a
+removed card, and the « removed » memory (only « forgotten » is remembered).
+
+Also: a draw key chosen during a call is watched from then on; the keyboard's
+times come first, the session's only when the keyboard does not hold the key
+(a modifier an app posted), and a key-down an app posted is never typing when
+the keyboard holds it; Zoom's gesture with its modifiers never written is
+macOS's default, ⌃; the default draw key's check at start is off its path.
+
 ## Questions for Téo
 
 None open. The three questions of the second draft are answered above

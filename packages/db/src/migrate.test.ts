@@ -740,6 +740,9 @@ describe("migrations", () => {
     if (widen === undefined) throw new Error("no annotations migration");
     const parked = join(folder, "..", widen.name);
     renameSync(join(folder, widen.name), parked);
+    // Those after it need its table: parked with it, put back with it.
+    const later = readMigrations(folder).filter((m) => m.name > widen.name);
+    for (const m of later) renameSync(join(folder, m.name), join(folder, "..", m.name));
     temp = tempDatabase({ migrationsFolder: folder });
     const { episodeId } = seedEpisode(temp.db, [[10, 40]]);
     const anchor = planContextAnchor(temp.db, episodeId);
@@ -761,8 +764,9 @@ describe("migrations", () => {
     expect(added.ok).toBe(true);
     const before = temp.db.client.prepare("SELECT * FROM context_items ORDER BY id").all();
     renameSync(parked, join(folder, widen.name));
+    for (const m of later) renameSync(join(folder, "..", m.name), join(folder, m.name));
     const upgraded = temp.reopen({ migrationsFolder: folder });
-    expect(upgraded.migrations.applied).toEqual([widen.name]);
+    expect(upgraded.migrations.applied).toEqual([widen.name, ...later.map((m) => m.name)]);
     expect(upgraded.client.prepare("SELECT * FROM context_items ORDER BY id").all()).toEqual(
       before,
     );

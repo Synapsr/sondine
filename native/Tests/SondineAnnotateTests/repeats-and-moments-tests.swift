@@ -315,10 +315,10 @@ struct DrawGatePressTests {
         #expect(g.step(.move, held: leftControl, now: 1_300, keyDownAt: 1_000, lastKeystrokeAt: 500, postedKeystrokeAt: 1_060) == .ink)
     }
 
-    /// A modifier an app posted (Universal Control…): the keyboard never saw it. The press is the
+    /// A modifier an app posted (Universal Control…): the keyboard does not hold it. The press is the
     /// session's, its hold counts from it, and the session's keystrokes are typing.
     @Test func aPostedModifierKeepsItsHoldAndItsTypingGuard() {
-        let posted = drawPressTimes(hidKeyDown: 100, sessionKeyDown: 5_000, hidKeystroke: 90, sessionKeystroke: 5_120)
+        let posted = drawPressTimes(keyboardHolds: false, hidKeyDown: 100, sessionKeyDown: 5_000, hidKeystroke: 90, sessionKeystroke: 5_120)
         #expect(posted.keyDownAt == 5_000)
         #expect(posted.lastKeystrokeAt == 5_120)
         #expect(posted.postedKeystrokeAt == nil)
@@ -327,11 +327,20 @@ struct DrawGatePressTests {
         #expect(g.step(.move, held: leftControl, now: 5_100, keyDownAt: posted.keyDownAt, lastKeystrokeAt: nil) == .idle)
         #expect(g.step(.move, held: leftControl, now: 5_200, keyDownAt: posted.keyDownAt, lastKeystrokeAt: posted.lastKeystrokeAt) == .cancel)
         #expect(g.note == .refusedTyping)
-        // A key pressed on the keyboard: its typing is the keyboard's, an app's key-down only said.
-        let real = drawPressTimes(hidKeyDown: 5_000, sessionKeyDown: 5_001, hidKeystroke: 90, sessionKeystroke: 5_060)
-        #expect(real.keyDownAt == 5_001)
+    }
+
+    /// The keyboard holds the key: its own time, never the session's. A modifier change another app
+    /// posts meanwhile (a KVM, a utility) does not restart the press, and a key-down an app posted
+    /// (Discord) is never typing.
+    @Test func aKeyboardPressIsTheKeyboardsWhateverAppsPost() {
+        let real = drawPressTimes(keyboardHolds: true, hidKeyDown: 5_000, sessionKeyDown: 7_000, hidKeystroke: 90, sessionKeystroke: 7_060)
+        #expect(real.keyDownAt == 5_000)
         #expect(real.lastKeystrokeAt == 90)
-        #expect(real.postedKeystrokeAt == 5_060)
+        #expect(real.postedKeystrokeAt == 7_060)
+        var g = DrawGate()
+        _ = g.step(.move, held: leftControl, now: 5_010, keyDownAt: real.keyDownAt, lastKeystrokeAt: real.lastKeystrokeAt, flagsCount: 3)
+        #expect(g.step(.move, held: leftControl, now: 5_300, keyDownAt: real.keyDownAt, lastKeystrokeAt: real.lastKeystrokeAt, flagsCount: 3) == .ink)
+        #expect(g.step(.move, held: leftControl, now: 7_100, keyDownAt: real.keyDownAt, lastKeystrokeAt: real.lastKeystrokeAt, flagsCount: 3, postedKeystrokeAt: real.postedKeystrokeAt) == .ink)
     }
 
     @Test func aReadingsJitterIsTheSamePress() {

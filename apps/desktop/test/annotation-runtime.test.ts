@@ -5,6 +5,7 @@ import {
   expireAnnotationFilm,
   closeSpeechRegion,
   dropPinnedContext,
+  listContextItems,
   setDictationSettings,
   getContextItem,
   openSpeechRegion,
@@ -437,13 +438,19 @@ describe("one annotation per call (ADR 065)", () => {
     expect(existsSync(join(root, "zoom-3-y"))).toBe(false);
   });
 
-  it("keeps a card removed during the call removed, and ⌘Z brings it back without a second one", async () => {
+  it("hides a card removed during the call, keeps it growing, and ⌘Z shows it as it is then", async () => {
     const { data, runtime } = setup("granted");
     const services = await runtime.runPromise(Api);
     const { episodeId } = await seedCall(runtime);
     const root = join(data.dir, DATA_LAYOUT.annotationsDir);
     const callName = "call-1-2026-12-16T09-00-12";
     const first = { episodeId, startUs: us(12), endUs: us(14) };
+    const shown = () =>
+      runtime.runPromise(
+        Effect.map(Database, (db: Db) =>
+          listContextItems(db, episodeId).filter((item) => item.kind === "annotation"),
+        ),
+      );
     writeHelperOutput(root, `${callName}/annotation-001-r01`, ["annotation-001-m01.mp4"]);
     await services.annotation.finished({
       ...first,
@@ -451,8 +458,9 @@ describe("one annotation per call (ADR 065)", () => {
       final: false,
     });
     const itemId = Number((await filmRows(runtime))[0]?.["id"]);
-    // ✕ during the call, then a new stroke: its revision makes no card.
+    // ✕ during the call, then a new stroke: the card is hidden, its rows grow all the same.
     await services.context.remove({ itemId });
+    expect(await shown()).toHaveLength(0);
     writeHelperOutput(root, `${callName}/annotation-001-r02`, [
       "annotation-001-m01.mp4",
       "annotation-001-m02.mp4",
@@ -463,12 +471,11 @@ describe("one annotation per call (ADR 065)", () => {
       annotation: `${callName}/annotation-001-r02`,
       final: false,
     });
-    expect(await filmRows(runtime)).toHaveLength(0);
-    // ⌘Z: the card comes back, one, with r02's moment kept meanwhile, and the next revision
-    // grows it.
+    expect(await shown()).toHaveLength(0);
+    expect((await filmRows(runtime))[0]?.["end_us"]).toBe(us(20));
+    // ⌘Z: the one card shows again, with the moment drawn while it was hidden; it grows on.
     await services.history.undo();
-    expect(await filmRows(runtime)).toHaveLength(1);
-    await waitUntil(async () => (await filmRows(runtime))[0]?.["end_us"] === us(20));
+    expect((await shown()).map((item) => item.id)).toEqual([itemId]);
     writeHelperOutput(root, `${callName}/annotation-001-r03`, [
       "annotation-001-m01.mp4",
       "annotation-001-m02.mp4",
@@ -483,6 +490,64 @@ describe("one annotation per call (ADR 065)", () => {
     const rows = await filmRows(runtime);
     expect(rows).toHaveLength(1);
     expect(rows[0]?.["end_us"]).toBe(us(30));
+    expect(rows[0]?.["films"]).toBe(3);
+  });
+
+  it("forgets a removed card whose conversation is then forgotten, its film off the disk at once", async () => {
+    const { data, runtime } = setup("granted");
+    const services = await runtime.runPromise(Api);
+    const { episodeId } = await seedCall(runtime);
+    const root = join(data.dir, DATA_LAYOUT.annotationsDir);
+    const callName = "call-1-2026-12-16T09-00-12";
+    const first = { episodeId, startUs: us(12), endUs: us(14) };
+    writeHelperOutput(root, `${callName}/annotation-001-r01`, ["annotation-001-m01.mp4"]);
+    await services.annotation.finished({
+      ...first,
+      annotation: `${callName}/annotation-001-r01`,
+      final: false,
+    });
+    const itemId = Number((await filmRows(runtime))[0]?.["id"]);
+    await services.context.remove({ itemId });
+    // The helper still holds the call's film, a moment more under way.
+    writeFileSync(join(root, callName, "annotation-001-m02.mp4"), "film of the next moment");
+    // The conversation's stretch is forgotten: the hidden card goes, the film with it, now.
+    await runtime.runPromise(
+      Effect.map(Database, (db: Db) => {
+        const run = db.statement("SELECT track_run_id FROM context_items").get();
+        return dropPinnedContext(db, Number(run?.["track_run_id"]), 0, 40 * 16_000);
+      }),
+    );
+    expect(await filmRows(runtime)).toHaveLength(0);
+    await waitUntil(() => !existsSync(join(root, callName, "annotation-001-m02.mp4")));
+    expect(existsSync(join(root, callName, "annotation-001-m01.mp4"))).toBe(false);
+  });
+
+  it("forgets a removed card once no ⌘Z can show it again", async () => {
+    const { data, runtime } = setup("granted");
+    const services = await runtime.runPromise(Api);
+    const { episodeId } = await seedCall(runtime);
+    const root = join(data.dir, DATA_LAYOUT.annotationsDir);
+    const callName = "call-1-2026-12-16T09-00-12";
+    writeHelperOutput(root, `${callName}/annotation-001-r01`, ["annotation-001-m01.mp4"]);
+    await services.annotation.finished({
+      episodeId,
+      startUs: us(12),
+      endUs: us(14),
+      annotation: `${callName}/annotation-001-r01`,
+      final: false,
+    });
+    const itemId = Number((await filmRows(runtime))[0]?.["id"]);
+    await services.context.remove({ itemId });
+    // While a ⌘Z holds it, it stays (hidden); once none does, it goes for good.
+    await runtime.runPromise(
+      Effect.map(Annotations, (annotations) => annotations.forgetRemoved(new Set([itemId]))),
+    );
+    expect(await filmRows(runtime)).toHaveLength(1);
+    // A deletion clears the history: the hidden card goes for good.
+    await runtime.runPromise(
+      Effect.map(Annotations, (annotations) => annotations.forgetRemoved(new Set())),
+    );
+    expect(await filmRows(runtime)).toHaveLength(0);
   });
 
   it("never makes again a card whose stretch was forgotten during the call", async () => {

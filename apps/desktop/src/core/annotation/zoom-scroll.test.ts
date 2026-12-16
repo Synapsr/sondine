@@ -12,6 +12,9 @@ describe("Zoom's scroll gesture beside the draw key (ADR 065)", () => {
     // Off, or never set.
     expect(zoomScrollMeets("control", "0", "262144")).toBe(false);
     expect(zoomScrollMeets("control", null, null)).toBe(false);
+    // On, its modifiers never written: macOS's default, ⌃.
+    expect(zoomScrollMeets("control", "1", null)).toBe(true);
+    expect(zoomScrollMeets("shift", "1", null)).toBe(false);
     expect(zoomScrollMeets("shift", "1", "262144")).toBe(false);
   });
 });

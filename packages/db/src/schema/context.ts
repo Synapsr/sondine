@@ -95,6 +95,12 @@ export const contextAnnotations = sqliteTable(
     record: text("record").notNull(),
     /** When its film went (7 days, a private zone taking the audio); null while kept. */
     filmExpiredAtMs: integer("film_expired_at_ms"),
+    /**
+     * When the user removed its card (✕): hidden everywhere, its rows kept,
+     * still growing during its call; ⌘Z shows it again. Null: shown. Removed
+     * for good (rows and film) once no ⌘Z can bring it back (ADR 065).
+     */
+    removedAtMs: integer("removed_at_ms"),
   },
   (t) => [check("context_annotations_span_check", sql`${t.endUs} >= ${t.startUs}`)],
 );
