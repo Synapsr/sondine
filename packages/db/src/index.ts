@@ -83,6 +83,26 @@ export {
   type TranscriptLinkRefusal,
 } from "./context-items";
 export {
+  ANNOTATION_FILM_DAYS,
+  ANNOTATION_FILM_MS,
+  annotationFile,
+  annotationOf,
+  annotationEnabled,
+  annotationsOfEpisode,
+  annotationsWithFilm,
+  setAnnotationEnabled,
+  annotationWords,
+  continuousAtSample,
+  expireAnnotationFilm,
+  planAnnotationAnchor,
+  replaceAnnotationKeyframes,
+  sampleAtContinuous,
+  type AnnotationFile,
+  type AnnotationRow,
+  type AnnotationTimed,
+  type NewAnnotation,
+} from "./annotations";
+export {
   checkpointTruncate,
   connectionPragmas,
   DatabaseOpenError,

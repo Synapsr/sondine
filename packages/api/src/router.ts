@@ -512,6 +512,23 @@ export const router = os.router({
       guard(errors, () => context.services.privacy.lift(input)),
     ),
   },
+  annotation: {
+    status: os.annotation.status.handler(({ context, errors }) =>
+      guard(errors, () => context.services.annotation.status()),
+    ),
+    setEnabled: os.annotation.setEnabled.handler(({ context, input, errors }) =>
+      guard(errors, () => context.services.annotation.setEnabled(input)),
+    ),
+    started: os.annotation.started.handler(({ context, input, errors }) =>
+      guard(errors, () => context.services.annotation.started(input)),
+    ),
+    finished: os.annotation.finished.handler(({ context, input, errors }) =>
+      guard(errors, () => context.services.annotation.finished(input)),
+    ),
+    words: os.annotation.words.handler(({ context, input, errors }) =>
+      guard(errors, () => context.services.annotation.words(input)),
+    ),
+  },
   dictation: {
     apps: os.dictation.apps.handler(({ context, errors }) =>
       guard(errors, () => context.services.dictation.apps()),

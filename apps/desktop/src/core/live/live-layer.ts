@@ -1,3 +1,4 @@
+import type { SegmentInput } from "@sondine/db";
 import type { LivePartial, LiveStatus, Status } from "@sondine/api";
 import { liveEnabled, setLiveEnabled } from "@sondine/db";
 import { Context, Effect, Layer, Stream, SubscriptionRef } from "effect";
@@ -24,6 +25,10 @@ export class LiveText extends Context.Service<
     readonly setEnabled: (enabled: boolean) => LiveStatus;
     /** The sentence an open episode is hearing now; null when none. */
     readonly partial: (episodeId: number) => LivePartial;
+    /** What was read live of an episode, published or not (ADR 065). */
+    readonly segments: (episodeId: number) => readonly SegmentInput[];
+    /** The episodes an annotation is open on: read live whatever the setting (ADR 065). */
+    readonly demand: (episodeIds: readonly number[]) => void;
   }
 >()("sondine/core/LiveText") {}
 
@@ -45,6 +50,8 @@ export const liveTextLayer = (options: LiveOptions = {}) =>
       const queue = yield* AnalysisQueue;
       const importer = yield* Importer;
       let status: Status = yield* SubscriptionRef.get(state.status);
+      /** Episodes an annotation is open on (ADR 065). */
+      let demanded: ReadonlySet<number> = new Set();
       // Unplugged or hot: the running request stops now, not at the next tick;
       // something deleted: what was read goes too.
       let wake = () => undefined as void;
@@ -82,6 +89,7 @@ export const liveTextLayer = (options: LiveOptions = {}) =>
         deletions: () => status.deletions,
         blocked: () => queue.blocked(),
         onState: (live, revision) => update({ state: live, revision }),
+        demanded: () => demanded,
         log,
         ...(options.now === undefined ? {} : { now: options.now }),
         ...(options.timing === undefined ? {} : { timing: options.timing }),
@@ -98,6 +106,11 @@ export const liveTextLayer = (options: LiveOptions = {}) =>
       yield* Effect.addFinalizer(() => Effect.promise(() => transcriber.stop()));
       return LiveText.of({
         partial: (episodeId) => transcriber.partial(episodeId),
+        segments: (episodeId) => transcriber.segments(episodeId),
+        demand: (episodeIds) => {
+          demanded = new Set(episodeIds);
+          transcriber.wake();
+        },
         setEnabled: (enabled) => {
           setLiveEnabled(db, enabled, Date.now());
           update({ enabled });

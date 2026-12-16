@@ -3,6 +3,7 @@ import { samplesToMs } from "./deleted-ranges";
 import { endingSql } from "./episode-ends";
 import { int, intOrNull, str, strOrNull, type Row } from "./rows";
 import type { AssertionOrigin, ContextKind, ContextPreview } from "./schema/enums";
+import { insertAnnotation, type NewAnnotation } from "./annotations";
 import { searchTextOf } from "./search-text";
 
 // What the user added to a conversation (ADR 024): notes, links, images and
@@ -37,6 +38,12 @@ export type NewContextItem =
       readonly kind: "image" | "file";
       readonly name: string;
       readonly file: ContextFile;
+    }
+  | {
+      readonly kind: "annotation";
+      /** What it is called in the conversation: « Annotation » and its marks. */
+      readonly name: string;
+      readonly annotation: NewAnnotation;
     };
 
 export interface ContextItemRow {
@@ -251,6 +258,7 @@ export function contextSearchText(item: NewContextItem): string {
       return searchTextOf(`${item.title ?? ""} ${item.url}`);
     case "image":
     case "file":
+    case "annotation":
       return searchTextOf(item.name);
   }
 }
@@ -523,6 +531,7 @@ export function addContextItems(
         at,
       );
       const id = Number(result.lastInsertRowid);
+      if (item.kind === "annotation") insertAnnotation(db, id, item.annotation);
       indexItem(db, id, searchText);
       itemIds.push(id);
     }
@@ -767,9 +776,12 @@ export function deleteOrphanContext(db: Database): number {
 export function referencedContextFiles(db: Database): Set<string> {
   return new Set(
     db
-      .statement("SELECT DISTINCT file_sha256 FROM context_items WHERE file_sha256 IS NOT NULL")
+      .statement(
+        `SELECT file_sha256 AS sha FROM context_items WHERE file_sha256 IS NOT NULL
+         UNION SELECT sha256 AS sha FROM context_annotation_files`,
+      )
       .all()
-      .map((row) => str(row, "file_sha256")),
+      .map((row) => str(row, "sha")),
   );
 }
 

@@ -1,0 +1,192 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:sondine:annotate:1:annotate-event",
+  "$comment": "Generated from packages/protocol/src by `pnpm --filter @sondine/protocol run gen`. Do not edit.",
+  "title": "Sondine annotate event",
+  "description": "One JSON line sondine-annotate sends main: what the film does, an annotation's start and finish (ADR 065).",
+  "$ref": "#/$defs/AnnotateEvent",
+  "$defs": {
+    "AnnotateEvent": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "ready"
+            },
+            "screen": {
+              "type": "string",
+              "enum": ["granted", "refused"]
+            }
+          },
+          "required": ["type", "screen"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "key"
+            },
+            "status": {
+              "type": "string",
+              "enum": ["ok", "taken", "refused"]
+            }
+          },
+          "required": ["type", "status"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "state"
+            },
+            "state": {
+              "type": "string",
+              "enum": ["off", "buffering", "filming", "paused"]
+            },
+            "pen": {
+              "type": "boolean"
+            }
+          },
+          "required": ["type", "state", "pen"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "started"
+            },
+            "annotation": {
+              "$ref": "#/$defs/AnnotationName"
+            },
+            "episodeId": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991
+            },
+            "startUs": {
+              "$ref": "#/$defs/AnnotateMicroseconds"
+            }
+          },
+          "required": ["type", "annotation", "episodeId", "startUs"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "words-request"
+            },
+            "request": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991
+            },
+            "annotation": {
+              "$ref": "#/$defs/AnnotationName"
+            },
+            "episodeId": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991
+            },
+            "fromUs": {
+              "$ref": "#/$defs/AnnotateMicroseconds"
+            },
+            "toUs": {
+              "$ref": "#/$defs/AnnotateMicroseconds"
+            }
+          },
+          "required": ["type", "request", "annotation", "episodeId", "fromUs", "toUs"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "finished"
+            },
+            "annotation": {
+              "$ref": "#/$defs/AnnotationName"
+            },
+            "episodeId": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991
+            },
+            "startUs": {
+              "$ref": "#/$defs/AnnotateMicroseconds"
+            },
+            "endUs": {
+              "$ref": "#/$defs/AnnotateMicroseconds"
+            }
+          },
+          "required": ["type", "annotation", "episodeId", "startUs", "endUs"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "discarded"
+            },
+            "annotation": {
+              "$ref": "#/$defs/AnnotationName"
+            }
+          },
+          "required": ["type", "annotation"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "failed"
+            },
+            "reason": {
+              "type": "string",
+              "enum": ["screen", "disk", "film", "finish"]
+            },
+            "annotation": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/AnnotationName"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": ["type", "reason", "annotation"],
+          "additionalProperties": false
+        }
+      ],
+      "description": "One line sondine-annotate sends main."
+    },
+    "AnnotationName": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 1024,
+      "pattern": "^[A-Za-z0-9._-]+(\\/[A-Za-z0-9._-]+)*$",
+      "description": "An annotation, by its path under the config folder: plain segments, no `..`."
+    },
+    "AnnotateMicroseconds": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991,
+      "description": "A time on the continuous clock, in microseconds, as Sondine's audio chunks are timed."
+    }
+  }
+}

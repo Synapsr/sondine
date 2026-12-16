@@ -23,6 +23,7 @@ SONDINE_REAL_HAL=1 swift test --filter RealHALEnumerationTests   # opt-in: lists
 .build/release/sondine-voice embed --model .models/wespeaker/wespeaker_v2.mlmodelc < request.json   # voice embeddings, JSON
 .build/release/sondine-notch < ../packages/protocol/fixtures/notch-commands.jsonl   # the island beside the notch, until end of input
 .build/release/sondine-dictation   # Sondine's own dictation (ADR 056): `config` and the rest on stdin, until end of input
+.build/release/sondine-annotate serve   # ADR 065: main's helper during a recorded call, JSON lines (packages/protocol/src/annotate-messages.ts) on stdin/stdout, until end of input
 .build/release/sondine-annotate probe   # ADR 065: {"screen":"granted"|"refused"}, a real 64×40 shot, never a prompt
 .build/release/sondine-annotate lab --folder ~/.sondine-annotate-lab/films   # the gesture on a fake call (pnpm dev:annotate-lab starts it)
 .build/release/sondine-annotate lab-demo --folder /tmp/demo [--shot shot.png]   # the gesture scripted (key, ⇧ strokes, a click, the key held), for checks; prints the annotation

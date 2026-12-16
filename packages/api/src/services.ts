@@ -1,6 +1,12 @@
 import type { UsageError, UsageSurface } from "@sondine/protocol";
 import type * as z from "zod";
 import type {
+  AnnotationEnabledInput,
+  AnnotationFinishedInput,
+  AnnotationStartedInput,
+  AnnotationStatus,
+  AnnotationWords,
+  AnnotationWordsInput,
   AgentAppConnectResult,
   AgentAppInput,
   AgentCreateInput,
@@ -458,6 +464,13 @@ export interface ApiServices {
     setMediaSite(input: z.output<typeof PrivacyMediaSiteInput>): Promise<PrivacyStatus>;
     setDuration(input: z.output<typeof PrivacyDurationInput>): Promise<PrivacyDurationResult>;
     lift(input: z.output<typeof PrivacyLiftInput>): Promise<ListeningStatus>;
+  };
+  readonly annotation: {
+    status(): Promise<AnnotationStatus>;
+    setEnabled(input: z.output<typeof AnnotationEnabledInput>): Promise<AnnotationStatus>;
+    started(input: z.output<typeof AnnotationStartedInput>): Promise<void>;
+    finished(input: z.output<typeof AnnotationFinishedInput>): Promise<void>;
+    words(input: z.output<typeof AnnotationWordsInput>): Promise<AnnotationWords>;
   };
   readonly dictation: {
     apps(): Promise<DictationApps>;

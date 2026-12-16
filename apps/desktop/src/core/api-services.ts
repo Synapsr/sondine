@@ -182,6 +182,7 @@ import {
   newItemOf,
   type ContextRefusal,
 } from "./context/context-layer";
+import { Annotations } from "./annotation/annotation-layer";
 import { BrowserLink } from "./browser/browser-link";
 import { PhoneSync } from "./phone/phone-layer";
 import { AgentAccess } from "./agents/agent-access";
@@ -558,8 +559,21 @@ function speakerChange<T, A>(
   }
 }
 
+/**
+ * An item the API gives. Annotations of calls (ADR 065) stay out of the window, the search and
+ * agents until the conversation shows them: the feature is built in parts, and its setting is
+ * hidden meanwhile.
+ */
+export type ShownContextItem = ContextItemView & {
+  readonly kind: Exclude<ContextItemView["kind"], "annotation">;
+};
+
+export function isShownContext(item: ContextItemView): item is ShownContextItem {
+  return item.kind !== "annotation";
+}
+
 /** An item as the API gives it (ADR 024): its preview as a `sondine-media:` URL. */
-export function contextItemOf(item: ContextItemView): ContextItem {
+export function contextItemOf(item: ShownContextItem): ContextItem {
   return {
     id: item.id,
     kind: item.kind,
@@ -677,7 +691,7 @@ export function episodeDetail(
       app: segment.app,
       mediaMs: marks.length === 0 ? null : positionAt(marks, segment.startMs),
     })),
-    context: listContextItems(db, episodeId).map(contextItemOf),
+    context: listContextItems(db, episodeId).filter(isShownContext).map(contextItemOf),
     privacy: episodePrivacyView(db, episodeId, nowMs),
     sameMoments: sameMomentsOf(db, episodeId).map((moment) => ({
       episodeId: moment.otherEpisodeId,
@@ -931,6 +945,7 @@ export const apiLayer = Layer.effect(
     const browserLink = yield* BrowserLink;
     const phone = yield* PhoneSync;
     const privacy = yield* Privacy;
+    const annotations = yield* Annotations;
     const callOffers = yield* CallOffers;
     const store = yield* ContextStore;
     const chat = yield* Chat;
@@ -1210,7 +1225,8 @@ export const apiLayer = Layer.effect(
         return step;
       });
     const itemOrFail = (itemId: number) => {
-      const item = getContextItem(db, itemId);
+      const found = getContextItem(db, itemId);
+      const item = found !== null && isShownContext(found) ? found : null;
       return item === null
         ? Effect.fail(
             new ServiceFailure("not-found", `No item ${itemId}; it may have been removed.`),
@@ -1979,10 +1995,19 @@ export const apiLayer = Layer.effect(
                 ...(tagIds.length === 0 ? {} : { tagIds }),
                 ...(episodeIds === undefined ? {} : { episodeIds }),
               };
-              const result =
+              const found =
                 input.text === undefined
                   ? browseTag(db, { ...options, tagIds })
                   : searchEpisodes(db, input.text, options);
+              const result = {
+                ...found,
+                episodes: found.episodes.map((match) => ({
+                  ...match,
+                  contextHits: match.contextHits.flatMap((hit) =>
+                    hit.kind === "annotation" ? [] : [{ ...hit, kind: hit.kind }],
+                  ),
+                })),
+              };
               const ids = result.episodes.map((match) => match.episode.id);
               const evidence = voiceEvidence(db);
               // Recognized voices of the hits' transcripts, by episode and label (ADR 030).
@@ -2892,13 +2917,59 @@ export const apiLayer = Layer.effect(
             "privacy.status",
             Effect.sync(() => privacy.status()),
           ),
-        addZone: (input) => call("privacy.addZone", privacy.addZone(input)),
-        updateZone: (input) => call("privacy.updateZone", privacy.updateZone(input)),
-        removeZone: (input) => call("privacy.removeZone", privacy.removeZone(input.id)),
+        // A zone's apps are left out of an annotation's film too (ADR 065).
+        addZone: (input) =>
+          call(
+            "privacy.addZone",
+            privacy
+              .addZone(input)
+              .pipe(Effect.tap(() => Effect.sync(() => annotations.zonesChanged()))),
+          ),
+        updateZone: (input) =>
+          call(
+            "privacy.updateZone",
+            privacy
+              .updateZone(input)
+              .pipe(Effect.tap(() => Effect.sync(() => annotations.zonesChanged()))),
+          ),
+        removeZone: (input) =>
+          call(
+            "privacy.removeZone",
+            privacy
+              .removeZone(input.id)
+              .pipe(Effect.tap(() => Effect.sync(() => annotations.zonesChanged()))),
+          ),
         setMediaSite: (input) =>
           call("privacy.setMediaSite", privacy.setMediaSite(input.site, input.kept)),
         setDuration: (input) => call("privacy.setDuration", privacy.setDuration(input)),
         lift: (input) => call("privacy.lift", privacy.lift(input.occurrenceId)),
+      },
+      annotation: {
+        status: () =>
+          call(
+            "annotation.status",
+            Effect.sync(() => annotations.status()),
+          ),
+        setEnabled: (input) =>
+          call(
+            "annotation.setEnabled",
+            Effect.sync(() => annotations.setEnabled(input.enabled)),
+          ),
+        started: (input) =>
+          call(
+            "annotation.started",
+            Effect.sync(() => annotations.started(input)),
+          ),
+        finished: (input) =>
+          call(
+            "annotation.finished",
+            Effect.promise(() => annotations.finished(input)),
+          ),
+        words: (input) =>
+          call(
+            "annotation.words",
+            Effect.sync(() => annotations.words(input)),
+          ),
       },
       dictation: {
         apps: () =>

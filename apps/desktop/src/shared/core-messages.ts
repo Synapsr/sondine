@@ -325,6 +325,15 @@ export const CoreToMain = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("idle-query") }),
   z.strictObject({ type: z.literal("dictation"), message: DictationToMain }),
   /**
+   * Annotating calls (ADR 065): whether main runs `sondine-annotate` during a
+   * recorded call, and the apps its film leaves out (every app in a private zone).
+   */
+  z.strictObject({
+    type: z.literal("annotate"),
+    enabled: z.boolean(),
+    excludedBundleIds: z.array(z.string().min(1).max(255)).max(512),
+  }),
+  /**
    * One slice of a `media-read`: `bytes` are the WAV's bytes from `start`, at
    * most `MEDIA_SLICE_BYTES`; `end` is the last byte (inclusive) of the range
    * the request resolved to, `total` the WAV's length. `bytes` must own its
@@ -465,6 +474,8 @@ export const CoreArguments = z.strictObject({
   voiceModel: z.string().min(1).nullable(),
   /** sondine-aec, a call's microphone without the far voice (ADR 055); null when this build has none. */
   aecBinary: z.string().min(1).nullable(),
+  /** sondine-annotate, to make an annotation's keyframes again (ADR 065); null when this build has none. */
+  annotateBinary: z.string().min(1).nullable().default(null),
   /** llama.cpp's `llama-server` for the daily journal (ADR 028); null when this build has none. */
   textServer: z.string().min(1).nullable(),
   /** The Unix socket it listens on: inside its own sandbox container when packaged. */
@@ -513,6 +524,7 @@ export function coreArgv(args: CoreArguments): string[] {
     ...(args.voiceBinary === null ? [] : [`--voice-binary=${args.voiceBinary}`]),
     ...(args.voiceModel === null ? [] : [`--voice-model=${args.voiceModel}`]),
     ...(args.aecBinary === null ? [] : [`--aec-binary=${args.aecBinary}`]),
+    ...(args.annotateBinary === null ? [] : [`--annotate-binary=${args.annotateBinary}`]),
     ...(args.textServer === null ? [] : [`--text-server=${args.textServer}`]),
     ...(args.textSocket === null ? [] : [`--text-socket=${args.textSocket}`]),
     ...(args.agentRelay === null ? [] : [`--agent-relay=${args.agentRelay}`]),

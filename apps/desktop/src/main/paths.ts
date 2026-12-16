@@ -172,6 +172,29 @@ export function aecTool(): string | null {
   return existsSync(binary) ? binary : null;
 }
 
+const ANNOTATE_APP = "Sondine Annotate.app";
+
+/**
+ * sondine-annotate, the film and ink of an annotation during a call (ADR 065).
+ * Packaged: the sandboxed `Sondine Annotate.app`. Development: native/'s
+ * release build, when it is there; without it calls are not annotated.
+ */
+export function annotateTool(): string | null {
+  if (app.isPackaged) {
+    return join(
+      process.resourcesPath,
+      "..",
+      "Helpers",
+      ANNOTATE_APP,
+      "Contents",
+      "MacOS",
+      "sondine-annotate",
+    );
+  }
+  const binary = resolve(app.getAppPath(), "../../native/.build/release/sondine-annotate");
+  return existsSync(binary) ? binary : null;
+}
+
 const NOTCH_APP = "Sondine Notch.app";
 
 /**

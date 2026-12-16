@@ -6,15 +6,21 @@
 import AppKit
 import SondineAnnotate
 
-/// What the session tells its owner: the lab's HUD now, main's wire later (ADR 065).
+/// What the session tells its owner: the lab's HUD, or main's wire (`serve`, ADR 065).
 @MainActor
 protocol AnnotationSessionDelegate: AnyObject {
     func sessionChanged(_ state: AnnotationSession.State)
+    /// An annotation began (its number in the call), filmed from `startNs` on the continuous clock.
+    func annotationStarted(index: Int, startNs: UInt64)
     func annotationSaved(_ record: AnnotationRecord, in folder: URL)
     /// The finish wrote its keyframes, sheet and `annotation.json`.
-    func annotationFinished(_ annotation: HexAnnotation, in folder: URL)
-    func annotationDiscarded()
-    func sessionFailed(_ message: String)
+    func annotationFinished(_ annotation: HexAnnotation, record: AnnotationRecord, in folder: URL)
+    func annotationDiscarded(index: Int)
+    func sessionFailed(_ failure: AnnotationSession.Failure)
+}
+
+extension AnnotationSessionDelegate {
+    func annotationStarted(index: Int, startNs: UInt64) {}
 }
 
 /// One call's annotations: the gesture (Hex's drawing machine and pure ⇧), the ink on screen, the
@@ -28,7 +34,23 @@ final class AnnotationSession {
         case paused(since: Date)
     }
 
+    /// What went wrong, for the wire's `failed`: which annotation, when one is concerned.
+    struct Failure {
+        enum Kind { case screen, disk, film, finish }
+        let kind: Kind
+        let index: Int?
+        let message: String
+    }
+
+    /// An annotation's name in its call's folder, `annotation-001`: its record and its folder's.
+    static func annotationName(_ index: Int) -> String {
+        (AnnotationRecord.fileName(index) as NSString).deletingPathExtension
+    }
+
     weak var delegate: AnnotationSessionDelegate?
+    /// Asked, before each finish, for what was said over the annotation (ms from its start); it
+    /// answers once. Without one (the lab), the finish has no transcript.
+    var transcriptProvider: (@MainActor (AnnotationRecord, @escaping @MainActor (TranscriptData) -> Void) -> Void)?
     let folder: URL
     private let exclusions: FilmExclusions
     private let idleMs: UInt64
@@ -57,6 +79,8 @@ final class AnnotationSession {
     /// Annotations ended, waiting for their last pieces.
     private var closing: [Open] = []
     private var index = 0
+    /// Annotations written and not finished yet: waiting for their words, or in the finish.
+    private var finishing = 0
     private var lifted: [(stroke: Stroke, at: TimeInterval)] = []
     private var glowStart: TimeInterval?
 
@@ -64,6 +88,8 @@ final class AnnotationSession {
         let index: Int
         let startUptime: TimeInterval
         let startTicks: UInt64
+        /// The start on the continuous clock, as `started` told it.
+        var startNs: UInt64 = 0
         let started: Date
         let display: CGRect
         let displayId: CGDirectDisplayID
@@ -99,6 +125,11 @@ final class AnnotationSession {
         keys.onKey = { [weak self] key, pressed in self?.key(key, pressed: pressed) }
         pointer.onInput = { [weak self] input, uptime in self?.pointerInput(input, uptime: uptime) }
     }
+
+    /// An annotation open, ending, or finishing: the session still has something to say.
+    var hasWork: Bool { current != nil || !closing.isEmpty || finishing > 0 }
+
+    var penIsOn: Bool { drawing.penIsOn }
 
     var state: State {
         switch schedule.state {
@@ -295,6 +326,8 @@ final class AnnotationSession {
     private func beginAnnotation() {
         index += 1
         let open = Open(index: index, displayId: displayUnderPointer())
+        // The film's clock when it runs; before the call's first stream, both clocks now.
+        open.startNs = (film?.clock ?? ClockPair.now()).continuousNanos(HostTime(ticks: open.startTicks))
         let display = open.display
         current = open
         recorder = InkRecorder(target: InkTarget(x: display.minX, y: display.minY, width: display.width, height: display.height))
@@ -315,6 +348,7 @@ final class AnnotationSession {
         RunLoop.main.add(sampler, forMode: .common)
         activity = sampler
         sampleActivity(final: false)
+        delegate?.annotationStarted(index: open.index, startNs: open.startNs)
     }
 
     private func endAnnotation() {
@@ -343,9 +377,13 @@ final class AnnotationSession {
             owner?.pieces.append(piece)
             settle()
         case let .failed(message):
-            delegate?.sessionFailed(message)
+            // A refused grant shows as a stream that would not start.
+            let kind: Failure.Kind = CGPreflightScreenCaptureAccess() ? .film : .screen
+            delegate?.sessionFailed(Failure(kind: kind, index: (current ?? closing.last)?.index, message: message))
         case let .streamStopped(result):
-            if let error = result.error { delegate?.sessionFailed(error.message) }
+            if let error = result.error {
+                delegate?.sessionFailed(Failure(kind: .film, index: (current ?? closing.last)?.index, message: error.message))
+            }
             film = nil
             settle(force: true)
         case .still, .annotationStarted, .annotationEnded:
@@ -367,10 +405,13 @@ final class AnnotationSession {
             guard let ended = open.ended, force || open.pieces.count >= open.expected else { return false }
             if open.discarded {
                 for piece in open.pieces { try? FileManager.default.removeItem(at: folder.appending(path: piece.file)) }
-                delegate?.annotationDiscarded()
+                delegate?.annotationDiscarded(index: open.index)
                 return true
             }
-            guard let clock else { return true }
+            guard let clock else {
+                delegate?.sessionFailed(Failure(kind: .film, index: open.index, message: "the film never started"))
+                return true
+            }
             let display = FilmDisplay(
                 id: open.displayId,
                 frame: FilmRect(x: open.display.minX, y: open.display.minY, width: open.display.width, height: open.display.height),
@@ -378,7 +419,7 @@ final class AnnotationSession {
             )
             let record = AnnotationRecord(
                 name: AnnotationRecord.fileName(open.index),
-                startNs: clock.continuousNanos(HostTime(ticks: open.startTicks)),
+                startNs: open.startNs,
                 endNs: clock.continuousNanos(HostTime(ticks: ended.endTicks)),
                 display: display, pieces: open.pieces, strokes: ended.strokes, events: ended.events,
                 windows: open.windowLog.windows, cursor: open.windowLog.cursor
@@ -387,23 +428,48 @@ final class AnnotationSession {
                 try record.publish(in: folder)
                 delegate?.annotationSaved(record, in: folder)
             } catch {
-                delegate?.sessionFailed("the annotation was not written: \(error)")
+                delegate?.sessionFailed(Failure(kind: isOutOfSpace(error) ? .disk : .finish, index: open.index, message: "the annotation was not written: \(error)"))
                 return true
             }
-            finish(FinishInput(record: record, filmFolder: folder, stills: open.stills, windows: open.windowLog.windows, cursor: open.windowLog.cursor))
+            let input = FinishInput(record: record, filmFolder: folder, stills: open.stills, windows: open.windowLog.windows, cursor: open.windowLog.cursor)
+            let index = open.index
+            finishing += 1
+            if let transcriptProvider {
+                transcriptProvider(record) { [weak self] transcript in
+                    var input = input
+                    input.transcript = transcript
+                    self?.finish(input, index: index)
+                }
+            } else {
+                finish(input, index: index)
+            }
             return true
         }
     }
 
     /// Keyframes, autocrop, ink, sheet and manifest, off the main thread (Hex's finish).
-    private func finish(_ input: FinishInput) {
+    private func finish(_ input: FinishInput, index: Int) {
         let folder = folder
         finishQueue.async { [weak self] in
             do {
                 let annotation = try AnnotationFinish.run(input)
-                DispatchQueue.main.async { MainActor.assumeIsolated { self?.delegate?.annotationFinished(annotation, in: AnnotationFinish.folder(for: input.record, in: folder)) } }
+                DispatchQueue.main.async {
+                    MainActor.assumeIsolated {
+                        guard let self else { return }
+                        self.finishing -= 1
+                        self.delegate?.annotationFinished(annotation, record: input.record, in: AnnotationFinish.folder(for: input.record, in: folder))
+                    }
+                }
             } catch {
-                DispatchQueue.main.async { MainActor.assumeIsolated { self?.delegate?.sessionFailed("the annotation's keyframes were not made: \(error)") } }
+                let kind: Failure.Kind = isOutOfSpace(error) ? .disk : .finish
+                let message = "the annotation's keyframes were not made: \(error)"
+                DispatchQueue.main.async {
+                    MainActor.assumeIsolated {
+                        guard let self else { return }
+                        self.finishing -= 1
+                        self.delegate?.sessionFailed(Failure(kind: kind, index: index, message: message))
+                    }
+                }
             }
         }
     }
@@ -465,4 +531,13 @@ final class AnnotationSession {
             frame = nil
         }
     }
+}
+
+/// No room left on the disk, as Foundation or POSIX says it.
+private func isOutOfSpace(_ error: Error) -> Bool {
+    let error = error as NSError
+    if error.domain == NSCocoaErrorDomain, error.code == NSFileWriteOutOfSpaceError { return true }
+    if error.domain == NSPOSIXErrorDomain, error.code == Int(ENOSPC) { return true }
+    if let underlying = error.userInfo[NSUnderlyingErrorKey] as? Error { return isOutOfSpace(underlying) }
+    return false
 }

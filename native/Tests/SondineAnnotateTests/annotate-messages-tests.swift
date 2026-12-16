@@ -1,0 +1,159 @@
+import Foundation
+import SondineAnnotate
+import Testing
+
+private let fixtures = URL(filePath: #filePath)
+    .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+    .appending(path: "packages/protocol/fixtures")
+
+private func lines(_ path: String) throws -> [String] {
+    try String(contentsOf: fixtures.appending(path: path), encoding: .utf8)
+        .split(separator: "\n")
+        .map(String.init)
+        .filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
+}
+
+private func object(_ line: some DataProtocol) throws -> NSDictionary {
+    try #require(try JSONSerialization.jsonObject(with: Data(line)) as? NSDictionary)
+}
+
+private let name = "call-42-2026-12-16T12-00-00/annotation-001"
+
+/// Golden fixtures shared with `packages/protocol` (annotate-messages.ts).
+@Suite(.enabled(if: FileManager.default.fileExists(atPath: fixtures.appending(path: "annotate-commands.jsonl").path(percentEncoded: false))))
+struct AnnotateMessageTests {
+    @Test func mainsCommandsDecode() throws {
+        let commands = try lines("annotate-commands.jsonl").map { try AnnotateCommand.decode(line: Data($0.utf8)) }
+        #expect(commands == [
+            .config(
+                folder: "/Users/someone/Library/Group Containers/P5G8WAJ2G2.app.sondine/annotations",
+                excludedBundleIds: ["com.example.secret", "org.example.Bank"]
+            ),
+            .config(folder: "/tmp/annotations", excludedBundleIds: []),
+            .call(episodeId: 42),
+            .call(episodeId: nil),
+            .words(request: 1, transcript: AnnotateTranscript(
+                segments: [AnnotateTimed(t0: 400, t1: 1050, text: "Téo : regardez ici")],
+                words: [AnnotateTimed(t0: 400, t1: 650, text: "regardez"), AnnotateTimed(t0: 700, t1: 1050, text: "ici")],
+                estimated: false
+            )),
+            .words(request: 2, transcript: AnnotateTranscript(segments: [], words: [], estimated: true)),
+            .pen(on: true),
+            .pen(on: false),
+            .discard,
+        ])
+    }
+
+    @Test func invalidCommandsAreRejected() throws {
+        let lines = try lines("invalid/annotate-commands.jsonl")
+        #expect(!lines.isEmpty)
+        for line in lines {
+            #expect(throws: AnnotateMessageError.self, "accepted \(line)") { try AnnotateCommand.decode(line: Data(line.utf8)) }
+        }
+    }
+
+    @Test func eventsReencodeToTheSameJson() throws {
+        let lines = try lines("annotate-events.jsonl")
+        var types: Set<String> = []
+        for line in lines {
+            let encoded = try AnnotateEvent.decode(line: Data(line.utf8)).encodedLine()
+            #expect(encoded.last == 0x0A)
+            #expect(try object(encoded.dropLast()) == object(Data(line.utf8)))
+            types.insert(try #require(try object(Data(line.utf8))["type"] as? String))
+        }
+        #expect(types == ["ready", "key", "state", "started", "words-request", "finished", "discarded", "failed"])
+    }
+
+    @Test func eventsDecodeToTheirValues() throws {
+        let events = try lines("annotate-events.jsonl").map { try AnnotateEvent.decode(line: Data($0.utf8)) }
+        #expect(events[0] == .ready(screen: .granted))
+        #expect(events[3] == .key(.taken))
+        #expect(events[4] == .state(.filming, pen: false))
+        #expect(events[8] == .started(annotation: name, episodeId: 42, startUs: 426_160_365_468))
+        #expect(events[9] == .wordsRequest(request: 1, annotation: name, episodeId: 42, fromUs: 426_160_365_468, toUs: 426_170_365_468))
+        #expect(events[10] == .finished(annotation: name, episodeId: 42, startUs: 426_160_365_468, endUs: 426_170_365_468))
+        #expect(events[12] == .failed(.screen, annotation: nil))
+        #expect(events[13] == .failed(.finish, annotation: name))
+    }
+
+    @Test func invalidEventsAreRejected() throws {
+        let lines = try lines("invalid/annotate-events.jsonl")
+        #expect(!lines.isEmpty)
+        for line in lines {
+            #expect(throws: AnnotateMessageError.self, "accepted \(line)") { try AnnotateEvent.decode(line: Data(line.utf8)) }
+        }
+    }
+}
+
+struct AnnotateWireTests {
+    @Test func annotationNamesArePlainSegments() {
+        #expect(isAnnotationName(name))
+        #expect(isAnnotationName("a"))
+        #expect(isAnnotationName("..a/b.."))
+        for bad in ["", "/a", "a/", "a//b", "../a", "a/..", ".", "a/./b", "a b", "a\n", "é", String(repeating: "a", count: AnnotateLimits.pathMax + 1)] {
+            #expect(!isAnnotationName(bad), "accepted \(bad)")
+        }
+        #expect(isAnnotationName(String(repeating: "a", count: AnnotateLimits.pathMax)))
+    }
+
+    @Test func numbersAreWholeSafeAndNeverBooleans() throws {
+        for episode in ["0", "-1", "1.5", "true", "\"1\"", "9007199254740992", "1e300"] {
+            let line = Data(#"{"type":"call","episodeId":\#(episode)}"#.utf8)
+            #expect(throws: AnnotateMessageError.self, "accepted \(episode)") { try AnnotateCommand.decode(line: line) }
+        }
+        let largest = try AnnotateCommand.decode(line: Data(#"{"type":"call","episodeId":9007199254740991}"#.utf8))
+        #expect(largest == .call(episodeId: AnnotateLimits.integerMax))
+        #expect(throws: AnnotateMessageError.self) { try AnnotateCommand.decode(line: Data(#"{"type":"pen","on":1}"#.utf8)) }
+    }
+
+    @Test func configRefusesABadBundleIdAndTooMany() throws {
+        let bad = Data(#"{"type":"config","folder":"/tmp/a","excludedBundleIds":["com.example app"]}"#.utf8)
+        #expect(throws: AnnotateMessageError.self) { try AnnotateCommand.decode(line: bad) }
+        let many = try JSONSerialization.data(withJSONObject: [
+            "type": "config", "folder": "/tmp/a",
+            "excludedBundleIds": (0...AnnotateLimits.excludedMax).map { "com.example.app\($0)" },
+        ])
+        #expect(throws: AnnotateMessageError.self) { try AnnotateCommand.decode(line: many) }
+        let unknown = Data(#"{"type":"words","request":1,"transcript":{"segments":[{"t0":0,"t1":1,"text":"a","speaker":1}],"words":[],"estimated":false}}"#.utf8)
+        #expect(throws: AnnotateMessageError.unknownFields(["speaker"])) { try AnnotateCommand.decode(line: unknown) }
+    }
+
+    @Test func aTranscriptKeepsItsTimesForTheFinish() throws {
+        let transcript = AnnotateTranscript(
+            segments: [AnnotateTimed(t0: 400, t1: 1050, text: "Téo : regardez ici")],
+            words: [AnnotateTimed(t0: 400, t1: 650, text: "regardez")],
+            estimated: true
+        )
+        let data = transcript.transcriptData
+        #expect(data.source == "sondine")
+        #expect(data.segments == [TranscriptSegment(t0: 400, t1: 1050, text: "Téo : regardez ici")])
+        #expect(data.words == [WordTiming(t0: 400, t1: 650, text: "regardez")])
+        #expect(data.estimated)
+        #expect(data.text == "Téo : regardez ici")
+    }
+
+    @Test func eventsRoundTrip() throws {
+        let events: [AnnotateEvent] = [
+            .state(.paused, pen: true),
+            .failed(.disk, annotation: name),
+            .started(annotation: name, episodeId: 7, startUs: AnnotateLimits.integerMax),
+        ]
+        for event in events {
+            #expect(try AnnotateEvent.decode(line: event.encodedLine().dropLast()) == event)
+        }
+        #expect(String(decoding: AnnotateEvent.discarded(annotation: name).encodedLine(), as: UTF8.self).contains("call-42-2026-12-16T12-00-00/annotation-001"))
+    }
+
+    @Test func nanosecondsBecomeMicrosecondsThatHoldTheSpan() {
+        #expect(AnnotateTime.startUs(426_160_365_468_374) == 426_160_365_468)
+        #expect(AnnotateTime.endUs(426_170_365_468_374) == 426_170_365_469)
+        #expect(AnnotateTime.endUs(426_170_365_468_000) == 426_170_365_468)
+        #expect(AnnotateTime.startUs(999) == 0 && AnnotateTime.endUs(0) == 0)
+    }
+
+    @Test func aLineOverTheLimitIsRefused() throws {
+        let text = String(repeating: "a", count: AnnotateLimits.lineMax)
+        let line = try JSONSerialization.data(withJSONObject: ["type": "config", "folder": text, "excludedBundleIds": []])
+        #expect(throws: AnnotateMessageError.invalid("line")) { try AnnotateCommand.decode(line: line) }
+    }
+}

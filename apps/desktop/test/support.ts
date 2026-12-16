@@ -45,6 +45,7 @@ export function tempDataDir(): TempDataDir {
       textServer: null,
       voiceTool: null,
       aecBinary: null,
+      annotateBinary: null,
       agentSocket: join(dir, DATA_LAYOUT.agentSocket),
       agentRelay: null,
       devFakeCodex: null,

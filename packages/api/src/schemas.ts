@@ -4263,3 +4263,61 @@ export type ShortcutOverrides = z.output<typeof ShortcutOverrides>;
 
 export const ShortcutsSetInput = z.strictObject({ overrides: ShortcutOverrides });
 export type ShortcutsSetInput = z.input<typeof ShortcutsSetInput>;
+
+// Annotating a call (ADR 065). The setting stays out of the window until the
+// feature is whole; `sondine-annotate` talks to core through main's client.
+
+/** Whether annotating calls is on, and whether this Mac lets Sondine film its screen. */
+export const AnnotationStatus = z.strictObject({
+  enabled: z.boolean(),
+  screen: z.enum(["granted", "refused", "unknown"]),
+});
+export type AnnotationStatus = z.output<typeof AnnotationStatus>;
+
+export const AnnotationEnabledInput = z.strictObject({ enabled: z.boolean() });
+
+const AnnotationNameField = z
+  .string()
+  .min(1)
+  .max(1024)
+  .regex(/^[A-Za-z0-9._-]+(\/[A-Za-z0-9._-]+)*$/u)
+  .refine(
+    (path) => !path.split("/").some((part) => part === "." || part === ".."),
+    "no dot segments",
+  );
+
+/** An annotation began (the helper's `started`). Main's client only. */
+export const AnnotationStartedInput = z.strictObject({
+  annotation: AnnotationNameField,
+  episodeId: z.int().positive(),
+  startUs: z.int().min(0),
+});
+
+/** An annotation is finished in its folder (the helper's `finished`). Main's client only. */
+export const AnnotationFinishedInput = z.strictObject({
+  annotation: AnnotationNameField,
+  episodeId: z.int().positive(),
+  startUs: z.int().min(0),
+  endUs: z.int().min(0),
+});
+
+/** What was said between two times of an episode, for an annotation's keyframes. */
+export const AnnotationWordsInput = z.strictObject({
+  episodeId: z.int().positive(),
+  fromUs: z.int().min(0),
+  toUs: z.int().min(0),
+});
+
+const AnnotationTimed = z.strictObject({
+  t0: z.int().min(0),
+  t1: z.int().min(0),
+  text: z.string(),
+});
+
+/** Times in ms from `fromUs`; the speaker's name before each segment's words (ADR 065). */
+export const AnnotationWords = z.strictObject({
+  segments: z.array(AnnotationTimed),
+  words: z.array(AnnotationTimed),
+  estimated: z.boolean(),
+});
+export type AnnotationWords = z.output<typeof AnnotationWords>;

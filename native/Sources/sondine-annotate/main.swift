@@ -8,15 +8,17 @@ import SondineAnnotate
 // macOS keeps an older answer in a running one); `request` asks macOS for Screen Recording;
 // `film` films the display under the pointer into a folder, with the pause and the last 15
 // seconds, for the measures; `lab` is the gesture whole on a fake call: ⌃⌥⌘A, ⇧ to draw, the pen,
-// the ink and its shapes, into the lab's folder. The wire to main comes with a later part. No
-// microphone, no model, no network.
+// the ink and its shapes, into the lab's folder; `serve` is the helper main runs during a recorded
+// call, on the JSON-lines wire of packages/protocol (annotate-messages.ts). No microphone, no
+// model, no network.
 
 signal(SIGPIPE, SIG_IGN)
 // Every file it writes is the user's alone (Hex's 0600 and 0700).
 umask(0o077)
 
 let usage = """
-usage: sondine-annotate probe
+usage: sondine-annotate serve
+       sondine-annotate probe
        sondine-annotate request
        sondine-annotate film --out <folder> [--seconds <s>] [--pause-at <s>] [--resume-at <s>]
                              [--idle-ms <ms>] [--exclude <bundle-id,...>]
@@ -49,6 +51,8 @@ func option(_ name: String, in arguments: [String] = arguments) -> String? {
 }
 
 switch command {
+case "serve":
+    MainActor.assumeIsolated { runServe() }
 case "probe":
     Task {
         emit(["screen": await ScreenAccess.probe().rawValue])

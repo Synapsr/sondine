@@ -1,0 +1,450 @@
+import { transaction, type Database } from "./database";
+import { int, intOrNull, str } from "./rows";
+import type { SegmentInput } from "./publish";
+import { unpackWords, type WordTiming } from "./words";
+import type { AnnotationFileRole } from "./schema/enums";
+
+// An annotation of a call (ADR 065): a context item of kind `annotation`
+// (context-items.ts) with its Hex manifest, its record and its files. Its
+// files are context files (`<data>/context/<sha256>`), collected when no item
+// and no annotation names them. The film is kept 7 days, longer when the
+// user kept the conversation's audio; a private zone that takes the audio
+// takes it too. Keyframes, the sheet and the strokes stay with the item.
+
+/** How long an annotation's film is kept (Hex's 7 days, ADR 065). */
+export const ANNOTATION_FILM_DAYS = 7;
+export const ANNOTATION_FILM_MS = ANNOTATION_FILM_DAYS * 24 * 60 * 60 * 1_000;
+
+export interface AnnotationFile {
+  /** As the manifest names it: `../piece-001.mp4`, `frames/frame-01.jpg`, `contact-sheet.jpg`. */
+  readonly name: string;
+  readonly role: AnnotationFileRole;
+  readonly sha256: string;
+  readonly bytes: number;
+  readonly mediaType: string;
+}
+
+export interface NewAnnotation {
+  readonly startUs: number;
+  readonly endUs: number;
+  /** Hex's `annotation.json`, as written. */
+  readonly manifest: string;
+  /** The helper's `annotation-NNN.json`, to make the keyframes again. */
+  readonly record: string;
+  readonly files: readonly AnnotationFile[];
+}
+
+export interface AnnotationRow {
+  readonly itemId: number;
+  readonly startUs: number;
+  readonly endUs: number;
+  readonly manifest: string;
+  readonly record: string;
+  readonly filmExpiredAtMs: number | null;
+  readonly files: readonly AnnotationFile[];
+}
+
+/** Writes an annotation's rows for item `itemId`, in the caller's transaction. */
+export function insertAnnotation(db: Database, itemId: number, annotation: NewAnnotation): void {
+  db.statement(
+    `INSERT INTO context_annotations (item_id, start_us, end_us, manifest, record, film_expired_at_ms)
+     VALUES (?, ?, ?, ?, ?, NULL)`,
+  ).run(itemId, annotation.startUs, annotation.endUs, annotation.manifest, annotation.record);
+  insertFiles(db, itemId, annotation.files);
+}
+
+function insertFiles(db: Database, itemId: number, files: readonly AnnotationFile[]): void {
+  const insert = db.statement(
+    `INSERT INTO context_annotation_files (item_id, name, role, sha256, bytes, media_type)
+     VALUES (?, ?, ?, ?, ?, ?)`,
+  );
+  for (const file of files) {
+    insert.run(itemId, file.name, file.role, file.sha256, file.bytes, file.mediaType);
+  }
+}
+
+function filesOf(db: Database, itemId: number): AnnotationFile[] {
+  return db
+    .statement(
+      `SELECT name, role, sha256, bytes, media_type FROM context_annotation_files
+       WHERE item_id = ? ORDER BY role, name`,
+    )
+    .all(itemId)
+    .map((row) => ({
+      name: str(row, "name"),
+      role: str(row, "role") as AnnotationFileRole,
+      sha256: str(row, "sha256"),
+      bytes: int(row, "bytes"),
+      mediaType: str(row, "media_type"),
+    }));
+}
+
+/** One annotation, by its item; null when there is none. */
+export function annotationOf(db: Database, itemId: number): AnnotationRow | null {
+  const row = db
+    .statement(
+      `SELECT item_id, start_us, end_us, manifest, record, film_expired_at_ms
+       FROM context_annotations WHERE item_id = ?`,
+    )
+    .get(itemId);
+  if (row === undefined) return null;
+  return {
+    itemId: int(row, "item_id"),
+    startUs: int(row, "start_us"),
+    endUs: int(row, "end_us"),
+    manifest: str(row, "manifest"),
+    record: str(row, "record"),
+    filmExpiredAtMs: intOrNull(row, "film_expired_at_ms"),
+    files: filesOf(db, itemId),
+  };
+}
+
+/** An annotation's file by the name its manifest gives it; null when gone (an expired film). */
+export function annotationFile(db: Database, itemId: number, name: string): AnnotationFile | null {
+  return filesOf(db, itemId).find((file) => file.name === name) ?? null;
+}
+
+/**
+ * New keyframes and a new sheet for an annotation, once the final transcript
+ * made them again: the manifest is replaced, the old frames and sheet rows go
+ * (their files are collected), the film stays. False when the item went.
+ */
+export function replaceAnnotationKeyframes(
+  db: Database,
+  input: {
+    readonly itemId: number;
+    readonly manifest: string;
+    readonly files: readonly AnnotationFile[];
+  },
+): boolean {
+  return transaction(db, () => {
+    const changed = db
+      .statement("UPDATE context_annotations SET manifest = ? WHERE item_id = ?")
+      .run(input.manifest, input.itemId).changes;
+    if (changed === 0) return false;
+    db.statement(
+      "DELETE FROM context_annotation_files WHERE item_id = ? AND role IN ('frame', 'sheet')",
+    ).run(input.itemId);
+    insertFiles(
+      db,
+      input.itemId,
+      input.files.filter((file) => file.role !== "film"),
+    );
+    return true;
+  });
+}
+
+/** The items of an episode's annotations whose film is still kept, with their start. */
+export function annotationsWithFilm(db: Database): {
+  readonly itemId: number;
+  readonly createdAtMs: number;
+  readonly trackRunId: number;
+  readonly anchorSample: number;
+}[] {
+  return db
+    .statement(
+      `SELECT a.item_id, i.created_at_ms, i.track_run_id, i.anchor_sample
+       FROM context_annotations a JOIN context_items i ON i.id = a.item_id
+       WHERE a.film_expired_at_ms IS NULL`,
+    )
+    .all()
+    .map((row) => ({
+      itemId: int(row, "item_id"),
+      createdAtMs: int(row, "created_at_ms"),
+      trackRunId: int(row, "track_run_id"),
+      anchorSample: int(row, "anchor_sample"),
+    }));
+}
+
+/** The film of an annotation goes: its rows (the files are collected); the rest stays. */
+export function expireAnnotationFilm(db: Database, itemId: number, nowMs: number): boolean {
+  return transaction(db, () => {
+    const changed = db
+      .statement(
+        "UPDATE context_annotations SET film_expired_at_ms = ? WHERE item_id = ? AND film_expired_at_ms IS NULL",
+      )
+      .run(nowMs, itemId).changes;
+    if (changed === 0) return false;
+    db.statement("DELETE FROM context_annotation_files WHERE item_id = ? AND role = 'film'").run(
+      itemId,
+    );
+    return true;
+  });
+}
+
+/** The sample of a track run at a time on the continuous clock, from its nearest chunk; null without one. */
+export function sampleAtContinuous(
+  db: Database,
+  trackRunId: number,
+  continuousUs: number,
+): number | null {
+  const near =
+    db
+      .statement(
+        `SELECT c.sample_start, c.continuous_us, t.sample_rate FROM chunks c
+         JOIN track_runs t ON t.id = c.track_run_id
+         WHERE c.track_run_id = ? AND c.continuous_us IS NOT NULL AND c.continuous_us <= ?
+         ORDER BY c.continuous_us DESC LIMIT 1`,
+      )
+      .get(trackRunId, continuousUs) ??
+    db
+      .statement(
+        `SELECT c.sample_start, c.continuous_us, t.sample_rate FROM chunks c
+         JOIN track_runs t ON t.id = c.track_run_id
+         WHERE c.track_run_id = ? AND c.continuous_us IS NOT NULL
+         ORDER BY c.continuous_us ASC LIMIT 1`,
+      )
+      .get(trackRunId);
+  if (near === undefined) return null;
+  const sample =
+    int(near, "sample_start") +
+    Math.round(
+      ((continuousUs - int(near, "continuous_us")) * int(near, "sample_rate")) / 1_000_000,
+    );
+  return Math.max(sample, 0);
+}
+
+/**
+ * Where an annotation goes (ADR 065): pinned to the stretch it was filmed
+ * over, on the episode's microphone track, its anchor inside a member slice
+ * of the episode and outside every deletion. Null when the episode holds no
+ * microphone audio there (the add is then refused, its files collected).
+ */
+export function planAnnotationAnchor(
+  db: Database,
+  input: { readonly episodeId: number; readonly startUs: number; readonly endUs: number },
+): {
+  readonly episodeId: number;
+  readonly trackRunId: number;
+  readonly anchorSample: number;
+  readonly span: { readonly start: number; readonly end: number };
+} | null {
+  const slices = db
+    .statement(
+      `SELECT r.track_run_id, m.slice_sample_start AS start,
+         coalesce(m.slice_sample_end, r.sample_end, ${Number.MAX_SAFE_INTEGER}) AS end
+       FROM episode_regions m
+       JOIN speech_regions r ON r.id = m.speech_region_id
+       JOIN track_runs t ON t.id = r.track_run_id
+       WHERE m.episode_id = ? AND t.source_kind = 'input' AND t.derived_from_run_id IS NULL
+       ORDER BY r.track_run_id, m.slice_sample_start`,
+    )
+    .all(input.episodeId)
+    .map((row) => ({
+      run: int(row, "track_run_id"),
+      start: int(row, "start"),
+      end: int(row, "end"),
+    }));
+  const { startUs, endUs } = input;
+  let best: { run: number; anchor: number; start: number; end: number; distance: number } | null =
+    null;
+  for (const run of new Set(slices.map((slice) => slice.run))) {
+    const start = sampleAtContinuous(db, run, startUs);
+    const end = sampleAtContinuous(db, run, endUs);
+    if (start === null || end === null) continue;
+    const spanEnd = Math.max(end, start + 1);
+    for (const slice of slices.filter((s) => s.run === run)) {
+      // The slice the stretch overlaps, else the nearest: an annotation may start in a silence.
+      const anchor = Math.min(Math.max(start, slice.start), slice.end - 1);
+      const distance = anchor - start === 0 ? 0 : Math.abs(anchor - start);
+      if (best === null || distance < best.distance)
+        best = { run, anchor, start, end: spanEnd, distance };
+    }
+  }
+  if (best === null) return null;
+  const covered = db
+    .statement(
+      `SELECT 1 AS hit FROM deleted_ranges WHERE scope = 'track_run' AND track_run_id = ?
+         AND sample_start <= ? AND sample_end > ? LIMIT 1`,
+    )
+    .get(best.run, best.anchor, best.anchor);
+  if (covered !== undefined) return null;
+  return {
+    episodeId: input.episodeId,
+    trackRunId: best.run,
+    anchorSample: best.anchor,
+    span: { start: Math.min(best.start, best.anchor), end: Math.max(best.end, best.anchor + 1) },
+  };
+}
+
+/** A time on the continuous clock (µs) at a sample of a track run, from its nearest chunk; null without one. */
+export function continuousAtSample(
+  db: Database,
+  trackRunId: number,
+  sample: number,
+): number | null {
+  const near =
+    db
+      .statement(
+        `SELECT c.sample_start, c.continuous_us, t.sample_rate FROM chunks c
+         JOIN track_runs t ON t.id = c.track_run_id
+         WHERE c.track_run_id = ? AND c.continuous_us IS NOT NULL AND c.sample_start <= ?
+         ORDER BY c.sample_start DESC LIMIT 1`,
+      )
+      .get(trackRunId, sample) ??
+    db
+      .statement(
+        `SELECT c.sample_start, c.continuous_us, t.sample_rate FROM chunks c
+         JOIN track_runs t ON t.id = c.track_run_id
+         WHERE c.track_run_id = ? AND c.continuous_us IS NOT NULL
+         ORDER BY c.sample_start ASC LIMIT 1`,
+      )
+      .get(trackRunId);
+  if (near === undefined) return null;
+  return (
+    int(near, "continuous_us") +
+    Math.round(((sample - int(near, "sample_start")) * 1_000_000) / int(near, "sample_rate"))
+  );
+}
+
+export interface AnnotationTimed {
+  readonly t0: number;
+  readonly t1: number;
+  readonly text: string;
+}
+
+/** A segment as `annotationWords` reads it: its samples, its text, and the engine's words. */
+interface SpokenSegment {
+  readonly trackRunId: number;
+  readonly sampleStart: number;
+  readonly sampleEnd: number;
+  readonly text: string;
+  /** What the word offsets index: the engine's text (a correction keeps its times). */
+  readonly spoken: string;
+  readonly words: readonly WordTiming[] | null;
+}
+
+/**
+ * What was said over an annotation (ADR 065), from the episode's transcript on
+ * every track: the final one when there is one, else the near-live one, else
+ * `live`, what the live model read for the annotation and kept in memory.
+ * Times are milliseconds from `fromUs`. A segment without word times gives no
+ * words and marks the whole as `estimated`: its cue words then take its time.
+ */
+export function annotationWords(
+  db: Database,
+  input: {
+    readonly episodeId: number;
+    readonly fromUs: number;
+    readonly toUs: number;
+    readonly live?: readonly SegmentInput[];
+  },
+): {
+  readonly segments: AnnotationTimed[];
+  readonly words: AnnotationTimed[];
+  readonly estimated: boolean;
+} {
+  const run =
+    db
+      .statement(
+        `SELECT run_id FROM episode_analysis WHERE episode_id = ? AND stage IN ('asr', 'asr_live')
+         ORDER BY CASE stage WHEN 'asr' THEN 0 ELSE 1 END LIMIT 1`,
+      )
+      .get(input.episodeId) ?? null;
+  const stored: SpokenSegment[] =
+    run === null
+      ? []
+      : db
+          .statement(
+            `SELECT track_run_id, sample_start, sample_end, text, original_text, words
+             FROM segments WHERE run_id = ? ORDER BY seq`,
+          )
+          .all(int(run, "run_id"))
+          .map((row) => {
+            const blob = row["words"];
+            const text = str(row, "text");
+            return {
+              trackRunId: int(row, "track_run_id"),
+              sampleStart: int(row, "sample_start"),
+              sampleEnd: int(row, "sample_end"),
+              text,
+              spoken: typeof row["original_text"] === "string" ? str(row, "original_text") : text,
+              words: blob instanceof Uint8Array ? unpackWords(blob) : null,
+            };
+          });
+  const said = wordsOf(db, stored, input);
+  if (said.segments.length > 0 || input.live === undefined) return said;
+  return wordsOf(
+    db,
+    input.live.map((segment) => ({
+      trackRunId: segment.trackRunId,
+      sampleStart: segment.sampleStart,
+      sampleEnd: segment.sampleEnd,
+      text: segment.text,
+      spoken: segment.text,
+      words: segment.words ?? null,
+    })),
+    input,
+  );
+}
+
+function wordsOf(
+  db: Database,
+  spoken: readonly SpokenSegment[],
+  input: { readonly fromUs: number; readonly toUs: number },
+): {
+  readonly segments: AnnotationTimed[];
+  readonly words: AnnotationTimed[];
+  readonly estimated: boolean;
+} {
+  const ms = (us: number) => Math.max(0, Math.round((us - input.fromUs) / 1_000));
+  const segments: AnnotationTimed[] = [];
+  const words: AnnotationTimed[] = [];
+  let estimated = false;
+  for (const segment of spoken) {
+    const startUs = continuousAtSample(db, segment.trackRunId, segment.sampleStart);
+    const endUs = continuousAtSample(db, segment.trackRunId, segment.sampleEnd);
+    if (startUs === null || endUs === null || endUs < input.fromUs || startUs > input.toUs)
+      continue;
+    segments.push({ t0: ms(startUs), t1: ms(endUs), text: segment.text });
+    if (segment.words === null) {
+      estimated = true;
+      continue;
+    }
+    for (const word of segment.words) {
+      const text = segment.spoken.slice(word.charStart, word.charEnd).trim();
+      if (text.length === 0) continue;
+      words.push({
+        t0: ms(startUs + word.startMs * 1_000),
+        t1: ms(startUs + word.endMs * 1_000),
+        text,
+      });
+    }
+  }
+  segments.sort((a, b) => a.t0 - b.t0);
+  words.sort((a, b) => a.t0 - b.t0);
+  return { segments, words, estimated };
+}
+
+const ENABLED_KEY = "annotate.enabled";
+
+/** Whether the user turned annotating calls on (off by default, ADR 065). */
+export function annotationEnabled(db: Database): boolean {
+  const row = db.statement("SELECT value FROM settings WHERE key = ?").get(ENABLED_KEY);
+  return row !== undefined && JSON.parse(str(row, "value")) === true;
+}
+
+export function setAnnotationEnabled(db: Database, enabled: boolean, nowMs: number): void {
+  db.statement(
+    `INSERT INTO settings (key, value, updated_at_ms) VALUES (?, ?, ?)
+     ON CONFLICT (key) DO UPDATE SET value = excluded.value, updated_at_ms = excluded.updated_at_ms`,
+  ).run(ENABLED_KEY, JSON.stringify(enabled), nowMs);
+}
+
+/** The annotations of an episode (by their item), with their film still kept. */
+export function annotationsOfEpisode(db: Database, episodeId: number): number[] {
+  return annotationsWithFilm(db)
+    .filter((row) => {
+      const owner = db
+        .statement(
+          `SELECT m.episode_id FROM speech_regions r
+           JOIN episode_regions m ON m.speech_region_id = r.id
+           WHERE r.track_run_id = ? AND r.sample_start <= ? AND m.slice_sample_start <= ?
+             AND coalesce(m.slice_sample_end, r.sample_end, ${Number.MAX_SAFE_INTEGER}) > ?
+           ORDER BY m.episode_id DESC LIMIT 1`,
+        )
+        .get(row.trackRunId, row.anchorSample, row.anchorSample, row.anchorSample);
+      return owner !== undefined && int(owner, "episode_id") === episodeId;
+    })
+    .map((row) => row.itemId);
+}

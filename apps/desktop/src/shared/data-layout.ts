@@ -28,6 +28,8 @@ export const DATA_LAYOUT = {
   contextPreviewDir: "context/previews",
   /** Files on their way in (a pasted image main writes, a copy being hashed); emptied at each start. */
   contextStagingDir: "context/staging",
+  /** Annotations of calls being filmed and finished by sondine-annotate (ADR 065), before core adopts them. */
+  annotationsDir: "annotations",
   /** A voice read being recorded (ADR 034): 0700, its file deleted once embedded, emptied at each start. */
   voiceReadDir: "voice-read",
   /** An update being downloaded, unpacked, or ready (ADR 045): 0700, one folder per archive. */

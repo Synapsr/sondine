@@ -19,6 +19,7 @@ import { backupLayer } from "./backup/backup-layer";
 import { chatKeysLayer } from "./chat/chat-keys";
 import { chatLayer } from "./chat/chat-layer";
 import { browserLinkLayer } from "./browser/browser-link";
+import { annotationLayer } from "./annotation/annotation-layer";
 import { contextLayer } from "./context/context-layer";
 import { exportsLayer } from "./exports";
 import {
@@ -254,6 +255,8 @@ export function coreLayer(
     // Sondine's own dictation (ADR 056).
     dictateLayer.pipe(Layer.provide(dictationEnginesLayer)),
     dictationNotesLayer,
+    // Annotating calls (ADR 065).
+    annotationLayer,
   ).pipe(Layer.provideMerge(media));
   // After everything an update would cut (ADR 045).
   const updates = updatesLayer(options.updates).pipe(Layer.provideMerge(assistants));

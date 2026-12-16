@@ -1,0 +1,9 @@
+{"type":"config","folder":"","excludedBundleIds":[]}
+{"type":"config","folder":"/tmp/a"}
+{"type":"call","episodeId":0}
+{"type":"call"}
+{"type":"words","request":0,"transcript":{"segments":[],"words":[],"estimated":false}}
+{"type":"words","request":1,"transcript":{"segments":[],"words":[]}}
+{"type":"pen"}
+{"type":"discard","now":true}
+{"type":"record"}

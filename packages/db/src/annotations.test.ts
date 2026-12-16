@@ -1,0 +1,258 @@
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import {
+  annotationFile,
+  annotationOf,
+  annotationsWithFilm,
+  annotationWords,
+  continuousAtSample,
+  expireAnnotationFilm,
+  planAnnotationAnchor,
+  replaceAnnotationKeyframes,
+  sampleAtContinuous,
+  type AnnotationFile,
+} from "./annotations";
+import { addContextItems, referencedContextFiles, removeContextItem } from "./context-items";
+import { deleteEpisode } from "./delete-episode";
+import { publishAnalysis } from "./publish";
+import {
+  at,
+  seedEpisode,
+  segment,
+  startRun,
+  t0,
+  tempDatabase,
+  type TempDatabase,
+} from "./test-helpers";
+
+let temp: TempDatabase;
+beforeEach(() => {
+  temp = tempDatabase();
+});
+afterEach(() => temp.cleanup());
+
+/** The run's continuous clock: sample 0 at 5,000 s, chunks of 2 s over [0, seconds). */
+const CLOCK_US = 5_000_000_000;
+function chunks(trackRunId: number, seconds: number) {
+  const file = Number(
+    temp.db
+      .statement(
+        `INSERT INTO spool_files (track_run_id, seq, rel_path, sample_start, committed_bytes, state,
+           created_wall_ms) VALUES (?, 1, ?, 0, 0, 'open', ?) RETURNING id`,
+      )
+      .get(trackRunId, `spool/${trackRunId}.pcm`, t0)?.["id"],
+  );
+  for (let start = 0; start < seconds; start += 2) {
+    temp.db
+      .statement(
+        `INSERT INTO chunks (spool_file_id, track_run_id, byte_offset, byte_length, sample_start,
+           sample_count, continuous_us, wall_ms, crc32) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0)`,
+      )
+      .run(
+        file,
+        trackRunId,
+        at(start) * 2,
+        at(2) * 2,
+        at(start),
+        at(2),
+        CLOCK_US + start * 1_000_000,
+        t0 + start * 1000,
+      );
+  }
+}
+
+const us = (seconds: number) => CLOCK_US + seconds * 1_000_000;
+
+const files: AnnotationFile[] = [
+  {
+    name: "../piece-001.mp4",
+    role: "film",
+    sha256: "a".repeat(64),
+    bytes: 1_000,
+    mediaType: "video/mp4",
+  },
+  {
+    name: "frames/frame-01.jpg",
+    role: "frame",
+    sha256: "b".repeat(64),
+    bytes: 100,
+    mediaType: "image/jpeg",
+  },
+  {
+    name: "contact-sheet.jpg",
+    role: "sheet",
+    sha256: "c".repeat(64),
+    bytes: 200,
+    mediaType: "image/jpeg",
+  },
+];
+
+function annotate(episodeId: number, from = 12, to = 18) {
+  const anchor = planAnnotationAnchor(temp.db, { episodeId, startUs: us(from), endUs: us(to) });
+  if (anchor === null) throw new Error("no anchor");
+  const added = addContextItems(temp.db, {
+    anchor,
+    origin: "app",
+    nowMs: t0 + 20_000,
+    items: [
+      {
+        kind: "annotation",
+        name: "Annotation",
+        annotation: { startUs: us(from), endUs: us(to), manifest: "{}", record: "{}", files },
+      },
+    ],
+  });
+  if (!added.ok) throw new Error("refused");
+  return { anchor, itemId: added.itemIds[0] ?? 0 };
+}
+
+describe("annotations (ADR 065)", () => {
+  it("maps the continuous clock to the run's samples", () => {
+    const { trackRunId } = seedEpisode(temp.db, [[10, 40]]);
+    chunks(trackRunId, 40);
+    expect(sampleAtContinuous(temp.db, trackRunId, CLOCK_US + 13_500_000)).toBe(at(13.5));
+    expect(sampleAtContinuous(temp.db, trackRunId, CLOCK_US - 1_000_000)).toBe(0);
+    expect(sampleAtContinuous(temp.db, 999, CLOCK_US)).toBeNull();
+  });
+
+  it("is pinned on the microphone over the stretch it was filmed", () => {
+    const { episodeId, trackRunId } = seedEpisode(temp.db, [[10, 40]]);
+    chunks(trackRunId, 40);
+    const { anchor, itemId } = annotate(episodeId);
+    expect(anchor).toEqual({
+      episodeId,
+      trackRunId,
+      anchorSample: at(12),
+      span: { start: at(12), end: at(18) },
+    });
+    const row = annotationOf(temp.db, itemId);
+    expect(row?.startUs).toBe(us(12));
+    expect(row?.files.map((file) => file.name)).toEqual(
+      ["contact-sheet.jpg", "../piece-001.mp4", "frames/frame-01.jpg"].toSorted((a, b) => {
+        const role = (name: string) => files.find((file) => file.name === name)?.role ?? "";
+        return role(a).localeCompare(role(b)) || a.localeCompare(b);
+      }),
+    );
+    expect(annotationFile(temp.db, itemId, "frames/frame-01.jpg")?.mediaType).toBe("image/jpeg");
+    expect(referencedContextFiles(temp.db)).toEqual(new Set(files.map((file) => file.sha256)));
+  });
+
+  it("starting in a silence, takes the nearest audio of the episode", () => {
+    const { episodeId, trackRunId } = seedEpisode(temp.db, [
+      [10, 20],
+      [30, 40],
+    ]);
+    chunks(trackRunId, 40);
+    const anchor = planAnnotationAnchor(temp.db, { episodeId, startUs: us(24), endUs: us(26) });
+    expect(anchor?.anchorSample).toBe(at(20) - 1);
+    expect(anchor?.span.start).toBeLessThan(anchor?.span.end ?? 0);
+  });
+
+  it("refuses an episode without microphone audio on the clock", () => {
+    const { episodeId } = seedEpisode(temp.db, [[10, 40]]);
+    expect(planAnnotationAnchor(temp.db, { episodeId, startUs: us(12), endUs: us(18) })).toBeNull();
+  });
+
+  it("goes with its item, and its files with it", () => {
+    const { episodeId, trackRunId } = seedEpisode(temp.db, [[10, 40]]);
+    chunks(trackRunId, 40);
+    const { itemId } = annotate(episodeId);
+    expect(removeContextItem(temp.db, itemId)).toBe(true);
+    expect(annotationOf(temp.db, itemId)).toBeNull();
+    expect(referencedContextFiles(temp.db).size).toBe(0);
+    const again = annotate(episodeId);
+    deleteEpisode(temp.db, episodeId, { origin: "app", nowMs: t0 + 60_000 });
+    expect(annotationOf(temp.db, again.itemId)).toBeNull();
+  });
+
+  it("loses its film when it expires, and keeps its frames, sheet and manifest", () => {
+    const { episodeId, trackRunId } = seedEpisode(temp.db, [[10, 40]]);
+    chunks(trackRunId, 40);
+    const { itemId } = annotate(episodeId);
+    expect(annotationsWithFilm(temp.db).map((row) => row.itemId)).toEqual([itemId]);
+    expect(expireAnnotationFilm(temp.db, itemId, t0 + 1)).toBe(true);
+    expect(expireAnnotationFilm(temp.db, itemId, t0 + 2)).toBe(false);
+    const row = annotationOf(temp.db, itemId);
+    expect(row?.filmExpiredAtMs).toBe(t0 + 1);
+    expect(row?.files.map((file) => file.role).toSorted()).toEqual(["frame", "sheet"]);
+    expect(annotationsWithFilm(temp.db)).toEqual([]);
+    expect(referencedContextFiles(temp.db).has("a".repeat(64))).toBe(false);
+  });
+
+  it("takes new keyframes and a new sheet, and keeps its film", () => {
+    const { episodeId, trackRunId } = seedEpisode(temp.db, [[10, 40]]);
+    chunks(trackRunId, 40);
+    const { itemId } = annotate(episodeId);
+    const next: AnnotationFile[] = [
+      {
+        name: "frames/frame-01.jpg",
+        role: "frame",
+        sha256: "d".repeat(64),
+        bytes: 1,
+        mediaType: "image/jpeg",
+      },
+      {
+        name: "frames/frame-02.jpg",
+        role: "frame",
+        sha256: "e".repeat(64),
+        bytes: 1,
+        mediaType: "image/jpeg",
+      },
+      {
+        name: "contact-sheet.jpg",
+        role: "sheet",
+        sha256: "f".repeat(64),
+        bytes: 1,
+        mediaType: "image/jpeg",
+      },
+    ];
+    expect(
+      replaceAnnotationKeyframes(temp.db, { itemId, manifest: '{"again":true}', files: next }),
+    ).toBe(true);
+    const row = annotationOf(temp.db, itemId);
+    expect(row?.manifest).toBe('{"again":true}');
+    expect(row?.files.map((file) => file.sha256).toSorted()).toEqual(
+      ["a", "d", "e", "f"].map((c) => c.repeat(64)),
+    );
+    expect(replaceAnnotationKeyframes(temp.db, { itemId: 999, manifest: "{}", files: next })).toBe(
+      false,
+    );
+  });
+
+  it("says what was said over it, in ms from its start, words timed by their segment", () => {
+    const { episodeId, trackRunId } = seedEpisode(temp.db, [[10, 40]]);
+    chunks(trackRunId, 40);
+    expect(continuousAtSample(temp.db, trackRunId, at(13))).toBe(us(13));
+    const runId = startRun(temp.db, episodeId, "asr");
+    publishAnalysis(temp.db, {
+      episodeId,
+      stage: "asr",
+      runId,
+      inputGeneration: 1,
+      segments: [
+        segment(trackRunId, 10, 11, "bonjour"),
+        {
+          ...segment(trackRunId, 14, 16, "regardez ici"),
+          words: [
+            { charStart: 0, charEnd: 8, startMs: 0, endMs: 600, confidence: null },
+            { charStart: 9, charEnd: 12, startMs: 800, endMs: 1_200, confidence: null },
+          ],
+        },
+        segment(trackRunId, 30, 31, "plus tard"),
+      ],
+      turns: [],
+    });
+    const said = annotationWords(temp.db, { episodeId, fromUs: us(12), toUs: us(18) });
+    expect(said.segments).toEqual([{ t0: 2_000, t1: 4_000, text: "regardez ici" }]);
+    expect(said.words).toEqual([
+      { t0: 2_000, t1: 2_600, text: "regardez" },
+      { t0: 2_800, t1: 3_200, text: "ici" },
+    ]);
+    expect(said.estimated).toBe(false);
+    const early = annotationWords(temp.db, { episodeId, fromUs: us(9), toUs: us(12) });
+    expect(early).toEqual({
+      segments: [{ t0: 1_000, t1: 2_000, text: "bonjour" }],
+      words: [],
+      estimated: true,
+    });
+  });
+});

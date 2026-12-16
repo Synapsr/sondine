@@ -96,6 +96,7 @@ import { log } from "./log";
 import { createMediaRelay, handleMediaRequest } from "./media-protocol";
 import { createIslandIcons } from "./island-icons";
 import { createNotch } from "./notch";
+import { createAnnotate } from "./annotate";
 import { createDictation } from "./dictation";
 import { addFromNotch } from "./notch-context";
 import { loadHaptic } from "./haptic";
@@ -106,6 +107,7 @@ import { ownProcessIds, sameIds } from "./own-processes";
 import { refreshPidsOnPlayback } from "./playback-refresh";
 import {
   aecTool,
+  annotateTool,
   agentRelay,
   writeFakeCodexLauncher,
   browserExtension,
@@ -365,6 +367,24 @@ function start(): void {
   let coreStarts = 0;
   /** Core's exits nobody asked for that no core has heard of yet. */
   let coreCrashes = 0;
+
+  // Annotating calls (ADR 065): `sondine-annotate` while it is on and a call is recorded.
+  const annotate = createAnnotate({
+    binary: annotateTool(),
+    folder: join(paths.root, DATA_LAYOUT.annotationsDir),
+    core: {
+      started: (input) =>
+        void core.client()?.annotation.started(input).catch(logFailure("annotation.started")),
+      finished: (input) =>
+        void core.client()?.annotation.finished(input).catch(logFailure("annotation.finished")),
+      words: async (input) => {
+        const client = core.client();
+        if (client === null) return { segments: [], words: [], estimated: false };
+        return client.annotation.words(input);
+      },
+    },
+    log: (event, fields) => log.info(event, fields),
+  });
 
   // Sondine's own dictation (ADR 056): `sondine-dictation` while it is on.
   const dictation = createDictation({
@@ -630,6 +650,8 @@ function start(): void {
     );
     const state = trayState(status, helperInfo, coreStatus.crashLoop(), false);
     const listening = status?.listening ?? null;
+    // A call with its recording: the annotation key exists (ADR 065).
+    annotate.call(listening?.call?.episodeId ?? null);
     const card = listening === null ? null : islandCard(listening, locale, Date.now(), cardsDone);
     notch.update(
       islandView({
@@ -775,6 +797,7 @@ function start(): void {
       voiceBinary: voice?.binary ?? null,
       voiceModel: voice?.model ?? null,
       aecBinary: aecTool(),
+      annotateBinary: annotateTool(),
       textServer: text?.binary ?? null,
       textSocket: text?.socket ?? null,
       agentRelay: relay?.path ?? null,
@@ -963,6 +986,9 @@ function start(): void {
         return;
       case "dictation":
         dictation.apply(message.message);
+        return;
+      case "annotate":
+        annotate.config({ enabled: message.enabled, excludedBundleIds: message.excludedBundleIds });
         return;
     }
   }
@@ -1374,11 +1400,13 @@ function start(): void {
     // Destroying skips "close": the size and place are kept here (an update's relaunch too).
     if (window !== null) keepWindowState(window);
     const dictationStopped = dictation.stop();
+    const annotateStopped = annotate.stop();
     window?.destroy();
     await core.stop();
     await helper.stop();
     await notchStopped;
     await dictationStopped;
+    await annotateStopped;
     await removeSharedFiles();
     tray.destroy();
     log.info("main.shutdown-complete");

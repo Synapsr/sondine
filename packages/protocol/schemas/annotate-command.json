@@ -1,0 +1,171 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:sondine:annotate:1:annotate-command",
+  "$comment": "Generated from packages/protocol/src by `pnpm --filter @sondine/protocol run gen`. Do not edit.",
+  "title": "Sondine annotate command",
+  "description": "One JSON line main sends sondine-annotate: where the film goes, the recorded call, what was said (ADR 065).",
+  "$ref": "#/$defs/AnnotateCommand",
+  "$defs": {
+    "AnnotateCommand": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "config"
+            },
+            "folder": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 1024
+            },
+            "excludedBundleIds": {
+              "maxItems": 512,
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/BundleId"
+              }
+            }
+          },
+          "required": ["type", "folder", "excludedBundleIds"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "call"
+            },
+            "episodeId": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "exclusiveMinimum": 0,
+                  "maximum": 9007199254740991
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": ["type", "episodeId"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "words"
+            },
+            "request": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991
+            },
+            "transcript": {
+              "$ref": "#/$defs/AnnotateTranscript"
+            }
+          },
+          "required": ["type", "request", "transcript"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "pen"
+            },
+            "on": {
+              "type": "boolean"
+            }
+          },
+          "required": ["type", "on"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "discard"
+            }
+          },
+          "required": ["type"],
+          "additionalProperties": false
+        }
+      ],
+      "description": "One line main sends sondine-annotate."
+    },
+    "BundleId": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,254}$",
+      "description": "Bundle identifier of an app or daemon."
+    },
+    "AnnotateTranscript": {
+      "type": "object",
+      "properties": {
+        "segments": {
+          "maxItems": 100000,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "t0": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "t1": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "text": {
+                "type": "string",
+                "maxLength": 10000
+              }
+            },
+            "required": ["t0", "t1", "text"],
+            "additionalProperties": false
+          }
+        },
+        "words": {
+          "maxItems": 100000,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "t0": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "t1": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "text": {
+                "type": "string",
+                "maxLength": 10000
+              }
+            },
+            "required": ["t0", "t1", "text"],
+            "additionalProperties": false
+          }
+        },
+        "estimated": {
+          "type": "boolean"
+        }
+      },
+      "required": ["segments", "words", "estimated"],
+      "additionalProperties": false,
+      "description": "What was said during an annotation, from the conversation's transcript (ADR 065)."
+    }
+  }
+}

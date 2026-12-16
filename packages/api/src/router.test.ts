@@ -888,6 +888,13 @@ function fakeServices(overrides: Partial<ApiServices> = {}) {
       setDuration: async () => ({ applied: true, deletes: 0, silences: 0, status: privacyStatus }),
       lift: async () => listening,
     },
+    annotation: {
+      status: async () => ({ enabled: false, screen: "unknown" }),
+      setEnabled: async (input) => ({ enabled: input.enabled, screen: "unknown" }),
+      started: async () => undefined,
+      finished: async () => undefined,
+      words: async () => ({ segments: [], words: [], estimated: false }),
+    },
     dictation: {
       apps: async () => ({ apps: [] }),
       setApp: async (input) => {
@@ -1128,6 +1135,11 @@ describe("contract metadata", () => {
       "analysis.check",
       "analysis.request",
       "analysis.setWaitFor",
+      "annotation.finished",
+      "annotation.setEnabled",
+      "annotation.started",
+      "annotation.status",
+      "annotation.words",
       "backup.cancel",
       "backup.choose",
       "backup.closeNote",

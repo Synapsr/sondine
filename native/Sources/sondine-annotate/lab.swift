@@ -170,13 +170,13 @@ final class LabController: NSObject, AnnotationSessionDelegate {
         for piece in record.pieces where piece.error != nil { note("  ⚠︎ \(piece.file) : \(piece.error ?? "")") }
     }
 
-    func annotationFinished(_ annotation: HexAnnotation, in folder: URL) {
+    func annotationFinished(_ annotation: HexAnnotation, record: AnnotationRecord, in folder: URL) {
         note("  → \(annotation.keyframes.count) image(s) clé(s), planche : \(folder.lastPathComponent)/\(annotation.contactSheet)\(annotation.autocrop.map { " · recadré : \($0.label)" } ?? "")")
     }
 
-    func annotationDiscarded() { note("Annotation supprimée.") }
+    func annotationDiscarded(index: Int) { note("Annotation supprimée.") }
 
-    func sessionFailed(_ message: String) { note("⚠︎ \(message)") }
+    func sessionFailed(_ failure: AnnotationSession.Failure) { note("⚠︎ \(failure.message)") }
 }
 
 /// `sondine-annotate lab --folder <dir> [--idle-ms <ms>]`.
@@ -204,9 +204,9 @@ func runLabDemo(folder: URL, shot: URL?) -> Never {
         var finished: HexAnnotation?
         func sessionChanged(_ state: AnnotationSession.State) {}
         func annotationSaved(_ record: AnnotationRecord, in folder: URL) { saved = record }
-        func annotationFinished(_ annotation: HexAnnotation, in folder: URL) { finished = annotation }
-        func annotationDiscarded() {}
-        func sessionFailed(_ message: String) { FileHandle.standardError.write(Data("failed: \(message)\n".utf8)) }
+        func annotationFinished(_ annotation: HexAnnotation, record: AnnotationRecord, in folder: URL) { finished = annotation }
+        func annotationDiscarded(index: Int) {}
+        func sessionFailed(_ failure: AnnotationSession.Failure) { FileHandle.standardError.write(Data("failed: \(failure.message)\n".utf8)) }
     }
     let recorder = Recorder()
     // The ink shows in the screenshot, not in the film: the film leaves Sondine's windows out.

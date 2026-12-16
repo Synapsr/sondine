@@ -71,6 +71,12 @@ export interface LiveDeps {
   /** The final pass's recovery left a worker it could not stop: start none. */
   readonly blocked: () => boolean;
   readonly onState: (state: LiveState, revision: number) => void;
+  /**
+   * Episodes an annotation of a call is open on (ADR 065): transcribed for its
+   * keyframes' cue words whatever the setting and the power source, kept in
+   * memory and published only when near-live text is on.
+   */
+  readonly demanded?: () => ReadonlySet<number>;
   readonly log: {
     info(event: string, fields?: Fields): void;
     warn(event: string, fields?: Fields): void;
@@ -101,6 +107,10 @@ export class LiveTranscriber {
   private readonly tracked = new Set<number>();
   /** Each unit's segments, by `LiveUnit.key`. */
   private readonly cache = new Map<string, readonly SegmentInput[]>();
+  /** The episode each cached unit was read for. */
+  private readonly unitEpisodes = new Map<string, number>();
+  /** Set by each pass: only demanded episodes are read, and nothing is published. */
+  private demandOnly = false;
   /** Ticks a unit waited for samples not imported yet. */
   private readonly waits = new Map<string, number>();
   /** Units of closed runs whose samples never came: the final pass has them. */
@@ -188,6 +198,15 @@ export class LiveTranscriber {
     }
   }
 
+  /** What was read live of an episode so far, published or not (an annotation's words, ADR 065). */
+  segments(episodeId: number): readonly SegmentInput[] {
+    const found: SegmentInput[] = [];
+    for (const [key, segments] of this.cache) {
+      if (this.unitEpisodes.get(key) === episodeId) found.push(...segments);
+    }
+    return found;
+  }
+
   /** One look at the open episodes, as the loop runs it; for tests. */
   async tickOnce(): Promise<void> {
     await this.tick(this.controller.signal);
@@ -232,8 +251,11 @@ export class LiveTranscriber {
     const following: number[] = [];
     const kept = new Set<string>();
     // Newest first, so a backlog never holds back what is being said now.
+    const demanded = this.deps.demanded?.() ?? new Set<number>();
     for (const episodeId of [...this.tracked].toSorted((a, b) => b - a)) {
       if (signal.aborted) return;
+      // Off or on battery, only an annotation's episode is read (ADR 065).
+      if (this.demandOnly && !demanded.has(episodeId)) continue;
       const input = loadAnalysisInput(db, episodeId);
       // Gone, or the final transcript is out: nothing live to add.
       if (input === null || currentRunId(db, episodeId, "asr") !== undefined) {
@@ -263,10 +285,14 @@ export class LiveTranscriber {
           return;
         }
         if (signal.aborted) return;
-        if (segments !== null) this.cache.set(unit.key, segments);
+        if (segments !== null) {
+          this.cache.set(unit.key, segments);
+          this.unitEpisodes.set(unit.key, episodeId);
+        }
       }
-      const outcome = this.publish(input, ready);
-      if (input.state === "open") following.push(episodeId);
+      // Read for an annotation alone: kept in memory, never published.
+      const outcome = this.demandOnly ? "retry" : this.publish(input, ready);
+      if (input.state === "open" && !this.demandOnly) following.push(episodeId);
       else this.partials.delete(episodeId);
       if (
         input.state !== "open" &&
@@ -285,7 +311,11 @@ export class LiveTranscriber {
         return;
       }
     }
-    for (const key of this.cache.keys()) if (!kept.has(key)) this.cache.delete(key);
+    for (const key of this.cache.keys()) {
+      if (kept.has(key)) continue;
+      this.cache.delete(key);
+      this.unitEpisodes.delete(key);
+    }
     for (const key of this.waits.keys()) if (!kept.has(key)) this.waits.delete(key);
     for (const key of this.skipped) if (!kept.has(key)) this.skipped.delete(key);
     if (
@@ -372,11 +402,14 @@ export class LiveTranscriber {
     engine: AsrEngine | null,
     readAudio: ReadTrackAudio | null,
   ): Promise<LiveState | null> {
-    if (!liveEnabled(this.deps.db)) return "off";
+    const enabled = liveEnabled(this.deps.db);
+    const demanded = (this.deps.demanded?.().size ?? 0) > 0;
+    if (!enabled && !demanded) return "off";
     if (engine === null || readAudio === null) return "no-model";
     if (this.deps.blocked()) return "blocked";
     const conditions = await this.deps.conditions();
-    if (conditions.onBattery !== false) return "on-battery";
+    if (conditions.onBattery !== false && !demanded) return "on-battery";
+    this.demandOnly = !enabled || conditions.onBattery !== false;
     if (conditions.thermalState !== "nominal" && conditions.thermalState !== "fair") return "hot";
     if (conditions.memoryPressure !== "normal" && conditions.memoryPressure !== "warn") {
       return "memory";
@@ -526,6 +559,7 @@ export class LiveTranscriber {
   private forget(epoch: number): void {
     this.epoch = epoch;
     this.cache.clear();
+    this.unitEpisodes.clear();
     this.published.clear();
     this.waits.clear();
     this.skipped.clear();

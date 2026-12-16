@@ -1,0 +1,247 @@
+import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import {
+  annotationOf,
+  closeSpeechRegion,
+  openSpeechRegion,
+  upsertTrackRun,
+  type Database as Db,
+} from "@sondine/db";
+import { Effect } from "effect";
+import { afterEach, describe, expect, it } from "vitest";
+import { Annotations } from "../src/core/annotation/annotation-layer";
+import { Api } from "../src/core/api-services";
+import { Database } from "../src/core/database";
+import { makeCoreRuntime, type CoreRuntime } from "../src/core/runtime";
+import { DATA_LAYOUT } from "../src/shared/data-layout";
+import { captureOptions, recordingMain, tempDataDir } from "./support";
+
+// An annotation of a call through the real core (ADR 065): the folder
+// sondine-annotate leaves is adopted as a context item, its pieces of film,
+// keyframes and sheet kept as context files, pinned on the microphone over
+// the stretch it was filmed; the setting reaches main; the film goes after
+// its 7 days, the keyframes stay.
+
+const T0 = Date.UTC(2026, 11, 16, 9, 0, 0);
+/** The run's continuous clock at sample 0. */
+const CLOCK_US = 7_000_000_000;
+const us = (seconds: number) => CLOCK_US + seconds * 1_000_000;
+
+const cleanups: (() => Promise<void> | void)[] = [];
+afterEach(async () => {
+  for (const cleanup of cleanups.splice(0).toReversed()) await cleanup();
+});
+
+function setup() {
+  const data = tempDataDir();
+  cleanups.push(() => data.cleanup());
+  const main = recordingMain();
+  const runtime = makeCoreRuntime(data.config(), main, captureOptions(data));
+  cleanups.push(() => runtime.dispose());
+  return { data, main, runtime };
+}
+
+/** A call's episode over 10–40 s of microphone, with chunks timed on the continuous clock. */
+function seedCall(runtime: CoreRuntime) {
+  return runtime.runPromise(
+    Effect.map(Database, (db: Db) => {
+      const { trackRunId } = upsertTrackRun(db, {
+        uid: "run-annotation",
+        trackKey: "input:BuiltInMicrophoneDevice",
+        sourceKind: "input",
+        device: {
+          uid: "BuiltInMicrophoneDevice",
+          name: "Micro",
+          transport: "built_in",
+          hasInput: true,
+          seenAtMs: T0,
+        },
+        startedWallMs: T0,
+        nowMs: T0,
+      });
+      const { speechRegionId } = openSpeechRegion(db, {
+        trackRunId,
+        sampleStart: 160_000,
+        wallStartMs: T0 + 10_000,
+        vadVersion: "silero-6.2",
+      });
+      closeSpeechRegion(db, {
+        trackRunId,
+        sampleStart: 160_000,
+        sampleEnd: 640_000,
+        wallEndMs: T0 + 40_000,
+        endReason: "silence",
+      });
+      const episodeId = Number(
+        db
+          .statement(
+            `INSERT INTO episodes (state, context, size, started_at_ms, ended_at_ms, grouping_version,
+               classifier_version, created_at_ms, updated_at_ms)
+             VALUES ('closed', 'call', 'conversation', ?, ?, 'g1', 'c1', ?, ?)`,
+          )
+          .run(T0 + 10_000, T0 + 40_000, T0, T0).lastInsertRowid,
+      );
+      db.statement(
+        `INSERT INTO episode_regions (episode_id, speech_region_id, grouping_version, slice_sample_start)
+         VALUES (?, ?, 'g1', 160000)`,
+      ).run(episodeId, speechRegionId);
+      const file = Number(
+        db
+          .statement(
+            `INSERT INTO spool_files (track_run_id, seq, rel_path, sample_start, committed_bytes, state, created_wall_ms)
+             VALUES (?, 1, 'spool/annotation.pcm', 0, 0, 'open', ?) RETURNING id`,
+          )
+          .get(trackRunId, T0)?.["id"],
+      );
+      for (let second = 0; second < 40; second += 2) {
+        db.statement(
+          `INSERT INTO chunks (spool_file_id, track_run_id, byte_offset, byte_length, sample_start,
+             sample_count, continuous_us, wall_ms, crc32) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0)`,
+        ).run(
+          file,
+          trackRunId,
+          second * 32_000,
+          64_000,
+          second * 16_000,
+          32_000,
+          us(second),
+          T0 + second * 1000,
+        );
+      }
+      return { episodeId, trackRunId };
+    }),
+  );
+}
+
+/** What sondine-annotate leaves for one annotation, with stand-in bytes. */
+function writeHelperOutput(root: string, name: string) {
+  const call = join(root, name.split("/")[0] ?? "");
+  const folder = join(root, name);
+  mkdirSync(join(folder, "frames"), { recursive: true });
+  writeFileSync(join(call, "piece-001.mp4"), "film bytes");
+  writeFileSync(join(call, "film.json"), "{}");
+  writeFileSync(`${folder}.json`, JSON.stringify({ version: 1, name: "annotation-001.json" }));
+  writeFileSync(join(folder, "frames", "frame-01.jpg"), "frame bytes");
+  writeFileSync(join(folder, "contact-sheet.jpg"), "sheet bytes");
+  writeFileSync(
+    join(folder, "annotation.json"),
+    JSON.stringify({
+      formatVersion: 1,
+      annotation: {
+        keyframes: [{ index: 1, file: "frames/frame-01.jpg" }],
+        contactSheet: "contact-sheet.jpg",
+        videoSegments: [{ file: "../piece-001.mp4", kind: "filmed", startMs: 0, durationMs: 6000 }],
+        marks: [{ description: "circled region x 0.30–0.41, y 0.25–0.32" }],
+      },
+    }),
+  );
+  return { call, folder };
+}
+
+const contextFiles = (dir: string) =>
+  readdirSync(join(dir, DATA_LAYOUT.contextDir)).filter((file) => /^[0-9a-f]{64}$/u.test(file));
+
+describe("annotations in core", () => {
+  it("tells main when the setting changes, with the apps a zone holds", async () => {
+    const { main, runtime } = setup();
+    const services = await runtime.runPromise(Api);
+    expect(main.posted.filter((m) => m.type === "annotate").at(-1)).toEqual({
+      type: "annotate",
+      enabled: false,
+      excludedBundleIds: [],
+    });
+    expect(await services.annotation.status()).toEqual({ enabled: false, screen: "unknown" });
+    expect(await services.annotation.setEnabled({ enabled: true })).toEqual({
+      enabled: true,
+      screen: "unknown",
+    });
+    expect(main.posted.filter((m) => m.type === "annotate").at(-1)).toEqual({
+      type: "annotate",
+      enabled: true,
+      excludedBundleIds: [],
+    });
+  });
+
+  it("adopts a finished annotation, its files kept, the helper's folder emptied, the film expiring", async () => {
+    const { data, runtime } = setup();
+    const services = await runtime.runPromise(Api);
+    const { episodeId, trackRunId } = await seedCall(runtime);
+    const root = join(data.dir, DATA_LAYOUT.annotationsDir);
+    const name = "call-1-2026-12-16T09-00-12/annotation-001";
+    const { call } = writeHelperOutput(root, name);
+
+    await services.annotation.started({ annotation: name, episodeId, startUs: us(12) });
+    await services.annotation.finished({
+      annotation: name,
+      episodeId,
+      startUs: us(12),
+      endUs: us(18),
+    });
+
+    expect(contextFiles(data.dir)).toHaveLength(3);
+    expect(existsSync(call)).toBe(false);
+    const row = await runtime.runPromise(
+      Effect.map(Database, (db: Db) => {
+        const item = db
+          .statement(
+            "SELECT id, track_run_id, anchor_sample, span_start, span_end, title FROM context_items WHERE kind = 'annotation'",
+          )
+          .get();
+        return { item, annotation: annotationOf(db, Number(item?.["id"])) };
+      }),
+    );
+    expect(row.item?.["track_run_id"]).toBe(trackRunId);
+    expect(row.item?.["anchor_sample"]).toBe(12 * 16_000);
+    expect(row.item?.["span_end"]).toBe(18 * 16_000);
+    expect(row.item?.["title"]).toBe("Annotation · circled region x 0.30–0.41, y 0.25–0.32");
+    expect(row.annotation?.files.map((file) => `${file.role} ${file.name}`).toSorted()).toEqual([
+      "film ../piece-001.mp4",
+      "frame frames/frame-01.jpg",
+      "sheet contact-sheet.jpg",
+    ]);
+    // Annotations stay out of the window until the conversation shows them.
+    expect((await services.episodes.get({ episodeId })).context).toEqual([]);
+
+    // Seven days later the film goes; the keyframe and the sheet stay.
+    await runtime.runPromise(
+      Effect.map(Database, (db: Db) =>
+        db
+          .statement("UPDATE context_items SET created_at_ms = ? WHERE kind = 'annotation'")
+          .run(Date.now() - 8 * 86_400_000),
+      ),
+    );
+    const annotations = await runtime.runPromise(Annotations);
+    expect(await annotations.expireFilms()).toBe(1);
+    expect(contextFiles(data.dir)).toHaveLength(2);
+  });
+
+  it("refuses an annotation whose episode holds no microphone audio there, and collects its files", async () => {
+    const { data, runtime } = setup();
+    const services = await runtime.runPromise(Api);
+    const { episodeId } = await seedCall(runtime);
+    const root = join(data.dir, DATA_LAYOUT.annotationsDir);
+    const name = "call-1-2026-12-16T09-00-12/annotation-001";
+    writeHelperOutput(root, name);
+    await runtime.runPromise(
+      Effect.map(Database, (db: Db) => db.statement("DELETE FROM chunks").run()),
+    );
+    await services.annotation.finished({
+      annotation: name,
+      episodeId,
+      startUs: us(12),
+      endUs: us(18),
+    });
+    expect(contextFiles(data.dir)).toHaveLength(0);
+  });
+
+  it("says what was said over an annotation", async () => {
+    const { runtime } = setup();
+    const services = await runtime.runPromise(Api);
+    const { episodeId } = await seedCall(runtime);
+    expect(await services.annotation.words({ episodeId, fromUs: us(12), toUs: us(18) })).toEqual({
+      segments: [],
+      words: [],
+      estimated: false,
+    });
+  });
+});

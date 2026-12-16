@@ -93,6 +93,12 @@ export const USAGE_RULES = {
   dictation_learning_viewed: "never",
   // Not in what the user said yes to: counting it needs a new version of the question.
   dictation_text_set: "never",
+  // Annotating a call (ADR 065): not in what the user said yes to.
+  annotation_status_viewed: "never",
+  annotation_setting_set: "never",
+  annotation_started: "never",
+  annotation_finished: "never",
+  annotation_words_read: "never",
   // Sondine's own dictation (ADR 056): not in what the user said yes to.
   dictation_status_viewed: "never",
   dictation_settings_set: "never",

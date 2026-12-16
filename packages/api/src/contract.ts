@@ -3,6 +3,12 @@ import * as z from "zod";
 import { apiErrors } from "./errors";
 import type { ProcedureMeta } from "./meta";
 import {
+  AnnotationEnabledInput,
+  AnnotationFinishedInput,
+  AnnotationStartedInput,
+  AnnotationStatus,
+  AnnotationWords,
+  AnnotationWordsInput,
   AgentAppConnectResult,
   AgentAppInput,
   AgentCreateInput,
@@ -936,6 +942,34 @@ export const contract = {
       .meta({ event: "privacy_hold_lifted", mcp: null })
       .input(PrivacyLiftInput)
       .output(ListeningStatus),
+  },
+  // Annotating a call (ADR 065). `status` and `setEnabled` are for Settings
+  // once the feature is whole; the rest is main's client only, for
+  // `sondine-annotate`.
+  annotation: {
+    status: base
+      .meta({ event: "annotation_status_viewed", mcp: null })
+      .input(NoInput)
+      .output(AnnotationStatus),
+    setEnabled: base
+      .meta({ event: "annotation_setting_set", mcp: null })
+      .input(AnnotationEnabledInput)
+      .output(AnnotationStatus),
+    /** An annotation began. Main's client only. */
+    started: base
+      .meta({ event: "annotation_started", mcp: null })
+      .input(AnnotationStartedInput)
+      .output(z.void()),
+    /** An annotation is finished: core adopts its files. Main's client only. */
+    finished: base
+      .meta({ event: "annotation_finished", mcp: null })
+      .input(AnnotationFinishedInput)
+      .output(z.void()),
+    /** What was said over an annotation, for its keyframes. Main's client only. */
+    words: base
+      .meta({ event: "annotation_words_read", mcp: null })
+      .input(AnnotationWordsInput)
+      .output(AnnotationWords),
   },
   // Which apps listening to the microphone are dictation apps (ADR 020).
   dictation: {
