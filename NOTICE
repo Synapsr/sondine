@@ -82,3 +82,10 @@ repository, and ship with their license texts in the app's Contents/Resources.
 Sondine's own dictation (ADR 056) follows the behaviour of Hex
 (https://github.com/anomalyco/hex, MIT, Copyright (c) 2026 Christopher
 Langton), read at 1374f33: no source of Hex is copied.
+
+Annotating a call (ADR 065) is ported from Hex's Annotate
+(https://github.com/anomalyco/hex at 2bf034f, MIT, Copyright (c) 2026
+Christopher Langton): native/Sources/SondineAnnotate holds Swift ported from
+Hex's Rust, each such file saying so, under Hex's MIT license
+(native/Sources/SondineAnnotate/HEX-LICENSE, also in Sondine Annotate.app's
+Contents/Resources). UPSTREAM.md beside it maps each file to its source.

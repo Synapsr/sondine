@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Sondine Annotate.app (Contents/Helpers): the film of an annotation during a
+     call (ADR 065), ported from Hex. App Sandbox with no network entitlement;
+     it writes its pieces in the group container, where core adopts them. Its
+     Screen Recording grant is TCC's, credited to Sondine.app, which starts it.
+     No microphone, no file outside the group. -->
+<plist version="1.0">
+  <dict>
+    <key>com.apple.security.app-sandbox</key>
+    <true/>
+    <key>com.apple.security.application-groups</key>
+    <array>
+      <string>P5G8WAJ2G2.app.sondine</string>
+    </array>
+  </dict>
+</plist>

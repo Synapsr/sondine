@@ -28,6 +28,7 @@ let package = Package(
         .executable(name: "sondine-lan", targets: ["sondine-lan"]),
         .executable(name: "sondine-notch", targets: ["sondine-notch"]),
         .executable(name: "sondine-dictation", targets: ["sondine-dictation"]),
+        .executable(name: "sondine-annotate", targets: ["sondine-annotate"]),
     ],
     dependencies: [],
     targets: [
@@ -122,6 +123,19 @@ let package = Package(
                 .linkedFramework("AVFoundation"),
             ]
         ),
+        // Annotating a call (ADR 065), ported from Hex (MIT, HEX-LICENSE): the film's plan,
+        // clocks, stop order and pieces, the writer and ScreenCaptureKit's stream and buffer.
+        // No microphone, no model.
+        .target(
+            name: "SondineAnnotate",
+            exclude: ["HEX-LICENSE", "UPSTREAM.md"],
+            linkerSettings: [
+                .linkedFramework("ScreenCaptureKit"), .linkedFramework("AVFoundation"),
+                .linkedFramework("CoreMedia"), .linkedFramework("CoreVideo"),
+                .linkedFramework("Accelerate"), .linkedFramework("AppKit"),
+            ]
+        ),
+        .executableTarget(name: "sondine-annotate", dependencies: ["SondineAnnotate"]),
         // The iPhone app's logic (ADR 031, ADR 032): the recorder behind protocols
         // (audio session, microphone, writer, disk), with scripted fakes, the
         // recording store and the header. iOS-only adapters sit under `#if os(iOS)`.
@@ -142,6 +156,7 @@ let package = Package(
         .testTarget(name: "SondineVoiceTests", dependencies: ["SondineVoice"]),
         .testTarget(name: "SondineNotchTests", dependencies: ["SondineNotch"]),
         .testTarget(name: "SondineDictationTests", dependencies: ["SondineDictation"]),
+        .testTarget(name: "SondineAnnotateTests", dependencies: ["SondineAnnotate"]),
         .testTarget(name: "SondineLanTests", dependencies: ["SondineLan", "sondine-lan"]),
     ]
 )

@@ -582,6 +582,49 @@ if (dictationRuns) {
   );
 }
 
+// Annotating a call (ADR 065): sondine-annotate in a minimal app bundle, with
+// Hex's MIT license beside it. Its usage runs under its sandbox; nothing here
+// films the screen or asks for Screen Recording.
+const annotateApp = `${app}/Contents/Helpers/Sondine Annotate.app`;
+const annotate = `${annotateApp}/Contents/MacOS/sondine-annotate`;
+let annotateRuns = true;
+try {
+  accessSync(annotate, constants.X_OK);
+} catch {
+  annotateRuns = false;
+}
+check(
+  annotateRuns,
+  "Contents/Helpers/Sondine Annotate.app/Contents/MacOS/sondine-annotate is executable",
+);
+const annotateInfo = (key) => {
+  const result = run("plutil", [
+    "-extract",
+    key,
+    "raw",
+    "-o",
+    "-",
+    `${annotateApp}/Contents/Info.plist`,
+  ]);
+  return result.ok ? result.stdout.trim() : null;
+};
+check(
+  annotateInfo("CFBundleIdentifier") === "app.sondine.annotate",
+  "annotation app bundle identifier app.sondine.annotate",
+);
+check(annotateInfo("LSUIElement") === "true", "annotation app has no Dock icon (LSUIElement)");
+check(
+  existsSync(`${annotateApp}/Contents/Resources/HEX-LICENSE`),
+  "annotation app carries Hex's MIT license",
+);
+if (annotateRuns) {
+  const helped = run(annotate, ["help"], "", {});
+  check(
+    helped.ok && helped.stdout.startsWith("usage: sondine-annotate"),
+    `annotation app prints its usage under its sandbox (${helped.ok ? "ok" : helped.error})`,
+  );
+}
+
 const addon = `${app}/Contents/Resources/native/group-container.node`;
 check(existsSync(addon), "group container addon in Contents/Resources/native");
 check(
@@ -885,6 +928,34 @@ if (!values.unsigned) {
       aecFlags.includes("TeamIdentifier=P5G8WAJ2G2"),
       "echo canceller signed by team P5G8WAJ2G2",
     );
+  }
+  // The annotation app gets App Sandbox and the app group, where it writes its
+  // pieces: no network, no microphone (ADR 065).
+  const annotateEntitlements = entitlements(annotateApp);
+  check(
+    Object.keys(annotateEntitlements).length === 2 &&
+      annotateEntitlements["com.apple.security.app-sandbox"] === true &&
+      JSON.stringify(annotateEntitlements["com.apple.security.application-groups"]) ===
+        JSON.stringify([group]),
+    "annotation app has only App Sandbox and the app group",
+  );
+  const annotateFlags = flags(annotateApp);
+  check(
+    annotateFlags.includes("Identifier=app.sondine.annotate"),
+    "annotation app signed as app.sondine.annotate",
+  );
+  check(
+    /flags=0x\w*\(.*runtime.*\)/.test(annotateFlags),
+    "annotation app uses the hardened runtime",
+  );
+  if (!values["ad-hoc"]) {
+    check(
+      annotateFlags.includes("TeamIdentifier=P5G8WAJ2G2"),
+      "annotation app signed by team P5G8WAJ2G2",
+    );
+  }
+  if (values.release) {
+    check(/Timestamp=/.test(annotateFlags), "annotation app signed with a secure timestamp");
   }
   // The dictation app is not sandboxed (it posts ⌘V) and has no entitlement:
   // the hardened runtime with no exception, its permissions TCC's (ADR 056).

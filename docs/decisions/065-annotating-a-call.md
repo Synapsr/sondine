@@ -725,19 +725,20 @@ Targets become the measures plus 15 %, as the always-on budget does
   `.hexannotation` folders on disk. The manifest's format is kept, so a
   later export as a Hex package stays possible.
 
-### Visible departures left (questions 1 to 3)
+### Visible departures, as Téo settled them (2026-12-16)
 
-- **The clipboard.** Hex copies the summary at the end, and a paste gives
-  the sheet then the text. Sondine puts it in the conversation, and leaves
-  the clipboard alone.
+- **No clipboard.** Hex copies the summary at the end, and a paste gives the
+  sheet then the text. Sondine copies nothing and offers no « Copier »
+  either. Téo: « nous, ça nous sert à rien, c'est juste pour ajouter du
+  contexte dans les discussions ».
 - **The capsule's place.** Hex's capsule is at the top of the screen;
   Sondine's controls are in the island (Téo's answer 6). On a Mac without
   a notch the island is where ADR 036 puts it.
-- **The buffer after an annotation.** It goes on until the call ends, so
-  the next annotation has its 15 s. This keeps the purple indicator on for
-  the rest of the call.
-- **⌘/⌃ chords** are not named in the events, without a tap (above). Only
-  agents would see the difference.
+- **The buffer after an annotation** goes on until the call ends, so the
+  next annotation has its 15 s, with the purple indicator on meanwhile.
+  Téo: « oui ».
+- **⌘/⌃ chords** stay out of the events: no Input Monitoring. Only agents
+  would see the difference. Téo: « ok ».
 
 ### Translations and the change note
 
@@ -772,8 +773,62 @@ once 4 is in, 5, 6 and 7 can.
 - the TCC grant credited to Sondine.app for a helper main starts;
 - mouse monitors and `modifierFlags` without Accessibility;
 - macOS 27's periodic Screen Recording confirmation.
-  Each needs a TCC click on a test identity, never on Téo's Sondine. They are
-  listed for the maintainer, and their results are written here.
+
+Each needs a TCC click on a test identity, never on Téo's Sondine. They are
+listed for the maintainer, and their results are written in « Measured in
+PR 1 » below.
+
+### Measured in PR 1 (2026-12-16)
+
+**Under App Sandbox.** On a MacBook Air M5, macOS 27.2, `sondine-annotate`
+was signed ad hoc with App Sandbox alone (no group: the group needs the
+team's signature) as `app.sondine.annotate.spike`, and launched from a
+shell. Results:
+
+- `probe` answered « granted »;
+- `film` filmed into its container: one filmed piece, the buffer's export
+  at the restart, a second filmed piece, and `film.json`;
+- a folder in the home folder was refused.
+
+So ScreenCaptureKit, the clip buffer and the writer work in the sandbox.
+The grant was the launching app's, not Sondine's. These still need the
+team's signature and a TCC click on a test identity:
+
+- the group container;
+- the grant credited to Sondine.app;
+- the mouse monitors without Accessibility;
+- macOS 27's periodic confirmation.
+
+**Cost.** A release build filmed the display under the pointer
+(1710×1107 pt, filmed at 2560×1656) for 70 s on Téo's Mac in use: 35 s
+filming, then 35 s paused (idle shortened to 5 s), with `sondine-meter`
+every second. Load was about 15, so these are first numbers, not the
+targets' measures.
+
+| Process            | Filming: CPU, footprint, energy | Paused: CPU, footprint, energy | Without a film |
+| ------------------ | ------------------------------- | ------------------------------ | -------------- |
+| `sondine-annotate` | 5.0 %, 86 MiB, 24 mW            | 0.25 %, 75 MiB, 1.1 mW         | —              |
+| `replayd`          | 4.0 %, 42 MiB, 22 mW            | 2.3 %, 42 MiB, 9.9 mW          | 0.02 %, 10 MiB |
+
+- `WindowServer` already ran at 36 % before the film (Téo's windows), so
+  its share could not be told apart. The measures' scenes need a quiet Mac.
+- The paused footprint is mostly the open annotation's stills (107 stills
+  at 480 px, about 64 MB), bounded at 384 MB as in Hex. They go when the
+  annotation ends.
+- The pause costs about a tenth of filming in Sondine. `replayd` keeps
+  about half of its filming cost, slightly over the 2 % target. That target
+  stays until the measures on a quiet Mac.
+- The buffer's 15 fps export at a restart was 6–9 s long in the short
+  runs, as the buffer had run only that long; film sizes per scene wait
+  for the measures.
+
+**Times.**
+
+- The export ends at the moment it was asked, so a buffer piece starts at
+  that moment minus its length. Filmed pieces start at their first new
+  picture, as in Hex.
+- The final frame is held to the stop: 3.58 s for 3.57 s of filming, with
+  the last frame once more.
 
 ### Tests
 
@@ -843,16 +898,8 @@ lab:
 
 ## Questions for Téo
 
-1. **The clipboard.** Copy the summary and the sheet at the end, as Hex
-   does? Recommended: no. The conversation holds them, and the clipboard
-   is the user's.
-2. **The buffer after an annotation.** Keep the last 15 s until the call
-   ends, so the next annotation starts 15 s back, with the purple
-   indicator on meanwhile? Recommended: yes, as your « le tampon démarre à
-   la première annotation de l'appel » reads. The other choice is to stop
-   it at the annotation's end.
-3. **⌘/⌃ chords in the events**, which only agents would see: drop them,
-   rather than ask for Input Monitoring? Recommended: drop them.
+None open. The three questions of the second draft are answered above
+(« Visible departures, as Téo settled them »).
 
 ## Consequences
 

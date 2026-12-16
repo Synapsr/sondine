@@ -1,0 +1,67 @@
+import Darwin
+import Foundation
+import SondineAnnotate
+
+// sondine-annotate: the film of an annotation (ADR 065), ported from Hex's Annotate (MIT).
+//
+// This first part films and nothing else. `probe` says whether this process may film the screen
+// (a fresh process, as Hex asks, since macOS keeps an older answer in a running one); `request`
+// asks macOS for Screen Recording; `film` films the display under the pointer into a folder, with
+// the pause and the last 15 seconds, for the lab and the measures. The gesture, the ink and the
+// wire to main come with the next parts. No microphone, no model, no network.
+
+signal(SIGPIPE, SIG_IGN)
+// Every file it writes is the user's alone (Hex's 0600 and 0700).
+umask(0o077)
+
+let usage = """
+usage: sondine-annotate probe
+       sondine-annotate request
+       sondine-annotate film --out <folder> [--seconds <s>] [--pause-at <s>] [--resume-at <s>]
+                             [--idle-ms <ms>] [--exclude <bundle-id,...>]
+"""
+
+func emit(_ object: [String: Any]) {
+    if let data = try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys]),
+       let line = String(data: data, encoding: .utf8) {
+        print(line)
+        fflush(stdout)
+    }
+}
+
+func fail(_ message: String, code: Int32 = 1) -> Never {
+    FileHandle.standardError.write(Data("sondine-annotate: \(message)\n".utf8))
+    exit(code)
+}
+
+let command = CommandLine.arguments.dropFirst().first ?? ""
+let arguments = Array(CommandLine.arguments.dropFirst(2))
+
+func option(_ name: String, in arguments: [String] = arguments) -> String? {
+    guard let index = arguments.firstIndex(of: name), index + 1 < arguments.count else { return nil }
+    return arguments[index + 1]
+}
+
+switch command {
+case "probe":
+    Task {
+        emit(["screen": await ScreenAccess.probe().rawValue])
+        exit(0)
+    }
+    dispatchMain()
+case "request":
+    emit(["screen": ScreenAccess.request().rawValue])
+case "film":
+    guard let out = option("--out") else { fail("film needs --out", code: 64) }
+    let seconds = option("--seconds").flatMap(Double.init) ?? 10
+    let pauseAt = option("--pause-at").flatMap(Double.init)
+    let resumeAt = option("--resume-at").flatMap(Double.init)
+    let idleMs = option("--idle-ms").flatMap(UInt64.init) ?? FilmSchedule.idlePauseMs
+    let excluded = Set((option("--exclude") ?? "").split(separator: ",").map(String.init))
+    runFilm(folder: URL(filePath: out), seconds: seconds, pauseAt: pauseAt, resumeAt: resumeAt, idleMs: idleMs, excluded: excluded)
+case "help", "--help", "-h":
+    print(usage)
+default:
+    print(usage)
+    exit(64)
+}
