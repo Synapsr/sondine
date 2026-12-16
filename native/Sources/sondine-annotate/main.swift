@@ -4,11 +4,12 @@ import SondineAnnotate
 
 // sondine-annotate: the film of an annotation (ADR 065), ported from Hex's Annotate (MIT).
 //
-// This first part films and nothing else. `probe` says whether this process may film the screen
-// (a fresh process, as Hex asks, since macOS keeps an older answer in a running one); `request`
-// asks macOS for Screen Recording; `film` films the display under the pointer into a folder, with
-// the pause and the last 15 seconds, for the lab and the measures. The gesture, the ink and the
-// wire to main come with the next parts. No microphone, no model, no network.
+// `probe` says whether this process may film the screen (a fresh process, as Hex asks, since
+// macOS keeps an older answer in a running one); `request` asks macOS for Screen Recording;
+// `film` films the display under the pointer into a folder, with the pause and the last 15
+// seconds, for the measures; `lab` is the gesture whole on a fake call: ⌃⌥⌘A, ⇧ to draw, the pen,
+// the ink and its shapes, into the lab's folder. The wire to main comes with a later part. No
+// microphone, no model, no network.
 
 signal(SIGPIPE, SIG_IGN)
 // Every file it writes is the user's alone (Hex's 0600 and 0700).
@@ -19,6 +20,8 @@ usage: sondine-annotate probe
        sondine-annotate request
        sondine-annotate film --out <folder> [--seconds <s>] [--pause-at <s>] [--resume-at <s>]
                              [--idle-ms <ms>] [--exclude <bundle-id,...>]
+       sondine-annotate lab --folder <folder> [--idle-ms <ms>]
+       sondine-annotate lab-demo --folder <folder> [--shot <png>]
 """
 
 func emit(_ object: [String: Any]) {
@@ -59,6 +62,14 @@ case "film":
     let idleMs = option("--idle-ms").flatMap(UInt64.init) ?? FilmSchedule.idlePauseMs
     let excluded = Set((option("--exclude") ?? "").split(separator: ",").map(String.init))
     runFilm(folder: URL(filePath: out), seconds: seconds, pauseAt: pauseAt, resumeAt: resumeAt, idleMs: idleMs, excluded: excluded)
+case "lab":
+    guard let folder = option("--folder") else { fail("lab needs --folder", code: 64) }
+    let idleMs = option("--idle-ms").flatMap(UInt64.init) ?? FilmSchedule.idlePauseMs
+    MainActor.assumeIsolated { runLab(folder: URL(filePath: folder), idleMs: idleMs) }
+case "lab-demo":
+    guard let folder = option("--folder") else { fail("lab-demo needs --folder", code: 64) }
+    let shot = option("--shot").map { URL(filePath: $0) }
+    MainActor.assumeIsolated { runLabDemo(folder: URL(filePath: folder), shot: shot) }
 case "help", "--help", "-h":
     print(usage)
 default:

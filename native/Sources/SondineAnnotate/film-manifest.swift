@@ -46,40 +46,7 @@ public struct FilmManifest: Codable, Sendable, Equatable {
     /// Writes the manifest into `folder`, last: a private temporary file, synced, renamed over
     /// the name, and the folder synced. A reader sees the whole manifest or none.
     public func publish(in folder: URL) throws {
-        let data = try encoded()
-        let target = folder.appending(path: FilmManifest.fileName)
-        let temporary = folder.appending(path: ".\(FilmManifest.fileName).\(UUID().uuidString).tmp")
-        let fd = open(temporary.path(percentEncoded: false), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0o600)
-        guard fd >= 0 else { throw FilmManifestError.io("open", errno) }
-        var failed: Int32 = 0
-        data.withUnsafeBytes { bytes in
-            var offset = 0
-            while offset < bytes.count {
-                let written = write(fd, bytes.baseAddress! + offset, bytes.count - offset)
-                if written < 0 {
-                    if errno == EINTR { continue }
-                    failed = errno
-                    return
-                }
-                offset += written
-            }
-        }
-        if failed == 0, fsync(fd) != 0 { failed = errno }
-        close(fd)
-        guard failed == 0 else {
-            unlink(temporary.path(percentEncoded: false))
-            throw FilmManifestError.io("write", failed)
-        }
-        guard rename(temporary.path(percentEncoded: false), target.path(percentEncoded: false)) == 0 else {
-            let code = errno
-            unlink(temporary.path(percentEncoded: false))
-            throw FilmManifestError.io("rename", code)
-        }
-        let dir = open(folder.path(percentEncoded: false), O_RDONLY | O_CLOEXEC)
-        if dir >= 0 {
-            fsync(dir)
-            close(dir)
-        }
+        try writeAtomically(try encoded(), to: folder.appending(path: FilmManifest.fileName))
     }
 }
 

@@ -14,6 +14,7 @@
     "dev:notch": "node scripts/dev-notch.mjs",
     "dev:lab": "node scripts/dev-lab.mjs",
     "dev:dictation-lab": "node scripts/dev-dictation-lab.mjs",
+    "dev:annotate-lab": "node scripts/dev-annotate-lab.mjs",
     "build": "node scripts/compile-messages.mjs && electron-vite build",
     "build:mac": "node scripts/build-mac.mjs",
     "build:transcribe": "node scripts/transcribe-worker.mjs",

@@ -893,8 +893,20 @@ lab:
 - never changes `capture.paused`;
 - starts no second dictation helper;
 - reaches no network, as the flow lab.
-  It arrives with PR 2 (filming, ink, the raw pieces and strokes) and grows
-  with each PR.
+
+It grows with each PR:
+
+- **From PR 2:** `sondine-annotate lab` alone, in a small window of its
+  own. A fake call, ⌃⌥⌘A, ⇧, the held key, the pen, ✕, « Passer les 5 min
+  sans rien ». Each annotation is written to the lab's folder with its
+  pieces, strokes and marks, listed in the window.
+- **From PR 4:** the development app with the fake call, as above.
+- **`sondine-annotate lab-demo`** plays the gesture scripted for the checks,
+  with no one at the Mac: the key, a circle and an arrow drawn with ⇧, a
+  click, an underline drawn with the key held, the end. Its key and pointer
+  events are made there and go through the session as the monitors' would.
+  The film and the ink on screen are real. `--shot` lets a screenshot show
+  the ink, which is otherwise kept out of every capture, as Hex keeps it.
 
 ## Questions for Téo
 

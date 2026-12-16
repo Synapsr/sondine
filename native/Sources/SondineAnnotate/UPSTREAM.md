@@ -14,18 +14,24 @@ port the tests that came with it, then move the line above.
 
 ## Files
 
-| Sondine                        | Hex                                                                                                                       |
-| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------- |
-| `plan.swift`                   | `crates/capture-core/src/plan.rs`; the rate ceiling of `crates/capture-core/src/av_writer.rs`                             |
-| `film-time.swift`              | `crates/capture-core/src/time.rs`; `FirstFrame` of `crates/capture-core/src/session.rs`                                   |
-| `candidate-buffer.swift`       | `crates/capture/src/capture/candidates.rs`; the constants of `crates/capture/src/capture.rs`                              |
-| `film-stop.swift`              | the stop order of `crates/capture-core/src/session.rs`; `video_writer.rs`'s finish; `src/capture_host/replay.rs`'s export |
-| `film-manifest.swift`          | `crates/capture-core/src/manifest.rs`                                                                                     |
-| `screen-writer.swift`          | `crates/capture-core/src/av_writer.rs` (screen input), `crates/capture-core/src/video_writer.rs`                          |
-| `screen-film.swift`            | `crates/capture-core/src/native.rs`, `crates/capture/src/capture/macos.rs`, `src/capture_host/replay/sck.rs`              |
-| `screen-access.swift`          | the screen-access probe of `crates/capture/src/capture/macos.rs`                                                          |
-| `film-schedule.swift`          | none: Sondine's pause and restart (ADR 065), on Hex's numbers                                                             |
-| `Tests/SondineAnnotateTests/*` | the tests of the files above, with their inputs and expected outputs                                                      |
+| Sondine                                     | Hex                                                                                                                                    |
+| ------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| `plan.swift`                                | `crates/capture-core/src/plan.rs`; the rate ceiling of `crates/capture-core/src/av_writer.rs`                                          |
+| `film-time.swift`                           | `crates/capture-core/src/time.rs`; `FirstFrame` of `crates/capture-core/src/session.rs`                                                |
+| `candidate-buffer.swift`                    | `crates/capture/src/capture/candidates.rs`; the constants of `crates/capture/src/capture.rs`                                           |
+| `film-stop.swift`                           | the stop order of `crates/capture-core/src/session.rs`; `video_writer.rs`'s finish; `src/capture_host/replay.rs`'s export              |
+| `film-manifest.swift`                       | `crates/capture-core/src/manifest.rs`                                                                                                  |
+| `screen-writer.swift`                       | `crates/capture-core/src/av_writer.rs` (screen input), `crates/capture-core/src/video_writer.rs`                                       |
+| `screen-film.swift`                         | `crates/capture-core/src/native.rs`, `crates/capture/src/capture/macos.rs`, `src/capture_host/replay/sck.rs`                           |
+| `screen-access.swift`                       | the screen-access probe of `crates/capture/src/capture/macos.rs`                                                                       |
+| `film-schedule.swift`                       | none: Sondine's pause and restart (ADR 065), on Hex's numbers                                                                          |
+| `drawing.swift`                             | `src/capture_host/drawing.rs`; `crates/capture/src/hosted_input.rs`; `pure_shift_state` of `crates/capture/src/capture.rs`             |
+| `ink.swift`                                 | `Stroke` and the interaction events of `crates/router/src/model.rs`; the ink rules of `crates/capture/src/capture.rs`                  |
+| `sketch.swift`                              | `crates/capture/src/sketch.rs` (shapes, marks, descriptions, ink smoothing); the fade and glow of `src/rune_ui/capture_capsule/ink.rs` |
+| `annotation-record.swift`                   | none: one annotation's strokes, marks, events and pieces, before the finish writes Hex's `annotation.json`                             |
+| `sondine-annotate/ink-overlay.swift`        | the overlay of `src/rune_ui/capture_capsule/ink.rs`, as an `NSPanel` drawn with Core Graphics                                          |
+| `sondine-annotate/annotation-session.swift` | the gesture's glue of `src/capture_host.rs` (`CaptureShortcut`, `as_pen`, the debounce)                                                |
+| `Tests/SondineAnnotateTests/*`              | the tests of the files above, with their inputs and expected outputs                                                                   |
 
 ## Not ported, and why
 
@@ -38,10 +44,14 @@ port the tests that came with it, then move the line above.
   `ScreenFilm`.
 - `crates/router`, Windows, Linux, the iPhone mirror: out of scope (ADR 065).
 
+- `hosted_input.rs`'s ⌘/⌃ chords (`key_input`, `key_name`): Sondine reads no
+  keyboard (Téo, ADR 065). `drawing.rs`'s `PendingPen` (`hex annotate draw`),
+  the laser, flags, pins made by clicks and accessibility labels (`on`):
+  Annotate in Sondine has none of them.
+
 ## Coming with later parts
 
-The gesture (`src/capture_host/drawing.rs`, `crates/capture/src/hosted_input.rs`),
-shapes and marks (`sketch.rs`), keyframes (`keyframes.rs`), autocrop
+Keyframes (`keyframes.rs`), autocrop
 (`autocrop.rs`), the sheet and the ink (`render.rs`, `render/sheet_layout.rs`),
 zoom (`zoom.rs`) and the window log (`window_log.rs`): ADR 065, « Pull
 requests ».

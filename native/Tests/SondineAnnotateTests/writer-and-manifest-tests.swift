@@ -230,3 +230,38 @@ struct FilmManifestTests {
         #expect(!FilmFolder.isPlainName(""))
     }
 }
+
+struct AnnotationRecordTests {
+    private func record() -> AnnotationRecord {
+        let stroke = Stroke(t0: 1_000, t1: 1_400, fw: 1_710, fh: 1_107, pts: [1_000, 5_000, 0, 6_000, 5_000, 400])
+        return AnnotationRecord(
+            name: AnnotationRecord.fileName(1), startNs: 5_000_000_000, endNs: 12_000_000_000,
+            display: FilmDisplay(id: 1, frame: FilmRect(x: 0, y: 0, width: 1_710, height: 1_107), scale: 2),
+            pieces: [
+                FilmPiece(file: "piece-003.mp4", kind: .filmed, startNs: 9_000_000_000, durationMs: 3_000, width: 2_560, height: 1_656, fps: 60),
+                FilmPiece(file: "piece-002.mp4", kind: .buffer, startNs: 4_000_000_000, durationMs: 5_000, width: 2_560, height: 1_656, fps: 15),
+            ],
+            strokes: [stroke], events: [.click(t: 2_000, x: 0.5, y: 0.5, button: "left")]
+        )
+    }
+
+    @Test func itsMarksComeFromItsStrokesAndItsPiecesAreInTimeOrder() {
+        let record = record()
+        #expect(record.name == "annotation-001.json")
+        #expect(record.marks.map(\.shape) == [.underline])
+        #expect(record.pieces.map(\.file) == ["piece-002.mp4", "piece-003.mp4"])
+    }
+
+    @Test func itIsPublishedPrivatelyAndReadBack() throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "sondine-annotate-tests-\(UUID().uuidString)")
+        try FilmFolder.create(folder)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try record().publish(in: folder)
+        let url = folder.appending(path: "annotation-001.json")
+        #expect(try AnnotationRecord.read(url) == record())
+        let mode = try #require(try FileManager.default.attributesOfItem(atPath: url.path(percentEncoded: false))[.posixPermissions] as? Int)
+        #expect(mode & 0o777 == 0o600)
+        try Data(#"{"version":2}"#.utf8).write(to: url)
+        #expect(throws: FilmManifestError.newer(2)) { try AnnotationRecord.read(url) }
+    }
+}

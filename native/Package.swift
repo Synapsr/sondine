@@ -135,7 +135,11 @@ let package = Package(
                 .linkedFramework("Accelerate"), .linkedFramework("AppKit"),
             ]
         ),
-        .executableTarget(name: "sondine-annotate", dependencies: ["SondineAnnotate"]),
+        .executableTarget(
+            name: "sondine-annotate",
+            dependencies: ["SondineAnnotate"],
+            linkerSettings: [.linkedFramework("AppKit"), .linkedFramework("Carbon")]
+        ),
         // The iPhone app's logic (ADR 031, ADR 032): the recorder behind protocols
         // (audio session, microphone, writer, disk), with scripted fakes, the
         // recording store and the header. iOS-only adapters sit under `#if os(iOS)`.
