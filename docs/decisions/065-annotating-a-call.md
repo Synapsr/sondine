@@ -560,18 +560,22 @@ end:
   of its span with its pin.
 - **Opened:** a panel in the conversation (not another app). It holds:
   - the film's pieces in a `<video>` element, from
-    `sondine-media://annotation/<itemId>/<piece>`, streamed by bounded
-    ranges from core through main like episode audio, never cached
-    (architecture §11). Main accepts `video/mp4` on that route only;
+    `sondine-media://context/<itemId>?v=<version>`, the URL of a context
+    image's preview, whose version (the start of the file's SHA-256) names
+    which of the annotation's files; streamed by bounded ranges from core
+    through main like episode audio, never cached (architecture §11). Main
+    accepts `video/mp4` on context URLs only, never on an episode's;
   - the ink drawn over the film from the vectors (an SVG layer), each
     stroke at its time with its 650 ms hold and fade;
   - the conversation's audio, played by the player at the matching time.
     The film follows the player's clock: play, pause, seek and speed are
     the player's. A pause between pieces shows the last frame and
     « En pause »; playing goes on to the next piece;
-  - under the film, the keyframes with their number, time and « said ». A
-    click seeks there. Below them, the marks' sentences and the transcript
-    of the span;
+  - under the film, the keyframes with their number, time and « said »: the
+    sentences of both tracks 2.5 s on each side, by who said them, or what
+    the helper heard while the transcript has nothing there. A click seeks
+    there. Below them, the marks' sentences and what was said over the
+    whole annotation;
   - « Ouvrir les images » opens the sheet. « Retirer » removes the item,
     and ⌘Z brings it back (ADR 017).
 - **Film expired** (7 days): the keyframes and the sheet stay, and the

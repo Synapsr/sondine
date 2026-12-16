@@ -1098,6 +1098,29 @@
   "redo_voice_merge": "Fusion des voix rétablie",
   "search_context_hit": "Contexte",
   "context_unpin_label": "Détacher de la phrase",
+  "context_annotation_open": "Ouvrir l’annotation de {time}",
+  "context_annotation_marks": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "{count} marque",
+        "countPlural=other": "{count} marques"
+      }
+    }
+  ],
+  "context_annotation_remove": "Retirer",
+  "context_annotation_close": "Fermer l’annotation",
+  "context_annotation_images": "Ouvrir les images",
+  "context_annotation_paused": "En pause",
+  "context_annotation_film_expired": "Le film est gardé 7 jours ; restent les images clés et ce qui a été dit.",
+  "context_annotation_keyframe": "Aller à l’image {index}, à {time}",
+  "context_annotation_keyframes": "Images clés",
+  "context_annotation_marks_title": "Marques",
+  "context_annotation_said": "Ce qui a été dit",
+  "context_annotation_nothing_said": "Rien n’a été dit pendant l’annotation.",
+  "context_annotation_unreadable": "Cette annotation ne se lit plus.",
+  "context_annotation_said_line": "{who} : {text}",
   "chat_new": "Nouvelle discussion",
   "chat_list_label": "Discussions",
   "chat_menu_label": "Options de la discussion",

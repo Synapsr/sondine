@@ -1107,6 +1107,29 @@
   "redo_voice_merge": "Voice merge redone",
   "search_context_hit": "Context",
   "context_unpin_label": "Detach from the sentence",
+  "context_annotation_open": "Open the annotation at {time}",
+  "context_annotation_marks": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "{count} mark",
+        "countPlural=other": "{count} marks"
+      }
+    }
+  ],
+  "context_annotation_remove": "Remove",
+  "context_annotation_close": "Close the annotation",
+  "context_annotation_images": "Open the images",
+  "context_annotation_paused": "Paused",
+  "context_annotation_film_expired": "The film is kept 7 days; the keyframes and what was said stay.",
+  "context_annotation_keyframe": "Go to image {index}, at {time}",
+  "context_annotation_keyframes": "Keyframes",
+  "context_annotation_marks_title": "Marks",
+  "context_annotation_said": "What was said",
+  "context_annotation_nothing_said": "Nothing was said during the annotation.",
+  "context_annotation_unreadable": "This annotation can no longer be read.",
+  "context_annotation_said_line": "{who}: {text}",
   "chat_new": "New chat",
   "chat_list_label": "Chats",
   "chat_menu_label": "Chat options",

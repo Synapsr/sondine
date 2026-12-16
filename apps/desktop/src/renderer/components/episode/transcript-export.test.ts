@@ -188,6 +188,7 @@ describe("transcript export", () => {
           text: "Ordre du *jour*",
           title: null,
           file: null,
+          annotation: null,
         },
         {
           id: 2,
@@ -199,6 +200,7 @@ describe("transcript export", () => {
           text: "https://example.com/a (b)",
           title: "Budget",
           file: null,
+          annotation: null,
         },
         {
           id: 3,
@@ -215,6 +217,7 @@ describe("transcript export", () => {
             preview: "sondine-media://context/3?v=0123456789abcdef",
             transcript: null,
           },
+          annotation: null,
         },
       ],
     };

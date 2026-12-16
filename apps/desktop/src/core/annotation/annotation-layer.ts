@@ -33,6 +33,7 @@ import { stageFile } from "../context/context-files";
 import { Database } from "../database";
 import { LiveText } from "../live/live-layer";
 import { log } from "../log";
+import { manifestOf, type AnnotationManifest } from "./annotation-manifest";
 import { MainChannel } from "../main-channel";
 
 // Annotating a call (ADR 065), core's part. `sondine-annotate` films, inks
@@ -77,50 +78,6 @@ export class Annotations extends Context.Service<Annotations, AnnotationsService
   "sondine/core/Annotations",
 ) {}
 
-/** Hex's manifest, as far as core reads it. */
-interface Manifest {
-  readonly keyframes: readonly { readonly file: string }[];
-  readonly contactSheet: string;
-  readonly videoSegments: readonly { readonly file: string }[];
-  readonly marks: readonly { readonly description: string }[];
-}
-
-function manifestOf(json: string): Manifest {
-  const parsed: unknown = JSON.parse(json);
-  const annotation =
-    typeof parsed === "object" && parsed !== null && "annotation" in parsed
-      ? parsed.annotation
-      : null;
-  if (typeof annotation !== "object" || annotation === null) throw new Error("not an annotation");
-  const field = (name: string): unknown =>
-    name in annotation ? Reflect.get(annotation, name) : undefined;
-  const files = (value: unknown) =>
-    Array.isArray(value)
-      ? value.flatMap((entry: unknown) =>
-          typeof entry === "object" &&
-          entry !== null &&
-          typeof Reflect.get(entry, "file") === "string"
-            ? [{ file: String(Reflect.get(entry, "file")) }]
-            : [],
-        )
-      : [];
-  const marks = field("marks");
-  return {
-    keyframes: files(field("keyframes")),
-    contactSheet: typeof field("contactSheet") === "string" ? String(field("contactSheet")) : "",
-    videoSegments: files(field("videoSegments")),
-    marks: Array.isArray(marks)
-      ? marks.flatMap((mark: unknown) =>
-          typeof mark === "object" &&
-          mark !== null &&
-          typeof Reflect.get(mark, "description") === "string"
-            ? [{ description: String(Reflect.get(mark, "description")) }]
-            : [],
-        )
-      : [],
-  };
-}
-
 /** A path under `root` named relative to `from`; null when it would leave `root`. */
 function within(root: string, from: string, name: string): string | null {
   const path = resolve(from, name);
@@ -130,7 +87,7 @@ function within(root: string, from: string, name: string): string | null {
 
 /** The files a manifest names, with their role: the film's pieces, the keyframes, the sheet. */
 function filesOf(
-  manifest: Manifest,
+  manifest: AnnotationManifest,
 ): { name: string; role: AnnotationFile["role"]; mediaType: string }[] {
   return [
     ...manifest.videoSegments.map((piece) => ({

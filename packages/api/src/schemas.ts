@@ -1677,9 +1677,60 @@ export type EpisodeNeighbour = z.output<typeof EpisodeNeighbour>;
 export const EpisodeKind = z.enum(["conversation", "moment", "media"]);
 export type EpisodeKind = z.output<typeof EpisodeKind>;
 
-/** What the user added to a conversation (ADR 024). */
-export const ContextKind = z.enum(["note", "link", "image", "file"]);
+/** What the user added to a conversation (ADR 024), and the annotations of a call (ADR 065). */
+export const ContextKind = z.enum(["note", "link", "image", "file", "annotation"]);
 export type ContextKind = z.output<typeof ContextKind>;
+
+const ContextFileUrl = z.string().regex(/^sondine-media:\/\/context\/[1-9]\d*\?v=[0-9a-f]{16}$/);
+
+/**
+ * An annotation of a call as the conversation shows it (ADR 065): its pieces
+ * of film, the ink to draw over them, its keyframes and its sheet, each file
+ * as a `sondine-media://context/<id>?v=<version>` URL (the version names
+ * which of its files). Times are ms from the annotation's start.
+ */
+export const ContextAnnotation = z.strictObject({
+  durationMs: Count,
+  /** The filmed area's width over its height: the ink's box. */
+  aspect: z.number().positive().max(100),
+  /** The film is kept 7 days; after, `pieces` is empty and the keyframes stay. */
+  filmExpired: z.boolean(),
+  pieces: z
+    .array(
+      z.strictObject({
+        url: ContextFileUrl,
+        /** The buffer's piece may start before the annotation. */
+        startMs: z.int().min(-Number.MAX_SAFE_INTEGER).max(Number.MAX_SAFE_INTEGER),
+        durationMs: Count,
+      }),
+    )
+    .max(10_000),
+  /** Each stroke from `t0` to `t1`; `pts` are (x, y, ms after t0) triples on 0–10,000 of the box. */
+  strokes: z
+    .array(
+      z.strictObject({
+        t0: Count,
+        t1: Count,
+        pts: z.array(z.int().min(-1_000_000).max(1_000_000)).max(300_000),
+      }),
+    )
+    .max(10_000),
+  keyframes: z
+    .array(
+      z.strictObject({
+        index: z.int().positive(),
+        tMs: Count,
+        image: ContextFileUrl.nullable(),
+        /** What the helper heard there, when it heard something; the window says it again from the transcript. */
+        said: z.string().nullable(),
+      }),
+    )
+    .max(1_000),
+  sheet: ContextFileUrl.nullable(),
+  /** The marks' sentences (« circled region x 0.30–0.41, y 0.25–0.32 »). */
+  marks: z.array(z.string()).max(1_000),
+});
+export type ContextAnnotation = z.output<typeof ContextAnnotation>;
 
 export const ContextItem = z.strictObject({
   id: z.int().positive(),
@@ -1715,6 +1766,8 @@ export const ContextItem = z.strictObject({
       transcript: z.strictObject({ episodeId: z.int().positive().nullable() }).nullable(),
     })
     .nullable(),
+  /** An annotation's film, ink and keyframes (ADR 065); null for any other kind. */
+  annotation: ContextAnnotation.nullable(),
 });
 export type ContextItem = z.output<typeof ContextItem>;
 

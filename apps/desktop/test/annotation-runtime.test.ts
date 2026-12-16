@@ -3,6 +3,7 @@ import { join } from "node:path";
 import {
   annotationOf,
   closeSpeechRegion,
+  getContextItem,
   openSpeechRegion,
   upsertTrackRun,
   type Database as Db,
@@ -10,10 +11,12 @@ import {
 import { Effect } from "effect";
 import { afterEach, describe, expect, it } from "vitest";
 import { Annotations } from "../src/core/annotation/annotation-layer";
-import { Api } from "../src/core/api-services";
+import { Api, contextItemOf, isShownContext } from "../src/core/api-services";
+import { ContextStore } from "../src/core/context/context-layer";
 import { Database } from "../src/core/database";
 import { makeCoreRuntime, type CoreRuntime } from "../src/core/runtime";
 import { DATA_LAYOUT } from "../src/shared/data-layout";
+import { parseContextMediaUrl } from "../src/shared/media-url";
 import { captureOptions, recordingMain, tempDataDir } from "./support";
 
 // An annotation of a call through the real core (ADR 065): the folder
@@ -230,8 +233,45 @@ describe("annotations in core", () => {
       "frame frames/frame-01.jpg",
       "sheet contact-sheet.jpg",
     ]);
-    // Annotations stay out of the window until the conversation shows them.
+    // Annotations stay out of the window until the feature is whole.
     expect((await services.episodes.get({ episodeId })).context).toEqual([]);
+    const itemId = Number(row.item?.["id"]);
+    const shown = () =>
+      runtime.runPromise(
+        Effect.map(Database, (db: Db) => {
+          const item = getContextItem(db, itemId);
+          if (item === null) throw new Error("no item");
+          expect(isShownContext(item, true)).toBe(true);
+          return contextItemOf(db, item);
+        }),
+      );
+    // Shown, it carries its film, its keyframe and its sheet as context URLs.
+    const view = await shown();
+    expect(view.kind).toBe("annotation");
+    expect(view.annotation).toMatchObject({
+      durationMs: 6_000,
+      filmExpired: false,
+      pieces: [{ startMs: 0, durationMs: 6_000 }],
+      keyframes: [{ index: 1, tMs: 0, said: null }],
+      marks: ["circled region x 0.30–0.41, y 0.25–0.32"],
+    });
+    const store = await runtime.runPromise(ContextStore);
+    const read = (url: string | null | undefined) => {
+      const target = parseContextMediaUrl(url ?? "");
+      if (target === null) throw new Error(`not a context URL: ${url}`);
+      return store.read({
+        type: "context-read",
+        requestId: 1,
+        ...target,
+        range: { kind: "range", start: 0, end: null },
+      });
+    };
+    const piece = view.annotation?.pieces[0]?.url;
+    const film = await read(piece);
+    expect(film.type === "media-bytes" && film.mediaType).toBe("video/mp4");
+    expect(film.type === "media-bytes" && Buffer.from(film.bytes).toString()).toBe("film bytes");
+    const sheet = await read(view.annotation?.sheet);
+    expect(sheet.type === "media-bytes" && sheet.mediaType).toBe("image/jpeg");
 
     // Seven days later the film goes; the keyframe and the sheet stay.
     await runtime.runPromise(
@@ -244,6 +284,10 @@ describe("annotations in core", () => {
     const annotations = await runtime.runPromise(Annotations);
     expect(await annotations.expireFilms()).toBe(1);
     expect(contextFiles(data.dir)).toHaveLength(2);
+    const expired = await shown();
+    expect(expired.annotation).toMatchObject({ filmExpired: true, pieces: [] });
+    expect(expired.annotation?.keyframes[0]?.image).toMatch(/^sondine-media:\/\/context\//u);
+    expect((await read(piece)).type).toBe("media-failed");
   });
 
   it("refuses an annotation whose episode holds no microphone audio there, and collects its files", async () => {

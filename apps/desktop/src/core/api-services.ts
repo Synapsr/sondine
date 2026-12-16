@@ -164,6 +164,7 @@ import {
   type DroppedEpisodes,
   failuresSince,
   jobCounts,
+  annotationOf,
 } from "@sondine/db";
 import type { PermissionsEvent } from "@sondine/protocol";
 import { Context, Effect, Layer, Ref, Stream, SubscriptionRef } from "effect";
@@ -183,6 +184,8 @@ import {
   type ContextRefusal,
 } from "./context/context-layer";
 import { Annotations } from "./annotation/annotation-layer";
+import { annotationView } from "./annotation/annotation-manifest";
+import { ANNOTATION_SHOWN } from "../shared/annotation";
 import { BrowserLink } from "./browser/browser-link";
 import { PhoneSync } from "./phone/phone-layer";
 import { AgentAccess } from "./agents/agent-access";
@@ -560,20 +563,20 @@ function speakerChange<T, A>(
 }
 
 /**
- * An item the API gives. Annotations of calls (ADR 065) stay out of the window, the search and
- * agents until the conversation shows them: the feature is built in parts, and its setting is
- * hidden meanwhile.
+ * Whether the API gives an item. Annotations of calls (ADR 065) stay out of
+ * the window, the search and agents until the feature is whole: it is built
+ * in parts, and its setting is hidden meanwhile (`ANNOTATION_SHOWN`).
  */
-export type ShownContextItem = ContextItemView & {
-  readonly kind: Exclude<ContextItemView["kind"], "annotation">;
-};
-
-export function isShownContext(item: ContextItemView): item is ShownContextItem {
-  return item.kind !== "annotation";
+export function isShownContext(item: ContextItemView, shown = ANNOTATION_SHOWN): boolean {
+  return shown || item.kind !== "annotation";
 }
 
-/** An item as the API gives it (ADR 024): its preview as a `sondine-media:` URL. */
-export function contextItemOf(item: ShownContextItem): ContextItem {
+/**
+ * An item as the API gives it (ADR 024): its preview as a `sondine-media:`
+ * URL; an annotation with its film, ink and keyframes (ADR 065).
+ */
+export function contextItemOf(db: CoreDatabase, item: ContextItemView): ContextItem {
+  const annotation = item.kind === "annotation" ? annotationOf(db, item.id) : null;
   return {
     id: item.id,
     kind: item.kind,
@@ -598,6 +601,7 @@ export function contextItemOf(item: ShownContextItem): ContextItem {
                 ? { episodeId: item.transcriptEpisodeId }
                 : null,
           },
+    annotation: annotation === null ? null : annotationView(item.id, annotation),
   };
 }
 
@@ -691,7 +695,9 @@ export function episodeDetail(
       app: segment.app,
       mediaMs: marks.length === 0 ? null : positionAt(marks, segment.startMs),
     })),
-    context: listContextItems(db, episodeId).filter(isShownContext).map(contextItemOf),
+    context: listContextItems(db, episodeId)
+      .filter((item) => isShownContext(item))
+      .map((item) => contextItemOf(db, item)),
     privacy: episodePrivacyView(db, episodeId, nowMs),
     sameMoments: sameMomentsOf(db, episodeId).map((moment) => ({
       episodeId: moment.otherEpisodeId,
@@ -2004,7 +2010,7 @@ export const apiLayer = Layer.effect(
                 episodes: found.episodes.map((match) => ({
                   ...match,
                   contextHits: match.contextHits.flatMap((hit) =>
-                    hit.kind === "annotation" ? [] : [{ ...hit, kind: hit.kind }],
+                    hit.kind === "annotation" && !ANNOTATION_SHOWN ? [] : [hit],
                   ),
                 })),
               };
@@ -2722,8 +2728,22 @@ export const apiLayer = Layer.effect(
                 log.info("context.opened", { kind: item.kind });
                 return { opened: true };
               }
+              // An annotation opens its contact sheet: the images, ink drawn (ADR 065).
+              const sheet =
+                item.kind === "annotation"
+                  ? (annotationOf(db, item.id)?.files.find((file) => file.role === "sheet") ?? null)
+                  : null;
+              if (item.kind === "annotation" && sheet === null) {
+                return yield* Effect.fail(
+                  new ServiceFailure("not-found", "This annotation keeps no images."),
+                );
+              }
               const path = yield* Effect.tryPromise({
-                try: () => store.openCopy(item),
+                try: () =>
+                  store.openCopy(
+                    item,
+                    sheet === null ? undefined : { sha256: sheet.sha256, name: "Annotation.jpg" },
+                  ),
                 catch: () => new ServiceFailure("not-found", "This file is no longer kept."),
               });
               main.post({ type: "open-file", path });
@@ -2812,7 +2832,7 @@ export const apiLayer = Layer.effect(
                   : null;
               return {
                 episodeId: item.episodeId,
-                item: contextItemOf(item),
+                item: contextItemOf(db, item),
                 content,
                 file:
                   bytes === null || item.file === null

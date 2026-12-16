@@ -22,7 +22,10 @@ import {
   pageLabel,
   timeRange,
   peopleThere,
+  voiceName,
 } from "../../lib/labels";
+import { voiceOfLabel, voicesByLabel } from "../../lib/voices";
+import { saidBetween } from "./annotation-film";
 import { formatOffset } from "../../lib/time";
 import { filtersOf, type EpisodeSearch } from "../../routes/search-params";
 import { behindRunning, waitingForOf, waitReasonText } from "../../../shared/queue-line";
@@ -212,6 +215,13 @@ function EpisodeView({ episodeId }: { episodeId: number }) {
         context={
           <ContextStrip
             items={detail.data.context}
+            episodeId={episodeId}
+            said={(fromMs, toMs) => {
+              const voices = voicesByLabel(detail.data.speakers, { recognized: false });
+              return saidBetween(detail.data.segments, fromMs, toMs, (segment) =>
+                voiceName(voiceOfLabel(voices, segment.speakerLabel)),
+              );
+            }}
             pinnedAt={(item) => {
               const sentence = detail.data.segments.find(
                 (segment) => segment.id === item.segmentId,

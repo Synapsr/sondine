@@ -34,6 +34,7 @@ import { m } from "../../paraglide/messages.js";
 import { getLocale } from "../../paraglide/runtime.js";
 import { importFailure } from "../imports/import-actions";
 import { popoverFieldClassName, popoverRowClassName } from "../shell/popover-parts";
+import { AnnotationCard, AnnotationPanel, type SaidBetween } from "./annotation-panel";
 
 // What the user adds to a conversation (ADR 024): a « Contexte » strip under
 // the header (images as thumbnails, links, notes, files), ⌘V and drops
@@ -41,7 +42,9 @@ import { popoverFieldClassName, popoverRowClassName } from "../shell/popover-par
 // the open panel. Sondine tells a link from a note; nothing is fetched. An
 // item pinned to a sentence shows that sentence's time, and the transcript
 // marks the sentence. An audio file offers « Transcrire »: an imported
-// recording made of it, deleted with the conversation.
+// recording made of it, deleted with the conversation. An annotation of the
+// call (ADR 065) shows its sheet, its length and its marks, and opens its
+// panel under the strip.
 
 const problemText: Record<ContextRefusal["problem"], () => string> = {
   unreadable: m.context_problem_unreadable,
@@ -284,11 +287,16 @@ export function ContextAddPopover({
  */
 export function ContextStrip({
   items,
+  episodeId,
+  said,
   pinnedAt,
   onShowSentence,
   add,
 }: {
   items: readonly ContextItem[];
+  episodeId: number;
+  /** What was said between two wall times, for an annotation's panel (ADR 065). */
+  said: SaidBetween;
   /** Where a pinned item's sentence is, as the transcript says it (« 00:40 »). */
   pinnedAt: (item: ContextItem) => string;
   /** Scrolls the transcript to a pinned item's sentence. */
@@ -296,6 +304,7 @@ export function ContextStrip({
   /** « Ajouter du contexte », for the empty tab. */
   add: ReactNode;
 }) {
+  const [openId, setOpenId] = useState<number | null>(null);
   if (items.length === 0) {
     return (
       <div className="flex flex-col items-center gap-s corner-m outline-1 outline-dashed outline-neutral-5 px-l py-xl text-center">
@@ -304,17 +313,61 @@ export function ContextStrip({
       </div>
     );
   }
+  const opened = items.find((item) => item.id === openId && item.kind === "annotation") ?? null;
   return (
-    <ul className="flex flex-wrap items-start gap-x-s gap-y-m pt-xs">
-      {items.map((item) => (
-        <ContextEntry
-          key={item.id}
-          item={item}
-          time={pinnedAt(item)}
-          onShowSentence={onShowSentence}
+    <div className="flex flex-col gap-m">
+      <ul className="flex flex-wrap items-start gap-x-s gap-y-m pt-xs">
+        {items.map((item) => (
+          <ContextEntry
+            key={item.id}
+            item={item}
+            time={pinnedAt(item)}
+            onShowSentence={onShowSentence}
+            annotationOpen={item.id === opened?.id}
+            onOpenAnnotation={() => setOpenId((open) => (open === item.id ? null : item.id))}
+          />
+        ))}
+      </ul>
+      {opened === null ? null : (
+        <OpenedAnnotation
+          key={opened.id}
+          item={opened}
+          episodeId={episodeId}
+          time={pinnedAt(opened)}
+          said={said}
+          onClose={() => setOpenId(null)}
         />
-      ))}
-    </ul>
+      )}
+    </div>
+  );
+}
+
+/** An annotation's panel, with the item's « Ouvrir les images » and « Retirer ». */
+function OpenedAnnotation({
+  item,
+  episodeId,
+  time,
+  said,
+  onClose,
+}: {
+  item: ContextItem;
+  episodeId: number;
+  time: string;
+  said: SaidBetween;
+  onClose: () => void;
+}) {
+  const actions = useItemActions(item);
+  return (
+    <AnnotationPanel
+      item={item}
+      episodeId={episodeId}
+      time={time}
+      said={said}
+      onClose={onClose}
+      onOpenImages={() => actions.open.mutate(actions.target)}
+      onRemove={() => actions.remove.mutate(actions.target, { onSuccess: onClose })}
+      removing={actions.remove.isPending}
+    />
   );
 }
 
@@ -371,16 +424,27 @@ function ContextEntry({
   item,
   time,
   onShowSentence,
+  annotationOpen,
+  onOpenAnnotation,
 }: {
   item: ContextItem;
   time: string;
   onShowSentence: (segmentId: number) => void;
+  annotationOpen: boolean;
+  onOpenAnnotation: () => void;
 }) {
   const actions = useItemActions(item);
   const [editing, setEditing] = useState(false);
   const name = contextName(item);
   const body =
-    item.kind === "image" && item.file?.preview != null ? (
+    item.kind === "annotation" ? (
+      <AnnotationCard
+        annotation={item.annotation}
+        time={time}
+        open={annotationOpen}
+        onOpen={onOpenAnnotation}
+      />
+    ) : item.kind === "image" && item.file?.preview != null ? (
       <button
         type="button"
         aria-label={m.context_open({ name })}

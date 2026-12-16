@@ -78,8 +78,11 @@ export const ContextReadRequest = z.strictObject({
 });
 export type ContextReadRequest = z.output<typeof ContextReadRequest>;
 
-/** What `media-bytes` holds: an episode's WAV, or a context image's preview. */
-export const MediaType = z.enum(["audio/wav", "image/jpeg", "image/png"]);
+/**
+ * What `media-bytes` holds: an episode's WAV, a context image's preview, or
+ * an annotation's piece of film, keyframe or sheet (ADR 065).
+ */
+export const MediaType = z.enum(["audio/wav", "image/jpeg", "image/png", "video/mp4"]);
 export type MediaType = z.output<typeof MediaType>;
 
 /** What main found on the clipboard for `read-clipboard` (ADR 024). */

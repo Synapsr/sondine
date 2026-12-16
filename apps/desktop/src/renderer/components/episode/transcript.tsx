@@ -50,6 +50,7 @@ import { clock, voiceName } from "../../lib/labels";
 import { formatOffset } from "../../lib/time";
 import { voicesByLabel, type Voice } from "../../lib/voices";
 import { m } from "../../paraglide/messages.js";
+import { pinsBySentence } from "./annotation-film";
 import { useShortcut } from "../../shortcuts/shortcuts-provider";
 import { usePlayer, usePlayerState } from "../player/player-provider";
 import { AppIcon } from "../shell/app-icon";
@@ -236,14 +237,10 @@ export function Transcript({
     [unnamed, episode],
   );
   const matches = useMemo(() => matchingSegments(segments), [segments]);
-  /** The context pinned to each sentence, by segment id. */
+  /** The context pinned to each sentence, by segment id; an annotation on every sentence it filmed. */
   const pinned = useMemo(
-    () =>
-      Map.groupBy(
-        detail.context.filter((item) => item.segmentId !== null),
-        (item) => item.segmentId ?? 0,
-      ),
-    [detail.context],
+    () => pinsBySentence(detail.context, detail.segments),
+    [detail.context, detail.segments],
   );
   const [matchPosition, setMatchPosition] = useState(-1);
   /** The segment being corrected; playback stops being followed meanwhile. */

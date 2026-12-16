@@ -159,7 +159,7 @@
         "properties": {
           "kind": {
             "type": "string",
-            "enum": ["note", "link", "image", "file"]
+            "enum": ["note", "link", "image", "file", "annotation"]
           },
           "addedAt": {
             "type": "string",

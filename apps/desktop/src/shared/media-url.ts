@@ -1,7 +1,9 @@
 // The `sondine-media:` scheme (architecture §11): one URL per episode
 // timeline, `sondine-media://episode/<id>?g=<generation>`, and one per image
 // added to a conversation, `sondine-media://context/<itemId>?v=<version>`
-// (its preview, ADR 024). Core makes them; main parses them and relays byte
+// (its preview, ADR 024); an annotation's pieces of film, keyframes and sheet
+// take the same shape, the version naming which of its files (ADR 065).
+// Core makes them; main parses them and relays byte
 // ranges to core, which owns the files. No other URL is served. No Electron
 // import, so the rules are unit-tested.
 
