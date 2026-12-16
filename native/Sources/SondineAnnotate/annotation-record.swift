@@ -19,8 +19,11 @@ public struct AnnotationRecord: Codable, Sendable, Equatable {
     public var strokes: [Stroke]
     public var marks: [Mark]
     public var events: [InteractionEvent]
+    /// The windows over time and the cursor, for autocrop (apps and frames, never titles).
+    public var windows: [WindowSnapshot]?
+    public var cursor: [CursorSample]?
 
-    public init(name: String, startNs: UInt64, endNs: UInt64, display: FilmDisplay, pieces: [FilmPiece], strokes: [Stroke], events: [InteractionEvent]) {
+    public init(name: String, startNs: UInt64, endNs: UInt64, display: FilmDisplay, pieces: [FilmPiece], strokes: [Stroke], events: [InteractionEvent], windows: [WindowSnapshot] = [], cursor: [CursorSample] = []) {
         version = AnnotationRecord.version
         self.name = name
         self.startNs = startNs
@@ -30,6 +33,8 @@ public struct AnnotationRecord: Codable, Sendable, Equatable {
         self.strokes = strokes
         marks = marksOf(strokes)
         self.events = events
+        self.windows = windows
+        self.cursor = cursor
     }
 
     public static func fileName(_ index: Int) -> String { String(format: "annotation-%03d.json", index) }

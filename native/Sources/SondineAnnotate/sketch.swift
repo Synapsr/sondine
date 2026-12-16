@@ -26,6 +26,8 @@ public struct Mark: Codable, Sendable, Equatable {
     public var to: [Float]?
     public var pin: UInt32?
     public var description: String
+    /// The keyframe file it is drawn on, once keyframes are chosen.
+    public var frame: String?
 }
 
 public func inkBounds(_ points: [InkPoint]) -> [Float] {
@@ -278,7 +280,7 @@ public func marksOf(_ strokes: [Stroke]) -> [Mark] {
         var mark = Mark(
             id: "m\(index + 1)", strokes: group, t0: first.t0,
             t1: group.map { strokes[$0].t1 }.max() ?? first.t1,
-            boxNorm: inkBounds(all), shape: .mark, from: nil, to: nil, pin: first.pin, description: ""
+            boxNorm: inkBounds(all), shape: .mark, from: nil, to: nil, pin: first.pin, description: "", frame: nil
         )
         if first.pin != nil {
             let p = first.inkPoints.first ?? .zero

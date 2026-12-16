@@ -11,6 +11,8 @@ import SondineAnnotate
 protocol AnnotationSessionDelegate: AnyObject {
     func sessionChanged(_ state: AnnotationSession.State)
     func annotationSaved(_ record: AnnotationRecord, in folder: URL)
+    /// The finish wrote its keyframes, sheet and `annotation.json`.
+    func annotationFinished(_ annotation: HexAnnotation, in folder: URL)
     func annotationDiscarded()
     func sessionFailed(_ message: String)
 }
@@ -45,6 +47,10 @@ final class AnnotationSession {
     private var overlay: InkOverlay?
     private var tick: Timer?
     private var frame: Timer?
+    /// Hex's activity sampler: the cursor, and the window list when due, while an annotation is open.
+    private var activity: Timer?
+    private var windowRequest = false
+    private let finishQueue = DispatchQueue(label: "annotate.finish", qos: .utility)
 
     /// The open annotation.
     private var current: Open?
@@ -65,6 +71,13 @@ final class AnnotationSession {
         var expected = 0
         var ended: (strokes: [Stroke], events: [InteractionEvent], endTicks: UInt64)?
         var discarded = false
+        var windowLog = WindowLog()
+        var apps: [Int32: AppMeta] = [:]
+        var stills: [RgbaFrame] = []
+        var target: TargetFrame {
+            let pixels = CGDisplayCopyDisplayMode(displayId).map { Double($0.pixelWidth) } ?? display.width * 2
+            return TargetFrame(x: display.minX, y: display.minY, width: display.width, height: display.height, scale: pixels / max(display.width, 1))
+        }
 
         init(index: Int, displayId: CGDirectDisplayID) {
             self.index = index
@@ -205,9 +218,11 @@ final class AnnotationSession {
         self.recorder = recorder
         pointer.setPolling(nowDrawing && listensToPointer)
         if nowDrawing, !wasDrawing {
+            windowRequest = true
             send(.stroke)
         } else {
             switch event {
+            case .buttonDown: windowRequest = true
             case .buttonUp, .scroll: send(.activity)
             default: break
             }
@@ -294,10 +309,19 @@ final class AnnotationSession {
         glowStart = ProcessInfo.processInfo.systemUptime
         if listensToPointer { pointer.start() }
         startFrames()
+        let sampler = Timer(timeInterval: Double(WindowLog.tickMs) / 1_000, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.sampleActivity(final: false) }
+        }
+        RunLoop.main.add(sampler, forMode: .common)
+        activity = sampler
+        sampleActivity(final: false)
     }
 
     private func endAnnotation() {
         guard let open = current, var recorder else { return }
+        sampleActivity(final: true)
+        activity?.invalidate()
+        activity = nil
         let (strokes, events) = recorder.finish()
         self.recorder = nil
         current = nil
@@ -306,7 +330,7 @@ final class AnnotationSession {
         keys.unregister(.escape)
         pointer.stop()
         updatePointerTaking()
-        _ = film?.takeStills()
+        open.stills = film?.takeStills() ?? []
         closing.append(open)
         settle()
     }
@@ -356,16 +380,50 @@ final class AnnotationSession {
                 name: AnnotationRecord.fileName(open.index),
                 startNs: clock.continuousNanos(HostTime(ticks: open.startTicks)),
                 endNs: clock.continuousNanos(HostTime(ticks: ended.endTicks)),
-                display: display, pieces: open.pieces, strokes: ended.strokes, events: ended.events
+                display: display, pieces: open.pieces, strokes: ended.strokes, events: ended.events,
+                windows: open.windowLog.windows, cursor: open.windowLog.cursor
             )
             do {
                 try record.publish(in: folder)
                 delegate?.annotationSaved(record, in: folder)
             } catch {
                 delegate?.sessionFailed("the annotation was not written: \(error)")
+                return true
             }
+            finish(FinishInput(record: record, filmFolder: folder, stills: open.stills, windows: open.windowLog.windows, cursor: open.windowLog.cursor))
             return true
         }
+    }
+
+    /// Keyframes, autocrop, ink, sheet and manifest, off the main thread (Hex's finish).
+    private func finish(_ input: FinishInput) {
+        let folder = folder
+        finishQueue.async { [weak self] in
+            do {
+                let annotation = try AnnotationFinish.run(input)
+                DispatchQueue.main.async { MainActor.assumeIsolated { self?.delegate?.annotationFinished(annotation, in: AnnotationFinish.folder(for: input.record, in: folder)) } }
+            } catch {
+                DispatchQueue.main.async { MainActor.assumeIsolated { self?.delegate?.sessionFailed("the annotation's keyframes were not made: \(error)") } }
+            }
+        }
+    }
+
+    /// Hex's activity sampler: the cursor every tick, the window list when due (at the start,
+    /// after ink starts or a click, when the frontmost app changes, every 500 ms while the
+    /// cursor moves, every 2 s otherwise) and once more at the end.
+    private func sampleActivity(final: Bool) {
+        guard let open = current else { return }
+        let tMs = UInt64(max(ProcessInfo.processInfo.systemUptime - open.startUptime, 0) * 1_000)
+        let target = open.target
+        let (x, y) = listensToPointer ? currentPointer() : (recorder?.pointer ?? (0, 0))
+        open.windowLog.recordCursor(at: tMs, xPt: x - target.x, yPt: y - target.y, frame: target)
+        let front = frontmostExternalPid()
+        let point = SIMD2(x, y)
+        guard final || open.windowLog.isDue(at: tMs, requested: windowRequest, frontPid: front, cursor: point) else { return }
+        windowRequest = false
+        let started = ProcessInfo.processInfo.systemUptime
+        let windows = snapshotWindows(frame: target, dock: dockRect(frame: target), excluded: [], frontmostPid: front, cache: &open.apps)
+        open.windowLog.record(at: tMs, windows: windows, frontPid: front, cursor: point, costMs: (ProcessInfo.processInfo.systemUptime - started) * 1_000)
     }
 
     // MARK: The ink on screen

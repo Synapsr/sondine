@@ -170,6 +170,10 @@ final class LabController: NSObject, AnnotationSessionDelegate {
         for piece in record.pieces where piece.error != nil { note("  ⚠︎ \(piece.file) : \(piece.error ?? "")") }
     }
 
+    func annotationFinished(_ annotation: HexAnnotation, in folder: URL) {
+        note("  → \(annotation.keyframes.count) image(s) clé(s), planche : \(folder.lastPathComponent)/\(annotation.contactSheet)\(annotation.autocrop.map { " · recadré : \($0.label)" } ?? "")")
+    }
+
     func annotationDiscarded() { note("Annotation supprimée.") }
 
     func sessionFailed(_ message: String) { note("⚠︎ \(message)") }
@@ -197,8 +201,10 @@ func runLabDemo(folder: URL, shot: URL?) -> Never {
     app.setActivationPolicy(.accessory)
     final class Recorder: AnnotationSessionDelegate {
         var saved: AnnotationRecord?
+        var finished: HexAnnotation?
         func sessionChanged(_ state: AnnotationSession.State) {}
         func annotationSaved(_ record: AnnotationRecord, in folder: URL) { saved = record }
+        func annotationFinished(_ annotation: HexAnnotation, in folder: URL) { finished = annotation }
         func annotationDiscarded() {}
         func sessionFailed(_ message: String) { FileHandle.standardError.write(Data("failed: \(message)\n".utf8)) }
     }
@@ -266,7 +272,7 @@ func runLabDemo(folder: URL, shot: URL?) -> Never {
     for (time, action) in steps {
         DispatchQueue.main.asyncAfter(deadline: .now() + time) { MainActor.assumeIsolated { action() } }
     }
-    DispatchQueue.main.asyncAfter(deadline: .now() + t + 4) {
+    DispatchQueue.main.asyncAfter(deadline: .now() + t + 8) {
         MainActor.assumeIsolated {
             guard let record = recorder.saved else {
                 print("{\"saved\":false}")
@@ -281,10 +287,14 @@ func runLabDemo(folder: URL, shot: URL?) -> Never {
                 let strokes: Int
                 let marks: [String]
                 let events: [InteractionEvent]
+                let keyframes: [Keyframe]
+                let sheet: String?
+                let autocrop: String?
             }
             let summary = Summary(
                 name: record.name, seconds: Double(record.endNs - record.startNs) / 1e9, pieces: record.pieces,
-                strokes: record.strokes.count, marks: record.marks.map { "\($0.shape.rawValue): \($0.description)" }, events: record.events
+                strokes: record.strokes.count, marks: record.marks.map { "\($0.shape.rawValue): \($0.description)" }, events: record.events,
+                keyframes: recorder.finished?.keyframes ?? [], sheet: recorder.finished?.contactSheet, autocrop: recorder.finished?.autocrop?.label
             )
             print(String(data: (try? encoder.encode(summary)) ?? Data(), encoding: .utf8) ?? "")
             exit(0)

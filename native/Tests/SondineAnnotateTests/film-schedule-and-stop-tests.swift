@@ -91,6 +91,8 @@ private final class FakeTarget: FilmStopTarget, @unchecked Sendable {
     enum Answer { case now(String?), never, after(Double, String?) }
 
     private let lock = NSLock()
+    /// Its own queue: the global one may be busy with the other suites' work.
+    private let replies = DispatchQueue(label: "fake-target.replies", qos: .userInitiated)
     private var log: [String] = []
     var detachFails = false
     var writer: Answer = .now(nil)
@@ -110,7 +112,7 @@ private final class FakeTarget: FilmStopTarget, @unchecked Sendable {
         case .never:
             break
         case let .after(seconds, result):
-            DispatchQueue.global().asyncAfter(deadline: .now() + seconds) {
+            replies.asyncAfter(deadline: .now() + seconds) {
                 then()
                 done(value(result))
             }

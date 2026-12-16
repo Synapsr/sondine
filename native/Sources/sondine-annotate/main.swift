@@ -22,6 +22,9 @@ usage: sondine-annotate probe
                              [--idle-ms <ms>] [--exclude <bundle-id,...>]
        sondine-annotate lab --folder <folder> [--idle-ms <ms>]
        sondine-annotate lab-demo --folder <folder> [--shot <png>]
+       sondine-annotate keyframes --folder <film folder> --record <annotation-NNN.json> [--transcript <json>]
+       sondine-annotate zoom --folder <film folder> --record <annotation-NNN.json> --at <moment|mark id>
+                             [--span <s>] [--frames <n>] [--transcript <json>] --out <png>
 """
 
 func emit(_ object: [String: Any]) {
@@ -70,6 +73,18 @@ case "lab-demo":
     guard let folder = option("--folder") else { fail("lab-demo needs --folder", code: 64) }
     let shot = option("--shot").map { URL(filePath: $0) }
     MainActor.assumeIsolated { runLabDemo(folder: URL(filePath: folder), shot: shot) }
+case "keyframes":
+    guard let folder = option("--folder"), let record = option("--record") else { fail("keyframes needs --folder and --record", code: 64) }
+    runKeyframes(folder: URL(filePath: folder), recordName: record, transcriptPath: option("--transcript"))
+case "zoom":
+    guard let folder = option("--folder"), let record = option("--record"), let at = option("--at"), let out = option("--out") else {
+        fail("zoom needs --folder, --record, --at and --out", code: 64)
+    }
+    runZoom(
+        folder: URL(filePath: folder), recordName: record, at: at,
+        spanSeconds: option("--span").flatMap(Double.init) ?? 2, count: option("--frames").flatMap(Int.init) ?? 12,
+        out: URL(filePath: out), transcriptPath: option("--transcript")
+    )
 case "help", "--help", "-h":
     print(usage)
 default:

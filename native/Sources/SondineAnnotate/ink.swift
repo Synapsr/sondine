@@ -73,7 +73,8 @@ public struct Stroke: Codable, Sendable, Equatable {
     public var isRealInk: Bool { drew(before: .max) }
 }
 
-/// What the user did besides ink: clicks, drags and scrolls on the target, normalized.
+/// What the user did besides ink: clicks, drags and scrolls on the target, normalized. Encoded
+/// as Hex encodes them: `{"kind": "click", "t": …, …}`.
 public enum InteractionEvent: Codable, Sendable, Equatable {
     case click(t: UInt64, x: Float, y: Float, button: String)
     case drag(t: UInt64, t1: UInt64, x0: Float, y0: Float, x1: Float, y1: Float)
@@ -82,6 +83,52 @@ public enum InteractionEvent: Codable, Sendable, Equatable {
     public var tMs: UInt64 {
         switch self {
         case let .click(t, _, _, _), let .drag(t, _, _, _, _, _), let .scroll(t, _, _, _, _): t
+        }
+    }
+
+    private enum Key: String, CodingKey {
+        case kind, t, t1, x, y, x0, y0, x1, y1, dx, dy, button
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: Key.self)
+        let t = try c.decode(UInt64.self, forKey: .t)
+        switch try c.decode(String.self, forKey: .kind) {
+        case "click":
+            self = try .click(t: t, x: c.decode(Float.self, forKey: .x), y: c.decode(Float.self, forKey: .y), button: c.decodeIfPresent(String.self, forKey: .button) ?? "left")
+        case "drag":
+            self = try .drag(t: t, t1: c.decode(UInt64.self, forKey: .t1), x0: c.decode(Float.self, forKey: .x0), y0: c.decode(Float.self, forKey: .y0), x1: c.decode(Float.self, forKey: .x1), y1: c.decode(Float.self, forKey: .y1))
+        case "scroll":
+            self = try .scroll(t: t, x: c.decode(Float.self, forKey: .x), y: c.decode(Float.self, forKey: .y), dx: c.decode(Float.self, forKey: .dx), dy: c.decode(Float.self, forKey: .dy))
+        case let kind:
+            throw DecodingError.dataCorruptedError(forKey: .kind, in: c, debugDescription: "unknown event \(kind)")
+        }
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var c = encoder.container(keyedBy: Key.self)
+        switch self {
+        case let .click(t, x, y, button):
+            try c.encode("click", forKey: .kind)
+            try c.encode(t, forKey: .t)
+            try c.encode(x, forKey: .x)
+            try c.encode(y, forKey: .y)
+            try c.encode(button, forKey: .button)
+        case let .drag(t, t1, x0, y0, x1, y1):
+            try c.encode("drag", forKey: .kind)
+            try c.encode(t, forKey: .t)
+            try c.encode(t1, forKey: .t1)
+            try c.encode(x0, forKey: .x0)
+            try c.encode(y0, forKey: .y0)
+            try c.encode(x1, forKey: .x1)
+            try c.encode(y1, forKey: .y1)
+        case let .scroll(t, x, y, dx, dy):
+            try c.encode("scroll", forKey: .kind)
+            try c.encode(t, forKey: .t)
+            try c.encode(x, forKey: .x)
+            try c.encode(y, forKey: .y)
+            try c.encode(dx, forKey: .dx)
+            try c.encode(dy, forKey: .dy)
         }
     }
 }
