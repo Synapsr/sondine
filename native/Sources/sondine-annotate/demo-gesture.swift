@@ -3,7 +3,7 @@ import SondineAnnotate
 
 /// The lab's gesture, scripted (ADR 065), as `lab-demo` plays it and `serve --demo` in the
 /// development app's fake call: ⌃⌥⌘A pressed (the capture starts), a circle and an arrow drawn
-/// with ⇧ alone (each held past the draw key's 250 ms first), a click, a stroke held with the key;
+/// with the draw key alone (each held past the draw key's 250 ms first), a click, a stroke held with the key;
 /// the capture then ends on its own after the quiet. Each step is a time from `startUptime` and
 /// what it does; the key and pointer events go through the session as the monitors' would.
 /// `shot` saves a screenshot while the ink shows.
@@ -29,21 +29,21 @@ func demoGesture(_ session: AnnotationSession, shot: URL?, startUptime: Double) 
         let at = startUptime + t
         steps.append((t, { session.simulate(key: .annotate, pressed: pressed, atUptime: at) }))
     }
-    let shift = Modifiers(shift: true, device: DeviceModifier.leftShift)
-    /// ⇧ held still at a point past the draw key's hold, before its stroke.
+    let held = session.scriptedDrawKey
+    /// The draw key held still at a point past the draw key's hold, before its stroke.
     func hold(_ x: Double, _ y: Double) {
         let (px, py) = at(x, y)
-        for _ in 0 ..< 6 { pointer(0.06, .moved(x: px, y: py, modifiers: shift)) }
+        for _ in 0 ..< 6 { pointer(0.06, .moved(x: px, y: py, modifiers: held)) }
     }
     key(0, pressed: true)
     key(0.08, pressed: false)
-    // A circle with ⇧ alone, 0.6 s.
+    // A circle with the draw key alone, 0.6 s.
     step(1.0) {}
     hold(0.43, 0.4)
     for i in 0 ... 48 {
         let a = 2 * Double.pi * Double(i) / 46
         let (x, y) = at(0.35 + 0.08 * cos(a), 0.4 + 0.08 * sin(a) * display.width / display.height)
-        pointer(0.012, .moved(x: x, y: y, modifiers: shift))
+        pointer(0.012, .moved(x: x, y: y, modifiers: held))
     }
     do {
         let (x, y) = at(0.43, 0.4)
@@ -58,12 +58,12 @@ func demoGesture(_ session: AnnotationSession, shot: URL?, startUptime: Double) 
         for j in 0 ..< 20 {
             let f = Double(j) / 20
             let (x, y) = at(a.0 + (b.0 - a.0) * f, a.1 + (b.1 - a.1) * f)
-            pointer(0.01, .moved(x: x, y: y, modifiers: shift))
+            pointer(0.01, .moved(x: x, y: y, modifiers: held))
         }
     }
     do {
         let (x, y) = at(0.69, 0.525)
-        pointer(0.01, .moved(x: x, y: y, modifiers: shift))
+        pointer(0.01, .moved(x: x, y: y, modifiers: held))
     }
     if let shot {
         step(0.05) {
@@ -87,7 +87,7 @@ func demoGesture(_ session: AnnotationSession, shot: URL?, startUptime: Double) 
         let (x, y) = at(0.2, 0.2)
         pointer(0.05, .button(down: false, right: false, x: x, y: y, modifiers: Modifiers()))
     }
-    // The key held: an underline drawn with no click and no ⇧.
+    // The key held: an underline drawn with no click and no draw key.
     key(0.8, pressed: true)
     step(0.35) {}
     for j in 0 ... 30 {
@@ -99,7 +99,7 @@ func demoGesture(_ session: AnnotationSession, shot: URL?, startUptime: Double) 
 }
 
 /// One trigger of `serve --demo-plan`, scripted (the end-to-end check of ADR 065's captures): the
-/// key tapped (`key`), a circle drawn with ⇧ alone held past its 250 ms (`stroke`), or nothing
+/// key tapped (`key`), a circle drawn with the draw key alone (⌃ by default) held past its 250 ms (`stroke`), or nothing
 /// (`none`: a slot the check fills itself, with a phrase heard). Steps as `demoGesture`.
 @MainActor
 func demoTrigger(_ session: AnnotationSession, kind: String, startUptime: Double) -> [(Double, () -> Void)] {
@@ -121,22 +121,25 @@ func demoTrigger(_ session: AnnotationSession, kind: String, startUptime: Double
         steps.append((0, { session.simulate(key: .annotate, pressed: true, atUptime: down) }))
         steps.append((0.08, { session.simulate(key: .annotate, pressed: false, atUptime: up) }))
     case "dropped":
-        // ⇧ held past its hold, ink flows (a capture starts), then a ⇧-click: it was a click,
+        // The draw key held past its hold, ink flows (a capture starts), then a click with it: it was a click,
         // the capture is thrown away and its piece's number never given again.
-        let shift = Modifiers(shift: true, device: DeviceModifier.leftShift)
+        let held = session.scriptedDrawKey
         let (sx, sy) = at(0.4, 0.4)
-        for i in 0 ..< 8 { pointer(0.06, .moved(x: sx + Double(i) * 6, y: sy, modifiers: shift)) }
-        pointer(0.05, .button(down: true, right: false, x: sx + 48, y: sy, modifiers: shift))
-        pointer(0.05, .button(down: false, right: false, x: sx + 48, y: sy, modifiers: shift))
+        for i in 0 ..< 8 { pointer(0.06, .moved(x: sx + Double(i) * 6, y: sy, modifiers: held)) }
+        pointer(0.05, .button(down: true, right: false, x: sx + 48, y: sy, modifiers: held))
+        pointer(0.05, .button(down: false, right: false, x: sx + 48, y: sy, modifiers: held))
         pointer(0.05, .moved(x: sx + 48, y: sy, modifiers: Modifiers()))
     default:
-        let shift = Modifiers(shift: true, device: DeviceModifier.leftShift)
+        // `stroke`, or `shift-stroke` once ⇧ was chosen by hand: drawn with the draw key now. The
+        // key is first seen up, as a press starts with it (a key just chosen waits for that).
+        let held = session.scriptedDrawKey
         let (sx, sy) = at(0.6, 0.45)
-        for _ in 0 ..< 6 { pointer(0.06, .moved(x: sx, y: sy, modifiers: shift)) }
+        pointer(0, .moved(x: sx, y: sy, modifiers: Modifiers()))
+        for _ in 0 ..< 6 { pointer(0.06, .moved(x: sx, y: sy, modifiers: held)) }
         for i in 0 ... 40 {
             let a = 2 * Double.pi * Double(i) / 38
             let (x, y) = at(0.52 + 0.08 * cos(a), 0.45 + 0.08 * sin(a) * display.width / display.height)
-            pointer(0.012, .moved(x: x, y: y, modifiers: shift))
+            pointer(0.012, .moved(x: x, y: y, modifiers: held))
         }
         pointer(0.05, .moved(x: sx, y: sy, modifiers: Modifiers()))
     }

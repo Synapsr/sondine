@@ -66,7 +66,7 @@ struct AnnotateMessageTests {
             #expect(try object(encoded.dropLast()) == object(Data(line.utf8)))
             types.insert(try #require(try object(Data(line.utf8))["type"] as? String))
         }
-        #expect(types == ["ready", "key", "started", "words-request", "finished", "failed", "trace"])
+        #expect(types == ["ready", "key", "started", "words-request", "finished", "failed", "trace", "last-revision"])
     }
 
     @Test func eventsDecodeToTheirValues() throws {
@@ -81,6 +81,8 @@ struct AnnotateMessageTests {
         #expect(events[9] == .trace(.captureStart, detail: .phrase, ms: nil))
         #expect(events[10] == .trace(.captureEnd, detail: .quiet, ms: 14_250))
         #expect(events[11] == .trace(.drawKey, detail: .refusedTyping, ms: nil))
+        #expect(events[12] == .trace(.drawKey, detail: .postedKeystroke, ms: 12))
+        #expect(events.suffix(2) == [.lastRevision(coming: true), .lastRevision(coming: false)])
     }
 
     @Test func invalidEventsAreRejected() throws {

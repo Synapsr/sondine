@@ -66,7 +66,8 @@ struct DrawKeyTests {
     private let rightOption = Modifiers(option: true, device: DeviceModifier.rightOption)
 
     @Test func theWireNamesModifiersSidesAndFn() {
-        #expect(DrawKey(wire: "shift") == .standard)
+        #expect(DrawKey(wire: "shift") == .shiftAlone)
+        #expect(DrawKey(wire: "control") == .standard)
         #expect(DrawKey(wire: "right-option") == DrawKey(parts: [.init(.option, .right)]))
         #expect(DrawKey(wire: "control+option")?.parts.count == 2)
         #expect(DrawKey(wire: "fn") == DrawKey(parts: [.init(.fn)]))
@@ -85,10 +86,10 @@ struct DrawKeyTests {
         #expect(key.state(Modifiers(option: true, shift: true, device: DeviceModifier.rightOption)) == (true, true))
     }
 
-    @Test func eitherShiftIsTheDefaultAndFnIsItsOwn() {
-        #expect(DrawKey.standard.state(leftShift) == (true, false))
-        #expect(DrawKey.standard.state(Modifiers(shift: true, device: DeviceModifier.rightShift)) == (true, false))
-        #expect(DrawKey.standard.state(Modifiers(shift: true, function: true)) == (true, true))
+    @Test func eitherShiftDrawsAndFnIsItsOwn() {
+        #expect(DrawKey.shiftAlone.state(leftShift) == (true, false))
+        #expect(DrawKey.shiftAlone.state(Modifiers(shift: true, device: DeviceModifier.rightShift)) == (true, false))
+        #expect(DrawKey.shiftAlone.state(Modifiers(shift: true, function: true)) == (true, true))
         let fn = DrawKey(parts: [.init(.fn)])
         #expect(fn.state(Modifiers(function: true)) == (true, false))
         let chord = DrawKey(wire: "control+option")!
@@ -96,7 +97,7 @@ struct DrawKeyTests {
         #expect(chord.state(Modifiers(control: true)).key == false)
     }
 
-    private func gate(_ key: DrawKey = .standard) -> DrawGate { DrawGate(key: key) }
+    private func gate(_ key: DrawKey = .shiftAlone) -> DrawGate { DrawGate(key: key) }
 
     @Test func shiftInksOnlyOnceHeld250Ms() {
         var g = gate()

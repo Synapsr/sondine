@@ -13,8 +13,8 @@ import { fnKeyNote } from "./dictate-fn-note";
 import { SettingsRow } from "./settings-rows";
 
 // The key held to draw during a recorded call (ADR 065, amended 2026-12-16),
-// in Settings ▸ Raccourcis beside the capture key: ⇧ alone by default, as in
-// Hex; any modifier alone (either side or one side), Fn, a combination, or
+// in Settings ▸ Raccourcis beside the capture key: ⌃ alone by default (Téo's
+// choice; Hex draws with ⇧); any modifier alone (either side or one side), Fn, a combination, or
 // none. Modifiers only: read from the pointer's events, no permission. Core
 // refuses one the dictation or the capture key holds.
 

@@ -10,3 +10,6 @@
 {"type":"trace","event":"capture-start","detail":"phrase","ms":null}
 {"type":"trace","event":"capture-end","detail":"quiet","ms":14250}
 {"type":"trace","event":"draw-key","detail":"refused-typing","ms":null}
+{"type":"trace","event":"draw-key","detail":"posted-keystroke","ms":12}
+{"type":"last-revision","coming":true}
+{"type":"last-revision","coming":false}

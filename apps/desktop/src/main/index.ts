@@ -1421,18 +1421,15 @@ function start(): void {
     if (window !== null) keepWindowState(window);
     const dictationStopped = dictation.stop();
     // The call's annotation gets its last revision, its words and core's adoption before core
-    // stops (ADR 065), within a bound; what does not make it is adopted at the next start.
-    const annotateStopped = annotate.stop();
+    // stops (ADR 065), within a bound; past it, the helper finishes on its own and core adopts
+    // its last revision at the next start. Nothing after waits for it again.
+    const annotateTaken = annotate.stopWithin(ANNOTATE_QUIT_WAIT_MS);
     window?.destroy();
-    await Promise.race([
-      annotateStopped,
-      new Promise<void>((resolve) => setTimeout(resolve, ANNOTATE_QUIT_WAIT_MS).unref()),
-    ]);
+    if (!(await annotateTaken)) log.info("main.annotate-left-finishing");
     await core.stop();
     await helper.stop();
     await notchStopped;
     await dictationStopped;
-    await annotateStopped;
     await removeSharedFiles();
     tray.destroy();
     log.info("main.shutdown-complete");

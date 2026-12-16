@@ -21,9 +21,10 @@ export interface HeardWord {
 // call is recorded, main runs `sondine-annotate serve` (the keys, the film,
 // the ink, the finish) and relays between it and core: core's live words on
 // the microphone go to the helper, which looks for a pointing phrase. When the
-// call's recording ends, main says so: the helper ends the capture, finishes
-// what it filmed, asks for its words and says so; main closes its input once
-// the last revision came (or none will), and it exits. Nothing runs otherwise.
+// call's recording ends, main says so: the helper ends the capture, says
+// whether a last revision is coming, finishes it, asks for its words and says
+// so; main closes its input once that revision came (or none will), and it
+// exits. Nothing runs otherwise.
 
 /** What main tells core, through its own oRPC client. */
 export interface AnnotateCore {
@@ -73,6 +74,13 @@ export interface Annotate {
   pid(): number | null;
   /** Ends it and waits for it to exit and for core to have taken its last revision. */
   stop(): Promise<void>;
+  /**
+   * `stop`, waited for `limitMs` at most (the quit): true when all was taken.
+   * Past the limit the helper is left to finish on its own, never killed: its
+   * last revision stays in its call's folder, and core adopts it at its next
+   * start.
+   */
+  stopWithin(limitMs: number): Promise<boolean>;
 }
 
 const spawnHelper = (binary: string, args: readonly string[]) =>
@@ -99,8 +107,6 @@ export function createAnnotate(options: AnnotateOptions): Annotate {
   let child: ChildProcess | null = null;
   /** Helpers whose call ended, finishing their last annotation. */
   const finishing = new Set<ChildProcess>();
-  /** Helpers that said `started`: their call has an annotation, its last revision will come. */
-  const annotating = new WeakSet<ChildProcess>();
   /** Revisions handed to core and not taken yet: the quit waits for them. */
   const handing = new Set<Promise<void>>();
   let stopping = false;
@@ -136,7 +142,6 @@ export function createAnnotate(options: AnnotateOptions): Annotate {
         trace(event.event, { detail: event.detail, ms: event.ms });
         return;
       case "started":
-        annotating.add(process);
         trace("started");
         core.started({
           annotation: event.annotation,
@@ -172,6 +177,11 @@ export function createAnnotate(options: AnnotateOptions): Annotate {
         }
         // The last revision is in: nothing more to ask, the helper may go.
         if (event.final && finishing.has(process)) process.stdin?.end();
+        return;
+      case "last-revision":
+        trace("last-revision", { coming: event.coming });
+        // None coming: nothing more to ask, the helper may go.
+        if (!event.coming && finishing.has(process)) process.stdin?.end();
         return;
       case "failed":
         log("annotate.failed", { reason: event.reason });
@@ -214,7 +224,7 @@ export function createAnnotate(options: AnnotateOptions): Annotate {
   /**
    * Ends the current helper's call: it finishes what it filmed, then exits.
    * Its input stays open for its last revision's words, until that revision
-   * comes (or at once, when its call made no annotation), at most
+   * comes or the helper says none will (`last-revision`), at most
    * `LAST_REVISION_WAIT_MS`.
    */
   const release = () => {
@@ -223,7 +233,6 @@ export function createAnnotate(options: AnnotateOptions): Annotate {
     child = null;
     finishing.add(process);
     send(process, { type: "call", episodeId: null });
-    if (!annotating.has(process)) process.stdin?.end();
     const closer = setTimeout(() => process.stdin?.end(), LAST_REVISION_WAIT_MS);
     closer.unref();
     const killer = setTimeout(
@@ -287,6 +296,15 @@ export function createAnnotate(options: AnnotateOptions): Annotate {
           .then(() => Promise.all(handing))
           .then(() => undefined)
       );
+    },
+    stopWithin(limitMs) {
+      return new Promise<boolean>((resolve) => {
+        const timer = setTimeout(() => resolve(false), limitMs);
+        void this.stop().then(() => {
+          clearTimeout(timer);
+          resolve(true);
+        });
+      });
     },
   };
 }

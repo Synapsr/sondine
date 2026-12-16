@@ -1,8 +1,8 @@
 // `pnpm dev:annotate-lab`: annotating a call (ADR 065) to try, with nothing of
 // the user's touched. It builds sondine-annotate and starts its lab: a small
 // window with a fake call, so the captures can be tried on the real screen:
-// ⌃⌥⌘A, a stroke of the draw key (⇧ alone, held 250 ms), « regarde ici »
-// heard (a button), the guards (⇧ + click, scroll or typing draw nothing), and
+// ⌃⌥⌘A, a stroke of the draw key (⌃ alone by default, held 250 ms), « regarde ici »
+// heard (a button), the guards (the key + click, scroll or typing draw nothing), and
 // the end after 10 s of quiet (a button skips it). Each fake call films into
 // `~/.sondine-annotate-lab/films` (SONDINE_ANNOTATE_LAB_ROOT to move it): one
 // film and one `annotation-NNN.json` per capture, with its strokes and the

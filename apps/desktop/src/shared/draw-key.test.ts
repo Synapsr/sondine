@@ -13,7 +13,8 @@ const free = { dictationKeys: [], dictationChords: [], annotateShortcut: "Contro
 describe("the draw key (ADR 065)", () => {
   it("offers only keys the wire takes: modifiers alone, sides, Fn, combinations", () => {
     for (const choice of DRAW_KEY_CHOICES) expect(parseDrawKey(choice), choice).not.toBeNull();
-    expect(DRAW_KEY_CHOICES[0]).toBe("shift");
+    // ⌃ alone first: Téo's default (ADR 065).
+    expect(DRAW_KEY_CHOICES[0]).toBe("control");
     for (const bad of ["a", "shift+a", "left-fn", "shift+left-shift", "", "space"]) {
       expect(parseDrawKey(bad), bad).toBeNull();
       expect(drawKeyProblem(bad, free), bad).toBe("invalid");
@@ -65,7 +66,18 @@ describe("the draw key (ADR 065)", () => {
 
   it("gives way to the first free key once annotating is turned on", () => {
     const taken = { ...free, dictationKeys: ["right-shift" as const] };
-    expect(freeDrawKey("shift", taken)).toBe("left-shift");
+    expect(freeDrawKey("shift", taken)).toBe("control");
+    // ⌃ meets a dictation on right ⌃: its left side, never the dictation's.
+    const right = { ...free, dictationKeys: ["right-control" as const] };
+    expect(freeDrawKey("control", right)).toBe("left-control");
+    // Never the capture key's modifiers, nor a dictation's chord.
+    expect(
+      freeDrawKey("control", {
+        ...right,
+        dictationKeys: ["right-control" as const, "fn" as const],
+        dictationChords: [{ modifiers: ["control"], keyCode: 49 }],
+      }),
+    ).toBe("shift");
     expect(freeDrawKey("right-option", taken)).toBe("right-option");
     expect(freeDrawKey(null, taken)).toBeNull();
   });

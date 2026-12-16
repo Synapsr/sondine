@@ -3,7 +3,13 @@ import { samplesToMs } from "./deleted-ranges";
 import { endingSql } from "./episode-ends";
 import { int, intOrNull, str, strOrNull, type Row } from "./rows";
 import type { AssertionOrigin, ContextKind, ContextPreview } from "./schema/enums";
-import { insertAnnotation, type NewAnnotation } from "./annotations";
+import {
+  annotationOf,
+  insertAnnotation,
+  restoreAnnotation,
+  type AnnotationRow,
+  type NewAnnotation,
+} from "./annotations";
 import { searchTextOf } from "./search-text";
 
 // What the user added to a conversation (ADR 024): notes, links, images and
@@ -841,6 +847,8 @@ export interface ContextItemState {
   readonly createdAtMs: number;
   readonly updatedAtMs: number;
   readonly transcriptRunId: number | null;
+  /** An annotation's own rows (ADR 065): ⌘Z brings back the card whole, its film included. */
+  readonly annotation?: AnnotationRow | null;
 }
 
 /** The items anchored in these stretches of capture, by id. */
@@ -872,6 +880,9 @@ export function contextStatesIn(
         createdAtMs: int(row, "created_at_ms"),
         updatedAtMs: int(row, "updated_at_ms"),
         transcriptRunId: intOrNull(row, "transcript_run_id"),
+        ...(str(row, "kind") === "annotation"
+          ? { annotation: annotationOf(db, int(row, "id")) }
+          : {}),
       });
     }
   }
@@ -921,6 +932,9 @@ export function restoreContextStates(
       item.updatedAtMs,
       item.transcriptRunId,
     );
+    if (item.annotation !== undefined && item.annotation !== null) {
+      restoreAnnotation(db, item.annotation);
+    }
     indexItem(db, item.id, item.searchText);
   }
 }

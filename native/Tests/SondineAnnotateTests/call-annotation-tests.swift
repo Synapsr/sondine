@@ -91,7 +91,7 @@ struct DrawGateNoteTests {
     /// Right after the helper starts: the first ⇧ alone draws, even when macOS counted its press as
     /// a key-down at the same instant (seen on this Mac: 3 modifier changes of 11).
     @Test func theFirstPressDraws() {
-        var g = DrawGate()
+        var g = DrawGate(key: .shiftAlone)
         #expect(step(&g, held: leftShift, now: 10_000, keyDownAt: 10_000, lastKeystrokeAt: 10_000, flagsCount: 100) == (.idle, .pressSeen))
         #expect(step(&g, held: leftShift, now: 10_150, keyDownAt: 10_000, lastKeystrokeAt: 10_002, flagsCount: 100) == (.idle, nil))
         #expect(step(&g, held: leftShift, now: 10_260, keyDownAt: 10_000, lastKeystrokeAt: 10_002, flagsCount: 100) == (.ink, .inkStarted))
@@ -99,24 +99,24 @@ struct DrawGateNoteTests {
     }
 
     @Test func eachRefusalSaysWhy() {
-        var click = DrawGate()
+        var click = DrawGate(key: .shiftAlone)
         _ = step(&click, held: leftShift, now: 0, keyDownAt: 0, lastKeystrokeAt: nil)
         #expect(step(&click, .button, held: leftShift, now: 100, keyDownAt: 0, lastKeystrokeAt: nil).1 == .refusedClick)
-        var drag = DrawGate()
+        var drag = DrawGate(key: .shiftAlone)
         #expect(step(&drag, .drag, held: leftShift, now: 100, keyDownAt: 0, lastKeystrokeAt: nil).1 == .refusedDrag)
-        var scroll = DrawGate()
+        var scroll = DrawGate(key: .shiftAlone)
         #expect(step(&scroll, .scroll, held: leftShift, now: 100, keyDownAt: 0, lastKeystrokeAt: nil).1 == .refusedScroll)
-        var typing = DrawGate()
+        var typing = DrawGate(key: .shiftAlone)
         #expect(step(&typing, held: leftShift, now: 300, keyDownAt: 0, lastKeystrokeAt: 120).1 == .refusedTyping)
-        var chord = DrawGate()
+        var chord = DrawGate(key: .shiftAlone)
         #expect(step(&chord, held: Modifiers(command: true, shift: true), now: 0, keyDownAt: 0, lastKeystrokeAt: nil).1 == .refusedChord)
-        var short = DrawGate()
+        var short = DrawGate(key: .shiftAlone)
         _ = step(&short, held: leftShift, now: 0, keyDownAt: 0, lastKeystrokeAt: nil)
         #expect(step(&short, held: Modifiers(), now: 120, keyDownAt: nil, lastKeystrokeAt: nil).1 == .tooShort)
     }
 
     @Test func aCapitalTypedStillCountsAsTyping() {
-        var g = DrawGate()
+        var g = DrawGate(key: .shiftAlone)
         _ = step(&g, held: leftShift, now: 0, keyDownAt: 0, lastKeystrokeAt: nil)
         // A letter 31 ms after ⇧: typing, past the margin.
         #expect(step(&g, held: leftShift, now: 300, keyDownAt: 0, lastKeystrokeAt: DrawGate.keystrokeMarginMs + 1) == (.cancel, .refusedTyping))

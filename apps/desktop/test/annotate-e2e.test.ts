@@ -34,7 +34,7 @@ import { captureOptions, recordingMain, tempDataDir } from "./support";
 // that runs this) into a data folder of its own, in the group container when
 // the helper is sandboxed, deleted at the end with the films. The call is
 // seeded in core's database on the Mac's continuous clock. Its triggers, one
-// every 25 s, the first 2 s after the helper started: ⇧ strokes and the key
+// every 25 s, the first 2 s after the helper started: strokes held with ⌃ (the default; the last with ⇧, chosen by hand during the call) and the key
 // played by the helper (`--demo-plan`, the events made inside it as the
 // monitors would), and « regarde ici » said by `say`, read by Parakeet as the
 // live text does, turned into words by core's `heardWords` and sent through
@@ -55,7 +55,7 @@ const modelPath = process.env["SONDINE_PARAKEET_MODEL"] ?? "";
 /** The helper's slots, one every `EVERY_S`; `none` is a slot this test fills with a phrase. */
 /** A ⇧ stroke first, 2 s after the helper started: the first press must draw. */
 const PLAN = (
-  process.env["SONDINE_E2E_PLAN"] ?? "stroke,dropped,key,none,stroke,key,none,stroke"
+  process.env["SONDINE_E2E_PLAN"] ?? "stroke,dropped,key,none,stroke,key,none,shift-stroke"
 ).split(",");
 /** Core restarts after this slot's capture (its index), before the next one. */
 const RESTART_AFTER = Number(process.env["SONDINE_E2E_RESTART_AFTER"] ?? "3");
@@ -223,7 +223,7 @@ describe.runIf(enabled)("several captures in one call, end to end (ADR 065)", ()
           return child;
         },
       });
-      annotate.config({ enabled: true, excludedBundleIds: [], drawKey: "shift" });
+      annotate.config({ enabled: true, excludedBundleIds: [], drawKey: "control" });
       const callAt = Date.now();
       annotate.call(episodeId);
 
@@ -303,9 +303,16 @@ describe.runIf(enabled)("several captures in one call, end to end (ADR 065)", ()
         heardDelays.push(Date.now() - heardAt);
       }
       await restartIfDue(lastAt);
-      // The app quits during the last capture, 4 s after its trigger, as main's shutdown does:
+      // ⇧ chosen by hand during the call, before a `shift-stroke` slot (⌃ is the default).
+      const shiftAt = PLAN.indexOf("shift-stroke");
+      if (shiftAt >= 0) {
+        await sleep(Math.max(0, callAt + (2 + shiftAt * EVERY_S - 3) * 1_000 - Date.now()));
+        annotate.config({ enabled: true, excludedBundleIds: [], drawKey: "shift" });
+      }
+      // The app quits during the last capture, as main's shutdown does:
       // the helper finishes its last revision with its words, core takes it, then core stops.
-      await sleep(Math.max(0, callAt + (lastAt + 4) * 1_000 - Date.now()));
+      // 8 s after the last slot: GCD may play a far slot a few seconds late (its leeway).
+      await sleep(Math.max(0, callAt + (lastAt + 8) * 1_000 - Date.now()));
       const quitAt = Date.now();
       await Promise.race([annotate.stop(), sleep(25_000)]);
       const quitMs = Date.now() - quitAt;
@@ -365,7 +372,7 @@ describe.runIf(enabled)("several captures in one call, end to end (ADR 065)", ()
       const wordsAfterQuit = wordsAsked.filter((at) => at >= quitAt).length;
       console.log(
         [
-          `plan ${PLAN.join(",")}, one every ${EVERY_S} s, core restarted ${restartAt} s in, app quit ${lastAt + 4} s in (took ${quitMs} ms)`,
+          `plan ${PLAN.join(",")}, one every ${EVERY_S} s, core restarted ${restartAt} s in, app quit ${lastAt + 8} s in (took ${quitMs} ms)`,
           `pieces ${numbers.join(",")} (dropped slots ${dropped.join(",")}), left in annotations/ [${left.join(", ")}], words asked after the quit ${wordsAfterQuit}`,
           `captures ${captures}, revisions finished ${finished.length}, annotations ${annotations}, moments ${moments.length}, keyframes ${keyframes.length}`,
           `marks with a keyframe under their ink ${underInk.filter(Boolean).length}/${underInk.length}, strokes filmed ${filmed.filter(Boolean).length}/${filmed.length}`,

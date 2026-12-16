@@ -3,8 +3,8 @@
 /** The annotation key by default: ⌃⌥⌘A, as Raccourcis writes it. */
 export const ANNOTATE_DEFAULT_SHORTCUT = "Control+Alt+Mod+A";
 
-/** The key held to draw by default: ⇧ alone, either side, as in Hex. */
-export const ANNOTATE_DEFAULT_DRAW_KEY = "shift";
+/** The key held to draw by default: ⌃ alone, either side (Téo's choice over Hex's ⇧, ADR 065). */
+export const ANNOTATE_DEFAULT_DRAW_KEY = "control";
 
 /**
  * Whether Settings says Screen Recording is missing: once the switch was

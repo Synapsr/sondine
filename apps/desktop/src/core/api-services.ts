@@ -161,6 +161,7 @@ import {
   ongoingEpisode,
   planContextAnchor,
   removeContextItem,
+  markCallAnnotationRemoved,
   unpinContextItem,
   type ContextItemView,
   type DroppedEpisodes,
@@ -2687,6 +2688,8 @@ export const apiLayer = Layer.effect(
             "context.remove",
             Effect.gen(function* () {
               const item = yield* itemOrFail(input.itemId);
+              // A call's annotation removed stays removed: its later revisions make no card.
+              markCallAnnotationRemoved(db, input.itemId, Date.now());
               history.track("context", episodeScope("assertions", [item.episodeId]), () =>
                 removeContextItem(db, input.itemId),
               );

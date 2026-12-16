@@ -10,3 +10,5 @@
 {"type":"trace","event":"capture-start","detail":"regarde ici","ms":null}
 {"type":"trace","event":"words","detail":null,"ms":1}
 {"type":"finished","annotation":"call/annotation-001","episodeId":42,"startUs":1,"endUs":2}
+{"type":"last-revision"}
+{"type":"last-revision","coming":"yes"}

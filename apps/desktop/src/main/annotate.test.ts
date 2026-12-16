@@ -150,9 +150,12 @@ describe("main's sondine-annotate (ADR 065)", () => {
     annotate.config({ enabled: true, excludedBundleIds: [], drawKey: "shift" });
     annotate.call(42);
     const first = helpers[0];
-    // No annotation in that call: its input closes at once.
+    // No annotation in that call: the helper says no last revision comes, its input closes.
     annotate.call(null);
     expect(first?.lines.at(-1)).toEqual({ type: "call", episodeId: null });
+    expect(first?.stdin.writableEnded).toBe(false);
+    first?.say({ type: "last-revision", coming: false });
+    await tick();
     expect(first?.stdin.writableEnded).toBe(true);
     // Its last annotation still lands.
     first?.say({
@@ -182,6 +185,9 @@ describe("main's sondine-annotate (ADR 065)", () => {
     helper?.say({ type: "started", annotation: NAME, episodeId: 42, startUs: 1_000 });
     await tick();
     annotate.call(null);
+    // A capture a stroke began, announced only as it ends: the last revision is coming.
+    helper?.say({ type: "last-revision", coming: true });
+    await tick();
     expect(helper?.stdin.writableEnded).toBe(false);
     // The last revision asks for its words after the call ended, and gets them.
     helper?.say({
@@ -211,6 +217,30 @@ describe("main's sondine-annotate (ADR 065)", () => {
     expect(calls.at(-1)).toBe(`taken ${NAME}-r03`);
   });
 
+  it("bounds the quit, never kills a helper finishing late: its last revision stays for the next start", async () => {
+    const { annotate, helpers } = setup();
+    annotate.config({ enabled: true, excludedBundleIds: [], drawKey: "control" });
+    annotate.call(42);
+    const helper = helpers[0];
+    helper?.say({ type: "last-revision", coming: true });
+    let killed = false;
+    helper?.on("exit", (_code, signal) => {
+      if (signal === "SIGKILL") killed = true;
+    });
+    expect(await annotate.stopWithin(20)).toBe(false);
+    expect(killed).toBe(false);
+    // Within the bound it says all was taken.
+    const { annotate: quick, helpers: quickHelpers } = setup();
+    quick.config({ enabled: true, excludedBundleIds: [], drawKey: "control" });
+    quick.call(42);
+    const done = quick.stopWithin(1_000);
+    quickHelpers[0]?.say({ type: "last-revision", coming: false });
+    await tick();
+    quickHelpers[0]?.exit();
+    expect(await done).toBe(true);
+    helper?.exit();
+  });
+
   it("turning the setting off releases the helper; zone changes reach it", () => {
     const { annotate, helpers } = setup();
     annotate.config({ enabled: true, excludedBundleIds: [], drawKey: "shift" });
@@ -224,7 +254,8 @@ describe("main's sondine-annotate (ADR 065)", () => {
       drawKey: "shift",
     });
     annotate.config({ enabled: false, excludedBundleIds: [], drawKey: "shift" });
-    expect(helpers[0]?.stdin.writableEnded).toBe(true);
+    // Released: its input closes once it says no last revision comes.
+    expect(helpers[0]?.lines.at(-1)).toEqual({ type: "call", episodeId: null });
   });
 
   it("hands a changed annotation key to the running helper, and null unbinds it", () => {

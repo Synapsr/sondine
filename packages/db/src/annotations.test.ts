@@ -10,6 +10,8 @@ import {
   annotationFilmNames,
   growAnnotation,
   callAnnotationOf,
+  callAnnotationRemoved,
+  markCallAnnotationRemoved,
   recordRevision,
   annotationFilmUpAtMs,
   ANNOTATION_FILM_MS,
@@ -324,8 +326,8 @@ describe("annotations (ADR 065)", () => {
     ]);
   });
 
-  it("keeps the draw key: shift by default, another, none", () => {
-    expect(annotationDrawKey(temp.db)).toBe("shift");
+  it("keeps the draw key: ⌃ by default (Téo's choice), another, none", () => {
+    expect(annotationDrawKey(temp.db)).toBe("control");
     setAnnotationDrawKey(temp.db, "right-option", t0);
     expect(annotationDrawKey(temp.db)).toBe("right-option");
     setAnnotationDrawKey(temp.db, null, t0);
@@ -462,6 +464,39 @@ describe("annotations (ADR 065)", () => {
     expect(annotationFilmNames(temp.db, itemId)).toEqual([]);
     expect(annotationOf(temp.db, itemId)?.filmExpiredAtMs).toBe(t0 + 30_000);
     expect(annotationsWithFilm(temp.db)).toEqual([]);
+  });
+
+  it("never lets keyframes made again cross a newer revision", () => {
+    const { episodeId, trackRunId } = seedEpisode(temp.db, [[10, 40]]);
+    chunks(trackRunId, 40);
+    const { itemId } = annotate(episodeId, 12, 18);
+    // Made from a record the card no longer holds: nothing changes.
+    expect(
+      replaceAnnotationKeyframes(temp.db, {
+        itemId,
+        manifest: '{"v":9}',
+        files: [],
+        record: '{"r":1}',
+      }),
+    ).toBe(false);
+    expect(annotationOf(temp.db, itemId)?.manifest).toBe("{}");
+    expect(
+      replaceAnnotationKeyframes(temp.db, { itemId, manifest: '{"v":9}', files: [], record: "{}" }),
+    ).toBe(true);
+  });
+
+  it("remembers a call's card the user removed, never one capture's", () => {
+    const { episodeId, trackRunId } = seedEpisode(temp.db, [[10, 40]]);
+    chunks(trackRunId, 40);
+    const { itemId } = annotate(episodeId, 12, 18);
+    markCallAnnotationRemoved(temp.db, itemId, t0);
+    expect(callAnnotationRemoved(temp.db, episodeId, us(12))).toBe(false);
+    temp.db
+      .statement("UPDATE context_annotations SET record = ? WHERE item_id = ?")
+      .run('{"name":"annotation-001-r02.json"}', itemId);
+    markCallAnnotationRemoved(temp.db, itemId, t0);
+    expect(callAnnotationRemoved(temp.db, episodeId, us(12))).toBe(true);
+    expect(callAnnotationRemoved(temp.db, episodeId, us(13))).toBe(false);
   });
 
   it("reads a record's revision", () => {

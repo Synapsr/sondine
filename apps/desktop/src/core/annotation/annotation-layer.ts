@@ -24,6 +24,7 @@ import {
   annotationFilmUpAtMs,
   annotationsOfEpisode,
   callAnnotationOf,
+  callAnnotationRemoved,
   annotationsWithFilm,
   annotationWords,
   contextEpisodeOf,
@@ -164,13 +165,37 @@ function within(root: string, from: string, name: string): string | null {
 }
 
 /**
+ * The digits of a top-level whole number of a JSON object, as written: a
+ * nanosecond count passes 2^53, which `JSON.parse` would round. Nested keys
+ * of the same name (each piece's `startNs`) are not it. Null when absent.
+ */
+export function topLevelDigits(json: string, key: string): string | null {
+  let depth = 0;
+  for (let at = 0; at < json.length; at++) {
+    const char = json[at];
+    if (char === '"') {
+      // A string: a key at depth 1 followed by `:` is a candidate.
+      let end = at + 1;
+      while (end < json.length && json[end] !== '"') end += json[end] === "\\" ? 2 : 1;
+      const text = json.slice(at + 1, end);
+      at = end;
+      if (depth !== 1 || text !== key) continue;
+      const value = /^\s*:\s*(\d+)/u.exec(json.slice(end + 1, end + 40));
+      if (value !== null) return value[1] ?? null;
+    } else if (char === "{" || char === "[") depth += 1;
+    else if (char === "}" || char === "]") depth -= 1;
+  }
+  return null;
+}
+
+/**
  * A record's start and end in µs on the continuous clock, as the helper says
- * them (`AnnotateTime`): read from its digits, a nanosecond count past 2^53.
+ * them (`AnnotateTime`): its own `startNs` and `endNs`, read from their digits.
  */
 export function recordSpanUs(record: string): { startUs: number; endUs: number } | null {
-  const startNs = /"startNs"\s*:\s*(\d+)/u.exec(record)?.[1];
-  const endNs = /"endNs"\s*:\s*(\d+)/u.exec(record)?.[1];
-  if (startNs === undefined || endNs === undefined) return null;
+  const startNs = topLevelDigits(record, "startNs");
+  const endNs = topLevelDigits(record, "endNs");
+  if (startNs === null || endNs === null) return null;
   const end = BigInt(endNs);
   return {
     startUs: Number(BigInt(startNs) / 1_000n),
@@ -184,22 +209,34 @@ export function callFolderEpisode(name: string): number | null {
   return id === undefined ? null : Number(id);
 }
 
-/** The latest finished revision in a call's folder: its record and its folder both there. */
-export function latestRevision(names: readonly string[]): string | null {
-  const done = names
+/**
+ * A call's finished revisions, the latest first: its record and its folder
+ * with its manifest (written last) all there. A revision half written (its
+ * record, no manifest yet) is none: the one before it is taken.
+ */
+export async function finishedRevisions(folder: string): Promise<string[]> {
+  const names = await readdir(folder).catch((): string[] => []);
+  const candidates = names
     .filter((name) => /^annotation-\d{3}(-r\d+)?\.json$/u.test(name))
     .map((name) => name.replace(/\.json$/u, ""))
     .filter((name) => names.includes(name))
     .toSorted(
       (a, b) => recordRevision(`{"name":"${b}.json"}`) - recordRevision(`{"name":"${a}.json"}`),
     );
-  return done[0] ?? null;
+  const done: string[] = [];
+  for (const name of candidates) {
+    if ((await stat(join(folder, name, "annotation.json")).catch(() => null)) !== null)
+      done.push(name);
+  }
+  return done;
 }
 
 /** How long a call's folder must have rested before the sweep takes it: a helper finishing goes first. */
 const SWEEP_REST_MS = 5 * 60 * 1_000;
 /** How long after the capture helper connects the sweep waits: Sondine's start goes first. */
 const SWEEP_DELAY_MS = 10_000;
+/** The sweep again, once what was too fresh at the first has rested (5 min) and a margin. */
+const SWEEP_AGAIN_MS = SWEEP_REST_MS + 60_000;
 
 /** The latest change in a folder, its files and theirs one level down; 0 when unreadable. */
 async function lastTouchedMs(path: string): Promise<number> {
@@ -238,11 +275,11 @@ export async function sweepCallFolders(
     const path = join(root, name);
     const episodeId = callFolderEpisode(name);
     const copy = /^(rework|zoom)-/u.test(name);
-    if ((episodeId === null && !copy) || episodeId === current) continue;
+    // A crash's copy goes whatever is recorded (it may hold words); never the call under way.
+    if ((episodeId === null && !copy) || (episodeId !== null && episodeId === current)) continue;
     if ((await lastTouchedMs(path)) > nowMs - SWEEP_REST_MS) continue;
     if (episodeId !== null) {
-      const inside = await readdir(path).catch((): string[] => []);
-      const revision = latestRevision(inside);
+      const revision = (await finishedRevisions(path))[0] ?? null;
       const record =
         revision === null
           ? ""
@@ -388,21 +425,32 @@ export const annotationLayer = Layer.effect(
     const removeCall = async (callKey: string) => {
       const folder = within(root, root, callKey);
       if (folder !== null) await rm(folder, { recursive: true, force: true });
-      removedCalls.delete(callKey);
     };
 
     /**
-     * Calls whose card the user removed while core ran: their later revisions
-     * grow nothing and make no card again.
+     * Each call's revisions and its keyframes made again, one after the other: two at once
+     * would make two cards, or older keyframes over newer ones.
      */
-    const removedCalls = new Set<string>();
-    /** Each call's revisions, one after the other: two at once would make two cards. */
     const callQueues = new Map<string, Promise<void>>();
+    /** The call each card grows from, while core runs: its keyframes are made again in its turn. */
+    const callOfItem = new Map<number, string>();
+    const inCallQueue = <T>(callKey: string, work: () => Promise<T>): Promise<T> => {
+      const before = callQueues.get(callKey) ?? Promise.resolve();
+      const next = before.then(work);
+      const settled = next.then(
+        () => undefined,
+        () => undefined,
+      );
+      callQueues.set(callKey, settled);
+      void settled.then(() => {
+        if (callQueues.get(callKey) === settled) callQueues.delete(callKey);
+      });
+      return next;
+    };
 
     const finished: AnnotationsService["finished"] = (input) => {
       const callKey = input.annotation.split("/")[0] ?? input.annotation;
-      const before = callQueues.get(callKey) ?? Promise.resolve();
-      const next = before.then(async () => {
+      return inCallQueue(callKey, async () => {
         try {
           await adopt(input, callKey);
         } finally {
@@ -411,12 +459,6 @@ export const annotationLayer = Layer.effect(
           if (input.final) await removeCall(callKey);
         }
       });
-      const settled = next.catch(() => undefined);
-      callQueues.set(callKey, settled);
-      void settled.then(() => {
-        if (callQueues.get(callKey) === settled) callQueues.delete(callKey);
-      });
-      return next;
     };
 
     const adopt = async (
@@ -430,15 +472,15 @@ export const annotationLayer = Layer.effect(
       const call = dirname(folder);
       const recordPath = `${folder}.json`;
       const record = await readFile(recordPath, "utf8");
-      // The call's card, found in the database (core may have restarted during the call).
-      const itemId = removedCalls.has(callKey)
-        ? undefined
-        : (callAnnotationOf(db, input.episodeId, input.startUs) ?? undefined);
+      // The call's card, found in the database (core may have restarted during the call); none
+      // when the user removed it (remembered, so no revision makes it again; ⌘Z brings it back,
+      // and then its revisions grow it).
+      const itemId = callAnnotationOf(db, input.episodeId, input.startUs) ?? undefined;
+      const removed =
+        itemId === undefined && callAnnotationRemoved(db, input.episodeId, input.startUs);
       const row = itemId === undefined ? null : annotationOf(db, itemId);
-      if (
-        removedCalls.has(callKey) ||
-        (row !== null && recordRevision(record) <= recordRevision(row.record))
-      ) {
+      if (itemId !== undefined) callOfItem.set(itemId, callKey);
+      if (removed || (row !== null && recordRevision(record) <= recordRevision(row.record))) {
         await cleanUp(folder, recordPath, []);
         log.info("annotation.stale-revision", {
           episodeId: input.episodeId,
@@ -498,7 +540,6 @@ export const annotationLayer = Layer.effect(
             ? { ok: true as const, itemIds: [itemId] }
             : { ok: false as const };
         });
-        if (grown.outcome === "gone") removedCalls.add(callKey);
         if (grown.outcome !== "grown") {
           log.info(
             grown.outcome === "gone" ? "annotation.removed-call" : "annotation.stale-revision",
@@ -537,6 +578,8 @@ export const annotationLayer = Layer.effect(
               }),
         );
         added = written.ok;
+        const id = written.ok ? written.itemIds[0] : undefined;
+        if (id !== undefined) callOfItem.set(id, callKey);
       }
       await cleanUp(folder, recordPath, input.final ? pieces : []);
       log.info("annotation.adopted", {
@@ -601,7 +644,15 @@ export const annotationLayer = Layer.effect(
     };
 
     /** The keyframes again, with the final transcript: `sondine-annotate keyframes` on a copy of the film. */
-    const rework = async (itemId: number, episodeId: number) => {
+    /** In its call's turn when it grows from a call this core heard of, so no revision crosses it. */
+    const rework = (itemId: number, episodeId: number) => {
+      const callKey = callOfItem.get(itemId);
+      return callKey === undefined
+        ? reworkNow(itemId, episodeId)
+        : inCallQueue(callKey, () => reworkNow(itemId, episodeId));
+    };
+
+    const reworkNow = async (itemId: number, episodeId: number) => {
       const binary = config.annotateBinary;
       const row = annotationOf(db, itemId);
       if (binary === null || row === null || row.filmExpiredAtMs !== null) return;
@@ -640,7 +691,13 @@ export const annotationLayer = Layer.effect(
           });
         }
         const replaced = await store.commit(prepared, () =>
-          replaceAnnotationKeyframes(db, { itemId, manifest: manifestJson, files }),
+          // Only over the revision it was made from: a newer one keeps its own keyframes.
+          replaceAnnotationKeyframes(db, {
+            itemId,
+            manifest: manifestJson,
+            files,
+            record: row.record,
+          }),
         );
         log.info("annotation.keyframes-again", { itemId, replaced, keyframes: files.length });
       } finally {
@@ -757,12 +814,16 @@ export const annotationLayer = Layer.effect(
 
     // At start, once the capture helper says what is recorded (the call under way is known),
     // and settled a little: Sondine's start goes first. The call is read again then.
+    let sweepTimer: ReturnType<typeof setTimeout> | null = null;
+    let sweepAgain: ReturnType<typeof setTimeout> | null = null;
     const sweep = () => {
       void sweepCallFolders(root, recorded, Date.now(), finished).then((done) => {
         if (done.removed > 0) log.info("annotation.swept", done);
       });
+      // Once more when what was too fresh has rested (a relaunch after an update, a quit and
+      // reopen): it would otherwise wait for the next launch.
+      sweepAgain ??= setTimeout(sweep, SWEEP_AGAIN_MS);
     };
-    let sweepTimer: ReturnType<typeof setTimeout> | null = null;
     sweepWhenKnown = () => {
       if (swept) return;
       swept = true;
@@ -778,6 +839,7 @@ export const annotationLayer = Layer.effect(
       Effect.sync(() => {
         clearTimeout(sweepAnyway);
         if (sweepTimer !== null) clearTimeout(sweepTimer);
+        if (sweepAgain !== null) clearTimeout(sweepAgain);
       }),
     );
     const timer = setInterval(() => void expireFilms(), EXPIRY_INTERVAL_MS);

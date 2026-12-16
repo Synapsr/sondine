@@ -141,10 +141,16 @@ function writeHelperOutput(
       join(call, piece),
       piece === "piece-001.mp4" ? "film bytes" : `film bytes of ${piece}`,
     );
-  // The record as the helper names it (its revision), its span in ns on the continuous clock.
+  // The record as the helper writes it, its keys sorted: its revision, its span in ns on the
+  // continuous clock, and its pieces before it, each with a `startNs` of its own.
   writeFileSync(
     `${folder}.json`,
-    `{"version":1,"name":"${basename(name)}.json","startNs":${span.startUs}000,"endNs":${span.endUs}000}`,
+    `{"endNs":${span.endUs}000,"name":"${basename(name)}.json","pieces":[${pieces
+      .map(
+        (piece, index) =>
+          `{"file":"${piece}","startNs":${span.startUs + 250_000 + index * 60_000_000}123}`,
+      )
+      .join(",")}],"startNs":${span.startUs}000,"version":1}`,
   );
   writeFileSync(join(folder, "frames", "frame-01.jpg"), "frame bytes");
   writeFileSync(join(folder, "contact-sheet.jpg"), "sheet bytes");
@@ -176,18 +182,18 @@ describe("the draw key beside the dictation (ADR 065)", () => {
     const { runtime } = setup("granted");
     const services = await runtime.runPromise(Api);
     const base = (await services.dictation.status()).settings;
-    const dictation = (key: "right-shift" | "right-option"): DictationSettings => ({
+    const dictation = (key: "right-control" | "right-option"): DictationSettings => ({
       ...base,
       enabled: true,
       shortcuts: [{ kind: "key", key }],
     });
-    // Off: ⇧ by default holds nothing, so the dictation may take right ⇧.
-    await expect(services.dictation.setSettings(dictation("right-shift"))).resolves.toBeDefined();
-    // On: ⇧ meets right ⇧, so the draw key becomes the first free one.
-    expect((await services.annotation.setEnabled({ enabled: true })).drawKey).toBe("left-shift");
+    // Off: ⌃ by default holds nothing, so the dictation may take right ⌃.
+    await expect(services.dictation.setSettings(dictation("right-control"))).resolves.toBeDefined();
+    // On: ⌃ meets right ⌃, so the draw key becomes the first free one, left ⌃.
+    expect((await services.annotation.setEnabled({ enabled: true })).drawKey).toBe("left-control");
     await services.annotation.setDrawKey({ drawKey: "right-option" });
     await expect(services.dictation.setSettings(dictation("right-option"))).rejects.toThrow();
-    await expect(services.annotation.setDrawKey({ drawKey: "shift" })).rejects.toThrow();
+    await expect(services.annotation.setDrawKey({ drawKey: "control" })).rejects.toThrow();
   });
 });
 
@@ -378,8 +384,11 @@ describe("one annotation per call (ADR 065)", () => {
       ["annotation-001-m01.mp4", "annotation-001-m02.mp4"],
       { startUs: us(12), endUs: us(30) },
     );
-    // A capture thrown away left its piece; a crash left a copy.
+    // A capture thrown away left its piece; a crash left a copy; the quit left r03 half written
+    // (its record, no manifest): r02 is the call's last revision.
     writeFileSync(join(root, left, "annotation-001-m03.mp4"), "dropped");
+    writeFileSync(join(root, left, "annotation-001-r03.json"), "{}");
+    mkdirSync(join(root, left, "annotation-001-r03"));
     mkdirSync(join(root, "rework-9-x"));
     // The call being recorded, and a call that ended a minute ago, stay.
     writeHelperOutput(root, "call-7-2026-12-16T10-00-00/annotation-001-r01", [
@@ -409,6 +418,67 @@ describe("one annotation per call (ADR 065)", () => {
     expect(rows).toHaveLength(1);
     expect(rows[0]?.["films"]).toBe(2);
     expect(rows[0]?.["end_us"]).toBe(us(30));
+    // The annotation's own start, not its first piece's: the card grows from the same call later.
+    const started = await runtime.runPromise(
+      Effect.map(Database, (db: Db) =>
+        db.statement("SELECT start_us FROM context_annotations").get(),
+      ),
+    );
+    expect(started?.["start_us"]).toBe(us(12));
+    // With no call recorded, a crash's copy goes too (it may hold words).
+    mkdirSync(join(root, "zoom-3-y"));
+    age(join(root, "zoom-3-y"));
+    // (and call 7, no longer recorded)
+    expect((await sweepCallFolders(root, null, nowMs, services.annotation.finished)).removed).toBe(
+      2,
+    );
+    expect(existsSync(join(root, "zoom-3-y"))).toBe(false);
+  });
+
+  it("keeps a card removed during the call removed, and ⌘Z brings it back without a second one", async () => {
+    const { data, runtime } = setup("granted");
+    const services = await runtime.runPromise(Api);
+    const { episodeId } = await seedCall(runtime);
+    const root = join(data.dir, DATA_LAYOUT.annotationsDir);
+    const callName = "call-1-2026-12-16T09-00-12";
+    const first = { episodeId, startUs: us(12), endUs: us(14) };
+    writeHelperOutput(root, `${callName}/annotation-001-r01`, ["annotation-001-m01.mp4"]);
+    await services.annotation.finished({
+      ...first,
+      annotation: `${callName}/annotation-001-r01`,
+      final: false,
+    });
+    const itemId = Number((await filmRows(runtime))[0]?.["id"]);
+    // ✕ during the call, then a new stroke: its revision makes no card.
+    await services.context.remove({ itemId });
+    writeHelperOutput(root, `${callName}/annotation-001-r02`, [
+      "annotation-001-m01.mp4",
+      "annotation-001-m02.mp4",
+    ]);
+    await services.annotation.finished({
+      ...first,
+      endUs: us(20),
+      annotation: `${callName}/annotation-001-r02`,
+      final: false,
+    });
+    expect(await filmRows(runtime)).toHaveLength(0);
+    // ⌘Z: the card comes back, one, and the next revision grows it.
+    await services.history.undo();
+    expect(await filmRows(runtime)).toHaveLength(1);
+    writeHelperOutput(root, `${callName}/annotation-001-r03`, [
+      "annotation-001-m01.mp4",
+      "annotation-001-m02.mp4",
+      "annotation-001-m03.mp4",
+    ]);
+    await services.annotation.finished({
+      ...first,
+      endUs: us(30),
+      annotation: `${callName}/annotation-001-r03`,
+      final: true,
+    });
+    const rows = await filmRows(runtime);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.["end_us"]).toBe(us(30));
   });
 });
 
@@ -421,37 +491,37 @@ describe("annotations in core", () => {
       type: "annotate",
       enabled: false,
       excludedBundleIds: [],
-      drawKey: "shift",
+      drawKey: "control",
     });
     expect(await services.annotation.status()).toEqual({
       enabled: false,
       screen: "granted",
-      drawKey: "shift",
+      drawKey: "control",
       fnKey: null,
     });
     expect(await services.annotation.setEnabled({ enabled: true })).toEqual({
       enabled: true,
       screen: "granted",
-      drawKey: "shift",
+      drawKey: "control",
       fnKey: null,
     });
     expect(last()).toEqual({
       type: "annotate",
       enabled: true,
       excludedBundleIds: [],
-      drawKey: "shift",
+      drawKey: "control",
     });
     expect(await services.annotation.setEnabled({ enabled: false })).toEqual({
       enabled: false,
       screen: "granted",
-      drawKey: "shift",
+      drawKey: "control",
       fnKey: null,
     });
     expect(last()).toEqual({
       type: "annotate",
       enabled: false,
       excludedBundleIds: [],
-      drawKey: "shift",
+      drawKey: "control",
     });
   });
 
@@ -461,14 +531,14 @@ describe("annotations in core", () => {
     expect(await services.annotation.setEnabled({ enabled: true })).toEqual({
       enabled: false,
       screen: "refused",
-      drawKey: "shift",
+      drawKey: "control",
       fnKey: null,
     });
     expect(main.posted.filter((m) => m.type === "annotate").at(-1)).toEqual({
       type: "annotate",
       enabled: false,
       excludedBundleIds: [],
-      drawKey: "shift",
+      drawKey: "control",
     });
     await services.annotation.openScreenSettings();
     expect(main.posted.at(-1)).toEqual({ type: "open-privacy-settings", pane: "system-audio" });
@@ -480,7 +550,7 @@ describe("annotations in core", () => {
     expect(await services.annotation.setEnabled({ enabled: true })).toEqual({
       enabled: false,
       screen: "unknown",
-      drawKey: "shift",
+      drawKey: "control",
       fnKey: null,
     });
   });

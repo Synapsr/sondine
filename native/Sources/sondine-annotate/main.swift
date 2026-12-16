@@ -83,7 +83,7 @@ case "lab":
     let quietMs = option("--quiet-ms").flatMap(UInt64.init) ?? FilmSchedule.quietMs
     var drawKey: DrawKey? = .standard
     if let wire = option("--draw-key") {
-        guard wire == "none" || DrawKey(wire: wire) != nil else { fail("--draw-key: shift, right-option, control+option, fn, none…", code: 64) }
+        guard wire == "none" || DrawKey(wire: wire) != nil else { fail("--draw-key: control, shift, right-option, control+option, fn, none…", code: 64) }
         drawKey = DrawKey(wire: wire)
     }
     MainActor.assumeIsolated { runLab(folder: URL(filePath: folder), quietMs: quietMs, drawKey: drawKey) }

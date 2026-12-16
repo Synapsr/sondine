@@ -63,6 +63,10 @@ private final class CallLink: AnnotationSessionDelegate {
         owner?.send(.trace(event, detail: detail, ms: ms))
     }
 
+    func lastRevision(coming: Bool) {
+        owner?.send(.lastRevision(coming: coming))
+    }
+
     func sessionFailed(_ failure: AnnotationSession.Failure) {
         warn(failure.message)
         let reason: AnnotateFailure = switch failure.kind {

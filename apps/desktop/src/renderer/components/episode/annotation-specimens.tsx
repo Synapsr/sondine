@@ -74,7 +74,6 @@ export function AnnotationSpecimens() {
               SAID.filter((line) => line.startMs >= fromMs && line.startMs < toMs)
             }
             onClose={() => setOpen(false)}
-            onOpenImages={() => undefined}
             onRemove={() => setOpen(false)}
             removing={false}
           />

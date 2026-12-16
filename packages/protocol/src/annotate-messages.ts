@@ -210,6 +210,7 @@ export const ANNOTATE_TRACE_DETAILS = [
   "refused-drag",
   "refused-scroll",
   "refused-typing",
+  "posted-keystroke",
   "refused-chord",
   "too-short",
 ] as const;
@@ -252,6 +253,12 @@ export const AnnotateEvent = named(
       endUs: Microseconds,
       final: z.boolean(),
     }),
+    /**
+     * Once a call ended, whether its last revision is `coming` (being finished, its words to
+     * ask) or none will (the call made no annotation, or its last capture was thrown away):
+     * main keeps the helper's input open for its words until then (ADR 065).
+     */
+    z.strictObject({ type: z.literal("last-revision"), coming: z.boolean() }),
     /**
      * For the local diagnostics only (`diagnostics/annotate.jsonl`): a capture started (and by
      * what), its stream started (`ms` after the trigger), it ended (and why, `ms` long), its

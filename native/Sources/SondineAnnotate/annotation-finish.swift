@@ -68,28 +68,53 @@ public enum AnnotationFinish {
 
         // Autocrop, drawing each keyframe's ink in the crop's coordinates; the badges each
         // drawing places are kept for the sheet and the files. Moment by moment: each on the
-        // display it filmed (ADR 065), its windows and cursor in that display's points.
+        // display it filmed (ADR 065), with its own ink, clicks, windows and cursor. Only a
+        // keyframe drawn with ink is cropped, with room around it (`inkedCropSettings`); one
+        // without ink (a scene or an app changed) shows the whole screen (Téo's fifth test).
         let badges = BadgeBox()
         var cropped: [(Keyframe, RgbaFrame)] = []
         var crops: [AutocropInfo] = []
+        let draw: Autocrop.Draw = { frame, view in
+            let annotated = annotateKeyframeMarks(frame, keyframe: view.keyframe, strokes: view.strokes, marks: view.marks, events: view.events)
+            frame = annotated.frame
+            badges.set(view.keyframe.index, annotated)
+        }
         for (index, moment) in moments.enumerated() {
             let own = selected.filter { momentIndex(of: $0.keyframe.t, in: moments) == index }
             guard !own.isEmpty else { continue }
             let inside: (UInt64) -> Bool = { momentIndex(of: $0, in: moments) == index }
-            let (frames, info) = Autocrop.annotateAndCrop(
-                own.map { ($0.keyframe, $0.frame) }, baseline: baselines[index], settings: Autocrop.Settings(),
-                target: moment.display.map(targetFrame) ?? target,
-                durationMs: durationMs, strokes: record.strokes, marks: marks, events: record.events,
-                windows: input.windows.filter { inside($0.t) }, cursor: input.cursor.filter { inside($0.t) },
-                draw: { frame, view in
-                    let annotated = annotateKeyframeMarks(frame, keyframe: view.keyframe, strokes: view.strokes, marks: view.marks, events: view.events)
-                    frame = annotated.frame
-                    badges.set(view.keyframe.index, annotated)
-                }
-            )
-            cropped += frames
-            if let info { crops.append(info) }
+            let screen = moment.display.map(targetFrame) ?? target
+            // Another moment's strokes stay in place (marks name them by index), emptied.
+            let strokes = record.strokes.map { inside($0.t0) ? $0 : Stroke(t0: $0.t0, t1: $0.t1, fw: $0.fw, fh: $0.fh, pts: []) }
+            let ownMarks = marks.filter { inside($0.t0) }
+            let events = record.events.filter { inside($0.tMs) }
+            let until = index + 1 < moments.count ? moment.toMs : durationMs
+            let inked = own.filter { keyframeShowsInk($0.keyframe, strokes: strokes, marks: ownMarks) }
+            let bare = own.filter { !keyframeShowsInk($0.keyframe, strokes: strokes, marks: ownMarks) }
+            if !inked.isEmpty {
+                let (frames, info) = Autocrop.annotateAndCrop(
+                    inked.map { ($0.keyframe, $0.frame) }, baseline: baselines[index], settings: inkedCropSettings,
+                    target: screen, durationMs: until, strokes: strokes, marks: ownMarks, events: events,
+                    windows: input.windows.filter { inside($0.t) }, cursor: input.cursor.filter { inside($0.t) },
+                    draw: draw
+                )
+                cropped += frames
+                if let info { crops.append(info) }
+            }
+            if !bare.isEmpty {
+                let (frames, _) = Autocrop.annotateAndCrop(
+                    bare.map { ($0.keyframe, $0.frame) }, baseline: nil, settings: nil,
+                    target: screen, durationMs: until, strokes: strokes, marks: ownMarks, events: events,
+                    windows: [], cursor: [], draw: draw
+                )
+                cropped += frames
+                let (w, h) = screen.logicalSize
+                crops.append(AutocropInfo(label: wholeScreenLabel, crops: bare.map {
+                    KeyframeCrop(index: $0.keyframe.index, x: 0, y: 0, width: w.rounded(), height: h.rounded(), kind: .full, reason: "no ink: the whole screen")
+                }))
+            }
         }
+        cropped.sort { $0.0.index < $1.0.index }
         let autocrop = mergedAutocrop(crops)
         let annotated = cropped.map { keyframe, frame -> (Keyframe, AnnotatedFrame) in
             var with = badges.get(keyframe.index) ?? AnnotatedFrame(frame: frame)
@@ -149,8 +174,23 @@ func mergedAutocrop(_ infos: [AutocropInfo]) -> AutocropInfo? {
     guard infos.count > 1 else { return first }
     var labels: [String] = []
     for info in infos where !labels.contains(info.label) { labels.append(info.label) }
-    return AutocropInfo(label: labels.joined(separator: "; "), crops: infos.flatMap(\.crops), changes: infos.flatMap(\.changes))
+    // The whole screen is no crop: named only when nothing was cropped.
+    if labels.count > 1 { labels.removeAll { $0 == wholeScreenLabel } }
+    return AutocropInfo(label: labels.joined(separator: "; "), crops: infos.flatMap(\.crops).sorted { $0.index < $1.index }, changes: infos.flatMap(\.changes))
 }
+
+/// What autocrop says of keyframes shown whole.
+let wholeScreenLabel = "the whole screen"
+
+/// Hex's autocrop for a keyframe drawn with ink, with room around it: twice Hex's margin (0.15)
+/// and at least 40 % of the screen's longer side (Hex: 25 %). « Des fois ici c'est trop zoomé »
+/// (Téo's fifth test).
+let inkedCropSettings: Autocrop.Settings = {
+    var settings = Autocrop.Settings()
+    settings.context = 0.3
+    settings.maxZoom = 2.5
+    return settings
+}()
 
 /// The badges each keyframe's drawing placed, by keyframe index (the draw closure is `@Sendable`).
 private final class BadgeBox: @unchecked Sendable {

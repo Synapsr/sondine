@@ -9,8 +9,18 @@ import { parseBinding } from "./shortcut-rules";
 // combination of modifiers. A letter is never offered: holding one would need
 // the keyboard watched (Input Monitoring) or the key taken from every app.
 
-/** What Settings offers, in this order: the keys alone, then the combinations. */
+/**
+ * What Settings offers, in this order: the keys alone, then the combinations;
+ * and the order a held draw key gives way in (`freeDrawKey`). ⌃ first, Téo's
+ * default (ADR 065): it serves almost nothing alone on macOS. Then one side of
+ * it, the other side being the dictation's. Then ⇧, Hex's, which every
+ * capital and ⇧-click share; then ⌥ and ⌘, which shortcuts and dictations
+ * hold more often; Fn last, macOS's own and the dictation's.
+ */
 export const DRAW_KEY_CHOICES: readonly string[] = [
+  "control",
+  "left-control",
+  "right-control",
   "shift",
   "left-shift",
   "right-shift",
@@ -20,9 +30,6 @@ export const DRAW_KEY_CHOICES: readonly string[] = [
   "command",
   "left-command",
   "right-command",
-  "control",
-  "left-control",
-  "right-control",
   "fn",
   "control+option",
   "control+shift",

@@ -123,6 +123,20 @@
           "properties": {
             "type": {
               "type": "string",
+              "const": "last-revision"
+            },
+            "coming": {
+              "type": "boolean"
+            }
+          },
+          "required": ["type", "coming"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
               "const": "trace"
             },
             "event": {
@@ -156,6 +170,7 @@
                     "refused-drag",
                     "refused-scroll",
                     "refused-typing",
+                    "posted-keystroke",
                     "refused-chord",
                     "too-short"
                   ]

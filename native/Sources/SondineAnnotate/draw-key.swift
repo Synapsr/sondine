@@ -3,7 +3,7 @@
 // recording the user started; Sondine's draws at any time of a recorded call.
 
 /// The key held to draw: modifiers only, read on each pointer event (`NSEvent.modifierFlags`),
-/// never from the keyboard, so it needs no permission. ⇧ alone by default, as in Hex. A part names
+/// never from the keyboard, so it needs no permission. ⌃ alone by default (Téo's choice; Hex draws with ⇧). A part names
 /// a modifier on either side (`shift`), one side (`right-option`), or Fn (🌐); several make a
 /// combination, held together and alone.
 public struct DrawKey: Sendable, Equatable {
@@ -44,7 +44,7 @@ public struct DrawKey: Sendable, Equatable {
 
     public let parts: [Part]
 
-    public static let standard = DrawKey(parts: [Part(.shift)])
+    public static let standard = DrawKey(parts: [Part(.control)])
 
     public init(parts: [Part]) {
         self.parts = parts
@@ -57,6 +57,32 @@ public struct DrawKey: Sendable, Equatable {
         let found = parts.compactMap(\.self)
         guard Set(found.map(\.modifier)).count == found.count else { return nil }
         self.init(parts: found)
+    }
+
+    /// The modifiers of the key held alone, each on its side (the left one for either side): what
+    /// the lab's scripted strokes are drawn with.
+    public var heldAlone: Modifiers {
+        var held = Modifiers()
+        for part in parts {
+            let right = part.side == .right
+            switch part.modifier {
+            case .shift:
+                held.shift = true
+                held.device |= right ? DeviceModifier.rightShift : DeviceModifier.leftShift
+            case .control:
+                held.control = true
+                held.device |= right ? DeviceModifier.rightControl : DeviceModifier.leftControl
+            case .option:
+                held.option = true
+                held.device |= right ? DeviceModifier.rightOption : DeviceModifier.leftOption
+            case .command:
+                held.command = true
+                held.device |= right ? DeviceModifier.rightCommand : DeviceModifier.leftCommand
+            case .fn:
+                held.function = true
+            }
+        }
+        return held
     }
 
     /// Whether the key is held, and whether anything else is held with it: another modifier, or the
@@ -134,8 +160,11 @@ public enum DrawGateNote: String, Sendable, Equatable {
     /// A button held from before (a drag): an axis locked, not ink.
     case refusedDrag = "refused-drag"
     case refusedScroll = "refused-scroll"
-    /// A key typed since the key went down.
+    /// A key typed on the keyboard since the key went down.
     case refusedTyping = "refused-typing"
+    /// A key-down an app posted since the key went down (no key of the keyboard): no typing, the
+    /// press goes on (Téo's fifth test: a first ⇧ in Discord refused for one).
+    case postedKeystroke = "posted-keystroke"
     /// The key held with another modifier, or left over from a chord: it waits to come up.
     case refusedChord = "refused-chord"
     /// Let go before the hold.
@@ -198,6 +227,11 @@ public struct DrawGate: Sendable, Equatable {
     var blockedAt: UInt64?
     /// The modifiers' change count when the press under way began.
     var pressFlags: UInt64?
+    /// How long after the press's start the keystroke came, for the trace of `refusedTyping` and
+    /// `postedKeystroke`.
+    public private(set) var keystrokeGapMs: UInt64?
+    /// A posted keystroke was already said for the press under way.
+    var postedSaid = false
     public let key: DrawKey
 
     public init(key: DrawKey = .standard, heldAtStart: Bool = false) {
@@ -213,10 +247,16 @@ public struct DrawGate: Sendable, Equatable {
     /// from a chord) would stay blocked through a release and a new press made with the pointer
     /// still. Two changes of the modifiers since it was blocked, the key now held alone, are that
     /// new press. One change is not: ⌘ let go of ⌘⇧ leaves ⇧ held from the chord.
+    ///
+    /// `lastKeystrokeAt` is the keyboard's (HID: keys pressed on a keyboard only); `postedKeystrokeAt`
+    /// the session's, which also counts the key-downs apps post (a paste, a shortcut sent by a
+    /// utility): those never void a press, they are only said.
     public mutating func step(
-        _ input: Input, held: Modifiers, now: UInt64, keyDownAt: UInt64?, lastKeystrokeAt: UInt64?, flagsCount: UInt64? = nil
+        _ input: Input, held: Modifiers, now: UInt64, keyDownAt: UInt64?, lastKeystrokeAt: UInt64?, flagsCount: UInt64? = nil,
+        postedKeystrokeAt: UInt64? = nil
     ) -> DrawVerdict {
         note = nil
+        keystrokeGapMs = nil
         let state = key.state(held)
         if let blockedAt, let flagsCount, flagsCount >= blockedAt + 2, state.key, !state.others {
             awaitRelease = false
@@ -252,6 +292,7 @@ public struct DrawGate: Sendable, Equatable {
             since = min(keyDownAt ?? now, now)
             phase = .held(since: since)
             pressFlags = flagsCount
+            postedSaid = false
             note = .pressSeen
         case let .held(start):
             since = start
@@ -259,6 +300,12 @@ public struct DrawGate: Sendable, Equatable {
         // A keystroke counts once it came after the key: macOS may count the key's own press
         // as a key-down at the same instant (seen on this Mac), which is no typing.
         let typed = lastKeystrokeAt.map { $0 > since + Self.keystrokeMarginMs } ?? false
+        if typed, let at = lastKeystrokeAt { keystrokeGapMs = at - since }
+        if !typed, !postedSaid, let at = postedKeystrokeAt, at > since + Self.keystrokeMarginMs {
+            postedSaid = true
+            keystrokeGapMs = at - since
+            note = .postedKeystroke
+        }
         if input != .move || typed {
             phase = .void
             blockedAt = flagsCount

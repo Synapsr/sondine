@@ -44,7 +44,7 @@ final class LabController: NSObject, AnnotationSessionDelegate {
             button.action = action
             button.bezelStyle = .rounded
         }
-        let help = NSTextField(wrappingLabelWithString: "Pendant l'appel, rien n'est filmé jusqu'à : ⌃⌥⌘A, un trait tenu avec la touche de dessin (⇧ seul par défaut, 250 ms avant l'encre), ou « regarde ici » entendu. La capture finit seule après \(quietMs / 1_000) s sans trait, sans phrase et sans changement d'écran. ⇧ + clic, ⇧ + défilement ou une frappe pendant ⇧ ne dessinent ni ne filment.")
+        let help = NSTextField(wrappingLabelWithString: "Pendant l'appel, rien n'est filmé jusqu'à : ⌃⌥⌘A, un trait tenu avec la touche de dessin (⌃ seul par défaut, 250 ms avant l'encre), ou « regarde ici » entendu. La capture finit seule après \(quietMs / 1_000) s sans trait, sans phrase et sans changement d'écran. La touche + clic, + défilement ou une frappe pendant qu'elle est tenue ne dessinent ni ne filment.")
         help.font = .systemFont(ofSize: 11)
         help.textColor = .secondaryLabelColor
         status.font = .monospacedDigitSystemFont(ofSize: 13, weight: .semibold)
@@ -174,7 +174,7 @@ func runLab(folder: URL, quietMs: UInt64, drawKey: DrawKey?) -> Never {
 
 /// `sondine-annotate lab-demo --folder <dir> [--shot <png>]`: the lab's gesture, scripted, for the
 /// checks of ADR 065 without anyone at the Mac: a fake call, ⌃⌥⌘A pressed, a circle and an arrow
-/// drawn with ⇧ alone, a click, a stroke held with the key, the quiet, the call's end. The key
+/// drawn with the draw key alone, a click, a stroke held with the key, the quiet, the call's end. The key
 /// and pointer events are made here and go through the session as the monitors' would; the film
 /// and the ink on screen are real. `--shot` saves a screenshot while the ink shows.
 @MainActor

@@ -918,7 +918,7 @@ lab:
 It grows with each PR:
 
 - **From PR 2:** `sondine-annotate lab` alone, in a small window of its
-  own. A fake call, ⌃⌥⌘A, the draw key (`--draw-key`, ⇧ by default), the
+  own. A fake call, ⌃⌥⌘A, the draw key (`--draw-key`, ⌃ by default since Téo's fifth test), the
   held key, « Entendu : regarde ici », « Finir la capture maintenant »
   (`--quiet-ms` shortens the quiet). Each annotation is written to the lab's
   folder with its film, strokes and marks, listed in the window.
@@ -972,7 +972,7 @@ when », and the visible departures on the island and the buffer.
 During a recorded call with the setting on, three things capture at once,
 with no start or end to give:
 
-- **The draw key** (⇧ alone by default, as in Hex): held and moved, it draws
+- **The draw key** (⇧ alone by default, as in Hex, until Téo chose ⌃: « Téo's fifth test » below): held and moved, it draws
   Hex's red ink, and the stroke starts a capture when it ends as real ink
   (Hex's two points over 6 pt). `pure_shift_state` and the 250 ms hold are
   kept (below).
@@ -1030,7 +1030,7 @@ The draw key is chosen in **Settings ▸ Raccourcis**, beside the capture key
 nothing, and the dictation may take ⇧ droite. Turned on, a draw key the
 dictation or the capture key holds gives way to the first free choice
 (⇧ gauche when the dictation has ⇧ droite), which Raccourcis shows. With Fn,
-Raccourcis says what macOS does with 🌐, as the dictation does. ⇧ alone by default; any modifier alone on either side or
+Raccourcis says what macOS does with 🌐, as the dictation does. ⌃ alone by default (⇧ until Téo's fifth test); any modifier alone on either side or
 one side (⇧, ⌥, ⌘, ⌃, left or right), Fn (🌐), a combination of modifiers
 (⌃⌥, ⌥⇧…), or none. It is read from the modifier flags of each pointer
 event (their device bits say the side), which needs no permission: Screen
@@ -1321,6 +1321,84 @@ rectifier légèrement pour ne pas avoir trop de doublons. »
   if it is ink, and then the annotation is said started. A stream that
   starts past its 10 s leaves no writer behind. The summary for agents
   counts no `buffer` piece as a moment.
+
+### Téo's fifth test (2026-12-16, build cab87e60)
+
+Téo: « en vrai je pense qu'on peut garder comme ça en première phase ». The
+sweep at start removed the empty folder of a call left before.
+
+- **The first draw press refused again**, as typing: « j'ai cliqué, je suis
+  rentré dans la discussion Discord, j'ai attendu 3-4 secondes, j'ai appuyé
+  sur Shift et j'ai dû réappuyer une fois ». The trace said `refused-typing`,
+  then `ink-started` on the second press. The keystroke was read from the
+  session's count (`combinedSessionState`), which also counts the key-downs
+  apps post (Discord, a paste, a utility's shortcut). Typing is now read from
+  the keyboard itself (`hidSystemState`), as are the modifiers' count and the
+  key's own time; a key-down only an app posted never voids a press, it is
+  said (`posted-keystroke`). Both traces carry how long after the press the
+  keystroke came, never which key. Watched passively for 5 minutes on this
+  Mac: one ⇧ press, no keystroke from either source; the cause in Téo's
+  Discord is the likely one, not proven.
+- **⌃ alone draws by default**, Téo's choice (« mets ⌃ par défaut alors »),
+  where Hex draws with ⇧. ⇧ is in every capital and every ⇧-click that
+  selects: more refusals and false starts. Téo's Hex dictates with ⇧ + %
+  held, and Hex draws with ⇧ during its recordings: two apps would answer one
+  key during a call. Fn and right ⌥ are the dictation's usual keys; ⌘ is in
+  every shortcut. ⌃ alone serves almost nothing on macOS, and sits bottom
+  left: the left hand holds it while the right one draws. A user with no draw
+  key stored gets ⌃. When the dictation or the capture key holds it, the key
+  gives way in this order: ⌃, left ⌃, right ⌃ (the other side being the
+  dictation's), ⇧ and its sides, ⌥, ⌘, Fn last. The guards hold for ⌃: ⌃ +
+  click (a right click) and ⌃ + scroll (macOS's zoom) void the press, ⌃ + an
+  arrow (another Space) is typing, and ⌃ still held after ⌃⌥⌘A does not draw
+  until it is pressed again.
+- **The panel, as Téo asked**: « On pourrait supprimer ouvrir les images »:
+  the button that opened the sheet in Preview is gone. « Cette vue est cool
+  des différentes images », « quand on clique sur une image, faudrait l'ouvrir
+  en plus grand », « pouvoir avec la flèche changer d'image »: a keyframe
+  clicked opens large in the window, ← and → go to the one before or after
+  (the film follows), Escape closes; its only words are its number and time.
+  « La partie ce qui a été dit, je ne sais pas si c'est très pertinent de la
+  garder ici »: gone from the panel, kept for agents and exports. « Des fois
+  ici c'est trop zoomé », « là j'ai juste changé d'application, donc il
+  faudrait avoir tout l'écran »: a keyframe without ink (a scene or an app
+  changed) shows the whole screen; one with ink keeps its crop, with twice
+  Hex's margin around the activity and at least 40 % of the screen's longer
+  side (Hex: 25 %). The panel loads a moment's video only when it is shown.
+
+### After the third review (2026-12-16)
+
+- **The sweep read the wrong start.** Its record's keys are sorted and
+  `pieces` comes before `startNs`: the first `startNs` in the text was the
+  first piece's, so an adopted revision missed its call's card and made a
+  second one. The record's own top-level `startNs` and `endNs` are read now,
+  from their digits (past 2^53).
+- **A card removed during the call stays removed**: the removal is kept in
+  the settings for that call (its episode and start), so no later revision,
+  the sweep's included, makes it again. ⌘Z brings it back whole, its
+  manifest, record and files with it (⌘Z brought back the item alone, an
+  unreadable card, before), and its next revisions grow it.
+- **Each moment's autocrop sees its own ink and clicks only**, its windows and
+  cursor, timed to its end.
+- **The quit is bounded whole**: main waits 25 s at most for the helper's last
+  revision and core's adoption, then goes on without waiting for it again;
+  a helper finishing late is never killed: its last revision stays in its
+  call's folder and core adopts it at the next start.
+- **The sweep runs again** 6 minutes after the first, for a folder too fresh
+  then (a relaunch after an update, a quit and reopen); a crash's `rework-`
+  and `zoom-` copies (they may hold words) go whatever is recorded; a
+  revision half written (its record, no manifest) is never taken: the one
+  before it is.
+- **Repeated keyframes merge only within a moment**: another moment's words
+  and click belong to its own time and screen.
+- **The helper says whether a last revision comes** (`last-revision`) once
+  the call ended: main keeps its input open for that revision's words until
+  it came, and closes it at once when none will (a call with no annotation,
+  a last capture thrown away). A capture a stroke began, announced only as it
+  ends, is waited for.
+- **Keyframes made again with the final transcript** run in their call's turn
+  and replace only the revision they were made from: a newer one keeps its
+  own.
 
 ## Questions for Téo
 

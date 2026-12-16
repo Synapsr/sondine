@@ -239,6 +239,7 @@ public enum AnnotateTraceDetail: String, Sendable {
     case refusedDrag = "refused-drag"
     case refusedScroll = "refused-scroll"
     case refusedTyping = "refused-typing"
+    case postedKeystroke = "posted-keystroke"
     case refusedChord = "refused-chord"
     case tooShort = "too-short"
 }
@@ -255,6 +256,8 @@ public enum AnnotateEvent: Equatable, Sendable {
     /// Its folder holds `annotation.json`, `frames/` and the sheet.
     case finished(annotation: String, episodeId: UInt64, startUs: UInt64, endUs: UInt64, final: Bool)
     case failed(AnnotateFailure, annotation: String?)
+    /// Once the call ended: its last revision is coming, or none will.
+    case lastRevision(coming: Bool)
     /// For the local diagnostics only.
     case trace(AnnotateTraceEvent, detail: AnnotateTraceDetail?, ms: UInt64?)
 
@@ -276,6 +279,7 @@ public enum AnnotateEvent: Equatable, Sendable {
                 "startUs": NSNumber(value: startUs), "endUs": NSNumber(value: endUs), "final": final,
             ]
         case let .failed(reason, annotation): ["type": "failed", "reason": reason.rawValue, "annotation": annotation ?? NSNull()]
+        case let .lastRevision(coming): ["type": "last-revision", "coming": coming]
         case let .trace(event, detail, ms):
             ["type": "trace", "event": event.rawValue, "detail": detail?.rawValue ?? NSNull(), "ms": ms.map { NSNumber(value: $0) } ?? NSNull()]
         }
@@ -320,6 +324,9 @@ public enum AnnotateEvent: Equatable, Sendable {
                 detail: try object.nullable("detail") { try $0.oneOf("detail", AnnotateTraceDetail.init(rawValue:)) },
                 ms: try object.nullable("ms") { try $0.whole("ms") }
             )
+        case "last-revision":
+            try object.only(["type", "coming"])
+            return .lastRevision(coming: try object.bool("coming"))
         case "failed":
             try object.only(["type", "reason", "annotation"])
             return .failed(

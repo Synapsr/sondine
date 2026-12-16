@@ -1,11 +1,12 @@
 import type { ContextAnnotation, ContextItem } from "@sondine/api";
 import { cn } from "@sondine/ui";
 import { Button } from "@sondine/ui/components/button";
-import { ImageIcon, VideoIcon, XIcon } from "@sondine/ui/icon";
+import { VideoIcon, XIcon } from "@sondine/ui/icon";
 import { useEffect, useRef, useState } from "react";
 import { SAID_AROUND_MS } from "../../../shared/annotation";
 import { m } from "../../paraglide/messages.js";
 import { PlayButton } from "../player/play-button";
+import { AnnotationViewer } from "./annotation-viewer";
 import { usePlayer, usePlayerState } from "../player/player-provider";
 import type { PlayerSnapshot } from "../player/player-store";
 import { wallAt } from "../player/player-time";
@@ -28,9 +29,10 @@ import {
 // in turn, so passing from one moment to the next never empties the panel.
 // The ink is drawn over it from the strokes, as Hex draws it. Under the film,
 // the keyframes with what was said there (both tracks, by who said it), the
-// marks by name and moment (« Cercle · 0:02 », a click seeks there), and what
-// was said over the whole annotation; never Hex's coordinates, which agents
-// read. Once the film has gone
+// marks by name and moment (« Cercle · 0:02 », a click seeks there); what was
+// said over the whole annotation is for agents and exports only (Téo: not
+// here), as Hex's coordinates are. A keyframe opens large in a viewer, ← →
+// through them. Once the film has gone
 // (7 days), the keyframes and the sheet stay.
 
 /** What was said between two wall times, by who said it. */
@@ -110,7 +112,6 @@ export function AnnotationPanel({
   time,
   said,
   onClose,
-  onOpenImages,
   onRemove,
   removing,
 }: {
@@ -120,7 +121,6 @@ export function AnnotationPanel({
   time: string;
   said: SaidBetween;
   onClose: () => void;
-  onOpenImages: () => void;
   onRemove: () => void;
   removing: boolean;
 }) {
@@ -193,7 +193,13 @@ export function AnnotationPanel({
     else player.seekToWall(startMs + offsetMs);
   };
   const durationMs = annotation?.durationMs ?? 0;
-  const spoken = said(startMs, startMs + durationMs);
+  const [viewing, setViewing] = useState<number | null>(null);
+  // The viewer's image and the film go together: ← → move the player too, when it plays here.
+  const view = (index: number | null) => {
+    setViewing(index);
+    const keyframe = index === null ? undefined : annotation?.keyframes[index];
+    if (keyframe !== undefined && timeline !== null) player.seekToWall(startMs + keyframe.tMs);
+  };
   return (
     <section
       aria-label={m.context_annotation_open({ time })}
@@ -204,12 +210,6 @@ export function AnnotationPanel({
         <h3 className="min-w-0 flex-1 truncate text-body-s font-medium">
           {annotationHeading(annotation)}
         </h3>
-        {annotation?.sheet == null ? null : (
-          <Button variant="ghost" onClick={onOpenImages}>
-            <ImageIcon />
-            {m.context_annotation_images()}
-          </Button>
-        )}
         <Button variant="ghost" isPending={removing} onClick={onRemove}>
           {m.context_annotation_remove()}
         </Button>
@@ -250,7 +250,7 @@ export function AnnotationPanel({
                     src={piece.url}
                     muted
                     playsInline
-                    preload={index === shown ? "auto" : "metadata"}
+                    preload={index === shown ? "auto" : "none"}
                     aria-hidden={index !== shown}
                     className={cn(
                       "absolute inset-0 size-full object-fill",
@@ -299,7 +299,7 @@ export function AnnotationPanel({
                 {m.context_annotation_keyframes()}
               </h4>
               <ol className="flex flex-wrap gap-s">
-                {annotation.keyframes.map((keyframe) => (
+                {annotation.keyframes.map((keyframe, position) => (
                   <li key={keyframe.index} className="flex max-w-[14rem] flex-col gap-xxs">
                     <button
                       type="button"
@@ -307,7 +307,7 @@ export function AnnotationPanel({
                         index: keyframe.index,
                         time: filmClock(keyframe.tMs),
                       })}
-                      onClick={() => seek(keyframe.tMs)}
+                      onClick={() => view(position)}
                       className="flex flex-col overflow-hidden corner-s text-start focus-ring control-hover:text-cte-text"
                     >
                       {keyframe.image === null ? null : (
@@ -355,16 +355,7 @@ export function AnnotationPanel({
               ))}
             </ul>
           )}
-          <div className="flex flex-col gap-xs">
-            <h4 className="text-body-xs text-cte-text-muted">{m.context_annotation_said()}</h4>
-            {spoken.length === 0 ? (
-              <p className="text-body-s text-cte-text-muted">
-                {m.context_annotation_nothing_said()}
-              </p>
-            ) : (
-              <SaidLines lines={spoken} fallback={null} />
-            )}
-          </div>
+          <AnnotationViewer keyframes={annotation.keyframes} open={viewing} onOpen={view} />
         </>
       )}
     </section>

@@ -54,6 +54,15 @@ export function insertAnnotation(db: Database, itemId: number, annotation: NewAn
   insertFiles(db, itemId, annotation.files);
 }
 
+/** An annotation's rows put back exactly, its film's expiry included (⌘Z, undo.ts). */
+export function restoreAnnotation(db: Database, row: AnnotationRow): void {
+  db.statement(
+    `INSERT INTO context_annotations (item_id, start_us, end_us, manifest, record, film_expired_at_ms)
+     VALUES (?, ?, ?, ?, ?, ?)`,
+  ).run(row.itemId, row.startUs, row.endUs, row.manifest, row.record, row.filmExpiredAtMs);
+  insertFiles(db, row.itemId, row.files);
+}
+
 function insertFiles(db: Database, itemId: number, files: readonly AnnotationFile[]): void {
   const insert = db.statement(
     `INSERT INTO context_annotation_files (item_id, name, role, sha256, bytes, media_type)
@@ -116,12 +125,21 @@ export function replaceAnnotationKeyframes(
     readonly itemId: number;
     readonly manifest: string;
     readonly files: readonly AnnotationFile[];
+    /** The record they were made from: when the card grew since, nothing changes. */
+    readonly record?: string;
   },
 ): boolean {
   return transaction(db, () => {
-    const changed = db
-      .statement("UPDATE context_annotations SET manifest = ? WHERE item_id = ?")
-      .run(input.manifest, input.itemId).changes;
+    const changed =
+      input.record === undefined
+        ? db
+            .statement("UPDATE context_annotations SET manifest = ? WHERE item_id = ?")
+            .run(input.manifest, input.itemId).changes
+        : db
+            .statement(
+              "UPDATE context_annotations SET manifest = ? WHERE item_id = ? AND record = ?",
+            )
+            .run(input.manifest, input.itemId, input.record).changes;
     if (changed === 0) return false;
     db.statement(
       "DELETE FROM context_annotation_files WHERE item_id = ? AND role IN ('frame', 'sheet')",
@@ -655,14 +673,69 @@ export function setAnnotationEnabled(db: Database, enabled: boolean, nowMs: numb
 }
 
 const DRAW_KEY = "annotate.drawKey";
+const REMOVED_CALLS = "annotate.removedCalls";
+/** How many removed call annotations are remembered: far more than calls in a week. */
+const REMOVED_CALLS_KEPT = 200;
+
+function removedCalls(db: Database): { episodeId: number; startUs: number }[] {
+  const row = db.statement("SELECT value FROM settings WHERE key = ?").get(REMOVED_CALLS);
+  if (row === undefined) return [];
+  const value: unknown = JSON.parse(str(row, "value"));
+  return Array.isArray(value)
+    ? value.flatMap((entry: unknown) =>
+        typeof entry === "object" &&
+        entry !== null &&
+        typeof Reflect.get(entry, "episodeId") === "number" &&
+        typeof Reflect.get(entry, "startUs") === "number"
+          ? [
+              {
+                episodeId: Number(Reflect.get(entry, "episodeId")),
+                startUs: Number(Reflect.get(entry, "startUs")),
+              },
+            ]
+          : [],
+      )
+    : [];
+}
 
 /**
- * The key held to draw during a recorded call (ADR 065): « shift » unless the
- * user chose another in Raccourcis; null when they took it away.
+ * The user removed a call's annotation card (ADR 065): later revisions of
+ * that call, the sweep's included, make no card again. Remembered in the
+ * settings, so a restart keeps it; ⌘Z brings the card back, which its
+ * revisions then grow (they look for a card first). Annotations of one
+ * capture (no revision) are left alone.
+ */
+export function markCallAnnotationRemoved(db: Database, itemId: number, nowMs: number): void {
+  const row = annotationOf(db, itemId);
+  const episodeId = contextEpisodeOf(db, itemId);
+  if (row === null || episodeId === null || recordRevision(row.record) === 0) return;
+  const kept = removedCalls(db).filter(
+    (entry) => entry.episodeId !== episodeId || entry.startUs !== row.startUs,
+  );
+  kept.push({ episodeId, startUs: row.startUs });
+  db.statement(
+    `INSERT INTO settings (key, value, updated_at_ms) VALUES (?, ?, ?)
+     ON CONFLICT (key) DO UPDATE SET value = excluded.value, updated_at_ms = excluded.updated_at_ms`,
+  ).run(REMOVED_CALLS, JSON.stringify(kept.slice(-REMOVED_CALLS_KEPT)), nowMs);
+}
+
+/** Whether the user removed this call's annotation card (`markCallAnnotationRemoved`). */
+export function callAnnotationRemoved(db: Database, episodeId: number, startUs: number): boolean {
+  return removedCalls(db).some(
+    (entry) => entry.episodeId === episodeId && entry.startUs === startUs,
+  );
+}
+
+/** The draw key until the user chooses one: ⌃ alone, either side (ADR 065, Téo's choice). */
+export const DEFAULT_DRAW_KEY = "control";
+
+/**
+ * The key held to draw during a recorded call (ADR 065): « control » unless
+ * the user chose another in Raccourcis; null when they took it away.
  */
 export function annotationDrawKey(db: Database): string | null {
   const row = db.statement("SELECT value FROM settings WHERE key = ?").get(DRAW_KEY);
-  if (row === undefined) return "shift";
+  if (row === undefined) return DEFAULT_DRAW_KEY;
   const value: unknown = JSON.parse(str(row, "value"));
   return typeof value === "string" ? value : null;
 }

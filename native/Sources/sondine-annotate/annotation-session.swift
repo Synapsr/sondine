@@ -20,10 +20,13 @@ protocol AnnotationSessionDelegate: AnyObject {
     func sessionFailed(_ failure: AnnotationSession.Failure)
     /// For the local diagnostics: what happened, never a word or an image.
     func sessionTrace(_ event: AnnotateTraceEvent, detail: AnnotateTraceDetail?, ms: UInt64?)
+    /// Once the call ended: its last revision is being finished (`coming`), or none will be.
+    func lastRevision(coming: Bool)
 }
 
 extension AnnotationSessionDelegate {
     func annotationStarted(index: Int, startNs: UInt64) {}
+    func lastRevision(coming: Bool) {}
     func sessionTrace(_ event: AnnotateTraceEvent, detail: AnnotateTraceDetail?, ms: UInt64?) {}
 }
 
@@ -237,8 +240,21 @@ final class AnnotationSession {
         send(.end)
         keys.close()
         pointer.stop()
-        // No capture left to end: the last revision is said again as the final one.
-        if capture == nil, closing.isEmpty, !finalSent, let annotation, annotation.revision > 0 { publishRevision(final: true) }
+        // No capture left to end: the last revision is said again as the final one, or none comes.
+        if capture == nil, closing.isEmpty, !finalSent {
+            if let annotation, annotation.revision > 0 { publishRevision(final: true) } else { sayLast(coming: false) }
+        }
+    }
+
+    /// The last revision's fate was said, once per call.
+    private var lastSaid = false
+
+    /// Once the call ended, says whether its last revision comes: main keeps the helper's input
+    /// open for its words until then.
+    private func sayLast(coming: Bool) {
+        guard !callOn, !lastSaid else { return }
+        lastSaid = true
+        delegate?.lastRevision(coming: coming)
     }
 
     // MARK: Triggers
@@ -266,6 +282,9 @@ final class AnnotationSession {
         send(.tick, atMs: last + schedule.quietMs)
     }
 
+    /// What the scripted strokes are drawn with: the draw key held alone (⌃ by default).
+    var scriptedDrawKey: Modifiers { (drawKey ?? .standard).heldAlone }
+
     /// The lab's scripted gestures (`lab-demo`): the same paths as the key and the pointer, a key
     /// at the time the script meant it.
     func simulate(key: AnnotateKeys.Key, pressed: Bool, atUptime: Double? = nil) {
@@ -279,6 +298,7 @@ final class AnnotationSession {
     /// A trigger the user meant (the key, a phrase): it starts a capture or keeps one going, and a
     /// capture a stroke started is kept from then on.
     private func deliberate(_ kind: AnnotateTraceDetail) {
+        guard callOn || capture != nil else { return }
         trigger = kind
         send(.trigger)
         if let capture, capture.provisional {
@@ -317,20 +337,27 @@ final class AnnotationSession {
             let held = heldModifiers(input)
             // When the key went down and the last keystroke, asked only while the key is held.
             let down = drawKey.state(held).key
+            // Typing is read from the keyboard itself (HID): the session's count also holds the
+            // key-downs apps post (Discord, a paste, a utility's shortcut), which refused a first
+            // ⇧ in Téo's fifth test. Those are only said. The modifiers' count is the keyboard's too.
             verdict = gate.step(
                 .of(input, buttonsDown: !scripted && NSEvent.pressedMouseButtons != 0), held: held, now: now,
-                keyDownAt: down && !scripted ? eventAge(.flagsChanged, now: now) : nil,
-                lastKeystrokeAt: down && !scripted ? eventAge(.keyDown, now: now) : nil,
-                flagsCount: scripted ? nil : UInt64(CGEventSource.counterForEventType(.combinedSessionState, eventType: .flagsChanged))
+                keyDownAt: down && !scripted ? eventAge(.flagsChanged, now: now, source: .hidSystemState) ?? eventAge(.flagsChanged, now: now) : nil,
+                // Without the keyboard's answer, the session's: a guard rather than none.
+                lastKeystrokeAt: down && !scripted ? eventAge(.keyDown, now: now, source: .hidSystemState) ?? eventAge(.keyDown, now: now) : nil,
+                flagsCount: scripted ? nil : UInt64(CGEventSource.counterForEventType(.hidSystemState, eventType: .flagsChanged)),
+                postedKeystrokeAt: down && !scripted ? eventAge(.keyDown, now: now) : nil
             )
             if let note = gate.note, let detail = AnnotateTraceDetail(rawValue: note.rawValue) {
-                delegate?.sessionTrace(.drawKey, detail: detail, ms: nil)
+                // How long after the press the keystroke came; never which key.
+                delegate?.sessionTrace(.drawKey, detail: detail, ms: gate.keystrokeGapMs)
             }
         }
         if verdict == .cancel { cancelStroke() }
         inking = verdict == .ink
         // Ink flowing with no capture: the capture starts now, so the stroke itself is filmed.
-        if inking, capture == nil, listensToPointer || scripted {
+        // After the call ended nothing starts: its last revision may already be said.
+        if inking, capture == nil, callOn, listensToPointer || scripted {
             strokeStart = uptime
             trigger = .stroke
             send(.trigger)
@@ -594,6 +621,9 @@ final class AnnotationSession {
     /// capture was dropped or has no film.
     private func settle(force: Capture? = nil) {
         var grew = false
+        // Told once `closing` is settled: the delegate reads `hasWork`, which reads `closing`
+        // (reading it while `removeAll` holds it aborted the helper).
+        var noFilm: [Failure.Kind] = []
         closing.removeAll { capture in
             guard capture.ended, capture.piece != nil || capture === force else { return false }
             let piece = capture.piece
@@ -601,9 +631,7 @@ final class AnnotationSession {
                 if let piece { try? FileManager.default.removeItem(at: folder.appending(path: piece.file)) }
                 if !capture.dropped {
                     // No film (the stream never started, Screen Recording withdrawn): no moment.
-                    let kind: Failure.Kind = CGPreflightScreenCaptureAccess() ? .film : .screen
-                    delegate?.sessionTrace(.noFilm, detail: kind == .screen ? .screen : .film, ms: nil)
-                    delegate?.sessionFailed(Failure(kind: kind, index: 1, message: "the capture has no film: nothing is kept"))
+                    noFilm.append(CGPreflightScreenCaptureAccess() ? .film : .screen)
                 }
                 // A call's annotation whose only capture went: the next one starts afresh.
                 if let annotation = self.annotation, annotation.pieces.isEmpty, !annotation.announced, self.capture == nil { self.annotation = nil }
@@ -615,8 +643,14 @@ final class AnnotationSession {
             grew = true
             return true
         }
+        for kind in noFilm {
+            delegate?.sessionTrace(.noFilm, detail: kind == .screen ? .screen : .film, ms: nil)
+            delegate?.sessionFailed(Failure(kind: kind, index: 1, message: "the capture has no film: nothing is kept"))
+        }
         guard grew else {
-            if !callOn, capture == nil, closing.isEmpty, let annotation, annotation.revision > 0, !finalSent { publishRevision(final: true) }
+            if !callOn, capture == nil, closing.isEmpty, !finalSent {
+                if let annotation, annotation.revision > 0 { publishRevision(final: true) } else { sayLast(coming: false) }
+            }
             return
         }
         publishRevision(final: !callOn && capture == nil && closing.isEmpty)
@@ -627,7 +661,10 @@ final class AnnotationSession {
 
     /// The call's annotation, every moment so far, written and finished again.
     private func publishRevision(final: Bool) {
-        guard let annotation, let clock = annotation.clock else { return }
+        guard let annotation, let clock = annotation.clock else {
+            if final { sayLast(coming: false) }
+            return
+        }
         annotation.revision += 1
         // The first moment's display, as its film saw it; each piece names its own.
         let display = annotation.pieces.first?.display ?? FilmDisplay(
@@ -647,10 +684,14 @@ final class AnnotationSession {
             try FilmFolder.create(folder)
             try record.publish(in: folder)
             // Said final once it is written: a failed write leaves the next end to try again.
-            if final { finalSent = true }
+            if final {
+                finalSent = true
+                sayLast(coming: true)
+            }
             delegate?.annotationSaved(record, in: folder)
         } catch {
             delegate?.sessionFailed(Failure(kind: isOutOfSpace(error) ? .disk : .finish, index: 1, message: "the annotation was not written: \(error)"))
+            if final { sayLast(coming: false) }
             return
         }
         let input = FinishInput(record: record, filmFolder: folder, stills: annotation.stills, windows: annotation.windowLog.windows, cursor: annotation.windowLog.cursor)
@@ -787,10 +828,11 @@ private func heldModifiers(_ input: PointerInput) -> Modifiers {
 /// When the last event of `type` happened, in ms on the uptime clock, from
 /// `CGEventSourceSecondsSinceLastEventType`: the system's own count, which says when, never which
 /// key, and needs no permission. Nil when it has no answer.
-private func eventAge(_ type: CGEventType, now: UInt64) -> UInt64? {
-    let seconds = CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: type)
-    guard seconds.isFinite, seconds >= 0, seconds < 3_600 else { return nil }
-    let ms = UInt64(seconds * 1_000)
+private func eventAge(_ type: CGEventType, now: UInt64, source: CGEventSourceStateID = .combinedSessionState) -> UInt64? {
+    let seconds = CGEventSource.secondsSinceLastEventType(source, eventType: type)
+    guard seconds.isFinite, seconds >= 0 else { return nil }
+    // Long ago (a month and more, or never since boot): before anything.
+    let ms = UInt64(min(seconds, 3e6) * 1_000)
     return now > ms ? now - ms : 0
 }
 

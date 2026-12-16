@@ -116,6 +116,20 @@ struct RepeatedKeyframeTests {
         #expect(kept.map(\.keyframe.said) == ["a b", "c"])
     }
 
+    @Test func neverAcrossMoments() {
+        // The second moment's first keyframe repeats the first moment's last screen: both stay,
+        // each with its own words.
+        let selected: [SelectedKeyframe] = [
+            (keyframe(1, 1_000, .sceneChange, said: "a"), screen(1_000, 100)),
+            (keyframe(2, 60_000, .sceneChange, said: "b"), screen(60_000, 100)),
+            (keyframe(3, 61_000, .sceneChange, said: "c"), screen(61_000, 100)),
+        ]
+        var marks: [Mark] = []
+        let kept = dropRepeatedKeyframes(selected, moments: [0, 1, 1], strokes: [], marks: &marks)
+        #expect(kept.map(\.keyframe.t) == [1_000, 61_000])
+        #expect(kept.map(\.keyframe.said) == ["a", "b c"])
+    }
+
     @Test func theSelectionOfAStillScreenGivesOneKeyframePerMoment() {
         let moments = [AnnotationMoment(fromMs: 0, toMs: 10_000), AnnotationMoment(fromMs: 60_000, toMs: 70_000)]
         let stills = stride(from: 0, to: 10_000, by: 220).map { screen(UInt64($0), 90) }
@@ -161,7 +175,10 @@ struct MomentDisplayTests {
         let b = AutocropInfo(label: "Ardia", crops: [KeyframeCrop(index: 2, x: 0, y: 0, width: 10, height: 10, kind: .full, reason: "b")])
         let merged = mergedAutocrop([a, b, a])
         #expect(merged?.label == "Discord; Ardia")
-        #expect(merged?.crops.map(\.index) == [1, 2, 1])
+        #expect(merged?.crops.map(\.index) == [1, 1, 2])
+        let whole = AutocropInfo(label: wholeScreenLabel, crops: [KeyframeCrop(index: 3, x: 0, y: 0, width: 10, height: 10, kind: .full, reason: "no ink")])
+        #expect(mergedAutocrop([a, whole])?.label == "Discord")
+        #expect(mergedAutocrop([whole, whole])?.label == wholeScreenLabel)
         #expect(mergedAutocrop([]) == nil)
     }
 }
@@ -204,7 +221,7 @@ struct DrawGatePressTests {
     /// release. The new press is not the old one: its hold starts again, a key typed between the
     /// two presses is not counted against it.
     @Test func aPressSeenAgainAfterAnUnseenReleaseIsNew() {
-        var g = DrawGate()
+        var g = DrawGate(key: .shiftAlone)
         #expect(g.step(.move, held: leftShift, now: 1_000, keyDownAt: 1_000, lastKeystrokeAt: nil, flagsCount: 10) == .idle)
         #expect(g.step(.move, held: leftShift, now: 1_300, keyDownAt: 1_000, lastKeystrokeAt: nil, flagsCount: 10) == .ink)
         // Released at 1,400 and pressed again at 5,000 (flags +2), a key typed at 3,000 in between.
@@ -216,17 +233,81 @@ struct DrawGatePressTests {
     }
 
     @Test func aNewPressIsSeenByItsTimeAloneToo() {
-        var g = DrawGate()
+        var g = DrawGate(key: .shiftAlone)
         _ = g.step(.move, held: leftShift, now: 1_000, keyDownAt: 1_000, lastKeystrokeAt: nil)
         #expect(g.step(.move, held: leftShift, now: 1_300, keyDownAt: 1_000, lastKeystrokeAt: nil) == .ink)
         #expect(g.step(.move, held: leftShift, now: 4_010, keyDownAt: 4_000, lastKeystrokeAt: 2_000) == .idle)
         #expect(g.note == .pressSeen)
     }
 
-    @Test func aReadingsJitterIsTheSamePress() {
+    private let leftControl = Modifiers(control: true, device: DeviceModifier.leftControl)
+
+    @Test func controlAloneIsTheDefault() {
+        #expect(DrawKey.standard == DrawKey(wire: "control"))
+        #expect(DrawKey.standard.heldAlone == leftControl)
         var g = DrawGate()
+        _ = g.step(.move, held: leftControl, now: 1_000, keyDownAt: 1_000, lastKeystrokeAt: nil)
+        #expect(g.step(.move, held: leftControl, now: 1_300, keyDownAt: 1_000, lastKeystrokeAt: nil) == .ink)
+    }
+
+    /// ⌃ + click (a right click), ⌃ + scroll (macOS's zoom), ⌃ + an arrow (another Space):
+    /// each voids the press.
+    @Test func controlsOwnUsesNeverDraw() {
+        var click = DrawGate()
+        _ = click.step(.move, held: leftControl, now: 0, keyDownAt: 0, lastKeystrokeAt: nil)
+        #expect(click.step(.button, held: leftControl, now: 400, keyDownAt: 0, lastKeystrokeAt: nil) == .cancel)
+        #expect(click.note == .refusedClick)
+        var scroll = DrawGate()
+        _ = scroll.step(.move, held: leftControl, now: 0, keyDownAt: 0, lastKeystrokeAt: nil)
+        #expect(scroll.step(.scroll, held: leftControl, now: 400, keyDownAt: 0, lastKeystrokeAt: nil) == .cancel)
+        #expect(scroll.note == .refusedScroll)
+        var arrow = DrawGate()
+        _ = arrow.step(.move, held: leftControl, now: 0, keyDownAt: 0, lastKeystrokeAt: nil)
+        // ← pressed 120 ms after ⌃, on the keyboard.
+        #expect(arrow.step(.move, held: leftControl, now: 300, keyDownAt: 0, lastKeystrokeAt: 120) == .cancel)
+        #expect(arrow.note == .refusedTyping)
+        #expect(arrow.keystrokeGapMs == 120)
+        // Nothing more until ⌃ comes up.
+        #expect(arrow.step(.move, held: leftControl, now: 900, keyDownAt: 0, lastKeystrokeAt: 120) == .idle)
+    }
+
+    /// ⌃ still held after ⌃⌥⌘A: left over from the chord, it does not draw until a new press.
+    @Test func controlLeftFromTheCaptureKeyWaits() {
+        var g = DrawGate()
+        let chord = Modifiers(command: true, control: true, option: true, device: DeviceModifier.leftControl | DeviceModifier.leftCommand | DeviceModifier.leftOption)
+        #expect(g.step(.move, held: chord, now: 0, keyDownAt: 0, lastKeystrokeAt: nil, flagsCount: 10) == .idle)
+        #expect(g.note == .refusedChord)
+        // ⌘ and ⌥ let go, ⌃ still held: no ink, however long.
+        #expect(g.step(.move, held: leftControl, now: 500, keyDownAt: 400, lastKeystrokeAt: nil, flagsCount: 11) == .idle)
+        #expect(g.step(.move, held: leftControl, now: 2_000, keyDownAt: 400, lastKeystrokeAt: nil, flagsCount: 11) == .idle)
+        // Let go and pressed again: a new press draws.
+        #expect(g.step(.move, held: leftControl, now: 3_000, keyDownAt: 2_900, lastKeystrokeAt: nil, flagsCount: 13) == .idle)
+        #expect(g.step(.move, held: leftControl, now: 3_300, keyDownAt: 2_900, lastKeystrokeAt: nil, flagsCount: 13) == .ink)
+    }
+
+    /// A key-down an app posted (Discord, a paste, a utility) is no typing: the press goes on, it
+    /// is only said, with how long after the press it came. One typed on the keyboard voids it.
+    @Test func aKeystrokeAnAppPostedIsNoTyping() {
+        var g = DrawGate()
+        _ = g.step(.move, held: leftControl, now: 1_000, keyDownAt: 1_000, lastKeystrokeAt: 500, postedKeystrokeAt: 500)
+        #expect(g.step(.move, held: leftControl, now: 1_100, keyDownAt: 1_000, lastKeystrokeAt: 500, postedKeystrokeAt: 1_060) == .idle)
+        #expect(g.note == .postedKeystroke)
+        #expect(g.keystrokeGapMs == 60)
+        // Said once per press.
+        #expect(g.step(.move, held: leftControl, now: 1_200, keyDownAt: 1_000, lastKeystrokeAt: 500, postedKeystrokeAt: 1_060) == .idle)
+        #expect(g.note == nil)
+        #expect(g.step(.move, held: leftControl, now: 1_300, keyDownAt: 1_000, lastKeystrokeAt: 500, postedKeystrokeAt: 1_060) == .ink)
+    }
+
+    @Test func aReadingsJitterIsTheSamePress() {
+        var g = DrawGate(key: .shiftAlone)
         _ = g.step(.move, held: leftShift, now: 1_000, keyDownAt: 1_000, lastKeystrokeAt: nil, flagsCount: 10)
         // The key's time read again a millisecond later: the same press, still inking at 250 ms.
         #expect(g.step(.move, held: leftShift, now: 1_260, keyDownAt: 1_001, lastKeystrokeAt: nil, flagsCount: 10) == .ink)
     }
+}
+
+extension DrawKey {
+    /// ⇧ alone, either side: Hex's draw key, chosen by hand since ⌃ is the default.
+    static let shiftAlone = DrawKey(wire: "shift")!
 }

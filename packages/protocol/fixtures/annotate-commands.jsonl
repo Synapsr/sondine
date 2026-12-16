@@ -1,4 +1,4 @@
-{"type":"config","folder":"/Users/someone/Library/Group Containers/P5G8WAJ2G2.app.sondine/annotations","excludedBundleIds":["com.example.secret","org.example.Bank"],"shortcut":"Control+Alt+Mod+A","drawKey":"shift"}
+{"type":"config","folder":"/Users/someone/Library/Group Containers/P5G8WAJ2G2.app.sondine/annotations","excludedBundleIds":["com.example.secret","org.example.Bank"],"shortcut":"Control+Alt+Mod+A","drawKey":"control"}
 {"type":"config","folder":"/tmp/annotations","excludedBundleIds":[],"shortcut":null,"drawKey":null}
 {"type":"config","folder":"/tmp/annotations","excludedBundleIds":[],"shortcut":"Control+Alt+Mod+A","drawKey":"right-option"}
 {"type":"config","folder":"/tmp/annotations","excludedBundleIds":[],"shortcut":"Control+Alt+Mod+A","drawKey":"control+option"}

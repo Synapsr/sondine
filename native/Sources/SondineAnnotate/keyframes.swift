@@ -1252,9 +1252,9 @@ func frontWindow(_ windows: [WindowSnapshot], at t: UInt64) -> WindowEntry? {
 /// mark's, or a stroke's of its moment) never goes: of an inked one and a bare one, the bare one
 /// goes; two inked ones both stay. Otherwise the one made by the stronger reason stays (a click,
 /// then a spoken cue, then a scene change), the later at a tie (the screen as it settled). On
-/// the same front window, neighbours closer than `sameWindowRepeatDiff` are repeats too. Every
-/// moment (`moments[i]`, the keyframe's) keeps at least one. Files are numbered again and the
-/// marks follow.
+/// the same front window, neighbours closer than `sameWindowRepeatDiff` are repeats too. Only
+/// neighbours of one moment (`moments[i]`, the keyframe's) merge: every moment keeps at least
+/// one, with its own words. Files are numbered again and the marks follow.
 public func dropRepeatedKeyframes(
     _ selected: [SelectedKeyframe], moments: [Int], strokes: [Stroke], marks: inout [Mark], windows: [WindowSnapshot] = []
 ) -> [SelectedKeyframe] {
@@ -1280,11 +1280,10 @@ public func dropRepeatedKeyframes(
         }
     }
     var out = selected
-    var perMoment: [Int: Int] = [:]
-    for moment in moments { perMoment[moment, default: 0] += 1 }
     var kept: [Int] = []
     for i in selected.indices {
-        guard let last = kept.last,
+        // Only within a moment: another moment's words and click belong to its own time and screen.
+        guard let last = kept.last, moments[last] == moments[i],
               sceneTransitionDiff(thumbnails[last], thumbnails[i]) < bar(last, i),
               !(inked[last] && inked[i])
         else {
@@ -1293,12 +1292,6 @@ public func dropRepeatedKeyframes(
         }
         let dropLater = inked[last] || (!inked[i] && rank(out[last].keyframe.reason) > rank(out[i].keyframe.reason))
         let (gone, stays) = dropLater ? (i, last) : (last, i)
-        // A moment keeps one keyframe, even when it shows what the moment before showed.
-        if moments[gone] != moments[stays], perMoment[moments[gone]] == 1 {
-            kept.append(i)
-            continue
-        }
-        perMoment[moments[gone], default: 1] -= 1
         let (earlier, later) = (out[last].keyframe, out[i].keyframe)
         var keyframe = out[stays].keyframe
         keyframe.said = [earlier.said, later.said].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " ")

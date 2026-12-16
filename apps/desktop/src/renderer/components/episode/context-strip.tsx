@@ -365,7 +365,6 @@ function OpenedAnnotation({
       time={time}
       said={said}
       onClose={onClose}
-      onOpenImages={() => actions.open.mutate(actions.target)}
       onRemove={() => actions.remove.mutate(actions.target, { onSuccess: onClose })}
       removing={actions.remove.isPending}
     />
