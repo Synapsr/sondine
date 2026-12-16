@@ -945,6 +945,16 @@ export const apiLayer = Layer.effect(
     const phone = yield* PhoneSync;
     const privacy = yield* Privacy;
     const annotations = yield* Annotations;
+    // At start, annotating on: the draw key the default gave (⌃ since Téo's fifth test, where it
+    // was ⇧) gives way when the dictation or the capture key holds it (ADR 065), as turning on does.
+    if (annotationEnabled(db)) {
+      const current = annotationDrawKey(db);
+      const free = freeDrawKey(
+        current,
+        takenByOthers(dictationSettings(db), shortcutOverrides(db)),
+      );
+      if (free !== current) yield* Effect.promise(() => annotations.setDrawKey(free));
+    }
     const callOffers = yield* CallOffers;
     const store = yield* ContextStore;
     const chat = yield* Chat;
@@ -3578,6 +3588,8 @@ export const apiLayer = Layer.effect(
             ).pipe(
               // It may give a dictation its text back: its history reads it again.
               Effect.tap(() => Effect.sync(() => notes.maybe())),
+              // It may give a call's annotation card back: its latest revision grows it.
+              Effect.tap(() => Effect.sync(() => annotations.cardsBack())),
             ),
           ),
         redo: (input) =>
@@ -3592,7 +3604,10 @@ export const apiLayer = Layer.effect(
                   }),
                 ),
               ),
-            ).pipe(Effect.tap(() => Effect.sync(() => notes.maybe()))),
+            ).pipe(
+              Effect.tap(() => Effect.sync(() => notes.maybe())),
+              Effect.tap(() => Effect.sync(() => annotations.cardsBack())),
+            ),
           ),
       },
       chat: {

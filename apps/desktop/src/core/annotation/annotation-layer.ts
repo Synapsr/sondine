@@ -56,6 +56,7 @@ import { log } from "../log";
 import { manifestOf, type AnnotationManifest } from "./annotation-manifest";
 import { MainChannel } from "../main-channel";
 import { readFnKey } from "../dictation/fn-key";
+import { readZoomScroll } from "./zoom-scroll";
 import { CoreState } from "../status/core-state";
 
 // Annotating a call (ADR 065), core's part. `sondine-annotate` films, inks
@@ -98,6 +99,11 @@ export interface AnnotationsService {
     final: boolean;
   }): Promise<void>;
   words(input: { episodeId: number; fromUs: number; toUs: number }): AnnotationWords;
+  /**
+   * ⌘Z or ⇧⌘Z ran: a call's card back from its removal takes the call's latest
+   * revision, kept meanwhile (ADR 065).
+   */
+  cardsBack(): void;
   /** Lets films go whose time is up (also hourly). */
   expireFilms(): Promise<number>;
   /** The private zones changed: main's helper leaves out their apps. */
@@ -421,6 +427,20 @@ export const annotationLayer = Layer.effect(
       await rmdir(dirname(folder)).catch(() => undefined);
     };
 
+    /** A removed call card's latest revision, by call, while ⌘Z may bring the card back. */
+    const waiting = new Map<string, Parameters<AnnotationsService["finished"]>[0]>();
+    const cardsBack = () => {
+      for (const [callKey, input] of waiting) {
+        if (callAnnotationOf(db, input.episodeId, input.startUs) === null) continue;
+        waiting.delete(callKey);
+        void finished(input).catch((error: unknown) =>
+          log.warn("annotation.card-back-failed", {
+            error: error instanceof Error ? error.name : "unknown",
+          }),
+        );
+      }
+    };
+
     /** A call's folder and all it holds. */
     const removeCall = async (callKey: string) => {
       const folder = within(root, root, callKey);
@@ -455,8 +475,8 @@ export const annotationLayer = Layer.effect(
           await adopt(input, callKey);
         } finally {
           // The last revision: what the call's folder still holds (a capture thrown away, an
-          // older revision) is nobody's now.
-          if (input.final) await removeCall(callKey);
+          // older revision) is nobody's now; unless it waits for ⌘Z (the sweep takes it later).
+          if (input.final && !waiting.has(callKey)) await removeCall(callKey);
         }
       });
     };
@@ -476,11 +496,26 @@ export const annotationLayer = Layer.effect(
       // when the user removed it (remembered, so no revision makes it again; ⌘Z brings it back,
       // and then its revisions grow it).
       const itemId = callAnnotationOf(db, input.episodeId, input.startUs) ?? undefined;
-      const removed =
-        itemId === undefined && callAnnotationRemoved(db, input.episodeId, input.startUs);
+      const removed = itemId === undefined ? callAnnotationRemoved(db, input.startUs) : null;
       const row = itemId === undefined ? null : annotationOf(db, itemId);
       if (itemId !== undefined) callOfItem.set(itemId, callKey);
-      if (removed || (row !== null && recordRevision(record) <= recordRevision(row.record))) {
+      // A card the user removed: its latest revision waits on disk while ⌘Z can bring the card
+      // back (this session), the one before goes. Forgotten (a stretch dropped): nothing waits.
+      if (removed === "removed") {
+        const before = waiting.get(callKey);
+        if (before !== undefined && before.annotation !== input.annotation) {
+          const old = within(root, root, before.annotation);
+          if (old !== null) await cleanUp(old, `${old}.json`, []);
+        }
+        waiting.set(callKey, input);
+        log.info("annotation.removed-call", { episodeId: input.episodeId });
+        return;
+      }
+      waiting.delete(callKey);
+      if (
+        removed === "forgotten" ||
+        (row !== null && recordRevision(record) <= recordRevision(row.record))
+      ) {
         await cleanUp(folder, recordPath, []);
         log.info("annotation.stale-revision", {
           episodeId: input.episodeId,
@@ -881,7 +916,13 @@ export const annotationLayer = Layer.effect(
     ): Promise<AnnotationStatus> => {
       const drawKey = annotationDrawKey(db);
       const fn = drawKey !== null && drawKey.split("+").includes("fn");
-      return { enabled, screen, drawKey, fnKey: fn ? await readFnKey() : null };
+      return {
+        enabled,
+        screen,
+        drawKey,
+        fnKey: fn ? await readFnKey() : null,
+        zoomScroll: enabled ? await readZoomScroll(drawKey) : false,
+      };
     };
 
     return Annotations.of({
@@ -918,6 +959,7 @@ export const annotationLayer = Layer.effect(
         demand();
       },
       finished,
+      cardsBack,
       words,
       expireFilms,
       zonesChanged: tellMain,

@@ -714,6 +714,7 @@
   "settings_annotation_cue_words": "Pour entendre « regarde ici » pendant tout l'appel",
   "settings_annotation_draw_key": "Dessiner pendant un appel",
   "settings_annotation_draw_key_detail": "Maintenez-la et bougez le pointeur : l'encre rouge, et l'écran est filmé. Ni avec un clic, ni avec un défilement, ni en tapant.",
+  "settings_annotation_draw_key_zoom": "Avec elle, le défilement zoome l'écran (Accessibilité ▸ Zoom) : en zoomant, le pointeur dessine. Choisissez une autre touche ici ou là-bas.",
   "settings_annotation_draw_key_left": "{key} gauche",
   "settings_annotation_draw_key_right": "{key} droite",
   "settings_annotation_draw_key_none": "Aucune",

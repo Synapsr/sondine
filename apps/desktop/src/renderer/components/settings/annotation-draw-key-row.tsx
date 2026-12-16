@@ -57,7 +57,10 @@ export function AnnotationDrawKeyRow() {
       label={m.settings_annotation_draw_key()}
       description={
         set.error === null ? (
-          (fnNote ?? m.settings_annotation_draw_key_detail())
+          (fnNote ??
+          (status.data.zoomScroll
+            ? m.settings_annotation_draw_key_zoom()
+            : m.settings_annotation_draw_key_detail()))
         ) : (
           <span role="alert" className="text-error">
             {errorMessage(set.error)}

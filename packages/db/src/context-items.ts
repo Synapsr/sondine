@@ -6,6 +6,7 @@ import type { AssertionOrigin, ContextKind, ContextPreview } from "./schema/enum
 import {
   annotationOf,
   insertAnnotation,
+  markCallAnnotationRemoved,
   restoreAnnotation,
   type AnnotationRow,
   type NewAnnotation,
@@ -606,15 +607,26 @@ export function removeContextItem(db: Database, itemId: number): boolean {
   });
 }
 
-/** Deletes rows by id, index first. */
-function deleteItems(db: Database, ids: readonly number[]): number {
+/** Deletes rows by id, index first; a call's annotation among them is forgotten (⌘Z's restore: not). */
+function deleteItems(db: Database, ids: readonly number[], forget = true): number {
   if (ids.length === 0) return 0;
+  if (forget) forgetCallAnnotations(db, ids);
   const json = JSON.stringify(ids);
   unindexWhere(db, "id IN (SELECT value FROM json_each(?))", json);
   return Number(
     db.statement("DELETE FROM context_items WHERE id IN (SELECT value FROM json_each(?))").run(json)
       .changes,
   );
+}
+
+/**
+ * A call's annotation among items forgotten (a stretch dropped, a conversation
+ * deleted, ADR 065) is remembered as forgotten: the call's later revisions,
+ * which hold every moment's film, never make its card again.
+ */
+function forgetCallAnnotations(db: Database, ids: readonly number[]): void {
+  const nowMs = Date.now();
+  for (const id of ids) markCallAnnotationRemoved(db, id, nowMs, true);
 }
 
 /** Deleting an episode: every item it holds, read while its slices are still there. */
@@ -847,8 +859,25 @@ export interface ContextItemState {
   readonly createdAtMs: number;
   readonly updatedAtMs: number;
   readonly transcriptRunId: number | null;
-  /** An annotation's own rows (ADR 065): ⌘Z brings back the card whole, its film included. */
-  readonly annotation?: AnnotationRow | null;
+}
+
+/**
+ * The annotations' own rows of these items (ADR 065), kept beside a ⌘Z
+ * capture, out of its print: ⌘Z brings a removed card back whole, and a
+ * card's growth, its keyframes made again or its film expired never make an
+ * unrelated ⌘Z refuse.
+ */
+export function annotationRowsOf(
+  db: Database,
+  states: readonly ContextItemState[],
+): ReadonlyMap<number, AnnotationRow> {
+  const rows = new Map<number, AnnotationRow>();
+  for (const state of states) {
+    if (state.kind !== "annotation") continue;
+    const row = annotationOf(db, state.id);
+    if (row !== null) rows.set(state.id, row);
+  }
+  return rows;
 }
 
 /** The items anchored in these stretches of capture, by id. */
@@ -880,20 +909,23 @@ export function contextStatesIn(
         createdAtMs: int(row, "created_at_ms"),
         updatedAtMs: int(row, "updated_at_ms"),
         transcriptRunId: intOrNull(row, "transcript_run_id"),
-        ...(str(row, "kind") === "annotation"
-          ? { annotation: annotationOf(db, int(row, "id")) }
-          : {}),
       });
     }
   }
   return [...found.values()].toSorted((a, b) => a.id - b.id);
 }
 
-/** Puts captured items back exactly, ids included, replacing the ones in `now` (undo.ts). */
+/**
+ * Puts captured items back exactly, ids included, replacing the ones in `now`
+ * (undo.ts); an annotation with its rows from `annotations`, its film gone
+ * when its time is up meanwhile (expiry wins over ⌘Z).
+ */
 export function restoreContextStates(
   db: Database,
   target: readonly ContextItemState[],
   now: readonly ContextItemState[],
+  annotations: ReadonlyMap<number, AnnotationRow> = new Map(),
+  nowMs: number = Date.now(),
 ): void {
   const wanted = new Map(target.map((item) => [item.id, item]));
   const same = (a: ContextItemState, b: ContextItemState) =>
@@ -901,7 +933,7 @@ export function restoreContextStates(
   for (const item of now) {
     const keep = wanted.get(item.id);
     if (keep !== undefined && same(keep, item)) continue;
-    deleteItems(db, [item.id]);
+    deleteItems(db, [item.id], false);
   }
   const present = new Map(now.map((item) => [item.id, item]));
   const insert = db.statement(
@@ -932,8 +964,9 @@ export function restoreContextStates(
       item.updatedAtMs,
       item.transcriptRunId,
     );
-    if (item.annotation !== undefined && item.annotation !== null) {
-      restoreAnnotation(db, item.annotation);
+    const annotation = annotations.get(item.id);
+    if (item.kind === "annotation" && annotation !== undefined) {
+      restoreAnnotation(db, annotation, item.createdAtMs, nowMs);
     }
     indexItem(db, item.id, item.searchText);
   }

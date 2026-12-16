@@ -1,5 +1,11 @@
 import { createHash } from "node:crypto";
-import { contextStatesIn, restoreContextStates, type ContextItemState } from "./context-items";
+import {
+  annotationRowsOf,
+  contextStatesIn,
+  restoreContextStates,
+  type ContextItemState,
+} from "./context-items";
+import type { AnnotationRow } from "./annotations";
 import { transaction, type Database } from "./database";
 import { personProfile, writePersonProfile, type PersonProfile } from "./person-profiles";
 import {
@@ -147,6 +153,8 @@ export interface UndoSnapshot {
   readonly assertions: readonly AssertionState[];
   /** The context items anchored in the window (ADR 024), whatever the level. */
   readonly context: readonly ContextItemState[];
+  /** Their annotations' own rows (ADR 065), out of the print: a removed card comes back whole. */
+  readonly annotations: ReadonlyMap<number, AnnotationRow>;
   /** At `text` level: the sentences of current transcripts over the window. */
   readonly segments: readonly SegmentState[];
   /**
@@ -343,10 +351,23 @@ export function captureUndo(
   );
   const assertions = assertionsIn(db, window);
   const context = contextStatesIn(db, window);
+  const annotations = annotationRowsOf(db, context);
   const segments = scope.level === "text" ? segmentsIn(db, window).map(({ state }) => state) : [];
   const linked = scope.level === "people" ? linkedIn(db, window) : [];
   const print = printOf(episodes, people, assertions, context, segments, linked);
-  return { scope, window, episodes, people, assertions, context, segments, linked, sources, print };
+  return {
+    scope,
+    window,
+    episodes,
+    people,
+    assertions,
+    context,
+    annotations,
+    segments,
+    linked,
+    sources,
+    print,
+  };
 }
 
 /** Current transcripts with speech over the window whose voices linking merged. */
@@ -511,7 +532,7 @@ export function restoreUndo(
       // The user's voice read follows the user back (ADR 034).
       settleVoiceRead(db);
       restoreAssertions(db, target, now);
-      restoreContextStates(db, target.context, now.context);
+      restoreContextStates(db, target.context, now.context, target.annotations, nowMs);
       if (target.scope.level === "structure") restoreStructure(db, target, now, nowMs);
       else if (target.scope.level === "kind") restoreKind(db, target, nowMs);
       else if (target.scope.level === "text") restoreSegments(db, target, nowMs);

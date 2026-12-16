@@ -1,3 +1,4 @@
+import { annotationFilmUpAtMs } from "./annotations";
 import { transaction, type Database } from "./database";
 import type { StoredJournalItem } from "./journal";
 import {
@@ -177,10 +178,27 @@ export class UndoHistory {
     for (const { edit } of [...this.#undos, ...this.#redos]) {
       if ("undo" in edit) continue;
       for (const snapshot of [edit.before, edit.after]) {
-        for (const item of snapshot.context) {
+        for (const item of snapshot.context)
           if (item.fileSha256 !== null) held.add(item.fileSha256);
-          // An annotation's film, keyframes and sheet come back with it.
-          for (const file of item.annotation?.files ?? []) held.add(file.sha256);
+      }
+      // A card this step removed (ADR 065): its files, until its film's time is up.
+      const after = new Set(edit.after.context.map((item) => item.id));
+      const before = new Set(edit.before.context.map((item) => item.id));
+      for (const [snapshot, other] of [
+        [edit.before, after],
+        [edit.after, before],
+      ] as const) {
+        for (const item of snapshot.context) {
+          const row = snapshot.annotations.get(item.id);
+          if (row === undefined || other.has(item.id)) continue;
+          const up =
+            this.#now() >=
+            annotationFilmUpAtMs({
+              createdAtMs: item.createdAtMs,
+              startUs: row.startUs,
+              endUs: row.endUs,
+            });
+          for (const file of row.files) if (!(up && file.role === "film")) held.add(file.sha256);
         }
       }
     }

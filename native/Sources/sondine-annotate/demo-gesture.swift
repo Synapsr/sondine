@@ -125,6 +125,7 @@ func demoTrigger(_ session: AnnotationSession, kind: String, startUptime: Double
         // the capture is thrown away and its piece's number never given again.
         let held = session.scriptedDrawKey
         let (sx, sy) = at(0.4, 0.4)
+        pointer(0, .moved(x: sx, y: sy, modifiers: Modifiers()))
         for i in 0 ..< 8 { pointer(0.06, .moved(x: sx + Double(i) * 6, y: sy, modifiers: held)) }
         pointer(0.05, .button(down: true, right: false, x: sx + 48, y: sy, modifiers: held))
         pointer(0.05, .button(down: false, right: false, x: sx + 48, y: sy, modifiers: held))

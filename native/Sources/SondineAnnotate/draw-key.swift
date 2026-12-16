@@ -234,9 +234,45 @@ public struct DrawGate: Sendable, Equatable {
     var postedSaid = false
     public let key: DrawKey
 
+    /// Waiting for the key itself to come up: it was held with other modifiers (a chord: ⌃⌥⌘A,
+    /// ⌃⌥⌘V…), or held as it became the draw key. Then only seeing it released frees it, never a
+    /// count of modifier changes: letting go of ⌘ then ⌥ is two changes with ⌃ still held
+    /// (the fourth review).
+    var chordHeld = false
+
     public init(key: DrawKey = .standard, heldAtStart: Bool = false) {
         self.key = key
         awaitRelease = heldAtStart
+        chordHeld = heldAtStart
+    }
+
+    /// The modifiers as read between pointer events (the session's 20 Hz poll during a call): the
+    /// key seen up frees a press that waited; seen held with others, it waits for its release.
+    public mutating func observe(_ held: Modifiers) {
+        let state = key.state(held)
+        if !state.key {
+            awaitRelease = false
+            chordHeld = false
+            blockedAt = nil
+            if phase != .idle {
+                phase = .idle
+                inked = false
+            }
+        } else if state.others {
+            awaitRelease = true
+            chordHeld = true
+            if case .held = phase { phase = .idle }
+            inked = false
+        }
+    }
+
+    /// A chord holding the key was pressed (the annotation key, ⌃⌥⌘A): nothing draws until the key
+    /// comes up.
+    public mutating func waitForRelease() {
+        awaitRelease = true
+        chordHeld = true
+        if case .held = phase { phase = .idle }
+        inked = false
     }
 
     /// One pointer event. `keyDownAt`: when the modifiers last changed (the key going down), when
@@ -258,13 +294,17 @@ public struct DrawGate: Sendable, Equatable {
         note = nil
         keystrokeGapMs = nil
         let state = key.state(held)
-        if let blockedAt, let flagsCount, flagsCount >= blockedAt + 2, state.key, !state.others {
+        // Two changes since a press was voided (a click, typing) with the key alone held are a release
+        // and a new press; never after a chord, where they may be the other keys let go.
+        if !chordHeld, let blockedAt, let flagsCount, flagsCount >= blockedAt + 2, state.key, !state.others {
             awaitRelease = false
             phase = .idle
             self.blockedAt = nil
         }
         let wasAwaiting = awaitRelease
         let pure = pureShiftState(shift: state.key, otherModifiers: state.others, awaitShiftRelease: &awaitRelease)
+        if state.key, state.others { chordHeld = true }
+        if !state.key { chordHeld = false }
         if awaitRelease, blockedAt == nil { blockedAt = flagsCount }
         guard pure else {
             if case .held = phase, !inked, !state.key { note = .tooShort }
@@ -327,6 +367,21 @@ public struct DrawGate: Sendable, Equatable {
 
     /// Whether the press under way was voided.
     public var voided: Bool { phase == .void }
+}
+
+/// Which times the gate reads for a press, from the keyboard's (HID) and the session's counts:
+/// the key's press is the latest of the two; when only the session saw it (a modifier an app
+/// posted: Universal Control, Screen Sharing, a KVM, the Accessibility Keyboard), that source is
+/// the keyboard and its keystrokes are typing; otherwise typing is the keyboard's, and a key-down
+/// only the session saw is one an app posted (Téo's fifth test, the fourth review).
+public func drawPressTimes(
+    hidKeyDown: UInt64?, sessionKeyDown: UInt64?, hidKeystroke: UInt64?, sessionKeystroke: UInt64?
+) -> (keyDownAt: UInt64?, lastKeystrokeAt: UInt64?, postedKeystrokeAt: UInt64?) {
+    let posted = (sessionKeyDown ?? 0) > (hidKeyDown ?? 0) + DrawGate.keystrokeMarginMs
+    let keyDownAt = [hidKeyDown, sessionKeyDown].compactMap(\.self).max()
+    return posted
+        ? (keyDownAt, sessionKeystroke, nil)
+        : (keyDownAt, hidKeystroke ?? sessionKeystroke, sessionKeystroke)
 }
 
 /// A pointing phrase heard on the microphone (« regarde ici », « regarde ça », « look at this »,

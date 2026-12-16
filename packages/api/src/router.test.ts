@@ -889,18 +889,26 @@ function fakeServices(overrides: Partial<ApiServices> = {}) {
       lift: async () => listening,
     },
     annotation: {
-      status: async () => ({ enabled: false, screen: "unknown", drawKey: "shift", fnKey: null }),
+      status: async () => ({
+        enabled: false,
+        screen: "unknown",
+        drawKey: "control",
+        fnKey: null,
+        zoomScroll: false,
+      }),
       setEnabled: async (input) => ({
         enabled: input.enabled,
         screen: "unknown",
-        drawKey: "shift",
+        drawKey: "control",
         fnKey: null,
+        zoomScroll: false,
       }),
       setDrawKey: async (input) => ({
         enabled: false,
         screen: "unknown",
         drawKey: input.drawKey,
         fnKey: null,
+        zoomScroll: false,
       }),
       openScreenSettings: async () => undefined,
       started: async () => undefined,

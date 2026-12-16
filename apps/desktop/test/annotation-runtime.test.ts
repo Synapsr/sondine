@@ -4,6 +4,8 @@ import {
   annotationOf,
   expireAnnotationFilm,
   closeSpeechRegion,
+  dropPinnedContext,
+  setDictationSettings,
   getContextItem,
   openSpeechRegion,
   upsertTrackRun,
@@ -19,7 +21,7 @@ import { Database } from "../src/core/database";
 import { makeCoreRuntime, type CoreRuntime } from "../src/core/runtime";
 import { DATA_LAYOUT } from "../src/shared/data-layout";
 import { parseContextMediaUrl } from "../src/shared/media-url";
-import { captureOptions, recordingMain, tempDataDir } from "./support";
+import { captureOptions, recordingMain, tempDataDir, waitUntil } from "./support";
 
 // An annotation of a call through the real core (ADR 065): the folder
 // sondine-annotate leaves is adopted as a context item, its pieces of film,
@@ -462,9 +464,11 @@ describe("one annotation per call (ADR 065)", () => {
       final: false,
     });
     expect(await filmRows(runtime)).toHaveLength(0);
-    // ⌘Z: the card comes back, one, and the next revision grows it.
+    // ⌘Z: the card comes back, one, with r02's moment kept meanwhile, and the next revision
+    // grows it.
     await services.history.undo();
     expect(await filmRows(runtime)).toHaveLength(1);
+    await waitUntil(async () => (await filmRows(runtime))[0]?.["end_us"] === us(20));
     writeHelperOutput(root, `${callName}/annotation-001-r03`, [
       "annotation-001-m01.mp4",
       "annotation-001-m02.mp4",
@@ -479,6 +483,70 @@ describe("one annotation per call (ADR 065)", () => {
     const rows = await filmRows(runtime);
     expect(rows).toHaveLength(1);
     expect(rows[0]?.["end_us"]).toBe(us(30));
+  });
+
+  it("never makes again a card whose stretch was forgotten during the call", async () => {
+    const { data, runtime } = setup("granted");
+    const services = await runtime.runPromise(Api);
+    const { episodeId } = await seedCall(runtime);
+    const root = join(data.dir, DATA_LAYOUT.annotationsDir);
+    const callName = "call-1-2026-12-16T09-00-12";
+    const first = { episodeId, startUs: us(12), endUs: us(14) };
+    writeHelperOutput(root, `${callName}/annotation-001-r01`, ["annotation-001-m01.mp4"]);
+    await services.annotation.finished({
+      ...first,
+      annotation: `${callName}/annotation-001-r01`,
+      final: false,
+    });
+    // « Effacer les N dernières minutes » over the stretch it was pinned to.
+    await runtime.runPromise(
+      Effect.map(Database, (db: Db) => {
+        const run = db.statement("SELECT track_run_id FROM context_items").get();
+        return dropPinnedContext(db, Number(run?.["track_run_id"]), 0, 40 * 16_000);
+      }),
+    );
+    expect(await filmRows(runtime)).toHaveLength(0);
+    // The next revision holds every moment's film: it makes no card, and nothing waits for ⌘Z.
+    const { call } = writeHelperOutput(root, `${callName}/annotation-001-r02`, [
+      "annotation-001-m01.mp4",
+      "annotation-001-m02.mp4",
+    ]);
+    await services.annotation.finished({
+      ...first,
+      endUs: us(30),
+      annotation: `${callName}/annotation-001-r02`,
+      final: true,
+    });
+    expect(await filmRows(runtime)).toHaveLength(0);
+    expect(existsSync(call)).toBe(false);
+  });
+
+  it("checks the default draw key at start: a dictation on right ⌃ moves it to left ⌃", async () => {
+    const { data, runtime } = setup("granted");
+    const services = await runtime.runPromise(Api);
+    await services.annotation.setEnabled({ enabled: true });
+    const base = (await services.dictation.status()).settings;
+    // No draw key stored: the default. The dictation takes right ⌃ afterwards, behind its back
+    // (stored as an older build would have, when ⇧ was the default).
+    await runtime.runPromise(
+      Effect.map(Database, (db: Db) => {
+        db.statement("DELETE FROM settings WHERE key = 'annotate.drawKey'").run();
+        setDictationSettings(
+          db,
+          { ...base, enabled: true, shortcuts: [{ kind: "key", key: "right-control" }] },
+          Date.now(),
+        );
+      }),
+    );
+    await runtime.dispose();
+    const again = makeCoreRuntime(
+      data.config({ annotateBinary: fakeHelper(data.dir, "granted") }),
+      recordingMain(),
+      captureOptions(data),
+    );
+    cleanups.push(() => again.dispose());
+    const restarted = await again.runPromise(Api);
+    expect((await restarted.annotation.status()).drawKey).toBe("left-control");
   });
 });
 
@@ -498,12 +566,14 @@ describe("annotations in core", () => {
       screen: "granted",
       drawKey: "control",
       fnKey: null,
+      zoomScroll: false,
     });
     expect(await services.annotation.setEnabled({ enabled: true })).toEqual({
       enabled: true,
       screen: "granted",
       drawKey: "control",
       fnKey: null,
+      zoomScroll: false,
     });
     expect(last()).toEqual({
       type: "annotate",
@@ -516,6 +586,7 @@ describe("annotations in core", () => {
       screen: "granted",
       drawKey: "control",
       fnKey: null,
+      zoomScroll: false,
     });
     expect(last()).toEqual({
       type: "annotate",
@@ -533,6 +604,7 @@ describe("annotations in core", () => {
       screen: "refused",
       drawKey: "control",
       fnKey: null,
+      zoomScroll: false,
     });
     expect(main.posted.filter((m) => m.type === "annotate").at(-1)).toEqual({
       type: "annotate",
@@ -552,6 +624,7 @@ describe("annotations in core", () => {
       screen: "unknown",
       drawKey: "control",
       fnKey: null,
+      zoomScroll: false,
     });
   });
 

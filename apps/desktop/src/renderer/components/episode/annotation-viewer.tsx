@@ -1,6 +1,7 @@
 import type { ContextAnnotation } from "@sondine/api";
 import { Dialog, DialogCornerClose, DialogPopup, DialogTitle } from "@sondine/ui/components/dialog";
 import { m } from "../../paraglide/messages.js";
+import { useTakePlayerKeys } from "../../shortcuts/shortcuts-provider";
 import { filmClock } from "./annotation-film";
 
 // An annotation's keyframe opened large in the window (ADR 065, Téo's fifth
@@ -26,6 +27,8 @@ export function AnnotationViewer({
   onOpen: (index: number | null) => void;
 }) {
   const keyframe = open === null ? undefined : keyframes[open];
+  // ← → are the viewer's while it shows, never the player's (5 s back or on).
+  useTakePlayerKeys(keyframe !== undefined);
   return (
     <Dialog
       open={keyframe !== undefined}

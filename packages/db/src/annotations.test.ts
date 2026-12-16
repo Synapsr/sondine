@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { UndoHistory } from "./undo-history";
 import {
   annotationDrawKey,
   annotationFile,
@@ -23,7 +24,12 @@ import {
   setAnnotationDrawKey,
   type AnnotationFile,
 } from "./annotations";
-import { addContextItems, referencedContextFiles, removeContextItem } from "./context-items";
+import {
+  addContextItems,
+  dropPinnedContext,
+  referencedContextFiles,
+  removeContextItem,
+} from "./context-items";
 import { deleteEpisode } from "./delete-episode";
 import { openSpeechRegion, upsertTrackRun } from "./capture-import";
 import { publishAnalysis } from "./publish";
@@ -419,7 +425,8 @@ describe("annotations (ADR 065)", () => {
     // Found again after a restart: the episode's annotation starting where it starts.
     expect(callAnnotationOf(temp.db, episodeId, us(12))).toBe(itemId);
     expect(callAnnotationOf(temp.db, episodeId, us(13))).toBeNull();
-    expect(callAnnotationOf(temp.db, episodeId + 1, us(12))).toBeNull();
+    // Its conversation regrouped since: still found by its start.
+    expect(callAnnotationOf(temp.db, episodeId + 1, us(12))).toBe(itemId);
     removeContextItem(temp.db, itemId);
     expect(
       growAnnotation(temp.db, {
@@ -490,13 +497,51 @@ describe("annotations (ADR 065)", () => {
     chunks(trackRunId, 40);
     const { itemId } = annotate(episodeId, 12, 18);
     markCallAnnotationRemoved(temp.db, itemId, t0);
-    expect(callAnnotationRemoved(temp.db, episodeId, us(12))).toBe(false);
+    expect(callAnnotationRemoved(temp.db, us(12))).toBeNull();
     temp.db
       .statement("UPDATE context_annotations SET record = ? WHERE item_id = ?")
       .run('{"name":"annotation-001-r02.json"}', itemId);
     markCallAnnotationRemoved(temp.db, itemId, t0);
-    expect(callAnnotationRemoved(temp.db, episodeId, us(12))).toBe(true);
-    expect(callAnnotationRemoved(temp.db, episodeId, us(13))).toBe(false);
+    // By the annotation's start alone: whatever became of its conversation since.
+    expect(callAnnotationRemoved(temp.db, us(12))).toBe("removed");
+    expect(callAnnotationRemoved(temp.db, us(13))).toBeNull();
+    // Its stretch dropped (« Effacer les N dernières minutes »): forgotten, for good.
+    expect(dropPinnedContext(temp.db, trackRunId, at(11), at(20))).toBe(1);
+    expect(callAnnotationRemoved(temp.db, us(12))).toBe("forgotten");
+  });
+
+  it("⌘Z brings a removed card back whole, its film only while its time is not up", () => {
+    const { episodeId, trackRunId } = seedEpisode(temp.db, [[10, 40]]);
+    chunks(trackRunId, 40);
+    const { itemId } = annotate(episodeId, 12, 18);
+    let nowMs = t0 + 30_000;
+    const history = new UndoHistory(temp.db, { now: () => nowMs });
+    const scope = { level: "assertions" as const, episodeIds: [episodeId], personIds: [] };
+    // An unrelated step first: a note added.
+    const [noteId] = history.track("context", scope, () => {
+      const added = addContextItems(temp.db, {
+        anchor: { episodeId, trackRunId, anchorSample: at(30), span: null },
+        origin: "app",
+        nowMs,
+        items: [{ kind: "note", text: "à côté" }],
+      });
+      return added.ok ? added.itemIds : [];
+    });
+    // Only a step that removed the card holds its files: none yet.
+    expect(history.heldFiles().size).toBe(0);
+    history.track("context", scope, () => removeContextItem(temp.db, itemId));
+    expect(history.heldFiles()).toEqual(new Set(files.map((file) => file.sha256)));
+    // Its film's time goes on while it is removed: once up, the film is not held, nor back.
+    nowMs = t0 + 20_000 + ANNOTATION_FILM_MS + 6_000;
+    expect(history.heldFiles()).toEqual(new Set(["b".repeat(64), "c".repeat(64)]));
+    expect(history.undo(nowMs)).toMatchObject({ outcome: "undone" });
+    const back = annotationOf(temp.db, itemId);
+    expect(back?.filmExpiredAtMs).toBe(nowMs);
+    expect(back?.files.map((file) => file.role).toSorted()).toEqual(["frame", "sheet"]);
+    // The card changed meanwhile (its keyframes made again): the note's ⌘Z is not refused.
+    replaceAnnotationKeyframes(temp.db, { itemId, manifest: '{"again":true}', files: [] });
+    expect(history.undo(nowMs + 1)).toMatchObject({ outcome: "undone" });
+    expect(noteId).toBeDefined();
   });
 
   it("reads a record's revision", () => {

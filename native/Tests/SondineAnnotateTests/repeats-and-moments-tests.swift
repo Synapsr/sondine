@@ -271,18 +271,34 @@ struct DrawGatePressTests {
         #expect(arrow.step(.move, held: leftControl, now: 900, keyDownAt: 0, lastKeystrokeAt: 120) == .idle)
     }
 
-    /// ⌃ still held after ⌃⌥⌘A: left over from the chord, it does not draw until a new press.
+    /// ⌃ still held after ⌃⌥⌘A: left over from the chord, it does not draw until a new press. Letting
+    /// go of ⌘ then ⌥ is two changes of the modifiers (10 → 12) with ⌃ still held: no new press.
     @Test func controlLeftFromTheCaptureKeyWaits() {
         var g = DrawGate()
         let chord = Modifiers(command: true, control: true, option: true, device: DeviceModifier.leftControl | DeviceModifier.leftCommand | DeviceModifier.leftOption)
         #expect(g.step(.move, held: chord, now: 0, keyDownAt: 0, lastKeystrokeAt: nil, flagsCount: 10) == .idle)
         #expect(g.note == .refusedChord)
-        // ⌘ and ⌥ let go, ⌃ still held: no ink, however long.
-        #expect(g.step(.move, held: leftControl, now: 500, keyDownAt: 400, lastKeystrokeAt: nil, flagsCount: 11) == .idle)
-        #expect(g.step(.move, held: leftControl, now: 2_000, keyDownAt: 400, lastKeystrokeAt: nil, flagsCount: 11) == .idle)
-        // Let go and pressed again: a new press draws.
-        #expect(g.step(.move, held: leftControl, now: 3_000, keyDownAt: 2_900, lastKeystrokeAt: nil, flagsCount: 13) == .idle)
-        #expect(g.step(.move, held: leftControl, now: 3_300, keyDownAt: 2_900, lastKeystrokeAt: nil, flagsCount: 13) == .ink)
+        #expect(g.step(.move, held: leftControl, now: 500, keyDownAt: 400, lastKeystrokeAt: nil, flagsCount: 12) == .idle)
+        #expect(g.step(.move, held: leftControl, now: 2_000, keyDownAt: 400, lastKeystrokeAt: nil, flagsCount: 12) == .idle)
+        // ⌃ let go (the poll sees it), then pressed again: a new press draws.
+        g.observe(Modifiers())
+        #expect(g.step(.move, held: leftControl, now: 3_000, keyDownAt: 2_900, lastKeystrokeAt: nil, flagsCount: 14) == .idle)
+        #expect(g.step(.move, held: leftControl, now: 3_300, keyDownAt: 2_900, lastKeystrokeAt: nil, flagsCount: 14) == .ink)
+    }
+
+    /// No pointer event during the chord at all: the annotation key's press (or the poll seeing ⌃
+    /// held with ⌘ and ⌥) is enough. ⌃ alone after it waits for its release.
+    @Test func controlFromAChordUnseenByThePointerWaits() {
+        var g = DrawGate()
+        g.waitForRelease()
+        #expect(g.step(.move, held: leftControl, now: 1_000, keyDownAt: 900, lastKeystrokeAt: nil, flagsCount: 22) == .idle)
+        #expect(g.step(.move, held: leftControl, now: 1_400, keyDownAt: 900, lastKeystrokeAt: nil, flagsCount: 22) == .idle)
+        var polled = DrawGate()
+        polled.observe(Modifiers(command: true, control: true, option: true, device: DeviceModifier.leftControl))
+        #expect(polled.step(.move, held: leftControl, now: 1_400, keyDownAt: 900, lastKeystrokeAt: nil, flagsCount: 24) == .idle)
+        polled.observe(Modifiers())
+        _ = polled.step(.move, held: leftControl, now: 2_000, keyDownAt: 1_950, lastKeystrokeAt: nil, flagsCount: 26)
+        #expect(polled.step(.move, held: leftControl, now: 2_300, keyDownAt: 1_950, lastKeystrokeAt: nil, flagsCount: 26) == .ink)
     }
 
     /// A key-down an app posted (Discord, a paste, a utility) is no typing: the press goes on, it
@@ -297,6 +313,25 @@ struct DrawGatePressTests {
         #expect(g.step(.move, held: leftControl, now: 1_200, keyDownAt: 1_000, lastKeystrokeAt: 500, postedKeystrokeAt: 1_060) == .idle)
         #expect(g.note == nil)
         #expect(g.step(.move, held: leftControl, now: 1_300, keyDownAt: 1_000, lastKeystrokeAt: 500, postedKeystrokeAt: 1_060) == .ink)
+    }
+
+    /// A modifier an app posted (Universal Control…): the keyboard never saw it. The press is the
+    /// session's, its hold counts from it, and the session's keystrokes are typing.
+    @Test func aPostedModifierKeepsItsHoldAndItsTypingGuard() {
+        let posted = drawPressTimes(hidKeyDown: 100, sessionKeyDown: 5_000, hidKeystroke: 90, sessionKeystroke: 5_120)
+        #expect(posted.keyDownAt == 5_000)
+        #expect(posted.lastKeystrokeAt == 5_120)
+        #expect(posted.postedKeystrokeAt == nil)
+        var g = DrawGate()
+        _ = g.step(.move, held: leftControl, now: 5_010, keyDownAt: posted.keyDownAt, lastKeystrokeAt: nil)
+        #expect(g.step(.move, held: leftControl, now: 5_100, keyDownAt: posted.keyDownAt, lastKeystrokeAt: nil) == .idle)
+        #expect(g.step(.move, held: leftControl, now: 5_200, keyDownAt: posted.keyDownAt, lastKeystrokeAt: posted.lastKeystrokeAt) == .cancel)
+        #expect(g.note == .refusedTyping)
+        // A key pressed on the keyboard: its typing is the keyboard's, an app's key-down only said.
+        let real = drawPressTimes(hidKeyDown: 5_000, sessionKeyDown: 5_001, hidKeystroke: 90, sessionKeystroke: 5_060)
+        #expect(real.keyDownAt == 5_001)
+        #expect(real.lastKeystrokeAt == 90)
+        #expect(real.postedKeystrokeAt == 5_060)
     }
 
     @Test func aReadingsJitterIsTheSamePress() {

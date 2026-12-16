@@ -3,6 +3,7 @@ import { int, intOrNull, str } from "./rows";
 import type { SegmentInput } from "./publish";
 import { unpackWords, type WordTiming } from "./words";
 import { contextEpisodeOf } from "./context-items";
+import { episodeAudioKept } from "./privacy-zones";
 import type { AnnotationFileRole } from "./schema/enums";
 
 // An annotation of a call (ADR 065): a context item of kind `annotation`
@@ -54,13 +55,31 @@ export function insertAnnotation(db: Database, itemId: number, annotation: NewAn
   insertFiles(db, itemId, annotation.files);
 }
 
-/** An annotation's rows put back exactly, its film's expiry included (⌘Z, undo.ts). */
-export function restoreAnnotation(db: Database, row: AnnotationRow): void {
+/**
+ * An annotation's rows put back (⌘Z, undo.ts), after its item. Its film's
+ * time counts while it was removed: once up (7 days after its last moment,
+ * unless the conversation's audio is kept), the film does not come back.
+ */
+export function restoreAnnotation(
+  db: Database,
+  row: AnnotationRow,
+  createdAtMs: number,
+  nowMs: number,
+): void {
+  const episodeId = contextEpisodeOf(db, row.itemId);
+  const up =
+    nowMs >= annotationFilmUpAtMs({ createdAtMs, startUs: row.startUs, endUs: row.endUs }) &&
+    (episodeId === null || !episodeAudioKept(db, episodeId));
+  const expiredAt = row.filmExpiredAtMs ?? (up ? nowMs : null);
   db.statement(
     `INSERT INTO context_annotations (item_id, start_us, end_us, manifest, record, film_expired_at_ms)
      VALUES (?, ?, ?, ?, ?, ?)`,
-  ).run(row.itemId, row.startUs, row.endUs, row.manifest, row.record, row.filmExpiredAtMs);
-  insertFiles(db, row.itemId, row.files);
+  ).run(row.itemId, row.startUs, row.endUs, row.manifest, row.record, expiredAt);
+  insertFiles(
+    db,
+    row.itemId,
+    row.files.filter((file) => expiredAt === null || file.role !== "film"),
+  );
 }
 
 function insertFiles(db: Database, itemId: number, files: readonly AnnotationFile[]): void {
@@ -228,14 +247,13 @@ export function growAnnotation(
  * revision of a call's annotation starts there); null when none.
  */
 export function callAnnotationOf(db: Database, episodeId: number, startUs: number): number | null {
-  const rows = db
+  const ids = db
     .statement("SELECT item_id FROM context_annotations WHERE start_us = ? ORDER BY item_id")
-    .all(startUs);
-  for (const row of rows) {
-    const itemId = int(row, "item_id");
-    if (contextEpisodeOf(db, itemId) === episodeId) return itemId;
-  }
-  return null;
+    .all(startUs)
+    .map((row) => int(row, "item_id"));
+  // The call's episode first; else the card wherever its conversation went since (regrouped,
+  // merged, cut): no two annotations start at the same microsecond.
+  return ids.find((itemId) => contextEpisodeOf(db, itemId) === episodeId) ?? ids[0] ?? null;
 }
 
 /** The names of an annotation's film pieces it holds, to adopt only the new ones. */
@@ -677,7 +695,9 @@ const REMOVED_CALLS = "annotate.removedCalls";
 /** How many removed call annotations are remembered: far more than calls in a week. */
 const REMOVED_CALLS_KEPT = 200;
 
-function removedCalls(db: Database): { episodeId: number; startUs: number }[] {
+type RemovedCall = { readonly startUs: number; readonly forgotten: boolean };
+
+function removedCalls(db: Database): RemovedCall[] {
   const row = db.statement("SELECT value FROM settings WHERE key = ?").get(REMOVED_CALLS);
   if (row === undefined) return [];
   const value: unknown = JSON.parse(str(row, "value"));
@@ -685,12 +705,11 @@ function removedCalls(db: Database): { episodeId: number; startUs: number }[] {
     ? value.flatMap((entry: unknown) =>
         typeof entry === "object" &&
         entry !== null &&
-        typeof Reflect.get(entry, "episodeId") === "number" &&
         typeof Reflect.get(entry, "startUs") === "number"
           ? [
               {
-                episodeId: Number(Reflect.get(entry, "episodeId")),
                 startUs: Number(Reflect.get(entry, "startUs")),
+                forgotten: Reflect.get(entry, "forgotten") === true,
               },
             ]
           : [],
@@ -699,31 +718,39 @@ function removedCalls(db: Database): { episodeId: number; startUs: number }[] {
 }
 
 /**
- * The user removed a call's annotation card (ADR 065): later revisions of
- * that call, the sweep's included, make no card again. Remembered in the
- * settings, so a restart keeps it; ⌘Z brings the card back, which its
- * revisions then grow (they look for a card first). Annotations of one
- * capture (no revision) are left alone.
+ * The user removed a call's annotation card (ADR 065), or forgot the stretch
+ * it was pinned to (`forgotten`: « Effacer les N dernières minutes », a
+ * passage deleted): later revisions of that call, the sweep's included, make
+ * no card again. Remembered in the settings by the annotation's start on the
+ * continuous clock, the helper's own key, whatever became of the
+ * conversation (regrouped, merged, cut); a restart keeps it. ⌘Z brings a
+ * removed card back, which its revisions then grow (they look for a card
+ * first); a forgotten one never comes back. Annotations of one capture (no
+ * revision) are left alone.
  */
-export function markCallAnnotationRemoved(db: Database, itemId: number, nowMs: number): void {
+export function markCallAnnotationRemoved(
+  db: Database,
+  itemId: number,
+  nowMs: number,
+  forgotten = false,
+): void {
   const row = annotationOf(db, itemId);
-  const episodeId = contextEpisodeOf(db, itemId);
-  if (row === null || episodeId === null || recordRevision(row.record) === 0) return;
-  const kept = removedCalls(db).filter(
-    (entry) => entry.episodeId !== episodeId || entry.startUs !== row.startUs,
-  );
-  kept.push({ episodeId, startUs: row.startUs });
+  if (row === null || recordRevision(row.record) === 0) return;
+  const kept = removedCalls(db).filter((entry) => entry.startUs !== row.startUs);
+  kept.push({ startUs: row.startUs, forgotten });
   db.statement(
     `INSERT INTO settings (key, value, updated_at_ms) VALUES (?, ?, ?)
      ON CONFLICT (key) DO UPDATE SET value = excluded.value, updated_at_ms = excluded.updated_at_ms`,
   ).run(REMOVED_CALLS, JSON.stringify(kept.slice(-REMOVED_CALLS_KEPT)), nowMs);
 }
 
-/** Whether the user removed this call's annotation card (`markCallAnnotationRemoved`). */
-export function callAnnotationRemoved(db: Database, episodeId: number, startUs: number): boolean {
-  return removedCalls(db).some(
-    (entry) => entry.episodeId === episodeId && entry.startUs === startUs,
-  );
+/** Whether the user removed (or forgot) this call's annotation card (`markCallAnnotationRemoved`). */
+export function callAnnotationRemoved(
+  db: Database,
+  startUs: number,
+): "removed" | "forgotten" | null {
+  const entry = removedCalls(db).find((removed) => removed.startUs === startUs);
+  return entry === undefined ? null : entry.forgotten ? "forgotten" : "removed";
 }
 
 /** The draw key until the user chooses one: ⌃ alone, either side (ADR 065, Téo's choice). */

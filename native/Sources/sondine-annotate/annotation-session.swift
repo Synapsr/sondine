@@ -207,8 +207,33 @@ final class AnnotationSession {
         callOn = true
         let status = registerAnnotate()
         if listensToPointer, drawKey != nil { pointer.start() }
+        startWatchingModifiers()
         delegate?.sessionChanged(capturing: capturing)
         return status
+    }
+
+    /// The modifiers read 20 times a second during the call (`CGEventSourceFlagsState`, no
+    /// permission, a few µs each): the draw key's release is seen even when the pointer does not
+    /// move, so a key left from a chord (⌃ after ⌃⌥⌘A) never draws without a new press.
+    private var modifierWatch: Timer?
+
+    private func startWatchingModifiers() {
+        guard listensToPointer, modifierWatch == nil else { return }
+        let timer = Timer(timeInterval: 0.05, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                guard self.callOn, self.drawKey != nil else {
+                    self.modifierWatch?.invalidate()
+                    self.modifierWatch = nil
+                    return
+                }
+                self.gate.observe(heldNow())
+            }
+        }
+        // Some slack: the wakeups, not the reads (1.4 µs each), are its cost.
+        timer.tolerance = 0.02
+        RunLoop.main.add(timer, forMode: .common)
+        modifierWatch = timer
     }
 
     /// The user chose another key, or none, during the call: the old one goes at once.
@@ -314,6 +339,8 @@ final class AnnotationSession {
         guard key == .annotate else { return }
         if pressed {
             let started = !schedule.capturing
+            // Its chord may hold the draw key (⌃ of ⌃⌥⌘A): that ⌃ never draws until it comes up.
+            gate.waitForRelease()
             deliberate(.key)
             // The key, unlike a stroke or a phrase, is a deliberate act: the edge glows as in Hex.
             if started, capture != nil { glowStart = ProcessInfo.processInfo.systemUptime }
@@ -340,13 +367,21 @@ final class AnnotationSession {
             // Typing is read from the keyboard itself (HID): the session's count also holds the
             // key-downs apps post (Discord, a paste, a utility's shortcut), which refused a first
             // ⇧ in Téo's fifth test. Those are only said. The modifiers' count is the keyboard's too.
+            // The key's own press: the latest of the keyboard's and the session's. A modifier an app
+            // posted (Universal Control, Screen Sharing, a KVM, the Accessibility Keyboard) is in the
+            // session's only; then that source is the keyboard, its keystrokes are typing too.
+            let live = down && !scripted
+            let times = drawPressTimes(
+                hidKeyDown: live ? eventAge(.flagsChanged, now: now, source: .hidSystemState) : nil,
+                sessionKeyDown: live ? eventAge(.flagsChanged, now: now) : nil,
+                hidKeystroke: live ? eventAge(.keyDown, now: now, source: .hidSystemState) : nil,
+                sessionKeystroke: live ? eventAge(.keyDown, now: now) : nil
+            )
             verdict = gate.step(
                 .of(input, buttonsDown: !scripted && NSEvent.pressedMouseButtons != 0), held: held, now: now,
-                keyDownAt: down && !scripted ? eventAge(.flagsChanged, now: now, source: .hidSystemState) ?? eventAge(.flagsChanged, now: now) : nil,
-                // Without the keyboard's answer, the session's: a guard rather than none.
-                lastKeystrokeAt: down && !scripted ? eventAge(.keyDown, now: now, source: .hidSystemState) ?? eventAge(.keyDown, now: now) : nil,
+                keyDownAt: times.keyDownAt, lastKeystrokeAt: times.lastKeystrokeAt,
                 flagsCount: scripted ? nil : UInt64(CGEventSource.counterForEventType(.hidSystemState, eventType: .flagsChanged)),
-                postedKeystrokeAt: down && !scripted ? eventAge(.keyDown, now: now) : nil
+                postedKeystrokeAt: times.postedKeystrokeAt
             )
             if let note = gate.note, let detail = AnnotateTraceDetail(rawValue: note.rawValue) {
                 // How long after the press the keystroke came; never which key.

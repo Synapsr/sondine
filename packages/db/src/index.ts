@@ -71,6 +71,7 @@ export {
   planContextAnchor,
   referencedContextFiles,
   removeContextItem,
+  dropPinnedContext,
   unpinContextItem,
   type AddContextResult,
   type ContextAnchor,

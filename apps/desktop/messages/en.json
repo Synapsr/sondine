@@ -723,6 +723,7 @@
   "settings_annotation_cue_words": "To hear “look here” during the whole call",
   "settings_annotation_draw_key": "Draw during a call",
   "settings_annotation_draw_key_detail": "Hold it and move the pointer: red ink, and the screen is filmed. Never with a click, a scroll or while typing.",
+  "settings_annotation_draw_key_zoom": "With it, scrolling zooms the screen (Accessibility ▸ Zoom): while zooming, the pointer draws. Choose another key here or there.",
   "settings_annotation_draw_key_left": "left {key}",
   "settings_annotation_draw_key_right": "right {key}",
   "settings_annotation_draw_key_none": "None",

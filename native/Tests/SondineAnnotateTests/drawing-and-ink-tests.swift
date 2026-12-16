@@ -173,8 +173,12 @@ struct DrawKeyTests {
         var h = gate()
         #expect(step(&h, .move, held: Modifiers(command: true, shift: true), now: 0, keyDownAt: 0, lastKeystrokeAt: nil, flagsCount: 20) == .idle)
         #expect(step(&h, .move, held: leftShift, now: 1_000, keyDownAt: 500, lastKeystrokeAt: nil, flagsCount: 21) == .idle)
-        // Let go and pressed again: two more.
-        #expect(step(&h, .move, held: leftShift, now: 2_000, keyDownAt: 1_500, lastKeystrokeAt: nil, flagsCount: 23) == .ink)
+        // Two more changes are no proof after a chord (they may be other keys let go): only ⇧ seen
+        // up (the 20 Hz poll) frees it; pressed again, it draws.
+        #expect(step(&h, .move, held: leftShift, now: 2_000, keyDownAt: 1_500, lastKeystrokeAt: nil, flagsCount: 23) == .idle)
+        h.observe(Modifiers())
+        _ = step(&h, .move, held: leftShift, now: 2_600, keyDownAt: 2_550, lastKeystrokeAt: nil, flagsCount: 25)
+        #expect(step(&h, .move, held: leftShift, now: 2_900, keyDownAt: 2_550, lastKeystrokeAt: nil, flagsCount: 25) == .ink)
     }
 
     @Test func aRightModifierKeyHasTheSameGuards() {

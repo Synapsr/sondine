@@ -4365,6 +4365,8 @@ export const AnnotationStatus = z.strictObject({
   drawKey: z.string().min(1).max(64).nullable(),
   /** What macOS does with Fn, read when Fn is in the draw key; null otherwise or unknown. */
   fnKey: DictationFnKey.nullable(),
+  /** macOS's Zoom scrolls with the draw key's modifiers: scrolling with it held zooms, unseen. */
+  zoomScroll: z.boolean(),
 });
 export type AnnotationStatus = z.output<typeof AnnotationStatus>;
 

@@ -1400,6 +1400,56 @@ sweep at start removed the empty folder of a call left before.
   and replace only the revision they were made from: a newer one keeps its
   own.
 
+### After the fourth review (2026-12-16)
+
+- **A key left from a chord never draws.** Letting go of ⌘ then ⌥ after
+  ⌃⌥⌘A is two changes of the modifiers with ⌃ still held, which the rule
+  « two changes since it was blocked are a new press » took for one: ink
+  flowed 250 ms later. After a chord holding the draw key (one the pointer's
+  events showed, the annotation key pressed, or one read between them), only
+  the key seen up frees it; the count of changes frees only a press voided
+  with the key alone held (a click, typing). The modifiers are read 20 times
+  a second during a call (`CGEventSourceFlagsState`, no permission, 1.4 µs a
+  read, about 0.1 s of CPU an hour plus the timer's wakeups, with 20 ms of
+  slack), so the key's release is seen without the pointer moving.
+- **A stretch forgotten takes the call's card for good.** « Effacer les N
+  dernières minutes », a passage or a conversation deleted, mark a call's
+  annotation among the items they drop as forgotten: its later revisions,
+  which hold every moment's film, the forgotten ones included, make no card
+  again, the sweep's neither. Keeping the moments after the stretch would
+  need the helper to drop pieces it still finishes into every revision; the
+  card goes whole rather than any of its film coming back. The pieces stay
+  in the call's folder until its last revision, then go with it.
+- **⌘Z keeps an annotation's rows beside its capture, out of its print**: a
+  card that grew, had its keyframes made again or its film expired never
+  makes an unrelated ⌘Z refuse, and no manifest is hashed at each edit. Only
+  a step that removed the card holds its files, and its film only until its
+  time is up; a card brought back past its 7 days comes back without film.
+- **A modifier an app posted** (Universal Control, Screen Sharing, a KVM, the
+  Accessibility Keyboard) keeps its 250 ms hold and its typing guard: the
+  key's press is the latest of the keyboard's and the session's times, and
+  when only the session saw it, the session's keystrokes are typing.
+- **The viewer's ← → are its own**: the player's keys stand aside while a
+  keyframe is open large.
+- **The default draw key is checked at start**: annotating on, the key the
+  default gives (⌃ now) gives way to the first free one when the dictation or
+  the capture key holds it, as turning on does.
+- **⌃ + scroll for macOS's Zoom** is taken by Zoom before any app: the helper
+  never sees it, and zooming with ⌃ held would draw. Core reads Zoom's
+  setting (`com.apple.universalaccess`, `closeViewScrollWheelToggle` and its
+  modifiers) and Settings says so under the draw key when they meet.
+- **The removal is remembered by the annotation's start** on the continuous
+  clock, the helper's own key, and the card found again by it, whatever
+  became of its conversation (regrouped, merged, cut). A removed card's
+  latest revision waits on disk while ⌘Z can bring it back in this session,
+  the call's folder with it; ⌘Z then grows the card with it. The sweep takes
+  what still waits at the next start.
+- Dismissed: main's SIGKILL 50 s after a call ended stays: the helper exits
+  on its own 20 s after its input closes, itself closed at most 20 s after
+  the call; the kill is for a helper that hangs. The stream stops when the
+  call ends (`call` null), before the last revision is finished, so macOS's
+  indicator goes then, not when the helper exits.
+
 ## Questions for Téo
 
 None open. The three questions of the second draft are answered above
