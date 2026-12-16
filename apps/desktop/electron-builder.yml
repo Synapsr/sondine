@@ -108,6 +108,7 @@ mac:
     - Contents/Helpers/Sondine Voice\.app
     - Contents/Helpers/Sondine Notch\.app
     - Contents/Helpers/Sondine Dictation\.app
+    - Contents/Helpers/Sondine Annotate\.app
   notarize: false
   # Only notarization needs a secure timestamp: `release:mac` sets both.
   timestamp: none
