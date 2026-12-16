@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   annotationOf,
@@ -131,7 +131,6 @@ function writeHelperOutput(root: string, name: string) {
   const folder = join(root, name);
   mkdirSync(join(folder, "frames"), { recursive: true });
   writeFileSync(join(call, "piece-001.mp4"), "film bytes");
-  writeFileSync(join(call, "film.json"), "{}");
   writeFileSync(`${folder}.json`, JSON.stringify({ version: 1, name: "annotation-001.json" }));
   writeFileSync(join(folder, "frames", "frame-01.jpg"), "frame bytes");
   writeFileSync(join(folder, "contact-sheet.jpg"), "sheet bytes");
@@ -170,6 +169,26 @@ describe("the draw key beside the dictation (ADR 065)", () => {
     await services.annotation.setDrawKey({ drawKey: "right-option" });
     await expect(services.dictation.setSettings(dictation("right-option"))).rejects.toThrow();
     await expect(services.annotation.setDrawKey({ drawKey: "shift" })).rejects.toThrow();
+  });
+});
+
+describe("a call's folder while the call goes on (ADR 065)", () => {
+  it("is never taken from under the next capture: only an empty one goes", async () => {
+    const { data, runtime } = setup("granted");
+    const services = await runtime.runPromise(Api);
+    const { episodeId } = await seedCall(runtime);
+    const root = join(data.dir, DATA_LAYOUT.annotationsDir);
+    const name = "call-1-2026-12-16T09-00-12/annotation-001";
+    const { call } = writeHelperOutput(root, name);
+    // The call's next capture films into the same folder while the first is adopted.
+    writeFileSync(join(call, "annotation-002.mp4"), "the next capture's film");
+    await services.annotation.finished({
+      annotation: name,
+      episodeId,
+      startUs: us(12),
+      endUs: us(18),
+    });
+    expect(readFileSync(join(call, "annotation-002.mp4"), "utf8")).toBe("the next capture's film");
   });
 });
 
@@ -263,6 +282,7 @@ describe("annotations in core", () => {
     });
 
     expect(contextFiles(data.dir)).toHaveLength(3);
+    // Empty once adopted: the call's folder goes.
     expect(existsSync(call)).toBe(false);
     const row = await runtime.runPromise(
       Effect.map(Database, (db: Db) => {

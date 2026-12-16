@@ -66,7 +66,7 @@ struct AnnotateMessageTests {
             #expect(try object(encoded.dropLast()) == object(Data(line.utf8)))
             types.insert(try #require(try object(Data(line.utf8))["type"] as? String))
         }
-        #expect(types == ["ready", "key", "started", "words-request", "finished", "failed"])
+        #expect(types == ["ready", "key", "started", "words-request", "finished", "failed", "trace"])
     }
 
     @Test func eventsDecodeToTheirValues() throws {
@@ -78,6 +78,8 @@ struct AnnotateMessageTests {
         #expect(events[6] == .finished(annotation: name, episodeId: 42, startUs: 426_160_365_468, endUs: 426_170_365_468))
         #expect(events[7] == .failed(.screen, annotation: nil))
         #expect(events[8] == .failed(.finish, annotation: name))
+        #expect(events[9] == .trace(.captureStart, detail: .phrase, ms: nil))
+        #expect(events[10] == .trace(.captureEnd, detail: .quiet, ms: 14_250))
     }
 
     @Test func invalidEventsAreRejected() throws {

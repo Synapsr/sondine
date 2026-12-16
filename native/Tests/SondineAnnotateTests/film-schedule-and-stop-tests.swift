@@ -41,17 +41,19 @@ struct FilmScheduleTests {
     }
 
     @Test func aSceneChangeKeepsACaptureGoingUpToItsLimit() {
-        var schedule = FilmSchedule(quietMs: 10_000, sceneLimitMs: 60_000)
+        var schedule = FilmSchedule()
         _ = schedule.handle(.trigger, atMs: 0)
         _ = schedule.handle(.sceneChange, atMs: 9_000)
         #expect(schedule.handle(.tick, atMs: 18_999) == [])
-        // A video playing: the screen changes all the time, the capture still ends by 60 s.
-        _ = schedule.handle(.sceneChange, atMs: 50_000)
-        _ = schedule.handle(.sceneChange, atMs: 50_001)
-        _ = schedule.handle(.sceneChange, atMs: 59_000)
-        #expect(schedule.state == .capturing(lastTriggerMs: 0, lastActivityMs: 50_000))
-        #expect(schedule.handle(.tick, atMs: 59_999) == [])
-        #expect(schedule.handle(.tick, atMs: 60_000) == [.stopCapture, .annotationEnded])
+        // Windows changing all the time, or a video: the capture still ends 20 s after its
+        // trigger, so gestures 25 s apart stay annotations of their own.
+        _ = schedule.handle(.sceneChange, atMs: 10_000)
+        _ = schedule.handle(.sceneChange, atMs: 10_001)
+        _ = schedule.handle(.sceneChange, atMs: 15_000)
+        #expect(schedule.state == .capturing(lastTriggerMs: 0, lastActivityMs: 10_000))
+        #expect(schedule.handle(.tick, atMs: 19_999) == [])
+        #expect(schedule.handle(.tick, atMs: 20_000) == [.stopCapture, .annotationEnded])
+        #expect(schedule.handle(.trigger, atMs: 25_000) == [.startCapture, .annotationStarted])
     }
 
     @Test func drawingKeepsACaptureOpenHoweverLong() {

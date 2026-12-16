@@ -102,7 +102,7 @@ final class FilmRunState: @unchecked Sendable {
             stills += 1
             if firstStillTicks == nil { firstStillTicks = mach_absolute_time() }
         case let .failed(message): failures.append(message)
-        case .annotationStarted, .annotationEnded: break
+        case .annotationStarted, .annotationEnded, .streamStarted: break
         case let .streamStopped(result):
             let done = onStopped
             lock.unlock()

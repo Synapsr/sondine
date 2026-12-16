@@ -15,6 +15,8 @@ public enum ScreenFilmEvent: Sendable {
     case still(CandidateFrame)
     case annotationStarted(hostTicks: UInt64)
     case annotationEnded(hostTicks: UInt64)
+    /// The stream started, `ms` after it was asked for.
+    case streamStarted(ms: UInt64)
     /// The stream failed or stopped on its own; the film ends.
     case failed(String)
     case streamStopped(FilmStopResult)
@@ -150,6 +152,7 @@ public final class ScreenFilm: NSObject, SCStreamOutput, SCStreamDelegate, @unch
     }
 
     private func startStream(fps: Int32) {
+        let asked = DispatchTime.now()
         let wait = DispatchSemaphore(value: 0)
         let box = OnceBox<Result<Started, Error>>()
         let exclusions = exclusions
@@ -187,6 +190,7 @@ public final class ScreenFilm: NSObject, SCStreamOutput, SCStreamDelegate, @unch
             stream = started.stream
             outputSize = started.size
             display = started.display
+            report(.streamStarted(ms: (DispatchTime.now().uptimeNanoseconds - asked.uptimeNanoseconds) / 1_000_000))
         case let .failure(error):
             report(.failed("the screen could not be filmed: \(error.localizedDescription)"))
         case nil:

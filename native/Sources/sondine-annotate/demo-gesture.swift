@@ -76,3 +76,37 @@ func demoGesture(_ session: AnnotationSession, shot: URL?, startUptime: Double) 
     key(0.05, pressed: false)
     return steps
 }
+
+/// One trigger of `serve --demo-plan`, scripted (the end-to-end check of ADR 065's captures): the
+/// key tapped (`key`), a circle drawn with ⇧ alone held past its 250 ms (`stroke`), or nothing
+/// (`none`: a slot the check fills itself, with a phrase heard). Steps as `demoGesture`.
+@MainActor
+func demoTrigger(_ session: AnnotationSession, kind: String, startUptime: Double) -> [(Double, () -> Void)] {
+    let display = CGDisplayBounds(displayUnderPointer())
+    func at(_ x: Double, _ y: Double) -> (Double, Double) { (display.minX + x * display.width, display.minY + y * display.height) }
+    var steps: [(Double, () -> Void)] = []
+    var t = 0.0
+    func step(_ delay: Double, _ action: @escaping () -> Void) {
+        t += delay
+        steps.append((t, action))
+    }
+    switch kind {
+    case "none":
+        break
+    case "key":
+        let (down, up) = (startUptime, startUptime + 0.08)
+        steps.append((0, { session.simulate(key: .annotate, pressed: true, atUptime: down) }))
+        steps.append((0.08, { session.simulate(key: .annotate, pressed: false, atUptime: up) }))
+    default:
+        let shift = Modifiers(shift: true, device: DeviceModifier.leftShift)
+        let (sx, sy) = at(0.6, 0.45)
+        for _ in 0 ..< 6 { step(0.06) { session.simulate(pointer: .moved(x: sx, y: sy, modifiers: shift)) } }
+        for i in 0 ... 40 {
+            let a = 2 * Double.pi * Double(i) / 38
+            let (x, y) = at(0.52 + 0.08 * cos(a), 0.45 + 0.08 * sin(a) * display.width / display.height)
+            step(0.012) { session.simulate(pointer: .moved(x: x, y: y, modifiers: shift)) }
+        }
+        step(0.05) { session.simulate(pointer: .moved(x: sx, y: sy, modifiers: Modifiers())) }
+    }
+    return steps
+}

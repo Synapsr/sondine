@@ -52,18 +52,20 @@ function setup(binary: string | null = "/fake/sondine-annotate") {
       return { segments: [{ t0: 0, t1: 500, text: "regardez ici" }], words: [], estimated: true };
     },
   };
+  const traced: string[] = [];
   const annotate = createAnnotate({
     binary,
     folder: "/data/annotations",
     core,
     log: () => undefined,
+    trace: (event, fields) => traced.push(`${event} ${JSON.stringify(fields ?? {})}`),
     spawn: () => {
       const helper = new FakeHelper();
       helpers.push(helper);
       return helper as unknown as ChildProcess;
     },
   });
-  return { annotate, helpers, calls };
+  return { annotate, helpers, calls, traced };
 }
 
 describe("main's sondine-annotate (ADR 065)", () => {
@@ -209,5 +211,24 @@ describe("main's sondine-annotate (ADR 065)", () => {
     annotate.heard({ episodeId: 42, words });
     expect(helpers[0]?.lines.at(-1)).toEqual({ type: "heard", words });
     expect(helpers[0]?.lines.filter((line) => line.type === "heard")).toHaveLength(1);
+  });
+
+  it("keeps a local trace of captures: events and durations, never a word", () => {
+    const { annotate, helpers, traced } = setup();
+    annotate.config({ enabled: true, excludedBundleIds: [], drawKey: "shift" });
+    annotate.call(42);
+    const helper = helpers[0];
+    helper?.say({ type: "trace", event: "capture-start", detail: "phrase", ms: null });
+    helper?.say({ type: "trace", event: "capture-end", detail: "quiet", ms: 14_000 });
+    helper?.say({ type: "failed", reason: "screen", annotation: null });
+    annotate.heard({ episodeId: 42, words: [{ startUs: 1, endUs: 2, text: "regarde" }] });
+    expect(traced).toEqual([
+      expect.stringMatching(/^helper-start /u),
+      'capture-start {"detail":"phrase","ms":null}',
+      'capture-end {"detail":"quiet","ms":14000}',
+      'failed {"reason":"screen"}',
+      'heard {"words":1}',
+    ]);
+    expect(traced.join("\n")).not.toContain("regarde");
   });
 });

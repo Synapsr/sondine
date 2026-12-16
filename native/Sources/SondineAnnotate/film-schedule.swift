@@ -18,7 +18,7 @@ public struct FilmSchedule: Sendable, Equatable {
     public static let quietMs: UInt64 = 10_000
     /// How long after its last trigger scene changes alone may keep a capture going, its quiet
     /// included.
-    public static let sceneLimitMs: UInt64 = 60_000
+    public static let sceneLimitMs: UInt64 = 20_000
 
     public enum State: Sendable, Equatable {
         /// Nothing films.

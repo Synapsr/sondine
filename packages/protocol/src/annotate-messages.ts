@@ -184,6 +184,26 @@ export const ANNOTATE_COMMAND_TYPES: readonly AnnotateCommandType[] = AnnotateCo
   (option) => option.shape.type.value,
 );
 
+/** What a `trace` line says happened (ADR 065): events and times, never a word or an image. */
+export const ANNOTATE_TRACE_EVENTS = [
+  "capture-start",
+  "stream-start",
+  "capture-end",
+  "piece",
+  "no-film",
+  "phrase-heard",
+] as const;
+/** Its detail: a capture's trigger, why it ended, or why it has no film. */
+export const ANNOTATE_TRACE_DETAILS = [
+  "key",
+  "stroke",
+  "phrase",
+  "quiet",
+  "end",
+  "screen",
+  "film",
+] as const;
+
 export const AnnotateEvent = named(
   "AnnotateEvent",
   "One line sondine-annotate sends main.",
@@ -215,6 +235,18 @@ export const AnnotateEvent = named(
       episodeId: z.int().positive(),
       startUs: Microseconds,
       endUs: Microseconds,
+    }),
+    /**
+     * For the local diagnostics only (`diagnostics/annotate.jsonl`): a capture started (and by
+     * what), its stream started (`ms` after the trigger), it ended (and why, `ms` long), its
+     * piece (`ms` of film), a capture with no film, a pointing phrase heard (`ms` after it was
+     * said). Never a word, an app or an image.
+     */
+    z.strictObject({
+      type: z.literal("trace"),
+      event: z.enum(ANNOTATE_TRACE_EVENTS),
+      detail: z.enum(ANNOTATE_TRACE_DETAILS).nullable(),
+      ms: z.int().min(0).nullable(),
     }),
     /**
      * Something failed: `screen` (Screen Recording refused), `disk` (no room),

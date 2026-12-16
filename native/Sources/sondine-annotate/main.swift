@@ -17,7 +17,7 @@ signal(SIGPIPE, SIG_IGN)
 umask(0o077)
 
 let usage = """
-usage: sondine-annotate serve [--demo]
+usage: sondine-annotate serve [--demo [--demo-plan key,stroke,...] [--demo-every <s>]]
        sondine-annotate probe
        sondine-annotate request
        sondine-annotate film --out <folder> [--seconds <s>] [--trigger-every <s>] [--quiet-ms <ms>]
@@ -53,7 +53,9 @@ func option(_ name: String, in arguments: [String] = arguments) -> String? {
 
 switch command {
 case "serve":
-    MainActor.assumeIsolated { runServe(demo: arguments.contains("--demo")) }
+    let plan = (option("--demo-plan") ?? "").split(separator: ",").map(String.init)
+    let every = option("--demo-every").flatMap(Double.init) ?? 20
+    MainActor.assumeIsolated { runServe(demo: arguments.contains("--demo"), demoPlan: plan, demoEvery: every) }
 case "probe":
     Task {
         emit(["screen": await ScreenAccess.probe().rawValue])

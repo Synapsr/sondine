@@ -90,6 +90,7 @@ export {
   annotationDrawKey,
   annotationEnabled,
   heardWords,
+  wholeWords,
   setAnnotationDrawKey,
   annotationsOfEpisode,
   annotationsWithFilm,

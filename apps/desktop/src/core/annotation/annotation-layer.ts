@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 import { constants } from "node:fs";
-import { copyFile, mkdir, readFile, readdir, rename, rm, rmdir, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, readFile, rename, rm, rmdir, writeFile } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { promisify } from "node:util";
@@ -250,14 +250,9 @@ export const annotationLayer = Layer.effect(
       await rm(folder, { recursive: true, force: true });
       await rm(record, { force: true });
       for (const piece of pieces) await rm(piece, { force: true });
-      const call = dirname(folder);
-      const left = await readdir(call).catch(() => null);
-      // A call's folder keeps its film manifest until its last annotation is in.
-      if (left !== null && left.every((name) => name === "film.json")) {
-        await rm(call, { recursive: true, force: true });
-      } else if (left !== null && left.length === 0) {
-        await rmdir(call).catch(() => undefined);
-      }
+      // The call's folder goes only when empty: its call may go on, its helper filming the
+      // next capture into it (an empty folder is made again at each capture's start).
+      await rmdir(dirname(folder)).catch(() => undefined);
     };
 
     const finished: AnnotationsService["finished"] = async (input) => {

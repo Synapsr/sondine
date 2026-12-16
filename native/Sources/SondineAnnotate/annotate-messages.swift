@@ -218,6 +218,21 @@ public enum AnnotateFailure: String, Sendable {
     case finish
 }
 
+/// What a `trace` line says happened: events and times, never a word or an image.
+public enum AnnotateTraceEvent: String, Sendable {
+    case captureStart = "capture-start"
+    case streamStart = "stream-start"
+    case captureEnd = "capture-end"
+    case piece
+    case noFilm = "no-film"
+    case phraseHeard = "phrase-heard"
+}
+
+/// A trace's detail: a capture's trigger, why it ended, or why it has no film.
+public enum AnnotateTraceDetail: String, Sendable {
+    case key, stroke, phrase, quiet, end, screen, film
+}
+
 public enum AnnotateEvent: Equatable, Sendable {
     /// Running, waiting for its `config`; whether it may film the screen now.
     case ready(screen: ScreenAccess)
@@ -230,6 +245,8 @@ public enum AnnotateEvent: Equatable, Sendable {
     /// Its folder holds `annotation.json`, `frames/` and the sheet.
     case finished(annotation: String, episodeId: UInt64, startUs: UInt64, endUs: UInt64)
     case failed(AnnotateFailure, annotation: String?)
+    /// For the local diagnostics only.
+    case trace(AnnotateTraceEvent, detail: AnnotateTraceDetail?, ms: UInt64?)
 
     /// One JSON line, newline included.
     public func encodedLine() -> Data {
@@ -249,6 +266,8 @@ public enum AnnotateEvent: Equatable, Sendable {
                 "startUs": NSNumber(value: startUs), "endUs": NSNumber(value: endUs),
             ]
         case let .failed(reason, annotation): ["type": "failed", "reason": reason.rawValue, "annotation": annotation ?? NSNull()]
+        case let .trace(event, detail, ms):
+            ["type": "trace", "event": event.rawValue, "detail": detail?.rawValue ?? NSNull(), "ms": ms.map { NSNumber(value: $0) } ?? NSNull()]
         }
         // Only strings, numbers, booleans and null: serialization cannot fail.
         var line = (try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys, .withoutEscapingSlashes])) ?? Data()
@@ -283,6 +302,13 @@ public enum AnnotateEvent: Equatable, Sendable {
             return .finished(
                 annotation: try object.annotation("annotation"), episodeId: try object.positive("episodeId"),
                 startUs: try object.whole("startUs"), endUs: try object.whole("endUs")
+            )
+        case "trace":
+            try object.only(["type", "event", "detail", "ms"])
+            return .trace(
+                try object.oneOf("event", AnnotateTraceEvent.init(rawValue:)),
+                detail: try object.nullable("detail") { try $0.oneOf("detail", AnnotateTraceDetail.init(rawValue:)) },
+                ms: try object.nullable("ms") { try $0.whole("ms") }
             )
         case "failed":
             try object.only(["type", "reason", "annotation"])

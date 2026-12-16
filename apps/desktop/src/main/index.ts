@@ -101,6 +101,7 @@ import { createMediaRelay, handleMediaRequest } from "./media-protocol";
 import { createIslandIcons } from "./island-icons";
 import { createNotch } from "./notch";
 import { createAnnotate } from "./annotate";
+import { fileAnnotateTrace } from "./annotate-trace";
 import { createDictation } from "./dictation";
 import { addFromNotch } from "./notch-context";
 import { loadHaptic } from "./haptic";
@@ -390,6 +391,7 @@ function start(): void {
       },
     },
     log: (event, fields) => log.info(event, fields),
+    trace: fileAnnotateTrace(join(paths.root, DATA_LAYOUT.annotateTraceFile)),
   });
 
   // Sondine's own dictation (ADR 056): `sondine-dictation` while it is on.

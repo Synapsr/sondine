@@ -8,6 +8,7 @@ import {
   type AnnotateTranscript,
 } from "@sondine/protocol";
 import { ANNOTATE_DEFAULT_DRAW_KEY, ANNOTATE_DEFAULT_SHORTCUT } from "../shared/annotation";
+import type { AnnotateTrace } from "./annotate-trace";
 
 /** A word core's live model read, on the continuous clock. */
 export interface HeardWord {
@@ -39,6 +40,8 @@ export interface AnnotateOptions {
   readonly folder: string;
   readonly core: AnnotateCore;
   readonly log: (event: string, fields?: LogFields) => void;
+  /** The local trace (`diagnostics/annotate.jsonl`): events and durations, never a word. */
+  readonly trace?: AnnotateTrace;
   /** The development app's lab only (`dev:annotate-lab --app`): each call plays the scripted gesture. */
   readonly demo?: boolean;
   readonly spawn?: (binary: string, args: readonly string[]) => ChildProcess;
@@ -74,6 +77,7 @@ const FINISH_GRACE_MS = 30_000;
 export function createAnnotate(options: AnnotateOptions): Annotate {
   const start = options.spawn ?? spawnHelper;
   const { log, core } = options;
+  const trace: AnnotateTrace = options.trace ?? (() => undefined);
   let enabled = false;
   let excluded: readonly string[] = [];
   let shortcut: string | null = ANNOTATE_DEFAULT_SHORTCUT;
@@ -106,11 +110,17 @@ export function createAnnotate(options: AnnotateOptions): Annotate {
     switch (event.type) {
       case "ready":
         log("annotate.ready", { screen: event.screen });
+        trace("helper-ready", { screen: event.screen });
         return;
       case "key":
         log("annotate.key", { status: event.status });
+        trace("key", { status: event.status });
+        return;
+      case "trace":
+        trace(event.event, { detail: event.detail, ms: event.ms });
         return;
       case "started":
+        trace("started");
         core.started({
           annotation: event.annotation,
           episodeId: event.episodeId,
@@ -126,6 +136,7 @@ export function createAnnotate(options: AnnotateOptions): Annotate {
           );
         return;
       case "finished":
+        trace("finished", { ms: Math.round((event.endUs - event.startUs) / 1_000) });
         core.finished({
           annotation: event.annotation,
           episodeId: event.episodeId,
@@ -135,6 +146,7 @@ export function createAnnotate(options: AnnotateOptions): Annotate {
         return;
       case "failed":
         log("annotate.failed", { reason: event.reason });
+        trace("failed", { reason: event.reason });
         return;
     }
   };
@@ -150,6 +162,7 @@ export function createAnnotate(options: AnnotateOptions): Annotate {
       return;
     }
     child = process;
+    trace("helper-start", { pid: process.pid ?? null });
     const events = createJsonLinesDecoder(AnnotateEvent, { maxLineBytes: ANNOTATE_LINE_MAX });
     process.stdout?.on("data", (chunk: Buffer) => {
       for (const result of events.push(chunk)) {
@@ -163,6 +176,7 @@ export function createAnnotate(options: AnnotateOptions): Annotate {
       if (child === process) child = null;
       finishing.delete(process);
       log("annotate.exit", { code, signal });
+      trace("helper-exit", { code, signal });
     });
     sendConfig(process);
     send(process, { type: "call", episodeId });
@@ -209,6 +223,7 @@ export function createAnnotate(options: AnnotateOptions): Annotate {
     heard(input) {
       // Only the call the helper films: a late word of another call stays out.
       if (input.episodeId !== episodeId || input.words.length === 0) return;
+      trace("heard", { words: input.words.length });
       send(child, { type: "heard", words: [...input.words] });
     },
     pid: () => child?.pid ?? null,

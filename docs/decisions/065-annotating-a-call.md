@@ -1005,8 +1005,10 @@ no key press and no scene change (Hex's luma test on the 220 ms stills,
 over 0.08). While a stroke is being drawn (the draw key or the capture key
 held) it never ends, however long the stroke. Triggers within it join the
 same annotation; one after it starts the next. With scene changes alone a
-capture ends at most 60 s after its last trigger, so a video in the call
-cannot film forever. A capture whose stream never started (Screen Recording
+capture ends at most 20 s after its last trigger: windows changing all the
+time, or a video in the call, never fold gestures 25 s apart into one
+annotation (first set at 60 s; the end-to-end run on a Mac in use joined
+three triggers 20 s apart into one capture of 75 s). A capture whose stream never started (Screen Recording
 withdrawn, ScreenCaptureKit silent past 10 s) films nothing and leaves no
 annotation; Settings ▸ Écoute then says « Sondine ne peut plus enregistrer
 l'écran : rien n'est filmé », since nothing else shows a capture.
@@ -1145,7 +1147,33 @@ start a stream; the 60 Hz poll and scrolls read the modifiers with their
 sides from `CGEventSource.flagsState`; annotations made before keep reading a
 `buffer` piece.
 
-### Still to check on a signed build
+### Téo's second test (2026-12-16, build f99089c2)
+
+In a Discord call, five captures started (core's `api.annotation.started`)
+and only the first finished; « regarde ici » started none. Two causes, both
+reproduced end to end (`test/annotate-e2e.test.ts`: the real core, main's
+relay and the packaged, signed `sondine-annotate`, the key and ⇧ played in
+the helper, « regarde ici » said by `say` and read by Parakeet):
+
+- **The call's folder went from under the helper.** Once core adopted the
+  first annotation, the call's folder was empty and core removed it; the
+  helper, which made it only when the call began, then filmed and wrote the
+  next captures into a folder that no longer existed: they failed (`film`)
+  and never finished. The helper now makes the folder at each capture's
+  start and before writing its record; core removes a call's folder only
+  when it is empty (`rmdir`), never with what it holds.
+- **Parakeet times pieces of words.** Its tokens for « Regarde ici » are
+  « Reg », « ar », « de », « ici »: the phrase was looked for in pieces and
+  never found, live or in the keyframes' cue words. Core now joins them into
+  whole words (`wholeWords`) before sending them and for the keyframes.
+
+Before (the helper of 0b5d6f72): 3 captures started, 1 finished, the others
+`failed: film`. After: every capture started is an annotation. A local trace,
+`diagnostics/annotate.jsonl` (main writes it, the helper sends `trace`
+lines): the helper's start and exit, each capture's trigger, its stream's
+start, its end and why, its piece, a capture without film, a phrase heard
+and how late; never a word, an app, a window or an image. It never leaves the
+Mac, and the anonymous report reads nothing of it.
 
 Listed for the maintainer, never run on Téo's Sondine: the modifier flags'
 device bits (left and right) and Fn on the pointer's events and in

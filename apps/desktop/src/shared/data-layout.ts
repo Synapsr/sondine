@@ -48,6 +48,8 @@ export const DATA_LAYOUT = {
   browserTraceFile: "diagnostics/browser-link.jsonl",
   /** The dictation key's trace (ADR 056): categories with their time, never a word. */
   dictationKeyTraceFile: "diagnostics/dictation-key.jsonl",
+  /** Annotating a call's trace (ADR 065): captures, triggers, durations, never a word. */
+  annotateTraceFile: "diagnostics/annotate.jsonl",
 } as const;
 
 /** macOS limits `sun_path` to 104 bytes including the terminator. */

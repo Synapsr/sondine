@@ -58,6 +58,10 @@ private final class CallLink: AnnotationSessionDelegate {
         owner?.prune()
     }
 
+    func sessionTrace(_ event: AnnotateTraceEvent, detail: AnnotateTraceDetail?, ms: UInt64?) {
+        owner?.send(.trace(event, detail: detail, ms: ms))
+    }
+
     func sessionFailed(_ failure: AnnotationSession.Failure) {
         warn(failure.message)
         let reason: AnnotateFailure = switch failure.kind {
@@ -82,6 +86,10 @@ final class ServeController {
     /// `serve --demo`, the development app's only: each call plays the lab's gesture, the real
     /// pointer left out (ADR 065's lab).
     private let demo: Bool
+    /// `serve --demo --demo-plan key,stroke,…`: instead of the gesture, one trigger every
+    /// `demoEvery` seconds of each call (the end-to-end check of several captures in one call).
+    private let demoPlan: [String]
+    private let demoEvery: Double
     private var folder: URL?
     private(set) var exclusions = FilmExclusions()
     /// The annotation key from the last config; nil when the user unbound it.
@@ -105,8 +113,10 @@ final class ServeController {
 
     func send(_ event: AnnotateEvent) { writer.send(event) }
 
-    init(demo: Bool) {
+    init(demo: Bool, demoPlan: [String] = [], demoEvery: Double = 20) {
         self.demo = demo
+        self.demoPlan = demoPlan
+        self.demoEvery = demoEvery
     }
 
     func ready(_ screen: ScreenAccess) { send(.ready(screen: screen)) }
@@ -190,7 +200,15 @@ final class ServeController {
         }
         current = link
         keyStatus = Self.status(session.callStarted())
-        if demo {
+        if demo, !demoPlan.isEmpty {
+            for (index, kind) in demoPlan.enumerated() {
+                let offset = 2 + Double(index) * demoEvery
+                let start = ProcessInfo.processInfo.systemUptime + offset
+                for (time, action) in demoTrigger(session, kind: kind, startUptime: start) {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + offset + time) { MainActor.assumeIsolated { action() } }
+                }
+            }
+        } else if demo {
             let start = ProcessInfo.processInfo.systemUptime + 2
             for (time, action) in demoGesture(session, shot: nil, startUptime: start) {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 2 + time) { MainActor.assumeIsolated { action() } }
@@ -253,10 +271,10 @@ final class ServeController {
 /// `sondine-annotate serve`: an accessory app (no Dock icon) that says `ready`, then reads main's
 /// commands until stdin closes.
 @MainActor
-func runServe(demo: Bool) -> Never {
+func runServe(demo: Bool, demoPlan: [String] = [], demoEvery: Double = 20) -> Never {
     let app = NSApplication.shared
     app.setActivationPolicy(.accessory)
-    let controller = ServeController(demo: demo)
+    let controller = ServeController(demo: demo, demoPlan: demoPlan, demoEvery: demoEvery)
     Task { @MainActor in
         controller.ready(await ScreenAccess.probe())
         readLines(

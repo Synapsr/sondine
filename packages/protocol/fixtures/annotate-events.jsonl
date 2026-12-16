@@ -7,3 +7,5 @@
 {"type":"finished","annotation":"call-42-2026-12-16T12-00-00/annotation-001","episodeId":42,"startUs":426160365468,"endUs":426170365468}
 {"type":"failed","reason":"screen","annotation":null}
 {"type":"failed","reason":"finish","annotation":"call-42-2026-12-16T12-00-00/annotation-001"}
+{"type":"trace","event":"capture-start","detail":"phrase","ms":null}
+{"type":"trace","event":"capture-end","detail":"quiet","ms":14250}

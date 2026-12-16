@@ -378,6 +378,31 @@ export function annotationWords(
   );
 }
 
+/**
+ * Whole words of a segment's text, timed by the timings over them. A model's
+ * timings may be pieces of words (Parakeet's tokens: « Reg », « ar », « de »):
+ * a word takes the first start and the last end of those it holds. Times are
+ * ms from the segment's start, as the timings'.
+ */
+export function wholeWords(
+  text: string,
+  timings: readonly WordTiming[],
+): { readonly text: string; readonly startMs: number; readonly endMs: number }[] {
+  const words: { text: string; startMs: number; endMs: number }[] = [];
+  for (const match of text.matchAll(/\S+/gu)) {
+    const start = match.index;
+    const end = start + match[0].length;
+    const over = timings.filter((timing) => timing.charStart < end && timing.charEnd > start);
+    if (over.length === 0) continue;
+    words.push({
+      text: match[0],
+      startMs: Math.min(...over.map((timing) => timing.startMs)),
+      endMs: Math.max(...over.map((timing) => timing.endMs)),
+    });
+  }
+  return words;
+}
+
 function wordsOf(
   db: Database,
   spoken: readonly SpokenSegment[],
@@ -401,13 +426,11 @@ function wordsOf(
       estimated = true;
       continue;
     }
-    for (const word of segment.words) {
-      const text = segment.spoken.slice(word.charStart, word.charEnd).trim();
-      if (text.length === 0) continue;
+    for (const word of wholeWords(segment.spoken, segment.words)) {
       words.push({
         t0: ms(startUs + word.startMs * 1_000),
         t1: ms(startUs + word.endMs * 1_000),
-        text,
+        text: word.text,
       });
     }
   }
@@ -476,13 +499,13 @@ export function heardWords(
     const startUs = continuousAtSample(db, segment.trackRunId, segment.sampleStart);
     const endUs = continuousAtSample(db, segment.trackRunId, segment.sampleEnd);
     if (startUs === null || endUs === null || endUs <= afterUs) continue;
-    const words = segment.words ?? [];
-    if (words.length > 0) {
-      for (const word of words) {
-        const text = segment.text.slice(word.charStart, word.charEnd).trim();
+    const timings = segment.words ?? [];
+    if (timings.length > 0) {
+      // Parakeet times pieces of words: the phrase is found in whole ones.
+      for (const word of wholeWords(segment.text, timings)) {
         const wordEnd = startUs + word.endMs * 1_000;
-        if (text.length === 0 || wordEnd <= afterUs) continue;
-        heard.push({ startUs: startUs + word.startMs * 1_000, endUs: wordEnd, text });
+        if (wordEnd <= afterUs) continue;
+        heard.push({ startUs: startUs + word.startMs * 1_000, endUs: wordEnd, text: word.text });
       }
       continue;
     }

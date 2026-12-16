@@ -8,6 +8,7 @@ import {
   continuousAtSample,
   expireAnnotationFilm,
   heardWords,
+  wholeWords,
   planAnnotationAnchor,
   replaceAnnotationKeyframes,
   sampleAtContinuous,
@@ -323,5 +324,25 @@ describe("annotations (ADR 065)", () => {
     expect(annotationDrawKey(temp.db)).toBe("right-option");
     setAnnotationDrawKey(temp.db, null, t0);
     expect(annotationDrawKey(temp.db)).toBeNull();
+  });
+
+  it("joins Parakeet's pieces of words into whole words, timed over them", () => {
+    // What Parakeet gave for « Regarde ici ou ici, » (its tokens, 2026-12-16).
+    const text = "Regarde ici ou ici,";
+    const pieces = [
+      { charStart: 0, charEnd: 3, startMs: 0, endMs: 100 },
+      { charStart: 3, charEnd: 5, startMs: 100, endMs: 200 },
+      { charStart: 5, charEnd: 7, startMs: 200, endMs: 320 },
+      { charStart: 8, charEnd: 11, startMs: 400, endMs: 640 },
+      { charStart: 12, charEnd: 14, startMs: 700, endMs: 800 },
+      { charStart: 15, charEnd: 18, startMs: 850, endMs: 1_000 },
+      { charStart: 18, charEnd: 19, startMs: 1_000, endMs: 1_000 },
+    ];
+    expect(wholeWords(text, pieces)).toEqual([
+      { text: "Regarde", startMs: 0, endMs: 320 },
+      { text: "ici", startMs: 400, endMs: 640 },
+      { text: "ou", startMs: 700, endMs: 800 },
+      { text: "ici,", startMs: 850, endMs: 1_000 },
+    ]);
   });
 });
