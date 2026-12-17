@@ -69,6 +69,11 @@ companion records by hand and hands its recordings to the Mac.
 - **Spells** your words your way: names and terms you add to the Vocabulary
   in Settings, and the people you named, replace a word the transcript heard
   that sounds the same. What was heard can always be brought back.
+- **Annotates** a call, once you turn it on in Settings: hold ⌃ to draw on
+  the screen, say “look here” or press ⌃⌥⌘A, and Sondine films the screen
+  for those moments only, beside what was said. Turning it on asks for the
+  Screen Recording permission, and only then; the film stays on your Mac and
+  is kept 7 days after its last moment.
 - **Groups** speech into conversations and short moments, with a daily
   journal and the commitments people made.
 - **Searches** everything: words, people, apps, days and your own tags.
