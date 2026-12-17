@@ -154,7 +154,7 @@ async function serve(
     beta: options.beta ?? null,
     pollHoldMs: 50,
     ...(options.now === undefined ? {} : { now: options.now }),
-    ...(options.engine === undefined ? {} : { engine: options.engine }),
+    ...(options.engine === undefined ? {} : { engines: [options.engine] }),
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   cleanups.push(async () => {
@@ -1259,7 +1259,7 @@ describe("dicow compute engine", () => {
       err: (line) => stderr.push(line),
     });
     expect(code).toBe(1);
-    expect(stderr.join("\n")).toContain("nemotron or dicow");
+    expect(stderr.join("\n")).toContain("nemotron, dicow, or both");
   });
 });
 

@@ -7,7 +7,9 @@ Amended 2026-12-17 (Téo: « on peut faire les fixes que tu as dit, garder
 DiCoW »): the server names the engine that ran, and the Mac records it; the
 worker's refusals carry a fixed reason; the image's Python packages are
 pinned. See « The server names its engine » and « Failures, in fixed words »
-below.
+below. Amended again 2026-12-17 (Téo: « oui go » to the choice and its words):
+the Cloud runs both engines and the user chooses, DiCoW the default; see
+« Choosing the engine ».
 
 ## Context
 
@@ -103,6 +105,48 @@ the Mac sends it again later. After `cuda_error` the worker exits, since a
 failed CUDA context fails every request after; the next request loads a new
 one. `FailureReason` gains these words; a Mac 0.27 reads an unknown one as
 null.
+
+### Choosing the engine
+
+Téo (2026-12-17): « est-ce qu'on pourrait pas laisser l'utilisateur choisir
+quel modèle il veut et mettre en défaut DiCoW ? »
+
+- **One server, several engines.** `SONDINE_COMPUTE_ENGINE` takes a list
+  (`dicow,nemotron`), the first the default. `engines` lists them all, the
+  default first; a job naming Nemotron's model without an id gets the default,
+  so a Mac 0.27 gets DiCoW.
+- **The Mac names its choice** with `engine` (the id) in `AsrJob`, only to a
+  server that listed several: a server with one, a self-hosted one or one from
+  before, would refuse a field it does not know, and the Mac shows no choice
+  there. The server runs a job whose `engine` it lists with that engine's
+  model and version, and refuses any other with `mismatch`. An id the server
+  does not run is not sent: the default runs.
+- **One engine on the card at a time.** Before a request for the other engine,
+  the server lets go of the one loaded (its worker stops, its memory returns),
+  then loads the right one; `IDLE_UNLOAD_SEC` lets go of the one loaded after
+  idleness, as before. Requests keep their strict turns between clients: two
+  people asking for different engines wait in `queued`, never `busy`, and each
+  change costs its time. The server logs `engine-switched` with the two ids
+  and how long it took, to see whether grouping requests by engine is ever
+  worth the wait it would add. From the figures in the code
+  (`*_RESOURCES.coldLoadMs`, `gpu-cost-and-latency.md`): about 25 to 35 s
+  towards Nemotron, about 10 s towards DiCoW.
+- **Memory.** The container keeps Nemotron's limit, 24g (14.5 GB resident
+  loaded; 16g killed the worker on 2026-12-11), the larger of the two: one
+  engine is loaded at a time. When the shared card is too full for Nemotron,
+  it fails to load as before: `load_failed`, the Mac reads `server_busy` and
+  sends again later; it never falls back to DiCoW in silence.
+- **On the Mac**, Settings ▸ Transcription, under the Cloud's card while it is
+  the choice: « Rapide » / "Fast" (DiCoW, the default) and « Mots précis,
+  langues mêlées » / "Precise words, mixed languages" (Nemotron), named by
+  what they change, each with a sentence under the pointer. The row shows only
+  when the Cloud's server runs both. Stored with the destination
+  (`cloudEngine`), through `compute.engines` and `compute.setEngine`, the
+  window's only (no agent, no phone), counted nowhere: nothing new in the
+  anonymous report (ADR 042).
+- **What leaves does not change**: the same server, the same audio; the choice
+  adds an engine's id inside the sealed job. `docs/network.md` and the privacy
+  policy hold as they are.
 
 ### A pinned image
 

@@ -72,6 +72,9 @@ export const USAGE_RULES = {
   compute_quota_viewed: "never",
   // The wave has a handful of places: its people would be recognized (ADR 047).
   compute_wave_viewed: "never",
+  // Which engine the Cloud uses (ADR 066): nothing new in the report (ADR 042).
+  compute_engines_viewed: "never",
+  compute_engine_set: "never",
   compute_billing_opened: "never",
   compute_viewed: "never",
   context_added: "action",

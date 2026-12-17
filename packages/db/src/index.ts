@@ -973,10 +973,12 @@ export {
 } from "./recording-tags";
 export { phoneNotes } from "./phone-notes";
 export {
+  CLOUD_ENGINES,
   COMPUTE_DESTINATIONS,
   computeSettings,
   DEVICE_MODES,
   setComputeSettings,
+  type CloudEngine,
   type ComputeDestination,
   type DeviceMode,
   type ComputeServer,

@@ -6,6 +6,7 @@ import {
   NEMOTRON_MANIFEST,
 } from "@sondine/engines";
 import { afterEach, expect, it, vi } from "vitest";
+import { NEMOTRON_SERVED } from "../src/server.ts";
 import { servePeer, transcribeOnce } from "./peers.ts";
 
 // A Mac 0.27 never asks `engines` and names Nemotron's model in its job; its
@@ -33,4 +34,19 @@ it("a Mac 0.27 gets the server's engine, DiCoW, under Nemotron's names", async (
     modelSha256: NEMOTRON_ARTIFACT.sha256,
     runtime: "sondine-compute, dicow-worker 1",
   });
+});
+
+it("a Mac 0.27 gets the default, DiCoW, from a server running both", async () => {
+  const peer = await servePeer([
+    {
+      id: DICOW_MANIFEST.id,
+      version: DICOW_MANIFEST.version,
+      modelSha256: DICOW_MODEL_SHA256,
+      maxRequestSeconds: DICOW_CAPABILITIES.maxRequestSeconds,
+    },
+    NEMOTRON_SERVED,
+  ]);
+  stop = peer.stop;
+  await transcribeOnce(peer.link);
+  expect(peer.trail).toEqual([`ran:${DICOW_MANIFEST.id}`]);
 });

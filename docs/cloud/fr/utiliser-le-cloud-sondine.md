@@ -40,6 +40,7 @@ L'audio des conversations terminées : la parole, jusqu'à 1,5 s avant et 0,8 s 
 - **Réseau :** environ 115 Mo par heure d'audio, sur toute connexion, partage de connexion compris.
 - **Suppression :** ce qui part s'arrête en une seconde environ. Ce qui est déjà parti ne se rappelle pas ; le serveur l'oublie quand votre Mac le dit, ou dix minutes après avoir entendu votre Mac ou fini de transcrire.
 - **Les dictées** continuent sur votre Mac pendant ce temps, et le journal là où vous l'avez choisi.
+- **Deux façons de transcrire**, dans **Réglages ▸ Transcription**, sous la carte du Cloud : « Rapide » (par défaut, DiCoW) ou « Mots précis, langues mêlées » (Nemotron 3.5 Transcribe 30B). Les deux tournent sur le même serveur, qui reçoit et garde la même chose. Quand quelqu'un vient de transcrire avec l'autre, le serveur change de modèle avant votre demande : 10 à 35 secondes de plus.
 
 ## Plus tard
 

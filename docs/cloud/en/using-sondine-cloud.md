@@ -40,6 +40,7 @@ The audio of finished conversations: the speech, up to 1.5 s before and 0.8 s af
 - **Network:** about 115 MB per hour of audio, on any connection, metered ones included.
 - **Deletion:** what is leaving stops within about a second. What already left cannot be called back; the server drops it when your Mac says so, or ten minutes after it last heard from your Mac or finished transcribing.
 - **Dictations** go on on your Mac meanwhile, and the journal goes on where you chose.
+- **Two ways to transcribe**, in **Settings ▸ Transcription**, under the Cloud's card: "Fast" (the default, DiCoW) or "Precise words, mixed languages" (Nemotron 3.5 Transcribe 30B). Both run on the same server, which receives and keeps the same things. When someone has just transcribed with the other, the server changes models before your request: 10 to 35 seconds more.
 
 ## Later
 

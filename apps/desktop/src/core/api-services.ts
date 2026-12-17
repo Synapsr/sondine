@@ -2582,6 +2582,16 @@ export const apiLayer = Layer.effect(
             "compute.quota",
             Effect.promise(() => compute.quota()),
           ),
+        engines: () =>
+          call(
+            "compute.engines",
+            Effect.promise(() => compute.engines()),
+          ),
+        setEngine: (input) =>
+          call(
+            "compute.setEngine",
+            Effect.promise(() => compute.setEngine(input.engine)),
+          ),
         wave: () =>
           call(
             "compute.wave",

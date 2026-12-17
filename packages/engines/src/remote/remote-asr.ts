@@ -57,6 +57,11 @@ export interface RemoteAsrOptions {
   /** How long a server may hold a request without any change before this Mac gives up on it. */
   readonly stalledMs?: number;
   readonly retryMs?: number;
+  /**
+   * The engine the user chose, by the id servers name it (ADR 066), read at
+   * each request; a server that runs one engine, or not this one, gives its own.
+   */
+  readonly prefer?: () => string | null;
 }
 
 /**
@@ -87,6 +92,12 @@ export function remoteManifest(locality: RemoteLocality): EngineManifest {
     id: `${NEMOTRON_MANIFEST.id}:${locality}`,
     runtime: `sondine-compute, ${NEMOTRON_MANIFEST.runtime}`,
   };
+}
+
+interface Served {
+  readonly engine: ServedEngine | null;
+  /** Named by its id in the job: the user's choice among several. */
+  readonly chosen: boolean;
 }
 
 interface Session {
@@ -124,7 +135,7 @@ export function createRemoteAsrEngine(options: RemoteAsrOptions): AsrEngine {
     };
     try {
       mayGoOn();
-      const openJob = (engine: ServedEngine | null) =>
+      const openJob = ({ engine, chosen }: Served) =>
         open(
           link,
           {
@@ -137,22 +148,27 @@ export function createRemoteAsrEngine(options: RemoteAsrOptions): AsrEngine {
               speakers: request.speakers,
               timestamps: request.timestamps,
               ...(request.language === undefined ? {} : { language: request.language }),
+              // By its id only to a server that listed several: one from before refuses the field.
+              ...(chosen && engine !== null ? { engine: engine.id } : {}),
             },
           },
           { fetch: fetchImpl, signal },
         );
       // Asked at each request: the server's operator may change its engine.
-      let engine = await servedEngine(signal);
+      let served = await servedEngine(signal);
       let opened: Awaited<ReturnType<typeof openJob>>;
       try {
-        opened = await openJob(engine);
+        opened = await openJob(served);
       } catch (error) {
         // It changed between the two questions: once more.
-        if (engine === null || !(error instanceof RefusedError && error.refusal === "mismatch")) {
+        if (
+          served.engine === null ||
+          !(error instanceof RefusedError && error.refusal === "mismatch")
+        ) {
           throw error;
         }
-        engine = await servedEngine(signal);
-        opened = await openJob(engine);
+        served = await servedEngine(signal);
+        opened = await openJob(served);
       }
       if (opened.reply.kind !== "session") {
         throw new EngineError("server_mismatch", "not a session");
@@ -177,17 +193,26 @@ export function createRemoteAsrEngine(options: RemoteAsrOptions): AsrEngine {
       const result = await wait(session, send, signal, (done) =>
         onProgress?.(UPLOAD_SHARE + done * (1 - UPLOAD_SHARE)),
       );
-      return toResult(request, result, durationSec, engine);
+      return toResult(request, result, durationSec, served.engine);
     } finally {
       busy = false;
       if (session !== null) void forget(session);
     }
   }
 
-  /** The engine a job naming Nemotron gets there; null: the server does not say, it runs Nemotron. */
-  async function servedEngine(signal: AbortSignal | undefined): Promise<ServedEngine | null> {
+  /**
+   * The engine this request gets: the one the user chose among several the
+   * server runs (`chosen`), or else the server's default; null: the server
+   * does not say, it runs Nemotron.
+   */
+  async function servedEngine(signal: AbortSignal | undefined): Promise<Served> {
     const engines = await listEngines(link, { fetch: fetchImpl, signal });
-    return engines?.[0] ?? null;
+    if (engines === null) return { engine: null, chosen: false };
+    const wanted = options.prefer?.() ?? null;
+    const chosen = engines.length > 1 ? engines.find(({ id }) => id === wanted) : undefined;
+    return chosen === undefined
+      ? { engine: engines[0] ?? null, chosen: false }
+      : { engine: chosen, chosen: true };
   }
 
   async function sendChunk(

@@ -62,6 +62,8 @@ import {
   ComputeBillingInput,
   ComputeBillingResult,
   ComputeWave,
+  ComputeEngines,
+  ComputeSetEngineInput,
   ComputeStatus,
   ContextAddInput,
   ContextAddResult,
@@ -760,6 +762,15 @@ export const contract = {
       .meta({ event: "compute_wave_viewed", mcp: null })
       .input(NoInput)
       .output(ComputeWave.nullable()),
+    /** The engines the Cloud lets choose, asked of its server (ADR 066). */
+    engines: base
+      .meta({ event: "compute_engines_viewed", mcp: null })
+      .input(NoInput)
+      .output(ComputeEngines),
+    setEngine: base
+      .meta({ event: "compute_engine_set", mcp: null })
+      .input(ComputeSetEngineInput)
+      .output(ComputeEngines),
     openBilling: base
       .meta({ event: "compute_billing_opened", mcp: null })
       .input(ComputeBillingInput)

@@ -24,7 +24,7 @@ import { m } from "../../paraglide/messages.js";
 import { ModelPanel, useModels } from "../models/model-panel";
 import { lightModels, lightReady, modelsBusy, modelsReady } from "../models/model-view";
 import { ConsentPoints } from "../shell/consent-points";
-import { useWaveFull, WaveGauge } from "./cloud-section";
+import { CloudEngineRow, useWaveFull, WaveGauge } from "./cloud-section";
 import {
   BetaInviteField,
   ComputeSection,
@@ -73,7 +73,15 @@ export function TranscriptionSettings({
   }
   return (
     <>
-      {part(m.compute_title(), <ComputeSection onOpen={setStep} />, <WhereHint />)}
+      {part(
+        m.compute_title(),
+        <div className="flex flex-col gap-m">
+          <ComputeSection onOpen={setStep} />
+          {/* How the Cloud transcribes, under its card, while it is the choice (ADR 066). */}
+          {status?.destination === "beta" ? <CloudEngineRow /> : null}
+        </div>,
+        <WhereHint />,
+      )}
       {status?.destination === "device" ? (
         <ModelStepRow light={light} onOpen={() => setStep("model")} />
       ) : null}

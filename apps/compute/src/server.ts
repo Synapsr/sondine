@@ -48,8 +48,8 @@ export interface ComputeServerOptions {
   readonly clients: ClientStore;
   readonly sessions: Sessions;
   readonly name: string;
-  /** Default Nemotron. */
-  readonly engine?: ServerEngine;
+  /** The engines it runs, the first the default (ADR 066); Nemotron alone by default. */
+  readonly engines?: readonly ServerEngine[];
   /** Null: no beta here. */
   readonly beta: BetaOptions | null;
   /** Null: this server takes no payment (ADR 047). */
@@ -71,7 +71,12 @@ const MAX_REMEMBERED = 10_000;
 
 interface Decision {
   readonly reply: OpenReply;
-  readonly session?: { readonly id: string; readonly clientId: string; readonly job: AsrJob };
+  readonly session?: {
+    readonly id: string;
+    readonly clientId: string;
+    readonly job: AsrJob;
+    readonly engineId: string;
+  };
 }
 
 /** A Stripe page is asked of Stripe: its answer comes later. Everything else is decided at once. */
@@ -87,7 +92,8 @@ class HttpError extends Error {
 
 export function createComputeServer(options: ComputeServerOptions): Server {
   const { clients, sessions, beta } = options;
-  const engine = options.engine ?? NEMOTRON_SERVED;
+  const engines = options.engines?.length ? options.engines : [NEMOTRON_SERVED];
+  const [preferred = NEMOTRON_SERVED] = engines;
   const billing = options.billing ?? null;
   const now = options.now ?? Date.now;
   const log = options.log ?? (() => undefined);
@@ -213,7 +219,7 @@ export function createComputeServer(options: ComputeServerOptions): Server {
         return {
           reply: {
             kind: "engines",
-            engines: [{ id: engine.id, version: engine.version, modelSha256: engine.modelSha256 }],
+            engines: engines.map(({ id, version, modelSha256 }) => ({ id, version, modelSha256 })),
           },
         };
       case "quota": {
@@ -253,8 +259,16 @@ export function createComputeServer(options: ComputeServerOptions): Server {
         const { job } = message;
         const named = (served: ServedEngine) =>
           job.modelSha256 === served.modelSha256 && job.engineVersion === served.version;
-        // Nemotron's names the default engine: all a Mac from before ADR 066 asks for.
-        if (!named(NEMOTRON_SERVED) && !named(engine)) return refuse("mismatch");
+        // A Mac that chose names the engine by its id, and only to a server that
+        // listed several. Otherwise Nemotron's names the default engine: all a Mac
+        // from before ADR 066 asks for.
+        const engine =
+          job.engine === undefined
+            ? named(NEMOTRON_SERVED)
+              ? preferred
+              : engines.find(named)
+            : engines.find((served) => served.id === job.engine && named(served));
+        if (engine === undefined) return refuse("mismatch");
         const seconds = job.samples / 16_000;
         if (seconds > engine.maxRequestSeconds) {
           return refuse("bad_request");
@@ -269,7 +283,10 @@ export function createComputeServer(options: ComputeServerOptions): Server {
           return refuse("busy");
         }
         const id = sessions.newId();
-        return { reply: { kind: "session", id }, session: { id, clientId: known.id, job } };
+        return {
+          reply: { kind: "session", id },
+          session: { id, clientId: known.id, job, engineId: engine.id },
+        };
       }
     }
   }
@@ -281,7 +298,9 @@ export function createComputeServer(options: ComputeServerOptions): Server {
     const decided = decide(request, received);
     const { reply, session } = "later" in decided ? await decided.later : decided;
     const { message, ...channel } = received.answer(Buffer.from(JSON.stringify(reply)));
-    if (session !== undefined) sessions.add(session.id, session.clientId, channel, session.job);
+    if (session !== undefined) {
+      sessions.add(session.id, session.clientId, channel, session.job, session.engineId);
+    }
     send(response, 200, message);
   }
 

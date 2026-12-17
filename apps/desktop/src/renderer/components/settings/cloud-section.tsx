@@ -1,9 +1,16 @@
-import type { ComputeBillingInput, ComputeBillingOutcome, ComputeQuota } from "@sondine/api";
+import type {
+  CloudEngine,
+  ComputeBillingInput,
+  ComputeBillingOutcome,
+  ComputeQuota,
+} from "@sondine/api";
 import { Badge } from "@sondine/ui/components/badge";
 import { Button } from "@sondine/ui/components/button";
 import { Meter, MeterLabel, MeterValue } from "@sondine/ui/components/meter";
+import { ToggleGroup, ToggleGroupItem } from "@sondine/ui/components/toggle-group";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "@sondine/ui/components/tooltip";
 import { ArrowRightIcon, CheckIcon } from "@sondine/ui/icon";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { CLOUD_WAITLIST_URL } from "../../../shared/cloud";
@@ -67,6 +74,70 @@ export function WaveGauge() {
           </a>
         </p>
       ) : null}
+    </div>
+  );
+}
+
+/** Each way the Cloud transcribes, named by what it changes (ADR 066). */
+const engineText: Record<
+  CloudEngine,
+  { readonly label: () => string; readonly info: () => string }
+> = {
+  fast: { label: () => m.cloud_engine_fast(), info: () => m.cloud_engine_fast_info() },
+  precise: { label: () => m.cloud_engine_precise(), info: () => m.cloud_engine_precise_info() },
+};
+
+/**
+ * How the Cloud transcribes, on a server that runs both engines (ADR 066):
+ * asked of the server only while this page shows, and nothing when it runs
+ * one. Each choice says the rest under the pointer.
+ */
+export function CloudEngineRow() {
+  const queryClient = useQueryClient();
+  const engines = useQuery({
+    ...orpc.compute.engines.queryOptions(),
+    retry: false,
+    staleTime: 60_000,
+  });
+  const set = useMutation(
+    orpc.compute.setEngine.mutationOptions({
+      onSuccess: (next) => queryClient.setQueryData(orpc.compute.engines.queryKey(), next),
+    }),
+  );
+  const offer = engines.data;
+  if (offer === undefined || offer.offered.length < 2) return null;
+  return (
+    <div className="sondine-fade-in max-w-[40rem]">
+      <SettingsGroup>
+        <SettingsRow
+          label={m.cloud_engine()}
+          control={
+            <ToggleGroup<CloudEngine>
+              aria-label={m.cloud_engine()}
+              value={[offer.chosen]}
+              disabled={set.isPending}
+              onValueChange={([next]) => {
+                if (next === undefined || next === offer.chosen) return;
+                set.mutate({ engine: next });
+              }}
+            >
+              {offer.offered.map((engine) => (
+                <Tooltip key={engine}>
+                  <TooltipTrigger render={<ToggleGroupItem<CloudEngine> value={engine} />}>
+                    {engineText[engine].label()}
+                  </TooltipTrigger>
+                  <TooltipPopup className="max-w-[20rem]">{engineText[engine].info()}</TooltipPopup>
+                </Tooltip>
+              ))}
+            </ToggleGroup>
+          }
+        />
+      </SettingsGroup>
+      {set.error === null ? null : (
+        <p role="alert" className="text-body-s text-error">
+          {errorMessage(set.error)}
+        </p>
+      )}
     </div>
   );
 }

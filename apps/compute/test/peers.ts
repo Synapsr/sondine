@@ -43,29 +43,61 @@ const heard = (request: AsrRequest): AsrResult => ({
   metrics: { audioMs: 1000, computeMs: 12 },
 });
 
-const engine: AsrEngine = {
-  manifest: NEMOTRON_MANIFEST,
-  capabilities: NEMOTRON_CAPABILITIES,
-  resources: NEMOTRON_RESOURCES,
-  state: () => "ready",
-  pid: () => undefined,
-  load: async () => ({ loadMs: 0 }),
-  unload: async () => undefined,
-  transcribe: async (request) => heard(request),
-};
+/** What the fake engines did, in order: `load:<id>`, `unload:<id>`, `ran:<id>`. */
+export type Trail = string[];
 
-/** A server running `served`, one Mac's link to it, and how to stop it all. */
-export async function servePeer(served?: ServerEngine) {
+/** A fake engine named `id`, whose loads, unloads and requests go on `trail`. */
+function fakeEngine(id: string, trail: Trail): AsrEngine {
+  let loaded = false;
+  return {
+    manifest: { ...NEMOTRON_MANIFEST, id },
+    capabilities: NEMOTRON_CAPABILITIES,
+    resources: NEMOTRON_RESOURCES,
+    state: () => (loaded ? "ready" : "absent"),
+    pid: () => undefined,
+    load: async () => {
+      if (!loaded) trail.push(`load:${id}`);
+      loaded = true;
+      return { loadMs: 0 };
+    },
+    unload: async () => {
+      if (loaded) trail.push(`unload:${id}`);
+      loaded = false;
+    },
+    transcribe: async (request) => {
+      loaded = true;
+      trail.push(`ran:${id}`);
+      return heard(request);
+    },
+  };
+}
+
+type Logged = { event: string; [field: string]: unknown };
+
+/**
+ * A server running `served` (one engine, or several, the first the default),
+ * one Mac's link to it, what its engines did and logged, and how to stop it all.
+ */
+export async function servePeer(served?: ServerEngine | readonly ServerEngine[]) {
   const state = mkdtempSync(join(tmpdir(), "sondine-compute-"));
   const clients = new ClientStore(state);
-  const sessions = new Sessions({ engine, known: (id) => clients.has(id) });
+  const list = served === undefined ? [] : "id" in served ? [served] : served;
+  const trail: Trail = [];
+  const logged: Logged[] = [];
+  const engines = new Map(list.map(({ id }) => [id, fakeEngine(id, trail)]));
+  const sessions = new Sessions({
+    engine: engines.values().next().value ?? fakeEngine("nemotron", trail),
+    engines,
+    known: (id) => clients.has(id),
+    log: (event, fields) => logged.push({ event, ...fields }),
+  });
   const server = createComputeServer({
     clients,
     sessions,
     name: "test",
     beta: null,
     pollHoldMs: 50,
-    ...(served === undefined ? {} : { engine: served }),
+    ...(list.length === 0 ? {} : { engines: list }),
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   const link: ServerLink = {
@@ -79,11 +111,17 @@ export async function servePeer(served?: ServerEngine) {
     await sessions.stop();
     rmSync(state, { recursive: true, force: true });
   };
-  return { link, stop };
+  return { link, stop, trail, logged };
 }
 
-export const transcribeOnce = (link: ServerLink) =>
-  createRemoteAsrEngine({ link, locality: "own", retryMs: 5, patienceMs: 200 }).transcribe({
+export const transcribeOnce = (link: ServerLink, prefer?: string) =>
+  createRemoteAsrEngine({
+    link,
+    locality: "own",
+    retryMs: 5,
+    patienceMs: 200,
+    ...(prefer === undefined ? {} : { prefer: () => prefer }),
+  }).transcribe({
     id: "r1",
     samples: Int16Array.from({ length: 16_000 }, (_, index) => (index * 7919) % 30_000),
     sampleRate: 16_000,

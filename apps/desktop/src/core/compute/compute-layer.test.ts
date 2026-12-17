@@ -1,5 +1,5 @@
 import { computeSettings, setComputeSettings } from "@sondine/db";
-import { NEMOTRON_ARTIFACT, NEMOTRON_MANIFEST } from "@sondine/engines";
+import { DICOW_MANIFEST, NEMOTRON_ARTIFACT, NEMOTRON_MANIFEST } from "@sondine/engines";
 import { formatServerLink, generateKeyPair, respond, PROLOGUE } from "@sondine/engines/remote";
 import type { Fetch, OpenReply } from "@sondine/engines/remote";
 import { Effect, Layer } from "effect";
@@ -196,6 +196,7 @@ describe("where transcription runs", () => {
       {
         destination: "beta",
         deviceMode: "full",
+        cloudEngine: "fast",
         own: null,
         beta: { endpoint, serverKey, token: oldToken, name: "Sondine" },
       },
@@ -241,11 +242,55 @@ describe("where transcription runs", () => {
     });
   });
 
+  it("offers the Cloud's engines only when its server runs both (ADR 066)", async () => {
+    const both: OpenReply = {
+      kind: "engines",
+      engines: [
+        { id: DICOW_MANIFEST.id, version: "1", modelSha256: "a".repeat(64) },
+        { id: NEMOTRON_MANIFEST.id, version: "1", modelSha256: NEMOTRON_ARTIFACT.sha256 },
+      ],
+    };
+    setComputeSettings(
+      temp.db,
+      {
+        destination: "beta",
+        deviceMode: "full",
+        cloudEngine: "fast",
+        own: null,
+        beta: { endpoint, serverKey, token, name: "Sondine" },
+      },
+      1,
+    );
+    const server = answering(both);
+    const service = await compute({ beta: { endpoint, serverKey }, fetch: server.fetch });
+    expect(await service.engines()).toEqual({ offered: ["fast", "precise"], chosen: "fast" });
+    expect(await service.setEngine("precise")).toEqual({
+      offered: ["fast", "precise"],
+      chosen: "precise",
+    });
+    expect(computeSettings(temp.db).cloudEngine).toBe("precise");
+    expect(server.asked).toEqual([
+      { v: 1, at: expect.any(Number), kind: "engines", token },
+      { v: 1, at: expect.any(Number), kind: "engines", token },
+    ]);
+    // One engine, or a server that does not say: nothing to choose.
+    const one = await compute({
+      beta: { endpoint, serverKey },
+      fetch: answering({ kind: "engines", engines: [both.engines[0]!] }).fetch,
+    });
+    expect(await one.engines()).toEqual({ offered: [], chosen: "precise" });
+    const old = await compute({
+      beta: { endpoint, serverKey },
+      fetch: answering({ kind: "refused", code: "mismatch" }).fetch,
+    });
+    expect(await old.engines()).toEqual({ offered: [], chosen: "precise" });
+  });
+
   it("reads anything unclear as this Mac", () => {
     const stored = { endpoint, serverKey, token, name: "a" };
     setComputeSettings(
       temp.db,
-      { destination: "own", deviceMode: "full", own: stored, beta: null },
+      { destination: "own", deviceMode: "full", cloudEngine: "fast", own: stored, beta: null },
       1,
     );
     expect(computeSettings(temp.db).destination).toBe("own");

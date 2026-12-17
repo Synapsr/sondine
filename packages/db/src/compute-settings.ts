@@ -15,6 +15,13 @@ export type ComputeDestination = (typeof COMPUTE_DESTINATIONS)[number];
 export const DEVICE_MODES = ["full", "light"] as const;
 export type DeviceMode = (typeof DEVICE_MODES)[number];
 
+/**
+ * On a server that runs both (ADR 066): `fast`, DiCoW, the default, or
+ * `precise`, Nemotron. Kept whatever the destination.
+ */
+export const CLOUD_ENGINES = ["fast", "precise"] as const;
+export type CloudEngine = (typeof CLOUD_ENGINES)[number];
+
 export interface ComputeServer {
   readonly endpoint: string;
   /** Its public key, base64url. */
@@ -29,6 +36,7 @@ export interface ComputeSettings {
   readonly destination: ComputeDestination;
   /** Which transcription "this Mac" makes; kept while a server takes its place. */
   readonly deviceMode: DeviceMode;
+  readonly cloudEngine: CloudEngine;
   readonly own: ComputeServer | null;
   readonly beta: ComputeServer | null;
 }
@@ -37,6 +45,7 @@ const KEY = "compute";
 const ON_DEVICE: ComputeSettings = {
   destination: "device",
   deviceMode: "full",
+  cloudEngine: "fast",
   own: null,
   beta: null,
 };
@@ -72,7 +81,8 @@ export function computeSettings(db: Database): ComputeSettings {
       ? (stored["destination"] as ComputeDestination)
       : "device";
   const deviceMode: DeviceMode = stored["deviceMode"] === "light" ? "light" : "full";
-  return { destination, deviceMode, own, beta };
+  const cloudEngine: CloudEngine = stored["cloudEngine"] === "precise" ? "precise" : "fast";
+  return { destination, deviceMode, cloudEngine, own, beta };
 }
 
 export function setComputeSettings(db: Database, settings: ComputeSettings, nowMs: number): void {

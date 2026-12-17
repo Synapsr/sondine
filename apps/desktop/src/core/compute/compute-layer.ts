@@ -1,4 +1,5 @@
 import type {
+  CloudEngine,
   ComputeBillingInput,
   ComputeBillingOutcome,
   ComputeConnectOutcome,
@@ -6,17 +7,19 @@ import type {
   ComputeJoinOutcome,
   DeviceMode,
   ComputeQuota,
+  ComputeEngines,
   ComputeStatus,
   ComputeWave,
 } from "@sondine/api";
 import { computeSettings, setComputeSettings, type ComputeSettings } from "@sondine/db";
-import { EngineError, type AsrEngine } from "@sondine/engines";
+import { DICOW_MANIFEST, EngineError, NEMOTRON_MANIFEST, type AsrEngine } from "@sondine/engines";
 import {
   billingPage,
   claimPlace,
   createRemoteAsrEngine,
   hello,
   leavePlace,
+  listEngines,
   parseServerLink,
   readQuota,
   readWave,
@@ -59,6 +62,12 @@ export interface ComputeService {
   quota(): Promise<ComputeQuota | null>;
   /** How full the Cloud's wave is (ADR 047); null without one, or when it does not answer. */
   wave(): Promise<ComputeWave | null>;
+  /**
+   * What the Cloud's server lets choose (ADR 066), asked of it: nothing when it
+   * runs one engine, does not say, or does not answer.
+   */
+  engines(): Promise<ComputeEngines>;
+  setEngine(engine: CloudEngine): Promise<ComputeEngines>;
   /** A Stripe page for this Mac's place, for the browser; the app never calls Stripe itself. */
   billing(
     input: ComputeBillingInput,
@@ -77,6 +86,12 @@ export interface ComputeOptions {
   readonly fetch?: Fetch;
   readonly now?: () => number;
 }
+
+/** The engine each choice names, by the id a compute server gives it (ADR 066). */
+export const CLOUD_ENGINE_IDS: Readonly<Record<CloudEngine, string>> = {
+  fast: DICOW_MANIFEST.id,
+  precise: NEMOTRON_MANIFEST.id,
+};
 
 const failed = (error: unknown) => (error instanceof EngineError ? error.code : "internal");
 
@@ -103,8 +118,20 @@ export const computeLayer = (options: ComputeOptions = {}) =>
         log.info("compute.changed", {
           destination: next.destination,
           deviceMode: next.deviceMode,
+          cloudEngine: next.cloudEngine,
         });
         for (const listener of listeners) listener();
+      };
+
+      /** Only the engines this Mac has words for, and only when there are two to choose from. */
+      const offeredEngines = async (): Promise<ComputeEngines> => {
+        const { beta: place, cloudEngine } = computeSettings(db);
+        const listed = place === null ? null : await listEngines(place, network).catch(() => null);
+        const ids = new Set(listed?.map(({ id }) => id) ?? []);
+        const known = (["fast", "precise"] as const).filter((kind) =>
+          ids.has(CLOUD_ENGINE_IDS[kind]),
+        );
+        return { offered: known.length > 1 ? known : [], chosen: cloudEngine };
       };
 
       return Compute.of({
@@ -135,7 +162,11 @@ export const computeLayer = (options: ComputeOptions = {}) =>
           const locality: RemoteLocality = destination;
           const key = JSON.stringify([locality, link]);
           if (engine?.key !== key) {
-            engine = { key, engine: createRemoteAsrEngine({ link, locality, ...network }) };
+            const prefer = () => CLOUD_ENGINE_IDS[computeSettings(db).cloudEngine];
+            engine = {
+              key,
+              engine: createRemoteAsrEngine({ link, locality, prefer, ...network }),
+            };
           }
           return engine.engine;
         },
@@ -268,6 +299,11 @@ export const computeLayer = (options: ComputeOptions = {}) =>
         wave: async () => {
           if (beta === null) return null;
           return readWave(beta, network).catch(() => null);
+        },
+        engines: () => offeredEngines(),
+        setEngine: async (cloudEngine) => {
+          save({ cloudEngine });
+          return offeredEngines();
         },
         billing: async ({ page, locale }) => {
           const { beta: place } = computeSettings(db);

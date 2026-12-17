@@ -60,6 +60,8 @@ import type {
   ComputeBillingInput,
   ComputeBillingResult,
   ComputeWave,
+  ComputeEngines,
+  ComputeSetEngineInput,
   ComputeStatus,
   ContextAddInput,
   ContextAddResult,
@@ -394,6 +396,9 @@ export interface ApiServices {
     quota(): Promise<ComputeQuota | null>;
     /** How full the Cloud's wave is; null when this build or its server has none. */
     wave(): Promise<ComputeWave | null>;
+    /** What the Cloud's server lets choose, and the choice (ADR 066). */
+    engines(): Promise<ComputeEngines>;
+    setEngine(input: z.output<typeof ComputeSetEngineInput>): Promise<ComputeEngines>;
     /** Opens a Stripe page in the browser; the app never talks to Stripe (ADR 047). */
     openBilling(input: z.output<typeof ComputeBillingInput>): Promise<ComputeBillingResult>;
   };

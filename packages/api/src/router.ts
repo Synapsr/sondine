@@ -366,6 +366,12 @@ export const router = os.router({
     wave: os.compute.wave.handler(({ context, errors }) =>
       guard(errors, () => context.services.compute.wave()),
     ),
+    engines: os.compute.engines.handler(({ context, errors }) =>
+      guard(errors, () => context.services.compute.engines()),
+    ),
+    setEngine: os.compute.setEngine.handler(({ context, input, errors }) =>
+      guard(errors, () => context.services.compute.setEngine(input)),
+    ),
     openBilling: os.compute.openBilling.handler(({ context, input, errors }) =>
       guard(errors, () => context.services.compute.openBilling(input)),
     ),

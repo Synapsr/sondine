@@ -41,6 +41,8 @@ export const Token = z.base64url().length(43);
  * What every transcription asks the server to run; another model is refused.
  * `modelSha256` and `engineVersion` name Nemotron's (what `hello` answers, and
  * all a Mac sent before ADR 066), or one engine the server lists in `engines`.
+ * `engine`, that engine's id, only to a server that listed several: one from
+ * before refuses a field it does not know.
  */
 export const AsrJob = z.strictObject({
   modelSha256: z.string().regex(/^[0-9a-f]{64}$/),
@@ -49,6 +51,7 @@ export const AsrJob = z.strictObject({
   speakers: z.boolean(),
   timestamps: z.boolean(),
   language: z.string().max(16).optional(),
+  engine: z.string().max(64).optional(),
 });
 export type AsrJob = z.output<typeof AsrJob>;
 

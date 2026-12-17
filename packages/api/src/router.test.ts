@@ -708,6 +708,11 @@ function fakeServices(overrides: Partial<ApiServices> = {}) {
       leaveBeta: async () => computeStatus,
       quota: async () => null,
       wave: async () => null,
+      engines: async () => ({ offered: [], chosen: "fast" }),
+      setEngine: async (input) => {
+        calls.push({ method: "compute.setEngine", input });
+        return { offered: ["fast", "precise"], chosen: input.engine };
+      },
       openBilling: async (input) => {
         calls.push({ method: "compute.openBilling", input });
         return { outcome: "opened" };
@@ -1198,11 +1203,13 @@ describe("contract metadata", () => {
       "compute.choose",
       "compute.connect",
       "compute.disconnect",
+      "compute.engines",
       "compute.get",
       "compute.joinBeta",
       "compute.leaveBeta",
       "compute.openBilling",
       "compute.quota",
+      "compute.setEngine",
       "compute.wave",
       "context.add",
       "context.edit",

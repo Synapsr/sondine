@@ -28,6 +28,10 @@ import { Sessions } from "./sessions.ts";
 import { workerExitFields } from "./worker-failure.ts";
 import { createStripeHttp } from "./stripe.ts";
 
+type EngineChoice = "nemotron" | "dicow";
+const isEngineChoice = (name: string): name is EngineChoice =>
+  name === "nemotron" || name === "dicow";
+
 export const USAGE = `sondine-compute: transcribes for Macs that cannot run Sondine's model.
 
   sondine-compute serve                     runs the server
@@ -45,7 +49,8 @@ export const USAGE = `sondine-compute: transcribes for Macs that cannot run Sond
 
 Environment:
   SONDINE_COMPUTE_STATE    the server's key and the Macs' hashes (default ./state)
-  SONDINE_COMPUTE_ENGINE   nemotron (30B, default) or dicow (1.6B + Nemotron-3-Diarization 99M, ~4 GB VRAM)
+  SONDINE_COMPUTE_ENGINE   nemotron (30B, default) or dicow (1.6B + Nemotron-3-Diarization 99M, ~4 GB VRAM),
+                           or both, comma-separated, the first the default: Macs choose (ADR 066)
   SONDINE_COMPUTE_MODEL    the model file, checked by its SHA-256 (default ./model/model.gguf; nemotron only)
   SONDINE_COMPUTE_SPEECH   speech.cpp ${SPEECH_CPP_RUNTIME.version}'s executable (default ./speech)
   SONDINE_COMPUTE_DIARIZER_MODEL  Nemotron-3-Diarization 99M Q8_0 GGUF (default ./model/diarizer.gguf; dicow only)
@@ -210,9 +215,14 @@ export async function runCli(args: readonly string[], io: CliIo = {}): Promise<n
       case "serve": {
         // Settings first: a server that should take payments never starts without.
         const billing = billingFrom(envMap, clients, log);
-        const engineChoice = env("ENGINE", "nemotron");
-        if (engineChoice !== "nemotron" && engineChoice !== "dicow") {
-          throw new CliError("SONDINE_COMPUTE_ENGINE must be nemotron or dicow");
+        // One engine, or several the Macs choose from, the first the default (ADR 066).
+        const engineChoices: EngineChoice[] = [];
+        for (const choice of env("ENGINE", "nemotron").split(",")) {
+          const name = choice.trim();
+          if (!isEngineChoice(name) || engineChoices.includes(name)) {
+            throw new CliError("SONDINE_COMPUTE_ENGINE must be nemotron, dicow, or both");
+          }
+          engineChoices.push(name);
         }
         const executable = env("SPEECH", "./speech");
         try {
@@ -228,65 +238,70 @@ export async function runCli(args: readonly string[], io: CliIo = {}): Promise<n
           if (fields !== null) log("worker-exited", fields);
         };
 
-        let engine: AsrEngine;
-        // What the server tells Macs it runs (ADR 066).
-        let served: ServerEngine;
-        if (engineChoice === "dicow") {
-          const diarizerPath = env("DIARIZER_MODEL", join("model", "diarizer.gguf"));
-          const workerScript = env("DICOW_WORKER", join("dicow-worker", "worker.py"));
-          const pythonBin = env("PYTHON", "python3");
-          if (!existsSync(diarizerPath)) throw new CliError(`no diarizer model at ${diarizerPath}`);
-          if (!existsSync(workerScript)) throw new CliError(`no dicow worker at ${workerScript}`);
-          log("verifying");
-          if ((await sha256File(diarizerPath)) !== DIARIZER_ARTIFACT.sha256) {
-            throw new CliError("the diarizer model file is not the one Sondine uses");
+        // Each engine, and what the server tells Macs it is (ADR 066).
+        const build = async (
+          choice: EngineChoice,
+        ): Promise<{ engine: AsrEngine; served: ServerEngine }> => {
+          if (choice === "dicow") {
+            const diarizerPath = env("DIARIZER_MODEL", join("model", "diarizer.gguf"));
+            const workerScript = env("DICOW_WORKER", join("dicow-worker", "worker.py"));
+            const pythonBin = env("PYTHON", "python3");
+            if (!existsSync(diarizerPath))
+              throw new CliError(`no diarizer model at ${diarizerPath}`);
+            if (!existsSync(workerScript)) throw new CliError(`no dicow worker at ${workerScript}`);
+            log("verifying");
+            if ((await sha256File(diarizerPath)) !== DIARIZER_ARTIFACT.sha256) {
+              throw new CliError("the diarizer model file is not the one Sondine uses");
+            }
+            const dicowModel = envMap["SONDINE_COMPUTE_DICOW_MODEL"];
+            const workerEnv: Record<string, string> = {};
+            for (const key of [
+              "HF_HOME",
+              "HF_HUB_OFFLINE",
+              "CUDA_VISIBLE_DEVICES",
+              "PYTORCH_CUDA_ALLOC_CONF",
+              "SONDINE_DICOW_DTYPE",
+              "SONDINE_DICOW_DIAR_DEVICE",
+            ]) {
+              const value = envMap[key];
+              if (value !== undefined && value !== "") workerEnv[key] = value;
+            }
+            const engine = createDicowEngine({
+              executable: pythonBin,
+              executableArgs: [workerScript],
+              speechBinary: executable,
+              diarizer: {
+                artifactId: DIARIZER_ARTIFACT.artifactId,
+                version: DIARIZER_ARTIFACT.version,
+                dir: dirname(diarizerPath),
+                path: diarizerPath,
+                sha256: DIARIZER_ARTIFACT.sha256,
+                sizeBytes: DIARIZER_ARTIFACT.sizeBytes,
+                licenseId: DIARIZER_ARTIFACT.license.id,
+              },
+              ...(dicowModel === undefined || dicowModel === "" ? {} : { dicowModel }),
+              device,
+              threads,
+              ...(Object.keys(workerEnv).length === 0 ? {} : { env: workerEnv }),
+              onExit,
+            });
+            return {
+              engine,
+              served: {
+                id: DICOW_MANIFEST.id,
+                version: DICOW_MANIFEST.version,
+                modelSha256: DICOW_MODEL_SHA256,
+                maxRequestSeconds: DICOW_CAPABILITIES.maxRequestSeconds,
+              },
+            };
           }
-          const dicowModel = envMap["SONDINE_COMPUTE_DICOW_MODEL"];
-          const workerEnv: Record<string, string> = {};
-          for (const key of [
-            "HF_HOME",
-            "HF_HUB_OFFLINE",
-            "CUDA_VISIBLE_DEVICES",
-            "PYTORCH_CUDA_ALLOC_CONF",
-            "SONDINE_DICOW_DTYPE",
-            "SONDINE_DICOW_DIAR_DEVICE",
-          ]) {
-            const value = envMap[key];
-            if (value !== undefined && value !== "") workerEnv[key] = value;
-          }
-          engine = createDicowEngine({
-            executable: pythonBin,
-            executableArgs: [workerScript],
-            speechBinary: executable,
-            diarizer: {
-              artifactId: DIARIZER_ARTIFACT.artifactId,
-              version: DIARIZER_ARTIFACT.version,
-              dir: dirname(diarizerPath),
-              path: diarizerPath,
-              sha256: DIARIZER_ARTIFACT.sha256,
-              sizeBytes: DIARIZER_ARTIFACT.sizeBytes,
-              licenseId: DIARIZER_ARTIFACT.license.id,
-            },
-            ...(dicowModel === undefined || dicowModel === "" ? {} : { dicowModel }),
-            device,
-            threads,
-            ...(Object.keys(workerEnv).length === 0 ? {} : { env: workerEnv }),
-            onExit,
-          });
-          served = {
-            id: DICOW_MANIFEST.id,
-            version: DICOW_MANIFEST.version,
-            modelSha256: DICOW_MODEL_SHA256,
-            maxRequestSeconds: DICOW_CAPABILITIES.maxRequestSeconds,
-          };
-        } else {
           const weights = env("MODEL", join("model", "model.gguf"));
           if (!existsSync(weights)) throw new CliError(`no model at ${weights}`);
           log("verifying");
           if ((await sha256File(weights)) !== NEMOTRON_ARTIFACT.sha256) {
             throw new CliError("the model file is not the one Sondine uses");
           }
-          engine = createSpeechWorkerEngine({
+          const engine = createSpeechWorkerEngine({
             manifest: NEMOTRON_MANIFEST,
             capabilities: NEMOTRON_CAPABILITIES,
             resources: NEMOTRON_RESOURCES,
@@ -300,13 +315,18 @@ export async function runCli(args: readonly string[], io: CliIo = {}): Promise<n
             wordTimes: repairWordTimes,
             onExit,
           });
-          served = NEMOTRON_SERVED;
-        }
+          return { engine, served: NEMOTRON_SERVED };
+        };
+        const built = [];
+        for (const choice of engineChoices) built.push(await build(choice));
+        const [first] = built;
+        if (first === undefined) throw new CliError("SONDINE_COMPUTE_ENGINE names no engine");
         const idleUnloadSec = positive("IDLE_UNLOAD_SEC", "180");
         const places = positive("BETA_PLACES", "0");
         const betaSecondsPerMonth = places === 0 ? null : positive("BETA_HOURS", "40") * 3_600;
         const sessions = new Sessions({
-          engine,
+          engine: first.engine,
+          engines: new Map(built.map(({ engine, served }) => [served.id, engine])),
           limits: {
             unloadMs: idleUnloadSec === 0 ? Number.POSITIVE_INFINITY : idleUnloadSec * 1000,
           },
@@ -320,7 +340,7 @@ export async function runCli(args: readonly string[], io: CliIo = {}): Promise<n
           sessions,
           billing,
           name: env("NAME", hostname()).slice(0, 64),
-          engine: served,
+          engines: built.map(({ served }) => served),
           beta:
             betaSecondsPerMonth === null ? null : { places, secondsPerMonth: betaSecondsPerMonth },
           log,
