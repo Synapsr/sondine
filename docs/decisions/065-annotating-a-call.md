@@ -1542,6 +1542,40 @@ macOS's default, ⌃; the default draw key's check at start is off its path.
   mark that cannot be written (a full disk) never stops an adoption, it is
   written at the next revision.
 
+### After the eighth review (2026-12-17): equality by start, overlap in wall time
+
+The boot read from chunks (seventh review) made new edge cases: the helper
+not told when `kern.boottime` drifted from the chunks' reading, an annotation
+missed when unpinned into another boot's track. Two rules replace it:
+
+- **Equality is the start alone.** The « forgotten » memory, the call's
+  mark, core's memory of a call's folder, the forget sent to the helper and
+  finding a call's card again all go by the annotation's start on the
+  continuous clock; another start of the Mac beginning at the same
+  microsecond counts as the same, a collision taken as negligible. The card
+  is found by its start even when its episode went (regrouped), the call's
+  episode first.
+- **Overlap is in wall time.** An annotation's wall start is read once, at
+  its first adoption, from the call's microphone track (`wall_start_ms`, a
+  new nullable column, migration `annotation_wall_start`); its end is that
+  plus its length. A deleted stretch (its wall time from its own track), and
+  a tombstone met as it grows or at its first revision (any scope, by wall
+  time: in doubt it is forgotten), are compared with it, wherever its item
+  sits since. Annotations made before have it read once at core's start from
+  their item's track; one that cannot be read is compared on the continuous
+  clock and forgotten when in doubt.
+- **The call's track is chosen by wall time.** Among the episode's input
+  tracks whose clock holds the start, the one whose wall time there is
+  nearest the call's (now while it runs, its folder's time for one adopted
+  later): the anchor takes that track only, and what was said is read
+  through it, other tracks coming to its clock through wall time, never
+  another start's track holding the same values.
+
+Removed with it: the boot of a track, an item and an episode, the boot
+comparison and the boot in the « forgotten » memory, the mark and core's
+memory, and the condition on `kern.boottime` before telling the helper. The
+sweep takes a call's latest annotation first, then its latest revision.
+
 ## Questions for Téo
 
 None open. The three questions of the second draft are answered above

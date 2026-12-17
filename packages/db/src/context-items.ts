@@ -5,11 +5,9 @@ import { int, intOrNull, str, strOrNull, type Row } from "./rows";
 import type { AssertionOrigin, ContextKind, ContextPreview } from "./schema/enums";
 import {
   insertAnnotation,
-  bootWallMsOfItem,
-  bootWallMsOfRun,
-  continuousAtSample,
+  annotationWallSpan,
   markCallAnnotationForgotten,
-  sameBoot,
+  wallAtSample,
   sampleAtContinuous,
   type NewAnnotation,
 } from "./annotations";
@@ -703,22 +701,31 @@ export function dropPinnedContext(
       .map((row) => int(row, "id"));
     // An annotation by what it filmed (ADR 065), on the continuous clock: pinned or not
     // (« Désépingler » leaves no span), shown or removed.
-    // The continuous clock starts again at each boot of the Mac: only an annotation of this
-    // track run's boot is compared (the seventh review).
-    const fromUs = continuousAtSample(db, trackRunId, from);
-    const toUs = continuousAtSample(db, trackRunId, to);
-    const boot = bootWallMsOfRun(db, trackRunId);
+    // In wall time (the eighth review): the continuous clock starts again at each boot, the
+    // track an item sits on changes when it is unpinned or regrouped. An annotation's own
+    // stretch was kept from its first adoption; one made before is read on its continuous
+    // clock from its item's track, and forgotten when in doubt.
+    const fromWall = wallAtSample(db, trackRunId, from);
+    const toWall = wallAtSample(db, trackRunId, to);
     const filmed =
-      fromUs === null || toUs === null || boot === null
+      fromWall === null || toWall === null
         ? []
         : db
-            .statement("SELECT item_id FROM context_annotations WHERE start_us < ? AND end_us > ?")
-            .all(toUs, fromUs)
-            .map((row) => int(row, "item_id"))
-            .filter((itemId) => {
-              const own = bootWallMsOfItem(db, itemId);
-              return own !== null && sameBoot(own, boot);
-            });
+            .statement(
+              `SELECT a.item_id, a.start_us, a.end_us, a.wall_start_ms, i.track_run_id
+               FROM context_annotations a JOIN context_items i ON i.id = a.item_id`,
+            )
+            .all()
+            .filter((row) => {
+              const span = annotationWallSpan(
+                db,
+                { startUs: int(row, "start_us"), wallStartMs: intOrNull(row, "wall_start_ms") },
+                int(row, "end_us"),
+                int(row, "track_run_id"),
+              );
+              return span === null || (span.startMs < toWall && span.endMs > fromWall);
+            })
+            .map((row) => int(row, "item_id"));
     return deleteItems(db, [...new Set([...pinned, ...filmed])]);
   });
 }

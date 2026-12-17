@@ -15,8 +15,8 @@ import {
   onCallAnnotationForgotten,
   removedAnnotationsOutside,
   annotationKey,
-  bootWallMsOfRun,
-  sameBoot,
+  callTrackRunOf,
+  wallAtContinuous,
   recordRevision,
   annotationFilmUpAtMs,
   ANNOTATION_FILM_MS,
@@ -439,8 +439,8 @@ describe("annotations (ADR 065)", () => {
     // Found again after a restart: the episode's annotation starting where it starts.
     expect(callAnnotationOf(temp.db, episodeId, us(12))).toBe(itemId);
     expect(callAnnotationOf(temp.db, episodeId, us(13))).toBeNull();
-    // An episode that does not exist has no boot: nothing is guessed.
-    expect(callAnnotationOf(temp.db, episodeId + 1, us(12))).toBeNull();
+    // Its conversation regrouped since: still found by its start.
+    expect(callAnnotationOf(temp.db, episodeId + 1, us(12))).toBe(itemId);
     removeContextItem(temp.db, itemId);
     expect(
       growAnnotation(temp.db, {
@@ -562,8 +562,8 @@ describe("annotations (ADR 065)", () => {
     stop();
     expect(told).toEqual([us(12)]);
     expect(annotationOf(temp.db, itemId)).toBeNull();
-    expect(callAnnotationForgotten(temp.db, us(12), null)).toBe(true);
-    expect(callAnnotationForgotten(temp.db, us(13), null)).toBe(false);
+    expect(callAnnotationForgotten(temp.db, us(12))).toBe(true);
+    expect(callAnnotationForgotten(temp.db, us(13))).toBe(false);
   });
 
   it("forgets an annotation a stretch of which was forgotten as it grew", () => {
@@ -590,7 +590,7 @@ describe("annotations (ADR 065)", () => {
       }),
     ).toBe("forgotten");
     expect(annotationOf(temp.db, itemId)).toBeNull();
-    expect(callAnnotationForgotten(temp.db, us(12), null)).toBe(true);
+    expect(callAnnotationForgotten(temp.db, us(12))).toBe(true);
   });
 
   it("never lets ⌘Z of a pin overwrite a card that grew, nor a growth refuse an unrelated ⌘Z", () => {
@@ -685,39 +685,96 @@ describe("annotations (ADR 065)", () => {
     expect(annotationOf(temp.db, itemId)).toBeNull();
   });
 
-  it("never takes another boot's annotation for one of this boot, whatever its start", () => {
-    // Two starts of the Mac a day apart: the continuous clock began at zero at each, so two
-    // annotations made at the same time after each start have the same start_us.
-    const first = seedEpisode(temp.db, [[10, 40]]);
-    chunks(first.trackRunId, 40);
-    const second = seedEpisode(temp.db, [[10, 40]]);
-    chunks(second.trackRunId, 40, 86_400_000);
-    const older = annotate(first.episodeId, 12, 18).itemId;
-    const newer = annotate(second.episodeId, 12, 18).itemId;
-    for (const itemId of [older, newer]) {
-      temp.db
-        .statement("UPDATE context_annotations SET record = ? WHERE item_id = ?")
-        .run('{"name":"annotation-001-r02.json"}', itemId);
-    }
+  it("compares a deleted stretch in wall time: an episode merged across a restart, unpinned", () => {
+    // One conversation over two starts of the Mac weeks apart: two microphone tracks whose
+    // continuous clocks hold the same values, their wall times three weeks apart.
+    const weeks = 21 * 86_400_000;
+    const merged = seedEpisode(temp.db, [[10, 40]]);
+    chunks(merged.trackRunId, 40);
+    const later = seedEpisode(temp.db, [[10, 40]]);
+    chunks(later.trackRunId, 40, weeks);
+    temp.db
+      .statement("UPDATE episode_regions SET episode_id = ? WHERE episode_id = ?")
+      .run(merged.episodeId, later.episodeId);
+    temp.db.statement("DELETE FROM episodes WHERE id = ?").run(later.episodeId);
+    // The call's track is the one whose wall time is near the call's.
+    expect(callTrackRunOf(temp.db, merged.episodeId, us(12), t0 + weeks + 12_000)).toBe(
+      later.trackRunId,
+    );
+    expect(callTrackRunOf(temp.db, merged.episodeId, us(12), t0 + 12_000)).toBe(merged.trackRunId);
+    // An annotation of the later call, its wall start kept at adoption.
+    const anchor = planAnnotationAnchor(temp.db, {
+      episodeId: merged.episodeId,
+      startUs: us(12),
+      endUs: us(18),
+      trackRunId: later.trackRunId,
+    });
+    if (anchor === null) throw new Error("no anchor");
+    expect(anchor.trackRunId).toBe(later.trackRunId);
+    const added = addContextItems(temp.db, {
+      anchor,
+      origin: "app",
+      nowMs: t0,
+      items: [
+        {
+          kind: "annotation",
+          name: "Annotation",
+          annotation: {
+            startUs: us(12),
+            endUs: us(18),
+            manifest: "{}",
+            record: '{"name":"annotation-001-r01.json"}',
+            files,
+            wallStartMs: wallAtContinuous(temp.db, later.trackRunId, us(12)),
+          },
+        },
+      ],
+    });
+    if (!added.ok) throw new Error("refused");
+    const itemId = added.itemIds[0] ?? 0;
+    // « Désépingler » moves it to the conversation's first slice, the earlier track.
+    expect(unpinContextItem(temp.db, { itemId, nowMs: t0 })).toBe(true);
+    // Deleting 14–16 s of the earlier track (three weeks before): not what it filmed.
+    expect(dropPinnedContext(temp.db, merged.trackRunId, at(14), at(16))).toBe(0);
+    expect(annotationOf(temp.db, itemId)).not.toBeNull();
+    // Deleting 14–16 s of the later track: what it filmed, wherever it sits now.
+    expect(dropPinnedContext(temp.db, later.trackRunId, at(14), at(16))).toBe(1);
+    expect(annotationOf(temp.db, itemId)).toBeNull();
+    expect(callAnnotationForgotten(temp.db, us(12))).toBe(true);
+  });
+
+  it("finds a call's card by its start when its episode went (regrouped away)", () => {
+    const { episodeId, trackRunId } = seedEpisode(temp.db, [[10, 40]]);
+    chunks(trackRunId, 40);
+    const { itemId } = annotate(episodeId, 12, 18);
+    temp.db.statement("DELETE FROM episode_regions WHERE episode_id = ?").run(episodeId);
+    temp.db.statement("DELETE FROM episodes WHERE id = ?").run(episodeId);
+    expect(callAnnotationOf(temp.db, episodeId, us(12))).toBe(itemId);
+  });
+
+  it("forgets as it grows a stretch erased in wall time, whatever track erased it", () => {
+    const { episodeId, trackRunId } = seedEpisode(temp.db, [[10, 40]]);
+    chunks(trackRunId, 40);
+    const { itemId } = annotate(episodeId, 12, 18);
+    temp.db
+      .statement("UPDATE context_annotations SET record = ?, wall_start_ms = ? WHERE item_id = ?")
+      .run('{"name":"annotation-001-r01.json"}', t0 + 12_000, itemId);
+    // Erased on another track (the far side's), 25–30 s: the moment ending at 28 s meets it.
+    temp.db
+      .statement(
+        `INSERT INTO deleted_ranges (scope, track_run_id, sample_start, sample_end, wall_start_ms, wall_end_ms, origin, created_at_ms)
+         VALUES ('all', NULL, NULL, NULL, ?, ?, 'app', ?)`,
+      )
+      .run(t0 + 25_000, t0 + 30_000, t0);
     expect(
-      sameBoot(
-        bootWallMsOfRun(temp.db, first.trackRunId),
-        bootWallMsOfRun(temp.db, second.trackRunId),
-      ),
-    ).toBe(false);
-    // Each call finds its own card.
-    expect(callAnnotationOf(temp.db, first.episodeId, us(12))).toBe(older);
-    expect(callAnnotationOf(temp.db, second.episodeId, us(12))).toBe(newer);
-    // « Effacer les 5 dernières minutes » on the newer boot, unpinned or not: the older stays.
-    unpinContextItem(temp.db, { itemId: older, nowMs: t0 });
-    expect(dropPinnedContext(temp.db, second.trackRunId, at(14), at(16))).toBe(1);
-    expect(annotationOf(temp.db, newer)).toBeNull();
-    expect(annotationOf(temp.db, older)).not.toBeNull();
-    // Remembered as forgotten with its boot: the older boot's same start is not.
-    const newerBoot = bootWallMsOfRun(temp.db, second.trackRunId);
-    const olderBoot = bootWallMsOfRun(temp.db, first.trackRunId);
-    expect(callAnnotationForgotten(temp.db, us(12), newerBoot)).toBe(true);
-    expect(callAnnotationForgotten(temp.db, us(12), olderBoot)).toBe(false);
+      growAnnotation(temp.db, {
+        itemId,
+        endUs: us(28),
+        manifest: '{"v":2}',
+        record: '{"name":"annotation-001-r02.json"}',
+        files: [],
+      }),
+    ).toBe("forgotten");
   });
 
   it("reads a record's revision", () => {

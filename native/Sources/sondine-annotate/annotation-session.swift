@@ -47,8 +47,6 @@ final class AnnotationSession {
     }
 
     /// The call's annotation in its call's folder, `annotation-001`; its revisions
-    /// `annotation-001-r01`… (each finished in a folder of its own).
-    /// The call's annotation in its call's folder, `annotation-001`; its revisions
     /// `annotation-001-r01`… (each finished in a folder of its own). After a `forget`, the next
     /// one takes the next number, so nothing of the forgotten one is taken for it.
     private(set) var annotationIndex = 1
@@ -550,7 +548,7 @@ final class AnnotationSession {
     }
 
     private func startFilm() {
-        // Core lets an empty call folder go once it took what it holds.
+        // Made again if it went: a sweep, or core's removal of a forgotten call.
         try? FilmFolder.create(folder)
         // Each moment films the display under the pointer: the stroke that starts it is drawn there.
         let displayId = displayUnderPointer()

@@ -523,7 +523,7 @@ describe("one annotation per call (ADR 065)", () => {
     expect(existsSync(join(root, callName, "annotation-001-m01.mp4"))).toBe(false);
   });
 
-  it("finds a forgotten call's film after core restarted during the call", async () => {
+  it("finds a forgotten call's film after core restarted during the call, and tells the helper", async () => {
     const { data, runtime } = setup("granted");
     const services = await runtime.runPromise(Api);
     const { episodeId } = await seedCall(runtime);
@@ -559,8 +559,8 @@ describe("one annotation per call (ADR 065)", () => {
         !existsSync(join(root, callName, "annotation-001-m01.mp4")) &&
         !existsSync(join(root, callName, "annotation-001-m02.mp4")),
     );
-    // Its boot is a day before this Mac's (the test's clock): no helper of now can hold it.
-    expect(main.posted.some((message) => message.type === "annotate-forget")).toBe(false);
+    // The helpers running are told, by its start alone.
+    expect(main.posted).toContainEqual({ type: "annotate-forget", startUs: us(12) });
   });
 
   it("forgets one annotation of a call, never the next one begun afresh, nor a revision finishing late", async () => {

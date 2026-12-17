@@ -15,6 +15,7 @@ const row = (
   record: "{}",
   filmExpiredAtMs: null,
   removedAtMs: null,
+  wallStartMs: null,
   files: [],
 });
 

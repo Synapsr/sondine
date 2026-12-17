@@ -101,6 +101,15 @@ export const contextAnnotations = sqliteTable(
      * for good (rows and film) once no ⌘Z can bring it back (ADR 065).
      */
     removedAtMs: integer("removed_at_ms"),
+    /**
+     * When it began in wall time, read once at its first adoption from the
+     * call's microphone track: what a deleted stretch is compared with (its
+     * end is this plus its length). The continuous clock starts again at each
+     * boot, and the track an item sits on changes when it is unpinned or
+     * regrouped. Null for one made before (compared on the continuous clock,
+     * forgotten when in doubt).
+     */
+    wallStartMs: integer("wall_start_ms"),
   },
   (t) => [check("context_annotations_span_check", sql`${t.endUs} >= ${t.startUs}`)],
 );

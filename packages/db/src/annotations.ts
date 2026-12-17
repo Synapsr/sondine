@@ -3,7 +3,6 @@ import { int, intOrNull, str } from "./rows";
 import type { SegmentInput } from "./publish";
 import { unpackWords, type WordTiming } from "./words";
 import { contextEpisodeOf, forgetContextItems } from "./context-items";
-import { intersectsDeletedRange } from "./deleted-ranges";
 import type { AnnotationFileRole } from "./schema/enums";
 
 // An annotation of a call (ADR 065): a context item of kind `annotation`
@@ -34,6 +33,8 @@ export interface NewAnnotation {
   /** The helper's `annotation-NNN.json`, to make the keyframes again. */
   readonly record: string;
   readonly files: readonly AnnotationFile[];
+  /** When it began in wall time, on the call's microphone track (`wall_start_ms`). */
+  readonly wallStartMs?: number | null;
 }
 
 export interface AnnotationRow {
@@ -45,15 +46,24 @@ export interface AnnotationRow {
   readonly filmExpiredAtMs: number | null;
   /** When the user removed its card (✕): hidden, kept while ⌘Z can show it again. */
   readonly removedAtMs: number | null;
+  /** When it began in wall time, kept from its first adoption; null for one made before. */
+  readonly wallStartMs: number | null;
   readonly files: readonly AnnotationFile[];
 }
 
 /** Writes an annotation's rows for item `itemId`, in the caller's transaction. */
 export function insertAnnotation(db: Database, itemId: number, annotation: NewAnnotation): void {
   db.statement(
-    `INSERT INTO context_annotations (item_id, start_us, end_us, manifest, record, film_expired_at_ms)
-     VALUES (?, ?, ?, ?, ?, NULL)`,
-  ).run(itemId, annotation.startUs, annotation.endUs, annotation.manifest, annotation.record);
+    `INSERT INTO context_annotations (item_id, start_us, end_us, manifest, record, film_expired_at_ms,
+       wall_start_ms) VALUES (?, ?, ?, ?, ?, NULL, ?)`,
+  ).run(
+    itemId,
+    annotation.startUs,
+    annotation.endUs,
+    annotation.manifest,
+    annotation.record,
+    annotation.wallStartMs ?? null,
+  );
   insertFiles(db, itemId, annotation.files);
 }
 
@@ -87,8 +97,8 @@ function filesOf(db: Database, itemId: number): AnnotationFile[] {
 export function annotationOf(db: Database, itemId: number): AnnotationRow | null {
   const row = db
     .statement(
-      `SELECT item_id, start_us, end_us, manifest, record, film_expired_at_ms, removed_at_ms
-       FROM context_annotations WHERE item_id = ?`,
+      `SELECT item_id, start_us, end_us, manifest, record, film_expired_at_ms, removed_at_ms,
+         wall_start_ms FROM context_annotations WHERE item_id = ?`,
     )
     .get(itemId);
   if (row === undefined) return null;
@@ -100,6 +110,7 @@ export function annotationOf(db: Database, itemId: number): AnnotationRow | null
     record: str(row, "record"),
     filmExpiredAtMs: intOrNull(row, "film_expired_at_ms"),
     removedAtMs: intOrNull(row, "removed_at_ms"),
+    wallStartMs: intOrNull(row, "wall_start_ms"),
     files: filesOf(db, itemId),
   };
 }
@@ -193,7 +204,12 @@ export function growAnnotation(
     if (recordRevision(input.record) <= recordRevision(current.record)) return "stale";
     // A stretch of it forgotten meanwhile (« Effacer les N dernières minutes » during a moment's
     // last seconds): the whole annotation is forgotten, its film with it, never grown into it.
-    if (annotationSpanForgotten(db, int(item, "track_run_id"), current.startUs, input.endUs)) {
+    if (
+      annotationWallForgotten(
+        db,
+        annotationWallSpan(db, current, input.endUs, int(item, "track_run_id")),
+      )
+    ) {
       forgetContextItems(db, [input.itemId]);
       return "forgotten";
     }
@@ -225,27 +241,26 @@ export function growAnnotation(
 
 /**
  * The card of a call's annotation (ADR 065), found again after core
- * restarted: an annotation of that episode starting at `startUs` (every
- * revision of a call's annotation starts there); null when none.
+ * restarted or its conversation regrouped: the annotation starting at
+ * `startUs` on the continuous clock (every revision of a call's annotation
+ * starts there), the call's episode's first. Two annotations starting at the
+ * same microsecond after two starts of the Mac are negligible: the start alone
+ * is the key (the eighth review). Null when none.
  */
 export function callAnnotationOf(db: Database, episodeId: number, startUs: number): number | null {
   const ids = db
     .statement("SELECT item_id FROM context_annotations WHERE start_us = ? ORDER BY item_id")
     .all(startUs)
     .map((row) => int(row, "item_id"));
-  // The call's episode first; else the card wherever its conversation went since (regrouped,
-  // merged, cut), of the same start of the Mac: no two annotations of one boot start at the
-  // same microsecond, but another boot's may.
-  const boot = bootWallMsOfEpisode(db, episodeId);
-  return (
-    ids.find((itemId) => contextEpisodeOf(db, itemId) === episodeId) ??
-    ids.find((itemId) => boot !== null && sameBoot(bootWallMsOfItem(db, itemId), boot)) ??
-    null
-  );
+  return ids.find((itemId) => contextEpisodeOf(db, itemId) === episodeId) ?? ids[0] ?? null;
 }
 
 /** The wall time at a time on a track run's continuous clock, from its nearest chunk; null without one. */
-function wallAtContinuous(db: Database, trackRunId: number, continuousUs: number): number | null {
+export function wallAtContinuous(
+  db: Database,
+  trackRunId: number,
+  continuousUs: number,
+): number | null {
   const near = db
     .statement(
       `SELECT continuous_us, wall_ms FROM chunks
@@ -257,22 +272,124 @@ function wallAtContinuous(db: Database, trackRunId: number, continuousUs: number
   return int(near, "wall_ms") + Math.round((continuousUs - int(near, "continuous_us")) / 1_000);
 }
 
+/** The wall time at a sample of a track run, from its nearest chunk; null without one. */
+export function wallAtSample(db: Database, trackRunId: number, sample: number): number | null {
+  const near = db
+    .statement(
+      `SELECT c.sample_start, c.wall_ms, t.sample_rate FROM chunks c
+       JOIN track_runs t ON t.id = c.track_run_id
+       WHERE c.track_run_id = ? ORDER BY abs(c.sample_start - ?) LIMIT 1`,
+    )
+    .get(trackRunId, sample);
+  if (near === undefined) return null;
+  return (
+    int(near, "wall_ms") +
+    Math.round(((sample - int(near, "sample_start")) * 1_000) / int(near, "sample_rate"))
+  );
+}
+
 /**
- * Whether a stretch of an annotation's time on its track run was forgotten
- * (a tombstone of `deleted_ranges`: minutes erased, a passage deleted).
+ * The call's microphone track for an annotation (ADR 065): among the
+ * episode's input tracks whose continuous clock holds `startUs`, the one
+ * whose wall time there is nearest `aroundWallMs` (now, while the call runs;
+ * its folder's time for one adopted later). An episode merged across a
+ * restart of the Mac has two tracks whose clocks both hold that value: the
+ * wall time tells them apart. Null when none holds it.
  */
-export function annotationSpanForgotten(
+export function callTrackRunOf(
   db: Database,
-  trackRunId: number,
+  episodeId: number,
   startUs: number,
+  aroundWallMs: number,
+): number | null {
+  const runs = db
+    .statement(
+      `SELECT DISTINCT r.track_run_id FROM episode_regions m
+       JOIN speech_regions r ON r.id = m.speech_region_id
+       JOIN track_runs t ON t.id = r.track_run_id
+       WHERE m.episode_id = ? AND t.source_kind = 'input' AND t.derived_from_run_id IS NULL`,
+    )
+    .all(episodeId)
+    .map((row) => int(row, "track_run_id"));
+  let best: { run: number; distance: number } | null = null;
+  for (const run of runs) {
+    const span = db
+      .statement(
+        `SELECT min(continuous_us) AS first, max(continuous_us) AS last FROM chunks
+         WHERE track_run_id = ? AND continuous_us IS NOT NULL`,
+      )
+      .get(run);
+    const first = span === undefined ? null : intOrNull(span, "first");
+    const last = span === undefined ? null : intOrNull(span, "last");
+    // Its clock holds the start (a margin past its last chunk: a moment as it is recorded).
+    if (
+      first === null ||
+      last === null ||
+      startUs < first - 60_000_000 ||
+      startUs > last + 600_000_000
+    )
+      continue;
+    const wall = wallAtContinuous(db, run, startUs);
+    if (wall === null) continue;
+    const distance = Math.abs(wall - aroundWallMs);
+    if (best === null || distance < best.distance) best = { run, distance };
+  }
+  return best?.run ?? null;
+}
+
+/**
+ * An annotation's stretch in wall time, from its start kept at adoption, to
+ * `endUs` (its end, or a new end as it grows); for one made before, from the
+ * track run `fallbackRun` (its item's), its continuous clock read there.
+ */
+export function annotationWallSpan(
+  db: Database,
+  row: { readonly startUs: number; readonly wallStartMs: number | null },
   endUs: number,
+  fallbackRun: number,
+): { readonly startMs: number; readonly endMs: number } | null {
+  const start = row.wallStartMs ?? wallAtContinuous(db, fallbackRun, row.startUs);
+  if (start === null) return null;
+  return { startMs: start, endMs: start + Math.max(0, Math.round((endUs - row.startUs) / 1_000)) };
+}
+
+/**
+ * Whether a stretch of an annotation was forgotten: any tombstone of
+ * `deleted_ranges` it meets in wall time (minutes erased, a passage deleted),
+ * whatever its scope or track: in doubt, it is forgotten. A span unknown
+ * (no chunk to read it from) is not.
+ */
+export function annotationWallForgotten(
+  db: Database,
+  span: { readonly startMs: number; readonly endMs: number } | null,
 ): boolean {
-  const sampleStart = sampleAtContinuous(db, trackRunId, startUs);
-  const sampleEnd = sampleAtContinuous(db, trackRunId, endUs);
-  const wallStartMs = wallAtContinuous(db, trackRunId, startUs);
-  const wallEndMs = wallAtContinuous(db, trackRunId, endUs);
-  if (wallStartMs === null || wallEndMs === null) return false;
-  return intersectsDeletedRange(db, { trackRunId, sampleStart, sampleEnd, wallStartMs, wallEndMs });
+  if (span === null) return false;
+  return (
+    db
+      .statement(
+        "SELECT 1 AS hit FROM deleted_ranges WHERE wall_start_ms < ? AND wall_end_ms > ? LIMIT 1",
+      )
+      .get(Math.max(span.endMs, span.startMs + 1), span.startMs) !== undefined
+  );
+}
+
+/** Annotations made before their wall start was kept: read once from their item's track. */
+export function fillAnnotationWallStarts(db: Database): number {
+  const rows = db
+    .statement(
+      `SELECT a.item_id, a.start_us, i.track_run_id FROM context_annotations a
+       JOIN context_items i ON i.id = a.item_id WHERE a.wall_start_ms IS NULL`,
+    )
+    .all();
+  const update = db.statement("UPDATE context_annotations SET wall_start_ms = ? WHERE item_id = ?");
+  let filled = 0;
+  for (const row of rows) {
+    const wall = wallAtContinuous(db, int(row, "track_run_id"), int(row, "start_us"));
+    if (wall === null) continue;
+    update.run(wall, int(row, "item_id"));
+    filled += 1;
+  }
+  return filled;
 }
 
 /** The names of an annotation's film pieces it holds, to adopt only the new ones. */
@@ -384,7 +501,13 @@ export function sampleAtContinuous(
  */
 export function planAnnotationAnchor(
   db: Database,
-  input: { readonly episodeId: number; readonly startUs: number; readonly endUs: number },
+  input: {
+    readonly episodeId: number;
+    readonly startUs: number;
+    readonly endUs: number;
+    /** The call's microphone track (`callTrackRunOf`): the only one taken when given. */
+    readonly trackRunId?: number;
+  },
 ): {
   readonly episodeId: number;
   readonly trackRunId: number;
@@ -411,6 +534,7 @@ export function planAnnotationAnchor(
   let best: { run: number; anchor: number; start: number; end: number; distance: number } | null =
     null;
   for (const run of new Set(slices.map((slice) => slice.run))) {
+    if (input.trackRunId !== undefined && run !== input.trackRunId) continue;
     const start = sampleAtContinuous(db, run, startUs);
     const end = sampleAtContinuous(db, run, endUs);
     if (start === null || end === null) continue;
@@ -500,6 +624,8 @@ export function annotationWords(
     readonly fromUs: number;
     readonly toUs: number;
     readonly live?: readonly SegmentInput[];
+    /** The call's microphone track (`callTrackRunOf`): other tracks are read through wall time. */
+    readonly callTrackRunId?: number;
   },
 ): {
   readonly segments: AnnotationTimed[];
@@ -578,7 +704,7 @@ export function wholeWords(
 function wordsOf(
   db: Database,
   spoken: readonly SpokenSegment[],
-  input: { readonly fromUs: number; readonly toUs: number },
+  input: { readonly fromUs: number; readonly toUs: number; readonly callTrackRunId?: number },
 ): {
   readonly segments: AnnotationTimed[];
   readonly words: AnnotationTimed[];
@@ -588,9 +714,19 @@ function wordsOf(
   const segments: AnnotationTimed[] = [];
   const words: AnnotationTimed[] = [];
   let estimated = false;
+  // With the call's track known, every track's time comes to the call's clock through wall
+  // time: a track of another start of the Mac, its continuous clock holding the same values,
+  // falls far outside (the eighth review).
+  const callRun = input.callTrackRunId;
+  const wallFrom = callRun === undefined ? null : wallAtContinuous(db, callRun, input.fromUs);
+  const onCallClock = (run: number, sample: number): number | null => {
+    if (callRun === undefined) return continuousAtSample(db, run, sample);
+    const wall = wallAtSample(db, run, sample);
+    return wall === null || wallFrom === null ? null : input.fromUs + (wall - wallFrom) * 1_000;
+  };
   for (const segment of spoken) {
-    const startUs = continuousAtSample(db, segment.trackRunId, segment.sampleStart);
-    const endUs = continuousAtSample(db, segment.trackRunId, segment.sampleEnd);
+    const startUs = onCallClock(segment.trackRunId, segment.sampleStart);
+    const endUs = onCallClock(segment.trackRunId, segment.sampleEnd);
     if (startUs === null || endUs === null || endUs < input.fromUs || startUs > input.toUs)
       continue;
     segments.push({ t0: ms(startUs), t1: ms(endUs), text: segment.text });
@@ -714,59 +850,7 @@ const FORGOTTEN_CALLS = "annotate.forgottenCalls";
 /** How many forgotten call annotations are remembered: far more than calls in a week. */
 const FORGOTTEN_CALLS_KEPT = 200;
 
-/**
- * When the Mac started, in wall time, as a track run's chunks say it (their
- * wall time less their continuous clock, which starts at zero at each boot);
- * null without one. An annotation's start on the continuous clock means
- * something only with its boot: the same value comes back after another
- * start of the Mac (the seventh review).
- */
-export function bootWallMsOfRun(db: Database, trackRunId: number): number | null {
-  const row = db
-    .statement(
-      `SELECT wall_ms, continuous_us FROM chunks
-       WHERE track_run_id = ? AND continuous_us IS NOT NULL ORDER BY sample_start LIMIT 1`,
-    )
-    .get(trackRunId);
-  return row === undefined
-    ? null
-    : int(row, "wall_ms") - Math.round(int(row, "continuous_us") / 1_000);
-}
-
-/** An item's boot (`bootWallMsOfRun`), by the track run it sits on. */
-export function bootWallMsOfItem(db: Database, itemId: number): number | null {
-  const row = db.statement("SELECT track_run_id FROM context_items WHERE id = ?").get(itemId);
-  return row === undefined ? null : bootWallMsOfRun(db, int(row, "track_run_id"));
-}
-
-/** An episode's boot, by the first of its track runs that has chunks on the continuous clock. */
-export function bootWallMsOfEpisode(db: Database, episodeId: number): number | null {
-  const runs = db
-    .statement(
-      `SELECT DISTINCT r.track_run_id FROM episode_regions m
-       JOIN speech_regions r ON r.id = m.speech_region_id WHERE m.episode_id = ?`,
-    )
-    .all(episodeId)
-    .map((row) => int(row, "track_run_id"));
-  for (const run of runs) {
-    const boot = bootWallMsOfRun(db, run);
-    if (boot !== null) return boot;
-  }
-  return null;
-}
-
-/**
- * Two boots read from two track runs are the same start of the Mac when they
- * agree within a minute (the wall clock's corrections, a chunk's rounding);
- * an unknown one agrees with any.
- */
-export function sameBoot(a: number | null, b: number | null): boolean {
-  return a === null || b === null || Math.abs(a - b) < 60_000;
-}
-
-type ForgottenCall = { readonly startUs: number; readonly bootMs: number | null };
-
-function forgottenCalls(db: Database): ForgottenCall[] {
+function forgottenCalls(db: Database): number[] {
   const row = db.statement("SELECT value FROM settings WHERE key = ?").get(FORGOTTEN_CALLS);
   if (row === undefined) return [];
   const value: unknown = JSON.parse(str(row, "value"));
@@ -774,21 +858,17 @@ function forgottenCalls(db: Database): ForgottenCall[] {
     ? value.flatMap((entry: unknown) => {
         if (typeof entry !== "object" || entry === null) return [];
         const startUs = Reflect.get(entry, "startUs");
-        const bootMs = Reflect.get(entry, "bootMs");
-        return typeof startUs === "number"
-          ? [{ startUs, bootMs: typeof bootMs === "number" ? bootMs : null }]
-          : [];
+        return typeof startUs === "number" ? [startUs] : [];
       })
     : [];
 }
 
-type ForgottenListener = (startUs: number, bootMs: number | null) => void;
+type ForgottenListener = (startUs: number) => void;
 const forgottenListeners = new Set<ForgottenListener>();
 
 /**
- * Told each call annotation forgotten, by its start and its boot (core removes
- * its film from the helper's folder at once, ADR 065). Returns how to stop
- * being told.
+ * Told each call annotation forgotten, by its start (core removes its film from
+ * the helper's folder at once, ADR 065). Returns how to stop being told.
  */
 export function onCallAnnotationForgotten(listener: ForgottenListener): () => void {
   forgottenListeners.add(listener);
@@ -801,52 +881,42 @@ export function onCallAnnotationForgotten(listener: ForgottenListener): () => vo
  * forgotten as it grew), or its removed card past any ⌘Z. Later revisions of
  * that call, which hold every moment's film, never make its card again, nor
  * the sweep: remembered in the settings by the annotation's start on the
- * continuous clock and the Mac's start it belongs to (the helper's own key,
- * whatever became of the conversation); a restart keeps it. Annotations of
- * one capture (no revision) need none. Listeners are told, to remove the
- * film from disk.
+ * continuous clock (the helper's own key; one of another start of the Mac
+ * beginning at the same microsecond is negligible), whatever became of the
+ * conversation; a restart keeps it. Annotations of one capture (no revision)
+ * need none. Listeners are told, to remove the film from disk.
  */
 export function markCallAnnotationForgotten(db: Database, itemId: number, nowMs: number): void {
   const row = annotationOf(db, itemId);
   if (row === null) return;
-  const bootMs = bootWallMsOfItem(db, itemId);
   if (recordRevision(row.record) === 0) {
-    for (const listener of forgottenListeners) listener(row.startUs, bootMs);
+    for (const listener of forgottenListeners) listener(row.startUs);
     return;
   }
-  forgetCallAnnotation(db, row.startUs, bootMs, nowMs);
+  forgetCallAnnotation(db, row.startUs, nowMs);
 }
 
 /**
- * A call's annotation forgotten by its start and boot, with or without a card
- * (one whose first revision falls in a stretch already erased).
+ * A call's annotation forgotten by its start, with or without a card (one
+ * whose first revision falls in a stretch already erased).
  */
-export function forgetCallAnnotation(
-  db: Database,
-  startUs: number,
-  bootMs: number | null,
-  nowMs: number,
-): void {
-  for (const listener of forgottenListeners) listener(startUs, bootMs);
-  const kept = forgottenCalls(db).filter(
-    (known) => known.startUs !== startUs || !sameBoot(known.bootMs, bootMs),
-  );
-  kept.push({ startUs, bootMs });
+export function forgetCallAnnotation(db: Database, startUs: number, nowMs: number): void {
+  for (const listener of forgottenListeners) listener(startUs);
+  const kept = forgottenCalls(db).filter((known) => known !== startUs);
+  kept.push(startUs);
   db.statement(
     `INSERT INTO settings (key, value, updated_at_ms) VALUES (?, ?, ?)
      ON CONFLICT (key) DO UPDATE SET value = excluded.value, updated_at_ms = excluded.updated_at_ms`,
-  ).run(FORGOTTEN_CALLS, JSON.stringify(kept.slice(-FORGOTTEN_CALLS_KEPT)), nowMs);
+  ).run(
+    FORGOTTEN_CALLS,
+    JSON.stringify(kept.slice(-FORGOTTEN_CALLS_KEPT).map((known) => ({ startUs: known }))),
+    nowMs,
+  );
 }
 
-/** Whether this call's annotation (its start, its boot) was forgotten (`markCallAnnotationForgotten`). */
-export function callAnnotationForgotten(
-  db: Database,
-  startUs: number,
-  bootMs: number | null,
-): boolean {
-  return forgottenCalls(db).some(
-    (known) => known.startUs === startUs && sameBoot(known.bootMs, bootMs),
-  );
+/** Whether this call's annotation was forgotten (`markCallAnnotationForgotten`). */
+export function callAnnotationForgotten(db: Database, startUs: number): boolean {
+  return forgottenCalls(db).includes(startUs);
 }
 
 /**
