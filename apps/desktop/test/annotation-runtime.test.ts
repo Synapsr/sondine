@@ -523,7 +523,7 @@ describe("one annotation per call (ADR 065)", () => {
     expect(existsSync(join(root, callName, "annotation-001-m01.mp4"))).toBe(false);
   });
 
-  it("finds a forgotten call's film after core restarted during the call, and tells the helper", async () => {
+  it("finds a forgotten call's film after core restarted during the call", async () => {
     const { data, runtime } = setup("granted");
     const services = await runtime.runPromise(Api);
     const { episodeId } = await seedCall(runtime);
@@ -559,7 +559,59 @@ describe("one annotation per call (ADR 065)", () => {
         !existsSync(join(root, callName, "annotation-001-m01.mp4")) &&
         !existsSync(join(root, callName, "annotation-001-m02.mp4")),
     );
-    expect(main.posted).toContainEqual({ type: "annotate-forget", startUs: us(12) });
+    // Its boot is a day before this Mac's (the test's clock): no helper of now can hold it.
+    expect(main.posted.some((message) => message.type === "annotate-forget")).toBe(false);
+  });
+
+  it("forgets one annotation of a call, never the next one begun afresh, nor a revision finishing late", async () => {
+    const { data, runtime } = setup("granted");
+    const services = await runtime.runPromise(Api);
+    const { episodeId } = await seedCall(runtime);
+    const root = join(data.dir, DATA_LAYOUT.annotationsDir);
+    const callName = "call-1-2026-12-16T09-00-12";
+    writeHelperOutput(root, `${callName}/annotation-001-r01`, ["annotation-001-m01.mp4"]);
+    await services.annotation.finished({
+      episodeId,
+      startUs: us(12),
+      endUs: us(14),
+      annotation: `${callName}/annotation-001-r01`,
+      final: false,
+    });
+    // After a forget, the helper's next annotation takes another name.
+    writeHelperOutput(root, `${callName}/annotation-002-r01`, ["annotation-002-m02.mp4"], {
+      startUs: us(30),
+      endUs: us(34),
+    });
+    await services.annotation.finished({
+      episodeId,
+      startUs: us(30),
+      endUs: us(34),
+      annotation: `${callName}/annotation-002-r01`,
+      final: false,
+    });
+    expect(await filmRows(runtime)).toHaveLength(2);
+    // The first one's stretch erased (11–15 s): its film goes, the second's stays.
+    await runtime.runPromise(
+      Effect.map(Database, (db: Db) => {
+        const run = db.statement("SELECT track_run_id FROM context_items LIMIT 1").get();
+        return dropPinnedContext(db, Number(run?.["track_run_id"]), 11 * 16_000, 15 * 16_000);
+      }),
+    );
+    await waitUntil(() => !existsSync(join(root, callName, "annotation-001-m01.mp4")));
+    expect(existsSync(join(root, callName, "annotation-002-m02.mp4"))).toBe(true);
+    expect(await filmRows(runtime)).toHaveLength(1);
+    // A revision of the first that was finishing: its output goes, its record already gone.
+    mkdirSync(join(root, callName, "annotation-001-r02"), { recursive: true });
+    writeFileSync(join(root, callName, "annotation-001-r02", "annotation.json"), "{}");
+    await services.annotation.finished({
+      episodeId,
+      startUs: us(12),
+      endUs: us(20),
+      annotation: `${callName}/annotation-001-r02`,
+      final: false,
+    });
+    expect(existsSync(join(root, callName, "annotation-001-r02"))).toBe(false);
+    expect(await filmRows(runtime)).toHaveLength(1);
   });
 
   it("forgets a removed card once no ⌘Z can show it again", async () => {

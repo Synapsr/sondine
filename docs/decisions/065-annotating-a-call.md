@@ -1514,6 +1514,34 @@ macOS's default, ⌃; the default draw key's check at start is off its path.
   no more (a playback under way stops); a first revision over an erased
   stretch is checked as it is written.
 
+### After the seventh review (2026-12-17)
+
+- **An annotation's start means something only with its boot.** The
+  continuous clock starts at zero at each start of the Mac: two annotations
+  made at the same time after two starts share their `start_us`, and
+  deleting a stretch forgot both. Every comparison now goes with the boot,
+  read as a track run's chunks give it (their wall time less their
+  continuous clock), two boots being one when they agree within a minute:
+  deleting a stretch forgets only an annotation of that track run's boot; a
+  call's card is found again in its episode, else in one of the same boot;
+  the « forgotten » memory, the call's mark and the forget sent to the helper
+  carry the boot (the helper is told only of one of this boot). Kept by a
+  boot read from the chunks rather than a new column: no migration, and the
+  chunks are the clock's own record.
+- **A revision finishing as its annotation is forgotten leaves nothing.**
+  Core checks « forgotten » before reading a revision's record, and removes
+  its folder whatever is left of it; the helper marks the starts it forgot,
+  and a revision of one ending later removes its keyframes, sheet and
+  record before saying it ended (main still hears it, core refuses it).
+- **A call's next annotation is never taken for the forgotten one.** After a
+  forget, the helper names its next annotation `annotation-002` (its
+  revisions starting again at r01). The call's mark holds a line per
+  annotation (name, start, boot); removing a forgotten film removes that
+  annotation's files only, and forgets this core's memory of it.
+- The pointer's 60 Hz poll stops when a forget ends a stroke under way; a
+  mark that cannot be written (a full disk) never stops an adoption, it is
+  written at the next revision.
+
 ## Questions for Téo
 
 None open. The three questions of the second draft are answered above

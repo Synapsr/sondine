@@ -15,6 +15,8 @@ import {
   onCallAnnotationForgotten,
   removedAnnotationsOutside,
   annotationKey,
+  bootWallMsOfRun,
+  sameBoot,
   recordRevision,
   annotationFilmUpAtMs,
   ANNOTATION_FILM_MS,
@@ -63,7 +65,7 @@ afterEach(() => temp.cleanup());
 
 /** The run's continuous clock: sample 0 at 5,000 s, chunks of 2 s over [0, seconds). */
 const CLOCK_US = 5_000_000_000;
-function chunks(trackRunId: number, seconds: number) {
+function chunks(trackRunId: number, seconds: number, wallShiftMs = 0) {
   const file = Number(
     temp.db
       .statement(
@@ -86,7 +88,7 @@ function chunks(trackRunId: number, seconds: number) {
         at(start),
         at(2),
         CLOCK_US + start * 1_000_000,
-        t0 + start * 1000,
+        t0 + start * 1000 + wallShiftMs,
       );
   }
 }
@@ -437,8 +439,8 @@ describe("annotations (ADR 065)", () => {
     // Found again after a restart: the episode's annotation starting where it starts.
     expect(callAnnotationOf(temp.db, episodeId, us(12))).toBe(itemId);
     expect(callAnnotationOf(temp.db, episodeId, us(13))).toBeNull();
-    // Its conversation regrouped since: still found by its start.
-    expect(callAnnotationOf(temp.db, episodeId + 1, us(12))).toBe(itemId);
+    // An episode that does not exist has no boot: nothing is guessed.
+    expect(callAnnotationOf(temp.db, episodeId + 1, us(12))).toBeNull();
     removeContextItem(temp.db, itemId);
     expect(
       growAnnotation(temp.db, {
@@ -560,8 +562,8 @@ describe("annotations (ADR 065)", () => {
     stop();
     expect(told).toEqual([us(12)]);
     expect(annotationOf(temp.db, itemId)).toBeNull();
-    expect(callAnnotationForgotten(temp.db, us(12))).toBe(true);
-    expect(callAnnotationForgotten(temp.db, us(13))).toBe(false);
+    expect(callAnnotationForgotten(temp.db, us(12), null)).toBe(true);
+    expect(callAnnotationForgotten(temp.db, us(13), null)).toBe(false);
   });
 
   it("forgets an annotation a stretch of which was forgotten as it grew", () => {
@@ -588,7 +590,7 @@ describe("annotations (ADR 065)", () => {
       }),
     ).toBe("forgotten");
     expect(annotationOf(temp.db, itemId)).toBeNull();
-    expect(callAnnotationForgotten(temp.db, us(12))).toBe(true);
+    expect(callAnnotationForgotten(temp.db, us(12), null)).toBe(true);
   });
 
   it("never lets ⌘Z of a pin overwrite a card that grew, nor a growth refuse an unrelated ⌘Z", () => {
@@ -681,6 +683,41 @@ describe("annotations (ADR 065)", () => {
     // Pinned nowhere now: still what it filmed, 12–18 s, meets a stretch of 14–16 s.
     expect(dropPinnedContext(temp.db, trackRunId, at(14), at(16))).toBe(1);
     expect(annotationOf(temp.db, itemId)).toBeNull();
+  });
+
+  it("never takes another boot's annotation for one of this boot, whatever its start", () => {
+    // Two starts of the Mac a day apart: the continuous clock began at zero at each, so two
+    // annotations made at the same time after each start have the same start_us.
+    const first = seedEpisode(temp.db, [[10, 40]]);
+    chunks(first.trackRunId, 40);
+    const second = seedEpisode(temp.db, [[10, 40]]);
+    chunks(second.trackRunId, 40, 86_400_000);
+    const older = annotate(first.episodeId, 12, 18).itemId;
+    const newer = annotate(second.episodeId, 12, 18).itemId;
+    for (const itemId of [older, newer]) {
+      temp.db
+        .statement("UPDATE context_annotations SET record = ? WHERE item_id = ?")
+        .run('{"name":"annotation-001-r02.json"}', itemId);
+    }
+    expect(
+      sameBoot(
+        bootWallMsOfRun(temp.db, first.trackRunId),
+        bootWallMsOfRun(temp.db, second.trackRunId),
+      ),
+    ).toBe(false);
+    // Each call finds its own card.
+    expect(callAnnotationOf(temp.db, first.episodeId, us(12))).toBe(older);
+    expect(callAnnotationOf(temp.db, second.episodeId, us(12))).toBe(newer);
+    // « Effacer les 5 dernières minutes » on the newer boot, unpinned or not: the older stays.
+    unpinContextItem(temp.db, { itemId: older, nowMs: t0 });
+    expect(dropPinnedContext(temp.db, second.trackRunId, at(14), at(16))).toBe(1);
+    expect(annotationOf(temp.db, newer)).toBeNull();
+    expect(annotationOf(temp.db, older)).not.toBeNull();
+    // Remembered as forgotten with its boot: the older boot's same start is not.
+    const newerBoot = bootWallMsOfRun(temp.db, second.trackRunId);
+    const olderBoot = bootWallMsOfRun(temp.db, first.trackRunId);
+    expect(callAnnotationForgotten(temp.db, us(12), newerBoot)).toBe(true);
+    expect(callAnnotationForgotten(temp.db, us(12), olderBoot)).toBe(false);
   });
 
   it("reads a record's revision", () => {

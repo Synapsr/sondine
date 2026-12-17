@@ -234,8 +234,14 @@ export function callAnnotationOf(db: Database, episodeId: number, startUs: numbe
     .all(startUs)
     .map((row) => int(row, "item_id"));
   // The call's episode first; else the card wherever its conversation went since (regrouped,
-  // merged, cut): no two annotations start at the same microsecond.
-  return ids.find((itemId) => contextEpisodeOf(db, itemId) === episodeId) ?? ids[0] ?? null;
+  // merged, cut), of the same start of the Mac: no two annotations of one boot start at the
+  // same microsecond, but another boot's may.
+  const boot = bootWallMsOfEpisode(db, episodeId);
+  return (
+    ids.find((itemId) => contextEpisodeOf(db, itemId) === episodeId) ??
+    ids.find((itemId) => boot !== null && sameBoot(bootWallMsOfItem(db, itemId), boot)) ??
+    null
+  );
 }
 
 /** The wall time at a time on a track run's continuous clock, from its nearest chunk; null without one. */
@@ -708,27 +714,81 @@ const FORGOTTEN_CALLS = "annotate.forgottenCalls";
 /** How many forgotten call annotations are remembered: far more than calls in a week. */
 const FORGOTTEN_CALLS_KEPT = 200;
 
-function forgottenCalls(db: Database): number[] {
+/**
+ * When the Mac started, in wall time, as a track run's chunks say it (their
+ * wall time less their continuous clock, which starts at zero at each boot);
+ * null without one. An annotation's start on the continuous clock means
+ * something only with its boot: the same value comes back after another
+ * start of the Mac (the seventh review).
+ */
+export function bootWallMsOfRun(db: Database, trackRunId: number): number | null {
+  const row = db
+    .statement(
+      `SELECT wall_ms, continuous_us FROM chunks
+       WHERE track_run_id = ? AND continuous_us IS NOT NULL ORDER BY sample_start LIMIT 1`,
+    )
+    .get(trackRunId);
+  return row === undefined
+    ? null
+    : int(row, "wall_ms") - Math.round(int(row, "continuous_us") / 1_000);
+}
+
+/** An item's boot (`bootWallMsOfRun`), by the track run it sits on. */
+export function bootWallMsOfItem(db: Database, itemId: number): number | null {
+  const row = db.statement("SELECT track_run_id FROM context_items WHERE id = ?").get(itemId);
+  return row === undefined ? null : bootWallMsOfRun(db, int(row, "track_run_id"));
+}
+
+/** An episode's boot, by the first of its track runs that has chunks on the continuous clock. */
+export function bootWallMsOfEpisode(db: Database, episodeId: number): number | null {
+  const runs = db
+    .statement(
+      `SELECT DISTINCT r.track_run_id FROM episode_regions m
+       JOIN speech_regions r ON r.id = m.speech_region_id WHERE m.episode_id = ?`,
+    )
+    .all(episodeId)
+    .map((row) => int(row, "track_run_id"));
+  for (const run of runs) {
+    const boot = bootWallMsOfRun(db, run);
+    if (boot !== null) return boot;
+  }
+  return null;
+}
+
+/**
+ * Two boots read from two track runs are the same start of the Mac when they
+ * agree within a minute (the wall clock's corrections, a chunk's rounding);
+ * an unknown one agrees with any.
+ */
+export function sameBoot(a: number | null, b: number | null): boolean {
+  return a === null || b === null || Math.abs(a - b) < 60_000;
+}
+
+type ForgottenCall = { readonly startUs: number; readonly bootMs: number | null };
+
+function forgottenCalls(db: Database): ForgottenCall[] {
   const row = db.statement("SELECT value FROM settings WHERE key = ?").get(FORGOTTEN_CALLS);
   if (row === undefined) return [];
   const value: unknown = JSON.parse(str(row, "value"));
   return Array.isArray(value)
-    ? value.flatMap((entry: unknown) =>
-        typeof entry === "object" &&
-        entry !== null &&
-        typeof Reflect.get(entry, "startUs") === "number"
-          ? [Number(Reflect.get(entry, "startUs"))]
-          : [],
-      )
+    ? value.flatMap((entry: unknown) => {
+        if (typeof entry !== "object" || entry === null) return [];
+        const startUs = Reflect.get(entry, "startUs");
+        const bootMs = Reflect.get(entry, "bootMs");
+        return typeof startUs === "number"
+          ? [{ startUs, bootMs: typeof bootMs === "number" ? bootMs : null }]
+          : [];
+      })
     : [];
 }
 
-type ForgottenListener = (startUs: number) => void;
+type ForgottenListener = (startUs: number, bootMs: number | null) => void;
 const forgottenListeners = new Set<ForgottenListener>();
 
 /**
- * Told each call annotation forgotten, by its start (core removes its film from
- * the helper's folder at once, ADR 065). Returns how to stop being told.
+ * Told each call annotation forgotten, by its start and its boot (core removes
+ * its film from the helper's folder at once, ADR 065). Returns how to stop
+ * being told.
  */
 export function onCallAnnotationForgotten(listener: ForgottenListener): () => void {
   forgottenListeners.add(listener);
@@ -741,41 +801,52 @@ export function onCallAnnotationForgotten(listener: ForgottenListener): () => vo
  * forgotten as it grew), or its removed card past any ⌘Z. Later revisions of
  * that call, which hold every moment's film, never make its card again, nor
  * the sweep: remembered in the settings by the annotation's start on the
- * continuous clock, the helper's own key, whatever became of the
- * conversation; a restart keeps it. Annotations of one capture (no
- * revision) need none. Listeners are told, to remove the film from disk.
+ * continuous clock and the Mac's start it belongs to (the helper's own key,
+ * whatever became of the conversation); a restart keeps it. Annotations of
+ * one capture (no revision) need none. Listeners are told, to remove the
+ * film from disk.
  */
 export function markCallAnnotationForgotten(db: Database, itemId: number, nowMs: number): void {
   const row = annotationOf(db, itemId);
   if (row === null) return;
+  const bootMs = bootWallMsOfItem(db, itemId);
   if (recordRevision(row.record) === 0) {
-    for (const listener of forgottenListeners) listener(row.startUs);
+    for (const listener of forgottenListeners) listener(row.startUs, bootMs);
     return;
   }
-  forgetCallAnnotation(db, row.startUs, nowMs);
+  forgetCallAnnotation(db, row.startUs, bootMs, nowMs);
 }
 
 /**
- * A call's annotation forgotten by its start, with or without a card (one
- * whose first revision falls in a stretch already erased).
+ * A call's annotation forgotten by its start and boot, with or without a card
+ * (one whose first revision falls in a stretch already erased).
  */
-export function forgetCallAnnotation(db: Database, startUs: number, nowMs: number): void {
-  for (const listener of forgottenListeners) listener(startUs);
-  const kept = forgottenCalls(db).filter((known) => known !== startUs);
-  kept.push(startUs);
+export function forgetCallAnnotation(
+  db: Database,
+  startUs: number,
+  bootMs: number | null,
+  nowMs: number,
+): void {
+  for (const listener of forgottenListeners) listener(startUs, bootMs);
+  const kept = forgottenCalls(db).filter(
+    (known) => known.startUs !== startUs || !sameBoot(known.bootMs, bootMs),
+  );
+  kept.push({ startUs, bootMs });
   db.statement(
     `INSERT INTO settings (key, value, updated_at_ms) VALUES (?, ?, ?)
      ON CONFLICT (key) DO UPDATE SET value = excluded.value, updated_at_ms = excluded.updated_at_ms`,
-  ).run(
-    FORGOTTEN_CALLS,
-    JSON.stringify(kept.slice(-FORGOTTEN_CALLS_KEPT).map((known) => ({ startUs: known }))),
-    nowMs,
-  );
+  ).run(FORGOTTEN_CALLS, JSON.stringify(kept.slice(-FORGOTTEN_CALLS_KEPT)), nowMs);
 }
 
-/** Whether this call's annotation was forgotten (`markCallAnnotationForgotten`). */
-export function callAnnotationForgotten(db: Database, startUs: number): boolean {
-  return forgottenCalls(db).includes(startUs);
+/** Whether this call's annotation (its start, its boot) was forgotten (`markCallAnnotationForgotten`). */
+export function callAnnotationForgotten(
+  db: Database,
+  startUs: number,
+  bootMs: number | null,
+): boolean {
+  return forgottenCalls(db).some(
+    (known) => known.startUs === startUs && sameBoot(known.bootMs, bootMs),
+  );
 }
 
 /**

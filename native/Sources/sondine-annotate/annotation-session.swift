@@ -48,9 +48,13 @@ final class AnnotationSession {
 
     /// The call's annotation in its call's folder, `annotation-001`; its revisions
     /// `annotation-001-r01`… (each finished in a folder of its own).
-    static let annotationName = (AnnotationRecord.fileName(1) as NSString).deletingPathExtension
+    /// The call's annotation in its call's folder, `annotation-001`; its revisions
+    /// `annotation-001-r01`… (each finished in a folder of its own). After a `forget`, the next
+    /// one takes the next number, so nothing of the forgotten one is taken for it.
+    private(set) var annotationIndex = 1
+    var annotationName: String { String(format: "annotation-%03d", annotationIndex) }
 
-    static func revisionName(_ revision: Int) -> String {
+    func revisionName(_ revision: Int) -> String {
         String(format: "%@-r%02d.json", annotationName, revision)
     }
 
@@ -317,10 +321,17 @@ final class AnnotationSession {
         }
         for ending in closing { ending.dropped = true }
         for piece in annotation.pieces { try? FileManager.default.removeItem(at: folder.appending(path: piece.file)) }
+        // Revisions of it being finished: their output goes as they end.
+        forgottenStarts.insert(annotation.startNs)
         if self.annotation === annotation { self.annotation = nil }
+        annotationIndex += 1
         lifted = []
+        pointer.setPolling(false)
         delegate?.sessionTrace(.captureDropped, detail: .end, ms: nil)
     }
+
+    /// Starts of annotations forgotten during this call: a revision of one finished late is removed.
+    private var forgottenStarts: Set<UInt64> = []
 
     /// The lab's shortcut through the quiet: the capture ends now.
     func skipQuiet() {
@@ -488,6 +499,7 @@ final class AnnotationSession {
     }
 
     private func endStroke() {
+        pointer.setPolling(false)
         guard let annotation else { return }
         let before = annotation.recorder.strokes.count
         annotation.recorder.endStroke(atMs: annotation.ms(ProcessInfo.processInfo.systemUptime))
@@ -544,7 +556,7 @@ final class AnnotationSession {
         let displayId = displayUnderPointer()
         let made = FilmRef()
         pieceNumber += 1
-        let name = String(format: "%@-m%02d.mp4", Self.annotationName, pieceNumber)
+        let name = String(format: "%@-m%02d.mp4", annotationName, pieceNumber)
         let film = ScreenFilm(folder: folder, pieceName: name, exclusions: exclusions(), displayId: displayId) { [weak self] event in
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
@@ -731,7 +743,7 @@ final class AnnotationSession {
         )
         let ink = annotation.recorder.snapshot()
         let record = AnnotationRecord(
-            name: Self.revisionName(annotation.revision),
+            name: revisionName(annotation.revision),
             startNs: annotation.startNs,
             endNs: clock.continuousNanos(HostTime(ticks: annotation.endTicks)),
             display: display, pieces: annotation.pieces, strokes: ink.strokes, events: ink.events,
@@ -781,7 +793,14 @@ final class AnnotationSession {
                     MainActor.assumeIsolated {
                         guard let self else { return }
                         self.finishing -= 1
-                        self.delegate?.annotationFinished(annotation, record: input.record, in: AnnotationFinish.folder(for: input.record, in: folder), final: final)
+                        let output = AnnotationFinish.folder(for: input.record, in: folder)
+                        // Forgotten while it finished: its keyframes, sheet and record go; main
+                        // still hears it ended (core refuses it as forgotten).
+                        if self.forgottenStarts.contains(input.record.startNs) {
+                            try? FileManager.default.removeItem(at: output)
+                            try? FileManager.default.removeItem(at: folder.appending(path: input.record.name))
+                        }
+                        self.delegate?.annotationFinished(annotation, record: input.record, in: output, final: final)
                     }
                 }
             } catch {

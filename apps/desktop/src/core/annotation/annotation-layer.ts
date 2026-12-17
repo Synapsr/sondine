@@ -1,13 +1,14 @@
 import { execFile } from "node:child_process";
 import { constants } from "node:fs";
+import { uptime } from "node:os";
 import {
+  appendFile,
   copyFile,
   mkdir,
   readdir,
   readFile,
   rename,
   rm,
-  rmdir,
   stat,
   writeFile,
 } from "node:fs/promises";
@@ -26,6 +27,9 @@ import {
   callAnnotationOf,
   callAnnotationForgotten,
   annotationSpanForgotten,
+  bootWallMsOfEpisode,
+  bootWallMsOfRun,
+  sameBoot,
   forgetCallAnnotation,
   forgetContextItems,
   onCallAnnotationForgotten,
@@ -242,7 +246,7 @@ export async function finishedRevisions(folder: string): Promise<string[]> {
   return done;
 }
 
-/** Beside a call's pieces, which annotation they are of (its start), never removed before the call. */
+/** Beside a call's pieces, which annotations they are of (name, start, boot), never removed before the call. */
 const CALL_START_MARK = ".annotation-start";
 
 /** How long a call's folder must have rested before the sweep takes it: a helper finishing goes first. */
@@ -425,58 +429,109 @@ export const annotationLayer = Layer.effect(
       return stageFile(into, store.paths, { maxBytes });
     };
 
-    /** Removes a revision's folder and record, and, at the last, the call's film and folder. */
+    /** Removes a revision's folder and record, and, at the last, the call's film. */
     const cleanUp = async (folder: string, record: string, pieces: readonly string[]) => {
       await rm(folder, { recursive: true, force: true });
       await rm(record, { force: true });
       for (const piece of pieces) await rm(piece, { force: true });
-      // The call's folder goes only when empty: its call may go on, its helper filming the
-      // next capture into it (an empty folder is made again at each capture's start).
-      await rmdir(dirname(folder)).catch(() => undefined);
+      // The call's folder stays while its call goes on (its mark in it); it goes with the
+      // call's last revision, or the sweep.
+    };
+
+    /**
+     * The annotations a call's folder held, from its mark: one line each, its name, its start
+     * on the continuous clock and its boot (written at each adoption, kept to the call's end, so
+     * a core restarted during the call still finds them).
+     */
+    const marksOf = async (call: string) =>
+      (await readFile(join(call, CALL_START_MARK), "utf8").catch(() => ""))
+        .split("\n")
+        .flatMap((line) => {
+          const [name, start, boot] = line.trim().split(" ");
+          return name !== undefined && /^annotation-\d{3}$/u.test(name) && start !== undefined
+            ? [
+                {
+                  name,
+                  startUs: Number(start),
+                  bootMs: boot === undefined || boot === "-" ? null : Number(boot),
+                },
+              ]
+            : [];
+        });
+
+    /** Adds this annotation's line to its call's mark, once. Never stops an adoption: a full disk retries at the next revision. */
+    const markCall = async (call: string, name: string, startUs: number, bootMs: number | null) => {
+      try {
+        const marks = await marksOf(call);
+        if (marks.some((mark) => mark.name === name && mark.startUs === startUs)) return;
+        await appendFile(join(call, CALL_START_MARK), `${name} ${startUs} ${bootMs ?? "-"}\n`, {
+          mode: 0o600,
+        });
+      } catch (error) {
+        log.warn("annotation.mark-failed", {
+          error: error instanceof Error ? error.name : "unknown",
+        });
+      }
     };
 
     /**
      * A call's annotation forgotten (its stretch erased, its removed card past any ⌘Z): its
-     * film goes from the helper's folder at once, every piece and revision of that call, its
-     * call still going or not (later revisions are refused as forgotten).
+     * film goes from the helper's folder at once, its pieces and revisions only (a next
+     * annotation of the same call, begun afresh under another name, stays), its call still
+     * going or not (later revisions are refused as forgotten).
      */
-    const removeForgottenFilm = async (startUs: number) => {
+    const removeForgottenFilm = async (startUs: number, bootMs: number | null) => {
       let removed = 0;
-      for (const name of await readdir(root).catch((): string[] => [])) {
-        if (callFolderEpisode(name) === null) continue;
-        const call = join(root, name);
+      for (const folder of await readdir(root).catch((): string[] => [])) {
+        if (callFolderEpisode(folder) === null) continue;
+        const call = join(root, folder);
         const inside = await readdir(call).catch((): string[] => []);
-        // The call it grew from: its mark (written at its first adoption, kept to the call's
-        // end, so a core restarted during the call still knows), this core's memory, or a
-        // record of it still there.
-        const mark = await readFile(join(call, CALL_START_MARK), "utf8").catch(() => "");
-        let ours = mark.trim() === String(startUs) || callOfStart.get(startUs) === name;
+        const names = new Set<string>();
+        // Its mark, this core's memory, or a record of it still there.
+        for (const mark of await marksOf(call)) {
+          if (mark.startUs === startUs && sameBoot(mark.bootMs, bootMs)) names.add(mark.name);
+        }
+        for (const known of callOfStart.get(startUs) ?? []) {
+          if (known.callKey === folder && sameBoot(known.bootMs, bootMs)) names.add(known.name);
+        }
         for (const file of inside.filter((entry) =>
           /^annotation-\d{3}(-r\d+)?\.json$/u.test(entry),
         )) {
           const span = recordSpanUs(await readFile(join(call, file), "utf8").catch(() => ""));
-          if (span?.startUs === startUs) ours = true;
+          if (span?.startUs === startUs) names.add(file.slice(0, "annotation-000".length));
         }
-        if (!ours) continue;
-        for (const file of inside) {
-          if (/^annotation-\d{3}(-[rm]\d+)?(\.json|\.mp4)?$/u.test(file)) {
-            await rm(join(call, file), { recursive: true, force: true });
-            removed += 1;
+        for (const name of names) {
+          for (const file of inside) {
+            if (
+              file === name ||
+              new RegExp(`^${name}(-[rm]\\d+)?(\\.json|\\.mp4)?$`, "u").test(file)
+            ) {
+              await rm(join(call, file), { recursive: true, force: true });
+              removed += 1;
+            }
           }
         }
       }
+      const left = (callOfStart.get(startUs) ?? []).filter(
+        (known) => !sameBoot(known.bootMs, bootMs),
+      );
+      if (left.length > 0) callOfStart.set(startUs, left);
+      else callOfStart.delete(startUs);
       if (removed > 0) log.info("annotation.forgotten-film", { removed });
     };
     /**
      * Never throws: a folder the helper writes meanwhile (ENOTEMPTY) is tried again 3 s later,
      * then by the call's last revision (refused as forgotten) or the sweep.
      */
-    const forgetFilm = (startUs: number) => {
-      // The helper drops what it holds of it, and films nothing more into it.
-      main.post({ type: "annotate-forget", startUs });
-      void removeForgottenFilm(startUs).catch(() => {
+    const forgetFilm = (startUs: number, bootMs: number | null) => {
+      // The helper drops what it holds of it, and films nothing more into it: only one of
+      // this start of the Mac can be the helper's (its start on the continuous clock).
+      if (sameBoot(bootMs, Date.now() - uptime() * 1_000)) {
+        main.post({ type: "annotate-forget", startUs });
+      }
+      void removeForgottenFilm(startUs, bootMs).catch(() => {
         setTimeout(() => {
-          void removeForgottenFilm(startUs).catch((error: unknown) =>
+          void removeForgottenFilm(startUs, bootMs).catch((error: unknown) =>
             log.warn("annotation.forgotten-film-failed", {
               error: error instanceof Error ? error.name : "unknown",
             }),
@@ -484,8 +539,11 @@ export const annotationLayer = Layer.effect(
         }, 3_000).unref();
       });
     };
-    /** The helper's call folder of each call annotation this core adopted, by its start. */
-    const callOfStart = new Map<number, string>();
+    /** The helper's call folder and annotation name of each one this core adopted, by its start (with its boot). */
+    const callOfStart = new Map<
+      number,
+      { callKey: string; name: string; bootMs: number | null }[]
+    >();
     const stopForgotten = onCallAnnotationForgotten(forgetFilm);
     yield* Effect.addFinalizer(() => Effect.sync(stopForgotten));
 
@@ -544,25 +602,41 @@ export const annotationLayer = Layer.effect(
       input: Parameters<AnnotationsService["finished"]>[0],
       callKey: string,
     ): Promise<void> => {
-      open.delete(`${callKey}/annotation-001`);
+      // Its annotation's name (`annotation-002`), whatever its revision (`-r03`).
+      const name = basename(input.annotation).replace(/-r\d+$/u, "");
+      open.delete(`${callKey}/${name}`);
       demand();
       const folder = within(root, root, input.annotation);
       if (folder === null) throw new Error("annotation outside its folder");
       const call = dirname(folder);
       const recordPath = `${folder}.json`;
-      const record = await readFile(recordPath, "utf8");
       // The call's card, found in the database (core may have restarted during the call),
       // shown or removed (✕ hides it: it grows all the same, ⌘Z shows it as it is then). None
-      // once forgotten: no revision makes it again.
+      // once forgotten (by its start and the Mac's start it belongs to): no revision makes it
+      // again, and what one wrote goes, before anything of it is read.
+      const bootMs = bootWallMsOfEpisode(db, input.episodeId);
       const itemId = callAnnotationOf(db, input.episodeId, input.startUs) ?? undefined;
-      const forgotten = itemId === undefined && callAnnotationForgotten(db, input.startUs);
+      const forgotten = itemId === undefined && callAnnotationForgotten(db, input.startUs, bootMs);
+      if (forgotten) {
+        await cleanUp(folder, recordPath, []);
+        forgetFilm(input.startUs, bootMs);
+        log.info("annotation.forgotten-revision", { episodeId: input.episodeId });
+        return;
+      }
+      const record = await readFile(recordPath, "utf8").catch(async (error: unknown) => {
+        // Gone meanwhile (forgotten, its record removed while it finished): its folder goes too.
+        await cleanUp(folder, recordPath, []);
+        throw error;
+      });
       const row = itemId === undefined ? null : annotationOf(db, itemId);
       if (itemId !== undefined) callOfItem.set(itemId, callKey);
-      callOfStart.set(input.startUs, callKey);
-      if (forgotten) forgetFilm(input.startUs);
+      const others = (callOfStart.get(input.startUs) ?? []).filter(
+        (known) => known.callKey !== callKey || known.name !== name,
+      );
+      callOfStart.set(input.startUs, [...others, { callKey, name, bootMs }]);
       // The call's mark: which annotation its folder holds, for a forgetting to find it later.
-      else await writeFile(join(call, CALL_START_MARK), String(input.startUs), { mode: 0o600 });
-      if (forgotten || (row !== null && recordRevision(record) <= recordRevision(row.record))) {
+      await markCall(call, name, input.startUs, bootMs);
+      if (row !== null && recordRevision(record) <= recordRevision(row.record)) {
         await cleanUp(folder, recordPath, []);
         log.info("annotation.stale-revision", {
           episodeId: input.episodeId,
@@ -643,7 +717,12 @@ export const annotationLayer = Layer.effect(
         const written = await store.commit(prepared, () => {
           if (anchor === null) return { ok: false as const };
           if (annotationSpanForgotten(db, anchor.trackRunId, input.startUs, input.endUs)) {
-            forgetCallAnnotation(db, input.startUs, Date.now());
+            forgetCallAnnotation(
+              db,
+              input.startUs,
+              bootWallMsOfRun(db, anchor.trackRunId),
+              Date.now(),
+            );
             return { ok: false as const };
           }
           return addContextItems(db, {

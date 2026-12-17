@@ -39,7 +39,7 @@ private final class CallLink: AnnotationSessionDelegate {
     }
 
     /// The call's one annotation (ADR 065).
-    var annotationName: String { "\(callName)/\(AnnotationSession.annotationName)" }
+    var annotationName: String { "\(callName)/\(session.annotationName)" }
 
     func name(_ record: AnnotationRecord) -> String { "\(callName)/\((record.name as NSString).deletingPathExtension)" }
 

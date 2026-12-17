@@ -5,8 +5,11 @@ import { int, intOrNull, str, strOrNull, type Row } from "./rows";
 import type { AssertionOrigin, ContextKind, ContextPreview } from "./schema/enums";
 import {
   insertAnnotation,
+  bootWallMsOfItem,
+  bootWallMsOfRun,
   continuousAtSample,
   markCallAnnotationForgotten,
+  sameBoot,
   sampleAtContinuous,
   type NewAnnotation,
 } from "./annotations";
@@ -700,15 +703,22 @@ export function dropPinnedContext(
       .map((row) => int(row, "id"));
     // An annotation by what it filmed (ADR 065), on the continuous clock: pinned or not
     // (« Désépingler » leaves no span), shown or removed.
+    // The continuous clock starts again at each boot of the Mac: only an annotation of this
+    // track run's boot is compared (the seventh review).
     const fromUs = continuousAtSample(db, trackRunId, from);
     const toUs = continuousAtSample(db, trackRunId, to);
+    const boot = bootWallMsOfRun(db, trackRunId);
     const filmed =
-      fromUs === null || toUs === null
+      fromUs === null || toUs === null || boot === null
         ? []
         : db
             .statement("SELECT item_id FROM context_annotations WHERE start_us < ? AND end_us > ?")
             .all(toUs, fromUs)
-            .map((row) => int(row, "item_id"));
+            .map((row) => int(row, "item_id"))
+            .filter((itemId) => {
+              const own = bootWallMsOfItem(db, itemId);
+              return own !== null && sameBoot(own, boot);
+            });
     return deleteItems(db, [...new Set([...pinned, ...filmed])]);
   });
 }
