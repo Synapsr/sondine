@@ -89,8 +89,8 @@ export interface ComputeOptions {
 
 /** The engine each choice names, by the id a compute server gives it (ADR 066). */
 export const CLOUD_ENGINE_IDS: Readonly<Record<CloudEngine, string>> = {
-  fast: DICOW_MANIFEST.id,
-  precise: NEMOTRON_MANIFEST.id,
+  efficient: DICOW_MANIFEST.id,
+  multilingual: NEMOTRON_MANIFEST.id,
 };
 
 const failed = (error: unknown) => (error instanceof EngineError ? error.code : "internal");
@@ -128,7 +128,7 @@ export const computeLayer = (options: ComputeOptions = {}) =>
         const { beta: place, cloudEngine } = computeSettings(db);
         const listed = place === null ? null : await listEngines(place, network).catch(() => null);
         const ids = new Set(listed?.map(({ id }) => id) ?? []);
-        const known = (["fast", "precise"] as const).filter((kind) =>
+        const known = (["efficient", "multilingual"] as const).filter((kind) =>
           ids.has(CLOUD_ENGINE_IDS[kind]),
         );
         return { offered: known.length > 1 ? known : [], chosen: cloudEngine };

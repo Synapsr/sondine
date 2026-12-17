@@ -708,10 +708,10 @@ function fakeServices(overrides: Partial<ApiServices> = {}) {
       leaveBeta: async () => computeStatus,
       quota: async () => null,
       wave: async () => null,
-      engines: async () => ({ offered: [], chosen: "fast" }),
+      engines: async () => ({ offered: [], chosen: "efficient" }),
       setEngine: async (input) => {
         calls.push({ method: "compute.setEngine", input });
-        return { offered: ["fast", "precise"], chosen: input.engine };
+        return { offered: ["efficient", "multilingual"], chosen: input.engine };
       },
       openBilling: async (input) => {
         calls.push({ method: "compute.openBilling", input });

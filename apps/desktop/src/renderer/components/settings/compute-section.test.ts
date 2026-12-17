@@ -1,7 +1,7 @@
 import type { ComputeDestination, ComputeStatus } from "@sondine/api";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { parseHTML } from "linkedom";
-import { createElement, type ReactNode } from "react";
+import { cloneElement, createElement, type ReactElement, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -32,6 +32,8 @@ const core = vi.hoisted(() => {
     /** How many times the window asked how full the wave is. */
     waveAsked: 0,
     outcome: "joined",
+    /** What the Cloud's server lets choose (ADR 066), and the choice. */
+    engines: { offered: [] as string[], chosen: "efficient" },
     /** Resolves when the server answers. */
     answer: Promise.resolve(),
     reset() {
@@ -43,6 +45,7 @@ const core = vi.hoisted(() => {
       this.waveData = null;
       this.waveAsked = 0;
       this.outcome = "joined";
+      this.engines = { offered: [], chosen: "efficient" };
       this.answer = Promise.resolve();
     },
     status() {
@@ -91,7 +94,7 @@ const core = vi.hoisted(() => {
 });
 
 vi.mock("../../core/orpc", () => {
-  type Input = { destination: string; deviceMode?: string };
+  type Input = { destination: string; deviceMode?: string; engine?: string };
   const mutation = (run: (input: Input) => unknown) => ({
     mutationOptions: (options: object = {}) => ({
       ...options,
@@ -126,6 +129,17 @@ vi.mock("../../core/orpc", () => {
             queryFn: () => Promise.resolve(null),
           }),
         },
+        engines: {
+          queryKey: () => ["compute", "engines"],
+          queryOptions: () => ({
+            queryKey: ["compute", "engines"],
+            queryFn: () => Promise.resolve({ ...core.engines }),
+          }),
+        },
+        setEngine: mutation((input) => {
+          core.engines = { ...core.engines, chosen: input.engine ?? core.engines.chosen };
+          return { ...core.engines };
+        }),
         wave: {
           queryOptions: () => ({
             queryKey: ["compute", "wave"],
@@ -204,6 +218,34 @@ vi.mock("@sondine/ui/components/button", () => ({
 
 // The Cloud's card draws its sky with WebGL, which a test document has not.
 vi.mock("../welcome/sky-surface", () => ({ SkySurface: () => null }));
+
+vi.mock("@sondine/ui/components/toggle-group", () => {
+  let choose = (_value: string[]) => undefined as void;
+  return {
+    ToggleGroup: (props: {
+      value: string[];
+      onValueChange: (value: string[]) => void;
+      children: ReactNode;
+    }) => {
+      choose = props.onValueChange;
+      return createElement("div", { id: "engine", "data-value": props.value[0] }, props.children);
+    },
+    ToggleGroupItem: (props: { value: string; children?: ReactNode }) =>
+      createElement(
+        "button",
+        { id: `engine-${props.value}`, onClick: () => choose([props.value]) },
+        props.children,
+      ),
+  };
+});
+
+vi.mock("@sondine/ui/components/tooltip", () => ({
+  Tooltip: ({ children }: { children: ReactNode }) => children,
+  // The trigger becomes the element it renders, holding the label.
+  TooltipTrigger: (props: { render: ReactElement; children: ReactNode }) =>
+    cloneElement(props.render, {}, props.children),
+  TooltipPopup: () => null,
+}));
 
 vi.mock("@sondine/ui/components/meter", () => {
   const plain = ({ children }: { children?: ReactNode | (() => ReactNode) }) =>
@@ -331,6 +373,27 @@ describe("choosing where transcription runs", () => {
     await vi.waitFor(() => expect(dialog()).toBeNull());
     expect(await reread()).toBe("beta");
     expect(core.chosen).toEqual([]);
+  });
+
+  it("offers the Cloud's engines under its card, and keeps the one chosen (ADR 066)", async () => {
+    core.state.joined = true;
+    core.engines = { offered: ["efficient", "multilingual"], chosen: "efficient" };
+    await ask("beta");
+    await vi.waitFor(() => expect(document.querySelector("#engine")).not.toBeNull());
+    expect(document.querySelector("#engine")?.getAttribute("data-value")).toBe("efficient");
+    click("#engine-multilingual");
+    await vi.waitFor(() =>
+      expect(document.querySelector("#engine")?.getAttribute("data-value")).toBe("multilingual"),
+    );
+    expect(core.engines.chosen).toBe("multilingual");
+  });
+
+  it("shows no engine when the Cloud's server runs one", async () => {
+    core.state.joined = true;
+    await ask("beta");
+    await vi.waitFor(() => expect(dialog()).toBeNull());
+    expect(await reread()).toBe("beta");
+    expect(document.querySelector("#engine")).toBeNull();
   });
 
   it("keeps the user's machine once it answered", async () => {

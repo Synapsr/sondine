@@ -2059,10 +2059,10 @@ export type ComputeStatus = z.output<typeof ComputeStatus>;
 
 /**
  * How the Cloud transcribes, on a server that runs both engines (ADR 066):
- * `fast` (DiCoW, the default) or `precise` (Nemotron: word times from the
+ * `efficient` (DiCoW, the default) or `multilingual` (Nemotron: word times from the
  * model, languages mixed in a conversation). Named by what it changes.
  */
-export const CloudEngine = z.enum(["fast", "precise"]);
+export const CloudEngine = z.enum(["efficient", "multilingual"]);
 export type CloudEngine = z.output<typeof CloudEngine>;
 
 /** `offered`: what the Cloud's server lets choose, empty when it runs one engine. */

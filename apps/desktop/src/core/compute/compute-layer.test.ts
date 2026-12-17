@@ -196,7 +196,7 @@ describe("where transcription runs", () => {
       {
         destination: "beta",
         deviceMode: "full",
-        cloudEngine: "fast",
+        cloudEngine: "efficient",
         own: null,
         beta: { endpoint, serverKey, token: oldToken, name: "Sondine" },
       },
@@ -255,7 +255,7 @@ describe("where transcription runs", () => {
       {
         destination: "beta",
         deviceMode: "full",
-        cloudEngine: "fast",
+        cloudEngine: "efficient",
         own: null,
         beta: { endpoint, serverKey, token, name: "Sondine" },
       },
@@ -263,12 +263,15 @@ describe("where transcription runs", () => {
     );
     const server = answering(both);
     const service = await compute({ beta: { endpoint, serverKey }, fetch: server.fetch });
-    expect(await service.engines()).toEqual({ offered: ["fast", "precise"], chosen: "fast" });
-    expect(await service.setEngine("precise")).toEqual({
-      offered: ["fast", "precise"],
-      chosen: "precise",
+    expect(await service.engines()).toEqual({
+      offered: ["efficient", "multilingual"],
+      chosen: "efficient",
     });
-    expect(computeSettings(temp.db).cloudEngine).toBe("precise");
+    expect(await service.setEngine("multilingual")).toEqual({
+      offered: ["efficient", "multilingual"],
+      chosen: "multilingual",
+    });
+    expect(computeSettings(temp.db).cloudEngine).toBe("multilingual");
     expect(server.asked).toEqual([
       { v: 1, at: expect.any(Number), kind: "engines", token },
       { v: 1, at: expect.any(Number), kind: "engines", token },
@@ -278,19 +281,19 @@ describe("where transcription runs", () => {
       beta: { endpoint, serverKey },
       fetch: answering({ kind: "engines", engines: [both.engines[0]!] }).fetch,
     });
-    expect(await one.engines()).toEqual({ offered: [], chosen: "precise" });
+    expect(await one.engines()).toEqual({ offered: [], chosen: "multilingual" });
     const old = await compute({
       beta: { endpoint, serverKey },
       fetch: answering({ kind: "refused", code: "mismatch" }).fetch,
     });
-    expect(await old.engines()).toEqual({ offered: [], chosen: "precise" });
+    expect(await old.engines()).toEqual({ offered: [], chosen: "multilingual" });
   });
 
   it("reads anything unclear as this Mac", () => {
     const stored = { endpoint, serverKey, token, name: "a" };
     setComputeSettings(
       temp.db,
-      { destination: "own", deviceMode: "full", cloudEngine: "fast", own: stored, beta: null },
+      { destination: "own", deviceMode: "full", cloudEngine: "efficient", own: stored, beta: null },
       1,
     );
     expect(computeSettings(temp.db).destination).toBe("own");

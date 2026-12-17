@@ -156,9 +156,9 @@ words; `cuda-oom` makes the Mac send the request again later.
 `SONDINE_COMPUTE_ENGINE=dicow,nemotron` runs both in the DiCoW image, the first
 the default, with `SONDINE_COMPUTE_MODEL` pointing at Nemotron's file and
 Nemotron's memory limit (24g: one engine is loaded at a time, the larger
-sets it). Sondine from 0.28 shows « Rapide » and « Mots précis, langues
-mêlées » under the Cloud's card; older Macs, and Macs that do not choose, get
-the default. A request for the other engine waits for the one loaded to leave
+sets it). Sondine from 0.28 shows « Efficient (recommandé) » and
+« Conversations multilingues » under the Cloud's card; older Macs, and Macs
+that do not choose, get the default. A request for the other engine waits for the one loaded to leave
 the card first, about 10 s towards DiCoW and 25 to 35 s towards Nemotron; the
 server logs each change as `engine-switched`, with its duration.
 

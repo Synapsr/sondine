@@ -8,8 +8,11 @@ DiCoW »): the server names the engine that ran, and the Mac records it; the
 worker's refusals carry a fixed reason; the image's Python packages are
 pinned. See « The server names its engine » and « Failures, in fixed words »
 below. Amended again 2026-12-17 (Téo: « oui go » to the choice and its words):
-the Cloud runs both engines and the user chooses, DiCoW the default; see
-« Choosing the engine ».
+a server may run both engines and let the user choose, DiCoW the default; see
+« Choosing the engine ». Synapsr's Cloud keeps one engine, DiCoW, for now
+(Téo, 2026-12-17: « pour le moment, sur le serveur, on va juste garder un
+modèle, c'est juste pour prévoir par la suite »): the choice shows nowhere
+until a second engine is turned on there.
 
 ## Context
 
@@ -136,14 +139,19 @@ quel modèle il veut et mettre en défaut DiCoW ? »
   engine is loaded at a time. When the shared card is too full for Nemotron,
   it fails to load as before: `load_failed`, the Mac reads `server_busy` and
   sends again later; it never falls back to DiCoW in silence.
-- **On the Mac**, Settings ▸ Transcription, under the Cloud's card while it is
-  the choice: « Rapide » / "Fast" (DiCoW, the default) and « Mots précis,
-  langues mêlées » / "Precise words, mixed languages" (Nemotron), named by
-  what they change, each with a sentence under the pointer. The row shows only
-  when the Cloud's server runs both. Stored with the destination
-  (`cloudEngine`), through `compute.engines` and `compute.setEngine`, the
+- **On the Mac**, Settings ▸ Transcription, right under the Cloud's card while
+  it is the choice, a row « Moteur » / "Engine": « Efficient (recommandé) » /
+  "Efficient (recommended)" (DiCoW, the default) and « Conversations
+  multilingues » / "Multilingual conversations" (Nemotron, only for a
+  conversation that mixes languages), each with a sentence under the pointer
+  (Téo, 2026-12-17). The row shows only when the Cloud's server runs both.
+  Stored with the destination (`cloudEngine`), through `compute.engines` and `compute.setEngine`, the
   window's only (no agent, no phone), counted nowhere: nothing new in the
   anonymous report (ADR 042).
+- **For now, one engine on the Cloud.** Synapsr's server keeps
+  `SONDINE_COMPUTE_ENGINE=dicow`: nobody sees the row, and the user-facing
+  guides and changelog say nothing of it until the second engine is turned
+  on, with its note then.
 - **What leaves does not change**: the same server, the same audio; the choice
   adds an engine's id inside the sealed job. `docs/network.md` and the privacy
   policy hold as they are.

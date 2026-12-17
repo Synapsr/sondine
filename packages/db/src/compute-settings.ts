@@ -16,10 +16,10 @@ export const DEVICE_MODES = ["full", "light"] as const;
 export type DeviceMode = (typeof DEVICE_MODES)[number];
 
 /**
- * On a server that runs both (ADR 066): `fast`, DiCoW, the default, or
- * `precise`, Nemotron. Kept whatever the destination.
+ * On a server that runs both (ADR 066): `efficient`, DiCoW, the default, or
+ * `multilingual`, Nemotron. Kept whatever the destination.
  */
-export const CLOUD_ENGINES = ["fast", "precise"] as const;
+export const CLOUD_ENGINES = ["efficient", "multilingual"] as const;
 export type CloudEngine = (typeof CLOUD_ENGINES)[number];
 
 export interface ComputeServer {
@@ -45,7 +45,7 @@ const KEY = "compute";
 const ON_DEVICE: ComputeSettings = {
   destination: "device",
   deviceMode: "full",
-  cloudEngine: "fast",
+  cloudEngine: "efficient",
   own: null,
   beta: null,
 };
@@ -81,7 +81,8 @@ export function computeSettings(db: Database): ComputeSettings {
       ? (stored["destination"] as ComputeDestination)
       : "device";
   const deviceMode: DeviceMode = stored["deviceMode"] === "light" ? "light" : "full";
-  const cloudEngine: CloudEngine = stored["cloudEngine"] === "precise" ? "precise" : "fast";
+  const cloudEngine: CloudEngine =
+    stored["cloudEngine"] === "multilingual" ? "multilingual" : "efficient";
   return { destination, deviceMode, cloudEngine, own, beta };
 }
 

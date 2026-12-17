@@ -83,8 +83,14 @@ const engineText: Record<
   CloudEngine,
   { readonly label: () => string; readonly info: () => string }
 > = {
-  fast: { label: () => m.cloud_engine_fast(), info: () => m.cloud_engine_fast_info() },
-  precise: { label: () => m.cloud_engine_precise(), info: () => m.cloud_engine_precise_info() },
+  efficient: {
+    label: () => m.cloud_engine_efficient(),
+    info: () => m.cloud_engine_efficient_info(),
+  },
+  multilingual: {
+    label: () => m.cloud_engine_multilingual(),
+    info: () => m.cloud_engine_multilingual_info(),
+  },
 };
 
 /**
@@ -107,7 +113,7 @@ export function CloudEngineRow() {
   const offer = engines.data;
   if (offer === undefined || offer.offered.length < 2) return null;
   return (
-    <div className="sondine-fade-in max-w-[40rem]">
+    <div className="sondine-fade-in">
       <SettingsGroup>
         <SettingsRow
           label={m.cloud_engine()}

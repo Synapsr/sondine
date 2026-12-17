@@ -20,7 +20,7 @@ import { Radio, RadioGroup, RadioLabel } from "@sondine/ui/components/radio-grou
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState, type ElementType, type ReactNode } from "react";
 import { CLOUD_WAITLIST_URL } from "../../../shared/cloud";
-import { useWaveFull, WaveGauge } from "./cloud-section";
+import { CloudEngineRow, useWaveFull, WaveGauge } from "./cloud-section";
 import { errorMessage, orpc } from "../../core/orpc";
 import { Loading } from "../shell/loading-screen";
 import { m } from "../../paraglide/messages.js";
@@ -188,6 +188,8 @@ export function ComputeSection({
         )}
         {beta.available || beta.joined ? <CloudOption /> : null}
       </RadioGroup>
+      {/* How the Cloud transcribes, right under its card while it is the choice (ADR 066). */}
+      {destination === "beta" ? <CloudEngineRow /> : null}
       {own === null ? null : (
         <Button
           variant="ghost"
