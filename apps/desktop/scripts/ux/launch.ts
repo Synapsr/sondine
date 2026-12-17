@@ -84,12 +84,12 @@ export async function launch({
     const page = await connect(port, 90_000);
     if (beforeLoad !== undefined) await page.beforeLoad(beforeLoad);
     await page.size(width, height);
-    await page.waitFor("document.querySelector('main, #welcome-title') !== null", 60_000);
+    await page.shown(60_000);
     await page.eval(
       `localStorage.setItem("sondine.locale", ${JSON.stringify(locale)}); location.reload()`,
     );
     await sleep(500);
-    await page.waitFor("document.querySelector('main, #welcome-title') !== null", 30_000);
+    await page.shown(30_000);
     return { page, stop, pgid: child.pid ?? 0 };
   } catch (error) {
     console.error(stderr);

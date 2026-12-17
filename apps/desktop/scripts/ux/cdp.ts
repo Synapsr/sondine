@@ -6,6 +6,11 @@ import { setTimeout as sleep } from "node:timers/promises";
 export interface Page {
   eval<T = unknown>(expression: string): Promise<T>;
   waitFor(expression: string, timeoutMs?: number): Promise<void>;
+  /**
+   * Waits for a screen of the app, past the first run's opening
+   * (welcome-intro.tsx): shown, it is clicked away, as a person does.
+   */
+  shown(timeoutMs?: number): Promise<void>;
   go(route: string): Promise<void>;
   size(width: number, height: number): Promise<void>;
   colorScheme(scheme: "light" | "dark"): Promise<void>;
@@ -101,13 +106,30 @@ export async function connect(port: number, timeoutMs: number): Promise<Page> {
     return box;
   };
 
+  const click = async (target: string) => {
+    const { x, y } = await pointAt(target);
+    for (const type of ["mouseMoved", "mousePressed", "mouseReleased"])
+      await send("Input.dispatchMouseEvent", { type, x, y, button: "left", clickCount: 1 });
+  };
+
+  const screen = "document.querySelector('main, #welcome-title') !== null";
+  const shown = async (timeout = 10_000) => {
+    await waitFor(`${screen} || document.querySelector('.sondine-intro') !== null`, timeout);
+    if (await evaluate<boolean>(screen)) return;
+    // The opening's line to click rises in before it takes a click.
+    await sleep(2000);
+    await click(".sondine-intro-begin");
+    await waitFor(screen, timeout);
+  };
+
   return {
     eval: evaluate,
     waitFor,
+    shown,
     async go(route) {
       await evaluate(`location.hash = ${JSON.stringify(`#${route}`)}`);
       await sleep(200);
-      await waitFor("document.querySelector('main, #welcome-title') !== null");
+      await shown();
     },
     async size(width, height) {
       await send("Emulation.setDeviceMetricsOverride", {
@@ -126,11 +148,7 @@ export async function connect(port: number, timeoutMs: number): Promise<Page> {
       const result = await send("Page.captureScreenshot", { format: "png" });
       return Buffer.from(String(result["data"]), "base64");
     },
-    async click(target) {
-      const { x, y } = await pointAt(target);
-      for (const type of ["mouseMoved", "mousePressed", "mouseReleased"])
-        await send("Input.dispatchMouseEvent", { type, x, y, button: "left", clickCount: 1 });
-    },
+    click,
     async key(key, modifiers = 0) {
       for (const type of ["keyDown", "keyUp"])
         await send("Input.dispatchKeyEvent", {
