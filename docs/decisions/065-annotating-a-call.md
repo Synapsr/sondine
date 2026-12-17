@@ -1559,11 +1559,9 @@ missed when unpinned into another boot's track. Two rules replace it:
   its first adoption, from the call's microphone track (`wall_start_ms`, a
   new nullable column, migration `annotation_wall_start`); its end is that
   plus its length. A deleted stretch (its wall time from its own track), and
-  a tombstone met as it grows or at its first revision (any scope, by wall
-  time: in doubt it is forgotten), are compared with it, wherever its item
-  sits since. Annotations made before have it read once at core's start from
-  their item's track; one that cannot be read is compared on the continuous
-  clock and forgotten when in doubt.
+  a tombstone met as it grows or at its first revision, are compared with
+  it, wherever its item sits since (which tombstones count, and how older
+  annotations get their wall start: « After the ninth review »).
 - **The call's track is chosen by wall time.** Among the episode's input
   tracks whose clock holds the start, the one whose wall time there is
   nearest the call's (now while it runs, its folder's time for one adopted
@@ -1575,6 +1573,32 @@ Removed with it: the boot of a track, an item and an episode, the boot
 comparison and the boot in the « forgotten » memory, the mark and core's
 memory, and the condition on `kern.boottime` before telling the helper. The
 sweep takes a call's latest annotation first, then its latest revision.
+
+### After the ninth review (2026-12-17)
+
+- **What forgets an annotation, exactly.** Deleting a stretch compares its
+  wall time with an annotation's, never when the stretch is a phone
+  recording's (ADR 032: the Mac's and the phone's deletions never reach each
+  other; deleting the phone's copy of a meeting leaves the Mac's
+  annotation). As it grows or at its first revision, it meets only a
+  tombstone of every track (`all`: minutes erased) or one of a Mac track of
+  its call's conversation (a passage deleted there): never one of another
+  track, such as a site's audio a privacy rule took in another tab. This
+  replaces « any tombstone, any scope » of the eighth review.
+- **The call's track is the one that holds the start**: a track whose chunks
+  reach it first (after a change of microphone, the new one), a track that
+  may still be recording it (10 min past its last chunk) only when none
+  does.
+- **Wall times by the sample index**: 0.59 ms a call before (every chunk of
+  the track scanned), 0.0016 ms after, over 8 h of chunks; and none is read
+  when there is no annotation to compare.
+- **Keyframes made again and a zoom** read what was said through the call's
+  track near the annotation's own wall start, not now.
+- **Annotations made before their wall start was kept** have it read from
+  their call's track in their conversation, near when their card was made
+  (its first moment's end), never from the track their item sits on now. One
+  that still cannot be read is compared on the continuous clock with a track
+  of its own conversation only. Filling never stops the layer's start.
 
 ## Questions for Téo
 

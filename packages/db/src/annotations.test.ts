@@ -16,7 +16,9 @@ import {
   removedAnnotationsOutside,
   annotationKey,
   callTrackRunOf,
+  fillAnnotationWallStarts,
   wallAtContinuous,
+  wallAtSample,
   recordRevision,
   annotationFilmUpAtMs,
   ANNOTATION_FILM_MS,
@@ -50,6 +52,7 @@ import { publishAnalysis } from "./publish";
 import {
   at,
   seedEpisode,
+  seedTrackRun,
   segment,
   startRun,
   t0,
@@ -65,7 +68,7 @@ afterEach(() => temp.cleanup());
 
 /** The run's continuous clock: sample 0 at 5,000 s, chunks of 2 s over [0, seconds). */
 const CLOCK_US = 5_000_000_000;
-function chunks(trackRunId: number, seconds: number, wallShiftMs = 0) {
+function chunks(trackRunId: number, seconds: number, wallShiftMs = 0, clockShiftUs = 0) {
   const file = Number(
     temp.db
       .statement(
@@ -87,7 +90,7 @@ function chunks(trackRunId: number, seconds: number, wallShiftMs = 0) {
         at(2) * 2,
         at(start),
         at(2),
-        CLOCK_US + start * 1_000_000,
+        CLOCK_US + clockShiftUs + start * 1_000_000,
         t0 + start * 1000 + wallShiftMs,
       );
   }
@@ -775,6 +778,99 @@ describe("annotations (ADR 065)", () => {
         files: [],
       }),
     ).toBe("forgotten");
+  });
+
+  it("never forgets a Mac's annotation when the phone's copy of the meeting is deleted", () => {
+    const { episodeId, trackRunId } = seedEpisode(temp.db, [[10, 40]]);
+    chunks(trackRunId, 40);
+    const { itemId } = annotate(episodeId, 12, 18);
+    temp.db
+      .statement("UPDATE context_annotations SET wall_start_ms = ? WHERE item_id = ?")
+      .run(t0 + 12_000, itemId);
+    // The phone recorded the same meeting (ADR 032): its own track, the same wall times.
+    const phone = seedEpisode(temp.db, [[10, 40]]);
+    chunks(phone.trackRunId, 40);
+    temp.db
+      .statement("UPDATE track_runs SET source_kind = 'phone' WHERE id = ?")
+      .run(phone.trackRunId);
+    expect(dropPinnedContext(temp.db, phone.trackRunId, at(14), at(16))).toBe(0);
+    expect(annotationOf(temp.db, itemId)).not.toBeNull();
+  });
+
+  it("never forgets an annotation for a site's audio a privacy rule took on another track", () => {
+    const { episodeId, trackRunId } = seedEpisode(temp.db, [[10, 40]]);
+    chunks(trackRunId, 40);
+    const { itemId } = annotate(episodeId, 12, 18);
+    temp.db
+      .statement("UPDATE context_annotations SET record = ?, wall_start_ms = ? WHERE item_id = ?")
+      .run('{"name":"annotation-001-r01.json"}', t0 + 12_000, itemId);
+    // Chrome's track, in no conversation: a site excluded at 25–30 s (`forgetPlayedAudio`).
+    const chrome = seedTrackRun(temp.db);
+    const tombstone = temp.db.statement(
+      `INSERT INTO deleted_ranges (scope, track_run_id, sample_start, sample_end, wall_start_ms, wall_end_ms, origin, created_at_ms)
+       VALUES ('track_run', ?, ?, ?, ?, ?, 'app', ?)`,
+    );
+    tombstone.run(chrome, at(25), at(30), t0 + 25_000, t0 + 30_000, t0);
+    expect(
+      growAnnotation(temp.db, {
+        itemId,
+        endUs: us(28),
+        manifest: '{"v":2}',
+        record: '{"name":"annotation-001-r02.json"}',
+        files: [],
+      }),
+    ).toBe("grown");
+    // A passage of its own conversation's microphone deleted there: forgotten.
+    tombstone.run(trackRunId, at(31), at(33), t0 + 31_000, t0 + 33_000, t0);
+    expect(
+      growAnnotation(temp.db, {
+        itemId,
+        endUs: us(34),
+        manifest: '{"v":3}',
+        record: '{"name":"annotation-001-r03.json"}',
+        files: [],
+      }),
+    ).toBe("forgotten");
+  });
+
+  it("anchors on the microphone that holds the start after a change of microphone", () => {
+    // The built-in microphone until 30 s, AirPods after: one conversation, two tracks.
+    const builtIn = seedEpisode(temp.db, [[0, 30]]);
+    chunks(builtIn.trackRunId, 30);
+    const airPods = seedEpisode(temp.db, [[0, 40]]);
+    chunks(airPods.trackRunId, 40, 30_000, 30_000_000);
+    temp.db
+      .statement("UPDATE episode_regions SET episode_id = ? WHERE episode_id = ?")
+      .run(builtIn.episodeId, airPods.episodeId);
+    temp.db.statement("DELETE FROM episodes WHERE id = ?").run(airPods.episodeId);
+    // An annotation at 33 s: the AirPods hold it, the built-in track ended 3 s before.
+    expect(callTrackRunOf(temp.db, builtIn.episodeId, us(33), t0 + 33_000)).toBe(
+      airPods.trackRunId,
+    );
+    expect(callTrackRunOf(temp.db, builtIn.episodeId, us(12), t0 + 12_000)).toBe(
+      builtIn.trackRunId,
+    );
+  });
+
+  it("fills an older annotation's wall start from its call's track, near when its card was made", () => {
+    const { episodeId, trackRunId } = seedEpisode(temp.db, [[10, 40]]);
+    chunks(trackRunId, 40);
+    const { itemId } = annotate(episodeId, 12, 18);
+    expect(annotationOf(temp.db, itemId)?.wallStartMs).toBeNull();
+    expect(fillAnnotationWallStarts(temp.db)).toBe(1);
+    expect(annotationOf(temp.db, itemId)?.wallStartMs).toBe(t0 + 12_000);
+    expect(fillAnnotationWallStarts(temp.db)).toBe(0);
+  });
+
+  it("reads a track's wall time by its index, not every chunk", () => {
+    // Eight hours of 2 s chunks.
+    const run = seedTrackRun(temp.db);
+    chunks(run, 8 * 3_600);
+    const started = performance.now();
+    for (let i = 0; i < 2_000; i++) wallAtSample(temp.db, run, at((i * 13) % 28_800));
+    const perCallMs = (performance.now() - started) / 2_000;
+    expect(wallAtSample(temp.db, run, at(100))).toBe(t0 + 100_000);
+    expect(perCallMs).toBeLessThan(0.1);
   });
 
   it("reads a record's revision", () => {

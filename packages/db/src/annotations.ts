@@ -208,6 +208,7 @@ export function growAnnotation(
       annotationWallForgotten(
         db,
         annotationWallSpan(db, current, input.endUs, int(item, "track_run_id")),
+        contextEpisodeOf(db, input.itemId),
       )
     ) {
       forgetContextItems(db, [input.itemId]);
@@ -274,19 +275,32 @@ export function wallAtContinuous(
 
 /** The wall time at a sample of a track run, from its nearest chunk; null without one. */
 export function wallAtSample(db: Database, trackRunId: number, sample: number): number | null {
-  const near = db
-    .statement(
-      `SELECT c.sample_start, c.wall_ms, t.sample_rate FROM chunks c
+  const near =
+    db
+      .statement(
+        // By the run's sample index: the chunk holding it, else the first (the ninth review: a
+        // scan of every chunk took about 1 ms a call over 8 h).
+        `SELECT c.sample_start, c.wall_ms, t.sample_rate FROM chunks c
        JOIN track_runs t ON t.id = c.track_run_id
-       WHERE c.track_run_id = ? ORDER BY abs(c.sample_start - ?) LIMIT 1`,
-    )
-    .get(trackRunId, sample);
+       WHERE c.track_run_id = ? AND c.sample_start <= ? ORDER BY c.sample_start DESC LIMIT 1`,
+      )
+      .get(trackRunId, sample) ??
+    db
+      .statement(
+        `SELECT c.sample_start, c.wall_ms, t.sample_rate FROM chunks c
+         JOIN track_runs t ON t.id = c.track_run_id
+         WHERE c.track_run_id = ? ORDER BY c.sample_start LIMIT 1`,
+      )
+      .get(trackRunId);
   if (near === undefined) return null;
   return (
     int(near, "wall_ms") +
     Math.round(((sample - int(near, "sample_start")) * 1_000) / int(near, "sample_rate"))
   );
 }
+
+/** How far past its last chunk's start a track still holds a time: a chunk's length (2 s) and a margin. */
+const CHUNK_REACH_US = 3_000_000;
 
 /**
  * The call's microphone track for an annotation (ADR 065): among the
@@ -311,7 +325,10 @@ export function callTrackRunOf(
     )
     .all(episodeId)
     .map((row) => int(row, "track_run_id"));
-  let best: { run: number; distance: number } | null = null;
+  // A track whose chunks hold the start first (after a microphone change the old track ended
+  // before it, the new one holds it); one that may still be recording it, 10 min past its last
+  // chunk, only when none does (the ninth review).
+  let best: { run: number; holds: boolean; distance: number } | null = null;
   for (const run of runs) {
     const span = db
       .statement(
@@ -331,8 +348,15 @@ export function callTrackRunOf(
       continue;
     const wall = wallAtContinuous(db, run, startUs);
     if (wall === null) continue;
+    const holds = startUs >= first && startUs <= last + CHUNK_REACH_US;
     const distance = Math.abs(wall - aroundWallMs);
-    if (best === null || distance < best.distance) best = { run, distance };
+    if (
+      best === null ||
+      (holds && !best.holds) ||
+      (holds === best.holds && distance < best.distance)
+    ) {
+      best = { run, holds, distance };
+    }
   }
   return best?.run ?? null;
 }
@@ -362,31 +386,53 @@ export function annotationWallSpan(
 export function annotationWallForgotten(
   db: Database,
   span: { readonly startMs: number; readonly endMs: number } | null,
+  episodeId: number | null,
 ): boolean {
   if (span === null) return false;
+  // What forgets it (the ninth review): a tombstone of every track at a time (`all`: minutes
+  // erased), or one of a Mac track of its call's conversation (a passage deleted there). Never
+  // a tombstone of another track (a site's audio a privacy rule took in another tab), nor of a
+  // phone recording (ADR 032: the Mac's and the phone's deletions never reach each other).
   return (
     db
       .statement(
-        "SELECT 1 AS hit FROM deleted_ranges WHERE wall_start_ms < ? AND wall_end_ms > ? LIMIT 1",
+        `SELECT 1 AS hit FROM deleted_ranges d
+         WHERE d.wall_start_ms < ? AND d.wall_end_ms > ?
+           AND (d.scope = 'all' OR (d.scope = 'track_run' AND d.track_run_id IN (
+             SELECT r.track_run_id FROM episode_regions m
+             JOIN speech_regions r ON r.id = m.speech_region_id
+             JOIN track_runs t ON t.id = r.track_run_id
+             WHERE m.episode_id = ? AND t.source_kind <> 'phone')))
+         LIMIT 1`,
       )
-      .get(Math.max(span.endMs, span.startMs + 1), span.startMs) !== undefined
+      .get(Math.max(span.endMs, span.startMs + 1), span.startMs, episodeId ?? -1) !== undefined
   );
 }
 
-/** Annotations made before their wall start was kept: read once from their item's track. */
+/**
+ * Annotations made before their wall start was kept: read once from the
+ * call's microphone track of their conversation (`callTrackRunOf`), near when
+ * their card was made (its first moment's end), never from the track their
+ * item sits on now (unpinned or regrouped, it may be another start's).
+ */
 export function fillAnnotationWallStarts(db: Database): number {
   const rows = db
     .statement(
-      `SELECT a.item_id, a.start_us, i.track_run_id FROM context_annotations a
+      `SELECT a.item_id, a.start_us, i.created_at_ms FROM context_annotations a
        JOIN context_items i ON i.id = a.item_id WHERE a.wall_start_ms IS NULL`,
     )
     .all();
   const update = db.statement("UPDATE context_annotations SET wall_start_ms = ? WHERE item_id = ?");
   let filled = 0;
   for (const row of rows) {
-    const wall = wallAtContinuous(db, int(row, "track_run_id"), int(row, "start_us"));
+    const itemId = int(row, "item_id");
+    const startUs = int(row, "start_us");
+    const episodeId = contextEpisodeOf(db, itemId);
+    const run =
+      episodeId === null ? null : callTrackRunOf(db, episodeId, startUs, int(row, "created_at_ms"));
+    const wall = run === null ? null : wallAtContinuous(db, run, startUs);
     if (wall === null) continue;
-    update.run(wall, int(row, "item_id"));
+    update.run(wall, itemId);
     filled += 1;
   }
   return filled;

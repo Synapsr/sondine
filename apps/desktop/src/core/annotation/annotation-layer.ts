@@ -267,7 +267,7 @@ export async function finishedRevisions(folder: string): Promise<string[]> {
   return done;
 }
 
-/** Beside a call's pieces, which annotations they are of (name, start, boot), never removed before the call. */
+/** Beside a call's pieces, which annotations they are of (name, start), never removed before the call. */
 const CALL_START_MARK = ".annotation-start";
 
 /** How long a call's folder must have rested before the sweep takes it: a helper finishing goes first. */
@@ -562,8 +562,15 @@ export const annotationLayer = Layer.effect(
     };
     // At start no ⌘Z holds anything: a card removed in an earlier session goes for good.
     forgetRemoved(new Set());
-    // Annotations made before their wall start was kept read it once (the eighth review).
-    fillAnnotationWallStarts(db);
+    // Annotations made before their wall start was kept read it once (the eighth review); never
+    // a reason for the layer not to start.
+    try {
+      fillAnnotationWallStarts(db);
+    } catch (error) {
+      log.warn("annotation.wall-fill-failed", {
+        error: error instanceof Error ? error.name : "unknown",
+      });
+    }
 
     /** A call's folder and all it holds. */
     const removeCall = async (callKey: string) => {
@@ -739,7 +746,7 @@ export const annotationLayer = Layer.effect(
                   startMs: wallStartMs,
                   endMs: wallStartMs + Math.round((input.endUs - input.startUs) / 1_000),
                 };
-          if (annotationWallForgotten(db, span)) {
+          if (annotationWallForgotten(db, span, input.episodeId)) {
             forgetCallAnnotation(db, input.startUs, Date.now());
             return { ok: false as const };
           }
@@ -778,16 +785,21 @@ export const annotationLayer = Layer.effect(
       });
     };
 
-    // Read through the call's track, now (the helper asks while its call runs): another track
-    // of the episode comes to its clock through wall time.
-    const words: AnnotationsService["words"] = (input) => {
-      const callRun = callTrackRunOf(db, input.episodeId, input.fromUs, Date.now());
+    // Read through the call's track, near the call's wall time (now when the helper asks while
+    // its call runs; the annotation's own wall start for keyframes made again or a zoom):
+    // another track of the episode comes to its clock through wall time.
+    const wordsAround = (
+      input: Parameters<AnnotationsService["words"]>[0],
+      aroundWallMs: number,
+    ) => {
+      const callRun = callTrackRunOf(db, input.episodeId, input.fromUs, aroundWallMs);
       return annotationWords(db, {
         ...input,
         live: live.segments(input.episodeId),
         ...(callRun === null ? {} : { callTrackRunId: callRun }),
       });
     };
+    const words: AnnotationsService["words"] = (input) => wordsAround(input, Date.now());
 
     /** The helper's record's file name, as the helper wrote it. */
     const recordNameOf = (row: AnnotationRow) => {
@@ -820,7 +832,10 @@ export const annotationLayer = Layer.effect(
             constants.COPYFILE_FICLONE,
           );
         }
-        const said = words({ episodeId, fromUs: row.startUs, toUs: row.endUs });
+        const said = wordsAround(
+          { episodeId, fromUs: row.startUs, toUs: row.endUs },
+          row.wallStartMs ?? Date.now(),
+        );
         await writeFile(
           join(folder, "words.json"),
           JSON.stringify({
