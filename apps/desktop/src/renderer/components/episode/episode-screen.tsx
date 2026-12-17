@@ -22,15 +22,19 @@ import {
   pageLabel,
   timeRange,
   peopleThere,
+  voiceName,
 } from "../../lib/labels";
+import { voiceOfLabel, voicesByLabel } from "../../lib/voices";
+import { saidBetween } from "./annotation-film";
 import { formatOffset } from "../../lib/time";
 import { filtersOf, type EpisodeSearch } from "../../routes/search-params";
 import { behindRunning, waitingForOf, waitReasonText } from "../../../shared/queue-line";
+import { finalPass } from "../../lib/final-pass";
 import { requestView } from "../../lib/request-view";
+import { FinalPassState, finalPassWords } from "./final-pass-state";
 import { failureText, waitingText } from "./request-state";
 import { Loading } from "../shell/loading-screen";
 import { m } from "../../paraglide/messages.js";
-import { getLocale } from "../../paraglide/runtime.js";
 import { PlayButton } from "../player/play-button";
 import { TranscribeHint, VoicesHint } from "./episode-hints";
 import { useEpisodePlayState, usePlayer } from "../player/player-provider";
@@ -59,8 +63,9 @@ import { titleClassName } from "../shell/screen";
 // apps, the voices with their speaking time, the transcription state and the
 // engine (provisional until the engines are compared), then the transcript.
 // `t` starts playing at that wall-clock time (a search hit); `q` highlights
-// that search with previous and next. On arrival the episode is cued in the
-// player bar, paused, unless something else is loaded.
+// that search with previous and next. On arrival the player is this
+// conversation's: another one loaded stops, this one waits paused at its
+// start; leaving the page stops its audio.
 
 const route = getRouteApi("/shell/episode/$id");
 
@@ -118,8 +123,9 @@ function EpisodeView({ episodeId }: { episodeId: number }) {
       started.current = true;
       void player.play(episodeId, at);
       void navigate({ search: (previous) => ({ ...previous, t: undefined }), replace: true });
-    } else void player.cue(episodeId);
-    return () => player.releaseCue(episodeId);
+    } else void player.enterPage(episodeId);
+    // Its audio is this page's: leaving stops it (Téo, 2026-12-03).
+    return () => player.leavePage(episodeId);
   }, [episodeId, navigate, player]);
 
   // Coming back to something that was said, once a visit; never which (ADR 042).
@@ -177,7 +183,7 @@ function EpisodeView({ episodeId }: { episodeId: number }) {
         contextCount={detail.data.context.length}
         aside={<EpisodeAside detail={detail.data} />}
         live={detail.data.episode.state === "open"}
-        provisional={provisionalText(detail.data, status.data)}
+        provisional={<Provisional detail={detail.data} status={status.data} />}
         transcript={
           <>
             <TranscriptState detail={detail.data} status={status.data} />
@@ -209,6 +215,13 @@ function EpisodeView({ episodeId }: { episodeId: number }) {
         context={
           <ContextStrip
             items={detail.data.context}
+            episodeId={episodeId}
+            said={(fromMs, toMs) => {
+              const voices = voicesByLabel(detail.data.speakers, { recognized: false });
+              return saidBetween(detail.data.segments, fromMs, toMs, (segment) =>
+                voiceName(voiceOfLabel(voices, segment.speakerLabel)),
+              );
+            }}
             pinnedAt={(item) => {
               const sentence = detail.data.segments.find(
                 (segment) => segment.id === item.segmentId,
@@ -348,6 +361,11 @@ function Header({
             neighbours={detail.neighbours}
             kindOverride={detail.kindOverride}
             kindFixed={episode.context === "imported"}
+            redo={
+              episode.context === "dictation" &&
+              episode.state === "closed" &&
+              !detail.privacy.audioGone
+            }
             keptAudio={
               detail.privacy.kept || !detail.privacy.audioGone ? detail.privacy.kept : null
             }
@@ -428,6 +446,15 @@ function EpisodeAside({ detail }: { detail: EpisodeDetail }) {
             </TooltipPopup>
           </Tooltip>
         )}
+        {analysis !== null && isLightTranscript(analysis.engineId) ? (
+          // Said where the text is read (ADR 062): less precise than the complete one.
+          <Tooltip>
+            <TooltipTrigger render={<span tabIndex={0} className="corner-full focus-ring" />}>
+              <Badge>{m.episode_light()}</Badge>
+            </TooltipTrigger>
+            <TooltipPopup className="max-w-[20rem]">{m.episode_light_detail()}</TooltipPopup>
+          </Tooltip>
+        ) : null}
         {episode.state === "open" ? <EndButton episode={episode} /> : null}
       </span>
     </div>
@@ -474,22 +501,23 @@ function TranscriptState({
 
 /**
  * Near-live text once the conversation ended (Téo, 2026-12-02: a line took
- * too much room for what it says): one clock on the transcript's tab, and
- * under it why the text is provisional and how far the final pass is.
+ * too much room for what it says): one mark on the transcript's tab, and
+ * behind it why the text is provisional and where its final pass stands.
  */
-function provisionalText(detail: EpisodeDetail, status: Status | undefined): string | null {
+function Provisional({ detail, status }: { detail: EpisodeDetail; status: Status | undefined }) {
   const { episode } = detail;
   if (!episode.live || episode.state === "open" || detail.segments.length === 0) return null;
-  const running = status?.analysis.running;
-  const progress = running?.episodeId === episode.id ? running.progress : undefined;
-  const where =
-    progress === undefined
-      ? m.live_final_soon()
-      : progress === null
-        ? m.live_final()
-        : `${m.live_final()} · ${new Intl.NumberFormat(getLocale(), { style: "percent" }).format(progress)}`;
-  return `${m.live_why()} ${where}.`;
+  const pass = finalPass(detail, status?.analysis) ?? {
+    kind: "waiting" as const,
+    reason: null,
+    failure: null,
+    retryAtMs: null,
+  };
+  return <FinalPassState episode={episode} pass={pass} />;
 }
+
+/** The light transcription's engines are named `light-…` (ADR 062, `lightManifest`). */
+const isLightTranscript = (engineId: string) => engineId.startsWith("light-");
 
 /** « nemotron-3.5-transcribe-iq4nl » as « Nemotron 3.5 transcribe iq4nl ». */
 function engineName(engineId: string): string {
@@ -520,6 +548,7 @@ function Untranscribed({ detail, status }: { detail: EpisodeDetail; status: Stat
   const reason = status === undefined ? null : waitReasonText(status.analysis, episode);
   const behind = status !== undefined && behindRunning(status.analysis, episode);
   const view = status === undefined ? null : requestView(status.analysis, episode);
+  const pass = finalPass(detail, status?.analysis);
   const text =
     episode.state === "open"
       ? m.episode_untranscribed_open()
@@ -531,17 +560,19 @@ function Untranscribed({ detail, status }: { detail: EpisodeDetail; status: Stat
             ? m.episode_untranscribed_no_model()
             : view?.kind === "failed"
               ? // « Réessayer » sits beside it, in the badge's window.
-                failureText(view.failure)
+                failureText(view.failure ?? detail.job?.failure ?? null)
               : view?.kind === "waiting"
                 ? // Asked already: nothing more to click, only why this one waits.
                   waitingText(view.cause)
                 : detail.requested
                   ? m.episode_requested_first()
-                  : behind
-                    ? m.episode_waiting_other_running()
-                    : reason === null
-                      ? m.episode_untranscribed_waiting()
-                      : m.episode_waiting_because({ reason });
+                  : pass?.kind === "waiting" && pass.retryAtMs !== null
+                    ? finalPassWords(pass, false).text
+                    : behind
+                      ? m.episode_waiting_other_running()
+                      : reason === null
+                        ? m.episode_untranscribed_waiting()
+                        : m.episode_waiting_because({ reason });
   return (
     // As the app's other empty states (Téo, 2026-12-02: the speech map and the speaking time went).
     <section className="flex flex-col items-center gap-m corner-m bg-neutral-2 px-l py-xl text-center">

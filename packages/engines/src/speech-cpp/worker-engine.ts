@@ -166,7 +166,26 @@ function stderrRing(limit: number) {
   };
 }
 
-const rejected = (message: string) => new EngineError("rejected", message);
+const rejected = (message: string, reason: "bad-request" | "engine-busy" = "bad-request") =>
+  new EngineError("rejected", message, { reason });
+
+/**
+ * A worker's `error` code, as the reason a refusal carries (remote/wire.ts
+ * `FailureReason`): our own word, never the worker's message, which may quote
+ * what it heard. The DiCoW worker's codes (apps/compute/dicow-worker); any
+ * other, speech.cpp's included, is `worker-error`.
+ */
+const WORKER_REFUSALS: Readonly<Record<string, string>> = {
+  cuda_oom: "cuda-oom",
+  cuda_error: "cuda-error",
+  diarize_exit: "diarize-exit",
+  diarize_output: "diarize-output",
+  inference_failed: "inference-failed",
+  bad_chunk: "bad-audio",
+};
+
+export const workerRefusal = (code: string): string =>
+  Object.hasOwn(WORKER_REFUSALS, code) ? (WORKER_REFUSALS[code] ?? "worker-error") : "worker-error";
 
 const exitText = (code: number | null, signal: NodeJS.Signals | null) =>
   signal === null ? `exit ${code ?? "?"}` : `signal ${signal}`;
@@ -380,6 +399,7 @@ export function createSpeechWorkerEngine(options: SpeechWorkerEngineOptions): As
                 `the worker refused the request: ${describeWorkerError(error.error)}`,
                 target,
               ),
+              { reason: workerRefusal(error.error.code) },
             ),
         );
         return;
@@ -755,7 +775,7 @@ export function createSpeechWorkerEngine(options: SpeechWorkerEngineOptions): As
   async function transcribe(request: AsrRequest, opts: TranscribeOptions = {}): Promise<AsrResult> {
     checkRequest(request);
     if (active !== null || reserved) {
-      throw new EngineError("rejected", "the engine runs one request at a time");
+      throw rejected("the engine runs one request at a time", "engine-busy");
     }
     reserved = true;
     const checkAborted = () => {

@@ -77,7 +77,8 @@ describe("capture importer", () => {
     expect(tally["speech_regions"]).toBe(1);
     expect(tally["chunks"]).toBeGreaterThanOrEqual(1);
     expect(tally["calls"]).toBe(1);
-    expect(tally["listens"]).toBe(1);
+    // A dictation app's span, and Sondine's own dictation's (ADR 056).
+    expect(tally["listens"]).toBe(2);
   });
 
   describe("calls", () => {

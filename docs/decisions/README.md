@@ -61,8 +61,14 @@ and link the replacement.
 | [053](053-context-through-the-notch.md)     | Context through the notch: drop files, or ⌘V on the island          | Accepted |
 | [054](054-playback-level-match.md)          | Playback levels: each track brought to its speech level             | Accepted |
 | [055](055-call-echo-cancellation.md)        | The far voice taken out of a call's microphone, after the call      | Accepted |
+| [056](056-dictation-by-sondine.md)          | Dictation by Sondine: hold a key, speak, the text at the cursor     | Accepted |
 | [057](057-landing-look-in-the-app.md)       | The landing's look in the app, less text, help behind a click       | Accepted |
 | [058](058-the-macs-language.md)             | Sondine speaks the Mac's language, unless the user chose one        | Accepted |
 | [059](059-settings-redesign.md)             | Settings: a search, a sidebar, each setting found and lit           | Accepted |
 | [060](060-shortcuts-in-settings.md)         | Every shortcut of the app in one registry, chosen in Settings       | Accepted |
 | [061](061-calls-from-any-app.md)            | A call is any app that listens while it plays, and keeps its speech | Accepted |
+| [062](062-light-transcription.md)           | A light transcription on this Mac, under 32 GB                      | Accepted |
+| [063](063-ai-subscriptions.md)              | AI subscriptions on the Mac, for « Demander » and the journal       | Accepted |
+| [064](064-dictation-cleanup.md)             | Dictation cleanup: the text tidied before it is pasted, on request  | Accepted |
+| [065](065-annotating-a-call.md)             | Annotating a call: the screen filmed while you speak, ⇧ to draw     | Proposed |
+| [066](066-dicow-compute-engine.md)          | DiCoW + Nemotron-3-Diarization as a lightweight compute engine      | Proposed |

@@ -1,0 +1,15 @@
+{"type":"ready","screen":"granted"}
+{"type":"ready","screen":"refused"}
+{"type":"key","status":"ok"}
+{"type":"key","status":"taken"}
+{"type":"started","annotation":"call-42-2026-12-16T12-00-00/annotation-001","episodeId":42,"startUs":426160365468}
+{"type":"words-request","request":1,"annotation":"call-42-2026-12-16T12-00-00/annotation-001","episodeId":42,"fromUs":426160365468,"toUs":426170365468}
+{"type":"finished","annotation":"call-42-2026-12-16T12-00-00/annotation-001","episodeId":42,"startUs":426160365468,"endUs":426170365468,"final":false}
+{"type":"failed","reason":"screen","annotation":null}
+{"type":"failed","reason":"finish","annotation":"call-42-2026-12-16T12-00-00/annotation-001"}
+{"type":"trace","event":"capture-start","detail":"phrase","ms":null}
+{"type":"trace","event":"capture-end","detail":"quiet","ms":14250}
+{"type":"trace","event":"draw-key","detail":"refused-typing","ms":null}
+{"type":"trace","event":"draw-key","detail":"posted-keystroke","ms":12}
+{"type":"last-revision","coming":true}
+{"type":"last-revision","coming":false}

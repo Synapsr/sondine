@@ -40,6 +40,7 @@
   "image": { "set": "ui-fill-18", "glyph": "IconImageFill18" },
   "info": { "set": "ui-fill-18", "glyph": "IconCircleInfoFill18" },
   "keyboard": { "set": "ui-fill-18", "glyph": "IconKeyboardFill18" },
+  "keyboard-outline": { "set": "ui-outline-18", "glyph": "IconKeyboardOutline18" },
   "laptop": { "set": "ui-fill-18", "glyph": "IconLaptopFill18" },
   "link": { "set": "ui-fill-18", "glyph": "IconLinkFill18" },
   "loader": { "set": "micro-bold", "glyph": "IconLoader" },

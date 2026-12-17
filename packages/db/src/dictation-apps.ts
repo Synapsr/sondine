@@ -31,6 +31,13 @@ export const KNOWN_DICTATION_APPS: readonly { readonly bundleId: string; readonl
     { bundleId: "com.seewillow.WillowMac", name: "Willow Voice" },
   ];
 
+/**
+ * Sondine's own dictations (ADR 056): the helper reports them as a `listen`
+ * span of this bundle id, always a dictation, its text always its own, never
+ * listed in Settings ▸ « Dictées ».
+ */
+export const SONDINE_DICTATION_APP = "app.sondine";
+
 export const DEFAULT_DICTATION_APPS: readonly string[] = KNOWN_DICTATION_APPS.map(
   (app) => app.bundleId,
 );
@@ -68,6 +75,7 @@ export function dictationApps(db: Database): ReadonlySet<string> {
     if (counts) out.add(bundleId);
     else out.delete(bundleId);
   }
+  out.add(SONDINE_DICTATION_APP);
   return out;
 }
 
@@ -102,6 +110,7 @@ function store(db: Database, key: string, value: Record<string, boolean>, nowMs:
 
 /** Whether a dictation's text is taken from its app; null when Sondine cannot read that app's. */
 export function dictationText(db: Database, bundleId: string): boolean | null {
+  if (bundleId === SONDINE_DICTATION_APP) return true;
   if (!DICTATION_TEXT_APPS.includes(bundleId)) return null;
   return switches(db, TEXT_KEY).get(bundleId) ?? true;
 }
@@ -197,6 +206,7 @@ export function listeningApps(db: Database, installed: ReadonlySet<string>): Lis
       `SELECT l.bundle_id, max(a.name) AS name, max(l.via) AS via,
          max(coalesce(l.ended_wall_ms, l.last_seen_wall_ms)) AS last_ms
        FROM listens l LEFT JOIN apps a ON a.id = l.app_id
+       WHERE l.bundle_id != '${SONDINE_DICTATION_APP}'
        GROUP BY l.bundle_id
        ORDER BY last_ms DESC, l.bundle_id`,
     )

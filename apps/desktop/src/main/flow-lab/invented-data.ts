@@ -11,6 +11,14 @@ import {
   openSpeechRegion,
   publishAnalysis,
   publishJournalRun,
+  saveJournalBriefs,
+  saveJournalDoneChecks,
+  loadJournalDone,
+  loadJournalItems,
+  markSondineDictation,
+  doneFingerprint,
+  commitmentDoneSide,
+  doneLineSide,
   setEpisodeTag,
   setJournalMark,
   setPersonProfile,
@@ -20,7 +28,7 @@ import {
   upsertTrackRun,
   type Database,
 } from "@sondine/db";
-import { cleanTitle, webPageOf } from "@sondine/core";
+import { JOURNAL_BRIEF_VERSION, cleanTitle, webPageOf } from "@sondine/core";
 import { USAGE_REPORT_VERSION } from "@sondine/protocol";
 
 const RATE = 16_000;
@@ -38,19 +46,29 @@ interface Item {
   readonly dueText?: string;
   /** Days after the conversation it is due; none when absent. */
   readonly dueIn?: number;
+  /** A commitment's brief (ADR 028), resting on these lines with its own. */
+  readonly brief?: { readonly title: string; readonly context?: string; readonly lines: number[] };
 }
 interface Episode {
   readonly at: number;
   readonly size: "conversation" | "moment" | "trace";
   readonly context: "in_person" | "call" | "media" | "dictation";
   readonly voicedMin: number;
-  /** The app it was heard from (a call, what played it) or said to (a dictation). */
+  /** The app it was heard from (a call, what played it), or that dictated it (Sondine, Hex). */
   readonly app?: { readonly bundleId: string; readonly name: string };
+  /** A dictation's: the app in front, where its text went (ADR 022). */
+  readonly saidTo?: { readonly bundleId: string; readonly name: string };
+  /** Retention took its audio: it cannot be heard again. */
+  readonly audioGone?: boolean;
   /** The page a browser played it from: the tab's address and title, as the extension reports them (ADR 023). */
   readonly page?: { readonly url: string; readonly title: string };
   readonly names?: Readonly<Record<string, string>>;
   readonly lines: readonly Line[];
   readonly journal?: readonly Item[];
+  /** A Sondine dictation cleaned before its paste (ADR 064): what was pasted; its line is what was said. */
+  readonly pasted?: string;
+  /** What a voice says it already did (`done`), for « Fait ? » (ADR 028). */
+  readonly done?: readonly { readonly text: string; readonly line: number; readonly who: string }[];
 }
 
 /** An episode lasts about its voiced time, and at least its lines (seconds from the day's base). */
@@ -64,6 +82,10 @@ function localDay(ms: number): string {
   const at = new Date(ms);
   return `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())}`;
 }
+
+/** The apps that dictate: Sondine itself (ADR 056) and Hex (ADR 020). */
+const SONDINE = { bundleId: "app.sondine", name: "Sondine" };
+const HEX = { bundleId: "anomaly.hex", name: "Hex" };
 
 export interface InventedOptions {
   /** The clock every day is placed from. */
@@ -169,6 +191,63 @@ export function seedInvented(db: Database, { now, askUsage = false }: InventedOp
         db.statement(`UPDATE episodes SET page_key = ? WHERE id = ?`).run(page.pageKey, episodeId);
       }
     }
+    if (ep.saidTo !== undefined) {
+      db.statement(
+        `INSERT INTO apps (bundle_id, name, first_seen_ms, last_seen_ms) VALUES (?, ?, ?, ?)
+       ON CONFLICT (bundle_id) DO NOTHING`,
+      ).run(ep.saidTo.bundleId, ep.saidTo.name, base, base);
+      const saidToId = Number(
+        db.statement(`SELECT id FROM apps WHERE bundle_id = ?`).get(ep.saidTo.bundleId)?.["id"],
+      );
+      db.statement(
+        `INSERT INTO foreground_spans (speech_region_id, track_run_id, sample_start, sample_end,
+           wall_start_ms, wall_end_ms, app_id) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      ).run(
+        opened.speechRegionId,
+        trackRunId,
+        ep.at * RATE,
+        end * RATE,
+        base + ep.at * 1000,
+        base + end * 1000,
+        saidToId,
+      );
+    }
+    if (ep.audioGone === true) {
+      db.statement(`UPDATE episodes SET audio_gone_at_ms = ? WHERE id = ?`).run(now, episodeId);
+    }
+    if (ep.pasted !== undefined) {
+      // Its own span, as the helper's `listen` of Sondine's dictation, and its mark with what was pasted.
+      const uid = `invented-dictation-${base + ep.at * 1000}`;
+      db.statement(
+        `INSERT INTO listens (uid, session_id, bundle_id, app_id, via, started_wall_ms,
+           started_continuous_us, ended_wall_ms, ended_continuous_us, end_reason, last_seen_wall_ms,
+           last_seen_continuous_us, updated_at_ms)
+         VALUES (?, 'invented', 'app.sondine', (SELECT id FROM apps WHERE bundle_id = 'app.sondine'),
+           'app', ?, ?, ?, ?, 'ended', ?, ?, ?)`,
+      ).run(
+        uid,
+        base + ep.at * 1000,
+        ep.at * 1e6,
+        base + end * 1000,
+        end * 1e6,
+        base + end * 1000,
+        end * 1e6,
+        base + end * 1000,
+      );
+      markSondineDictation(
+        db,
+        {
+          uid,
+          startedWallMs: base + ep.at * 1000,
+          endedWallMs: base + end * 1000,
+          cancelled: false,
+          paused: false,
+          appBundleId: ep.saidTo?.bundleId ?? null,
+          pastedText: ep.pasted,
+        },
+        base + end * 1000,
+      );
+    }
     if (ep.lines.length === 0) return;
     const runId = Number(
       db
@@ -249,16 +328,55 @@ export function seedInvented(db: Database, { now, askUsage = false }: InventedOp
         dueText: item.dueText ?? null,
         segmentIds: [source.input.lines[item.line]?.segmentId ?? -1],
       })),
+      done: (ep.done ?? []).map((line) => ({
+        text: line.text,
+        whoRef: refOf(line.who),
+        toRef: null,
+        segmentIds: [source.input.lines[line.line]?.segmentId ?? -1],
+      })),
       metrics: {},
       timeZone: ZONE,
       nowMs: now,
     });
     if (!result.published) throw new Error(`journal not published: ${JSON.stringify(result)}`);
+    const itemIds = db
+      .statement("SELECT id FROM journal_items WHERE run_id = ? ORDER BY seq")
+      .all(runId)
+      .map((row) => Number(row["id"]));
+    const segmentOf = (line: number) => source.input.lines[line]?.segmentId ?? -1;
+    const briefs = (ep.journal ?? []).flatMap((item, index) =>
+      item.brief === undefined
+        ? []
+        : [
+            {
+              itemId: itemIds[index] ?? -1,
+              status: "written" as const,
+              title: item.brief.title,
+              context: item.brief.context ?? null,
+              segmentIds: [...new Set([...item.brief.lines, item.line])]
+                .toSorted((a, b) => a - b)
+                .map(segmentOf),
+            },
+          ],
+    );
+    if (briefs.length === 0) return;
+    const saved = saveJournalBriefs(db, {
+      runId,
+      // As the user's Claude would write them: those are the briefs shown.
+      keys: { journal: "ux-seed", brief: `${JOURNAL_BRIEF_VERSION}|provider`, sinceMs: 0 },
+      briefs,
+      timeZone: ZONE,
+      nowMs: now,
+    });
+    if (!saved.saved) throw new Error(`briefs not saved: ${JSON.stringify(saved)}`);
   }
 
   const today = new Date();
   today.setHours(8, 0, 0, 0);
   const base = today.getTime();
+
+  /** Days from today to the next `weekday` (0 Sunday … 6 Saturday), for a due date said as a day's name. */
+  const untilWeekday = (weekday: number): number => (weekday - new Date(now).getDay() + 7) % 7 || 7;
 
   seedDay(base, "ux-today", [
     {
@@ -278,8 +396,9 @@ export function seedInvented(db: Database, { now, askUsage = false }: InventedOp
         ["B", "Et pour les horaires d'été, on ouvre à sept heures ?"],
         ["A", "Sept heures trente, sinon l'équipe ne suit pas."],
         ["B", "D'accord. Tu envoies le planning à tout le monde vendredi ?"],
-        ["A", "Promis, vendredi avant midi."],
+        ["A", "Promis, vendredi avant midi. Et j'ai envoyé le menu du groupe à Jules hier soir."],
       ],
+      done: [{ text: "envoyer le menu du groupe à Jules", line: 7, who: "A" }],
       journal: [
         { kind: "event", text: "Ouverture à 7 h 30 cet été", line: 5 },
         {
@@ -288,6 +407,11 @@ export function seedInvented(db: Database, { now, askUsage = false }: InventedOp
           line: 3,
           who: "A",
           dueText: "demain",
+          brief: {
+            title: "Rappeler le fournisseur du four pour négocier la livraison",
+            context: "Le devis le moins cher dépasse le budget prévu.",
+            lines: [1, 2],
+          },
         },
       ],
     },
@@ -305,15 +429,76 @@ export function seedInvented(db: Database, { now, askUsage = false }: InventedOp
         ["A", "On peut prendre celle de la terrasse au printemps."],
         ["B", "Parfait. Je t'envoie les textes d'ici lundi."],
       ],
-      journal: [{ kind: "event", text: "Maquette du site : garder la page des horaires", line: 2 }],
+      journal: [
+        { kind: "event", text: "Maquette du site : garder la page des horaires", line: 2 },
+        // Owed to the user, who reads « M'envoyer les textes », not « Moi » as a name.
+        {
+          kind: "commitment",
+          text: "Envoyer à {P2} les textes du site",
+          who: "B",
+          to: "A",
+          line: 4,
+          dueText: "lundi",
+          dueIn: untilWeekday(1),
+          brief: {
+            title: "M'envoyer les textes du site",
+            context: "Pour la maquette, avec la photo de la terrasse à l'accueil.",
+            lines: [1, 3],
+          },
+        },
+      ],
+    },
+    {
+      at: 30 * M,
+      size: "moment",
+      context: "dictation",
+      app: SONDINE,
+      saidTo: { bundleId: "com.tinyspeck.slackmacgap", name: "Slack" },
+      voicedMin: 1,
+      lines: [["A", "Je serai là dans dix minutes, commencez sans moi."]],
+    },
+    {
+      at: 2 * H + 10 * M,
+      size: "moment",
+      context: "dictation",
+      app: SONDINE,
+      saidTo: { bundleId: "com.tinyspeck.slackmacgap", name: "Slack" },
+      voicedMin: 1,
+      // Cleaned before its paste (ADR 064): the transcript keeps what was said.
+      lines: [["A", "Euh, on se voit mardi, non, mercredi à dix heures devant la gare."]],
+      pasted: "On se voit mercredi à dix heures devant la gare.",
     },
     {
       at: 3 * H + 30 * M,
       size: "moment",
       context: "dictation",
-      app: { bundleId: "com.apple.Notes", name: "Notes" },
+      app: SONDINE,
+      saidTo: { bundleId: "com.apple.Notes", name: "Notes" },
       voicedMin: 1,
       lines: [["A", "Penser à commander les gobelets compostables et le sirop d'érable."]],
+    },
+    {
+      at: 3 * H + 45 * M,
+      size: "moment",
+      context: "dictation",
+      app: SONDINE,
+      saidTo: { bundleId: "com.apple.mail", name: "Mail" },
+      voicedMin: 1,
+      lines: [
+        [
+          "A",
+          "Bonjour Camille, je vous envoie le devis signé demain matin. Pour la livraison, jeudi nous convient très bien. Belle journée.",
+        ],
+      ],
+    },
+    {
+      at: 5 * H + 30 * M,
+      size: "moment",
+      context: "dictation",
+      app: HEX,
+      saidTo: { bundleId: "com.apple.MobileSMS", name: "Messages" },
+      voicedMin: 1,
+      lines: [["A", "On se retrouve au marché à six heures ?"]],
     },
     {
       at: 4 * H + 5 * M,
@@ -423,20 +608,34 @@ export function seedInvented(db: Database, { now, askUsage = false }: InventedOp
       lines: [
         ["B", "On a combien de couverts prévus pour samedi ?"],
         ["A", "Une quarantaine, plus le groupe de dix à midi."],
+        ["B", "Tu m'envoies le menu du groupe pour que je commande ?"],
+        ["A", "Oui, je t'envoie le menu ce soir."],
+      ],
+      journal: [
+        {
+          kind: "commitment",
+          text: "Envoyer le menu du groupe",
+          line: 3,
+          who: "A",
+          to: "B",
+          brief: {
+            title: "Envoyer à {P1} le menu du groupe de samedi",
+            context: "Pour commander, une quarantaine de couverts plus un groupe de dix.",
+            lines: [0, 1, 2],
+          },
+        },
       ],
     },
     {
       at: 5 * H,
       size: "moment",
       context: "dictation",
-      app: { bundleId: "com.apple.Notes", name: "Notes" },
+      app: HEX,
+      saidTo: { bundleId: "com.apple.Notes", name: "Notes" },
       voicedMin: 1,
       lines: [["A", "Idée : une formule goûter pour les enfants le mercredi."]],
     },
   ]);
-
-  /** Days from today to the next `weekday` (0 Sunday … 6 Saturday), for a due date said as a day's name. */
-  const untilWeekday = (weekday: number): number => (weekday - new Date(now).getDay() + 7) % 7 || 7;
 
   // The site's demos (sondine.app's hero film and pictures): a FaceTime call of
   // four named voices with its commitments, and an idea recorded on the iPhone
@@ -717,6 +916,18 @@ export function seedInvented(db: Database, { now, askUsage = false }: InventedOp
     "Rappel : commander du sucre de canne et des gobelets.",
     "Idée : un brunch le premier dimanche du mois.",
     "Penser à renouveler l'assurance du local.",
+    "Merci pour la livraison de ce matin, tout est arrivé en bon état.",
+    "Je passe récupérer les clés vers dix-huit heures.",
+    "Liste : farine, beurre demi-sel, œufs, chocolat noir.",
+    "Bonjour, pouvez-vous me rappeler au sujet de la facture de novembre ?",
+    "Idée : une carte de fidélité, le dixième café offert.",
+    "On décale la réunion à jeudi même heure, ça vous va ?",
+  ];
+  const dictatedTo = [
+    notes,
+    { bundleId: "com.apple.mail", name: "Mail" },
+    { bundleId: "com.tinyspeck.slackmacgap", name: "Slack" },
+    { bundleId: "com.apple.MobileSMS", name: "Messages" },
   ];
   const media = [
     { app: safari, text: "Dans cette vidéo, on apprend à faire une pâte feuilletée maison." },
@@ -750,12 +961,17 @@ export function seedInvented(db: Database, { now, askUsage = false }: InventedOp
         lines: pick(moments),
       });
     }
-    if (random() < 0.35) {
+    // Up to two dictations a day, enough for the history to page (ADR 056).
+    for (const hour of [1, 6]) {
+      if (random() >= 0.6) continue;
       list.push({
-        at: (1 + Math.floor(random() * 9)) * H + 20 * M,
+        at: (hour + Math.floor(random() * 3)) * H + 20 * M,
         size: "moment",
         context: "dictation",
-        app: notes,
+        app: random() < 0.5 ? SONDINE : HEX,
+        saidTo: pick(dictatedTo),
+        // Audio is kept 30 days (ADR 015): the older ones can no longer be heard.
+        audioGone: daysAgo > 30,
         voicedMin: 1,
         lines: [["A", pick(dictations)]],
       });
@@ -784,13 +1000,40 @@ export function seedInvented(db: Database, { now, askUsage = false }: InventedOp
 
   // What the user ticked off: every commitment of the days before, so Today
   // lists today's few (the site's demo keeps it simple, Téo, 2026-11-27).
+  // Except the menu promised yesterday, which today's first conversation says
+  // is sent: « Fait ? » (ADR 028), as the model would have read it.
   for (const row of db
     .statement(
       `SELECT i.id FROM journal_items i JOIN episodes e ON e.id = i.episode_id
-     WHERE i.kind = 'commitment' AND e.started_at_ms < ? ORDER BY i.id`,
+     WHERE i.kind = 'commitment' AND e.started_at_ms < ? AND i.text <> 'Envoyer le menu du groupe'
+     ORDER BY i.id`,
     )
     .all(base)) {
     setJournalMark(db, { itemId: Number(row["id"]), markId: null }, { status: "done" }, now);
+  }
+  const menu = db
+    .statement(
+      `SELECT (SELECT id FROM journal_items WHERE text = 'Envoyer le menu du groupe') AS item,
+         (SELECT id FROM journal_done WHERE text = 'envoyer le menu du groupe à Jules') AS done`,
+    )
+    .get();
+  if (menu?.["item"] != null && menu["done"] != null) {
+    const itemId = Number(menu["item"]);
+    const doneId = Number(menu["done"]);
+    const range = { fromMs: base - 2 * 24 * H * 1000, toMs: now + 1 };
+    const item = loadJournalItems(db, { ...range, kind: "commitment" }).find(
+      (one) => one.itemId === itemId,
+    );
+    const line = loadJournalDone(db, range).find((one) => one.doneId === doneId);
+    if (item !== undefined && line !== undefined) {
+      const fingerprint = doneFingerprint(commitmentDoneSide(item), doneLineSide(line));
+      // As the user's Claude would have answered: offered.
+      saveJournalDoneChecks(
+        db,
+        [{ doneId, itemId, verdict: "same", fingerprint, byProvider: true }],
+        now,
+      );
+    }
   }
 
   // Tags (ADR 039): the first conversation, every dictation that is an idea, some others.

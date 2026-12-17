@@ -91,6 +91,15 @@ describe("playback time", () => {
     ).toEqual([]);
   });
 
+  it("draws six voices each on its lane", () => {
+    const lanes = speechLanes(
+      [1, 2, 3, 4, 5, 6].map((n) => ({ ...span(n * 50, n * 50 + 20), voice: other(n) })),
+      timeline,
+    );
+    expect(lanes.map((lane) => lane.voice)).toEqual([1, 2, 3, 4, 5, 6].map((n) => other(n)));
+    expect(lanes.some((lane) => lane.others === true)).toBe(false);
+  });
+
   it("draws the voices who speak most, and the others together in a last lane", () => {
     const voice = other;
     const lanes = speechLanes(
@@ -101,18 +110,23 @@ describe("playback time", () => {
         { ...span(200, 220), voice: voice(4) },
         { ...span(220, 400), voice: voice(5) },
         { ...span(400, 401), voice: voice(6) },
+        { ...span(401, 402), voice: voice(7) },
       ],
       timeline,
     );
-    expect(lanes.map((lane) => lane.voice)).toEqual([voice(1), voice(5), { kind: "unknown" }]);
+    expect(lanes.map((lane) => lane.voice)).toEqual([
+      voice(1),
+      voice(2),
+      voice(3),
+      voice(4),
+      voice(5),
+      { kind: "unknown" },
+    ]);
     expect(lanes.length).toBe(MAX_LANES);
     expect(lanes.at(-1)).toEqual({
       voice: { kind: "unknown" },
       // Nearby spans of different voices merge too.
-      spans: [
-        { start: 100 / 600, end: 220 / 600 },
-        { start: 400 / 600, end: 401 / 600 },
-      ],
+      spans: [{ start: 400 / 600, end: 402 / 600 }],
       others: true,
     });
   });

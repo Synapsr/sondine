@@ -11,6 +11,7 @@ const TITLES: Record<SettingsPage, string> = {
   shortcuts: "Raccourcis",
   transcription: "Transcription",
   vocabulary: "Vocabulaire",
+  dictation: "Dictée",
   journal: "Journal du jour",
   listening: "Écoute",
   privacy: "Confidentialité",
@@ -18,6 +19,7 @@ const TITLES: Record<SettingsPage, string> = {
   subscription: "Abonnement",
   voices: "Voix",
   phone: "iPhone",
+  ai: "IA",
   agents: "Agents",
   statistics: "Statistiques",
   data: "Données",
@@ -34,7 +36,7 @@ describe("findSettings", () => {
 
   it("finds by the words people use, in both languages", () => {
     expect(ids("micro")).toEqual(expect.arrayContaining(["call-offers", "live"]));
-    expect(ids("IA")).toEqual(expect.arrayContaining(["agents", "chat", "journal"]));
+    expect(ids("IA")).toEqual(expect.arrayContaining(["chat", "journal-model", "ask-model"]));
     expect(ids("mise à jour")[0]).toBe("updates");
     expect(ids("update")[0]).toBe("updates");
     expect(ids("dark")).toEqual(["theme", "shortcut-theme.toggle"]);
@@ -95,9 +97,7 @@ describe("the index", () => {
     const needs = Object.fromEntries(
       SETTINGS.flatMap((entry) => (entry.requires === undefined ? [] : [[entry.id, entry]])),
     );
-    expect(Object.keys(needs).sort()).toEqual(
-      ["backup-previous", "journal-writer", "model", "tailscale"].sort(),
-    );
+    expect(Object.keys(needs).sort()).toEqual(["backup-previous", "model", "tailscale"].sort());
     for (const entry of Object.values(needs)) {
       const needed = SETTINGS.find((each) => each.id === entry.requires?.id);
       expect(needed?.page).toBe(entry.page);
@@ -115,5 +115,20 @@ describe("fold and matchRange", () => {
     expect(matchRange("Reconnaître les voix", "voi")).toEqual({ start: 16, end: 19 });
     expect(matchRange("Synchronisation avec l’iPhone", "iphone")).toEqual({ start: 23, end: 29 });
     expect(matchRange("Langue", "ngu")).toBeNull();
+  });
+});
+
+describe("IA and Agents, apart (ADR 063)", () => {
+  it("finds Claude for Sondine on IA by « demander » and « sonnet », and the apps on Agents by « mcp »", () => {
+    expect(ids("demander")).toContain("chat");
+    expect(ids("ask")).toContain("chat");
+    expect(ids("sonnet")).toEqual(expect.arrayContaining(["journal-model", "ask-model"]));
+    expect(
+      SETTINGS.filter((entry) => ["chat", "journal-model", "ask-model"].includes(entry.id)).map(
+        (entry) => entry.page,
+      ),
+    ).toEqual(["ai", "ai", "ai"]);
+    expect(ids("mcp")[0]).toBe("agents");
+    expect(ids("grok")).toContain("agents");
   });
 });

@@ -229,11 +229,11 @@ export const router = os.router({
     ),
   },
   history: {
-    undo: os.history.undo.handler(({ context, errors }) =>
-      guard(errors, () => context.services.history.undo()),
+    undo: os.history.undo.handler(({ context, input, errors }) =>
+      guard(errors, () => context.services.history.undo(input)),
     ),
-    redo: os.history.redo.handler(({ context, errors }) =>
-      guard(errors, () => context.services.history.redo()),
+    redo: os.history.redo.handler(({ context, input, errors }) =>
+      guard(errors, () => context.services.history.redo(input)),
     ),
   },
   chat: {
@@ -242,6 +242,15 @@ export const router = os.router({
     ),
     setEnabled: os.chat.setEnabled.handler(({ context, input, errors }) =>
       guard(errors, () => context.services.chat.setEnabled(input)),
+    ),
+    others: os.chat.others.handler(({ context, errors }) =>
+      guard(errors, () => context.services.chat.others()),
+    ),
+    setChoice: os.chat.setChoice.handler(({ context, input, errors }) =>
+      guard(errors, () => context.services.chat.setChoice(input)),
+    ),
+    setJournalChoice: os.chat.setJournalChoice.handler(({ context, input, errors }) =>
+      guard(errors, () => context.services.chat.setJournalChoice(input)),
     ),
     watch: os.chat.watch.handler(async function* ({ context, input, signal }) {
       for await (const view of context.services.chat.watch(input, signal)) yield view;
@@ -357,6 +366,12 @@ export const router = os.router({
     wave: os.compute.wave.handler(({ context, errors }) =>
       guard(errors, () => context.services.compute.wave()),
     ),
+    engines: os.compute.engines.handler(({ context, errors }) =>
+      guard(errors, () => context.services.compute.engines()),
+    ),
+    setEngine: os.compute.setEngine.handler(({ context, input, errors }) =>
+      guard(errors, () => context.services.compute.setEngine(input)),
+    ),
     openBilling: os.compute.openBilling.handler(({ context, input, errors }) =>
       guard(errors, () => context.services.compute.openBilling(input)),
     ),
@@ -421,6 +436,15 @@ export const router = os.router({
     ),
     mark: os.journal.mark.handler(({ context, input, errors }) =>
       guard(errors, () => context.services.journal.mark(input)),
+    ),
+    sweep: os.journal.sweep.handler(({ context, errors }) =>
+      guard(errors, () => context.services.journal.sweep()),
+    ),
+    setSweep: os.journal.setSweep.handler(({ context, input, errors }) =>
+      guard(errors, () => context.services.journal.setSweep(input)),
+    ),
+    declineDone: os.journal.declineDone.handler(({ context, input, errors }) =>
+      guard(errors, () => context.services.journal.declineDone(input)),
     ),
     request: os.journal.request.handler(({ context, input, errors }) =>
       guard(errors, () => context.services.journal.request(input)),
@@ -494,6 +518,29 @@ export const router = os.router({
       guard(errors, () => context.services.privacy.lift(input)),
     ),
   },
+  annotation: {
+    status: os.annotation.status.handler(({ context, errors }) =>
+      guard(errors, () => context.services.annotation.status()),
+    ),
+    setEnabled: os.annotation.setEnabled.handler(({ context, input, errors }) =>
+      guard(errors, () => context.services.annotation.setEnabled(input)),
+    ),
+    setDrawKey: os.annotation.setDrawKey.handler(({ context, input, errors }) =>
+      guard(errors, () => context.services.annotation.setDrawKey(input)),
+    ),
+    openScreenSettings: os.annotation.openScreenSettings.handler(({ context, errors }) =>
+      guard(errors, () => context.services.annotation.openScreenSettings()),
+    ),
+    started: os.annotation.started.handler(({ context, input, errors }) =>
+      guard(errors, () => context.services.annotation.started(input)),
+    ),
+    finished: os.annotation.finished.handler(({ context, input, errors }) =>
+      guard(errors, () => context.services.annotation.finished(input)),
+    ),
+    words: os.annotation.words.handler(({ context, input, errors }) =>
+      guard(errors, () => context.services.annotation.words(input)),
+    ),
+  },
   dictation: {
     apps: os.dictation.apps.handler(({ context, errors }) =>
       guard(errors, () => context.services.dictation.apps()),
@@ -503,6 +550,51 @@ export const router = os.router({
     ),
     setText: os.dictation.setText.handler(({ context, input, errors }) =>
       guard(errors, () => context.services.dictation.setText(input)),
+    ),
+    status: os.dictation.status.handler(({ context, errors }) =>
+      guard(errors, () => context.services.dictation.status()),
+    ),
+    setSettings: os.dictation.setSettings.handler(({ context, input, errors }) =>
+      guard(errors, () => context.services.dictation.setSettings(input)),
+    ),
+    requestPermission: os.dictation.requestPermission.handler(({ context, input, errors }) =>
+      guard(errors, () => context.services.dictation.requestPermission(input)),
+    ),
+    openKeyboardSettings: os.dictation.openKeyboardSettings.handler(({ context, errors }) =>
+      guard(errors, () => context.services.dictation.openKeyboardSettings()),
+    ),
+    start: os.dictation.start.handler(({ context, input, errors }) =>
+      guard(errors, () => context.services.dictation.start(input)),
+    ),
+    stop: os.dictation.stop.handler(({ context, input, errors }) =>
+      guard(errors, () => context.services.dictation.stop(input)),
+    ),
+    cancel: os.dictation.cancel.handler(({ context, input, errors }) =>
+      guard(errors, () => context.services.dictation.cancel(input)),
+    ),
+    delivered: os.dictation.delivered.handler(({ context, input, errors }) =>
+      guard(errors, () => context.services.dictation.delivered(input)),
+    ),
+    native: os.dictation.native.handler(({ context, input, errors }) =>
+      guard(errors, () => context.services.dictation.native(input)),
+    ),
+    keyTrace: os.dictation.keyTrace.handler(({ context, input, errors }) =>
+      guard(errors, () => context.services.dictation.keyTrace(input)),
+    ),
+    pasteLast: os.dictation.pasteLast.handler(({ context, errors }) =>
+      guard(errors, () => context.services.dictation.pasteLast()),
+    ),
+    redo: os.dictation.redo.handler(({ context, input, errors }) =>
+      guard(errors, () => context.services.dictation.redo(input)),
+    ),
+    history: os.dictation.history.handler(({ context, input, errors }) =>
+      guard(errors, () => context.services.dictation.history(input)),
+    ),
+    historyApps: os.dictation.historyApps.handler(({ context, errors }) =>
+      guard(errors, () => context.services.dictation.historyApps()),
+    ),
+    text: os.dictation.text.handler(({ context, input, errors }) =>
+      guard(errors, () => context.services.dictation.text(input)),
     ),
   },
   updates: {
@@ -518,6 +610,9 @@ export const router = os.router({
     closeNote: os.updates.closeNote.handler(({ context, errors }) =>
       guard(errors, () => context.services.updates.closeNote()),
     ),
+    closeReady: os.updates.closeReady.handler(({ context, errors }) =>
+      guard(errors, () => context.services.updates.closeReady()),
+    ),
   },
   models: {
     status: os.models.status.handler(({ context, errors }) =>
@@ -531,6 +626,9 @@ export const router = os.router({
     ),
     pick: os.models.pick.handler(({ context, input, errors }) =>
       guard(errors, () => context.services.models.pick(input)),
+    ),
+    addFile: os.models.addFile.handler(({ context, input, errors }) =>
+      guard(errors, () => context.services.models.addFile(input)),
     ),
     download: os.models.download.handler(({ context, input, errors }) =>
       guard(errors, () => context.services.models.download(input)),

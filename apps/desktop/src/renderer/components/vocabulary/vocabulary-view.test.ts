@@ -26,9 +26,9 @@ describe("the toasts of a correction", () => {
 describe("the Vocabulary's dialog", () => {
   const list = {
     words: [
-      { id: 1, word: "Graphical", note: null },
-      { id: 2, word: "Sondine", note: "le nom de mon app" },
-      { id: 3, word: "Téo", note: null },
+      { id: 1, word: "Graphical", note: null, heardAs: [] },
+      { id: 2, word: "Sondine", note: "le nom de mon app", heardAs: [] },
+      { id: 3, word: "Téo", note: null, heardAs: [] },
     ],
     people: ["Camille"],
   };

@@ -1,32 +1,20 @@
 import { cn } from "@sondine/ui";
 import { Button } from "@sondine/ui/components/button";
-import { CheckIcon } from "@sondine/ui/icon";
-import {
-  Dialog,
-  DialogClose,
-  DialogFooter,
-  DialogPopup,
-  DialogTitle,
-  DialogTrigger,
-} from "@sondine/ui/components/dialog";
+import { CheckIcon, XIcon } from "@sondine/ui/icon";
 import { Switch } from "@sondine/ui/components/switch";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "@sondine/ui/components/tooltip";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { errorMessage, orpc } from "../../core/orpc";
 import { m } from "../../paraglide/messages.js";
-import { CHANGELOG_PAGE } from "../../../shared/updates";
-import { AnswerText } from "../chat/answer-text";
+import { getLocale } from "../../paraglide/runtime.js";
+import { changelogPage } from "../../../shared/updates";
 import { InfoLabel, SettingsRow } from "../settings/settings-rows";
-import { asksForUpdates, updateView } from "./update-view";
+import { SkySurface, SKY_VIOLET } from "../welcome/sky-surface";
+import { asksForUpdates, readyCard, readyText, restartText, updateView } from "./update-view";
 
 // Updates (ADR 045): the question, asked once (the first run, or the sidebar),
 // with « Oui » the primary button (ADR 045 amended); the switch in Settings with what is going on; and
 // the note once Sondine was updated.
-
-declare const RELEASE_NOTES: string | undefined;
-
-/** This version's section of the CHANGELOG, as the build put it in (electron.vite.config.ts). */
-const releaseNotes = typeof RELEASE_NOTES === "string" ? RELEASE_NOTES : "";
 
 export function useUpdates() {
   return useQuery(orpc.status.watch.experimental_liveOptions({ retry: true })).data?.updates;
@@ -97,53 +85,105 @@ export function SidebarUpdateQuestion() {
   );
 }
 
-/** « Sondine a été mise à jour », until the user closes it. */
+/**
+ * « Sondine » over « 0.19.0 », until the user closes it: on the violet sky of the
+ * site's changelog, its cross in the corner as the app's other crosses, and
+ * « Nouveautés » across the card, to the version on the site's changelog in
+ * the window's language (Téo, 2026-12-03).
+ */
 export function SidebarUpdateNote() {
   const updates = useUpdates();
   const close = useMutation(orpc.updates.closeNote.mutationOptions());
   const version = updates?.updated ?? null;
   if (version === null) return null;
   return (
-    <section aria-label={m.settings_updates_title()} className={cardClassName}>
-      <p className="text-body-s">{m.update_done({ version })}</p>
-      <div className="flex flex-wrap items-center gap-xs">
-        {releaseNotes === "" ? null : <WhatsNew version={version} />}
+    <section
+      aria-label={m.update_card_version({ version })}
+      className="sondine-sky-ink relative overflow-hidden corner-m shadow-s ring-[1px] ring-neutral-4-transparent"
+    >
+      <SkySurface colors={SKY_VIOLET} className="absolute inset-zero" />
+      {/* Two lines, the version large, for the card's room (Téo, 2026-12-03). */}
+      <div className="relative flex flex-col gap-s p-s">
+        <div className="flex flex-col gap-xxs pe-xl">
+          <p className="text-body-xs opacity-80">{m.update_card_app()}</p>
+          <h2 className="font-display font-medium tabular-nums text-display-xxs">{version}</h2>
+        </div>
+        {/* Opened in the browser by main (isChangelogPage), never in Sondine. */}
         <Button
-          variant="ghost"
-          className="ms-auto"
-          disabled={close.isPending}
-          onClick={() => close.mutate({})}
+          nativeButton={false}
+          className="w-full"
+          render={<a href={changelogPage(getLocale(), version)} target="_blank" rel="noreferrer" />}
         >
-          {m.update_close()}
+          {m.update_whats_new()}
         </Button>
       </div>
+      <Button
+        variant="ghost"
+        size="icon"
+        aria-label={m.update_close()}
+        disabled={close.isPending}
+        onClick={() => close.mutate({})}
+        className="absolute end-xs top-xs text-current"
+      >
+        <XIcon />
+      </Button>
     </section>
   );
 }
 
-function WhatsNew({ version }: { version: string }) {
+/**
+ * « Sondine » over the version that is ready, in the after-update card's
+ * family (Téo, 2026-12-04: 0.20.0 went unseen for 14 hours): it installs
+ * alone once the Mac is not in use, and « Redémarrer » does it now
+ * (« Redémarrer et mettre à jour »). The cross hides it until the next launch
+ * or a later version.
+ */
+export function SidebarUpdateReady() {
+  const updates = useUpdates();
+  const install = useMutation(orpc.updates.install.mutationOptions());
+  const close = useMutation(orpc.updates.closeReady.mutationOptions());
+  const card = readyCard(updates);
+  if (card === null) return null;
+  const { version, restart } = card;
+  const error = install.error ?? close.error;
   return (
-    <Dialog>
-      <DialogTrigger
-        render={
-          <button
-            type="button"
-            className="corner-xs text-body-s underline underline-offset-4 focus-ring"
-          />
-        }
-      >
-        {m.update_news()}
-      </DialogTrigger>
-      <DialogPopup className="w-[min(36rem,calc(100vw-var(--space-xl)))]">
-        <DialogTitle>{m.update_news_title({ version })}</DialogTitle>
-        <div className="max-h-[60vh] overflow-y-auto select-text">
-          <AnswerText text={releaseNotes} />
+    <section
+      aria-label={m.update_ready_card({ version })}
+      className="sondine-sky-ink relative overflow-hidden corner-m shadow-s ring-[1px] ring-neutral-4-transparent"
+    >
+      <SkySurface colors={SKY_VIOLET} className="absolute inset-zero" />
+      <div className="relative flex flex-col gap-s p-s">
+        <div className="flex flex-col gap-xxs pe-xl">
+          <p className="text-body-xs opacity-80">{m.update_card_app()}</p>
+          <h2 className="font-display font-medium tabular-nums text-display-xxs">{version}</h2>
+          <p className="text-body-xs opacity-80">{readyText(restart)}</p>
         </div>
-        <DialogFooter>
-          <DialogClose>{m.update_close()}</DialogClose>
-        </DialogFooter>
-      </DialogPopup>
-    </Dialog>
+        {/* What would be cut, the line above says; the button's words stay short, on one line. */}
+        <Button
+          className="w-full whitespace-nowrap"
+          isPending={restart.kind === "restarting" || install.isPending}
+          disabled={restart.kind === "waiting"}
+          onClick={() => install.mutate({})}
+        >
+          {restartText(restart)}
+        </Button>
+        {error === null ? null : (
+          <p role="alert" className="text-body-xs">
+            {errorMessage(error)}
+          </p>
+        )}
+      </div>
+      <Button
+        variant="ghost"
+        size="icon"
+        aria-label={m.update_close()}
+        disabled={close.isPending}
+        onClick={() => close.mutate({})}
+        className="absolute end-xs top-xs text-current"
+      >
+        <XIcon />
+      </Button>
+    </section>
   );
 }
 
@@ -214,7 +254,9 @@ export function UpdatesRows() {
                   <Button
                     variant="ghost"
                     nativeButton={false}
-                    render={<a href={CHANGELOG_PAGE} target="_blank" rel="noreferrer" />}
+                    render={
+                      <a href={changelogPage(getLocale())} target="_blank" rel="noreferrer" />
+                    }
                   >
                     {m.update_all_news()}
                   </Button>

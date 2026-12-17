@@ -60,8 +60,6 @@ interface Session {
   recovering: boolean;
   /** A new source is loading: its position reads 0 until it seeks. */
   settling: boolean;
-  /** It has played; an episode only cued for its page has not. */
-  played: boolean;
 }
 
 const IDLE: PlayerSnapshot = {
@@ -101,7 +99,6 @@ export class Player {
     on("seeked", position);
     on("playing", (session) => {
       session.recovering = false;
-      session.played = true;
       this.#update({ status: "playing", seconds: audio.currentTime });
     });
     on("pause", () => {
@@ -121,11 +118,17 @@ export class Player {
 
   readonly getSnapshot = (): PlayerSnapshot => this.#snapshot;
 
+  /** A page just closed whose audio stops unless it shows again at once. */
+  #leaving: { readonly episodeId: number; readonly timer: ReturnType<typeof setTimeout> } | null =
+    null;
+
   /**
    * Plays an episode, from `atWallMs` when given (a segment's or a hit's
    * start), else from where it is (its start for a new episode).
    */
   async play(episodeId: number, atWallMs?: number): Promise<void> {
+    // Asked to play: no page left behind stops it now.
+    this.#cancelLeaving();
     const current = this.#session;
     if (current?.episodeId === episodeId && current.plan !== null) {
       current.wantsPlay = true;
@@ -138,18 +141,37 @@ export class Player {
   }
 
   /**
-   * Loads an episode paused at its start, for its page, unless something is
-   * already loaded: the player bar shows it and Space plays it.
+   * A conversation's page opens (Téo, 2026-12-03): the player is that
+   * conversation's. Another one loaded stops; this one is loaded paused at
+   * its start, unless it is the one already loaded, which goes on.
    */
-  async cue(episodeId: number): Promise<void> {
-    if (this.#session !== null) return;
+  async enterPage(episodeId: number): Promise<void> {
+    if (this.#leaving?.episodeId === episodeId) this.#cancelLeaving();
+    if (this.#session?.episodeId === episodeId) return;
     await this.#open(episodeId, undefined, false);
   }
 
-  /** Forgets a cued episode that never played (its page closed). */
-  releaseCue(episodeId: number): void {
+  /**
+   * Its page closes: its audio stops with it, as a video's with its page. A
+   * moment later, so the same page shown again at once (React's second mount)
+   * keeps it.
+   */
+  leavePage(episodeId: number): void {
     const session = this.#session;
-    if (session?.episodeId === episodeId && !session.played && !session.wantsPlay) this.stop();
+    if (session?.episodeId !== episodeId) return;
+    this.#cancelLeaving();
+    // Only the audio this page held: an episode opened again since is another session.
+    const timer = setTimeout(() => {
+      this.#leaving = null;
+      if (this.#session === session) this.stop();
+    }, 0);
+    this.#leaving = { episodeId, timer };
+  }
+
+  #cancelLeaving(): void {
+    if (this.#leaving === null) return;
+    clearTimeout(this.#leaving.timer);
+    this.#leaving = null;
   }
 
   async #open(episodeId: number, atWallMs: number | undefined, wantsPlay: boolean): Promise<void> {
@@ -160,7 +182,6 @@ export class Player {
       wantsPlay,
       recovering: false,
       settling: false,
-      played: false,
     };
     this.#session = session;
     this.#set({

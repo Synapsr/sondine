@@ -6,6 +6,10 @@
 //      pinned release archive (downloaded once into ~/Library/Caches, checked
 //      by sha256) with its licenses, and signs it with its own entitlements
 //      (ADR 016),
+//   3'. builds transcribe.cpp from its pinned revision and Sondine's worker for
+//      the dictation models, stages them as build/stage/Sondine Transcribe.app
+//      (scripts/transcribe-worker.mjs) and signs it with its own entitlements
+//      (ADR 056),
 //   3a. stages llama.cpp's server as build/stage/Sondine Text.app from the
 //      pinned release archive (checked by sha256, then every staged file by
 //      its own) with its license, signs each library and the app with its
@@ -15,6 +19,12 @@
 //      notices, and signs it with its own entitlements (architecture §8),
 //   3b'. stages sondine-notch as build/stage/Sondine Notch.app, the call
 //      context beside the notch (ADR 025), and signs it with App Sandbox only,
+//   3b''. stages sondine-dictation as build/stage/Sondine Dictation.app, the
+//      dictation key, paste and capsule (ADR 056), and signs it with the
+//      hardened runtime and no entitlement (not sandboxed: it posts ⌘V),
+//   3b'''. stages sondine-annotate as build/stage/Sondine Annotate.app, the film of
+//      an annotation during a call (ADR 065), with Hex's license (its code is
+//      ported from Hex, MIT), and signs it with App Sandbox and the app group,
 //   3c. builds sondine-mcp, the relay agents start (ADR 011), and
 //      sondine-browser, the native messaging host browsers start for
 //      Sondine's extension (ADR 023), and signs each with its own
@@ -71,6 +81,7 @@ import { SPEECH_CPP_RUNTIME } from "../../../packages/engines/src/speech-cpp/run
 import { WESPEAKER_MODEL } from "../../../packages/engines/src/voice/wespeaker.ts";
 import { TEST_UPDATE_FEED } from "../src/shared/updates.ts";
 import { signingIdentity, utf8TextEncoding } from "./signing.mjs";
+import { stageTranscribeApp } from "./transcribe-worker.mjs";
 import { checkUpdateFiles, writeUpdateFiles } from "./update-files.mjs";
 
 const app = fileURLToPath(new URL("..", import.meta.url));
@@ -84,6 +95,8 @@ const speechApp = `${stage}Sondine Speech.app`;
 const textApp = `${stage}Sondine Text.app`;
 const voiceApp = `${stage}Sondine Voice.app`;
 const notchApp = `${stage}Sondine Notch.app`;
+const dictationApp = `${stage}Sondine Dictation.app`;
+const annotateApp = `${stage}Sondine Annotate.app`;
 // Downloads stay outside the repository.
 const cache =
   process.env.SONDINE_BUILD_CACHE ?? join(homedir(), "Library", "Caches", "Sondine", "build");
@@ -429,9 +442,99 @@ function stageNotchApp() {
   writeFileSync(`${notchApp}/Contents/Info.plist`, notchInfoPlist);
 }
 
+const dictationInfoPlist = `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+  <dict>
+    <key>CFBundleIdentifier</key>
+    <string>app.sondine.dictation</string>
+    <key>CFBundleName</key>
+    <string>Sondine Dictation</string>
+    <key>CFBundleExecutable</key>
+    <string>sondine-dictation</string>
+    <key>CFBundlePackageType</key>
+    <string>APPL</string>
+    <key>CFBundleInfoDictionaryVersion</key>
+    <string>6.0</string>
+    <key>CFBundleShortVersionString</key>
+    <string>1.0</string>
+    <key>CFBundleVersion</key>
+    <string>1</string>
+    <key>LSMinimumSystemVersion</key>
+    <string>27.0</string>
+    <key>LSUIElement</key>
+    <true/>
+    <key>NSQuitAlwaysKeepsWindows</key>
+    <false/>
+  </dict>
+</plist>
+`;
+
+/**
+ * Sondine Dictation.app: sondine-dictation as the main executable of a
+ * minimal app bundle, so its capsule and sounds belong to an app with an
+ * identity; TCC still credits Sondine.app, which starts it (ADR 056).
+ */
+function stageDictationApp() {
+  mkdirSync(`${dictationApp}/Contents/MacOS`, { recursive: true });
+  copyFileSync(
+    `${native}.build/release/sondine-dictation`,
+    `${dictationApp}/Contents/MacOS/sondine-dictation`,
+  );
+  writeFileSync(`${dictationApp}/Contents/Info.plist`, dictationInfoPlist);
+}
+
+const annotateInfoPlist = `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+  <dict>
+    <key>CFBundleIdentifier</key>
+    <string>app.sondine.annotate</string>
+    <key>CFBundleName</key>
+    <string>Sondine Annotate</string>
+    <key>CFBundleExecutable</key>
+    <string>sondine-annotate</string>
+    <key>CFBundlePackageType</key>
+    <string>APPL</string>
+    <key>CFBundleInfoDictionaryVersion</key>
+    <string>6.0</string>
+    <key>CFBundleShortVersionString</key>
+    <string>1.0</string>
+    <key>CFBundleVersion</key>
+    <string>1</string>
+    <key>LSMinimumSystemVersion</key>
+    <string>27.0</string>
+    <key>LSUIElement</key>
+    <true/>
+    <key>NSQuitAlwaysKeepsWindows</key>
+    <false/>
+  </dict>
+</plist>
+`;
+
+/**
+ * Sondine Annotate.app: sondine-annotate as the main executable of a minimal
+ * app bundle, with Hex's MIT license beside it (ADR 065).
+ */
+function stageAnnotateApp() {
+  mkdirSync(`${annotateApp}/Contents/MacOS`, { recursive: true });
+  mkdirSync(`${annotateApp}/Contents/Resources`, { recursive: true });
+  copyFileSync(
+    `${native}.build/release/sondine-annotate`,
+    `${annotateApp}/Contents/MacOS/sondine-annotate`,
+  );
+  copyFileSync(
+    `${native}Sources/SondineAnnotate/HEX-LICENSE`,
+    `${annotateApp}/Contents/Resources/HEX-LICENSE`,
+  );
+  writeFileSync(`${annotateApp}/Contents/Info.plist`, annotateInfoPlist);
+}
+
 run("swift", ["build", "-c", "release", "--product", "sondine-audio"], native);
 run("swift", ["build", "-c", "release", "--product", "sondine-voice"], native);
 run("swift", ["build", "-c", "release", "--product", "sondine-notch"], native);
+run("swift", ["build", "-c", "release", "--product", "sondine-dictation"], native);
+run("swift", ["build", "-c", "release", "--product", "sondine-annotate"], native);
 run("swift", ["build", "-c", "release", "--product", "sondine-mcp"], native);
 run("swift", ["build", "-c", "release", "--product", "sondine-browser"], native);
 run("swift", ["build", "-c", "release", "--product", "sondine-lan"], native);
@@ -556,6 +659,20 @@ run("codesign", [
   speechApp,
 ]);
 
+const transcribeApp = stageTranscribeApp({ stage, cache });
+// The identifier comes from the bundle's Info.plist (app.sondine.transcribe).
+run("codesign", [
+  "--force",
+  "--options",
+  "runtime",
+  timestamp,
+  "--entitlements",
+  "build/entitlements.transcribe.plist",
+  "--sign",
+  identity.sign,
+  transcribeApp,
+]);
+
 await stageTextApp();
 // Each library first, as itself, then the app: its seal covers them.
 for (const file of LLAMA_CPP_RUNTIME.files.filter((entry) => entry.name.endsWith(".dylib"))) {
@@ -608,6 +725,36 @@ run("codesign", [
   "--sign",
   identity.sign,
   notchApp,
+]);
+
+stageDictationApp();
+// The identifier comes from the bundle's Info.plist (app.sondine.dictation).
+// A release signs it with a secure timestamp like the others: notarization
+// takes the whole app, this helper included.
+run("codesign", [
+  "--force",
+  "--options",
+  "runtime",
+  timestamp,
+  "--entitlements",
+  "build/entitlements.dictation.plist",
+  "--sign",
+  identity.sign,
+  dictationApp,
+]);
+
+stageAnnotateApp();
+// The identifier comes from the bundle's Info.plist (app.sondine.annotate).
+run("codesign", [
+  "--force",
+  "--options",
+  "runtime",
+  timestamp,
+  "--entitlements",
+  "build/entitlements.annotate.plist",
+  "--sign",
+  identity.sign,
+  annotateApp,
 ]);
 
 // Node-API is ABI-stable, so the headers of the Node running this script

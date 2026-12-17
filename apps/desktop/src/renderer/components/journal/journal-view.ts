@@ -1,4 +1,10 @@
-import { voiceNumber, type JournalCommitment, type JournalVoice } from "@sondine/api";
+import {
+  commitmentShown,
+  voiceNumber,
+  type JournalCommitment,
+  type JournalState,
+  type JournalVoice,
+} from "@sondine/api";
 import { addDays, dayOf } from "../../lib/day";
 import { unconfirmed } from "../../lib/labels";
 import { m } from "../../paraglide/messages.js";
@@ -69,14 +75,27 @@ export function journalPieces(text: string, voices: readonly JournalVoice[]): Jo
 
 const capitalized = (text: string) => text.charAt(0).toLocaleUpperCase(getLocale()) + text.slice(1);
 
+/**
+ * The words a commitment reads as: the user's own, else its brief's once
+ * written (the action with what it is about, ADR 028), else the journal's.
+ */
+export function commitmentWords(commitment: JournalCommitment): string {
+  return commitmentShown(commitment).text;
+}
+
+/** The sentences a commitment's words rest on: its brief's when they are shown, else its own. */
+export function commitmentCitations(commitment: JournalCommitment) {
+  return commitmentShown(commitment).citations;
+}
+
 /** A commitment's text, starting with a capital as a line does. */
 export function commitmentText(commitment: JournalCommitment): string {
-  return capitalized(journalText(commitment.text, commitment.voices));
+  return capitalized(journalText(commitmentWords(commitment), commitment.voices));
 }
 
 /** A commitment's text in pieces, starting with a capital as a line does. */
 export function commitmentPieces(commitment: JournalCommitment): JournalPiece[] {
-  const [first, ...rest] = journalPieces(commitment.text, commitment.voices);
+  const [first, ...rest] = journalPieces(commitmentWords(commitment), commitment.voices);
   return typeof first === "string"
     ? [capitalized(first), ...rest]
     : first === undefined
@@ -286,4 +305,54 @@ export function journalBusy(state: {
   readonly writing: boolean;
 }): boolean {
   return state.requested || state.writing;
+}
+
+/** Today's point (ADR 028): what to do, what others owe, whom things are open with. */
+export interface ThePoint {
+  /** The user's own: late first, then by date, then the undated, newest first. */
+  readonly todo: JournalCommitment[];
+  /** What others promised the user, the longest waited first. */
+  readonly waiting: JournalCommitment[];
+  /** People the open ones name, most first, at most four. */
+  readonly people: [string, number][];
+}
+
+export function thePoint(commitments: readonly JournalCommitment[], today: string): ThePoint {
+  const sides = commitmentSides(commitments);
+  const board = commitmentBoard(sides.owe, today);
+  const counts = new Map<string, number>();
+  for (const commitment of commitments) {
+    for (const name of new Set(commitmentNames(commitment))) {
+      counts.set(name, (counts.get(name) ?? 0) + 1);
+    }
+  }
+  return {
+    todo: [...board.late, ...board.soon, ...board.later, ...board.undated],
+    waiting: sides.owed.toSorted((a, b) => a.startMs - b.startMs),
+    people: [...counts.entries()]
+      .toSorted((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], getLocale()))
+      .slice(0, 4),
+  };
+}
+
+/** Whole days from the day `ms` falls on to `today`, in the Mac's time zone. */
+export function daysWaited(ms: number, today: string): number {
+  return Math.max(0, Math.round((noonOf(today) - noonOf(dayOf(ms))) / 86_400_000));
+}
+
+const noonOf = (day: string) => {
+  const [year = 1970, month = 1, date = 1] = day.split("-").map(Number);
+  return new Date(year, month - 1, date, 12).getTime();
+};
+
+/** The providers' names, as Settings ▸ IA shows them. */
+const PROVIDER_NAMES: Record<JournalState["provider"], string> = {
+  claude: "Claude",
+  codex: "Codex",
+  antigravity: "Antigravity",
+};
+
+/** The word when the journal's provider did not answer: the one that writes it, named. */
+export function journalPausedLine(provider: JournalState["provider"]): string {
+  return m.journal_claude_paused({ provider: PROVIDER_NAMES[provider] });
 }

@@ -1,4 +1,10 @@
-import { makeLocator, type Located } from "@sondine/engines";
+import {
+  detectOtherProviders,
+  makeLocator,
+  OTHER_CLIS,
+  type Located,
+  type OtherProviderStatus,
+} from "@sondine/engines";
 import { LabCoreSettings } from "../shared/flow-lab";
 import type { CoreConfigShape } from "./config";
 import { log } from "./log";
@@ -97,6 +103,60 @@ const labUpdate: UpdateRehearsal = {
   install: (feed) => log.info("flow-lab.update-installed", { version: feed.version }),
 };
 
+/** A provider besides Claude this build drives, and how to find its CLI. */
+export interface DevProvider {
+  readonly id: "codex";
+  readonly name: string;
+  readonly locate: () => Promise<Located>;
+}
+
+/**
+ * « Codex (labo) » (ADR 063): the engines' fake CLI as a second provider, in
+ * a development build whose main was asked for it; none otherwise (the
+ * configuration drops it outside development). Claude stays the real one.
+ */
+export function devProviders(config: CoreConfigShape): readonly DevProvider[] {
+  const executable = config.devFakeCodex;
+  if (executable === null) return [];
+  const env: Record<string, string> = {};
+  for (const [key, value] of Object.entries(process.env)) {
+    if (value !== undefined) env[key] = value;
+  }
+  return [
+    { id: "codex", name: "Codex (labo)", locate: () => Promise.resolve({ executable, env }) },
+  ];
+}
+
+/**
+ * The other AI CLIs Settings ▸ IA lists (ADR 063): found through the login
+ * shell outside the lab; in the lab, an invented Mac with Codex signed in
+ * and nothing else, so the user's own CLIs are never started.
+ */
+export function otherProviders(config: CoreConfigShape): () => Promise<OtherProviderStatus[]> {
+  const lab = import.meta.env.DEV ? labSettings(config) : null;
+  if (lab !== null) {
+    return () =>
+      Promise.resolve(
+        OTHER_CLIS.map((cli) => ({
+          id: cli.id,
+          always: cli.always,
+          executable: cli.id === "codex" ? "/opt/lab/bin/codex" : null,
+          version: cli.id === "codex" ? "0.171.0" : null,
+          signedIn: cli.id === "codex" ? true : null,
+        })),
+      );
+  }
+  const locator = makeLocator({
+    names: OTHER_CLIS.map((cli) => cli.name),
+    inherited: process.env,
+  });
+  // Each CLI asked confined (ADR 063), each time in a new folder of its own.
+  return () =>
+    detectOtherProviders((name) => locator.locate(name), {
+      confined: { cleanupRefused: (reason) => log.warn("confine.cleanup-refused", { reason }) },
+    });
+}
+
 /**
  * The `claude` chat and the journal start: the real one outside the lab; in
  * the lab, its fake (or none), never the user's.
@@ -118,4 +178,57 @@ export function claudeLocator(config: CoreConfigShape): {
   }
   const locator = makeLocator({ names: ["claude"], inherited: process.env });
   return { locate: () => locator.locate("claude"), refresh: () => locator.refresh() };
+}
+
+/**
+ * The `codex` the journal starts (ADR 063): the real one outside the lab;
+ * in the lab, none (the user's CLI is never started there). A development
+ * build may name a fake instead (`SONDINE_DEV_CODEX`, the engines'
+ * `test/fake-codex.ts` behind a launcher), to see Settings ▸ IA without the
+ * user's Codex; a packaged build reads no such variable.
+ */
+export function codexLocator(config: CoreConfigShape): {
+  readonly locate: () => Promise<Located>;
+  readonly refresh: () => void;
+} {
+  const inherited = (): Record<string, string> => {
+    const env: Record<string, string> = {};
+    for (const [key, value] of Object.entries(process.env)) {
+      if (value !== undefined) env[key] = value;
+    }
+    return env;
+  };
+  const fake = import.meta.env.DEV ? process.env["SONDINE_DEV_CODEX"] : undefined;
+  if (fake !== undefined && fake !== "") {
+    return {
+      locate: () => Promise.resolve({ executable: fake, env: inherited() }),
+      refresh: () => undefined,
+    };
+  }
+  if (import.meta.env.DEV && labSettings(config) !== null) {
+    return {
+      locate: () => Promise.resolve({ executable: null, env: {} }),
+      refresh: () => undefined,
+    };
+  }
+  const locator = makeLocator({ names: ["codex"], inherited: process.env });
+  return { locate: () => locator.locate("codex"), refresh: () => locator.refresh() };
+}
+
+/**
+ * The `agy` the journal starts (ADR 063): the real one outside the lab; in
+ * the lab, none (the user's CLI is never started there).
+ */
+export function antigravityLocator(config: CoreConfigShape): {
+  readonly locate: () => Promise<Located>;
+  readonly refresh: () => void;
+} {
+  if (import.meta.env.DEV && labSettings(config) !== null) {
+    return {
+      locate: () => Promise.resolve({ executable: null, env: {} }),
+      refresh: () => undefined,
+    };
+  }
+  const locator = makeLocator({ names: ["agy"], inherited: process.env });
+  return { locate: () => locator.locate("agy"), refresh: () => locator.refresh() };
 }

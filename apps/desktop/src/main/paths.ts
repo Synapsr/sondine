@@ -1,4 +1,4 @@
-import { existsSync } from "node:fs";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { app } from "electron";
@@ -9,9 +9,11 @@ import { app } from "electron";
 //
 //   Sondine.app/Contents/Helpers/sondine-audio       extraFiles (signed with its own entitlements)
 //   Sondine.app/Contents/Helpers/Sondine Speech.app  extraFiles (speech.cpp, sandboxed, its own signature)
+//   Sondine.app/Contents/Helpers/Sondine Transcribe.app extraFiles (transcribe.cpp's dictation worker, sandboxed)
 //   Sondine.app/Contents/Helpers/Sondine Text.app    extraFiles (llama.cpp's server for the journal, sandboxed)
 //   Sondine.app/Contents/Helpers/Sondine Voice.app   extraFiles (sondine-voice and its model, sandboxed)
 //   Sondine.app/Contents/Helpers/Sondine Notch.app   extraFiles (sondine-notch, call context beside the notch, sandboxed)
+//   Sondine.app/Contents/Helpers/Sondine Dictation.app extraFiles (sondine-dictation, the dictation key and paste, not sandboxed)
 //   Sondine.app/Contents/Helpers/sondine-mcp         extraFiles (agents' relay, sandboxed, its own signature)
 //   Sondine.app/Contents/Helpers/sondine-browser     extraFiles (browsers' native host, sandboxed, its own signature)
 //   Sondine.app/Contents/Helpers/sondine-lan         extraFiles (paired phones' relay, sandboxed, its own signature)
@@ -48,6 +50,42 @@ export function speechExecutable(): string | null {
     "Contents",
     "MacOS",
     "speech",
+  );
+  return existsSync(staged) ? staged : null;
+}
+
+const TRANSCRIBE_APP = "Sondine Transcribe.app";
+const TRANSCRIBE_WORKER = "sondine-transcribe-worker";
+
+/**
+ * The dictation models' worker on transcribe.cpp (ADR 056). Packaged: the
+ * sandboxed `Sondine Transcribe.app`. Development: `SONDINE_TRANSCRIBE_BINARY`
+ * when set, else the app staged by the last `pnpm build:mac` or
+ * `pnpm --filter @sondine/desktop build:transcribe`, else none and only
+ * Parakeet dictates.
+ */
+export function transcribeExecutable(): string | null {
+  if (app.isPackaged) {
+    return join(
+      process.resourcesPath,
+      "..",
+      "Helpers",
+      TRANSCRIBE_APP,
+      "Contents",
+      "MacOS",
+      TRANSCRIBE_WORKER,
+    );
+  }
+  const override = process.env.SONDINE_TRANSCRIBE_BINARY;
+  if (override !== undefined && override !== "") return override;
+  const staged = join(
+    app.getAppPath(),
+    "build",
+    "stage",
+    TRANSCRIBE_APP,
+    "Contents",
+    "MacOS",
+    TRANSCRIBE_WORKER,
   );
   return existsSync(staged) ? staged : null;
 }
@@ -134,6 +172,29 @@ export function aecTool(): string | null {
   return existsSync(binary) ? binary : null;
 }
 
+const ANNOTATE_APP = "Sondine Annotate.app";
+
+/**
+ * sondine-annotate, the film and ink of an annotation during a call (ADR 065).
+ * Packaged: the sandboxed `Sondine Annotate.app`. Development: native/'s
+ * release build, when it is there; without it calls are not annotated.
+ */
+export function annotateTool(): string | null {
+  if (app.isPackaged) {
+    return join(
+      process.resourcesPath,
+      "..",
+      "Helpers",
+      ANNOTATE_APP,
+      "Contents",
+      "MacOS",
+      "sondine-annotate",
+    );
+  }
+  const binary = resolve(app.getAppPath(), "../../native/.build/release/sondine-annotate");
+  return existsSync(binary) ? binary : null;
+}
+
 const NOTCH_APP = "Sondine Notch.app";
 
 /**
@@ -157,6 +218,30 @@ export function notchTool(): string | null {
   return existsSync(binary) ? binary : null;
 }
 
+const DICTATION_APP = "Sondine Dictation.app";
+
+/**
+ * sondine-dictation, the dictation key, paste and capsule (ADR 056).
+ * Packaged: `Sondine Dictation.app`, hardened but not sandboxed (it posts
+ * ⌘V). Development: native/'s release build, when it is there; without it
+ * dictation cannot be turned on.
+ */
+export function dictationTool(): string | null {
+  if (app.isPackaged) {
+    return join(
+      process.resourcesPath,
+      "..",
+      "Helpers",
+      DICTATION_APP,
+      "Contents",
+      "MacOS",
+      "sondine-dictation",
+    );
+  }
+  const binary = resolve(app.getAppPath(), "../../native/.build/release/sondine-dictation");
+  return existsSync(binary) ? binary : null;
+}
+
 /**
  * sondine-mcp, the relay agents start (ADR 011). Packaged: the signed relay,
  * which reaches only the group container, so none when the data lives
@@ -174,6 +259,19 @@ export function agentRelay(
   }
   const debug = resolve(app.getAppPath(), "../../native/.build/debug/sondine-mcp");
   return existsSync(debug) ? { path: debug, socketArgument: true } : null;
+}
+
+/** Writes the fake Codex's launcher in `directory`: Electron as Node, the fake as Codex. */
+export function writeFakeCodexLauncher(directory: string): string {
+  const fake = resolve(app.getAppPath(), "../../packages/engines/test/fake-claude.ts");
+  const launcher = join(directory, "fake-codex");
+  mkdirSync(directory, { recursive: true });
+  writeFileSync(
+    launcher,
+    `#!/bin/sh\nELECTRON_RUN_AS_NODE=1 FAKE_CLAUDE_FLAVOR=codex exec "${process.execPath}" "${fake}" "$@"\n`,
+    { mode: 0o755 },
+  );
+  return launcher;
 }
 
 /**

@@ -2,7 +2,7 @@ import { Context, Effect, Layer, ManagedRuntime } from "effect";
 import {
   analysisQueueLayer,
   AnalysisQueue,
-  nemotronEngineLayer,
+  finalEngineLayer,
   parakeetEngineLayer,
   systemSignalsLayer,
   trackAudioLayer,
@@ -19,8 +19,14 @@ import { backupLayer } from "./backup/backup-layer";
 import { chatKeysLayer } from "./chat/chat-keys";
 import { chatLayer } from "./chat/chat-layer";
 import { browserLinkLayer } from "./browser/browser-link";
+import { annotationLayer } from "./annotation/annotation-layer";
 import { contextLayer } from "./context/context-layer";
 import { exportsLayer } from "./exports";
+import {
+  dictateLayer,
+  dictationEnginesLayer,
+  dictationNotesLayer,
+} from "./dictation/dictate-layer";
 import { callContextLayer } from "./voices/call-context-layer";
 import { voicePassLayer, type VoicePass } from "./voices/voice-pass";
 import { voiceReadLayer } from "./voices/voice-read";
@@ -31,6 +37,7 @@ import { type CoreConfig, coreConfigLayer, type CoreConfigShape } from "./config
 import { dictationApps } from "@sondine/db";
 import { Database, databaseLayer } from "./database";
 import { filePickerLayer } from "./file-picker";
+import { textServerTurnsLayer } from "./text-server-turns";
 import { importsLayer } from "./imports/imports-layer";
 import {
   journalEngineLayer,
@@ -91,7 +98,12 @@ export interface CoreLayerOptions {
    * archive), and the Mac's signals; tests replace them.
    */
   readonly analysis?: AnalysisOptions & {
-    readonly engine?: Layer.Layer<EngineProvider, never, AnalysisInputDeps>;
+    /** May use Parakeet's provider: its worker serves the light transcription (ADR 062). */
+    readonly engine?: Layer.Layer<
+      EngineProvider,
+      never,
+      AnalysisInputDeps | ParakeetEngineProvider
+    >;
     readonly parakeet?: Layer.Layer<ParakeetEngineProvider, never, AnalysisInputDeps>;
     readonly audio?: Layer.Layer<TrackAudioSource, never, AnalysisInputDeps>;
     readonly signals?: Layer.Layer<SystemSignals, never, AnalysisInputDeps>;
@@ -197,13 +209,16 @@ export function coreLayer(
     computeLayer(options.compute ?? developmentCompute(config)),
     agentAccessLayer,
     chatKeysLayer,
+    // The journal's server and the dictation's cleanup take turns (ADR 064).
+    textServerTurnsLayer,
   ).pipe(Layer.provideMerge(infrastructure));
   const onboarding = onboardingLayer(options.onboarding).pipe(Layer.provideMerge(domain));
   // Retention follows the importer's reconciliations.
   const retention = retentionLayer.pipe(Layer.provideMerge(onboarding));
+  // Parakeet's one worker serves the light final transcription too (ADR 062).
+  const parakeet = options.analysis?.parakeet ?? parakeetEngineLayer;
   const analysisInputs = Layer.mergeAll(
-    options.analysis?.engine ?? nemotronEngineLayer,
-    options.analysis?.parakeet ?? parakeetEngineLayer,
+    (options.analysis?.engine ?? finalEngineLayer).pipe(Layer.provideMerge(parakeet)),
     options.analysis?.audio ?? trackAudioLayer,
     options.analysis?.signals ?? systemSignalsLayer,
     options.analysis?.journal ?? journalEngineLayer,
@@ -237,6 +252,11 @@ export function coreLayer(
     voiceReadLayer,
     goingOnActionsLayer,
     backupLayer,
+    // Sondine's own dictation (ADR 056).
+    dictateLayer.pipe(Layer.provide(dictationEnginesLayer)),
+    dictationNotesLayer,
+    // Annotating calls (ADR 065).
+    annotationLayer,
   ).pipe(Layer.provideMerge(media));
   // After everything an update would cut (ADR 045).
   const updates = updatesLayer(options.updates).pipe(Layer.provideMerge(assistants));

@@ -190,6 +190,48 @@ MeetEval 0.4.3 tcpWER (collar 5 s) and cpWER, and a speaker-agnostic WER, on
 words normalized with `fr-norm` and apostrophes as separators (SUMM-RE writes
 « l heure »).
 
+### Speakers for a light tier (`diarize`, `diarized`)
+
+The same meetings, diarized by Nemotron-3-Diarization converted to Core ML
+(predict-woo, Neural Engine, streamed at 1.04 s) and by speech.cpp's GGUF
+Sortformer (offline and low latency), then the words of Qwen3-ASR 1.7B or
+Parakeet given to those voices: by region (the voice that speaks most in a
+Silero region), by word time (each word to the voice active under it), and
+by cutting each region where the main voice changes and transcribing each
+piece alone. speech.cpp 0.9.3 times tokens only for whole files, never for
+`--vad` regions, so the timed pass transcribes each Silero region as a file
+with `--timestamps`; Qwen3-ASR refuses that option, so its word times are
+spread over the region by length and the report flags them. Bench only: the Core ML runtime is built by hand, never added to
+the app. Its code is third-party (Apache-2.0, weights OpenMDW-1.1): read it
+before building it.
+
+```bash
+C="${SONDINE_BENCH_CACHE:-$HOME/Library/Caches/sondine-bench}"
+git clone https://github.com/predict-woo/nemotron-diarization-coreml "$C/src/nemotron-diarization-coreml"
+git -C "$C/src/nemotron-diarization-coreml" checkout 859056f01f9ff623e0236ec131a2f9cf21166623
+swift build -c release --product nemotron-diarize --package-path "$C/src/nemotron-diarization-coreml"
+hf download predict-woo/Nemotron-3-Diarization-CoreML --revision 593ff026dde36ceed0492a1cba7b34a9afbb68c5 \
+  --include "Nemotron3Diarization/*" --local-dir "$C/models/nemotron-3-diarization-coreml"
+node apps/bench/src/cli.ts asr diarize --diarizer coreml-ane   # also sortformer-offline, sortformer-low-latency
+node apps/bench/src/cli.ts asr diarized --engine qwen3-asr-1.7b --pass regions
+node apps/bench/src/cli.ts asr diarized --engine qwen3-asr-1.7b --pass split --diarizer coreml-ane   # or sortformer-offline
+node apps/bench/src/cli.ts asr diarized --engine parakeet-tdt-0.6b-v3 --pass timed
+node apps/bench/src/cli.ts asr diarization-report
+```
+
+DER is counted on 10 ms frames, no collar, overlapped speech included, with
+the one-to-one speaker mapping that matches the most time. Every run
+that loads a model goes under `nice -n 19` and waits for 4 GB available
+(`vm_stat`: free, inactive and purgeable; it goes on down to 2 GB) and memory
+pressure below critical,
+with no idle time or load required, since the maintainer's Mac is always in
+use; a run whose condition falls is
+stopped by its PID and starts the meeting again later. Each cost carries the
+load and the swap growth; over 1 GB of growth marks it noisy. What each meeting gave stays in `$C/diarization/`; the report
+prints numbers only. A cleaner that empties `~/Library/Caches` empties the
+bench cache too: `SONDINE_BENCH_CACHE` moves it (for instance to
+`~/Library/Application Support/sondine-bench`).
+
 ## The same meeting on both (`same-moment`)
 
 M5.7's exit (ADR 032): ten real double recordings all linked, the offset

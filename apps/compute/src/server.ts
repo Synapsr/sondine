@@ -16,6 +16,7 @@ import {
   type OpenReply,
   type RefusalCode,
   type Responded,
+  type ServedEngine,
 } from "@sondine/engines/remote";
 import type { BillingService } from "./billing.ts";
 import { isInvitedPlan, planOf, type ClientStore } from "./clients.ts";
@@ -30,10 +31,25 @@ export interface BetaOptions {
   readonly secondsPerMonth: number;
 }
 
+/** The engine this server runs, as it names it to Macs (ADR 066). */
+export interface ServerEngine extends ServedEngine {
+  readonly maxRequestSeconds: number;
+}
+
+/** Nemotron, the only engine a server ran before ADR 066. */
+export const NEMOTRON_SERVED: ServerEngine = {
+  id: NEMOTRON_MANIFEST.id,
+  version: NEMOTRON_MANIFEST.version,
+  modelSha256: NEMOTRON_ARTIFACT.sha256,
+  maxRequestSeconds: NEMOTRON_CAPABILITIES.maxRequestSeconds,
+};
+
 export interface ComputeServerOptions {
   readonly clients: ClientStore;
   readonly sessions: Sessions;
   readonly name: string;
+  /** The engines it runs, the first the default (ADR 066); Nemotron alone by default. */
+  readonly engines?: readonly ServerEngine[];
   /** Null: no beta here. */
   readonly beta: BetaOptions | null;
   /** Null: this server takes no payment (ADR 047). */
@@ -55,7 +71,12 @@ const MAX_REMEMBERED = 10_000;
 
 interface Decision {
   readonly reply: OpenReply;
-  readonly session?: { readonly id: string; readonly clientId: string; readonly job: AsrJob };
+  readonly session?: {
+    readonly id: string;
+    readonly clientId: string;
+    readonly job: AsrJob;
+    readonly engineId: string;
+  };
 }
 
 /** A Stripe page is asked of Stripe: its answer comes later. Everything else is decided at once. */
@@ -71,6 +92,8 @@ class HttpError extends Error {
 
 export function createComputeServer(options: ComputeServerOptions): Server {
   const { clients, sessions, beta } = options;
+  const engines = options.engines?.length ? options.engines : [NEMOTRON_SERVED];
+  const [preferred = NEMOTRON_SERVED] = engines;
   const billing = options.billing ?? null;
   const now = options.now ?? Date.now;
   const log = options.log ?? (() => undefined);
@@ -182,12 +205,21 @@ export function createComputeServer(options: ComputeServerOptions): Server {
     }
     switch (message.kind) {
       case "hello":
+        // Nemotron's, whatever runs: a Mac from before ADR 066 checks it, and
+        // asks for it in every job. `engines` says what really runs.
         return {
           reply: {
             kind: "hello",
-            modelSha256: NEMOTRON_ARTIFACT.sha256,
-            engineVersion: NEMOTRON_MANIFEST.version,
+            modelSha256: NEMOTRON_SERVED.modelSha256,
+            engineVersion: NEMOTRON_SERVED.version,
             name: options.name,
+          },
+        };
+      case "engines":
+        return {
+          reply: {
+            kind: "engines",
+            engines: engines.map(({ id, version, modelSha256 }) => ({ id, version, modelSha256 })),
           },
         };
       case "quota": {
@@ -225,14 +257,20 @@ export function createComputeServer(options: ComputeServerOptions): Server {
       }
       case "asr": {
         const { job } = message;
-        if (
-          job.modelSha256 !== NEMOTRON_ARTIFACT.sha256 ||
-          job.engineVersion !== NEMOTRON_MANIFEST.version
-        ) {
-          return refuse("mismatch");
-        }
+        const named = (served: ServedEngine) =>
+          job.modelSha256 === served.modelSha256 && job.engineVersion === served.version;
+        // A Mac that chose names the engine by its id, and only to a server that
+        // listed several. Otherwise Nemotron's names the default engine: all a Mac
+        // from before ADR 066 asks for.
+        const engine =
+          job.engine === undefined
+            ? named(NEMOTRON_SERVED)
+              ? preferred
+              : engines.find(named)
+            : engines.find((served) => served.id === job.engine && named(served));
+        if (engine === undefined) return refuse("mismatch");
         const seconds = job.samples / 16_000;
-        if (seconds > NEMOTRON_CAPABILITIES.maxRequestSeconds) {
+        if (seconds > engine.maxRequestSeconds) {
           return refuse("bad_request");
         }
         const snapshot = clients.quota(known.id, beta?.secondsPerMonth ?? null);
@@ -245,7 +283,10 @@ export function createComputeServer(options: ComputeServerOptions): Server {
           return refuse("busy");
         }
         const id = sessions.newId();
-        return { reply: { kind: "session", id }, session: { id, clientId: known.id, job } };
+        return {
+          reply: { kind: "session", id },
+          session: { id, clientId: known.id, job, engineId: engine.id },
+        };
       }
     }
   }
@@ -257,7 +298,9 @@ export function createComputeServer(options: ComputeServerOptions): Server {
     const decided = decide(request, received);
     const { reply, session } = "later" in decided ? await decided.later : decided;
     const { message, ...channel } = received.answer(Buffer.from(JSON.stringify(reply)));
-    if (session !== undefined) sessions.add(session.id, session.clientId, channel, session.job);
+    if (session !== undefined) {
+      sessions.add(session.id, session.clientId, channel, session.job, session.engineId);
+    }
     send(response, 200, message);
   }
 

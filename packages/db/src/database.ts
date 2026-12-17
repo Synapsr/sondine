@@ -68,6 +68,22 @@ export function openDatabase(path: string, options: OpenDatabaseOptions = {}): O
   }
 }
 
+/**
+ * A connection that cannot write (`SQLITE_OPEN_READONLY`, as `mode=ro`, and
+ * `query_only`): no migration, no pragma that writes. The bench reads the
+ * user's own database through it.
+ */
+export function openReadOnlyDatabase(path: string): Database {
+  const client = new DatabaseSync(path, { readOnly: true });
+  try {
+    client.exec("PRAGMA query_only = ON");
+    return wrap(path, client);
+  } catch (error) {
+    client.close();
+    throw error;
+  }
+}
+
 function wrap(path: string, client: DatabaseSync): Database {
   const statements = new Map<string, StatementSync>();
   return {

@@ -3,6 +3,13 @@ import * as z from "zod";
 import { apiErrors } from "./errors";
 import type { ProcedureMeta } from "./meta";
 import {
+  AnnotationDrawKeyInput,
+  AnnotationEnabledInput,
+  AnnotationFinishedInput,
+  AnnotationStartedInput,
+  AnnotationStatus,
+  AnnotationWords,
+  AnnotationWordsInput,
   AgentAppConnectResult,
   AgentAppInput,
   AgentCreateInput,
@@ -36,6 +43,8 @@ import {
   CallOfferInput,
   CallOfferSettings,
   ChatDiscussionInput,
+  ChatChoiceInput,
+  ChatOthers,
   ChatEnabledInput,
   ChatSendInput,
   ChatSendResult,
@@ -53,11 +62,14 @@ import {
   ComputeBillingInput,
   ComputeBillingResult,
   ComputeWave,
+  ComputeEngines,
+  ComputeSetEngineInput,
   ComputeStatus,
   ContextAddInput,
   ContextAddResult,
   ContextEditInput,
   ContextItemDetail,
+  ContextGetInput,
   ContextItemInput,
   ContextOngoingResult,
   ContextOpenResult,
@@ -66,6 +78,20 @@ import {
   DictationAppInput,
   DictationApps,
   DictationTextInput,
+  DictationDeliveredInput,
+  DictationCancelInput,
+  DictationKeyTraceInput,
+  DictationIdInput,
+  DictationNative,
+  DictationPermissionInput,
+  DictationEpisodeInput,
+  DictationHistory,
+  DictationHistoryApps,
+  DictationHistoryInput,
+  DictationRedoInput,
+  DictationSettings,
+  DictationStatus,
+  DictationText,
   EpisodeDeleteResult,
   EpisodeDetail,
   EpisodeExportResult,
@@ -99,7 +125,11 @@ import {
   JournalCommitmentsOutput,
   JournalDay,
   JournalDayInput,
+  JournalDeclineDoneInput,
+  JournalDeclineDoneResult,
   JournalMarkInput,
+  JournalSweep,
+  JournalSweepInput,
   JournalMarkResult,
   JournalRequestInput,
   JournalSettings,
@@ -124,6 +154,7 @@ import {
   LiveStatus,
   ModelCancelInput,
   ModelImportInput,
+  ModelAddFileInput,
   ModelInput,
   ModelPickResult,
   ModelsStatus,
@@ -181,6 +212,8 @@ import {
   TranscriptCorrectResult,
   TranscriptEditResult,
   TranscriptRestoreInput,
+  HistoryRedoInput,
+  HistoryUndoInput,
   UndoStep,
   UpdatesAutomaticInput,
   UpdatesStatus,
@@ -576,7 +609,7 @@ export const contract = {
         mcp: {
           name: "get_journal",
           description:
-            "Returns the journal of one day as a language model wrote it from the transcripts (the one on this Mac, or the user's own Claude when they chose it): per conversation, short lines on what happened (topics, decisions, facts), and the commitments made that day (who promised what to whom, by when). These are generated interpretations, not facts: every line cites the transcript sentences it rests on (`citations`, with their episode, time, speaker and current text); check them before relying on a line. Voices appear as `{P2}` in `text`, named in `voices` (`name` is the user's; `guess` is whom Sondine takes an unnamed voice for, unconfirmed: say so). `edited` marks the user's own words; `status` is the user's word on a commitment (`done`, or `dismissed`: not a commitment). `state` says how much of the day is still to write. Defaults to today in the Mac's time zone.",
+            "Returns the journal of one day as a language model wrote it from the transcripts (the one on this Mac, or the user's own Claude when they chose it): per conversation, short lines on what happened (topics, decisions, facts), and the commitments made that day (who promised what to whom, by when; `brief`, when written, says it in a few words with what it is about, from the lines around it, citing them; its `context` is left to the window). These are generated interpretations, not facts: every line cites the transcript sentences it rests on (`citations`, with their episode, time, speaker and current text); check them before relying on a line. Voices appear as `{P2}` in `text`, named in `voices` (`name` is the user's; `guess` is whom Sondine takes an unnamed voice for, unconfirmed: say so). `edited` marks the user's own words; `status` is the user's word on a commitment (`done`, or `dismissed`: not a commitment). `state` says how much of the day is still to write. Defaults to today in the Mac's time zone.",
           readOnlyHint: true,
           destructiveHint: false,
           idempotentHint: true,
@@ -590,7 +623,7 @@ export const contract = {
         mcp: {
           name: "list_commitments",
           description:
-            'Lists commitments heard in conversations, newest first: who promised what, to whom, by when (`due`, YYYY-MM-DD, or null), each citing the sentence it was said in. Written by a language model from the transcripts (on this Mac, or the user\'s own Claude), so a generated interpretation: read the citations. Open ones by default; `status: "all"` adds those the user marked done or not a commitment. One page covers `days` days before `beforeMs` (now by default), newest conversation first, cut after about `limit` commitments when given; ask again with `nextBeforeMs` for older ones.',
+            'Lists commitments heard in conversations, newest first: who promised what, to whom, by when (`due`, YYYY-MM-DD, or null), each citing the sentence it was said in, its `doneHint` when a later conversation says it is done (offered to the user, unconfirmed), and its `brief` once written (the action with what it is about, citing the lines it rests on; its `context` is left to the window). Written by a language model from the transcripts (on this Mac, or the user\'s own Claude), so a generated interpretation: read the citations. Open ones by default; `status: "all"` adds those the user marked done or not a commitment. One page covers `days` days before `beforeMs` (now by default), newest conversation first, cut after about `limit` commitments when given; ask again with `nextBeforeMs` for older ones.',
           readOnlyHint: true,
           destructiveHint: false,
           idempotentHint: true,
@@ -598,11 +631,23 @@ export const contract = {
       })
       .input(JournalCommitmentsInput)
       .output(JournalCommitmentsOutput),
-    /** « Fait », « Pas un engagement », « Modifier », a date: the user's word, kept through regeneration. */
+    /** « Fait », « Pas un engagement », « Modifier », a date: the user's word, kept through regeneration; undoable. */
     mark: base
       .meta({ event: "journal_marked", mcp: null })
       .input(JournalMarkInput)
       .output(JournalMarkResult),
+    /** Where the sort of every commitment by Claude stands, and what it costs. */
+    sweep: base.meta({ event: "journal_sweep_viewed", mcp: null }).output(JournalSweep),
+    /** « Retrier mes engagements avec Claude »: start, pause, resume or end it. */
+    setSweep: base
+      .meta({ event: "journal_sweep_set", mcp: null })
+      .input(JournalSweepInput)
+      .output(JournalSweep),
+    /** « Non » to a « Fait ? »: the commitment stays open, that later conversation is not offered again; undoable. */
+    declineDone: base
+      .meta({ event: "journal_done_declined", mcp: null })
+      .input(JournalDeclineDoneInput)
+      .output(JournalDeclineDoneResult),
     /** « Écrire maintenant » (`rewrite`: « Réécrire ce jour »): the day first, without waiting for idle or power. */
     request: base
       .meta({ event: "journal_requested", mcp: null })
@@ -717,6 +762,15 @@ export const contract = {
       .meta({ event: "compute_wave_viewed", mcp: null })
       .input(NoInput)
       .output(ComputeWave.nullable()),
+    /** The engines the Cloud lets choose, asked of its server (ADR 066). */
+    engines: base
+      .meta({ event: "compute_engines_viewed", mcp: null })
+      .input(NoInput)
+      .output(ComputeEngines),
+    setEngine: base
+      .meta({ event: "compute_engine_set", mcp: null })
+      .input(ComputeSetEngineInput)
+      .output(ComputeEngines),
     openBilling: base
       .meta({ event: "compute_billing_opened", mcp: null })
       .input(ComputeBillingInput)
@@ -805,13 +859,13 @@ export const contract = {
         mcp: {
           name: "get_context_item",
           description:
-            "Returns one item the user added to an episode (get_episode lists them under `context`, search_transcripts under `contextHits`): a note's full text, a link's address and the title the user typed, or a file's name, type and size; for an image, the image itself (a preview, at most 1568 px, without its metadata); for a text file, its text (at most 100,000 characters, `truncated` when cut); a PDF or an office document up to 5 MiB as it is, as an embedded resource; other files give their name and type only. Audio and video are never sent: an audio file the user transcribed has `file.transcript.episodeId`, an episode get_episode reads. Sondine never fetched a link: the title is the user's.",
+            "Returns one item the user added to an episode (get_episode lists them under `context`, search_transcripts under `contextHits`): a note's full text, a link's address and the title the user typed, or a file's name, type and size; for an image, the image itself (a preview, at most 1568 px, without its metadata); for a text file, its text (at most 100,000 characters, `truncated` when cut); a PDF or an office document up to 5 MiB as it is, as an embedded resource; other files give their name and type only. Audio and video are never sent: an audio file the user transcribed has `file.transcript.episodeId`, an episode get_episode reads. Sondine never fetched a link: the title is the user's. An annotation (kind `annotation`: the screen filmed during a call while the user drew on it) gives its contact sheet as an image (keyframes with the ink drawn in) and, as text, each keyframe's time and what was said there, and its marks; `frame` (from 1) gives one keyframe instead, `zoomAt` (ms from its start) frames around that moment, labelled M:SS.mmm, while the film is kept (7 days). The film itself is never sent.",
           readOnlyHint: true,
           destructiveHint: false,
           idempotentHint: true,
         },
       })
-      .input(ContextItemInput)
+      .input(ContextGetInput)
       .output(ContextItemDetail),
   },
   // The window's player, renewing every few seconds while it plays: the mic
@@ -902,6 +956,47 @@ export const contract = {
       .input(PrivacyLiftInput)
       .output(ListeningStatus),
   },
+  // Annotating a call (ADR 065). `status` and `setEnabled` are for Settings
+  // once the feature is whole; the rest is main's client only, for
+  // `sondine-annotate`.
+  annotation: {
+    status: base
+      .meta({ event: "annotation_status_viewed", mcp: null })
+      .input(NoInput)
+      .output(AnnotationStatus),
+    setEnabled: base
+      .meta({ event: "annotation_setting_set", mcp: null })
+      .input(AnnotationEnabledInput)
+      .output(AnnotationStatus),
+    /**
+     * The key held to draw during a recorded call (Settings ▸ Raccourcis):
+     * refused when it is no draw key, or the dictation's or the capture key's.
+     */
+    setDrawKey: base
+      .meta({ event: "annotation_draw_key_set", mcp: null })
+      .input(AnnotationDrawKeyInput)
+      .output(AnnotationStatus),
+    /** Opens System Settings where Screen Recording is granted. */
+    openScreenSettings: base
+      .meta({ event: "annotation_screen_settings_opened", mcp: null })
+      .input(NoInput)
+      .output(z.void()),
+    /** An annotation began. Main's client only. */
+    started: base
+      .meta({ event: "annotation_started", mcp: null })
+      .input(AnnotationStartedInput)
+      .output(z.void()),
+    /** An annotation is finished: core adopts its files. Main's client only. */
+    finished: base
+      .meta({ event: "annotation_finished", mcp: null })
+      .input(AnnotationFinishedInput)
+      .output(z.void()),
+    /** What was said over an annotation, for its keyframes. Main's client only. */
+    words: base
+      .meta({ event: "annotation_words_read", mcp: null })
+      .input(AnnotationWordsInput)
+      .output(AnnotationWords),
+  },
   // Which apps listening to the microphone are dictation apps (ADR 020).
   dictation: {
     apps: base
@@ -918,9 +1013,85 @@ export const contract = {
       .meta({ event: "dictation_text_set", mcp: null })
       .input(DictationTextInput)
       .output(DictationApps),
+    // Sondine's own dictation (ADR 056): Settings ▸ « Dictée », then the key,
+    // through main's own client, and « Recoller », « Refaire ».
+    status: base
+      .meta({ event: "dictation_status_viewed", mcp: null })
+      .input(NoInput)
+      .output(DictationStatus),
+    setSettings: base
+      .meta({ event: "dictation_settings_set", mcp: null })
+      .input(DictationSettings)
+      .output(DictationStatus),
+    /** Asks macOS for one permission `sondine-dictation` needs. */
+    requestPermission: base
+      .meta({ event: "dictation_permission_requested", mcp: null })
+      .input(DictationPermissionInput)
+      .output(DictationStatus),
+    /** Opens System Settings ▸ Keyboard, where Fn gets its action. */
+    openKeyboardSettings: base
+      .meta({ event: "dictation_keyboard_opened", mcp: null })
+      .input(NoInput)
+      .output(z.void()),
+    /** The key went down: a dictation starts. Main's client only. */
+    start: base
+      .meta({ event: "dictation_started", mcp: null })
+      .input(DictationIdInput)
+      .output(z.void()),
+    /** The key came up (or the second press): its text comes. Main's client only. */
+    stop: base
+      .meta({ event: "dictation_stopped", mcp: null })
+      .input(DictationIdInput)
+      .output(z.void()),
+    /** ⎋, a press too short, a key or a click with one key alone: nothing is delivered. Main's client only. */
+    cancel: base
+      .meta({ event: "dictation_cancelled", mcp: null })
+      .input(DictationCancelInput)
+      .output(z.void()),
+    /** What the paste did. Main's client only. */
+    delivered: base
+      .meta({ event: "dictation_delivered", mcp: null })
+      .input(DictationDeliveredInput)
+      .output(z.void()),
+    /** What `sondine-dictation` says of its key and permissions; null once it stopped. Main's client only. */
+    native: base
+      .meta({ event: "dictation_native_reported", mcp: null })
+      .input(DictationNative.nullable())
+      .output(z.void()),
+    /** A category `sondine-dictation` said of its key, for its local trace. Main's client only. */
+    keyTrace: base
+      .meta({ event: "dictation_key_traced", mcp: null })
+      .input(DictationKeyTraceInput)
+      .output(z.void()),
+    /** Pastes the last dictation again (or copies it, as set). */
+    pasteLast: base
+      .meta({ event: "dictation_pasted_again", mcp: null })
+      .input(NoInput)
+      .output(DictationText),
+    /** Transcribes a dictation's audio again, with a model, and copies the text. */
+    redo: base
+      .meta({ event: "dictation_redone", mcp: null })
+      .input(DictationRedoInput)
+      .output(DictationText),
+    /** The dictations kept, newest first across days (ADR 056); in the app only. */
+    history: base
+      .meta({ event: "dictation_history_viewed", mcp: null })
+      .input(DictationHistoryInput)
+      .output(DictationHistory),
+    /** The apps of the history. */
+    historyApps: base
+      .meta({ event: "dictation_history_apps_viewed", mcp: null })
+      .input(NoInput)
+      .output(DictationHistoryApps),
+    /** A dictation's text read again, for « Copier »: not found once deleted. */
+    text: base
+      .meta({ event: "dictation_text_copied", mcp: null })
+      .input(DictationEpisodeInput)
+      .output(DictationText),
   },
   // Updates (ADR 045): the user's yes, a check they ask for, the restart they
-  // do not wait for, and the note of the last update, closed.
+  // do not wait for, the card of a ready version and the note of the last
+  // update, closed.
   updates: {
     setAutomatic: base
       .meta({ event: "update_check_set", mcp: null })
@@ -933,6 +1104,10 @@ export const contract = {
       .output(UpdatesStatus),
     closeNote: base
       .meta({ event: "update_note_closed", mcp: null })
+      .input(NoInput)
+      .output(UpdatesStatus),
+    closeReady: base
+      .meta({ event: "update_ready_closed", mcp: null })
       .input(NoInput)
       .output(UpdatesStatus),
   },
@@ -951,8 +1126,8 @@ export const contract = {
   },
   // The window's ⌘Z: the user's own edits only, never an agent's.
   history: {
-    undo: base.meta({ event: "edit_undone", mcp: null }).input(NoInput).output(UndoStep),
-    redo: base.meta({ event: "edit_redone", mcp: null }).input(NoInput).output(UndoStep),
+    undo: base.meta({ event: "edit_undone", mcp: null }).input(HistoryUndoInput).output(UndoStep),
+    redo: base.meta({ event: "edit_redone", mcp: null }).input(HistoryRedoInput).output(UndoStep),
   },
   // Agents are managed in the app only: an agent never grants itself access.
   agents: {
@@ -990,6 +1165,18 @@ export const contract = {
       .meta({ event: "chat_access_set", mcp: null })
       .input(ChatEnabledInput)
       .output(ChatStatus),
+    /** The other AI CLIs on this Mac, from `--version` and a status command: none is driven (ADR 063). */
+    others: base.meta({ event: "chat_others_viewed", mcp: null }).output(ChatOthers),
+    /** The model and effort a new message in « Demander » starts from. */
+    setChoice: base
+      .meta({ event: "chat_choice_set", mcp: null })
+      .input(ChatChoiceInput)
+      .output(ChatStatus),
+    /** The model and effort the journal's passes use (ADR 063). */
+    setJournalChoice: base
+      .meta({ event: "chat_journal_choice_set", mcp: null })
+      .input(ChatChoiceInput)
+      .output(ChatStatus),
     watch: base
       .meta({ event: "chat_watched", mcp: null })
       .input(ChatWatchInput)
@@ -1025,6 +1212,11 @@ export const contract = {
       .input(ModelImportInput)
       .output(ModelsStatus),
     pick: base.meta({ event: "model_picked", mcp: null }).input(ModelInput).output(ModelPickResult),
+    /** One open panel; the file is imported as the model of its size, its sha256 checked. */
+    addFile: base
+      .meta({ event: "model_file_added", mcp: null })
+      .input(ModelAddFileInput)
+      .output(ModelPickResult),
     download: base
       .meta({ event: "model_downloaded", mcp: null })
       .input(ModelInput)

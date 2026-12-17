@@ -15,6 +15,7 @@ import { ChatRedirect } from "../components/chat/chat-redirect";
 import { EpisodeScreen } from "../components/episode/episode-screen";
 import { CommitmentsScreen } from "../components/journal/commitments-screen";
 import { CalendarScreen } from "../components/calendar/calendar-screen";
+import { DictationsScreen } from "../components/dictations/dictations-screen";
 import { PeopleScreen } from "../components/people/people-screen";
 import { PersonScreen } from "../components/people/person-screen";
 import { PlayerProvider } from "../components/player/player-provider";
@@ -27,6 +28,7 @@ import { firstRunRedirect } from "../components/welcome/welcome-steps";
 import {
   CalendarSearch,
   ChatSearch,
+  CommitmentsSearch,
   EpisodeSearch,
   JournalSearch,
   pageOfTab,
@@ -123,6 +125,12 @@ const searchRoute = createRoute({
   component: SearchScreen,
 });
 
+const dictationsRoute = createRoute({
+  getParentRoute: () => shellRoute,
+  path: "/dictations",
+  component: DictationsScreen,
+});
+
 const peopleRoute = createRoute({
   getParentRoute: () => shellRoute,
   path: "/people",
@@ -162,6 +170,7 @@ const calendarRoute = createRoute({
 const commitmentsRoute = createRoute({
   getParentRoute: () => shellRoute,
   path: "/commitments",
+  validateSearch: CommitmentsSearch,
   component: CommitmentsScreen,
 });
 
@@ -265,6 +274,7 @@ export const router = createRouter({
       searchRoute,
       peopleRoute,
       personRoute,
+      dictationsRoute,
       chatRoute,
       importsRoute,
       commitmentsRoute,

@@ -6,6 +6,7 @@ import { EngineError, type EngineState, type TextEngine, type TextRequest } from
 // as the user's Claude (`provider`), nothing to load and no memory here, it
 // answers a check of the commitments with `check`, or fails with `fail`.
 // The Vocabulary's questions (ADR 046) get `vocabulary`: the user's word, by default.
+// A commitment's brief (`journal-brief/1`) gets `brief`, citing the line it marks.
 
 export interface FakeTextEngine extends TextEngine {
   readonly requests: TextRequest[];
@@ -27,8 +28,18 @@ export function fakeTextEngine(
     readonly answer?: string;
     readonly provider?: boolean;
     readonly check?: FakeCheck;
-    readonly fail?: () => Error;
+    /** The error to fail with, or null to answer: a Claude that comes back. */
+    readonly fail?: () => Error | null;
     readonly vocabulary?: "user_word" | "as_written";
+    readonly brief?: { readonly title: string; readonly unsaid?: boolean };
+    /** A brief's request waits for its abort signal; the journal's answer at once. */
+    readonly hangBriefs?: boolean;
+    /** A brief's request takes this long before it answers. */
+    readonly briefDelayMs?: number;
+    /** Each journal also says P1 already did it (`done`), for « Fait ? ». */
+    readonly saysDone?: boolean;
+    /** How it answers « Fait ? »: yes, no, or an answer not the shape asked for. */
+    readonly doneAnswer?: "same" | "other" | "broken";
   } = {},
 ): FakeTextEngine {
   const provider = options.provider === true;
@@ -70,10 +81,15 @@ export function fakeTextEngine(
     async generate(request, generateOptions = {}) {
       if (state === "absent") await engine.load(generateOptions.signal);
       engine.requests.push(request);
-      if (options.fail !== undefined) throw options.fail();
+      const failure = options.fail?.() ?? null;
+      if (failure !== null) throw failure;
       state = "busy";
       try {
-        if (options.hang === true) {
+        const isBrief = request.id.includes("-brief-");
+        if (isBrief && options.briefDelayMs !== undefined) {
+          await new Promise((resolve) => setTimeout(resolve, options.briefDelayMs));
+        }
+        if (options.hang === true || (isBrief && options.hangBriefs === true)) {
           await new Promise<never>((_, reject) => {
             const signal = generateOptions.signal;
             const fail = () => reject(new EngineError("cancelled", "cancelled"));
@@ -92,6 +108,28 @@ export function fakeTextEngine(
               heard: "conversation",
             }))
           : null;
+        const briefs = request.id.includes("-brief-")
+          ? request.user
+              .split(/^Commitment \d+:/mu)
+              .slice(1)
+              .map((part, index) => ({
+                n: index + 1,
+                title: options.brief?.title ?? "Envoyer le devis",
+                context: null,
+                unsaid: options.brief?.unsaid ?? false,
+                cite: [Number(/→ \[(\d+)\]/u.exec(part)?.[1] ?? 1)],
+              }))
+          : null;
+        const doneChecks = request.id.startsWith("journal-done-")
+          ? options.doneAnswer === "broken"
+            ? "{"
+            : JSON.stringify({
+                pairs: (request.user.match(/^Pair \d+:/gmu) ?? []).map((_, index) => ({
+                  n: index + 1,
+                  same: (options.doneAnswer ?? "same") === "same",
+                })),
+              })
+          : null;
         const vocabulary = request.id.startsWith("vocabulary-")
           ? (request.user.match(/^Item \d+:/gmu) ?? []).map((_, index) => ({
               item: index + 1,
@@ -102,25 +140,42 @@ export function fakeTextEngine(
         return {
           requestId: request.id,
           text:
-            vocabulary !== null
-              ? JSON.stringify({ answers: vocabulary })
-              : checks !== null
-                ? JSON.stringify({ checks })
-                : (options.answer ??
-                  JSON.stringify({
-                    journal: [{ text: "On a parlé du budget.", cite: [1] }],
-                    commitments: [
-                      {
-                        cite: [1],
-                        who: "P1",
-                        kind: "promise",
-                        to: null,
-                        what: "envoyer le devis",
-                        due: null,
-                        dueText: null,
-                      },
-                    ],
-                  })),
+            doneChecks !== null
+              ? doneChecks
+              : briefs !== null
+                ? JSON.stringify({ briefs })
+                : vocabulary !== null
+                  ? JSON.stringify({ answers: vocabulary })
+                  : checks !== null
+                    ? JSON.stringify({ checks })
+                    : (options.answer ??
+                      JSON.stringify({
+                        journal: [{ text: "On a parlé du budget.", cite: [1] }],
+                        commitments: [
+                          {
+                            cite: [1],
+                            who: "P1",
+                            kind: "promise",
+                            to: null,
+                            what: "envoyer le devis",
+                            due: null,
+                            dueText: null,
+                          },
+                          ...(options.saysDone === true
+                            ? [
+                                {
+                                  cite: [1],
+                                  who: "P1",
+                                  kind: "done",
+                                  to: null,
+                                  what: "envoyé le devis",
+                                  due: null,
+                                  dueText: null,
+                                },
+                              ]
+                            : []),
+                        ],
+                      })),
           stop: "complete",
           provenance: {
             engineId: "fake-journal",

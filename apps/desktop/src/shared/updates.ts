@@ -38,6 +38,45 @@ export function testUpdateFeed(): string | null {
     : null;
 }
 
+/**
+ * `SONDINE_DEV_UPDATE_NOTE=1`, development only: Sondine starts as if it had
+ * just been updated to its own version, so the « mise à jour » card shows
+ * until it is closed. A packaged app ignores it.
+ */
+export const showsUpdateNote = (
+  isPackaged: boolean,
+  env: Readonly<Record<string, string | undefined>>,
+): boolean => !isPackaged && env["SONDINE_DEV_UPDATE_NOTE"] === "1";
+
+/** What `SONDINE_DEV_UPDATE_READY` may say: `ready`, or a wait that holds the install. */
+export const DEV_UPDATE_READY = [
+  "ready",
+  "call",
+  "dictation",
+  "conversation",
+  "transcription",
+  "sync",
+  "task",
+] as const;
+export type DevUpdateReady = (typeof DEV_UPDATE_READY)[number];
+
+/**
+ * `SONDINE_DEV_UPDATE_READY=1`, development only: Sondine starts with the
+ * yes to updates and its next patch ready, so the sidebar's card shows;
+ * `=call` (or another wait) also holds the install as that would. Nothing
+ * reaches the network and the install only says so (core's update
+ * rehearsal). A packaged app ignores it.
+ */
+export function devUpdateReady(
+  isPackaged: boolean,
+  env: Readonly<Record<string, string | undefined>>,
+): DevUpdateReady | null {
+  const value = env["SONDINE_DEV_UPDATE_READY"];
+  if (isPackaged || value === undefined) return null;
+  if (value === "1") return "ready";
+  return DEV_UPDATE_READY.find((known) => known === value) ?? null;
+}
+
 /** Whether `release:mac` built this app. */
 export function isReleaseBuild(): boolean {
   return typeof COMPILED_RELEASE === "boolean" && COMPILED_RELEASE;
@@ -82,8 +121,20 @@ export function versionOfTag(tag: string): string | null {
 
 const RELEASE_PAGES = `https://github.com/${RELEASES_REPO}/releases/tag/`;
 
-/** Every version's notes, on the site; it leads to the releases while the site has no page of its own. */
-export const CHANGELOG_PAGE = "https://sondine.app/changelog";
+/**
+ * Every version's notes, on the site, in the window's language (the site's
+ * French is under `/fr/`); with a version, at that version (its `#v0.19.0`).
+ */
+export function changelogPage(language: "en" | "fr", version?: string): string {
+  const page = `https://sondine.app/${language === "fr" ? "fr/" : ""}changelog`;
+  return version === undefined ? page : `${page}#v${version}`;
+}
+
+const CHANGELOG_LINK =
+  /^https:\/\/sondine\.app\/(?:fr\/)?changelog(?:#v\d{1,4}\.\d{1,4}\.\d{1,4})?$/u;
+
+/** A link main opens in the browser: the site's changelog, in a language, at a version or not. */
+export const isChangelogPage = (url: string): boolean => CHANGELOG_LINK.test(url);
 
 export function releasePage(version: string): string {
   return `${RELEASE_PAGES}desktop-v${version}`;

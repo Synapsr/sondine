@@ -277,6 +277,7 @@ export const LAB_JOURNEYS: readonly LabJourney[] = [
       { id: "search", title: "Recherche", path: "/search?q=four", data: "invented" },
       { id: "calendar", title: "Calendrier", path: "/calendar?zoom=week", data: "invented" },
       { id: "commitments", title: "Engagements", path: "/commitments", data: "invented" },
+      { id: "dictations", title: "Dictées", path: "/dictations", data: "invented" },
       {
         id: "statistics-question",
         title: "La question des statistiques",

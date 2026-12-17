@@ -69,3 +69,23 @@ voice model (CC-BY-4.0, converted by Fluid Inference) are fetched at build time
 from pinned URLs with their sha256 and bundled in the app with their licenses
 and notices. Every other model is downloaded by the user and keeps its own
 license and notices next to its files.
+
+Sondine Transcribe.app, the worker of the dictation models (ADR 056), is
+Sondine's own program (native/transcribe-worker) linked at build time against
+transcribe.cpp (https://github.com/anomalyco/transcribe.cpp at
+5c01a045f55ba0068b61f1a82a2628aa7bf8919f; MIT, Copyright (c) 2026 The
+transcribe.cpp authors) and what it vendors: ggml (MIT, Copyright (c)
+2023-2026 The ggml authors), miniz (MIT) and Silero VAD (MIT). They are built
+from source by apps/desktop/scripts/transcribe-worker.mjs, are not in this
+repository, and ship with their license texts in the app's Contents/Resources.
+
+Sondine's own dictation (ADR 056) follows the behaviour of Hex
+(https://github.com/anomalyco/hex, MIT, Copyright (c) 2026 Christopher
+Langton), read at 1374f33: no source of Hex is copied.
+
+Annotating a call (ADR 065) is ported from Hex's Annotate
+(https://github.com/anomalyco/hex at 2bf034f, MIT, Copyright (c) 2026
+Christopher Langton): native/Sources/SondineAnnotate holds Swift ported from
+Hex's Rust, each such file saying so, under Hex's MIT license
+(native/Sources/SondineAnnotate/HEX-LICENSE, also in Sondine Annotate.app's
+Contents/Resources). UPSTREAM.md beside it maps each file to its source.

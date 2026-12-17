@@ -238,6 +238,50 @@ export const ShutdownMessage = named(
 );
 export type ShutdownMessage = z.output<typeof ShutdownMessage>;
 
+// Dictation (ADR 056)
+
+/** Longest dictation file path, in UTF-16 units. */
+const MAX_DICTATION_PATH = 1_024;
+
+export const DictationPath = named(
+  "DictationPath",
+  "Absolute path of the dictation's PCM file to create, `<data>/run/dictation/<name>.pcm`; no `.` or `..` segment, no control character. The helper refuses any other directory.",
+  z
+    .string()
+    .max(MAX_DICTATION_PATH)
+    // oxlint-disable-next-line no-control-regex -- excluding control characters is the point
+    .regex(/^(?:\/[^\u0000-\u001f\u007f/]+)+\.pcm$/)
+    .refine((path) => !path.split("/").some((segment) => segment === "." || segment === ".."), {
+      message: "a dictation path has no . or .. segment",
+    }),
+);
+
+export const DictationStartMessage = named(
+  "DictationStartMessage",
+  "Starts a dictation (ADR 056): the helper writes the microphone's last 0.5 s (its pre-roll, while it listens) then the live microphone track to `path`, PCM16 little-endian mono 16 kHz, mode 0600, created new. At most one dictation at a time. Reply: `ack` after `dictation.started` (or after `dictation.stopped` with reason `no-microphone`), or `error`: `request.rejected` for another dictation still recording, a path outside the dictation directory or a file that exists, `permission.denied` without microphone access.",
+  z.strictObject({
+    type: z.literal("dictation.start"),
+    id: RequestId,
+    dictationId: described("Id of this dictation, chosen by core.", Uuid),
+    path: DictationPath,
+  }),
+);
+export type DictationStartMessage = z.output<typeof DictationStartMessage>;
+
+export const DictationStopMessage = named(
+  "DictationStopMessage",
+  "Ends a dictation after its tail: 200 ms more, up to 600 ms while speech goes on. Reply: `ack` at once, then `dictation.stopped` once the file is closed; `error` with `request.rejected` for a dictation that is not recording.",
+  z.strictObject({ type: z.literal("dictation.stop"), id: RequestId, dictationId: Uuid }),
+);
+export type DictationStopMessage = z.output<typeof DictationStopMessage>;
+
+export const DictationCancelMessage = named(
+  "DictationCancelMessage",
+  "Ends a dictation at once, without its tail; core deletes the file. Reply: `ack` after `dictation.stopped` with reason `cancel` (the file is closed); `error` with `request.rejected` for a dictation that is not recording.",
+  z.strictObject({ type: z.literal("dictation.cancel"), id: RequestId, dictationId: Uuid }),
+);
+export type DictationCancelMessage = z.output<typeof DictationCancelMessage>;
+
 /** Every message core sends to `sondine-audio`, discriminated on `type`. */
 export const ControlMessage = z.discriminatedUnion("type", [
   HelloMessage,
@@ -249,6 +293,9 @@ export const ControlMessage = z.discriminatedUnion("type", [
   SnapshotMessage,
   RequestPermissionsMessage,
   ShutdownMessage,
+  DictationStartMessage,
+  DictationStopMessage,
+  DictationCancelMessage,
 ]);
 export type ControlMessage = z.output<typeof ControlMessage>;
 export type ControlMessageWire = z.input<typeof ControlMessage>;

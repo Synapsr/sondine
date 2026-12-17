@@ -33,7 +33,10 @@ export function createMainWindow(options: MainWindowOptions): BrowserWindow {
     minWidth: MIN_WINDOW.width,
     minHeight: MIN_WINDOW.height,
     show: false,
-    title: "Sondine",
+    title:
+      app.isPackaged || process.env.SONDINE_LAB_LABEL === undefined
+        ? "Sondine"
+        : `Sondine · ${process.env.SONDINE_LAB_LABEL}`,
     // No title bar (ADR 037): the traffic lights sit over the sidebar, and the
     // window's own top edges are its drag areas (`app-region: drag`).
     titleBarStyle: "hiddenInset",

@@ -64,6 +64,20 @@ export {
   type NormLanguage,
   type NormSpan,
 } from "./text/fr-norm";
+export {
+  CLEANUP_DEADLINE_MAX_MS,
+  CLEANUP_PROMPT_VERSION,
+  CLEANUP_SCHEMA,
+  buildCleanupRequest,
+  checkCleanup,
+  cleanupDeadlineMs,
+  cleanupInstructions,
+  needsCleanup,
+  readCleanup,
+  type CleanupLevel,
+  type CleanupRefusal,
+  type CleanupRequest,
+} from "./text/dictation-cleanup";
 export { PHONETIC_VERSION, phoneticInitials, phoneticKey } from "./text/phonetic";
 export {
   VOCABULARY_VERSION,
@@ -75,6 +89,8 @@ export {
   namesWrittenIn,
   respell,
   vocabularyCandidates,
+  vocabularyIsEmpty,
+  type HeardForm,
   type Vocabulary,
   type VocabularyCandidate,
   type VocabularyWord,
@@ -169,21 +185,55 @@ export {
   type WindowOptions,
 } from "./journal/journal-prompt";
 export {
+  SAME_COMMITMENT_OVERLAP,
+  commitmentStems,
   journalTextSimilarity,
+  mergeWindowDone,
   mergeWindowItems,
   readJournalAnswer,
   renderVoices,
+  sameCommitment,
+  sameCommitmentWords,
   type DropReason,
   type JournalAnswer,
   type JournalCommitmentDraft,
+  type JournalDoneDraft,
   type JournalDraft,
   type JournalEventDraft,
 } from "./journal/journal-output";
+export { lineLanguage, selfAsPronoun, selfLabelAsRef } from "./journal/self-pronoun";
 export {
   buildCommitmentCheck,
   keptByCheck,
   readCommitmentCheck,
-  type CommitmentCheckRule,
   type CommitmentCheckVerdict,
 } from "./journal/journal-check";
+export {
+  BRIEF_AFTER,
+  BRIEF_BEFORE,
+  JOURNAL_BRIEF_VERSION,
+  briefProblem,
+  buildBriefRequests,
+  readBriefAnswer,
+  type BriefAnswer,
+  type BriefDraft,
+  type BriefProblem,
+  type BriefRefusal,
+  type BriefWordRule,
+  type BriefTarget,
+  type JournalBriefRequest,
+} from "./journal/journal-brief";
+export {
+  JOURNAL_DONE_VERSION,
+  MAX_DONE_PAIRS,
+  buildDoneCheck,
+  buildDoneChecks,
+  donePairs,
+  readDoneCheck,
+  withRoles,
+  type DoneCandidate,
+  type DoneCheckRequest,
+  type DonePair,
+  type DoneSide,
+} from "./journal/journal-done";
 export { TAG_NAME_MAX, TAGS_PER_RECORDING_MAX, tagKey, tagName } from "./text/tags";

@@ -13,6 +13,7 @@ import {
   unjudgedMarkdown,
   type CommitmentExport,
 } from "./commitments.ts";
+import { briefBench } from "./briefs.ts";
 import { checkCommitments } from "./check.ts";
 import { fixtureRows, reviewMarkdown, summaryRows } from "./report.ts";
 import { runJournalBench, type JournalBenchResult } from "./run.ts";
@@ -51,6 +52,10 @@ export async function journalMain(
       socket: { type: "string" },
       meter: { type: "string" },
       out: { type: "string" },
+      fixtures: { type: "boolean" },
+      judges: { type: "string" },
+      "no-judge": { type: "boolean" },
+      now: { type: "boolean" },
     },
   });
   const out = values.out === undefined ? privateResults : userPath(values.out);
@@ -112,6 +117,50 @@ export async function journalMain(
         log: (line) => console.error(line),
       });
       console.log(`written: ${path}`);
+      return 0;
+    }
+    case "briefs": {
+      // Counts only on the user's database: no word of it is printed or written.
+      if (values.model === undefined || values.server === undefined) {
+        throw usageError("journal briefs needs --model and --server, and --fixtures or --db");
+      }
+      if (values.fixtures !== true && values.db === undefined) {
+        throw usageError("journal briefs reads --fixtures, or the database named by --db");
+      }
+      const language = values.language ?? "fr";
+      if (language !== "fr" && language !== "en") throw usageError("--language is fr or en");
+      // `--judges claude:sonnet@/path/to/claude,llama:/path/model.gguf@/path/llama-server`
+      const judges = (values.judges ?? "")
+        .split(",")
+        .filter((entry) => entry !== "")
+        .map((entry) => {
+          const [kind, rest = ""] = entry.split(":", 2) as [string, string | undefined];
+          const [model = "", server = ""] = rest.split("@");
+          if (kind !== "llama" && kind !== "claude") throw usageError(`--judges: "${entry}"`);
+          return {
+            label: `${kind}:${kind === "claude" ? model : "local"}`,
+            engine: kind,
+            model: kind === "claude" ? model : userPath(model),
+            server: userPath(server),
+          } as const;
+        });
+      const result = await briefBench({
+        source: values.fixtures === true ? "fixtures" : "database",
+        database: values.db === undefined ? sondineDatabase : userPath(values.db),
+        engine,
+        model: modelOf(values.model),
+        server: userPath(values.server),
+        effort: values.effort ?? null,
+        judges,
+        socketPath: values.socket ?? "/tmp/sondine-bench-briefs.sock",
+        language,
+        timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+        judge: values["no-judge"] !== true,
+        // Ten minutes without input and room in swap, unless `--now`.
+        polite: values.now !== true,
+        log: (line) => console.error(line),
+      });
+      console.log(JSON.stringify(result, null, 1));
       return 0;
     }
     case "report": {

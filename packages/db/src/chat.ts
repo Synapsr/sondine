@@ -1,4 +1,5 @@
 import { transaction, type Database } from "./database";
+import { journalSettings, type JournalWriter } from "./journal-settings";
 import { int, intOrNull, str, strOrNull, type Row } from "./rows";
 import type { ChatRole } from "./schema/enums";
 
@@ -9,6 +10,58 @@ import type { ChatRole } from "./schema/enums";
 
 const ENABLED_KEY = "chat.enabled";
 const CHOICE_KEY = "chat.choice";
+/** The yes before ADR 063: a number, Claude's alone. Copied once into `ai.consent`, never written. */
+const OLD_CONSENT_KEY = "chat.consent";
+/** One yes per provider and dialog version (ADR 063): `{ claude: { version } }`. */
+const CONSENT_KEY = "ai.consent";
+/** The model and effort the journal's passes use (ADR 063), apart from « Demander »'s. */
+const JOURNAL_CHOICE_KEY = "ai.journalChoice";
+/** The providers turned on besides Claude, whose switch stays `chat.enabled` (the row 0.19 reads). */
+const PROVIDERS_KEY = "ai.enabled";
+/** Sondine's checks of the tools Codex offers (ADR 063), by version, model and its metadata. */
+const CODEX_CHECKS_KEY = "ai.codexChecks";
+
+/**
+ * The version of what the user agreed leaves the Mac when they turned the
+ * discussion on (ADR 027). 1: what they write and what the agent reads,
+ * nothing without a message. 2 (2026-12-03): also, on its own after every
+ * conversation, its transcript for the journal written by their Claude
+ * (ADR 028). 3 (2026-12-05): the journal's transcript goes with the names
+ * the user gave its voices. 4 (2026-12-10): also each dictation to clean
+ * when the user chooses Claude for it (ADR 064). A yes to one version never
+ * becomes a yes to a later one; the journal still goes on a yes to 3.
+ */
+export const CHAT_CONSENT_VERSION = 4;
+
+/** Claude's journal, as version 3 of its dialog said it (ADR 063): a yes to 3 or later. */
+const CLAUDE_JOURNAL_CONSENT_VERSION = 3;
+
+/** Claude's dialog that names dictations (ADR 064): what a cleanup with Claude needs. */
+export const CLAUDE_DICTATION_CONSENT_VERSION = 4;
+
+/**
+ * Codex's dialog (ADR 063), apart from Claude's: changing one provider's
+ * dialog never asks again for another's. 3 said the journal alone; 4
+ * (2026-12-05) also the discussion: a yes to 3 is a yes to neither.
+ */
+export const CODEX_CONSENT_VERSION = 4;
+
+/**
+ * Antigravity's dialog (ADR 063), its own: 1 said the journal alone, to
+ * Google; 2 (2026-12-05) also the discussion: a yes to 1 is a yes to neither.
+ */
+export const ANTIGRAVITY_CONSENT_VERSION = 2;
+
+/** The version of its dialog a provider's yes must be to. */
+export const consentVersion = (provider: string): number =>
+  provider === "codex"
+    ? CODEX_CONSENT_VERSION
+    : provider === "antigravity"
+      ? ANTIGRAVITY_CONSENT_VERSION
+      : CHAT_CONSENT_VERSION;
+
+/** The version a yes to the journal had before the names went (`carryAiSettings`). */
+const JOURNAL_BEFORE_NAMES_VERSION = 2;
 
 export interface ChatChoice {
   readonly provider: string;
@@ -24,19 +77,246 @@ const write = (db: Database, key: string, value: unknown, nowMs: number) =>
     )
     .run(key, JSON.stringify(value), nowMs);
 
+const read = (db: Database, key: string): unknown => {
+  const row = db.statement("SELECT value FROM settings WHERE key = ?").get(key);
+  return row === undefined ? undefined : JSON.parse(str(row, "value"));
+};
+
 export function chatEnabled(db: Database): boolean {
-  const row = db.statement("SELECT value FROM settings WHERE key = ?").get(ENABLED_KEY);
-  return row !== undefined && JSON.parse(str(row, "value")) === true;
+  return read(db, ENABLED_KEY) === true;
 }
 
+/** The providers' yeses as stored, or null before `ai.consent` exists. */
+function consents(db: Database): Record<string, unknown> | null {
+  const all = read(db, CONSENT_KEY);
+  return typeof all === "object" && all !== null && !Array.isArray(all)
+    ? (all as Record<string, unknown>)
+    : null;
+}
+
+/**
+ * The version of the dialog the user said yes to for a provider (ADR 063),
+ * 0 when none: read from `ai.consent` alone, which every request that
+ * leaves depends on.
+ */
+export function providerConsent(db: Database, provider: string): number {
+  const entry = consents(db)?.[provider];
+  if (typeof entry !== "object" || entry === null) return 0;
+  const { version } = entry as Record<string, unknown>;
+  return typeof version === "number" && Number.isInteger(version) && version > 0 ? version : 0;
+}
+
+/**
+ * At core's start: the yes kept by an older Sondine into `ai.consent`, so
+ * nobody who said yes is asked again; and, once, the journal's model from
+ * the one last used in « Demander », which it followed until then
+ * (afterwards the two choices are apart).
+ *
+ * The first time, the whole yes is carried: `chat.consent`, version 1 for a
+ * switch turned on before versions were kept, version 2 for whoever had
+ * chosen Claude for the journal before it moved to Agents (ADR 027). Every
+ * time, an explicit `chat.consent` above the yes kept here is taken too:
+ * someone back from 0.19, where they agreed to the journal, finds that yes
+ * again. Nothing is ever lowered, and `chat.enabled` is never touched.
+ * Without the development build's fakes (`lab`), the yeses given to them
+ * are dropped (`forgetLabYeses`).
+ */
+export const claudeConsent = (db: Database): number => providerConsent(db, "claude");
+
+/** The other providers' switches, as stored. */
+function switches(db: Database): Record<string, unknown> {
+  const all = read(db, PROVIDERS_KEY);
+  return typeof all === "object" && all !== null && !Array.isArray(all)
+    ? (all as Record<string, unknown>)
+    : {};
+}
+
+/** Whether a provider is turned on: Claude by `chat.enabled`, the others by `ai.enabled`. */
+export function providerEnabled(db: Database, provider: string): boolean {
+  return provider === "claude" ? chatEnabled(db) : switches(db)[provider] === true;
+}
+
+/** Whether any provider is on: discussions, and the keys the relay takes, exist then. */
+export function anyProviderEnabled(db: Database): boolean {
+  return chatEnabled(db) || Object.values(switches(db)).some((on) => on === true);
+}
+
+/**
+ * Turning a provider on is a yes to what its dialog says now
+ * (`CHAT_CONSENT_VERSION`); off keeps the yes. Claude's switch is
+ * `chat.enabled` (`setChatEnabled`). A development build's fake in a
+ * provider's place (`lab`) marks its yes: one given to the fake, where
+ * nothing leaves, is never a yes to the real provider (`carryAiSettings`).
+ */
+export function setProviderEnabled(
+  db: Database,
+  provider: string,
+  enabled: boolean,
+  nowMs: number,
+  options: { readonly lab?: boolean } = {},
+): void {
+  if (provider === "claude") {
+    setChatEnabled(db, enabled, nowMs);
+    return;
+  }
+  transaction(db, () => {
+    write(db, PROVIDERS_KEY, { ...switches(db), [provider]: enabled }, nowMs);
+    if (enabled) {
+      const version = consentVersion(provider);
+      const yes = options.lab === true ? { version, lab: true } : { version };
+      write(db, CONSENT_KEY, { ...consents(db), [provider]: yes }, nowMs);
+    }
+  });
+}
+
+/**
+ * Without the development build's fakes, what they were given is dropped:
+ * their yes, their switch and the journal's model chosen among theirs. The
+ * real provider in their place asks its own dialog again.
+ */
+function forgetLabYeses(db: Database, nowMs: number): void {
+  const all = consents(db);
+  if (all === null) return;
+  const lab = Object.keys(all).filter((provider) => {
+    const entry = all[provider];
+    return (
+      typeof entry === "object" &&
+      entry !== null &&
+      (entry as Record<string, unknown>)["lab"] === true
+    );
+  });
+  if (lab.length === 0) return;
+  const kept = Object.fromEntries(
+    Object.entries(all).filter(([provider]) => !lab.includes(provider)),
+  );
+  write(db, CONSENT_KEY, kept, nowMs);
+  const on = switches(db);
+  write(
+    db,
+    PROVIDERS_KEY,
+    Object.fromEntries(Object.entries(on).filter(([provider]) => !lab.includes(provider))),
+    nowMs,
+  );
+  const chosen = journalChoice(db);
+  if (chosen !== null && lab.includes(chosen.provider)) write(db, JOURNAL_CHOICE_KEY, null, nowMs);
+}
+
+export function carryAiSettings(
+  db: Database,
+  nowMs: number,
+  options: { readonly lab?: boolean } = {},
+): void {
+  transaction(db, () => {
+    if (options.lab !== true) forgetLabYeses(db, nowMs);
+    const old = read(db, OLD_CONSENT_KEY);
+    // No older Sondine asked for the names: its yes is at most the one before them.
+    const explicit =
+      typeof old === "number" && Number.isInteger(old) && old > 0
+        ? Math.min(old, JOURNAL_BEFORE_NAMES_VERSION)
+        : 0;
+    const first = consents(db)?.["claude"] === undefined;
+    const version = first
+      ? Math.max(
+          explicit,
+          chatEnabled(db) ? 1 : 0,
+          journalSettings(db).claudeBefore ? JOURNAL_BEFORE_NAMES_VERSION : 0,
+        )
+      : explicit;
+    if (version > claudeConsent(db)) {
+      write(db, CONSENT_KEY, { ...consents(db), claude: { version } }, nowMs);
+    }
+    // `null` once carried: a later choice in « Demander » never reaches the journal.
+    if (read(db, JOURNAL_CHOICE_KEY) === undefined) {
+      write(db, JOURNAL_CHOICE_KEY, chatChoice(db), nowMs);
+    }
+  });
+}
+
+/**
+ * Turning the discussion on is a yes to what the dialog says now
+ * (`CHAT_CONSENT_VERSION`). On or off, `chat.enabled` is written too: the
+ * row an older Sondine reads, so going back turns nothing on that was off.
+ */
 export function setChatEnabled(db: Database, enabled: boolean, nowMs: number): void {
-  write(db, ENABLED_KEY, enabled, nowMs);
+  transaction(db, () => {
+    write(db, ENABLED_KEY, enabled, nowMs);
+    if (enabled) {
+      write(db, CONSENT_KEY, { ...consents(db), claude: { version: CHAT_CONSENT_VERSION } }, nowMs);
+    }
+  });
+}
+
+/**
+ * Whether the user agreed that the journal's text goes to a provider on its
+ * own: the dialog that says so (`CHAT_CONSENT_VERSION`), in `ai.consent`. A
+ * yes to Claude's discussion alone, given before, is not one.
+ */
+export function chatJournalAccepted(db: Database, provider = "claude"): boolean {
+  return (
+    providerConsent(db, provider) >=
+    (provider === "claude" ? CLAUDE_JOURNAL_CONSENT_VERSION : consentVersion(provider))
+  );
+}
+
+/**
+ * Whether a dictation may go to the user's Claude to be cleaned (ADR 064):
+ * Claude turned on, and a yes to the dialog that names dictations.
+ */
+export function claudeDictationAccepted(db: Database): boolean {
+  return chatEnabled(db) && claudeConsent(db) >= CLAUDE_DICTATION_CONSENT_VERSION;
+}
+
+/**
+ * The provider chosen for the journal (Settings ▸ IA, ADR 063); before one
+ * is, the first this build drives (`known`, Claude first) that is on and
+ * agreed to for the journal, as Settings shows it; else Claude. Null when
+ * the one chosen is not driven by this build.
+ */
+export function journalProviderOf(db: Database, known: readonly string[]): string | null {
+  const chosen = journalChoice(db)?.provider;
+  if (chosen !== undefined) return known.includes(chosen) ? chosen : null;
+  return (
+    known.find((provider) => providerEnabled(db, provider) && chatJournalAccepted(db, provider)) ??
+    "claude"
+  );
+}
+
+/**
+ * Who writes the journal's text: the user's AI provider when it is on
+ * (Settings ▸ IA) and they agreed to what the journal sends, this Mac
+ * otherwise. `claude` names any provider, the value the journal kept from
+ * when Claude was the only one.
+ */
+export function journalWriterOf(
+  db: Database,
+  known: readonly string[] = ["claude"],
+): JournalWriter {
+  const provider = journalProviderOf(db, known);
+  return provider !== null && providerEnabled(db, provider) && chatJournalAccepted(db, provider)
+    ? "claude"
+    : "device";
+}
+
+/** The journal's provider is on, but the user has not yet agreed the journal goes with it. */
+export function journalAwaitsYes(db: Database, known: readonly string[] = ["claude"]): boolean {
+  const provider = journalProviderOf(db, known);
+  return provider !== null && providerEnabled(db, provider) && !chatJournalAccepted(db, provider);
+}
+
+/** The model and effort the journal uses, null until the user chose one (ADR 063). */
+export function journalChoice(db: Database): ChatChoice | null {
+  return choiceOf(read(db, JOURNAL_CHOICE_KEY));
+}
+
+export function setJournalChoice(db: Database, choice: ChatChoice, nowMs: number): void {
+  write(db, JOURNAL_CHOICE_KEY, choice, nowMs);
 }
 
 export function chatChoice(db: Database): ChatChoice | null {
-  const row = db.statement("SELECT value FROM settings WHERE key = ?").get(CHOICE_KEY);
-  if (row === undefined) return null;
-  const value: unknown = JSON.parse(str(row, "value"));
+  return choiceOf(read(db, CHOICE_KEY));
+}
+
+function choiceOf(value: unknown): ChatChoice | null {
   if (typeof value !== "object" || value === null) return null;
   const { provider, model, effort } = value as Record<string, unknown>;
   if (typeof provider !== "string" || typeof model !== "string") return null;
@@ -297,7 +577,8 @@ export function recordChatReads(db: Database, discussionId: number, reads: ChatR
 /**
  * Discussions that read something since deleted or changed: an episode gone
  * or at another input generation (a passage deleted, regrouped), a person
- * or an item of context gone.
+ * or an item of context gone, or an annotation whose card the user removed
+ * (hidden, ADR 065: its discussions go then, and never come back with ⌘Z).
  */
 export function staleChatDiscussions(db: Database): number[] {
   return db
@@ -308,7 +589,9 @@ export function staleChatDiscussions(db: Database): number[] {
        LEFT JOIN context_items c ON r.kind = 'item' AND c.id = r.ref_id
        WHERE (r.kind = 'episode' AND (e.id IS NULL OR e.input_generation IS NOT r.generation))
           OR (r.kind = 'person' AND p.id IS NULL)
-          OR (r.kind = 'item' AND c.id IS NULL)
+          OR (r.kind = 'item' AND (c.id IS NULL OR EXISTS (
+               SELECT 1 FROM context_annotations a
+               WHERE a.item_id = r.ref_id AND a.removed_at_ms IS NOT NULL)))
        ORDER BY r.discussion_id`,
     )
     .all()
@@ -333,4 +616,47 @@ export function chatReadCount(db: Database, discussionId: number): number {
     .statement("SELECT count(*) AS n FROM chat_reads WHERE discussion_id = ?")
     .get(discussionId);
   return row === undefined ? 0 : (intOrNull(row, "n") ?? 0);
+}
+
+/** The checks kept, as stored: `{ "<version>|<model>|<fingerprint>": "ok" | "refused" }`. */
+function codexChecks(db: Database): Record<string, unknown> {
+  const all = read(db, CODEX_CHECKS_KEY);
+  return typeof all === "object" && all !== null && !Array.isArray(all)
+    ? (all as Record<string, unknown>)
+    : {};
+}
+
+/** What Sondine's check found for a Codex version and model's metadata, or null before it ran. */
+export function codexCheck(db: Database, key: string): "ok" | "refused" | null {
+  const found = codexChecks(db)[key];
+  return found === "ok" || found === "refused" ? found : null;
+}
+
+/** Keeps a check's outcome: only one Sondine is sure of (never a check that could not run). */
+export function setCodexCheck(db: Database, key: string, ok: boolean, nowMs: number): void {
+  write(db, CODEX_CHECKS_KEY, { ...codexChecks(db), [key]: ok ? "ok" : "refused" }, nowMs);
+}
+
+const CODEX_LAST_KEY = "ai.codexLast";
+
+/** What the journal's last pass found for Codex: its version, and whether its tools were held. */
+export function codexLast(db: Database): { readonly version: string; readonly ok: boolean } | null {
+  const last = read(db, CODEX_LAST_KEY);
+  if (typeof last !== "object" || last === null) return null;
+  const { version, ok } = last as Record<string, unknown>;
+  return typeof version === "string" && typeof ok === "boolean" ? { version, ok } : null;
+}
+
+export function setCodexLast(db: Database, version: string, ok: boolean, nowMs: number): void {
+  write(db, CODEX_LAST_KEY, { version, ok }, nowMs);
+}
+
+/**
+ * Whether the user agreed to what a discussion with a provider sends: any
+ * yes to Claude's dialog (version 1 said the discussion already); for
+ * another provider, a yes to its dialog as it reads now.
+ */
+export function discussionAccepted(db: Database, provider: string): boolean {
+  const version = providerConsent(db, provider);
+  return provider === "claude" ? version > 0 : version >= consentVersion(provider);
 }

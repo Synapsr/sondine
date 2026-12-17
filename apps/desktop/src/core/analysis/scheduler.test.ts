@@ -418,6 +418,23 @@ describe("traces", () => {
     expect(story().at(-1)).toBe("unloaded idle");
   });
 
+  it("runs no trace on an engine whose requests load part of it again (ADR 062)", async () => {
+    traces(2);
+    let clock = Date.now();
+    const counters = fakeEngine();
+    // The light transcription's Qwen3-ASR: ready, yet each request starts its worker again.
+    const engine: typeof counters = {
+      ...counters,
+      resources: { ...counters.resources, tracesWhenWarm: false },
+    };
+    scheduled(engine, { now: () => clock }).start();
+    await waitUntil(() => succeededJobs() === 1, { label: "the conversation published" });
+    clock += 60;
+    await waitUntil(() => counters.unloads === 1, { label: "idle unload" });
+    expect(succeededJobs()).toBe(1);
+    expect(queuedTraces()).toBe(2);
+  });
+
   it("never keeps the engine loaded: the idle unload counts from the last job that was not a trace", async () => {
     traces(3);
     let clock = Date.now();

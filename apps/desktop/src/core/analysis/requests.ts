@@ -268,6 +268,27 @@ function workingExtentsOf(plan: RequestPlan): WorkingExtent[] {
   }));
 }
 
+/**
+ * Where speech is in a request's audio, in seconds from its start: what an
+ * engine that cuts the speech itself is given (ADR 062).
+ */
+export function speechSecondsIn(
+  plan: RequestPlan,
+): { readonly startSec: number; readonly endSec: number }[] {
+  const result: { startSec: number; endSec: number }[] = [];
+  let offset = 0;
+  for (const extent of workingExtentsOf(plan)) {
+    for (const span of extent.speech) {
+      result.push({
+        startSec: (offset + span.from - extent.from) / plan.sampleRate,
+        endSec: (offset + span.to - extent.from) / plan.sampleRate,
+      });
+    }
+    offset += extent.to - extent.from;
+  }
+  return result;
+}
+
 /** The shortest part a `model_limit` split may make. */
 export const MIN_SPLIT_MS = 60_000;
 

@@ -196,7 +196,7 @@ export async function handleMediaRequest(
   });
   if (!first.ok) return failureResponse(first);
   const { total, start, end, bytes, mediaType } = first;
-  // An episode is audio, a context item an image: never anything else.
+  // An episode is audio; a context item an image, or an annotation's film or image.
   const expected = "itemId" in target ? mediaType !== "audio/wav" : mediaType === "audio/wav";
   if (!expected || bytes.byteLength === 0 || start + bytes.byteLength - 1 > end || end >= total) {
     log.warn("media.bad-reply", { start, end, total, bytes: bytes.byteLength });

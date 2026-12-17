@@ -10,6 +10,7 @@ import {
   SettingsIcon,
   SparkleIcon,
   SunIcon,
+  KeyboardIcon,
   UsersIcon,
   SlidersIcon,
 } from "@sondine/ui/icon";
@@ -24,7 +25,7 @@ import { useSettingsShortcutLabel, useShortcutLabel } from "../../shortcuts/shor
 import { useAgentPanel } from "../chat/agent-panel-state";
 import { SidebarCloudCard } from "../settings/cloud-section";
 import { SidebarQueueCard } from "./sidebar-queue";
-import { SidebarUpdateNote, SidebarUpdateQuestion } from "../updates/updates";
+import { SidebarUpdateNote, SidebarUpdateQuestion, SidebarUpdateReady } from "../updates/updates";
 import { SidebarQuestion, useUsage } from "../usage/usage";
 import { SidebarNow } from "./sidebar-now";
 
@@ -59,6 +60,7 @@ type NavTarget =
   | "/commitments"
   | "/search"
   | "/people"
+  | "/dictations"
   | "/settings"
   | "/design-system"
   | "/notch-lab";
@@ -146,7 +148,7 @@ function AskItem({ compact }: { compact: boolean }) {
   );
 }
 
-/** The note of the last update, then one question at a time. */
+/** The note of the last update, the version ready, then one question at a time. */
 function SidebarCards() {
   const usage = useUsage();
   return (
@@ -154,6 +156,7 @@ function SidebarCards() {
       <SidebarCloudCard />
       <SidebarQueueCard />
       <SidebarUpdateNote />
+      <SidebarUpdateReady />
       <SidebarQuestion />
       {usage.data === undefined || usage.data.answer === null ? null : <SidebarUpdateQuestion />}
     </>
@@ -200,6 +203,7 @@ export function AppSidebar() {
           />
           <AskItem compact={compact} />
           <NavLink to="/people" icon={<UsersIcon />} label={m.nav_people()} compact={compact} />
+          <DictationsItem compact={compact} />
           <SidebarNow compact={compact} />
         </ScrollFade>
         <div className="flex shrink-0 flex-col gap-xxs pt-xs">
@@ -230,5 +234,23 @@ export function AppSidebar() {
         </div>
       </nav>
     </aside>
+  );
+}
+
+/**
+ * « Dictées » (ADR 056): once the dictation is on, or something was dictated
+ * (Hex…) and kept.
+ */
+function DictationsItem({ compact }: { compact: boolean }) {
+  const on = useQuery(orpc.dictation.status.queryOptions()).data?.settings.enabled === true;
+  const kept = (useQuery(orpc.dictation.historyApps.queryOptions()).data?.apps.length ?? 0) > 0;
+  if (!on && !kept) return null;
+  return (
+    <NavLink
+      to="/dictations"
+      icon={<KeyboardIcon />}
+      label={m.nav_dictations()}
+      compact={compact}
+    />
   );
 }

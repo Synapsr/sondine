@@ -1,8 +1,8 @@
 import { sql } from "drizzle-orm";
-import { check, index, integer, sqliteTable, text } from "drizzle-orm/sqlite-core";
+import { check, index, integer, primaryKey, sqliteTable, text } from "drizzle-orm/sqlite-core";
 import { trackRuns } from "./capture";
 import { oneOf } from "./check";
-import { assertionOrigins, contextKinds, contextPreviews } from "./enums";
+import { annotationFileRoles, assertionOrigins, contextKinds, contextPreviews } from "./enums";
 
 /**
  * What the user added to a conversation (ADR 024): a note, a link, an image
@@ -70,5 +70,67 @@ export const contextItems = sqliteTable(
       sql`(${t.kind} in ('image', 'file')) = (${t.fileSha256} is not null and ${t.fileBytes} is not null and ${t.mediaType} is not null)`,
     ),
     check("context_items_preview_kind_check", sql`${t.preview} is null or ${t.kind} = 'image'`),
+  ],
+);
+
+/**
+ * An annotation of a call (ADR 065): a context item of kind `annotation`,
+ * pinned to the stretch it was filmed over. `manifest` is its Hex
+ * `annotation.json` (strokes, marks, keyframes, the sheet, the pieces of
+ * film, by file name); its files are in `context_annotation_files`. Deleted
+ * with its item.
+ */
+export const contextAnnotations = sqliteTable(
+  "context_annotations",
+  {
+    itemId: integer("item_id")
+      .primaryKey()
+      .references(() => contextItems.id, { onDelete: "cascade" }),
+    /** Its start and end, in microseconds on the continuous clock. */
+    startUs: integer("start_us").notNull(),
+    endUs: integer("end_us").notNull(),
+    /** Hex's `annotation.json`, as the helper wrote it. */
+    manifest: text("manifest").notNull(),
+    /** Its `AnnotationRecord` (pieces, strokes, windows), to make the keyframes again. */
+    record: text("record").notNull(),
+    /** When its film went (7 days, a private zone taking the audio); null while kept. */
+    filmExpiredAtMs: integer("film_expired_at_ms"),
+    /**
+     * When the user removed its card (✕): hidden everywhere, its rows kept,
+     * still growing during its call; ⌘Z shows it again. Null: shown. Removed
+     * for good (rows and film) once no ⌘Z can bring it back (ADR 065).
+     */
+    removedAtMs: integer("removed_at_ms"),
+    /**
+     * When it began in wall time, read once at its first adoption from the
+     * call's microphone track: what a deleted stretch is compared with (its
+     * end is this plus its length). The continuous clock starts again at each
+     * boot, and the track an item sits on changes when it is unpinned or
+     * regrouped. Null for one made before (compared on the continuous clock,
+     * forgotten when in doubt).
+     */
+    wallStartMs: integer("wall_start_ms"),
+  },
+  (t) => [check("context_annotations_span_check", sql`${t.endUs} >= ${t.startUs}`)],
+);
+
+/** The files of an annotation, by the name its manifest gives them, kept as context files are. */
+export const contextAnnotationFiles = sqliteTable(
+  "context_annotation_files",
+  {
+    itemId: integer("item_id")
+      .notNull()
+      .references(() => contextAnnotations.itemId, { onDelete: "cascade" }),
+    /** `../piece-001.mp4`, `frames/frame-01.jpg`, `contact-sheet.jpg`. */
+    name: text("name").notNull(),
+    role: text("role", { enum: annotationFileRoles }).notNull(),
+    sha256: text("sha256").notNull(),
+    bytes: integer("bytes").notNull(),
+    mediaType: text("media_type").notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.itemId, t.name] }),
+    index("context_annotation_files_sha_idx").on(t.sha256),
+    check("context_annotation_files_role_check", oneOf(t.role, annotationFileRoles)),
   ],
 );

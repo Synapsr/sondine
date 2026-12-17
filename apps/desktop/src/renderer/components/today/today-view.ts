@@ -155,18 +155,26 @@ export interface ShownTraces {
   readonly count: number;
 }
 
+/** What the window shows: the menu's media and dictations, and traces at all (Settings ▸ Général). */
+export interface DayShows {
+  readonly media: boolean;
+  readonly dictations: boolean;
+  readonly traces: boolean;
+}
+
 /**
- * The traces of the kinds the thread shows: with a kind chosen, those of
- * media or dictations when chosen, the others with moments; without, the
- * others always, media and dictations when the menu shows them. A tag
- * leaves them out, as it does an hour of moments.
+ * The traces of the kinds the thread shows: none unless « Afficher les
+ * traces » is on (Téo, 2026-12-03); then, with a kind chosen, those of media
+ * or dictations when chosen, the others with moments; without, the others
+ * always, media and dictations when the menu shows them. A tag leaves them
+ * out, as it does an hour of moments.
  */
 export function shownTraces(
   day: Pick<EpisodesDayOutput, "traces" | "tracesOf">,
   filter: DayFilter,
-  shows: { readonly media: boolean; readonly dictations: boolean },
+  shows: DayShows,
 ): ShownTraces {
-  if (filter.tags.length > 0) return { kinds: [], count: 0 };
+  if (!shows.traces || filter.tags.length > 0) return { kinds: [], count: 0 };
   const chosen = (kind: DayKind) => filter.kinds.includes(kind);
   const kinds: TraceKind[] =
     filter.kinds.length > 0
@@ -197,7 +205,7 @@ export function isEmptyDay(
   items: readonly TimelineItem[],
   day: Pick<EpisodesDayOutput, "traces" | "tracesOf">,
   filter: DayFilter,
-  shows: { readonly media: boolean; readonly dictations: boolean },
+  shows: DayShows,
 ): boolean {
   return (
     items.length === 0 &&

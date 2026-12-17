@@ -23,6 +23,7 @@ describe("display settings", () => {
       commitmentsFolded: false,
       media: null,
       dictations: null,
+      traces: false,
     });
   });
 
@@ -33,12 +34,23 @@ describe("display settings", () => {
       commitmentsFolded: true,
       media: false,
       dictations: null,
+      traces: false,
     });
     expect(updateDisplaySettings(db, { dictations: true }, 3)).toEqual({
       commitmentsFolded: true,
       media: false,
       dictations: true,
+      traces: false,
     });
+    expect(updateDisplaySettings(db, { traces: true }, 4).traces).toBe(true);
+    expect(readDisplaySettings(db).traces).toBe(true);
+  });
+
+  it("hides traces on a row stored before the setting existed", () => {
+    db.statement(
+      'INSERT INTO settings (key, value, updated_at_ms) VALUES (\'display\', \'{"commitmentsFolded":true,"media":null,"dictations":null}\', 1)',
+    ).run();
+    expect(readDisplaySettings(db)).toMatchObject({ commitmentsFolded: true, traces: false });
   });
 
   it("reads a row of another shape as not chosen", () => {

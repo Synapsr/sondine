@@ -1,8 +1,12 @@
 import { Button } from "@sondine/ui/components/button";
 import { Kbd, KbdGroup } from "@sondine/ui/components/kbd";
 import { useHotkeyRecorder } from "@tanstack/react-hotkeys";
-import { useEffect, useRef, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { Fragment, useEffect, useRef, useState } from "react";
+import { orpc } from "../../core/orpc";
 import { m } from "../../paraglide/messages.js";
+import { isDictationKey } from "../../../shared/dictation-keys";
+import { SHORTCUT_RULES } from "../../../shared/shortcut-rules";
 import {
   bindingFromPress,
   displayBinding,
@@ -15,6 +19,8 @@ import {
   type ShortcutId,
 } from "../../shortcuts/registry";
 import { useShortcuts } from "../../shortcuts/shortcuts-provider";
+import { AnnotationDrawKeyRow } from "./annotation-draw-key-row";
+import { DictateShortcutRows } from "./dictate-shortcut-row";
 import { shortcutAnchor } from "./settings-index";
 import { InfoTip, SettingsGroup, SettingsRow } from "./settings-rows";
 
@@ -47,21 +53,25 @@ export function ShortcutsSection() {
           hint={group === "system" ? <InfoTip info={m.shortcuts_system_info()} /> : undefined}
         >
           {idsOf(group).map((id) => (
-            <ShortcutRow
-              key={id}
-              id={id}
-              recording={recording === id}
-              problem={problems[id] ?? null}
-              onProblem={(problem) =>
-                setProblems(({ [id]: _old, ...rest }) =>
-                  problem === null ? rest : { ...rest, [id]: problem },
-                )
-              }
-              onRecording={(on) =>
-                setRecording((current) => (on ? id : current === id ? null : current))
-              }
-            />
+            <Fragment key={id}>
+              <ShortcutRow
+                id={id}
+                recording={recording === id}
+                problem={problems[id] ?? null}
+                onProblem={(problem) =>
+                  setProblems(({ [id]: _old, ...rest }) =>
+                    problem === null ? rest : { ...rest, [id]: problem },
+                  )
+                }
+                onRecording={(on) =>
+                  setRecording((current) => (on ? id : current === id ? null : current))
+                }
+              />
+              {/* The key held to draw, beside the capture key (ADR 065). */}
+              {id === "annotation.start" ? <AnnotationDrawKeyRow /> : null}
+            </Fragment>
           ))}
+          {group === "system" ? <DictateShortcutRows /> : null}
         </SettingsGroup>
       ))}
       {changed ? (
@@ -90,6 +100,8 @@ function problemOf(result: RebindResult): string | null {
       return m.shortcuts_reserved();
     case "needs-modifier":
       return m.shortcuts_needs_modifier();
+    case "needs-character":
+      return m.shortcuts_needs_character();
     case "invalid":
       return m.shortcuts_invalid();
   }
@@ -111,8 +123,22 @@ function ShortcutRow({
 }) {
   const { bindings, overrides, platform, rebind, reset } = useShortcuts();
   const label = SHORTCUT_ACTIONS[id].label();
+  const detail = SHORTCUT_ACTIONS[id].detail?.();
+  const dictation = useQuery(orpc.dictation.status.queryOptions()).data?.settings;
+  // The dictation's keys are the Mac's while it is on (ADR 056).
+  const dictationKeys =
+    dictation?.enabled === true
+      ? [
+          ...dictation.shortcuts.filter((shortcut) => shortcut.kind === "chord"),
+          ...(dictation.pasteLast === null ? [] : [dictation.pasteLast]),
+        ]
+      : [];
   const apply = (binding: string | null) => {
     onRecording(false);
+    if (binding !== null && isDictationKey(binding, dictationKeys)) {
+      onProblem(m.shortcuts_taken_dictation());
+      return;
+    }
     onProblem(problemOf(rebind(id, binding)));
   };
   // The key as it reads on the person's keyboard, from the press itself.
@@ -141,7 +167,9 @@ function ShortcutRow({
       anchor={shortcutAnchor(id)}
       label={label}
       description={
-        problem === null ? undefined : (
+        problem === null ? (
+          detail
+        ) : (
           <span role="alert" className="text-error">
             {problem}
           </span>
@@ -153,7 +181,12 @@ function ShortcutRow({
             <Button
               variant="ghost"
               onClick={() => {
-                // Refused when another action took the default meanwhile: said on the row.
+                // Refused when another action, or the dictation, took the default meanwhile: said on the row.
+                const fallback = SHORTCUT_RULES[id].defaultBinding;
+                if (fallback !== null && isDictationKey(fallback, dictationKeys)) {
+                  onProblem(m.shortcuts_taken_dictation());
+                  return;
+                }
                 onProblem(problemOf(reset(id)));
               }}
             >

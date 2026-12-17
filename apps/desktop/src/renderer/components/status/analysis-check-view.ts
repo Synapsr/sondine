@@ -8,12 +8,18 @@ import type { AnalysisCheck, AnalysisStatus, AnalysisWaitReason } from "@sondine
 export type CheckKey = "model" | "server" | "power" | "idle" | "heat" | "memory";
 
 /** Why the compute server takes nothing now. */
-export type ServerReason = "server-offline" | "server-busy" | "server-refused" | "server-quota";
+export type ServerReason =
+  | "server-offline"
+  | "server-busy"
+  | "server-refused"
+  | "server-quota"
+  | "server-failing";
 const SERVER_REASONS: readonly ServerReason[] = [
   "server-offline",
   "server-busy",
   "server-refused",
   "server-quota",
+  "server-failing",
 ];
 
 export type CheckDetail =

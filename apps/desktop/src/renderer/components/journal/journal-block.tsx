@@ -37,21 +37,25 @@ import { Link } from "@tanstack/react-router";
 import { useState, type KeyboardEvent, type ReactNode } from "react";
 import { errorMessage, orpc } from "../../core/orpc";
 import { useMediaQuery } from "../../lib/media-query";
-import { clock, confidenceLabel } from "../../lib/labels";
+import { clock, confidenceLabel, dayAndTime } from "../../lib/labels";
 import { Hint } from "@sondine/ui/components/hint";
 import { m } from "../../paraglide/messages.js";
-import { getLocale } from "../../paraglide/runtime.js";
+import { useStepNotice } from "../shell/edit-commands";
 import { useDisplaySettings } from "../today/display-settings";
 import {
+  commitmentCitations,
   commitmentGroups,
   commitmentPeople,
   commitmentPieces,
   commitmentText,
+  daysWaited,
   dueLabel,
+  journalPausedLine,
   journalPieces,
   journalText,
   journalVoiceHeard,
   journalVoiceName,
+  thePoint,
   type JournalPiece,
 } from "./journal-view";
 
@@ -145,7 +149,11 @@ function FoldedCommitments({ label, children }: { label: string; children: React
         {label}
       </CollapsibleTrigger>
       <CollapsiblePanel>
-        <ul className="flex flex-col">{children}</ul>
+        {/*
+         * The panel clips what leaves it: room above the first row for the
+         * actions floating half over its top edge (Téo's 0.19.0, cut off).
+         */}
+        <ul className="flex flex-col pt-xs">{children}</ul>
       </CollapsiblePanel>
     </Collapsible>
   );
@@ -206,8 +214,10 @@ function CommitmentsView({
       </h2>
       {folded ? null : commitments.length === 0 ? (
         <p className="text-body-s text-cte-text-muted">{m.journal_no_commitments_mine()}</p>
-      ) : (
+      ) : groups === null ? (
         <ul className="flex flex-col">{commitments.map(row)}</ul>
+      ) : (
+        <ThePoint commitments={commitments} today={today} />
       )}
       {folded || groups === null ? null : (
         <>
@@ -228,6 +238,70 @@ function CommitmentsView({
         </>
       )}
     </section>
+  );
+}
+
+/**
+ * Today's point (Téo, 2026-12-03: « l'agent qui aide à s'organiser »): what
+ * the user has to do, late first then by date, then the undated newest
+ * first; what others owe them, the longest waited first, with how long; and
+ * whom things are open with, each a way to the Commitments page on them.
+ */
+function ThePoint({
+  commitments,
+  today,
+}: {
+  commitments: readonly JournalCommitment[];
+  today: string;
+}) {
+  const { todo, waiting, people } = thePoint(commitments, today);
+  const group = (
+    title: string,
+    items: readonly JournalCommitment[],
+    waited: boolean,
+  ): ReactNode => (
+    <div className="flex flex-col">
+      <h3 className="flex items-baseline gap-xxs text-body-s text-cte-text-muted">
+        {title}
+        <span className="font-data text-body-xs tabular-nums">{items.length}</span>
+      </h3>
+      {items.length === 0 ? (
+        <p className="text-body-s text-cte-text-muted">{m.commitments_side_none()}</p>
+      ) : (
+        <ul className="flex flex-col">
+          {items.map((commitment) => (
+            <CommitmentRow
+              key={`${commitment.itemId ?? "m"}-${commitment.markId ?? "i"}`}
+              commitment={commitment}
+              today={today}
+              showDay
+              waited={waited}
+            />
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+  return (
+    <div className="flex flex-col gap-s">
+      {group(m.point_todo(), todo, false)}
+      {group(m.point_waiting(), waiting, true)}
+      {people.length === 0 ? null : (
+        <p className="flex flex-wrap items-baseline gap-x-xs text-body-s text-cte-text-muted">
+          {m.point_with()}
+          {people.map(([name, count]) => (
+            <Link
+              key={name}
+              to="/commitments"
+              search={{ person: name }}
+              className="corner-xs text-cte-text underline-offset-4 hover:underline focus-ring"
+            >
+              {name} <span className="font-data tabular-nums text-cte-text-muted">{count}</span>
+            </Link>
+          ))}
+        </p>
+      )}
+    </div>
   );
 }
 
@@ -286,7 +360,8 @@ function PendingLine({ data }: { data: JournalDay }) {
       </p>
       {state.claudePaused ? (
         <p>
-          {m.journal_claude_paused()} <SettingsLink>{m.journal_claude_paused_link()}</SettingsLink>
+          {journalPausedLine(state.provider)}{" "}
+          <SettingsLink>{m.journal_claude_paused_link()}</SettingsLink>
         </p>
       ) : null}
     </div>
@@ -302,6 +377,9 @@ export function ConversationLines({ conversation }: { conversation: JournalConve
     </ul>
   );
 }
+
+/** A word that failed: `useMark` already said so. */
+const ignore = () => {};
 
 /** Marks a line or a commitment; a mark the model's line no longer matches is gone. */
 function useMark() {
@@ -361,7 +439,7 @@ function LineMenu({
 
 function JournalLineRow({ line }: { line: JournalLine }) {
   const mark = useMark();
-  const toasts = useToastManager();
+  const notify = useStepNotice();
   const [editing, setEditing] = useState(false);
   const target = { itemId: line.itemId, markId: line.markId };
   const text = journalText(line.text, line.voices);
@@ -395,24 +473,13 @@ function JournalLineRow({ line }: { line: JournalLine }) {
             icon: <XIcon />,
             danger: true,
             run: () =>
-              mark.mutate(
-                { ...target, change: { status: "dismissed" } },
-                {
-                  onSuccess: (result) =>
-                    toasts.add({
-                      title: m.journal_dismissed(),
-                      actionProps: {
-                        children: m.journal_undo(),
-                        onClick: () =>
-                          mark.mutate({
-                            itemId: line.itemId,
-                            markId: result.markId,
-                            change: { status: "open" },
-                          }),
-                      },
-                    }),
-                },
-              ),
+              void mark
+                .mutateAsync({ ...target, change: { status: "dismissed" } })
+                .then(
+                  ({ step }) =>
+                    step === null ? undefined : notify(step, { title: m.journal_dismissed() }),
+                  ignore,
+                ),
           },
         ]}
       />
@@ -440,6 +507,7 @@ export function CommitmentRow({
   today,
   showDay,
   select,
+  waited = false,
 }: {
   commitment: JournalCommitment;
   today: string;
@@ -450,9 +518,11 @@ export function CommitmentRow({
    * chooses the row, a click on its words too, and its own actions wait.
    */
   select?: { readonly chosen: boolean; readonly onToggle: () => void } | undefined;
+  /** Owed to the user: say how long they have waited. */
+  waited?: boolean;
 }) {
   const mark = useMark();
-  const toasts = useToastManager();
+  const notify = useStepNotice();
   const calm = useMediaQuery("(prefers-reduced-motion: reduce)");
   const [editing, setEditing] = useState(false);
   const [dating, setDating] = useState(false);
@@ -465,10 +535,21 @@ export function CommitmentRow({
   const people = commitmentPeople(commitment);
   const due = commitment.due === null ? null : dueLabel(commitment.due, today);
   const change = (next: JournalMarkInput["change"]) => mark.mutate({ ...target, change: next });
+  /**
+   * Checked: a notice names it, with « Annuler » (useStepNotice); ⌘Z
+   * undoes it as well, then and later (ADR 017).
+   */
+  const tellChecked = ({ step }: { step: number | null }) => {
+    if (step === null) return;
+    notify(step, {
+      title: m.journal_checked(),
+      description: m.undo_place_line({ text: commitmentText(commitment) }),
+    });
+  };
   const finish = () => {
     // The list of open commitments loses the row once it is done: show the strike first.
     if (!showDay || calm) {
-      change({ status: "done" });
+      void mark.mutateAsync({ ...target, change: { status: "done" } }).then(tellChecked, ignore);
       return;
     }
     setFinishing("struck");
@@ -476,10 +557,9 @@ export function CommitmentRow({
     setTimeout(() => setFinishing("folding"), STRIKE_MS + HOLD_MS);
     setTimeout(
       () =>
-        mark.mutate(
-          { ...target, change: { status: "done" } },
-          { onError: () => setFinishing(null) },
-        ),
+        void mark
+          .mutateAsync({ ...target, change: { status: "done" } })
+          .then(tellChecked, () => setFinishing(null)),
       STRIKE_MS + HOLD_MS + FOLD_MS,
     );
   };
@@ -560,25 +640,36 @@ export function CommitmentRow({
               ) : due === null ? null : (
                 <span className={due.tone === "past" && !done ? "text-error" : ""}>{due.text}</span>
               )}
+              {waited && !done ? (
+                <span>{waitedFor(daysWaited(commitment.startMs, today))}</span>
+              ) : null}
               <Citations
-                citations={commitment.citations}
+                citations={commitmentCitations(commitment)}
                 voices={commitment.voices}
                 label={showDay ? dayAndTime(commitment.startMs, today) : undefined}
               />
             </p>
-            {context ? (
-              <CommitmentContext citations={commitment.citations} voices={commitment.voices} />
+            {commitment.doneHint !== null && !done && select === undefined ? (
+              <DoneHint
+                commitment={commitment}
+                hint={commitment.doneHint}
+                today={today}
+                onDone={finish}
+              />
             ) : null}
+            {context ? <CommitmentContext commitment={commitment} /> : null}
           </div>
           {/*
            * Its actions in one click each, under the pointer (Téo, 2026-12-02):
            * floating over the row's top edge, half above it, so they take no
-           * room from the words while they wait.
+           * room from the words while they wait. No stacking of their own: the
+           * row before is drawn under them, and « Retirer cet engagement ? »,
+           * drawn after everything, over them (Téo's 0.19.0).
            */}
           <span
             hidden={select !== undefined}
             className={cn(
-              "absolute end-zero top-zero z-[1] flex -translate-y-1/2 items-center corner-s bg-cte-canvas p-[2px] shadow-m ring-[1px] ring-neutral-4",
+              "absolute end-zero top-zero flex -translate-y-1/2 items-center corner-s bg-cte-canvas p-[2px] shadow-m ring-[1px] ring-neutral-4",
               "pointer-events-none opacity-0 transition-opacity duration-motion ease-motion motion-reduce:transition-none",
               "group-hover/journal:pointer-events-auto group-hover/journal:opacity-100",
               "group-focus-within/journal:pointer-events-auto group-focus-within/journal:opacity-100",
@@ -593,30 +684,80 @@ export function CommitmentRow({
             </RowAction>
             <RemoveConfirm
               onConfirm={() =>
-                mark.mutate(
-                  { ...target, change: { status: "dismissed" } },
-                  {
-                    onSuccess: (result) =>
-                      toasts.add({
-                        title: m.journal_not_commitment_done(),
-                        actionProps: {
-                          children: m.journal_undo(),
-                          onClick: () =>
-                            mark.mutate({
-                              itemId: commitment.itemId,
-                              markId: result.markId,
-                              change: { status: "open" },
-                            }),
-                        },
-                      }),
-                  },
-                )
+                void mark
+                  .mutateAsync({ ...target, change: { status: "dismissed" } })
+                  .then(
+                    ({ step }) =>
+                      step === null
+                        ? undefined
+                        : notify(step, { title: m.journal_not_commitment_done() }),
+                    ignore,
+                  )
               }
             />
           </span>
         </div>
       </div>
     </li>
+  );
+}
+
+/** « depuis aujourd'hui », « depuis 3 j ». */
+const waitedFor = (days: number) =>
+  days === 0 ? m.point_waiting_today() : m.point_waiting_days({ days: String(days) });
+
+/**
+ * « Fait ? »: a later conversation where the one who promised says it is
+ * done, as the journal's model read it; the user decides. « Fait » marks it
+ * done; « Non » leaves it open and that conversation is not offered again.
+ */
+function DoneHint({
+  commitment,
+  hint,
+  today,
+  onDone,
+}: {
+  commitment: JournalCommitment;
+  hint: NonNullable<JournalCommitment["doneHint"]>;
+  today: string;
+  onDone: () => void;
+}) {
+  const queryClient = useQueryClient();
+  const toasts = useToastManager();
+  const decline = useMutation(
+    orpc.journal.declineDone.mutationOptions({
+      onSettled: () => queryClient.invalidateQueries({ queryKey: orpc.journal.key() }),
+      onError: (error) => toasts.add({ title: errorMessage(error) }),
+    }),
+  );
+  const [first] = hint.citations;
+  if (first === undefined || commitment.itemId === null) return null;
+  const itemId = commitment.itemId;
+  return (
+    <div className="chat-step-in mt-xxs flex flex-col gap-xxs corner-s p-xs text-body-s ring-[1px] ring-neutral-4">
+      <p>
+        <span className="font-medium">{m.point_done_hint()}</span>{" "}
+        <Citations
+          citations={hint.citations}
+          voices={commitment.voices}
+          label={dayAndTime(hint.startMs, today)}
+        />{" "}
+        <span className="text-cte-text-muted">« {first.text} »</span>
+      </p>
+      <div className="flex gap-xxs">
+        <Button variant="secondary" className="px-xs py-zero" onClick={onDone}>
+          {m.point_done_yes()}
+        </Button>
+        <Button
+          variant="ghost"
+          className="px-xs py-zero"
+          isPending={decline.isPending}
+          onClick={() => decline.mutate({ itemId, doneId: hint.doneId })}
+        >
+          {m.point_done_no()}
+        </Button>
+      </div>
+    </div>
   );
 }
 
@@ -700,51 +841,60 @@ function RemoveConfirm({ onConfirm }: { onConfirm: () => void }) {
   );
 }
 
-/** What was said around a commitment: the sentences it cites, who said them, and the way there. */
-function CommitmentContext({
-  citations,
-  voices,
-}: {
-  citations: readonly JournalCitation[];
-  voices: JournalLine["voices"];
-}) {
+/**
+ * What a commitment is about, opened in place: its brief's context, or that
+ * the conversation never says (Téo, 2026-12-03: a precise summary, not the
+ * words said), and the way there at the first sentence it rests on. Without
+ * a brief, the sentences it cites. The sentences stay behind its time.
+ */
+function CommitmentContext({ commitment }: { commitment: JournalCommitment }) {
+  const { brief, voices } = commitment;
+  const citations = brief?.citations ?? commitment.citations;
   const [first] = citations;
   if (first === undefined) return null;
+  const about =
+    brief === null ? null : brief.status === "unsaid" ? m.journal_brief_unsaid() : brief.context;
   return (
     <div className="chat-step-in mt-xs flex flex-col gap-xs corner-s bg-neutral-2 p-s">
-      {citations.map((citation) => (
-        <blockquote key={citation.segmentId} className="flex flex-col">
-          <span className="text-body-xs text-cte-text-muted">
-            {clock(citation.startMs)}
-            {citation.speaker === null ? "" : ` · ${journalVoiceHeard(citation.speaker, voices)}`}
-          </span>
-          <span className="text-body-s">« {citation.text} »</span>
-        </blockquote>
-      ))}
-      <Link
-        to="/episode/$id"
-        params={{ id: String(first.episodeId) }}
-        search={{ t: first.startMs }}
-        className="self-start corner-xs text-body-s underline underline-offset-4 focus-ring"
-      >
-        {m.journal_open_conversation()}
-      </Link>
+      {brief === null ? (
+        citations.map((citation) => (
+          <blockquote key={citation.segmentId} className="flex flex-col">
+            <span className="text-body-xs text-cte-text-muted">
+              {clock(citation.startMs)}
+              {citation.speaker === null ? "" : ` · ${journalVoiceHeard(citation.speaker, voices)}`}
+            </span>
+            <span className="text-body-s">« {citation.text} »</span>
+          </blockquote>
+        ))
+      ) : about === null ? null : (
+        <p className={cn("text-body-s", brief.status === "unsaid" && "text-cte-text-muted")}>
+          <JournalWords
+            pieces={journalPieces(about, voices)}
+            voices={voices}
+            citations={citations}
+          />
+        </p>
+      )}
+      {brief === null ? (
+        <Link
+          to="/episode/$id"
+          params={{ id: String(first.episodeId) }}
+          search={{ t: first.startMs }}
+          className="self-start corner-xs text-body-s underline underline-offset-4 focus-ring"
+        >
+          {m.journal_open_conversation()}
+        </Link>
+      ) : (
+        // The sentences the brief rests on behind the way there, as behind the time.
+        <Citations
+          citations={citations}
+          voices={voices}
+          label={m.journal_open_at({ time: clock(first.startMs) })}
+          className="self-start text-cte-text underline underline-offset-4"
+        />
+      )}
     </div>
   );
-}
-
-/** « 14:03 », or « 7 nov. 14:03 » among several days. */
-function dayAndTime(ms: number, today: string): string {
-  const date = new Date(ms);
-  const day = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
-  if (day === today) return clock(ms);
-  // Short: the due date beside it is the one that matters.
-  const label = new Intl.DateTimeFormat(getLocale(), {
-    day: "numeric",
-    month: "short",
-    ...(day.slice(0, 4) === today.slice(0, 4) ? {} : { year: "numeric" }),
-  }).format(date);
-  return `${label} ${clock(ms)}`;
 }
 
 /** A line's words and its voices, each voice as it reads now. */
@@ -814,10 +964,12 @@ function Citations({
   citations,
   voices,
   label,
+  className,
 }: {
   citations: readonly JournalCitation[];
   voices: JournalLine["voices"];
   label?: string | undefined;
+  className?: string | undefined;
 }) {
   const [first] = citations;
   if (first === undefined) return null;
@@ -825,7 +977,7 @@ function Citations({
     <PreviewCard>
       <PreviewCardTrigger
         aria-label={m.journal_cited_at({ time: clock(first.startMs) })}
-        className="font-regular text-body-s tabular-nums text-cte-text-muted"
+        className={cn("font-regular text-body-s tabular-nums text-cte-text-muted", className)}
         render={
           <Link
             to="/episode/$id"

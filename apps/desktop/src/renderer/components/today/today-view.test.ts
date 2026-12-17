@@ -179,14 +179,14 @@ describe("the day's filter", () => {
 describe("shownTraces", () => {
   // 5 notification dings of a video app, 2 « ok » to a dictation app, 3 elsewhere.
   const day = { traces: 10, tracesOf: { media: 5, dictations: 2 } };
-  const all = { media: true, dictations: true };
+  const all = { media: true, dictations: true, traces: true };
 
   it("counts every kind the menu shows, without a filter", () => {
     expect(shownTraces(day, NO_FILTER, all)).toEqual({
       kinds: ["media", "dictations", "other"],
       count: 10,
     });
-    expect(shownTraces(day, NO_FILTER, { media: false, dictations: false })).toEqual({
+    expect(shownTraces(day, NO_FILTER, { media: false, dictations: false, traces: true })).toEqual({
       kinds: ["other"],
       count: 3,
     });
@@ -194,7 +194,7 @@ describe("shownTraces", () => {
 
   it("counts only the media's traces under « Vidéos et musique », whatever the menu hides", () => {
     const media = { kinds: ["media" as const], tags: [] };
-    expect(shownTraces(day, media, { media: false, dictations: true })).toEqual({
+    expect(shownTraces(day, media, { media: false, dictations: true, traces: true })).toEqual({
       kinds: ["media"],
       count: 5,
     });
@@ -205,10 +205,16 @@ describe("shownTraces", () => {
     expect(shownTraces(day, { kinds: ["conversations"], tags: [] }, all).count).toBe(0);
     expect(shownTraces(day, { kinds: [], tags: ["idées"] }, all).count).toBe(0);
   });
+
+  it("counts none while « Afficher les traces » is off, whatever the filter chose", () => {
+    const off = { ...all, traces: false };
+    expect(shownTraces(day, NO_FILTER, off)).toEqual({ kinds: [], count: 0 });
+    expect(shownTraces(day, { kinds: ["media"], tags: [] }, off).count).toBe(0);
+  });
 });
 
 describe("isEmptyDay", () => {
-  const hidden = { media: false, dictations: false };
+  const hidden = { media: false, dictations: false, traces: true };
 
   it("keeps a lone media or dictation trace the filter chose, the menu hiding its kind", () => {
     const media = { traces: 1, tracesOf: { media: 1, dictations: 0 } };
@@ -216,5 +222,11 @@ describe("isEmptyDay", () => {
     expect(isEmptyDay([], media, { kinds: ["media"], tags: [] }, hidden)).toBe(false);
     expect(isEmptyDay([], dictation, { kinds: ["dictations"], tags: [] }, hidden)).toBe(false);
     expect(isEmptyDay([], media, NO_FILTER, hidden)).toBe(true);
+  });
+
+  it("is empty with traces alone while they are not shown", () => {
+    const traces = { traces: 4, tracesOf: { media: 0, dictations: 0 } };
+    expect(isEmptyDay([], traces, NO_FILTER, { ...hidden, traces: false })).toBe(true);
+    expect(isEmptyDay([], traces, NO_FILTER, hidden)).toBe(false);
   });
 });

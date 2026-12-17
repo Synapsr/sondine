@@ -1,9 +1,9 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:sondine:protocol:8:helper-event",
+  "$id": "urn:sondine:protocol:10:helper-event",
   "$comment": "Generated from packages/protocol/src by `pnpm --filter @sondine/protocol run gen`. Do not edit.",
   "title": "Sondine helper event",
-  "description": "One JSON line sent by sondine-audio to core, protocol 8.",
+  "description": "One JSON line sent by sondine-audio to core, protocol 10.",
   "oneOf": [
     {
       "$ref": "#/$defs/ReadyEvent"
@@ -63,6 +63,15 @@
       "$ref": "#/$defs/SelfEnvelopeEvent"
     },
     {
+      "$ref": "#/$defs/DictationStartedEvent"
+    },
+    {
+      "$ref": "#/$defs/DictationProgressEvent"
+    },
+    {
+      "$ref": "#/$defs/DictationStoppedEvent"
+    },
+    {
       "$ref": "#/$defs/HealthEvent"
     },
     {
@@ -85,7 +94,7 @@
         },
         "protocol": {
           "type": "number",
-          "const": 8
+          "const": 10
         },
         "sessionId": {
           "description": "Id of this helper launch.",
@@ -1650,6 +1659,126 @@
       "required": ["type", "start", "levels"],
       "additionalProperties": false,
       "description": "The private `self:playback` reference (ADR 035): the 10 ms energy of what Sondine itself plays, captured by a tap on its own processes while they run output, and nothing else (no PCM is stored, nothing is transcribed). Frames are contiguous from `start`; a gap starts a new event. Core keeps them in memory only, to tell echo of a playback from someone speaking over it. Never replayed in snapshots: `replyTo` is never set."
+    },
+    "DictationStartedEvent": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "dictation.started"
+        },
+        "replyTo": {
+          "description": "Id of the control message this event answers; absent on spontaneous events.",
+          "$ref": "#/$defs/RequestId"
+        },
+        "dictationId": {
+          "$ref": "#/$defs/Uuid"
+        },
+        "trackKey": {
+          "description": "The microphone track it records.",
+          "$ref": "#/$defs/TrackKey"
+        },
+        "preRollSamples": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 8000,
+          "description": "Samples at the start of the file captured before the request; 0 when private."
+        },
+        "private": {
+          "type": "boolean"
+        },
+        "held": {
+          "type": "boolean",
+          "description": "A private zone's hold kept the microphone at some point since the dictation began. Once true it stays true; core then keeps nothing of the dictation, not even during a pause."
+        }
+      },
+      "required": ["type", "dictationId", "trackKey", "preRollSamples", "private", "held"],
+      "additionalProperties": false,
+      "description": "A dictation records (ADR 056): its file holds `preRollSamples` of the microphone from before the request, then the live track. `private`: the microphone was paused by the user, held by a private zone, or off, and was opened for the dictation alone; nothing of it reaches the spool, a region or an episode; core keeps one private for a pause alone from its own file, and nothing of another (`held`). A dictation that is not private is also reported as a `listen` span of `app.sondine` with the dictation's id, from its first sample to its last, or to where a pause or a hold made it private (`dictation.progress`). Replayed in snapshots while it records, as it started, with its `listen` span while the span lasts."
+    },
+    "DictationProgressEvent": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "dictation.progress"
+        },
+        "replyTo": {
+          "description": "Id of the control message this event answers; absent on spontaneous events.",
+          "$ref": "#/$defs/RequestId"
+        },
+        "dictationId": {
+          "$ref": "#/$defs/Uuid"
+        },
+        "samples": {
+          "description": "Samples written to the file so far, pre-roll included.",
+          "$ref": "#/$defs/Count"
+        },
+        "level": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "RMS of the samples written since the previous progress, linear, full scale 1."
+        },
+        "speech": {
+          "type": "boolean",
+          "description": "The dictation's energy gate (an adaptive noise floor, 100 ms hangover) is open now."
+        },
+        "private": {
+          "type": "boolean",
+          "description": "The dictation is private: it started during a pause, a private zone's hold or with the microphone off, or one of these began while it recorded. Once true it stays true; nothing said after that point reaches the spool or its `listen` span. Core keeps one private from its start by a pause alone from its own file (ADR 056, amended 2026-12-10), and nothing of any other."
+        },
+        "held": {
+          "type": "boolean",
+          "description": "A private zone's hold kept the microphone at some point since the dictation began. Once true it stays true; core then keeps nothing of the dictation, not even during a pause."
+        }
+      },
+      "required": ["type", "dictationId", "samples", "level", "speech", "private", "held"],
+      "additionalProperties": false,
+      "description": "Every 100 ms while a dictation records, its tail included. Never replayed."
+    },
+    "DictationStoppedEvent": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "dictation.stopped"
+        },
+        "replyTo": {
+          "description": "Id of the control message this event answers; absent on spontaneous events.",
+          "$ref": "#/$defs/RequestId"
+        },
+        "dictationId": {
+          "$ref": "#/$defs/Uuid"
+        },
+        "samples": {
+          "description": "Samples in the file, pre-roll and tail included.",
+          "$ref": "#/$defs/Count"
+        },
+        "speechHeard": {
+          "type": "boolean",
+          "description": "The energy gate opened at least once in the file."
+        },
+        "reason": {
+          "$ref": "#/$defs/DictationStopReason"
+        },
+        "private": {
+          "type": "boolean",
+          "description": "The dictation is private: it started during a pause, a private zone's hold or with the microphone off, or one of these began while it recorded. Once true it stays true; nothing said after that point reaches the spool or its `listen` span. Core keeps one private from its start by a pause alone from its own file (ADR 056, amended 2026-12-10), and nothing of any other."
+        },
+        "held": {
+          "type": "boolean",
+          "description": "A private zone's hold kept the microphone at some point since the dictation began. Once true it stays true; core then keeps nothing of the dictation, not even during a pause."
+        }
+      },
+      "required": ["type", "dictationId", "samples", "speechHeard", "reason", "private", "held"],
+      "additionalProperties": false,
+      "description": "A dictation ended and its file is closed (none exists for `no-microphone`)."
+    },
+    "DictationStopReason": {
+      "type": "string",
+      "enum": ["stop", "limit", "cancel", "device-lost", "no-microphone", "error"],
+      "description": "Why a dictation ended: `stop` after its tail, `limit` after its tail once it reached `DICTATION_MAX_SECONDS` (the helper stopped it on its own), `cancel`, `device-lost` (the microphone changed, went away or stopped: a pause on a Bluetooth microphone, sleep), `no-microphone` (nothing to open; sent right after the request, with no `dictation.started` and no file), `error` (the file could not be written, or the helper stops)."
     },
     "HealthEvent": {
       "type": "object",

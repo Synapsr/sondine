@@ -16,8 +16,11 @@ const { values, positionals } = parseArgs({
     scenario: { type: "string", default: "normal" },
     log: { type: "string" },
     "ready-delay-ms": { type: "string", default: "0" },
+    // Another runtime behind the same protocol (transcribe.cpp's worker).
+    "runtime-version": { type: "string", default: "0.9.3" },
   },
 });
+const runtimeVersion = String(values["runtime-version"]);
 const scenario = String(values.scenario);
 const logFile = typeof values.log === "string" ? values.log : undefined;
 const log = (entry: object) => {
@@ -61,11 +64,11 @@ function ready() {
       send({ type: "ready", protocol: 3, version: "0.9.2", defaults: {}, model: {} });
       return;
     case "crash-idle":
-      send({ type: "ready", protocol: 3, version: "0.9.3", defaults: {}, model: {} });
+      send({ type: "ready", protocol: 3, version: runtimeVersion, defaults: {}, model: {} });
       setTimeout(() => process.exit(4), 50);
       return;
     default:
-      send({ type: "ready", protocol: 3, version: "0.9.3", defaults: {}, model: {} });
+      send({ type: "ready", protocol: 3, version: runtimeVersion, defaults: {}, model: {} });
   }
 }
 setTimeout(ready, Number(values["ready-delay-ms"]));
@@ -108,6 +111,14 @@ function answer(id: string, request: Pending) {
         type: "error",
         id,
         error: { code: "invalid_argument", option: "language", message: "no" },
+      });
+      return;
+    case "cuda-oom":
+      // The DiCoW worker's code (apps/compute/dicow-worker): its message is fixed words.
+      send({
+        type: "error",
+        id,
+        error: { code: "cuda_oom", message: "the card ran out of memory" },
       });
       return;
     case "crash":

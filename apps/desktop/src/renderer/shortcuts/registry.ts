@@ -10,6 +10,7 @@ import * as z from "zod";
 import {
   bindingProblem,
   isShortcutId,
+  type BindingProblem,
   keyAtCode,
   parseBinding,
   SHORTCUT_IDS,
@@ -45,6 +46,8 @@ export interface ShortcutAction extends ShortcutRule {
   readonly label: () => string;
   /** Extra words the command palette matches, in both languages. */
   readonly keywords: readonly string[];
+  /** Its muted line in Settings ▸ Raccourcis, when its name needs one. */
+  readonly detail?: () => string;
   /** Its part of Settings ▸ Raccourcis. */
   readonly group: ShortcutGroup;
 }
@@ -159,6 +162,12 @@ const TEXTS: Readonly<Record<ShortcutId, Omit<ShortcutAction, keyof ShortcutRule
     keywords: ["keep", "recent", "garder", "minutes"],
     group: "system",
   },
+  "annotation.start": {
+    label: () => m.shortcut_annotation_start(),
+    detail: () => m.shortcut_annotation_start_detail(),
+    keywords: ["annotate", "annoter", "call", "appel", "screen", "écran", "draw", "dessiner"],
+    group: "system",
+  },
 };
 
 /** A record with one value per action, made by `make`. */
@@ -184,6 +193,7 @@ function byId<T>(make: (id: ShortcutId) => T): Readonly<Record<ShortcutId, T>> {
     "calendar.zoomOut": make("calendar.zoomOut"),
     "context.paste": make("context.paste"),
     "recent.keep": make("recent.keep"),
+    "annotation.start": make("annotation.start"),
   };
 }
 
@@ -287,13 +297,14 @@ export function findConflicts(
 
 export type RebindResult =
   | { readonly ok: true; readonly overrides: ShortcutOverrides }
-  | { readonly ok: false; readonly reason: "invalid" | "reserved" | "needs-modifier" }
+  | { readonly ok: false; readonly reason: BindingProblem }
   | { readonly ok: false; readonly reason: "conflict"; readonly conflictsWith: ShortcutId };
 
 /**
  * Binds `id` to `binding` (null unbinds it), refusing what core would refuse
  * (shortcut-rules.ts): a binding that is none, a key the Mac keeps, a key
- * from any app without ⌘, ⌃ or ⌥, a key another action has.
+ * from any app without ⌘, ⌃ or ⌥, a named key where one character is
+ * needed (the annotation key), a key another action has.
  */
 export function rebind(
   overrides: ShortcutOverrides,

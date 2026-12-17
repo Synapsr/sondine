@@ -48,7 +48,7 @@ import { useAgentPanel } from "./agent-panel-state";
 import { AnswerText } from "./answer-text";
 import { ChatOverview } from "./chat-overview";
 import { draftKey, useDraft } from "./composer-drafts";
-import { initialChoice, ModelPicker } from "./model-picker";
+import { discussingProviders, initialChoice, ModelPicker } from "./model-picker";
 import {
   DEFAULT_SIZE,
   KEY_STEP_PX,
@@ -61,6 +61,7 @@ import {
 import { toolTarget } from "./tool-target";
 import { ChatConfirmDialog } from "../settings/chat-section";
 import { NARROW_WINDOW } from "../shell/app-sidebar";
+import { useToday } from "../../lib/today";
 
 // The agent panel (ADR 027, ADR 037): Téo asks, an agent of his own
 // subscription answers from what Sondine recorded, reading it through
@@ -391,14 +392,15 @@ function HeaderButton({
 }
 
 function Composer({
-  provider,
+  providers,
   lastChoice,
   discussionId,
   running,
   canRead,
   focus,
 }: {
-  provider: ChatProvider;
+  /** The providers turned on, as their CLIs answered. */
+  providers: readonly ChatProvider[];
   lastChoice: ChatChoice | null;
   discussionId: number | null;
   running: boolean;
@@ -409,18 +411,31 @@ function Composer({
   const queryClient = useQueryClient();
   // Kept while the box is not on screen (the overview, another discussion).
   const { text, setText, picked, setPicked } = useDraft(draftKey(discussionId, focus));
-  const choice = picked ?? initialChoice(provider, lastChoice);
+  const ready_ = providers.filter((candidate) => candidate.state === "ready");
+  const choice = picked ?? initialChoice(ready_.length > 0 ? ready_ : providers, lastChoice);
+  const provider =
+    providers.find((candidate) => candidate.id === choice?.provider) ?? providers[0] ?? null;
   const send = useMutation(orpc.chat.send.mutationOptions());
   const stop = useMutation(orpc.chat.stop.mutationOptions());
-  const problem = canRead ? providerProblem(provider) : m.chat_no_relay();
+  const problem = !canRead
+    ? m.chat_no_relay()
+    : provider === null
+      ? null
+      : providerProblem(provider);
   const ready = problem === null && choice !== null;
+  // Another provider than the discussion's starts a new discussion: what was
+  // said would otherwise leave for a second company (ADR 063).
+  const target =
+    discussionId !== null && lastChoice !== null && choice?.provider !== lastChoice.provider
+      ? null
+      : discussionId;
 
   const submit = () => {
     const message = text.trim();
     if (!ready || message === "" || running || send.isPending) return;
     setText("");
     send.mutate(
-      { discussionId, text: message, choice, focus, limited: agent.newLimited },
+      { discussionId: target, text: message, choice, focus, limited: agent.newLimited },
       {
         onSuccess: (result) => {
           // Core keeps this choice for next time; the status says so without asking again.
@@ -467,7 +482,7 @@ function Composer({
         <div className="flex items-center gap-xs">
           {choice === null ? null : (
             <ModelPicker
-              provider={provider}
+              providers={ready_}
               choice={choice}
               onChange={setPicked}
               disabled={!ready || running}
@@ -505,6 +520,8 @@ function Composer({
 }
 
 export function ChatPanel() {
+  // Its dates (« today », the overview's days, the focus chip) follow midnight while it stays open.
+  useToday();
   const agent = useAgentPanel();
   const queryClient = useQueryClient();
   const status = useQuery(orpc.chat.status.queryOptions());
@@ -531,7 +548,11 @@ export function ChatPanel() {
     if (element !== null && stuck.current) element.scrollTop = element.scrollHeight;
   }, [view.data?.revision]);
 
-  const provider = status.data?.providers?.[0] ?? null;
+  // The discussion's provider, else the first one on (ADR 063).
+  const provider =
+    discussingProviders(status.data).find((candidate) => candidate.id === discussion?.provider) ??
+    discussingProviders(status.data)[0] ??
+    null;
   const running = discussion?.running === true;
   const overview = agent.overview;
   const over = useMediaQuery(PANEL_OVER_SCREEN);
@@ -639,7 +660,7 @@ export function ChatPanel() {
               discussion?.id ?? null,
               discussion === null ? agent.screenFocus : discussion.focus,
             )}
-            provider={provider}
+            providers={discussingProviders(status.data)}
             lastChoice={
               discussion === null
                 ? status.data.choice

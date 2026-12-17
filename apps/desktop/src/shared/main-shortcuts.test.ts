@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { mainAccelerators, toAccelerator } from "./main-shortcuts";
+import { annotateShortcut, mainAccelerators, toAccelerator } from "./main-shortcuts";
 
 describe("main's shortcuts", () => {
   it("spells a binding as Electron does", () => {
@@ -37,5 +37,22 @@ describe("main's shortcuts", () => {
     expect(mainAccelerators({ "context.paste": "A" })).toEqual(defaults);
     expect(mainAccelerators({ "settings.open": "Mod+Q" })).toEqual(defaults);
     expect(mainAccelerators({ "settings.open": "Mod+L", "agent.open": "Mod+L" })).toEqual(defaults);
+  });
+
+  it("hands sondine-annotate the annotation key as it reads it, Mod for ⌘", () => {
+    expect(annotateShortcut({})).toBe("Control+Alt+Mod+A");
+    // As the window keeps a recorded key.
+    expect(annotateShortcut({ "annotation.start": "Control+Alt+Meta+N" })).toBe(
+      "Control+Alt+Mod+N",
+    );
+    expect(annotateShortcut({ "annotation.start": "Shift+Meta+;" })).toBe("Shift+Mod+;");
+    expect(annotateShortcut({ "annotation.start": null })).toBeNull();
+    // A key core should have refused, or one the helper cannot find: the default comes back.
+    expect(annotateShortcut({ "annotation.start": "Control+Alt+Meta+F5" })).toBe(
+      "Control+Alt+Mod+A",
+    );
+    expect(annotateShortcut({ "annotation.start": "Control+Alt+Meta+V" })).toBe(
+      "Control+Alt+Mod+A",
+    );
   });
 });

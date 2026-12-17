@@ -8,6 +8,10 @@ import {
   relaunchArgument,
   relaunchFrom,
   releasePage,
+  changelogPage,
+  isChangelogPage,
+  showsUpdateNote,
+  devUpdateReady,
   testUpdateFeed,
   TEST_UPDATE_FEED,
   updateArchiveUrl,
@@ -78,6 +82,38 @@ describe("releases", () => {
   });
 });
 
+describe("the site's changelog", () => {
+  it("is in the window's language, at a version or not", () => {
+    expect(changelogPage("en")).toBe("https://sondine.app/changelog");
+    expect(changelogPage("fr", "0.19.0")).toBe("https://sondine.app/fr/changelog#v0.19.0");
+  });
+
+  it("is the only page of the site main opens from there", () => {
+    for (const url of [changelogPage("en"), changelogPage("fr"), changelogPage("en", "0.19.1")]) {
+      expect(isChangelogPage(url)).toBe(true);
+    }
+    for (const url of [
+      "https://sondine.app/changelog#top",
+      "https://sondine.app/de/changelog",
+      "https://sondine.app.evil.example/changelog",
+      "http://sondine.app/changelog",
+      "https://sondine.app/changelog?x=1",
+    ]) {
+      expect(isChangelogPage(url)).toBe(false);
+    }
+  });
+});
+
+describe("the update card in development", () => {
+  it("shows with SONDINE_DEV_UPDATE_NOTE=1 in development, never in a packaged app", () => {
+    expect(showsUpdateNote(false, { SONDINE_DEV_UPDATE_NOTE: "1" })).toBe(true);
+    expect(showsUpdateNote(true, { SONDINE_DEV_UPDATE_NOTE: "1" })).toBe(false);
+    for (const value of [undefined, "", "0", "true"]) {
+      expect(showsUpdateNote(false, { SONDINE_DEV_UPDATE_NOTE: value })).toBe(false);
+    }
+  });
+});
+
 describe("the start after an update", () => {
   it("keeps the window as it was, on its page", () => {
     for (const relaunch of [
@@ -103,5 +139,16 @@ describe("the start after an update", () => {
     expect(relaunchFrom(["/x/Sondine"])).toBeNull();
     expect(relaunchFrom(["--sondine-updated=front//evil.example?x"])).toBeNull();
     expect(relaunchFrom(["--sondine-updated=other"])).toBeNull();
+  });
+});
+
+describe("a ready version in development", () => {
+  it("is ready with SONDINE_DEV_UPDATE_READY=1, held by a wait it names, never in a packaged app", () => {
+    expect(devUpdateReady(false, { SONDINE_DEV_UPDATE_READY: "1" })).toBe("ready");
+    expect(devUpdateReady(false, { SONDINE_DEV_UPDATE_READY: "call" })).toBe("call");
+    expect(devUpdateReady(true, { SONDINE_DEV_UPDATE_READY: "1" })).toBeNull();
+    for (const value of [undefined, "", "0", "true", "in-use"]) {
+      expect(devUpdateReady(false, { SONDINE_DEV_UPDATE_READY: value })).toBeNull();
+    }
   });
 });

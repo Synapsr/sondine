@@ -108,17 +108,30 @@ export function buildCommitmentCheck(
     const positions = commitment.segmentIds
       .map((id) => index.get(id))
       .filter((position): position is number => position !== undefined);
-    const first = Math.max(0, Math.min(...positions) - BEFORE);
-    const last = Math.min(input.lines.length - 1, Math.max(...positions) + AFTER);
+    // Around each cited line, never the whole span between two: a promise
+    // said twice, 26 minutes apart, sends its two moments, not what lies
+    // between them.
+    const spans: [number, number][] = [];
+    for (const position of positions.toSorted((x, y) => x - y)) {
+      const from = Math.max(0, position - BEFORE);
+      const to = Math.min(input.lines.length - 1, position + AFTER);
+      const previous = spans.at(-1);
+      if (previous !== undefined && from <= previous[1] + 1)
+        previous[1] = Math.max(previous[1], to);
+      else spans.push([from, to]);
+    }
     const cited = new Set(positions);
     const lines: string[] = [];
-    for (let position = first; position <= last; position += 1) {
-      const line = input.lines[position];
-      if (line === undefined) continue;
-      const speaker = line.speakerLabel === null ? "?" : (refs.get(line.speakerLabel) ?? "?");
-      lines.push(
-        `${cited.has(position) ? "→" : " "} [${position + 1}] ${speaker}: ${clean(line.text)}`,
-      );
+    for (const [index, [from, to]] of spans.entries()) {
+      if (index > 0) lines.push("…");
+      for (let position = from; position <= to; position += 1) {
+        const line = input.lines[position];
+        if (line === undefined) continue;
+        const speaker = line.speakerLabel === null ? "?" : (refs.get(line.speakerLabel) ?? "?");
+        lines.push(
+          `${cited.has(position) ? "→" : " "} [${position + 1}] ${speaker}: ${clean(line.text)}`,
+        );
+      }
     }
     const to = commitment.to === null ? "" : ` to ${commitment.to}`;
     parts.push(
@@ -206,15 +219,12 @@ export function readCommitmentCheck(
 }
 
 /**
- * Which verdicts drop a commitment, as measured on Téo's days. `strict`:
- * any reason (Qwen's commitments, read again by Claude). `timing`: only
- * what is done during the conversation, already done, or heard from a
- * broadcast (Claude's own, which it otherwise judges well).
+ * Which verdicts drop one of Claude's own commitments, as measured on Téo's
+ * days: only what is done during the conversation, already done, or heard
+ * from a broadcast; Claude otherwise judges well what a commitment is.
  */
-export type CommitmentCheckRule = "strict" | "timing";
+const DROPS: ReadonlySet<CommitmentCheckVerdict> = new Set(["now", "done", "media"]);
 
-const TIMING_DROPS: ReadonlySet<CommitmentCheckVerdict> = new Set(["now", "done", "media"]);
-
-export function keptByCheck(verdict: CommitmentCheckVerdict, rule: CommitmentCheckRule): boolean {
-  return rule === "strict" ? verdict === "commitment" : !TIMING_DROPS.has(verdict);
+export function keptByCheck(verdict: CommitmentCheckVerdict): boolean {
+  return !DROPS.has(verdict);
 }

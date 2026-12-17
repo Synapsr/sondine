@@ -1,3 +1,4 @@
+import { forgetSondineDictationsBetween } from "./sondine-dictations";
 import { checkpointTruncate, transaction, type CheckpointResult, type Database } from "./database";
 import { deleteEpisode, deletedChunks, type DeletedChunk } from "./delete-episode";
 import { forgetForegroundBetween } from "./foreground";
@@ -30,9 +31,10 @@ export function episodesInRange(
     .statement(
       // What the Mac heard then: a phone recording or an imported file is no
       // part of it, told by its track run's kind (ADR 032), not its context.
+      // A dictation said during a pause is (ADR 056): its run is the helper's.
       `SELECT e.id, e.started_at_ms, e.ended_at_ms FROM episodes e
        WHERE e.started_at_ms < ? AND coalesce(e.ended_at_ms, ?) > ?
-         AND NOT ${phoneHeldSql("e")}
+         AND (e.context = 'dictation' OR NOT ${phoneHeldSql("e")})
        ORDER BY e.started_at_ms, e.id`,
     )
     .all(toWallMs, toWallMs, fromWallMs)
@@ -93,6 +95,8 @@ export function forgetRange(db: Database, options: ForgetRangeOptions): ForgetRa
   const result = transaction(db, () => {
     const episodeIds: number[] = [];
     const chunks: DeletedChunk[] = [];
+    // Dictations said in the range, with or without an episode (ADR 056).
+    forgetSondineDictationsBetween(db, fromWallMs, toWallMs);
     for (const episode of episodesInRange(db, fromWallMs, toWallMs)) {
       const removed = deleteEpisode(db, episode.id, {
         origin: options.origin,

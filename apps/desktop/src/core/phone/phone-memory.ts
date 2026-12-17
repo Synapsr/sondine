@@ -1,5 +1,6 @@
 import { createRouterClient, ORPCError, type RouterClient } from "@orpc/server";
 import {
+  commitmentShown,
   router,
   siteBrand,
   type ApiServices,
@@ -178,8 +179,18 @@ const shown = (line: JournalLine) => line.status !== "dismissed" && line.text.tr
 
 const byTime = (a: PhoneMemoryLine, b: PhoneMemoryLine) => a.startMs - b.startMs;
 
-const commitmentLine = (commitment: JournalCommitment) =>
-  memoryLine("commitment", commitment, commitment.due);
+/**
+ * A commitment as the Mac shows it: its brief's words once written, with the
+ * sentences they rest on, unless the user wrote theirs.
+ */
+export function commitmentLine(commitment: JournalCommitment): PhoneMemoryLine {
+  const words = commitmentShown(commitment);
+  return memoryLine(
+    "commitment",
+    { ...commitment, text: words.text, citations: [...words.citations] },
+    commitment.due,
+  );
+}
 
 export function makePhoneMemory(deps: PhoneMemoryDeps): PhoneMemoryReads {
   const { db } = deps;

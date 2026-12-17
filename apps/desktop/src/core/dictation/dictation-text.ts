@@ -7,16 +7,20 @@ import {
   listenSpans,
   loadAnalysisInput,
   ownsStretch,
+  pausedDictationText,
   pastDictations,
   setDictationTextPastTaken,
+  SONDINE_DICTATION_APP,
+  sondineDictationsSpoken,
   stretchCaptured,
   wallMsAtSample,
   type AnalysisInput,
   type Database,
 } from "@sondine/db";
+import { ONE_VOICE } from "../analysis/requests";
 import type { DictatedText } from "../analysis/scheduler";
 import { dictatedSegments } from "./dictated-text";
-import { dictationHistories } from "./histories";
+import { dictationHistories, type Typed } from "./histories";
 import { placeTyped } from "./place-typed";
 import { removeLeftCopies } from "./read-history";
 
@@ -50,7 +54,33 @@ export function dictationTexts(db: Database, home: string): DictationTexts {
   const of = (input: AnalysisInput): DictatedText | null => {
     const bundleId = dictationAppOf(db, input.episodeId);
     if (bundleId === null || dictationText(db, bundleId) !== true) return null;
-    const typed = histories.get(bundleId)?.() ?? null;
+    // Said during a pause (ADR 056, amended 2026-12-10): its run is all of it.
+    const paused =
+      bundleId === SONDINE_DICTATION_APP ? pausedDictationText(db, input.episodeId) : null;
+    if (paused !== null) {
+      return {
+        bundleId,
+        segments: [
+          {
+            trackRunId: paused.trackRunId,
+            sampleStart: 0,
+            sampleEnd: paused.sampleEnd,
+            startMs: paused.startedWallMs,
+            endMs: paused.endedWallMs,
+            text: paused.text,
+            speakerLabel: `${paused.trackKey}/${ONE_VOICE}/1`,
+          },
+        ],
+      };
+    }
+    // Sondine's own (ADR 056): what it delivered, where its helper heard it.
+    const typed =
+      bundleId === SONDINE_DICTATION_APP
+        ? sondineDictationsSpoken(db, 0, Number.MAX_SAFE_INTEGER).map((entry): Typed => ({
+            kind: "spoken",
+            ...entry,
+          }))
+        : (histories.get(bundleId)?.() ?? null);
     if (typed === null || input.regions.length === 0) return null;
     const starts = input.regions.map((region) => region.wallStartMs);
     const fromMs = Math.min(...starts) - AROUND_MS;

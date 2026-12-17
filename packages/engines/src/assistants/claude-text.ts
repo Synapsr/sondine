@@ -13,9 +13,12 @@ import { CLAUDE_LOCKED_ARGUMENTS, KNOWN_BLOCKS, QUIET_ENV } from "./claude.ts";
 import {
   endProcess,
   field,
+  groupSignal,
   readJsonLines,
   startProcess,
   stderrTail,
+  unconfined,
+  type Confine,
   type Environment,
 } from "./processes.ts";
 
@@ -30,6 +33,9 @@ import {
 
 /** The tool `--json-schema` adds: the answer comes back through it. */
 const SCHEMA_TOOL = "StructuredOutput";
+
+/** A CLI prepared for a dictation waits this long at most for its text (the longest dictation is 10 minutes). */
+const PREPARED_FOR_MS = 11 * 60_000;
 
 /** A request longer than this is stopped (a day's longest window answers in about a minute). */
 const REQUEST_DEADLINE_MS = 5 * 60_000;
@@ -61,6 +67,8 @@ export interface ClaudeTextEngineOptions {
   /** An empty private folder to run in: never Sondine's container (ADR 027). */
   readonly workDirectory: string;
   readonly requestDeadlineMs?: number;
+  /** How the CLI runs confined (ADR 063); unconfined when absent. */
+  readonly confine?: Confine;
 }
 
 export function claudeTextArguments(
@@ -84,6 +92,10 @@ export function claudeTextArguments(
 
 const number = (value: unknown, key: string) => field.number(value, key) ?? 0;
 
+/** What a prepared CLI was started for: the instructions and the schema, its arguments. */
+const keyOf = (shape: Pick<TextRequest, "system" | "schema">) =>
+  JSON.stringify([shape.system, shape.schema]);
+
 /** Read at each call: a signal may abort while a request waits. */
 const isAborted = (signal: AbortSignal | undefined) => signal?.aborted === true;
 
@@ -99,6 +111,81 @@ export function createClaudeTextEngine(options: ClaudeTextEngineOptions): TextEn
   let running: ReturnType<typeof startProcess> | null = null;
   /** Bumped by `unload`: a request still finding the CLI then never starts it. */
   let generation = 0;
+  /** A CLI started for instructions known before the text (`prepare`), waiting on its input. */
+  let prepared: Spawned | null = null;
+  /** A `prepare` still starting its CLI: a request waits for it rather than start another. */
+  let preparing: Promise<void> | null = null;
+  /** Bumped by `release` and `unload`: a CLI still starting for an older `prepare` is ended. */
+  let preparation = 0;
+
+  interface Spawned {
+    readonly key: string;
+    readonly child: ReturnType<typeof startProcess>;
+    readonly command: Awaited<ReturnType<Confine>>;
+    readonly stderr: () => string;
+    readonly startedAt: number;
+    readonly timer: ReturnType<typeof setTimeout> | null;
+  }
+
+  /** Starts the CLI for these instructions; null when it was cancelled or unloaded meanwhile. */
+  const spawnFor = async (
+    shape: Pick<TextRequest, "id" | "system" | "schema">,
+    signal: AbortSignal | undefined,
+  ): Promise<Spawned | null> => {
+    const started = generation;
+    const { executable, env } = await options.locate();
+    // Finding the CLI can take seconds (the login shell): a cancel or an
+    // unload meanwhile means nothing is sent.
+    if (isAborted(signal) || started !== generation) return null;
+    if (executable === null) {
+      throw new EngineError("load_failed", "claude is not installed", { reason: "missing" });
+    }
+    const startedAt = performance.now();
+    const command = await (options.confine ?? unconfined)({
+      executable,
+      args: claudeTextArguments(options, shape),
+      workDirectory: options.workDirectory,
+      env: { ...env, ...QUIET_ENV },
+    });
+    // Confining can take a moment too (the sign-in's refresh, the proxy):
+    // a cancel or an unload meanwhile still means nothing is started.
+    if (isAborted(signal) || started !== generation) {
+      command.release?.();
+      return null;
+    }
+    // A spawn that throws still gives back what the confinement opened.
+    let child: ReturnType<typeof startProcess>;
+    try {
+      child = startProcess(command.executable, command.args, {
+        env: command.env,
+        ...(command.secret === undefined ? {} : { secret: command.secret }),
+        // Confined, a new folder of its own each time; else the engine's.
+        cwd: command.cwd ?? options.workDirectory,
+      });
+    } catch (error) {
+      command.release?.();
+      throw error;
+    }
+    command.started?.(groupSignal(child));
+    return {
+      key: keyOf(shape),
+      child,
+      command,
+      stderr: stderrTail(child.stderr),
+      startedAt,
+      timer: null,
+    };
+  };
+
+  /** Ends a CLI that was prepared and never asked: nothing was sent to it. */
+  const dropPrepared = async () => {
+    const spawned = prepared;
+    prepared = null;
+    if (spawned === null) return;
+    if (spawned.timer !== null) clearTimeout(spawned.timer);
+    await endProcess(spawned.child);
+    spawned.command.release?.();
+  };
 
   const generate = async (
     request: TextRequest,
@@ -108,23 +195,39 @@ export function createClaudeTextEngine(options: ClaudeTextEngineOptions): TextEn
     if (signal?.aborted === true) {
       throw new EngineError("cancelled", `request ${request.id} was cancelled`);
     }
-    const started = generation;
-    const { executable, env } = await options.locate();
-    // Finding the CLI can take seconds (the login shell): a cancel or an
-    // unload meanwhile means nothing is sent.
-    if (isAborted(signal) || started !== generation) {
+    // The CLI started for these instructions, when it is the caller's own and
+    // still waits; else a new one, the prepared one left to its owner.
+    const takes = generateOptions.takePrepared === true;
+    if (takes && preparing !== null) await preparing;
+    // Its start may have taken the sign-in's refresh: a cancel meanwhile sends
+    // nothing, and the CLI started for it goes unused.
+    if (isAborted(signal)) {
+      if (takes && prepared?.key === keyOf(request)) await dropPrepared();
       throw new EngineError("cancelled", `request ${request.id} was cancelled`);
     }
-    if (executable === null) {
-      throw new EngineError("load_failed", "claude is not installed", { reason: "missing" });
+    let spawned: Spawned | null = null;
+    const waiting = takes ? prepared : null;
+    if (
+      waiting !== null &&
+      waiting.key === keyOf(request) &&
+      waiting.child.exitCode === null &&
+      waiting.child.signalCode === null
+    ) {
+      prepared = null;
+      if (waiting.timer !== null) clearTimeout(waiting.timer);
+      spawned = waiting;
+    } else {
+      // Its own CLI, for other instructions: it goes. Another's stays.
+      if (takes && prepared !== null) await dropPrepared();
+      spawned = await spawnFor(request, signal);
     }
-    const startedAt = performance.now();
-    const child = startProcess(executable, claudeTextArguments(options, request), {
-      env: { ...env, ...QUIET_ENV },
-      cwd: options.workDirectory,
-    });
+    if (spawned === null) {
+      throw new EngineError("cancelled", `request ${request.id} was cancelled`);
+    }
+    const { child, command, startedAt } = spawned;
     running = child;
-    const stderr = stderrTail(child.stderr);
+    const { stderr } = spawned;
+    let authenticationFailed = false;
     try {
       const result = await new Promise<Record<string, unknown>>((resolve, reject) => {
         const fail = (error: EngineError) => {
@@ -165,6 +268,9 @@ export function createClaudeTextEngine(options: ClaudeTextEngineOptions): TextEn
               if (field.array(message, "mcp_servers").length > 0) return trip();
               initialized = true;
             } else if (type === "assistant") {
+              if (field.string(message, "error") === "authentication_failed") {
+                authenticationFailed = true;
+              }
               for (const block of field.array(field.object(message, "message"), "content")) {
                 const kind = field.string(block, "type") ?? "";
                 if (!KNOWN_BLOCKS.has(kind)) return trip();
@@ -190,6 +296,15 @@ export function createClaudeTextEngine(options: ClaudeTextEngineOptions): TextEn
         child.on("exit", () =>
           fail(new EngineError("crashed", "claude ended without an answer", { reason: "exit" })),
         );
+        // A CLI that closed its input (gone, or not) cannot be asked: it failed.
+        child.stdin.on("error", () =>
+          fail(new EngineError("crashed", "claude stopped reading", { reason: "stdin" })),
+        );
+        // Last check before anything of the request leaves: cancelled, or no longer agreed to.
+        if (isAborted(signal) || generateOptions.ready?.() === false) {
+          fail(new EngineError("cancelled", `request ${request.id} was cancelled`));
+          return;
+        }
         child.stdin.write(
           `${JSON.stringify({ type: "user", message: { role: "user", content: request.user } })}\n`,
         );
@@ -202,7 +317,17 @@ export function createClaudeTextEngine(options: ClaudeTextEngineOptions): TextEn
         // A fixed reason, never the CLI's words: they may quote what was sent.
         const status = field.number(result, "api_error_status");
         throw new EngineError("rejected", "claude refused the request", {
-          reason: status === null ? (field.string(result, "subtype") ?? "error") : `http-${status}`,
+          // Its sign-in failed (401, or an answer that says so): expired, and
+          // a confined CLI cannot renew it (ADR 063), or signed out. The
+          // journal writes on this Mac meanwhile; the next start's refresh,
+          // unconfined, renews it. The request is never sent again
+          // unconfined.
+          reason:
+            status === 401 || authenticationFailed
+              ? "sign-in"
+              : status === null
+                ? (field.string(result, "subtype") ?? "error")
+                : `http-${status}`,
         });
       }
       const output = field.object(result, "structured_output");
@@ -243,6 +368,7 @@ export function createClaudeTextEngine(options: ClaudeTextEngineOptions): TextEn
     } finally {
       running = null;
       await endProcess(child);
+      command.release?.();
     }
   };
 
@@ -255,8 +381,39 @@ export function createClaudeTextEngine(options: ClaudeTextEngineOptions): TextEn
     load: async () => ({ loadMs: 0 }),
     unload: async () => {
       generation += 1;
+      preparation += 1;
+      await dropPrepared();
       const child = running;
       if (child !== null) await endProcess(child);
+    },
+    prepare: (shape) => {
+      if (prepared?.key === keyOf(shape)) return;
+      preparation += 1;
+      const mine = preparation;
+      const done: Promise<void> = (async () => {
+        await dropPrepared();
+        const spawned = await spawnFor({ id: "prepare", ...shape }, undefined).catch(() => null);
+        if (spawned === null) return;
+        // Released, unloaded or prepared again meanwhile: it goes unused.
+        if (mine !== preparation) {
+          await endProcess(spawned.child);
+          spawned.command.release?.();
+          return;
+        }
+        // Never asked within this: it goes, as if it had never started.
+        const timer = setTimeout(() => {
+          if (prepared?.timer === timer) void dropPrepared();
+        }, PREPARED_FOR_MS);
+        timer.unref?.();
+        prepared = { ...spawned, timer };
+      })().finally(() => {
+        if (preparing === done) preparing = null;
+      });
+      preparing = done;
+    },
+    release: () => {
+      preparation += 1;
+      void dropPrepared();
     },
     generate,
   };

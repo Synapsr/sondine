@@ -23,6 +23,7 @@ export interface ModelsService {
   /** Throws `ModelRequestError` for an unknown artifact, or no file to import. */
   import(artifactId: string, path?: string): Promise<ModelsStatus>;
   pick(artifactId: string): Promise<ModelPickResult>;
+  addFile(artifactIds: readonly string[]): Promise<ModelPickResult>;
   download(artifactId: string): Promise<ModelsStatus>;
   cancel(artifactId: string, discard: boolean): Promise<ModelsStatus>;
   installed(artifactId: string): InstalledArtifact | null;
@@ -91,6 +92,7 @@ export const modelsLayer = (options: ModelsOptions = {}) =>
         refresh: () => manager.refresh(),
         import: (artifactId, path) => manager.import(artifactId, path),
         pick: (artifactId) => manager.pick(artifactId),
+        addFile: (artifactIds) => manager.addFile(artifactIds),
         download: (artifactId) => manager.download(artifactId),
         cancel: (artifactId, discard) => manager.cancel(artifactId, discard),
         installed: (artifactId) => manager.installed(artifactId),

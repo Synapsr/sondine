@@ -3,6 +3,14 @@ import { samplesToMs } from "./deleted-ranges";
 import { endingSql } from "./episode-ends";
 import { int, intOrNull, str, strOrNull, type Row } from "./rows";
 import type { AssertionOrigin, ContextKind, ContextPreview } from "./schema/enums";
+import {
+  insertAnnotation,
+  continuousAtSample,
+  markCallAnnotationForgotten,
+  wallAtSample,
+  sampleAtContinuous,
+  type NewAnnotation,
+} from "./annotations";
 import { searchTextOf } from "./search-text";
 
 // What the user added to a conversation (ADR 024): notes, links, images and
@@ -37,6 +45,12 @@ export type NewContextItem =
       readonly kind: "image" | "file";
       readonly name: string;
       readonly file: ContextFile;
+    }
+  | {
+      readonly kind: "annotation";
+      /** What it is called in the conversation: « Annotation » and its marks. */
+      readonly name: string;
+      readonly annotation: NewAnnotation;
     };
 
 export interface ContextItemRow {
@@ -251,6 +265,7 @@ export function contextSearchText(item: NewContextItem): string {
       return searchTextOf(`${item.title ?? ""} ${item.url}`);
     case "image":
     case "file":
+    case "annotation":
       return searchTextOf(item.name);
   }
 }
@@ -344,7 +359,10 @@ export function listContextItems(db: Database, episodeId: number): ContextItemVi
   const rows = db
     .statement(
       `SELECT DISTINCT c.*, r.sample_start AS region_start, r.wall_start_ms, t.sample_rate
-       ${MEMBER_SQL} WHERE m.episode_id = ? ORDER BY c.created_at_ms, c.id`,
+       ${MEMBER_SQL} WHERE m.episode_id = ?
+         AND NOT EXISTS (SELECT 1 FROM context_annotations a
+                         WHERE a.item_id = c.id AND a.removed_at_ms IS NOT NULL)
+       ORDER BY c.created_at_ms, c.id`,
     )
     .all(episodeId);
   if (rows.length === 0) return [];
@@ -523,6 +541,7 @@ export function addContextItems(
         at,
       );
       const id = Number(result.lastInsertRowid);
+      if (item.kind === "annotation") insertAnnotation(db, id, item.annotation);
       indexItem(db, id, searchText);
       itemIds.push(id);
     }
@@ -591,15 +610,69 @@ export function removeContextItem(db: Database, itemId: number): boolean {
   });
 }
 
-/** Deletes rows by id, index first. */
-function deleteItems(db: Database, ids: readonly number[]): number {
+/** Deletes rows by id, index first; a call's annotation among them is forgotten (⌘Z's restore: not). */
+function deleteItems(db: Database, ids: readonly number[], forget = true): number {
   if (ids.length === 0) return 0;
+  if (forget) forgetCallAnnotations(db, ids);
   const json = JSON.stringify(ids);
   unindexWhere(db, "id IN (SELECT value FROM json_each(?))", json);
   return Number(
     db.statement("DELETE FROM context_items WHERE id IN (SELECT value FROM json_each(?))").run(json)
       .changes,
   );
+}
+
+/**
+ * A call's annotation among items forgotten (a stretch dropped, a conversation
+ * deleted, ADR 065) is remembered as forgotten: the call's later revisions,
+ * which hold every moment's film, never make its card again.
+ */
+function forgetCallAnnotations(db: Database, ids: readonly number[]): void {
+  const nowMs = Date.now();
+  for (const id of ids) markCallAnnotationForgotten(db, id, nowMs);
+}
+
+/** Forgets items for good, a call's annotation among them remembered as forgotten (ADR 065). */
+export function forgetContextItems(db: Database, ids: readonly number[]): number {
+  return transaction(db, () => deleteItems(db, ids));
+}
+
+/**
+ * The user removed an annotation's card (✕, ADR 065): hidden everywhere (the
+ * conversation, agents, exports, search), its rows kept: it goes on growing
+ * during its call, and ⌘Z shows it again. False when there is none.
+ */
+export function hideAnnotation(
+  db: Database,
+  itemId: number,
+  nowMs: number,
+  startUs?: number,
+): boolean {
+  return transaction(db, () => {
+    const changed = db
+      .statement(
+        `UPDATE context_annotations SET removed_at_ms = ?
+         WHERE item_id = ? AND removed_at_ms IS NULL AND (? IS NULL OR start_us = ?)`,
+      )
+      .run(nowMs, itemId, startUs ?? null, startUs ?? null).changes;
+    return changed > 0;
+  });
+}
+
+/**
+ * ⌘Z on a removal: the card shows again, as it is now. False when it is gone
+ * (forgotten), or its id now another's (`startUs`, its own start).
+ */
+export function showAnnotation(db: Database, itemId: number, startUs?: number): boolean {
+  return transaction(db, () => {
+    const changed = db
+      .statement(
+        `UPDATE context_annotations SET removed_at_ms = NULL
+         WHERE item_id = ? AND removed_at_ms IS NOT NULL AND (? IS NULL OR start_us = ?)`,
+      )
+      .run(itemId, startUs ?? null, startUs ?? null).changes;
+    return changed > 0;
+  });
 }
 
 /** Deleting an episode: every item it holds, read while its slices are still there. */
@@ -618,18 +691,63 @@ export function dropPinnedContext(
   to: number,
 ): number {
   if (!(to > from)) return 0;
-  return transaction(db, () =>
-    deleteItems(
-      db,
-      db
-        .statement(
-          `SELECT id FROM context_items
-           WHERE track_run_id = ? AND span_start IS NOT NULL AND span_start < ? AND span_end > ?`,
-        )
-        .all(trackRunId, to, from)
-        .map((row) => int(row, "id")),
-    ),
-  );
+  return transaction(db, () => {
+    const pinned = db
+      .statement(
+        `SELECT id FROM context_items
+         WHERE track_run_id = ? AND span_start IS NOT NULL AND span_start < ? AND span_end > ?`,
+      )
+      .all(trackRunId, to, from)
+      .map((row) => int(row, "id"));
+    // An annotation by what it filmed (ADR 065), pinned or not (« Désépingler » leaves no
+    // span), shown or removed: only a deletion on a Mac track of its own conversation reaches
+    // it, as when it grows (the tenth review: a media episode of another tab deleted never
+    // does; minutes erased reach it through its conversation). Compared in wall time, its
+    // stretch kept from its first adoption, wherever the item sits since; one whose wall start
+    // could not be read, on the continuous clock. Nothing is read when there is no annotation.
+    const annotations = db
+      .statement("SELECT item_id, start_us, end_us, wall_start_ms FROM context_annotations")
+      .all();
+    const phone =
+      db.statement("SELECT source_kind FROM track_runs WHERE id = ?").get(trackRunId)?.[
+        "source_kind"
+      ] === "phone";
+    const filmed: number[] = [];
+    if (annotations.length > 0 && !phone) {
+      const fromWall = wallAtSample(db, trackRunId, from);
+      const toWall = wallAtSample(db, trackRunId, to);
+      for (const row of annotations) {
+        const itemId = int(row, "item_id");
+        const startUs = int(row, "start_us");
+        const endUs = int(row, "end_us");
+        const wallStart = intOrNull(row, "wall_start_ms");
+        const episodeId = contextEpisodeOf(db, itemId);
+        if (episodeId === null || !runsOfEpisode(db, episodeId).includes(trackRunId)) continue;
+        if (wallStart !== null) {
+          if (fromWall === null || toWall === null) continue;
+          const wallEnd = wallStart + Math.max(0, Math.round((endUs - startUs) / 1_000));
+          if (wallStart < toWall && wallEnd > fromWall) filmed.push(itemId);
+          continue;
+        }
+        const fromUs = continuousAtSample(db, trackRunId, from);
+        const toUs = continuousAtSample(db, trackRunId, to);
+        if (fromUs !== null && toUs !== null && startUs < toUs && endUs > fromUs)
+          filmed.push(itemId);
+      }
+    }
+    return deleteItems(db, [...new Set([...pinned, ...filmed])]);
+  });
+}
+
+/** The track runs an episode's slices are on. */
+function runsOfEpisode(db: Database, episodeId: number): number[] {
+  return db
+    .statement(
+      `SELECT DISTINCT r.track_run_id FROM episode_regions m
+       JOIN speech_regions r ON r.id = m.speech_region_id WHERE m.episode_id = ?`,
+    )
+    .all(episodeId)
+    .map((row) => int(row, "track_run_id"));
 }
 
 /** Where items lived before a change: their episode, and its regions in time order. */
@@ -767,9 +885,12 @@ export function deleteOrphanContext(db: Database): number {
 export function referencedContextFiles(db: Database): Set<string> {
   return new Set(
     db
-      .statement("SELECT DISTINCT file_sha256 FROM context_items WHERE file_sha256 IS NOT NULL")
+      .statement(
+        `SELECT file_sha256 AS sha FROM context_items WHERE file_sha256 IS NOT NULL
+         UNION SELECT sha256 AS sha FROM context_annotation_files`,
+      )
       .all()
-      .map((row) => str(row, "file_sha256")),
+      .map((row) => str(row, "sha")),
   );
 }
 
@@ -866,7 +987,13 @@ export function contextStatesIn(
   return [...found.values()].toSorted((a, b) => a.id - b.id);
 }
 
-/** Puts captured items back exactly, ids included, replacing the ones in `now` (undo.ts). */
+/**
+ * Puts captured items back exactly, ids included, replacing the ones in `now`
+ * (undo.ts). An annotation is never deleted nor put back here (ADR 065): its
+ * removal is ⌘Z's own operation (`hideAnnotation`), its rows grow on their
+ * own; only where it is pinned comes back, in place, its span still reaching
+ * its last moment. One gone (forgotten) stays gone.
+ */
 export function restoreContextStates(
   db: Database,
   target: readonly ContextItemState[],
@@ -876,9 +1003,32 @@ export function restoreContextStates(
   const same = (a: ContextItemState, b: ContextItemState) =>
     JSON.stringify(a) === JSON.stringify(b);
   for (const item of now) {
+    if (item.kind === "annotation") continue;
     const keep = wanted.get(item.id);
     if (keep !== undefined && same(keep, item)) continue;
-    deleteItems(db, [item.id]);
+    deleteItems(db, [item.id], false);
+  }
+  const repin = db.statement(
+    "UPDATE context_items SET track_run_id = ?, anchor_sample = ?, span_start = ?, span_end = ? WHERE id = ?",
+  );
+  for (const item of target) {
+    if (item.kind !== "annotation") continue;
+    const current = now.find((other) => other.id === item.id);
+    if (current === undefined || same(current, item)) continue;
+    const end = db
+      .statement("SELECT end_us FROM context_annotations WHERE item_id = ?")
+      .get(item.id);
+    const reach =
+      item.spanEnd === null || end === undefined
+        ? null
+        : sampleAtContinuous(db, item.trackRunId, int(end, "end_us"));
+    repin.run(
+      item.trackRunId,
+      item.anchorSample,
+      item.spanStart,
+      item.spanEnd === null ? null : Math.max(item.spanEnd, reach ?? 0),
+      item.id,
+    );
   }
   const present = new Map(now.map((item) => [item.id, item]));
   const insert = db.statement(
@@ -888,6 +1038,7 @@ export function restoreContextStates(
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   );
   for (const item of target) {
+    if (item.kind === "annotation") continue;
     const current = present.get(item.id);
     if (current !== undefined && same(current, item)) continue;
     insert.run(

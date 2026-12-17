@@ -92,7 +92,8 @@ interface Facts {
   readonly apps: ReadonlySet<string>;
   /**
    * Recorded by the phone, or imported (track run kind `phone`): no zone
-   * applies. Zones are situations the Mac observes; a recording started by
+   * applies. A dictation Sondine kept during a pause has such a run too, but
+   * it was said on this Mac: zones apply to it (ADR 056, amended 2026-12-10). Zones are situations the Mac observes; a recording started by
    * hand comes before them (ADR 032).
    */
   readonly phone: boolean;
@@ -152,7 +153,7 @@ export function episodePrivacy(
   const rows = db
     .statement(
       `SELECT e.id, e.context, e.size, e.started_at_ms, e.ended_at_ms, e.page_key,
-         ${phoneHeldSql("e")} AS phone
+         (e.context IS NOT 'dictation' AND ${phoneHeldSql("e")}) AS phone
        FROM episodes e WHERE e.id IN (SELECT value FROM json_each(?))`,
     )
     .all(JSON.stringify(episodeIds));

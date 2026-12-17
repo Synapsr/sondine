@@ -17,7 +17,8 @@ episode.
 
 - Core keeps the history, in memory, for the session: 50 edits made in the
   window (split, merge, type, text correction or « Rétablir l'original »,
-  naming, unnaming or renaming, « Non », merging two people, ADR 025).
+  naming, unnaming or renaming, « Non », merging two people, ADR 025; the
+  journal's marks since 2026-12-10, below).
   Agents cannot edit, so they never appear in it.
 - Around each edit, core captures, in the edit's transaction, what it may
   change: the user's assertions over the episode's audio (widened to every
@@ -42,6 +43,37 @@ episode.
 - Main sends Édition ▸ Annuler / Rétablir (⌘Z, ⇧⌘Z) to the page, which undoes
   typing when a text field or an open editor has focus, and asks core
   otherwise. A toast says what was undone.
+
+## Amended 2026-12-10: the journal, and nothing undone unseen
+
+Téo ticked a commitment, pressed ⌘Z, and an older rename was undone instead
+(« Changement de nom annulé »): ticks were not steps, and ⌘Z reached an edit
+he was not looking at.
+
+- The user's word in the journal joins the history (ADR 028): a commitment
+  checked or unchecked, removed, its words or date changed, a line removed or
+  corrected, « Non » to a « Fait ? ». Each is an operation over the marks it
+  touched, captured whole before and after, put back only while they read
+  exactly as the step left them and their audio is still there.
+- Every notice of a step says what and where: the line's words, the
+  conversation's time, the person.
+- **⌘Z never undoes unseen.** Each step keeps where it was made (episodes,
+  people, the journal) and when. ⌘Z sends what the window shows: an episode's
+  page (its own commitments with it), a person's page, or every journal line
+  (Today, Journal, Engagements). The last step undoes at once when it was
+  made there, or less than a minute ago anywhere; otherwise nothing is done,
+  the notice names the step and where it was, with « Voir », and a second ⌘Z
+  while that notice shows undoes that step by its id, never one that came on
+  top meanwhile. Closing the notice disarms it. ⇧⌘Z follows the same rule.
+  Restricting ⌘Z to the screen alone was left aside: it would leave the key
+  dead after a glance elsewhere, and hide a step the user can still name.
+- A notice's « Annuler » undoes its own step, wherever it is in the history:
+  each step checks its own state, so the order does not matter there. Once
+  the step is undone, refused or redone, by any way, its notice closes and
+  the undo's own takes its place; a notice that would come after its step
+  was undone is not shown.
+- Several commitments chosen at once take one word all or none: a line
+  changed since refuses the whole word.
 
 ## Consequences
 

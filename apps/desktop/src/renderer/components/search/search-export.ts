@@ -2,7 +2,7 @@ import {
   SEARCH_JSON_SCHEMA,
   type SearchEpisode,
   type SearchInput,
-  type SearchJsonV2,
+  type SearchJsonV3,
 } from "@sondine/api";
 import { dayOf } from "../../lib/day";
 import { clock, fullDate, timeRange, voiceName } from "../../lib/labels";
@@ -12,7 +12,7 @@ import { markdownText, oneLine } from "../episode/transcript-export";
 
 // Search results as the user takes them out of Sondine: each matching
 // episode with its best matches (at most 5, as the screen shows them), their
-// time and voice, in Markdown or as `sondine.search/2`.
+// time and voice, in Markdown or as `sondine.search/3`.
 
 const instant = (ms: number) => new Date(ms).toISOString();
 
@@ -39,7 +39,7 @@ export function searchDocument(
     .filter((part) => part !== undefined)
     .join(" ");
   if (format === "json") {
-    const document: SearchJsonV2 = {
+    const document: SearchJsonV3 = {
       schema: SEARCH_JSON_SCHEMA,
       query,
       from: input.from ?? null,

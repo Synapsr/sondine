@@ -50,6 +50,7 @@ import { clock, voiceName } from "../../lib/labels";
 import { formatOffset } from "../../lib/time";
 import { voicesByLabel, type Voice } from "../../lib/voices";
 import { m } from "../../paraglide/messages.js";
+import { pinsBySentence } from "./annotation-film";
 import { useShortcut } from "../../shortcuts/shortcuts-provider";
 import { usePlayer, usePlayerState } from "../player/player-provider";
 import { AppIcon } from "../shell/app-icon";
@@ -76,6 +77,7 @@ import {
 import { useDeleteEpisode } from "./episode-menu";
 import { LiveText } from "./live-text";
 import { scrollBehavior } from "../../lib/scroll-behavior";
+import { holdInPlace } from "./arrival-hold";
 import { askToShowContext } from "./context-focus";
 import { EpisodeAppIcon, PageMark } from "../shell/app-icon";
 import { siteMark } from "../../lib/site-mark";
@@ -235,14 +237,10 @@ export function Transcript({
     [unnamed, episode],
   );
   const matches = useMemo(() => matchingSegments(segments), [segments]);
-  /** The context pinned to each sentence, by segment id. */
+  /** The context pinned to each sentence, by segment id; an annotation on every sentence it filmed. */
   const pinned = useMemo(
-    () =>
-      Map.groupBy(
-        detail.context.filter((item) => item.segmentId !== null),
-        (item) => item.segmentId ?? 0,
-      ),
-    [detail.context],
+    () => pinsBySentence(detail.context, detail.segments),
+    [detail.context, detail.segments],
   );
   const [matchPosition, setMatchPosition] = useState(-1);
   /** The segment being corrected; playback stops being followed meanwhile. */
@@ -368,6 +366,18 @@ export function Transcript({
   );
 
   const lastUserScroll = useRef<number | null>(null);
+  /**
+   * Ends the hold on the sentence arrived at (arrival-hold.ts), while one
+   * lasts. Not on unmount, which React's development mode plays right after
+   * the arrival: a page gone has no sentence left to hold, and the hold ends
+   * by itself.
+   */
+  const releaseArrival = useRef<(() => void) | null>(null);
+  const release = useCallback(() => {
+    releaseArrival.current?.();
+    releaseArrival.current = null;
+  }, []);
+  /** Brings a segment into view. */
   const scrollTo = useCallback(
     (
       index: number,
@@ -375,11 +385,29 @@ export function Transcript({
     ) => {
       const button = buttons.current.get(index);
       if (button === undefined) return;
-      if (!isInView(button))
+      const scrolls = !isInView(button);
+      // Another place brought into view takes over from the arrival; the follow
+      // of the sentence arrived at, already in view, does not.
+      if (scrolls) {
+        release();
         button.scrollIntoView({ block: "center", behavior: instant ? "auto" : scrollBehavior() });
+      }
       if (focus) button.focus({ preventScroll: true });
     },
-    [],
+    [release],
+  );
+  /** Arriving at a segment: brought into view, and held in sight while the page settles. */
+  const arriveAt = useCallback(
+    (index: number) => {
+      scrollTo(index, { instant: true });
+      const container = scroller();
+      // Already in view (the follow of playback may have brought it), it is held all the same.
+      if (container === null || !buttons.current.has(index)) return;
+      releaseArrival.current = holdInPlace(container, () => buttons.current.get(index), {
+        observed: [container, ...container.children],
+      });
+    },
+    [scrollTo],
   );
 
   // The user scrolling takes over from following playback for a few seconds.
@@ -428,14 +456,14 @@ export function Transcript({
     if (initialWallMs !== undefined) {
       const index = segmentAt(segments, initialWallMs);
       const target = index >= 0 ? index : stepSegment(segments, initialWallMs, 1);
-      if (target >= 0) scrollTo(target, { instant: true });
+      if (target >= 0) arriveAt(target);
       const position = matches.indexOf(target);
       if (position >= 0) setMatchPosition(position);
     } else if (matches[0] !== undefined) {
       setMatchPosition(0);
-      scrollTo(matches[0], { instant: true });
+      arriveAt(matches[0]);
     }
-  }, [segments, matches, initialWallMs, scrollTo]);
+  }, [segments, matches, initialWallMs, arriveAt]);
 
   /** A click or Enter plays from the segment; ↑/↓ while paused only move there. */
   const goToSegment = (index: number, play: boolean) => {
@@ -445,6 +473,7 @@ export function Transcript({
       void player.play(episodeId, segment.startMs);
     else player.seekToWall(segment.startMs);
     lastUserScroll.current = null;
+    release();
     scrollTo(index);
   };
 
@@ -468,6 +497,7 @@ export function Transcript({
     const index = matches[next];
     if (index !== undefined) {
       lastUserScroll.current = Date.now();
+      release();
       scrollTo(index, { focus: true });
     }
   };

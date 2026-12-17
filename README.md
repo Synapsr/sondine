@@ -90,6 +90,11 @@ companion records by hand and hands its recordings to the Mac.
   you named, replace a word the transcript heard. Transcripts and dictations
   use your spelling. What was heard can always be brought back.
   Double-click a word in a transcript to correct its sentence in place.
+- **Annotates** a call, once you turn it on in Settings: hold ⌃ to draw on
+  the screen, say “look here” or press ⌃⌥⌘A, and Sondine films the screen
+  for those moments only, beside what was said. Turning it on asks for the
+  Screen Recording permission, and only then; the film stays on your Mac and
+  is kept 7 days after its last moment.
 - **Groups** speech into conversations and short moments, with a daily
   journal and the commitments people made. Today opens on what you have to do
   this week, late first, and what others owe you.
@@ -112,23 +117,26 @@ companion records by hand and hands its recordings to the Mac.
 
 ![Today: the day's conversations, calls and commitments](docs/images/today.png)
 
-![A conversation, with its voices, tags and journal](docs/images/episode.png)
+![A conversation, word for word, with its voices and tags](docs/images/episode.png)
 
 The captures and the film show invented data.
 
 ## How it compares
 
-|                                     | Sondine                                     | Granola                                   | Limitless                               | Meetily                                            |
-| ----------------------------------- | ------------------------------------------- | ----------------------------------------- | --------------------------------------- | -------------------------------------------------- |
-| No bot in your calls                | Yes                                         | Yes                                       | A pendant you wear                      | Yes                                                |
-| Captures outside meetings           | Yes, every audio source of the Mac, all day | Meetings                                  | Yes, in person, with the pendant        | Meetings                                           |
-| Speaker diarization, local and free | Yes                                         | No                                        | No                                      | In Pro only                                        |
-| Local MCP server                    | Yes, read-only, free                        | Remote server (`mcp.granola.ai`)          | Remote server (`api.limitless.ai`)      | Local, in Pro only                                 |
-| Open-source license                 | GNU AGPL-3.0                                | No                                        | No                                      | MIT (Community edition)                            |
-| Price                               | Free on your Mac; Cloud optional            | Free (Basic), $14 or $35 per user a month | Pendant no longer sold (bought by Meta) | Free (Community), Pro $10 per user a month, yearly |
+|                                     | Sondine                                     | ElevenAI                                             | Granola                                   | Limitless                               | Meetily                                            |
+| ----------------------------------- | ------------------------------------------- | ---------------------------------------------------- | ----------------------------------------- | --------------------------------------- | -------------------------------------------------- |
+| No bot in your calls                | Yes                                         | Yes                                                  | Yes                                       | A pendant you wear                      | Yes                                                |
+| Captures outside meetings           | Yes, every audio source of the Mac, all day | Meetings, in person too; dictation                   | Meetings                                  | Yes, in person, with the pendant        | Meetings                                           |
+| Dictation in any app                | Yes, on your Mac, with a choice of models   | Yes                                                  | Yes (Voice Typing, in beta)               | Not stated                              | Not stated                                         |
+| Speaker diarization, local and free | Yes                                         | Speaker labels; where they run, not stated           | No                                        | No                                      | In Pro only                                        |
+| Local MCP server                    | Yes, read-only, free                        | Yes, read-only                                       | Remote server (`mcp.granola.ai`)          | Remote server (`api.limitless.ai`)      | Local, in Pro only                                 |
+| Open-source license                 | GNU AGPL-3.0                                | No                                                   | No                                        | No                                      | MIT (Community edition)                            |
+| Price                               | Free on your Mac; Cloud optional            | Free in early access (fair use); Enterprise on quote | Free (Basic), $14 or $35 per user a month | Pendant no longer sold (bought by Meta) | Free (Community), Pro $10 per user a month, yearly |
 
 From each product's own pages in December 2026:
-[Granola](https://www.granola.ai/pricing) and [its MCP](https://www.granola.ai/mcp),
+[Granola](https://www.granola.ai/pricing), [its MCP](https://www.granola.ai/mcp)
+and [its Voice Typing](https://docs.granola.ai/help-center/voice-typing/intro),
+[ElevenAI](https://elevenlabs.io/elevenai),
 [Limitless](https://www.limitless.ai/) and [its developer page](https://www.limitless.ai/developers),
 [Meetily](https://meetily.ai/pricing), [its diarization](https://meetily.ai/speaker-diarization)
 and [its MCP](https://meetily.ai/mcp). Prices change: check them there.
@@ -305,8 +313,10 @@ the local journal for 16 GB, both measured on 32 GB only. The first run asks
 where to transcribe, on this Mac, on a computer of yours or on Sondine Cloud,
 and shows what that choice needs before anything leaves the Mac.
 
-The iPhone app is in a public TestFlight beta:
-[join it from your iPhone](https://testflight.apple.com/join/mF4T1Gyk).
+The iPhone app is free on the
+[App Store](https://apps.apple.com/app/id6833828045). Its test versions come
+through TestFlight:
+[join from your iPhone](https://testflight.apple.com/join/mF4T1Gyk).
 
 Sondine speaks English and French, in your Mac's language unless you choose
 one in Settings. Settings ▸ Shortcuts changes its keys, ⌘F searches Settings,

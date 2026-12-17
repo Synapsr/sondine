@@ -1,3 +1,4 @@
+import { TracesSwitch } from "./traces-switch";
 import { cn, resetSeen } from "@sondine/ui";
 import { Button } from "@sondine/ui/components/button";
 import { ScrollFade } from "@sondine/ui/components/scroll-fade";
@@ -10,11 +11,13 @@ import {
   ClockIcon,
   FolderIcon,
   InfoIcon,
+  KeyboardIcon,
   MicrophoneIcon,
   PenIcon,
   PhoneIcon,
   ShieldIcon,
   SlidersIcon,
+  SparkleIcon,
   UsersIcon,
   WaveformIcon,
   BookOpenOutlineIcon,
@@ -26,6 +29,7 @@ import {
   CreditCardIcon,
   CreditCardOutlineIcon,
   FolderOutlineIcon,
+  KeyboardOutlineIcon,
   MicrophoneOutlineIcon,
   PenOutlineIcon,
   PhoneOutlineIcon,
@@ -47,16 +51,18 @@ import { VoiceReadSection } from "../voice-read/voice-read-panel";
 import { AgentsSection } from "./agents-section";
 import { BrowserSection } from "./browser-section";
 import { CallOffersSection } from "./call-offers-section";
-import { ChatSection } from "./chat-section";
+import { ChatSection, SortAgainSection } from "./chat-section";
 import { CloudSection } from "./cloud-section";
 import { useCompute } from "./compute-section";
 import { TranscriptionSettings } from "./transcription-settings";
 import { DiagnosticSection } from "./diagnostic-section";
 import { DataSection } from "./data-section";
+import { DictateSection } from "./dictate-section";
 import { DictationSection } from "./dictation-section";
 import { DictationVoiceSwitch } from "./dictation-voice-switch";
 import { JournalSection } from "./journal-section";
 import { LiveTextSection } from "./live-text-section";
+import { AnnotationSection } from "./annotation-section";
 import { LoginItemRow } from "./login-item-row";
 import { SettingsFindField, SettingsFound, useFindKey, useSettingsFind } from "./settings-find";
 import { useSummaries } from "./settings-glance";
@@ -90,8 +96,9 @@ import { UpdatesRows } from "../updates/updates";
 // and near-live text. « Confidentialité »: what Sondine keeps (private
 // zones, ADR 029), dictation apps, the sites a browser plays. « Voix »:
 // recognition, the user's voice read (ADR 034), dictations, the notch.
-// « iPhone » (ADR 008). « Agents »: the agents that read Sondine and the
-// discussion with one (ADR 027). « Statistiques ». « Données »: a whole
+// « iPhone » (ADR 008). « IA »: the user's Claude answering in « Demander »
+// and writing the journal, its models (ADR 027, ADR 063). « Agents »: the
+// apps that read Sondine (ADR 011). « Statistiques ». « Données »: a whole
 // backup and its restore (ADR 048). « Avancé »: capture health, as the
 // Status screen showed it.
 
@@ -190,6 +197,7 @@ const PAGES: Record<SettingsPage, Page> = {
         <SettingsGroup>
           <SettingsRow anchor="language" label={m.language_label()} control={<LanguageSwitch />} />
           <SettingsRow anchor="theme" label={m.theme_label()} control={<ThemeSwitch />} />
+          <TracesSwitch />
           <SettingAnchor id="login-item">
             <LoginItemRow />
           </SettingAnchor>
@@ -277,6 +285,17 @@ const PAGES: Record<SettingsPage, Page> = {
       </SettingAnchor>
     ),
   },
+  dictation: {
+    id: "dictation",
+    icon: <KeyboardIcon />,
+    line: <KeyboardOutlineIcon />,
+    title: () => m.settings_dictate_title(),
+    content: () => (
+      <SettingAnchor id="dictate">
+        <DictateSection />
+      </SettingAnchor>
+    ),
+  },
   journal: {
     id: "journal",
     icon: <BookOpenIcon />,
@@ -300,6 +319,9 @@ const PAGES: Record<SettingsPage, Page> = {
         </SettingAnchor>
         <SettingAnchor id="live">
           <LiveTextSection />
+        </SettingAnchor>
+        <SettingAnchor id="annotation">
+          <AnnotationSection />
         </SettingAnchor>
       </SettingsGroup>
     ),
@@ -380,21 +402,32 @@ const PAGES: Record<SettingsPage, Page> = {
       </SettingAnchor>
     ),
   },
+  ai: {
+    id: "ai",
+    // No outline sparkle in the committed subset (ADR 009): the filled mark in the column too.
+    icon: <SparkleIcon />,
+    line: <SparkleIcon />,
+    title: () => m.ai_title(),
+    content: () => (
+      <>
+        {/* Claude working for Sondine, here only (ADR 063), and the rare « Sort again » last. */}
+        <SettingAnchor id="chat">
+          <ChatSection />
+        </SettingAnchor>
+        <SortAgainSection />
+      </>
+    ),
+  },
   agents: {
     id: "agents",
     icon: <ChatIcon />,
     line: <ChatOutlineIcon />,
     title: () => m.agents_title(),
     content: () => (
-      <>
-        <SettingAnchor id="agents">
-          <AgentsSection />
-        </SettingAnchor>
-        {/* Its row says what it is: no title above it. */}
-        <SettingAnchor id="chat">
-          <ChatSection />
-        </SettingAnchor>
-      </>
+      // The apps that read Sondine from outside (ADR 011); Claude for Sondine is on IA.
+      <SettingAnchor id="agents">
+        <AgentsSection />
+      </SettingAnchor>
     ),
   },
   statistics: {
@@ -458,8 +491,8 @@ export function settingsPagesForPalette() {
 const GROUPS: readonly (readonly SettingsPage[])[] = [
   ["general", "shortcuts"],
   ["listening", "privacy", "transcription", "vocabulary"],
-  ["voices", "journal"],
-  ["phone", "agents"],
+  ["voices", "journal", "dictation"],
+  ["phone", "ai", "agents"],
   ["subscription"],
   ["data", "statistics", "advanced"],
 ];

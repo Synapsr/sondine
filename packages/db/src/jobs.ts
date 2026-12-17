@@ -171,6 +171,12 @@ export interface RunnableJobOptions {
   readonly traces: boolean;
   /** Which jobs: every one, a dictation's only, or every other one. */
   readonly jobs?: "all" | "dictations" | "others";
+  /**
+   * During an engine's outage: a job never failed on goes first, then the
+   * one whose last failure is the oldest, whatever their priority, so
+   * asked-for jobs that keep failing never hold back another one.
+   */
+  readonly untriedFirst?: boolean;
 }
 
 /** The dictations that may run, in the queue's order. */
@@ -196,8 +202,9 @@ export function runnableDictations(db: Database, nowMs: number, limit = 20): Run
 }
 
 /**
- * The next job to run: lowest priority value, then oldest. Trace jobs are
- * left out unless `traces`.
+ * The next job to run: lowest priority value, then the ones no engine failed
+ * on, then oldest; with `untriedFirst`, the ones no engine failed on, then
+ * the oldest failure, before any priority. Trace jobs are left out unless `traces`.
  */
 export function nextRunnableJob(
   db: Database,
@@ -207,17 +214,32 @@ export function nextRunnableJob(
   const jobs = options.jobs ?? "all";
   const row = db
     .statement(
-      `SELECT j.id, j.episode_id, j.input_generation, j.priority,
+      `WITH runnable AS (SELECT j.*,
+         (SELECT max(a.finished_at_ms) FROM job_attempts a
+          WHERE a.job_id = j.id AND (a.outcome = 'failed' OR a.error_code = 'crashed')) AS failed_at
+       FROM jobs j WHERE j.kind = 'analysis' AND j.state = 'queued')
+       SELECT j.id, j.episode_id, j.input_generation, j.priority,
          coalesce(json_extract(j.payload, '$.requested'), 0) AS requested,
          coalesce(e.context = 'dictation', 0) AS dictation
-       FROM jobs j LEFT JOIN episodes e ON e.id = j.episode_id
-       WHERE j.kind = 'analysis' AND j.state = 'queued' AND j.episode_id IS NOT NULL
+       FROM runnable j LEFT JOIN episodes e ON e.id = j.episode_id
+       WHERE j.episode_id IS NOT NULL
          AND (j.not_before_ms IS NULL OR j.not_before_ms <= ?) AND j.priority <= ?
          AND (? = 'all' OR (? = 'dictations') = coalesce(e.context = 'dictation', 0))
-       ORDER BY j.priority, j.created_at_ms, j.id
+       -- A job whose engine failed goes after those not tried yet, the longest
+       -- untried first: two that keep failing never hold back a third. During
+       -- an outage, before any priority: the ones never failed on, then the
+       -- oldest failure, so each job has its turn.
+       ORDER BY CASE WHEN ? = 1 THEN coalesce(j.failed_at, 0) ELSE 0 END,
+         j.priority, j.failed_at, j.created_at_ms, j.id
        LIMIT 1`,
     )
-    .get(nowMs, options.traces ? analysisPriorities.trace : analysisPriorities.media, jobs, jobs);
+    .get(
+      nowMs,
+      options.traces ? analysisPriorities.trace : analysisPriorities.media,
+      jobs,
+      jobs,
+      options.untriedFirst === true ? 1 : 0,
+    );
   if (row === undefined) return null;
   return {
     jobId: int(row, "id"),
@@ -227,6 +249,21 @@ export function nextRunnableJob(
     requested: int(row, "requested") !== 0,
     dictation: int(row, "dictation") !== 0,
   };
+}
+
+/** Of `episodeIds`, those whose analysis job still waits or runs. */
+export function episodesAwaitingAnalysis(db: Database, episodeIds: readonly number[]): Set<number> {
+  if (episodeIds.length === 0) return new Set();
+  return new Set(
+    db
+      .statement(
+        `SELECT DISTINCT episode_id FROM jobs
+         WHERE kind = 'analysis' AND state IN ('queued', 'running')
+           AND episode_id IN (SELECT value FROM json_each(?))`,
+      )
+      .all(JSON.stringify(episodeIds))
+      .map((row) => int(row, "episode_id")),
+  );
 }
 
 /** When the earliest delayed job becomes runnable, or null when none waits. */
@@ -252,6 +289,50 @@ export function nextRetryEpisodeId(db: Database, nowMs: number): number | null {
   return row === undefined ? null : intOrNull(row, "episode_id");
 }
 
+/**
+ * A job's last failed attempt's code; `server_engine` when a compute server's
+ * own engine failed (ADR 040), which the attempt stores as `crashed`.
+ */
+const LAST_FAILURE = `(SELECT CASE WHEN a.error_code = 'crashed' AND a.error_message = 'server-engine'
+    THEN 'server_engine' ELSE a.error_code END
+  FROM job_attempts a WHERE a.job_id = j.id AND a.outcome = 'failed'
+  ORDER BY a.attempt DESC LIMIT 1)`;
+
+export interface AnalysisJobRow {
+  readonly state: "queued" | "running" | "failed";
+  /** The last failed attempt's code; null before any failed. */
+  readonly failure: string | null;
+  /** While queued: not before then (a retry's delay); null when it may run now. */
+  readonly notBeforeMs: number | null;
+}
+
+/**
+ * An episode's latest analysis job, while it waits or runs, or once it failed
+ * and nothing replaced its transcript; null otherwise.
+ */
+export function analysisJobOf(
+  db: Database,
+  episodeId: number,
+  nowMs: number,
+): AnalysisJobRow | null {
+  const row = db
+    .statement(
+      `SELECT j.state, j.not_before_ms, ${LAST_FAILURE} AS failure
+       FROM jobs j JOIN episodes e ON e.id = j.episode_id
+       WHERE j.kind = 'analysis' AND j.episode_id = ?
+         AND (j.state IN ('queued', 'running') OR (j.state = 'failed' AND e.analysis_state = 'failed'))
+         AND j.id = (SELECT max(k.id) FROM jobs k WHERE k.episode_id = j.episode_id AND k.kind = 'analysis')`,
+    )
+    .get(episodeId);
+  if (row === undefined) return null;
+  const notBeforeMs = intOrNull(row, "not_before_ms");
+  return {
+    state: oneOfValues(row, "state", ["queued", "running", "failed"] as const),
+    failure: strOrNull(row, "failure"),
+    notBeforeMs: notBeforeMs !== null && notBeforeMs > nowMs ? notBeforeMs : null,
+  };
+}
+
 export interface AnalysisRequestRow {
   readonly episodeId: number;
   readonly state: "queued" | "running" | "failed";
@@ -269,9 +350,7 @@ export const FAILED_REQUEST_SHOWN_MS = 7 * 24 * 3_600_000;
 export function analysisRequests(db: Database, nowMs: number, limit = 20): AnalysisRequestRow[] {
   return db
     .statement(
-      `SELECT j.episode_id, j.state,
-         (SELECT a.error_code FROM job_attempts a WHERE a.job_id = j.id AND a.outcome = 'failed'
-          ORDER BY a.attempt DESC LIMIT 1) AS failure
+      `SELECT j.episode_id, j.state, ${LAST_FAILURE} AS failure
        FROM jobs j JOIN episodes e ON e.id = j.episode_id
        WHERE j.kind = 'analysis' AND coalesce(json_extract(j.payload, '$.requested'), 0) = 1
          AND (j.state IN ('queued', 'running')
@@ -449,6 +528,15 @@ export interface RunOutcome {
   readonly metrics: Readonly<Record<string, string | number | boolean | null>>;
   readonly modelSha256: string | null;
   readonly engineConfig?: Readonly<Record<string, unknown>>;
+  /**
+   * The engine that ran, when only its result says: a compute server names
+   * its own (ADR 066), the run was claimed under the Mac's name for it.
+   */
+  readonly engine?: {
+    readonly engineId: string;
+    readonly engineVersion: string;
+    readonly engineRuntime: string;
+  };
   readonly nowMs: number;
 }
 
@@ -456,13 +544,18 @@ export interface RunOutcome {
 export function recordRunOutcome(db: Database, runId: number, outcome: RunOutcome): void {
   db.statement(
     `UPDATE analysis_runs SET coverage = ?, metrics = ?, model_sha256 = coalesce(?, model_sha256),
-       engine_config = coalesce(?, engine_config), finished_at_ms = ?
+       engine_config = coalesce(?, engine_config), engine_id = coalesce(?, engine_id),
+       engine_version = coalesce(?, engine_version), engine_runtime = coalesce(?, engine_runtime),
+       finished_at_ms = ?
      WHERE id = ?`,
   ).run(
     outcome.coverage,
     JSON.stringify(outcome.metrics),
     outcome.modelSha256,
     outcome.engineConfig === undefined ? null : JSON.stringify(outcome.engineConfig),
+    outcome.engine?.engineId ?? null,
+    outcome.engine?.engineVersion ?? null,
+    outcome.engine?.engineRuntime ?? null,
     outcome.nowMs,
     runId,
   );
@@ -548,6 +641,8 @@ export function failAttempt(db: Database, input: FailAttemptInput): FailAttemptR
 export interface CancelAttemptInput extends AttemptRef {
   /** Why: `admission`, `stale_generation`, `shutdown`… Stored as the error code. */
   readonly reason: string;
+  /** Not before then: the other jobs go first meanwhile. */
+  readonly notBeforeMs?: number;
 }
 
 /**
@@ -572,7 +667,7 @@ export function cancelAttempt(db: Database, input: CancelAttemptInput): JobState
       ).run(input.nowMs, input.nowMs, input.jobId);
       return "cancelled";
     }
-    requeue(db, input.jobId, episodeId, null, input.nowMs);
+    requeue(db, input.jobId, episodeId, input.notBeforeMs ?? null, input.nowMs);
     return "queued";
   });
 }

@@ -2,8 +2,13 @@ import type { JournalCommitment, JournalVoice } from "@sondine/api";
 import { describe, expect, it } from "vitest";
 import {
   commitmentGroups,
+  commitmentCitations,
   commitmentPeople,
+  commitmentWords,
+  daysWaited,
+  thePoint,
   commitmentPieces,
+  journalPausedLine,
   journalPieces,
   journalReading,
   journalText,
@@ -60,7 +65,14 @@ describe("the journal's voices", () => {
 
   it("puts the voices of a commitment where its sentence names them", () => {
     const commitment = (who: JournalVoice | null, to: JournalVoice | null) =>
-      ({ text: "{P1} envoie le devis", who, to, voices: [marie, jean] }) as JournalCommitment;
+      ({
+        text: "{P1} envoie le devis",
+        who,
+        to,
+        voices: [marie, jean],
+        edited: false,
+        brief: null,
+      }) as JournalCommitment;
     expect(commitmentPeople(commitment(marie, jean))).toEqual([marie, " → ", jean]);
     expect(commitmentPeople(commitment(null, marie))).toEqual(["to ", marie]);
     expect(commitmentPieces(commitment(marie, null))).toEqual([marie, " envoie le devis"]);
@@ -95,7 +107,64 @@ describe("today's commitments", () => {
     to,
     due: null,
     dueText: null,
+    brief: null,
+    doneHint: null,
     ...extra,
+  });
+
+  it("reads as its brief once written, unless the user wrote their own words", () => {
+    const brief = {
+      status: "written" as const,
+      title: "Envoyer à {P2} le devis signé",
+      context: null,
+      citations: [
+        { episodeId: 1, segmentId: 6, startMs: 0, endMs: 1, speaker: null, text: "Le devis ?" },
+      ],
+    };
+    expect(commitmentWords(commitment(me, marie, "2026-11-09", { brief }))).toBe(brief.title);
+    // Its hover and its way there show the sentences the brief rests on.
+    const cited = [
+      {
+        episodeId: 1,
+        segmentId: 7,
+        startMs: 0,
+        endMs: 1,
+        speaker: null,
+        text: "Tu as reçu le devis signé ?",
+      },
+    ];
+    expect(
+      commitmentCitations(
+        commitment(me, marie, "2026-11-09", { brief: { ...brief, citations: cited } }),
+      ),
+    ).toEqual(cited);
+    expect(
+      commitmentWords(commitment(me, marie, "2026-11-09", { brief, edited: true, text: "Mien" })),
+    ).toBe("Mien");
+    expect(
+      commitmentWords(
+        commitment(me, marie, "2026-11-09", { brief: { ...brief, status: "unsaid", title: null } }),
+      ),
+    ).toBe("envoyer le devis");
+  });
+
+  it("puts today's point in order: late first, the longest waited first, whom things are open with", () => {
+    const today = "2026-11-10";
+    const late = commitment(me, jean, "2026-11-09", { due: "2026-11-08" });
+    const soon = commitment(me, jean, "2026-11-09", { due: "2026-11-11" });
+    const undated = commitment(me, marie, "2026-11-09");
+    const owedOld = commitment(jean, me, "2026-11-03");
+    const owedNew = commitment(marie, me, "2026-11-09");
+    const point = thePoint([undated, soon, owedNew, late, owedOld], today);
+    expect(point.todo).toEqual([late, soon, undated]);
+    expect(point.waiting).toEqual([owedOld, owedNew]);
+    // Only the people the user named: Marie here is a guess to confirm.
+    expect(point.people).toEqual([["Jean", 3]]);
+  });
+
+  it("counts whole days waited, in the Mac's days", () => {
+    expect(daysWaited(noon("2026-11-10"), "2026-11-10")).toBe(0);
+    expect(daysWaited(noon("2026-11-03"), "2026-11-10")).toBe(7);
   });
 
   it("keeps the user's and those made to them, folds the others' and the old ones", () => {
@@ -136,6 +205,8 @@ describe("the Commitments page's columns and people", () => {
     to,
     due: null,
     dueText: null,
+    brief: null,
+    doneHint: null,
   });
 
   it("splits what the user has to do from what is owed to them", () => {
@@ -165,5 +236,13 @@ describe("a journal on its way", () => {
     expect(journalBusy({ requested: true, writing: false })).toBe(true);
     expect(journalBusy({ requested: false, writing: true })).toBe(true);
     expect(journalBusy({ requested: false, writing: false })).toBe(false);
+  });
+});
+
+describe("the journal's provider not answering", () => {
+  it("names the provider that writes it, Codex as well as Claude (ADR 063)", () => {
+    expect(journalPausedLine("codex")).toContain("Codex");
+    expect(journalPausedLine("codex")).not.toContain("Claude");
+    expect(journalPausedLine("claude")).toContain("Claude");
   });
 });

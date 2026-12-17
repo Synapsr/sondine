@@ -54,6 +54,9 @@ interface ShortcutsContextValue {
   /** The page's actions mounted now: the player's on the same chord stand aside. */
   readonly pageActive: ReadonlySet<ShortcutId>;
   setPageActive(id: ShortcutId, on: boolean): void;
+  /** How many open views take the player's keys (an annotation's keyframe opened large). */
+  readonly playerKeysTaken: number;
+  takePlayerKeys(on: boolean): void;
 }
 
 const ShortcutsContext = createContext<ShortcutsContextValue | null>(null);
@@ -129,6 +132,11 @@ export function ShortcutsProvider({
     });
   }, []);
 
+  const [playerKeysTaken, setPlayerKeysTaken] = useState(0);
+  const takePlayerKeys = useCallback((on: boolean) => {
+    setPlayerKeysTaken((count) => Math.max(0, count + (on ? 1 : -1)));
+  }, []);
+
   const value = useMemo<ShortcutsContextValue>(
     () => ({
       platform,
@@ -148,8 +156,19 @@ export function ShortcutsProvider({
       resetAll: () => commit({}),
       pageActive,
       setPageActive,
+      playerKeysTaken,
+      takePlayerKeys,
     }),
-    [overrides, platform, commit, latest, pageActive, setPageActive],
+    [
+      overrides,
+      platform,
+      commit,
+      latest,
+      pageActive,
+      setPageActive,
+      playerKeysTaken,
+      takePlayerKeys,
+    ],
   );
 
   return <ShortcutsContext value={value}>{children}</ShortcutsContext>;
@@ -164,6 +183,27 @@ export function useShortcuts(): ShortcutsContextValue {
 const PAGE_SCOPES = new Set(["episode", "calendar", "settings"]);
 
 /**
+ * Whether an action stands aside: a player's key while a view takes the
+ * player's keys (an annotation's keyframe opened large), or on the chord of
+ * a page's action that is on.
+ */
+export function standsAside(input: {
+  readonly scope: string;
+  readonly binding: string | null;
+  readonly pageActive: ReadonlySet<ShortcutId>;
+  readonly bindings: Readonly<Record<ShortcutId, string | null>>;
+  readonly aliases: Readonly<Partial<Record<ShortcutId, string | null>>>;
+  readonly playerKeysTaken: number;
+}): boolean {
+  const { scope, binding, pageActive, bindings, aliases, playerKeysTaken } = input;
+  if (scope !== "player" || binding === null) return false;
+  return (
+    playerKeysTaken > 0 ||
+    [...pageActive].some((other) => bindings[other] === binding || aliases[other] === binding)
+  );
+}
+
+/**
  * Runs `handler` on the action's current binding; nothing while it is
  * unbound or `enabled` is false (an action outside its scope). A page's
  * action marks itself on while mounted; the player's stand aside on the
@@ -174,7 +214,7 @@ export function useShortcut(
   handler: () => void,
   { enabled = true }: { enabled?: boolean } = {},
 ): void {
-  const { bindings, aliases, pageActive, setPageActive } = useShortcuts();
+  const { bindings, aliases, pageActive, setPageActive, playerKeysTaken } = useShortcuts();
   const scope = SHORTCUT_ACTIONS[id].scope;
   const binding = bindings[id];
   const alias = aliases[id] ?? null;
@@ -183,10 +223,7 @@ export function useShortcut(
     setPageActive(id, true);
     return () => setPageActive(id, false);
   }, [id, scope, enabled, setPageActive]);
-  const shadowed =
-    scope === "player" &&
-    binding !== null &&
-    [...pageActive].some((other) => bindings[other] === binding || aliases[other] === binding);
+  const shadowed = standsAside({ scope, binding, pageActive, bindings, aliases, playerKeysTaken });
   const run = (event: KeyboardEvent) => {
     // Keys typed in Graphical's development editor stay the editor's.
     if (isEditorInteraction(event)) return;
@@ -202,6 +239,20 @@ export function useShortcut(
   } as const;
   useHotkey(binding, run, options);
   useHotkey(alias, run, { ...options, enabled: options.enabled && alias !== null });
+}
+
+/**
+ * While `active`, the player's keys stand aside (← → would seek): a view that
+ * reads them itself, such as an annotation's keyframe opened large.
+ */
+export function useTakePlayerKeys(active: boolean): void {
+  // Without a provider (a specimen, a test), there are no player keys to take.
+  const takePlayerKeys = use(ShortcutsContext)?.takePlayerKeys;
+  useEffect(() => {
+    if (!active || takePlayerKeys === undefined) return;
+    takePlayerKeys(true);
+    return () => takePlayerKeys(false);
+  }, [active, takePlayerKeys]);
 }
 
 /** The binding as shown to the user, for example "⌘ K"; null while unbound. */

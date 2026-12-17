@@ -213,7 +213,7 @@ export async function ensureContextFolders(paths: ContextPaths): Promise<void> {
 export async function stageFile(
   source: string,
   paths: ContextPaths,
-  options: { readonly name?: string } = {},
+  options: { readonly name?: string; readonly maxBytes?: number } = {},
 ): Promise<StagedFile> {
   let real: string;
   try {
@@ -227,7 +227,8 @@ export async function stageFile(
   if (inside(real, dataDir) && !fromStaging) throw new ContextFileFailure("unreadable");
   const info = await lstat(real).catch(() => null);
   if (info === null || !info.isFile()) throw new ContextFileFailure("unreadable");
-  if (info.size > MAX_CONTEXT_FILE_BYTES) throw new ContextFileFailure("too-large");
+  if (info.size > (options.maxBytes ?? MAX_CONTEXT_FILE_BYTES))
+    throw new ContextFileFailure("too-large");
   const name = safeFileName(options.name ?? basename(source));
   const stagedPath = join(paths.staging, randomUUID());
   try {

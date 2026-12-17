@@ -36,18 +36,26 @@ enum UnixSocket {
         let fd = socket(AF_UNIX, SOCK_STREAM, 0)
         guard fd >= 0 else { throw SocketError("socket: \(String(cString: strerror(errno)))") }
         var address = try socketAddress(path)
-        // The node is created with mode 0600 (umask), then set explicitly.
-        let previous = umask(0o177)
+        // Never `umask` here: it is the process's, not this thread's. Set around `bind`, it
+        // took the search bit from any directory another thread made meanwhile (a spool day,
+        // a dictation's run/dictation), which then refused its files. The node is made with
+        // the process's usual mode, then set to 0600 before `listen`, so no connection is
+        // accepted before; the directory is this user's and nobody else can write it
+        // (`prepare`), and `peerIsSameUser` refuses any other user's connection.
         let bound = withUnsafePointer(to: &address) {
             $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { bind(fd, $0, socklen_t(MemoryLayout<sockaddr_un>.size)) }
         }
-        umask(previous)
         guard bound == 0 else {
             let message = String(cString: strerror(errno))
             close(fd)
             throw SocketError("bind: \(message)")
         }
-        chmod(path, 0o600)
+        guard chmod(path, 0o600) == 0 else {
+            let message = String(cString: strerror(errno))
+            close(fd)
+            unlink(path)
+            throw SocketError("chmod: \(message)")
+        }
         guard Darwin.listen(fd, 4) == 0 else {
             let message = String(cString: strerror(errno))
             close(fd)

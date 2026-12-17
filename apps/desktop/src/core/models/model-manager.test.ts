@@ -207,6 +207,8 @@ describe("model manager", () => {
       ],
       freeDiskBytes: 50 * 1024 ** 3,
       memoryBytes: 32 * 1024 ** 3,
+      // From 16 GB, the light transcription writes with Qwen3-ASR (ADR 062).
+      light: ["qwen3-asr-1.7b-q8", "nemotron-3-diarization-99m-q8"],
     });
   });
 
@@ -290,6 +292,22 @@ describe("model manager", () => {
     await phase(h, "ready");
     const closed = harness({ catalog: [{ ...artifact(), artifactId: "other" }], pick: null });
     expect((await closed.manager.pick("other")).outcome).toBe("cancelled");
+  });
+
+  it("adds a file as the model of its size, and says when it is none of them", async () => {
+    const path = join(dir, "added.gguf");
+    writeFileSync(path, content);
+    const h = harness({ pick: path });
+    h.manager.start();
+    await phase(h, "missing");
+    expect((await h.manager.addFile(["test-model"])).outcome).toBe("importing");
+    await phase(h, "ready");
+    const other = join(dir, "other.gguf");
+    writeFileSync(other, content.subarray(1));
+    const wrong = harness({ catalog: [{ ...artifact(), artifactId: "other" }], pick: other });
+    wrong.manager.start();
+    await phase(wrong, "missing");
+    expect((await wrong.manager.addFile(["other"])).outcome).toBe("unknown-file");
   });
 
   it("downloads once however often it is asked, with progress at most 4 times a second", async () => {

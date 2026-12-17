@@ -1,8 +1,11 @@
 import type { ArtifactRef } from "../contract.ts";
 import {
+  APACHE_2_0_LICENSE,
   CC_BY_4_0_LICENSE,
   NEMOTRON_OPENMDW_LICENSE,
+  NEMOTRON_STREAMING_OPENMDW_LICENSE,
   QWEN_APACHE_2_0_LICENSE,
+  WHISPER_MIT_LICENSE,
 } from "./license-texts.ts";
 
 /**
@@ -40,8 +43,11 @@ export interface CatalogArtifact extends ArtifactRef {
    * `final`: the transcript every episode needs, so onboarding asks for it.
    * `live`: near-live text, only for the setting that turns it on.
    * `journal`: the daily journal's language model (ADR 028), from Settings ▸ Journal.
+   * `dictation`: a model of Sondine's dictation (ADR 056) besides Parakeet, on demand.
+   * `light`: the light final transcription of a Mac under 32 GB (ADR 062), when the user picks it.
+   * `cleanup`: the dictation's cleanup on this Mac (ADR 064), from Settings ▸ Dictée.
    */
-  readonly role: "final" | "live" | "journal";
+  readonly role: "final" | "live" | "journal" | "dictation" | "light" | "cleanup";
 }
 
 export const NEMOTRON_ARTIFACT: CatalogArtifact = {
@@ -154,10 +160,340 @@ https://huggingface.co/unsloth/Qwen3.5-9B-GGUF
   role: "journal",
 };
 
+/**
+ * The dictation's cleanup on this Mac (ADR 064): Qwen3.5 4B, the light
+ * level's best on the invented set (every filler, 89 % of self-corrections,
+ * nothing invented, no order obeyed), 0.85 s warm at the median against the
+ * 9B's 1.8 s (`bench/results/dictation-cleanup-2026-12-10.md`).
+ */
+export const CLEANUP_ARTIFACT: CatalogArtifact = {
+  artifactId: "qwen3.5-4b-q4km",
+  // The GGUF repository's revision, shortened.
+  version: "e87f176",
+  label: "Qwen3.5 4B (Q4_K_M)",
+  fileName: "model.gguf",
+  url: "https://huggingface.co/unsloth/Qwen3.5-4B-GGUF/resolve/e87f176479d0855a907a41277aca2f8ee7a09523/Qwen3.5-4B-Q4_K_M.gguf",
+  sizeBytes: 2_740_937_888,
+  sha256: "00fe7986ff5f6b463e62455821146049db6f9313603938a70800d1fb69ef11a4",
+  license: {
+    id: "Apache-2.0",
+    // The same text as Qwen3.5 9B's, byte for byte once in LF.
+    text: QWEN_APACHE_2_0_LICENSE,
+    sha256: "50cbab8a892c5f2993b8c7351a99182507472def3b1374558308605d99b86b32",
+    url: "https://huggingface.co/Qwen/Qwen3.5-4B/blob/851bf6e806efd8d0a36b00ddf55e13ccb7b8cd0a/LICENSE",
+  },
+  notices: `Qwen3.5-4B
+Copyright 2026 Alibaba Cloud.
+Licensed under the Apache License, Version 2.0 (LICENSE.txt).
+
+Source model: https://huggingface.co/Qwen/Qwen3.5-4B
+(revision 851bf6e806efd8d0a36b00ddf55e13ccb7b8cd0a).
+GGUF conversion, Q4_K_M weights, by Unsloth:
+https://huggingface.co/unsloth/Qwen3.5-4B-GGUF
+(revision e87f176479d0855a907a41277aca2f8ee7a09523). Sondine uses the file unchanged.
+`,
+  distribution: "user-download",
+  // 3 GB resident while it works, beside Parakeet and the helper (ADR 064).
+  minimumMemoryBytes: 16 * 1024 ** 3,
+  knownLocations: [
+    // The cleanup study's copy (bench/results/dictation-cleanup-2026-12-10.md).
+    "Library/Caches/sondine-bench/models/textgen/qwen3.5-4b-q4_k_m.gguf",
+  ],
+  role: "cleanup",
+};
+
+/** Hex keeps the same files under their upstream names (ADR 056 "The engines"). */
+const hexModel = (fileName: string) => `Library/Application Support/hex/models/${fileName}`;
+
+/**
+ * Dictation (ADR 056), on transcribe.cpp: Cohere Transcribe 2, 2.15B
+ * parameters, 14 languages, which it detects itself. Neither GGUF repository
+ * of Cohere Transcribe 2 holds a license file; both cards name Apache-2.0, as
+ * Cohere Labs' own do.
+ */
+export const COHERE_TRANSCRIBE_2_ARTIFACT: CatalogArtifact = {
+  artifactId: "cohere-transcribe-2.0-q8",
+  // The GGUF repository's revision, shortened.
+  version: "c5ee570",
+  label: "Cohere Transcribe 2 (Q8_0)",
+  fileName: "model.gguf",
+  url: "https://huggingface.co/handy-computer/cohere-transcribe-2.0-gguf/resolve/c5ee570b152bafdede71a08da15a10526d889209/cohere-transcribe-2.0-Q8_0.gguf",
+  sizeBytes: 2_352_361_856,
+  sha256: "5541edf296d1c2eac72aa299d653ad750dc1161c8986e1a3df560c3f1507d9ca",
+  license: {
+    id: "Apache-2.0",
+    text: APACHE_2_0_LICENSE,
+    sha256: "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+    url: "https://www.apache.org/licenses/LICENSE-2.0.txt",
+  },
+  notices: `cohere-transcribe-2.0
+Copyright (c) 2026 Cohere Labs.
+Licensed under the Apache License, Version 2.0 (LICENSE.txt), as its model card states.
+
+Source model: https://huggingface.co/CohereLabs/cohere-transcribe-2.0
+(revision 2562dea).
+GGUF conversion for transcribe.cpp, Q8_0 weights, by handy-computer:
+https://huggingface.co/handy-computer/cohere-transcribe-2.0-gguf
+(revision c5ee570b152bafdede71a08da15a10526d889209). Sondine uses the file unchanged.
+`,
+  distribution: "user-download",
+  minimumMemoryBytes: 16 * 1024 ** 3,
+  knownLocations: [hexModel("cohere-transcribe-2.0-Q8_0.gguf")],
+  role: "dictation",
+};
+
+/** Dictation (ADR 056): Cohere Transcribe 2 Nano, 0.45B parameters, the same 14 languages, detected. */
+export const COHERE_TRANSCRIBE_2_NANO_ARTIFACT: CatalogArtifact = {
+  artifactId: "cohere-transcribe-2.0-nano-q8",
+  // The GGUF repository's revision, shortened.
+  version: "e964315",
+  label: "Cohere Transcribe 2 Nano (Q8_0)",
+  fileName: "model.gguf",
+  url: "https://huggingface.co/handy-computer/cohere-transcribe-2.0-nano-gguf/resolve/e964315c3683c5c767418452ccce0819f455ac11/cohere-transcribe-2.0-nano-Q8_0.gguf",
+  sizeBytes: 527_797_280,
+  sha256: "2afb16bce03e75f2c25aefc3dbc0eaba8734a98a6ddb3bba50147d6b6fcbcd89",
+  license: {
+    id: "Apache-2.0",
+    text: APACHE_2_0_LICENSE,
+    sha256: "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+    url: "https://www.apache.org/licenses/LICENSE-2.0.txt",
+  },
+  notices: `cohere-transcribe-2.0-nano
+Copyright (c) 2026 Cohere Labs.
+Licensed under the Apache License, Version 2.0 (LICENSE.txt), as its model card states.
+
+Source model: https://huggingface.co/CohereLabs/cohere-transcribe-2.0-nano
+(revision f99c597).
+GGUF conversion for transcribe.cpp, Q8_0 weights, by handy-computer:
+https://huggingface.co/handy-computer/cohere-transcribe-2.0-nano-gguf
+(revision e964315c3683c5c767418452ccce0819f455ac11). Sondine uses the file unchanged.
+`,
+  distribution: "user-download",
+  minimumMemoryBytes: 8 * 1024 ** 3,
+  knownLocations: [hexModel("cohere-transcribe-2.0-nano-Q8_0.gguf")],
+  role: "dictation",
+};
+
+/**
+ * Dictation (ADR 056), on transcribe.cpp: Cohere Transcribe 03-2026, 14
+ * languages and no language detection (the worker picks one, see
+ * native/transcribe-worker). Cohere Transcribe 2 replaces it: it stays for
+ * whoever chose it, and is offered to no one else (`retired` in
+ * dictation-models.ts).
+ */
+export const COHERE_TRANSCRIBE_ARTIFACT: CatalogArtifact = {
+  artifactId: "cohere-transcribe-03-2026-q8",
+  // The GGUF repository's revision, shortened.
+  version: "7353b60",
+  label: "Cohere Transcribe 03-2026 (Q8_0)",
+  fileName: "model.gguf",
+  url: "https://huggingface.co/handy-computer/cohere-transcribe-03-2026-gguf/resolve/7353b6040bdc1be9e5a3823d99d5fe12afe88264/cohere-transcribe-03-2026-Q8_0.gguf",
+  sizeBytes: 2_410_655_232,
+  sha256: "931916663432fd895423a4291a8400221802b288967ca2d435fc5e3141c9e71e",
+  license: {
+    id: "Apache-2.0",
+    text: APACHE_2_0_LICENSE,
+    sha256: "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+    url: "https://huggingface.co/handy-computer/cohere-transcribe-03-2026-gguf/blob/7353b6040bdc1be9e5a3823d99d5fe12afe88264/LICENSE",
+  },
+  notices: `cohere-transcribe-03-2026
+Copyright (c) 2026 Cohere Labs.
+Licensed under the Apache License, Version 2.0 (LICENSE.txt).
+
+Source model: https://huggingface.co/CohereLabs/cohere-transcribe-03-2026
+(revision 76b8b23).
+GGUF conversion for transcribe.cpp, Q8_0 weights, by handy-computer:
+https://huggingface.co/handy-computer/cohere-transcribe-03-2026-gguf
+(revision 7353b6040bdc1be9e5a3823d99d5fe12afe88264), whose NOTICE reads:
+
+Modifications: handy-computer converted
+https://huggingface.co/CohereLabs/cohere-transcribe-03-2026 at commit 76b8b23
+to GGUF for transcribe.cpp (https://github.com/handy-computer/transcribe.cpp).
+Conversion repackages the weights, renaming and re-laying-out tensors; the
+quantized files (Q8_0, Q6_K, Q5_K_M, Q4_K_M) also store them at reduced
+numeric precision. The weights were not retrained or fine-tuned.
+
+Sondine uses the file unchanged.
+`,
+  distribution: "user-download",
+  minimumMemoryBytes: 16 * 1024 ** 3,
+  knownLocations: [hexModel("cohere-transcribe-03-2026-Q8_0.gguf")],
+  role: "dictation",
+};
+
+/** Dictation (ADR 056): Nemotron 3.5 ASR Streaming 0.6B, small and fast, 32 locales. */
+export const NEMOTRON_STREAMING_ARTIFACT: CatalogArtifact = {
+  artifactId: "nemotron-3.5-asr-streaming-0.6b-q8",
+  // The GGUF repository's revision, shortened.
+  version: "53ce288",
+  label: "Nemotron 3.5 ASR Streaming 0.6B (Q8_0)",
+  fileName: "model.gguf",
+  url: "https://huggingface.co/handy-computer/nemotron-3.5-asr-streaming-0.6b-gguf/resolve/53ce288f69326b415aeef030cfcb02a08a8096dd/nemotron-3.5-asr-streaming-0.6b-Q8_0.gguf",
+  sizeBytes: 751_094_240,
+  sha256: "b94545b313b3223fda7b2857a52681da813935c2127643d1e9ff0c23d988089c",
+  license: {
+    id: "OpenMDW-1.1",
+    text: NEMOTRON_STREAMING_OPENMDW_LICENSE,
+    sha256: "2ab44b68365473c112f5092211a38f231cb23e50de68b75a13369adbd76a74df",
+    url: "https://huggingface.co/handy-computer/nemotron-3.5-asr-streaming-0.6b-gguf/blob/53ce288f69326b415aeef030cfcb02a08a8096dd/LICENSE",
+  },
+  notices: `nemotron-3.5-asr-streaming-0.6b
+Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+Licensed under the OpenMDW License Agreement, version 1.1 (LICENSE.txt).
+
+Source model: https://huggingface.co/nvidia/nemotron-3.5-asr-streaming-0.6b
+(revision 24b151a).
+GGUF conversion for transcribe.cpp, Q8_0 weights, by handy-computer:
+https://huggingface.co/handy-computer/nemotron-3.5-asr-streaming-0.6b-gguf
+(revision 53ce288f69326b415aeef030cfcb02a08a8096dd), whose NOTICE reads:
+
+Modifications: handy-computer converted
+https://huggingface.co/nvidia/nemotron-3.5-asr-streaming-0.6b at commit
+24b151a to GGUF for transcribe.cpp
+(https://github.com/handy-computer/transcribe.cpp). Conversion repackages the
+weights, renaming and re-laying-out tensors; the quantized files (Q8_0, Q6_K,
+Q5_K_M, Q4_K_M) also store them at reduced numeric precision. The weights were
+not retrained or fine-tuned.
+
+Sondine uses the file unchanged.
+`,
+  // ADR 005: OpenMDW weights are a download the user starts.
+  distribution: "user-download",
+  minimumMemoryBytes: 8 * 1024 ** 3,
+  knownLocations: [hexModel("nemotron-3.5-asr-streaming-0.6b-Q8_0.gguf")],
+  role: "dictation",
+};
+
+/**
+ * Dictation (ADR 056): Whisper large-v3-turbo. Pinned at the revision whose
+ * Q8_0 file Hex keeps (306416b); later revisions changed only its metadata
+ * and added the LICENSE file, linked here at the revision that added it.
+ */
+export const WHISPER_TURBO_ARTIFACT: CatalogArtifact = {
+  artifactId: "whisper-large-v3-turbo-q8",
+  // The GGUF repository's revision, shortened.
+  version: "306416b",
+  label: "Whisper large-v3-turbo (Q8_0)",
+  fileName: "model.gguf",
+  url: "https://huggingface.co/handy-computer/whisper-large-v3-turbo-gguf/resolve/306416b9229b0ef0188f81d02f5dd23bb59f17e0/whisper-large-v3-turbo-Q8_0.gguf",
+  sizeBytes: 886_381_824,
+  sha256: "d5e65f2b0828802ae2c231673d31982cebe3a778c95d9494a9f3efee6bd17448",
+  license: {
+    id: "MIT",
+    text: WHISPER_MIT_LICENSE,
+    sha256: "b5d65a59060e68c4ff940e1eddfa6f94b2d68fdf58ed7f4dd57721c997e35e9d",
+    url: "https://huggingface.co/handy-computer/whisper-large-v3-turbo-gguf/blob/18ada752005f5fddef499256f9a458d0b37a203a/LICENSE",
+  },
+  notices: `whisper-large-v3-turbo
+Copyright (c) 2022 OpenAI.
+Licensed under the MIT License (LICENSE.txt).
+
+Source model: https://huggingface.co/openai/whisper-large-v3-turbo
+(revision 41f01f3fe87f28c78e2fbf8b568835947dd65ed9).
+GGUF conversion for transcribe.cpp, Q8_0 weights, by handy-computer:
+https://huggingface.co/handy-computer/whisper-large-v3-turbo-gguf
+(revision 306416b9229b0ef0188f81d02f5dd23bb59f17e0). Sondine uses the file unchanged.
+`,
+  distribution: "user-download",
+  minimumMemoryBytes: 8 * 1024 ** 3,
+  knownLocations: [hexModel("whisper-large-v3-turbo-Q8_0.gguf")],
+  role: "dictation",
+};
+
+/**
+ * The light final transcription's text on a Mac of 16 GB or more under 32 GB
+ * (ADR 062): Qwen3-ASR 1.7B, given each voice's turns one at a time. 30.2 %
+ * tcpWER on SUMM-RE against Nemotron's 17.9 %
+ * (`bench/results/diarization-coreml-2026-12-03.md`).
+ */
+export const LIGHT_ASR_ARTIFACT: CatalogArtifact = {
+  artifactId: "qwen3-asr-1.7b-q8",
+  // The GGUF repository's revision, shortened.
+  version: "81e2423",
+  label: "Qwen3-ASR 1.7B (Q8_0)",
+  fileName: "model.gguf",
+  url: "https://huggingface.co/sakasegawa/Qwen3-ASR-1.7B-GGUF/resolve/81e2423d24073cdeeccb5951df16accc89e075a2/Qwen3-ASR-1.7B-Q8_0.gguf",
+  sizeBytes: 2_176_109_216,
+  sha256: "5f219b78a1d9c3b9e97da27708b36f8a0bc1bfc1650b541c0a6dbaf87c9a62d0",
+  license: {
+    // Neither repository holds a license file; both cards name Apache-2.0.
+    id: "Apache-2.0",
+    text: APACHE_2_0_LICENSE,
+    sha256: "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+    url: "https://www.apache.org/licenses/LICENSE-2.0.txt",
+  },
+  notices: `Qwen3-ASR-1.7B
+Copyright (c) Alibaba Cloud, the Qwen team.
+Licensed under the Apache License, Version 2.0 (LICENSE.txt), as its model card states.
+
+Source model: https://huggingface.co/Qwen/Qwen3-ASR-1.7B
+(revision 7278e1e70fe206f11671096ffdd38061171dd6e5).
+GGUF conversion for speech.cpp, Q8_0 weights, by Sakasegawa:
+https://huggingface.co/sakasegawa/Qwen3-ASR-1.7B-GGUF
+(revision 81e2423d24073cdeeccb5951df16accc89e075a2). Sondine uses the file unchanged.
+`,
+  distribution: "user-download",
+  minimumMemoryBytes: 16 * 1024 ** 3,
+  knownLocations: [
+    // The bench's pinned copy (apps/bench/src/asr/assets.ts).
+    "Library/Caches/sondine-bench/models/qwen3-asr-1.7b/Qwen3-ASR-1.7B-Q8_0.gguf",
+    "Library/Application Support/sondine-bench/models/qwen3-asr-1.7b/Qwen3-ASR-1.7B-Q8_0.gguf",
+  ],
+  role: "light",
+};
+
+/**
+ * Who speaks when, for the light final transcription (ADR 062): NVIDIA's
+ * Nemotron 3 Diarization, a Streaming Sortformer of 99M parameters, in
+ * speech.cpp. 13.6 % DER on SUMM-RE, the right number of voices in 8 of 8.
+ */
+export const DIARIZER_ARTIFACT: CatalogArtifact = {
+  artifactId: "nemotron-3-diarization-99m-q8",
+  // The GGUF repository's revision, shortened.
+  version: "9096d41",
+  label: "Nemotron 3 Diarization 99M (Q8_0)",
+  fileName: "model.gguf",
+  url: "https://huggingface.co/sakasegawa/Nemotron-3-Diarization-GGUF/resolve/9096d41cb78bba7ac882b96d453e25239eac692b/Nemotron-3-Diarization-99M-Q8_0.gguf",
+  sizeBytes: 106_179_488,
+  sha256: "336df6350dce2ea5ff06aa6e2b249d331a859ced13305fbb45c44bdb3c0abe20",
+  license: {
+    id: "OpenMDW-1.1",
+    // The same text as Nemotron 3.5 ASR Streaming's, byte for byte.
+    text: NEMOTRON_STREAMING_OPENMDW_LICENSE,
+    sha256: "2ab44b68365473c112f5092211a38f231cb23e50de68b75a13369adbd76a74df",
+    url: "https://huggingface.co/sakasegawa/Nemotron-3-Diarization-GGUF/blob/9096d41cb78bba7ac882b96d453e25239eac692b/LICENSE.OpenMDW-1.1",
+  },
+  notices: `Nemotron-3-Diarization
+Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+Licensed under the OpenMDW License Agreement, version 1.1 (LICENSE.txt).
+
+Source model: https://huggingface.co/nvidia/Nemotron-3-Diarization
+GGUF conversion for speech.cpp, Q8_0 weights, by Sakasegawa:
+https://huggingface.co/sakasegawa/Nemotron-3-Diarization-GGUF
+(revision 9096d41cb78bba7ac882b96d453e25239eac692b). Sondine uses the file unchanged.
+`,
+  // ADR 005: OpenMDW weights are a download the user starts.
+  distribution: "user-download",
+  minimumMemoryBytes: 8 * 1024 ** 3,
+  knownLocations: [
+    "Library/Caches/sondine-bench/models/nemotron-3-diarization/Nemotron-3-Diarization-99M-Q8_0.gguf",
+    "Library/Application Support/sondine-bench/models/nemotron-3-diarization/Nemotron-3-Diarization-99M-Q8_0.gguf",
+  ],
+  role: "light",
+};
+
 export const MODEL_CATALOG: readonly CatalogArtifact[] = [
   NEMOTRON_ARTIFACT,
   PARAKEET_ARTIFACT,
+  LIGHT_ASR_ARTIFACT,
+  DIARIZER_ARTIFACT,
   JOURNAL_ARTIFACT,
+  CLEANUP_ARTIFACT,
+  COHERE_TRANSCRIBE_2_ARTIFACT,
+  NEMOTRON_STREAMING_ARTIFACT,
+  WHISPER_TURBO_ARTIFACT,
+  COHERE_TRANSCRIBE_2_NANO_ARTIFACT,
+  COHERE_TRANSCRIBE_ARTIFACT,
 ];
 
 /** The catalog entry for an artifact id, at `version` or the newest one listed. */

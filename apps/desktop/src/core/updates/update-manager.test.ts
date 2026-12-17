@@ -8,6 +8,7 @@ import {
   RETRY_MS,
   UpdateFailure,
   UpdateManager,
+  WAKE_LOOK_MS,
   type NetworkKind,
 } from "./update-manager";
 
@@ -36,6 +37,8 @@ let managers: UpdateManager[];
 let failed: string[];
 /** Answers held back; null answers at once. */
 let askNetwork: (() => Promise<NetworkKind>) | null;
+/** GitHub's answer held back; null answers `answer` at once. */
+let askHeld: Promise<ReleaseAnswer> | null;
 let askPrepared: (() => Promise<boolean>) | null;
 let networkAsked: number;
 let preparedAsked: number;
@@ -57,6 +60,7 @@ beforeEach(() => {
   managers = [];
   failed = [];
   askNetwork = null;
+  askHeld = null;
   askPrepared = null;
   networkAsked = 0;
   preparedAsked = 0;
@@ -66,14 +70,17 @@ afterEach(async () => {
   temp.cleanup();
 });
 
-function manager(options: { current?: string; blocked?: UpdateBlock | null } = {}) {
+function manager(
+  options: { current?: string; blocked?: UpdateBlock | null; showNote?: boolean } = {},
+) {
   const created = new UpdateManager({
     db: temp.db,
     current: options.current ?? "0.7.0",
     blocked: options.blocked ?? null,
+    ...(options.showNote === undefined ? {} : { showNote: options.showNote }),
     ask: async () => {
       asks += 1;
-      return answer;
+      return askHeld ?? answer;
     },
     network: () => {
       networkAsked += 1;
@@ -188,7 +195,8 @@ describe("consent", () => {
 });
 
 describe("rhythm", () => {
-  it("asks at most once a day, across launches", async () => {
+  it("asks every four hours at most, across launches", async () => {
+    expect(ASK_EVERY_MS).toBe(4 * 3_600_000);
     const updates = await saidYes();
     expect(asks).toBe(1);
     now += ASK_EVERY_MS - 1;
@@ -200,7 +208,8 @@ describe("rhythm", () => {
     expect(asks).toBe(2);
   });
 
-  it("tries again after six hours without a connection, as GitHub was not asked", async () => {
+  it("tries again without a connection no later than the next check", async () => {
+    expect(RETRY_MS).toBeLessThanOrEqual(ASK_EVERY_MS);
     answer = { ok: false, problem: "network" };
     await saidYes();
     expect(last().problem).toBe("network");
@@ -212,14 +221,263 @@ describe("rhythm", () => {
     expect(asks).toBe(2);
   });
 
-  it("waits the day after a refusal, and counts it as the statistics know it", async () => {
+  it("waits the interval after a refusal, and counts it as the statistics know it", async () => {
     answer = { ok: false, problem: "refused" };
     await saidYes();
     expect(last().problem).toBe("refused");
     expect(failed).toEqual(["bad_response"]);
-    now += RETRY_MS;
+    now += ASK_EVERY_MS - 1;
     await manager().look();
     expect(asks).toBe(1);
+    now += 1;
+    await manager().look();
+    expect(asks).toBe(2);
+  });
+
+  it("asks a minute after the Mac wakes once a check is due, and not before", async () => {
+    vi.useFakeTimers();
+    try {
+      answer = { ok: true, feed: feedOf("0.7.0") };
+      const updates = await saidYes();
+      expect(asks).toBe(1);
+      now += ASK_EVERY_MS - 1;
+      updates.wake();
+      await vi.advanceTimersByTimeAsync(WAKE_LOOK_MS);
+      expect(asks).toBe(1);
+      now += 1;
+      updates.wake();
+      await vi.advanceTimersByTimeAsync(WAKE_LOOK_MS - 1);
+      expect(asks).toBe(1);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(asks).toBe(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("moves the next look after the wake's minute, so none asks while the network comes back", async () => {
+    vi.useFakeTimers();
+    try {
+      answer = { ok: true, feed: feedOf("0.7.0") };
+      const updates = manager();
+      updates.setAutomatic(true);
+      await updates.check();
+      updates.start(0);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(asks).toBe(1);
+      // The Mac slept past the interval; the regular look would come 30 s after the wake.
+      now += ASK_EVERY_MS - 30_000;
+      await vi.advanceTimersByTimeAsync(3_600_000 - 30_000);
+      now += 30_000;
+      updates.wake();
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(asks).toBe(1);
+      await vi.advanceTimersByTimeAsync(WAKE_LOOK_MS - 30_000);
+      expect(asks).toBe(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  /** A yes, a first answer of no newer version, and the regular looks going. */
+  async function looking() {
+    answer = { ok: true, feed: feedOf("0.7.0") };
+    const updates = manager();
+    updates.setAutomatic(true);
+    await updates.check();
+    updates.start(0);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(asks).toBe(1);
+    return updates;
+  }
+
+  it("asks again a minute after a wake whose check went out first and failed", async () => {
+    vi.useFakeTimers();
+    try {
+      const updates = await looking();
+      // The regular timer runs as the Mac wakes, before core hears of it, with no network yet.
+      now += ASK_EVERY_MS;
+      answer = { ok: false, problem: "network" };
+      await vi.advanceTimersByTimeAsync(3_600_000);
+      expect(asks).toBe(2);
+      answer = { ok: true, feed: feedOf("0.7.0") };
+      updates.wake();
+      await vi.advanceTimersByTimeAsync(WAKE_LOOK_MS - 1);
+      expect(asks).toBe(2);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(asks).toBe(3);
+      expect(last().problem).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  /** A check due, out when the Mac wakes; `settle` gives its answer. */
+  async function outAtWake(updates: UpdateManager) {
+    let settle: (answered: ReleaseAnswer) => void = () => undefined;
+    askHeld = new Promise((resolve) => {
+      settle = resolve;
+    });
+    now += ASK_EVERY_MS;
+    await vi.advanceTimersByTimeAsync(3_600_000);
+    expect(asks).toBe(2);
+    askHeld = null;
+    updates.wake();
+    return settle;
+  }
+
+  it("keeps the wake's minute when a check out at the wake fails meanwhile", async () => {
+    vi.useFakeTimers();
+    try {
+      const updates = await looking();
+      const settle = await outAtWake(updates);
+      settle({ ok: false, problem: "network" });
+      // The look that sent it ends, and does not move the next one an hour away.
+      await vi.advanceTimersByTimeAsync(WAKE_LOOK_MS - 1);
+      expect(asks).toBe(2);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(asks).toBe(3);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it.each([
+    ["a refusal", { ok: false, problem: "refused" }],
+    ["an answer", { ok: true, feed: feedOf("0.7.0") }],
+  ] as const)(
+    "does not ask again after the wake when the check out then gets %s",
+    async (_name, answered) => {
+      vi.useFakeTimers();
+      try {
+        const updates = await looking();
+        const settle = await outAtWake(updates);
+        settle(answered);
+        await vi.advanceTimersByTimeAsync(2 * WAKE_LOOK_MS);
+        expect(asks).toBe(2);
+      } finally {
+        vi.useRealTimers();
+      }
+    },
+  );
+
+  it("asks nothing in the wake's minute, even for a restart asked meanwhile", async () => {
+    vi.useFakeTimers();
+    try {
+      waits = ["in-use"];
+      const updates = manager();
+      updates.setAutomatic(true);
+      prepared.add("0.8.0");
+      await updates.check();
+      await updates.look();
+      expect(last().phase).toBe("ready");
+      now += ASK_EVERY_MS;
+      updates.wake();
+      updates.install();
+      waits = ["call"];
+      await vi.advanceTimersByTimeAsync(WAKE_LOOK_MS - 1_000);
+      expect(asks).toBe(1);
+      await vi.advanceTimersByTimeAsync(2_000);
+      expect(asks).toBe(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("asks once the wake's minute is over, even when its look joined a download", async () => {
+    vi.useFakeTimers();
+    try {
+      let fail: () => void = () => undefined;
+      prepare = (signal) =>
+        new Promise((_resolve, reject) => {
+          fail = () => reject(new UpdateFailure("disk_full", false, "full"));
+          signal.addEventListener("abort", () => reject(signal.reason as Error));
+        });
+      const updates = manager();
+      updates.setAutomatic(true);
+      await updates.check();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(last().phase).toBe("downloading");
+      now += ASK_EVERY_MS;
+      updates.wake();
+      await vi.advanceTimersByTimeAsync(WAKE_LOOK_MS);
+      expect(asks).toBe(1);
+      // The download fails: an hour's wait for it, but the check due asks now.
+      fail();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(asks).toBe(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("asks again after the wake for a check that found no network, not for a download that did", async () => {
+    vi.useFakeTimers();
+    try {
+      const updates = await looking();
+      updates.wake();
+      await vi.advanceTimersByTimeAsync(2 * WAKE_LOOK_MS);
+      expect(asks).toBe(1);
+      answer = { ok: false, problem: "network" };
+      await updates.check();
+      answer = { ok: true, feed: feedOf("0.7.0") };
+      updates.wake();
+      await vi.advanceTimersByTimeAsync(WAKE_LOOK_MS);
+      expect(asks).toBe(3);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("holds a check that comes due within the wake's minute until it ends", async () => {
+    vi.useFakeTimers();
+    try {
+      const updates = await looking();
+      now += ASK_EVERY_MS - 15_000;
+      updates.wake();
+      now += 30_000;
+      // A look inside the minute, the check now due: it waits for the network.
+      await updates.look();
+      expect(asks).toBe(1);
+      await vi.advanceTimersByTimeAsync(WAKE_LOOK_MS);
+      expect(asks).toBe(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("asks nothing when the Mac wakes without the yes", async () => {
+    vi.useFakeTimers();
+    try {
+      const updates = manager();
+      updates.wake();
+      await vi.advanceTimersByTimeAsync(WAKE_LOOK_MS);
+      expect(asks).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("looks again when the next check is due, not an hour later", async () => {
+    vi.useFakeTimers();
+    try {
+      answer = { ok: true, feed: feedOf("0.7.0") };
+      const updates = manager();
+      updates.setAutomatic(true);
+      await updates.check();
+      updates.start(0);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(asks).toBe(1);
+      // An hour's look, half an hour before the check is due: the next look comes then.
+      now += ASK_EVERY_MS - 1_800_000;
+      await vi.advanceTimersByTimeAsync(3_600_000);
+      expect(asks).toBe(1);
+      now += 1_800_000;
+      await vi.advanceTimersByTimeAsync(1_800_000);
+      expect(asks).toBe(2);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("goes on after the clock was set back", async () => {
@@ -576,6 +834,15 @@ describe("after", () => {
     expect(last().updated).toBeNull();
   });
 
+  it("says its own version in development when asked, until the note is closed", () => {
+    const shown = manager({ current: "0.8.0", showNote: true });
+    expect(last().updated).toBe("0.8.0");
+    shown.closeNote();
+    expect(last().updated).toBeNull();
+    manager({ current: "0.8.0", showNote: true });
+    expect(last().updated).toBe("0.8.0");
+  });
+
   it("says nothing of a version the user installed by hand", () => {
     manager({ current: "0.8.0" });
     expect(last().updated).toBeNull();
@@ -677,5 +944,46 @@ describe("« Mettre à jour et redémarrer » (ADR 045 amended)", () => {
     prepare = async () => undefined;
     await updates.look();
     expect(downloads).toEqual(["0.8.0"]);
+  });
+});
+
+describe("the card of a ready version", () => {
+  it("downloads a version as soon as it is found, then waits for an idle Mac", async () => {
+    waits = ["in-use"];
+    await saidYes();
+    expect(downloads).toEqual(["0.8.0"]);
+    expect(last()).toMatchObject({
+      phase: "ready",
+      waitingFor: ["in-use"],
+      requested: false,
+      closedReady: null,
+    });
+    expect(installs).toEqual([]);
+  });
+
+  it("closes until a later version, and comes back at the next launch", async () => {
+    waits = ["in-use"];
+    const updates = await saidYes();
+    expect(updates.closeReady().closedReady).toBe("0.8.0");
+    // Still installs alone.
+    waits = [];
+    await updates.look();
+    expect(installs).toEqual(["0.8.0"]);
+    expect(manager().closeReady).toBeDefined();
+    expect(last().closedReady).toBeNull();
+  });
+
+  it("names the later version, which the closed card does not hide", async () => {
+    waits = ["in-use"];
+    const updates = await saidYes();
+    updates.closeReady();
+    answer = { ok: true, feed: feedOf("0.8.1") };
+    now += ASK_EVERY_MS;
+    await updates.look();
+    expect(last()).toMatchObject({ available: { version: "0.8.1" }, closedReady: "0.8.0" });
+  });
+
+  it("closes nothing before a version is found", () => {
+    expect(manager().closeReady().closedReady).toBeNull();
   });
 });

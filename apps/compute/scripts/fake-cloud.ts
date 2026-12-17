@@ -14,10 +14,17 @@
 // step from it.
 
 import { createInterface } from "node:readline";
-import { NEMOTRON_CAPABILITIES, NEMOTRON_MANIFEST, NEMOTRON_RESOURCES } from "@sondine/engines";
+import {
+  DICOW_CAPABILITIES,
+  DICOW_MANIFEST,
+  DICOW_MODEL_SHA256,
+  NEMOTRON_CAPABILITIES,
+  NEMOTRON_MANIFEST,
+  NEMOTRON_RESOURCES,
+} from "@sondine/engines";
 import { BillingService } from "../src/billing.ts";
 import { ClientStore } from "../src/clients.ts";
-import { createComputeServer } from "../src/server.ts";
+import { createComputeServer, NEMOTRON_SERVED } from "../src/server.ts";
 import { Sessions } from "../src/sessions.ts";
 import type { StripeHttp } from "../src/stripe.ts";
 
@@ -72,8 +79,18 @@ const sessions = new Sessions({
   },
   known: (id) => clients.has(id),
 });
+// Both engines, DiCoW the default, as the Cloud runs them (ADR 066): Settings offers the choice.
+const engines = [
+  {
+    id: DICOW_MANIFEST.id,
+    version: DICOW_MANIFEST.version,
+    modelSha256: DICOW_MODEL_SHA256,
+    maxRequestSeconds: DICOW_CAPABILITIES.maxRequestSeconds,
+  },
+  NEMOTRON_SERVED,
+];
 const serve = () =>
-  createComputeServer({ clients, sessions, billing, name: "Sondine", beta: null });
+  createComputeServer({ clients, sessions, billing, name: "Sondine", beta: null, engines });
 let server = serve();
 
 /** The place the app took: the newest trial that is not a filler. */

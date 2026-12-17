@@ -24,10 +24,40 @@ export {
   type TranscribeOptions,
 } from "./contract.ts";
 export {
+  createLightEngine,
+  lightManifest,
+  parseDiarization,
+  speechDiarizer,
+  splitAtVoices,
+  waveFile,
+  type Diarize,
+  type LightEngineOptions,
+  type VoicePiece,
+  type VoiceTurn,
+} from "./light.ts";
+export {
+  createLightParakeetEngine,
+  createLightQwen3Engine,
+  LIGHT_ASR_CAPABILITIES,
+  LIGHT_ASR_MANIFEST,
+  LIGHT_PARAKEET_RESOURCES,
+  LIGHT_QWEN3_RESOURCES,
+  lightArtifactsFor,
+  lightTextFor,
+} from "./light-engines.ts";
+export {
+  CLEANUP_ARTIFACT,
+  COHERE_TRANSCRIBE_2_ARTIFACT,
+  COHERE_TRANSCRIBE_2_NANO_ARTIFACT,
+  COHERE_TRANSCRIBE_ARTIFACT,
+  DIARIZER_ARTIFACT,
   JOURNAL_ARTIFACT,
+  LIGHT_ASR_ARTIFACT,
   MODEL_CATALOG,
   NEMOTRON_ARTIFACT,
+  NEMOTRON_STREAMING_ARTIFACT,
   PARAKEET_ARTIFACT,
+  WHISPER_TURBO_ARTIFACT,
   catalogArtifact,
   type CatalogArtifact,
 } from "./models/catalog.ts";
@@ -75,6 +105,17 @@ export {
   type VerifyResult,
 } from "./models/store.ts";
 export {
+  DICOW_CAPABILITIES,
+  DICOW_LANGUAGES,
+  DICOW_MANIFEST,
+  DICOW_MODEL,
+  DICOW_MODEL_SHA256,
+  DICOW_RESOURCES,
+  DICOW_RUNTIME,
+  createDicowEngine,
+  type DicowEngineOptions,
+} from "./dicow.ts";
+export {
   NEMOTRON_CAPABILITIES,
   NEMOTRON_MANIFEST,
   NEMOTRON_RESOURCES,
@@ -91,6 +132,22 @@ export {
 export { nemotronProgress } from "./nemotron-progress.ts";
 export { repairWordTimes } from "./nemotron-times.ts";
 export { SPEECH_CPP_RUNTIME } from "./speech-cpp/runtime.ts";
+export { TRANSCRIBE_CPP_RUNTIME } from "./transcribe-cpp/runtime.ts";
+export {
+  TRANSCRIBE_MODELS,
+  createTranscribeEngine,
+  transcribeManifest,
+  transcribeModel,
+  type TranscribeEngineOptions,
+  type TranscribeModel,
+} from "./transcribe-cpp/engine.ts";
+export {
+  DEFAULT_DICTATION_MODEL,
+  DICTATION_MODELS,
+  dictationEngineFor,
+  type DictationEngineDeps,
+  type DictationModel,
+} from "./dictation-models.ts";
 export {
   assertNoWorkerProcess,
   findWorkerProcesses,
@@ -111,6 +168,7 @@ export {
 export { shareEngine } from "./shared-engine.ts";
 export {
   type AssistantAccount,
+  type AssistantAccountKind,
   type AssistantErrorCode,
   type AssistantEvent,
   type AssistantFailure,
@@ -122,6 +180,8 @@ export {
   type AssistantSessionOptions,
   type AssistantState,
   type AssistantStatus,
+  type McpHttpServer,
+  type McpServerConfig,
   type McpStdioServer,
 } from "./assistants/contract.ts";
 export {
@@ -129,6 +189,9 @@ export {
   CLAUDE_MIN_VERSION,
   claudeSessionArguments,
   createClaudeProvider,
+  readClaudeAccessToken,
+  refreshClaudeSignIn,
+  signInRefresher,
   type ClaudeProviderOptions,
 } from "./assistants/claude.ts";
 export {
@@ -137,7 +200,125 @@ export {
   createClaudeTextEngine,
   type ClaudeTextEngineOptions,
 } from "./assistants/claude-text.ts";
-export { makeLocator, type Environment, type Located } from "./assistants/processes.ts";
+export {
+  groupSignal,
+  makeLocator,
+  unconfined,
+  type Confine,
+  type ConfinedCommand,
+  type Environment,
+  type Located,
+} from "./assistants/processes.ts";
+export {
+  ANTIGRAVITY_KEYCHAIN_TOOL,
+  CLAUDE_HOSTS,
+  CODEX_HOSTS,
+  CODEX_ROOTS,
+  antigravityConfinement,
+  claudeConfinement,
+  codexConfinement,
+  confinementProfile,
+  confinedCommand,
+  installOf,
+  sweepConfinedFolders,
+  type Confinement,
+} from "./assistants/confine.ts";
+export {
+  ANTIGRAVITY_MIN_VERSION,
+  ANTIGRAVITY_RECOMMENDED_MODEL,
+  antigravityModels,
+  antigravitySupported,
+  antigravityVersion,
+  createAntigravityProvider,
+  type AntigravityProviderOptions,
+} from "./assistants/antigravity-detect.ts";
+export {
+  ANTIGRAVITY_ASK_AGENT,
+  ANTIGRAVITY_ASK_SERVER,
+  ANTIGRAVITY_ASK_SETTINGS,
+  ANTIGRAVITY_ASK_TOOLS,
+  antigravityAskAgent,
+  antigravityAskArguments,
+  antigravityMcpConfig,
+  openAntigravitySession,
+  sondineToolSchemas,
+  type AntigravityAskOptions,
+  type SondineTool,
+} from "./assistants/antigravity-ask.ts";
+export {
+  ANTIGRAVITY_RELAYS,
+  ANTIGRAVITY_ROUTES,
+  ANTIGRAVITY_UPSTREAM,
+  callAllowed,
+  callsIn,
+  declaredTools,
+  gateCertificate,
+  mcpAllowed,
+  startAntigravityGate,
+  type AntigravityGate,
+  type GateRefusal,
+} from "./assistants/antigravity-gate.ts";
+export {
+  ANTIGRAVITY_JOURNAL_AGENT,
+  ANTIGRAVITY_JOURNAL_TOOLS,
+  ANTIGRAVITY_TEXT_CAPABILITIES,
+  antigravityTextArguments,
+  createAntigravityTextEngine,
+  type AntigravityTextEngineOptions,
+} from "./assistants/antigravity-text.ts";
+export {
+  CODEX_MIN_VERSION,
+  CODEX_RECOMMENDED_MODEL,
+  codexAccountKind,
+  codexSupported,
+  codexVersion,
+  createCodexProvider,
+  type CodexProviderOptions,
+} from "./assistants/codex-detect.ts";
+export {
+  CODEX_ALLOWED_TOOLS,
+  checkCodexAsk,
+  checkCodexTools,
+  codexCatalogIn,
+  codexCheckKey,
+  codexModelFingerprint,
+  liveCodexCatalog,
+  offeredTools,
+  type CodexCheckResult,
+} from "./assistants/codex-check.ts";
+export {
+  CODEX_ASK_ARGUMENTS,
+  codexThreadConfig,
+  openCodexSession,
+} from "./assistants/codex-ask.ts";
+export {
+  CODEX_FRESH_MARGIN_MS,
+  codexAuthFile,
+  codexHome,
+  codexSignInFresh,
+  codexSignInRefresher,
+  readCodexSignIn,
+  refreshCodexSignIn,
+  type CodexSignIn,
+} from "./assistants/codex.ts";
+export {
+  CODEX_TEXT_CAPABILITIES,
+  codexTextArguments,
+  createCodexTextEngine,
+  type CodexTextEngineOptions,
+} from "./assistants/codex-text.ts";
+export {
+  egressProxyOnDemand,
+  startEgressProxy,
+  type EgressProxy,
+  type EgressRefusal,
+} from "./assistants/egress-proxy.ts";
+export {
+  detectOtherProviders,
+  OTHER_CLIS,
+  type OtherProviderId,
+  type OtherProviderStatus,
+} from "./assistants/others.ts";
 export { LLAMA_CPP_RUNTIME } from "./llama-cpp/runtime.ts";
 export {
   LLAMA_SERVER_DEADLINES,
@@ -154,6 +335,13 @@ export {
   createJournalEngine,
   type JournalEngineOptions,
 } from "./journal-model.ts";
+export {
+  CLEANUP_CAPABILITIES,
+  CLEANUP_MANIFEST,
+  CLEANUP_RESOURCES,
+  createCleanupEngine,
+  type CleanupEngineOptions,
+} from "./cleanup-model.ts";
 export {
   SAME_MOMENT_THRESHOLDS,
   createEnvelopeDetector,

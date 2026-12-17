@@ -48,7 +48,9 @@ const cancelledMic = (scene: ReturnType<typeof call>): EpisodeTimeline => ({
   ),
 });
 
-describe("level matching", () => {
+// Minutes of synthetic audio per case: about 1 s on a quiet Mac, 2 s on CI,
+// more than 15 s on a Mac under heavy load.
+describe("level matching", { timeout: 60_000 }, () => {
   it("brings the built-in microphone up toward the call's tap, as far as its hiss allows", () => {
     const scene = call();
     const match = matchLevels(scene.timeline, scene.read);

@@ -120,6 +120,8 @@ function handle(event: ElectronMessageEvent) {
       void runtime.runPromise(
         Effect.gen(function* () {
           const state = yield* CoreState;
+          // A check that came due while the Mac slept (ADR 045).
+          if (message.event === "resume") (yield* Updates).wake();
           yield* state.update((status, nowMs) => ({
             ...status,
             power: {

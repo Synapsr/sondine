@@ -2,6 +2,8 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 import { orpc } from "../../core/orpc";
 import { usePlayer } from "../player/player-provider";
+import { followDictationRevision, forgetDictations } from "../dictations/dictations-follow";
+import { forgetDeleted } from "./forget-deleted";
 
 /**
  * Something was deleted, here or from the menu bar (`Status.deletions`): the
@@ -12,22 +14,36 @@ import { usePlayer } from "../player/player-provider";
 export function useFollowDeletions(): void {
   const player = usePlayer();
   const queryClient = useQueryClient();
-  const status = useQuery(orpc.status.watch.experimental_liveOptions({ retry: true }));
-  const deletions = status.data?.deletions;
+  const status = useQuery({
+    ...orpc.status.watch.experimental_liveOptions({ retry: true }),
+    select: (data) => data.deletions,
+  });
+  const deletions = status.data;
   const seen = useRef<number | undefined>(undefined);
   useEffect(() => {
     if (deletions === undefined) return;
     const previous = seen.current;
     seen.current = deletions;
     if (previous === undefined || previous === deletions) return;
-    queryClient.removeQueries({ queryKey: orpc.episodes.get.key() });
-    // The sentence being said may hold what was just deleted.
-    queryClient.removeQueries({ queryKey: orpc.live.partial.key() });
-    // So may a discussion's answers: core erased those that read Sondine (ADR 027).
-    queryClient.removeQueries({ queryKey: orpc.chat.watch.key() });
-    void queryClient.invalidateQueries({ queryKey: orpc.episodes.key() });
-    void queryClient.invalidateQueries({ queryKey: orpc.search.key() });
-    void queryClient.invalidateQueries({ queryKey: orpc.people.key() });
+    forgetDeleted(queryClient, {
+      removed: [
+        orpc.episodes.get.key(),
+        // The sentence being said may hold what was just deleted.
+        orpc.live.partial.key(),
+        // So may a discussion's answers: core erased those that read Sondine (ADR 027).
+        orpc.chat.watch.key(),
+      ],
+      // The journal's lines and commitments, even on a screen open on them.
+      reset: [orpc.journal.key()],
+      refetched: [
+        orpc.episodes.key(),
+        orpc.search.key(),
+        orpc.people.key(),
+        orpc.dictation.historyApps.key(),
+      ],
+    });
+    // The dictations' history shows nothing deleted, nor lets it be copied (ADR 056).
+    forgetDictations(queryClient, orpc.dictation.history.key());
     // Gone, it stops; shorter (a passage deleted), it drops its buffer.
     void player.revalidate();
   }, [deletions, player, queryClient]);
@@ -42,11 +58,11 @@ export function useFollowDeletions(): void {
  */
 export function useFollowEpisodeChanges(): void {
   const queryClient = useQueryClient();
-  const status = useQuery(orpc.status.watch.experimental_liveOptions({ retry: true }));
-  const revision =
-    status.data === undefined
-      ? undefined
-      : `${status.data.live.revision}:${status.data.kept}:${status.data.changes}`;
+  const status = useQuery({
+    ...orpc.status.watch.experimental_liveOptions({ retry: true }),
+    select: (data) => `${data.live.revision}:${data.kept}:${data.changes}`,
+  });
+  const revision = status.data;
   const seen = useRef<string | undefined>(undefined);
   useEffect(() => {
     if (revision === undefined) return;
@@ -56,5 +72,30 @@ export function useFollowEpisodeChanges(): void {
     void queryClient.invalidateQueries({ queryKey: orpc.episodes.key() });
     void queryClient.invalidateQueries({ queryKey: orpc.search.key() });
     void queryClient.invalidateQueries({ queryKey: orpc.tags.key() });
+    // A voice named on the phone renames the journal's lines.
+    void queryClient.invalidateQueries({ queryKey: orpc.journal.key() });
   }, [revision, queryClient]);
+}
+
+/**
+ * A dictation was kept, transcribed or changed (`Status.dictations`, grown by
+ * core after the pass or publication that did it, ADR 056): the history reads
+ * again, every page loaded, and so do the apps the sidebar's « Dictées » and
+ * the filter read. Nothing is asked of core while nothing is dictated.
+ */
+export function useFollowDictations(): void {
+  const queryClient = useQueryClient();
+  const status = useQuery({
+    ...orpc.status.watch.experimental_liveOptions({ retry: true }),
+    select: (data) => String(data.dictations),
+  });
+  const count = status.data;
+  const seen = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    if (count === undefined) return;
+    const previous = seen.current;
+    seen.current = count;
+    followDictationRevision(queryClient, orpc.dictation.history.key(), previous, count);
+    followDictationRevision(queryClient, orpc.dictation.historyApps.key(), previous, count);
+  }, [count, queryClient]);
 }

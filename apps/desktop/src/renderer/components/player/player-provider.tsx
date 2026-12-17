@@ -18,7 +18,8 @@ import { Player, type PlayerSnapshot } from "./player-store";
 // re-renders on time updates and a Today row only when its own play state
 // changes.
 
-const PlayerContext = createContext<Player | null>(null);
+/** Exported for tests, which give their own Player. */
+export const PlayerContext = createContext<Player | null>(null);
 
 export function PlayerProvider({ children }: { children: ReactNode }) {
   const queryClient = useQueryClient();

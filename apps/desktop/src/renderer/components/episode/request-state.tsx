@@ -37,6 +37,8 @@ export function failureText(failure: string | null): string {
       return m.request_failed_model_limit();
     case "audio_unavailable":
       return m.request_failed_audio();
+    case "server_engine":
+      return m.request_failed_server_engine();
     default:
       return m.request_failed_other();
   }

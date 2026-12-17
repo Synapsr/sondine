@@ -147,8 +147,10 @@ export const assertionKinds = [
 export const assertionOrigins = ["app", "tray", "agent", "phone"] as const;
 export const deletedRangeScopes = ["all", "track_run"] as const;
 
-/** What the user added to a conversation (ADR 024). */
-export const contextKinds = ["note", "link", "image", "file"] as const;
+/** What the user added to a conversation (ADR 024), and an annotation of a call (ADR 065). */
+export const contextKinds = ["note", "link", "image", "file", "annotation"] as const;
+/** What a file of an annotation is (ADR 065). */
+export const annotationFileRoles = ["film", "frame", "sheet"] as const;
 /** The format of an image's preview. */
 export const contextPreviews = ["jpeg", "png"] as const;
 
@@ -182,7 +184,24 @@ export const journalRunStatuses = [
 ] as const;
 /** The user's word on an item: a line `dismissed` is wrong; a commitment is open, done or not one. */
 export const journalMarkStatuses = ["open", "done", "dismissed"] as const;
+/**
+ * A commitment's brief (ADR 028): `written`; `unsaid`, its lines never say
+ * what it is about; `refused`, it said what its lines do not hold, or
+ * `failed`, the answer was not the shape asked for: the title stays.
+ */
+export const journalBriefStatuses = ["written", "unsaid", "refused", "failed"] as const;
+/**
+ * Whether a done line keeps an open commitment (« Fait ? »), as the model
+ * read it: `same` is offered to the user, `other` is not. The user's « Non »
+ * is `journal_done_declines`, anchored to the audio.
+ */
+export const journalDoneVerdicts = ["same", "other"] as const;
+/** The two sides of a declined « Fait ? »: the promise's sentences, the done line's. */
+export const journalDoneSides = ["promise", "done"] as const;
 
+export type JournalDoneSide = (typeof journalDoneSides)[number];
+export type JournalDoneVerdict = (typeof journalDoneVerdicts)[number];
+export type JournalBriefStatus = (typeof journalBriefStatuses)[number];
 export type TrackSourceKind = (typeof trackSourceKinds)[number];
 export type TrackRunState = (typeof trackRunStates)[number];
 export type TrackRunEndReason = (typeof trackRunEndReasons)[number];
@@ -214,6 +233,7 @@ export type SituationKind = (typeof situationKinds)[number];
 export type AssertionOrigin = (typeof assertionOrigins)[number];
 export type DeletedRangeScope = (typeof deletedRangeScopes)[number];
 export type ContextKind = (typeof contextKinds)[number];
+export type AnnotationFileRole = (typeof annotationFileRoles)[number];
 export type ContextPreview = (typeof contextPreviews)[number];
 export type JobKind = (typeof jobKinds)[number];
 export type JobState = (typeof jobStates)[number];

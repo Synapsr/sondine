@@ -6,6 +6,7 @@ export {
   hello,
   isStripePage,
   leavePlace,
+  listEngines,
   readQuota,
   readWave,
   startTrial,

@@ -1,6 +1,8 @@
+import { join } from "node:path";
 import { cpus, homedir } from "node:os";
 import {
   ServiceFailure,
+  commitmentShown,
   type ApiServices,
   type CallContext as CallContextOutput,
   type ContextAddResult,
@@ -15,10 +17,14 @@ import {
   type SpeakerNameInput,
   type VoiceMatch as ApiVoiceMatch,
   type TranscriptFormat,
+  type UndoPlace,
   type UndoStep,
 } from "@sondine/api";
 import { correctionLessons, pageLinkAt, positionAt, siteName, webPageOf } from "@sondine/core";
 import {
+  annotationDrawKey,
+  annotationEnabled,
+  analysisJobOf,
   analysisRequested,
   browseTag,
   compileSearch,
@@ -37,6 +43,11 @@ import {
   listTags,
   listVocabulary,
   setShortcutOverrides,
+  dictationEpisodeText,
+  dictationHistory,
+  dictationHistoryApps,
+  dictationSettings,
+  episodeWallTime,
   shortcutOverrides,
   removeVocabularyWord,
   segmentHeard,
@@ -54,6 +65,7 @@ import {
   forgetRange,
   KEEP_RECENT_MS,
   keepRecentAudio,
+  episodeStartedAt,
   getEpisodeDetail,
   getPerson,
   highlightRanges,
@@ -124,6 +136,7 @@ import {
   type UndoOperation,
   type UndoScope,
   type UndoStep as HistoryStep,
+  type UndoWhere,
   type DayHour,
   type EpisodeCursor,
   type EpisodePageRows,
@@ -148,15 +161,28 @@ import {
   ongoingEpisode,
   planContextAnchor,
   removeContextItem,
+  annotationKey,
+  hideAnnotation,
+  showAnnotation,
+  type OperationStep,
   unpinContextItem,
   type ContextItemView,
   type DroppedEpisodes,
   failuresSince,
   jobCounts,
+  annotationOf,
 } from "@sondine/db";
 import type { PermissionsEvent } from "@sondine/protocol";
 import { Context, Effect, Layer, Ref, Stream, SubscriptionRef } from "effect";
 import { contextMediaUrl, episodeMediaUrl } from "../shared/media-url";
+import {
+  actionOnChord,
+  registryActionOnDictation,
+  type DictationChord,
+} from "../shared/dictation-keys";
+import { DATA_LAYOUT } from "../shared/data-layout";
+import { drawKeyProblem, freeDrawKey, isDictationSoloKey } from "../shared/draw-key";
+import { annotateShortcut } from "../shared/main-shortcuts";
 import { overridesProblem } from "../shared/shortcut-rules";
 import { AGENT_DOCUMENT_TYPES, safeFileName } from "./context/context-files";
 import {
@@ -165,6 +191,8 @@ import {
   newItemOf,
   type ContextRefusal,
 } from "./context/context-layer";
+import { Annotations } from "./annotation/annotation-layer";
+import { annotationView } from "./annotation/annotation-manifest";
 import { BrowserLink } from "./browser/browser-link";
 import { PhoneSync } from "./phone/phone-layer";
 import { AgentAccess } from "./agents/agent-access";
@@ -173,7 +201,7 @@ import { makeAgentServices } from "./agents/agent-services";
 import { AnalysisQueue } from "./analysis/analysis-layer";
 import { Compute } from "./compute/compute-layer";
 import { Journal } from "./journal/journal-layer";
-import { makeJournalServices } from "./journal/journal-services";
+import { commitmentOf, makeJournalServices, voicesOf } from "./journal/journal-services";
 import { LiveText } from "./live/live-layer";
 import { diagnosticText, DIAGNOSTIC_DAYS } from "./diagnostic";
 import { GoingOnActions } from "./going-on";
@@ -185,6 +213,9 @@ import type { CallState } from "./voices/call-voices";
 import { VoicePass } from "./voices/voice-pass";
 import { EpisodeMedia } from "./audio/episode-media";
 import { EpisodeBuilder } from "./episodes/episode-builder";
+import { Dictate, DictationNotes } from "./dictation/dictate-layer";
+import { withFnKey } from "./dictation/fn-key";
+import { fileKeyTrace } from "./dictation/key-trace";
 import { CoreConfig } from "./config";
 import { Importer } from "./capture/importer";
 import { installedApps } from "./installed-apps";
@@ -538,8 +569,12 @@ function speakerChange<T, A>(
   }
 }
 
-/** An item as the API gives it (ADR 024): its preview as a `sondine-media:` URL. */
-export function contextItemOf(item: ContextItemView): ContextItem {
+/**
+ * An item as the API gives it (ADR 024): its preview as a `sondine-media:`
+ * URL; an annotation with its film, ink and keyframes (ADR 065).
+ */
+export function contextItemOf(db: CoreDatabase, item: ContextItemView): ContextItem {
+  const annotation = item.kind === "annotation" ? annotationOf(db, item.id) : null;
   return {
     id: item.id,
     kind: item.kind,
@@ -564,6 +599,7 @@ export function contextItemOf(item: ContextItemView): ContextItem {
                 ? { episodeId: item.transcriptEpisodeId }
                 : null,
           },
+    annotation: annotation === null ? null : annotationView(item.id, annotation),
   };
 }
 
@@ -616,6 +652,7 @@ export function episodeDetail(
     episode,
     kindOverride: episodeKindOverride(db, episodeId),
     requested: analysisRequested(db, episodeId),
+    job: analysisJobOf(db, episodeId, nowMs),
     recognized: namingAllowed(db, episodeId),
     neighbours: { previous: neighbour(beside.previous), next: neighbour(beside.next) },
     tracks: detail.tracks.map((track) => ({
@@ -656,7 +693,7 @@ export function episodeDetail(
       app: segment.app,
       mediaMs: marks.length === 0 ? null : positionAt(marks, segment.startMs),
     })),
-    context: listContextItems(db, episodeId).map(contextItemOf),
+    context: listContextItems(db, episodeId).map((item) => contextItemOf(db, item)),
     privacy: episodePrivacyView(db, episodeId, nowMs),
     sameMoments: sameMomentsOf(db, episodeId).map((moment) => ({
       episodeId: moment.otherEpisodeId,
@@ -884,6 +921,7 @@ export const apiLayer = Layer.effect(
     const main = yield* MainChannel;
     const access = yield* AgentAccess;
     const config = yield* CoreConfig;
+    const keyTrace = fileKeyTrace(join(config.dataDir, DATA_LAYOUT.dictationKeyTraceFile));
     const helper = yield* HelperClient;
     const db = yield* Database;
     const queue = yield* AnalysisQueue;
@@ -901,12 +939,26 @@ export const apiLayer = Layer.effect(
     const backup = yield* Backup;
     const retention = yield* Retention;
     const builder = yield* EpisodeBuilder;
+    const dictate = yield* Dictate;
+    const notes = yield* DictationNotes;
     const exports = yield* Exports;
     const voices = yield* VoicePass;
     const calls = yield* CallContext;
     const browserLink = yield* BrowserLink;
     const phone = yield* PhoneSync;
     const privacy = yield* Privacy;
+    const annotations = yield* Annotations;
+    // At start, annotating on: the draw key the default gave (⌃ since Téo's fifth test, where it
+    // was ⇧) gives way when the dictation or the capture key holds it (ADR 065), as turning on does.
+    if (annotationEnabled(db)) {
+      const current = annotationDrawKey(db);
+      const free = freeDrawKey(
+        current,
+        takenByOthers(dictationSettings(db), shortcutOverrides(db)),
+      );
+      // Off the start's path: its status reads the helper's probe and macOS's settings.
+      if (free !== current) void annotations.setDrawKey(free);
+    }
     const callOffers = yield* CallOffers;
     const store = yield* ContextStore;
     const chat = yield* Chat;
@@ -967,7 +1019,24 @@ export const apiLayer = Layer.effect(
      * ⌘Z: the edits made in the window this session (undo.ts); a deletion
      * forgets them. A context file a step held may go once the step does.
      */
-    const history = new UndoHistory(db, { onRelease: () => void store.collect() });
+    const history = new UndoHistory(db, {
+      onRelease: () => {
+        // A removed annotation card no step can show again is forgotten, its film with it;
+        // after the edit under way (a step dropped inside `track` must not change what it
+        // captured).
+        setTimeout(() => {
+          try {
+            annotations.forgetRemoved(history.heldItems());
+          } catch (error) {
+            // Core stopping meanwhile (its database closed): the next start forgets it.
+            log.warn("annotation.forget-removed-failed", {
+              error: error instanceof Error ? error.name : "unknown",
+            });
+          }
+        }, 0).unref();
+        void store.collect();
+      },
+    });
     store.holdWith(() => history.heldFiles());
     /** The person a naming reaches, when they exist already (the user's row may not yet). */
     const namedBefore = (person: SpeakerNameInput["person"]): number[] => {
@@ -996,10 +1065,11 @@ export const apiLayer = Layer.effect(
       log.info("episodes.boundaries", { episodeId });
     };
     /** ⌘Z on « Terminer » (ADR 044): what was heard since joins it again, in the same turn. */
-    const endOperation = (end: StoredEnd): UndoOperation => {
+    const endOperation = (end: StoredEnd, episodeId: number): UndoOperation => {
       const regroup = () => Effect.runSyncWith(context)(builder.pass)?.deleted ?? [];
       return {
         action: "end",
+        where: { episodeIds: [episodeId], personIds: [], journal: false, line: null, others: 0 },
         undo: (nowMs) => {
           const undone = undoEnd(db, end, nowMs);
           if (!undone.ok) return undone;
@@ -1027,6 +1097,10 @@ export const apiLayer = Layer.effect(
         action: step.outcome === "nothing" ? null : step.action,
       });
       if (step.outcome === "nothing" || step.outcome === "refused") return step;
+      if (step.outcome === "elsewhere") {
+        const { action, where } = step;
+        return { outcome: "elsewhere", action, step: step.step, place: undoPlace(where, []) };
+      }
       access.contentChanged();
       catchUp();
       voices.wake();
@@ -1035,11 +1109,46 @@ export const apiLayer = Layer.effect(
       return {
         outcome: step.outcome,
         action,
+        step: step.step,
         removed: [...removed],
         kept: [...kept],
         removedPeople: [...removedPeople],
         keptPeople: [...keptPeople],
+        place: undoPlace(step.where, kept, keptPeople),
       };
+    };
+    /**
+     * Where an edit was made, as its notice names it: the journal line, else
+     * a conversation that still exists (one a step kept first), else a person.
+     */
+    const undoPlace = (
+      where: UndoWhere,
+      kept: readonly number[],
+      keptPeople: readonly number[] = [],
+    ): UndoPlace => {
+      if (where.line !== null) {
+        // A commitment reads as its row does: its brief when shown.
+        const commitment = where.line.kind === "commitment" ? commitmentOf(where.line) : null;
+        return {
+          kind: "line",
+          episodeId: where.line.episodeId,
+          commitment: commitment !== null,
+          text: commitment === null ? where.line.text : commitmentShown(commitment).text,
+          voices: commitment === null ? voicesOf(where.line) : commitment.voices,
+          others: where.others,
+        };
+      }
+      for (const episodeId of [...kept, ...where.episodeIds]) {
+        const startedAtMs = episodeStartedAt(db, episodeId);
+        if (startedAtMs !== null) return { kind: "episode", episodeId, startedAtMs };
+      }
+      for (const personId of [...keptPeople, ...where.personIds]) {
+        const person = getPerson(db, personId);
+        if (person !== null) {
+          return { kind: "person", personId, name: person.name, self: person.isSelf };
+        }
+      }
+      return null;
     };
     /** A segment's text changed, or the edit was refused. */
     const corrected = (outcome: EditOutcome, segmentId: number) => {
@@ -1066,6 +1175,12 @@ export const apiLayer = Layer.effect(
                 ? new ServiceFailure("invalid-input", "This word is already in the list.")
                 : new ServiceFailure("invalid-input", "The list is full."),
           );
+    /** A word of the Vocabulary list as stored, cleaned. */
+    const vocabularyEntry = (id: number) => {
+      const entry = listVocabulary(db).words.find((word) => word.id === id);
+      if (entry === undefined) throw new Error(`vocabulary word ${id} vanished`);
+      return { ...entry, heardAs: [...entry.heardAs] };
+    };
     /** A voice's name changed: an agent answer read before must not carry the old one. */
     const named = <T extends { readonly ok: boolean }>(change: T): T => {
       if (change.ok) access.contentChanged();
@@ -1237,8 +1352,11 @@ export const apiLayer = Layer.effect(
      */
     const deleteWhole = (episodeId: number, origin: "app" | "phone") =>
       Effect.gen(function* () {
+        const span = episodeWallTime(db, episodeId, Date.now());
         const result = deleteEpisode(db, episodeId, { origin });
         if (!result.deleted) return false;
+        // A dictation said in it and still being made keeps none of its text (ADR 056).
+        if (span !== null) dictate.forget(span.fromMs, span.toMs + 1);
         // ⌘Z keeps no text of it, and its id may come back as another episode.
         history.clear();
         // No agent answer, and no export waiting for its save panel, read
@@ -1656,7 +1774,7 @@ export const apiLayer = Layer.effect(
                 case "over":
                   return { ended: false };
                 case "ended":
-                  history.record(endOperation(result.end));
+                  history.record(endOperation(result.end, input.episodeId));
                   changed();
                   yield* callOffers.refresh;
                   return { ended: true };
@@ -1755,6 +1873,7 @@ export const apiLayer = Layer.effect(
             Effect.gen(function* () {
               // One transaction erases the text and marks the audio; the bytes go right after.
               const result = deletePassage(db, { ...input, origin: "app", nowMs: Date.now() });
+              if (result.deleted) dictate.forget(input.fromMs, input.toMs);
               if (!result.deleted) {
                 return yield* Effect.fail(
                   result.reason === "missing"
@@ -1816,6 +1935,8 @@ export const apiLayer = Layer.effect(
                 origin: "app",
                 nowMs,
               });
+              // A dictation said then, kept only for « Recoller », goes too (ADR 056).
+              dictate.forget(toWallMs - input.minutes * MINUTE_MS, toWallMs);
               history.clear();
               access.contentChanged();
               yield* deleted;
@@ -2417,7 +2538,7 @@ export const apiLayer = Layer.effect(
           call(
             "compute.choose",
             Effect.suspend(() =>
-              compute.choose(input.destination)
+              compute.choose(input.destination, input.deviceMode)
                 ? Effect.succeed(compute.status())
                 : Effect.fail(
                     new ServiceFailure("invalid-input", "This destination is not set up."),
@@ -2460,6 +2581,16 @@ export const apiLayer = Layer.effect(
           call(
             "compute.quota",
             Effect.promise(() => compute.quota()),
+          ),
+        engines: () =>
+          call(
+            "compute.engines",
+            Effect.promise(() => compute.engines()),
+          ),
+        setEngine: (input) =>
+          call(
+            "compute.setEngine",
+            Effect.promise(() => compute.setEngine(input.engine)),
           ),
         wave: () =>
           call(
@@ -2598,6 +2729,44 @@ export const apiLayer = Layer.effect(
             "context.remove",
             Effect.gen(function* () {
               const item = yield* itemOrFail(input.itemId);
+              if (item.kind === "annotation") {
+                // An annotation's card is hidden, never deleted (ADR 065): it grows on during
+                // its call, ⌘Z shows it again as it is then; past any ⌘Z it is forgotten.
+                const itemId = input.itemId;
+                const startUs = annotationOf(db, itemId)?.startUs ?? 0;
+                if (hideAnnotation(db, itemId, Date.now(), startUs)) {
+                  const where = {
+                    episodeIds: [item.episodeId],
+                    personIds: [],
+                    journal: false,
+                    line: null,
+                    others: 0,
+                  };
+                  // By its item and its start: an id that comes back as another's is not it.
+                  const flip = (show: boolean): OperationStep =>
+                    (
+                      show
+                        ? showAnnotation(db, itemId, startUs)
+                        : hideAnnotation(db, itemId, Date.now(), startUs)
+                    )
+                      ? { ok: true, removed: [], kept: [] }
+                      : { ok: false, reason: "changed" };
+                  history.record({
+                    action: "context",
+                    where,
+                    holds: [annotationKey(itemId, startUs)],
+                    undo: () => flip(true),
+                    redo: () => flip(false),
+                  });
+                }
+                // Like a deletion for what read it: discussions that read it go (ADR 027),
+                // never back with ⌘Z; the next backup leaves it out.
+                backup.noteRemoval();
+                yield* deleted;
+                yield* contextChanged;
+                log.info("context.removed", { episodeId: item.episodeId, kind: item.kind });
+                return {};
+              }
               history.track("context", episodeScope("assertions", [item.episodeId]), () =>
                 removeContextItem(db, input.itemId),
               );
@@ -2621,8 +2790,22 @@ export const apiLayer = Layer.effect(
                 log.info("context.opened", { kind: item.kind });
                 return { opened: true };
               }
+              // An annotation opens its contact sheet: the images, ink drawn (ADR 065).
+              const sheet =
+                item.kind === "annotation"
+                  ? (annotationOf(db, item.id)?.files.find((file) => file.role === "sheet") ?? null)
+                  : null;
+              if (item.kind === "annotation" && sheet === null) {
+                return yield* Effect.fail(
+                  new ServiceFailure("not-found", "This annotation keeps no images."),
+                );
+              }
               const path = yield* Effect.tryPromise({
-                try: () => store.openCopy(item),
+                try: () =>
+                  store.openCopy(
+                    item,
+                    sheet === null ? undefined : { sha256: sheet.sha256, name: "Annotation.jpg" },
+                  ),
                 catch: () => new ServiceFailure("not-found", "This file is no longer kept."),
               });
               main.post({ type: "open-file", path });
@@ -2686,6 +2869,22 @@ export const apiLayer = Layer.effect(
             "context.get",
             Effect.gen(function* () {
               const item = yield* itemOrFail(input.itemId);
+              // An annotation (ADR 065): its sheet, a keyframe or a zoom, and Hex's summary.
+              if (item.kind === "annotation") {
+                const read = yield* Effect.promise(() =>
+                  annotations.forAgent(item.id, item.episodeId, {
+                    frame: input.frame,
+                    zoomAt: input.zoomAt,
+                  }),
+                );
+                return {
+                  episodeId: item.episodeId,
+                  item: contextItemOf(db, item),
+                  content: { text: read.text, truncated: false },
+                  image: read.image,
+                  file: null,
+                };
+              }
               const preview =
                 item.kind === "image"
                   ? yield* Effect.promise(() => store.previewBytes(item))
@@ -2711,7 +2910,7 @@ export const apiLayer = Layer.effect(
                   : null;
               return {
                 episodeId: item.episodeId,
-                item: contextItemOf(item),
+                item: contextItemOf(db, item),
                 content,
                 file:
                   bytes === null || item.file === null
@@ -2741,6 +2940,7 @@ export const apiLayer = Layer.effect(
         dayRange: (day) => dayRange(day),
         wake: () => queue.wake(),
         contentChanged: () => access.contentChanged(),
+        record: (operation) => history.record(operation),
       }),
       player: {
         // Renewed every few seconds while something plays: not logged per call.
@@ -2815,13 +3015,91 @@ export const apiLayer = Layer.effect(
             "privacy.status",
             Effect.sync(() => privacy.status()),
           ),
-        addZone: (input) => call("privacy.addZone", privacy.addZone(input)),
-        updateZone: (input) => call("privacy.updateZone", privacy.updateZone(input)),
-        removeZone: (input) => call("privacy.removeZone", privacy.removeZone(input.id)),
+        // A zone's apps are left out of an annotation's film too (ADR 065).
+        addZone: (input) =>
+          call(
+            "privacy.addZone",
+            privacy
+              .addZone(input)
+              .pipe(Effect.tap(() => Effect.sync(() => annotations.zonesChanged()))),
+          ),
+        updateZone: (input) =>
+          call(
+            "privacy.updateZone",
+            privacy
+              .updateZone(input)
+              .pipe(Effect.tap(() => Effect.sync(() => annotations.zonesChanged()))),
+          ),
+        removeZone: (input) =>
+          call(
+            "privacy.removeZone",
+            privacy
+              .removeZone(input.id)
+              .pipe(Effect.tap(() => Effect.sync(() => annotations.zonesChanged()))),
+          ),
         setMediaSite: (input) =>
           call("privacy.setMediaSite", privacy.setMediaSite(input.site, input.kept)),
         setDuration: (input) => call("privacy.setDuration", privacy.setDuration(input)),
         lift: (input) => call("privacy.lift", privacy.lift(input.occurrenceId)),
+      },
+      annotation: {
+        status: () =>
+          call(
+            "annotation.status",
+            Effect.promise(() => annotations.status()),
+          ),
+        setEnabled: (input) =>
+          call(
+            "annotation.setEnabled",
+            Effect.promise(async () => {
+              const status = await annotations.setEnabled(input.enabled);
+              if (!status.enabled) return status;
+              // Turned on: a draw key the dictation or the capture key holds gives way to
+              // the first free one, which Raccourcis then shows (ADR 065).
+              const free = freeDrawKey(
+                status.drawKey,
+                takenByOthers(dictationSettings(db), shortcutOverrides(db)),
+              );
+              return free === status.drawKey ? status : annotations.setDrawKey(free);
+            }),
+          ),
+        // Only a draw key (modifiers alone) neither the dictation nor the capture key holds.
+        setDrawKey: (input) =>
+          call(
+            "annotation.setDrawKey",
+            Effect.suspend(() => {
+              if (input.drawKey !== null) {
+                const problem = drawKeyProblem(
+                  input.drawKey,
+                  takenByOthers(dictationSettings(db), shortcutOverrides(db)),
+                );
+                if (problem !== null) {
+                  return Effect.fail(new ServiceFailure("invalid-input", `Draw key: ${problem}.`));
+                }
+              }
+              return Effect.promise(() => annotations.setDrawKey(input.drawKey));
+            }),
+          ),
+        openScreenSettings: () =>
+          call(
+            "annotation.openScreenSettings",
+            Effect.sync(() => annotations.openScreenSettings()),
+          ),
+        started: (input) =>
+          call(
+            "annotation.started",
+            Effect.sync(() => annotations.started(input)),
+          ),
+        finished: (input) =>
+          call(
+            "annotation.finished",
+            Effect.promise(() => annotations.finished(input)),
+          ),
+        words: (input) =>
+          call(
+            "annotation.words",
+            Effect.sync(() => annotations.words(input)),
+          ),
       },
       dictation: {
         apps: () =>
@@ -2854,6 +3132,132 @@ export const apiLayer = Layer.effect(
               return dictationAppsOf(db);
             }),
           ),
+        status: () =>
+          call(
+            "dictation.status",
+            Effect.promise(() => withFnKey(dictate.status())),
+          ),
+        setSettings: (input) =>
+          call(
+            "dictation.setSettings",
+            Effect.suspend(() => {
+              // Its keys are global to the Mac: never one the app's registry
+              // holds (ADR 060), nor one key for both.
+              // The draw key counts only while annotating is on (ADR 065).
+              const drawKey = annotationEnabled(db) ? annotationDrawKey(db) : null;
+              const taken =
+                dictationKeysProblem(input, shortcutOverrides(db)) ??
+                (drawKey !== null &&
+                drawKeyProblem(drawKey, takenByOthers(input, shortcutOverrides(db))) === "dictation"
+                  ? "The draw key of annotations (Raccourcis) is this key."
+                  : null);
+              return taken === null
+                ? Effect.promise(() => withFnKey(dictate.setSettings(input)))
+                : Effect.fail(new ServiceFailure("invalid-input", taken));
+            }),
+          ),
+        requestPermission: (input) =>
+          call(
+            "dictation.requestPermission",
+            Effect.promise(() => withFnKey(dictate.requestPermission(input.which))),
+          ),
+        openKeyboardSettings: () =>
+          call(
+            "dictation.openKeyboardSettings",
+            Effect.sync(() => main.post({ type: "open-privacy-settings", pane: "keyboard" })),
+          ),
+        start: (input) =>
+          call(
+            "dictation.start",
+            Effect.promise(() => dictate.start(input.id)),
+          ),
+        stop: (input) =>
+          call(
+            "dictation.stop",
+            Effect.promise(() => dictate.stop(input.id)),
+          ),
+        cancel: (input) =>
+          call(
+            "dictation.cancel",
+            // Why, kept in the span: the diagnostics tell a key from a click later.
+            Effect.annotateCurrentSpan("reason", input.reason ?? "unknown").pipe(
+              Effect.andThen(Effect.promise(() => dictate.cancel(input.id, input.reason))),
+            ),
+          ),
+        delivered: (input) =>
+          call(
+            "dictation.delivered",
+            Effect.sync(() => dictate.delivered(input.id, input.outcome, input.appBundleId)),
+          ),
+        native: (input) =>
+          call(
+            "dictation.native",
+            Effect.sync(() => dictate.native(input)),
+          ),
+        keyTrace: (input) =>
+          call(
+            "dictation.keyTrace",
+            Effect.sync(() => keyTrace.record(input)),
+          ),
+        pasteLast: () =>
+          call(
+            "dictation.pasteLast",
+            Effect.sync(() => dictate.pasteLast()),
+          ),
+        redo: (input) =>
+          call(
+            "dictation.redo",
+            Effect.promise(() => dictate.redo(input.episodeId, input.model, input.part)),
+          ),
+        history: (input) =>
+          call(
+            "dictation.history",
+            Effect.sync(() => {
+              const [startedAtMs, episodeId, skip] = (input.cursor ?? "").split(":").map(Number);
+              const page = dictationHistory(db, {
+                limit: input.limit,
+                ...(startedAtMs === undefined ||
+                episodeId === undefined ||
+                input.cursor === undefined
+                  ? {}
+                  : {
+                      before: { startedAtMs, episodeId, ...(skip === undefined ? {} : { skip }) },
+                    }),
+                ...(input.query === undefined ? {} : { query: input.query }),
+                ...(input.app === undefined ? {} : { dictatedBy: input.app }),
+              });
+              return {
+                items: page.items.map((item) => ({ ...item })),
+                nextCursor:
+                  page.next === null
+                    ? null
+                    : [page.next.startedAtMs, page.next.episodeId, page.next.skip]
+                        .filter((part) => part !== undefined)
+                        .join(":"),
+              };
+            }),
+          ),
+        historyApps: () =>
+          call(
+            "dictation.historyApps",
+            Effect.sync(() => ({ apps: dictationHistoryApps(db) })),
+          ),
+        // Read again at each copy: a dictation deleted meanwhile gives nothing.
+        text: (input) =>
+          call(
+            "dictation.text",
+            Effect.suspend(() => {
+              const text = dictationEpisodeText(
+                db,
+                input.episodeId,
+                input.part,
+                input.said === true,
+              );
+              return text === null
+                ? Effect.fail(notFound(input.episodeId))
+                : Effect.succeed({ text });
+            }),
+          ),
       },
       updates: {
         setAutomatic: (input) =>
@@ -2875,6 +3279,11 @@ export const apiLayer = Layer.effect(
           call(
             "updates.closeNote",
             Effect.sync(() => updates.closeNote()),
+          ),
+        closeReady: () =>
+          call(
+            "updates.closeReady",
+            Effect.sync(() => updates.closeReady()),
           ),
       },
       models: {
@@ -2899,6 +3308,10 @@ export const apiLayer = Layer.effect(
         pick: (input) => {
           log.info("api.call", { procedure: "models.pick" });
           return modelCall(() => models.pick(input.artifactId));
+        },
+        addFile: (input) => {
+          log.info("api.call", { procedure: "models.addFile" });
+          return modelCall(() => models.addFile(input.artifactIds));
         },
         download: (input) => {
           log.info("api.call", { procedure: "models.download" });
@@ -3027,6 +3440,29 @@ export const apiLayer = Layer.effect(
             "shortcuts.set",
             Effect.suspend(() => {
               const problem = overridesProblem(input.overrides);
+              const dictation = dictationSettings(db);
+              const dictationKeys = dictation.enabled ? dictationChords(dictation) : [];
+              // Every key as it will answer, a default given back by « Rétablir » too.
+              const onDictation = registryActionOnDictation(input.overrides, dictationKeys);
+              if (problem === null && onDictation !== null) {
+                return Effect.fail(
+                  new ServiceFailure(
+                    "invalid-input",
+                    `Shortcut ${onDictation}: the dictation's key.`,
+                  ),
+                );
+              }
+              // The capture key's modifiers held would draw (ADR 065).
+              const drawKey = annotationEnabled(db) ? annotationDrawKey(db) : null;
+              if (
+                problem === null &&
+                drawKey !== null &&
+                drawKeyProblem(drawKey, takenByOthers(dictation, input.overrides)) === "shortcut"
+              ) {
+                return Effect.fail(
+                  new ServiceFailure("invalid-input", "Shortcut annotation.start: the draw key's."),
+                );
+              }
               return problem === null
                 ? Effect.sync(() => ({
                     ...setShortcutOverrides(db, input.overrides, Date.now()),
@@ -3049,7 +3485,7 @@ export const apiLayer = Layer.effect(
             Effect.sync(() => {
               const { words, people } = listVocabulary(db);
               return {
-                words: [...words],
+                words: words.map((entry) => ({ ...entry, heardAs: [...entry.heardAs] })),
                 people: [...people],
                 modelReads: journal.work.readsVocabulary(),
               };
@@ -3061,10 +3497,13 @@ export const apiLayer = Layer.effect(
             Effect.suspend(() => {
               const note = input.note ?? null;
               return vocabularyChanged(
-                addVocabularyWord(db, { word: input.word, note, nowMs: Date.now() }),
-              ).pipe(
-                Effect.map(({ id }) => ({ id, word: input.word, note: note === "" ? null : note })),
-              );
+                addVocabularyWord(db, {
+                  word: input.word,
+                  note,
+                  heardAs: input.heardAs ?? [],
+                  nowMs: Date.now(),
+                }),
+              ).pipe(Effect.map(({ id }) => vocabularyEntry(id)));
             }),
           ),
         update: (input) =>
@@ -3074,9 +3513,7 @@ export const apiLayer = Layer.effect(
               const note = input.note ?? null;
               return vocabularyChanged(
                 updateVocabularyWord(db, { ...input, note, nowMs: Date.now() }),
-              ).pipe(
-                Effect.map(({ id }) => ({ id, word: input.word, note: note === "" ? null : note })),
-              );
+              ).pipe(Effect.map(({ id }) => vocabularyEntry(id)));
             }),
           ),
         remove: (input) =>
@@ -3171,6 +3608,8 @@ export const apiLayer = Layer.effect(
               );
               // What the Vocabulary learned, read with the correction counted (ADR 046).
               return edited.pipe(
+                // A dictation's history shows its text as corrected (ADR 056).
+                Effect.tap(() => Effect.sync(() => notes.touched([input.episodeId]))),
                 Effect.map(() => {
                   if (original === null) return { learned: [], unheard: [] };
                   const { learned, unheard } = correctionLessons({
@@ -3186,26 +3625,51 @@ export const apiLayer = Layer.effect(
         restore: (input) =>
           call(
             "transcript.restore",
-            Effect.suspend(() =>
-              corrected(
+            Effect.suspend(() => {
+              const restored: Effect.Effect<unknown, ServiceFailure> = corrected(
                 history.track("text", episodeScope("text", [input.episodeId]), () =>
                   restoreSegment(db, { ...input, nowMs: Date.now() }),
                 ),
                 input.segmentId,
-              ),
-            ),
+              );
+              return restored.pipe(
+                Effect.tap(() => Effect.sync(() => notes.touched([input.episodeId]))),
+                Effect.as({}),
+              );
+            }),
           ),
       },
       history: {
-        undo: () =>
+        undo: (input) =>
           call(
             "history.undo",
-            Effect.suspend(() => contextStep(stepped(history.undo(Date.now())))),
+            Effect.suspend(() =>
+              contextStep(
+                stepped(
+                  history.undo(Date.now(), {
+                    ...(input?.step === undefined ? {} : { step: input.step }),
+                    ...(input?.sight === undefined ? {} : { sight: input.sight }),
+                  }),
+                ),
+              ),
+            ).pipe(
+              // It may give a dictation its text back: its history reads it again.
+              Effect.tap(() => Effect.sync(() => notes.maybe())),
+            ),
           ),
-        redo: () =>
+        redo: (input) =>
           call(
             "history.redo",
-            Effect.suspend(() => contextStep(stepped(history.redo(Date.now())))),
+            Effect.suspend(() =>
+              contextStep(
+                stepped(
+                  history.redo(Date.now(), {
+                    ...(input?.step === undefined ? {} : { step: input.step }),
+                    ...(input?.sight === undefined ? {} : { sight: input.sight }),
+                  }),
+                ),
+              ),
+            ).pipe(Effect.tap(() => Effect.sync(() => notes.maybe()))),
           ),
       },
       chat: {
@@ -3217,7 +3681,22 @@ export const apiLayer = Layer.effect(
         setEnabled: (input) =>
           call(
             "chat.setEnabled",
-            Effect.promise(() => chat.setEnabled(input.enabled)),
+            Effect.promise(() => chat.setEnabled(input)),
+          ),
+        others: () =>
+          call(
+            "chat.others",
+            Effect.promise(() => chat.others()),
+          ),
+        setChoice: (input) =>
+          call(
+            "chat.setChoice",
+            Effect.tryPromise({ try: () => chat.setChoice(input), catch: (error) => error }),
+          ),
+        setJournalChoice: (input) =>
+          call(
+            "chat.setJournalChoice",
+            Effect.tryPromise({ try: () => chat.setJournalChoice(input), catch: (error) => error }),
           ),
         watch: (input, signal) => chat.watch(input.discussionId, signal),
         send: (input) =>
@@ -3366,3 +3845,68 @@ export const apiLayer = Layer.effect(
     return Api.of(services);
   }),
 );
+
+type DictationShortcutsOf = {
+  readonly shortcuts: readonly (
+    | { readonly kind: "key"; readonly key: string }
+    | ({ readonly kind: "chord" } & DictationChord)
+  )[];
+  readonly pasteLast: DictationChord | null;
+};
+
+/** The keys the draw key may not be (ADR 065): the dictation's, and the capture key's modifiers. */
+function takenByOthers(
+  dictation: DictationShortcutsOf & { readonly enabled: boolean },
+  overrides: Readonly<Record<string, string | null>>,
+): Parameters<typeof drawKeyProblem>[1] {
+  return {
+    dictationKeys: dictation.enabled
+      ? dictation.shortcuts.flatMap((shortcut) =>
+          shortcut.kind === "key" && isDictationSoloKey(shortcut.key) ? [shortcut.key] : [],
+        )
+      : [],
+    dictationChords: dictation.enabled ? dictationChords(dictation) : [],
+    annotateShortcut: annotateShortcut(overrides),
+  };
+}
+
+/** The dictation's chords: those among its shortcuts, and « Recoller »'s. */
+function dictationChords(settings: DictationShortcutsOf): DictationChord[] {
+  const own = settings.shortcuts.flatMap((shortcut) =>
+    shortcut.kind === "chord" ? [{ keyCode: shortcut.keyCode, modifiers: shortcut.modifiers }] : [],
+  );
+  return [...own, ...(settings.pasteLast === null ? [] : [settings.pasteLast])];
+}
+
+/** Why the dictation cannot take these keys, or null. */
+function dictationKeysProblem(
+  settings: DictationShortcutsOf & { readonly enabled: boolean },
+  overrides: Readonly<Record<string, string | null>>,
+): string | null {
+  const named = settings.shortcuts.map((shortcut) =>
+    shortcut.kind === "key"
+      ? `key:${shortcut.key}`
+      : `chord:${shortcut.keyCode}:${[...shortcut.modifiers].sort().join()}`,
+  );
+  if (new Set(named).size !== named.length) return "A shortcut is listed twice.";
+  if (!settings.enabled) return null;
+  const chords = dictationChords(settings);
+  const { pasteLast } = settings;
+  if (
+    pasteLast !== null &&
+    chords
+      .slice(0, -1)
+      .some(
+        (chord) =>
+          chord.keyCode === pasteLast.keyCode &&
+          [...chord.modifiers].sort().join() === [...pasteLast.modifiers].sort().join(),
+      )
+  ) {
+    return "The dictation and « Recoller » cannot share a key.";
+  }
+  for (const chord of chords) {
+    const action = actionOnChord(chord, overrides);
+    if (action !== null) return `The key is the app's ${action}.`;
+  }
+  return null;
+}

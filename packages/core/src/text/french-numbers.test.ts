@@ -86,7 +86,7 @@ describe("frenchCardinalWords", () => {
     expect(malformed).toEqual([]);
     // Every number has its own spelling.
     expect(seen.size).toBe(1_000_000);
-  }, 30_000); // A million values: slow when the Mac is busy.
+  }, 120_000); // A million values: about 1 s on a quiet Mac, up to 30 s on a busy CI runner.
 });
 
 describe("frenchOrdinalWords", () => {

@@ -4,6 +4,7 @@ import {
   type Permissions,
   type PermissionState,
 } from "@sondine/api";
+import type { ComputeChoice } from "../settings/compute-section";
 
 // The first run's six steps (architecture §11, ADR 037): what the user wants
 // to find again, the question about anonymous statistics (ADR 042), the two permissions, where to transcribe (with the model for this Mac, optional), the
@@ -96,14 +97,15 @@ export function modelStepContinues(ready: boolean, busy: boolean): "continue" | 
  * then what the chosen place asks for. Nothing chosen on the first screen is
  * kept before the second one's button, so a relaunch reopens the choice.
  */
-export type TranscriptionScreen = "choice" | ComputeDestination;
+export type TranscriptionScreen = "choice" | ComputeChoice;
 
-/** The choice's first pick: the place in force, unless this Mac cannot run the model. */
-export function firstPick(
-  destination: ComputeDestination,
-  tooBig: boolean,
-): ComputeDestination | null {
-  return destination === "device" && tooBig ? null : destination;
+/**
+ * The choice's first pick: the place in force, unless this Mac cannot run
+ * the complete model. The light transcription is offered, never picked for
+ * the user (ADR 062).
+ */
+export function firstPick(choice: ComputeChoice, tooBig: boolean): ComputeChoice | null {
+  return choice === "device" && tooBig ? null : choice;
 }
 
 /** A server's button: on once it is in force, otherwise what puts it there. */

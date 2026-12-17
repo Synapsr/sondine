@@ -5,12 +5,20 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import * as z from "zod";
 import {
+  ANNOTATE_COMMAND_TYPES,
+  ANNOTATE_EVENT_TYPES,
+  AnnotateCommand,
+  AnnotateEvent,
   BROWSER_MESSAGE_TYPES,
   BrowserAnswer,
   BrowserHello,
   BrowserMessage,
   CONTROL_MESSAGE_TYPES,
   ControlMessage,
+  DICTATION_COMMAND_TYPES,
+  DICTATION_EVENT_TYPES,
+  DictationCommand,
+  DictationEvent,
   HELPER_EVENT_TYPES,
   HelperEvent,
   MANIFEST_RECORD_TYPES,
@@ -39,8 +47,12 @@ import {
 const fixturesDir = join(import.meta.dirname, "..", "fixtures");
 
 const contracts = [
+  { file: "annotate-commands.jsonl", schema: AnnotateCommand, types: ANNOTATE_COMMAND_TYPES },
+  { file: "annotate-events.jsonl", schema: AnnotateEvent, types: ANNOTATE_EVENT_TYPES },
   { file: "browser-messages.jsonl", schema: BrowserMessage, types: BROWSER_MESSAGE_TYPES },
   { file: "control-messages.jsonl", schema: ControlMessage, types: CONTROL_MESSAGE_TYPES },
+  { file: "dictation-commands.jsonl", schema: DictationCommand, types: DICTATION_COMMAND_TYPES },
+  { file: "dictation-events.jsonl", schema: DictationEvent, types: DICTATION_EVENT_TYPES },
   { file: "helper-events.jsonl", schema: HelperEvent, types: HELPER_EVENT_TYPES },
   { file: "manifest-records.jsonl", schema: ManifestRecord, types: MANIFEST_RECORD_TYPES },
   { file: "notch-commands.jsonl", schema: NotchCommand, types: NOTCH_COMMAND_TYPES },

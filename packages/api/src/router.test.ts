@@ -72,6 +72,7 @@ const listening: ListeningStatus = {
 
 const computeStatus: ComputeStatus = {
   destination: "device",
+  deviceMode: "full",
   own: null,
   beta: { available: true, joined: false, invited: false, reference: null },
 };
@@ -90,6 +91,48 @@ const analysisCheck: AnalysisCheck = {
   swapRoomBytes: null,
   swapRoomNeededBytes: null,
   memoryUse: null,
+};
+
+const dictationStatus = {
+  settings: {
+    enabled: false,
+    shortcuts: [
+      {
+        kind: "chord" as const,
+        keyCode: 49,
+        modifiers: ["control" as const, "option" as const],
+      },
+    ],
+    mode: "hold-or-double-tap" as const,
+    model: "parakeet-tdt-0.6b-v3-f16",
+    language: "auto",
+    sounds: true,
+    escapeHoldMs: 1000 as const,
+    output: "paste" as const,
+    pasteLast: null,
+    cleanup: "off" as const,
+    cleanupWith: "mac" as const,
+  },
+  models: [
+    {
+      artifactId: "parakeet-tdt-0.6b-v3-f16",
+      runtime: "speech.cpp" as const,
+      available: true,
+      languages: ["fr", "en"],
+      detectsLanguage: true,
+      waitMs: 160,
+      highlight: "hears-language" as const,
+    },
+  ],
+  native: null,
+  fnKey: null,
+  hasLast: false,
+  cleanup: {
+    mac: "missing" as const,
+    macTooSlow: false,
+    macModel: "qwen3.5-4b-q4km",
+    claude: "consent" as const,
+  },
 };
 
 const models: ModelsStatus = {
@@ -112,6 +155,7 @@ const models: ModelsStatus = {
   ],
   freeDiskBytes: 100 * 1024 ** 3,
   memoryBytes: 32 * 1024 ** 3,
+  light: [],
 };
 
 const voiceRead: VoiceReadStatus = {
@@ -193,11 +237,13 @@ const status: Status = {
     checkedAtMs: null,
     problem: null,
     updated: null,
+    closedReady: null,
   },
   retention: { spoolBytes: 0, archivedBytes: 0, blocked: 0, lastProblem: null },
   deletions: 0,
   kept: 0,
   changes: 0,
+  dictations: 0,
   updatedAtMs: 1_793_610_000_000,
 };
 
@@ -209,7 +255,25 @@ const backupStatus: BackupStatus = {
 };
 const noExport = { bytes: null, neededBytes: null, freeBytes: null };
 
-const chatStatus = { enabled: false, providers: null, choice: null, canRead: true };
+const chatStatus = {
+  enabled: false,
+  available: [
+    {
+      id: "claude" as const,
+      name: "Claude",
+      enabled: false,
+      lab: false,
+      journalAccepted: false,
+    },
+  ],
+  providers: null,
+  choice: null,
+  canRead: true,
+  journalAccepted: false,
+  journalChoice: null,
+  journalProvider: "claude" as const,
+  journalByProvider: false,
+};
 const journalState = {
   installed: true,
   enabled: true,
@@ -219,7 +283,10 @@ const journalState = {
   writing: false,
   requested: false,
   writer: "device" as const,
+  writerMoved: false,
+  writerAwaitsYes: false,
   claudePaused: false,
+  provider: "claude" as const,
 };
 
 function fakeServices(overrides: Partial<ApiServices> = {}) {
@@ -502,6 +569,15 @@ function fakeServices(overrides: Partial<ApiServices> = {}) {
         calls.push({ method: "chat.setEnabled", input });
         return { ...chatStatus, enabled: input.enabled };
       },
+      others: async () => ({ providers: [] }),
+      setChoice: async (input) => {
+        calls.push({ method: "chat.setChoice", input });
+        return { ...chatStatus, choice: input.choice };
+      },
+      setJournalChoice: async (input) => {
+        calls.push({ method: "chat.setJournalChoice", input });
+        return { ...chatStatus, journalChoice: input.choice };
+      },
       async *watch(input) {
         yield { revision: 1, discussions: [], discussion: null, erased: 0 };
         calls.push({ method: "chat.watch", input });
@@ -615,6 +691,7 @@ function fakeServices(overrides: Partial<ApiServices> = {}) {
       check: async () => status.updates,
       install: async () => status.updates,
       closeNote: async () => status.updates,
+      closeReady: async () => status.updates,
     },
     compute: {
       get: async () => computeStatus,
@@ -631,6 +708,11 @@ function fakeServices(overrides: Partial<ApiServices> = {}) {
       leaveBeta: async () => computeStatus,
       quota: async () => null,
       wave: async () => null,
+      engines: async () => ({ offered: [], chosen: "efficient" }),
+      setEngine: async (input) => {
+        calls.push({ method: "compute.setEngine", input });
+        return { offered: ["efficient", "multilingual"], chosen: input.engine };
+      },
       openBilling: async (input) => {
         calls.push({ method: "compute.openBilling", input });
         return { outcome: "opened" };
@@ -710,9 +792,39 @@ function fakeServices(overrides: Partial<ApiServices> = {}) {
         calls.push({ method: "journal.commitments", input });
         return { commitments: [], nextBeforeMs: input.beforeMs ?? 0 };
       },
+      sweep: async () => {
+        calls.push({ method: "journal.sweep", input: null });
+        return {
+          state: "idle",
+          total: 0,
+          done: 0,
+          failed: 0,
+          briefs: 0,
+          doneChecks: 0,
+          requests: 0,
+          minutes: 0,
+        };
+      },
+      setSweep: async (input) => {
+        calls.push({ method: "journal.setSweep", input });
+        return {
+          state: "running",
+          total: 1,
+          done: 0,
+          failed: 0,
+          briefs: 0,
+          doneChecks: 0,
+          requests: 2,
+          minutes: 1,
+        };
+      },
+      declineDone: async (input) => {
+        calls.push({ method: "journal.declineDone", input });
+        return { step: 1 };
+      },
       mark: async (input) => {
         calls.push({ method: "journal.mark", input });
-        return { markId: 1 };
+        return { markId: 1, step: 1 };
       },
       request: async (input) => {
         calls.push({ method: "journal.request", input });
@@ -723,13 +835,14 @@ function fakeServices(overrides: Partial<ApiServices> = {}) {
         return {
           enabled: input.enabled ?? true,
           language: input.language ?? "fr",
-          writer: input.writer ?? "device",
+          writerMoved: input.writerMovedSeen !== true,
         };
       },
       claude: async () => {
         calls.push({ method: "journal.claude", input: null });
         return {
           id: "claude",
+          name: "Claude",
           state: "missing",
           executable: null,
           version: null,
@@ -737,6 +850,8 @@ function fakeServices(overrides: Partial<ApiServices> = {}) {
           account: null,
           models: [],
           problem: null,
+          refused: false,
+          askProblem: null,
         };
       },
     },
@@ -778,6 +893,33 @@ function fakeServices(overrides: Partial<ApiServices> = {}) {
       setDuration: async () => ({ applied: true, deletes: 0, silences: 0, status: privacyStatus }),
       lift: async () => listening,
     },
+    annotation: {
+      status: async () => ({
+        enabled: false,
+        screen: "unknown",
+        drawKey: "control",
+        fnKey: null,
+        zoomScroll: false,
+      }),
+      setEnabled: async (input) => ({
+        enabled: input.enabled,
+        screen: "unknown",
+        drawKey: "control",
+        fnKey: null,
+        zoomScroll: false,
+      }),
+      setDrawKey: async (input) => ({
+        enabled: false,
+        screen: "unknown",
+        drawKey: input.drawKey,
+        fnKey: null,
+        zoomScroll: false,
+      }),
+      openScreenSettings: async () => undefined,
+      started: async () => undefined,
+      finished: async () => undefined,
+      words: async () => ({ segments: [], words: [], estimated: false }),
+    },
     dictation: {
       apps: async () => ({ apps: [] }),
       setApp: async (input) => {
@@ -799,6 +941,23 @@ function fakeServices(overrides: Partial<ApiServices> = {}) {
         calls.push({ method: "dictation.setText", input });
         return { apps: [] };
       },
+      status: async () => dictationStatus,
+      setSettings: async (input) => ({ ...dictationStatus, settings: input }),
+      requestPermission: async () => dictationStatus,
+      openKeyboardSettings: async () => undefined,
+      start: async (input) => {
+        calls.push({ method: "dictation.start", input });
+      },
+      stop: async () => undefined,
+      cancel: async () => undefined,
+      delivered: async () => undefined,
+      native: async () => undefined,
+      keyTrace: async () => undefined,
+      pasteLast: async () => ({ text: null }),
+      redo: async () => ({ text: "Bonjour." }),
+      history: async () => ({ items: [], nextCursor: null }),
+      historyApps: async () => ({ apps: [] }),
+      text: async () => ({ text: "Bonjour." }),
     },
     models: {
       status: async () => models,
@@ -815,6 +974,7 @@ function fakeServices(overrides: Partial<ApiServices> = {}) {
           };
         }
       },
+      addFile: async () => ({ outcome: "cancelled" as const, models }),
       import: async (input) => {
         calls.push({ method: "models.import", input });
         if (input.artifactId === "whisper") throw new ServiceFailure("not-found", "No whisper.");
@@ -847,13 +1007,14 @@ function fakeServices(overrides: Partial<ApiServices> = {}) {
       forget: async () => voiceRead,
     },
     display: {
-      get: async () => ({ commitmentsFolded: false, media: null, dictations: null }),
+      get: async () => ({ commitmentsFolded: false, media: null, dictations: null, traces: false }),
       update: async (input) => {
         calls.push({ method: "display.update", input });
         return {
           commitmentsFolded: input.commitmentsFolded ?? false,
           media: input.media ?? null,
           dictations: input.dictations ?? null,
+          traces: input.traces ?? false,
         };
       },
     },
@@ -889,9 +1050,14 @@ function fakeServices(overrides: Partial<ApiServices> = {}) {
       list: async () => ({ words: [], people: [], modelReads: false }),
       add: async (input) => {
         calls.push({ method: "vocabulary.add", input });
-        return { id: 1, word: input.word, note: input.note ?? null };
+        return { id: 1, word: input.word, note: input.note ?? null, heardAs: input.heardAs ?? [] };
       },
-      update: async (input) => ({ id: input.id, word: input.word, note: input.note ?? null }),
+      update: async (input) => ({
+        id: input.id,
+        word: input.word,
+        note: input.note ?? null,
+        heardAs: input.heardAs ?? [],
+      }),
       remove: async () => ({}),
     },
     tags: {
@@ -994,6 +1160,13 @@ describe("contract metadata", () => {
       "analysis.check",
       "analysis.request",
       "analysis.setWaitFor",
+      "annotation.finished",
+      "annotation.openScreenSettings",
+      "annotation.setDrawKey",
+      "annotation.setEnabled",
+      "annotation.started",
+      "annotation.status",
+      "annotation.words",
       "backup.cancel",
       "backup.choose",
       "backup.closeNote",
@@ -1017,9 +1190,12 @@ describe("contract metadata", () => {
       "calls.notch",
       "calls.setNotch",
       "calls.watch",
+      "chat.others",
       "chat.remove",
       "chat.send",
+      "chat.setChoice",
       "chat.setEnabled",
+      "chat.setJournalChoice",
       "chat.setLimited",
       "chat.status",
       "chat.stop",
@@ -1027,11 +1203,13 @@ describe("contract metadata", () => {
       "compute.choose",
       "compute.connect",
       "compute.disconnect",
+      "compute.engines",
       "compute.get",
       "compute.joinBeta",
       "compute.leaveBeta",
       "compute.openBilling",
       "compute.quota",
+      "compute.setEngine",
       "compute.wave",
       "context.add",
       "context.edit",
@@ -1047,8 +1225,23 @@ describe("contract metadata", () => {
       "diagnostics.report",
       "diagnostics.spans",
       "dictation.apps",
+      "dictation.cancel",
+      "dictation.delivered",
+      "dictation.history",
+      "dictation.historyApps",
+      "dictation.keyTrace",
+      "dictation.native",
+      "dictation.openKeyboardSettings",
+      "dictation.pasteLast",
+      "dictation.redo",
+      "dictation.requestPermission",
       "dictation.setApp",
+      "dictation.setSettings",
       "dictation.setText",
+      "dictation.start",
+      "dictation.status",
+      "dictation.stop",
+      "dictation.text",
       "display.get",
       "display.update",
       "episodes.day",
@@ -1078,13 +1271,17 @@ describe("contract metadata", () => {
       "journal.claude",
       "journal.commitments",
       "journal.day",
+      "journal.declineDone",
       "journal.mark",
       "journal.request",
+      "journal.setSweep",
       "journal.settings",
+      "journal.sweep",
       "listening.pause",
       "listening.resume",
       "live.partial",
       "live.setEnabled",
+      "models.addFile",
       "models.cancel",
       "models.download",
       "models.import",
@@ -1145,6 +1342,7 @@ describe("contract metadata", () => {
       "transcript.restore",
       "updates.check",
       "updates.closeNote",
+      "updates.closeReady",
       "updates.install",
       "updates.setAutomatic",
       "usage.conversationOpened",
@@ -1273,6 +1471,31 @@ describe("router", () => {
       { method: "health", input: { limit: 60 } },
       { method: "spans", input: { limit: 200, name: "helper." } },
     ]);
+  });
+
+  it("carries what the engine writes for a Vocabulary word, trimmed, 10 at most", async () => {
+    const { services, calls } = fakeServices();
+    const client = createRouterClient(router, { context: { services } });
+    await expect(
+      client.vocabulary.add({ word: "Localify", heardAs: [" le Qualify ", "le Califeuil"] }),
+    ).resolves.toEqual({
+      id: 1,
+      word: "Localify",
+      note: null,
+      heardAs: ["le Qualify", "le Califeuil"],
+    });
+    expect(calls).toEqual([
+      {
+        method: "vocabulary.add",
+        input: { word: "Localify", heardAs: ["le Qualify", "le Califeuil"] },
+      },
+    ]);
+    const [tooMany] = await safe(
+      client.vocabulary.update({ id: 1, word: "Localify", heardAs: Array(11).fill("le Qualify") }),
+    );
+    expect(tooMany instanceof ORPCError && tooMany.code).toBe("BAD_REQUEST");
+    const [empty] = await safe(client.vocabulary.add({ word: "Localify", heardAs: [" "] }));
+    expect(empty instanceof ORPCError && empty.code).toBe("BAD_REQUEST");
   });
 
   it("rejects invalid input", async () => {

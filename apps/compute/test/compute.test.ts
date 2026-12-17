@@ -4,7 +4,12 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
+  DICOW_CAPABILITIES,
+  DICOW_MANIFEST,
+  DICOW_MODEL_SHA256,
+  DICOW_RUNTIME,
   EngineError,
+  NEMOTRON_ARTIFACT,
   NEMOTRON_CAPABILITIES,
   NEMOTRON_MANIFEST,
   NEMOTRON_RESOURCES,
@@ -21,6 +26,7 @@ import {
   generateKeyPair,
   hello,
   leavePlace,
+  listEngines,
   parseServerLink,
   readQuota,
   type Fetch,
@@ -38,10 +44,13 @@ import {
 import {
   CLAIMS_PER_DAY,
   createComputeServer,
+  NEMOTRON_SERVED,
   OPENS_PER_SECOND,
   type BetaOptions,
+  type ServerEngine,
 } from "../src/server.ts";
 import { Sessions, type ServerLog, type SessionLimits } from "../src/sessions.ts";
+import { causeOf, cgroupMemoryFields, workerExitFields } from "../src/worker-failure.ts";
 
 const RATE = 16_000;
 let state: string;
@@ -125,6 +134,7 @@ async function serve(
     readonly limits?: Partial<SessionLimits>;
     readonly now?: () => number;
     readonly log?: ServerLog;
+    readonly engine?: ServerEngine;
   } = {},
 ) {
   const clients = new ClientStore(state, options.now);
@@ -144,6 +154,7 @@ async function serve(
     beta: options.beta ?? null,
     pollHoldMs: 50,
     ...(options.now === undefined ? {} : { now: options.now }),
+    ...(options.engine === undefined ? {} : { engines: [options.engine] }),
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   cleanups.push(async () => {
@@ -256,6 +267,182 @@ describe("a transcription", () => {
     ]);
   });
 
+  describe("how the speech worker failed, in its log", () => {
+    const STDERR = "\n--- speech worker stderr (last 8 KiB) ---\n";
+    async function loggedFor(error: EngineError) {
+      const logged: Readonly<Record<string, string | number>>[] = [];
+      const { link } = await serve(
+        async () => {
+          throw error;
+        },
+        { log: (event, fields) => logged.push({ event, ...fields }) },
+      );
+      // A model that did not load is the server's trouble: its Mac waits (`server_busy`).
+      await expect(remote(link()).transcribe(request(audio(RATE)))).rejects.toMatchObject({
+        code: error.code === "load_failed" ? "server_busy" : "crashed",
+      });
+      return logged;
+    }
+
+    it("says the phase, the exit and a known cause, never the worker's words", async () => {
+      const logged = await loggedFor(
+        new EngineError(
+          "load_failed",
+          `the worker exited (exit 134) before ready${STDERR}ggml_cuda_init: found 1 CUDA devices\nfailed to allocate 2.1 GiB in /srv/sondine/model/model.gguf\nAborted`,
+        ),
+      );
+      expect(logged.filter((entry) => entry["event"] === "failed")).toEqual([
+        { event: "failed", code: "load_failed", phase: "load", exit: "exit 134", cause: "memory" },
+      ]);
+    });
+
+    it.each([
+      ["a path relative to a home", "Alice/model.gguf: failed to load model"],
+      ["a file name alone", "private-model.gguf: CUDA error 700"],
+      ["a path with a space", '"/tmp/Alice Smith/model.gguf": out of memory'],
+      ["a Windows path", "C:\\Users\\Alice\\private-model.gguf: vk::DeviceLostError"],
+      ["a tail cut in the middle of a path", "ice Smith/private-model.gguf\nSegmentation fault"],
+    ])("keeps no name from %s", async (_, stderr) => {
+      const logged = await loggedFor(
+        new EngineError(
+          "crashed",
+          `the worker exited (signal SIGSEGV) during request s3cr3t-s3ss10n${STDERR}${stderr}`,
+        ),
+      );
+      const line = JSON.stringify(logged);
+      for (const word of ["Alice", "Smith", "private", "model.gguf", "Users", "tmp", "ice"]) {
+        expect(line).not.toContain(word);
+      }
+      expect(logged.find((entry) => entry["event"] === "failed")).toMatchObject({
+        code: "crashed",
+        phase: "request",
+        exit: "signal SIGSEGV",
+      });
+    });
+
+    it("never keeps the session's id from a crash with a short stderr", async () => {
+      const logged = await loggedFor(
+        new EngineError(
+          "crashed",
+          `the worker exited (signal SIGKILL) during request s3cr3t-s3ss10n${STDERR}Killed`,
+        ),
+      );
+      expect(JSON.stringify(logged)).not.toContain("s3cr3t");
+      expect(logged.find((entry) => entry["event"] === "failed")).toEqual({
+        event: "failed",
+        code: "crashed",
+        phase: "request",
+        exit: "signal SIGKILL",
+      });
+    });
+
+    it("tells a full card by Vulkan's words, and the worker's fatal code, never its message", async () => {
+      const logged = await loggedFor(
+        new EngineError(
+          "load_failed",
+          `the worker could not start: model_load (device): /home/alice/model.gguf did not fit${STDERR}ggml_vulkan: Found 1 Vulkan devices:\nggml_vulkan: 0 = Some Card (Vendor) | uma: 0 | fp16: 1\nggml_vulkan: Device memory allocation of size 5312000000 failed.\nvk::Device::allocateMemory: ErrorOutOfDeviceMemory`,
+        ),
+      );
+      expect(logged.filter((entry) => entry["event"] === "failed")).toEqual([
+        {
+          event: "failed",
+          code: "load_failed",
+          phase: "start",
+          fatal: "model_load",
+          cause: "memory",
+        },
+      ]);
+      expect(JSON.stringify(logged)).not.toContain("alice");
+    });
+
+    it("takes no cause from the Vulkan banner, only from a Vulkan error", () => {
+      const banner =
+        "ggml_vulkan: Found 1 Vulkan devices:\nggml_vulkan: 0 = Some Card (Vendor) | uma: 0";
+      expect(causeOf(banner)).toBeNull();
+      expect(causeOf(`${banner}\nggml_vulkan: vk::Queue::submit: ErrorDeviceLost`)).toBe("vulkan");
+      expect(causeOf(`${banner}\nggml_vulkan: pipeline creation failed`)).toBe("vulkan");
+      expect(causeOf(`${banner}\nVK_ERROR_INITIALIZATION_FAILED`)).toBe("vulkan");
+    });
+
+    it("says the container's memory when the worker was killed, and nothing it cannot read", () => {
+      const cgroup: Record<string, string> = {
+        "memory.peak": `${16 * 1024 ** 3}\n`,
+        "memory.max": `${16 * 1024 ** 3}\n`,
+        "memory.events": "low 0\nhigh 0\nmax 12\noom 3\noom_kill 3\n",
+      };
+      const killed = {
+        pid: 12,
+        code: null,
+        signal: "SIGKILL",
+        during: "busy",
+        expected: false,
+        stderrTail: "",
+      } as const;
+      expect(workerExitFields(killed, (name) => cgroup[name] ?? null)).toEqual({
+        code: -1,
+        signal: "SIGKILL",
+        during: "busy",
+        peakMiB: 16_384,
+        limitMiB: 16_384,
+        oomKills: 3,
+      });
+      // No limit set, or no cgroup v2: only what is there.
+      expect(cgroupMemoryFields((name) => (name === "memory.max" ? "max\n" : null))).toEqual({});
+      // Another way to die says nothing of memory.
+      expect(
+        workerExitFields({ ...killed, signal: "SIGSEGV" }, (name) => cgroup[name] ?? null),
+      ).toEqual({ code: -1, signal: "SIGSEGV", during: "busy" });
+    });
+
+    it("says a worker that died unasked how it ended and why, and nothing of one asked to stop", () => {
+      expect(
+        workerExitFields(
+          {
+            pid: 12,
+            code: null,
+            signal: "SIGKILL",
+            during: "busy",
+            expected: false,
+            stderrTail: "C:\\Users\\Alice\\x.gguf\nggml_vulkan: Device lost",
+          },
+          () => null,
+        ),
+      ).toEqual({ code: -1, signal: "SIGKILL", during: "busy", cause: "gpu-lost" });
+      expect(
+        workerExitFields({
+          pid: 12,
+          code: 0,
+          signal: null,
+          during: "ready",
+          expected: true,
+          stderrTail: "out of memory",
+        }),
+      ).toBeNull();
+    });
+  });
+
+  it("answers busy when the model does not load: the Mac waits and sends it again, nothing counted", async () => {
+    let loads = 0;
+    const { link, sessions, clients } = await serve(async (asked) => {
+      loads += 1;
+      if (loads === 1) throw new EngineError("load_failed", "the worker could not start: x");
+      return heard(asked);
+    });
+    const own = link();
+    const id = clients.list()[0]?.id ?? "";
+    const before = JSON.stringify(clients.usage(id));
+    await expect(remote(own).transcribe(request(audio(RATE)))).rejects.toMatchObject({
+      code: "server_busy",
+    });
+    // Forgotten at once, and not charged.
+    expect(sessions.size).toBe(0);
+    expect(JSON.stringify(clients.usage(id))).toBe(before);
+    // The card free again: the same audio goes through.
+    await expect(remote(own).transcribe(request(audio(RATE)))).resolves.toMatchObject({
+      text: "bonjour",
+    });
+  });
+
   it("refuses times outside the audio it sent", async () => {
     const { link } = await serve(async (asked) => {
       const result = heard(asked);
@@ -305,10 +492,12 @@ describe("a transcription", () => {
     const { link } = await serve();
     let calls = 0;
     const flaky: Fetch = async (url, init) => {
+      // First messages are not tried again: a lost one fails the request, which Sondine sends later.
+      if (url.endsWith("/v1/open")) return fetch(url, init);
       calls += 1;
       // The answer to every second chunk or poll is lost after the server took it.
       const response = await fetch(url, init);
-      if (calls > 1 && calls % 2 === 0) {
+      if (calls % 2 === 0) {
         await response.arrayBuffer();
         throw new TypeError("dropped");
       }
@@ -398,8 +587,11 @@ describe("what is between a Mac and its server", () => {
     });
     running.catch(() => undefined);
     await expect.poll(() => urls.some(({ init }) => init.method === "PUT")).toBe(true);
-    await expect.poll(() => urls.filter(({ init }) => init.method === "POST").length).toBe(2);
-    const command = urls.findLast(({ init }) => init.method === "POST")!;
+    // A command is a POST to the session; first messages go to `/v1/open`.
+    const isCommand = ({ url, init }: { url: string; init: RequestInit }) =>
+      init.method === "POST" && url.includes("/v1/s/");
+    await expect.poll(() => urls.some(isCommand)).toBe(true);
+    const command = urls.findLast(isCommand)!;
     return { ...server, own, controller, running, command };
   }
 
@@ -942,6 +1134,132 @@ describe("plans, trial and top-ups (Wave 1)", () => {
     expect((await cli(["list"])).stdout).toContain("0.00/40.0 h (+10.5 h)");
     expect((await cli(["remove", id])).code).toBe(0);
     expect((await cli(["list"])).stdout).toBe("");
+  });
+});
+
+describe("dicow compute engine", () => {
+  it("serves DiCoW transcripts transparently to unmodified clients", async () => {
+    const dicowRuntime = `${DICOW_RUNTIME.name} ${DICOW_RUNTIME.version}`;
+    const { link } = await serve(async (req) => {
+      const base = heard(req, "bonjour dicow");
+      return {
+        ...base,
+        provenance: { ...base.provenance, runtime: dicowRuntime },
+      };
+    });
+    const mac = link("mac-dicow");
+
+    const client = createRemoteAsrEngine({ link: mac, locality: "own" });
+    const result = await client.transcribe({
+      id: "dicow-1",
+      samples: new Int16Array(RATE),
+      sampleRate: 16_000,
+      speakers: true,
+      timestamps: true,
+    });
+    expect(result.text).toBe("bonjour dicow");
+    expect(result.provenance.runtime).toBe(`sondine-compute, ${dicowRuntime}`);
+  });
+
+  const dicow: ServerEngine = {
+    id: DICOW_MANIFEST.id,
+    version: DICOW_MANIFEST.version,
+    modelSha256: DICOW_MODEL_SHA256,
+    maxRequestSeconds: DICOW_CAPABILITIES.maxRequestSeconds,
+  };
+
+  it("names the engine that ran, and the Mac records it", async () => {
+    const { link } = await serve(undefined, { engine: dicow });
+    const mac = link();
+    await expect(listEngines(mac)).resolves.toEqual([
+      { id: dicow.id, version: dicow.version, modelSha256: dicow.modelSha256 },
+    ]);
+    // A Mac from before ADR 066 checks Nemotron's names in the greeting.
+    await expect(hello(mac)).resolves.toMatchObject({
+      modelSha256: NEMOTRON_ARTIFACT.sha256,
+      engineVersion: NEMOTRON_MANIFEST.version,
+    });
+    const result = await remote(mac).transcribe(request(audio(RATE)));
+    expect(result.provenance).toMatchObject({
+      engineId: `${DICOW_MANIFEST.id}:own`,
+      engineVersion: DICOW_MANIFEST.version,
+      modelSha256: DICOW_MODEL_SHA256,
+    });
+  });
+
+  it("names Nemotron on a Nemotron server, as before", async () => {
+    const { link } = await serve();
+    const result = await remote(link()).transcribe(request(audio(RATE)));
+    expect(result.provenance).toMatchObject({
+      engineId: `${NEMOTRON_MANIFEST.id}:own`,
+      engineVersion: NEMOTRON_MANIFEST.version,
+      modelSha256: NEMOTRON_ARTIFACT.sha256,
+    });
+  });
+
+  it("asks again when the engine changed between the two messages", async () => {
+    // Read at each request: the test changes it under the server.
+    const served: { -readonly [K in keyof ServerEngine]: ServerEngine[K] } = { ...dicow };
+    const { link } = await serve(undefined, { engine: served });
+    let opens = 0;
+    const switching: Fetch = (url, init) => {
+      // The second first message is the job, named after DiCoW.
+      if (url.endsWith("/v1/open") && ++opens === 2) Object.assign(served, NEMOTRON_SERVED);
+      return fetch(url, init);
+    };
+    const result = await remote(link(), { fetch: switching }).transcribe(request(audio(RATE)));
+    expect(opens).toBe(4);
+    expect(result.provenance).toMatchObject({
+      engineId: `${NEMOTRON_MANIFEST.id}:own`,
+      modelSha256: NEMOTRON_ARTIFACT.sha256,
+    });
+  });
+
+  it("says why the worker refused, in a word of its own", async () => {
+    const logged: { event: string; [field: string]: unknown }[] = [];
+    const { link } = await serve(
+      async () => {
+        throw new EngineError("rejected", "the worker refused: RuntimeError: someone said", {
+          reason: "inference-failed",
+        });
+      },
+      { engine: dicow, log: (event, fields) => logged.push({ event, ...fields }) },
+    );
+    const failure = await remote(link())
+      .transcribe(request(audio(RATE)))
+      .catch((error: unknown) => error);
+    expect(failure).toMatchObject({ code: "rejected", reason: "inference-failed" });
+    expect(logged).toContainEqual({
+      event: "failed",
+      code: "rejected",
+      reason: "inference-failed",
+    });
+    expect(JSON.stringify(logged)).not.toContain("someone said");
+  });
+
+  it("sends a request back later when the card was full", async () => {
+    const logged: { event: string; [field: string]: unknown }[] = [];
+    const { link, sessions } = await serve(
+      async () => {
+        throw new EngineError("rejected", "the card ran out of memory", { reason: "cuda-oom" });
+      },
+      { engine: dicow, log: (event, fields) => logged.push({ event, ...fields }) },
+    );
+    await expect(remote(link()).transcribe(request(audio(RATE)))).rejects.toMatchObject({
+      code: "server_busy",
+    });
+    expect(logged).toContainEqual({ event: "failed", code: "rejected", reason: "cuda-oom" });
+    await expect.poll(() => sessions.size).toBe(0);
+  });
+
+  it("refuses an unknown SONDINE_COMPUTE_ENGINE value in the CLI", async () => {
+    const stderr: string[] = [];
+    const code = await runCli(["serve"], {
+      env: { SONDINE_COMPUTE_STATE: state, SONDINE_COMPUTE_ENGINE: "unknown" },
+      err: (line) => stderr.push(line),
+    });
+    expect(code).toBe(1);
+    expect(stderr.join("\n")).toContain("nemotron, dicow, or both");
   });
 });
 

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Sondine Dictation.app (Contents/Helpers): the dictation key, the paste,
+     the sounds and the capsule (ADR 056). Not sandboxed: a sandboxed app can
+     neither post keyboard events (⌘V) nor tap them (one key alone). It asks
+     for nothing else: no microphone (the audio is sondine-audio's), no file,
+     no application group, no network. Its permissions are TCC's
+     (Accessibility, post-event access, Input Monitoring), credited to
+     Sondine.app, which starts it. The hardened runtime is on, with no
+     exception; scripts/check-package.mjs checks that this is empty. -->
+<plist version="1.0">
+  <dict/>
+</plist>

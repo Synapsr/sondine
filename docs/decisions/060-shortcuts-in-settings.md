@@ -57,5 +57,9 @@ and main could not read what the window kept.
   default) and `registry.ts` (label, words, group), used through
   `useShortcut`, never a `keydown` handler.
 - A shortcut of another process (the dictation's, held by
-  `sondine-dictation`, ADR 056) is shown in Raccourcis with a link to its
-  own setting, not kept twice.
+  `sondine-dictation`, ADR 056) is in Raccourcis, with the keys from any
+  app, and changed there as on its own page (one key alone, Fn, included);
+  it is kept once, in its own settings, because Carbon takes a key's place
+  where the registry keeps a key as it reads. `shared/dictation-keys.ts`
+  reads both one way, and core refuses a key one holds for the other
+  (`shortcuts.set`, `dictation.setSettings`), so neither takes the other's.

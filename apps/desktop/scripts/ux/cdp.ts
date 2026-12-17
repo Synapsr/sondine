@@ -17,8 +17,8 @@ export interface Page {
   move(x: number, y: number): Promise<void>;
   /** Clicks at a point. */
   clickAt(x: number, y: number): Promise<void>;
-  /** Turns the mouse wheel over a point, as a trackpad does, by `deltaY` pixels. */
-  wheel(x: number, y: number, deltaY: number): Promise<void>;
+  /** Turns the mouse wheel over a point, as a trackpad does, by `deltaY` (and `deltaX`) pixels. */
+  wheel(x: number, y: number, deltaY: number, deltaX?: number): Promise<void>;
   /** Runs a script in the window before its own, on every load from now on. */
   beforeLoad(source: string): Promise<void>;
   /** Slows the window's CPU down `rate` times (1: as it is). */
@@ -150,8 +150,8 @@ export async function connect(port: number, timeoutMs: number): Promise<Page> {
       for (const type of ["mousePressed", "mouseReleased"])
         await send("Input.dispatchMouseEvent", { type, x, y, button: "left", clickCount: 1 });
     },
-    async wheel(x, y, deltaY) {
-      await send("Input.dispatchMouseEvent", { type: "mouseWheel", x, y, deltaX: 0, deltaY });
+    async wheel(x, y, deltaY, deltaX = 0) {
+      await send("Input.dispatchMouseEvent", { type: "mouseWheel", x, y, deltaX, deltaY });
     },
     async beforeLoad(source) {
       await send("Page.enable");

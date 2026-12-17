@@ -140,7 +140,8 @@ public final class HelperServer: CaptureEventSink, @unchecked Sendable {
 
     static func isDurable(_ event: HelperEvent) -> Bool {
         switch event {
-        case .commit, .trackOpen, .trackUpdate, .trackClose, .regionOpen, .regionClose, .call, .listen, .warning, .error:
+        case .commit, .trackOpen, .trackUpdate, .trackClose, .regionOpen, .regionClose, .call, .listen, .dictationStarted, .dictationStopped,
+             .warning, .error:
             event.replyTo == nil
         default:
             false
@@ -401,6 +402,8 @@ public final class HelperServer: CaptureEventSink, @unchecked Sendable {
         backlog = unsent + backlog[backlogStart...].filter(\.durable)
         backlogStart = 0
         if self.client === client { self.client = nil }
+        // Only a greeted core starts dictations; one recording now has nobody left to end it.
+        if client.greeted { engine.clientDisconnected() }
         trimBacklog()
         if shutdownRequested { completeShutdown() }
     }
@@ -448,6 +451,9 @@ extension ControlMessage {
         case .snapshot: .snapshot(id: id)
         case .shutdown: .shutdown(id: id)
         case .requestPermissions(_, let scope): .requestPermissions(id: id, scope: scope)
+        case .dictationStart(_, let dictationId, let path): .dictationStart(id: id, dictationId: dictationId, path: path)
+        case .dictationStop(_, let dictationId): .dictationStop(id: id, dictationId: dictationId)
+        case .dictationCancel(_, let dictationId): .dictationCancel(id: id, dictationId: dictationId)
         }
     }
 }

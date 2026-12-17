@@ -51,6 +51,11 @@ export const USAGE_RULES = {
   call_offer_settings_viewed: "never",
   call_offer_skipped: "action",
   chat_access_set: "action",
+  // A model chosen in Settings ▸ IA names a provider's model: never counted (ADR 042, ADR 063).
+  chat_choice_set: "never",
+  chat_journal_choice_set: "never",
+  // Which AI CLIs a Mac has names providers: never counted (ADR 042, ADR 063).
+  chat_others_viewed: "never",
   chat_discussion_removed: "action",
   chat_limit_set: "action",
   chat_message_sent: "action",
@@ -67,6 +72,9 @@ export const USAGE_RULES = {
   compute_quota_viewed: "never",
   // The wave has a handful of places: its people would be recognized (ADR 047).
   compute_wave_viewed: "never",
+  // Which engine the Cloud uses (ADR 066): nothing new in the report (ADR 042).
+  compute_engines_viewed: "never",
+  compute_engine_set: "never",
   compute_billing_opened: "never",
   compute_viewed: "never",
   context_added: "action",
@@ -88,6 +96,30 @@ export const USAGE_RULES = {
   dictation_learning_viewed: "never",
   // Not in what the user said yes to: counting it needs a new version of the question.
   dictation_text_set: "never",
+  // Annotating a call (ADR 065): not in what the user said yes to.
+  annotation_status_viewed: "never",
+  annotation_setting_set: "never",
+  annotation_screen_settings_opened: "never",
+  annotation_started: "never",
+  annotation_finished: "never",
+  annotation_words_read: "never",
+  annotation_draw_key_set: "never",
+  // Sondine's own dictation (ADR 056): not in what the user said yes to.
+  dictation_status_viewed: "never",
+  dictation_settings_set: "never",
+  dictation_permission_requested: "never",
+  dictation_keyboard_opened: "never",
+  dictation_started: "never",
+  dictation_stopped: "never",
+  dictation_cancelled: "never",
+  dictation_delivered: "never",
+  dictation_native_reported: "never",
+  dictation_key_traced: "never",
+  dictation_pasted_again: "never",
+  dictation_redone: "never",
+  dictation_history_viewed: "never",
+  dictation_history_apps_viewed: "never",
+  dictation_text_copied: "never",
   display_changed: "action",
   display_viewed: "never",
   doubted_names_listed: "never",
@@ -112,10 +144,15 @@ export const USAGE_RULES = {
   health_viewed: "never",
   imports_listed: "never",
   journal_claude_viewed: "never",
+  // « Non » to a « Fait ? »: not in the report the user said yes to (ADR 042).
+  journal_done_declined: "never",
   journal_marked: "action",
   journal_requested: "action",
   // The window also calls it alone, when its language is not the journal's.
   journal_settings_changed: "never",
+  // The sort of every commitment by Claude: not in the report the user said yes to (ADR 042).
+  journal_sweep_set: "never",
+  journal_sweep_viewed: "never",
   journal_viewed: "remote",
   listening_paused: "action",
   listening_resumed: "action",
@@ -125,6 +162,7 @@ export const USAGE_RULES = {
   model_downloaded: "action",
   model_imported: "action",
   model_picked: "action",
+  model_file_added: "never",
   models_viewed: "never",
   models_watched: "never",
   month_viewed: "never",
@@ -184,6 +222,7 @@ export const USAGE_RULES = {
   // Not in what the user said yes to: counting them needs a new version of the question.
   update_install_requested: "never",
   update_note_closed: "never",
+  update_ready_closed: "never",
   updates_checked: "action",
   usage_sharing_set: "never",
   usage_viewed: "never",

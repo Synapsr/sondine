@@ -295,6 +295,39 @@ describe("context images", () => {
     const response = await serve(relay, request("sondine-media://context/3?v=0123456789abcdef"));
     expect(response.status).toBe(500);
   });
+
+  it("serves an annotation's film on a context URL by ranges, never on an episode's (ADR 065)", async () => {
+    const film = Uint8Array.from([0, 0, 0, 0x18, 0x66, 0x74, 0x79, 0x70]);
+    const relay: MediaRelay = createMediaRelay({
+      send: (message) => {
+        if (message.type === "context-read" || message.type === "media-read") {
+          const start = message.range.kind === "range" ? message.range.start : 0;
+          queueMicrotask(() =>
+            relay.receive({
+              type: "media-bytes",
+              requestId: message.requestId,
+              mediaType: "video/mp4",
+              total: film.byteLength,
+              start,
+              end: film.byteLength - 1,
+              bytes: film.slice(start),
+            }),
+          );
+        }
+        return true;
+      },
+    });
+    const response = await serve(
+      relay,
+      request("sondine-media://context/3?v=0123456789abcdef", { range: "bytes=4-" }),
+    );
+    expect(response.status).toBe(206);
+    expect(response.headers.get("Content-Type")).toBe("video/mp4");
+    expect(response.headers.get("Content-Range")).toBe("bytes 4-7/8");
+    expect(await body(response)).toEqual(film.slice(4));
+    const episode = await serve(relay, request("sondine-media://episode/1?g=1"));
+    expect(episode.status).toBe(500);
+  });
 });
 
 describe("media relay", () => {

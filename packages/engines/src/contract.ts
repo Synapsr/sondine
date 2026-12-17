@@ -52,6 +52,18 @@ export interface EngineResources {
   /** Time from closing stdin (or cancel) to exit, memory released. */
   readonly unloadLatencyMs: number;
   readonly computeUnits: readonly ("cpu" | "gpu" | "ane")[];
+  /**
+   * Never loaded beside another heavy model, though lighter than
+   * `HEAVY_ENGINE_BYTES` (the light final transcription on a small Mac,
+   * ADR 062); a model at least that large always is.
+   */
+  readonly exclusive?: boolean;
+  /**
+   * False: a request loads part of the engine even when it says it is ready
+   * (the light transcription's Qwen3-ASR, stopped before each diarization,
+   * ADR 062), so a trace, which never loads anything, never runs on it.
+   */
+  readonly tracesWhenWarm?: boolean;
 }
 
 export function peakBytesFor(resources: EngineResources, audioSeconds: number): number {
@@ -68,6 +80,11 @@ export interface AsrRequest {
   readonly language?: string;
   readonly speakers: boolean;
   readonly timestamps: boolean;
+  /**
+   * Where speech is in the audio sent (Silero's regions, without roll), for
+   * an engine that cuts it (ADR 062); omitted: the engine finds it.
+   */
+  readonly speech?: readonly { readonly startSec: number; readonly endSec: number }[];
 }
 
 export interface AsrToken {
@@ -232,6 +249,16 @@ export interface TextResult {
 
 export interface GenerateOptions {
   readonly signal?: AbortSignal;
+  /**
+   * Asked just before what the request carries leaves for a provider (ADR
+   * 064): false sends nothing, as a cancel does. A device engine ignores it.
+   */
+  readonly ready?: () => boolean;
+  /**
+   * Whether the request may take what `prepare` started (its own dictation's
+   * CLI); without it, a new one starts and the prepared one stays for its owner.
+   */
+  readonly takePrepared?: boolean;
   /** Output tokens written so far. */
   readonly onProgress?: (outputTokens: number) => void;
 }
@@ -240,4 +267,12 @@ export interface GenerateOptions {
 export interface TextEngine extends ResidentEngine {
   readonly capabilities: TextCapabilities;
   generate(request: TextRequest, options?: GenerateOptions): Promise<TextResult>;
+  /**
+   * Starts what a request with these instructions needs before its text is
+   * known (a provider's CLI, at a dictation's press, ADR 064); the next
+   * `generate` with the same instructions uses it. Nothing is sent.
+   */
+  prepare?(shape: Pick<TextRequest, "system" | "schema">): void;
+  /** Lets go what `prepare` started, unused. */
+  release?(): void;
 }
