@@ -10,7 +10,7 @@ This guide is for the Synapsr team (and any independent operator or security aud
 
 The team starts over Tailscale, with no public port (["Your machine"](using-your-own-server.md)). What follows is for outside testers.
 
-The beta is the same `sondine-compute` as ["Your machine"](using-your-own-server.md), operated by Synapsr. Sections 1 to 6 describe the confidential cloud and do not apply to it.
+The beta is the same `sondine-compute` as ["Your machine"](using-your-own-server.md), operated by Synapsr. Since 2026-12-12 it transcribes with DiCoW (`SONDINE_COMPUTE_ENGINE=dicow`, [ADR 066](../../decisions/066-dicow-compute-engine.md)), where "Your machine" runs Nemotron by default. Sections 1 to 6 describe the confidential cloud and do not apply to it.
 
 - **Server:** NVIDIA card with 12 GB or more, 32 GB of RAM, no other service that holds the card all the time.
 - **Deployment:** on Synapsr's server, Docker Compose (project `sondine`, service `compute`, host network, out of the swap and without crash dumps), beside the tunnel's container; elsewhere a `systemd` user service does as well ([`apps/compute/README.md`](../../../apps/compute/README.md)). The tunnel only sees ciphertext. Back up `state/` before each update: it is the only copy of the places.
