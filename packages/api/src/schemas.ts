@@ -713,7 +713,8 @@ export type DictationChord = z.output<typeof DictationChord>;
 
 export const DictationSettings = z.strictObject({
   enabled: z.boolean(),
-  shortcut: DictationShortcut,
+  /** Each starts the same dictation, in the same mode: one to four, none twice. */
+  shortcuts: z.array(DictationShortcut).min(1).max(4),
   /**
    * `hold-or-double-tap`: speak while the key is down, or double-tap to speak
    * hands-free; `hold`: only held; `tap`: tap to start, tap to end;
@@ -725,11 +726,37 @@ export const DictationSettings = z.strictObject({
   /** `auto`, or a language tag among the models' (`fr`, `de`…). */
   language: z.string().regex(/^(auto|[a-z]{2,3})$/),
   sounds: z.boolean(),
+  /** How long ⎋ is held, while recording, to cancel; a shorter press goes to the app in front. */
+  escapeHoldMs: z.union([z.literal(500), z.literal(1000), z.literal(2000), z.literal(3000)]),
   output: z.enum(["paste", "copy"]),
   /** « Recoller la dernière dictée »; null: no shortcut. */
   pasteLast: DictationChord.nullable(),
+  /**
+   * The cleanup before the paste (ADR 064): `off`; `light` (fillers, repeats,
+   * self-corrections); `rewrite` (written prose, lists), with Claude only.
+   */
+  cleanup: z.enum(["off", "light", "rewrite"]),
+  /** `mac`: Qwen3.5 4B on this Mac; `claude`: the user's Claude, confined (ADR 063). */
+  cleanupWith: z.enum(["mac", "claude"]),
 });
 export type DictationSettings = z.output<typeof DictationSettings>;
+
+/**
+ * Whether each cleanup engine can clean now (ADR 064). `mac`: `ready`, its
+ * model is installed; `missing`, it is to download (`models.status` has its
+ * state); `memory`, the Mac has less than 16 GB; `unavailable`, this build
+ * has no text server. `claude`: `ready`; `consent`, Claude is off or its yes
+ * predates the dialog that names dictations.
+ */
+export const DictationCleanupStatus = z.strictObject({
+  mac: z.enum(["ready", "missing", "memory", "unavailable"]),
+  /** This Mac's last cleanups all came past their deadline: pasted raw (ADR 064). */
+  macTooSlow: z.boolean(),
+  /** The catalog artifact the Mac cleans with, for `models.status`. */
+  macModel: z.string().min(1).max(128),
+  claude: z.enum(["ready", "consent"]),
+});
+export type DictationCleanupStatus = z.output<typeof DictationCleanupStatus>;
 
 export const DictationPermission = z.enum(["granted", "denied", "unknown"]);
 export const DictationPermissionName = z.enum(["accessibility", "post-events", "listen-events"]);
@@ -737,7 +764,8 @@ export type DictationPermissionName = z.output<typeof DictationPermissionName>;
 
 /** What `sondine-dictation` last said, through main; null while it does not run. */
 export const DictationNative = z.strictObject({
-  shortcut: z.enum(["ok", "taken", "refused", "needs-permission"]).nullable(),
+  /** Each shortcut's, in the settings' order; empty until the helper said. */
+  shortcuts: z.array(z.enum(["ok", "taken", "refused", "needs-permission"])).max(4),
   /** The « Recoller » chord's; null when there is none. */
   pasteLast: z.enum(["ok", "taken", "refused"]).nullable(),
   permissions: z.strictObject({
@@ -761,21 +789,79 @@ export const DictationModel = z.strictObject({
   /** The usual wait between the release and the text, in ms. */
   waitMs: z.int().min(0),
   /** What it is best at. */
-  highlight: z.enum(["hears-language", "fewest-errors", "writes-while-speaking", "most-languages"]),
+  highlight: z.enum([
+    "hears-language",
+    "fewest-errors",
+    "writes-while-speaking",
+    "most-languages",
+    "lightest",
+  ]),
 });
+
+/**
+ * What macOS does with Fn (System Settings ▸ Keyboard, « Press 🌐 key to »):
+ * `nothing` leaves it to Sondine; the others start their own action as well.
+ */
+export const DictationFnKey = z.enum(["nothing", "input-source", "emoji", "dictation"]);
+export type DictationFnKey = z.output<typeof DictationFnKey>;
 
 export const DictationStatus = z.strictObject({
   settings: DictationSettings,
   /** The models a dictation may use, the default first; their state is in `models.status`. */
   models: z.array(DictationModel).max(20),
   native: DictationNative.nullable(),
+  /** Fn's action in macOS, read while Fn is the shortcut; null otherwise, or never set or unreadable. */
+  fnKey: DictationFnKey.nullable(),
   /** The last text delivered, for « Recoller la dernière dictée ». */
   hasLast: z.boolean(),
+  cleanup: DictationCleanupStatus,
 });
 export type DictationStatus = z.output<typeof DictationStatus>;
 
 export const DictationIdInput = z.strictObject({ id: z.uuid() });
 export type DictationIdInput = z.input<typeof DictationIdInput>;
+
+/**
+ * Why the key's helper cancelled: `short` (a tap), `escape` (⎋), `other-key`
+ * (a key or a click came with one key alone), `helper-gone` (it exited).
+ */
+export const DictationCancelReason = z.enum(["short", "escape", "other-key", "helper-gone"]);
+export type DictationCancelReason = z.output<typeof DictationCancelReason>;
+
+export const DictationCancelInput = z.strictObject({
+  id: z.uuid(),
+  reason: DictationCancelReason.optional(),
+});
+export type DictationCancelInput = z.input<typeof DictationCancelInput>;
+
+/**
+ * What `sondine-dictation` says of its key on stderr (ADR 056): a category,
+ * never a word typed or said. Kept in `diagnostics/dictation-key.jsonl`.
+ */
+export const DICTATION_KEY_CATEGORIES = [
+  // A press of one key alone that started nothing and made no sound.
+  "press-short",
+  "press-spoiled",
+  // The key's tap: macOS turned it off, it came back, or it could not.
+  "tap-disabled-timeout",
+  "tap-disabled-user-input",
+  "tap-reenabled",
+  "tap-remade",
+  "tap-refused",
+  // The rest of the helper.
+  "hot-key-handler",
+  "sounds-missing",
+  "sounds-unavailable",
+  "bad-command",
+  "line-too-long",
+] as const;
+
+export const DictationKeyTraceInput = z.strictObject({
+  category: z.enum(DICTATION_KEY_CATEGORIES),
+  /** Lines main dropped since the last one it passed, past its rate. */
+  dropped: z.int().min(0).max(1_000_000),
+});
+export type DictationKeyTraceInput = z.input<typeof DictationKeyTraceInput>;
 
 export const DictationDeliveredInput = z.strictObject({
   id: z.uuid(),
@@ -788,10 +874,18 @@ export type DictationDeliveredInput = z.input<typeof DictationDeliveredInput>;
 export const DictationPermissionInput = z.strictObject({ which: DictationPermissionName });
 export type DictationPermissionInput = z.input<typeof DictationPermissionInput>;
 
+/** A dictation's own span inside its episode, wall clock: a row that is part of one. */
+export const DictationPart = z
+  .strictObject({ fromMs: z.int().nonnegative(), toMs: z.int().positive() })
+  .refine((part) => part.fromMs < part.toMs, { message: "The part is empty." });
+export type DictationPart = z.output<typeof DictationPart>;
+
 export const DictationRedoInput = z.strictObject({
   episodeId: z.int().positive(),
   /** The current model when omitted. */
   model: z.string().min(1).max(128).optional(),
+  /** One row's part of its episode: that dictation's audio alone. */
+  part: DictationPart.optional(),
 });
 export type DictationRedoInput = z.input<typeof DictationRedoInput>;
 
@@ -880,6 +974,8 @@ export const UpdatesStatus = z.strictObject({
   problem: UpdateProblem.nullable(),
   /** The version an update just brought, until the user closes the note. */
   updated: z.string().nullable(),
+  /** The version whose ready card the user closed, until the next launch. */
+  closedReady: z.string().nullable(),
 });
 export type UpdatesStatus = z.output<typeof UpdatesStatus>;
 
@@ -1083,7 +1179,8 @@ export type EpisodeApp = z.output<typeof EpisodeApp>;
 export const DictationHistoryInput = z.strictObject({
   cursor: z
     .string()
-    .regex(/^\d{1,16}:\d{1,12}$/)
+    // An episode's start and id; past a page of its own rows, how many were given.
+    .regex(/^\d{1,16}:\d{1,12}(:\d{1,6})?$/)
     .optional(),
   /** Words the text holds. */
   query: z.string().max(100).optional(),
@@ -1097,14 +1194,26 @@ export const DictationHistoryItem = z.strictObject({
   episodeId: z.int().positive(),
   startedAtMs: z.int(),
   endedAtMs: z.int().nullable(),
+  /**
+   * The episode holds several of Sondine's dictations, said close together:
+   * this row is the one said over this span. Null when the row is all of it.
+   */
+  part: DictationPart.nullable(),
   /** The app that dictated it: Sondine, Hex… */
   dictatedBy: EpisodeApp.nullable(),
   /** The app in front when it was said, where its text went; null when unknown. */
   saidTo: EpisodeApp.nullable(),
-  /** Its whole transcript; empty until it is transcribed. */
+  /** Its whole transcript: what was said; empty until it is transcribed. */
   text: z.string(),
+  /**
+   * What was pasted when a cleanup changed what was said (ADR 064): shown in
+   * the text's place, « Brut » copying `text`. Null otherwise.
+   */
+  pasted: z.string().nullable(),
   /** Its audio is gone (retention, a private zone): it cannot be heard again. */
   audioGone: z.boolean(),
+  /** Cancelled after speech was heard: kept, never pasted (« Annulée »). */
+  cancelled: z.boolean(),
 });
 export type DictationHistoryItem = z.output<typeof DictationHistoryItem>;
 
@@ -1122,7 +1231,16 @@ export const DictationHistoryApps = z.strictObject({
 export type DictationHistoryApps = z.output<typeof DictationHistoryApps>;
 
 /** A dictation of the history, its text read again for « Copier »: none once deleted. */
-export const DictationEpisodeInput = z.strictObject({ episodeId: z.int().positive() });
+export const DictationEpisodeInput = z.strictObject({
+  episodeId: z.int().positive(),
+  /** One row's part of its episode: that dictation's text alone. */
+  part: DictationPart.optional(),
+  /**
+   * For « Copier », what was pasted when a cleanup changed it (ADR 064); with
+   * `said`, what was said: « Brut ». Read by `dictation.text` alone.
+   */
+  said: z.boolean().optional(),
+});
 export type DictationEpisodeInput = z.input<typeof DictationEpisodeInput>;
 
 export const EpisodeSize = z.enum(["trace", "moment", "conversation"]);
@@ -1559,9 +1677,80 @@ export type EpisodeNeighbour = z.output<typeof EpisodeNeighbour>;
 export const EpisodeKind = z.enum(["conversation", "moment", "media"]);
 export type EpisodeKind = z.output<typeof EpisodeKind>;
 
-/** What the user added to a conversation (ADR 024). */
-export const ContextKind = z.enum(["note", "link", "image", "file"]);
+/** What the user added to a conversation (ADR 024), and the annotations of a call (ADR 065). */
+export const ContextKind = z.enum(["note", "link", "image", "file", "annotation"]);
 export type ContextKind = z.output<typeof ContextKind>;
+
+const ContextFileUrl = z.string().regex(/^sondine-media:\/\/context\/[1-9]\d*\?v=[0-9a-f]{16}$/);
+
+/**
+ * An annotation of a call as the conversation shows it (ADR 065): its pieces
+ * of film, the ink to draw over them, its keyframes and its sheet, each file
+ * as a `sondine-media://context/<id>?v=<version>` URL (the version names
+ * which of its files). Times are ms from the annotation's start.
+ */
+export const ContextAnnotation = z.strictObject({
+  durationMs: Count,
+  /** The filmed area's width over its height: the ink's box. */
+  aspect: z.number().positive().max(100),
+  /** The film is kept 7 days; after, `pieces` is empty and the keyframes stay. */
+  filmExpired: z.boolean(),
+  /**
+   * Its moments: one per capture of the call (ADR 065, one annotation per call), each a piece
+   * of film when it was filmed; their start and length in ms from the annotation's start,
+   * kept after the film went.
+   */
+  moments: z.array(z.strictObject({ startMs: Count, durationMs: Count })).max(10_000),
+  pieces: z
+    .array(
+      z.strictObject({
+        url: ContextFileUrl,
+        /** The buffer's piece may start before the annotation. */
+        startMs: z.int().min(-Number.MAX_SAFE_INTEGER).max(Number.MAX_SAFE_INTEGER),
+        durationMs: Count,
+        /** Width over height of the display it filmed: a call's moments may film different ones. */
+        aspect: z.number().positive().max(100),
+      }),
+    )
+    .max(10_000),
+  /** Each stroke from `t0` to `t1`; `pts` are (x, y, ms after t0) triples on 0–10,000 of the box. */
+  strokes: z
+    .array(
+      z.strictObject({
+        t0: Count,
+        t1: Count,
+        pts: z.array(z.int().min(-1_000_000).max(1_000_000)).max(300_000),
+      }),
+    )
+    .max(10_000),
+  keyframes: z
+    .array(
+      z.strictObject({
+        index: z.int().positive(),
+        tMs: Count,
+        image: ContextFileUrl.nullable(),
+        /** What the helper heard there, when it heard something; the window says it again from the transcript. */
+        said: z.string().nullable(),
+      }),
+    )
+    .max(1_000),
+  sheet: ContextFileUrl.nullable(),
+  /**
+   * What the user drew: its shape (the window names it: « Cercle »,
+   * « Flèche »…), when, and Hex's sentence for agents (« circled region
+   * x 0.30–0.41, y 0.25–0.32 »).
+   */
+  marks: z
+    .array(
+      z.strictObject({
+        shape: z.enum(["circle", "underline", "line", "arrow", "tap", "pin", "mark", "flag"]),
+        tMs: Count,
+        description: z.string(),
+      }),
+    )
+    .max(1_000),
+});
+export type ContextAnnotation = z.output<typeof ContextAnnotation>;
 
 export const ContextItem = z.strictObject({
   id: z.int().positive(),
@@ -1597,6 +1786,8 @@ export const ContextItem = z.strictObject({
       transcript: z.strictObject({ episodeId: z.int().positive().nullable() }).nullable(),
     })
     .nullable(),
+  /** An annotation's film, ink and keyframes (ADR 065); null for any other kind. */
+  annotation: ContextAnnotation.nullable(),
 });
 export type ContextItem = z.output<typeof ContextItem>;
 
@@ -1840,8 +2031,13 @@ export type AnalysisRequestOutcome = z.output<typeof AnalysisRequestOutcome>;
 export const ComputeDestination = z.enum(["device", "own", "beta"]);
 export type ComputeDestination = z.output<typeof ComputeDestination>;
 
+/** On this Mac: Nemotron's complete transcription, or the light one (ADR 062). */
+export const DeviceMode = z.enum(["full", "light"]);
+export type DeviceMode = z.output<typeof DeviceMode>;
+
 export const ComputeStatus = z.strictObject({
   destination: ComputeDestination,
+  deviceMode: DeviceMode,
   /** The user's machine, once connected: never its token. */
   own: z.strictObject({ name: z.string(), host: z.string() }).nullable(),
   /**
@@ -1861,7 +2057,29 @@ export const ComputeStatus = z.strictObject({
 });
 export type ComputeStatus = z.output<typeof ComputeStatus>;
 
-export const ComputeChooseInput = z.strictObject({ destination: ComputeDestination });
+/**
+ * How the Cloud transcribes, on a server that runs both engines (ADR 066):
+ * `efficient` (DiCoW, the default) or `multilingual` (Nemotron: word times from the
+ * model, languages mixed in a conversation). Named by what it changes.
+ */
+export const CloudEngine = z.enum(["efficient", "multilingual"]);
+export type CloudEngine = z.output<typeof CloudEngine>;
+
+/** `offered`: what the Cloud's server lets choose, empty when it runs one engine. */
+export const ComputeEngines = z.strictObject({
+  offered: z.array(CloudEngine),
+  chosen: CloudEngine,
+});
+export type ComputeEngines = z.output<typeof ComputeEngines>;
+
+export const ComputeSetEngineInput = z.strictObject({ engine: CloudEngine });
+export type ComputeSetEngineInput = z.input<typeof ComputeSetEngineInput>;
+
+export const ComputeChooseInput = z.strictObject({
+  destination: ComputeDestination,
+  /** With `device`: which transcription; left out, the one chosen before. */
+  deviceMode: DeviceMode.optional(),
+});
 export type ComputeChooseInput = z.input<typeof ComputeChooseInput>;
 
 /** The line `sondine-compute add` prints; it holds a token, so it is never shown again. */
@@ -2030,7 +2248,7 @@ export type EpisodeExportResult = z.output<typeof EpisodeExportResult>;
 
 /**
  * A transcript as a file: Markdown, subtitles timed on the exported audio, or
- * versioned JSON (`TranscriptJsonV2`).
+ * versioned JSON (`TranscriptJsonV3`).
  */
 export const TranscriptFormat = z.enum(["md", "srt", "vtt", "json"]);
 export type TranscriptFormat = z.output<typeof TranscriptFormat>;
@@ -2171,9 +2389,11 @@ export const ModelArtifactStatus = z.strictObject({
   /**
    * `final`: the transcript, which onboarding asks for; `live`: near-live
    * text, from its setting; `journal`: the daily journal's model (ADR 028);
-   * `dictation`: a dictation model besides Parakeet, on demand (ADR 056).
+   * `dictation`: a dictation model besides Parakeet, on demand (ADR 056);
+   * `light`: the light final transcription of a Mac under 32 GB (ADR 062);
+   * `cleanup`: the dictation's cleanup on this Mac (ADR 064).
    */
-  role: z.enum(["final", "live", "journal", "dictation"]),
+  role: z.enum(["final", "live", "journal", "dictation", "light", "cleanup"]),
   phase: ModelPhase,
   /** 0 to 1 within the current phase (importing by copy, downloading, verifying); null otherwise. */
   progress: z.number().min(0).max(1).nullable(),
@@ -2202,6 +2422,11 @@ export const ModelsStatus = z.strictObject({
   freeDiskBytes: Count,
   /** This Mac's memory. */
   memoryBytes: Count,
+  /**
+   * The artifacts the light final transcription needs on this Mac (ADR 062):
+   * Qwen3-ASR and the diarizer from 16 GB, Parakeet and the diarizer below.
+   */
+  light: z.array(z.string()),
 });
 export type ModelsStatus = z.output<typeof ModelsStatus>;
 
@@ -2838,51 +3063,6 @@ export const TranscriptCorrectResult = z.strictObject({
 });
 export type TranscriptCorrectResult = z.output<typeof TranscriptCorrectResult>;
 
-// ⌘Z and ⇧⌘Z (M2): the user's edits of this session, undone and redone by core.
-
-/** What an undo or redo step changed. */
-export const UndoAction = z.enum([
-  "split",
-  "merge",
-  "kind",
-  "text",
-  "name",
-  "refusal",
-  "people-merge",
-  "profile",
-  "context",
-  "voice-merge",
-  "end",
-]);
-export type UndoAction = z.output<typeof UndoAction>;
-
-const UndoChange = {
-  action: UndoAction,
-  /** Episodes the step took away: a window showing one opens one of `kept`. */
-  removed: z.array(z.int().positive()),
-  kept: z.array(z.int().positive()),
-  /** People the step took away (a merge redone): a page showing one opens one of `keptPeople`. */
-  removedPeople: z.array(z.int().positive()),
-  keptPeople: z.array(z.int().positive()),
-};
-
-export const UndoStep = z.discriminatedUnion("outcome", [
-  /** Nothing to undo (or redo). */
-  z.strictObject({ outcome: z.literal("nothing") }),
-  z.strictObject({ outcome: z.literal("undone"), ...UndoChange }),
-  z.strictObject({ outcome: z.literal("redone"), ...UndoChange }),
-  /**
-   * The state changed since (`changed`), or a transcript could not be put
-   * back (`refused`): nothing was done, and the step is dropped.
-   */
-  z.strictObject({
-    outcome: z.literal("refused"),
-    action: UndoAction,
-    reason: z.enum(["changed", "refused"]),
-  }),
-]);
-export type UndoStep = z.output<typeof UndoStep>;
-
 // Boundaries (M2): splitting a closed episode, or merging two neighbours.
 
 export const EpisodeSplitInput = z.strictObject({
@@ -3100,6 +3280,20 @@ export type ContextAddResult = z.output<typeof ContextAddResult>;
 export const ContextItemInput = z.strictObject({ itemId: z.int().positive() });
 export type ContextItemInput = z.input<typeof ContextItemInput>;
 
+/**
+ * One item for an agent; for an annotation of a call (ADR 065), `frame`
+ * gives one keyframe with its ink instead of the contact sheet, and
+ * `zoomAt` frames around a moment, while the film is kept.
+ */
+export const ContextGetInput = z.strictObject({
+  itemId: z.int().positive(),
+  /** An annotation's keyframe, from 1. */
+  frame: z.int().positive().max(1_000).optional(),
+  /** Milliseconds from an annotation's start: Hex's zoom, frames around that moment. */
+  zoomAt: z.int().min(0).max(86_400_000).optional(),
+});
+export type ContextGetInput = z.input<typeof ContextGetInput>;
+
 /** A note's new text, or a link's address and title. */
 export const ContextEditInput = z.discriminatedUnion("kind", [
   z.strictObject({
@@ -3132,7 +3326,10 @@ export const ContextItemDetail = z.strictObject({
   item: ContextItem,
   /** A text file's text (valid UTF-8 without NUL), at most 100,000 characters. */
   content: z.strictObject({ text: z.string(), truncated: z.boolean() }).nullable(),
-  /** An image's preview, base64; the MCP relay sends it as image content. */
+  /**
+   * An image's preview, base64; for an annotation, its contact sheet, a
+   * keyframe or a zoom. The MCP relay sends it as image content.
+   */
   image: z
     .strictObject({ mediaType: z.enum(["image/jpeg", "image/png"]), data: z.string() })
     .nullable(),
@@ -3163,8 +3360,11 @@ export type ContextOngoingResult = z.output<typeof ContextOngoingResult>;
 // Discussions with an agent (ADR 027): Téo's own subscriptions, through the
 // CLIs he signed in to; the agent reads Sondine with the agent tools only.
 
-/** Codex is not offered yet: its built-in tools cannot all be turned off (ADR 027). */
-export const ChatProviderId = z.enum(["claude"]);
+/**
+ * Claude, Codex and Antigravity (ADR 063), each confined; development builds
+ * may offer « Codex (labo) » in Codex's place, a fake CLI.
+ */
+export const ChatProviderId = z.enum(["claude", "codex", "antigravity"]);
 export type ChatProviderId = z.output<typeof ChatProviderId>;
 
 export const ChatModel = z.strictObject({
@@ -3175,11 +3375,15 @@ export const ChatModel = z.strictObject({
   efforts: z.array(z.string()),
   defaultEffort: z.string().nullable(),
   isDefault: z.boolean(),
+  /** Sondine's word on it, from what was measured (ADR 028, ADR 063). */
+  recommendation: z.enum(["recommended", "not-recommended"]).nullable(),
 });
 export type ChatModel = z.output<typeof ChatModel>;
 
 export const ChatProvider = z.strictObject({
   id: ChatProviderId,
+  /** « Claude », « Codex (labo) ». */
+  name: z.string(),
   state: z.enum(["ready", "missing", "unsupported", "signed-out", "failed"]),
   executable: z.string().nullable(),
   version: z.string().nullable(),
@@ -3189,11 +3393,26 @@ export const ChatProvider = z.strictObject({
     .strictObject({
       email: z.string().nullable(),
       plan: z.string().nullable(),
-      billing: z.enum(["subscription", "api-key"]),
+      /**
+       * A personal or a team subscription, an API key billed by use, or a
+       * cloud platform's account: what the provider does with the data
+       * depends on it, so the consent names it (ADR 063).
+       */
+      kind: z.enum(["personal", "business", "api-key", "cloud"]),
     })
     .nullable(),
   models: z.array(ChatModel),
   problem: z.string().nullable(),
+  /**
+   * Sondine's check of the tools this version offers refused it (ADR 063):
+   * a tool it does not know. This Mac writes the journal meanwhile.
+   */
+  refused: z.boolean(),
+  /**
+   * Why « Demander » cannot open with it though it is ready (Codex without
+   * code mode's host in its install, ADR 063); null when it can.
+   */
+  askProblem: z.string().nullable(),
 });
 export type ChatProvider = z.output<typeof ChatProvider>;
 
@@ -3204,28 +3423,79 @@ export const ChatChoice = z.strictObject({
 });
 export type ChatChoice = z.output<typeof ChatChoice>;
 
-export const ChatStatus = z.strictObject({
+/** A provider this build can drive, and whether the user turned it on (Settings ▸ IA). */
+export const ChatAvailableProvider = z.strictObject({
+  id: ChatProviderId,
+  name: z.string(),
   enabled: z.boolean(),
-  /** Null until the providers were asked, which happens only while discussions are on. */
+  /** A development build's fake (« Codex (labo) »): nothing it is sent leaves the Mac. */
+  lab: z.boolean(),
+  /** The user agreed that the journal's text goes to it: it may be chosen for the journal. */
+  journalAccepted: z.boolean(),
+});
+export type ChatAvailableProvider = z.output<typeof ChatAvailableProvider>;
+
+export const ChatStatus = z.strictObject({
+  /** Any provider is on: discussions exist. */
+  enabled: z.boolean(),
+  /** The providers this build can drive, in Settings' order: Claude first. */
+  available: z.array(ChatAvailableProvider),
+  /** The providers turned on, as their CLI answered; null until asked, which happens only while one is on. */
   providers: z.array(ChatProvider).nullable(),
   /** The last provider, model and effort used. */
   choice: ChatChoice.nullable(),
   /** False when this build has no relay: an agent could not read Sondine. */
   canRead: z.boolean(),
   /**
-   * The user agreed, when turning the discussion on, that the journal's text
-   * goes to their Claude on its own (ADR 027, amended 2026-12-03). False for
-   * a yes given before: the journal stays on this Mac until they agree.
+   * The user agreed, when turning the journal's provider on (Claude until
+   * another is chosen), that the journal's text goes to it on its own (ADR
+   * 027, amended 2026-12-03; ADR 063). False for a yes given before: the
+   * journal stays on this Mac until they agree.
    */
   journalAccepted: z.boolean(),
+  /** The model and effort the journal uses; null until the user chose one (the recommended model meanwhile). */
+  journalChoice: ChatChoice.nullable(),
+  /**
+   * The journal's provider as core resolves it: the one chosen, else the
+   * first on and agreed to (Claude first); null when the one chosen is not
+   * driven by this build. Settings shows this one, never another in its place.
+   */
+  journalProvider: ChatProviderId.nullable(),
+  /** That provider writes the journal now (on, agreed to); false: this Mac does. */
+  journalByProvider: z.boolean(),
 });
 export type ChatStatus = z.output<typeof ChatStatus>;
 
 export const ChatStatusInput = z.strictObject({ refresh: z.boolean().optional() }).optional();
 export type ChatStatusInput = z.input<typeof ChatStatusInput>;
 
-export const ChatEnabledInput = z.strictObject({ enabled: z.boolean() });
+/** A provider turned on or off; Claude when none is named. */
+export const ChatEnabledInput = z.strictObject({
+  enabled: z.boolean(),
+  provider: ChatProviderId.optional(),
+});
 export type ChatEnabledInput = z.input<typeof ChatEnabledInput>;
+
+/**
+ * Another AI CLI found on this Mac (ADR 063), shown beside Claude in
+ * Settings ▸ IA: Cursor « Bientôt » (always shown), Gemini CLI not supported
+ * (when installed). Codex and Antigravity, driven, have rows of their own.
+ */
+export const ChatOtherProvider = z.strictObject({
+  id: z.enum(["codex", "gemini", "cursor", "antigravity"]),
+  installed: z.boolean(),
+  version: z.string().nullable(),
+  /** What its status command says without a session; null when it has none. */
+  signedIn: z.boolean().nullable(),
+});
+export type ChatOtherProvider = z.output<typeof ChatOtherProvider>;
+
+export const ChatOthers = z.strictObject({ providers: z.array(ChatOtherProvider) });
+export type ChatOthers = z.output<typeof ChatOthers>;
+
+/** « Demander »'s default or the journal's model, chosen in Settings ▸ IA (ADR 063). */
+export const ChatChoiceInput = z.strictObject({ choice: ChatChoice });
+export type ChatChoiceInput = z.input<typeof ChatChoiceInput>;
 
 export const ChatFailure = z.strictObject({
   code: z.enum([
@@ -3369,40 +3639,6 @@ export type ChatSendResult = z.output<typeof ChatSendResult>;
 
 export const ChatDiscussionInput = z.strictObject({ discussionId: z.int().positive() });
 export type ChatDiscussionInput = z.input<typeof ChatDiscussionInput>;
-
-/**
- * The agent that speaks first (ADR 027, amended 2026-12-03): off until the
- * user says yes. Its note is worked out on the Mac with no model, from the
- * open commitments; it holds a day, two times and three counts, never text:
- * the window reads the commitments when it shows it.
- */
-export const ProactiveNote = z.strictObject({
-  day: z.iso.date(),
-  postedAtMs: WallMs,
-  /** The user opened it. */
-  read: z.boolean(),
-  /** Its cards when it was posted, for the notification: numbers, no text. */
-  counts: z.strictObject({ today: Count, overdue: Count, waiting: Count }),
-});
-export type ProactiveNote = z.output<typeof ProactiveNote>;
-
-export const ProactiveState = z.strictObject({
-  enabled: z.boolean(),
-  /** A macOS notification says a note came, within what macOS lets through. */
-  notify: z.boolean(),
-  /** The latest note, until a newer one. */
-  note: ProactiveNote.nullable(),
-});
-export type ProactiveState = z.output<typeof ProactiveState>;
-
-export const ProactiveSetInput = z.strictObject({
-  enabled: z.boolean().optional(),
-  notify: z.boolean().optional(),
-});
-export type ProactiveSetInput = z.input<typeof ProactiveSetInput>;
-
-export const ProactiveReadInput = z.strictObject({ day: z.iso.date() });
-export type ProactiveReadInput = z.input<typeof ProactiveReadInput>;
 // The daily journal and commitments (ADR 028).
 
 /** A voice of a journal line, named as the transcript names it now. */
@@ -3430,6 +3666,132 @@ export const JournalVoice = z.strictObject({
     .nullable(),
 });
 export type JournalVoice = z.output<typeof JournalVoice>;
+
+// ⌘Z and ⇧⌘Z (M2): the user's edits of this session, undone and redone by core.
+
+/** What an undo or redo step changed. */
+export const UndoAction = z.enum([
+  "split",
+  "merge",
+  "kind",
+  "text",
+  "name",
+  "refusal",
+  "people-merge",
+  "profile",
+  "context",
+  "voice-merge",
+  "end",
+  // The user's word in the journal (ADR 028).
+  "commitment-done",
+  "commitment-open",
+  "commitment-dismiss",
+  "line-dismiss",
+  "journal-text",
+  "journal-due",
+  "done-decline",
+]);
+export type UndoAction = z.output<typeof UndoAction>;
+
+/**
+ * Where the edit was made, for the notice to name: a journal line or a
+ * commitment (its words, `others` lines more that took the same word), a
+ * conversation (when it started), a person. Null when it no longer exists.
+ */
+export const UndoPlace = z
+  .discriminatedUnion("kind", [
+    z.strictObject({
+      kind: z.literal("line"),
+      episodeId: z.int().positive(),
+      commitment: z.boolean(),
+      text: z.string(),
+      voices: z.array(JournalVoice),
+      others: Count,
+    }),
+    z.strictObject({
+      kind: z.literal("episode"),
+      episodeId: z.int().positive(),
+      startedAtMs: WallMs,
+    }),
+    z.strictObject({
+      kind: z.literal("person"),
+      personId: z.int().positive(),
+      name: z.string(),
+      self: z.boolean(),
+    }),
+  ])
+  .nullable();
+export type UndoPlace = z.output<typeof UndoPlace>;
+
+const UndoChange = {
+  action: UndoAction,
+  /** The step, as the edit's own notice knows it (`JournalMarkResult.step`): that notice closes. */
+  step: z.int().positive(),
+  /** Episodes the step took away: a window showing one opens one of `kept`. */
+  removed: z.array(z.int().positive()),
+  kept: z.array(z.int().positive()),
+  /** People the step took away (a merge redone): a page showing one opens one of `keptPeople`. */
+  removedPeople: z.array(z.int().positive()),
+  keptPeople: z.array(z.int().positive()),
+  place: UndoPlace,
+};
+
+export const UndoStep = z.discriminatedUnion("outcome", [
+  /** Nothing to undo (or redo). */
+  z.strictObject({ outcome: z.literal("nothing") }),
+  z.strictObject({ outcome: z.literal("undone"), ...UndoChange }),
+  z.strictObject({ outcome: z.literal("redone"), ...UndoChange }),
+  /**
+   * The state changed since (`changed`), or a transcript could not be put
+   * back (`refused`): nothing was done, and the step is dropped.
+   */
+  z.strictObject({
+    outcome: z.literal("refused"),
+    action: UndoAction,
+    step: z.int().positive(),
+    reason: z.enum(["changed", "refused"]),
+  }),
+  /**
+   * The next step was made a while ago, somewhere the window does not show:
+   * nothing was done; the window names it, and a second ⌘Z without `sight`
+   * does it.
+   */
+  z.strictObject({
+    outcome: z.literal("elsewhere"),
+    action: UndoAction,
+    /** The second ⌘Z names it: never another step that came on top meanwhile. */
+    step: z.int().positive(),
+    place: UndoPlace,
+  }),
+]);
+export type UndoStep = z.output<typeof UndoStep>;
+
+/** What the window shows, so ⌘Z never undoes an older edit out of sight. */
+export const UndoSight = z.strictObject({
+  episodeIds: z.array(z.int().positive()).max(64),
+  personIds: z.array(z.int().positive()).max(64),
+  /** The journal, Today or the commitments: journal lines are in sight. */
+  journal: z.boolean(),
+});
+export type UndoSight = z.input<typeof UndoSight>;
+
+export const HistoryUndoInput = z
+  .strictObject({
+    /** That edit, from its notice's « Annuler », wherever it is in the history. */
+    step: z.int().positive().optional(),
+    sight: UndoSight.optional(),
+  })
+  .optional();
+export type HistoryUndoInput = z.input<typeof HistoryUndoInput>;
+
+export const HistoryRedoInput = z
+  .strictObject({
+    /** That step, named elsewhere by a first ⇧⌘Z. */
+    step: z.int().positive().optional(),
+    sight: UndoSight.optional(),
+  })
+  .optional();
+export type HistoryRedoInput = z.input<typeof HistoryRedoInput>;
 
 /** A sentence a line cites: a click opens it at its moment. */
 export const JournalCitation = z.strictObject({
@@ -3563,6 +3925,8 @@ export const JournalState = z.strictObject({
    * writes meanwhile, and Claude writes it again once it answers.
    */
   claudePaused: z.boolean(),
+  /** The provider that writes while the writer is the user's AI: the one a pause names. */
+  provider: ChatProviderId,
 });
 export type JournalState = z.output<typeof JournalState>;
 
@@ -3621,6 +3985,8 @@ const JournalTarget = {
 
 export const JournalMarkInput = z.strictObject({
   ...JournalTarget,
+  /** Other lines taking the same word (several chosen): all or none, one ⌘Z step. */
+  also: z.array(z.strictObject(JournalTarget)).max(5000).optional(),
   /** One change: a status, the user's text (null: the model's again), or a date (null clears it). */
   change: z.union([
     z.strictObject({ status: JournalStatus }),
@@ -3630,7 +3996,11 @@ export const JournalMarkInput = z.strictObject({
 });
 export type JournalMarkInput = z.input<typeof JournalMarkInput>;
 
-export const JournalMarkResult = z.strictObject({ markId: z.int().positive().nullable() });
+export const JournalMarkResult = z.strictObject({
+  markId: z.int().positive().nullable(),
+  /** The ⌘Z step it made, for its notice's « Annuler »; null when nothing changed. */
+  step: z.int().positive().nullable(),
+});
 
 /** « Non » to a « Fait ? »: that later conversation is not this commitment done. */
 export const JournalDeclineDoneInput = z.strictObject({
@@ -3638,6 +4008,9 @@ export const JournalDeclineDoneInput = z.strictObject({
   doneId: z.int().positive(),
 });
 export type JournalDeclineDoneInput = z.input<typeof JournalDeclineDoneInput>;
+
+export const JournalDeclineDoneResult = z.strictObject({ step: z.int().positive() });
+export type JournalDeclineDoneResult = z.output<typeof JournalDeclineDoneResult>;
 export type JournalMarkResult = z.output<typeof JournalMarkResult>;
 
 export const JournalRequestInput = z.strictObject({
@@ -3998,3 +4371,75 @@ export type ShortcutOverrides = z.output<typeof ShortcutOverrides>;
 
 export const ShortcutsSetInput = z.strictObject({ overrides: ShortcutOverrides });
 export type ShortcutsSetInput = z.input<typeof ShortcutsSetInput>;
+
+// Annotating a call (ADR 065). The setting stays out of the window until the
+// feature is whole; `sondine-annotate` talks to core through main's client.
+
+/** Whether annotating calls is on, and whether this Mac lets Sondine film its screen. */
+export const AnnotationStatus = z.strictObject({
+  enabled: z.boolean(),
+  screen: z.enum(["granted", "refused", "unknown"]),
+  /** The key held to draw (« shift », « right-option », « control+option »); null: none. */
+  drawKey: z.string().min(1).max(64).nullable(),
+  /** What macOS does with Fn, read when Fn is in the draw key; null otherwise or unknown. */
+  fnKey: DictationFnKey.nullable(),
+  /** macOS's Zoom scrolls with the draw key's modifiers: scrolling with it held zooms, unseen. */
+  zoomScroll: z.boolean(),
+});
+export type AnnotationStatus = z.output<typeof AnnotationStatus>;
+
+export const AnnotationEnabledInput = z.strictObject({ enabled: z.boolean() });
+
+/** The key held to draw; null takes it away (the capture key still draws when held). */
+export const AnnotationDrawKeyInput = z.strictObject({
+  drawKey: z.string().min(1).max(64).nullable(),
+});
+
+const AnnotationNameField = z
+  .string()
+  .min(1)
+  .max(1024)
+  .regex(/^[A-Za-z0-9._-]+(\/[A-Za-z0-9._-]+)*$/u)
+  .refine(
+    (path) => !path.split("/").some((part) => part === "." || part === ".."),
+    "no dot segments",
+  );
+
+/** An annotation began (the helper's `started`). Main's client only. */
+export const AnnotationStartedInput = z.strictObject({
+  annotation: AnnotationNameField,
+  episodeId: z.int().positive(),
+  startUs: z.int().min(0),
+});
+
+/** An annotation is finished in its folder (the helper's `finished`). Main's client only. */
+export const AnnotationFinishedInput = z.strictObject({
+  /** The revision's folder: the call's one annotation, finished again with a moment more. */
+  annotation: AnnotationNameField,
+  episodeId: z.int().positive(),
+  startUs: z.int().min(0),
+  endUs: z.int().min(0),
+  /** The call ended: no revision follows, core takes the film and clears the call's folder. */
+  final: z.boolean(),
+});
+
+/** What was said between two times of an episode, for an annotation's keyframes. */
+export const AnnotationWordsInput = z.strictObject({
+  episodeId: z.int().positive(),
+  fromUs: z.int().min(0),
+  toUs: z.int().min(0),
+});
+
+const AnnotationTimed = z.strictObject({
+  t0: z.int().min(0),
+  t1: z.int().min(0),
+  text: z.string(),
+});
+
+/** Times in ms from `fromUs`; the speaker's name before each segment's words (ADR 065). */
+export const AnnotationWords = z.strictObject({
+  segments: z.array(AnnotationTimed),
+  words: z.array(AnnotationTimed),
+  estimated: z.boolean(),
+});
+export type AnnotationWords = z.output<typeof AnnotationWords>;

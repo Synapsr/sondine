@@ -460,9 +460,19 @@ html:active-view-transition-type(welcome-done) * {
  * The Cloud's hours in the sidebar: the Founder card's sky (.sondine-cloud-sky),
  * the whole of it within the bar, tight enough to be seen; it drifts very
  * slowly, in CSS, so the always-visible sidebar runs no WebGL; still without
- * motion.
+ * motion. A layer of its own slides (a transform), so nothing is painted
+ * again as it moves.
  */
 .cloud-bar {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+}
+.cloud-bar::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  width: 140%;
   background-image: linear-gradient(
     100deg,
     var(--color-4) 0%,
@@ -472,17 +482,21 @@ html:active-view-transition-type(welcome-done) * {
     var(--color-3) 92%,
     var(--color-4) 100%
   );
-  background-size: 140% 100%;
   animation: sondine-cloud-bar 60s ease-in-out infinite alternate;
+  will-change: transform;
 }
 @keyframes sondine-cloud-bar {
+  from {
+    transform: translate3d(0, 0, 0);
+  }
   to {
-    background-position: 100% 0;
+    transform: translate3d(-28.57%, 0, 0);
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .cloud-bar {
+  .cloud-bar::before {
     animation: none;
+    will-change: auto;
   }
 }
 .sondine-cloud-sky[data-drawn] {
@@ -788,7 +802,8 @@ html:active-view-transition-type(welcome-done) * {
   }
 }
 
-:root[data-still] :is(.chat-shimmer, .chat-thinking > span, .cloud-bar),
+:root[data-still] :is(.chat-shimmer, .chat-thinking > span),
+:root[data-still] .cloud-bar::before,
 :root[data-still] .live-dot::after {
   animation-play-state: paused;
 }

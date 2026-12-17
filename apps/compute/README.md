@@ -77,14 +77,15 @@ swap, where it would outlive the request. Without that line, turn the
 machine's swap off, or encrypt it with a key made at each start.
 
 On a machine that runs other work too, bound the service in the same file. Its
-worker keeps in RAM the layers of experts the card does not hold, 0.72 GB each
-(about 6 GB beside a 16 GB card), and the kernel caches pages of the model file
-on top:
+worker keeps in RAM the layers of experts the card does not hold, 0.72 GB each:
+about 6 GB beside a free 16 GB card, but 14.5 GB when other work leaves it only
+5 GB of the card, and more during a long request. The kernel caches pages of
+the model file on top:
 
 ```ini
 [Service]
-MemoryHigh=10G
-MemoryMax=12G
+MemoryHigh=22G
+MemoryMax=24G
 ```
 
 Past `MemoryHigh` the kernel takes the service's own cache back first. Past
@@ -111,9 +112,55 @@ docker compose run --rm compute add "Marie's Mac" --endpoint http://100.x.y.z:84
 
 The image fetches speech.cpp 0.9.3 and checks it. The model is mounted read-only, and
 `state/` holds what the server keeps; its other settings go in `.env` too. The container
-listens on the machine's network, out of swap and without crash dumps. speech.cpp reaches
+listens on the machine's network, out of swap and without crash dumps. It may use 24 GB
+of RAM (`mem_limit`): the worker holds up to about 14.5 GB once loaded when other work
+shares the card (see above), more during a long request, and below that the kernel kills
+it in the middle of one. speech.cpp reaches
 the card through Vulkan: `NVIDIA_DRIVER_CAPABILITIES=all` and the image's EGL and X11
 libraries let the driver start; without them it finds only the CPU.
+
+## Lightweight engine: DiCoW + Nemotron-3-Diarization (~4 GB VRAM, 99 languages)
+
+For smaller GPUs (6–8 GB VRAM and up) or higher throughput without CPU MoE offloading,
+`sondine-compute` can run `SONDINE_COMPUTE_ENGINE=dicow` ([ADR 066](../../docs/decisions/066-dicow-compute-engine.md)):
+`speech.cpp`'s pinned `Nemotron-3-Diarization 99M Q8_0` (106 MB, 8 speakers) guides
+`BUT-FIT/DiCoW_v3_3_large` (1.6 B Whisper-large-v3 with diagonal FDDT adapters, 99 languages)
+inside `dicow-worker/worker.py`.
+
+```bash
+cp <repository>/apps/compute/Dockerfile.dicow <repository>/apps/compute/compose.dicow.yaml .
+cp -r <repository>/apps/compute/dicow-worker .
+cp <repository>/apps/compute/dist/sondine-compute.js .
+mkdir -p model state
+# Diarizer (106 MB, SHA-256 checked at startup)
+curl -fL -o model/diarizer.gguf \
+  https://huggingface.co/sakasegawa/Nemotron-3-Diarization-GGUF/resolve/9096d41cb78bba7ac882b96d453e25239eac692b/Nemotron-3-Diarization-99M-Q8_0.gguf
+# Pre-download pinned DiCoW v3.3 Large snapshot (3.1 GB, CC-BY-4.0)
+huggingface-cli download BUT-FIT/DiCoW_v3_3_large \
+  --revision e4198692189ff6058eaa1e7b63401911e0d78974 --local-dir model/dicow
+docker compose -f compose.dicow.yaml up -d --build
+```
+
+Existing Sondine Macs work as-is over the same Noise v1 protocol; no change to
+pairing links. Sondine from 0.28 asks the server which engine it runs and
+records DiCoW as the transcripts' engine; older Macs record Nemotron.
+
+The image installs the worker's Python packages at the versions of
+`dicow-worker/constraints.txt`. When the worker refuses a request, the server's
+`failed` line carries a `reason` of a closed list (`cuda-oom`, `cuda-error`,
+`diarize-exit`, `diarize-output`, `inference-failed`…), never the worker's
+words; `cuda-oom` makes the Mac send the request again later.
+
+### Both engines, the Macs choose
+
+`SONDINE_COMPUTE_ENGINE=dicow,nemotron` runs both in the DiCoW image, the first
+the default, with `SONDINE_COMPUTE_MODEL` pointing at Nemotron's file and
+Nemotron's memory limit (24g: one engine is loaded at a time, the larger
+sets it). Sondine from 0.28 shows « Efficient (recommandé) » and
+« Conversations multilingues » under the Cloud's card; older Macs, and Macs
+that do not choose, get the default. A request for the other engine waits for the one loaded to leave
+the card first, about 10 s towards DiCoW and 25 to 35 s towards Nemotron; the
+server logs each change as `engine-switched`, with its duration.
 
 ## The beta and invited waves
 

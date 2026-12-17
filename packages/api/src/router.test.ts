@@ -72,6 +72,7 @@ const listening: ListeningStatus = {
 
 const computeStatus: ComputeStatus = {
   destination: "device",
+  deviceMode: "full",
   own: null,
   beta: { available: true, joined: false, invited: false, reference: null },
 };
@@ -95,17 +96,22 @@ const analysisCheck: AnalysisCheck = {
 const dictationStatus = {
   settings: {
     enabled: false,
-    shortcut: {
-      kind: "chord" as const,
-      keyCode: 49,
-      modifiers: ["control" as const, "option" as const],
-    },
+    shortcuts: [
+      {
+        kind: "chord" as const,
+        keyCode: 49,
+        modifiers: ["control" as const, "option" as const],
+      },
+    ],
     mode: "hold-or-double-tap" as const,
     model: "parakeet-tdt-0.6b-v3-f16",
     language: "auto",
     sounds: true,
+    escapeHoldMs: 1000 as const,
     output: "paste" as const,
     pasteLast: null,
+    cleanup: "off" as const,
+    cleanupWith: "mac" as const,
   },
   models: [
     {
@@ -119,7 +125,14 @@ const dictationStatus = {
     },
   ],
   native: null,
+  fnKey: null,
   hasLast: false,
+  cleanup: {
+    mac: "missing" as const,
+    macTooSlow: false,
+    macModel: "qwen3.5-4b-q4km",
+    claude: "consent" as const,
+  },
 };
 
 const models: ModelsStatus = {
@@ -142,6 +155,7 @@ const models: ModelsStatus = {
   ],
   freeDiskBytes: 100 * 1024 ** 3,
   memoryBytes: 32 * 1024 ** 3,
+  light: [],
 };
 
 const voiceRead: VoiceReadStatus = {
@@ -223,6 +237,7 @@ const status: Status = {
     checkedAtMs: null,
     problem: null,
     updated: null,
+    closedReady: null,
   },
   retention: { spoolBytes: 0, archivedBytes: 0, blocked: 0, lastProblem: null },
   deletions: 0,
@@ -242,12 +257,23 @@ const noExport = { bytes: null, neededBytes: null, freeBytes: null };
 
 const chatStatus = {
   enabled: false,
+  available: [
+    {
+      id: "claude" as const,
+      name: "Claude",
+      enabled: false,
+      lab: false,
+      journalAccepted: false,
+    },
+  ],
   providers: null,
   choice: null,
   canRead: true,
   journalAccepted: false,
+  journalChoice: null,
+  journalProvider: "claude" as const,
+  journalByProvider: false,
 };
-const proactiveState = { enabled: false, notify: false, note: null };
 const journalState = {
   installed: true,
   enabled: true,
@@ -260,6 +286,7 @@ const journalState = {
   writerMoved: false,
   writerAwaitsYes: false,
   claudePaused: false,
+  provider: "claude" as const,
 };
 
 function fakeServices(overrides: Partial<ApiServices> = {}) {
@@ -542,6 +569,15 @@ function fakeServices(overrides: Partial<ApiServices> = {}) {
         calls.push({ method: "chat.setEnabled", input });
         return { ...chatStatus, enabled: input.enabled };
       },
+      others: async () => ({ providers: [] }),
+      setChoice: async (input) => {
+        calls.push({ method: "chat.setChoice", input });
+        return { ...chatStatus, choice: input.choice };
+      },
+      setJournalChoice: async (input) => {
+        calls.push({ method: "chat.setJournalChoice", input });
+        return { ...chatStatus, journalChoice: input.choice };
+      },
       async *watch(input) {
         yield { revision: 1, discussions: [], discussion: null, erased: 0 };
         calls.push({ method: "chat.watch", input });
@@ -561,21 +597,6 @@ function fakeServices(overrides: Partial<ApiServices> = {}) {
       setLimited: async (input) => {
         calls.push({ method: "chat.setLimited", input });
         return {};
-      },
-      async *proactive() {
-        yield proactiveState;
-      },
-      setProactive: async (input) => {
-        calls.push({ method: "chat.setProactive", input });
-        return {
-          ...proactiveState,
-          enabled: input.enabled ?? proactiveState.enabled,
-          notify: input.notify ?? proactiveState.notify,
-        };
-      },
-      readNote: async (input) => {
-        calls.push({ method: "chat.readNote", input });
-        return proactiveState;
       },
     },
     agents: {
@@ -670,6 +691,7 @@ function fakeServices(overrides: Partial<ApiServices> = {}) {
       check: async () => status.updates,
       install: async () => status.updates,
       closeNote: async () => status.updates,
+      closeReady: async () => status.updates,
     },
     compute: {
       get: async () => computeStatus,
@@ -686,6 +708,11 @@ function fakeServices(overrides: Partial<ApiServices> = {}) {
       leaveBeta: async () => computeStatus,
       quota: async () => null,
       wave: async () => null,
+      engines: async () => ({ offered: [], chosen: "efficient" }),
+      setEngine: async (input) => {
+        calls.push({ method: "compute.setEngine", input });
+        return { offered: ["efficient", "multilingual"], chosen: input.engine };
+      },
       openBilling: async (input) => {
         calls.push({ method: "compute.openBilling", input });
         return { outcome: "opened" };
@@ -793,10 +820,11 @@ function fakeServices(overrides: Partial<ApiServices> = {}) {
       },
       declineDone: async (input) => {
         calls.push({ method: "journal.declineDone", input });
+        return { step: 1 };
       },
       mark: async (input) => {
         calls.push({ method: "journal.mark", input });
-        return { markId: 1 };
+        return { markId: 1, step: 1 };
       },
       request: async (input) => {
         calls.push({ method: "journal.request", input });
@@ -814,6 +842,7 @@ function fakeServices(overrides: Partial<ApiServices> = {}) {
         calls.push({ method: "journal.claude", input: null });
         return {
           id: "claude",
+          name: "Claude",
           state: "missing",
           executable: null,
           version: null,
@@ -821,6 +850,8 @@ function fakeServices(overrides: Partial<ApiServices> = {}) {
           account: null,
           models: [],
           problem: null,
+          refused: false,
+          askProblem: null,
         };
       },
     },
@@ -862,6 +893,33 @@ function fakeServices(overrides: Partial<ApiServices> = {}) {
       setDuration: async () => ({ applied: true, deletes: 0, silences: 0, status: privacyStatus }),
       lift: async () => listening,
     },
+    annotation: {
+      status: async () => ({
+        enabled: false,
+        screen: "unknown",
+        drawKey: "control",
+        fnKey: null,
+        zoomScroll: false,
+      }),
+      setEnabled: async (input) => ({
+        enabled: input.enabled,
+        screen: "unknown",
+        drawKey: "control",
+        fnKey: null,
+        zoomScroll: false,
+      }),
+      setDrawKey: async (input) => ({
+        enabled: false,
+        screen: "unknown",
+        drawKey: input.drawKey,
+        fnKey: null,
+        zoomScroll: false,
+      }),
+      openScreenSettings: async () => undefined,
+      started: async () => undefined,
+      finished: async () => undefined,
+      words: async () => ({ segments: [], words: [], estimated: false }),
+    },
     dictation: {
       apps: async () => ({ apps: [] }),
       setApp: async (input) => {
@@ -894,6 +952,7 @@ function fakeServices(overrides: Partial<ApiServices> = {}) {
       cancel: async () => undefined,
       delivered: async () => undefined,
       native: async () => undefined,
+      keyTrace: async () => undefined,
       pasteLast: async () => ({ text: null }),
       redo: async () => ({ text: "Bonjour." }),
       history: async () => ({ items: [], nextCursor: null }),
@@ -1101,6 +1160,13 @@ describe("contract metadata", () => {
       "analysis.check",
       "analysis.request",
       "analysis.setWaitFor",
+      "annotation.finished",
+      "annotation.openScreenSettings",
+      "annotation.setDrawKey",
+      "annotation.setEnabled",
+      "annotation.started",
+      "annotation.status",
+      "annotation.words",
       "backup.cancel",
       "backup.choose",
       "backup.closeNote",
@@ -1124,24 +1190,26 @@ describe("contract metadata", () => {
       "calls.notch",
       "calls.setNotch",
       "calls.watch",
-      "chat.proactive",
-      "chat.readNote",
+      "chat.others",
       "chat.remove",
       "chat.send",
+      "chat.setChoice",
       "chat.setEnabled",
+      "chat.setJournalChoice",
       "chat.setLimited",
-      "chat.setProactive",
       "chat.status",
       "chat.stop",
       "chat.watch",
       "compute.choose",
       "compute.connect",
       "compute.disconnect",
+      "compute.engines",
       "compute.get",
       "compute.joinBeta",
       "compute.leaveBeta",
       "compute.openBilling",
       "compute.quota",
+      "compute.setEngine",
       "compute.wave",
       "context.add",
       "context.edit",
@@ -1161,6 +1229,7 @@ describe("contract metadata", () => {
       "dictation.delivered",
       "dictation.history",
       "dictation.historyApps",
+      "dictation.keyTrace",
       "dictation.native",
       "dictation.openKeyboardSettings",
       "dictation.pasteLast",
@@ -1273,6 +1342,7 @@ describe("contract metadata", () => {
       "transcript.restore",
       "updates.check",
       "updates.closeNote",
+      "updates.closeReady",
       "updates.install",
       "updates.setAutomatic",
       "usage.conversationOpened",

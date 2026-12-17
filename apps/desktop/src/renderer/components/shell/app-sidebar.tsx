@@ -25,7 +25,7 @@ import { useSettingsShortcutLabel, useShortcutLabel } from "../../shortcuts/shor
 import { useAgentPanel } from "../chat/agent-panel-state";
 import { SidebarCloudCard } from "../settings/cloud-section";
 import { SidebarQueueCard } from "./sidebar-queue";
-import { SidebarUpdateNote, SidebarUpdateQuestion } from "../updates/updates";
+import { SidebarUpdateNote, SidebarUpdateQuestion, SidebarUpdateReady } from "../updates/updates";
 import { SidebarQuestion, useUsage } from "../usage/usage";
 import { SidebarNow } from "./sidebar-now";
 
@@ -106,7 +106,7 @@ function NavLink({
   );
 }
 
-/** « Demander »: opens and closes the agent panel, lit while it is open; a dot while the agent's note waits. */
+/** « Demander »: opens and closes the agent panel, lit while it is open. */
 function AskItem({ compact }: { compact: boolean }) {
   const agent = useAgentPanel();
   const shortcut = useShortcutLabel("agent.open");
@@ -118,15 +118,14 @@ function AskItem({ compact }: { compact: boolean }) {
           render={
             <button
               type="button"
-              aria-label={agent.unread ? m.proactive_unread({ label }) : label}
+              aria-label={label}
               aria-pressed={agent.open}
               onClick={agent.toggle}
-              className={cn(toggleClassName, "relative px-xs")}
+              className={cn(toggleClassName, "px-xs")}
             />
           }
         >
           <SparkleIcon />
-          {agent.unread ? <UnreadDot className="absolute top-xxs right-xxs" /> : null}
         </TooltipTrigger>
         <TooltipPopup side="right">
           {label}
@@ -139,24 +138,17 @@ function AskItem({ compact }: { compact: boolean }) {
     <button
       type="button"
       aria-pressed={agent.open}
-      aria-label={agent.unread ? m.proactive_unread({ label }) : undefined}
       onClick={agent.toggle}
       className={cn(toggleClassName, "text-start")}
     >
       <SparkleIcon />
       <span className="min-w-0 flex-1 truncate">{label}</span>
-      {agent.unread ? <UnreadDot /> : null}
       {shortcut === null ? null : <Kbd>{shortcut}</Kbd>}
     </button>
   );
 }
 
-/** The agent spoke first (« Votre journée ») and the user has not read it yet. */
-export function UnreadDot({ className }: { className?: string }) {
-  return <span aria-hidden className={cn("size-xs shrink-0 corner-full bg-color-1", className)} />;
-}
-
-/** The note of the last update, then one question at a time. */
+/** The note of the last update, the version ready, then one question at a time. */
 function SidebarCards() {
   const usage = useUsage();
   return (
@@ -164,6 +156,7 @@ function SidebarCards() {
       <SidebarCloudCard />
       <SidebarQueueCard />
       <SidebarUpdateNote />
+      <SidebarUpdateReady />
       <SidebarQuestion />
       {usage.data === undefined || usage.data.answer === null ? null : <SidebarUpdateQuestion />}
     </>

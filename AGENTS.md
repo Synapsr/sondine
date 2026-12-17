@@ -43,6 +43,8 @@ pnpm --filter @sondine/desktop dev:notch     # the notch lab: the island's flows
 pnpm --filter @sondine/desktop dev:lab       # the flow lab (ADR 049): every journey's steps on invented data, a HUD (⌃⌥⌘L), no network
 pnpm --filter @sondine/desktop build:transcribe  # Sondine Transcribe.app only (transcribe.cpp built from source, the dictation models' worker; native/README.md)
 pnpm --filter @sondine/desktop dev:dictation-lab  # Sondine's own dictation (ADR 056) on a data folder of its own, listening paused
+pnpm --filter @sondine/desktop dev:annotate-lab   # annotating a call (ADR 065) on a fake call: ⌃⌥⌘A, ⌃ to draw, into ~/.sondine-annotate-lab
+pnpm --filter @sondine/desktop dev:annotate-lab --app  # the dev app on its own data, a fake Zoom call, the scripted gesture filmed into its conversation (run from a terminal with Screen Recording)
 pnpm lint           # oxlint
 pnpm format         # oxfmt (writes)
 pnpm format:check

@@ -7,6 +7,7 @@ import {
   parseDictationSettings,
   type DictationSettings,
   type SondineDictationInput,
+  type SondineDictationMark,
 } from "@sondine/db";
 import {
   PARAKEET_CAPABILITIES,
@@ -16,7 +17,7 @@ import {
 } from "@sondine/engines";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { DictationToMain } from "../../shared/core-messages";
-import { DictationController, readSamples } from "./controller";
+import { DictationController, readSamples, type PausedDictation } from "./controller";
 import { synthetic } from "./synthetic-audio";
 
 const OTHER = "0a1b2c3d-0000-4000-8000-000000000001";
@@ -83,6 +84,9 @@ function setup(
   let settings: DictationSettings = { ...DEFAULT_DICTATION_SETTINGS, enabled: true, ...overrides };
   const posted: DictationToMain[] = [];
   const recorded: SondineDictationInput[] = [];
+  const marks: SondineDictationMark[] = [];
+  /** What a pause kept: its file's samples, read when it was handed over. */
+  const keptPaused: (PausedDictation & { readonly audio: Int16Array })[] = [];
   const helper: string[] = [];
   const audio = synthetic([
     ["speech", 1_500],
@@ -120,15 +124,20 @@ function setup(
         detectsLanguage: true,
         waitMs: 160,
         highlight: "hears-language",
+        retired: false,
       },
     ],
     vocabulary: () => buildVocabulary({ names: ["Téo"], corrections: [] }),
     record: (input) => recorded.push(input),
+    mark: (mark) => marks.push(mark),
+    paused: () => false,
+    keepPaused: (input) =>
+      keptPaused.push({ ...input, audio: readSamples(input.path, 0, input.samples) }),
     isKept: (uid) => recorded.some((entry) => entry.uid === uid),
     episodeAudio: () => audio,
     ...deps,
   });
-  return { controller, posted, recorded, helper, audio };
+  return { controller, posted, recorded, marks, keptPaused, helper, audio };
 }
 
 describe("DictationController", () => {
@@ -158,13 +167,149 @@ describe("DictationController", () => {
     expect(controller.status().hasLast).toBe(true);
   });
 
-  it("keeps nothing of a dictation made during a pause", async () => {
-    const { controller, recorded, audio } = setup();
+  it("lists a retired model only to whoever dictates with it", () => {
+    const model = (artifactId: string, retired: boolean) => ({
+      artifactId,
+      runtime: "transcribe.cpp" as const,
+      available: true,
+      languages: ["fr", "en"],
+      detectsLanguage: false,
+      waitMs: 400,
+      highlight: "fewest-errors" as const,
+      retired,
+    });
+    const models = () => [model("cohere-2", false), model("cohere-1", true)];
+    const ids = (controller: DictationController) =>
+      controller.status().models.map((entry) => entry.artifactId);
+    expect(ids(setup({ model: "cohere-2" }, "", { models }).controller)).toEqual(["cohere-2"]);
+    const chosen = setup({ model: "cohere-1" }, "", { models }).controller;
+    expect(ids(chosen)).toEqual(["cohere-2", "cohere-1"]);
+    expect(chosen.status().models[1]).not.toHaveProperty("retired");
+  });
+
+  it("keeps nothing of a dictation a zone's hold made private", async () => {
+    const { controller, recorded, marks, keptPaused, audio } = setup();
     await controller.start(ID);
     controller.started(ID, true);
     await controller.stopped(ID, audio.length, true, "stop");
     controller.delivered(ID, "pasted", null);
     expect(recorded).toHaveLength(0);
+    expect(marks).toHaveLength(0);
+    expect(keptPaused).toHaveLength(0);
+  });
+
+  it("keeps a dictation made during a pause, its text and its audio, then where it went", async () => {
+    const { controller, posted, recorded, marks, keptPaused, audio } = setup({}, undefined, {
+      paused: () => true,
+    });
+    await controller.start(ID);
+    controller.started(ID, true);
+    controller.progress(ID, audio.length, 0.5, true, true);
+    await controller.stop(ID);
+    await controller.stopped(ID, audio.length, true, "stop", true);
+    // Kept at its end, before its file goes: all of it, and its text at once.
+    expect(keptPaused).toHaveLength(1);
+    expect(keptPaused[0]).toMatchObject({ uid: ID, samples: audio.length, cancelled: false });
+    expect(keptPaused[0]?.audio).toEqual(audio);
+    expect(recorded).toEqual([
+      expect.objectContaining({ uid: ID, text: "Dis à Téo que le pr part.", outcome: "none" }),
+    ]);
+    expect(posted).toContainEqual(expect.objectContaining({ kind: "deliver", id: ID }));
+    expect(existsSync(join(dir, "run", "dictation", `${ID}.pcm`))).toBe(false);
+    // Pasted: its row says how, its mark where.
+    controller.delivered(ID, "pasted", "com.apple.Notes");
+    expect(recorded.at(-1)).toMatchObject({ uid: ID, outcome: "pasted" });
+    expect(marks).toEqual([
+      expect.objectContaining({ uid: ID, paused: true, appBundleId: "com.apple.Notes" }),
+    ]);
+    expect(controller.status().hasLast).toBe(true);
+  });
+
+  it("keeps nothing of a dictation a zone's hold touched during a pause", async () => {
+    const { controller, recorded, marks, keptPaused, audio } = setup({}, undefined, {
+      paused: () => true,
+    });
+    await controller.start(ID);
+    // Held from its start: never kept.
+    controller.started(ID, true, true);
+    await controller.stopped(ID, audio.length, true, "stop", true, true);
+    controller.delivered(ID, "pasted", null);
+    // A hold that came during it, said by a progress: never kept either.
+    await controller.start(OTHER);
+    controller.started(OTHER, true, false);
+    controller.progress(OTHER, audio.length, 0.5, true, true, true);
+    await controller.cancel(OTHER, "escape");
+    expect(recorded).toEqual([]);
+    expect(marks).toEqual([]);
+    expect(keptPaused).toEqual([]);
+  });
+
+  it("keeps nothing of a cancelled dictation whose time is forgotten before its text is made", async () => {
+    let release = () => undefined as void;
+    const helperGate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const { controller, recorded, marks } = setup({}, undefined, {
+      helper: {
+        start: async (_id, path) => writeFileSync(path, Buffer.alloc(32_000)),
+        stop: async () => undefined,
+        cancel: async () => helperGate,
+      },
+    });
+    await controller.start(ID);
+    controller.started(ID, false);
+    controller.progress(ID, 16_000, 0.5, false, true);
+    const cancelling = controller.cancel(ID, "escape");
+    // « Effacer les N dernières minutes » while the helper closes the file.
+    controller.forget(0, Date.now() + 1_000);
+    release();
+    await cancelling;
+    expect(recorded).toEqual([]);
+    expect(marks).toEqual([]);
+  });
+
+  it("keeps a dictation cancelled after speech was heard, marked, and never pastes it", async () => {
+    const { controller, posted, recorded, marks, keptPaused, audio } = setup();
+    await controller.start(ID);
+    controller.started(ID, false);
+    controller.progress(ID, audio.length, 0.5, false, true);
+    await controller.cancel(ID, "escape");
+    expect(posted.some((message) => message.kind === "deliver")).toBe(false);
+    expect(recorded).toEqual([
+      expect.objectContaining({ uid: ID, text: "Dis à Téo que le pr part.", outcome: "none" }),
+    ]);
+    expect(marks).toEqual([expect.objectContaining({ uid: ID, cancelled: true, paused: false })]);
+    expect(keptPaused).toHaveLength(0);
+    expect(existsSync(join(dir, "run", "dictation", `${ID}.pcm`))).toBe(false);
+    // « Recoller » is for what was pasted.
+    expect(controller.pasteLast()).toEqual({ text: null });
+  });
+
+  it("keeps a dictation cancelled during a pause with its audio, and nothing of a silent or deleted one", async () => {
+    const paused = setup({}, undefined, { paused: () => true });
+    await paused.controller.start(ID);
+    paused.controller.started(ID, true);
+    paused.controller.progress(ID, paused.audio.length, 0.5, true, true);
+    await paused.controller.cancel(ID, "other-key");
+    expect(paused.posted.at(-1)).toEqual({ kind: "flash", id: ID, flash: "cancelled-kept" });
+    expect(paused.keptPaused).toEqual([
+      expect.objectContaining({ uid: ID, cancelled: true, samples: paused.audio.length }),
+    ]);
+    expect(paused.recorded).toEqual([expect.objectContaining({ uid: ID, outcome: "none" })]);
+    // Nothing heard, a tap, a deletion: nothing kept.
+    const { controller, recorded, marks } = setup();
+    for (const [reason, speech] of [
+      ["escape", false],
+      ["short", true],
+      [undefined, true],
+    ] as const) {
+      await controller.start(ID);
+      controller.started(ID, false);
+      controller.progress(ID, 16_000, 0.5, false, speech);
+      await controller.cancel(ID, reason);
+    }
+    expect(recorded).toEqual([]);
+    expect(marks).toEqual([]);
   });
 
   it("says nothing was heard, and that a microphone is missing", async () => {
@@ -188,10 +333,61 @@ describe("DictationController", () => {
     expect(posted.some((message) => message.kind === "deliver")).toBe(false);
   });
 
+  it("tells the key's helper once speech was heard, and why a dictation was cancelled", async () => {
+    const { controller, posted } = setup();
+    await controller.start(ID);
+    controller.started(ID, false);
+    controller.progress(ID, 8_000, 0.01, false, false);
+    expect(posted.at(-1)).toMatchObject({ kind: "indicator", speechHeard: false });
+    controller.progress(ID, 16_000, 0.4, false, true);
+    // Heard once, heard for the rest of it: a pause between words changes nothing.
+    controller.progress(ID, 24_000, 0.01, false, false);
+    expect(posted.at(-1)).toMatchObject({ kind: "indicator", speechHeard: true });
+    // A key came with Fn (Téo, 0.19.0): the capsule says so, and where it was kept.
+    await controller.cancel(ID, "other-key");
+    expect(posted.at(-1)).toEqual({ kind: "flash", id: ID, flash: "cancelled-kept" });
+    // Under a zone's hold nothing was kept, nor without speech: it does not send the user to Dictées.
+    await controller.start(ID);
+    controller.started(ID, true);
+    controller.progress(ID, 16_000, 0.4, true, true);
+    await controller.cancel(ID, "other-key");
+    expect(posted.at(-1)).toEqual({ kind: "flash", id: ID, flash: "cancelled" });
+    await controller.start(ID);
+    controller.started(ID, false);
+    controller.progress(ID, 16_000, 0.01, false, false);
+    await controller.cancel(ID, "other-key");
+    expect(posted.at(-1)).toEqual({ kind: "flash", id: ID, flash: "cancelled" });
+    // ⎋, a tap, or the helper gone: meant, or no capsule left to say it in.
+    for (const reason of ["escape", "short", "helper-gone"] as const) {
+      await controller.start(ID);
+      await controller.cancel(ID, reason);
+      expect(posted.at(-1)).toEqual({ kind: "indicator", id: ID, phase: "hidden" });
+    }
+  });
+
   it("redoes a dictation from its audio and copies the text", async () => {
     const { controller, posted } = setup({}, "Bonjour.");
     expect(await controller.redo(7, undefined)).toEqual({ text: "Bonjour." });
     expect(posted.at(-1)).toMatchObject({ kind: "deliver", text: "Bonjour.", output: "copy" });
+  });
+
+  it("redoes one dictation of several in its episode, with another model, from its own audio", async () => {
+    const asked: { episodeId: number; part: unknown }[] = [];
+    const used: string[] = [];
+    const { controller } = setup({}, "", {
+      engineFor: (model) => {
+        used.push(model);
+        return engine(model === "cohere-2" ? "Bonjour, Camille." : "Bonjour Camille");
+      },
+      episodeAudio: (episodeId, part) => {
+        asked.push({ episodeId, part });
+        return synthetic([["speech", 1_500]]);
+      },
+    });
+    const part = { fromMs: 1_000, toMs: 3_000 };
+    expect(await controller.redo(7, "cohere-2", part)).toEqual({ text: "Bonjour, Camille." });
+    expect(used).toEqual(["cohere-2"]);
+    expect(asked).toEqual([{ episodeId: 7, part }]);
   });
 
   it("tells main its settings, and pastes the last text again", async () => {
@@ -279,6 +475,7 @@ describe("readSamples", () => {
           detectsLanguage: true,
           waitMs: 160,
           highlight: "hears-language",
+          retired: false,
         },
         {
           artifactId: "cohere",
@@ -288,6 +485,7 @@ describe("readSamples", () => {
           detectsLanguage: false,
           waitMs: 400,
           highlight: "fewest-errors",
+          retired: false,
         },
       ],
     });
@@ -320,10 +518,14 @@ describe("readSamples", () => {
     await controller.start(ID);
     controller.started(ID, false);
     const finishing = controller.stopped(ID, audio.length, true, "limit", false);
-    await controller.cancel(ID);
+    // Even for a key with one key alone: released already, it was meant to end.
+    await controller.cancel(ID, "other-key");
     slow.release();
     await finishing;
     expect(posted.some((message) => message.kind === "deliver")).toBe(false);
+    expect(
+      posted.some((message) => message.kind === "flash" && message.flash.startsWith("cancelled")),
+    ).toBe(false);
   });
 
   it("lets its engine go after a cancel, even when the wait ran out during the recording", async () => {
@@ -346,6 +548,22 @@ describe("readSamples", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("delivers nothing when ⎋ comes during the pass started at the release", async () => {
+    const slow = held("Bonjour.");
+    const { controller, posted, audio } = setup({}, "", { engineFor: () => slow.engine });
+    await controller.start(ID);
+    controller.started(ID, false);
+    controller.progress(ID, audio.length, 0.5);
+    // The key comes up: the pass starts while the helper records its tail…
+    await controller.stop(ID);
+    // …and ⎋ cancels before the helper's word.
+    await controller.cancel(ID);
+    slow.release();
+    await controller.stopped(ID, audio.length, true, "cancel");
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(posted.some((message) => message.kind === "deliver")).toBe(false);
   });
 
   it("removes the file of a dictation being transcribed when core closes", async () => {

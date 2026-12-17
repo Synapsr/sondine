@@ -40,8 +40,9 @@ final class CapsulePanel: NSPanel {
 
 /// The dictation's capsule (ADR 056), drawn after Hex's: a small dark
 /// capsule at the top centre of the screen in use. Recording: a dot whose
-/// size follows the level, and the text so far on one line (its end).
-/// Transcribing: three dots. A word for 1.2 s. Then it shrinks away; with
+/// size follows the level, and the text so far on one line (its end); ⎋
+/// held fills it from the left, cancelled once full.
+/// Transcribing: three dots; cleaning (ADR 064): a word, then the dots. A word for 1.2 s. Then it shrinks away; with
 /// Reduce Motion it only fades. The window is as large as the capsule ever
 /// is and transparent around it; the capsule moves inside it, in Core
 /// Animation layers. Nothing runs while it is hidden.
@@ -49,8 +50,13 @@ final class CapsulePanel: NSPanel {
 final class Indicator {
     private enum Content: Equatable {
         case recording(level: Double, text: String?)
-        case transcribing
+        /// The three dots; `label` before them while the text is cleaned (« Nettoyage »).
+        case transcribing(label: String?)
         case flash(label: String, tone: FlashTone)
+
+        var waits: Bool {
+            if case .transcribing = self { true } else { false }
+        }
     }
 
     private static let canvas = CGSize(width: 440, height: 48)
@@ -71,6 +77,9 @@ final class Indicator {
     private let dot = CALayer()
     private let text = CATextLayer()
     private let dots = (0..<3).map { _ in CALayer() }
+    /// ⎋ held: the capsule fills from its left, and is cancelled once full.
+    private let holdClip = CALayer()
+    private let holdFill = CALayer()
     private var content: Content?
     private var shown = false
     /// Counts the changes, so a flash's end or a finished fade that a newer change replaced does nothing.
@@ -92,6 +101,14 @@ final class Indicator {
         capsule.masksToBounds = false
         capsule.opacity = 0
         root.layer?.addSublayer(capsule)
+        holdClip.masksToBounds = true
+        holdClip.cornerRadius = Self.height / 2
+        holdClip.cornerCurve = .continuous
+        holdFill.backgroundColor = CGColor(gray: 1, alpha: 0.2)
+        holdFill.anchorPoint = CGPoint(x: 0, y: 0.5)
+        holdFill.transform = CATransform3DMakeScale(0, 1, 1)
+        holdClip.addSublayer(holdFill)
+        capsule.addSublayer(holdClip)
         dot.cornerRadius = 4
         capsule.addSublayer(dot)
         text.font = Self.font
@@ -115,8 +132,40 @@ final class Indicator {
         show(.recording(level: level, text: text))
     }
 
-    func transcribe() {
-        show(.transcribing)
+    /// ⎋ went down while recording: the capsule fills in `duration`, at an even pace.
+    func holdEscape(for duration: TimeInterval) {
+        holdFill.removeAnimation(forKey: "hold")
+        let fill = CABasicAnimation(keyPath: "transform.scale.x")
+        fill.fromValue = 0
+        fill.toValue = 1
+        fill.duration = duration
+        fill.timingFunction = CAMediaTimingFunction(name: .linear)
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        holdFill.transform = CATransform3DIdentity
+        CATransaction.commit()
+        holdFill.add(fill, forKey: "hold")
+    }
+
+    /// ⎋ let go before the end, or the recording ended: the fill empties.
+    func releaseEscape() {
+        guard holdFill.animation(forKey: "hold") != nil || holdFill.transform.m11 != 0 else { return }
+        let now = holdFill.presentation()?.transform.m11 ?? 0
+        holdFill.removeAnimation(forKey: "hold")
+        // From where it was shown, back to empty.
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        holdFill.transform = CATransform3DMakeScale(now, 1, 1)
+        CATransaction.commit()
+        CATransaction.begin()
+        CATransaction.setAnimationDuration(0.15)
+        CATransaction.setAnimationTimingFunction(CAMediaTimingFunction(name: .easeOut))
+        holdFill.transform = CATransform3DMakeScale(0, 1, 1)
+        CATransaction.commit()
+    }
+
+    func transcribe(label: String? = nil) {
+        show(.transcribing(label: label))
     }
 
     func flash(_ label: String, tone: FlashTone) {
@@ -198,7 +247,8 @@ final class Indicator {
         case let .recording(level, words):
             label = words
             dotSize = 6 + 8 * CGFloat(level.squareRoot())
-        case .transcribing:
+        case let .transcribing(words):
+            label = words
             showsDot = false
         case let .flash(words, tone):
             label = words
@@ -208,8 +258,8 @@ final class Indicator {
         let dotsWidth: CGFloat = 5 * 3 + 4 * 2
         var width = Self.padding * 2
         if showsDot { width += Self.dotBox }
-        if content == .transcribing { width += dotsWidth }
-        if label != nil { width += (showsDot ? Self.spacing : 0) + textWidth + 2 }
+        if content.waits { width += dotsWidth }
+        if label != nil { width += (showsDot || content.waits ? Self.spacing : 0) + textWidth + 2 }
         width = max(width, Self.height + 6)
         let frame = CGRect(
             x: (Self.canvas.width - width) / 2,
@@ -221,6 +271,9 @@ final class Indicator {
         capsule.anchorPoint = CGPoint(x: 0.5, y: 1)
         capsule.bounds = CGRect(origin: .zero, size: frame.size)
         capsule.position = CGPoint(x: frame.midX, y: frame.maxY)
+        holdClip.frame = capsule.bounds
+        holdFill.bounds = capsule.bounds
+        holdFill.position = CGPoint(x: 0, y: frame.height / 2)
         var x = Self.padding
         dot.opacity = showsDot ? 1 : 0
         dot.backgroundColor = dotColor
@@ -232,15 +285,16 @@ final class Indicator {
         if (text.string as? String) != label { text.string = label }
         text.opacity = label == nil ? 0 : 1
         text.frame = CGRect(x: x, y: (Self.height - lineHeight) / 2, width: textWidth + 2, height: lineHeight)
-        let dotsStart = (width - dotsWidth) / 2
+        // After the word when there is one, else centred.
+        let dotsStart = label != nil && content.waits ? x + textWidth + 2 + Self.spacing : (width - dotsWidth) / 2
         for (index, small) in dots.enumerated() {
             small.bounds = CGRect(x: 0, y: 0, width: 5, height: 5)
             small.position = CGPoint(x: dotsStart + 2.5 + CGFloat(index) * 9, y: Self.height / 2)
-            small.opacity = content == .transcribing ? 1 : 0
+            small.opacity = content.waits ? 1 : 0
         }
         // The breathing drives the dots' opacity itself: stopped whenever they are not shown, or
         // a dictation started while the last one faded out would keep them over its words.
-        if content == .transcribing { startDots() } else { stopDots() }
+        if content.waits { startDots() } else { stopDots() }
     }
 
     /// The three dots breathe one after the other; with Reduce Motion they stay still.

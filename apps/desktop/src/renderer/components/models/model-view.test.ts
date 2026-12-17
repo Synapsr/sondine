@@ -25,6 +25,7 @@ const status = (entry: ModelArtifactStatus, patch: Partial<ModelsStatus> = {}): 
   artifacts: [entry],
   freeDiskBytes: 100 * GB,
   memoryBytes: 32 * 1024 ** 3,
+  light: [],
   ...patch,
 });
 
@@ -74,7 +75,7 @@ describe("model view", () => {
   it("knows when every model is ready or one is busy", () => {
     expect(modelsReady(status(artifact({ phase: "ready" })))).toBe(true);
     expect(modelsReady(status(artifact()))).toBe(false);
-    expect(modelsReady({ artifacts: [], freeDiskBytes: 0, memoryBytes: 0 })).toBe(false);
+    expect(modelsReady({ artifacts: [], freeDiskBytes: 0, memoryBytes: 0, light: [] })).toBe(false);
     expect(modelsBusy(status(artifact({ phase: "verifying" })))).toBe(true);
     expect(modelsBusy(status(artifact({ phase: "found" })))).toBe(false);
   });

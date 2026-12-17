@@ -2,6 +2,7 @@ import { constants } from "node:fs";
 import { copyFile, open, readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import {
+  annotationOf,
   deleteOrphanContext,
   deleteOrphanTags,
   deleteUnlinkedTranscripts,
@@ -16,7 +17,7 @@ import {
 } from "@sondine/db";
 import { Context, Effect, Layer } from "effect";
 import { MEDIA_SLICE_BYTES, resolveByteRange } from "../../shared/byte-range";
-import type { ContextReadRequest, CoreToMain } from "../../shared/core-messages";
+import type { ContextReadRequest, CoreToMain, MediaType } from "../../shared/core-messages";
 import { DATA_LAYOUT } from "../../shared/data-layout";
 import { CoreConfig } from "../config";
 import { Database } from "../database";
@@ -151,10 +152,19 @@ export interface ContextStoreService {
   collect(): Promise<void>;
   /** What ⌘Z's steps hold besides the rows (`UndoHistory.heldFiles`). */
   holdWith(held: () => ReadonlySet<string>): void;
-  /** A slice of an image's preview for `sondine-media://context/…`. */
+  /**
+   * A slice for `sondine-media://context/…`: an image's preview, or one of
+   * an annotation's files (a piece of film, a keyframe, the sheet, ADR 065).
+   */
   read(request: ContextReadRequest): Promise<CoreToMain>;
-  /** A private copy for another app to open; its folder goes with the item. */
-  openCopy(item: ContextItemView): Promise<string>;
+  /**
+   * A private copy for another app to open; its folder goes with the item.
+   * `file` names one of an annotation's files (its sheet) and its name.
+   */
+  openCopy(
+    item: ContextItemView,
+    file?: { readonly sha256: string; readonly name: string },
+  ): Promise<string>;
   /** An image's preview, for an agent. */
   previewBytes(item: ContextItemView): Promise<Uint8Array | null>;
   /** A text file's text, for an agent. */
@@ -297,7 +307,37 @@ export const contextLayer = Layer.effect(
 
     /** Whether an item still exists with these bytes: what a slow read or copy checks at its end. */
     const stillHolds = (itemId: number, sha256: string) =>
-      getContextItem(db, itemId)?.file?.sha256 === sha256;
+      getContextItem(db, itemId)?.file?.sha256 === sha256 ||
+      // A removed card (✕, ADR 065) serves nothing more: a playback under way stops.
+      (annotationOf(db, itemId)?.removedAtMs === null &&
+        (annotationOf(db, itemId)?.files.some((file) => file.sha256 === sha256) ?? false));
+
+    /** The file a context URL names, by the start of its SHA-256; null when none is kept. */
+    const servedFile = (
+      itemId: number,
+      version: string,
+    ): { path: string; sha256: string; mediaType: MediaType } | null => {
+      const item = getContextItem(db, itemId);
+      if (item?.kind === "annotation") {
+        const file = annotationOf(db, itemId)?.files.find((kept) =>
+          kept.sha256.startsWith(version),
+        );
+        const mediaType =
+          file?.mediaType === "video/mp4" || file?.mediaType === "image/jpeg"
+            ? file.mediaType
+            : null;
+        return file === undefined || mediaType === null
+          ? null
+          : { path: join(paths.root, file.sha256), sha256: file.sha256, mediaType };
+      }
+      const file = item?.file ?? null;
+      if (file === null || file.preview === null || !file.sha256.startsWith(version)) return null;
+      return {
+        path: previewPath(paths, file.sha256, file.preview),
+        sha256: file.sha256,
+        mediaType: file.preview === "jpeg" ? "image/jpeg" : "image/png",
+      };
+    };
 
     return ContextStore.of({
       paths,
@@ -329,14 +369,11 @@ export const contextLayer = Layer.effect(
           reason,
           total,
         });
-        const item = getContextItem(db, request.itemId);
-        const file = item?.file ?? null;
-        if (file === null || file.preview === null || !file.sha256.startsWith(request.version)) {
-          return failed("not-found", null);
-        }
+        const file = servedFile(request.itemId, request.version);
+        if (file === null) return failed("not-found", null);
         let handle;
         try {
-          handle = await open(previewPath(paths, file.sha256, file.preview), "r");
+          handle = await open(file.path, "r");
         } catch {
           return failed("not-found", null);
         }
@@ -353,7 +390,7 @@ export const contextLayer = Layer.effect(
           return {
             type: "media-bytes",
             requestId: request.requestId,
-            mediaType: file.preview === "jpeg" ? "image/jpeg" : "image/png",
+            mediaType: file.mediaType,
             total,
             start: range.start,
             end: range.end,
@@ -365,14 +402,18 @@ export const contextLayer = Layer.effect(
           await handle.close();
         }
       },
-      openCopy: (item) =>
+      openCopy: (item, named) =>
         inTurn(async () => {
-          const file = item.file;
+          const file = named ?? item.file;
           // Removed while the request waited: nothing to open.
           if (file === null || !stillHolds(item.id, file.sha256)) {
             throw new ContextFileFailure("unreadable");
           }
-          const copy = await makeOpenCopy(paths, file.sha256, item.title ?? "fichier");
+          const copy = await makeOpenCopy(
+            paths,
+            file.sha256,
+            named?.name ?? item.title ?? "fichier",
+          );
           // Removed while it was copied (a deletion does not wait for this turn).
           if (!stillHolds(item.id, file.sha256)) {
             await rm(copy.folder, { recursive: true, force: true });

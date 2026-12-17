@@ -346,7 +346,18 @@ export function captureUndo(
   const segments = scope.level === "text" ? segmentsIn(db, window).map(({ state }) => state) : [];
   const linked = scope.level === "people" ? linkedIn(db, window) : [];
   const print = printOf(episodes, people, assertions, context, segments, linked);
-  return { scope, window, episodes, people, assertions, context, segments, linked, sources, print };
+  return {
+    scope,
+    window,
+    episodes,
+    people,
+    assertions,
+    context,
+    segments,
+    linked,
+    sources,
+    print,
+  };
 }
 
 /** Current transcripts with speech over the window whose voices linking merged. */
@@ -416,7 +427,10 @@ function printOf(
         episodes: [...episodes].toSorted(([a], [b]) => a - b),
         people: [...people].toSorted(([a], [b]) => a - b),
         assertions,
-        context,
+        // An annotation's span grows with its call (ADR 065): no edit's mark of its state.
+        context: context.map((item) =>
+          item.kind === "annotation" ? { ...item, spanEnd: null, updatedAtMs: 0 } : item,
+        ),
         segments,
         linked,
       }),

@@ -49,6 +49,8 @@ export interface JournalEngineOptions {
   readonly socket: string;
   /** From the model manager's verified install of `JOURNAL_ARTIFACT`. */
   readonly artifact: InstalledArtifact;
+  /** Before the check that no server runs: core lets the dictation's cleanup server go (ADR 064). */
+  readonly beforeSpawn?: () => Promise<void>;
   readonly onExit?: (exit: LlamaServerExit) => void;
 }
 
@@ -86,7 +88,10 @@ export function createJournalEngine(options: JournalEngineOptions): TextEngine {
     weights: artifact.path,
     modelSha256: artifact.sha256,
     socketPath: options.socket,
-    beforeSpawn: () => assertNoServerProcess(options.server),
+    beforeSpawn: async () => {
+      await options.beforeSpawn?.();
+      await assertNoServerProcess(options.server);
+    },
     ...(options.onExit === undefined ? {} : { onExit: options.onExit }),
   });
 }

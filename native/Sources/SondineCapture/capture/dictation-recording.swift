@@ -135,6 +135,9 @@ final class DictationRecording {
     /// Private now: from the start, or since a pause or a hold began while it recorded. Never
     /// back to false.
     private(set) var isPrivate: Bool
+    /// A private zone's hold kept the microphone at some point since it began. Never back to
+    /// false: such a dictation is never kept, even during a pause.
+    var held = false
     let source: Source
     /// The file's path, removed when core goes away while it records.
     let path: String

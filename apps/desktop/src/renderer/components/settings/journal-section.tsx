@@ -8,9 +8,11 @@ import { ModelPanel } from "../models/model-panel";
 import { SettingsGroup, SettingsRow } from "./settings-rows";
 
 // « Journal du jour » (ADR 028): the switch, what it does and where it runs;
-// who writes it, in one line: the user's Claude when they turned on the
-// discussion with it in Agents (ADR 027, amended 2026-12-03), this Mac
-// otherwise, a way to Agents to change it; once, for whoever had chosen
+// who writes it, in one line (Téo, 2026-12-03: « pas très clair »): « Écrit
+// par Claude · <the model it uses> » when the user turned Claude on in IA
+// (ADR 027, ADR 063), with this Mac's model below as the fallback, or
+// « Écrit par ce Mac » with that model as the writer; « Changer » leads to
+// IA; once, for whoever had chosen
 // Claude here before that choice moved, that it did; and the Mac's model,
 // downloaded only when the user starts it, which writes too while Claude
 // does not answer.
@@ -24,11 +26,28 @@ export function JournalSection() {
     }),
   );
   const state = day.data?.state;
+  // The model core writes with: the one chosen for the journal in IA, else the one recommended (journal-layer.ts).
+  const chat = useQuery(orpc.chat.status.queryOptions());
+  const choice = chat.data?.journalChoice;
+  // The journal's provider: the one chosen in IA, else Claude (ADR 063).
+  const providerId = choice?.provider ?? "claude";
+  const journalProvider = chat.data?.providers?.find((provider) => provider.id === providerId);
+  const providerName =
+    chat.data?.available.find((provider) => provider.id === providerId)?.name ?? "Claude";
+  const models = journalProvider?.models ?? [];
+  const modelId =
+    choice !== null && choice !== undefined
+      ? choice.model
+      : (models.find((model) => model.recommendation === "recommended")?.id ?? "sonnet");
+  const modelName =
+    models.find((model) => model.id === modelId)?.name ??
+    modelId.charAt(0).toUpperCase() + modelId.slice(1);
+  const byClaude = state?.writer === "claude";
   const on = state?.enabled;
-  const agents = (children: string) => (
+  const aiPage = (children: string) => (
     <Link
       to="/settings/$page"
-      params={{ page: "agents" }}
+      params={{ page: "ai" }}
       className="corner-xs underline underline-offset-4 focus-ring"
     >
       {children}
@@ -65,7 +84,7 @@ export function JournalSection() {
             <div role="status" className="flex flex-col gap-xs corner-s bg-neutral-2 p-s">
               <p>{m.settings_journal_writer_moved()}</p>
               <div className="flex items-center gap-s">
-                {agents(m.settings_journal_open_agents())}
+                {aiPage(m.settings_journal_open_ai())}
                 <Button
                   variant="ghost"
                   className="px-xs py-zero"
@@ -77,18 +96,34 @@ export function JournalSection() {
               </div>
             </div>
           ) : null}
-          <p className="text-cte-text-muted">
-            {state.writer === "claude"
-              ? m.settings_journal_by_claude()
-              : state.writerAwaitsYes
-                ? m.settings_journal_awaits()
-                : m.settings_journal_by_device()}{" "}
-            {agents(m.settings_journal_open_agents())}
-          </p>
+          {state.writerAwaitsYes && !byClaude ? (
+            <p className="text-cte-text-muted">
+              {m.settings_journal_awaits()} {aiPage(m.settings_journal_open_ai())}
+            </p>
+          ) : (
+            <div className="flex flex-col">
+              <p>
+                {byClaude
+                  ? m.settings_journal_written_by({ provider: providerName, model: modelName })
+                  : m.settings_journal_written_device()}{" "}
+                {aiPage(m.settings_journal_change())}
+              </p>
+              {byClaude ? (
+                <p className="text-cte-text-muted">{m.settings_journal_meanwhile()}</p>
+              ) : null}
+            </div>
+          )}
         </div>
       )}
-      {/* This Mac's model writes when Claude is not chosen, and meanwhile when it does not answer. */}
-      {on === true ? <ModelPanel role="journal" compact /> : null}
+      {/* This Mac's model writes when Claude is not chosen; with Claude, it is the fallback. */}
+      {on !== true ? null : byClaude ? (
+        <section className="flex flex-col gap-xs">
+          <h3 className="text-body-s text-cte-text-muted">{m.settings_journal_fallback()}</h3>
+          <ModelPanel role="journal" compact />
+        </section>
+      ) : (
+        <ModelPanel role="journal" compact />
+      )}
     </div>
   );
 }

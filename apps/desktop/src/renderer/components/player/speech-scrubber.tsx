@@ -1,6 +1,6 @@
 import { Slider } from "@base-ui/react/slider";
 import { cn } from "@sondine/ui";
-import { useState } from "react";
+import { memo, useState } from "react";
 import type { Voice } from "../../lib/voices";
 import { useVoiceTint } from "../people/person-looks";
 import type { SpeechLane } from "./player-time";
@@ -88,17 +88,8 @@ export function SpeechScrubber({
             lanes.length > 2 ? "gap-[calc(var(--space-xxs)/2)]" : "gap-xxs",
           )}
         >
-          {marks.map((mark, index) => (
-            <span
-              key={index}
-              aria-hidden
-              className="pointer-events-none absolute -top-xxs size-xxs -translate-x-1/2 corner-full bg-color-1"
-              style={{ left: `${mark * 100}%` }}
-            />
-          ))}
-          {lanes.map((lane, index) => (
-            <Lane key={index} lane={lane} tinted={tinted} />
-          ))}
+          <ScrubberMarks marks={marks} />
+          <ScrubberLanes lanes={lanes} tinted={tinted} />
           <Slider.Thumb
             aria-label={label}
             getAriaValueText={(_formatted, current) => valueText(current)}
@@ -113,7 +104,38 @@ export function SpeechScrubber({
   );
 }
 
-function Lane({ lane, tinted }: { lane: SpeechLane; tinted: boolean }) {
+const ScrubberMarks = memo(function ScrubberMarks({ marks }: { marks: readonly number[] }) {
+  return (
+    <>
+      {marks.map((mark, index) => (
+        <span
+          key={index}
+          aria-hidden
+          className="pointer-events-none absolute -top-xxs size-xxs -translate-x-1/2 corner-full bg-color-1"
+          style={{ left: `${mark * 100}%` }}
+        />
+      ))}
+    </>
+  );
+});
+
+const ScrubberLanes = memo(function ScrubberLanes({
+  lanes,
+  tinted,
+}: {
+  lanes: readonly SpeechLane[];
+  tinted: boolean;
+}) {
+  return (
+    <>
+      {lanes.map((lane, index) => (
+        <Lane key={index} lane={lane} tinted={tinted} />
+      ))}
+    </>
+  );
+});
+
+const Lane = memo(function Lane({ lane, tinted }: { lane: SpeechLane; tinted: boolean }) {
   const tint = useVoiceTint(lane.voice);
   // The avatar's own colour, flat: its gradient and grain do not read on a thin line.
   const avatar = tinted && tint !== null;
@@ -137,4 +159,4 @@ function Lane({ lane, tinted }: { lane: SpeechLane; tinted: boolean }) {
       ))}
     </span>
   );
-}
+});

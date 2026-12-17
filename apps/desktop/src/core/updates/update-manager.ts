@@ -19,7 +19,8 @@ import { UpdateFeed } from "../../shared/updates";
 import { availableRelease, type ReleaseAnswer } from "./update-check";
 
 // The rules of updates (ADR 002, ADR 045). With the user's yes, Sondine asks
-// GitHub at most once a day, across launches; with the yes to install,
+// GitHub at most every `ASK_EVERY_MS`, across launches, and looks again at
+// launch and when the Mac wakes; with the yes to install,
 // it downloads the newer version, checks it, and hands it to main once nothing
 // would be cut. A check the user starts runs whatever the answer, and
 // « Mettre à jour et redémarrer » is a yes for the version it names alone.
@@ -27,10 +28,19 @@ import { availableRelease, type ReleaseAnswer } from "./update-check";
 // reaches the network, the disk or main: `UpdateManagerDeps` does.
 
 const HOUR_MS = 3_600_000;
-/** An answered check waits this long before the next. */
-export const ASK_EVERY_MS = 24 * HOUR_MS;
-/** No connection: nothing was asked of GitHub, so it tries again sooner. */
-export const RETRY_MS = 6 * HOUR_MS;
+/**
+ * An answered check waits this long before the next (ADR 045, amended
+ * 2026-12-04: releases come out several times a day, and once a day Téo did
+ * not see 0.20.0 for 14 hours).
+ */
+export const ASK_EVERY_MS = 4 * HOUR_MS;
+/**
+ * No connection: nothing was asked of GitHub, so it tries again after six
+ * hours, or the interval when that is shorter.
+ */
+export const RETRY_MS = Math.min(6 * HOUR_MS, ASK_EVERY_MS);
+/** After the Mac wakes, before the look: the network comes back first. */
+export const WAKE_LOOK_MS = 60_000;
 
 /** How often the rules are looked at: while a download or an install is due, and otherwise. */
 export const BUSY_LOOK_MS = 30_000;
@@ -68,6 +78,8 @@ export interface UpdateManagerDeps {
   /** This app's version. */
   readonly current: string;
   readonly blocked: UpdateBlock | null;
+  /** Development only (showsUpdateNote): starts as if just updated to `current`. */
+  readonly showNote?: boolean;
   readonly ask: (signal: AbortSignal) => Promise<ReleaseAnswer>;
   readonly network: () => Promise<NetworkKind>;
   /**
@@ -114,6 +126,12 @@ export class UpdateManager {
   /** « Mettre à jour et redémarrer »: the version the user said yes to by the button, whatever the switch. */
   private approved: string | null = null;
   private timer: ReturnType<typeof setTimeout> | null = null;
+  /** The minute after the Mac woke: no look asks on its own while it runs. */
+  private wakeTimer: ReturnType<typeof setTimeout> | null = null;
+  /** That minute is over: the next look asks if a check is due or failed for the network. */
+  private wakeAsks = false;
+  /** The last check found no network (a download's problem says nothing of it). */
+  private checkMissedNetwork = false;
   /** Closing core stops a request and a download, and nothing is written after. */
   private readonly closing = new AbortController();
 
@@ -123,6 +141,7 @@ export class UpdateManager {
     const parsed = UpdateFeed.safeParse(answered?.feed);
     this.feed = parsed.success && parsed.data.version === answered?.version ? parsed.data : null;
     this.settleInstall();
+    if (deps.showNote === true) recordUpdatedNote(db, current, deps.now());
     const refused = updateRefused(db);
     const available = availableRelease(answered?.version ?? null, current);
     this.status = {
@@ -141,6 +160,7 @@ export class UpdateManager {
           ? problemOf(refused.problem)
           : null,
       updated: updatedNote(db),
+      closedReady: null,
     };
     deps.onStatus(this.status);
     // What an earlier version left, a refused one, and the app the last update replaced.
@@ -196,7 +216,45 @@ export class UpdateManager {
     // A download that fails asks GitHub again an hour later, not at each look.
     if (this.failed) return IDLE_LOOK_MS;
     if (this.status.requested) return ASKED_LOOK_MS;
-    return this.due() === null ? IDLE_LOOK_MS : BUSY_LOOK_MS;
+    if (this.due() !== null) return BUSY_LOOK_MS;
+    // The next check when it is due, not up to an hour later.
+    return this.status.searches
+      ? Math.max(BUSY_LOOK_MS, Math.min(IDLE_LOOK_MS, this.untilAskMs()))
+      : IDLE_LOOK_MS;
+  }
+
+  /**
+   * The Mac woke up: a check that came due while it slept asks a minute
+   * later, rather than at the next look (timers do not run during sleep), and
+   * no look asks before, while the network comes back: a failure then would
+   * wait the whole interval. A check that went out around the wake (a timer
+   * can run before main's message) and failed for the network asks again
+   * then. Only a restart the user asked for keeps its quicker looks.
+   */
+  wake(): void {
+    if (this.closing.signal.aborted || this.handedOver || !this.status.searches) return;
+    const missed = this.checking !== null || this.checkMissedNetwork;
+    // A check due within the minute waits for it too.
+    if (this.untilAskMs() > WAKE_LOOK_MS && !missed) return;
+    if (this.wakeTimer !== null) clearTimeout(this.wakeTimer);
+    this.wakeTimer = setTimeout(() => {
+      this.wakeTimer = null;
+      this.wakeAsks = true;
+      // A look going on is joined: once it ends, one more asks if it did not.
+      void this.look()
+        .then(() => (this.wakeAsks ? this.look() : undefined))
+        .then(() => this.schedule(this.nextLookMs()));
+    }, WAKE_LOOK_MS);
+    this.wakeTimer.unref?.();
+  }
+
+  /** Whether a look asks GitHub on its own now. */
+  private asksNow(): boolean {
+    if (!this.status.searches || this.wakeTimer !== null) return false;
+    if (!this.wakeAsks) return this.askDue();
+    this.wakeAsks = false;
+    // What answered meanwhile counts: a refusal or an answer waits the interval.
+    return this.askDue() || this.checkMissedNetwork;
   }
 
   setAutomatic(automatic: boolean): UpdatesStatus {
@@ -251,6 +309,17 @@ export class UpdateManager {
     return this.status;
   }
 
+  /**
+   * The sidebar's card of a ready version, closed: hidden until the next
+   * launch or a later version. The update still installs on its own.
+   */
+  closeReady(): UpdatesStatus {
+    const version = this.status.available?.version ?? null;
+    if (version === null) return this.status;
+    this.deps.log("updates.ready-closed", { version });
+    return this.publish({ closedReady: version });
+  }
+
   closeNote(): UpdatesStatus {
     recordUpdatedNote(this.deps.db, null, this.deps.now());
     return this.publish({ updated: null });
@@ -270,6 +339,7 @@ export class UpdateManager {
     this.closing.abort();
     this.download?.abort();
     if (this.timer !== null) clearTimeout(this.timer);
+    if (this.wakeTimer !== null) clearTimeout(this.wakeTimer);
     await this.checking?.catch(() => undefined);
     await this.looking?.catch(() => undefined);
   }
@@ -301,7 +371,7 @@ export class UpdateManager {
 
   private async run(): Promise<void> {
     if (this.closing.signal.aborted || this.handedOver) return;
-    if (this.status.searches && this.askDue()) await this.ask();
+    if (this.asksNow()) await this.ask();
     const feed = this.due();
     if (feed === null || this.closing.signal.aborted) return;
     if (this.status.phase !== "ready" || this.ready !== feed) {
@@ -315,10 +385,16 @@ export class UpdateManager {
   }
 
   private askDue(): boolean {
+    return this.untilAskMs() === 0;
+  }
+
+  /** How long until the next check is due; 0 when it is. */
+  private untilAskMs(): number {
     const asked = lastUpdateAsk(this.deps.db);
-    const since = asked === null ? Number.POSITIVE_INFINITY : this.deps.now() - asked;
+    if (asked === null) return 0;
+    const since = this.deps.now() - asked;
     // A clock set back does not stop the checks.
-    return since < 0 || since >= ASK_EVERY_MS;
+    return since < 0 ? 0 : Math.max(0, ASK_EVERY_MS - since);
   }
 
   /** Downloads and checks; whether the app is ready. */
@@ -456,6 +532,7 @@ export class UpdateManager {
     if (this.closing.signal.aborted) return this.status;
     // A download or a ready update went on meanwhile: its phase is kept.
     const phase = this.status.phase === "checking" ? "idle" : this.status.phase;
+    this.checkMissedNetwork = !answer.ok && answer.problem === "network";
     if (!answer.ok) {
       // Nothing was asked of GitHub: the next check comes sooner.
       if (answer.problem === "network") recordUpdateAsk(db, now() - ASK_EVERY_MS + RETRY_MS);

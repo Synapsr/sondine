@@ -1,0 +1,14 @@
+{"type":"ready","screen":"maybe"}
+{"type":"key","status":"busy"}
+{"type":"state","state":"filming","pen":false}
+{"type":"started","annotation":"../outside","episodeId":42,"startUs":1}
+{"type":"started","annotation":"call/annotation-001","episodeId":42,"startUs":-1}
+{"type":"words-request","request":1,"annotation":"a/./b","episodeId":42,"fromUs":1,"toUs":2}
+{"type":"finished","annotation":"call/annotation-001","episodeId":42,"startUs":1}
+{"type":"discarded","annotation":"call/annotation-001"}
+{"type":"failed","reason":"other","annotation":null}
+{"type":"trace","event":"capture-start","detail":"regarde ici","ms":null}
+{"type":"trace","event":"words","detail":null,"ms":1}
+{"type":"finished","annotation":"call/annotation-001","episodeId":42,"startUs":1,"endUs":2}
+{"type":"last-revision"}
+{"type":"last-revision","coming":"yes"}

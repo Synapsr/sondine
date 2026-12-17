@@ -1,4 +1,4 @@
-import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
+import { spawn, type ChildProcess, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { constants } from "node:fs";
 import { access, stat } from "node:fs/promises";
 import { delimiter, join } from "node:path";
@@ -48,7 +48,8 @@ export async function readLoginShell(
       resolve(values);
     };
     const timer = setTimeout(() => {
-      stopGroup(child.pid, "SIGKILL");
+      // Only while it lives: reaped (its pipes not yet closed), its pid may be another's.
+      if (child.exitCode === null && child.signalCode === null) stopGroup(child.pid, "SIGKILL");
       finish({});
     }, timeoutMs);
     child.stdout.on("data", (chunk: Buffer) => chunks.push(chunk));
@@ -112,18 +113,96 @@ export async function findExecutable(name: string, env: Environment): Promise<st
   return null;
 }
 
+/**
+ * How a CLI runs confined (ADR 063, confine.ts): the command that wraps it
+ * and what its environment gains (the egress proxy, a private temporary
+ * folder), for a session working in `workDirectory`.
+ */
+export type Confine = (command: {
+  readonly executable: string;
+  readonly args: readonly string[];
+  readonly workDirectory: string;
+  readonly env: Environment;
+}) => ConfinedCommand | Promise<ConfinedCommand>;
+
+export interface ConfinedCommand {
+  readonly executable: string;
+  readonly args: readonly string[];
+  readonly env: Environment;
+  /** Where it runs, when the confinement made it a folder of its own (a new one each time). */
+  readonly cwd?: string;
+  /**
+   * Written on descriptor 3 as the process starts, then closed (a sign-in's
+   * access token): never in its environment or on its command line.
+   */
+  readonly secret?: string;
+  /** Ends what the confinement opened for this process (its proxy key): called once it exits, or if it never starts. */
+  readonly release?: () => void;
+  /**
+   * The process runs: `signal` reaches its process group while it lives,
+   * and nothing once it has exited (`groupSignal`). Whoever confined it may
+   * end it so (Sondine's exit, past its deadline, ADR 063).
+   */
+  readonly started?: (signal: (signal: NodeJS.Signals) => void) => void;
+  /**
+   * Who is signed in, as the CLI said it outside the confinement (its
+   * `initialize` account): a confined CLI given a token alone cannot.
+   */
+  readonly signIn?: Readonly<Record<string, unknown>> | null;
+}
+
+/** Not confined: the command as it is (tests, the flow lab's fake CLI). */
+export const unconfined: Confine = ({ executable, args, env }) => ({ executable, args, env });
+
+/** The descriptor Sondine's MCP configuration is written on, for a CLI that reads it from a path. */
+export const MCP_CONFIG_DESCRIPTOR = 4;
+
 /** Starts a CLI in its own process group, with exactly `env`. */
 export function startProcess(
   command: string,
   args: readonly string[],
-  options: { readonly env: Environment; readonly cwd?: string },
+  options: {
+    readonly env: Environment;
+    readonly cwd?: string;
+    /** Written on descriptor 3, then closed: what the process reads once and nobody else may see. */
+    readonly secret?: string;
+    /**
+     * Written on descriptor 4, then closed (`MCP_CONFIG_DESCRIPTOR`): an MCP
+     * configuration holding a key, read from `/dev/fd/4`, never from the
+     * environment or a file another program could read.
+     */
+    readonly mcpConfig?: string;
+  },
 ): ChildProcessWithoutNullStreams {
-  return spawn(command, [...args], {
+  const inputs = [options.secret, options.mcpConfig];
+  const extra = options.mcpConfig !== undefined ? 2 : options.secret !== undefined ? 1 : 0;
+  const child = spawn(command, [...args], {
     cwd: options.cwd,
     env: { ...options.env },
-    stdio: ["pipe", "pipe", "pipe"],
+    stdio: ["pipe", "pipe", "pipe", ...Array.from({ length: extra }, () => "pipe" as const)],
     detached: true,
   });
+  for (let index = 0; index < extra; index += 1) {
+    const descriptor = child.stdio[3 + index];
+    if (descriptor !== null && descriptor !== undefined && "end" in descriptor) {
+      descriptor.on("error", () => {});
+      descriptor.end(inputs[index] ?? "");
+    }
+  }
+  return child as ChildProcessWithoutNullStreams;
+}
+
+/**
+ * Signals `child`'s process group while it lives, and nothing once it has
+ * exited: Node has reaped it then, and its pid may be another program's.
+ * The pid is the group's id because `startProcess` starts it detached, the
+ * leader of a group of its own.
+ */
+export function groupSignal(child: ChildProcess): (signal: NodeJS.Signals) => void {
+  return (signal) => {
+    if (child.exitCode !== null || child.signalCode !== null) return;
+    stopGroup(child.pid, signal);
+  };
 }
 
 /** Signals a process group; a group already gone is fine. */
@@ -136,25 +215,27 @@ export function stopGroup(pid: number | undefined, signal: NodeJS.Signals): void
   }
 }
 
-/** Closes a CLI's input, then ends its group: SIGTERM, and SIGKILL after `graceMs`. */
+/**
+ * Closes a CLI's input, then ends its group: SIGTERM, and SIGKILL after
+ * `graceMs`, each only while the CLI lives. Once Node has reaped it, its
+ * pid may name another program's group: nothing is signalled then. Its
+ * children (an MCP relay) had the group's SIGTERM, and end as its pipes
+ * close.
+ */
 export async function endProcess(
   child: ChildProcessWithoutNullStreams,
   graceMs = 2_000,
 ): Promise<void> {
-  // A spawn that failed has no pid and never exits.
-  if (child.pid === undefined) return;
-  if (child.exitCode !== null || child.signalCode !== null) {
-    stopGroup(child.pid, "SIGKILL");
-    return;
-  }
+  // A spawn that failed has no pid and never exits; one that exited is reaped.
+  if (child.pid === undefined || child.exitCode !== null || child.signalCode !== null) return;
+  // Signals its group only while it lives (`groupSignal`).
+  const signal = groupSignal(child);
   const exited = new Promise<void>((resolve) => child.once("exit", () => resolve()));
   child.stdin.end();
-  stopGroup(child.pid, "SIGTERM");
-  const timer = setTimeout(() => stopGroup(child.pid, "SIGKILL"), graceMs);
+  signal("SIGTERM");
+  const timer = setTimeout(() => signal("SIGKILL"), graceMs);
   await exited;
   clearTimeout(timer);
-  // Grandchildren (an MCP relay) may outlive their parent by a moment.
-  stopGroup(child.pid, "SIGKILL");
 }
 
 /** The longest line a CLI may send: a tool result can carry a 5 MiB file as base64. */

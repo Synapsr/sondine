@@ -3,6 +3,13 @@ import * as z from "zod";
 import { apiErrors } from "./errors";
 import type { ProcedureMeta } from "./meta";
 import {
+  AnnotationDrawKeyInput,
+  AnnotationEnabledInput,
+  AnnotationFinishedInput,
+  AnnotationStartedInput,
+  AnnotationStatus,
+  AnnotationWords,
+  AnnotationWordsInput,
   AgentAppConnectResult,
   AgentAppInput,
   AgentCreateInput,
@@ -36,6 +43,8 @@ import {
   CallOfferInput,
   CallOfferSettings,
   ChatDiscussionInput,
+  ChatChoiceInput,
+  ChatOthers,
   ChatEnabledInput,
   ChatSendInput,
   ChatSendResult,
@@ -53,11 +62,14 @@ import {
   ComputeBillingInput,
   ComputeBillingResult,
   ComputeWave,
+  ComputeEngines,
+  ComputeSetEngineInput,
   ComputeStatus,
   ContextAddInput,
   ContextAddResult,
   ContextEditInput,
   ContextItemDetail,
+  ContextGetInput,
   ContextItemInput,
   ContextOngoingResult,
   ContextOpenResult,
@@ -67,6 +79,8 @@ import {
   DictationApps,
   DictationTextInput,
   DictationDeliveredInput,
+  DictationCancelInput,
+  DictationKeyTraceInput,
   DictationIdInput,
   DictationNative,
   DictationPermissionInput,
@@ -112,6 +126,7 @@ import {
   JournalDay,
   JournalDayInput,
   JournalDeclineDoneInput,
+  JournalDeclineDoneResult,
   JournalMarkInput,
   JournalSweep,
   JournalSweepInput,
@@ -197,6 +212,8 @@ import {
   TranscriptCorrectResult,
   TranscriptEditResult,
   TranscriptRestoreInput,
+  HistoryRedoInput,
+  HistoryUndoInput,
   UndoStep,
   UpdatesAutomaticInput,
   UpdatesStatus,
@@ -204,9 +221,6 @@ import {
   StatisticsMonth,
   StatisticsMonthInput,
   ChatLimitInput,
-  ProactiveReadInput,
-  ProactiveSetInput,
-  ProactiveState,
   TagDeleteInput,
   TagDeleteResult,
   TagList,
@@ -617,7 +631,7 @@ export const contract = {
       })
       .input(JournalCommitmentsInput)
       .output(JournalCommitmentsOutput),
-    /** « Fait », « Pas un engagement », « Modifier », a date: the user's word, kept through regeneration. */
+    /** « Fait », « Pas un engagement », « Modifier », a date: the user's word, kept through regeneration; undoable. */
     mark: base
       .meta({ event: "journal_marked", mcp: null })
       .input(JournalMarkInput)
@@ -629,11 +643,11 @@ export const contract = {
       .meta({ event: "journal_sweep_set", mcp: null })
       .input(JournalSweepInput)
       .output(JournalSweep),
-    /** « Non » to a « Fait ? »: the commitment stays open, that later conversation is not offered again. */
+    /** « Non » to a « Fait ? »: the commitment stays open, that later conversation is not offered again; undoable. */
     declineDone: base
       .meta({ event: "journal_done_declined", mcp: null })
       .input(JournalDeclineDoneInput)
-      .output(z.strictObject({})),
+      .output(JournalDeclineDoneResult),
     /** « Écrire maintenant » (`rewrite`: « Réécrire ce jour »): the day first, without waiting for idle or power. */
     request: base
       .meta({ event: "journal_requested", mcp: null })
@@ -748,6 +762,15 @@ export const contract = {
       .meta({ event: "compute_wave_viewed", mcp: null })
       .input(NoInput)
       .output(ComputeWave.nullable()),
+    /** The engines the Cloud lets choose, asked of its server (ADR 066). */
+    engines: base
+      .meta({ event: "compute_engines_viewed", mcp: null })
+      .input(NoInput)
+      .output(ComputeEngines),
+    setEngine: base
+      .meta({ event: "compute_engine_set", mcp: null })
+      .input(ComputeSetEngineInput)
+      .output(ComputeEngines),
     openBilling: base
       .meta({ event: "compute_billing_opened", mcp: null })
       .input(ComputeBillingInput)
@@ -836,13 +859,13 @@ export const contract = {
         mcp: {
           name: "get_context_item",
           description:
-            "Returns one item the user added to an episode (get_episode lists them under `context`, search_transcripts under `contextHits`): a note's full text, a link's address and the title the user typed, or a file's name, type and size; for an image, the image itself (a preview, at most 1568 px, without its metadata); for a text file, its text (at most 100,000 characters, `truncated` when cut); a PDF or an office document up to 5 MiB as it is, as an embedded resource; other files give their name and type only. Audio and video are never sent: an audio file the user transcribed has `file.transcript.episodeId`, an episode get_episode reads. Sondine never fetched a link: the title is the user's.",
+            "Returns one item the user added to an episode (get_episode lists them under `context`, search_transcripts under `contextHits`): a note's full text, a link's address and the title the user typed, or a file's name, type and size; for an image, the image itself (a preview, at most 1568 px, without its metadata); for a text file, its text (at most 100,000 characters, `truncated` when cut); a PDF or an office document up to 5 MiB as it is, as an embedded resource; other files give their name and type only. Audio and video are never sent: an audio file the user transcribed has `file.transcript.episodeId`, an episode get_episode reads. Sondine never fetched a link: the title is the user's. An annotation (kind `annotation`: the screen filmed during a call while the user drew on it) gives its contact sheet as an image (keyframes with the ink drawn in) and, as text, each keyframe's time and what was said there, and its marks; `frame` (from 1) gives one keyframe instead, `zoomAt` (ms from its start) frames around that moment, labelled M:SS.mmm, while the film is kept (7 days). The film itself is never sent.",
           readOnlyHint: true,
           destructiveHint: false,
           idempotentHint: true,
         },
       })
-      .input(ContextItemInput)
+      .input(ContextGetInput)
       .output(ContextItemDetail),
   },
   // The window's player, renewing every few seconds while it plays: the mic
@@ -933,6 +956,47 @@ export const contract = {
       .input(PrivacyLiftInput)
       .output(ListeningStatus),
   },
+  // Annotating a call (ADR 065). `status` and `setEnabled` are for Settings
+  // once the feature is whole; the rest is main's client only, for
+  // `sondine-annotate`.
+  annotation: {
+    status: base
+      .meta({ event: "annotation_status_viewed", mcp: null })
+      .input(NoInput)
+      .output(AnnotationStatus),
+    setEnabled: base
+      .meta({ event: "annotation_setting_set", mcp: null })
+      .input(AnnotationEnabledInput)
+      .output(AnnotationStatus),
+    /**
+     * The key held to draw during a recorded call (Settings ▸ Raccourcis):
+     * refused when it is no draw key, or the dictation's or the capture key's.
+     */
+    setDrawKey: base
+      .meta({ event: "annotation_draw_key_set", mcp: null })
+      .input(AnnotationDrawKeyInput)
+      .output(AnnotationStatus),
+    /** Opens System Settings where Screen Recording is granted. */
+    openScreenSettings: base
+      .meta({ event: "annotation_screen_settings_opened", mcp: null })
+      .input(NoInput)
+      .output(z.void()),
+    /** An annotation began. Main's client only. */
+    started: base
+      .meta({ event: "annotation_started", mcp: null })
+      .input(AnnotationStartedInput)
+      .output(z.void()),
+    /** An annotation is finished: core adopts its files. Main's client only. */
+    finished: base
+      .meta({ event: "annotation_finished", mcp: null })
+      .input(AnnotationFinishedInput)
+      .output(z.void()),
+    /** What was said over an annotation, for its keyframes. Main's client only. */
+    words: base
+      .meta({ event: "annotation_words_read", mcp: null })
+      .input(AnnotationWordsInput)
+      .output(AnnotationWords),
+  },
   // Which apps listening to the microphone are dictation apps (ADR 020).
   dictation: {
     apps: base
@@ -964,7 +1028,7 @@ export const contract = {
       .meta({ event: "dictation_permission_requested", mcp: null })
       .input(DictationPermissionInput)
       .output(DictationStatus),
-    /** Opens System Settings ▸ Keyboard, where 🌐 gets its action. */
+    /** Opens System Settings ▸ Keyboard, where Fn gets its action. */
     openKeyboardSettings: base
       .meta({ event: "dictation_keyboard_opened", mcp: null })
       .input(NoInput)
@@ -979,10 +1043,10 @@ export const contract = {
       .meta({ event: "dictation_stopped", mcp: null })
       .input(DictationIdInput)
       .output(z.void()),
-    /** ⎋, or a press too short: nothing is delivered. Main's client only. */
+    /** ⎋, a press too short, a key or a click with one key alone: nothing is delivered. Main's client only. */
     cancel: base
       .meta({ event: "dictation_cancelled", mcp: null })
-      .input(DictationIdInput)
+      .input(DictationCancelInput)
       .output(z.void()),
     /** What the paste did. Main's client only. */
     delivered: base
@@ -993,6 +1057,11 @@ export const contract = {
     native: base
       .meta({ event: "dictation_native_reported", mcp: null })
       .input(DictationNative.nullable())
+      .output(z.void()),
+    /** A category `sondine-dictation` said of its key, for its local trace. Main's client only. */
+    keyTrace: base
+      .meta({ event: "dictation_key_traced", mcp: null })
+      .input(DictationKeyTraceInput)
       .output(z.void()),
     /** Pastes the last dictation again (or copies it, as set). */
     pasteLast: base
@@ -1021,7 +1090,8 @@ export const contract = {
       .output(DictationText),
   },
   // Updates (ADR 045): the user's yes, a check they ask for, the restart they
-  // do not wait for, and the note of the last update, closed.
+  // do not wait for, the card of a ready version and the note of the last
+  // update, closed.
   updates: {
     setAutomatic: base
       .meta({ event: "update_check_set", mcp: null })
@@ -1034,6 +1104,10 @@ export const contract = {
       .output(UpdatesStatus),
     closeNote: base
       .meta({ event: "update_note_closed", mcp: null })
+      .input(NoInput)
+      .output(UpdatesStatus),
+    closeReady: base
+      .meta({ event: "update_ready_closed", mcp: null })
       .input(NoInput)
       .output(UpdatesStatus),
   },
@@ -1052,8 +1126,8 @@ export const contract = {
   },
   // The window's ⌘Z: the user's own edits only, never an agent's.
   history: {
-    undo: base.meta({ event: "edit_undone", mcp: null }).input(NoInput).output(UndoStep),
-    redo: base.meta({ event: "edit_redone", mcp: null }).input(NoInput).output(UndoStep),
+    undo: base.meta({ event: "edit_undone", mcp: null }).input(HistoryUndoInput).output(UndoStep),
+    redo: base.meta({ event: "edit_redone", mcp: null }).input(HistoryRedoInput).output(UndoStep),
   },
   // Agents are managed in the app only: an agent never grants itself access.
   agents: {
@@ -1091,6 +1165,18 @@ export const contract = {
       .meta({ event: "chat_access_set", mcp: null })
       .input(ChatEnabledInput)
       .output(ChatStatus),
+    /** The other AI CLIs on this Mac, from `--version` and a status command: none is driven (ADR 063). */
+    others: base.meta({ event: "chat_others_viewed", mcp: null }).output(ChatOthers),
+    /** The model and effort a new message in « Demander » starts from. */
+    setChoice: base
+      .meta({ event: "chat_choice_set", mcp: null })
+      .input(ChatChoiceInput)
+      .output(ChatStatus),
+    /** The model and effort the journal's passes use (ADR 063). */
+    setJournalChoice: base
+      .meta({ event: "chat_journal_choice_set", mcp: null })
+      .input(ChatChoiceInput)
+      .output(ChatStatus),
     watch: base
       .meta({ event: "chat_watched", mcp: null })
       .input(ChatWatchInput)
@@ -1112,21 +1198,6 @@ export const contract = {
       .meta({ event: "chat_limit_set", mcp: null })
       .input(ChatLimitInput)
       .output(NoOutput),
-    /** The agent that speaks first: its setting and its note, now and at every change. */
-    proactive: base
-      .meta({ event: "chat_proactive_watched", mcp: null })
-      .input(NoInput)
-      .output(eventIterator(ProactiveState)),
-    /** « Voulez-vous que l'agent vous parle le premier ? », and its notification. */
-    setProactive: base
-      .meta({ event: "chat_proactive_set", mcp: null })
-      .input(ProactiveSetInput)
-      .output(ProactiveState),
-    /** The note was opened: the dot on « Demander » goes. */
-    readNote: base
-      .meta({ event: "chat_note_read", mcp: null })
-      .input(ProactiveReadInput)
-      .output(ProactiveState),
   },
   // Models and the first run stay in the app: an agent never starts a 19 GB
   // download or changes what the user agreed to.

@@ -1,5 +1,5 @@
 // The language of a few words, for a dictation model that cannot tell it
-// itself (Cohere Transcribe) while the user chose « Automatique » (ADR 056).
+// itself (Cohere Transcribe 03-2026) while the user chose « Automatique » (ADR 056).
 // Parakeet hears the language and writes it, but does not say which: this
 // reads it from its text, by script for the languages written in their own,
 // and by their most common short words for the others. Never sure of a

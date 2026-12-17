@@ -730,6 +730,12 @@ export interface EpisodeSizeInput {
 }
 
 /** What the size table reads about a stored episode. */
+/** When an episode started; null when it no longer exists. */
+export function episodeStartedAt(db: Database, episodeId: number): number | null {
+  const row = db.statement("SELECT started_at_ms FROM episodes WHERE id = ?").get(episodeId);
+  return row === undefined ? null : int(row, "started_at_ms");
+}
+
 export function loadEpisodeSizeInput(db: Database, episodeId: number): EpisodeSizeInput | null {
   const row = db
     .statement(

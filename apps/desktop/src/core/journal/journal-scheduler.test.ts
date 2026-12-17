@@ -6,6 +6,8 @@ import {
   journalRewrites,
   noteJournalRewrite,
   setJournalMark,
+  journalProviderOf,
+  journalWriterOf,
   setJournalSettings,
   type JournalWriter,
 } from "@sondine/db";
@@ -19,8 +21,21 @@ import {
 } from "../../../test/fake-engine";
 import { fakeTextEngine, type FakeTextEngine } from "../../../test/fake-text-engine";
 import { waitUntil } from "../../../test/support";
-import { createClaudeTextEngine, EngineError, type TextEngine } from "@sondine/engines";
+import {
+  createClaudeTextEngine,
+  createLightEngine,
+  EngineError,
+  LIGHT_PARAKEET_RESOURCES,
+  LIGHT_QWEN3_RESOURCES,
+  lightManifest,
+  shareEngine,
+  type AssistantProvider,
+  type AsrEngine,
+  type ResidentEngine,
+  type TextEngine,
+} from "@sondine/engines";
 import { makeChatKeys } from "../chat/chat-keys";
+import { makeChatService } from "../chat/chat-service";
 import { revokeWithChat } from "./journal-layer";
 import { AnalysisScheduler, HEAVY_ENGINE_BYTES } from "../analysis/scheduler";
 import { runEpisodePass } from "../episodes/episode-pass";
@@ -43,11 +58,14 @@ let boot: Boot;
 let mic: Run;
 let scheduler: AnalysisScheduler | null;
 let events: string[];
+/** Why each engine was unloaded, in order: `analysis.unloaded`'s reason. */
+let unloadReasons: string[];
 
 beforeEach(() => {
   temp = tempDb();
   boot = new Boot(temp.db, BOOT);
   events = [];
+  unloadReasons = [];
   scheduler = null;
   mic = boot.run({ startSec: 0 });
   boot.chunks(mic, 0, 120);
@@ -70,26 +88,53 @@ function heavyAsr(): { engine: FakeEngine; counters: FakeEngine } {
   return { engine, counters };
 }
 
+/** The one episode the tests seed. */
+const seededEpisode = () => Number(scalar(temp.db, "SELECT id FROM episodes"));
+
+/** The seeded episode transcribed and written once by this Mac, the scheduler then stopped. */
+async function writtenOnce(): Promise<void> {
+  const { scheduler: running } = scheduled(fakeEngine(), fakeTextEngine(), fakeSignals());
+  await running.recover();
+  running.start();
+  await waitUntil(() => published() === 1, { label: "written by the Mac" });
+  await running.stop(200);
+  scheduler = null;
+}
+
 function scheduled(
-  asr: FakeEngine,
+  asr: AsrEngine,
   text: FakeTextEngine,
   signals = fakeSignals(),
   writing: {
     writer?: () => JournalWriter;
+    /** Which provider writes while `writer` is `claude` (ADR 063). */
+    provider?: () => string;
     claude?: FakeTextEngine;
     /** A real engine in Claude's place. */
     claudeEngine?: TextEngine;
+    /** The provider's engine as it is asked for now (another model chosen meanwhile). */
+    claudeNow?: () => TextEngine | null;
     enabled?: () => boolean;
     now?: () => number;
     device?: () => FakeTextEngine | null;
     dictation?: FakeEngine;
+    /** Engines the user's choice replaced, still unloading. */
+    retiring?: readonly ResidentEngine[];
+    /** The final engine as the user's choice makes it now; `asr` without one. */
+    current?: () => AsrEngine;
+    /**
+     * Past this, an idle engine unloads; 50 ms by default. A test of the
+     * exclusion sets it long, so only the exclusion can unload an engine.
+     */
+    idleUnloadMs?: number;
   } = {},
 ): { scheduler: AnalysisScheduler; work: JournalWork } {
   const work = new JournalWork({
     db: temp.db,
     device: writing.device ?? (() => text),
-    claude: () => writing.claudeEngine ?? writing.claude ?? null,
+    claude: writing.claudeNow ?? (() => writing.claudeEngine ?? writing.claude ?? null),
     writer: writing.writer ?? (() => "device"),
+    ...(writing.provider === undefined ? {} : { provider: writing.provider }),
     enabled: writing.enabled ?? (() => true),
     ...(writing.now === undefined ? {} : { now: writing.now }),
     language: () => "fr",
@@ -103,7 +148,8 @@ function scheduled(
   });
   const created = new AnalysisScheduler({
     db: temp.db,
-    engine: () => asr,
+    engine: writing.current ?? (() => asr),
+    ...(writing.retiring === undefined ? {} : { retiringEngines: () => writing.retiring ?? [] }),
     ...(writing.dictation === undefined
       ? {}
       : { dictationEngine: () => writing.dictation ?? null }),
@@ -115,12 +161,18 @@ function scheduled(
       residentBytes: async () => null,
     },
     onStatus: () => undefined,
-    log: { info: (event) => events.push(event), warn: (event) => events.push(event) },
+    log: {
+      info: (event, fields) => {
+        events.push(event);
+        if (event === "analysis.unloaded") unloadReasons.push(String(fields?.["reason"]));
+      },
+      warn: (event) => events.push(event),
+    },
     journal: work,
     textProcesses: { stopAll: async () => ({ stopped: [], survivors: [] }) },
     timing: {
       admissionIntervalMs: 20,
-      idleUnloadMs: 50,
+      idleUnloadMs: writing.idleUnloadMs ?? 50,
       rssIntervalMs: 20,
       noModelPollMs: 20,
       memoryRetryMs: 60,
@@ -129,6 +181,9 @@ function scheduled(
   scheduler = created;
   return { scheduler: created, work };
 }
+
+/** No idle unload: in a test of the exclusion, only the exclusion may unload an engine. */
+const NEVER_IDLE = Number.POSITIVE_INFINITY;
 
 /** What the journal asked an engine, the commitments' briefs that follow it left out. */
 const journalRequests = (engine: FakeTextEngine) =>
@@ -144,13 +199,17 @@ describe("the journal in the analysis scheduler", () => {
   it("writes a conversation once it is transcribed, the transcription model gone first", async () => {
     const { engine, counters } = heavyAsr();
     const text = fakeTextEngine();
-    const { scheduler: running } = scheduled(engine, text);
+    const { scheduler: running } = scheduled(engine, text, fakeSignals(), {
+      idleUnloadMs: NEVER_IDLE,
+    });
     await running.recover();
     running.start();
     await waitUntil(() => published() === 1, { label: "journal published" });
     expect(counters.loads).toBe(1);
-    // Nemotron left before the text model came: never both in memory.
+    // Nemotron left before the text model came, for that reason: never both in memory.
     expect(counters.unloads).toBeGreaterThanOrEqual(1);
+    expect(unloadReasons).toContain("exclusive");
+    expect(events.indexOf("analysis.unloaded")).toBeLessThan(events.indexOf("journal.loaded"));
     expect(events.indexOf("analysis.published")).toBeLessThan(events.indexOf("journal.loaded"));
     expect(events.filter((event) => event === "analysis.unloaded").length).toBeGreaterThanOrEqual(
       1,
@@ -254,6 +313,213 @@ describe("the journal in the analysis scheduler", () => {
     expect(
       scalar(temp.db, "SELECT brief_title FROM journal_items WHERE kind = 'commitment'"),
     ).toBeNull();
+  });
+
+  it.each([
+    ["Qwen3-ASR's", LIGHT_QWEN3_RESOURCES, true],
+    ["Parakeet's", LIGHT_PARAKEET_RESOURCES, false],
+  ] as const)(
+    "never keeps %s light transcription loaded beside the journal's model (ADR 062)",
+    async (_name, resources, dedicated) => {
+      // As production declares it: under 4 GB, but `exclusive`.
+      const worker = fakeEngine({ speakers: false });
+      const light = createLightEngine({
+        manifest: lightManifest(worker.manifest),
+        text: worker,
+        diarize: () => Promise.resolve([{ speaker: "0", start: 0, end: 3600 }]),
+        diarizerSha256: "diarizer",
+        dedicated,
+        textSha256: "text",
+        resources,
+      });
+      const text = fakeTextEngine();
+      // Never unloaded for idleness here: only the exclusion may take it away.
+      const { scheduler: running } = scheduled(light, text, fakeSignals(), {
+        idleUnloadMs: NEVER_IDLE,
+      });
+      await running.recover();
+      running.start();
+      await waitUntil(() => published() === 1, { label: "journal published" });
+      expect(worker.requests.length).toBeGreaterThan(0);
+      expect(light.state()).toBe("absent");
+      expect(unloadReasons).toContain("exclusive");
+      expect(events.indexOf("analysis.unloaded")).toBeLessThan(events.indexOf("journal.loaded"));
+    },
+  );
+
+  it("stops a job on the engine the user replaced, never loads it again, and runs it on the new one (ADR 062)", async () => {
+    // Parakeet's one worker, as on 8 GB: near-live text holds it, the light pass a handle.
+    const worker = fakeEngine({ speakers: false, hang: true });
+    const [live, handle] = shareEngine(worker, 2);
+    if (live === undefined || handle === undefined) throw new Error("no handles");
+    await live.load();
+    const old = createLightEngine({
+      manifest: lightManifest(worker.manifest),
+      text: handle,
+      diarize: () => Promise.resolve([{ speaker: "0", start: 0, end: 3600 }]),
+      diarizerSha256: "diarizer",
+      dedicated: false,
+      textSha256: "text",
+      resources: LIGHT_PARAKEET_RESOURCES,
+    });
+    const next = fakeEngine();
+    let current: AsrEngine = old;
+    const { scheduler: running } = scheduled(old, fakeTextEngine(), fakeSignals(), {
+      current: () => current,
+    });
+    await running.recover();
+    running.start();
+    await waitUntil(() => worker.requests.length > 0, { label: "the light pass running" });
+    const asked = worker.requests.length;
+    // The user picks the complete transcription mid-pass.
+    current = next;
+    running.placeChanged();
+    await waitUntil(() => events.includes("analysis.published"), { label: "published on the new" });
+    expect(next.requests.length).toBeGreaterThan(0);
+    expect(worker.requests).toHaveLength(asked);
+    expect(old.state()).toBe("absent");
+    // Near-live text still holds Parakeet: only the light pass gave its hold back.
+    expect(worker.state()).not.toBe("absent");
+    expect(
+      scalar(temp.db, "SELECT count(*) FROM job_attempts WHERE error_code = 'engine_changed'"),
+    ).toBe(1);
+    expect(scalar(temp.db, "SELECT count(*) FROM job_attempts WHERE outcome = 'failed'")).toBe(0);
+  });
+
+  it("never runs a replaced engine after its load: checked again before each request (ADR 062)", async () => {
+    const old = fakeEngine();
+    const next = fakeEngine();
+    let current: AsrEngine = old;
+    const signals = fakeSignals();
+    // The swap read after the load waits; a new file replaces the engine meanwhile.
+    const memory = signals.service.memory.bind(signals.service);
+    let gate = () => undefined as void;
+    const held = new Promise<void>((resolve) => (gate = resolve));
+    let holding = false;
+    signals.service.memory = async () => {
+      if (old.loads === 1 && !holding) {
+        holding = true;
+        await held;
+      }
+      return memory();
+    };
+    const { scheduler: running } = scheduled(old, fakeTextEngine(), signals, {
+      current: () => current,
+    });
+    await running.recover();
+    running.start();
+    await waitUntil(() => holding, { label: "the read after the load" });
+    current = next;
+    gate();
+    await waitUntil(() => events.includes("analysis.published"), { label: "published on the new" });
+    expect(old.requests).toHaveLength(0);
+    expect(next.requests.length).toBeGreaterThan(0);
+    expect(
+      scalar(temp.db, "SELECT count(*) FROM job_attempts WHERE error_code = 'engine_changed'"),
+    ).toBe(1);
+  });
+
+  it("keeps a stop for another engine as such, when the user comes back before it ends (ADR 062)", async () => {
+    const local = fakeEngine();
+    // It honours a cancel only after a while, as a worker does.
+    const transcribe = local.transcribe.bind(local);
+    let first = true;
+    local.transcribe = (request, options) => {
+      if (!first) return transcribe(request, options);
+      first = false;
+      return new Promise((_resolve, reject) => {
+        options?.signal?.addEventListener("abort", () =>
+          setTimeout(() => reject(new EngineError("cancelled", "cancelled")), 50),
+        );
+      });
+    };
+    const server = fakeEngine();
+    let current: AsrEngine = local;
+    const { scheduler: running } = scheduled(local, fakeTextEngine(), fakeSignals(), {
+      current: () => current,
+    });
+    await running.recover();
+    running.start();
+    await waitUntil(() => !first, { label: "the request running" });
+    // To a server, then back to this Mac while the cancel is on its way.
+    current = server;
+    running.placeChanged();
+    current = local;
+    await waitUntil(() => events.includes("analysis.published"), { label: "published here" });
+    expect(
+      scalar(temp.db, "SELECT count(*) FROM job_attempts WHERE error_code = 'engine_changed'"),
+    ).toBe(1);
+    expect(scalar(temp.db, "SELECT count(*) FROM job_attempts WHERE outcome = 'failed'")).toBe(0);
+    expect(events).not.toContain("analysis.failed");
+  });
+
+  /** Qwen3-ASR's light engine as production declares it, over a fake worker. */
+  const qwenLight = () =>
+    createLightEngine({
+      manifest: lightManifest(fakeEngine().manifest),
+      text: fakeEngine({ speakers: false }),
+      diarize: () => Promise.resolve([{ speaker: "0", start: 0, end: 3600 }]),
+      diarizerSha256: "diarizer",
+      dedicated: true,
+      textSha256: "text",
+      resources: LIGHT_QWEN3_RESOURCES,
+    });
+
+  it("keeps the light transcription loaded while an AI provider writes the journal (ADR 062, 063)", async () => {
+    const device = fakeTextEngine();
+    const provider = fakeTextEngine({ provider: true });
+    const light = qwenLight();
+    const { scheduler: running } = scheduled(light, device, fakeSignals(), {
+      writer: () => "claude",
+      claude: provider,
+      idleUnloadMs: NEVER_IDLE,
+    });
+    await running.recover();
+    running.start();
+    // The provider writes: nothing loads here, so nothing makes room for it.
+    await waitUntil(() => published() === 1, { label: "written by the provider" });
+    expect(device.loads).toBe(0);
+    expect(unloadReasons).toEqual([]);
+    expect(light.state()).not.toBe("absent");
+  });
+
+  it("never loads the Mac's fallback beside the light transcription when the provider does not answer (ADR 062, 063)", async () => {
+    const light = qwenLight();
+    const device = fakeTextEngine();
+    const provider = fakeTextEngine({
+      provider: true,
+      fail: () => new EngineError("rejected", "refused", { reason: "http-401" }),
+    });
+    const { scheduler: running } = scheduled(light, device, fakeSignals(), {
+      writer: () => "claude",
+      claude: provider,
+      // Never unloaded for idleness here: only the exclusion may take it away.
+      idleUnloadMs: NEVER_IDLE,
+    });
+    await running.recover();
+    running.start();
+    await waitUntil(() => published() === 1, { label: "written by the Mac meanwhile" });
+    expect(device.loads).toBeGreaterThan(0);
+    expect(unloadReasons).toContain("exclusive");
+    expect(events.indexOf("analysis.unloaded")).toBeLessThan(events.indexOf("journal.loaded"));
+  });
+
+  it("unloads an engine the user's choice replaced, before the journal's model loads", async () => {
+    // Nemotron, loaded when the user switched to the light transcription.
+    const { engine: replaced, counters } = heavyAsr();
+    await replaced.load();
+    const text = fakeTextEngine();
+    const { scheduler: running } = scheduled(fakeEngine(), text, fakeSignals(), {
+      retiring: [replaced],
+      idleUnloadMs: NEVER_IDLE,
+    });
+    await running.recover();
+    running.start();
+    await waitUntil(() => published() === 1, { label: "journal published" });
+    expect(counters.unloads).toBeGreaterThanOrEqual(1);
+    expect(replaced.state()).toBe("absent");
+    expect(unloadReasons).toContain("exclusive");
+    expect(events.indexOf("analysis.unloaded")).toBeLessThan(events.indexOf("journal.loaded"));
   });
 
   it("waits for idle and power like transcription, unless the user asked for the day", async () => {
@@ -571,7 +837,9 @@ describe("who writes the journal", () => {
     let failing = true;
     const claude = fakeTextEngine({
       provider: true,
-      fail: () => (failing ? new EngineError("rejected", "refused", { reason: "http-401" }) : null),
+      // A sign-in that expired inside the confinement (ADR 063): the request
+      // goes to this Mac, never to Claude unconfined; the next start renews it.
+      fail: () => (failing ? new EngineError("rejected", "refused", { reason: "sign-in" }) : null),
     });
     const { scheduler: running, work } = scheduled(fakeEngine(), fakeTextEngine(), fakeSignals(), {
       writer: () => "claude",
@@ -969,6 +1237,125 @@ touch "${mark}"
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+
+  it("sends nothing once the journal's provider is turned off while its CLI is found, another provider still on (ADR 063)", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "sondine-journal-revoke-two-"));
+    try {
+      const mark = join(dir, "started");
+      const cli = join(dir, "claude");
+      writeFileSync(cli, `#!/bin/sh\ntouch "${mark}"\n`);
+      chmodSync(cli, 0o755);
+      let found: (located: { executable: string; env: Record<string, string> }) => void = () =>
+        undefined;
+      const claude = createClaudeTextEngine({
+        locate: () =>
+          new Promise((resolve) => {
+            found = resolve;
+          }),
+        model: "sonnet",
+        effort: null,
+        workDirectory: dir,
+      });
+      await writtenOnce();
+      // The real switches: Claude and Codex on through the chat service, as Settings does.
+      const keys = makeChatKeys(false);
+      const ready = (id: "claude" | "codex"): AssistantProvider => ({
+        id,
+        name: id,
+        lab: id === "codex",
+        detect: async () => ({
+          provider: id,
+          name: id,
+          state: "ready",
+          executable: "/A/cli",
+          version: "2.1.400",
+          home: null,
+          account: { email: "t@example.com", plan: null, kind: "personal" },
+          models: [],
+          problem: null,
+        }),
+        open: () => {
+          throw new Error("no discussion here");
+        },
+      });
+      const chat = makeChatService({
+        db: temp.db,
+        keys,
+        providers: [ready("claude"), ready("codex")],
+        relay: null,
+        workDirectory: join(dir, "chat"),
+        instructions: () => "",
+      });
+      await chat.setEnabled({ enabled: true, provider: "claude" });
+      await chat.setEnabled({ enabled: true, provider: "codex" });
+      const known = ["claude", "codex"];
+      const { work } = scheduled(fakeEngine(), fakeTextEngine(), fakeSignals(), {
+        writer: () => journalWriterOf(temp.db, known),
+        provider: () => journalProviderOf(temp.db, known) ?? "claude",
+        claudeEngine: claude,
+      });
+      revokeWithChat(keys, work);
+      expect(work.seat()).toMatchObject({ writer: "claude", provider: "claude" });
+      const unit = { kind: "journal" as const, episodeId: seededEpisode(), requested: true };
+      const pass = work.run(claude, unit, new AbortController().signal);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      // Claude off, as Settings turns it off; Codex still on, the keys too.
+      await chat.setEnabled({ enabled: false, provider: "claude" });
+      expect(keys.enabled()).toBe(true);
+      await chat.close();
+      found({ executable: cli, env: { PATH: process.env["PATH"] ?? "" } });
+      expect(await pass).toBe("cancelled");
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      expect(existsSync(mark)).toBe(false);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("sends nothing more to the provider the journal left mid-pass, the writer still an AI (ADR 063)", async () => {
+    await writtenOnce();
+    let provider = "claude";
+    const claude = fakeTextEngine({ provider: true });
+    const generate = claude.generate.bind(claude);
+    claude.generate = async (request, options) => {
+      // The user chooses Codex for the journal while Claude writes the first window.
+      provider = "codex";
+      return await generate(request, options);
+    };
+    const { work } = scheduled(fakeEngine(), fakeTextEngine(), fakeSignals(), {
+      writer: () => "claude",
+      provider: () => provider,
+      claude,
+    });
+    const unit = { kind: "journal" as const, episodeId: seededEpisode(), requested: true };
+    expect(await work.run(claude, unit, new AbortController().signal)).toBe("cancelled");
+    // Claude's window was answered; neither its check nor a publication followed.
+    expect(claude.requests).toHaveLength(1);
+    expect(published()).toBe(1);
+  });
+
+  it("checks a pass's commitments with the engine that wrote its windows, another one asked for meanwhile (ADR 063)", async () => {
+    await writtenOnce();
+    const first = fakeTextEngine({ provider: true });
+    const second = fakeTextEngine({ provider: true });
+    let now: FakeTextEngine = first;
+    const generate = first.generate.bind(first);
+    first.generate = async (request, options) => {
+      // Another model chosen for the journal while the first writes: a new engine.
+      now = second;
+      return await generate(request, options);
+    };
+    const { work } = scheduled(fakeEngine(), fakeTextEngine(), fakeSignals(), {
+      writer: () => "claude",
+      provider: () => "claude",
+      claudeNow: () => now,
+    });
+    const unit = { kind: "journal" as const, episodeId: seededEpisode(), requested: true };
+    await work.run(first, unit, new AbortController().signal);
+    // The window and its check both went to the first; the second was never asked.
+    expect(first.requests.length).toBeGreaterThan(1);
+    expect(second.requests).toHaveLength(0);
   });
 
   it("sends nothing more to Claude once the user went back to this Mac mid-pass", async () => {

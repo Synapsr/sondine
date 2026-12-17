@@ -58,6 +58,19 @@ describe("the keys refused", () => {
     // In the window, a plain key is fine: never while typing.
     expect(bindingProblem("player.toggle", "K")).toBeNull();
   });
+
+  it("needs a key that types a character for the annotation key", () => {
+    for (const binding of ["Control+Alt+Mod+F5", "Control+Alt+Mod+ArrowLeft", "Mod+Alt++"]) {
+      expect([binding, bindingProblem("annotation.start", binding)]).toEqual([
+        binding,
+        "needs-character",
+      ]);
+    }
+    expect(bindingProblem("annotation.start", "Control+Alt+Mod+;")).toBeNull();
+    expect(bindingProblem("annotation.start", "Shift+A")).toBe("needs-modifier");
+    // Other actions keep their named keys.
+    expect(bindingProblem("context.paste", "Control+Alt+F5")).toBeNull();
+  });
 });
 
 describe("two actions on one key", () => {
@@ -89,6 +102,11 @@ describe("what core keeps", () => {
     expect(overridesProblem({ "theme.toggle": "Mod+Q" })).toMatchObject({ problem: "reserved" });
     expect(overridesProblem({ "context.paste": "A" })).toMatchObject({
       problem: "needs-modifier",
+    });
+    expect(overridesProblem({ "annotation.start": "Control+Alt+Mod+K" })).toEqual({
+      id: "recent.keep",
+      problem: "conflict",
+      with: "annotation.start",
     });
     expect(overridesProblem({ "theme.toggle": "Mod+L", "agent.open": "Meta+L" })).toEqual({
       id: "theme.toggle",

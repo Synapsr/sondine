@@ -1,10 +1,11 @@
 import type { DictationShortcut } from "@sondine/api";
 import { Button } from "@sondine/ui/components/button";
-import { XIcon } from "@sondine/ui/icon";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "@sondine/ui/components/tooltip";
+import { PlusIcon, XIcon } from "@sondine/ui/icon";
 import { useHeldKeyCodes, useHotkeyRecorder } from "@tanstack/react-hotkeys";
 import { useEffect, useRef } from "react";
 import { m } from "../../paraglide/messages.js";
-import { chordLabel, chordOf, soloKeyOf } from "./dictate-shortcut";
+import { chordLabel, chordOf, ON_ROW_HOVER, soloKeyOf } from "./dictate-shortcut";
 
 // The dictation's shortcuts recorded the way Hex does (ADR 056): click,
 // press. TanStack Hotkeys records a chord (⎋ cancels, ⌫ clears); a modifier
@@ -39,6 +40,12 @@ export function ShortcutRecorder(
         readonly onChange: (next: DictationShortcut) => void;
       }
     | {
+        /** One more of the dictation's: a « + » alone, at the row's hover. */
+        readonly kind: "add";
+        readonly label: string;
+        readonly onChange: (next: DictationShortcut) => void;
+      }
+    | {
         /** « Recoller »: a chord, or none. */
         readonly kind: "chord";
         readonly label: string;
@@ -61,16 +68,24 @@ export function ShortcutRecorder(
     ...(props.kind === "chord" ? { onClear: () => props.onChange(null) } : {}),
   });
   const recording = recorder.isRecording;
-  const allowsKeys = props.kind === "dictation";
+  const allowsKeys = props.kind !== "chord";
   useSoloKey(recording && allowsKeys, (key) => {
     recorder.stopRecording();
-    if (props.kind === "dictation") props.onChange({ kind: "key", key });
+    if (props.kind !== "chord") props.onChange({ kind: "key", key });
   });
   const shown =
-    props.value === null ? m.settings_dictate_shortcut_none() : shortcutLabel(props.value);
+    props.kind === "add"
+      ? null
+      : props.value === null
+        ? m.settings_dictate_shortcut_none()
+        : shortcutLabel(props.value);
+  const toggle = () => (recording ? recorder.cancelRecording() : recorder.startRecording());
+  const asked = allowsKeys
+    ? m.settings_dictate_shortcut_record_any()
+    : m.settings_dictate_shortcut_record();
   return (
     <span className="flex items-center gap-xs">
-      {recording && props.kind === "dictation" ? (
+      {recording && props.kind !== "chord" ? (
         <Button
           variant="ghost"
           onClick={() => {
@@ -91,19 +106,32 @@ export function ShortcutRecorder(
           <XIcon />
         </Button>
       ) : null}
-      <Button
-        variant="secondary"
-        aria-label={props.label}
-        aria-pressed={recording}
-        onClick={() => (recording ? recorder.cancelRecording() : recorder.startRecording())}
-        className="min-w-[7rem] font-mono"
-      >
-        {recording
-          ? allowsKeys
-            ? m.settings_dictate_shortcut_record_any()
-            : m.settings_dictate_shortcut_record()
-          : shown}
-      </Button>
+      {props.kind === "add" ? (
+        // One element while it records, so the focus stays on it.
+        <Tooltip disabled={recording}>
+          <TooltipTrigger
+            variant={recording ? "secondary" : "ghost"}
+            size={recording ? "default" : "icon-s"}
+            aria-label={props.label}
+            aria-pressed={recording}
+            onClick={toggle}
+            className={recording ? "min-w-[7rem]" : ON_ROW_HOVER}
+          >
+            {recording ? asked : <PlusIcon />}
+          </TooltipTrigger>
+          <TooltipPopup>{props.label}</TooltipPopup>
+        </Tooltip>
+      ) : (
+        <Button
+          variant="secondary"
+          aria-label={props.label}
+          aria-pressed={recording}
+          onClick={toggle}
+          className="min-w-[7rem] font-mono"
+        >
+          {recording ? asked : shown}
+        </Button>
+      )}
     </span>
   );
 }

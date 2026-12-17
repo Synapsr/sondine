@@ -23,10 +23,16 @@ import Foundation
 ///   release (`clean`). Held, it starts once it has been held alone for
 ///   300 ms (the helper's 0.5 s pre-roll covers the wait), so a stray ⌥ never
 ///   starts anything; in tap mode it acts at a clean release.
-/// - ⎋ cancels while recording.
+///   Once it records, a click before its release cancels it too, unless the
+///   recording lasted `clickKeeps` and speech was heard: a click into the
+///   field the text goes to, mid-sentence, ends it as a clean release would.
+///   A key or another modifier always cancels (a shortcut, Fn+←).
+/// - ⎋ held while recording cancels (`EscapeHold` says when).
 public struct DictationGesture: Equatable, Sendable {
     /// Under it, a press is a tap; within it after a tap, a second press locks.
     public static let threshold: TimeInterval = 0.3
+    /// Recorded this long with speech heard, one key alone held is no longer cancelled by a click.
+    public static let clickKeeps: TimeInterval = 2
 
     public enum Trigger: Equatable, Sendable {
         /// A Carbon hot key: never typing, acts at once.
@@ -79,11 +85,19 @@ public struct DictationGesture: Equatable, Sendable {
         behaviour == .holdOrDoubleTap || behaviour == .doubleTap
     }
 
-    /// Whether a dictation is being recorded (⎋ is taken only then).
+    /// Whether a dictation is being recorded (⎋ is watched only then).
     public var recording: Bool {
         switch state {
         case .holding, .latched, .ending: true
         case .idle, .pending, .tapping, .spoiled, .armed: false
+        }
+    }
+
+    /// Whether a sound may come soon: a press is being watched, or a dictation records.
+    public var active: Bool {
+        switch state {
+        case .pending, .tapping, .armed, .holding, .latched, .ending: true
+        case .idle, .spoiled: false
         }
     }
 
@@ -132,14 +146,20 @@ public struct DictationGesture: Equatable, Sendable {
         }
     }
 
-    /// The key came up. `clean`: nothing else was pressed or clicked since its press.
-    public mutating func release(at time: TimeInterval, clean: Bool = true) -> Action? {
+    /// The key came up. `clean`: nothing else was pressed or clicked since its press;
+    /// `onlyClicks`: what spoiled it was clicks alone; `speechHeard`: the recording heard speech.
+    public mutating func release(
+        at time: TimeInterval, clean: Bool = true, onlyClicks: Bool = false, speechHeard: Bool = false
+    ) -> Action? {
         switch state {
         case let .holding(since):
             if trigger == .key {
                 // Held alone 300 ms at least before it started.
                 state = .idle(lastTap: nil)
-                return clean ? .stop : .cancel(.otherKey)
+                if clean { return .stop }
+                // A click mid-sentence, into the field the text goes to: kept.
+                let recorded = time - (since + Self.threshold)
+                return onlyClicks && speechHeard && recorded >= Self.clickKeeps ? .stop : .cancel(.otherKey)
             }
             if time - since < Self.threshold {
                 state = .idle(lastTap: latches ? time : nil)
@@ -186,6 +206,8 @@ public struct DictationGesture: Equatable, Sendable {
     }
 
     /// The time `press` asked for. `clean`: still nothing else since the press.
+    /// Also called at the release, before `release`: a press held past the
+    /// threshold starts even when its timer has not fired yet.
     public mutating func tick(at time: TimeInterval, clean: Bool) -> Action? {
         guard case let .pending(since) = state, time - since >= Self.threshold - 0.001 else { return nil }
         guard clean else {
@@ -196,7 +218,7 @@ public struct DictationGesture: Equatable, Sendable {
         return .start
     }
 
-    /// ⎋.
+    /// ⎋, held long enough.
     public mutating func escape() -> Action? {
         guard recording else { return nil }
         state = .idle(lastTap: nil)
@@ -211,6 +233,24 @@ public struct DictationGesture: Equatable, Sendable {
         }
     }
 
+    /// The machine a press of `trigger` goes to, when several shortcuts start
+    /// the dictation (a chord and Fn): this one when it has that trigger; a
+    /// hands-free recording handed to it, its start kept, so any shortcut
+    /// ends it as its own would (a chord's release, Fn's clean release in tap
+    /// mode); a new one when at rest; nil while a press of the other kind is
+    /// under way: one dictation at a time.
+    public func taking(_ trigger: Trigger) -> DictationGesture? {
+        if trigger == self.trigger { return self }
+        switch state {
+        case .latched(_, held: false):
+            var handed = DictationGesture(mode: mode, trigger: trigger)
+            handed.state = state
+            return handed
+        case .idle: return DictationGesture(mode: mode, trigger: trigger)
+        case .pending, .tapping, .spoiled, .armed, .holding, .latched, .ending: return nil
+        }
+    }
+
     /// The shortcut changed under a recording: its release will not come, so
     /// the recording goes on hands-free and the next press of the new key ends it.
     public func carried(into mode: DictationMode, trigger: Trigger) -> DictationGesture {
@@ -222,5 +262,137 @@ public struct DictationGesture: Equatable, Sendable {
             break
         }
         return next
+    }
+}
+
+/// A press of one key alone that started nothing and made no sound (ADR
+/// 056), for the helper's log: its name only, never what was typed with it,
+/// so the misses can be counted.
+public enum PressMiss: String, Sendable {
+    /// Alone, let go under the threshold (also the first half of a double tap).
+    case short = "press-short"
+    /// Held the threshold at least, but another key, a click or a modifier came with it.
+    case spoiled = "press-spoiled"
+
+    /// `state`: the machine's just before `release`, its timer checked;
+    /// `clean` as given to `release`; `heldFor`: since the press. A quick key
+    /// combination (Fn+← under the threshold) is no miss.
+    public static func of(state: DictationGesture.State, clean: Bool, heldFor: TimeInterval) -> PressMiss? {
+        switch state {
+        case .pending:
+            if clean { return .short }
+            return heldFor >= DictationGesture.threshold ? .spoiled : nil
+        case .spoiled:
+            return heldFor >= DictationGesture.threshold ? .spoiled : nil
+        case .idle, .tapping, .armed, .holding, .latched, .ending:
+            return nil
+        }
+    }
+}
+
+/// Which of the dictation's chords is held (ADR 056): one at a time, so
+/// another chord's press or release is never this press's.
+public struct ChordHold: Equatable, Sendable {
+    public private(set) var held: Int?
+
+    public init() {}
+
+    /// A chord went down; `taken`: the gesture takes a chord's press now.
+    /// True when the press goes to the gesture.
+    public mutating func press(_ index: Int, taken: Bool) -> Bool {
+        guard held == nil || held == index, taken else { return false }
+        held = index
+        return true
+    }
+
+    /// A chord came up; `taken`: the gesture takes a chord's release now.
+    /// The held chord's release always lets it go, even when the gesture no
+    /// longer takes it (a key alone pressed meanwhile), so the next chord is
+    /// never blocked. True when the release goes to the gesture.
+    public mutating func release(_ index: Int, taken: Bool) -> Bool {
+        guard held == index else { return false }
+        held = nil
+        return taken
+    }
+}
+
+/// Fn answers at its press, as Hex's key does (ADR 056, Téo's choice
+/// 2026-12-06): a clean press of Fn plays the start sound and shows the
+/// capsule `grace` after it, without waiting for the threshold. Until the
+/// threshold, the press is checked every `every`: spoiled (another key, a
+/// modifier, a click: Fn+←) or let go too soon, the sound fades and the
+/// capsule goes, and nothing was ever sent. At the threshold the dictation
+/// starts as before, its sound already out. Other keys alone keep the
+/// threshold: ⌥ and ⌘ alone also type (⌥( is { on a French keyboard).
+public struct EarlyAnswer: Equatable, Sendable {
+    /// A chord's key coming this soon after Fn is no press of Fn: no sound at all.
+    public static let grace: TimeInterval = 0.04
+    /// How often the press is checked until its threshold (only while Fn is held).
+    public static let every: TimeInterval = 0.01
+
+    public enum Step: Equatable, Sendable {
+        /// The start sound and the capsule.
+        case show
+        /// The sound fades, the capsule goes.
+        case retract
+    }
+
+    enum Phase: Equatable, Sendable {
+        case idle
+        case waiting(since: TimeInterval)
+        case shown
+    }
+
+    private(set) var phase: Phase = .idle
+
+    public init() {}
+
+    /// Only Fn (and 🌐) answers at its press.
+    public static func applies(to key: SoloKey) -> Bool {
+        key == .fn
+    }
+
+    /// Whether the start sound is out for the press under way.
+    public var shown: Bool { phase == .shown }
+
+    /// A clean press of Fn, waiting for its threshold: when to check it first.
+    public mutating func press(at time: TimeInterval) -> TimeInterval {
+        phase = .waiting(since: time)
+        return time + Self.every
+    }
+
+    /// A check while the press waits; `clean`: nothing else since it. Says
+    /// what to show or take back, and when to check again (nil: no more).
+    public mutating func check(at time: TimeInterval, clean: Bool) -> (step: Step?, wake: TimeInterval?) {
+        switch phase {
+        case .idle:
+            return (nil, nil)
+        case let .waiting(since):
+            guard clean else {
+                phase = .idle
+                return (nil, nil)
+            }
+            guard time - since >= Self.grace - 0.001 else { return (nil, time + Self.every) }
+            phase = .shown
+            return (.show, time + Self.every)
+        case .shown:
+            guard clean else {
+                phase = .idle
+                return (.retract, nil)
+            }
+            return (nil, time + Self.every)
+        }
+    }
+
+    /// The dictation started at the threshold: true when its sound is already out.
+    public mutating func started() -> Bool {
+        defer { phase = .idle }
+        return phase == .shown
+    }
+
+    /// The press ended without a start (too short, spoiled): what to take back.
+    public mutating func ended() -> Step? {
+        defer { phase = .idle }
+        return phase == .shown ? .retract : nil
     }
 }

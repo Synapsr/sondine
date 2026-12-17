@@ -36,7 +36,8 @@ describe("PCM16 WAV", () => {
     const pcm = Buffer.alloc(65_536 * 2);
     for (let index = 0; index < 65_536; index += 1) pcm.writeInt16LE(index - 32_768, index * 2);
     const wav = riff([chunk("fmt ", format()), chunk("data", pcm)]);
-    expect(encodePcm16Mono(readPcm16Mono(wav))).toEqual(wav);
+    // Compared as bytes: a deep equality of 131,000 bytes alone took seconds on CI.
+    expect(encodePcm16Mono(readPcm16Mono(wav)).equals(wav)).toBe(true);
   });
 
   it("accepts silence, empty audio, unknown odd chunks and their padding", () => {

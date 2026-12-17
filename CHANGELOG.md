@@ -1,5 +1,253 @@
 # Changelog
 
+## 0.27.0 — 2026-12-17
+
+Look here: show what you mean on screen during a call, and Settings says when Light is too slow on this Mac.
+
+### New
+
+#### Show what you mean on screen during a call
+
+During a recorded call, hold ⌃ to draw on your screen, say “look here”, or press ⌃⌥⌘A: Sondine films the screen right away, until 10 seconds pass with nothing new. Each of these moments joins the call's one annotation in the conversation, as it happens: the film, your drawings and the key images (click one to see it large), with what was said, ready for an agent to read. Nothing to start or stop, nothing in the notch, and the screen is filmed only then. Turn it on in Settings › Listening, and choose the drawing key in Shortcuts; everything stays on this Mac, and the film is kept 7 days after its last moment.
+
+### Improved
+
+#### Settings says when Light is too slow on this Mac
+
+When this Mac misses Light's deadline three times in a row, so your dictations are pasted as you said them, Settings › Dictation › With now says it is too slow here for now, and offers Claude or turning the cleanup off. One cleanup in time, and the message goes.
+
+### Fixed
+
+#### Transcription waits when the server cannot load its model
+
+When your transcription server can't load its model, for example because its graphics card is full, Sondine now waits and sends the recording again later, without marking it as failed.
+
+## 0.26.0 — 2026-12-11
+
+Clean copy: dictation cleans up what you said, Escape held to cancel, and Undo for commitments.
+
+### New
+
+#### Dictation can clean up what you said
+
+Settings › Dictation › Clean up takes the ums, repeated words and what you correct as you speak (« Tuesday, no, Wednesday ») out of the text before it is pasted. Light cleans on this Mac with a model you download once (2.7 GB), or through your own Claude; Rewritten turns what you said into written text, with lists, through your own Claude. Only a dictation that holds something to clean waits, a second or so, with « Cleaning up » in the capsule; if it takes too long, what you said is pasted as it was. Dictations keeps what you said, shows what was pasted, and Raw copies what you said.
+
+### Improved
+
+#### Escape no longer cancels a dictation by accident
+
+While you dictate, a short press of Escape now goes to the app in front, so you can close a window without losing what you said. To cancel, hold Escape: the capsule fills up, and the dictation is cancelled once it is full, after a second. Settings › Dictation › Hold esc to cancel sets how long, from half a second to three.
+
+#### Every dictation in Dictées, even during a pause
+
+Dictations you make while listening is paused are now kept, with their text and their audio, so you can find them in Dictées and redo them with another model. The pause still records nothing else. A dictation you cancel after speaking is kept too, marked Cancelled, and dictations said a few seconds apart now show as separate rows.
+
+#### Undo a commitment you just checked
+
+Checked a commitment by mistake? A notice names it for 8 seconds with Undo, and ⌘Z unchecks it, then or later. Unchecking, removing one, changing its words or its date, and « No » to « Done? » undo the same way. ⌘Z no longer undoes an older edit you can't see: it first says what it is and where, and a second ⌘Z undoes it.
+
+### Fixed
+
+#### A server outage counted once in the anonymous report
+
+When your compute server fails or goes offline, the daily report you agreed to share now counts it once, not again at each new try while it stays down.
+
+## 0.25.0 — 2026-12-09
+
+Word for word: dictate with Cohere Transcribe 2, and the iPhone app on the App Store.
+
+### New
+
+#### Dictate with Cohere Transcribe 2
+
+Two new dictation models, downloaded when you ask: Cohere Transcribe 2, with the fewest wrong words, and Cohere Transcribe 2 Nano, a quarter of its size. Both hear which of their 14 languages you speak. Already dictating with Cohere Transcribe 03-2026? It keeps working.
+
+### Improved
+
+#### The iPhone app, on the App Store
+
+Sondine for iPhone is free on the App Store. Installed from there, it never expires: only a test version from TestFlight still stops opening after 90 days, and only it says when. Test versions stay open to anyone through TestFlight's public link. No Mac at hand? Under Mac, See a demo shows every screen on invented data, without touching your own recordings. No app on the phone yet? On the Mac, Pair an iPhone shows the App Store's QR code, for the iPhone's camera.
+
+## 0.24.0 — 2026-12-06
+
+At your fingertips: the dictation key answers at once, and up to four keys can start a dictation.
+
+### New
+
+#### Several keys to dictate
+
+Settings › Dictation takes up to four shortcuts, each starting the same dictation: Fn and the right ⌥, for example, or a key and a chord. With one key, the row shows just that key; hover it for a « + » that adds another. Your current shortcut stays, as the first of the list.
+
+### Fixed
+
+#### The dictation key answers at once
+
+Fn now answers the moment you press it, as in Hex: the sound and the capsule come at once, and go away quietly if Fn was part of a shortcut such as Fn+← or released too soon. Other keys alone sound as soon as the dictation starts, no longer waiting for the speakers to wake. A press held long enough always starts, even when the Mac is busy, and the key keeps working after sleep and with Caps Lock on.
+
+## 0.23.0 — 2026-12-06
+
+Trio: Antigravity joins Claude and Codex, for the journal and Ask.
+
+### New
+
+#### Antigravity for the journal
+
+Settings › AI can turn on Antigravity, with your Google subscription, to write the journal after each conversation. It runs confined, and Sondine lets through no request that offers Google's model a tool beyond giving its answer.
+
+#### Ask with Antigravity
+
+Ask can use Antigravity too, with your Google subscription. It reads Sondine through its tools alone: Sondine reads each of the model's answers on the way and stops any call to another tool.
+
+## 0.22.0 — 2026-12-05
+
+Your choice: Codex for the journal and Ask, each AI provider with its own agreement, and Claude in a closed room.
+
+### New
+
+#### Codex for the journal and Ask
+
+Settings › AI can turn on Codex, with your ChatGPT subscription, to write the journal after each conversation, confined like Claude. Before Codex writes, Sondine checks on your Mac the tools each version of Codex offers, and leaves the journal to this Mac if one is unknown. Ask can use Codex too, checked the same way.
+
+### Improved
+
+#### More than one AI provider
+
+Settings › AI lets each provider be turned on with its own agreement. When more than one is on, the defaults and Ask pick the provider, then its model and how hard it thinks; switching provider in a conversation starts a new one, so nothing you said goes to a second company.
+
+#### Claude works in a closed room
+
+When your Claude answers in Ask or writes the journal, Sondine now starts it in a sandbox of its own that refuses everything it does not need: it writes only in an empty folder, reads none of your files or settings, starts no other program, reads Sondine through a door on your Mac alone, and reaches Anthropic through Sondine, nothing else on your Mac or on the network. Your Claude sign-in stays yours: Sondine renews it outside the sandbox and lends Claude only a short-lived pass, so the sandbox never signs you out.
+
+#### Claude and Codex read the names you gave voices
+
+To write a better journal, Claude and Codex now receive the names you gave the voices, with what you wrote about those people. If you already turned Claude on, Settings › AI asks you to agree once more; until then, this Mac writes the journal.
+
+#### OpenCode no longer shown in Settings › AI
+
+OpenCode sends what you say to whichever providers you set up in it, so Sondine could not tell you where it goes. It is no longer listed, and Sondine no longer looks for it.
+
+### Fixed
+
+#### Recording right from the start
+
+When Sondine started, a folder it created at that very moment could come out unusable, and the recordings or dictations meant for it were refused. That can no longer happen.
+
+## 0.21.0 — 2026-12-04
+
+No waiting: dictated text sooner, new versions seen the same day, and a commitment said twice kept once.
+
+### Improved
+
+#### Dictated text arrives sooner
+
+With Parakeet, the default dictation model, when you let go of the key after your last word, Sondine now starts writing the text right away instead of waiting for the end of the recording, so it is pasted about a tenth of a second sooner. If you were still speaking as you let go, or with another model, nothing changes: the whole dictation is written as before.
+
+#### New versions, seen the same day
+
+With automatic updates on, Sondine looks for a new version every 4 hours and when your Mac wakes, instead of once a day. Once one is ready, a card in the sidebar says so: it installs on its own when you are not using the Mac, or now with Restart. If a call or a transcription is going on, the card says it will wait for it.
+
+#### A commitment said twice is one commitment
+
+When you promise the same thing twice in one conversation, in other words or at another moment, the journal now keeps one commitment, at the first moment, with both sentences behind its time. Two promises that only look alike, like sending the quote and sending the invoice, stay two. Conversations already written keep their two lines until they are written again; then what you marked carries over: done if either was done, and one you removed as a repeat does not take the other away.
+
+### Fixed
+
+#### A dictation no longer vanishes in silence
+
+Holding Fn or another key alone, a click into the field you are speaking to no longer throws away a dictation that has run for 2 seconds or more with speech heard: letting go of the key ends it as usual. When a dictation is cancelled anyway, by a key or a click, the capsule now says so, and tells you it is kept in Dictations when Sondine is listening. In Dictations, a dictation without text offers Transcribe instead of Copy, and Redo works again on dictations made since Sondine last started listening.
+
+#### A long conversation ends where it should
+
+Opening a long conversation at one of its last sentences, from a commitment or while it plays, no longer leaves a large blank under the text or hides the scrollbar: the transcript stops just above the player.
+
+#### Opening at a sentence lands on it
+
+“Open at 12:15” from a commitment, or a search hit, brings you to the sentence and keeps it in sight while the conversation finishes showing, instead of stopping short of it. Scroll yourself and it lets you go.
+
+## 0.20.0 — 2026-12-04
+
+Lighter: a light transcription for Macs under 32 GB, a page for AI in Settings, and Claude locked twice.
+
+### New
+
+#### A light transcription for Macs under 32 GB
+
+A Mac with less than 32 GB can now transcribe its conversations itself, with who said what, without sending anything: pick “This Mac · light transcription” in Settings › Transcription, or at the first run, and download its models. From 16 GB that is 2.3 GB; on 8 GB, 0.1 GB if the live text's model is already installed, otherwise about 1.4 GB, and it has not been tried on an 8 GB Mac yet. It is less precise than the complete transcription: on French test meetings, about one word in three was missed, wrong or given to the wrong voice, against fewer than one in five. Each conversation it wrote carries a “Light” badge.
+
+#### A page for AI in Settings
+
+Settings › AI lists your AI providers: Claude, with its switch and the account it uses, then Codex, Antigravity and Cursor, marked “Soon”, with whether each is on your Mac. Under “Defaults”: the journal's model and the one Ask starts from, Sonnet ★ recommended. The journal now keeps its own model: it starts from the one you last chose in Ask, and choosing another in Ask no longer changes it. The agreement says where your data goes and what is done with it for your kind of account. Agents now lists only the apps that read Sondine.
+
+### Improved
+
+#### Claude in Sondine, locked twice
+
+Claude could already only read Sondine when it answers in Ask or writes the journal; Sondine now also starts it in Claude Code's restricted mode, a second lock that keeps it from running code or reading your own Claude Code settings. This needs Claude Code 2.1.322 or newer: with an older one, Settings › AI asks you to update it with “claude update”. An account through a cloud platform now shows as billed by use.
+
+#### A clearer card after an update
+
+After an update, the sidebar shows Sondine and its new version on the violet sky of the site's changelog, with a cross to close it. “What’s new” opens that version's notes on sondine.app/changelog in your browser, in your language; they are no longer inside the app.
+
+### Fixed
+
+#### Fn as the dictation key, without a false warning
+
+With Fn as the dictation shortcut, Settings › Dictation now reads what macOS does with Fn. The line under the shortcut says whether Fn still opens emoji, changes the input source or starts macOS Dictation, or, when macOS has never saved a choice, that Fn may have one. Once Keyboard › “Press 🌐 key to” is set to “Do Nothing”, the line goes away, at the latest when you come back to Sondine. The key is written Fn, without the globe emoji.
+
+#### Removing a commitment removes it
+
+When a conversation held two close commitments citing the same sentence, removing, editing or dating the second one could act on the first one's mark instead: the second stayed, and the first could change or disappear. Each now keeps its own, and the commitments left open can be removed; one the old bug changed is not restored. In Today, the edit, date and remove buttons over a commitment are no longer cut off at the top of a folded group, and the “Remove this commitment?” prompt now shows above them.
+
+## 0.19.0 — 2026-12-03
+
+Say it: dictate with Sondine in any app, find your dictations on a page of their own, open Today on what to do, and let Claude write your journal when you chat with it.
+
+### New
+
+#### Dictate with Sondine
+
+Hold a shortcut, speak, let go: your words land where the cursor is, and your clipboard is put back right after. A small capsule shows them as you speak. Turn on “Dictate with Sondine” in Settings › Dictation, record your shortcut, pick how it works (hold, tap, double-tap, or hold or double-tap), choose a model for your language, or take it from Hex when Hex already downloaded it, and give “Paste last dictation” a shortcut of its own. Your Vocabulary applies to dictations too. Pasting needs your Mac's permission, which Settings › Dictation asks for; without it, the text is copied instead.
+
+#### Your dictations, all in one place
+
+A new “Dictations” page in the sidebar lists the dictations Sondine kept, its own and those of Hex and other dictation apps, newest first, loading more as you scroll. Search them, copy one, hear it while its audio is kept, or delete it. “Redo” transcribes one again with a model you installed and copies the new text. Dictations made while listening is paused are never kept.
+
+#### Today opens on what to do
+
+On Today, Commitments now starts with what you have to do this week, late ones first, and what others owe you, with the days since they promised; older ones stay folded below. Up to four of the people in them are one click from their list. When Claude writes your journal and a later conversation has the same person saying a promise was kept (“I sent you the quote”), “Done?” shows that sentence under it: tick it or say no. Nothing is marked done without you.
+
+### Improved
+
+#### Claude writes your journal when you chat with it
+
+With “Ask and journal with Claude” on in Settings › Agents, Claude also writes your journal and its commitments, with the model you last used in the chat: Sonnet until you pick another. Each conversation's transcript then goes to Anthropic, with P1, P2 and so on in place of the names you gave its voices (names said aloud stay), and what you wrote about those people. When Claude doesn't answer, your Mac writes in the meantime if it has the journal model, and Claude rewrites those once it answers again, about 20 conversations an hour. If you turned on the chat before this version, nothing of your journal leaves until you agree in Agents, unless you had already chosen Claude for the journal. The journal's own Claude setting is gone: with the chat off, your journal is written on your Mac. In Agents, “Sort my commitments again with Claude” rewrites every conversation since the journal's first day, after estimating how long it will take; you can pause and resume it, and try again the ones that failed.
+
+#### Who does what, clearer in Settings
+
+Settings › Agents now has two parts: “Claude in Sondine”, your Claude answering in Ask and writing the journal, and “Apps that read Sondine”, the apps you connect with one “Connect” button, their reads in a side panel. Daily journal says who writes it: “Written by Claude ·” and its model, with this Mac's model as the fallback, or “Written on this Mac”.
+
+#### “Your day” is gone
+
+The note the agent wrote on mornings when something was new, added in 0.18, is withdrawn with its setting, its dot on Ask and its notification; those already delivered leave Notification Center. Your commitments stay where they were, and the agent still reads them when you ask it.
+
+#### Commitments that say what they are about
+
+When Claude writes your journal, a commitment reads as what is to be done and what it is about, “Send Yanis the signed quote for the kitchen” rather than “Send it”. Click it for a sentence on what it is about, or “The conversation doesn’t say what about.” Hover its time to read the sentences it rests on. Agents and your iPhone get the title and those sentences, not the context. “Sort my commitments again with Claude” writes them for older conversations too. When your Mac writes the journal, commitments keep the journal's own words for now.
+
+#### Teach Sondine what it mishears
+
+In Settings › Vocabulary, write each word your way and, beside it under “Heard as”, what Sondine hears instead (“le Qualify” for “Localify”). Your new transcripts and dictations then use your spelling, and your conversations of the past seven days are respelled in the background, except the sentences you corrected yourself.
+
+### Fixed
+
+#### Older commitments say “me” too
+
+A few commitments written before 0.18 still showed “Tenir Moi au courant”. They now read “Me tenir au courant”, like the new ones. A “Moi” that opens a sentence, one in a line whose language is unknown, and anything you edited yourself stay as written.
+
+#### Settings › iPhone shows your paired iPhones
+
+With an iPhone paired, the page showed “Something went wrong. Try again.” under a greyed-out switch, so you could not see your iPhone, revoke it or pair another. It now lists them. Syncing itself was not affected.
+
 ## 0.18.0 — 2026-12-03
 
 Your day: the agent can speak first, a transcript that waits says why, and the player shows only when you need it.

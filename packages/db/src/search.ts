@@ -431,10 +431,15 @@ function episodeFilter(filter: EpisodeFilter): FilterSql {
 /** Past any sample: an open slice reaches this far. */
 const OPEN_END = Number.MAX_SAFE_INTEGER;
 
-/** Context items with the episode whose member slice holds their anchor (ADR 024). */
+/**
+ * Context items with the episode whose member slice holds their anchor (ADR
+ * 024); an annotation whose card the user removed is no match (ADR 065).
+ */
 const CONTEXT_EPISODES = `
   FROM context_fts
   JOIN context_items c ON c.id = context_fts.rowid
+    AND NOT EXISTS (SELECT 1 FROM context_annotations a
+                    WHERE a.item_id = c.id AND a.removed_at_ms IS NOT NULL)
   JOIN speech_regions r ON r.track_run_id = c.track_run_id AND r.sample_start <= c.anchor_sample
   JOIN episode_regions m ON m.speech_region_id = r.id
     AND c.anchor_sample >= m.slice_sample_start

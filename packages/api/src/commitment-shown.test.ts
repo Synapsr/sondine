@@ -47,6 +47,14 @@ describe("what a commitment shows", () => {
     });
   });
 
+  it("shows every moment of a commitment said twice, the first first, beside its brief's lines", () => {
+    const twice = commitment({
+      brief: { ...brief, citations: [sentence(30, "Je t'envoie le devis.")] },
+      citations: [sentence(3, "Je t'envoie ça demain."), sentence(30, "Je t'envoie le devis.")],
+    });
+    expect(commitmentShown(twice).citations.map((c) => c.segmentId)).toEqual([3, 30]);
+  });
+
   it("keeps the journal's sentence with the journal's words, and the user's words", () => {
     expect(commitmentShown(commitment()).citations.map((c) => c.segmentId)).toEqual([3]);
     expect(commitmentShown(commitment({ brief, edited: true, text: "Mien" }))).toMatchObject({

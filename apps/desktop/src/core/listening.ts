@@ -1,5 +1,5 @@
 import type { CallListen, ListeningStatus } from "@sondine/api";
-import { transaction } from "@sondine/db";
+import { transaction, type Database as SqlDatabase } from "@sondine/db";
 import { PauseScope } from "@sondine/protocol";
 import {
   Context,
@@ -70,6 +70,21 @@ type StoredCallListen = z.output<typeof StoredCallListen>;
 type Scope = z.output<typeof PauseScope>;
 type Deadline = z.output<typeof StoredDeadline>;
 type ChangeError = Exclude<HelperRequestError, { _tag: "HelperUnavailable" }>;
+
+/**
+ * Whether the microphone is paused as the user asked, read from the store:
+ * a dictation made then is kept all the same (ADR 056, amended 2026-12-10).
+ */
+export function microphonePaused(db: SqlDatabase): boolean {
+  const raw = db.statement("SELECT value FROM settings WHERE key = ?").get(PAUSED_KEY)?.["value"];
+  if (typeof raw !== "string") return false;
+  try {
+    const parsed = StoredFlags.safeParse(JSON.parse(raw));
+    return parsed.success && parsed.data.microphone;
+  } catch {
+    return false;
+  }
+}
 
 /** A timed pause whose end has already passed. */
 export class PauseInPast extends Data.TaggedError("PauseInPast")<{

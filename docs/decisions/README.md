@@ -67,3 +67,8 @@ and link the replacement.
 | [059](059-settings-redesign.md)             | Settings: a search, a sidebar, each setting found and lit           | Accepted |
 | [060](060-shortcuts-in-settings.md)         | Every shortcut of the app in one registry, chosen in Settings       | Accepted |
 | [061](061-calls-from-any-app.md)            | A call is any app that listens while it plays, and keeps its speech | Accepted |
+| [062](062-light-transcription.md)           | A light transcription on this Mac, under 32 GB                      | Accepted |
+| [063](063-ai-subscriptions.md)              | AI subscriptions on the Mac, for « Demander » and the journal       | Accepted |
+| [064](064-dictation-cleanup.md)             | Dictation cleanup: the text tidied before it is pasted, on request  | Accepted |
+| [065](065-annotating-a-call.md)             | Annotating a call: the screen filmed while you speak, ⇧ to draw     | Proposed |
+| [066](066-dicow-compute-engine.md)          | DiCoW + Nemotron-3-Diarization as a lightweight compute engine      | Proposed |

@@ -29,10 +29,10 @@ electronFuses:
   grantFileProtocolExtraPrivileges: false
 # The capture helper, the agents', browsers' and iPhones' relays, the call
 # microphone's echo canceller, speech.cpp's and transcribe.cpp's worker apps,
-# the journal's text server app, the voice app, the notch app and the
-# dictation app are staged and signed by scripts/build-mac.mjs with their own
-# entitlements, so electron-builder copies them and leaves their signatures
-# alone.
+# the journal's text server app, the voice app, the notch app, the dictation
+# app and the annotation app are staged and signed by scripts/build-mac.mjs
+# with their own entitlements, so electron-builder copies them and leaves
+# their signatures alone.
 extraFiles:
   - from: build/stage/sondine-audio
     to: Helpers/sondine-audio
@@ -56,6 +56,8 @@ extraFiles:
     to: Helpers/Sondine Notch.app
   - from: build/stage/Sondine Dictation.app
     to: Helpers/Sondine Dictation.app
+  - from: build/stage/Sondine Annotate.app
+    to: Helpers/Sondine Annotate.app
 extraResources:
   - from: ../../packages/db/drizzle
     to: drizzle
@@ -106,6 +108,7 @@ mac:
     - Contents/Helpers/Sondine Voice\.app
     - Contents/Helpers/Sondine Notch\.app
     - Contents/Helpers/Sondine Dictation\.app
+    - Contents/Helpers/Sondine Annotate\.app
   notarize: false
   # Only notarization needs a secure timestamp: `release:mac` sets both.
   timestamp: none

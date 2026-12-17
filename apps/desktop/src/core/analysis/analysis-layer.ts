@@ -1,9 +1,14 @@
-import { homedir } from "node:os";
+import { homedir, totalmem } from "node:os";
 import type { AnalysisCheck, PowerStatus } from "@sondine/api";
 import type { WaitFor } from "@sondine/db";
 import {
+  createLightParakeetEngine,
+  createLightQwen3Engine,
   createNemotronEngine,
   createParakeetEngine,
+  DIARIZER_ARTIFACT,
+  LIGHT_ASR_ARTIFACT,
+  lightTextFor,
   NEMOTRON_ARTIFACT,
   PARAKEET_ARTIFACT,
   shareEngine,
@@ -29,7 +34,7 @@ import { UsageStatistics } from "../usage/usage-layer";
 
 /**
  * The installed ASR engine, or null while no model is installed (the status
- * then says `no-model`): `nemotronEngineLayer` in the app, a fake in tests.
+ * then says `no-model`): `finalEngineLayer` in the app, a fake in tests.
  */
 export class EngineProvider extends Context.Service<
   EngineProvider,
@@ -37,47 +42,107 @@ export class EngineProvider extends Context.Service<
     readonly current: () => AsrEngine | null;
     /** This Mac's engine, also while a compute server takes its place. */
     readonly local?: () => AsrEngine | null;
+    /** Engines this Mac used before, still unloading: the queue keeps cleaning them up. */
+    readonly retiring?: () => readonly AsrEngine[];
   }
 >()("sondine/core/EngineProvider") {}
 
 /**
- * The compute server the user chose (ADR 040), or the reference engine of
- * this Mac (ADR 016): that one once Models has verified its weights (at
- * launch, or after an import or a download) and the speech binary exists.
- * Until then the queue waits with `no-model`. One engine per verified file:
- * a model that becomes ready while core runs is used at once.
+ * This Mac's one engine, made once per set of files and mode. One it
+ * replaces (a change of mode, a new file) is unloaded, which stops its
+ * request and waits for its processes, and stays listed in `retiring` until
+ * then: never a worker left resident that nobody unloads.
  */
-export const nemotronEngineLayer = Layer.effect(
+export function engineSlot() {
+  let current: { readonly key: string; readonly engine: AsrEngine } | null = null;
+  const retiring = new Set<AsrEngine>();
+  return {
+    keep(key: string, make: () => AsrEngine): AsrEngine {
+      if (current?.key !== key) {
+        const replaced = current?.engine;
+        current = { key, engine: make() };
+        if (replaced !== undefined) {
+          retiring.add(replaced);
+          void replaced
+            .unload()
+            .catch(() => undefined)
+            .finally(() => retiring.delete(replaced));
+        }
+      }
+      return current.engine;
+    },
+    retiring: (): readonly AsrEngine[] => [...retiring],
+  };
+}
+
+/**
+ * The compute server the user chose (ADR 040), or this Mac's engine: the
+ * reference one (ADR 016), or the light one when the user picked it
+ * (ADR 062), Qwen3-ASR from 16 GB and Parakeet's shared worker below. Each
+ * once Models has verified its weights (at launch, or after an import or a
+ * download) and the speech binary exists; until then the queue waits with
+ * `no-model`. One engine per verified set of files: a model that becomes
+ * ready while core runs is used at once.
+ */
+export const finalEngineLayer = Layer.effect(
   EngineProvider,
   Effect.gen(function* () {
     const config = yield* CoreConfig;
     const models = yield* Models;
     const compute = yield* Compute;
+    const parakeet = yield* ParakeetEngineProvider;
     const speechBinary = config.speechBinary;
-    let engine: { readonly path: string; readonly engine: AsrEngine } | null = null;
+    const memoryBytes = totalmem();
+    const slot = engineSlot();
+    const keep = (key: string, make: () => AsrEngine) => slot.keep(key, make);
+    const full = (binary: string): AsrEngine | null => {
+      const installed = models.installed(NEMOTRON_ARTIFACT.artifactId);
+      if (installed === null) return null;
+      return keep(`full:${installed.path}`, () =>
+        createNemotronEngine({ speechBinary: binary, artifact: installed }),
+      );
+    };
+    const light = (binary: string): AsrEngine | null => {
+      const diarizer = models.installed(DIARIZER_ARTIFACT.artifactId);
+      if (diarizer === null) return null;
+      if (lightTextFor(memoryBytes) === "qwen3") {
+        const text = models.installed(LIGHT_ASR_ARTIFACT.artifactId);
+        if (text === null) return null;
+        return keep(`light:${text.path}:${diarizer.path}`, () =>
+          createLightQwen3Engine({ speechBinary: binary, text, diarizer }),
+        );
+      }
+      const shared = parakeet.final();
+      const weights = models.installed(PARAKEET_ARTIFACT.artifactId);
+      if (shared === null || weights === null) return null;
+      return keep(`light:${weights.path}:${diarizer.path}`, () =>
+        createLightParakeetEngine({
+          speechBinary: binary,
+          parakeet: shared,
+          parakeetSha256: weights.sha256,
+          diarizer,
+        }),
+      );
+    };
     const local = () => {
       if (speechBinary === null) return null;
-      const installed = models.installed(NEMOTRON_ARTIFACT.artifactId);
-      // Models never forgets a verified file while core runs.
-      if (installed === null) return engine?.engine ?? null;
-      if (engine?.path !== installed.path) {
-        engine = {
-          path: installed.path,
-          engine: createNemotronEngine({ speechBinary, artifact: installed }),
-        };
-      }
-      return engine.engine;
+      return compute.deviceMode() === "light" ? light(speechBinary) : full(speechBinary);
     };
-    return EngineProvider.of({ current: () => compute.engine() ?? local(), local });
+    return EngineProvider.of({
+      current: () => compute.engine() ?? local(),
+      local,
+      retiring: slot.retiring,
+    });
   }),
 );
 
 /**
- * Parakeet, one worker for three users: near-live text (ADR 019), the
- * dictations' final pass (ADR 020) and Sondine's own dictation (ADR 056),
- * each through its own handle that waits its turn (`shareEngine`); the last
- * one goes before the others, as the user waits for its text. Null until
- * Models has verified its weights.
+ * Parakeet, one worker for four users: near-live text (ADR 019), the
+ * dictations' final pass (ADR 020), Sondine's own dictation (ADR 056) and the
+ * light final transcription of a Mac under 16 GB (ADR 062), each through its
+ * own handle that waits its turn (`shareEngine`); Sondine's dictation goes
+ * before the others, as the user waits for its text. Null until Models has
+ * verified its weights.
  */
 export class ParakeetEngineProvider extends Context.Service<
   ParakeetEngineProvider,
@@ -85,6 +150,7 @@ export class ParakeetEngineProvider extends Context.Service<
     readonly live: () => AsrEngine | null;
     readonly dictation: () => AsrEngine | null;
     readonly dictate: () => AsrEngine | null;
+    readonly final: () => AsrEngine | null;
   }
 >()("sondine/core/ParakeetEngineProvider") {}
 
@@ -101,7 +167,7 @@ export const parakeetEngineLayer = Layer.effect(
       if (installed === null) return shared?.handles[index] ?? null;
       if (shared?.path !== installed.path) {
         const engine = createParakeetEngine({ speechBinary, artifact: installed });
-        shared = { path: installed.path, handles: shareEngine(engine, 3, { first: [2] }) };
+        shared = { path: installed.path, handles: shareEngine(engine, 4, { first: [2] }) };
       }
       return shared.handles[index] ?? null;
     };
@@ -109,6 +175,7 @@ export const parakeetEngineLayer = Layer.effect(
       live: () => handle(0),
       dictation: () => handle(1),
       dictate: () => handle(2),
+      final: () => handle(3),
     });
   }),
 );
@@ -225,6 +292,7 @@ export const analysisQueueLayer = (options: AnalysisOptions = {}) =>
         db,
         engine: engines.current,
         ...(engines.local === undefined ? {} : { idleEngine: engines.local }),
+        ...(engines.retiring === undefined ? {} : { retiringEngines: engines.retiring }),
         dictationEngine: parakeet.dictation,
         dictated: (input) => texts?.of(input) ?? null,
         models: () => models.installedModels(),

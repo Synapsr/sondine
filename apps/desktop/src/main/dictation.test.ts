@@ -41,10 +41,11 @@ function setup() {
   const core: DictationCore = {
     start: (id) => calls.push(`start ${id}`),
     stop: (id) => calls.push(`stop ${id}`),
-    cancel: (id) => calls.push(`cancel ${id}`),
+    cancel: (id, reason) => calls.push(`cancel ${id} ${reason}`),
     delivered: (id, outcome, app) => calls.push(`delivered ${id} ${outcome} ${app}`),
-    native: (native) => calls.push(`native ${native === null ? "gone" : native.shortcut}`),
+    native: (native) => calls.push(`native ${native === null ? "gone" : native.shortcuts.join()}`),
     pasteLast: () => calls.push("paste-last"),
+    keyTrace: (input) => calls.push(`key ${input.category} ${input.dropped}`),
   };
   const pids: (number | null)[] = [];
   const dictation = createDictation({
@@ -58,6 +59,10 @@ function setup() {
       noMicrophone: "Aucun micro",
       noModel: "Modèle à installer",
       limit: "10 min max",
+      cancelled: "Annulée : touche ou clic",
+      cancelledKept: "Annulée : touche ou clic · Dictées",
+      cleaning: "Nettoyage",
+      raw: "Brut",
     }),
     onPid: (pid) => pids.push(pid),
     log: () => undefined,
@@ -73,13 +78,17 @@ function setup() {
 const config = {
   kind: "config" as const,
   enabled: true,
-  shortcut: {
-    kind: "chord" as const,
-    keyCode: 49,
-    modifiers: ["control" as const, "option" as const],
-  },
+  shortcuts: [
+    {
+      kind: "chord" as const,
+      keyCode: 49,
+      modifiers: ["control" as const, "option" as const],
+    },
+    { kind: "key" as const, key: "fn" as const },
+  ],
   mode: "hold-or-double-tap" as const,
   sounds: true,
+  escapeHoldMs: 1000,
   pasteLast: {
     kind: "chord" as const,
     keyCode: 9,
@@ -98,23 +107,31 @@ describe("createDictation", () => {
     await tick();
     expect(helper.lines[0]).toMatchObject({
       type: "config",
+      shortcuts: [
+        { kind: "chord", keyCode: 49, modifiers: ["control", "option"] },
+        { kind: "key", key: "fn" },
+      ],
       mode: "hold-or-double-tap",
       pasteLast: { kind: "chord", keyCode: 9, modifiers: ["control", "option"] },
+      escapeHoldMs: 1000,
       labels: { copied: "Copié" },
     });
     expect(helper.lines[1]).toEqual({ type: "permissions.check" });
-    helper.say({ type: "shortcut", status: "ok", pasteLast: "ok" });
+    helper.say({ type: "shortcut", statuses: ["ok", "needs-permission"], pasteLast: "ok" });
     helper.say({ type: "start", id: ID });
     helper.say({ type: "stop", id: ID });
     helper.say({ type: "delivered", id: ID, outcome: "not-allowed", app: "com.apple.Notes" });
     helper.say({ type: "paste-last" });
+    // Its stderr: the categories only, never other text.
+    helper.stderr.write("sondine-dictation: press-short\nun mot dicté\n");
     await tick();
     expect(calls).toEqual([
-      "native ok",
+      "native ok,needs-permission",
       `start ${ID}`,
       `stop ${ID}`,
       `delivered ${ID} copied com.apple.Notes`,
       "paste-last",
+      "key press-short 0",
     ]);
   });
 
@@ -123,15 +140,52 @@ describe("createDictation", () => {
     dictation.apply(config);
     const helper = helpers[0];
     if (helper === undefined) throw new Error("started");
-    dictation.apply({ kind: "indicator", id: ID, phase: "recording", level: 0.4, text: "Bonjour" });
+    dictation.apply({
+      kind: "indicator",
+      id: ID,
+      phase: "recording",
+      level: 0.4,
+      text: "Bonjour",
+      speechHeard: true,
+    });
+    dictation.apply({ kind: "indicator", id: ID, phase: "transcribing", speechHeard: true });
     dictation.apply({ kind: "flash", id: ID, flash: "nothing-heard" });
+    dictation.apply({ kind: "flash", id: ID, flash: "cancelled-kept" });
     dictation.apply({ kind: "deliver", id: ID, text: "Bonjour.", output: "paste" });
     await tick();
     expect(helper.lines).toEqual([
-      { type: "indicator", id: ID, phase: "recording", level: 0.4, text: "Bonjour" },
+      {
+        type: "indicator",
+        id: ID,
+        phase: "recording",
+        level: 0.4,
+        text: "Bonjour",
+        speechHeard: true,
+      },
+      {
+        type: "indicator",
+        id: ID,
+        phase: "transcribing",
+        level: null,
+        text: null,
+        speechHeard: false,
+      },
       { type: "flash", id: ID, label: "Rien entendu", tone: "info" },
+      { type: "flash", id: ID, label: "Annulée : touche ou clic · Dictées", tone: "info" },
       { type: "deliver", id: ID, text: "Bonjour.", output: "paste" },
     ]);
+  });
+
+  it("tells core why its helper cancelled", async () => {
+    const { dictation, helpers, calls } = setup();
+    dictation.apply(config);
+    const helper = helpers[0];
+    if (helper === undefined) throw new Error("started");
+    helper.say({ type: "start", id: ID });
+    helper.say({ type: "cancel", id: ID, reason: "other-key" });
+    await tick();
+    expect(calls).toContain(`cancel ${ID} other-key`);
+    dictation.apply({ ...config, enabled: false });
   });
 
   it("stops the helper when turned off, and says so to core", async () => {
@@ -155,7 +209,7 @@ describe("createDictation", () => {
     helper.kill();
     await tick();
     // Nobody can stop it any more: ⎋ and the release went with the helper.
-    expect(calls).toContain(`cancel ${ID}`);
+    expect(calls).toContain(`cancel ${ID} helper-gone`);
     dictation.apply({ ...config, enabled: false });
   });
 

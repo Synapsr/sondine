@@ -71,6 +71,15 @@ export interface LiveDeps {
   /** The final pass's recovery left a worker it could not stop: start none. */
   readonly blocked: () => boolean;
   readonly onState: (state: LiveState, revision: number) => void;
+  /**
+   * The recorded call while annotating is on, and episodes an annotation is
+   * open on (ADR 065): transcribed whatever the setting and the power source,
+   * so a pointing phrase is heard and the keyframes have their cue words;
+   * kept in memory and published only when near-live text is on.
+   */
+  readonly demanded?: () => ReadonlySet<number>;
+  /** What was just read of a demanded episode: a finished unit, or the sentence being said. */
+  readonly onRead?: (episodeId: number, segments: readonly SegmentInput[]) => void;
   readonly log: {
     info(event: string, fields?: Fields): void;
     warn(event: string, fields?: Fields): void;
@@ -99,8 +108,14 @@ export class LiveTranscriber {
   private nudged = false;
   /** Episodes open at some point in this session, until their last live publish. */
   private readonly tracked = new Set<number>();
+  /** The sentence each open episode was last read at, by its unit's key: read once. */
+  private readonly followed = new Map<number, string>();
   /** Each unit's segments, by `LiveUnit.key`. */
   private readonly cache = new Map<string, readonly SegmentInput[]>();
+  /** The episode each cached unit was read for. */
+  private readonly unitEpisodes = new Map<string, number>();
+  /** Set by each pass: only demanded episodes are read, and nothing is published. */
+  private demandOnly = false;
   /** Ticks a unit waited for samples not imported yet. */
   private readonly waits = new Map<string, number>();
   /** Units of closed runs whose samples never came: the final pass has them. */
@@ -188,6 +203,15 @@ export class LiveTranscriber {
     }
   }
 
+  /** What was read live of an episode so far, published or not (an annotation's words, ADR 065). */
+  segments(episodeId: number): readonly SegmentInput[] {
+    const found: SegmentInput[] = [];
+    for (const [key, segments] of this.cache) {
+      if (this.unitEpisodes.get(key) === episodeId) found.push(...segments);
+    }
+    return found;
+  }
+
   /** One look at the open episodes, as the loop runs it; for tests. */
   async tickOnce(): Promise<void> {
     await this.tick(this.controller.signal);
@@ -232,8 +256,11 @@ export class LiveTranscriber {
     const following: number[] = [];
     const kept = new Set<string>();
     // Newest first, so a backlog never holds back what is being said now.
+    const demanded = this.deps.demanded?.() ?? new Set<number>();
     for (const episodeId of [...this.tracked].toSorted((a, b) => b - a)) {
       if (signal.aborted) return;
+      // Off or on battery, only an annotation's episode is read (ADR 065).
+      if (this.demandOnly && !demanded.has(episodeId)) continue;
       const input = loadAnalysisInput(db, episodeId);
       // Gone, or the final transcript is out: nothing live to add.
       if (input === null || currentRunId(db, episodeId, "asr") !== undefined) {
@@ -263,10 +290,17 @@ export class LiveTranscriber {
           return;
         }
         if (signal.aborted) return;
-        if (segments !== null) this.cache.set(unit.key, segments);
+        if (segments !== null) {
+          this.cache.set(unit.key, segments);
+          this.unitEpisodes.set(unit.key, episodeId);
+          if (demanded.has(episodeId)) this.deps.onRead?.(episodeId, segments);
+        }
       }
-      const outcome = this.publish(input, ready);
-      if (input.state === "open") following.push(episodeId);
+      // Read for an annotation alone: kept in memory, never published.
+      const outcome = this.demandOnly ? "retry" : this.publish(input, ready);
+      // The sentence being said: shown when near-live text is on, heard for a demanded call.
+      if (input.state === "open" && (!this.demandOnly || demanded.has(episodeId)))
+        following.push(episodeId);
       else this.partials.delete(episodeId);
       if (
         input.state !== "open" &&
@@ -279,13 +313,24 @@ export class LiveTranscriber {
     }
     for (const episodeId of following) {
       if (budget <= 0) break;
-      budget -= await this.follow(engine, readAudio, episodeId, watermarks, signal);
+      budget -= await this.follow(
+        engine,
+        readAudio,
+        episodeId,
+        watermarks,
+        signal,
+        demanded.has(episodeId),
+      );
       if (this.deps.deletions() !== epoch) {
         this.forget(this.deps.deletions());
         return;
       }
     }
-    for (const key of this.cache.keys()) if (!kept.has(key)) this.cache.delete(key);
+    for (const key of this.cache.keys()) {
+      if (kept.has(key)) continue;
+      this.cache.delete(key);
+      this.unitEpisodes.delete(key);
+    }
     for (const key of this.waits.keys()) if (!kept.has(key)) this.waits.delete(key);
     for (const key of this.skipped) if (!kept.has(key)) this.skipped.delete(key);
     if (
@@ -317,6 +362,7 @@ export class LiveTranscriber {
     episodeId: number,
     watermarks: ReadonlyMap<number, number>,
     signal: AbortSignal,
+    demanded: boolean,
   ): Promise<number> {
     const { db } = this.deps;
     const newest = this.newestTail(episodeId, watermarks);
@@ -324,7 +370,7 @@ export class LiveTranscriber {
       this.partials.delete(episodeId);
       return 0;
     }
-    if (this.partials.get(episodeId)?.key === newest.key || this.now() < this.retryAt) return 0;
+    if (this.followed.get(episodeId) === newest.key || this.now() < this.retryAt) return 0;
     if (signal.aborted || (await this.refusal(engine, readAudio)) !== null) return 0;
     const segments = await this.transcribe(engine, readAudio, newest, false, signal);
     const sentMs = ((newest.sampleEnd - newest.sampleStart) * 1000) / newest.sampleRate;
@@ -339,6 +385,9 @@ export class LiveTranscriber {
       this.partials.delete(episodeId);
       return sentMs;
     }
+    this.followed.set(episodeId, newest.key);
+    if (demanded) this.deps.onRead?.(episodeId, segments);
+    if (this.demandOnly) return sentMs;
     const text = segments
       .map((segment) => segment.text)
       .join(" ")
@@ -372,11 +421,14 @@ export class LiveTranscriber {
     engine: AsrEngine | null,
     readAudio: ReadTrackAudio | null,
   ): Promise<LiveState | null> {
-    if (!liveEnabled(this.deps.db)) return "off";
+    const enabled = liveEnabled(this.deps.db);
+    const demanded = (this.deps.demanded?.().size ?? 0) > 0;
+    if (!enabled && !demanded) return "off";
     if (engine === null || readAudio === null) return "no-model";
     if (this.deps.blocked()) return "blocked";
     const conditions = await this.deps.conditions();
-    if (conditions.onBattery !== false) return "on-battery";
+    if (conditions.onBattery !== false && !demanded) return "on-battery";
+    this.demandOnly = !enabled || conditions.onBattery !== false;
     if (conditions.thermalState !== "nominal" && conditions.thermalState !== "fair") return "hot";
     if (conditions.memoryPressure !== "normal" && conditions.memoryPressure !== "warn") {
       return "memory";
@@ -387,6 +439,7 @@ export class LiveTranscriber {
   /** Not running: the worker goes at once, and the episodes are looked at afresh later. */
   private async rest(engine: AsrEngine | null, state: LiveState): Promise<void> {
     this.partials.clear();
+    this.followed.clear();
     if (engine !== null && engine.state() !== "absent")
       await engine.unload().catch(() => undefined);
     this.setState(state);
@@ -521,15 +574,18 @@ export class LiveTranscriber {
     this.tracked.delete(episodeId);
     this.published.delete(episodeId);
     this.partials.delete(episodeId);
+    this.followed.delete(episodeId);
   }
 
   private forget(epoch: number): void {
     this.epoch = epoch;
     this.cache.clear();
+    this.unitEpisodes.clear();
     this.published.clear();
     this.waits.clear();
     this.skipped.clear();
     this.partials.clear();
+    this.followed.clear();
   }
 
   private setState(state: LiveState): void {

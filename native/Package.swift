@@ -28,6 +28,7 @@ let package = Package(
         .executable(name: "sondine-lan", targets: ["sondine-lan"]),
         .executable(name: "sondine-notch", targets: ["sondine-notch"]),
         .executable(name: "sondine-dictation", targets: ["sondine-dictation"]),
+        .executable(name: "sondine-annotate", targets: ["sondine-annotate"]),
     ],
     dependencies: [],
     targets: [
@@ -110,8 +111,8 @@ let package = Package(
         ),
         // Dictation (ADR 056): its wire, the gesture on the key, the paste behind a
         // pasteboard protocol; then the unsandboxed helper main starts while the
-        // switch is on: Carbon hot keys, a modifier-only tap, ⌘V, the capsule.
-        // No audio, no model.
+        // switch is on: Carbon hot keys, a modifier-only tap, ⌘V, the capsule,
+        // its three sounds. No microphone, no model.
         .target(name: "SondineDictation"),
         .executableTarget(
             name: "sondine-dictation",
@@ -119,7 +120,25 @@ let package = Package(
             linkerSettings: [
                 .linkedFramework("AppKit"), .linkedFramework("Carbon"),
                 .linkedFramework("ApplicationServices"), .linkedFramework("QuartzCore"),
+                .linkedFramework("AVFoundation"),
             ]
+        ),
+        // Annotating a call (ADR 065), ported from Hex (MIT, HEX-LICENSE): the film's plan,
+        // clocks, stop order and pieces, the writer and ScreenCaptureKit's stream and buffer.
+        // No microphone, no model.
+        .target(
+            name: "SondineAnnotate",
+            exclude: ["HEX-LICENSE", "UPSTREAM.md"],
+            linkerSettings: [
+                .linkedFramework("ScreenCaptureKit"), .linkedFramework("AVFoundation"),
+                .linkedFramework("CoreMedia"), .linkedFramework("CoreVideo"),
+                .linkedFramework("Accelerate"), .linkedFramework("AppKit"),
+            ]
+        ),
+        .executableTarget(
+            name: "sondine-annotate",
+            dependencies: ["SondineAnnotate"],
+            linkerSettings: [.linkedFramework("AppKit"), .linkedFramework("Carbon")]
         ),
         // The iPhone app's logic (ADR 031, ADR 032): the recorder behind protocols
         // (audio session, microphone, writer, disk), with scripted fakes, the
@@ -141,6 +160,7 @@ let package = Package(
         .testTarget(name: "SondineVoiceTests", dependencies: ["SondineVoice"]),
         .testTarget(name: "SondineNotchTests", dependencies: ["SondineNotch"]),
         .testTarget(name: "SondineDictationTests", dependencies: ["SondineDictation"]),
+        .testTarget(name: "SondineAnnotateTests", dependencies: ["SondineAnnotate", "sondine-annotate"]),
         .testTarget(name: "SondineLanTests", dependencies: ["SondineLan", "sondine-lan"]),
     ]
 )

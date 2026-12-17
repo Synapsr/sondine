@@ -12,6 +12,7 @@ import {
   type ProgressShape,
   type SpeechWorkerEngineOptions,
   type SpeechWorkerExit,
+  workerRefusal,
 } from "./worker-engine.ts";
 
 // The worker client against test/fake-speech-worker.ts, a Node script that
@@ -248,11 +249,22 @@ describe("speech.cpp worker client", () => {
     const { engine } = makeEngine("error");
     await engine.load();
     const pid = engine.pid();
-    await expect(engine.transcribe(request("r", 1))).rejects.toThrow(
-      /invalid_argument \(language\): no/,
-    );
+    const error = await engine.transcribe(request("r", 1)).catch((caught: unknown) => caught);
+    expect(error).toMatchObject({ code: "rejected", reason: "worker-error" });
+    expect(String(error)).toMatch(/invalid_argument \(language\): no/);
     expect(engine.state()).toBe("ready");
     expect(engine.pid()).toBe(pid);
+  });
+
+  it("names a refusal by the worker's code, in our own word", async () => {
+    const { engine } = makeEngine("cuda-oom");
+    await expect(engine.transcribe(request("r", 1))).rejects.toMatchObject({
+      code: "rejected",
+      reason: "cuda-oom",
+    });
+    expect(workerRefusal("diarize_exit")).toBe("diarize-exit");
+    expect(workerRefusal("toString")).toBe("worker-error");
+    expect(workerRefusal("a sentence someone said")).toBe("worker-error");
   });
 
   it("fails a request whose worker crashes, with its stderr", async () => {
@@ -311,7 +323,10 @@ describe("speech.cpp worker client", () => {
   it("runs one request at a time", async () => {
     const { engine } = makeEngine("hang-cancellable");
     const first = engine.transcribe(request("one", 1));
-    expect(await engineError(engine.transcribe(request("two", 1)))).toBe("rejected");
+    await expect(engine.transcribe(request("two", 1))).rejects.toMatchObject({
+      code: "rejected",
+      reason: "engine-busy",
+    });
     await engine.unload();
     expect(await engineError(first)).toBe("cancelled");
   });

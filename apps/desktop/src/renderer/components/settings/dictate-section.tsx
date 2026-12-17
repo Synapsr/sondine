@@ -1,4 +1,4 @@
-import type { DictationSettings, DictationStatus } from "@sondine/api";
+import type { DictationSettings, DictationShortcut, DictationStatus } from "@sondine/api";
 import { Button } from "@sondine/ui/components/button";
 import {
   Combobox,
@@ -11,6 +11,7 @@ import {
   ComboboxTrigger,
 } from "@sondine/ui/components/combobox";
 import { Dialog, DialogCornerClose, DialogPopup, DialogTitle } from "@sondine/ui/components/dialog";
+import { Kbd } from "@sondine/ui/components/kbd";
 import { Popover, PopoverPopup, PopoverTrigger } from "@sondine/ui/components/popover";
 import {
   Select,
@@ -20,16 +21,20 @@ import {
   SelectValue,
 } from "@sondine/ui/components/select";
 import { Switch } from "@sondine/ui/components/switch";
-import { ChevronRightIcon, InfoIcon } from "@sondine/ui/icon";
+import { ChevronRightIcon, InfoIcon, XIcon } from "@sondine/ui/icon";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { errorMessage, orpc } from "../../core/orpc";
 import { m } from "../../paraglide/messages.js";
+import { getLocale } from "../../paraglide/runtime.js";
 import { Loading } from "../shell/loading-screen";
+import { CleanupRows } from "./dictate-cleanup";
 import { dictationLanguages, languageName, ModelChooser, speaks } from "./dictate-models";
+import { fnKeyNote } from "./dictate-fn-note";
 import { ModeChooser } from "./dictate-modes";
 import { ShortcutRecorder, shortcutLabel } from "./dictate-recorder";
-import { SettingsGroup, SettingsRow } from "./settings-rows";
+import { ON_ROW_HOVER, withShortcut } from "./dictate-shortcut";
+import { InfoLabel, SettingsGroup, SettingsRow } from "./settings-rows";
 import { useVocabularyWordCount, VocabularyEditor } from "./vocabulary-section";
 
 // Settings ▸ « Dictée » (ADR 056): Sondine's own dictation, laid out as Hex
@@ -63,6 +68,8 @@ export function DictateSection() {
     // while System Settings is in front: read again while the page is open.
     refetchInterval: 2_000,
     refetchIntervalInBackground: true,
+    // Back from System Settings ▸ Keyboard: Fn's action, read again at once.
+    refetchOnWindowFocus: "always",
   });
   const set = useMutation(
     orpc.dictation.setSettings.mutationOptions({
@@ -122,9 +129,32 @@ export function DictateSection() {
               control={
                 <ModeChooser
                   value={settings.mode}
-                  keyLabel={shortcutLabel(settings.shortcut)}
-                  oneKey={settings.shortcut.kind === "key"}
+                  keyLabel={settings.shortcuts.map(shortcutLabel)[0] ?? ""}
+                  oneKey={settings.shortcuts.every((shortcut) => shortcut.kind === "key")}
                   onChange={(mode) => save({ mode })}
+                />
+              }
+            />
+            <SettingsRow
+              anchor="dictate-escape"
+              label={
+                <InfoLabel info={m.settings_dictate_escape_info()}>
+                  {/* The key as printed on a Mac keyboard (Téo, 2026-12-10): ⎋ read as an arrow. */}
+                  <span>
+                    {m.settings_dictate_escape_hold()} <Kbd>esc</Kbd>{" "}
+                    {m.settings_dictate_escape_cancel()}
+                  </span>
+                </InfoLabel>
+              }
+              control={
+                <Choice
+                  label={m.settings_dictate_escape()}
+                  value={String(settings.escapeHoldMs)}
+                  items={ESCAPE_HOLDS.map((ms) => ({ value: String(ms), label: seconds(ms) }))}
+                  onChange={(value) => {
+                    const escapeHoldMs = ESCAPE_HOLDS.find((ms) => String(ms) === value);
+                    if (escapeHoldMs !== undefined) save({ escapeHoldMs });
+                  }}
                 />
               }
             />
@@ -163,6 +193,7 @@ export function DictateSection() {
                 />
               }
             />
+            <CleanupRows status={current} save={save} />
             <SettingsRow
               anchor="dictate-paste-last"
               label={m.tray_dictate_paste_last()}
@@ -202,6 +233,16 @@ function About() {
   );
 }
 
+/** How long esc may be held to cancel: a second by default. */
+const ESCAPE_HOLDS = [
+  500, 1000, 2000, 3000,
+] as const satisfies readonly DictationSettings["escapeHoldMs"][];
+
+/** « 0,5 s », « 1 s »… */
+function seconds(ms: number): string {
+  return `${new Intl.NumberFormat(getLocale()).format(ms / 1000)} s`;
+}
+
 function Choice<V extends string>({
   label,
   value,
@@ -236,6 +277,9 @@ function Choice<V extends string>({
   );
 }
 
+/** At most four: Fn, right ⌥, a chord… */
+const SHORTCUTS_MAX = 4;
+
 function ShortcutRow({
   status,
   save,
@@ -243,21 +287,33 @@ function ShortcutRow({
   status: DictationStatus;
   save: (patch: Partial<DictationSettings>) => void;
 }) {
-  const shortcut = status.settings.shortcut;
+  const { shortcuts } = status.settings;
+  const [listedTwice, setListedTwice] = useState(false);
   const openKeyboard = useMutation(orpc.dictation.openKeyboardSettings.mutationOptions());
-  const taken = status.native?.shortcut === "taken" || status.native?.shortcut === "refused";
+  const hasFn = shortcuts.some((shortcut) => shortcut.kind === "key" && shortcut.key === "fn");
+  const fnNote = hasFn ? fnKeyNote(status.fnKey) : null;
+  const put = (next: DictationShortcut, index: number) => {
+    const listed = withShortcut(shortcuts, next, index);
+    setListedTwice(listed === null);
+    if (listed !== null) save({ shortcuts: listed });
+  };
   return (
     <SettingsRow
       anchor="dictate-shortcut"
-      label={m.settings_dictate_shortcut()}
+      // Minimal (Téo, 2026-12-06): one key, as for nearly everyone, keeps
+      // the row's height; the + and the crosses show at the row's hover or
+      // focus; the name on the first key, not in the stack's middle.
+      className="group/shortcuts"
+      align="start"
+      label={shortcuts.length > 1 ? m.settings_dictate_shortcuts() : m.settings_dictate_shortcut()}
       description={
-        taken ? (
+        listedTwice ? (
           <span role="alert" className="text-error">
-            {m.settings_dictate_shortcut_taken()}
+            {m.settings_dictate_shortcut_listed()}
           </span>
-        ) : shortcut.kind === "key" && shortcut.key === "fn" ? (
+        ) : fnNote !== null ? (
           <span className="flex flex-wrap items-center gap-xs">
-            {m.settings_dictate_fn_note()}
+            {fnNote}
             <Button variant="ghost" onClick={() => openKeyboard.mutate({})}>
               {m.settings_dictate_fn_open()}
             </Button>
@@ -265,12 +321,49 @@ function ShortcutRow({
         ) : undefined
       }
       control={
-        <ShortcutRecorder
-          kind="dictation"
-          label={m.settings_dictate_shortcut()}
-          value={shortcut}
-          onChange={(next) => save({ shortcut: next })}
-        />
+        <span className="flex flex-col items-end gap-xs">
+          {shortcuts.map((shortcut, index) => {
+            const native = status.native?.shortcuts[index];
+            const label = shortcutLabel(shortcut);
+            const last = index === shortcuts.length - 1;
+            return (
+              <span key={label} className="flex items-center gap-xs">
+                {native === "taken" || native === "refused" ? (
+                  <span role="alert" className="text-body-s text-error">
+                    {m.settings_dictate_shortcut_taken()}
+                  </span>
+                ) : null}
+                {last && shortcuts.length < SHORTCUTS_MAX ? (
+                  <ShortcutRecorder
+                    kind="add"
+                    label={m.settings_dictate_shortcut_add()}
+                    onChange={(next) => put(next, shortcuts.length)}
+                  />
+                ) : null}
+                {shortcuts.length > 1 ? (
+                  <Button
+                    variant="ghost"
+                    size="icon-s"
+                    aria-label={m.settings_dictate_shortcut_remove({ shortcut: label })}
+                    className={ON_ROW_HOVER}
+                    onClick={() => {
+                      setListedTwice(false);
+                      save({ shortcuts: shortcuts.filter((_, at) => at !== index) });
+                    }}
+                  >
+                    <XIcon />
+                  </Button>
+                ) : null}
+                <ShortcutRecorder
+                  kind="dictation"
+                  label={m.settings_dictate_shortcut()}
+                  value={shortcut}
+                  onChange={(next) => put(next, index)}
+                />
+              </span>
+            );
+          })}
+        </span>
       }
     />
   );
@@ -410,7 +503,7 @@ function Permissions({
       label: m.settings_dictate_permission_post_events(),
       state: native.permissions.postEvents,
     },
-    ...(status.settings.shortcut.kind === "key"
+    ...(status.settings.shortcuts.some((shortcut) => shortcut.kind === "key")
       ? [
           {
             which: "listen-events" as const,

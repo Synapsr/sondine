@@ -133,7 +133,7 @@ describe("undoing a split", () => {
     const { newEpisodeId } = outcome.value;
     const parted = print([episodeId, newEpisodeId]);
 
-    expect(history.undo(s(300))).toEqual({
+    expect(history.undo(s(300))).toMatchObject({
       outcome: "undone",
       action: "split",
       removed: [newEpisodeId],
@@ -196,7 +196,7 @@ describe("undoing a split", () => {
     temp.db.client
       .prepare("UPDATE segments SET text = 'autre chose' WHERE episode_id = ?")
       .run(outcome.value.newEpisodeId);
-    expect(history.undo(s(300))).toEqual({
+    expect(history.undo(s(300))).toMatchObject({
       outcome: "refused",
       action: "split",
       reason: "changed",
@@ -227,7 +227,7 @@ describe("undoing a merge", () => {
     if (!merged.ok) throw new Error(merged.reason);
     expect(rules()).toEqual([{ episode_id: first.episodeId, recognize: 0 }]);
 
-    expect(history.undo(s(300))).toEqual({
+    expect(history.undo(s(300))).toMatchObject({
       outcome: "undone",
       action: "merge",
       removed: [],
@@ -251,7 +251,7 @@ describe("undoing a merge", () => {
     // A new recording takes the free id.
     const next = seedEpisode(temp.db, [[200, 210]], track);
     expect(next.episodeId).toBe(second.episodeId);
-    expect(history.undo(s(300))).toEqual({
+    expect(history.undo(s(300))).toMatchObject({
       outcome: "refused",
       action: "merge",
       reason: "changed",
@@ -616,7 +616,7 @@ describe("undoing the user's word", () => {
     expect(
       mergeVoices(temp.db, { episodeId, runId, links: new Map([["B", "A"]]), nowMs: s(70) }),
     ).toBe(true);
-    expect(history.undo(s(80))).toEqual({
+    expect(history.undo(s(80))).toMatchObject({
       outcome: "refused",
       action: "people-merge",
       reason: "changed",
@@ -638,5 +638,114 @@ describe("undoing the user's word", () => {
     temp.db.client.prepare("UPDATE episodes SET state = 'open' WHERE id = ?").run(episodeId);
     expect(split(episodeId, 15)).toEqual({ ok: false, reason: "missing" });
     expect(history.undo(s(40))).toEqual({ outcome: "nothing" });
+  });
+});
+
+describe("⌘Z in sight", () => {
+  /** A step that only says it ran, made on `where` at `atMs`. */
+  function made(
+    on: UndoHistory,
+    where: { episodeIds?: number[]; personIds?: number[]; journal?: boolean },
+    log: string[],
+    name: string,
+  ) {
+    return on.record({
+      action: where.journal === true ? "commitment-done" : "name",
+      where: {
+        episodeIds: where.episodeIds ?? [],
+        personIds: where.personIds ?? [],
+        journal: where.journal ?? false,
+        line: null,
+        others: 0,
+      },
+      undo: () => {
+        log.push(`undo ${name}`);
+        return { ok: true, removed: [], kept: [] };
+      },
+      redo: () => {
+        log.push(`redo ${name}`);
+        return { ok: true, removed: [], kept: [] };
+      },
+    });
+  }
+  const nowhere = { episodeIds: [], personIds: [], journal: false };
+
+  it("names an old edit made elsewhere, and undoes it only when asked again", () => {
+    let now = s(0);
+    const timed = new UndoHistory(temp.db, { now: () => now });
+    const log: string[] = [];
+    made(timed, { personIds: [4] }, log, "rename");
+    now = s(120);
+    expect(timed.undo(now, { sight: { ...nowhere, journal: true } })).toMatchObject({
+      outcome: "elsewhere",
+      action: "name",
+      where: { personIds: [4] },
+    });
+    expect(log).toEqual([]);
+    // On the person's page it is in sight; without a sight, the second ⌘Z does it.
+    expect(timed.undo(now, { sight: { ...nowhere, personIds: [4] } })).toMatchObject({
+      outcome: "undone",
+    });
+    expect(timed.redo(now, { sight: nowhere })).toMatchObject({ outcome: "redone" });
+    now = s(400);
+    expect(timed.undo(now, { sight: nowhere }).outcome).toBe("elsewhere");
+    expect(timed.undo(now).outcome).toBe("undone");
+    expect(log).toEqual(["undo rename", "redo rename", "undo rename"]);
+  });
+
+  it("undoes what was just done, wherever the window is", () => {
+    let now = s(0);
+    const timed = new UndoHistory(temp.db, { now: () => now });
+    const log: string[] = [];
+    made(timed, { episodeIds: [9] }, log, "split");
+    now = s(30);
+    expect(timed.undo(now, { sight: nowhere }).outcome).toBe("undone");
+  });
+
+  it("keeps a tick in sight wherever the journal's lines show", () => {
+    let now = s(0);
+    const timed = new UndoHistory(temp.db, { now: () => now });
+    const log: string[] = [];
+    made(timed, { episodeIds: [9], journal: true }, log, "tick");
+    now = s(600);
+    expect(timed.undo(now, { sight: { ...nowhere, journal: true } }).outcome).toBe("undone");
+  });
+
+  it("keeps an old tick in sight on its own episode's page, not on another's", () => {
+    let now = s(0);
+    const timed = new UndoHistory(temp.db, { now: () => now });
+    const log: string[] = [];
+    made(timed, { episodeIds: [9], journal: true }, log, "tick");
+    now = s(600);
+    expect(timed.undo(now, { sight: { ...nowhere, episodeIds: [8] } }).outcome).toBe("elsewhere");
+    expect(timed.undo(now, { sight: { ...nowhere, episodeIds: [9] } }).outcome).toBe("undone");
+  });
+
+  it("redoes the step a first ⇧⌘Z named, not one undone on top of it since", () => {
+    let now = s(0);
+    const timed = new UndoHistory(temp.db, { now: () => now });
+    const log: string[] = [];
+    made(timed, { personIds: [4] }, log, "rename");
+    made(timed, { journal: true }, log, "tick");
+    timed.undo(now);
+    timed.undo(now);
+    now = s(300);
+    const named = timed.redo(now, { sight: nowhere });
+    expect(named).toMatchObject({ outcome: "elsewhere", action: "name" });
+    const step = named.outcome === "elsewhere" ? named.step : 0;
+    expect(timed.redo(now, { step })).toMatchObject({ outcome: "redone", action: "name" });
+    expect(log).toEqual(["undo tick", "undo rename", "redo rename"]);
+  });
+
+  it("undoes the edit a notice names, under newer ones", () => {
+    const log: string[] = [];
+    const tick = made(history, { journal: true }, log, "tick");
+    made(history, { personIds: [4] }, log, "rename");
+    // The step comes back with its id: the tick's notice closes, wherever it was undone from.
+    expect(history.undo(s(1), { step: tick })).toMatchObject({ outcome: "undone", step: tick });
+    expect(history.undo(s(2), { step: tick })).toEqual({ outcome: "nothing" });
+    // The rename is still the next ⌘Z; the tick waits for ⇧⌘Z.
+    expect(history.undo(s(3))).toMatchObject({ outcome: "undone", action: "name" });
+    expect(log).toEqual(["undo tick", "undo rename"]);
   });
 });

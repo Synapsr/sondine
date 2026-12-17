@@ -5,7 +5,7 @@ import SondineKit
 // source of truth; the golden fixtures in `packages/protocol/fixtures` are the contract.
 
 public enum HelperProtocol {
-    public static let version = 9
+    public static let version = 10
     /// Longest accepted line in bytes, newline excluded.
     public static let maxLineBytes = 1_048_576
 }

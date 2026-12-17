@@ -25,7 +25,8 @@ import {
 import { enqueueAnalysisJob } from "./jobs";
 import { publishAnalysis } from "./publish";
 import * as schema from "./schema";
-import { searchSegments } from "./search";
+import { addContextItems, planContextAnchor } from "./context-items";
+import { searchEpisodes, searchSegments } from "./search";
 import { seedEpisode, segment, startRun, tempDatabase, type TempDatabase } from "./test-helpers";
 
 const packageRoot = fileURLToPath(new URL("..", import.meta.url));
@@ -731,6 +732,61 @@ describe("migrations", () => {
     expect(schemaOf(again)).toEqual(schemaOf(upgraded));
     expect(rowsOf(again)).toEqual(after);
     again.close();
+  });
+
+  it("widen context_items for annotations, keeping notes, links and images with their search", () => {
+    const folder = copyMigrations();
+    const widen = readMigrations(folder).find((m) => m.name.endsWith("_annotations"));
+    if (widen === undefined) throw new Error("no annotations migration");
+    const parked = join(folder, "..", widen.name);
+    renameSync(join(folder, widen.name), parked);
+    // Those after it need its table: parked with it, put back with it.
+    const later = readMigrations(folder).filter((m) => m.name > widen.name);
+    for (const m of later) renameSync(join(folder, m.name), join(folder, "..", m.name));
+    temp = tempDatabase({ migrationsFolder: folder });
+    const { episodeId } = seedEpisode(temp.db, [[10, 40]]);
+    const anchor = planContextAnchor(temp.db, episodeId);
+    if (typeof anchor === "string") throw new Error(anchor);
+    const added = addContextItems(temp.db, {
+      anchor,
+      origin: "app",
+      nowMs: 1_000,
+      items: [
+        { kind: "note", text: "Le budget passe en octobre" },
+        { kind: "link", url: "https://example.com/plan", title: "Planning trimestriel" },
+        {
+          kind: "image",
+          name: "tableau blanc.png",
+          file: { sha256: "a".repeat(64), bytes: 10, mediaType: "image/png", preview: "png" },
+        },
+      ],
+    });
+    expect(added.ok).toBe(true);
+    const before = temp.db.client.prepare("SELECT * FROM context_items ORDER BY id").all();
+    renameSync(parked, join(folder, widen.name));
+    for (const m of later) renameSync(join(folder, "..", m.name), join(folder, m.name));
+    const upgraded = temp.reopen({ migrationsFolder: folder });
+    expect(upgraded.migrations.applied).toEqual([widen.name, ...later.map((m) => m.name)]);
+    expect(upgraded.client.prepare("SELECT * FROM context_items ORDER BY id").all()).toEqual(
+      before,
+    );
+    expect(upgraded.client.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
+    const found = (text: string) =>
+      searchEpisodes(upgraded, text, { limit: 10, offset: 0 }).episodes.flatMap((match) =>
+        match.contextHits.map((hit) => hit.kind),
+      );
+    expect(found("budget")).toEqual(["note"]);
+    expect(found("trimestriel")).toEqual(["link"]);
+    expect(found("tableau")).toEqual(["image"]);
+    // The new kind is taken; an unknown one still is not.
+    expect(() =>
+      upgraded.client
+        .prepare("UPDATE context_items SET kind = 'annotation' WHERE kind = 'note'")
+        .run(),
+    ).not.toThrow();
+    expect(() =>
+      upgraded.client.prepare("UPDATE context_items SET kind = 'video' WHERE kind = 'link'").run(),
+    ).toThrow(/CHECK/);
   });
 
   it("roll back a failing migration and keep foreign keys on", () => {

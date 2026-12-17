@@ -45,6 +45,8 @@ export interface FakeHelperOptions {
    * wall clock with `wallNowMs`.
    */
   readonly virtualClock?: boolean;
+  /** The continuous clock at start, in ns; the Mac's own when another helper reads it too (the annotation lab). */
+  readonly continuousNs?: bigint;
   /** Called after `shutdown` is acknowledged. */
   readonly onShutdown?: () => void;
 }
@@ -101,7 +103,7 @@ export async function startFakeHelper(options: FakeHelperOptions): Promise<FakeH
   }[] = [];
   const started = process.hrtime.bigint();
   const startedWallNs = BigInt(Date.now()) * 1_000_000n;
-  const bootContinuousNs = 12_000_000_000_000n;
+  const bootContinuousNs = options.continuousNs ?? 12_000_000_000_000n;
   /** With `virtualClock`: capture time elapsed since the helper started. */
   let virtualNs = 0n;
   /** With `virtualClock`: the mic run's sample 0 on that clock. */

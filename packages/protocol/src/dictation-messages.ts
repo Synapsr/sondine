@@ -4,8 +4,8 @@ import { named } from "./registry";
 
 // Dictation by Sondine (ADR 056): main starts `sondine-dictation` while the
 // switch is on. The helper owns the key, the paste, the sounds and the
-// indicator; it has no model, no audio and no database. Main tells it which
-// shortcut to hold, what the indicator shows and which text to deliver; the
+// indicator; it has no model, no microphone and no database. Main tells it
+// which shortcuts to hold, what the indicator shows and which text to deliver; the
 // helper says when a dictation starts, stops or is cancelled, and how the
 // text went. Every word comes from main, translated: the helper has no
 // strings of its own.
@@ -24,7 +24,7 @@ import { named } from "./registry";
 //   helper  delivered {id, outcome, app} pasted (the capsule goes), or « Copié »
 //
 // A gesture may end without a dictation: `cancel {id, reason}` (a press under
-// 300 ms, ⎋, another key pressed with the one key alone). A second chord,
+// 300 ms, ⎋ held, another key pressed with the one key alone). A second chord,
 // « Recoller la dernière dictée », may be set: its press is `paste-last`, and
 // main delivers the last text again. Main may end a
 // recording itself (no microphone, too long): a `flash`, or an `indicator`
@@ -57,6 +57,12 @@ const Label = named(
 
 export const DICTATION_MODIFIERS = ["command", "option", "control", "shift"] as const;
 export const DICTATION_MODES = ["hold-or-double-tap", "hold", "tap", "double-tap"] as const;
+/** How many shortcuts may start a dictation at once. */
+export const DICTATION_SHORTCUTS_MAX = 4;
+/** How long ⎋ may have to be held to cancel a recording, in ms. */
+export const DICTATION_ESCAPE_HOLD_MIN_MS = 200;
+export const DICTATION_ESCAPE_HOLD_MAX_MS = 10_000;
+
 export const DICTATION_SOLO_KEYS = [
   "fn",
   "left-option",
@@ -96,10 +102,26 @@ export const DictationShortcut = named(
 );
 export type DictationShortcut = z.output<typeof DictationShortcut>;
 
-/** Which shortcut to hold, how, and the words the helper says by itself. Sent at start and on every change. */
+/** Which shortcuts to hold, how, and the words the helper says by itself. Sent at start and on every change. */
 const ConfigCommand = z.strictObject({
   type: z.literal("config"),
-  shortcut: DictationShortcut,
+  /**
+   * Each starts the same dictation, one at a time: one to four, none twice.
+   * The keys alone share one tap; a chosen key moving while another is held
+   * spoils that press, as any other modifier does.
+   */
+  shortcuts: z
+    .array(DictationShortcut)
+    .min(1)
+    .max(DICTATION_SHORTCUTS_MAX)
+    .refine((shortcuts) => {
+      const keys = shortcuts.map((shortcut) =>
+        shortcut.kind === "key"
+          ? shortcut.key
+          : `${shortcut.keyCode}:${[...shortcut.modifiers].sort().join("+")}`,
+      );
+      return new Set(keys).size === keys.length;
+    }, "repeated shortcut"),
   /**
    * `hold-or-double-tap`: held while speaking, a double tap locks hands-free
    * and a press ends it; `hold`: held while speaking, nothing locks; `tap`: a
@@ -112,6 +134,11 @@ const ConfigCommand = z.strictObject({
   pasteLast: DictationChord.nullable(),
   /** « Tink » at the start, « Pop » at the stop, « Funk » at a cancel. */
   sounds: z.boolean(),
+  /**
+   * How long ⎋ is held, while recording, to cancel. A shorter press goes on
+   * to the app in front and cancels nothing; the capsule fills while it is held.
+   */
+  escapeHoldMs: z.int().min(DICTATION_ESCAPE_HOLD_MIN_MS).max(DICTATION_ESCAPE_HOLD_MAX_MS),
   /** What the capsule says after a delivery the helper made. */
   labels: z.strictObject({
     /** « Copié »: the text is on the clipboard. */
@@ -127,12 +154,21 @@ const ConfigCommand = z.strictObject({
 const IndicatorCommand = z.strictObject({
   type: z.literal("indicator"),
   id: DictationId,
-  /** `recording` is taken only while the helper records `id`; `hidden` lets the capsule go. */
-  phase: z.enum(["recording", "transcribing", "hidden"]),
+  /**
+   * `recording` is taken only while the helper records `id`; `cleaning`: the
+   * text is cleaned before the paste (ADR 064), `text` its word; `hidden`
+   * lets the capsule go.
+   */
+  phase: z.enum(["recording", "transcribing", "cleaning", "hidden"]),
   /** The microphone's level, for the dot; null outside `recording`. */
   level: z.number().min(0).max(1).nullable(),
   /** The text written so far, or its end; the capsule shows the end of it on one line. */
   text: z.string().min(1).max(DICTATION_LIVE_TEXT_MAX).nullable(),
+  /**
+   * The microphone heard speech since it started (its energy gate opened):
+   * one key alone held long enough is then not cancelled by a click.
+   */
+  speechHeard: z.boolean(),
 });
 
 /** Said for 1.2 s, then the capsule goes. */
@@ -186,15 +222,19 @@ export const DictationEvent = named(
     /** Running, waiting for its `config`; `notch`: a screen has a notch. */
     z.strictObject({ type: z.literal("ready"), notch: z.boolean() }),
     /**
-     * After each `config`: `ok` (listening for it), `taken` (another app holds
-     * the chord), `refused` (Carbon or macOS refused it), `needs-permission`
-     * (one key alone needs Input Monitoring). Nothing starts but on `ok`.
-     * `pasteLast`: the same for the « Recoller » chord (`taken` too when it
-     * is the dictation's own); null when there is none.
+     * After each `config`, one per shortcut in its order: `ok` (listening for
+     * it), `taken` (another app holds the chord), `refused` (Carbon or macOS
+     * refused it), `needs-permission` (one key alone needs Input Monitoring).
+     * A shortcut starts nothing but on `ok`. `pasteLast`: the same for the
+     * « Recoller » chord (`taken` too when it is one of the dictation's
+     * own); null when there is none.
      */
     z.strictObject({
       type: z.literal("shortcut"),
-      status: z.enum(["ok", "taken", "refused", "needs-permission"]),
+      statuses: z
+        .array(z.enum(["ok", "taken", "refused", "needs-permission"]))
+        .min(1)
+        .max(DICTATION_SHORTCUTS_MAX),
       pasteLast: z.enum(["ok", "taken", "refused"]).nullable(),
     }),
     /** A dictation begins: main starts the recording. */
@@ -204,7 +244,7 @@ export const DictationEvent = named(
     /** The user is done speaking: main stops the recording and transcribes. */
     z.strictObject({ type: z.literal("stop"), id: DictationId }),
     /**
-     * Nothing to transcribe: `short` (a press under 300 ms), `escape` (⎋),
+     * Nothing to transcribe: `short` (a press under 300 ms), `escape` (⎋ held `escapeHoldMs`),
      * `other-key` (another key or a click came with the one key alone).
      */
     z.strictObject({

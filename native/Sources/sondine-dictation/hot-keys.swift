@@ -5,16 +5,35 @@ import SondineDictation
 /// The dictation's chord, the « Recoller » chord and ⎋, as exclusive Carbon
 /// hot keys (ADR 053's way):
 /// no permission asked, no keyboard watched, and the keystroke reaches the
-/// helper alone. Carbon says the press and the release of each. ⎋ exists
-/// only while a dictation records, so it stays every other app's the rest of
-/// the time. With a password field in front (secure input), macOS sends no
-/// hot key at all.
+/// helper alone. Carbon says the press and the release of each. ⎋ is one
+/// only when its tap could not be made (`EscapeTap`: no Accessibility, no
+/// Input Monitoring), and only while a dictation records. With a password
+/// field in front (secure input), macOS sends no hot key at all.
 @MainActor
 final class HotKeys {
-    enum Key: UInt32 {
-        case dictation = 1
-        case escape = 2
-        case pasteLast = 3
+    enum Key: Hashable {
+        /// One of the dictation's chords, by its place among the shortcuts.
+        case dictation(Int)
+        case escape
+        case pasteLast
+
+        /// Carbon's id for it.
+        var id: UInt32 {
+            switch self {
+            case .escape: 2
+            case .pasteLast: 3
+            case let .dictation(index): 16 + UInt32(index)
+            }
+        }
+
+        init?(id: UInt32) {
+            switch id {
+            case 2: self = .escape
+            case 3: self = .pasteLast
+            case 16..<(16 + UInt32(DictationLimits.shortcutsMax)): self = .dictation(Int(id - 16))
+            default: return nil
+            }
+        }
     }
 
     private static let signature: OSType = 0x534E_4444 // 'SNDD'
@@ -35,7 +54,7 @@ final class HotKeys {
         let status = RegisterEventHotKey(
             UInt32(code),
             modifiers,
-            EventHotKeyID(signature: Self.signature, id: key.rawValue),
+            EventHotKeyID(signature: Self.signature, id: key.id),
             GetApplicationEventTarget(),
             OptionBits(kEventHotKeyExclusive),
             &ref
@@ -102,7 +121,7 @@ final class HotKeys {
                 event, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID),
                 nil, MemoryLayout<EventHotKeyID>.size, nil, &id
             )
-            guard read == noErr, id.signature == HotKeys.signature, let key = Key(rawValue: id.id) else {
+            guard read == noErr, id.signature == HotKeys.signature, let key = Key(id: id.id) else {
                 return OSStatus(eventNotHandledErr)
             }
             let pressed = GetEventKind(event) == UInt32(kEventHotKeyPressed)

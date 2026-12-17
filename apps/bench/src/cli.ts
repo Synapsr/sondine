@@ -6,6 +6,7 @@ import { scenarioIdSchema, scenarios, SCENARIO_IDS } from "./budget/scenarios.ts
 import { asrUsage, goldenUsage } from "./asr/usage.ts";
 import { journalUsage } from "./journal/usage.ts";
 import { sameMomentUsage } from "./same-moment/usage.ts";
+import { perfUsage } from "./perf/usage.ts";
 import { selfEchoUsage } from "./self-echo/usage.ts";
 import { voicesUsage } from "./voices/usage.ts";
 import { vocabularyUsage } from "./vocabulary/usage.ts";
@@ -44,6 +45,8 @@ ${asrUsage}
 ${goldenUsage}
 
 ${journalUsage}
+
+${perfUsage}
 
 ${sameMomentUsage}
 
@@ -96,6 +99,11 @@ async function main(argv: readonly string[]): Promise<number> {
     allowExtensionlessTs();
     const { journalMain } = await import("./journal/cli.ts");
     return journalMain(command, rest, (message) => new UsageError(message));
+  }
+  if (group === "perf") {
+    allowExtensionlessTs();
+    const { perfMain } = await import("./perf/cli.ts");
+    return perfMain(command, rest, (message) => new UsageError(message));
   }
   if (group === "same-moment") {
     allowExtensionlessTs();

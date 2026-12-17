@@ -17,7 +17,9 @@ import { workerFailureFields } from "./worker-failure.ts";
 
 // The requests a server holds, in memory only: their audio as it arrives, one
 // at a time on the engine, taking turns between clients, and the result until
-// its client has it. Everything of a session is dropped with it.
+// its client has it. Everything of a session is dropped with it. A server with
+// several engines (ADR 066) keeps one loaded at a time: a request for another
+// lets go of it first, in its turn.
 
 export interface SessionLimits {
   /** Audio held at once, over every session. */
@@ -49,6 +51,8 @@ interface Session {
   readonly clientId: string;
   readonly channel: Channel;
   readonly job: AsrJob;
+  /** The engine it runs on: one of `SessionsOptions.engines`, or the default's null. */
+  readonly engineId: string | null;
   readonly bytes: number;
   readonly chunkCount: number;
   chunks: (Buffer | null)[];
@@ -68,7 +72,10 @@ interface Session {
 export type ServerLog = (event: string, fields?: Readonly<Record<string, string | number>>) => void;
 
 export interface SessionsOptions {
+  /** The default engine. */
   readonly engine: AsrEngine;
+  /** Every engine by the id the server names it, the default's included (ADR 066). */
+  readonly engines?: ReadonlyMap<string, AsrEngine>;
   readonly limits?: Partial<SessionLimits>;
   readonly log?: ServerLog;
   readonly now?: () => number;
@@ -87,6 +94,8 @@ export class Sessions {
   private readonly served = new Map<string, number>();
   private turns = 0;
   private current: Session | null = null;
+  /** The engine that ran last, which may still hold the card. */
+  private loaded: AsrEngine | null = null;
   private unloadTimer: NodeJS.Timeout | null = null;
   private readonly sweeper: NodeJS.Timeout;
   private readonly options: SessionsOptions;
@@ -133,7 +142,7 @@ export class Sessions {
     return randomBytes(16).toString("hex");
   }
 
-  add(id: string, clientId: string, channel: Channel, job: AsrJob): void {
+  add(id: string, clientId: string, channel: Channel, job: AsrJob, engineId?: string): void {
     const bytes = job.samples * 2;
     const chunkCount = Math.ceil(bytes / CHUNK_BYTES);
     this.sessions.set(id, {
@@ -141,6 +150,7 @@ export class Sessions {
       clientId,
       channel,
       job,
+      engineId: engineId ?? null,
       bytes,
       chunkCount,
       chunks: Array.from({ length: chunkCount }, () => null),
@@ -266,7 +276,36 @@ export class Sessions {
     clearInterval(this.sweeper);
     if (this.unloadTimer !== null) clearTimeout(this.unloadTimer);
     for (const id of this.sessions.keys()) this.drop(id);
-    await this.options.engine.unload();
+    await Promise.all(this.allEngines().map((engine) => engine.unload()));
+  }
+
+  private allEngines(): AsrEngine[] {
+    return [...new Set([this.options.engine, ...(this.options.engines?.values() ?? [])])];
+  }
+
+  private engineOf(session: Session): AsrEngine {
+    return session.engineId === null
+      ? this.options.engine
+      : (this.options.engines?.get(session.engineId) ?? this.options.engine);
+  }
+
+  /**
+   * Lets go of the engine that ran last when this one is another: one engine
+   * holds the card at a time. Logged with the time the change took, in fixed
+   * words (the engines' ids).
+   */
+  private async switchTo(engine: AsrEngine): Promise<void> {
+    const before = this.loaded;
+    this.loaded = engine;
+    if (before === null || before === engine) return;
+    const started = performance.now();
+    await before.unload();
+    await engine.load();
+    this.log("engine-switched", {
+      from: before.manifest.id,
+      to: engine.manifest.id,
+      ms: Math.round(performance.now() - started),
+    });
   }
 
   private queued(): Session[] {
@@ -306,9 +345,9 @@ export class Sessions {
     } finally {
       this.current = null;
       this.countAhead();
-      const { engine } = this.options;
+      const engine = this.loaded;
       // Node fires a timer of Infinity at once: a model kept loaded has none.
-      if (Number.isFinite(this.limits.unloadMs)) {
+      if (engine !== null && Number.isFinite(this.limits.unloadMs)) {
         this.unloadTimer = setTimeout(() => {
           if (this.current === null) void engine.unload().catch(() => undefined);
         }, this.limits.unloadMs);
@@ -329,7 +368,9 @@ export class Sessions {
     });
     session.chunks = [];
     try {
-      const result = await this.options.engine.transcribe(
+      const engine = this.engineOf(session);
+      await this.switchTo(engine);
+      const result = await engine.transcribe(
         {
           id: session.id,
           samples,
@@ -362,11 +403,21 @@ export class Sessions {
       const code = error instanceof EngineError ? error.code : "internal";
       const own = code === "invalid_output" || code === "rejected";
       const reason = reasonOf(error);
-      this.setState(session, { state: "failed", code: own ? code : "failed", reason });
       // A fixed code (`untimed`…), never the engine's message, which may quote its text;
       // how the worker failed to load or died, in fixed words (Téo, 2026-12-03).
       const worker = error instanceof EngineError ? workerFailureFields(error) : null;
       this.log("failed", { code, ...(reason === null ? {} : { reason }), ...worker });
+      if (code === "load_failed" || reason === "cuda-oom") {
+        // The model did not load (the card or the memory full, 3 and 7 Dec
+        // 2026), or the card filled during the request (it is shared): the
+        // server's trouble, not the audio's. The session is forgotten, so its
+        // Mac's next look reads « forgot the session », `server_busy` to every
+        // Mac already installed: it waits and sends it again later, nothing
+        // counted against the episode.
+        this.drop(session.id);
+        return;
+      }
+      this.setState(session, { state: "failed", code: own ? code : "failed", reason });
     } finally {
       samples.fill(0);
       session.touchedAt = this.now();

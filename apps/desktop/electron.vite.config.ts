@@ -1,4 +1,3 @@
-import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { resolve } from "node:path";
 import { paraglideVitePlugin } from "@inlang/paraglide-js";
@@ -6,7 +5,6 @@ import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "electron-vite";
 import type { Plugin } from "vite";
-import { releaseNotes } from "./scripts/release-notes.mjs";
 import { paraglideOptions } from "./scripts/paraglide-options.mjs";
 import { developmentCsp, PRODUCTION_CSP } from "./src/shared/csp";
 
@@ -106,15 +104,6 @@ export default defineConfig(({ command }) => {
     },
     renderer: {
       root: at("src/renderer"),
-      // What this version brings, for the note after an update (ADR 045).
-      define: {
-        RELEASE_NOTES: JSON.stringify(
-          releaseNotes(
-            readFileSync(at("../../CHANGELOG.md"), "utf8"),
-            String(JSON.parse(readFileSync(at("package.json"), "utf8")).version),
-          ),
-        ),
-      },
       plugins: [
         contentSecurityPolicy(),
         graphicalEditor(),

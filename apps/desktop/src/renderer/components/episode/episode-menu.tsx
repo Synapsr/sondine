@@ -514,9 +514,12 @@ export function DeleteDialog({
  */
 export function RedoMenu({
   episodeId,
+  part,
   separated = false,
 }: {
   episodeId: number;
+  /** One dictation of several in its episode: its audio alone. */
+  part?: { readonly fromMs: number; readonly toMs: number } | undefined;
   /** A separator after it, when it shows: none is left alone in a menu without it. */
   separated?: boolean;
 }) {
@@ -553,7 +556,13 @@ export function RedoMenu({
             <MenuItem
               key={artifact.artifactId}
               disabled={redo.isPending}
-              onClick={() => redo.mutate({ episodeId, model: artifact.artifactId })}
+              onClick={() =>
+                redo.mutate({
+                  episodeId,
+                  model: artifact.artifactId,
+                  ...(part === undefined ? {} : { part: { ...part } }),
+                })
+              }
             >
               {m.episode_dictate_redo_with({ model: artifact.displayName })}
             </MenuItem>

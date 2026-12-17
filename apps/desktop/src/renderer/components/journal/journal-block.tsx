@@ -37,10 +37,10 @@ import { Link } from "@tanstack/react-router";
 import { useState, type KeyboardEvent, type ReactNode } from "react";
 import { errorMessage, orpc } from "../../core/orpc";
 import { useMediaQuery } from "../../lib/media-query";
-import { clock, confidenceLabel } from "../../lib/labels";
+import { clock, confidenceLabel, dayAndTime } from "../../lib/labels";
 import { Hint } from "@sondine/ui/components/hint";
 import { m } from "../../paraglide/messages.js";
-import { getLocale } from "../../paraglide/runtime.js";
+import { useStepNotice } from "../shell/edit-commands";
 import { useDisplaySettings } from "../today/display-settings";
 import {
   commitmentCitations,
@@ -50,6 +50,7 @@ import {
   commitmentText,
   daysWaited,
   dueLabel,
+  journalPausedLine,
   journalPieces,
   journalText,
   journalVoiceHeard,
@@ -148,7 +149,11 @@ function FoldedCommitments({ label, children }: { label: string; children: React
         {label}
       </CollapsibleTrigger>
       <CollapsiblePanel>
-        <ul className="flex flex-col">{children}</ul>
+        {/*
+         * The panel clips what leaves it: room above the first row for the
+         * actions floating half over its top edge (Téo's 0.19.0, cut off).
+         */}
+        <ul className="flex flex-col pt-xs">{children}</ul>
       </CollapsiblePanel>
     </Collapsible>
   );
@@ -355,7 +360,8 @@ function PendingLine({ data }: { data: JournalDay }) {
       </p>
       {state.claudePaused ? (
         <p>
-          {m.journal_claude_paused()} <SettingsLink>{m.journal_claude_paused_link()}</SettingsLink>
+          {journalPausedLine(state.provider)}{" "}
+          <SettingsLink>{m.journal_claude_paused_link()}</SettingsLink>
         </p>
       ) : null}
     </div>
@@ -371,6 +377,9 @@ export function ConversationLines({ conversation }: { conversation: JournalConve
     </ul>
   );
 }
+
+/** A word that failed: `useMark` already said so. */
+const ignore = () => {};
 
 /** Marks a line or a commitment; a mark the model's line no longer matches is gone. */
 function useMark() {
@@ -430,7 +439,7 @@ function LineMenu({
 
 function JournalLineRow({ line }: { line: JournalLine }) {
   const mark = useMark();
-  const toasts = useToastManager();
+  const notify = useStepNotice();
   const [editing, setEditing] = useState(false);
   const target = { itemId: line.itemId, markId: line.markId };
   const text = journalText(line.text, line.voices);
@@ -464,24 +473,13 @@ function JournalLineRow({ line }: { line: JournalLine }) {
             icon: <XIcon />,
             danger: true,
             run: () =>
-              mark.mutate(
-                { ...target, change: { status: "dismissed" } },
-                {
-                  onSuccess: (result) =>
-                    toasts.add({
-                      title: m.journal_dismissed(),
-                      actionProps: {
-                        children: m.journal_undo(),
-                        onClick: () =>
-                          mark.mutate({
-                            itemId: line.itemId,
-                            markId: result.markId,
-                            change: { status: "open" },
-                          }),
-                      },
-                    }),
-                },
-              ),
+              void mark
+                .mutateAsync({ ...target, change: { status: "dismissed" } })
+                .then(
+                  ({ step }) =>
+                    step === null ? undefined : notify(step, { title: m.journal_dismissed() }),
+                  ignore,
+                ),
           },
         ]}
       />
@@ -524,7 +522,7 @@ export function CommitmentRow({
   waited?: boolean;
 }) {
   const mark = useMark();
-  const toasts = useToastManager();
+  const notify = useStepNotice();
   const calm = useMediaQuery("(prefers-reduced-motion: reduce)");
   const [editing, setEditing] = useState(false);
   const [dating, setDating] = useState(false);
@@ -537,10 +535,21 @@ export function CommitmentRow({
   const people = commitmentPeople(commitment);
   const due = commitment.due === null ? null : dueLabel(commitment.due, today);
   const change = (next: JournalMarkInput["change"]) => mark.mutate({ ...target, change: next });
+  /**
+   * Checked: a notice names it, with « Annuler » (useStepNotice); ⌘Z
+   * undoes it as well, then and later (ADR 017).
+   */
+  const tellChecked = ({ step }: { step: number | null }) => {
+    if (step === null) return;
+    notify(step, {
+      title: m.journal_checked(),
+      description: m.undo_place_line({ text: commitmentText(commitment) }),
+    });
+  };
   const finish = () => {
     // The list of open commitments loses the row once it is done: show the strike first.
     if (!showDay || calm) {
-      change({ status: "done" });
+      void mark.mutateAsync({ ...target, change: { status: "done" } }).then(tellChecked, ignore);
       return;
     }
     setFinishing("struck");
@@ -548,10 +557,9 @@ export function CommitmentRow({
     setTimeout(() => setFinishing("folding"), STRIKE_MS + HOLD_MS);
     setTimeout(
       () =>
-        mark.mutate(
-          { ...target, change: { status: "done" } },
-          { onError: () => setFinishing(null) },
-        ),
+        void mark
+          .mutateAsync({ ...target, change: { status: "done" } })
+          .then(tellChecked, () => setFinishing(null)),
       STRIKE_MS + HOLD_MS + FOLD_MS,
     );
   };
@@ -654,12 +662,14 @@ export function CommitmentRow({
           {/*
            * Its actions in one click each, under the pointer (Téo, 2026-12-02):
            * floating over the row's top edge, half above it, so they take no
-           * room from the words while they wait.
+           * room from the words while they wait. No stacking of their own: the
+           * row before is drawn under them, and « Retirer cet engagement ? »,
+           * drawn after everything, over them (Téo's 0.19.0).
            */}
           <span
             hidden={select !== undefined}
             className={cn(
-              "absolute end-zero top-zero z-[1] flex -translate-y-1/2 items-center corner-s bg-cte-canvas p-[2px] shadow-m ring-[1px] ring-neutral-4",
+              "absolute end-zero top-zero flex -translate-y-1/2 items-center corner-s bg-cte-canvas p-[2px] shadow-m ring-[1px] ring-neutral-4",
               "pointer-events-none opacity-0 transition-opacity duration-motion ease-motion motion-reduce:transition-none",
               "group-hover/journal:pointer-events-auto group-hover/journal:opacity-100",
               "group-focus-within/journal:pointer-events-auto group-focus-within/journal:opacity-100",
@@ -674,24 +684,15 @@ export function CommitmentRow({
             </RowAction>
             <RemoveConfirm
               onConfirm={() =>
-                mark.mutate(
-                  { ...target, change: { status: "dismissed" } },
-                  {
-                    onSuccess: (result) =>
-                      toasts.add({
-                        title: m.journal_not_commitment_done(),
-                        actionProps: {
-                          children: m.journal_undo(),
-                          onClick: () =>
-                            mark.mutate({
-                              itemId: commitment.itemId,
-                              markId: result.markId,
-                              change: { status: "open" },
-                            }),
-                        },
-                      }),
-                  },
-                )
+                void mark
+                  .mutateAsync({ ...target, change: { status: "dismissed" } })
+                  .then(
+                    ({ step }) =>
+                      step === null
+                        ? undefined
+                        : notify(step, { title: m.journal_not_commitment_done() }),
+                    ignore,
+                  )
               }
             />
           </span>
@@ -894,20 +895,6 @@ function CommitmentContext({ commitment }: { commitment: JournalCommitment }) {
       )}
     </div>
   );
-}
-
-/** « 14:03 », or « 7 nov. 14:03 » among several days. */
-function dayAndTime(ms: number, today: string): string {
-  const date = new Date(ms);
-  const day = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
-  if (day === today) return clock(ms);
-  // Short: the due date beside it is the one that matters.
-  const label = new Intl.DateTimeFormat(getLocale(), {
-    day: "numeric",
-    month: "short",
-    ...(day.slice(0, 4) === today.slice(0, 4) ? {} : { year: "numeric" }),
-  }).format(date);
-  return `${label} ${clock(ms)}`;
 }
 
 /** A line's words and its voices, each voice as it reads now. */

@@ -10,6 +10,9 @@ const args: CoreArguments = {
   macosVersion: "27.0.1",
   updateBlock: null,
   updateTestFeed: null,
+  updateNote: false,
+  updateReady: null,
+  cleanupDev: null,
   statsEndpoint: "https://stats.sondine.app/v1/report",
   modelsDir: "/Users/t/Library/Application Support/Sondine/models",
   speechBinary:
@@ -21,11 +24,13 @@ const args: CoreArguments = {
   voiceModel:
     "/Applications/Sondine.app/Contents/Helpers/Sondine Voice.app/Contents/Resources/wespeaker_v2.mlmodelc",
   aecBinary: "/Applications/Sondine.app/Contents/Helpers/sondine-aec",
+  annotateBinary: null,
   textServer:
     "/Applications/Sondine.app/Contents/Helpers/Sondine Text.app/Contents/MacOS/llama-server",
   textSocket: "/Users/t/Library/Containers/app.sondine.text/Data/tmp/sondine-text.sock",
   agentRelay: "/Applications/Sondine.app/Contents/Helpers/sondine-mcp",
   agentRelaySocketArgument: false,
+  devFakeCodex: null,
   browserRelay: "/Applications/Sondine.app/Contents/Helpers/sondine-browser",
   browserRelaySocketArgument: false,
   browserExtension: "/Applications/Sondine.app/Contents/Resources/browser-extension",
@@ -74,6 +79,8 @@ describe("core arguments", () => {
       agentRelaySocketArgument: true,
     };
     expect(parseCoreArguments(coreArgv(dev))).toEqual(dev);
+    const fake = { ...args, devFakeCodex: "/data/run/dev/fake-codex" };
+    expect(parseCoreArguments(coreArgv(fake))).toEqual(fake);
     const none = { ...args, agentRelay: null };
     expect(parseCoreArguments(coreArgv(none))).toEqual(none);
     expect(coreConfigFrom(none).agentRelay).toBeNull();

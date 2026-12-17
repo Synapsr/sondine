@@ -11,12 +11,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const core = vi.hoisted(() => ({
   destination: "device",
+  deviceMode: "full",
   tooBig: false,
   /** Every call that could send something, or change the place in force. */
   calls: [] as string[],
   lastInvite: undefined as string | undefined,
   reset() {
     this.destination = "device";
+    this.deviceMode = "full";
     this.tooBig = false;
     this.calls = [];
     this.lastInvite = undefined;
@@ -24,6 +26,7 @@ const core = vi.hoisted(() => ({
   status() {
     return {
       destination: this.destination,
+      deviceMode: this.deviceMode,
       own: null,
       beta: {
         available: true,
@@ -36,10 +39,11 @@ const core = vi.hoisted(() => ({
 }));
 
 vi.mock("../../core/orpc", () => {
-  const mutation = (name: string, run: (input: { destination?: string }) => unknown) => ({
+  type Input = { destination?: string; deviceMode?: string };
+  const mutation = (name: string, run: (input: Input) => unknown) => ({
     mutationOptions: (options: object = {}) => ({
       ...options,
-      mutationFn: async (input: { destination?: string }) => {
+      mutationFn: async (input: Input) => {
         core.calls.push(name);
         return run(input);
       },
@@ -54,8 +58,9 @@ vi.mock("../../core/orpc", () => {
     orpc: {
       compute: {
         get: query("compute", () => core.status()),
-        choose: mutation("choose", ({ destination }) => {
+        choose: mutation("choose", ({ destination, deviceMode }) => {
           core.destination = destination ?? "device";
+          core.deviceMode = deviceMode ?? core.deviceMode;
           return core.status();
         }),
         connect: mutation("connect", () => ({ outcome: "connected", status: core.status() })),
@@ -79,13 +84,15 @@ vi.mock("../../core/orpc", () => {
 
 vi.mock("../models/model-panel", () => ({
   ModelPanel: () => createElement("div", { id: "model-panel" }),
-  useModels: () => ({ data: {} }),
+  useModels: () => ({ data: { light: ["qwen3-asr-1.7b-q8", "nemotron-3-diarization-99m-q8"] } }),
 }));
 
 vi.mock("../models/model-view", () => ({
   modelsBusy: () => false,
   modelsReady: () => false,
   modelsTooBig: () => core.tooBig,
+  lightModels: () => [],
+  lightReady: () => false,
   memoryAsked: () => ({ needed: 32, memory: 16 }),
 }));
 
@@ -219,7 +226,7 @@ function press(text: string): void {
   button.click();
 }
 
-async function open(destination: "device" | "own" | "beta"): Promise<void> {
+async function open(destination: "device" | "light" | "own" | "beta"): Promise<void> {
   // The models' query may still arrive and draw the choice again, so a click
   // on the radio found before it is lost: picked again until it holds.
   await vi.waitFor(() => {
@@ -308,6 +315,25 @@ describe("the first run's transcription step", () => {
     );
     press(m.welcome_without_model());
     expect(steps).toEqual(["next"]);
+  });
+
+  it("offers the light transcription on a small Mac, never picked for the user (ADR 062)", async () => {
+    core.tooBig = true;
+    await render();
+    await vi.waitFor(() => expect(document.querySelector("#radio-light")).not.toBeNull());
+    expect(picked()).toBe("");
+    expect(document.body.textContent).toContain(m.compute_device_light_detail());
+    await open("light");
+    await vi.waitFor(() => expect(title()).toBe(m.compute_device_light()));
+    expect(document.body.textContent).toContain(m.welcome_light_intro());
+    expect(core.calls).toEqual(["choose"]);
+    expect(core.status()).toMatchObject({ destination: "device", deviceMode: "light" });
+  });
+
+  it("keeps the light offer away from a Mac that runs the complete one", async () => {
+    await render();
+    await vi.waitFor(() => expect(picked()).toBe("device"));
+    expect(document.querySelector("#radio-light")).toBeNull();
   });
 
   it("lets a user join with a Cloud invite link or code during the first run", async () => {

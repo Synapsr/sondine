@@ -2,6 +2,7 @@ import type { AnalysisInput, AnalysisRegion } from "@sondine/db";
 import type { AsrResult, AsrSegment } from "@sondine/engines";
 import { describe, expect, it } from "vitest";
 import {
+  speechSecondsIn,
   cutTurns,
   deriveTurns,
   echoTracks,
@@ -148,6 +149,22 @@ describe("planRequests", () => {
     const plan = planRequests(input([region(1, 0, 1500)]), { maxRequestSeconds: 600 });
     expect(plan.length).toBe(3);
     expect(plan.every((request) => request.samples <= s(600))).toBe(true);
+  });
+});
+
+describe("speechSecondsIn", () => {
+  it("gives the speech of each extent in seconds of the request's audio", () => {
+    // Two extents: [8.5, 40.8) and [98.5, 110.8) s of the run, roll included.
+    const [request] = planRequests(
+      input([region(1, 10, 20), region(1, 30, 40), region(1, 100, 110)]),
+    );
+    if (request === undefined) throw new Error("no request");
+    const speech = speechSecondsIn(request);
+    expect(speech.map(({ startSec, endSec }) => [startSec, endSec])).toEqual([
+      [1.5, 11.5],
+      [21.5, 31.5],
+      [32.3 + 1.5, 32.3 + 11.5],
+    ]);
   });
 });
 

@@ -7,13 +7,17 @@ import {
 } from "./shortcut-rules";
 
 // The shortcuts main owns (Settings ▸ Raccourcis): the menu's « Réglages »,
-// and the two that work anywhere on the Mac, registered by main even with no
-// window open. The user's choices come from core (`shortcuts.get`), the one
-// place main and the window read; main checks them again before it registers
-// anything (shortcut-rules.ts), so a key core should never have kept is never
-// taken from the other apps.
+// the two that work anywhere on the Mac, registered by main even with no
+// window open, and the annotation key, which main hands to sondine-annotate
+// during a recorded call (ADR 065). The user's choices come from core
+// (`shortcuts.get`), the one place main and the window read; main checks them
+// again before it registers anything (shortcut-rules.ts), so a key core
+// should never have kept is never taken from the other apps.
 
-type MainShortcutId = Extract<ShortcutId, "settings.open" | "context.paste" | "recent.keep">;
+type MainShortcutId = Extract<
+  ShortcutId,
+  "settings.open" | "context.paste" | "recent.keep" | "annotation.start"
+>;
 
 /** Electron accelerators for main's shortcuts; null for one the user unbound. */
 export interface MainAccelerators {
@@ -52,21 +56,26 @@ export function toAccelerator(binding: string): string | null {
 }
 
 /**
- * Main's accelerators from the user's choices: a missing choice keeps the
- * default; a set of choices core should have refused, or a choice main may
- * not register, gives the default back.
+ * The binding main uses for `id`: a missing choice keeps the default; a set
+ * of choices core should have refused, or a choice main may not use, gives
+ * the default back; null for one the user unbound.
  */
+function chosenBinding(
+  overrides: Readonly<Record<string, string | null>>,
+  id: MainShortcutId,
+): string | null {
+  const override = overridesProblem(overrides) === null ? overrides[id] : undefined;
+  return override === undefined || (override !== null && bindingProblem(id, override) !== null)
+    ? SHORTCUT_RULES[id].defaultBinding
+    : override;
+}
+
+/** Main's accelerators from the user's choices (`chosenBinding`). */
 export function mainAccelerators(
   overrides: Readonly<Record<string, string | null>>,
 ): MainAccelerators {
-  const trusted = overridesProblem(overrides) === null;
   const accelerator = (id: MainShortcutId): string | null => {
-    const override = trusted ? overrides[id] : undefined;
-    const fallback = SHORTCUT_RULES[id].defaultBinding;
-    const binding =
-      override === undefined || (override !== null && bindingProblem(id, override) !== null)
-        ? fallback
-        : override;
+    const binding = chosenBinding(overrides, id);
     return binding === null ? null : toAccelerator(binding);
   };
   return {
@@ -74,4 +83,26 @@ export function mainAccelerators(
     paste: accelerator("context.paste"),
     keep: accelerator("recent.keep"),
   };
+}
+
+/**
+ * The annotation key as sondine-annotate reads it (« Control+Alt+Mod+A »:
+ * Mod is ⌘, the last part the character the key types), from the user's
+ * choices (`chosenBinding`); null when the user unbound it.
+ */
+export function annotateShortcut(
+  overrides: Readonly<Record<string, string | null>>,
+): string | null {
+  const binding = chosenBinding(overrides, "annotation.start");
+  const parsed = binding === null ? null : parseBinding(binding);
+  if (parsed === null) return null;
+  return [
+    parsed.control && "Control",
+    parsed.alt && "Alt",
+    parsed.shift && "Shift",
+    parsed.meta && "Mod",
+    parsed.key,
+  ]
+    .filter((part) => part !== false)
+    .join("+");
 }

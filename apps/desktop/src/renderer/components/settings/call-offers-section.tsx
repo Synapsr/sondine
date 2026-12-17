@@ -60,7 +60,7 @@ export function CallOffersSection() {
 }
 
 /** macOS's word on Sondine's notifications, read on mount and when the window gets focus back. */
-export function useNotificationPermission(): NotificationPermission {
+function useNotificationPermission(): NotificationPermission {
   const [permission, setPermission] = useState<NotificationPermission>("unknown");
   useEffect(() => {
     let live = true;
@@ -83,7 +83,7 @@ export function useNotificationPermission(): NotificationPermission {
   return permission;
 }
 
-export function PermissionNote({ permission }: { permission: NotificationPermission }) {
+function PermissionNote({ permission }: { permission: NotificationPermission }) {
   if (permission === "allowed" || permission === "unknown") return null;
   return (
     <div className="flex flex-wrap items-center gap-s">

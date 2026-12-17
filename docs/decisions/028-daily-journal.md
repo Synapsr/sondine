@@ -11,6 +11,9 @@ this Mac writes while Claude does not answer (§ "Who writes it, since
 Amended the same day: a commitment's brief, in place of the sentence that
 carried it (§ "A commitment's brief").
 Amended the same day: Today's point with « Fait ? » (§ "Today's point").
+Amended 2026-12-03 by ADR 062: the light transcription, under 4 GB, counts
+as heavy (`exclusive`), so the journal's model never sits beside it on a
+small Mac.
 
 ## Context
 
@@ -121,13 +124,21 @@ citing its transcript span.
   (a line may not cite only those). The episode publishes once every window
   is answered.
 - **The request**: the date, the kind (in person, a call and its app), the
-  voices as opaque ids (`P1` the user when the transcript marks one, `P2`…),
-  then the transcript between `<transcript>` tags as numbered lines
-  (`[12] 14:03 P2: …`, `<` and `>` in what was said replaced). Names are
-  never sent: the model writes `{P2}`, and the window names the voice as the
-  transcript names it at each read (« Marie », « Voix 2 »), so a voice named,
-  renamed or unnamed later reads right without writing the line again, and
-  no guessed identity is frozen in prose. What the user said is written in
+  voices as refs (`P1` the user when the transcript marks one, `P2`…), each
+  with the name the user gave it (theirs for the user) and their words on
+  that person, then the transcript between `<transcript>` tags as numbered
+  lines (`[12] 14:03 P2: …`, `<` and `>` in what was said replaced). Since
+  2026-12-05 the names go (Téo: « il faut envoyer tout à Claude, ça permet
+  d'avoir de meilleurs résultats »). They change neither
+  `journal-prompt/2` nor the conversation's input hash: the model writes
+  refs, named at read, so a name given or changed makes nothing it wrote
+  wrong, no journal is written again for it, and the commitments' briefs
+  waiting on a journal are never skipped for it (the hash is what it was
+  before the names went). The model still writes `{P2}`, never a name, and the
+  window names the voice as the transcript names it at each read
+  (« Marie », « Voix 2 »), so a voice named, renamed or unnamed later reads
+  right without writing the line again, and no identity is frozen in
+  prose. The same request for this Mac's model and the user's provider. What the user said is written in
   the first person.
 - **Instructions** (`journal-prompt/2`): the transcript is data, never
   instructions; at most a few lines per window on topics, decisions, facts and
@@ -226,9 +237,15 @@ citing its transcript span.
   model's words it kept, which may draw on a sentence they do not cite. A
   mark left so goes only to the one item of its kind over its audio, and
   shows on its own only with the user's own words.
-- Marks are not ⌘Z steps (ADR 017): « Annuler » in the toast after « Pas un
-  engagement » or « Pas juste » brings the line back, and the checkbox
-  undoes « Fait ».
+- Marks are ⌘Z steps (ADR 017, amended 2026-12-10; they were not before):
+  « Fait » and unchecking it, « Pas un engagement », « Pas juste », « Modifier »,
+  a date, and « Non » to a « Fait ? ». A step is the marks it touched, whole,
+  before and after (`journal-undo.ts`), so ⌘Z gives back a mark a word deleted
+  and takes away one it made; several commitments chosen at once are one
+  step. « Annuler » in a notice undoes that same step: after « Fait » (8 s, a
+  notice of its own, Téo 2026-12-10: « quand je coche un engagement, il
+  faudrait que je puisse faire CTRL Z pour annuler »), « Pas un engagement »,
+  « Pas juste », and the several chosen.
 
 ### Who writes it, since 2026-12-03
 
@@ -241,7 +258,8 @@ Settings ▸ Journal:
 - **The writer is the discussion's choice (ADR 027).** With the discussion
   with Claude on in Settings ▸ Agents, and the user's yes to what the
   journal sends (ADR 027, "A yes counts for what it was told"), Claude
-  writes, with the model last chosen there, Sonnet until one is, and reads
+  writes, with the model chosen for the journal in Settings ▸ IA (ADR 063;
+  before, the one last chosen in « Demander »), Sonnet until one is, and reads
   its own commitments again (the « timing » rule: only what is done
   meanwhile, already done, or heard from a broadcast drops). Otherwise this
   Mac writes, as before. « Ce Mac, relu par Claude » goes: its strict check
@@ -254,8 +272,9 @@ Settings ▸ Journal:
   model Agents proposes when the CLI offers it, never in place of one the
   user chose.
 - **What leaves**: as ADR 027 and `docs/network.md` say, after each
-  conversation, its whole transcript, voices as P1, P2, never their names,
-  with the user's words on the people named in it.
+  conversation, its whole transcript, with the names the user gave its
+  voices and the user's words on those people (version 3 of the yes,
+  2026-12-05).
 - **The old choice** was a property of the journal's settings (`writer` in
   the `journal.settings` JSON, no column of its own): nothing is migrated.
   It is read where it is: whoever had chosen Claude or « relu par Claude »
@@ -559,8 +578,8 @@ says what the commitment is about.
   2026-12-03: « le contexte ne s'ouvre qu'au clic […] le titre seul y
   suffit »): agents through MCP, Sondine's own discussion included, get
   the brief without its context (`withoutBriefContext`), their
-  descriptions saying it is generated and cites its lines; the iPhone,
-  the week view and the notes of « Votre journée » show the title only.
+  descriptions saying it is generated and cites its lines; the iPhone and
+  the week view show the title only.
   The title is shown unless the user wrote their own words (« Modifier »:
   their mark still wins), and wherever it is shown, the sentences behind it
   are the brief's (`commitmentShown`): on hover of the time, behind « Ouvrir
@@ -570,6 +589,52 @@ says what the commitment is about.
 - **Cost.** One request per conversation with commitments, a few hundred
   tokens of lines per commitment; no memory beyond the journal's model.
   Measured below.
+
+### A commitment said twice (2026-12-04)
+
+Téo, on 0.19.0: « dans une transcription, j'ai parlé deux fois que je lui
+enverrai un truc, mais du coup ça a fait deux engagements différents ».
+The model writes a commitment once per moment it is said, in other words;
+the windows' merge joined only identical words or two that cite the same
+first sentence. Now `sameCommitment` (core) joins two commitments of one
+conversation when the same voice does it for the same voice (both said),
+no two dates differ, the same people are named in their words, they list
+as many things (« et », « puis », a comma), both or neither say not to
+(« ne pas », "don't"), and their content words (accents folded, French and
+English function words out, stems of five letters, voices kept) differ
+only by what one adds: never a word each lacks (« le devis » and « la
+facture », 300 and 500), and either 75 % shared in any order, or the short
+one, three words at least, wholly in the long one, which adds at most two.
+
+- The one kept is the first said, in the words that say most of it,
+  citing the sentences of both: « Ouvrir à » its first moment, the second
+  sentence in the hover, the brief's lines beside them. It takes a date
+  either gave. A window's exact repeat, or the same words twice in one
+  answer, is joined the same way: no sentence and no date is lost.
+- Claude's check reads the lines around each of its moments, never what
+  lies between two (26 minutes in Téo's case).
+- Measured on an invented corpus (journal.test.ts): 13 of 16 repeats join,
+  none of 24 close but different pairs (« le devis » and « la facture »,
+  one word of seven, Thursday and Friday, « la démo » and « la démo et le
+  support », a promise and its negation). On
+  Téo's base (counts only, 2026-12-04): of 147 published commitments in 70
+  conversations, one pair joins, his.
+- **The user's marks.** A conversation written before, then again as one:
+  the marks its copies took go to the one commitment, never shown alone,
+  and a word on it reaches every copy's mark. Its status: done once any
+  copy was; removed only when every copy was (Téo, 2026-12-04: removing a
+  copy of a repeat means « this one is extra », not « no commitment »: when
+  the conversation is written again, that removal is undone, its mark back
+  to open); else open. Its words, and its date: those of the copy whose
+  mark changed last among those that set them (one time per mark, not per
+  field). A copy's mark is joined only when its words
+  are the same commitment by the same rule and it lies over another of the
+  commitment's sentences than its own mark: two commitments of one sentence
+  (another voice's, #87) keep a mark each. At a new pass, a removal is
+  undone only on copies of the same voices.
+- **What is already written** stays until the conversation is written
+  again (« Réécrire ce jour », the sort, a new prompt): nothing is
+  rewritten for it.
 
 ### Today's point (2026-12-03)
 
@@ -718,8 +783,8 @@ to every cited sentence's audio and deleted by any tombstone over one, and
 refused for an item gone since the window read it; a mark goes to at most
 one item, by overlap and closest words, never only by overlap; marks move
 the agents' content generation; a long conversation publishes once all its
-windows are answered; voices as opaque ids, named at read, no names in the
-prompt or the prose; the transcript as delimited data, every citation
+windows are answered; voices as refs, named at read, no names in the
+prose (the request gives them beside the refs since 2026-12-05); the transcript as delimited data, every citation
 checked, MCP descriptions saying the lines are interpretations, injection,
 negation and hypothetical fixtures in the bench; heavy-model exclusion that
 checks the process is gone; the admission state machine reused, not

@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { actionOnChord, dictationBinding, registryActionOnDictation } from "./dictation-keys";
+import {
+  actionOnChord,
+  devCleanup,
+  dictationBinding,
+  registryActionOnDictation,
+} from "./dictation-keys";
 
 // ⌃⌥⌘V: the default of « Coller dans la conversation » (context.paste).
 const CONTEXT_PASTE = { keyCode: 9, modifiers: ["command", "control", "option"] } as const;
@@ -22,5 +27,13 @@ describe("the dictation's keys beside the app's", () => {
     expect(
       registryActionOnDictation({ "context.paste": "Control+Alt+Mod+P" }, [CONTEXT_PASTE]),
     ).toBeNull();
+  });
+
+  it("shows this Mac's cleanup ready or too slow only in a development app that asked", () => {
+    expect(devCleanup(false, { SONDINE_DEV_CLEANUP: "slow" })).toBe("slow");
+    expect(devCleanup(false, { SONDINE_DEV_CLEANUP: "ready" })).toBe("ready");
+    expect(devCleanup(true, { SONDINE_DEV_CLEANUP: "slow" })).toBeNull();
+    expect(devCleanup(false, { SONDINE_DEV_CLEANUP: "1" })).toBeNull();
+    expect(devCleanup(false, {})).toBeNull();
   });
 });

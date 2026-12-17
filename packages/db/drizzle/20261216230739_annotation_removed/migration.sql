@@ -1,0 +1,1 @@
+ALTER TABLE `context_annotations` ADD `removed_at_ms` integer;

@@ -1,4 +1,4 @@
-import { existsSync } from "node:fs";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { app } from "electron";
@@ -172,6 +172,29 @@ export function aecTool(): string | null {
   return existsSync(binary) ? binary : null;
 }
 
+const ANNOTATE_APP = "Sondine Annotate.app";
+
+/**
+ * sondine-annotate, the film and ink of an annotation during a call (ADR 065).
+ * Packaged: the sandboxed `Sondine Annotate.app`. Development: native/'s
+ * release build, when it is there; without it calls are not annotated.
+ */
+export function annotateTool(): string | null {
+  if (app.isPackaged) {
+    return join(
+      process.resourcesPath,
+      "..",
+      "Helpers",
+      ANNOTATE_APP,
+      "Contents",
+      "MacOS",
+      "sondine-annotate",
+    );
+  }
+  const binary = resolve(app.getAppPath(), "../../native/.build/release/sondine-annotate");
+  return existsSync(binary) ? binary : null;
+}
+
 const NOTCH_APP = "Sondine Notch.app";
 
 /**
@@ -236,6 +259,19 @@ export function agentRelay(
   }
   const debug = resolve(app.getAppPath(), "../../native/.build/debug/sondine-mcp");
   return existsSync(debug) ? { path: debug, socketArgument: true } : null;
+}
+
+/** Writes the fake Codex's launcher in `directory`: Electron as Node, the fake as Codex. */
+export function writeFakeCodexLauncher(directory: string): string {
+  const fake = resolve(app.getAppPath(), "../../packages/engines/test/fake-claude.ts");
+  const launcher = join(directory, "fake-codex");
+  mkdirSync(directory, { recursive: true });
+  writeFileSync(
+    launcher,
+    `#!/bin/sh\nELECTRON_RUN_AS_NODE=1 FAKE_CLAUDE_FLAVOR=codex exec "${process.execPath}" "${fake}" "$@"\n`,
+    { mode: 0o755 },
+  );
+  return launcher;
 }
 
 /**

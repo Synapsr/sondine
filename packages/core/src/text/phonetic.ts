@@ -54,21 +54,28 @@ const REWRITES: readonly (readonly [RegExp, string])[] = [
   [/G/gu, "g"],
 ];
 
+const KEY_CACHE_MAX = 50_000;
+const keyCache = new Map<string, string>();
+const ASCII_LETTERS_MIN3 = /^[a-z]{3,}$/u;
+const DOUBLED_LETTERS = /(.)\1+/gu;
+
 /** The word's phonetic key; a word with digits, or under three letters, is its own key. */
 export function phoneticKey(word: string): string {
-  if (!/^[a-z]{3,}$/u.test(word)) return word;
+  const cached = keyCache.get(word);
+  if (cached !== undefined) return cached;
+  if (!ASCII_LETTERS_MIN3.test(word)) return word;
   let key = word;
   for (const [pattern, replacement] of REWRITES) key = key.replace(pattern, replacement);
   // Doubled letters sound once.
-  key = key.replace(/(.)\1+/gu, "$1");
-  return key === "" ? word : key;
+  key = key.replace(DOUBLED_LETTERS, "$1");
+  const result = key === "" ? word : key;
+  if (keyCache.size >= KEY_CACHE_MAX) keyCache.clear();
+  keyCache.set(word, result);
+  return result;
 }
 
-/** Letters a word may start with when its key starts as `key` does: where to look for it. */
-export function phoneticInitials(key: string): readonly string[] {
-  const first = key[0];
-  if (first === undefined) return [];
-  const table: Record<string, string> = {
+const INITIALS_TABLE: Readonly<Record<string, readonly string[]>> = Object.fromEntries(
+  Object.entries({
     k: "ckqx",
     X: "cs",
     s: "scz",
@@ -80,7 +87,14 @@ export function phoneticInitials(key: string): readonly string[] {
     e: "aeh",
     o: "aeoh",
     u: "ouh",
-  };
-  const letters = table[first] ?? first;
-  return [...new Set([...letters, ...(isVowel(first) ? "h" : "")])];
+  }).map(([k, letters]) => [k, [...new Set([...letters, ...(isVowel(k) ? "h" : "")])]]),
+);
+
+/** Letters a word may start with when its key starts as `key` does: where to look for it. */
+export function phoneticInitials(key: string): readonly string[] {
+  const first = key[0];
+  if (first === undefined) return [];
+  const cached = INITIALS_TABLE[first];
+  if (cached !== undefined) return cached;
+  return isVowel(first) ? [first, "h"] : [first];
 }

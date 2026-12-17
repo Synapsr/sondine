@@ -6,8 +6,9 @@ import {
   createJsonLinesDecoder,
   encodeJsonLine,
 } from "@sondine/protocol";
-import type { DictationNative } from "@sondine/api";
+import type { DictationCancelReason, DictationKeyTraceInput, DictationNative } from "@sondine/api";
 import type { DictationToMain } from "../shared/core-messages";
+import { dictationKeyLines } from "./dictation-key-lines";
 
 // Sondine's own dictation (ADR 056), main's part: while the user has it on,
 // main runs `sondine-dictation` (the key, the paste, the sounds, the capsule)
@@ -22,21 +23,30 @@ export interface DictationLabels {
   readonly nothingHeard: string;
   readonly noMicrophone: string;
   readonly noModel: string;
+  /** A key or a click came with one key alone; `cancelledKept`: kept in Dictées. */
+  readonly cancelled: string;
+  readonly cancelledKept: string;
   /** « 10 min max »: the longest dictation was reached. */
   readonly limit: string;
+  /** « Nettoyage »: the text is cleaned before the paste (ADR 064). */
+  readonly cleaning: string;
+  /** « Brut »: what was said went, the cleanup gave nothing in time or was refused. */
+  readonly raw: string;
 }
 
 /** What main tells core, through its own oRPC client. */
 export interface DictationCore {
   start(id: string): void;
   stop(id: string): void;
-  cancel(id: string): void;
+  cancel(id: string, reason: DictationCancelReason): void;
   delivered(
     id: string,
     outcome: "pasted" | "copied" | "secure-input" | "refused",
     app: string | null,
   ): void;
   native(native: DictationNative | null): void;
+  /** A category the helper said of its key, for core's trace. */
+  keyTrace(input: DictationKeyTraceInput): void;
   /** The « Recoller la dernière dictée » chord was pressed. */
   pasteLast(): void;
 }
@@ -91,7 +101,7 @@ export function createDictation(options: DictationOptions): Dictation {
   /** The dictation the helper said it started and has not ended: cancelled if the helper dies. */
   let recording: string | null = null;
   let native: DictationNative = {
-    shortcut: null,
+    shortcuts: [],
     pasteLast: null,
     permissions: { accessibility: "unknown", postEvents: "unknown", listenEvents: "unknown" },
   };
@@ -109,9 +119,10 @@ export function createDictation(options: DictationOptions): Dictation {
     const labels = options.labels();
     send({
       type: "config",
-      shortcut: config.shortcut,
+      shortcuts: config.shortcuts,
       mode: config.mode,
       sounds: config.sounds,
+      escapeHoldMs: config.escapeHoldMs,
       pasteLast: config.pasteLast,
       labels: { copied: labels.copied, secureInput: labels.secureInput, error: labels.error },
     });
@@ -124,7 +135,7 @@ export function createDictation(options: DictationOptions): Dictation {
         sendConfig();
         return;
       case "shortcut":
-        native = { ...native, shortcut: event.status, pasteLast: event.pasteLast };
+        native = { ...native, shortcuts: event.statuses, pasteLast: event.pasteLast };
         core.native(native);
         return;
       case "paste-last":
@@ -151,7 +162,7 @@ export function createDictation(options: DictationOptions): Dictation {
         return;
       case "cancel":
         if (recording === event.id) recording = null;
-        core.cancel(event.id);
+        core.cancel(event.id, event.reason);
         return;
       case "delivered": {
         const outcome =
@@ -189,7 +200,9 @@ export function createDictation(options: DictationOptions): Dictation {
         else log("dictation.bad-event", { kind: result.error.kind });
       }
     });
-    process.stderr?.on("data", () => undefined);
+    // Its categories only, bounded: never other text (dictation-key-lines.ts).
+    const keyLines = dictationKeyLines({ pass: (input) => core.keyTrace(input), now });
+    process.stderr?.on("data", (chunk: Buffer) => keyLines.push(chunk));
     process.stdin?.on("error", () => undefined);
     process.on("error", () => log("dictation.process-error"));
     process.on("exit", (code, signal) => {
@@ -199,7 +212,7 @@ export function createDictation(options: DictationOptions): Dictation {
       log("dictation.exit", { code, signal });
       // Its key and ⎋ went with it: nothing could end that recording any more.
       if (recording !== null) {
-        core.cancel(recording);
+        core.cancel(recording, "helper-gone");
         recording = null;
       }
       if (stopping || config === null || !config.enabled) return;
@@ -252,7 +265,12 @@ export function createDictation(options: DictationOptions): Dictation {
             phase: message.phase,
             level: message.phase === "recording" ? (message.level ?? null) : null,
             text:
-              message.text === undefined || message.text === "" ? null : message.text.slice(-2_000),
+              message.phase === "cleaning"
+                ? options.labels().cleaning
+                : message.text === undefined || message.text === ""
+                  ? null
+                  : message.text.slice(-2_000),
+            speechHeard: message.phase === "recording" && message.speechHeard === true,
           });
           return;
         case "flash": {
@@ -263,6 +281,9 @@ export function createDictation(options: DictationOptions): Dictation {
             "no-model": labels.noModel,
             limit: labels.limit,
             error: labels.error,
+            cancelled: labels.cancelled,
+            "cancelled-kept": labels.cancelledKept,
+            raw: labels.raw,
           }[message.flash];
           send({
             type: "flash",

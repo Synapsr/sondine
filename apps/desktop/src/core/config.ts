@@ -1,6 +1,8 @@
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import type { UpdateBlock } from "@sondine/api";
+import type { DevCleanup } from "../shared/dictation-keys";
+import type { DevUpdateReady } from "../shared/updates";
 import { Context, Layer } from "effect";
 import { CoreArguments } from "../shared/core-messages";
 import { DATA_LAYOUT } from "../shared/data-layout";
@@ -20,7 +22,16 @@ export interface CoreConfigShape {
   /** Where the anonymous statistics go (ADR 042); null but in a packaged release. */
   readonly statsEndpoint: string | null;
   /** Why this app cannot replace itself, and a test build's own feed (ADR 045). */
-  readonly updates: { readonly blocked: UpdateBlock | null; readonly testFeed: string | null };
+  readonly updates: {
+    readonly blocked: UpdateBlock | null;
+    readonly testFeed: string | null;
+    /** Development only: the update card shows, as after an update (showsUpdateNote). */
+    readonly note: boolean;
+    /** Development only: a version ready, and what holds it (devUpdateReady). */
+    readonly ready: DevUpdateReady | null;
+  };
+  /** Development only: Settings shows this Mac's cleanup ready, or too slow (devCleanup, ADR 064). */
+  readonly cleanupDev: DevCleanup | null;
   /** `~/Library/Application Support/Sondine/models` (packages/engines model store). */
   readonly modelsDir: string;
   /** The speech.cpp worker executable, or null: analysis then waits for one. */
@@ -33,10 +44,14 @@ export interface CoreConfigShape {
   readonly voiceTool: { readonly binary: string; readonly model: string } | null;
   /** sondine-aec, or null: a call's microphone plays as recorded, level-matched (ADR 055). */
   readonly aecBinary: string | null;
+  /** sondine-annotate, to make an annotation's keyframes again (ADR 065); null when none. */
+  readonly annotateBinary: string | null;
   /** Where agents' MCP sessions arrive (ADR 011). */
   readonly agentSocket: string;
   /** The relay agents start, and whether they must pass it `--socket`; null when none reaches the data. */
   readonly agentRelay: { readonly path: string; readonly socketArgument: boolean } | null;
+  /** « Codex (labo) », the fake second AI provider of a development build that asked for it (ADR 063). */
+  readonly devFakeCodex: string | null;
   /** Where the browser extension's link arrives (ADR 023). */
   readonly browserSocket: string;
   /** The relay browsers start, and whether it needs `--socket`; null when none reaches the data. */
@@ -73,7 +88,13 @@ export function coreConfigFrom(args: CoreArguments): CoreConfigShape {
     appVersion: args.appVersion,
     macosVersion: args.macosVersion,
     statsEndpoint: args.statsEndpoint,
-    updates: { blocked: args.updateBlock, testFeed: args.updateTestFeed },
+    updates: {
+      blocked: args.updateBlock,
+      testFeed: args.updateTestFeed,
+      note: args.updateNote,
+      ready: args.updateReady,
+    },
+    cleanupDev: args.cleanupDev,
     modelsDir: args.modelsDir,
     speechBinary: args.speechBinary,
     transcribeBinary: args.transcribeBinary,
@@ -86,11 +107,14 @@ export function coreConfigFrom(args: CoreArguments): CoreConfigShape {
         ? null
         : { binary: args.voiceBinary, model: args.voiceModel },
     aecBinary: args.aecBinary,
+    annotateBinary: args.annotateBinary,
     agentSocket: join(args.dataDir, DATA_LAYOUT.agentSocket),
     agentRelay:
       args.agentRelay === null
         ? null
         : { path: args.agentRelay, socketArgument: args.agentRelaySocketArgument },
+    // Never in a packaged build, whatever main was given.
+    devFakeCodex: import.meta.env.DEV ? args.devFakeCodex : null,
     browserSocket: join(args.dataDir, DATA_LAYOUT.browserSocket),
     browserRelay:
       args.browserRelay === null
@@ -130,16 +154,21 @@ export function parseCoreArguments(argv: readonly string[]): CoreArguments {
       "stats-endpoint": { type: "string" },
       "update-block": { type: "string" },
       "update-test-feed": { type: "string" },
+      "update-note": { type: "boolean" },
+      "update-ready": { type: "string" },
+      "cleanup-dev": { type: "string" },
       "models-dir": { type: "string" },
       "speech-binary": { type: "string" },
       "transcribe-binary": { type: "string" },
       "voice-binary": { type: "string" },
       "aec-binary": { type: "string" },
+      "annotate-binary": { type: "string" },
       "voice-model": { type: "string" },
       "text-server": { type: "string" },
       "text-socket": { type: "string" },
       "agent-relay": { type: "string" },
       "agent-relay-socket-argument": { type: "boolean" },
+      "dev-fake-codex": { type: "string" },
       "browser-relay": { type: "string" },
       "browser-relay-socket-argument": { type: "boolean" },
       "browser-extension": { type: "string" },
@@ -157,16 +186,21 @@ export function parseCoreArguments(argv: readonly string[]): CoreArguments {
     statsEndpoint: values["stats-endpoint"] ?? null,
     updateBlock: values["update-block"] ?? null,
     updateTestFeed: values["update-test-feed"] ?? null,
+    updateNote: values["update-note"] === true,
+    updateReady: values["update-ready"] ?? null,
+    cleanupDev: values["cleanup-dev"] ?? null,
     modelsDir: values["models-dir"],
     speechBinary: values["speech-binary"] ?? null,
     transcribeBinary: values["transcribe-binary"] ?? null,
     voiceBinary: values["voice-binary"] ?? null,
     voiceModel: values["voice-model"] ?? null,
     aecBinary: values["aec-binary"] ?? null,
+    annotateBinary: values["annotate-binary"] ?? null,
     textServer: values["text-server"] ?? null,
     textSocket: values["text-socket"] ?? null,
     agentRelay: values["agent-relay"] ?? null,
     agentRelaySocketArgument: values["agent-relay-socket-argument"] === true,
+    devFakeCodex: values["dev-fake-codex"] ?? null,
     browserRelay: values["browser-relay"] ?? null,
     browserRelaySocketArgument: values["browser-relay-socket-argument"] === true,
     browserExtension: values["browser-extension"] ?? null,

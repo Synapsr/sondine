@@ -1,4 +1,9 @@
-import { randomUUID } from "node:crypto";
+import { execFile } from "node:child_process";
+import { createHash, randomUUID } from "node:crypto";
+import { mkdtempSync, rmSync } from "node:fs";
+import { readFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type {
   AssistantAccount,
   AssistantEvent,
@@ -6,6 +11,7 @@ import type {
   AssistantListener,
   AssistantModel,
   AssistantProvider,
+  AssistantProviderId,
   AssistantSession,
   AssistantSessionOptions,
   AssistantStatus,
@@ -13,9 +19,13 @@ import type {
 import {
   endProcess,
   field,
+  groupSignal,
   readJsonLines,
   startProcess,
   stderrTail,
+  unconfined,
+  MCP_CONFIG_DESCRIPTOR,
+  type Confine,
   type Environment,
 } from "./processes.ts";
 
@@ -65,13 +75,262 @@ export const CLAUDE_LOCKED_ARGUMENTS: readonly string[] = [
   "dontAsk",
   "--permission-prompts",
   "none",
+  // A second lock (2.1.322): no built-in tool that runs code, and no
+  // settings file of the user's, whatever `--tools` says. Measured with the
+  // tool-list check (`pnpm test:providers`, ADR 063).
+  "--restricted",
 ];
 
 const DETECT_TIMEOUT_MS = 20_000;
+
+/** The sign-in as Claude Code describes it in `initialize` (`account`), or null. */
+export type SignIn = Readonly<Record<string, unknown>> | null;
+
+/** How long a confined start waits for the sign-in's refresh before it goes on without it. */
+export const REFRESH_WAIT_MS = 60_000;
+
+/**
+ * Before a confined start (ADR 063): Claude Code, unconfined, with the
+ * locked options and nothing of the user's text, asked only `initialize`,
+ * in a new empty folder (never one a confined run could have written to).
+ * It renews its sign-in there when less than 5 minutes are left (its own
+ * threshold, measured with 2.1.322), and saves it in the keychain. Its
+ * input then closes and it exits by itself; it is never stopped, so a
+ * refresh it began always ends with the new token saved: Claude's refresh
+ * token is single-use (ADR 063).
+ *
+ * Resolves when it exited, however long that takes, with the sign-in as it
+ * described it (its `account`: e-mail, plan), which a confined CLI given a
+ * token alone cannot say; the folder goes with it.
+ */
+export function refreshClaudeSignIn(command: {
+  readonly executable: string;
+  readonly env: Environment;
+}): Promise<SignIn> {
+  const folder = mkdtempSync(join(tmpdir(), "sondine-claude-refresh-"));
+  const child = startProcess(command.executable, CLAUDE_LOCKED_ARGUMENTS, {
+    env: { ...command.env, ...QUIET_ENV },
+    cwd: folder,
+  });
+  let account: SignIn = null;
+  return new Promise<SignIn>((resolve) => {
+    const done = () => {
+      rmSync(folder, { recursive: true, force: true });
+      resolve(account);
+    };
+    child.stderr.resume();
+    readJsonLines(
+      child.stdout,
+      (message) => {
+        if (message["type"] !== "control_response") return;
+        account = field.object(
+          field.object(field.object(message, "response"), "response"),
+          "account",
+        );
+        child.stdin.end();
+      },
+      () => child.stdin.end(),
+    );
+    child.once("error", done);
+    child.once("exit", done);
+    child.stdin.on("error", () => {});
+    child.stdin.write(
+      `${JSON.stringify({ type: "control_request", request_id: randomUUID(), request: { subtype: "initialize" } })}\n`,
+    );
+  });
+}
+
+/**
+ * A refresh that ended this recently left more than 4 minutes to the token
+ * (Claude Code renews it under 5): the next confined start skips its own.
+ */
+export const REFRESH_REUSE_MS = 60_000;
+
+/**
+ * A refresh still running after this long is given up on (its CLI left to
+ * end on its own): the next start may try another, rather than every start
+ * waiting on one that never ends.
+ */
+export const REFRESH_ABANDON_MS = 5 * 60_000;
+
+/**
+ * The sign-in's refresh before confined starts (ADR 063), one CLI at a
+ * time: a refresh stays the one running until its process really exits,
+ * however long the starts waiting on it waited; starts meanwhile wait on it
+ * too, and one that ended within a minute serves the next. A start waits
+ * `waitMs` at most, then goes on: a confined CLI holds no refresh token, so
+ * it cannot spend one, only fail to use an expired access token.
+ */
+export function signInRefresher(options: {
+  readonly refresh?: typeof refreshClaudeSignIn;
+  readonly now?: () => number;
+  readonly waitMs?: number;
+  readonly abandonMs?: number;
+  /** A fixed word, for the log. */
+  readonly problem?: (what: "refresh-failed" | "refresh-slow" | "refresh-abandoned") => void;
+}): (command: { readonly executable: string; readonly env: Environment }) => Promise<SignIn> {
+  const refresh = options.refresh ?? refreshClaudeSignIn;
+  const now = options.now ?? Date.now;
+  const waitMs = options.waitMs ?? REFRESH_WAIT_MS;
+  const abandonMs = options.abandonMs ?? REFRESH_ABANDON_MS;
+  let running: Promise<void> | null = null;
+  let endedAt = Number.NEGATIVE_INFINITY;
+  /** The sign-in the last refresh described: what a start gets when it does not wait for one. */
+  let known: SignIn = null;
+  return async (command) => {
+    if (running === null) {
+      if (now() - endedAt < REFRESH_REUSE_MS) return known;
+      const settle = () => {
+        clearTimeout(abandon);
+        if (running === mine) {
+          endedAt = now();
+          running = null;
+        }
+      };
+      const mine: Promise<void> = refresh(command).then(
+        (account) => {
+          known = account;
+          settle();
+        },
+        () => {
+          options.problem?.("refresh-failed");
+          settle();
+        },
+      );
+      const abandon = setTimeout(() => {
+        if (running !== mine) return;
+        options.problem?.("refresh-abandoned");
+        running = null;
+      }, abandonMs);
+      abandon.unref();
+      running = mine;
+    }
+    let timer: NodeJS.Timeout | undefined;
+    const slow = new Promise<"slow">((resolve) => {
+      timer = setTimeout(() => resolve("slow"), waitMs);
+    });
+    const current: Promise<void> = running;
+    const how = await Promise.race([current.then(() => "done" as const), slow]);
+    clearTimeout(timer);
+    if (how === "slow") options.problem?.("refresh-slow");
+    return known;
+  };
+}
+
+/** Where Claude Code keeps its sign-in in the login keychain (2.1.322): its service and account. */
+export function claudeKeychainItem(env: Environment): {
+  readonly service: string;
+  readonly account: string;
+} {
+  const configuration = env["CLAUDE_CONFIG_DIR"];
+  const suffix =
+    configuration === undefined || configuration === ""
+      ? ""
+      : `-${createHash("sha256").update(configuration.normalize("NFC")).digest("hex").slice(0, 8)}`;
+  const user = env["USER"] ?? "";
+  return {
+    service: `Claude Code-credentials${suffix}`,
+    account: /^[a-zA-Z0-9._-]+$/u.test(user) ? user : "claude-code-user",
+  };
+}
+
+/** The access token in what Claude Code stores (`{ claudeAiOauth: { accessToken, expiresAt } }`), unexpired. */
+export function accessTokenOf(stored: string, nowMs: number): string | null {
+  let text = stored.trim();
+  // `security -w` gives a value it cannot print as hex.
+  if (/^[0-9a-f]+$/iu.test(text) && text.length % 2 === 0) {
+    text = Buffer.from(text, "hex").toString("utf8");
+  }
+  try {
+    const oauth = field.object(JSON.parse(text), "claudeAiOauth");
+    const token = field.string(oauth, "accessToken");
+    const expiresAt = field.number(oauth, "expiresAt");
+    if (token === null || token === "") return null;
+    return expiresAt !== null && expiresAt <= nowMs ? null : token;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Sondine as the broker of Claude's sign-in (ADR 063): outside the
+ * confinement, after the refresh, it reads Claude Code's own item (the
+ * login keychain's, else `.credentials.json` in its configuration folder)
+ * and keeps the access token alone, for the confined CLI's environment.
+ * Never the refresh token, never logged, never written anywhere.
+ */
+export async function readClaudeAccessToken(
+  env: Environment,
+  options: {
+    readonly now?: () => number;
+    readonly security?: (args: readonly string[]) => Promise<string | null>;
+    readonly readFile?: (path: string) => Promise<string | null>;
+  } = {},
+): Promise<string | null> {
+  const now = options.now ?? Date.now;
+  const security =
+    options.security ??
+    ((args: readonly string[]) =>
+      new Promise<string | null>((resolve) => {
+        execFile(
+          "/usr/bin/security",
+          [...args],
+          // Its home finds the login keychain; nothing else of Sondine's.
+          {
+            env: { HOME: env["HOME"] ?? "", USER: env["USER"] ?? "" },
+            timeout: 5_000,
+            maxBuffer: 64 * 1024,
+          },
+          (error, stdout) => resolve(error === null ? stdout : null),
+        );
+      }));
+  const item = claudeKeychainItem(env);
+  const kept = await security([
+    "find-generic-password",
+    "-a",
+    item.account,
+    "-w",
+    "-s",
+    item.service,
+  ]);
+  if (kept !== null) return accessTokenOf(kept, now());
+  const folder =
+    env["CLAUDE_CONFIG_DIR"] ?? (env["HOME"] === undefined ? null : join(env["HOME"], ".claude"));
+  if (folder === null) return null;
+  const read =
+    options.readFile ??
+    ((path: string) =>
+      readFile(path, "utf8").then(
+        (text) => text,
+        () => null,
+      ));
+  const file = await read(join(folder, ".credentials.json"));
+  return file === null ? null : accessTokenOf(file, now());
+}
+
 /** After an interrupt, the turn's end; then the process is ended. */
 const INTERRUPT_GRACE_MS = 5_000;
-/** The oldest version these flags and control messages were checked with. */
-export const CLAUDE_MIN_VERSION = "2.1.319";
+/** The oldest version these flags and control messages were checked with (`--restricted`: 2.1.322). */
+export const CLAUDE_MIN_VERSION = "2.1.322";
+
+/**
+ * Sondine's word on Claude's models (ADR 028, ADR 063): Sonnet, measured on
+ * Téo's days for the journal (more titles that say what a commitment is
+ * about than Haiku, as often supported, twice as fast); Haiku advised
+ * against, weaker on the journal's long transcripts.
+ */
+const CLAUDE_RECOMMENDED = "sonnet";
+const CLAUDE_NOT_RECOMMENDED = "haiku";
+
+/** The model family an id names: `sonnet`, `claude-sonnet-5-5`, `claude-sonnet-5-5[1m]` all give `sonnet`. */
+const family = (id: string) => /\b(sonnet|haiku|opus|fable)\b/u.exec(id)?.[1] ?? null;
+
+function recommendation(id: string): "recommended" | "not-recommended" | null {
+  const name = family(id);
+  if (name === CLAUDE_RECOMMENDED) return "recommended";
+  if (name === CLAUDE_NOT_RECOMMENDED) return "not-recommended";
+  return null;
+}
 /** Content blocks an answer may hold; anything else stops the session. */
 export const KNOWN_BLOCKS: ReadonlySet<string> = new Set([
   "text",
@@ -94,18 +353,34 @@ export function versionAtLeast(version: string, minimum: string): boolean {
   return true;
 }
 
-/** The MCP configuration of a session: Sondine's relay only, and no secret (the key is in the environment). */
+/**
+ * The MCP configuration of a session: Sondine's relay or its local endpoint
+ * only. The relay's carries no secret (its key is in the relay's own
+ * environment); the endpoint's holds its key, so it is never put on the
+ * command line but written on a descriptor (`claudeSessionArguments`).
+ */
 export function claudeMcpConfig(server: AssistantSessionOptions["tools"]): string {
   if (server === null) return JSON.stringify({ mcpServers: {} });
-  return JSON.stringify({
-    mcpServers: {
-      [server.server.name]: {
-        type: "stdio",
-        command: server.server.command,
-        args: [...server.server.args],
-      },
-    },
-  });
+  const config =
+    server.server.kind === "stdio"
+      ? { type: "stdio", command: server.server.command, args: [...server.server.args] }
+      : {
+          type: "http",
+          url: server.server.url,
+          headers: { Authorization: `Bearer ${server.server.key}` },
+        };
+  return JSON.stringify({ mcpServers: { [server.server.name]: config } });
+}
+
+/**
+ * Where the CLI reads its MCP configuration: inline for the relay's, which
+ * holds no secret; for the endpoint's, from the descriptor it is written on
+ * (measured with 2.1.322: `--mcp-config /dev/fd/4` is read, the header sent).
+ */
+export function claudeMcpConfigArgument(server: AssistantSessionOptions["tools"]): string {
+  return server?.server.kind === "http"
+    ? `/dev/fd/${MCP_CONFIG_DESCRIPTOR}`
+    : claudeMcpConfig(server);
 }
 
 export const claudeToolName = (server: string, tool: string) => `mcp__${server}__${tool}`;
@@ -124,7 +399,7 @@ export function claudeSessionArguments(options: AssistantSessionOptions): string
     const { server, names } = options.tools;
     args.push(
       "--mcp-config",
-      claudeMcpConfig(options.tools),
+      claudeMcpConfigArgument(options.tools),
       "--allowedTools",
       names.map((name) => claudeToolName(server.name, name)).join(","),
     );
@@ -132,16 +407,26 @@ export function claudeSessionArguments(options: AssistantSessionOptions): string
   return args;
 }
 
-function accountOf(response: Record<string, unknown>): AssistantAccount | null {
+/**
+ * Who answers, from the `initialize` answer: the same sign-in `claude auth
+ * status` reads, in the process detection starts anyway for the models.
+ */
+export function accountOf(response: Record<string, unknown>): AssistantAccount | null {
   const account = field.object(response, "account");
   if (account === null) return null;
   const email = field.string(account, "email");
+  const provider = field.string(account, "apiProvider");
   const subscription = field.string(account, "subscriptionType");
+  // Bedrock, Vertex, Foundry: the cloud platform's terms, whatever the rest says.
+  if (provider !== null && provider !== "firstParty") {
+    return { email, plan: subscription === "" ? null : subscription, kind: "cloud" };
+  }
   if (subscription !== null && subscription !== "") {
-    return { email, plan: subscription, billing: "subscription" };
+    const business = /\b(team|enterprise)\b/iu.test(subscription);
+    return { email, plan: subscription, kind: business ? "business" : "personal" };
   }
   if (email !== null || field.string(account, "apiKeySource") !== null) {
-    return { email, plan: null, billing: "api-key" };
+    return { email, plan: null, kind: "api-key" };
   }
   return null;
 }
@@ -178,6 +463,7 @@ export function modelsOf(response: Record<string, unknown>): AssistantModel[] {
         // The CLI's own default effort is "high" for every model that takes one.
         defaultEffort: efforts.includes("high") ? "high" : (efforts[0] ?? null),
         isDefault: aliasDropped ? named(entry) : id === "default",
+        recommendation: recommendation(id),
       },
     ];
   });
@@ -187,19 +473,36 @@ const unsupported = (tail: string) =>
   /unknown option|unrecognized|invalid value|error: option/iu.test(tail);
 
 export interface ClaudeProviderOptions {
+  /**
+   * Who it is in Sondine: Claude by default; « Codex (labo) » for the
+   * development builds' fake second provider, which speaks this protocol.
+   */
+  readonly id?: AssistantProviderId;
+  readonly name?: string;
+  /** The development builds' fake: nothing it is sent leaves the Mac. */
+  readonly lab?: boolean;
   /** The `claude` executable and the environment to start it with; null when it is not installed. */
   readonly locate: () => Promise<{ readonly executable: string | null; readonly env: Environment }>;
   readonly detectTimeoutMs?: number;
   readonly log?: (event: string, fields: Record<string, string | number | boolean | null>) => void;
+  /** How the CLI runs confined (ADR 063); unconfined when absent. */
+  readonly confine?: Confine;
+
+  /** An empty private folder detection runs in, confined there. */
+  readonly detectDirectory?: string;
 }
 
 export function createClaudeProvider(options: ClaudeProviderOptions): AssistantProvider {
   const log = options.log ?? (() => {});
+  const id = options.id ?? "claude";
+  const name = options.name ?? "Claude";
+  const confine = options.confine ?? unconfined;
 
   const detect = async (signal?: AbortSignal): Promise<AssistantStatus> => {
     const { executable, env } = await options.locate();
     const base = {
-      provider: "claude" as const,
+      provider: id,
+      name,
       executable,
       version: null,
       home:
@@ -208,9 +511,31 @@ export function createClaudeProvider(options: ClaudeProviderOptions): AssistantP
       models: [],
     };
     if (executable === null) return { ...base, state: "missing", problem: null };
-    const child = startProcess(executable, CLAUDE_LOCKED_ARGUMENTS, {
+    const command = await confine({
+      executable,
+      args: CLAUDE_LOCKED_ARGUMENTS,
+      workDirectory: options.detectDirectory ?? tmpdir(),
       env: { ...env, ...QUIET_ENV },
     });
+    if (signal?.aborted === true) {
+      command.release?.();
+      return { ...base, state: "failed", problem: "Claude Code did not answer." };
+    }
+    // A spawn that throws still gives back what the confinement opened.
+    let child: ReturnType<typeof startProcess>;
+    try {
+      child = startProcess(command.executable, command.args, {
+        env: command.env,
+        ...(command.secret === undefined ? {} : { secret: command.secret }),
+        ...((command.cwd ?? options.detectDirectory) === undefined
+          ? {}
+          : { cwd: command.cwd ?? options.detectDirectory }),
+      });
+    } catch (error) {
+      command.release?.();
+      throw error;
+    }
+    command.started?.(groupSignal(child));
     const tail = stderrTail(child.stderr);
     try {
       const response = await new Promise<Record<string, unknown>>((resolve, reject) => {
@@ -234,12 +559,20 @@ export function createClaudeProvider(options: ClaudeProviderOptions): AssistantP
         );
         child.on("error", (error) => reject(error));
         child.on("exit", () => reject(new Error("exited")));
+        // A CLI that closed its input (gone, or not) cannot be asked: it failed.
+        child.stdin.on("error", () => reject(new Error("stdin")));
         child.stdin.write(
           `${JSON.stringify({ type: "control_request", request_id: randomUUID(), request: { subtype: "initialize" } })}\n`,
         );
       });
       const version = field.string(response, "claude_code_version");
-      const account = accountOf(response);
+      // Given a token alone, a confined CLI cannot say who is signed in: the
+      // unconfined refresh said it (ADR 063).
+      const account =
+        accountOf(response) ??
+        (command.signIn === undefined || command.signIn === null
+          ? null
+          : accountOf({ account: command.signIn }));
       const models = modelsOf(response);
       if (version === null || !versionAtLeast(version, CLAUDE_MIN_VERSION)) {
         return {
@@ -271,6 +604,7 @@ export function createClaudeProvider(options: ClaudeProviderOptions): AssistantP
         : { ...base, state: "failed", problem: "Claude Code did not answer." };
     } finally {
       await endProcess(child, 500);
+      command.release?.();
     }
   };
 
@@ -428,13 +762,41 @@ export function createClaudeProvider(options: ClaudeProviderOptions): AssistantP
       if (executable === null) {
         return fail({ code: "unavailable", message: "Claude Code is not installed." });
       }
-      // The relay's key goes in the CLI's environment, which its MCP servers
-      // inherit: never on a command line or in a file.
-      const spawned = startProcess(executable, claudeSessionArguments(session), {
-        env: { ...env, ...QUIET_ENV, ...session.tools?.server.env },
-        cwd: session.workingDirectory,
+      // The relay's key goes in the CLI's environment, which the relay
+      // inherits; the endpoint's, in the configuration on a descriptor.
+      const server = session.tools?.server;
+      const command = await confine({
+        executable,
+        args: claudeSessionArguments(session),
+        workDirectory: session.workingDirectory,
+        env: { ...env, ...QUIET_ENV, ...(server?.kind === "stdio" ? server.env : {}) },
       });
+      if (ended) {
+        command.release?.();
+        return;
+      }
+      // A spawn that throws still gives back what the confinement opened.
+      let spawned: ReturnType<typeof startProcess>;
+      try {
+        spawned = startProcess(command.executable, command.args, {
+          env: command.env,
+          ...(command.secret === undefined ? {} : { secret: command.secret }),
+          ...(server?.kind === "http" ? { mcpConfig: claudeMcpConfig(session.tools) } : {}),
+          cwd: command.cwd ?? session.workingDirectory,
+        });
+      } catch (error) {
+        command.release?.();
+        throw error;
+      }
       child = spawned;
+      // A CLI that closed its input, alive or not, takes no more messages:
+      // the turn fails, never a question lost while the window waits.
+      spawned.stdin.on("error", () => {
+        if (closing || ended) return;
+        log("assistants.claude-stdin-failed", {});
+        fail({ code: "crashed", message: "Claude Code stopped reading." });
+      });
+      command.started?.(groupSignal(spawned));
       tail = stderrTail(spawned.stderr);
       readJsonLines(spawned.stdout, onMessage, (reason) =>
         fail({ code: "protocol", message: `Claude Code sent an unreadable line (${reason}).` }),
@@ -442,6 +804,8 @@ export function createClaudeProvider(options: ClaudeProviderOptions): AssistantP
       spawned.on("error", () =>
         fail({ code: "crashed", message: "Claude Code could not be started." }),
       );
+      // The proxy's key ends with the process, however it ends.
+      spawned.once("close", () => command.release?.());
       spawned.on("exit", (code, signal) => {
         if (closing || ended) return;
         log("assistants.claude-exited", { code, signal, stderr: tail().length });
@@ -506,7 +870,7 @@ export function createClaudeProvider(options: ClaudeProviderOptions): AssistantP
     };
   };
 
-  return { id: "claude", detect, open };
+  return { id, name, lab: options.lab === true, detect, open };
 }
 
 function resultFailure(message: Record<string, unknown>, failedAuth: boolean): AssistantFailure {

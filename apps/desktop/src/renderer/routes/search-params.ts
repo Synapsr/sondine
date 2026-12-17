@@ -112,6 +112,8 @@ export const SettingsPage = z.enum([
   "subscription",
   "voices",
   "phone",
+  // Claude working for Sondine: « Demander » and the journal (ADR 063).
+  "ai",
   "agents",
   "statistics",
   "data",

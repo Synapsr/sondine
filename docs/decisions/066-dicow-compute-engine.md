@@ -1,0 +1,191 @@
+# 066 — DiCoW + Nemotron-3-Diarization as a lightweight compute engine
+
+Status: Proposed — 2026-12-12 (Loan Talvat, PR #133, numbered 065 there).
+Extends ADR 040 (remote compute servers) with a second pinned engine meeting
+ADR 018's 2-point revisit bar on SUMM-RE. The Cloud runs it since 2026-12-12.
+Amended 2026-12-17 (Téo: « on peut faire les fixes que tu as dit, garder
+DiCoW »): the server names the engine that ran, and the Mac records it; the
+worker's refusals carry a fixed reason; the image's Python packages are
+pinned. See « The server names its engine » and « Failures, in fixed words »
+below. Amended again 2026-12-17 (Téo: « oui go » to the choice and its words):
+a server may run both engines and let the user choose, DiCoW the default; see
+« Choosing the engine ». Synapsr's Cloud keeps one engine, DiCoW, for now
+(Téo, 2026-12-17: « pour le moment, sur le serveur, on va juste garder un
+modèle, c'est juste pour prévoir par la suite »): the choice shows nowhere
+until a second engine is turned on there.
+
+## Context
+
+`sondine-compute` (ADR 040) runs `NVIDIA Nemotron 3.5 Transcribe 30B-A4B`
+(IQ4_NL, 19 GB) through `speech.cpp`. On 8–16 GB NVIDIA GPUs, MoE expert
+layers spill to system RAM (6 to 14.5 GB RAM on top of VRAM, requiring a
+24 GB container `mem_limit` to avoid kernel OOM kills), throughput sits at a
+few times real time, and speaker diarization is optimized for 13 languages.
+
+`bench/results/diarization-dicow-2026-12-12.md` benchmarked 7 standalone
+diarizers and 50+ ASR + diarization pipelines on the exact eight SUMM-RE
+meetings used in ADR 018 and ADR 062:
+
+| Engine + diarizer                                  | Params    | tcpWER      | cpWER       | Speakers | Peak VRAM   | Languages |
+| -------------------------------------------------- | --------- | ----------- | ----------- | -------- | ----------- | --------- |
+| Nemotron 3.5 Transcribe 30B IQ4_NL (ref)           | 30 B      | 17.90 %     | 17.60 %     | 8/8      | 19.0 GB     | 13 diar   |
+| **DiCoW v3.3 Large + Nemotron-3-Diarization 99M**  | **1.7 B** | **18.33 %** | **18.11 %** | **8/8**  | **3.93 GB** | **99**    |
+| DiCoW v3.3 Large + oracle diarization (ceiling)    | 1.6 B     | 18.29 %     | 17.87 %     | 8/8      | 3.98 GB     | 99        |
+| SE-DiCoW + Nemotron-3-Diarization 99M (Apache-2.0) | 1.2 B     | 21.68 %     | 21.37 %     | 8/8      | 2.80 GB     | 99        |
+| Cohere Transcribe 2.0 + Sortformer v2.1 (modular)  | 2.1 B     | 26.01 %     | 25.25 %     | 6/8      | 5.27 GB     | 14        |
+| Qwen3-ASR 1.7B + Sortformer (ADR 062 light ref)    | 1.8 B     | 30.20 %     | 29.60 %     | 8/8      | 2.34 GB     | 30        |
+
+`DiCoW_v3_3_large` (1.6 B Whisper-large-v3 with diagonal FDDT layers) guided
+by Sondine's already-pinned `Nemotron-3-Diarization 99M Q8_0` lands within
+**0.43 points** of Nemotron 30B (and **0.04 points** of oracle diarization)
+with zero training, 5× less VRAM, and Whisper's 99 languages.
+
+## Decision
+
+**An opt-in lightweight engine for `sondine-compute`.** `sondine-compute`
+keeps Nemotron 30B as its default (`SONDINE_COMPUTE_ENGINE=nemotron`) and adds
+`SONDINE_COMPUTE_ENGINE=dicow`:
+
+- **Diarization:** reuses Sondine's existing `speech.cpp` 0.9.3 binary and
+  SHA-256-verified `Nemotron-3-Diarization 99M Q8_0` (`DIARIZER_ARTIFACT`,
+  106 MB, `OpenMDW-1.1`), fed PCM16 WAVE over stdin (nothing written to disk).
+- **Target-speaker ASR:** runs `BUT-FIT/DiCoW_v3_3_large` pinned to revision
+  `e4198692189ff6058eaa1e7b63401911e0d78974` (`CC-BY-4.0`) in a resident Python
+  CUDA worker (`apps/compute/dicow-worker/worker.py`) speaking `speech.cpp`'s
+  exact JSON-lines protocol 3 (`packages/engines/src/dicow.ts`).
+- **Drop-in for every Mac on Noise protocol v1.** A Mac from before this
+  decision (0.27 and older) keeps working with no update: the server's `hello`
+  still answers Nemotron's model and version, and a job naming them gets the
+  server's engine, whichever it is.
+- **No change to local macOS desktop yet.** `speech.cpp` and `transcribe.cpp`
+  do not implement DiCoW's diagonal FDDT layers yet, and Sondine does not ship
+  a Python runtime inside the macOS App Sandbox. Adding diagonal FDDT to a
+  native GGUF/MLX runtime for Mac local transcription is deferred to a separate
+  decision.
+
+### The server names its engine
+
+Until 2026-12-17 a Mac recorded every Cloud transcript as Nemotron's
+(`nemotron-3.5-transcribe-iq4nl:beta`, Nemotron's SHA-256), DiCoW included.
+Both ends read `packages/engines/src/remote/wire.ts` strictly (a Mac 0.27
+refuses an answer with a field it does not know, a server a job with one), so
+the engine travels in a new first message, not a new field:
+
+- **`engines`** (`Open`, a token): the server answers the engines it runs,
+  each `{ id, version, modelSha256 }`, the first being the one a job naming
+  Nemotron gets. DiCoW's `modelSha256` is `DICOW_MODEL_SHA256`, a fingerprint
+  of its pinned revision and the diarizer's SHA-256. The reply and its entries
+  are loose objects, so a later server may say more without breaking this Mac.
+- **The job names it.** Before each request the Mac asks `engines`, then
+  names that engine's `modelSha256` and version in the `AsrJob` it already
+  sends. The server runs a job naming its engine or Nemotron's, and refuses
+  any other with `mismatch`; the Mac asks once more if the operator changed
+  the engine between the two messages.
+- **The Mac records it.** The result's provenance carries the named engine
+  (`dicow-v3.3-large-nemotron-diar:beta`, version, fingerprint, and the
+  server's runtime, `dicow-worker 1`), and the run's row is updated with it
+  when the pass ends (`recordRunOutcome`). A run is still claimed under
+  Nemotron's name, the only one the Mac knows before the answer.
+- **A server that does not say** (before this decision, or a self-hosted one
+  not updated) refuses `engines` with `mismatch`, as any message it cannot
+  read. The Mac then sends Nemotron's names and records Nemotron, as before.
+
+The cost is one more Noise handshake per request (no audio, a few hundred
+bytes), against requests of minutes.
+
+### Failures, in fixed words
+
+The worker answers a failed request with a code of its own, never the
+exception's text, which may quote a path or what was heard: `cuda_oom`,
+`cuda_error`, `diarize_exit`, `diarize_output`, `inference_failed`, and at
+load `model_load` or `cuda_oom` as its `fatal` code. `worker-engine.ts`
+turns a worker's code into the refusal's reason (`cuda-oom`…, any unknown one
+`worker-error`), the engine's own refusals carry `bad-request` or
+`engine-busy`, and the server logs it with `failed`: no `rejected` without a
+reason. A card full during a request (`cuda-oom`) is the server's trouble, not
+the audio's: the session is forgotten as for a model that did not load, and
+the Mac sends it again later. After `cuda_error` the worker exits, since a
+failed CUDA context fails every request after; the next request loads a new
+one. `FailureReason` gains these words; a Mac 0.27 reads an unknown one as
+null.
+
+### Choosing the engine
+
+Téo (2026-12-17): « est-ce qu'on pourrait pas laisser l'utilisateur choisir
+quel modèle il veut et mettre en défaut DiCoW ? »
+
+- **One server, several engines.** `SONDINE_COMPUTE_ENGINE` takes a list
+  (`dicow,nemotron`), the first the default. `engines` lists them all, the
+  default first; a job naming Nemotron's model without an id gets the default,
+  so a Mac 0.27 gets DiCoW.
+- **The Mac names its choice** with `engine` (the id) in `AsrJob`, only to a
+  server that listed several: a server with one, a self-hosted one or one from
+  before, would refuse a field it does not know, and the Mac shows no choice
+  there. The server runs a job whose `engine` it lists with that engine's
+  model and version, and refuses any other with `mismatch`. An id the server
+  does not run is not sent: the default runs.
+- **One engine on the card at a time.** Before a request for the other engine,
+  the server lets go of the one loaded (its worker stops, its memory returns),
+  then loads the right one; `IDLE_UNLOAD_SEC` lets go of the one loaded after
+  idleness, as before. Requests keep their strict turns between clients: two
+  people asking for different engines wait in `queued`, never `busy`, and each
+  change costs its time. The server logs `engine-switched` with the two ids
+  and how long it took, to see whether grouping requests by engine is ever
+  worth the wait it would add. From the figures in the code
+  (`*_RESOURCES.coldLoadMs`, `gpu-cost-and-latency.md`): about 25 to 35 s
+  towards Nemotron, about 10 s towards DiCoW.
+- **Memory.** The container keeps Nemotron's limit, 24g (14.5 GB resident
+  loaded; 16g killed the worker on 2026-12-11), the larger of the two: one
+  engine is loaded at a time. When the shared card is too full for Nemotron,
+  it fails to load as before: `load_failed`, the Mac reads `server_busy` and
+  sends again later; it never falls back to DiCoW in silence.
+- **On the Mac**, Settings ▸ Transcription, right under the Cloud's card while
+  it is the choice, a row « Moteur » / "Engine": « Efficient (recommandé) » /
+  "Efficient (recommended)" (DiCoW, the default) and « Conversations
+  multilingues » / "Multilingual conversations" (Nemotron, only for a
+  conversation that mixes languages), each with a sentence under the pointer
+  (Téo, 2026-12-17). The row shows only when the Cloud's server runs both.
+  Stored with the destination (`cloudEngine`), through `compute.engines` and `compute.setEngine`, the
+  window's only (no agent, no phone), counted nowhere: nothing new in the
+  anonymous report (ADR 042).
+- **For now, one engine on the Cloud.** Synapsr's server keeps
+  `SONDINE_COMPUTE_ENGINE=dicow`: nobody sees the row, and the user-facing
+  guides and changelog say nothing of it until the second engine is turned
+  on, with its note then.
+- **What leaves does not change**: the same server, the same audio; the choice
+  adds an engine's id inside the sealed job. `docs/network.md` and the privacy
+  policy hold as they are.
+
+### A pinned image
+
+`dicow-worker/constraints.txt` holds every package of the venv as it ran on
+the Cloud on 2026-12-17 (torch 2.11.0+cu128, transformers 4.55.0, pip
+26.3.1), and `Dockerfile.dicow` installs under it: the same image at each
+build.
+
+## Cost
+
+- **VRAM / RAM (`sondine-compute`):** ~3.93 GB peak VRAM (BF16), zero MoE CPU
+  offload, 8 GB container memory limit (`compose.dicow.yaml`) against 24 GB
+  for Nemotron 30B (`compose.yaml`).
+- **Throughput:** ~27.6× real time on an idle RTX 5080 (`Nemotron-3-Diarization`
+  at ~167–1,454× sequentially before DiCoW).
+- **Desktop client:** no always-on cost and no UI change. One more handshake
+  per Cloud request, and the run's engine updated when the pass ends.
+  Already-installed Macs use the server with no update.
+- **Dependencies:** no new Node/Electron runtime dependency; Python/PyTorch
+  stays confined to the optional `apps/compute/Dockerfile.dicow` server image.
+
+## Consequences
+
+- Self-hosted and Cloud compute operators can serve near-Nemotron quality
+  (`18.33 %` vs `17.90 %` tcpWER) with 99-language support on 6–8 GB+ NVIDIA
+  GPUs without 24 GB RAM headroom or client updates.
+- A Mac from this decision on records the engine that really ran; a Mac 0.27
+  still records Nemotron for a DiCoW transcript.
+- What DiCoW gives up against Nemotron: word times are estimated, spread over
+  each segment in proportion to the words' length (`synthesize_tokens`), and a
+  request has one language, detected on its most active 30 seconds
+  (`detect_meeting_language`).
+- Open follow-ups: measure far-field / non-French accuracy on the golden split;
+  evaluate native FDDT support (GGUF / MLX) for local macOS Macs under 32 GB.

@@ -4,7 +4,8 @@ import type { JournalCitation, JournalCommitment } from "./schemas";
  * What a commitment shows (ADR 028): the user's own words when they wrote
  * them, else its brief's once written, else the journal's; and always the
  * sentences those words rest on, so a hover, the iPhone or an export never
- * pairs a brief with only the sentence the journal cited.
+ * pairs a brief with only the sentence the journal cited. The journal's own
+ * sentences join the brief's, so every moment it was said shows.
  */
 export function commitmentShown(commitment: JournalCommitment): {
   readonly text: string;
@@ -16,7 +17,14 @@ export function commitmentShown(commitment: JournalCommitment): {
   if (commitment.edited || brief === null || brief.title === null || brief.citations.length === 0) {
     return { text: commitment.text, citations: commitment.citations, brief: false };
   }
-  return { text: brief.title, citations: brief.citations, brief: true };
+  // A commitment said twice cites both moments: its first stays the one
+  // « Ouvrir à » goes to, the brief's lines beside them, in time order.
+  const ids = new Set(brief.citations.map((citation) => citation.segmentId));
+  const citations = [
+    ...brief.citations,
+    ...commitment.citations.filter((citation) => !ids.has(citation.segmentId)),
+  ].toSorted((a, b) => a.startMs - b.startMs);
+  return { text: brief.title, citations, brief: true };
 }
 
 /**

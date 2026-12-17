@@ -1,6 +1,6 @@
 {"type":"hello","id":"c1","protocol":4,"client":{"name":"sondine-core","version":"0.1.0"}}
-{"type":"hello","protocol":9,"client":{"name":"sondine-core","version":"0.1.0"}}
-{"type":"hello","id":"has space","protocol":9,"client":{"name":"sondine-core","version":"0.1.0"}}
+{"type":"hello","protocol":10,"client":{"name":"sondine-core","version":"0.1.0"}}
+{"type":"hello","id":"has space","protocol":10,"client":{"name":"sondine-core","version":"0.1.0"}}
 {"type":"start","id":"x1"}
 {"type":"pause","id":"c6","scope":"all","extra":true}
 {"type":"pause","id":"c6","scope":"everything"}

@@ -193,7 +193,13 @@ function frenchTokens(text: string, o: ResolvedOptions): string[] {
   return finish(foldNumberPlurals(tokens), o);
 }
 
+const HAS_DIGIT_OR_NUM = /[\d°º]/u;
+const GROUP_SEPARATOR_RE = new RegExp(GROUP_SEPARATOR, "gu");
+const NON_ASCII = /[^\u0020-\u007e]/;
+const COMBINING_MARKS = /\p{M}/gu;
+
 function frenchNumbers(text: string): string {
+  if (!HAS_DIGIT_OR_NUM.test(text)) return text;
   return text
     .replace(NUMERO, " numéro ")
     .replace(
@@ -262,7 +268,7 @@ function ordinalWords(digits: string, suffix: string): string | null {
 }
 
 function integerDigits(int: string): string {
-  return int.replace(new RegExp(GROUP_SEPARATOR, "gu"), "");
+  return int.replace(GROUP_SEPARATOR_RE, "");
 }
 
 function amountWords(int: string, sep: string | undefined, frac: string | undefined): string[] {
@@ -368,7 +374,13 @@ function matchFiller(
 
 function finish(tokens: readonly string[], o: ResolvedOptions): string[] {
   if (o.diacritics === "keep") return tokens.filter((token) => token !== "");
-  return tokens
-    .map((token) => token.normalize("NFD").replace(/\p{M}/gu, "").normalize("NFC"))
-    .filter((token) => token !== "");
+  const out: string[] = [];
+  for (const token of tokens) {
+    if (token === "") continue;
+    const folded = NON_ASCII.test(token)
+      ? token.normalize("NFD").replace(COMBINING_MARKS, "").normalize("NFC")
+      : token;
+    if (folded !== "") out.push(folded);
+  }
+  return out;
 }

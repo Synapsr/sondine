@@ -96,6 +96,7 @@ export function initialStatus(nowMs: number, desired: PausedFlags): Status {
       checkedAtMs: null,
       problem: null,
       updated: null,
+      closedReady: null,
     },
     retention: { spoolBytes: 0, archivedBytes: 0, blocked: 0, lastProblem: null },
     deletions: 0,

@@ -1,0 +1,19 @@
+{"type":"config","folder":"","excludedBundleIds":[],"shortcut":null,"drawKey":null}
+{"type":"config","folder":"/tmp/a","excludedBundleIds":[],"shortcut":"A","drawKey":null}
+{"type":"config","folder":"/tmp/a","excludedBundleIds":[],"shortcut":"Mod+Space bar","drawKey":null}
+{"type":"config","folder":"/tmp/a","excludedBundleIds":[],"shortcut":null}
+{"type":"config","folder":"/tmp/a","excludedBundleIds":[],"shortcut":null,"drawKey":"a"}
+{"type":"config","folder":"/tmp/a","excludedBundleIds":[],"shortcut":null,"drawKey":"left-fn"}
+{"type":"config","folder":"/tmp/a","excludedBundleIds":[],"shortcut":null,"drawKey":"shift+right-shift"}
+{"type":"config","folder":"/tmp/a"}
+{"type":"call","episodeId":0}
+{"type":"call"}
+{"type":"heard","words":[{"startUs":1,"endUs":2}]}
+{"type":"heard","words":[{"startUs":-1,"endUs":2,"text":"ici"}]}
+{"type":"words","request":0,"transcript":{"segments":[],"words":[],"estimated":false}}
+{"type":"words","request":1,"transcript":{"segments":[],"words":[]}}
+{"type":"pen","on":true}
+{"type":"discard"}
+{"type":"record"}
+{"type":"forget"}
+{"type":"forget","startUs":-1}

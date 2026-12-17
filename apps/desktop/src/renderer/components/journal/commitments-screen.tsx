@@ -14,6 +14,7 @@ import { createContext, use, useState } from "react";
 import { errorMessage, orpc } from "../../core/orpc";
 import { dayOf } from "../../lib/day";
 import { m } from "../../paraglide/messages.js";
+import { useStepNotice } from "../shell/edit-commands";
 import { titleClassName } from "../shell/screen";
 import { CommitmentRow, headingClassName } from "./journal-block";
 import { commitmentBoard, commitmentKeys, commitmentSides, namesAny } from "./journal-view";
@@ -308,48 +309,37 @@ function ChoiceBar({
   const stale = commitments.filter(
     (commitment) => commitment.due === null && Date.now() - commitment.startMs > STALE_MS,
   );
+  const notify = useStepNotice();
   const apply = async (status: "done" | "dismissed" | "open") => {
+    const [first, ...others] = picked;
+    if (first === undefined) return;
     setPending(true);
-    const back: {
-      itemId: number | null;
-      markId: number | null;
-      status: JournalCommitment["status"];
-    }[] = [];
+    // One word on every line chosen: one ⌘Z step, undone by the notice's « Annuler » too.
+    let step: number | null = null;
     try {
-      for (const commitment of picked) {
-        const result = await orpc.journal.mark.call({
+      ({ step } = await orpc.journal.mark.call({
+        itemId: first.itemId,
+        markId: first.markId,
+        also: others.map((commitment) => ({
           itemId: commitment.itemId,
           markId: commitment.markId,
-          change: { status },
-        });
-        back.push({ itemId: commitment.itemId, markId: result.markId, status: commitment.status });
-      }
+        })),
+        change: { status },
+      }));
     } catch (error) {
       toasts.add({ title: errorMessage(error) });
+      return;
     } finally {
       setPending(false);
       await queryClient.invalidateQueries({ queryKey: orpc.journal.key() });
     }
     onDone();
-    toasts.add({
-      title:
-        status === "dismissed"
-          ? m.commitments_removed({ count: back.length })
-          : m.commitments_marked({ count: back.length }),
-      actionProps: {
-        children: m.journal_undo(),
-        onClick: () =>
-          void Promise.all(
-            back.map((each) =>
-              orpc.journal.mark.call({
-                itemId: each.itemId,
-                markId: each.markId,
-                change: { status: each.status },
-              }),
-            ),
-          ).then(() => queryClient.invalidateQueries({ queryKey: orpc.journal.key() })),
-      },
-    });
+    const title =
+      status === "dismissed"
+        ? m.commitments_removed({ count: picked.length })
+        : m.commitments_marked({ count: picked.length });
+    if (step === null) toasts.add({ title });
+    else notify(step, { title });
   };
   return (
     // A border, no shadow, near the bottom (Téo, 2026-12-02), and its own way out.

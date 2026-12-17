@@ -1,0 +1,8 @@
+# What the DiCoW worker imports (ADR 066), BUT-FIT/DiCoW_v3_3_large's remote
+# code included (pandas). Every version, these and theirs, is in constraints.txt;
+# torch is installed first, from PyTorch's index (Dockerfile.dicow).
+transformers==4.55.0
+numpy==2.4.6
+pandas==2.3.3
+huggingface_hub==0.36.2
+safetensors==0.8.0

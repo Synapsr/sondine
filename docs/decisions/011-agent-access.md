@@ -86,6 +86,28 @@ unauthenticated local endpoint.
   Development builds pass `--socket`; packaged ones always use the group
   container.
 
+## Sondine's own confined CLIs (ADR 063, 2026-12-03)
+
+Outside agents keep the socket and the relay. The CLIs Sondine itself
+starts confined (ADR 063) reach the same edge another way:
+
+- **The local HTTP endpoint** (ADR 063, 2026-12-03): a confined CLI (one
+  Sondine starts under its sandbox profile) cannot start the relay, whose
+  App Sandbox macOS refuses to nest. Its discussions reach the same edge
+  through an MCP endpoint core serves over Streamable HTTP: `127.0.0.1`
+  only, never `0.0.0.0` or `::`, a random port, open while a discussion
+  holds a key and closed with the last one. The discussion's `sdc_` key is
+  the bearer, compared by its SHA-256; without a valid one, 401 and nothing
+  else. The key is in the MCP configuration the CLI reads once from an
+  inherited descriptor (`--mcp-config /dev/fd/4`, measured with 2.1.322):
+  never on a command line or in the CLI's environment, which another
+  program of the user's can read (`KERN_PROCARGS2`), nor in a file or a log.
+  A `Host` other than `127.0.0.1:<port>` or `localhost:<port>` (DNS
+  rebinding), any `Origin` (a browser's request), a body over 1 MiB: refused.
+  No CORS. The same caller, limits, deletion checks and call report as on
+  the socket (one MCP session per key). The stdio relay stays, unchanged,
+  for outside agents.
+
 ## Apps Sondine connects (2026-11-12)
 
 Read on Téo's Mac: Grok (the Grok Bot app and the `grok` CLI 1.0.77 share

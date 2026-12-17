@@ -90,6 +90,7 @@ import {
   mapResult,
   MAX_SPLIT_DEPTH,
   planRequests,
+  speechSecondsIn,
   splitRequest,
   type RequestPlan,
 } from "./requests";
@@ -105,7 +106,8 @@ import type { WorkerProcessTools } from "./worker-process";
 // terms, and unloads within 90 s after the last job that was not a trace,
 // checking admission while idle. Traces run only on the final engine already
 // loaded, after every other job, at most `tracesPerWarmSession` per load: they
-// never load it and never keep it loaded. The daily journal (ADR 028) runs on
+// never load it and never keep it loaded, so none runs on an engine whose
+// requests load part of it again (`tracesWhenWarm: false`, ADR 062). The daily journal (ADR 028) runs on
 // its text model in the same loop, under the same admission: a journal the
 // user asked for before automatic transcription, an automatic one after
 // every transcription, and never two heavy models loaded at once. A compute
@@ -160,6 +162,10 @@ const MAX_CARRIED_JOBS = 4;
 /** A model this large or larger is never loaded beside another one (Nemotron, the journal's). */
 export const HEAVY_ENGINE_BYTES = 4 * 1024 ** 3;
 
+/** Never beside another heavy model: that large, or `exclusive` (the light transcription, ADR 062). */
+const isHeavy = (engine: ResidentEngine) =>
+  engine.resources.peakBytesBase >= HEAVY_ENGINE_BYTES || engine.resources.exclusive === true;
+
 /** After the journal's model failed to load, how long before the queue tries it again. */
 export const JOURNAL_LOAD_RETRY_MS = 10 * 60_000;
 
@@ -195,6 +201,8 @@ export interface SchedulerDeps {
   readonly engine: () => AsrEngine | null;
   /** This Mac's final engine while a compute server takes its place: it still unloads when idle. */
   readonly idleEngine?: () => AsrEngine | null;
+  /** Engines the user's choice replaced, until their unload ends (ADR 062): still cleaned up. */
+  readonly retiringEngines?: () => readonly ResidentEngine[];
   /** Dictations' engine (Parakeet, shared with near-live text); null until it is installed. */
   readonly dictationEngine?: () => AsrEngine | null;
   /** A dictation's text as its app kept it, in place of a transcription (ADR 020); null: transcribe. */
@@ -356,6 +364,8 @@ export class AnalysisScheduler {
   } | null = null;
   /** Stops the running request if it may no longer leave; null while none runs on a server. */
   private stopSending: (() => void) | null = null;
+  /** Stops this Mac's running job when its engine is no longer the chosen one. */
+  private stopSuperseded: (() => void) | null = null;
   /** Pauses in a row since the server last answered with a transcript. */
   private remotePauses = 0;
   /**
@@ -591,6 +601,7 @@ export class AnalysisScheduler {
       this.deps.idleEngine?.() ?? null,
       this.deps.dictationEngine?.() ?? null,
       ...(this.deps.journal?.engines() ?? []),
+      ...(this.deps.retiringEngines?.() ?? []),
     ];
     return [...new Set(engines)].filter((engine): engine is ResidentEngine => engine !== null);
   }
@@ -629,9 +640,19 @@ export class AnalysisScheduler {
     if (this.remotePause?.reason === "server-quota") this.resumeRemote();
   }
 
+  /**
+   * True when `engine` is no longer the one this Mac's job would use: the
+   * user chose another mode or place, or another file (ADR 062). A job that
+   * held it stops, and nothing loads it again.
+   */
+  private superseded(engine: AsrEngine, dictation: boolean): boolean {
+    return engine !== this.engineFor(dictation);
+  }
+
   /** The user changed where transcription runs: what leaves for the old place stops now. */
   placeChanged(): void {
     this.stopSending?.();
+    this.stopSuperseded?.();
     this.remoteFailed.clear();
     this.resumeRemote();
   }
@@ -667,13 +688,9 @@ export class AnalysisScheduler {
    * when one is still there.
    */
   private async makeRoomFor(engine: ResidentEngine): Promise<boolean> {
-    if (engine.resources.peakBytesBase < HEAVY_ENGINE_BYTES) return true;
+    if (!isHeavy(engine)) return true;
     for (const other of this.engines()) {
-      if (
-        other === engine ||
-        other.resources.peakBytesBase < HEAVY_ENGINE_BYTES ||
-        other.state() === "absent"
-      ) {
+      if (other === engine || !isHeavy(other) || other.state() === "absent") {
         continue;
       }
       await this.unload(other, "exclusive", { for: engine.manifest.id });
@@ -828,6 +845,7 @@ export class AnalysisScheduler {
     const traces =
       final !== null &&
       !isRemote(final) &&
+      final.resources.tracesWhenWarm !== false &&
       final.state() === "ready" &&
       now - this.lastWorkOf(final) < this.timing.idleUnloadMs &&
       this.tracesThisLoad < (this.deps.tracesPerWarmSession ?? TRACES_PER_WARM_SESSION);
@@ -961,6 +979,8 @@ export class AnalysisScheduler {
       swapBaselineBytes,
     });
     if (signal.aborted) return 0;
+    // The user chose another engine while admission was read: the next look picks again.
+    if (this.superseded(engine, job.dictation)) return 0;
     // The engine went away while admission was read: the trace waits for the next load.
     // From here to the claim nothing awaits, so the engine cannot unload in between.
     if (isTraceJob(job) && engine.state() !== "ready") return 0;
@@ -1007,6 +1027,7 @@ export class AnalysisScheduler {
       this.publishStatus();
       return this.timing.admissionIntervalMs;
     }
+    if (this.superseded(engine, job.dictation)) return 0;
     this.here.waitingFor = [];
     this.here.waitingEpisodeId = null;
     this.lastWaitKey = null;
@@ -1614,9 +1635,12 @@ export class AnalysisScheduler {
     if (signal.aborted) controller.abort();
     signal.addEventListener("abort", forward, { once: true });
     // Written by the admission timer below when it cancels the job: why, for the log.
-    const cancel: { refusal: { readonly reasons: string; readonly fields: Fields } | null } = {
-      refusal: null,
-    };
+    // `engineChanged`: stopped because the user chose another engine, kept even
+    // if they chose this one again before the request ended (ADR 062).
+    const cancel: {
+      refusal: { readonly reasons: string; readonly fields: Fields } | null;
+      engineChanged: boolean;
+    } = { refusal: null, engineChanged: false };
     let progress: number | null = null;
     let computeStartedAt: number | null = null;
     let recordedPid: number | null = null;
@@ -1716,7 +1740,20 @@ export class AnalysisScheduler {
       if (!maySend()) controller.abort();
     };
     if (remote) this.stopSending = stopSending;
-    const sendTimer = remote ? setInterval(stopSending, 1_000) : undefined;
+    // Here, an engine the user replaced stops at once, or within a second
+    // for a new file: it is never loaded again for this job (ADR 062).
+    const stopSuperseded = () => {
+      if (finished || remote || !this.superseded(engine, job.dictation)) return;
+      cancel.engineChanged = true;
+      controller.abort();
+    };
+    /** Before anything that would run the engine or keep its text: still the chosen one? */
+    const stillChosen = () => {
+      stopSuperseded();
+      controller.signal.throwIfAborted();
+    };
+    if (!remote) this.stopSuperseded = stopSuperseded;
+    const sendTimer = setInterval(remote ? stopSending : stopSuperseded, 1_000);
     // An engine slow to honour the abort must not keep timers on a closing database.
     const stopTimers = () => {
       finished = true;
@@ -1742,6 +1779,7 @@ export class AnalysisScheduler {
         this.publishStatus();
         if (engine === this.deps.engine()) this.tracesThisLoad = 0;
         loadMs = (await engine.load(controller.signal)).loadMs;
+        stopSuperseded();
         controller.signal.throwIfAborted();
         if (this.timing.swapSettleMs > 0) {
           this.swapSettles.set(engine, this.now() + this.timing.swapSettleMs);
@@ -1817,14 +1855,16 @@ export class AnalysisScheduler {
           await transcribe(first, samples.subarray(0, split.at), offset, depth + 1);
           await transcribe(second, samples.subarray(split.at), offset + split.at, depth + 1);
         };
-        const send = (speakers: boolean) =>
-          engine.transcribe(
+        const send = (speakers: boolean) => {
+          stillChosen();
+          return engine.transcribe(
             {
               id: `attempt-${claim.attemptId}-${pass.sent}`,
               samples,
               sampleRate: 16_000,
               speakers,
               timestamps: true,
+              speech: speechSecondsIn(plan),
             },
             {
               signal: controller.signal,
@@ -1835,6 +1875,7 @@ export class AnalysisScheduler {
               },
             },
           );
+        };
         let result: AsrResult;
         try {
           result = await send(!oneVoice);
@@ -1981,6 +2022,8 @@ export class AnalysisScheduler {
           this.tracesThisLoad = 0;
         }
       }
+      // No text of an engine the user replaced meanwhile: the job runs again.
+      stillChosen();
       this.publish(
         claim.episodeId,
         claim.inputGeneration,
@@ -2007,6 +2050,16 @@ export class AnalysisScheduler {
           },
           modelSha256: pass.provenance?.modelSha256 ?? null,
           ...(pass.provenance === null ? {} : { engineConfig: pass.provenance.config }),
+          // A compute server says which engine ran there (ADR 066).
+          ...(remote && pass.provenance !== null
+            ? {
+                engine: {
+                  engineId: pass.provenance.engineId,
+                  engineVersion: pass.provenance.engineVersion,
+                  engineRuntime: pass.provenance.runtime,
+                },
+              }
+            : {}),
           nowMs: this.now(),
         },
         job.requested,
@@ -2016,6 +2069,13 @@ export class AnalysisScheduler {
       // Core is stopping: the attempt stays running and the next start recovers it.
       if (signal.aborted) return;
       const nowMs = this.now();
+      if (!remote && (cancel.engineChanged || this.superseded(engine, job.dictation))) {
+        // Not the episode's failure: the next look runs it on the engine chosen now.
+        const state = cancelAttempt(db, { ...ref, nowMs, reason: "engine_changed" });
+        if (state !== "queued") this.carried.delete(claim.jobId);
+        log.info("analysis.cancelled", { jobId: claim.jobId, reason: "engine-changed" });
+        return;
+      }
       const { refusal } = cancel;
       if (refusal !== null) {
         cancelAttempt(db, { ...ref, nowMs, reason: "admission" });
@@ -2049,6 +2109,12 @@ export class AnalysisScheduler {
       }
       const waits = serverFailing ? "server-failing" : remote ? REMOTE_WAITS.get(code) : undefined;
       if (waits !== undefined) {
+        // The same trouble found again after its pause, nothing transcribed
+        // since, is not a new failure: the anonymous report counts an outage
+        // once, not each look at it (2026-12-03: one server outage of ten
+        // hours reported as about 45 crashes).
+        const again =
+          this.remotePauses > 0 && (this.remotePause === null || this.remotePause.reason === waits);
         // The server's trouble is not the episode's: its attempts are not counted.
         const retryInMs = this.pauseRemote(engine, waits);
         cancelAttempt(db, {
@@ -2058,7 +2124,7 @@ export class AnalysisScheduler {
           // Another job goes first after the pause: if it passes, the server is well.
           ...(serverFailing ? { notBeforeMs: nowMs + 2 * retryInMs } : {}),
         });
-        this.deps.onFailed?.(code);
+        if (!again) this.deps.onFailed?.(code);
         each.waitingFor = [waits];
         each.waitingEpisodeId = job.episodeId;
         log.info("analysis.cancelled", { jobId: claim.jobId, reason: code, retryInMs });
@@ -2106,8 +2172,13 @@ export class AnalysisScheduler {
       controller.signal.removeEventListener("abort", stopTimers);
       signal.removeEventListener("abort", forward);
       if (remote) this.stopSending = null;
+      else this.stopSuperseded = null;
       each.running = null;
       each.engine = null;
+      // Held to the end of its job, a replaced engine goes with it (ADR 062).
+      if (!remote && this.superseded(engine, job.dictation) && engine.state() !== "absent") {
+        await this.unload(engine, "superseded");
+      }
       if (!trace) this.lastWork.set(engine, this.now());
       if (!signal.aborted) {
         this.publishStatus();

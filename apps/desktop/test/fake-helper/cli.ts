@@ -1,3 +1,5 @@
+import { execFileSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { parseArgs } from "node:util";
 import { startFakeHelper, type FakePermissions } from "./fake-helper";
@@ -35,7 +37,17 @@ const given =
     : null;
 const permissions = PERMISSIONS.find((candidate) => candidate === given);
 
+/** The Mac's continuous clock now (time since boot, sleep included), which sondine-annotate reads. */
+function macContinuousNs(): bigint {
+  const boot = /sec = (\d+), usec = (\d+)/u.exec(
+    execFileSync("sysctl", ["-n", "kern.boottime"]).toString(),
+  );
+  const bootNs = BigInt(boot?.[1] ?? "0") * 1_000_000_000n + BigInt(boot?.[2] ?? "0") * 1_000n;
+  return BigInt(Date.now()) * 1_000_000n - bootNs;
+}
+
 const helper = await startFakeHelper({
+  ...(process.env["SONDINE_FAKE_CALL"] === "1" ? { continuousNs: macContinuousNs() } : {}),
   socketPath: values.socket,
   ...(permissions === undefined ? {} : { permissions }),
   autoplay: { commitEveryMs: 2_000, healthEveryMs: 10_000 },
@@ -44,6 +56,35 @@ const helper = await startFakeHelper({
 console.log(
   `[fake-helper] serving ${values.socket} session ${helper.sessionId} pid ${process.pid}`,
 );
+
+// `SONDINE_FAKE_CALL=1` (the annotation lab, ADR 065): a call in Zoom on the
+// microphone from the first listening on, so the conversation is a recorded call.
+if (process.env["SONDINE_FAKE_CALL"] === "1") {
+  const waiting = setInterval(() => {
+    if (helper.connections() === 0 || helper.micRun() === null) return;
+    clearInterval(waiting);
+    helper.emit({
+      type: "call",
+      callId: randomUUID(),
+      state: "active",
+      at: helper.clockNow(),
+      bundleId: "us.zoom.xos",
+      via: "call-app",
+      inputDeviceUid: "BuiltInMicrophoneDevice",
+    });
+    // What the island and the annotation key follow (call offers, ADR 036).
+    helper.emit({
+      type: "call.seen",
+      callId: randomUUID(),
+      state: "active",
+      at: helper.clockNow(),
+      bundleId: "us.zoom.xos",
+      name: "Zoom",
+      via: "call-app",
+    });
+    console.log("[fake-helper] call started in us.zoom.xos");
+  }, 500);
+}
 
 process.stdin.on("end", () => exit("stdin closed"));
 process.stdin.on("error", () => exit("stdin error"));

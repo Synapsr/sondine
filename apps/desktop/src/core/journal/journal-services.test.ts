@@ -1,6 +1,6 @@
 import type { StoredJournalItem } from "@sondine/db";
 import { describe, expect, it } from "vitest";
-import { commitmentOf } from "./journal-services";
+import { commitmentOf, markAction } from "./journal-services";
 
 // A commitment owed to the user, read again after the app's language changed
 // (Téo, 2026-12-03): invented lines, none from a real transcript.
@@ -85,5 +85,16 @@ describe("a commitment's brief", () => {
 
   it("keeps this Mac's to itself until it measures reliable", () => {
     expect(commitmentOf(brief(false)).brief).toBeNull();
+  });
+});
+
+describe("a word on a line, as ⌘Z names it", () => {
+  it("tells a tick from an untick, a commitment from a line", () => {
+    expect(markAction({ status: "done" }, "commitment")).toBe("commitment-done");
+    expect(markAction({ status: "open" }, "commitment")).toBe("commitment-open");
+    expect(markAction({ status: "dismissed" }, "commitment")).toBe("commitment-dismiss");
+    expect(markAction({ status: "dismissed" }, "event")).toBe("line-dismiss");
+    expect(markAction({ text: "Envoyer le devis signé" }, "commitment")).toBe("journal-text");
+    expect(markAction({ due: null }, "commitment")).toBe("journal-due");
   });
 });

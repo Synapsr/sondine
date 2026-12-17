@@ -5,6 +5,10 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import * as z from "zod";
 import {
+  ANNOTATE_COMMAND_TYPES,
+  ANNOTATE_EVENT_TYPES,
+  AnnotateCommand,
+  AnnotateEvent,
   BROWSER_MESSAGE_TYPES,
   BrowserAnswer,
   BrowserHello,
@@ -43,6 +47,8 @@ import {
 const fixturesDir = join(import.meta.dirname, "..", "fixtures");
 
 const contracts = [
+  { file: "annotate-commands.jsonl", schema: AnnotateCommand, types: ANNOTATE_COMMAND_TYPES },
+  { file: "annotate-events.jsonl", schema: AnnotateEvent, types: ANNOTATE_EVENT_TYPES },
   { file: "browser-messages.jsonl", schema: BrowserMessage, types: BROWSER_MESSAGE_TYPES },
   { file: "control-messages.jsonl", schema: ControlMessage, types: CONTROL_MESSAGE_TYPES },
   { file: "dictation-commands.jsonl", schema: DictationCommand, types: DICTATION_COMMAND_TYPES },

@@ -24,8 +24,8 @@
 // Languages: the request names a BCP 47 tag ("fr", "en", "fr-CA"); the worker
 // maps it onto the model's own list (Nemotron streaming takes locales:
 // "fr" becomes "fr-FR", "en" becomes "en-US"). Without a language, a model
-// that detects it does (Whisper, Nemotron); a model that cannot (Cohere
-// Transcribe) gets the first of the user's preferred languages it takes
+// that detects it does (Whisper, Nemotron, Cohere Transcribe 2); a model
+// that cannot (Cohere Transcribe 03-2026) gets the first of the user's preferred languages it takes
 // (CFLocaleCopyPreferredLanguages), else English: Sondine should name the
 // language. `languages` in the answer holds the primary tag asked for or
 // detected, nothing otherwise.

@@ -28,6 +28,8 @@ export const DATA_LAYOUT = {
   contextPreviewDir: "context/previews",
   /** Files on their way in (a pasted image main writes, a copy being hashed); emptied at each start. */
   contextStagingDir: "context/staging",
+  /** Annotations of calls being filmed and finished by sondine-annotate (ADR 065), before core adopts them. */
+  annotationsDir: "annotations",
   /** A voice read being recorded (ADR 034): 0700, its file deleted once embedded, emptied at each start. */
   voiceReadDir: "voice-read",
   /** An update being downloaded, unpacked, or ready (ADR 045): 0700, one folder per archive. */
@@ -44,6 +46,10 @@ export const DATA_LAYOUT = {
   spansFile: "diagnostics/spans.jsonl",
   /** The browser link's trace (ADR 023): links, reads and plays, never a page. */
   browserTraceFile: "diagnostics/browser-link.jsonl",
+  /** The dictation key's trace (ADR 056): categories with their time, never a word. */
+  dictationKeyTraceFile: "diagnostics/dictation-key.jsonl",
+  /** Annotating a call's trace (ADR 065): captures, triggers, durations, never a word. */
+  annotateTraceFile: "diagnostics/annotate.jsonl",
 } as const;
 
 /** macOS limits `sun_path` to 104 bytes including the terminator. */

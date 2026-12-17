@@ -1,4 +1,5 @@
 import * as z from "zod";
+import { AnnotateCommand, AnnotateEvent } from "./annotate-messages";
 import { BrowserAnswer, BrowserHello, BrowserMessage } from "./browser-messages";
 import { PROTOCOL_VERSION, SPOOL_FORMAT_VERSION } from "./constants";
 import { ControlMessage } from "./control-messages";
@@ -80,6 +81,22 @@ const documents = [
       "One JSON line sondine-dictation sends main: a dictation's start, stop or cancel, how its text went, the permissions (ADR 056).",
     id: "urn:sondine:dictation:1:dictation-event",
     schema: DictationEvent,
+  },
+  {
+    file: "annotate-command.json",
+    title: "Sondine annotate command",
+    description:
+      "One JSON line main sends sondine-annotate: where the film goes, the recorded call, what was said (ADR 065).",
+    id: "urn:sondine:annotate:1:annotate-command",
+    schema: AnnotateCommand,
+  },
+  {
+    file: "annotate-event.json",
+    title: "Sondine annotate event",
+    description:
+      "One JSON line sondine-annotate sends main: what the film does, an annotation's start and finish (ADR 065).",
+    id: "urn:sondine:annotate:1:annotate-event",
+    schema: AnnotateEvent,
   },
   {
     file: "phone-recording-header.json",

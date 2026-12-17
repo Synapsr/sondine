@@ -20,6 +20,8 @@ export const journalUsage = `journal run --label <id> --model <file.gguf> --serv
         --socket <path.sock>            where the server listens (default /tmp/sondine-bench-journal.sock)
         --meter <path>                  sondine-meter for footprint and CPU energy (optional)
         --out <dir>                     default ${privateResults}
+      Exit 75: a request ran past 15 minutes of wall clock; 76: the Mac slept. The partial
+      is kept either way, and the same command goes on where it stopped.
 
   journal report <label>...         numbers for bench/results (no transcript text)
   journal review <label>            every item with the lines it cites (private)

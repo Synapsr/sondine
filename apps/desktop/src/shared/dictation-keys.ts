@@ -135,3 +135,22 @@ export function registryActionOnDictation(
     effectiveBindings(overrides).find(([, binding]) => isDictationKey(binding, chords))?.[0] ?? null
   );
 }
+
+/** What `SONDINE_DEV_CLEANUP` may say (devCleanup). */
+export const DEV_CLEANUP = ["ready", "slow"] as const;
+export type DevCleanup = (typeof DEV_CLEANUP)[number];
+
+/**
+ * `SONDINE_DEV_CLEANUP=ready` or `=slow`, development only: Settings ›
+ * Dictée shows this Mac's light cleanup (ADR 064) with its model in, and,
+ * with `slow`, too slow here, without a dictation; for screenshots. A
+ * packaged app ignores it.
+ */
+export function devCleanup(
+  isPackaged: boolean,
+  env: Readonly<Record<string, string | undefined>>,
+): DevCleanup | null {
+  const value = env["SONDINE_DEV_CLEANUP"];
+  if (isPackaged || value === undefined) return null;
+  return DEV_CLEANUP.find((known) => known === value) ?? null;
+}

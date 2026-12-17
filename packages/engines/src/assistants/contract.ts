@@ -1,12 +1,12 @@
 /**
  * Assistant providers (ADR 027): the user's own agent CLIs (Claude Code,
- * Codex), signed in to their subscriptions, driven so that they read
+ * Codex, Antigravity), signed in to their subscriptions, driven so that they read
  * Sondine through its tools and nothing else. Product code depends on these
  * types, never on a provider.
  */
 
-/** Codex is not offered yet (ADR 027): its built-in tools cannot all be turned off. */
-export type AssistantProviderId = "claude";
+/** Claude, Codex and Antigravity (ADR 063), each confined. */
+export type AssistantProviderId = "claude" | "codex" | "antigravity";
 
 export interface AssistantModel {
   /** What the CLI takes as its model. */
@@ -18,6 +18,11 @@ export interface AssistantModel {
   readonly defaultEffort: string | null;
   /** The provider's own default. */
   readonly isDefault: boolean;
+  /**
+   * Sondine's word on it, from what was measured (ADR 028, ADR 063): the one
+   * to propose, one to advise against, or none.
+   */
+  readonly recommendation: "recommended" | "not-recommended" | null;
 }
 
 export type AssistantState =
@@ -32,16 +37,25 @@ export type AssistantState =
   /** Could not be asked (it crashed, timed out). */
   | "failed";
 
+/**
+ * What kind of account answers, which decides what the provider does with
+ * the data (ADR 063) and so what the consent says: a personal subscription,
+ * a team or company one, an API key billed by use, or a cloud platform's
+ * (Bedrock, Vertex, Foundry) under that platform's terms.
+ */
+export type AssistantAccountKind = "personal" | "business" | "api-key" | "cloud";
+
 export interface AssistantAccount {
   readonly email: string | null;
-  /** The plan as the provider names it (`max`, `pro`, `plus`...), when it says. */
+  /** The plan as the provider names it (`Claude Max`, `pro`...), when it says. */
   readonly plan: string | null;
-  /** A subscription, or an API key billed by use. */
-  readonly billing: "subscription" | "api-key";
+  readonly kind: AssistantAccountKind;
 }
 
 export interface AssistantStatus {
   readonly provider: AssistantProviderId;
+  /** How Settings and the composer name it (« Claude », « Codex (labo) »). */
+  readonly name: string;
   readonly state: AssistantState;
   readonly executable: string | null;
   readonly version: string | null;
@@ -51,15 +65,39 @@ export interface AssistantStatus {
   readonly models: readonly AssistantModel[];
   /** A short reason for a state other than ready, never private text. */
   readonly problem: string | null;
+  /**
+   * Why « Demander » cannot open with it though it is ready, if so (Codex
+   * without code mode's host next to it, ADR 063); the journal goes on.
+   */
+  readonly askProblem?: string | null;
 }
 
 /** An MCP server the provider starts over stdio (Sondine's relay, ADR 011). */
 export interface McpStdioServer {
+  readonly kind: "stdio";
   readonly name: string;
   readonly command: string;
   readonly args: readonly string[];
   readonly env: Readonly<Record<string, string>>;
 }
+
+/**
+ * Sondine's local MCP endpoint over HTTP (ADR 063): what a confined CLI
+ * reaches instead of starting the relay. Its key goes in the configuration,
+ * which the CLI reads once from a descriptor (`MCP_CONFIG_DESCRIPTOR`):
+ * never in its environment or its arguments, which another program of the
+ * user's can read (`KERN_PROCARGS2`), nor in a file.
+ */
+export interface McpHttpServer {
+  readonly kind: "http";
+  readonly name: string;
+  /** `http://127.0.0.1:<port>/mcp`. */
+  readonly url: string;
+  /** The session's key, sent as the bearer. */
+  readonly key: string;
+}
+
+export type McpServerConfig = McpStdioServer | McpHttpServer;
 
 export interface AssistantSessionOptions {
   readonly model: string;
@@ -67,7 +105,7 @@ export interface AssistantSessionOptions {
   /** The system prompt; replaces the provider's own. */
   readonly instructions: string;
   /** Sondine's tools: the server and the tool names it offers. Null: no tool at all. */
-  readonly tools: { readonly server: McpStdioServer; readonly names: readonly string[] } | null;
+  readonly tools: { readonly server: McpServerConfig; readonly names: readonly string[] } | null;
   /** An empty folder the session starts in. */
   readonly workingDirectory: string;
 }
@@ -123,6 +161,10 @@ export interface AssistantSession {
 
 export interface AssistantProvider {
   readonly id: AssistantProviderId;
+  /** How Settings and the composer name it. */
+  readonly name: string;
+  /** A fake of a development build (« Codex (labo) »): nothing it is sent leaves the Mac. */
+  readonly lab: boolean;
   /** Asks the CLI who is signed in and which models it offers; reaches no model. */
   readonly detect: (signal?: AbortSignal) => Promise<AssistantStatus>;
   readonly open: (

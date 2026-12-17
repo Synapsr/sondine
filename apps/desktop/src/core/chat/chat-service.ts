@@ -11,11 +11,13 @@ import {
   type ChatDiscussionSummary,
   type ChatMessage,
   type ChatProvider,
-  type ChatProviderId,
+  ChatProviderId,
+  type ChatOthers,
   type ChatStatus,
   type ChatView,
 } from "@sondine/api";
 import {
+  codexLast,
   addChatMessage,
   chatChoice,
   chatDiscussion,
@@ -23,14 +25,22 @@ import {
   chatMessages,
   createChatDiscussion,
   deleteChatDiscussion,
+  anyProviderEnabled,
+  carryAiSettings,
+  journalProviderOf,
+  journalWriterOf,
   chatJournalAccepted,
+  discussionAccepted,
+  providerEnabled,
   finishChatMessage,
+  journalChoice,
   listChatDiscussions,
   recordChatReads,
   setChatChoice,
   setChatDiscussionLimited,
   setChatDiscussionChoice,
-  setChatEnabled,
+  setProviderEnabled,
+  setJournalChoice,
   settleInterruptedChatMessages,
   staleChatDiscussions,
   type Database,
@@ -42,6 +52,7 @@ import type {
   AssistantProvider,
   AssistantSession,
   AssistantStatus,
+  OtherProviderStatus,
 } from "@sondine/engines";
 import * as z from "zod";
 import { log } from "../log";
@@ -78,9 +89,17 @@ export interface ChatServiceOptions {
   readonly providers: readonly AssistantProvider[];
   /** The relay a provider starts to read Sondine (`sondine-mcp`); null when this build has none. */
   readonly relay: { readonly command: string; readonly args: readonly string[] } | null;
+  /**
+   * The CLI reaches Sondine through the host's local HTTP endpoint instead
+   * of starting the relay (ADR 063): what a confined CLI needs, since the
+   * relay's App Sandbox cannot nest in Sondine's.
+   */
+  readonly endpoint?: boolean;
   /** A private folder outside the app group container: each session's empty working folder. */
   readonly workDirectory: string;
   readonly instructions: (nowMs: number) => string;
+  /** The other AI CLIs on this Mac, never driven (ADR 063); none when absent. */
+  readonly others?: () => Promise<readonly OtherProviderStatus[]>;
   /** Forget where the CLIs are, so a refresh finds one installed meanwhile. */
   readonly relocate?: () => void;
   readonly now?: () => number;
@@ -176,7 +195,7 @@ interface Live {
   answer: Answer | null;
   idle: NodeJS.Timeout | null;
   /** A session is starting (waiting for the socket); Stop meanwhile cancels the message. */
-  starting: { stopped: boolean } | null;
+  starting: { stopped: boolean; readonly provider: string } | null;
   /** When the session was last used, for the cap. */
   usedAtMs: number;
   /** When the provider last said anything of the answer. */
@@ -186,6 +205,7 @@ interface Live {
 /** A provider as the window shows it. */
 export const providerOf = (status: AssistantStatus): ChatProvider => ({
   id: status.provider,
+  name: status.name,
   state: status.state,
   executable: status.executable,
   version: status.version,
@@ -193,6 +213,8 @@ export const providerOf = (status: AssistantStatus): ChatProvider => ({
   account: status.account,
   models: status.models.map((model) => ({ ...model, efforts: [...model.efforts] })),
   problem: status.problem,
+  refused: false,
+  askProblem: status.askProblem ?? null,
 });
 
 const titleOf = (text: string) => {
@@ -254,10 +276,23 @@ export function makeChatService(options: ChatServiceOptions) {
   let revision = 0;
   let erased = 0;
   let detected: { atMs: number; providers: ChatProvider[] } | null = null;
-  let detecting: Promise<ChatProvider[]> | null = null;
+  /** The detection under way, and the set of providers it was asked for. */
+  let detecting: { readonly generation: number; readonly promise: Promise<ChatProvider[]> } | null =
+    null;
+  /** Every detection still running, stale ones too: the app's stop cancels and waits for them. */
+  const detections = new Map<Promise<unknown>, AbortController>();
+  /** The app's stop began: nothing new starts, no detection, no session, no key. */
+  let closed = false;
+  const stopping = () => new ServiceFailure("invalid-input", "Sondine is stopping.");
+  /** Bumped when a provider is turned on or off: a detection begun before is stale. */
+  let generation = 0;
   /** Sessions starting: they count against the cap before they exist. */
   let opening = 0;
   const listeners = new Set<() => void>();
+
+  // The yes and the journal's model kept before ADR 063, carried once; a
+  // development build's fake's yes dropped when it is not there.
+  carryAiSettings(db, now(), { lab: options.providers.some((provider) => provider.lab) });
 
   // Answers a stopped core left streaming end as stopped.
   const interrupted = settleInterruptedChatMessages(db);
@@ -268,23 +303,104 @@ export function makeChatService(options: ChatServiceOptions) {
     for (const listener of listeners) listener();
   };
 
-  const status = (providers: ChatProvider[] | null): ChatStatus => {
-    const choice = chatChoice(db);
-    return {
-      enabled: keys.enabled(),
-      providers,
-      choice:
-        choice !== null && byId.has(choice.provider as ChatProviderId)
-          ? { ...choice, provider: choice.provider as ChatProviderId }
-          : null,
-      canRead: options.relay !== null,
-      journalAccepted: chatJournalAccepted(db),
-    };
+  /** A stored choice whose provider this build still offers. */
+  const known = (choice: ReturnType<typeof chatChoice>): ChatChoice | null =>
+    choice !== null && byId.has(choice.provider as ChatProviderId)
+      ? { ...choice, provider: choice.provider as ChatProviderId }
+      : null;
+
+  /** A provider is on: detection runs, discussions and their keys exist, the journal may go to it. */
+  const anyOn = () => anyProviderEnabled(db);
+  keys.setEnabled(anyOn());
+  /** A provider ready that cannot open a discussion says why (Codex without code mode's host, ADR 063). */
+  const assertDiscusses = (provider: string) => {
+    const problem = detected?.providers.find((one) => one.id === provider)?.askProblem ?? null;
+    if (problem !== null) throw new ServiceFailure("invalid-input", problem);
+  };
+
+  const status = (providers: ChatProvider[] | null): ChatStatus => ({
+    enabled: keys.enabled(),
+    available: options.providers.map((provider) => ({
+      id: provider.id,
+      name: provider.name,
+      enabled: providerEnabled(db, provider.id),
+      lab: provider.lab,
+      journalAccepted: chatJournalAccepted(db, provider.id),
+    })),
+    // What Sondine's check found at the journal's last pass, for the version detected (ADR 063).
+    providers:
+      providers?.map((provider) => ({
+        ...provider,
+        refused:
+          provider.id === "codex" &&
+          byId.get(provider.id)?.lab !== true &&
+          provider.version !== null &&
+          codexLast(db)?.version === provider.version &&
+          codexLast(db)?.ok === false,
+      })) ?? null,
+    choice: known(chatChoice(db)),
+    canRead: options.endpoint === true || options.relay !== null,
+    journalAccepted: chatJournalAccepted(db, journalProviderOf(db, [...byId.keys()]) ?? "claude"),
+    journalProvider: ChatProviderId.safeParse(journalProviderOf(db, [...byId.keys()])).data ?? null,
+    journalByProvider: journalWriterOf(db, [...byId.keys()]) === "claude",
+    journalChoice: known(journalChoice(db)),
+  });
+
+  /**
+   * Nothing leaves while the switch is off or without the user's yes in
+   * `ai.consent` (ADR 063): checked before and after every wait that comes
+   * before a message leaves, relay or not.
+   */
+  const mayLeave = (provider: string) =>
+    keys.enabled() && providerEnabled(db, provider) && discussionAccepted(db, provider);
+  const assertMayLeave = (provider: string) => {
+    assertDiscusses(provider);
+    if (!keys.enabled() || !providerEnabled(db, provider)) {
+      throw new ServiceFailure("invalid-input", "Discussions are off.");
+    }
+    if (!discussionAccepted(db, provider)) {
+      throw new ServiceFailure("invalid-input", "Say yes to what leaves in Settings › AI first.");
+    }
+  };
+
+  /** A choice the signed-in CLI offers, its effort one the model takes (else the model's default). */
+  const offered = async (choice: ChatChoice): Promise<ChatChoice> => {
+    const provider = (await providers(false)).find((candidate) => candidate.id === choice.provider);
+    if (provider === undefined || provider.state !== "ready") {
+      throw new ServiceFailure("invalid-input", provider?.problem ?? "This provider is not ready.");
+    }
+    const model = provider.models.find((candidate) => candidate.id === choice.model);
+    if (model === undefined) {
+      throw new ServiceFailure("invalid-input", "This model is not offered any more.");
+    }
+    const effort =
+      choice.effort !== null && model.efforts.includes(choice.effort)
+        ? choice.effort
+        : model.defaultEffort;
+    return { ...choice, effort };
   };
 
   const detect = (): Promise<ChatProvider[]> => {
-    detecting ??= Promise.all(options.providers.map((provider) => provider.detect()))
+    if (closed) return Promise.reject(stopping());
+    if (detecting !== null && detecting.generation === generation) return detecting.promise;
+    const asked = generation;
+    const controller = new AbortController();
+    // Only the providers turned on are asked: a CLI never runs for one that is off.
+    const asking = Promise.all(
+      options.providers
+        .filter((provider) => providerEnabled(db, provider.id))
+        .map((provider) => provider.detect(controller.signal)),
+    );
+    detections.set(asking, controller);
+    void asking.then(
+      () => detections.delete(asking),
+      () => detections.delete(asking),
+    );
+    const promise: Promise<ChatProvider[]> = asking
       .then((statuses) => {
+        if (closed) throw stopping();
+        // A switch moved meanwhile: this answer is for another set, never kept.
+        if (asked !== generation) return detect();
         const providers = statuses.map(providerOf);
         detected = { atMs: now(), providers };
         log.info("chat.providers", {
@@ -293,9 +409,10 @@ export function makeChatService(options: ChatServiceOptions) {
         return providers;
       })
       .finally(() => {
-        detecting = null;
+        if (detecting?.promise === promise) detecting = null;
       });
-    return detecting;
+    detecting = { generation: asked, promise };
+    return promise;
   };
 
   const providers = async (refresh: boolean): Promise<ChatProvider[]> => {
@@ -324,10 +441,14 @@ export function makeChatService(options: ChatServiceOptions) {
     return entry;
   };
 
+  /** Sessions closing now: the app's stop waits for them too. */
+  const closing = new Set<Promise<void>>();
   const closeSession = (session: Live["session"]) => {
     if (session === null) return;
     session.key?.revoke();
-    void session.handle.close().catch(() => {});
+    const closed: Promise<void> = session.handle.close().catch(() => {});
+    closing.add(closed);
+    void closed.finally(() => closing.delete(closed));
   };
 
   const endSession = (entry: Live) => {
@@ -498,31 +619,45 @@ export function makeChatService(options: ChatServiceOptions) {
    * (the result is then false).
    */
   const openSession = async (entry: Live, choice: ChatChoice): Promise<boolean> => {
+    if (closed) return false;
     const provider = byId.get(choice.provider);
     if (provider === undefined) throw new ServiceFailure("invalid-input", "Unknown provider.");
-    const starting = { stopped: false };
+    const starting = { stopped: false, provider: choice.provider };
     entry.starting = starting;
     // Counted from here: no await separates this from `makeRoom`'s check.
     opening += 1;
     let key: ChatKey | null = null;
     let workingDirectory: string | null = null;
     try {
+      const endpoint = options.endpoint === true;
       key =
-        options.relay === null
+        !endpoint && options.relay === null
           ? null
           : keys.create(
               (call) => onCall(entry, call),
               // Read at every call (ADR 037): « Limiter » applies to the answer under way.
               () => limitOf(entry.id),
             );
-      // The relay connects as soon as the CLI starts: the socket must listen first.
-      if (key !== null && !(await keys.whenListening(LISTEN_TIMEOUT_MS))) {
+      // The CLI reaches Sondine as soon as it starts: the endpoint, or the socket, must listen first.
+      const url = key !== null && endpoint ? await keys.whenEndpoint(LISTEN_TIMEOUT_MS) : null;
+      if (key !== null && endpoint && url === null) {
+        throw new ServiceFailure(
+          "invalid-input",
+          "Sondine could not open its endpoint for the agent.",
+        );
+      }
+      if (key !== null && !endpoint && !(await keys.whenListening(LISTEN_TIMEOUT_MS))) {
         throw new ServiceFailure(
           "invalid-input",
           "Sondine could not open its socket for the agent.",
         );
       }
-      if (starting.stopped || live.get(entry.id) !== entry) {
+      if (
+        closed ||
+        starting.stopped ||
+        live.get(entry.id) !== entry ||
+        !mayLeave(choice.provider)
+      ) {
         key?.revoke();
         return false;
       }
@@ -536,17 +671,26 @@ export function makeChatService(options: ChatServiceOptions) {
           instructions: options.instructions(now()),
           workingDirectory: directory,
           tools:
-            options.relay === null || key === null
+            key === null
               ? null
-              : {
-                  server: {
-                    name: "sondine",
-                    command: options.relay.command,
-                    args: options.relay.args,
-                    env: { SONDINE_TOKEN: key.token },
-                  },
-                  names: AGENT_TOOLS,
-                },
+              : url !== null
+                ? {
+                    // The key in the configuration the CLI reads from a descriptor (ADR 063).
+                    server: { kind: "http", name: "sondine", url, key: key.token },
+                    names: AGENT_TOOLS,
+                  }
+                : options.relay === null
+                  ? null
+                  : {
+                      server: {
+                        kind: "stdio",
+                        name: "sondine",
+                        command: options.relay.command,
+                        args: options.relay.args,
+                        env: { SONDINE_TOKEN: key.token },
+                      },
+                      names: AGENT_TOOLS,
+                    },
         },
         (event) => onEvent(entry, event),
       );
@@ -608,9 +752,9 @@ export function makeChatService(options: ChatServiceOptions) {
   const summaryOf = (stored: StoredChatDiscussion): ChatDiscussionSummary => ({
     id: stored.id,
     title: stored.title,
-    provider: (byId.has(stored.provider as ChatProviderId)
-      ? stored.provider
-      : "claude") as ChatProviderId,
+    // The provider it was held with, even one this build no longer drives:
+    // the window then starts a new discussion rather than continue it elsewhere.
+    provider: ChatProviderId.safeParse(stored.provider).data ?? "claude",
     model: stored.model,
     startedAtMs: stored.startedAtMs,
     updatedAtMs: stored.updatedAtMs,
@@ -642,22 +786,68 @@ export function makeChatService(options: ChatServiceOptions) {
 
   return {
     async status(input: { refresh?: boolean | undefined } | undefined): Promise<ChatStatus> {
-      if (!keys.enabled()) return status(null);
+      if (!anyOn()) return status(null);
       return status(await providers(input?.refresh === true));
     },
 
-    async setEnabled(enabled: boolean): Promise<ChatStatus> {
-      setChatEnabled(db, enabled, now());
-      keys.setEnabled(enabled);
-      if (!enabled) {
-        // Off ends every session at once; the discussions stay on this Mac.
-        for (const discussionId of live.keys()) forget(discussionId, false);
-        detected = null;
-        changed();
-        return status(null);
+    async setEnabled(input: {
+      enabled: boolean;
+      provider?: ChatProviderId | undefined;
+    }): Promise<ChatStatus> {
+      const provider = input.provider ?? "claude";
+      if (!byId.has(provider)) throw new ServiceFailure("invalid-input", "Unknown provider.");
+      setProviderEnabled(db, provider, input.enabled, now(), {
+        lab: byId.get(provider)?.lab === true,
+      });
+      keys.setEnabled(anyOn());
+      // The journal's provider may be the one just turned off, other ones still on.
+      keys.providersChanged();
+      generation += 1;
+      detected = null;
+      if (!input.enabled) {
+        // Off ends that provider's sessions at once; the discussions stay on this Mac.
+        for (const [discussionId, entry] of live) {
+          if (
+            entry.session?.choice.provider === provider ||
+            entry.starting?.provider === provider
+          ) {
+            forget(discussionId, false);
+          }
+        }
       }
       changed();
-      return status(await providers(true));
+      return status(anyOn() ? await providers(true) : null);
+    },
+
+    /** What each other CLI says of itself: installed, version, signed in; the absent ones that always show. */
+    async others(): Promise<ChatOthers> {
+      const found = (await options.others?.()) ?? [];
+      return {
+        providers: found
+          .filter((other) => other.always || other.executable !== null)
+          .map((other) => ({
+            id: other.id,
+            installed: other.executable !== null,
+            version: other.version,
+            signedIn: other.signedIn,
+          })),
+      };
+    },
+
+    async setChoice(input: { choice: ChatChoice }): Promise<ChatStatus> {
+      if (!keys.enabled()) throw new ServiceFailure("invalid-input", "Discussions are off.");
+      assertDiscusses(input.choice.provider);
+      setChatChoice(db, await offered(input.choice), now());
+      changed();
+      return status(await providers(false));
+    },
+
+    async setJournalChoice(input: { choice: ChatChoice }): Promise<ChatStatus> {
+      if (!anyOn()) throw new ServiceFailure("invalid-input", "Every provider is off.");
+      setJournalChoice(db, await offered(input.choice), now());
+      keys.providersChanged();
+      changed();
+      return status(await providers(false));
     },
 
     async send(input: {
@@ -667,25 +857,23 @@ export function makeChatService(options: ChatServiceOptions) {
       focus?: ChatFocus | null | undefined;
       limited?: boolean | undefined;
     }): Promise<{ discussionId: number }> {
-      if (!keys.enabled()) throw new ServiceFailure("invalid-input", "Discussions are off.");
-      const known = await providers(false);
-      const provider = known.find((candidate) => candidate.id === input.choice.provider);
-      if (provider === undefined || provider.state !== "ready") {
+      if (closed) throw stopping();
+      assertMayLeave(input.choice.provider);
+      const choice = await offered(input.choice);
+      // Asked again after the wait: the app's stop, or the switch turned off, meanwhile stops it here.
+      if (closed) throw stopping();
+      assertMayLeave(choice.provider);
+      // What was said stays with the provider it was said to (ADR 063): never
+      // replayed to another, whatever the window sent.
+      if (
+        input.discussionId !== null &&
+        existing(input.discussionId).provider !== choice.provider
+      ) {
         throw new ServiceFailure(
           "invalid-input",
-          provider?.problem ?? "This provider is not ready.",
+          "This discussion is with another provider: start a new one.",
         );
       }
-      const model = provider.models.find((candidate) => candidate.id === input.choice.model);
-      if (model === undefined) {
-        throw new ServiceFailure("invalid-input", "This model is not offered any more.");
-      }
-      const effort =
-        input.choice.effort !== null && model.efforts.includes(input.choice.effort)
-          ? input.choice.effort
-          : model.defaultEffort;
-      const choice: ChatChoice = { ...input.choice, effort };
-      if (input.discussionId !== null) existing(input.discussionId);
       const current = input.discussionId === null ? undefined : live.get(input.discussionId);
       if (current?.answer != null || current?.starting != null) {
         throw new ServiceFailure("invalid-input", "The agent is still answering.");
@@ -859,7 +1047,16 @@ export function makeChatService(options: ChatServiceOptions) {
     },
 
     async close(): Promise<void> {
-      const closing = [...live.values()].map(async (entry) => {
+      // Before any wait: a send or a detection resuming from now on is refused.
+      closed = true;
+      const detecting = [...detections].map(([promise, controller]) => {
+        controller.abort();
+        return promise.then(
+          () => undefined,
+          () => undefined,
+        );
+      });
+      const ending = [...live.values()].map(async (entry) => {
         if (entry.starting !== null) entry.starting.stopped = true;
         if (entry.idle !== null) clearTimeout(entry.idle);
         settle(entry, { stopped: true });
@@ -869,7 +1066,9 @@ export function makeChatService(options: ChatServiceOptions) {
         await session?.handle.close().catch(() => {});
       });
       live.clear();
-      await Promise.all(closing);
+      // Those it ends now, and those already closing (a discussion ended just before).
+      // And the detections, whose confined CLI may hold the endpoint's port too.
+      await Promise.all([...ending, ...closing, ...detecting]);
     },
 
     /**

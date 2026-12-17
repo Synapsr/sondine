@@ -3,9 +3,11 @@ import * as z from "zod";
 /** What an open panel is for: its message and starting folder. */
 export const PickPurpose = z.enum(["model", "audio", "backup"]);
 export type PickPurpose = z.output<typeof PickPurpose>;
+import { ANNOTATE_HEARD_MAX, DrawKeyWire } from "@sondine/protocol";
 import { MEDIA_SLICE_BYTES } from "./byte-range";
 import { STATS_ENDPOINT } from "./stats";
-import { TEST_UPDATE_FEED, UPDATE_BLOCKS } from "./updates";
+import { DEV_CLEANUP } from "./dictation-keys";
+import { DEV_UPDATE_READY, TEST_UPDATE_FEED, UPDATE_BLOCKS } from "./updates";
 
 // Messages between Electron main and the core utility process over
 // `process.parentPort`. Both sides validate everything they receive: a
@@ -77,8 +79,11 @@ export const ContextReadRequest = z.strictObject({
 });
 export type ContextReadRequest = z.output<typeof ContextReadRequest>;
 
-/** What `media-bytes` holds: an episode's WAV, or a context image's preview. */
-export const MediaType = z.enum(["audio/wav", "image/jpeg", "image/png"]);
+/**
+ * What `media-bytes` holds: an episode's WAV, a context image's preview, or
+ * an annotation's piece of film, keyframe or sheet (ADR 065).
+ */
+export const MediaType = z.enum(["audio/wav", "image/jpeg", "image/png", "video/mp4"]);
 export type MediaType = z.output<typeof MediaType>;
 
 /** What main found on the clipboard for `read-clipboard` (ADR 024). */
@@ -205,7 +210,7 @@ export type MainToCore = z.output<typeof MainToCore>;
 export const PrivacyPane = z.enum([
   "microphone",
   "system-audio",
-  /** Keyboard, where 🌐 gets its action (ADR 056). */
+  /** Keyboard, where Fn gets its action (ADR 056). */
   "keyboard",
 ]);
 export type PrivacyPane = z.output<typeof PrivacyPane>;
@@ -228,30 +233,40 @@ export const DictationToMain = z.discriminatedUnion("kind", [
   z.strictObject({
     kind: z.literal("config"),
     enabled: z.boolean(),
-    shortcut: z.discriminatedUnion("kind", [
-      DictationChord,
-      z.strictObject({
-        kind: z.literal("key"),
-        key: z.enum([
-          "fn",
-          "left-option",
-          "right-option",
-          "right-command",
-          "right-shift",
-          "right-control",
+    shortcuts: z
+      .array(
+        z.discriminatedUnion("kind", [
+          DictationChord,
+          z.strictObject({
+            kind: z.literal("key"),
+            key: z.enum([
+              "fn",
+              "left-option",
+              "right-option",
+              "right-command",
+              "right-shift",
+              "right-control",
+            ]),
+          }),
         ]),
-      }),
-    ]),
+      )
+      .min(1)
+      .max(4),
     mode: z.enum(["hold-or-double-tap", "hold", "tap", "double-tap"]),
     sounds: z.boolean(),
+    /** How long ⎋ is held, while recording, to cancel. */
+    escapeHoldMs: z.int().min(200).max(10_000),
     /** « Recoller la dernière dictée »; null: none. */
     pasteLast: DictationChord.nullable(),
   }),
   z.strictObject({
     kind: z.literal("indicator"),
     id: z.uuid(),
-    phase: z.enum(["recording", "transcribing", "hidden"]),
+    /** `cleaning`: the text is cleaned before the paste (ADR 064); main says « Nettoyage ». */
+    phase: z.enum(["recording", "transcribing", "cleaning", "hidden"]),
     level: z.number().min(0).max(1).optional(),
+    /** The microphone heard speech since it started (`recording` only). */
+    speechHeard: z.boolean().optional(),
     text: z.string().max(100_000).optional(),
   }),
   z.strictObject({
@@ -263,7 +278,21 @@ export const DictationToMain = z.discriminatedUnion("kind", [
   z.strictObject({
     kind: z.literal("flash"),
     id: z.uuid(),
-    flash: z.enum(["nothing-heard", "no-microphone", "no-model", "error", "limit"]),
+    /**
+     * `cancelled`: a key or a click came with one key alone; `-kept`: in
+     * Dictées, Sondine listening; `raw`: the cleanup gave nothing in time or
+     * was refused, and what was said went (ADR 064).
+     */
+    flash: z.enum([
+      "nothing-heard",
+      "no-microphone",
+      "no-model",
+      "error",
+      "limit",
+      "cancelled",
+      "cancelled-kept",
+      "raw",
+    ]),
   }),
   z.strictObject({
     kind: z.literal("permission"),
@@ -284,20 +313,6 @@ export const CoreToMain = z.discriminatedUnion("type", [
       .max(2048)
       .regex(/^https?:\/\/[^\s]+$/),
   }),
-  /**
-   * « Votre journée » was just posted and the user asked for a notification
-   * (ADR 027, amended 2026-12-03): once per note, from core, which keeps
-   * the note; counts only, no text.
-   */
-  z.strictObject({
-    type: z.literal("proactive-note"),
-    day: z.iso.date(),
-    counts: z.strictObject({
-      today: z.int().min(0),
-      overdue: z.int().min(0),
-      waiting: z.int().min(0),
-    }),
-  }),
   /** `browser.showExtension`: the unpacked extension's folder, shown in the Finder. */
   z.strictObject({ type: z.literal("reveal-folder"), path: z.string().min(1).max(1024) }),
   /**
@@ -313,6 +328,40 @@ export const CoreToMain = z.discriminatedUnion("type", [
   /** Analysis admission asks for the idle state only while jobs wait (ADR 016). */
   z.strictObject({ type: z.literal("idle-query") }),
   z.strictObject({ type: z.literal("dictation"), message: DictationToMain }),
+  /**
+   * Annotating calls (ADR 065): whether main runs `sondine-annotate` during a
+   * recorded call, the apps its film leaves out (every app in a private zone),
+   * and the key held to draw (null: none).
+   */
+  z.strictObject({
+    type: z.literal("annotate"),
+    enabled: z.boolean(),
+    excludedBundleIds: z.array(z.string().min(1).max(255)).max(512),
+    drawKey: DrawKeyWire.nullable(),
+  }),
+  /**
+   * A call's annotation forgotten (ADR 065), by its start on the continuous
+   * clock: the helper drops all it holds of it and films nothing more into it.
+   */
+  z.strictObject({ type: z.literal("annotate-forget"), startUs: z.int().min(0) }),
+  /**
+   * What the live model just read on the recorded call's microphone, on the
+   * continuous clock, for the helper's pointing phrases (ADR 065). Words
+   * only: never audio.
+   */
+  z.strictObject({
+    type: z.literal("annotate-heard"),
+    episodeId: z.int().positive(),
+    words: z
+      .array(
+        z.strictObject({
+          startUs: z.int().min(0),
+          endUs: z.int().min(0),
+          text: z.string().max(10_000),
+        }),
+      )
+      .max(ANNOTATE_HEARD_MAX),
+  }),
   /**
    * One slice of a `media-read`: `bytes` are the WAV's bytes from `start`, at
    * most `MEDIA_SLICE_BYTES`; `end` is the last byte (inclusive) of the range
@@ -437,6 +486,12 @@ export const CoreArguments = z.strictObject({
   updateBlock: z.enum(UPDATE_BLOCKS).nullable(),
   /** A test build's own update feed; null in any other build. */
   updateTestFeed: z.string().regex(TEST_UPDATE_FEED).nullable(),
+  /** Development only (shared/updates.ts, showsUpdateNote): the update card, as after an update. */
+  updateNote: z.boolean(),
+  /** Development only (shared/updates.ts, devUpdateReady): a version ready, and what holds it. */
+  updateReady: z.enum(DEV_UPDATE_READY).nullable().default(null),
+  /** Development only (shared/dictation-keys.ts, devCleanup): this Mac's cleanup shown ready, or too slow. */
+  cleanupDev: z.enum(DEV_CLEANUP).nullable().default(null),
   /** The model store, outside the group container (ADR 013). */
   modelsDir: z.string().min(1),
   /** The speech.cpp executable; null when this build has none (see main/paths.ts). */
@@ -448,6 +503,8 @@ export const CoreArguments = z.strictObject({
   voiceModel: z.string().min(1).nullable(),
   /** sondine-aec, a call's microphone without the far voice (ADR 055); null when this build has none. */
   aecBinary: z.string().min(1).nullable(),
+  /** sondine-annotate, to make an annotation's keyframes again (ADR 065); null when this build has none. */
+  annotateBinary: z.string().min(1).nullable().default(null),
   /** llama.cpp's `llama-server` for the daily journal (ADR 028); null when this build has none. */
   textServer: z.string().min(1).nullable(),
   /** The Unix socket it listens on: inside its own sandbox container when packaged. */
@@ -456,6 +513,12 @@ export const CoreArguments = z.strictObject({
   agentRelay: z.string().min(1).nullable(),
   /** Whether agents must give the relay `--socket` (development data lives outside the group container). */
   agentRelaySocketArgument: z.boolean(),
+  /**
+   * « Codex (labo) »: the engines' fake CLI as a second AI provider, in a
+   * development build that asked for it (`SONDINE_DEV_FAKE_PROVIDERS=codex`,
+   * ADR 063); null otherwise, and always in a packaged one.
+   */
+  devFakeCodex: z.string().min(1).nullable(),
   /** sondine-browser, the native messaging host browsers start (ADR 023); null when none reaches the data. */
   browserRelay: z.string().min(1).nullable(),
   /** Whether the browser's relay needs `--socket` (given by a wrapper script in development). */
@@ -481,16 +544,21 @@ export function coreArgv(args: CoreArguments): string[] {
     ...(args.statsEndpoint === null ? [] : [`--stats-endpoint=${args.statsEndpoint}`]),
     ...(args.updateBlock === null ? [] : [`--update-block=${args.updateBlock}`]),
     ...(args.updateTestFeed === null ? [] : [`--update-test-feed=${args.updateTestFeed}`]),
+    ...(args.updateNote ? ["--update-note"] : []),
+    ...(args.updateReady === null ? [] : [`--update-ready=${args.updateReady}`]),
+    ...(args.cleanupDev === null ? [] : [`--cleanup-dev=${args.cleanupDev}`]),
     `--models-dir=${args.modelsDir}`,
     ...(args.speechBinary === null ? [] : [`--speech-binary=${args.speechBinary}`]),
     ...(args.transcribeBinary === null ? [] : [`--transcribe-binary=${args.transcribeBinary}`]),
     ...(args.voiceBinary === null ? [] : [`--voice-binary=${args.voiceBinary}`]),
     ...(args.voiceModel === null ? [] : [`--voice-model=${args.voiceModel}`]),
     ...(args.aecBinary === null ? [] : [`--aec-binary=${args.aecBinary}`]),
+    ...(args.annotateBinary === null ? [] : [`--annotate-binary=${args.annotateBinary}`]),
     ...(args.textServer === null ? [] : [`--text-server=${args.textServer}`]),
     ...(args.textSocket === null ? [] : [`--text-socket=${args.textSocket}`]),
     ...(args.agentRelay === null ? [] : [`--agent-relay=${args.agentRelay}`]),
     ...(args.agentRelaySocketArgument ? ["--agent-relay-socket-argument"] : []),
+    ...(args.devFakeCodex === null ? [] : [`--dev-fake-codex=${args.devFakeCodex}`]),
     ...(args.browserRelay === null ? [] : [`--browser-relay=${args.browserRelay}`]),
     ...(args.browserRelaySocketArgument ? ["--browser-relay-socket-argument"] : []),
     ...(args.browserExtension === null ? [] : [`--browser-extension=${args.browserExtension}`]),

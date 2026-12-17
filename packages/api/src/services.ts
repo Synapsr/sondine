@@ -1,6 +1,13 @@
 import type { UsageError, UsageSurface } from "@sondine/protocol";
 import type * as z from "zod";
 import type {
+  AnnotationDrawKeyInput,
+  AnnotationEnabledInput,
+  AnnotationFinishedInput,
+  AnnotationStartedInput,
+  AnnotationStatus,
+  AnnotationWords,
+  AnnotationWordsInput,
   AgentAppConnectResult,
   AgentAppInput,
   AgentCreateInput,
@@ -34,6 +41,8 @@ import type {
   CallOfferInput,
   CallOfferSettings,
   ChatDiscussionInput,
+  ChatChoiceInput,
+  ChatOthers,
   ChatEnabledInput,
   ChatSendInput,
   ChatSendResult,
@@ -51,10 +60,13 @@ import type {
   ComputeBillingInput,
   ComputeBillingResult,
   ComputeWave,
+  ComputeEngines,
+  ComputeSetEngineInput,
   ComputeStatus,
   ContextAddInput,
   ContextAddResult,
   ContextEditInput,
+  ContextGetInput,
   ContextItemDetail,
   ContextItemInput,
   ContextOngoingResult,
@@ -64,7 +76,9 @@ import type {
   DictationApps,
   DictationTextInput,
   DictationDeliveredInput,
+  DictationCancelInput,
   DictationIdInput,
+  DictationKeyTraceInput,
   DictationNative,
   DictationPermissionInput,
   DictationEpisodeInput,
@@ -109,6 +123,7 @@ import type {
   JournalDay,
   JournalDayInput,
   JournalDeclineDoneInput,
+  JournalDeclineDoneResult,
   JournalMarkInput,
   JournalSweep,
   JournalSweepInput,
@@ -193,6 +208,8 @@ import type {
   TranscriptEditInput,
   TranscriptEditResult,
   TranscriptRestoreInput,
+  HistoryRedoInput,
+  HistoryUndoInput,
   UndoStep,
   UpdatesAutomaticInput,
   UpdatesStatus,
@@ -200,9 +217,6 @@ import type {
   StatisticsMonth,
   StatisticsMonthInput,
   ChatLimitInput,
-  ProactiveReadInput,
-  ProactiveSetInput,
-  ProactiveState,
   TagDeleteInput,
   TagDeleteResult,
   TagList,
@@ -382,6 +396,9 @@ export interface ApiServices {
     quota(): Promise<ComputeQuota | null>;
     /** How full the Cloud's wave is; null when this build or its server has none. */
     wave(): Promise<ComputeWave | null>;
+    /** What the Cloud's server lets choose, and the choice (ADR 066). */
+    engines(): Promise<ComputeEngines>;
+    setEngine(input: z.output<typeof ComputeSetEngineInput>): Promise<ComputeEngines>;
     /** Opens a Stripe page in the browser; the app never talks to Stripe (ADR 047). */
     openBilling(input: z.output<typeof ComputeBillingInput>): Promise<ComputeBillingResult>;
   };
@@ -408,7 +425,7 @@ export interface ApiServices {
     unpin(input: z.output<typeof ContextItemInput>): Promise<Record<string, never>>;
     remove(input: z.output<typeof ContextItemInput>): Promise<Record<string, never>>;
     open(input: z.output<typeof ContextItemInput>): Promise<ContextOpenResult>;
-    get(input: z.output<typeof ContextItemInput>): Promise<ContextItemDetail>;
+    get(input: z.output<typeof ContextGetInput>): Promise<ContextItemDetail>;
     transcribe(input: z.output<typeof ContextItemInput>): Promise<ImportPickResult>;
     pasteOngoing(): Promise<ContextOngoingResult>;
   };
@@ -422,7 +439,7 @@ export interface ApiServices {
     mark(input: z.output<typeof JournalMarkInput>): Promise<JournalMarkResult>;
     sweep(): Promise<JournalSweep>;
     setSweep(input: z.output<typeof JournalSweepInput>): Promise<JournalSweep>;
-    declineDone(input: z.output<typeof JournalDeclineDoneInput>): Promise<void>;
+    declineDone(input: z.output<typeof JournalDeclineDoneInput>): Promise<JournalDeclineDoneResult>;
     request(input: z.output<typeof JournalRequestInput>): Promise<JournalState>;
     settings(input: z.output<typeof JournalSettingsInput>): Promise<JournalSettings>;
     claude(): Promise<ChatProvider>;
@@ -455,6 +472,15 @@ export interface ApiServices {
     setDuration(input: z.output<typeof PrivacyDurationInput>): Promise<PrivacyDurationResult>;
     lift(input: z.output<typeof PrivacyLiftInput>): Promise<ListeningStatus>;
   };
+  readonly annotation: {
+    status(): Promise<AnnotationStatus>;
+    setEnabled(input: z.output<typeof AnnotationEnabledInput>): Promise<AnnotationStatus>;
+    setDrawKey(input: z.output<typeof AnnotationDrawKeyInput>): Promise<AnnotationStatus>;
+    openScreenSettings(): Promise<void>;
+    started(input: z.output<typeof AnnotationStartedInput>): Promise<void>;
+    finished(input: z.output<typeof AnnotationFinishedInput>): Promise<void>;
+    words(input: z.output<typeof AnnotationWordsInput>): Promise<AnnotationWords>;
+  };
   readonly dictation: {
     apps(): Promise<DictationApps>;
     setApp(input: z.output<typeof DictationAppInput>): Promise<DictationApps>;
@@ -465,9 +491,10 @@ export interface ApiServices {
     openKeyboardSettings(): Promise<void>;
     start(input: z.output<typeof DictationIdInput>): Promise<void>;
     stop(input: z.output<typeof DictationIdInput>): Promise<void>;
-    cancel(input: z.output<typeof DictationIdInput>): Promise<void>;
+    cancel(input: z.output<typeof DictationCancelInput>): Promise<void>;
     delivered(input: z.output<typeof DictationDeliveredInput>): Promise<void>;
     native(input: z.output<typeof DictationNative> | null): Promise<void>;
+    keyTrace(input: z.output<typeof DictationKeyTraceInput>): Promise<void>;
     pasteLast(): Promise<DictationText>;
     redo(input: z.output<typeof DictationRedoInput>): Promise<DictationText>;
     history(input: z.output<typeof DictationHistoryInput>): Promise<DictationHistory>;
@@ -476,11 +503,13 @@ export interface ApiServices {
   };
   readonly updates: {
     setAutomatic(input: z.output<typeof UpdatesAutomaticInput>): Promise<UpdatesStatus>;
-    /** Asks GitHub now, whether or not the daily check is on. */
+    /** Asks GitHub now, whether or not the regular check is on. */
     check(): Promise<UpdatesStatus>;
     /** Installs a ready update as soon as nothing is cut, without waiting for an idle Mac. */
     install(): Promise<UpdatesStatus>;
     closeNote(): Promise<UpdatesStatus>;
+    /** Hides the ready version's card until the next launch or a later version. */
+    closeReady(): Promise<UpdatesStatus>;
   };
   /**
    * Corrections of a segment's text. Both throw `not-found` for a segment not
@@ -494,8 +523,8 @@ export interface ApiServices {
   };
   /** ⌘Z and ⇧⌘Z over the edits made in the app this session (splits, merges, types, text, names). */
   readonly history: {
-    undo(): Promise<UndoStep>;
-    redo(): Promise<UndoStep>;
+    undo(input?: z.output<typeof HistoryUndoInput>): Promise<UndoStep>;
+    redo(input?: z.output<typeof HistoryRedoInput>): Promise<UndoStep>;
   };
   /**
    * Agents connected through MCP (ADR 011). `revoke` and `remove` throw
@@ -525,16 +554,15 @@ export interface ApiServices {
     status(input: z.output<typeof ChatStatusInput>): Promise<ChatStatus>;
     /** Off ends every discussion and its processes at once. */
     setEnabled(input: z.output<typeof ChatEnabledInput>): Promise<ChatStatus>;
+    others(): Promise<ChatOthers>;
+    /** Throws `invalid-input` for a provider or model the CLI does not offer. */
+    setChoice(input: z.output<typeof ChatChoiceInput>): Promise<ChatStatus>;
+    setJournalChoice(input: z.output<typeof ChatChoiceInput>): Promise<ChatStatus>;
     watch(input: z.output<typeof ChatWatchInput>, signal?: AbortSignal): AsyncIterable<ChatView>;
     send(input: z.output<typeof ChatSendInput>): Promise<ChatSendResult>;
     stop(input: z.output<typeof ChatDiscussionInput>): Promise<Record<string, never>>;
     remove(input: z.output<typeof ChatDiscussionInput>): Promise<Record<string, never>>;
     setLimited(input: z.output<typeof ChatLimitInput>): Promise<Record<string, never>>;
-    /** Yields the agent that speaks first's state at once, then at every change, until `signal` aborts. */
-    proactive(signal?: AbortSignal): AsyncIterable<ProactiveState>;
-    /** Off forgets the note: nothing of it is left. */
-    setProactive(input: z.output<typeof ProactiveSetInput>): Promise<ProactiveState>;
-    readNote(input: z.output<typeof ProactiveReadInput>): Promise<ProactiveState>;
   };
   /**
    * Model artifacts (ADR 016 "Models"). Starting what already runs, or what is

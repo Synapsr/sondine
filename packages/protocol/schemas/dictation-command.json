@@ -15,8 +15,13 @@
               "type": "string",
               "const": "config"
             },
-            "shortcut": {
-              "$ref": "#/$defs/DictationShortcut"
+            "shortcuts": {
+              "minItems": 1,
+              "maxItems": 4,
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/DictationShortcut"
+              }
             },
             "mode": {
               "type": "string",
@@ -35,6 +40,11 @@
             "sounds": {
               "type": "boolean"
             },
+            "escapeHoldMs": {
+              "type": "integer",
+              "minimum": 200,
+              "maximum": 10000
+            },
             "labels": {
               "type": "object",
               "properties": {
@@ -52,7 +62,15 @@
               "additionalProperties": false
             }
           },
-          "required": ["type", "shortcut", "mode", "pasteLast", "sounds", "labels"],
+          "required": [
+            "type",
+            "shortcuts",
+            "mode",
+            "pasteLast",
+            "sounds",
+            "escapeHoldMs",
+            "labels"
+          ],
           "additionalProperties": false
         },
         {
@@ -67,7 +85,7 @@
             },
             "phase": {
               "type": "string",
-              "enum": ["recording", "transcribing", "hidden"]
+              "enum": ["recording", "transcribing", "cleaning", "hidden"]
             },
             "level": {
               "anyOf": [
@@ -92,9 +110,12 @@
                   "type": "null"
                 }
               ]
+            },
+            "speechHeard": {
+              "type": "boolean"
             }
           },
-          "required": ["type", "id", "phase", "level", "text"],
+          "required": ["type", "id", "phase", "level", "text", "speechHeard"],
           "additionalProperties": false
         },
         {

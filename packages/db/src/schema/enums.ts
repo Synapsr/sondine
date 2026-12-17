@@ -147,8 +147,10 @@ export const assertionKinds = [
 export const assertionOrigins = ["app", "tray", "agent", "phone"] as const;
 export const deletedRangeScopes = ["all", "track_run"] as const;
 
-/** What the user added to a conversation (ADR 024). */
-export const contextKinds = ["note", "link", "image", "file"] as const;
+/** What the user added to a conversation (ADR 024), and an annotation of a call (ADR 065). */
+export const contextKinds = ["note", "link", "image", "file", "annotation"] as const;
+/** What a file of an annotation is (ADR 065). */
+export const annotationFileRoles = ["film", "frame", "sheet"] as const;
 /** The format of an image's preview. */
 export const contextPreviews = ["jpeg", "png"] as const;
 
@@ -231,6 +233,7 @@ export type SituationKind = (typeof situationKinds)[number];
 export type AssertionOrigin = (typeof assertionOrigins)[number];
 export type DeletedRangeScope = (typeof deletedRangeScopes)[number];
 export type ContextKind = (typeof contextKinds)[number];
+export type AnnotationFileRole = (typeof annotationFileRoles)[number];
 export type ContextPreview = (typeof contextPreviews)[number];
 export type JobKind = (typeof jobKinds)[number];
 export type JobState = (typeof jobStates)[number];

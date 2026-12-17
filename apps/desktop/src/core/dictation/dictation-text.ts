@@ -7,6 +7,7 @@ import {
   listenSpans,
   loadAnalysisInput,
   ownsStretch,
+  pausedDictationText,
   pastDictations,
   setDictationTextPastTaken,
   SONDINE_DICTATION_APP,
@@ -16,6 +17,7 @@ import {
   type AnalysisInput,
   type Database,
 } from "@sondine/db";
+import { ONE_VOICE } from "../analysis/requests";
 import type { DictatedText } from "../analysis/scheduler";
 import { dictatedSegments } from "./dictated-text";
 import { dictationHistories, type Typed } from "./histories";
@@ -52,6 +54,25 @@ export function dictationTexts(db: Database, home: string): DictationTexts {
   const of = (input: AnalysisInput): DictatedText | null => {
     const bundleId = dictationAppOf(db, input.episodeId);
     if (bundleId === null || dictationText(db, bundleId) !== true) return null;
+    // Said during a pause (ADR 056, amended 2026-12-10): its run is all of it.
+    const paused =
+      bundleId === SONDINE_DICTATION_APP ? pausedDictationText(db, input.episodeId) : null;
+    if (paused !== null) {
+      return {
+        bundleId,
+        segments: [
+          {
+            trackRunId: paused.trackRunId,
+            sampleStart: 0,
+            sampleEnd: paused.sampleEnd,
+            startMs: paused.startedWallMs,
+            endMs: paused.endedWallMs,
+            text: paused.text,
+            speakerLabel: `${paused.trackKey}/${ONE_VOICE}/1`,
+          },
+        ],
+      };
+    }
     // Sondine's own (ADR 056): what it delivered, where its helper heard it.
     const typed =
       bundleId === SONDINE_DICTATION_APP

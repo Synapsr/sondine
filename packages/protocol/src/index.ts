@@ -1,3 +1,4 @@
+export * from "./annotate-messages";
 export * from "./browser-messages";
 export * from "./constants";
 export * from "./control-messages";

@@ -1,9 +1,41 @@
 // How times and lengths read on screen. Wall-clock times follow the locale;
 // a position in an episode reads like a player's ("06:14", "1:02:03").
 
+/**
+ * The Mac's time zone, read again once a second at most (or when the clock
+ * went back): it may change while the app runs.
+ */
+let zone = { name: "", readAtMs: Number.NEGATIVE_INFINITY };
+
+function currentZone(): string {
+  const now = Date.now();
+  if (now - zone.readAtMs >= 1_000 || now < zone.readAtMs) {
+    zone = { name: new Intl.DateTimeFormat().resolvedOptions().timeZone, readAtMs: now };
+  }
+  return zone.name;
+}
+
+/** Date formatters by time zone, locale and options: making one costs far more than using it. */
+const dateFormatters = new Map<string, Intl.DateTimeFormat>();
+
+/** A formatter of `locale` and `options` in the Mac's time zone, made once. */
+export function dateFormat(
+  locale: string,
+  options: Intl.DateTimeFormatOptions,
+): Intl.DateTimeFormat {
+  const timeZone = currentZone();
+  const key = `${timeZone} ${locale} ${JSON.stringify(options)}`;
+  const known = dateFormatters.get(key);
+  if (known !== undefined) return known;
+  // In the zone of its key, whatever the Mac's is by now.
+  const made = new Intl.DateTimeFormat(locale, { ...options, timeZone });
+  dateFormatters.set(key, made);
+  return made;
+}
+
 /** "16:31" in French, "4:31 PM" in English. */
 export function formatClock(ms: number, locale: string): string {
-  return new Intl.DateTimeFormat(locale, { timeStyle: "short" }).format(ms);
+  return dateFormat(locale, { timeStyle: "short" }).format(ms);
 }
 
 const pad = (value: number) => String(value).padStart(2, "0");

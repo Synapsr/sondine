@@ -5,6 +5,8 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { EngineError, type AsrEngine, type AsrRequest } from "../contract.ts";
 import { DICTATION_MODELS, dictationEngineFor } from "../dictation-models.ts";
 import {
+  COHERE_TRANSCRIBE_2_ARTIFACT,
+  COHERE_TRANSCRIBE_2_NANO_ARTIFACT,
   COHERE_TRANSCRIBE_ARTIFACT,
   NEMOTRON_STREAMING_ARTIFACT,
   PARAKEET_ARTIFACT,
@@ -144,13 +146,23 @@ describe("transcribe.cpp engines", () => {
 });
 
 describe("dictation models", () => {
-  it("lists Parakeet first, then the three transcribe.cpp models", () => {
+  it("lists Parakeet first, then the transcribe.cpp models, Cohere 03-2026 retired last", () => {
     expect(DICTATION_MODELS.map((model) => [model.artifactId, model.runtime])).toEqual([
       [PARAKEET_ARTIFACT.artifactId, "speech.cpp"],
-      [COHERE_TRANSCRIBE_ARTIFACT.artifactId, "transcribe.cpp"],
+      [COHERE_TRANSCRIBE_2_ARTIFACT.artifactId, "transcribe.cpp"],
       [NEMOTRON_STREAMING_ARTIFACT.artifactId, "transcribe.cpp"],
       [WHISPER_TURBO_ARTIFACT.artifactId, "transcribe.cpp"],
+      [COHERE_TRANSCRIBE_2_NANO_ARTIFACT.artifactId, "transcribe.cpp"],
+      [COHERE_TRANSCRIBE_ARTIFACT.artifactId, "transcribe.cpp"],
     ]);
+    expect(
+      DICTATION_MODELS.filter((model) => model.retired).map((model) => model.artifactId),
+    ).toEqual([COHERE_TRANSCRIBE_ARTIFACT.artifactId]);
+    expect(
+      DICTATION_MODELS.filter((model) => model.highlight === "fewest-errors" && !model.retired).map(
+        (model) => model.artifactId,
+      ),
+    ).toEqual([COHERE_TRANSCRIBE_2_ARTIFACT.artifactId]);
     for (const model of DICTATION_MODELS) {
       expect(model.sizeBytes).toBe(model.artifact.sizeBytes);
       expect(model.license.url).toMatch(/^https:\/\//);

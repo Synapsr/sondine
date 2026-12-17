@@ -2,8 +2,9 @@
 
 Status: Accepted — 2026-11-09. Amended 2026-12-03: the agent may speak
 first, and the user's click may act on their own commitments (§ "The agent
-that speaks first"); and turning the discussion on makes the user's Claude
-write every text the journal holds (§ "For the daily journal").
+that speaks first"), withdrawn in 0.19 (§ "Withdrawn"); and turning the
+discussion on makes the user's Claude write every text the journal holds
+(§ "For the daily journal").
 
 ## Context
 
@@ -115,12 +116,17 @@ answered below.
   the SDKs send, not a documented CLI contract: a CLI that refuses them, or
   is older than 2.1.319, shows as "unsupported". The `default` model is an
   alias: Sondine lists the named model it resolves to.
-- **Codex is not offered yet.** Its built-in tools cannot all be turned off
-  (above). A Sondine-only Codex folder (`CODEX_HOME`) with its own ChatGPT
-  sign-in would remove Téo's MCP servers and plugins but still leave
-  `view_image`; Téo chose to wait for a Codex option that removes built-in
-  tools. The adapter written and measured on 2026-11-09 is kept on the
-  branch `t3/agent-chat-codex`.
+- **Codex is offered** (ADR 063, 2026-12-05). It was kept out while its
+  built-in tools could not all be turned off (above): 0.171 turns off each
+  but code mode's `exec`, the one way an MCP server's tools reach its
+  models, whose JavaScript has no file, network or process; it runs
+  confined in a macOS sandbox, with a throwaway sign-in, Sondine's server
+  alone, and Sondine's own check, on the Mac, of the tools each version
+  offers each model before a session opens.
+- **Antigravity is offered** (ADR 063, 2026-12-05), for the journal and
+  « Demander »: a custom agent of the run's, a gate of Sondine's that reads
+  every request and every answer, and Sondine's server reached through it
+  for the session's tools alone.
 - **Tripwire.** Whatever the flags, a session stops at the first sign of a
   tool that is not Sondine's: an `init` listing another tool or MCP server,
   or none at all, a `tool_use` naming another tool, a content block of a
@@ -148,10 +154,52 @@ answered below.
 
 ### Tools reach Sondine through the MCP edge
 
+- **The local HTTP endpoint** (ADR 063, 2026-12-03): a confined CLI (one
+  Sondine starts under its sandbox profile) cannot start the relay, whose
+  App Sandbox macOS refuses to nest. Its discussions reach the same edge
+  through an MCP endpoint core serves over Streamable HTTP: `127.0.0.1`
+  only, never `0.0.0.0` or `::`, a random port, open while a key or a
+  hold keeps it and closed when no key nor hold keeps it any more. The
+  discussion's `sdc_` key is the bearer, compared by its SHA-256; without
+  a valid one, 401 and nothing else. The key is in the MCP configuration
+  the CLI reads once from an inherited descriptor (`--mcp-config
+  /dev/fd/4`, measured with 2.1.322):
+  never on a command line or in the CLI's environment, which another
+  program of the user's can read (`KERN_PROCARGS2`), nor in a file or a log.
+  A `Host` other than `127.0.0.1:<port>` or `localhost:<port>` (DNS
+  rebinding), any `Origin` (a browser's request), a body over 1 MiB: refused.
+  No CORS. The same caller, limits, deletion checks and call report as on
+  the socket (one MCP session per key). The confined CLI reaches it
+  directly, outside its proxy (`NO_PROXY` holds `127.0.0.1:<port>`, that
+  address alone; through the proxy, which lets no local address through, the
+  session started without Sondine's tools), and its profile allows that
+  port on the IPv4 loopback alone (`tcp4`: `ip` would open `[::1]` on the
+  same port too, where another program may listen). The port stays
+  listening until every confined process given it has exited, its key
+  revoked or not: closed earlier, it could be taken by another program the
+  process could still reach. A confined start, a detection's too, takes its
+  hold before its profile is made and gives it back when the process has
+  exited, or at once when the start fails, its cleanup failing or not.
+  While core runs, the endpoint is never freed under a live process given
+  its port: it listens until every hold is back, whatever the keys, agent
+  access or the discussions do. Core's exit is a state: from its first
+  step, no send, detection, key or hold starts, and no change heard reopens
+  the endpoint or the socket. Core then cancels the detections under way
+  and closes the discussions' CLIs, those already closing included, within
+  one deadline (5 s) for the closing and the exits together; processes
+  still holding the port then get SIGKILL (their process group, signalled
+  only while the process lives: never a pid another program may have taken
+  since), and their exit is waited for (1 s), before the endpoint closes.
+  The limit, so that the app's exit never hangs: a process that outlived
+  SIGKILL that long (one stuck in the kernel) would find the port closed,
+  as core's exit frees it anyway, and taken perhaps by another program. The stdio relay stays, unchanged, for outside agents.
+
 - Each session gets a key of its own (`sdc_` and 32 random bytes), held in
-  core's memory only and revoked with the session. The CLI receives it in
-  its environment and hands it to `sondine-mcp` (the ADR 011 relay): never
-  on a command line or in a file.
+  core's memory only and revoked with the session. A CLI that starts the
+  ADR 011 relay (`sondine-mcp`, unconfined) receives it in its environment
+  and hands it to the relay; a confined CLI reads it in its MCP
+  configuration from descriptor 4 and sends it to the local endpoint
+  (above). Never on a command line or in a file.
 - Core listens on `run/mcp.sock` while agent access is on **or** a
   discussion holds a key, and a session starts its CLI only once the socket
   listens. The agent host tells the two kinds apart by the key: an `sdn_`
@@ -225,15 +273,16 @@ the journal's settings too:
   supported by what was said, in half the time.
 - **What leaves, and when** (the dialog, the switch's « i »,
   `docs/network.md` say the same): automatically, after each conversation
-  ends, its whole transcript leaves for Anthropic, the voices as P1, P2,
-  never their names, with what the user wrote about the people named in it
-  (ADR 050); for a commitment's summary or a « Fait ? », only the sentences
+  ends, its whole transcript leaves for Anthropic, with the names the user
+  gave its voices and what the user wrote about those people (ADR 050); for a commitment's summary or a « Fait ? », only the sentences
   it cites and those around them. Never audio, people's photos or colors.
 - This is the one use of the switch that does not wait for a message from
   the user: the dialog says so, and no longer says « nothing leaves without
   a message from you ». Nothing more in the anonymous report (ADR 042).
 - **A yes counts for what it was told.** The version of the dialog the user
-  agreed to is kept (`chat.consent`, 2 since the journal went with it). A
+  agreed to is kept (`chat.consent`, 2 since the journal went with it; 3
+  since the names given to voices go with it, 2026-12-05: a yes to 2 sends
+  no journal until the user agrees again, and this Mac writes meanwhile). A
   discussion turned on before (version 1, « nothing leaves without a
   message ») sends no journal after an update: this Mac keeps writing it,
   and Settings ▸ Agents says that Claude can now write it, with « Voir et
@@ -266,12 +315,26 @@ the journal's settings too:
 - The agent only reads, for now: no action, even confirmed.
 - Discussions are kept across launches, erased with what they read, each
   deletable (above).
-- Codex waits until it lets its built-in tools be removed; no Sondine-only
-  ChatGPT sign-in.
+- Codex runs confined, behind Sondine's check of its tools (ADR 063).
 - Driving his own Claude Code CLI with his subscription from Sondine is a
   use he accepts for himself.
 
 ## The agent that speaks first (2026-12-03)
+
+### Withdrawn in 0.19 (2026-12-03)
+
+Shipped in 0.18.0, then withdrawn. Téo, after trying it in the flow lab:
+« je crois que j'aime pas cette feature… peut-être plus tard, quand j'aurai
+plus de monde dessus et qu'on voit que cette feature est demandée. Autant
+que je puisse parler à un agent directement et qu'il puisse me dire :
+tiens, voici les commitments à faire récemment », and again: « je trouve ça
+mal fait et pas utile ». The question in Settings, the note « Votre journée », its dot
+on « Demander », its notification and its procedures (`chat.proactive`,
+`chat.setProactive`, `chat.readNote`) are gone. The settings row
+`chat.proactive` stays in a database that had it (counts and days, no text):
+nothing reads it. What comes next, not decided here: the agent answering
+with small pieces to act on (commitments as cards), when asked. The record
+below stays as the decision was taken.
 
 Téo, choosing direction C of the study « agent qui aide à s'organiser »
 beside A and B (commitment summaries, « Le point »): « faire C aussi en même

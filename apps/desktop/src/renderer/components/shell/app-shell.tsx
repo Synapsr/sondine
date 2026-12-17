@@ -1,6 +1,5 @@
 import { largeTransition, smallTransition, useTheme } from "@sondine/ui";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { useQuery } from "@tanstack/react-query";
 import { Outlet, useNavigate, useRouter } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { useShortcut } from "../../shortcuts/shortcuts-provider";
@@ -11,7 +10,6 @@ import { AgentPanelProvider, useAgentPanel } from "../chat/agent-panel-state";
 import { ChatPanel } from "../chat/chat-panel";
 import { PANEL_OVER_SCREEN } from "../chat/panel-size";
 import { RestoredNote } from "../backup/restored-note";
-import { orpc } from "../../core/orpc";
 import { useMediaQuery } from "../../lib/media-query";
 import { useImportDrop } from "../imports/import-actions";
 import { VocabularyDialogHost } from "../vocabulary/vocabulary-dialog";
@@ -26,7 +24,7 @@ import {
   useFollowEpisodeChanges,
 } from "./follow-deletions";
 import { ListeningBanner } from "./listening-banner";
-import { SCREEN_OVERLAY_ID } from "./screen";
+import { SCREEN_OVERLAY_ID, screenCardClassName } from "./screen";
 
 // The window once the first run is done: the sidebar (with search and
 // « Demander »), a banner when audio is not stored, the screen, and the
@@ -36,13 +34,18 @@ import { SCREEN_OVERLAY_ID } from "./screen";
 // screen; ⇧⌘P the command palette; ⌘Z and ⇧⌘Z undo and redo the user's
 // edits.
 
+/** In a leaf of its own: each change of core's status renders it, not the whole shell. */
+function StatusFollowers() {
+  useFollowDeletions();
+  useFollowEpisodeChanges();
+  useFollowDictations();
+  return null;
+}
+
 export function AppShell() {
-  // The agent's note (ADR 027, amended 2026-12-03): the dot on « Demander », and where ⌘J opens.
-  const proactive = useQuery(
-    orpc.chat.proactive.experimental_liveOptions({ input: {}, retry: true }),
-  );
   return (
-    <AgentPanelProvider note={proactive.data?.note ?? null}>
+    <AgentPanelProvider>
+      <StatusFollowers />
       <ShellLayout />
     </AgentPanelProvider>
   );
@@ -57,9 +60,6 @@ function ShellLayout() {
   const { toggleTheme } = useTheme();
   const navigate = useNavigate();
   const [paletteOpen, setPaletteOpen] = useState(false);
-  useFollowDeletions();
-  useFollowEpisodeChanges();
-  useFollowDictations();
   useEditCommands();
   useMainNavigation();
   useShortcut("theme.toggle", toggleTheme);
@@ -82,7 +82,7 @@ function ShellLayout() {
         {/* The screen, and under it on the window's ground the player, as wide as the screen
             (Téo, 2026-12-03): it is not part of the page. */}
         <div className="mb-xs me-xs flex min-w-0 flex-1 flex-col">
-          <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden corner-xs bg-cte-canvas ring-[1px] ring-neutral-4">
+          <div className={screenCardClassName}>
             <ListeningBanner />
             {/* Hints laid over the screen, at its edges (the calendar's swipe). */}
             <div

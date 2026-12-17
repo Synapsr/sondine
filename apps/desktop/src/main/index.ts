@@ -17,12 +17,7 @@ import {
   type IpcMainInvokeEvent,
   type OpenDialogOptions,
 } from "electron";
-import type {
-  CallContext,
-  ContextOngoingResult,
-  KeepRecentResult,
-  ProactiveState,
-} from "@sondine/api";
+import type { CallContext, ContextOngoingResult, KeepRecentResult } from "@sondine/api";
 import { MODEL_CATALOG } from "@sondine/engines";
 // oxlint-disable-next-line import/default -- electron-vite turns `?modulePath` into the bundle's path.
 import coreModulePath from "../core/index?modulePath";
@@ -51,22 +46,31 @@ import {
 } from "../shared/bridge";
 import { islandCard, islandView, type IslandCardAction } from "../shared/call-island";
 import { systemLanguage, type Language } from "../shared/language";
+import { devFakeCodex } from "../shared/dev-providers";
 import { callMenu, callView } from "../shared/call-menu";
 import { keepFeedback } from "../shared/keep-recent";
-import { mainAccelerators, type MainAccelerators } from "../shared/main-shortcuts";
+import {
+  annotateShortcut,
+  mainAccelerators,
+  type MainAccelerators,
+} from "../shared/main-shortcuts";
 import {
   ackFrom,
-  CHANGELOG_PAGE,
   isReleaseBuild,
   isReleasePage,
   relaunchFrom,
   releasePage,
+  isChangelogPage,
+  showsUpdateNote,
+  devUpdateReady,
   testUpdateFeed,
   type Relaunch,
 } from "../shared/updates";
 import { statsEndpoint } from "../shared/stats";
 import { isContactMail, ISSUES_PAGE } from "../shared/contact";
 import { isCloudPrivacy, isCloudWaitlist, isComputeGuide } from "../shared/cloud";
+import { isIphoneAppStore } from "../shared/iphone-app";
+import { devCleanup } from "../shared/dictation-keys";
 import type { CoreToMain, HelperProcessInfo, PrivacyPane } from "../shared/core-messages";
 import { DATA_LAYOUT } from "../shared/data-layout";
 import { isGraphicalSignIn } from "../shared/graphical";
@@ -80,7 +84,6 @@ import { opensNoBrowser } from "./no-browser";
 import { pickApp } from "./pick-app";
 import { startCoreProcess } from "./core-process";
 import { createCoreStatusTracker } from "./core-status";
-import { createProactiveNotice } from "./proactive-notice";
 import {
   dataPaths,
   resolveDataDirectory,
@@ -97,22 +100,21 @@ import { log } from "./log";
 import { createMediaRelay, handleMediaRequest } from "./media-protocol";
 import { createIslandIcons } from "./island-icons";
 import { createNotch } from "./notch";
+import { createAnnotate } from "./annotate";
+import { fileAnnotateTrace } from "./annotate-trace";
 import { createDictation } from "./dictation";
 import { addFromNotch } from "./notch-context";
 import { loadHaptic } from "./haptic";
 import { loadNotificationPermission } from "./notification-permission";
-import {
-  createCallOfferNotice,
-  NOTICE_ID_PREFIX,
-  noticeId,
-  type CallOfferAnswer,
-} from "./call-offer-notice";
+import { createCallOfferNotice, noticeId, type CallOfferAnswer } from "./call-offer-notice";
 import { installVadModel, modelsDirectory } from "./models-directory";
 import { ownProcessIds, sameIds } from "./own-processes";
 import { refreshPidsOnPlayback } from "./playback-refresh";
 import {
   aecTool,
+  annotateTool,
   agentRelay,
+  writeFakeCodexLauncher,
   browserExtension,
   browserRelay,
   bundledVadModel,
@@ -148,6 +150,7 @@ import {
   removeSharedFiles,
 } from "./exports";
 import { applyStagedRestore } from "./restore-swap";
+import { staleNotices } from "./stale-notices";
 import { confirmAndForget } from "./forget";
 import { createSondineTray, trayLabel } from "./tray";
 import { pasteFeedback } from "./paste-context";
@@ -323,18 +326,20 @@ function start(): void {
   const isAppUrl = appUrlGuard(devServerUrl);
   const licenses = externalLinkGuard(MODEL_CATALOG.map((artifact) => artifact.license.url));
   // Model licenses, the release pages the update check points to, the site's changelog, the cloud's
-  // sign-up page, its privacy and the guide to one's own machine (shared/cloud.ts), and in development the sign-in page of
+  // sign-up page, its privacy and the guide to one's own machine (shared/cloud.ts), the iPhone app's
+  // App Store page, and in development the sign-in page of
   // Graphical's theme editor (ADR 033).
   const isExternalLink = (url: string) =>
     !opensNoBrowser() &&
     (licenses(url) ||
       isReleasePage(url) ||
-      url === CHANGELOG_PAGE ||
+      isChangelogPage(url) ||
       isContactMail(url) ||
       url === ISSUES_PAGE ||
       isCloudWaitlist(url) ||
       isCloudPrivacy(url) ||
       isComputeGuide(url) ||
+      isIphoneAppStore(url) ||
       (import.meta.env.DEV && devServerUrl !== undefined && isGraphicalSignIn(url)));
   hardenSession(session.defaultSession, requestGuard(devServerUrl));
   app.on("web-contents-created", (_event, contents) =>
@@ -368,6 +373,28 @@ function start(): void {
   /** Core's exits nobody asked for that no core has heard of yet. */
   let coreCrashes = 0;
 
+  // Annotating calls (ADR 065): `sondine-annotate` while it is on and a call is recorded.
+  const annotate = createAnnotate({
+    binary: annotateTool(),
+    // The annotation lab's app (dev:annotate-lab --app): a scripted gesture in each call.
+    demo: !app.isPackaged && process.env.SONDINE_ANNOTATE_DEMO === "1",
+    folder: join(paths.root, DATA_LAYOUT.annotationsDir),
+    core: {
+      started: (input) =>
+        void core.client()?.annotation.started(input).catch(logFailure("annotation.started")),
+      finished: async (input) => {
+        await core.client()?.annotation.finished(input).catch(logFailure("annotation.finished"));
+      },
+      words: async (input) => {
+        const client = core.client();
+        if (client === null) return { segments: [], words: [], estimated: false };
+        return client.annotation.words(input);
+      },
+    },
+    log: (event, fields) => log.info(event, fields),
+    trace: fileAnnotateTrace(join(paths.root, DATA_LAYOUT.annotateTraceFile)),
+  });
+
   // Sondine's own dictation (ADR 056): `sondine-dictation` while it is on.
   const dictation = createDictation({
     binary: dictationTool(),
@@ -375,8 +402,8 @@ function start(): void {
       start: (id) =>
         void core.client()?.dictation.start({ id }).catch(logFailure("dictation.start")),
       stop: (id) => void core.client()?.dictation.stop({ id }).catch(logFailure("dictation.stop")),
-      cancel: (id) =>
-        void core.client()?.dictation.cancel({ id }).catch(logFailure("dictation.cancel")),
+      cancel: (id, reason) =>
+        void core.client()?.dictation.cancel({ id, reason }).catch(logFailure("dictation.cancel")),
       delivered: (id, outcome, appBundleId) =>
         void core
           .client()
@@ -384,6 +411,8 @@ function start(): void {
           .catch(logFailure("dictation.delivered")),
       native: (native) =>
         void core.client()?.dictation.native(native).catch(logFailure("dictation.native")),
+      keyTrace: (input) =>
+        void core.client()?.dictation.keyTrace(input).catch(logFailure("dictation.key-trace")),
       pasteLast: () =>
         void core.client()?.dictation.pasteLast().catch(logFailure("dictation.paste-last")),
     },
@@ -394,7 +423,11 @@ function start(): void {
       nothingHeard: m.dictate_nothing_heard({}, { locale }),
       noMicrophone: m.dictate_no_microphone({}, { locale }),
       noModel: m.dictate_no_model({}, { locale }),
+      cancelled: m.dictate_cancelled({}, { locale }),
+      cancelledKept: m.dictate_cancelled_kept({}, { locale }),
       limit: m.dictate_limit({}, { locale }),
+      cleaning: m.dictate_cleaning({}, { locale }),
+      raw: m.dictate_raw({}, { locale }),
     }),
     onPid: () => refreshOwnPids(),
     log: (event, fields) => log.info(event, fields),
@@ -471,12 +504,16 @@ function start(): void {
     }
   };
   registerGlobals();
-  /** The user's keys, from core: the menu, the menu bar and the shortcuts from any app follow. */
+  /**
+   * The user's keys, from core: the menu, the menu bar, the shortcuts from
+   * any app and the annotation key (ADR 065) follow.
+   */
   const readShortcuts = async () => {
     try {
       const overrides = await core.client()?.shortcuts.get();
       if (overrides === undefined) return;
       accelerators = mainAccelerators(overrides);
+      annotate.shortcut(annotateShortcut(overrides));
       installMenu();
       registerGlobals();
       updateTray();
@@ -494,33 +531,6 @@ function start(): void {
   const callContext = createCoreStatusTracker<CallContext>({
     onChange: () => updateTray(),
     onStreamEnd: (message) => log.info("tray.call-stream-ended", { message }),
-    clearOnEnd: true,
-  });
-  // « Votre journée » (ADR 027, amended 2026-12-03): a notification when core
-  // posts a note the user asked to hear of, gone once it is read.
-  const proactiveNotice = createProactiveNotice({
-    supported: () => Notification.isSupported(),
-    create: (options) => {
-      const notification = new Notification({
-        id: options.id,
-        title: options.title,
-        body: options.body,
-      });
-      return {
-        onClick: (listener) => notification.on("click", () => listener()),
-        show: () => notification.show(),
-        close: () => {
-          notification.close();
-          Notification.remove(options.id);
-        },
-      };
-    },
-    locale: () => locale,
-    open: () => openWindow(),
-  });
-  const proactive = createCoreStatusTracker<ProactiveState>({
-    onChange: () => proactiveNotice.update(proactive.current()),
-    onStreamEnd: (message) => log.info("proactive.stream-ended", { message }),
     clearOnEnd: true,
   });
   /** The island's cards already said (ADR 036). */
@@ -598,16 +608,18 @@ function start(): void {
     },
     log: (event, fields) => log.info(event, fields),
   });
-  // An offer left in Notification Center by an earlier run has no one to
-  // answer it: the current offer, if any, is shown again.
+  // What an earlier run left in Notification Center with nothing behind it
+  // (stale-notices.ts): an offer no one answers (the current one, if any, is
+  // shown again), and 0.18's « Votre journée » notes, a note withdrawn.
   if (Notification.isSupported()) {
     void Notification.getHistory()
       .then((delivered) => {
         const offer = coreStatus.current()?.listening.callOffer;
         const current = offer === undefined || offer === null ? null : noticeId(offer);
-        const stale = delivered
-          .map((n) => n.id)
-          .filter((id) => id.startsWith(NOTICE_ID_PREFIX) && id !== current);
+        const stale = staleNotices(
+          delivered.map((n) => n.id),
+          current,
+        );
         if (stale.length > 0) Notification.remove(stale);
       })
       .catch(logFailure("call-offer.history"));
@@ -651,6 +663,8 @@ function start(): void {
     );
     const state = trayState(status, helperInfo, coreStatus.crashLoop(), false);
     const listening = status?.listening ?? null;
+    // A call with its recording: the annotation key exists (ADR 065).
+    annotate.call(listening?.call?.episodeId ?? null);
     const card = listening === null ? null : islandCard(listening, locale, Date.now(), cardsDone);
     notch.update(
       islandView({
@@ -734,6 +748,15 @@ function start(): void {
   log.info("text.server", { path: text?.binary ?? null });
   const relay = agentRelay(sandboxedHelperCanReach(dataDirectory));
   log.info("agents.relay", { path: relay?.path ?? null });
+  // « Codex (labo) », only in a development build that asked for it (ADR 063).
+  const fakeCodex = devFakeCodex({
+    packaged: app.isPackaged,
+    dev: import.meta.env.DEV,
+    env: process.env,
+  })
+    ? writeFakeCodexLauncher(join(dataDirectory.path, "run", "dev"))
+    : null;
+  if (fakeCodex !== null) log.info("agents.dev-fake-codex", { path: fakeCodex });
   const browserHost = browserRelay(sandboxedHelperCanReach(dataDirectory));
   const extension = browserExtension();
   log.info("browser.relay", { path: browserHost?.path ?? null, extension: extension !== null });
@@ -778,16 +801,21 @@ function start(): void {
       statsEndpoint: statsEndpoint(app.isPackaged),
       updateBlock: updateApp.blocked,
       updateTestFeed: testFeed,
+      updateNote: showsUpdateNote(app.isPackaged, process.env),
+      updateReady: devUpdateReady(app.isPackaged, process.env),
+      cleanupDev: devCleanup(app.isPackaged, process.env),
       modelsDir: modelsDirectory(homeFolder()),
       speechBinary,
       transcribeBinary,
       voiceBinary: voice?.binary ?? null,
       voiceModel: voice?.model ?? null,
       aecBinary: aecTool(),
+      annotateBinary: annotateTool(),
       textServer: text?.binary ?? null,
       textSocket: text?.socket ?? null,
       agentRelay: relay?.path ?? null,
       agentRelaySocketArgument: relay?.socketArgument ?? false,
+      devFakeCodex: fakeCodex,
       browserRelay: browserHost?.path ?? null,
       browserRelaySocketArgument: browserHost?.socketArgument ?? false,
       browserExtension: extension,
@@ -804,7 +832,6 @@ function start(): void {
       refreshOwnPids();
       void coreStatus.follow(() => client.status.watch());
       void callContext.follow(() => client.calls.watch());
-      void proactive.follow(() => client.chat.proactive());
       // Core went away on its own: the next one hears each time (ADR 042).
       for (; coreCrashes > 0; coreCrashes -= 1) {
         void client.usage
@@ -824,7 +851,6 @@ function start(): void {
       voiceRecorder?.abort();
       coreStatus.stopped(crashLoop);
       callContext.stopped(false);
-      proactive.stopped(false);
       media.stop();
     },
   });
@@ -841,9 +867,6 @@ function start(): void {
         return;
       // The page an episode came from (ADR 023): core vouches for it, main
       // opens only http(s), in the default browser, never in the window.
-      case "proactive-note":
-        proactiveNotice.announce(message);
-        return;
       case "open-page":
         // The captures' runs and the flow lab (development only) open no browser.
         if (opensNoBrowser()) {
@@ -976,6 +999,19 @@ function start(): void {
         return;
       case "dictation":
         dictation.apply(message.message);
+        return;
+      case "annotate":
+        annotate.config({
+          enabled: message.enabled,
+          excludedBundleIds: message.excludedBundleIds,
+          drawKey: message.drawKey,
+        });
+        return;
+      case "annotate-heard":
+        annotate.heard({ episodeId: message.episodeId, words: message.words });
+        return;
+      case "annotate-forget":
+        annotate.forget(message.startUs);
         return;
     }
   }
@@ -1387,7 +1423,12 @@ function start(): void {
     // Destroying skips "close": the size and place are kept here (an update's relaunch too).
     if (window !== null) keepWindowState(window);
     const dictationStopped = dictation.stop();
+    // The call's annotation gets its last revision, its words and core's adoption before core
+    // stops (ADR 065), within a bound; past it, the helper finishes on its own and core adopts
+    // its last revision at the next start. Nothing after waits for it again.
+    const annotateTaken = annotate.stopWithin(ANNOTATE_QUIT_WAIT_MS);
     window?.destroy();
+    if (!(await annotateTaken)) log.info("main.annotate-left-finishing");
     await core.stop();
     await helper.stop();
     await notchStopped;
@@ -1508,3 +1549,8 @@ function logFailure(event: string) {
   return (error: unknown) =>
     log.warn(event, { message: error instanceof Error ? error.message : String(error) });
 }
+
+// At quit, how long the call's annotation may take to finish its last revision
+// and be taken by core (ADR 065): the helper's 20 s for its words and its
+// finish, and a margin. Only a quit during a call with an annotation waits.
+const ANNOTATE_QUIT_WAIT_MS = 25_000;

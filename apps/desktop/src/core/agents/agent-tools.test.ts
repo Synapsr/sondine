@@ -297,6 +297,9 @@ describe("what an answer carries of Sondine", () => {
       total: 1,
     };
     expect(readsOf(search)).toEqual({ episodes: [4], people: [9], items: [30] });
+    // An annotation read is a read of its item too (ADR 065): its discussion goes with it.
+    expect(readsOf({ item: { id: 31, kind: "annotation", addedAtMs: 1 } }).items).toEqual([31]);
+    expect(readsOf({ itemId: 32, kind: "annotation" }).items).toEqual([32]);
     const day = {
       momentHours: [{ previews: [{ episodeId: 5, firstWords: "bonjour" }] }],
       ongoing: [summary(6)],
@@ -324,5 +327,69 @@ describe("what an answer carries of Sondine", () => {
       items: [],
     });
     expect(readsOf(null)).toEqual({ episodes: [], people: [], items: [] });
+  });
+
+  it("gives agents an annotation's times, marks and keyframes, never its files or ink", () => {
+    const annotation = {
+      durationMs: 30_000,
+      aspect: 1.6,
+      filmExpired: false,
+      moments: [
+        { startMs: 0, durationMs: 10_000 },
+        { startMs: 20_000, durationMs: 10_000 },
+      ],
+      pieces: [
+        {
+          url: "sondine-media://context/9?v=1123456789abcdef",
+          startMs: 0,
+          durationMs: 10_000,
+          aspect: 1.6,
+        },
+        {
+          url: "sondine-media://context/9?v=2123456789abcdef",
+          startMs: 20_000,
+          durationMs: 10_000,
+          aspect: 1.6,
+        },
+      ],
+      strokes: [{ t0: 100, t1: 300, pts: [1, 2, 0] }],
+      keyframes: [
+        {
+          index: 1,
+          tMs: 2_000,
+          image: "sondine-media://context/9?v=3123456789abcdef",
+          said: "ici",
+        },
+        { index: 2, tMs: 25_000, image: null, said: "là" },
+      ],
+      sheet: "sondine-media://context/9?v=4123456789abcdef",
+      marks: [
+        { shape: "circle", tMs: 2_000, description: "circled region x 0.30–0.41, y 0.25–0.32" },
+      ],
+    };
+    const { json } = agentOutput(tool("get_episode"), {
+      segments: [
+        { startMs: 1_001_000, endMs: 1_003_000, text: "Regardez ici", speakerLabel: "mic/0/1" },
+      ],
+      context: [{ id: 9, kind: "annotation", atMs: 1_000_000, text: "", file: null, annotation }],
+    });
+    const [item] = (json as { context: Record<string, unknown>[] }).context;
+    expect(item?.["annotation"]).toEqual({
+      startMs: 1_000_000,
+      endMs: 1_030_000,
+      durationMs: 30_000,
+      filmExpired: false,
+      moments: [
+        { atMs: 1_000_000, durationMs: 10_000 },
+        { atMs: 1_020_000, durationMs: 10_000 },
+      ],
+      marks: ["circled region x 0.30–0.41, y 0.25–0.32"],
+      keyframes: [
+        { index: 1, atMs: 1_002_000, said: [{ speakerLabel: "mic/0/1", text: "Regardez ici" }] },
+        { index: 2, atMs: 1_025_000, said: [{ speakerLabel: null, text: "là" }] },
+      ],
+    });
+    expect(JSON.stringify(json)).not.toContain("sondine-media");
+    expect(JSON.stringify(json)).not.toContain("pts");
   });
 });

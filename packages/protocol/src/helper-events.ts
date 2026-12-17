@@ -789,13 +789,18 @@ export const MAX_DICTATION_PRE_ROLL_SAMPLES = 8_000;
 export const DICTATION_MAX_SECONDS = 600;
 
 const dictationPrivate = described(
-  "The dictation is private: it started during a pause, a private zone's hold or with the microphone off, or one of these began while it recorded. Once true it stays true; nothing said after that point reaches the spool or its `listen` span, and core keeps nothing of the dictation.",
+  "The dictation is private: it started during a pause, a private zone's hold or with the microphone off, or one of these began while it recorded. Once true it stays true; nothing said after that point reaches the spool or its `listen` span. Core keeps one private from its start by a pause alone from its own file (ADR 056, amended 2026-12-10), and nothing of any other.",
+  z.boolean(),
+);
+
+const dictationHeld = described(
+  "A private zone's hold kept the microphone at some point since the dictation began. Once true it stays true; core then keeps nothing of the dictation, not even during a pause.",
   z.boolean(),
 );
 
 export const DictationStartedEvent = named(
   "DictationStartedEvent",
-  "A dictation records (ADR 056): its file holds `preRollSamples` of the microphone from before the request, then the live track. `private`: the microphone was paused by the user, held by a private zone, or off, and was opened for the dictation alone; nothing of it reaches the spool, a region or an episode, so core keeps nothing of it. A dictation that is not private is also reported as a `listen` span of `app.sondine` with the dictation's id, from its first sample to its last, or to where a pause or a hold made it private (`dictation.progress`). Replayed in snapshots while it records, as it started, with its `listen` span while the span lasts.",
+  "A dictation records (ADR 056): its file holds `preRollSamples` of the microphone from before the request, then the live track. `private`: the microphone was paused by the user, held by a private zone, or off, and was opened for the dictation alone; nothing of it reaches the spool, a region or an episode; core keeps one private for a pause alone from its own file, and nothing of another (`held`). A dictation that is not private is also reported as a `listen` span of `app.sondine` with the dictation's id, from its first sample to its last, or to where a pause or a hold made it private (`dictation.progress`). Replayed in snapshots while it records, as it started, with its `listen` span while the span lasts.",
   z
     .strictObject({
       type: z.literal("dictation.started"),
@@ -807,6 +812,7 @@ export const DictationStartedEvent = named(
         z.int().min(0).max(MAX_DICTATION_PRE_ROLL_SAMPLES),
       ),
       private: z.boolean(),
+      held: dictationHeld,
     })
     .superRefine((event, ctx) => {
       if (parseTrackKey(event.trackKey).kind !== "input") {
@@ -844,6 +850,7 @@ export const DictationProgressEvent = named(
       z.boolean(),
     ),
     private: dictationPrivate,
+    held: dictationHeld,
   }),
 );
 export type DictationProgressEvent = z.output<typeof DictationProgressEvent>;
@@ -866,6 +873,7 @@ export const DictationStoppedEvent = named(
       speechHeard: described("The energy gate opened at least once in the file.", z.boolean()),
       reason: DictationStopReason,
       private: dictationPrivate,
+      held: dictationHeld,
     })
     .superRefine((event, ctx) => {
       if (event.reason === "no-microphone" && (event.samples > 0 || event.speechHeard)) {

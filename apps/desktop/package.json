@@ -1,6 +1,6 @@
 {
   "name": "@sondine/desktop",
-  "version": "0.18.0",
+  "version": "0.27.0",
   "private": true,
   "description": "Sondine desktop app: Electron shell, core utility process, and renderer.",
   "license": "AGPL-3.0-only",
@@ -14,6 +14,7 @@
     "dev:notch": "node scripts/dev-notch.mjs",
     "dev:lab": "node scripts/dev-lab.mjs",
     "dev:dictation-lab": "node scripts/dev-dictation-lab.mjs",
+    "dev:annotate-lab": "node scripts/dev-annotate-lab.mjs",
     "build": "node scripts/compile-messages.mjs && electron-vite build",
     "build:mac": "node scripts/build-mac.mjs",
     "build:transcribe": "node scripts/transcribe-worker.mjs",
@@ -24,6 +25,7 @@
     "ux:shots": "node scripts/ux/shots.ts",
     "ux:cloud-shots": "node scripts/ux/cloud-shots.ts",
     "ux:header": "node scripts/ux/header-geometry.ts",
+    "ux:long-scroll": "node scripts/ux/long-scroll.ts",
     "typecheck": "node scripts/compile-messages.mjs && tsc -p tsconfig.json && tsc -p src/renderer/tsconfig.json",
     "test": "node scripts/compile-messages.mjs && vitest run && vitest run --config vitest.build.config.ts",
     "postinstall": "install-electron"

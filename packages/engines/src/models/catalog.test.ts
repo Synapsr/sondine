@@ -23,7 +23,7 @@ describe("model catalog", () => {
 
   it("knows where Hex keeps each dictation model, under its upstream name", () => {
     const dictation = MODEL_CATALOG.filter((artifact) => artifact.role === "dictation");
-    expect(dictation).toHaveLength(3);
+    expect(dictation).toHaveLength(5);
     for (const artifact of dictation) {
       const upstreamName = artifact.url.split("/").at(-1);
       expect(artifact.knownLocations).toContain(

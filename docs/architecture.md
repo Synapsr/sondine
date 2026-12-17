@@ -47,18 +47,19 @@ output stays provisional while the spool still holds the signal.
 
 ## 2. Processes
 
-| Process                               | Owns                                                                                                                                                                                                                                                                  | Lifetime                                                                                                                                                                  |
-| ------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `sondine-audio`                       | Device and process discovery, taps and mic IO, resampling, full-signal spool, energy gate, VAD, speech regions, activity timeline, envelopes, health, power hold during in-person speech, the app in front over speech (ADR 022)                                      | Always on while listening. Spawned by main so TCC credits Sondine.app. Exits on stdin EOF. `read-voice` (ADR 034): one short process per voice read, spawned by main too. |
-| Electron main                         | Dock icon, tray, windows, notifications, `powerMonitor`, login item, spawning `sondine-audio`, brokering the renderer↔core port, relaying playback byte ranges from core (§11)                                                                                        | App lifetime. No business logic, no database, not on the capture event path.                                                                                              |
-| `core` (utility process)              | Effect shell (supervision, scheduler, scopes, retries, spans), SQLite (single writer), grouping, publication, engine workers, oRPC router, MCP server on a socket, the phone's HTTP server on a socket (release 2)                                                    | App lifetime. Connects to `sondine-audio`'s socket.                                                                                                                       |
-| Renderer                              | React UI only                                                                                                                                                                                                                                                         | Created when a window opens, destroyed when it closes.                                                                                                                    |
-| Engine workers                        | One engine family each; read audio files, write results                                                                                                                                                                                                               | Spawned by core for a queue, exit after 90 s idle. Kernel sandbox, no network (ADR 010).                                                                                  |
-| Chromium GPU, network, audio services | Owned by Electron, not configurable                                                                                                                                                                                                                                   | Stay alive once spawned; budgeted, and excluded from capture.                                                                                                             |
-| `sondine-mcp`                         | stdio ⇄ core socket byte relay for local agents                                                                                                                                                                                                                       | Started by the agent client; no logic (ADR 011).                                                                                                                          |
-| `sondine-browser`                     | Native messaging ⇄ core socket relay for Sondine's browser extension; names the browser that started it                                                                                                                                                               | Started by a browser for the extension, while the user allows it (ADR 023).                                                                                               |
-| `sondine-dictation`                   | Sondine's own dictation (ADR 056): the key (a Carbon hot key, or one key alone through a tap on `flagsChanged` only), the paste and the pasteboard put back, the sounds, the capsule. No model, no audio, no database; JSON lines with main (`dictation-messages.ts`) | While the user has dictation on. Spawned by main so TCC credits Sondine.app; not sandboxed (it posts ⌘V). Exits on stdin EOF.                                             |
-| `sondine-lan` (release 2)             | The only TCP port: TLS 1.3 and the Bonjour advertisement for paired iPhones, relayed to core's socket; no logic (ADR 008)                                                                                                                                             | Started by core while a pairing is open or a phone is paired. Sandbox: incoming only.                                                                                     |
+| Process                               | Owns                                                                                                                                                                                                                                                                                                                                                                                                                                  | Lifetime                                                                                                                                                                                                                         |
+| ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `sondine-audio`                       | Device and process discovery, taps and mic IO, resampling, full-signal spool, energy gate, VAD, speech regions, activity timeline, envelopes, health, power hold during in-person speech, the app in front over speech (ADR 022)                                                                                                                                                                                                      | Always on while listening. Spawned by main so TCC credits Sondine.app. Exits on stdin EOF. `read-voice` (ADR 034): one short process per voice read, spawned by main too.                                                        |
+| Electron main                         | Dock icon, tray, windows, notifications, `powerMonitor`, login item, spawning `sondine-audio`, brokering the renderer↔core port, relaying playback byte ranges from core (§11)                                                                                                                                                                                                                                                        | App lifetime. No business logic, no database, not on the capture event path.                                                                                                                                                     |
+| `core` (utility process)              | Effect shell (supervision, scheduler, scopes, retries, spans), SQLite (single writer), grouping, publication, engine workers, oRPC router, MCP server on a socket, the phone's HTTP server on a socket (release 2)                                                                                                                                                                                                                    | App lifetime. Connects to `sondine-audio`'s socket.                                                                                                                                                                              |
+| Renderer                              | React UI only                                                                                                                                                                                                                                                                                                                                                                                                                         | Created when a window opens, destroyed when it closes.                                                                                                                                                                           |
+| Engine workers                        | One engine family each; read audio files, write results                                                                                                                                                                                                                                                                                                                                                                               | Spawned by core for a queue, exit after 90 s idle. Kernel sandbox, no network (ADR 010).                                                                                                                                         |
+| Chromium GPU, network, audio services | Owned by Electron, not configurable                                                                                                                                                                                                                                                                                                                                                                                                   | Stay alive once spawned; budgeted, and excluded from capture.                                                                                                                                                                    |
+| `sondine-mcp`                         | stdio ⇄ core socket byte relay for local agents                                                                                                                                                                                                                                                                                                                                                                                       | Started by the agent client; no logic (ADR 011).                                                                                                                                                                                 |
+| `sondine-browser`                     | Native messaging ⇄ core socket relay for Sondine's browser extension; names the browser that started it                                                                                                                                                                                                                                                                                                                               | Started by a browser for the extension, while the user allows it (ADR 023).                                                                                                                                                      |
+| `sondine-dictation`                   | Sondine's own dictation (ADR 056): the key (a Carbon hot key, or one key alone through a tap on `flagsChanged` only), the paste and the pasteboard put back, the sounds, the capsule. No model, no audio, no database; JSON lines with main (`dictation-messages.ts`)                                                                                                                                                                 | While the user has dictation on. Spawned by main so TCC credits Sondine.app; not sandboxed (it posts ⌘V). Exits on stdin EOF.                                                                                                    |
+| `sondine-annotate`                    | Annotating a call (ADR 065): the captures — the annotation key (a Carbon hot key, pressed or held), the draw key (⌃ alone by default, read from the pointer's events) and the pointing phrases core hears — the ink overlay, the screen filmed with ScreenCaptureKit only during a capture, the keyframes, autocrop, sheet and zoom (Hex's, ported). No audio, no database, no network; JSON lines with main (`annotate-messages.ts`) | While the user has it on and a call is recorded (`serve`); `keyframes` and `zoom` started by core on a copy of the film. Spawned so TCC credits Sondine.app; sandboxed. Exits on stdin EOF once its last annotation is finished. |
+| `sondine-lan` (release 2)             | The only TCP port: TLS 1.3 and the Bonjour advertisement for paired iPhones, relayed to core's socket; no logic (ADR 008)                                                                                                                                                                                                                                                                                                             | Started by core while a pairing is open or a phone is paired. Sandbox: incoming only.                                                                                                                                            |
 
 Rules:
 
@@ -338,7 +339,7 @@ while a zone at « Rien » applies, from the zones in its `config`:
 `packages/protocol` owns JSON Schemas and golden fixtures shared with Swift.
 
 - Socket at `<data>/run/audio.sock` (mode 0600, path passed in argv, at most
-  103 bytes), JSON lines, one core client at a time, protocol 9. Core →
+  103 bytes), JSON lines, one core client at a time, protocol 10. Core →
   helper: `hello`, `config` (the whole policy, private zones' `holds`
   included; core sends it again whenever they change), `exclude.pids`,
   `pin.input`, `pause`, `resume`, `snapshot`, `request.permissions`,
@@ -377,7 +378,12 @@ while a zone at « Rien » applies, from the zones in its `config`:
   (`device-lost`); nothing to open: `no-microphone` right after the request,
   without a file. One at a time; `DICTATION_MAX_SECONDS` (10 min) at most,
   then the helper ends it itself (`limit`). Core's connection gone, it
-  cancels it and deletes its file.
+  cancels it and deletes its file. Core keeps a dictation made during a
+  pause all the same (ADR 056, amended 2026-12-10): before the file goes, it
+  copies it into the archive as a run of its own (`phone:<id>`, 2 s blocks),
+  a closed `dictation` episode of Sondine's whose transcript is the text
+  delivered; nothing else of the pause reaches the spool. One private for a
+  zone's hold is still not kept.
 - Every request ends with exactly one reply carrying `replyTo`: `ready` for
   `hello`, `ack` otherwise, or `error`. `snapshot` replays the current state
   (permissions, devices, processes, activity, open tracks with their first
@@ -471,12 +477,13 @@ Release 1 favours quality on one well-tested machine class (32 GB, macOS 27)
 over reach. Until the first benchmark decision, the product runs this
 reference configuration, labelled in Settings:
 
-| Stage             | Reference engine                                                                                                                      |
-| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
-| VAD               | Silero v6.2 (ONNX Runtime CPU) behind the energy gate                                                                                 |
-| ASR + diarization | **Nemotron 3.5 Transcribe 30B IQ4_NL** through a resident `speech.cpp worker`: text, native speakers, and word timestamps in one pass |
-| Speaker embedding | WeSpeaker ResNet34-LM on Core ML (`sondine-voice`): links one person's voices within a transcript, suggests names (§8)                |
-| Near-live ASR     | Parakeet TDT 0.6B v3 in its own speech.cpp worker, on finished speech every 2 s (ADR 019)                                             |
+| Stage             | Reference engine                                                                                                                                         |
+| ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| VAD               | Silero v6.2 (ONNX Runtime CPU) behind the energy gate                                                                                                    |
+| ASR + diarization | **Nemotron 3.5 Transcribe 30B IQ4_NL** through a resident `speech.cpp worker`: text, native speakers, and word timestamps in one pass                    |
+| Speaker embedding | WeSpeaker ResNet34-LM on Core ML (`sondine-voice`): links one person's voices within a transcript, suggests names (§8)                                   |
+| Near-live ASR     | Parakeet TDT 0.6B v3 in its own speech.cpp worker, on finished speech every 2 s (ADR 019)                                                                |
+| Light final ASR   | Under 32 GB, when the user picks it (ADR 062): speech.cpp's Sortformer once per request, then Qwen3-ASR 1.7B (or Parakeet under 16 GB) per voice's piece |
 
 Nemotron 3.5 Transcribe 30B is the only engine Téo has seen diarize French
 conversations well; pyannote community-1 performed poorly in his tests. It is
@@ -493,7 +500,9 @@ ECAPA-TDNN). pyannote community-1 is kept only as a control.
 
 ## 5. Scheduling and resources
 
-- Release 1 assumes 32 GB of memory; lighter tiers are a later decision.
+- Release 1 assumes 32 GB of memory for the complete transcription. Under
+  32 GB the user may pick the light one (ADR 062): 2.4 GB at its peak,
+  never loaded beside the journal's model (`exclusive`).
 - One accelerator-heavy job at a time. Admission uses the engine's measured
   peak for this input duration, the system memory-pressure level, swap
   growth, thermal state, and power source; heavy tiers wait for AC and idle.
@@ -561,6 +570,22 @@ with a slower CPU (`sondine-audio` 1.5 %) and no tap cost on an idle
 system, and its 8 h soak had no ring overflow and no process growing by
 more than 0.5 MiB/h. The S0 caps become these values plus 15 % once the
 tap's cost is decided; footprint caps wait for an 8 h soak on this Mac.
+
+Annotating a call (ADR 065): main runs `sondine-annotate serve` only while
+the setting is on and a call is recorded, holding a Carbon hot key and the
+pointer's monitors (for the draw key), and nothing films. A capture (the key,
+a stroke, a pointing phrase heard) starts one ScreenCaptureKit stream at
+60 fps, cold, and stops it after 10 s with nothing new: the screen is filmed,
+and macOS's recording indicator shows, only during a capture. For the whole
+call, core reads the microphone live with Parakeet (the near-live
+transcriber's worker, whatever its setting and the power source) and sends
+its words to the helper, which looks for a pointing phrase: on this Mac,
+about 41 s of compute an hour of call (0.24 % of a core of CPU, the rest on
+the GPU) and the worker's 1.3 GB resident for the call; a phrase is heard
+1.1 s after it is said (median; 2.0 s at p95). When the final transcript comes, the keyframes are chosen again, in the
+background, behind the transcription queue; an agent's `zoomAt` runs
+`sondine-annotate zoom` on demand. The film goes after 7 days (hourly check).
+Measured in ADR 065 (« Measured in PR 1 », « Capturing at once »).
 
 ## 6. Data model
 
@@ -966,11 +991,50 @@ See [ADR 012](decisions/012-third-parties-and-biometrics.md).
   read (`chat_reads`: episodes at their input generation, people, items of
   context); a deletion erases the discussions with a read since gone or
   changed.
+- Confinement (ADR 063): Claude's CLI runs under a macOS sandbox profile of
+  Sondine's own (`packages/engines/src/assistants/confine.ts`, through
+  `sandbox-exec`), whatever its own flags promise. The profile starts from
+  `(deny default)` and denies by name what that leaves open (another
+  process's information, sysctl, the IORegistry); it allows starting the CLI
+  alone (no fork), reading the system's few measured folders and the
+  CLI's install, nothing of the user's (its configuration is a new empty
+  folder in its session's), one sysctl name, its own process information,
+  writing only inside a new folder of its own, made for that run under a
+  parent of Sondine's and removed after without following links (its
+  temporary files there too; never the folder itself, never reused), and
+  connecting only to core's egress proxy (`egress-proxy.ts`, started in core
+  at the first confined start): an HTTPS CONNECT tunnel on 127.0.0.1 to
+  Anthropic's API on port 443 (`CLAUDE_HOSTS`), for a bearer key of the
+  process's own, bounded from a connection's first byte, which reads no
+  content and logs a refusal's reason and count. No keychain inside: before
+  each confined start, `refreshClaudeSignIn` runs the CLI unconfined
+  (`initialize` only, a new empty folder) so it renews its single-use
+  refresh token where it can save it, then `readClaudeAccessToken` reads
+  Claude Code's item and hands the confined CLI the access token alone, on
+  an inherited descriptor (`CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR`), never
+  in its environment. The journal's requests, every detection, the
+  other CLIs' detection, the bench and « Demander »'s sessions run confined.
+  A confined session cannot start the stdio relay (its App Sandbox cannot
+  nest inside another sandbox): it reaches the agent host's local MCP
+  endpoint over Streamable HTTP, on 127.0.0.1 and a random port its profile
+  alone adds, open while a discussion holds a key; its `sdc_` key is the
+  bearer, in the MCP configuration read from descriptor 4 (`Host` and
+  `Origin` checked, bodies bounded), with the same caller and checks as the
+  socket. The relay stays for outside agents. Core reads its providers from one list
+  (`core/chat/ai-providers.ts`), « Demander », the journal and detection
+  alike, each provider with its own egress proxy (`egressProxyFor`, one per
+  list of hosts); the list's making sweeps a crashed core's confined
+  folders. `confine.test.ts` proves
+  each rule both ways (a refusal, and the same probe succeeding with the
+  profile opened), and `pnpm test:providers` the real CLI inside it.
 - Undo (M2, ADR 017): Édition ▸ Annuler / Rétablir (⌘Z, ⇧⌘Z) reach the
   page from main; outside a text field it calls `history.undo` / `redo`.
   Core captures what each window edit may change, in its transaction, and
   restores the other capture only while the state still matches it; the
-  history lives in core's memory and a deletion forgets it.
+  history lives in core's memory and a deletion forgets it. The journal's
+  marks are steps too (`journal-undo.ts`). The page sends what it shows
+  (`sight`): a step made elsewhere more than a minute ago is named, not
+  undone, until a second ⌘Z; a notice's « Annuler » undoes its own `step`.
 - Playback (in the app only, never on MCP). An episode plays as a mono
   16 kHz PCM16 WAV that exists only as a plan: the extents transcription
   reads (region slices with roll, deleted ranges cut out and never read),
@@ -1150,18 +1214,18 @@ See [ADR 012](decisions/012-third-parties-and-biometrics.md).
 - Export (M2): Markdown, SRT/WebVTT, and versioned JSON through the save
   panel or the share sheet, read through the same deletion filter as MCP.
   Text by default, audio clip on request, voice data never. JSON is
-  `sondine.transcript/2` (`packages/api/src/transcript-json.ts`, published as
-  `docs/schemas/transcript-2.schema.json` by `pnpm --filter @sondine/api run
-  gen`; a test keeps them equal; version 2 adds the conversation's context,
-  ADR 024). « Partager… » writes the Markdown in a
+  `sondine.transcript/3` (`packages/api/src/transcript-json.ts`, published as
+  `docs/schemas/transcript-3.schema.json` by `pnpm --filter @sondine/api run
+  gen`; a test keeps them equal; version 2 added the conversation's context,
+  ADR 024; version 3 a call's annotations, ADR 065). « Partager… » writes the Markdown in a
   folder of its own under the temporary directory and opens the macOS share
   sheet; the folder goes 30 min after the sheet closes, at quit, or at the
   next start. Today's « ⋯ » takes a day the same ways: its transcribed
-  conversations and moments in time order, as Markdown or `sondine.day/2`
-  (`docs/schemas/day-2.schema.json`); `episodes.exportText` takes the
+  conversations and moments in time order, as Markdown or `sondine.day/3`
+  (`docs/schemas/day-3.schema.json`); `episodes.exportText` takes the
   episodes' ids and refuses the text once any of them is gone. Search's
   « ⋯ » takes the results (up to 500 episodes with their best matches) as
-  Markdown or `sondine.search/2` (`docs/schemas/search-2.schema.json`).
+  Markdown or `sondine.search/3` (`docs/schemas/search-3.schema.json`).
 - Backup and restore (ADR 048): Settings ▸ Données writes all of Sondine to
   one `.sondine` file (the database's online copy, archived audio, context
   files, the phones' identity, the window's own settings; never models),
@@ -1183,11 +1247,28 @@ See [ADR 012](decisions/012-third-parties-and-biometrics.md).
   file (`context.transcribe`) imports it as ADR 021 does. Agents get them in
   `get_episode` and `get_context_item` (an image as MCP image content, a
   text file's text, a PDF or office document up to 5 MiB as an embedded
-  resource); exports carry them as text (`sondine.transcript/2`,
-  `sondine.day/2`, `sondine.search/2`). ⌃⌥⌘V from any app, or the menu bar's « Ajouter le
+  resource); exports carry them as text (`sondine.transcript/3`,
+  `sondine.day/3`, `sondine.search/3`). ⌃⌥⌘V from any app, or the menu bar's « Ajouter le
   presse-papiers à la conversation », adds the clipboard to the conversation
   going on (`context.pasteOngoing`); main registers the key and shows the
   outcome beside the menu bar icon for a moment.
+- Annotating a call (ADR 065): `annotation.status`, `annotation.setEnabled`
+  (asks macOS for Screen Recording first), `annotation.setDrawKey` (the key
+  held to draw, beside the capture key in Raccourcis) and
+  `annotation.openScreenSettings` for Settings; main relays
+  `sondine-annotate`'s `started`, `finished` and `words-request` to
+  `annotation.started`, `annotation.finished` and `annotation.words`, and
+  core's live words on the recorded call's microphone to the helper
+  (`heard`). Nothing shows in the notch island. A call has one annotation,
+  grown by each capture (a moment) as it ends. A finished annotation is a context item of kind `annotation`, pinned on
+  the microphone over the stretch it filmed, its pieces of film, keyframes
+  and sheet kept as context files; the window plays the film from
+  `sondine-media://context/<id>?v=<hash prefix>` (main accepts `video/mp4`
+  there only), following the player's clock, the ink drawn as SVG from the
+  strokes. Agents get its times, marks and keyframes in `get_episode`, and
+  the sheet, a keyframe (`frame`) or a zoom (`zoomAt`) with Hex's summary in
+  `get_context_item`; never the film. The key is a Raccourcis entry
+  (`annotation.start`).
 - Daily journal (ADR 028): `journal.day` and `journal.commitments` (also the
   MCP tools `get_journal` and `list_commitments`), `journal.mark` (« Fait »,
   « Pas un engagement », « Pas juste », « Modifier »), `journal.request`
@@ -1396,6 +1477,11 @@ Fixtures for each are tested by TypeScript and by Swift.
 
 - **Spans** for every product stage, stored locally, shown on Diagnostics.
   High-rate stages keep histograms in the helper and send them in `health`.
+- **Local traces** in the data directory's `diagnostics/`, each rotated
+  with the file before kept, never in a backup nor in the anonymous report:
+  `spans.jsonl` (2 × 4 MiB), `browser-link.jsonl` (ADR 023, 2 × 256 KiB),
+  `dictation-key.jsonl` (ADR 056, 2 × 64 KiB: the dictation helper's
+  categories with their time, never a word).
 - **Anonymous statistics** (ADR 042, `docs/analytics.md`), only with the
   user's yes: one middleware of the router counts the events of the registry
   by surface (`core/usage/`), a report a day of counts leaves through
@@ -1451,6 +1537,10 @@ changes/          user-facing change notes
 
 ## 15. Security and privacy
 
+- The screen filmed while the user annotates a call (ADR 065) stays in the
+  data folder: `sondine-annotate` is sandboxed without network, its film goes
+  after 7 days, apps in private zones are left out of it, and agents receive
+  keyframes and the sheet, never the film.
 - Network: model downloads the user starts, updates the user said yes to or a
   check they ask for (ADR 045), the anonymous report the user said yes to (ADR 042), and (release 2) sync with paired iPhones on the local network,
   or through Tailscale once the user allows it (§12, ADR 008). Native
@@ -1465,7 +1555,8 @@ changes/          user-facing change notes
   signed release, or a copy under another name.
 - Electron hardening: locked fuses, context isolation, no Node in the
   renderer, a strict CSP, no remote content. Two private schemes: `sondine:`
-  serves the app, `sondine-media:` streams episode audio to it (§11). The
+  serves the app, `sondine-media:` streams episode audio to it, and an
+  annotation's film and images (§11, ADR 065). The
   window opens no other page; a model's license link, matched exactly against
   the catalog, opens in the default browser. The renderer's `img-src` allows
   `sondine-media:` for the images added to conversations (ADR 024).

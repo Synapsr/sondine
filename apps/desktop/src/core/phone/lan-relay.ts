@@ -142,7 +142,7 @@ export function makeRelaySupervisor(options: {
       state = {
         phase: "failed",
         port: null,
-        problem: error instanceof Error ? error.message : "spawn",
+        problem: error instanceof Error ? error.message.slice(0, 300) : "spawn",
       };
       log.warn("phone.relay-spawn-failed", {});
       schedule();

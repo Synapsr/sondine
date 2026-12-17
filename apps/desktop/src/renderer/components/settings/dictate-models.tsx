@@ -58,6 +58,7 @@ function highlight(model: Model): string {
     "writes-while-speaking": () =>
       m.settings_dictate_model_writes_while_speaking({ count: model.languages.length }),
     "most-languages": () => m.settings_dictate_model_most_languages(),
+    lightest: () => m.settings_dictate_model_lightest({ count: model.languages.length }),
   }[model.highlight]();
 }
 
@@ -136,7 +137,7 @@ export function ModelChooser({
                   <th className="w-[9rem]" />
                   {compared.map((model) => (
                     <th key={model.artifactId} className="pb-s text-start align-top font-normal">
-                      <span className="block text-body-xs text-cte-accent-text">
+                      <span className="block text-body-xs text-cte-accent">
                         {model.artifactId === recommended?.artifactId
                           ? m.settings_dictate_model_recommended()
                           : " "}
@@ -229,7 +230,7 @@ function AllModels({
               {artifact?.displayName ?? model.artifactId}
             </span>
             {model.artifactId === recommended ? (
-              <span className="text-body-xs text-cte-accent-text">
+              <span className="text-body-xs text-cte-accent">
                 {m.settings_dictate_model_recommended()}
               </span>
             ) : null}

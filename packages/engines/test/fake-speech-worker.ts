@@ -113,6 +113,14 @@ function answer(id: string, request: Pending) {
         error: { code: "invalid_argument", option: "language", message: "no" },
       });
       return;
+    case "cuda-oom":
+      // The DiCoW worker's code (apps/compute/dicow-worker): its message is fixed words.
+      send({
+        type: "error",
+        id,
+        error: { code: "cuda_oom", message: "the card ran out of memory" },
+      });
+      return;
     case "crash":
       process.stderr.write("fake worker: about to crash\n");
       process.exit(3);

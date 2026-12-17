@@ -1,9 +1,9 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:sondine:protocol:9:control-message",
+  "$id": "urn:sondine:protocol:10:control-message",
   "$comment": "Generated from packages/protocol/src by `pnpm --filter @sondine/protocol run gen`. Do not edit.",
   "title": "Sondine helper control message",
-  "description": "One JSON line sent by core to sondine-audio, protocol 9.",
+  "description": "One JSON line sent by core to sondine-audio, protocol 10.",
   "oneOf": [
     {
       "$ref": "#/$defs/HelloMessage"
@@ -55,7 +55,7 @@
         },
         "protocol": {
           "type": "number",
-          "const": 9
+          "const": 10
         },
         "client": {
           "type": "object",

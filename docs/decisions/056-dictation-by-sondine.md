@@ -5,6 +5,17 @@ bien »). Proposed 2026-12-02, Téo's answers the same day (below, « Téo's
 choices »), Settings laid out as Hex's after his first look at the lab.
 Builds on ADR 020 (dictation apps), ADR 005 (engines), ADR 036 and 053 (the
 island, Carbon hot keys), ADR 046 (Vocabulary), ADR 060 (shortcuts).
+Amended 2026-12-06: the sounds through an output opened at the press, a
+strict threshold timer, a tap made sure of after a wake, Fn answering at
+its press as in Hex (« The key's answer », below); several shortcuts at once (« Several shortcuts »,
+below). Amended 2026-12-08: Cohere Transcribe 2 and 2 Nano on transcribe.cpp
+0.6.0, Cohere Transcribe 03-2026 kept only for whoever chose it (« Cohere
+Transcribe 2 », below). Amended 2026-12-10: ⎋ held to cancel, a short
+press left to the app in front (« ⎋ held to cancel », below); dictations
+made during a pause kept, cancelled ones kept and marked, one row per
+dictation in the history (« Kept during a pause », below). Amended again
+2026-12-10 by ADR 064: the text may be cleaned before its paste, on request;
+the transcript stays what was said, what was pasted is kept beside it.
 
 ## Context
 
@@ -42,7 +53,7 @@ episode.
 | Per-app modes (model, language, replacements, by app or browser host)                                   | Leave now | One mode first; the app is recorded, so a rule by app can come later                                    |
 | Vocabulary: decode-time bias for Parakeet (patched transcribe.cpp), prompt for Whisper, « sounds like » | Adapt     | ADR 046's list, applied after the engine; engine bias waits for an `asr` capability (ADR 046 « Later ») |
 | Words on screen, learning from the field after the paste (Accessibility, Labs)                          | Leave     | Reads other apps' windows                                                                               |
-| Model choice: about twenty GGUF models on transcribe.cpp, Apple Speech                                  | Adapt     | Parakeet by default; Cohere, Nemotron Streaming, Whisper on demand, or reused from Hex                  |
+| Model choice: about twenty GGUF models on transcribe.cpp, Apple Speech                                  | Adapt     | Parakeet by default; Cohere 2, Nemotron Streaming, Whisper on demand, or reused from Hex                |
 | Live text while speaking (streaming models, Labs), chunks at pauses for long dictations                 | Keep      | Téo wants it from the start; chunks at pauses give it on any model                                      |
 | Pre-roll 450 ms (mic kept open), release tail 200–600 ms, silence gate + Silero                         | Keep      | Sondine's helper has the mic and the VAD already                                                        |
 | Mute, lower or pause media while dictating                                                              | Leave     | Private MediaRemote calls and AppleScript to other apps                                                 |
@@ -104,7 +115,11 @@ click:
 
 - « Dicter avec Sondine », a switch, off by default; under it, the
   permissions not granted yet, one row each with « Autoriser ».
-- « Raccourci »: one button; a click records. A chord (⌃⌥Space by default)
+- « Raccourcis »: one button per shortcut, one to four, each starting the
+  same dictation in the same mode; « Ajouter » records one more, a cross
+  takes one away (none while it is the last), and one already listed is
+  refused (« Déjà dans la liste »). « Raccourci pris » stands beside the
+  chord another app holds. A click on a button records. A chord (⌃⌥Space by default)
   is recorded by TanStack Hotkeys (`useHotkeyRecorder`, by physical key, ⎋
   cancels); one key alone (left or right ⌥, right ⌘, right ⇧, right ⌃) is a
   modifier pressed and let go with nothing else, read from the keys TanStack
@@ -128,7 +143,7 @@ click:
   named by `Intl.DisplayNames`). A model that does not take the language
   chosen is asked without one, and the row says to change the model. With
   « Automatique », a model that cannot find the language itself (Cohere
-  Transcribe) is told it: Parakeet writes the first 8 s, and the language is
+  Transcribe 03-2026) is told it: Parakeet writes the first 8 s, and the language is
   read from its words (script, then common words); the Mac's preferred
   languages would be wrong for someone whose Mac is in English and who
   speaks French (Téo, 2026-12-03).
@@ -165,12 +180,29 @@ click:
   `CGRequestListenEventAccess` when the user picks such a key; an app
   trusted for Accessibility passes too. A press counts only when that key
   alone is down and no other key comes before its release (a chord such as
-  ⌥A is typing, not a dictation).
-- **Fn / 🌐**: macOS gives it an action of its own (emoji, Apple's dictation,
-  input source). Settings says so in one line with « Ouvrir Clavier »
-  (`x-apple.systempreferences:com.apple.Keyboard-Settings.extension`), where
-  « Appuyer sur 🌐 » is set to « Ne rien faire ». Sondine never changes it.
-- Gestures, by mode: a press under 300 ms is nothing. « Maintenir ou
+  ⌥A is typing, not a dictation). Once it records, a click before the
+  release cancels it too, unless it recorded 2 s at least
+  (`DictationGesture.clickKeeps`) and speech was heard (core says so in
+  each `indicator`, `speechHeard`, from the helper's energy gate): a click
+  into the field the text goes to, mid-sentence, then ends it as a clean
+  release does. A key or another modifier always cancels (a shortcut,
+  Fn+←), however long (Téo, 0.19.0: 19 s said, then lost to a click).
+  Caps Lock left on is no other modifier (its flag stays set while it is
+  on, and used to spoil every press, amended 2026-12-06); its key moving
+  during the press is.
+- **Fn / 🌐**: macOS may give it an action of its own (emoji, Apple's
+  dictation, input source). Core reads it while Fn is a shortcut, in
+  `dictation.status` (`fnKey`): `defaults read com.apple.HIToolbox
+  AppleFnUsageType` through cfprefsd, a few milliseconds, again each time
+  the window comes back to the front. 0 is « Ne rien faire », 1 « Changer la
+  source de saisie », 2 « Afficher les emoji et symboles », 3 « Lancer la
+  dictée » (the two dictations would start); never set is macOS's default.
+  Settings says what Fn does in one line with « Ouvrir Clavier »
+  (`x-apple.systempreferences:com.apple.Keyboard-Settings.extension`), and
+  no line once it is « Ne rien faire ». The key is written « Fn », never 🌐.
+  Sondine never changes the setting.
+- Gestures, by mode: a press under 300 ms is nothing (Fn's sound, played
+  at its press, then fades: « The key's answer » below). « Maintenir ou
   double appui »: held, it records until the release; a second press within
   300 ms of a tap's release locks (hands-free), and the next press ends.
   « Maintenir »: never locks. « Appuyer »: a press starts, the next ends.
@@ -179,7 +211,7 @@ click:
 - « Recoller la dernière dictée », when the user set a chord: a second
   Carbon hot key (no permission), its status said beside the first's
   (« Raccourci pris » when another app or the dictation's own chord holds
-  it); a press sends `paste-last`, and core delivers the last text. ⎋ is an exclusive Carbon hot key only while recording, and cancels.
+  it); a press sends `paste-last`, and core delivers the last text. ⎋ held cancels while recording; a short press is the app's (« ⎋ held to cancel », below).
   A chord Carbon refuses, or a tap macOS refuses, says so in Settings
   (« Raccourci pris », « Autoriser »), and nothing starts.
 - The process's own sounds and windows come from Sondine: main adds its pid
@@ -214,7 +246,7 @@ click:
   near-live text's model) by default, on the worker it already shares
   (`shareEngine`), through its own handle, ahead of any queued request.
 - **On demand**, on a new runtime: **transcribe.cpp** (MIT,
-  `anomalyco/transcribe.cpp@762cd9f`, the revision Hex ships), built from
+  `anomalyco/transcribe.cpp@5c01a04`, 0.6.0, the revision Hex ships), built from
   source by the build script and staged as `Sondine Transcribe.app`
   (sandboxed, no network, like Sondine Speech.app). Its worker is Sondine's
   own small C program over transcribe.cpp's C API, speaking speech.cpp's
@@ -222,11 +254,13 @@ click:
   `fatal`), so `createSpeechWorkerEngine` drives it unchanged. Models, each
   pinned by URL, size and sha256, its license kept next to it:
 
-  | Model                           | File                                        | Size    | License     |
-  | ------------------------------- | ------------------------------------------- | ------- | ----------- |
-  | Cohere Transcribe 03-2026       | `cohere-transcribe-03-2026-Q8_0.gguf`       | 2.41 GB | Apache-2.0  |
-  | Nemotron 3.5 ASR Streaming 0.6B | `nemotron-3.5-asr-streaming-0.6b-Q8_0.gguf` | 751 MB  | OpenMDW-1.1 |
-  | Whisper large-v3-turbo          | `whisper-large-v3-turbo-Q8_0.gguf`          | 886 MB  | MIT         |
+  | Model                               | File                                        | Size    | License     |
+  | ----------------------------------- | ------------------------------------------- | ------- | ----------- |
+  | Cohere Transcribe 2                 | `cohere-transcribe-2.0-Q8_0.gguf`           | 2.35 GB | Apache-2.0  |
+  | Nemotron 3.5 ASR Streaming 0.6B     | `nemotron-3.5-asr-streaming-0.6b-Q8_0.gguf` | 751 MB  | OpenMDW-1.1 |
+  | Whisper large-v3-turbo              | `whisper-large-v3-turbo-Q8_0.gguf`          | 886 MB  | MIT         |
+  | Cohere Transcribe 2 Nano            | `cohere-transcribe-2.0-nano-Q8_0.gguf`      | 528 MB  | Apache-2.0  |
+  | Cohere Transcribe 03-2026 (retired) | `cohere-transcribe-03-2026-Q8_0.gguf`       | 2.41 GB | Apache-2.0  |
 
   from `huggingface.co/handy-computer/*-gguf` at pinned revisions. Hex keeps
   the same files (the same sha256) in
@@ -270,6 +304,20 @@ and only what follows the last one is transcribed, unless it is silence (in
 255 of the 270, Téo stopped speaking before he let go). Nemotron's native
 streaming stays a challenger behind `streaming: native`.
 
+That pass **starts at the release** (2026-12-04), on Parakeet, on what the
+helper wrote by then, while it records its tail: when the tail holds no
+sound at all (not one 20 ms frame above the speech's quiet level, stricter
+than the syllable `hasSpeech` asks for), that text goes. Otherwise the pass
+is asked again on the whole dictation before the early one stops, so it
+keeps the dictation's turn on the shared worker. When the voice is still
+going in the last 100 ms read at the release nothing changes, so a release
+in the middle of a word costs what it did. The model then never hears the
+silent tail: on Parakeet the text was the same in every measured case, which
+is why other engines wait for the tail as before. Release to text, median,
+on the synthetic voices of `latency-bench.test.ts`: 185–320 ms before,
+112–161 ms after when the user stopped before letting go; a café 10 dB under
+the voice keeps the early text two times in three.
+
 ### The text, then the paste
 
 - The engine's text, trimmed, then the Vocabulary (`vocabulary/4`, ADR
@@ -297,7 +345,14 @@ streaming stays a challenger behind `streaming: native`.
   entendu », « Aucun micro », « Erreur » for 1.2 s. Reduced motion: no
   growth, a fade.
 - Sounds at start, stop and cancel (macOS's own « Tink », « Pop »,
-  « Funk »), on by default, played by `sondine-dictation`.
+  « Funk »), on by default, played by `sondine-dictation`, decoded once,
+  through an output engine of its own (« The key's answer », below). A cancel the
+  user did not mean (`other-key`: a key or a click with one key alone) is
+  also said: « Annulée : touche ou clic », with « · Dictées » when Sondine
+  listens and speech was heard, so its episode is kept there. ⎋ and a tap say
+  nothing. Main gives core the helper's reason (`dictation.cancel`
+  `reason`, `helper-gone` when it exited), kept as the span's attribute in
+  the diagnostics.
 
 ### What is kept
 
@@ -310,9 +365,14 @@ streaming stays a challenger behind `streaming: native`.
   the microphone's spool, kept 30 days (ADR 015).
 - « Refaire ▸ » on such a dictation (closed, its audio still kept): its audio
   transcribed again, with the model chosen in the menu (the current one
-  first), through the same steps; the text is copied. The transcript stays
-  as it is: what was pasted is what was said to the app.
-- During a pause, nothing is kept. A pause or a hold that begins during a
+  first), through the same steps; the text is copied. Its audio is each
+  microphone slice to its own end or its speech's (`dictationStretches`),
+  as the analysis reads it: Sondine listens all day, so the microphone's
+  run is open for hours and its end is unknown (0.19.0 read nothing). The transcript stays
+  as it is: what was said to the app (with a cleanup, ADR 064, what was
+  pasted is kept beside it).
+- During a pause, nothing was kept until 2026-12-10; now a dictation is (« Kept
+  during a pause », below). A pause or a hold that begins during a
   dictation makes it private for good: the helper ends its `listen` span
   there and says `private` in the next progress and at its end; core
   records nothing of it, so no text joins a transcript (Codex's review of
@@ -349,7 +409,11 @@ streaming stays a challenger behind `streaming: native`.
   page, not a tab of Settings, with Settings › Dictée from its corner.
 - A row: the time, the text (two lines, whole on a click), the app it was
   said to (ADR 022) or else the one that dictated it, and how long it
-  lasted. On hover: « Copier », the play button while its audio is kept,
+  lasted. On hover: « Copier » when it has a text, else « Transcrire »
+  while its audio is kept (`dictation.redo` with the current model: the
+  text is copied as core gives it, and only shown in the row until the
+  analysis writes the episode's own; « Copier » never copies it again
+  from the page), the play button while its audio is kept,
   and « … »: « Refaire ▸ » while its audio is kept, « Supprimer… » (the
   episode's deletion, confirmed). No « Recoller »: from this page ⌘V would
   land in Sondine itself; the shortcut « Recoller la dernière dictée » is
@@ -365,8 +429,9 @@ streaming stays a challenger behind `streaming: native`.
   sidebar with it. A scroll never asks for the next page while a read runs:
   it would cancel the refresh. No timer: nothing runs while nothing is
   dictated.
-- A dictation made during a pause was never kept, so it is never there: the
-  title's ⓘ says so.
+- A dictation made during a pause was never kept until 2026-12-10, so it
+  was never there; it is now, and the title's ⓘ says so (« Kept during a
+  pause », below).
 - `dictation.history`, `dictation.historyApps` and `dictation.text` are in
   the window only; all three « never » in `USAGE_RULES`.
 
@@ -415,10 +480,276 @@ streaming stays a challenger behind `streaming: native`.
 Still to measure before « Accepted »: Téo's use in the lab, and
 `sondine-dictation` after its first dictation.
 
+## The key's answer (amended 2026-12-06)
+
+Téo: « des fois j'appuie sur FN et il se passe rien, et des fois […] le son
+[…] doit y avoir un petit délai, mais perceptible ».
+
+**Where the time went**, from Fn down to the « Tink » heard (a bench of
+synthetic presses, without any system tap, 15 per variant, an accessory
+app like the helper; and the unified log of Téo's installed helper,
+2026-12-03 to 12-06):
+
+| Step                                         | Before                                                                                 | After                             |
+| -------------------------------------------- | -------------------------------------------------------------------------------------- | --------------------------------- |
+| Threshold, one key alone held                | 300 ms                                                                                 | 300 ms                            |
+| The one-shot timer's lateness (`asyncAfter`) | 14 ms median (GCD's leeway)                                                            | 0.1 ms (strict source, no leeway) |
+| Sound call → first sample                    | 97 ms median, 110 p90, 188 max (bench); Téo's log: 91, 170 p90, 286 max over 62 sounds | 15–19 ms median, 21 p90           |
+| Main thread blocked by the sound             | 81 ms median, 178 max (`NSSound.play`)                                                 | none (its own queue)              |
+| Fn down → first sample                       | ≈ 411 ms median, ≈ 485 p90, up to ≈ 600                                                | ≈ 318 ms median, ≈ 321 p90        |
+
+`NSSound` started the output device at each sound (62 of Téo's 66 sounds
+found it stopped) and returned only once it ran. App Nap changed nothing
+measurable (the same lateness with and without an activity held), so the
+helper takes none.
+
+**Why a press could start nothing**, none of it countable from Téo's
+traces: the helper's stderr is not kept, and a short or spoiled press tells
+core nothing (2 h of spans: 12 starts, 12 stops, no cancel). What the code
+allowed: a press held past 300 ms but released before its timer fired (the
+main thread blocked 80–180 ms by the previous sound, or busy) was taken as
+a tap; a tap macOS turned off or invalidated (after a sleep: 13 display
+sleeps in the helper's log) lost the press, and an invalidated one every
+press after it until the helper restarted; a release missed while it was
+off left the next press to end a recording still running.
+
+**Decided**:
+
+- The sounds are decoded once and played by an `AVAudioEngine` of the
+  helper's own, on its own queue. As one key alone goes down, the output
+  opens (52 ms median, during the 300 ms wait), so the start sound is out
+  within one buffer at the threshold; it stays open while the press is held
+  or the dictation records, and closes 3 s after the gesture is back at
+  rest. A chord opens it at its start. Only the output: never the
+  microphone. Cost while open (bench): 0.3 % CPU in the helper, +1.2 MB;
+  the decoded sounds and the engine, +8.6 MB once loaded.
+- The threshold's timer is a strict dispatch source, without leeway.
+- At a release, the threshold is checked first: a press held past it
+  starts and stops even when its timer has not fired.
+- The tap is checked when the Mac wakes, the screens wake or the session
+  comes back (notifications, no timer): turned on again if macOS disabled
+  it, made again if it was invalidated or if an earlier remake failed (the
+  keys alone then say « refused » until it is back). After that, and after
+  macOS says it turned the tap off, the keys' state is read back: Fn's from
+  the modifiers' bit, every other modifier's from its own key code
+  (`CGEventSource.keyState`, a state, not a keystroke), so left ⌥ is never
+  taken for right ⌥ nor hidden beside it. A press missed counts as not
+  alone. For the key held, another modifier down beside it spoils the
+  press; alone, it can no longer start (what came meanwhile is unknown),
+  while a recording under way goes on; and a release missed is said after
+  that, so a press not yet started comes up spoiled.
+- After the release, an engine macOS stopped (another output, a sleep) is
+  started again at the next sound, on the sounds' queue: shown with the
+  helper's own `FeedbackSounds`, the engine stopped then a sound played, its
+  output back, no `NSSound`.
+  Hex checks its taps every 5 s instead; the helper keeps no timer at rest.
+- The helper's stderr is kept: main passes only `sondine-dictation:
+  <category>` lines of 64 bytes at most whose category it knows (the tap's,
+  the sounds', and a press of a key alone that started nothing and made no
+  sound: `press-short`, alone under 300 ms; `press-spoiled`, held 300 ms
+  at least with something else, so a quick Fn+← is none), 60 a minute at
+  most, what it dropped said as a count. Core writes them with their time
+  in `diagnostics/dictation-key.jsonl` (2 × 64 KiB), never a word typed or
+  said; never in a backup nor in the anonymous report (its procedure's
+  usage rule is `never`).
+- **Fn answers at its press, as in Hex** (Téo's choice, 2026-12-06, « comme
+  dans Hex »). A clean press of Fn (or 🌐) plays the start sound and shows
+  the capsule 40 ms after it (`EarlyAnswer.grace`: a key that comes sooner
+  makes no sound at all), the output having opened at the press. From the press to the first
+  sample (bench, 15 presses 4 to 25 s apart, the output closed each time):
+  136 ms median, 201 p90, against ≈ 318 ms before; what it waits for is the
+  output's start (121 ms median in that run, 52–65 ms in the afternoon's,
+  the same speakers). With the output still open (a press within 3 s of the
+  last, as a double tap or a second try): 57 ms median, 60 p90. Until the 300 ms,
+  the press is checked every 10 ms (a strict one-shot timer, only while Fn
+  is held): spoiled (another key, a modifier, a click: Fn+←, Fn+F-key) or
+  let go under 300 ms, the sound fades over 30 ms and the capsule goes, no
+  « Funk », and `press-spoiled` or `press-short` goes to the trace. The
+  dictation is sent to core at the 300 ms as before, so core never sees a
+  press taken back, and the helper's 0.5 s pre-roll covers the wait. A
+  double tap locks as before: the first tap's fade stops at the second
+  sound (each sound played ends any fade of an earlier one). The fade
+  makes no click: rendered offline, its largest step between two samples
+  is Tink's own (0.038), where stopping the player makes one of 0.21.
+  Tink's sound lasts about 50 ms: a key that comes 90 ms or more after Fn
+  hears it almost whole, the cost Téo accepted for the immediate answer.
+- The other keys alone (⌥, ⌘, ⇧, ⌃) keep their 300 ms: alone they also type
+  (⌥( is { on a French keyboard). Chords answer at their press, as always.
+
+## Several shortcuts (amended 2026-12-06)
+
+Téo: « ce qui serait bien, c'est de pouvoir ajouter plusieurs touches à la
+fois. Par exemple, j'aimerais avoir FN et aussi l'option du clavier
+droit. »
+
+- The settings hold `shortcuts`, a list of one to four, none twice (a
+  chord's modifiers in any order are one chord). A setting stored before
+  holds one `shortcut`: it is read as a list of one, and written as a list
+  at the next change; nothing is lost. The mode is shared; « Double appui »
+  falls back to « Maintenir ou double appui » only when every shortcut is a
+  key alone (a chord keeps it, the keys take it as a hold, as before). The
+  list's first is also written as `shortcut`, so an older Sondine keeps it
+  rather than going back to ⌃⌥Space.
+- The helper's `config` carries `shortcuts`, and its `shortcut` event one
+  status per shortcut in the same order (`statuses`); Settings says each
+  one's. Core refuses a list with one twice, and « Recoller » on any of the
+  dictation's chords.
+- Each chord is a Carbon hot key of its own. The keys alone share **one**
+  tap on `flagsChanged`, which follows every chosen key: the first one down
+  is the press; another chosen key moving before its release is another
+  modifier, so the press is spoiled, as with any other modifier.
+- One dictation at a time: while a press of one kind is under way (a chord
+  held, Fn waiting or recording), the other kind waits. A hands-free
+  dictation is handed, its start kept, to the shortcut pressed, which ends
+  it as its own would: a chord at its press, a key alone in « Appuyer » at
+  its clean release. Another chord's press or release is never the held
+  chord's, and the held chord's release always lets it go, even when a key
+  alone took the gesture meanwhile.
+
+## Cohere Transcribe 2 (amended 2026-12-08)
+
+Cohere released Cohere Transcribe 2 (2.15B parameters) and 2 Nano (0.45B) on
+2026-12-07, Apache-2.0: 2 has the fewest wrong words of the open models on
+the Open ASR Leaderboard, both hear which of their 14 languages is spoken.
+Hex added both the same day (`anomalyco/hex` #3538, #3576), on
+transcribe.cpp 0.6.0.
+
+- **The runtime** moves to transcribe.cpp 0.6.0, the revision Hex ships
+  (`anomalyco/transcribe.cpp@5c01a04`, branch `hex/0.6.0-cohere-v2`). The
+  worker builds unchanged; its notices are the same files. The build script
+  links conv.metal's tensor kernels into `ggml-tensor.metallib`, which
+  ggml's CMake leaves out when the kernels are compiled ahead: without them
+  Nemotron Streaming aborts at load on an M5.
+- **Both models on demand**, pinned like the others
+  (`handy-computer/cohere-transcribe-2.0-gguf@c5ee570`,
+  `…-2.0-nano-gguf@e964315`, Q8_0). Neither repository holds a license file:
+  the catalog keeps the Apache-2.0 text, as both cards and Cohere Labs' own
+  name it. Parakeet stays the default.
+- **Settings**: Cohere Transcribe 2 says « Le moins d'erreurs », and comes
+  second, after Parakeet, so the three models compared for a language are
+  Parakeet, Cohere 2 and Nemotron. Nano says « Le plus léger » (528 MB, the
+  smallest file) and is in « Tous les modèles ».
+- **Cohere Transcribe 03-2026** is retired, as Hex keeps v1 in its catalog
+  for saved selections: whoever dictates with it keeps it, listed, with the
+  language read from Parakeet's words under « Automatique »; nobody else is
+  offered it.
+- **Silence**: Nano writes a sentence on 3 s of digital silence when told
+  the language. The session asks no model anything for a dictation, or a
+  piece being said, that holds no speech (`hasSpeech`).
+  A single short word (« oui », « non ») under noise within about 4 dB of
+  the voice is then dropped; at 5 dB it passes.
+- Measured (`bench/results/dictation-cohere-2-2026-12-08.md`): from the
+  request to the text, Cohere Transcribe 2 90–314 ms and Nano 52–178 ms on
+  clips of 2 to 15 s, against 115–566 ms for 03-2026; a footprint of 136 and
+  110 MB beside the mapped weights.
+
+## ⎋ held to cancel (amended 2026-12-10)
+
+Téo presses ⎋ while he speaks, to close windows, and lost the dictation
+each time: « il faudrait avoir un setting qui dit combien […] je préfère un
+long échappe pour annuler ». The Carbon hot key also took ⎋ from the app
+(`kEventHotKeyExclusive`): the window he meant to close never got it.
+
+- **A short press of ⎋ is the app's.** While a dictation records, the
+  helper watches ⎋ through a tap on key presses and releases
+  (`EscapeTap`): every key but ⎋ goes on untouched, read no further than
+  its code, and ⎋'s own press and release go on too. Only ⎋ held
+  « Maintenir esc pour annuler » cancels (`EscapeHold`, a pure machine with a
+  strict one-shot timer, like the threshold's). The tap exists only while a
+  dictation records, and until the ⎋ that cancelled one comes up; at rest
+  ⎋ is not watched at all.
+- **A held ⎋ reaches the app once.** Measured on Téo's Mac (`HIDParameters`):
+  the first repeat comes 500 ms after the press, then one every 83 ms, so a
+  1 s hold would send the app 7 ⎋, and 3 s 31: a stack of sheets or
+  panels would close one after another. The tap holds the repeats back
+  (`EscapeEvent`): the app gets the press, as a short press would, and
+  nothing more. Dropping events needs an active tap, so Accessibility,
+  which the paste already asks for. With Input Monitoring only, the tap
+  listens and the repeats pass; with neither, ⎋ is the Carbon hot key as
+  before (taken from the app), held to cancel all the same.
+- **How long:** a second by default, offered 0.5, 1, 2 and 3 s, in
+  Réglages ▸ Dictée, its ⓘ saying what a short press does. The key is
+  written « esc » in a keycap (`Kbd`), as printed on a Mac keyboard: the ⎋
+  glyph read as a circular arrow (Téo, 2026-12-10). A press meant
+  for a window lasts about a tenth of a second; 3 s, Téo's first figure,
+  is long to wait for a cancel, so it is offered, not chosen. On the wire
+  `escapeHoldMs` (200 to 10,000 ms) in `config`; stored settings without it
+  read as a second, so nobody has anything to do.
+- **Never held back by mistake** (Codex's review, 2026-12-10). The tap's
+  callback is a value (`EscapeFilter`), tested with synthetic key events. A
+  release the tap missed (turned off by a timeout, a password field) is read
+  back from the key's real state when the tap comes back, before a hold
+  cancels, and every half second while the tap stays only for a held ⎋:
+  ⎋ is never held back at rest. Without a tap, the Carbon hot key is kept
+  until the held ⎋ comes up. A short ⎋ while one key alone is held (Fn) is
+  no other key: it does not cancel that dictation (`PressMarks` counts the
+  ⎋ the tap saw apart). Not tried by hand with a real key yet: a real held
+  ⎋ through the tap, and its repeats held back, wait for the next
+  release's gate.
+- **The capsule fills while ⎋ is held,** from its left, at an even pace,
+  and empties if ⎋ comes up before the end: a cancel is never a surprise.
+  The fill is a Core Animation layer animated once per press: no timer.
+
+## Kept during a pause (amended 2026-12-10)
+
+Téo, 2026-12-10: « quand je vais dans l'historique, il n'y a pas tout ».
+Measured on his database and diagnostics, read-only, counts and times only,
+2026-12-09 11:09 to 2026-12-10 10:57: 131 dictations started, 129 delivered,
+2 cancelled, none « nothing heard », none failed. The microphone was paused
+from 2026-12-09 13:03 on: **101 of the 131** were made during that pause,
+and none of them was kept (choice 2 of 2026-12-02). The 30 before it were
+all kept, but as **20 rows**: 7 episodes held 2 to 4 dictations said 1 to
+31 s apart. ⎋ was not the cause: 2 cancels in 24 h.
+
+Téo's answer the same day: « Pendant une pause, gardez quand même toutes les
+dictées, gardez l'audio pendant un certain nombre de temps et le texte.
+Comme ça, si je fais une dictée et que je suis pas content du résultat, je
+peux la refaire avec un autre modèle. » This reverses choice 2, for
+dictations only: the pause still stops all other capture.
+
+- **A dictation made during a pause is kept like any other.** The helper
+  writes its file as before (no pre-roll during a pause: the microphone was
+  closed or muted); core, before the file goes, copies it into the archive
+  as a run of its own (`phone:<id>`, 2 s blocks with their CRC, as an
+  imported recording), a closed `dictation` episode dictated by Sondine,
+  and records its text: the episode's transcript is the text delivered
+  (`pausedDictationText`), at once. Its audio lasts what dictations' audio
+  lasts (30 days by default), « Refaire » reads it, deleting it or a range
+  over it (« Effacer les N dernières minutes » included) takes it. Nothing
+  else of the pause reaches the spool, a region or an episode: only the
+  dictation's own file, from the shortcut to its end. A dictation a zone's
+  hold touched at any point is still not kept, even during a pause: the
+  helper says so (`held` in `dictation.*`, protocol 10), latched for the
+  whole dictation. Neither is one a pause began during (its first part is
+  already the spool's). Zones apply to a kept one as to any dictation said
+  on this Mac, though its run is `phone`; one whose time the user deleted
+  meanwhile is not kept.
+- **A cancelled dictation in which speech was heard is kept, marked.** ⎋
+  held or another key with one key alone, after speech: its text is made
+  from what came, as at a release, never pasted, and kept with its audio
+  (the spool's while Sondine listens, its file during a pause); the history
+  says « Annulée ». A tap, a deletion, the switch turned off or core closing
+  keep nothing, as before.
+- **One row per dictation.** `sondine_dictation_marks` keeps, for good
+  while its episode lasts and never with a word, each kept dictation's span,
+  whether it was cancelled or made during a pause, and the app its text
+  went to. The history splits an episode that holds several of Sondine's
+  dictations along their own spans (the helper's `listen` of each, or the
+  run of one made during a pause), its grouping untouched: each sentence
+  goes to the dictation it was said in, else the nearest, so no text is
+  lost. Only Sondine's own episodes are split, and a dictation deleted from
+  its row is no row any more. A page cuts an episode only when that one
+  alone holds more dictations than a page (its cursor then says how many
+  rows were given). A passage deleted from a dictation keeps its episode's
+  app (it was reset to the microphone run's, none). Such a row copies, plays (from its
+  start), redoes (its audio alone) and deletes (that span, as a passage)
+  its own dictation; a Hex dictation or an episode with one dictation stays
+  one row.
+
 ## Consequences
 
 - One more native process while the switch is on, unsandboxed;
-  Accessibility (and Input Monitoring for one key alone) granted to
-  Sondine.app.
+  Accessibility (and Input Monitoring for a key alone among the shortcuts)
+  granted to Sondine.app.
 - A new runtime, transcribe.cpp, staged and signed like speech.cpp's.
 - The helper's protocol is version 8: helper and core ship together.
