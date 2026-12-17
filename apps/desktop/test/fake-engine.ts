@@ -285,22 +285,30 @@ export const regionAudioLayer = Layer.effect(
 );
 
 /**
+ * The stray worker's script: it idles until its stdin ends, which the system
+ * does when the test that spawned it dies, so an interrupted run leaves no
+ * orphan behind.
+ */
+export const STRAY_WORKER_SCRIPT =
+  "process.stdin.on('end', () => process.exit(0)); process.stdin.resume(); setInterval(() => {}, 1000);";
+
+/**
  * A process whose command line reads `<dir>/bin/speech … worker …`, standing
  * for a worker a killed core left behind (core matches the speech binary's
  * exact path, which `ps` reports from argv[0], and for a recorded pid the
  * `worker` subcommand). Resolves once `ps` lists it that way: a loaded
  * machine can take seconds to, and a core started sooner would not see it.
+ * It lives as long as this test process holds its stdin.
  */
 export async function straySpeechWorker(dir: string): Promise<{
   readonly child: ChildProcess;
   readonly binary: string;
 }> {
   const binary = join(dir, "bin", "speech");
-  const child = spawn(
-    process.execPath,
-    ["-e", "setInterval(() => {}, 1000)", "worker", "weights.gguf"],
-    { argv0: binary, stdio: "ignore" },
-  );
+  const child = spawn(process.execPath, ["-e", STRAY_WORKER_SCRIPT, "worker", "weights.gguf"], {
+    argv0: binary,
+    stdio: ["pipe", "ignore", "ignore"],
+  });
   try {
     await waitUntil(async () => (await findWorkerProcesses(binary)).includes(child.pid ?? -1), {
       label: "stray worker listed",
