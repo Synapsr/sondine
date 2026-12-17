@@ -74,7 +74,17 @@ function remoteEngine(options: FakeEngineOptions = {}): FakeEngine {
     async transcribe(request, transcribeOptions) {
       busy = true;
       try {
-        return await base.transcribe(request, transcribeOptions);
+        const result = await base.transcribe(request, transcribeOptions);
+        // The engine the server names (ADR 066), not the Mac's name for it.
+        return {
+          ...result,
+          provenance: {
+            ...result.provenance,
+            engineId: "server-asr:own",
+            engineVersion: "2",
+            runtime: "sondine-compute, server 2",
+          },
+        };
       } finally {
         busy = false;
       }
@@ -148,8 +158,14 @@ describe("a compute server", () => {
     await waitUntil(() => jobState() === "succeeded", { label: "published" });
     expect(engine.unloads).toBe(0);
     expect(events).not.toContain("analysis.loaded");
-    expect(rows(temp.db, "SELECT engine_id FROM analysis_runs")).toEqual([
-      { engine_id: "fake-asr:own" },
+    expect(
+      rows(temp.db, "SELECT engine_id, engine_version, engine_runtime FROM analysis_runs"),
+    ).toEqual([
+      {
+        engine_id: "server-asr:own",
+        engine_version: "2",
+        engine_runtime: "sondine-compute, server 2",
+      },
     ]);
   });
 

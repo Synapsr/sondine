@@ -37,7 +37,11 @@ export const STATE_LABEL = Buffer.from("state");
 const Base64Key = z.base64url().length(43);
 export const Token = z.base64url().length(43);
 
-/** What every transcription asks the server to run; another model is refused. */
+/**
+ * What every transcription asks the server to run; another model is refused.
+ * `modelSha256` and `engineVersion` name Nemotron's (what `hello` answers, and
+ * all a Mac sent before ADR 066), or one engine the server lists in `engines`.
+ */
 export const AsrJob = z.strictObject({
   modelSha256: z.string().regex(/^[0-9a-f]{64}$/),
   engineVersion: z.string().min(1).max(32),
@@ -47,6 +51,18 @@ export const AsrJob = z.strictObject({
   language: z.string().max(16).optional(),
 });
 export type AsrJob = z.output<typeof AsrJob>;
+
+/**
+ * An engine a server runs, as it names it (ADR 066): what a Mac records as
+ * the transcript's engine. Loose: a later server may say more of it.
+ */
+export const ServedEngine = z.object({
+  id: z.string().regex(/^[a-z0-9][a-z0-9.-]{0,63}$/u),
+  version: z.string().min(1).max(32),
+  /** The model's SHA-256, or a fingerprint of its pinned parts. */
+  modelSha256: z.string().regex(/^[0-9a-f]{64}$/u),
+});
+export type ServedEngine = z.output<typeof ServedEngine>;
 
 /**
  * Quota tier of a compute client (ADR 040, 047). `ended`: a Cloud subscription
@@ -116,6 +132,11 @@ export const Open = z.discriminatedUnion("kind", [
   z.strictObject({ v: z.literal(1), at: z.int(), kind: z.literal("hello"), token: Token }),
   /** How much of this client's plan has been used. */
   z.strictObject({ v: z.literal(1), at: z.int(), kind: z.literal("quota"), token: Token }),
+  /**
+   * Which engines run here (ADR 066). A server from before refuses it with
+   * `mismatch`: it runs Nemotron, as its `hello` says.
+   */
+  z.strictObject({ v: z.literal(1), at: z.int(), kind: z.literal("engines"), token: Token }),
   z.strictObject({ v: z.literal(1), at: z.int(), kind: z.literal("leave"), token: Token }),
   z.strictObject({
     v: z.literal(1),
@@ -161,6 +182,8 @@ export const OpenReply = z.discriminatedUnion("kind", [
     name: z.string().max(64),
   }),
   z.strictObject({ kind: z.literal("quota"), ...QuotaSnapshot.shape }),
+  /** The first engine is the one a job naming Nemotron's model gets. */
+  z.object({ kind: z.literal("engines"), engines: z.array(ServedEngine).min(1).max(8) }),
   /** The share of the wave's places taken, rounded down: no count is given. */
   z.strictObject({ kind: z.literal("wave"), percent: z.int().min(0).max(100), full: z.boolean() }),
   /** A Stripe page to open in the browser. */
@@ -203,7 +226,11 @@ export const MAX_MISSING = 64;
 /** Failures that are the request's own: the same audio would fail again. */
 export const FailureCode = z.enum(["invalid_output", "rejected", "failed"]);
 
-/** Why the model's output was refused (speech-cpp/output.ts, worker-engine.ts). */
+/**
+ * Why the request failed, in our own words: the model's output refused
+ * (speech-cpp/output.ts), or the worker's refusal (worker-engine.ts). A Mac
+ * that does not know a reason reads null.
+ */
 export const FailureReason = z.enum([
   "malformed-end",
   "no-segments",
@@ -215,7 +242,19 @@ export const FailureReason = z.enum([
   "unknown-stop",
   "unmappable",
   "untimed",
+  // The engine refused the request before the worker saw it.
+  "bad-request",
+  "engine-busy",
+  // The worker's own code (worker-engine.ts `WORKER_REFUSALS`).
+  "cuda-oom",
+  "cuda-error",
+  "diarize-exit",
+  "diarize-output",
+  "inference-failed",
+  "bad-audio",
+  "worker-error",
 ]);
+export type FailureReason = z.output<typeof FailureReason>;
 
 export const SessionState = z.discriminatedUnion("state", [
   /** `missing`: the first chunks not here yet. */

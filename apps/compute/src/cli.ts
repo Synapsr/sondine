@@ -5,6 +5,9 @@ import { parseArgs } from "node:util";
 import {
   createDicowEngine,
   createSpeechWorkerEngine,
+  DICOW_CAPABILITIES,
+  DICOW_MANIFEST,
+  DICOW_MODEL_SHA256,
   DIARIZER_ARTIFACT,
   DICOW_MODEL,
   NEMOTRON_ARTIFACT,
@@ -20,7 +23,7 @@ import {
 import { formatServerLink, parseEndpoint, QuotaPlan } from "@sondine/engines/remote";
 import { BillingService } from "./billing.ts";
 import { ClientStore, planOf, SERVING_BEAT_MS, TOPUP_SECONDS } from "./clients.ts";
-import { createComputeServer } from "./server.ts";
+import { createComputeServer, NEMOTRON_SERVED, type ServerEngine } from "./server.ts";
 import { Sessions } from "./sessions.ts";
 import { workerExitFields } from "./worker-failure.ts";
 import { createStripeHttp } from "./stripe.ts";
@@ -226,6 +229,8 @@ export async function runCli(args: readonly string[], io: CliIo = {}): Promise<n
         };
 
         let engine: AsrEngine;
+        // What the server tells Macs it runs (ADR 066).
+        let served: ServerEngine;
         if (engineChoice === "dicow") {
           const diarizerPath = env("DIARIZER_MODEL", join("model", "diarizer.gguf"));
           const workerScript = env("DICOW_WORKER", join("dicow-worker", "worker.py"));
@@ -268,6 +273,12 @@ export async function runCli(args: readonly string[], io: CliIo = {}): Promise<n
             ...(Object.keys(workerEnv).length === 0 ? {} : { env: workerEnv }),
             onExit,
           });
+          served = {
+            id: DICOW_MANIFEST.id,
+            version: DICOW_MANIFEST.version,
+            modelSha256: DICOW_MODEL_SHA256,
+            maxRequestSeconds: DICOW_CAPABILITIES.maxRequestSeconds,
+          };
         } else {
           const weights = env("MODEL", join("model", "model.gguf"));
           if (!existsSync(weights)) throw new CliError(`no model at ${weights}`);
@@ -289,6 +300,7 @@ export async function runCli(args: readonly string[], io: CliIo = {}): Promise<n
             wordTimes: repairWordTimes,
             onExit,
           });
+          served = NEMOTRON_SERVED;
         }
         const idleUnloadSec = positive("IDLE_UNLOAD_SEC", "180");
         const places = positive("BETA_PLACES", "0");
@@ -308,6 +320,7 @@ export async function runCli(args: readonly string[], io: CliIo = {}): Promise<n
           sessions,
           billing,
           name: env("NAME", hostname()).slice(0, 64),
+          engine: served,
           beta:
             betaSecondsPerMonth === null ? null : { places, secondsPerMonth: betaSecondsPerMonth },
           log,

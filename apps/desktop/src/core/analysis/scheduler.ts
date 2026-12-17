@@ -2050,6 +2050,16 @@ export class AnalysisScheduler {
           },
           modelSha256: pass.provenance?.modelSha256 ?? null,
           ...(pass.provenance === null ? {} : { engineConfig: pass.provenance.config }),
+          // A compute server says which engine ran there (ADR 066).
+          ...(remote && pass.provenance !== null
+            ? {
+                engine: {
+                  engineId: pass.provenance.engineId,
+                  engineVersion: pass.provenance.engineVersion,
+                  engineRuntime: pass.provenance.runtime,
+                },
+              }
+            : {}),
           nowMs: this.now(),
         },
         job.requested,

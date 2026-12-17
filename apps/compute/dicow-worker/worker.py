@@ -61,6 +61,43 @@ def emit_fatal(code: str, message: str) -> None:
     emit({"type": "fatal", "error": {"code": code, "message": message}})
 
 
+class DiarizeError(RuntimeError):
+    """`speech diarize` failed: `diarize_exit` (it exited with an error) or `diarize_output`."""
+
+    def __init__(self, code: str) -> None:
+        super().__init__(code)
+        self.code = code
+
+
+# What a failure says, in fixed words (apps/compute/src/sessions.ts logs the
+# code, worker-engine.ts maps it to a reason): never the exception's text,
+# which may quote a path or what was heard.
+FAILURE_MESSAGES = {
+    "cuda_oom": "the card ran out of memory",
+    "cuda_error": "the card failed",
+    "diarize_exit": "speech diarize exited with an error",
+    "diarize_output": "speech diarize wrote no usable output",
+    "inference_failed": "the model failed",
+    "model_load": "the model did not load",
+}
+
+
+def failure_code(exc: BaseException, loading: bool = False) -> str:
+    """The fixed code of an exception, from its type and words matched, never quoted."""
+    if isinstance(exc, DiarizeError):
+        return exc.code
+    text = str(exc)
+    if isinstance(exc, torch.cuda.OutOfMemoryError) or re.search(r"out of memory", text, re.I):
+        return "cuda_oom"
+    if re.search(r"\bCUDA\b|\bcuDNN\b|\bCUBLAS\b|device-side assert", text, re.I):
+        return "cuda_error"
+    return "model_load" if loading else "inference_failed"
+
+
+def emit_failure(req_id: str, code: str) -> None:
+    emit({"type": "error", "id": req_id, "error": {"code": code, "message": FAILURE_MESSAGES[code]}})
+
+
 def wave_bytes(pcm16_bytes: bytes, sample_rate: int = SAMPLE_RATE) -> bytes:
     """Wrap raw mono little-endian PCM16 bytes in a 44-byte RIFF WAVE header."""
     data_len = len(pcm16_bytes)
@@ -316,16 +353,19 @@ class DicowWorker:
                 break
 
         if returncode != 0:
-            raise RuntimeError(f"speech diarize exited with code {returncode}")
+            raise DiarizeError("diarize_exit")
 
         text = stdout.decode("utf-8", errors="replace").strip()
         last_line = next((ln for ln in reversed(text.splitlines()) if ln.strip()), "")
         if not last_line:
-            raise RuntimeError("speech diarize wrote no output")
-        parsed = json.loads(last_line)
-        segments = parsed.get("segments")
+            raise DiarizeError("diarize_output")
+        try:
+            parsed = json.loads(last_line)
+        except json.JSONDecodeError:
+            raise DiarizeError("diarize_output") from None
+        segments = parsed.get("segments") if isinstance(parsed, dict) else None
         if not isinstance(segments, list):
-            raise RuntimeError("speech diarize wrote no segments")
+            raise DiarizeError("diarize_output")
 
         turns: list[tuple[int, float, float]] = []
         for seg in segments:
@@ -542,7 +582,8 @@ def main() -> int:
             threads=args.threads,
         )
     except Exception as exc:
-        emit_fatal("load_failed", f"failed to load DiCoW worker: {type(exc).__name__}: {exc}")
+        code = failure_code(exc, loading=True)
+        emit_fatal(code, FAILURE_MESSAGES[code])
         return 1
 
     emit({"type": "ready", "protocol": PROTOCOL_VERSION, "version": WORKER_VERSION})
@@ -614,14 +655,17 @@ def main() -> int:
             else:
                 emit(res)
         except Exception as exc:
+            code = failure_code(exc)
+            if worker.device.type == "cuda":
+                torch.cuda.empty_cache()
             if worker.is_cancelled(req_id):
                 emit({"type": "cancelled", "id": req_id})
             else:
-                emit({
-                    "type": "error",
-                    "id": req_id,
-                    "error": {"code": "inference_failed", "message": f"{type(exc).__name__}: {exc}"},
-                })
+                emit_failure(req_id, code)
+            if code == "cuda_error":
+                # A CUDA context that failed fails every request after: the
+                # engine loads a new worker for the next one.
+                os._exit(70)
         finally:
             worker.clear_cancelled(req_id)
 

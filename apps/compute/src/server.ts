@@ -16,6 +16,7 @@ import {
   type OpenReply,
   type RefusalCode,
   type Responded,
+  type ServedEngine,
 } from "@sondine/engines/remote";
 import type { BillingService } from "./billing.ts";
 import { isInvitedPlan, planOf, type ClientStore } from "./clients.ts";
@@ -30,10 +31,25 @@ export interface BetaOptions {
   readonly secondsPerMonth: number;
 }
 
+/** The engine this server runs, as it names it to Macs (ADR 066). */
+export interface ServerEngine extends ServedEngine {
+  readonly maxRequestSeconds: number;
+}
+
+/** Nemotron, the only engine a server ran before ADR 066. */
+export const NEMOTRON_SERVED: ServerEngine = {
+  id: NEMOTRON_MANIFEST.id,
+  version: NEMOTRON_MANIFEST.version,
+  modelSha256: NEMOTRON_ARTIFACT.sha256,
+  maxRequestSeconds: NEMOTRON_CAPABILITIES.maxRequestSeconds,
+};
+
 export interface ComputeServerOptions {
   readonly clients: ClientStore;
   readonly sessions: Sessions;
   readonly name: string;
+  /** Default Nemotron. */
+  readonly engine?: ServerEngine;
   /** Null: no beta here. */
   readonly beta: BetaOptions | null;
   /** Null: this server takes no payment (ADR 047). */
@@ -71,6 +87,7 @@ class HttpError extends Error {
 
 export function createComputeServer(options: ComputeServerOptions): Server {
   const { clients, sessions, beta } = options;
+  const engine = options.engine ?? NEMOTRON_SERVED;
   const billing = options.billing ?? null;
   const now = options.now ?? Date.now;
   const log = options.log ?? (() => undefined);
@@ -182,12 +199,21 @@ export function createComputeServer(options: ComputeServerOptions): Server {
     }
     switch (message.kind) {
       case "hello":
+        // Nemotron's, whatever runs: a Mac from before ADR 066 checks it, and
+        // asks for it in every job. `engines` says what really runs.
         return {
           reply: {
             kind: "hello",
-            modelSha256: NEMOTRON_ARTIFACT.sha256,
-            engineVersion: NEMOTRON_MANIFEST.version,
+            modelSha256: NEMOTRON_SERVED.modelSha256,
+            engineVersion: NEMOTRON_SERVED.version,
             name: options.name,
+          },
+        };
+      case "engines":
+        return {
+          reply: {
+            kind: "engines",
+            engines: [{ id: engine.id, version: engine.version, modelSha256: engine.modelSha256 }],
           },
         };
       case "quota": {
@@ -225,14 +251,12 @@ export function createComputeServer(options: ComputeServerOptions): Server {
       }
       case "asr": {
         const { job } = message;
-        if (
-          job.modelSha256 !== NEMOTRON_ARTIFACT.sha256 ||
-          job.engineVersion !== NEMOTRON_MANIFEST.version
-        ) {
-          return refuse("mismatch");
-        }
+        const named = (served: ServedEngine) =>
+          job.modelSha256 === served.modelSha256 && job.engineVersion === served.version;
+        // Nemotron's names the default engine: all a Mac from before ADR 066 asks for.
+        if (!named(NEMOTRON_SERVED) && !named(engine)) return refuse("mismatch");
         const seconds = job.samples / 16_000;
-        if (seconds > NEMOTRON_CAPABILITIES.maxRequestSeconds) {
+        if (seconds > engine.maxRequestSeconds) {
           return refuse("bad_request");
         }
         const snapshot = clients.quota(known.id, beta?.secondsPerMonth ?? null);

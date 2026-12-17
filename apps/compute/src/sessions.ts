@@ -366,12 +366,13 @@ export class Sessions {
       // how the worker failed to load or died, in fixed words (Téo, 2026-12-03).
       const worker = error instanceof EngineError ? workerFailureFields(error) : null;
       this.log("failed", { code, ...(reason === null ? {} : { reason }), ...worker });
-      if (code === "load_failed") {
+      if (code === "load_failed" || reason === "cuda-oom") {
         // The model did not load (the card or the memory full, 3 and 7 Dec
-        // 2026): the server's trouble, not the audio's. The session is
-        // forgotten, so its Mac's next look reads « forgot the session »,
-        // `server_busy` to every Mac already installed: it waits and sends
-        // it again later, nothing counted against the episode.
+        // 2026), or the card filled during the request (it is shared): the
+        // server's trouble, not the audio's. The session is forgotten, so its
+        // Mac's next look reads « forgot the session », `server_busy` to every
+        // Mac already installed: it waits and sends it again later, nothing
+        // counted against the episode.
         this.drop(session.id);
         return;
       }

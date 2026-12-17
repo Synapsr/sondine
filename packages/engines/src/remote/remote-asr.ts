@@ -12,7 +12,16 @@ import {
 import { NEMOTRON_ARTIFACT } from "../models/catalog.ts";
 import { NEMOTRON_CAPABILITIES, NEMOTRON_MANIFEST } from "../nemotron.ts";
 import { END_TOLERANCE_SEC } from "../speech-cpp/output.ts";
-import { exchange, octets, open, parseJson, refuseStatus, type Fetch } from "./client.ts";
+import {
+  exchange,
+  listEngines,
+  octets,
+  open,
+  parseJson,
+  RefusedError,
+  refuseStatus,
+  type Fetch,
+} from "./client.ts";
 import { NoiseError, type Channel } from "./noise.ts";
 import {
   CHUNK_BYTES,
@@ -24,12 +33,15 @@ import {
   SessionState,
   STATE_LABEL,
   type RemoteResult,
+  type ServedEngine,
   type ServerLink,
 } from "./wire.ts";
 
-// Nemotron on a compute server (ADR 040), behind the same contract as on this
-// Mac: the same weights and adapter version, or the server is refused. One
-// request at a time. The audio leaves in sealed chunks, each only while
+// A compute server's engine (ADR 040), behind the same contract as on this
+// Mac. Each request first asks the server what it runs (ADR 066) and names
+// that engine's model, which the result records; a server that does not say
+// runs Nemotron, the same weights and adapter version as here. One request at
+// a time. The audio leaves in sealed chunks, each only while
 // `maySend` allows it; the server forgets the session once the result is here
 // or the request is cancelled.
 
@@ -112,22 +124,36 @@ export function createRemoteAsrEngine(options: RemoteAsrOptions): AsrEngine {
     };
     try {
       mayGoOn();
-      const opened = await open(
-        link,
-        {
-          kind: "asr",
-          token: link.token,
-          job: {
-            modelSha256: NEMOTRON_ARTIFACT.sha256,
-            engineVersion: NEMOTRON_MANIFEST.version,
-            samples: request.samples.length,
-            speakers: request.speakers,
-            timestamps: request.timestamps,
-            ...(request.language === undefined ? {} : { language: request.language }),
+      const openJob = (engine: ServedEngine | null) =>
+        open(
+          link,
+          {
+            kind: "asr",
+            token: link.token,
+            job: {
+              modelSha256: engine?.modelSha256 ?? NEMOTRON_ARTIFACT.sha256,
+              engineVersion: engine?.version ?? NEMOTRON_MANIFEST.version,
+              samples: request.samples.length,
+              speakers: request.speakers,
+              timestamps: request.timestamps,
+              ...(request.language === undefined ? {} : { language: request.language }),
+            },
           },
-        },
-        { fetch: fetchImpl, signal },
-      );
+          { fetch: fetchImpl, signal },
+        );
+      // Asked at each request: the server's operator may change its engine.
+      let engine = await servedEngine(signal);
+      let opened: Awaited<ReturnType<typeof openJob>>;
+      try {
+        opened = await openJob(engine);
+      } catch (error) {
+        // It changed between the two questions: once more.
+        if (engine === null || !(error instanceof RefusedError && error.refusal === "mismatch")) {
+          throw error;
+        }
+        engine = await servedEngine(signal);
+        opened = await openJob(engine);
+      }
       if (opened.reply.kind !== "session") {
         throw new EngineError("server_mismatch", "not a session");
       }
@@ -151,11 +177,17 @@ export function createRemoteAsrEngine(options: RemoteAsrOptions): AsrEngine {
       const result = await wait(session, send, signal, (done) =>
         onProgress?.(UPLOAD_SHARE + done * (1 - UPLOAD_SHARE)),
       );
-      return toResult(request, result, durationSec);
+      return toResult(request, result, durationSec, engine);
     } finally {
       busy = false;
       if (session !== null) void forget(session);
     }
+  }
+
+  /** The engine a job naming Nemotron gets there; null: the server does not say, it runs Nemotron. */
+  async function servedEngine(signal: AbortSignal | undefined): Promise<ServedEngine | null> {
+    const engines = await listEngines(link, { fetch: fetchImpl, signal });
+    return engines?.[0] ?? null;
   }
 
   async function sendChunk(
@@ -292,7 +324,12 @@ export function createRemoteAsrEngine(options: RemoteAsrOptions): AsrEngine {
     ).catch(() => undefined);
   }
 
-  function toResult(request: AsrRequest, result: RemoteResult, durationSec: number): AsrResult {
+  function toResult(
+    request: AsrRequest,
+    result: RemoteResult,
+    durationSec: number,
+    engine: ServedEngine | null,
+  ): AsrResult {
     checkTimes(result, durationSec);
     return {
       requestId: request.id,
@@ -301,11 +338,12 @@ export function createRemoteAsrEngine(options: RemoteAsrOptions): AsrEngine {
       segments: result.segments,
       languages: result.languages,
       provenance: {
-        engineId: manifest.id,
-        engineVersion: manifest.version,
+        // The engine the server named, which ran: it refuses a job naming another.
+        engineId: engine === null ? manifest.id : `${engine.id}:${locality}`,
+        engineVersion: engine?.version ?? manifest.version,
         runtime: `sondine-compute, ${result.runtime}`,
         adapterClass: manifest.adapterClass,
-        modelSha256: NEMOTRON_ARTIFACT.sha256,
+        modelSha256: engine?.modelSha256 ?? NEMOTRON_ARTIFACT.sha256,
         config: {
           locality,
           speakers: request.speakers,

@@ -528,6 +528,15 @@ export interface RunOutcome {
   readonly metrics: Readonly<Record<string, string | number | boolean | null>>;
   readonly modelSha256: string | null;
   readonly engineConfig?: Readonly<Record<string, unknown>>;
+  /**
+   * The engine that ran, when only its result says: a compute server names
+   * its own (ADR 066), the run was claimed under the Mac's name for it.
+   */
+  readonly engine?: {
+    readonly engineId: string;
+    readonly engineVersion: string;
+    readonly engineRuntime: string;
+  };
   readonly nowMs: number;
 }
 
@@ -535,13 +544,18 @@ export interface RunOutcome {
 export function recordRunOutcome(db: Database, runId: number, outcome: RunOutcome): void {
   db.statement(
     `UPDATE analysis_runs SET coverage = ?, metrics = ?, model_sha256 = coalesce(?, model_sha256),
-       engine_config = coalesce(?, engine_config), finished_at_ms = ?
+       engine_config = coalesce(?, engine_config), engine_id = coalesce(?, engine_id),
+       engine_version = coalesce(?, engine_version), engine_runtime = coalesce(?, engine_runtime),
+       finished_at_ms = ?
      WHERE id = ?`,
   ).run(
     outcome.coverage,
     JSON.stringify(outcome.metrics),
     outcome.modelSha256,
     outcome.engineConfig === undefined ? null : JSON.stringify(outcome.engineConfig),
+    outcome.engine?.engineId ?? null,
+    outcome.engine?.engineVersion ?? null,
+    outcome.engine?.engineRuntime ?? null,
     outcome.nowMs,
     runId,
   );

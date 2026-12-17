@@ -12,6 +12,7 @@ import {
   type BillingLocale,
   type QuotaSnapshot,
   type RefusalCode,
+  type ServedEngine,
   type ServerLink,
 } from "./wire.ts";
 
@@ -95,6 +96,7 @@ export type OpenRequest =
   | { readonly kind: "portal"; readonly token: string; readonly locale: BillingLocale }
   | { readonly kind: "hello"; readonly token: string }
   | { readonly kind: "quota"; readonly token: string }
+  | { readonly kind: "engines"; readonly token: string }
   | { readonly kind: "leave"; readonly token: string }
   | { readonly kind: "asr"; readonly token: string; readonly job: AsrJob };
 
@@ -164,6 +166,25 @@ export async function hello(
     throw new EngineError("server_mismatch", "the server runs another model or version");
   }
   return reply;
+}
+
+/**
+ * The engines the link's server runs (ADR 066), the one a job naming
+ * Nemotron gets first; null from a server that does not say (before ADR 066,
+ * or one of the user's own): it runs Nemotron.
+ */
+export async function listEngines(
+  link: ServerLink,
+  options: Parameters<typeof open>[2] = {},
+): Promise<readonly ServedEngine[] | null> {
+  try {
+    const { reply } = await open(link, { kind: "engines", token: link.token }, options);
+    if (reply.kind !== "engines") throw new EngineError("server_mismatch", "not engines");
+    return reply.engines;
+  } catch (error) {
+    if (error instanceof RefusedError && error.refusal === "mismatch") return null;
+    throw error;
+  }
 }
 
 /** Reads this client's plan and remaining quota from its server. */

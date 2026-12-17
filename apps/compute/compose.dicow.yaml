@@ -1,4 +1,4 @@
-# sondine-compute in Docker with DiCoW v3.3 Large + Nemotron-3-Diarization 99M (ADR 065).
+# sondine-compute in Docker with DiCoW v3.3 Large + Nemotron-3-Diarization 99M (ADR 066).
 # Needs ~4 GB VRAM and 8 GB RAM (no MoE CPU offload). Settings go in .env beside this file.
 services:
   compute:

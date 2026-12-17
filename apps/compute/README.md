@@ -122,7 +122,7 @@ libraries let the driver start; without them it finds only the CPU.
 ## Lightweight engine: DiCoW + Nemotron-3-Diarization (~4 GB VRAM, 99 languages)
 
 For smaller GPUs (6–8 GB VRAM and up) or higher throughput without CPU MoE offloading,
-`sondine-compute` can run `SONDINE_COMPUTE_ENGINE=dicow` ([ADR 065](../../docs/decisions/065-dicow-compute-engine.md)):
+`sondine-compute` can run `SONDINE_COMPUTE_ENGINE=dicow` ([ADR 066](../../docs/decisions/066-dicow-compute-engine.md)):
 `speech.cpp`'s pinned `Nemotron-3-Diarization 99M Q8_0` (106 MB, 8 speakers) guides
 `BUT-FIT/DiCoW_v3_3_large` (1.6 B Whisper-large-v3 with diagonal FDDT adapters, 99 languages)
 inside `dicow-worker/worker.py`.
@@ -142,7 +142,14 @@ docker compose -f compose.dicow.yaml up -d --build
 ```
 
 Existing Sondine Macs work as-is over the same Noise v1 protocol; no change to
-pairing links or the desktop app is needed.
+pairing links. Sondine from 0.28 asks the server which engine it runs and
+records DiCoW as the transcripts' engine; older Macs record Nemotron.
+
+The image installs the worker's Python packages at the versions of
+`dicow-worker/constraints.txt`. When the worker refuses a request, the server's
+`failed` line carries a `reason` of a closed list (`cuda-oom`, `cuda-error`,
+`diarize-exit`, `diarize-output`, `inference-failed`…), never the worker's
+words; `cuda-oom` makes the Mac send the request again later.
 
 ## The beta and invited waves
 

@@ -4,8 +4,12 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
+  DICOW_CAPABILITIES,
+  DICOW_MANIFEST,
+  DICOW_MODEL_SHA256,
   DICOW_RUNTIME,
   EngineError,
+  NEMOTRON_ARTIFACT,
   NEMOTRON_CAPABILITIES,
   NEMOTRON_MANIFEST,
   NEMOTRON_RESOURCES,
@@ -22,6 +26,7 @@ import {
   generateKeyPair,
   hello,
   leavePlace,
+  listEngines,
   parseServerLink,
   readQuota,
   type Fetch,
@@ -39,8 +44,10 @@ import {
 import {
   CLAIMS_PER_DAY,
   createComputeServer,
+  NEMOTRON_SERVED,
   OPENS_PER_SECOND,
   type BetaOptions,
+  type ServerEngine,
 } from "../src/server.ts";
 import { Sessions, type ServerLog, type SessionLimits } from "../src/sessions.ts";
 import { causeOf, cgroupMemoryFields, workerExitFields } from "../src/worker-failure.ts";
@@ -127,6 +134,7 @@ async function serve(
     readonly limits?: Partial<SessionLimits>;
     readonly now?: () => number;
     readonly log?: ServerLog;
+    readonly engine?: ServerEngine;
   } = {},
 ) {
   const clients = new ClientStore(state, options.now);
@@ -146,6 +154,7 @@ async function serve(
     beta: options.beta ?? null,
     pollHoldMs: 50,
     ...(options.now === undefined ? {} : { now: options.now }),
+    ...(options.engine === undefined ? {} : { engine: options.engine }),
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   cleanups.push(async () => {
@@ -483,10 +492,12 @@ describe("a transcription", () => {
     const { link } = await serve();
     let calls = 0;
     const flaky: Fetch = async (url, init) => {
+      // First messages are not tried again: a lost one fails the request, which Sondine sends later.
+      if (url.endsWith("/v1/open")) return fetch(url, init);
       calls += 1;
       // The answer to every second chunk or poll is lost after the server took it.
       const response = await fetch(url, init);
-      if (calls > 1 && calls % 2 === 0) {
+      if (calls % 2 === 0) {
         await response.arrayBuffer();
         throw new TypeError("dropped");
       }
@@ -576,8 +587,11 @@ describe("what is between a Mac and its server", () => {
     });
     running.catch(() => undefined);
     await expect.poll(() => urls.some(({ init }) => init.method === "PUT")).toBe(true);
-    await expect.poll(() => urls.filter(({ init }) => init.method === "POST").length).toBe(2);
-    const command = urls.findLast(({ init }) => init.method === "POST")!;
+    // A command is a POST to the session; first messages go to `/v1/open`.
+    const isCommand = ({ url, init }: { url: string; init: RequestInit }) =>
+      init.method === "POST" && url.includes("/v1/s/");
+    await expect.poll(() => urls.some(isCommand)).toBe(true);
+    const command = urls.findLast(isCommand)!;
     return { ...server, own, controller, running, command };
   }
 
@@ -1145,6 +1159,97 @@ describe("dicow compute engine", () => {
     });
     expect(result.text).toBe("bonjour dicow");
     expect(result.provenance.runtime).toBe(`sondine-compute, ${dicowRuntime}`);
+  });
+
+  const dicow: ServerEngine = {
+    id: DICOW_MANIFEST.id,
+    version: DICOW_MANIFEST.version,
+    modelSha256: DICOW_MODEL_SHA256,
+    maxRequestSeconds: DICOW_CAPABILITIES.maxRequestSeconds,
+  };
+
+  it("names the engine that ran, and the Mac records it", async () => {
+    const { link } = await serve(undefined, { engine: dicow });
+    const mac = link();
+    await expect(listEngines(mac)).resolves.toEqual([
+      { id: dicow.id, version: dicow.version, modelSha256: dicow.modelSha256 },
+    ]);
+    // A Mac from before ADR 066 checks Nemotron's names in the greeting.
+    await expect(hello(mac)).resolves.toMatchObject({
+      modelSha256: NEMOTRON_ARTIFACT.sha256,
+      engineVersion: NEMOTRON_MANIFEST.version,
+    });
+    const result = await remote(mac).transcribe(request(audio(RATE)));
+    expect(result.provenance).toMatchObject({
+      engineId: `${DICOW_MANIFEST.id}:own`,
+      engineVersion: DICOW_MANIFEST.version,
+      modelSha256: DICOW_MODEL_SHA256,
+    });
+  });
+
+  it("names Nemotron on a Nemotron server, as before", async () => {
+    const { link } = await serve();
+    const result = await remote(link()).transcribe(request(audio(RATE)));
+    expect(result.provenance).toMatchObject({
+      engineId: `${NEMOTRON_MANIFEST.id}:own`,
+      engineVersion: NEMOTRON_MANIFEST.version,
+      modelSha256: NEMOTRON_ARTIFACT.sha256,
+    });
+  });
+
+  it("asks again when the engine changed between the two messages", async () => {
+    // Read at each request: the test changes it under the server.
+    const served: { -readonly [K in keyof ServerEngine]: ServerEngine[K] } = { ...dicow };
+    const { link } = await serve(undefined, { engine: served });
+    let opens = 0;
+    const switching: Fetch = (url, init) => {
+      // The second first message is the job, named after DiCoW.
+      if (url.endsWith("/v1/open") && ++opens === 2) Object.assign(served, NEMOTRON_SERVED);
+      return fetch(url, init);
+    };
+    const result = await remote(link(), { fetch: switching }).transcribe(request(audio(RATE)));
+    expect(opens).toBe(4);
+    expect(result.provenance).toMatchObject({
+      engineId: `${NEMOTRON_MANIFEST.id}:own`,
+      modelSha256: NEMOTRON_ARTIFACT.sha256,
+    });
+  });
+
+  it("says why the worker refused, in a word of its own", async () => {
+    const logged: { event: string; [field: string]: unknown }[] = [];
+    const { link } = await serve(
+      async () => {
+        throw new EngineError("rejected", "the worker refused: RuntimeError: someone said", {
+          reason: "inference-failed",
+        });
+      },
+      { engine: dicow, log: (event, fields) => logged.push({ event, ...fields }) },
+    );
+    const failure = await remote(link())
+      .transcribe(request(audio(RATE)))
+      .catch((error: unknown) => error);
+    expect(failure).toMatchObject({ code: "rejected", reason: "inference-failed" });
+    expect(logged).toContainEqual({
+      event: "failed",
+      code: "rejected",
+      reason: "inference-failed",
+    });
+    expect(JSON.stringify(logged)).not.toContain("someone said");
+  });
+
+  it("sends a request back later when the card was full", async () => {
+    const logged: { event: string; [field: string]: unknown }[] = [];
+    const { link, sessions } = await serve(
+      async () => {
+        throw new EngineError("rejected", "the card ran out of memory", { reason: "cuda-oom" });
+      },
+      { engine: dicow, log: (event, fields) => logged.push({ event, ...fields }) },
+    );
+    await expect(remote(link()).transcribe(request(audio(RATE)))).rejects.toMatchObject({
+      code: "server_busy",
+    });
+    expect(logged).toContainEqual({ event: "failed", code: "rejected", reason: "cuda-oom" });
+    await expect.poll(() => sessions.size).toBe(0);
   });
 
   it("refuses an unknown SONDINE_COMPUTE_ENGINE value in the CLI", async () => {

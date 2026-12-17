@@ -9,7 +9,7 @@ import {
   type SpeechWorkerExit,
 } from "./speech-cpp/worker-engine.ts";
 
-// Lightweight target-speaker ASR + diarization engine (ADR 065):
+// Lightweight target-speaker ASR + diarization engine (ADR 066):
 // speech.cpp's Nemotron-3-Diarization 99M (Q8_0) builds 4-channel STNO masks
 // (silence, target, non-target, overlap) that guide BUT-FIT/DiCoW_v3_3_large
 // (1.6B Whisper-large-v3 with diagonal FDDT layers) over each active speaker.
