@@ -15,12 +15,13 @@ import {
 } from "@sondine/db";
 import type { DictationSettings } from "@sondine/api";
 import { Effect } from "effect";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { Annotations, sweepCallFolders } from "../src/core/annotation/annotation-layer";
 import { Api, contextItemOf } from "../src/core/api-services";
 import { ContextStore } from "../src/core/context/context-layer";
 import { Database } from "../src/core/database";
 import { makeCoreRuntime, type CoreRuntime } from "../src/core/runtime";
+import { CoreState } from "../src/core/status/core-state";
 import { DATA_LAYOUT } from "../src/shared/data-layout";
 import { parseContextMediaUrl } from "../src/shared/media-url";
 import { captureOptions, recordingMain, tempDataDir, waitUntil } from "./support";
@@ -373,6 +374,50 @@ describe("one annotation per call (ADR 065)", () => {
     expect(rows[0]?.["films"]).toBe(0);
     expect(rows[0]?.["end_us"]).toBe(us(30));
     expect(existsSync(call)).toBe(false);
+  });
+
+  it("sweeps a call's folder 6 minutes after the call ends, not at the next launch", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"], shouldAdvanceTime: true });
+    cleanups.push(() => {
+      vi.useRealTimers();
+    });
+    const { data, runtime } = setup("granted");
+    await runtime.runPromise(Api);
+    const root = join(data.dir, DATA_LAYOUT.annotationsDir);
+    // The launch's sweeps are done.
+    await vi.advanceTimersByTimeAsync(8 * 60_000);
+    const recordCall = (episodeId: number | null) =>
+      runtime.runPromise(
+        Effect.flatMap(CoreState, (state) =>
+          state.update((status) => ({
+            ...status,
+            listening: {
+              ...status.listening,
+              call:
+                episodeId === null
+                  ? null
+                  : {
+                      callId: "call",
+                      bundleId: "com.example.call",
+                      name: "Call",
+                      sinceMs: T0,
+                      episodeId,
+                    },
+            },
+          })),
+        ),
+      );
+    await recordCall(5);
+    // The helper made the call's folder when the call began; nothing was captured in it.
+    const folder = join(root, "call-5-2026-12-17T08-59-23");
+    mkdirSync(folder);
+    const old = new Date(Date.now() - 10 * 60_000);
+    utimesSync(folder, old, old);
+    await recordCall(null);
+    await vi.advanceTimersByTimeAsync(5 * 60_000);
+    expect(existsSync(folder)).toBe(true);
+    await vi.advanceTimersByTimeAsync(2 * 60_000);
+    await waitUntil(() => !existsSync(folder), { label: "the ended call's folder swept" });
   });
 
   it("adopts at start what a quit left: the call's latest revision, then its folder goes", async () => {

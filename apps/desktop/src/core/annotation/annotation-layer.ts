@@ -274,7 +274,10 @@ const CALL_START_MARK = ".annotation-start";
 const SWEEP_REST_MS = 5 * 60 * 1_000;
 /** How long after the capture helper connects the sweep waits: Sondine's start goes first. */
 const SWEEP_DELAY_MS = 10_000;
-/** The sweep again, once what was too fresh at the first has rested (5 min) and a margin. */
+/**
+ * The sweep again, once what was too fresh at the first has rested (5 min) and a margin; and as
+ * long after a recorded call ends.
+ */
 const SWEEP_AGAIN_MS = SWEEP_REST_MS + 60_000;
 
 /** The latest change in a folder, its files and theirs one level down; 0 when unreadable. */
@@ -398,9 +401,10 @@ export const annotationLayer = Layer.effect(
     let call: number | null = null;
     /** The call being recorded, whatever the setting. */
     let recorded: number | null = null;
-    /** Calls' folders left behind are swept once, at start (set below). */
+    /** Calls' folders left behind are swept at start, and after each recorded call (set below). */
     let swept = false;
     let sweepWhenKnown: (() => void) | null = null;
+    let sweepAfterCall: (() => void) | null = null;
     const demand = () =>
       live.demand([...new Set([...open.values(), ...(call === null ? [] : [call])])]);
     const followCall = () => {
@@ -412,9 +416,11 @@ export const annotationLayer = Layer.effect(
     yield* SubscriptionRef.changes(state.status).pipe(
       Stream.runForEach((status) =>
         Effect.sync(() => {
+          const before = recorded;
           recorded = status.listening.call?.episodeId ?? null;
           followCall();
           if (status.listening.effective !== "unknown") sweepWhenKnown?.();
+          if (before !== null && before !== recorded) sweepAfterCall?.();
         }),
       ),
       Effect.forkScoped,
@@ -1025,13 +1031,26 @@ export const annotationLayer = Layer.effect(
     // and settled a little: Sondine's start goes first. The call is read again then.
     let sweepTimer: ReturnType<typeof setTimeout> | null = null;
     let sweepAgain: ReturnType<typeof setTimeout> | null = null;
-    const sweep = () => {
+    let afterCall: ReturnType<typeof setTimeout> | null = null;
+    const sweepOnce = () => {
       void sweepCallFolders(root, recorded, Date.now(), finished).then((done) => {
         if (done.removed > 0) log.info("annotation.swept", done);
       });
+    };
+    const sweep = () => {
+      sweepOnce();
       // Once more when what was too fresh has rested (a relaunch after an update, a quit and
       // reopen): it would otherwise wait for the next launch.
       sweepAgain ??= setTimeout(sweep, SWEEP_AGAIN_MS);
+    };
+    // A call that ended without a last revision (nothing captured, a capture thrown away, a
+    // helper that died) leaves its folder: it goes once rested, not at the next launch.
+    sweepAfterCall = () => {
+      if (afterCall !== null) clearTimeout(afterCall);
+      afterCall = setTimeout(() => {
+        afterCall = null;
+        sweepOnce();
+      }, SWEEP_AGAIN_MS);
     };
     sweepWhenKnown = () => {
       if (swept) return;
@@ -1049,6 +1068,8 @@ export const annotationLayer = Layer.effect(
         clearTimeout(sweepAnyway);
         if (sweepTimer !== null) clearTimeout(sweepTimer);
         if (sweepAgain !== null) clearTimeout(sweepAgain);
+        if (afterCall !== null) clearTimeout(afterCall);
+        sweepAfterCall = null;
       }),
     );
     const timer = setInterval(() => void expireFilms(), EXPIRY_INTERVAL_MS);

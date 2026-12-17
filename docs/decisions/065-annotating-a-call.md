@@ -1388,7 +1388,10 @@ sweep at start removed the empty folder of a call left before.
   then (a relaunch after an update, a quit and reopen); a crash's `rework-`
   and `zoom-` copies (they may hold words) go whatever is recorded; a
   revision half written (its record, no manifest) is never taken: the one
-  before it is.
+  before it is. It also runs 6 minutes after each recorded call ends: a call
+  with no last revision (nothing captured, a capture thrown away) left its
+  folder, which waited for the next launch (two empty ones on Téo's Mac,
+  2026-12-17).
 - **Repeated keyframes merge only within a moment**: another moment's words
   and click belong to its own time and screen.
 - **The helper says whether a last revision comes** (`last-revision`) once
