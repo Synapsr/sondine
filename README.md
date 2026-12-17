@@ -83,18 +83,21 @@ companion records by hand and hands its recordings to the Mac.
   level, takes the ums, repeated words and what you correct as you speak out
   of the text before it is pasted: Light on this Mac (a 2.7 GB model, with
   16 GB of memory at least) or with your own Claude Code, Rewritten, as
-  written text with lists, with Claude only. A short press of Escape goes to
+  written text with lists, with Claude only. When this Mac is too slow for
+  Light, Settings says so and offers Claude. A short press of Escape goes to
   the app in front; hold it to cancel a dictation.
 - **Spells** your words your way: names and terms you add to Settings ▸
   Vocabulary, with what Sondine hears instead under “Heard as”, and the people
   you named, replace a word the transcript heard. Transcripts and dictations
   use your spelling. What was heard can always be brought back.
   Double-click a word in a transcript to correct its sentence in place.
-- **Annotates** a call, once you turn it on in Settings: hold ⌃ to draw on
-  the screen, say “look here” or press ⌃⌥⌘A, and Sondine films the screen
-  for those moments only, beside what was said. Turning it on asks for the
-  Screen Recording permission, and only then; the film stays on your Mac and
-  is kept 7 days after its last moment.
+- **Annotates** a call, once you turn it on in Settings ▸ Listening: hold ⌃
+  to draw on the screen, say “look here” or press ⌃⌥⌘A, and Sondine films the
+  screen for those moments only, until 10 seconds pass with nothing new. The
+  film, your drawings and the key images join the conversation beside what was
+  said, ready for an agent to read. Turning it on asks for the Screen
+  Recording permission, and only then; the film stays on your Mac and is kept
+  7 days after its last moment.
 - **Groups** speech into conversations and short moments, with a daily
   journal and the commitments people made. Today opens on what you have to do
   this week, late first, and what others owe you.

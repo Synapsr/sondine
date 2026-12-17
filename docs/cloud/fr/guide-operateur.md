@@ -10,7 +10,7 @@ Ce guide s'adresse à l'équipe Synapsr (et à tout opérateur ou auditeur indé
 
 L'équipe commence par Tailscale, sans port public ([« Votre machine »](utiliser-votre-propre-serveur.md)). Ce qui suit vaut pour les testeurs extérieurs.
 
-La bêta est le même `sondine-compute` que [« Votre machine »](utiliser-votre-propre-serveur.md), opéré par Synapsr. Les sections 1 à 6 décrivent le cloud confidentiel et ne s'y appliquent pas.
+La bêta est le même `sondine-compute` que [« Votre machine »](utiliser-votre-propre-serveur.md), opéré par Synapsr. Depuis le 2026-12-12, elle transcrit avec DiCoW (`SONDINE_COMPUTE_ENGINE=dicow`, [ADR 066](../../decisions/066-dicow-compute-engine.md)), là où « Votre machine » fait tourner Nemotron par défaut. Les sections 1 à 6 décrivent le cloud confidentiel et ne s'y appliquent pas.
 
 - **Serveur :** carte NVIDIA de 12 Go ou plus, 32 Go de RAM, aucun autre service qui occupe la carte en permanence.
 - **Déploiement :** sur le serveur de Synapsr, Docker Compose (projet `sondine`, service `compute`, réseau de l'hôte, hors du swap et sans dump), à côté du conteneur du tunnel ; ailleurs, un service `systemd` d'utilisateur convient aussi ([`apps/compute/README.md`](../../../apps/compute/README.md)). Le tunnel ne voit que du chiffré. Sauvegardez `state/` avant chaque mise à jour : c'est la seule copie des places.
