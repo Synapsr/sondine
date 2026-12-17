@@ -103,7 +103,6 @@ export {
   markCallAnnotationForgotten,
   forgetCallAnnotation,
   annotationWallForgotten,
-  annotationWallSpan,
   callTrackRunOf,
   fillAnnotationWallStarts,
   wallAtContinuous,

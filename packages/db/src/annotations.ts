@@ -3,6 +3,7 @@ import { int, intOrNull, str } from "./rows";
 import type { SegmentInput } from "./publish";
 import { unpackWords, type WordTiming } from "./words";
 import { contextEpisodeOf, forgetContextItems } from "./context-items";
+import { intersectsDeletedRange } from "./deleted-ranges";
 import type { AnnotationFileRole } from "./schema/enums";
 
 // An annotation of a call (ADR 065): a context item of kind `annotation`
@@ -204,13 +205,7 @@ export function growAnnotation(
     if (recordRevision(input.record) <= recordRevision(current.record)) return "stale";
     // A stretch of it forgotten meanwhile (« Effacer les N dernières minutes » during a moment's
     // last seconds): the whole annotation is forgotten, its film with it, never grown into it.
-    if (
-      annotationWallForgotten(
-        db,
-        annotationWallSpan(db, current, input.endUs, int(item, "track_run_id")),
-        contextEpisodeOf(db, input.itemId),
-      )
-    ) {
+    if (annotationWallForgotten(db, current, input.endUs, contextEpisodeOf(db, input.itemId))) {
       forgetContextItems(db, [input.itemId]);
       return "forgotten";
     }
@@ -273,7 +268,7 @@ export function wallAtContinuous(
   return int(near, "wall_ms") + Math.round((continuousUs - int(near, "continuous_us")) / 1_000);
 }
 
-/** The wall time at a sample of a track run, from its nearest chunk; null without one. */
+/** The wall time at a sample of a track run, from the chunk holding it (else its first); null without one. */
 export function wallAtSample(db: Database, trackRunId: number, sample: number): number | null {
   const near =
     db
@@ -298,9 +293,6 @@ export function wallAtSample(db: Database, trackRunId: number, sample: number): 
     Math.round(((sample - int(near, "sample_start")) * 1_000) / int(near, "sample_rate"))
   );
 }
-
-/** How far past its last chunk's start a track still holds a time: a chunk's length (2 s) and a margin. */
-const CHUNK_REACH_US = 3_000_000;
 
 /**
  * The call's microphone track for an annotation (ADR 065): among the
@@ -330,14 +322,23 @@ export function callTrackRunOf(
   // chunk, only when none does (the ninth review).
   let best: { run: number; holds: boolean; distance: number } | null = null;
   for (const run of runs) {
-    const span = db
+    // Its first chunk's start and its last chunk's real end, by the sample index.
+    const head = db
       .statement(
-        `SELECT min(continuous_us) AS first, max(continuous_us) AS last FROM chunks
-         WHERE track_run_id = ? AND continuous_us IS NOT NULL`,
+        `SELECT continuous_us FROM chunks WHERE track_run_id = ? AND continuous_us IS NOT NULL
+         ORDER BY sample_start LIMIT 1`,
       )
       .get(run);
-    const first = span === undefined ? null : intOrNull(span, "first");
-    const last = span === undefined ? null : intOrNull(span, "last");
+    const tail = db
+      .statement(
+        `SELECT c.continuous_us + (c.sample_count * 1000000) / t.sample_rate AS reach FROM chunks c
+         JOIN track_runs t ON t.id = c.track_run_id
+         WHERE c.track_run_id = ? AND c.continuous_us IS NOT NULL
+         ORDER BY c.sample_start DESC LIMIT 1`,
+      )
+      .get(run);
+    const first = head === undefined ? null : intOrNull(head, "continuous_us");
+    const last = tail === undefined ? null : intOrNull(tail, "reach");
     // Its clock holds the start (a margin past its last chunk: a moment as it is recorded).
     if (
       first === null ||
@@ -348,7 +349,7 @@ export function callTrackRunOf(
       continue;
     const wall = wallAtContinuous(db, run, startUs);
     if (wall === null) continue;
-    const holds = startUs >= first && startUs <= last + CHUNK_REACH_US;
+    const holds = startUs >= first && startUs < last;
     const distance = Math.abs(wall - aroundWallMs);
     if (
       best === null ||
@@ -362,51 +363,61 @@ export function callTrackRunOf(
 }
 
 /**
- * An annotation's stretch in wall time, from its start kept at adoption, to
- * `endUs` (its end, or a new end as it grows); for one made before, from the
- * track run `fallbackRun` (its item's), its continuous clock read there.
- */
-export function annotationWallSpan(
-  db: Database,
-  row: { readonly startUs: number; readonly wallStartMs: number | null },
-  endUs: number,
-  fallbackRun: number,
-): { readonly startMs: number; readonly endMs: number } | null {
-  const start = row.wallStartMs ?? wallAtContinuous(db, fallbackRun, row.startUs);
-  if (start === null) return null;
-  return { startMs: start, endMs: start + Math.max(0, Math.round((endUs - row.startUs) / 1_000)) };
-}
-
-/**
- * Whether a stretch of an annotation was forgotten: any tombstone of
- * `deleted_ranges` it meets in wall time (minutes erased, a passage deleted),
- * whatever its scope or track: in doubt, it is forgotten. A span unknown
- * (no chunk to read it from) is not.
+ * Whether a stretch of an annotation was forgotten (minutes erased, a passage
+ * deleted), from its start to `endUs` (its end, or a new end as it grows):
+ * a tombstone of every track (`all`), or one of a Mac track of its call's
+ * conversation (`episodeId`), never of another track (a site's audio a
+ * privacy rule took in another tab) nor of a phone recording (ADR 032).
+ * Compared in wall time from its start kept at adoption; for one whose wall
+ * start could not be read, on each of its conversation's Mac tracks.
  */
 export function annotationWallForgotten(
   db: Database,
-  span: { readonly startMs: number; readonly endMs: number } | null,
+  row: { readonly startUs: number; readonly wallStartMs: number | null },
+  endUs: number,
   episodeId: number | null,
 ): boolean {
-  if (span === null) return false;
-  // What forgets it (the ninth review): a tombstone of every track at a time (`all`: minutes
-  // erased), or one of a Mac track of its call's conversation (a passage deleted there). Never
-  // a tombstone of another track (a site's audio a privacy rule took in another tab), nor of a
-  // phone recording (ADR 032: the Mac's and the phone's deletions never reach each other).
-  return (
-    db
-      .statement(
-        `SELECT 1 AS hit FROM deleted_ranges d
-         WHERE d.wall_start_ms < ? AND d.wall_end_ms > ?
-           AND (d.scope = 'all' OR (d.scope = 'track_run' AND d.track_run_id IN (
-             SELECT r.track_run_id FROM episode_regions m
+  const runs =
+    episodeId === null
+      ? []
+      : db
+          .statement(
+            `SELECT DISTINCT r.track_run_id FROM episode_regions m
              JOIN speech_regions r ON r.id = m.speech_region_id
              JOIN track_runs t ON t.id = r.track_run_id
-             WHERE m.episode_id = ? AND t.source_kind <> 'phone')))
-         LIMIT 1`,
-      )
-      .get(Math.max(span.endMs, span.startMs + 1), span.startMs, episodeId ?? -1) !== undefined
-  );
+             WHERE m.episode_id = ? AND t.source_kind <> 'phone'`,
+          )
+          .all(episodeId)
+          .map((entry) => int(entry, "track_run_id"));
+  if (row.wallStartMs === null) {
+    return runs.some((run) => {
+      const wallStartMs = wallAtContinuous(db, run, row.startUs);
+      const wallEndMs = wallAtContinuous(db, run, endUs);
+      return (
+        wallStartMs !== null &&
+        wallEndMs !== null &&
+        intersectsDeletedRange(db, {
+          trackRunId: run,
+          sampleStart: sampleAtContinuous(db, run, row.startUs),
+          sampleEnd: sampleAtContinuous(db, run, endUs),
+          wallStartMs,
+          wallEndMs,
+        })
+      );
+    });
+  }
+  const startMs = row.wallStartMs;
+  const endMs = startMs + Math.max(1, Math.round((endUs - row.startUs) / 1_000));
+  return db
+    .statement(
+      "SELECT scope, track_run_id FROM deleted_ranges WHERE wall_start_ms < ? AND wall_end_ms > ?",
+    )
+    .all(endMs, startMs)
+    .some(
+      (tombstone) =>
+        str(tombstone, "scope") === "all" ||
+        runs.includes(intOrNull(tombstone, "track_run_id") ?? -1),
+    );
 }
 
 /**

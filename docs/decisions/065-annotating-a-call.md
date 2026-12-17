@@ -1600,6 +1600,22 @@ sweep takes a call's latest annotation first, then its latest revision.
   that still cannot be read is compared on the continuous clock with a track
   of its own conversation only. Filling never stops the layer's start.
 
+### After the tenth review (2026-12-17)
+
+- **One rule for what forgets an annotation**, when a stretch is deleted as
+  when it grows: a deletion on a Mac track of its own conversation, or
+  minutes erased (`all`, which reach it through its conversation too). A
+  media episode of another tab deleted (a site at « Rien »,
+  `dropRecordingsKeepingNothing`) never forgets it, whenever its next moment
+  comes. A phone recording's deletion reaches a Mac's annotation only by the
+  general rule of pinning (ADR 024): one pinned again on a sentence of the
+  phone's goes with that passage, as any item pinned there.
+- An annotation whose wall start could not be read is compared, as it grows
+  too, on the continuous clock of its conversation's Mac tracks, never of the
+  track its item sits on now.
+- The call's track holds the start up to its last chunk's real end (its
+  start plus its length), not a fixed margin.
+
 ## Questions for Téo
 
 None open. The three questions of the second draft are answered above

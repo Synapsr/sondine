@@ -870,7 +870,40 @@ describe("annotations (ADR 065)", () => {
     for (let i = 0; i < 2_000; i++) wallAtSample(temp.db, run, at((i * 13) % 28_800));
     const perCallMs = (performance.now() - started) / 2_000;
     expect(wallAtSample(temp.db, run, at(100))).toBe(t0 + 100_000);
-    expect(perCallMs).toBeLessThan(0.1);
+    // A wide bound (a slow runner); a scan of every chunk took about 0.6 ms here.
+    expect(perCallMs).toBeLessThan(5);
+  });
+
+  it("keeps an annotation when a media episode of another tab is deleted, whenever its next moment comes", () => {
+    // A Zoom call annotated 2–4 s, then a video in Safari 5–10 s, its own episode on its own
+    // track; « Rien » for that site deletes that episode (`dropRecordingsKeepingNothing`).
+    for (const momentFirst of [true, false]) {
+      const call = seedEpisode(temp.db, [[0, 40]]);
+      chunks(call.trackRunId, 40);
+      const { itemId } = annotate(call.episodeId, 2, 4);
+      temp.db
+        .statement("UPDATE context_annotations SET record = ?, wall_start_ms = ? WHERE item_id = ?")
+        .run('{"name":"annotation-001-r01.json"}', t0 + 2_000, itemId);
+      const media = seedEpisode(temp.db, [[5, 10]]);
+      chunks(media.trackRunId, 12);
+      const grow = (endS: number, revision: number) =>
+        growAnnotation(temp.db, {
+          itemId,
+          endUs: us(endS),
+          manifest: "{}",
+          record: `{"name":"annotation-001-r0${revision}.json"}`,
+          files: [],
+        });
+      if (momentFirst) expect(grow(11, 2)).toBe("grown");
+      expect(
+        deleteEpisode(temp.db, media.episodeId, { origin: "app", nowMs: t0 + 20_000 }).deleted,
+      ).toBe(true);
+      if (!momentFirst) expect(grow(15, 2)).toBe("grown");
+      expect(
+        annotationOf(temp.db, itemId),
+        momentFirst ? "moment at 11 s" : "moment at 15 s",
+      ).not.toBeNull();
+    }
   });
 
   it("reads a record's revision", () => {

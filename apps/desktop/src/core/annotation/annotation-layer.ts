@@ -739,14 +739,14 @@ export const annotationLayer = Layer.effect(
         // written.
         const written = await store.commit(prepared, () => {
           if (anchor === null) return { ok: false as const };
-          const span =
-            wallStartMs === null
-              ? null
-              : {
-                  startMs: wallStartMs,
-                  endMs: wallStartMs + Math.round((input.endUs - input.startUs) / 1_000),
-                };
-          if (annotationWallForgotten(db, span, input.episodeId)) {
+          if (
+            annotationWallForgotten(
+              db,
+              { startUs: input.startUs, wallStartMs },
+              input.endUs,
+              input.episodeId,
+            )
+          ) {
             forgetCallAnnotation(db, input.startUs, Date.now());
             return { ok: false as const };
           }

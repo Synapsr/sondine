@@ -700,12 +700,11 @@ export function dropPinnedContext(
       .all(trackRunId, to, from)
       .map((row) => int(row, "id"));
     // An annotation by what it filmed (ADR 065), pinned or not (« Désépingler » leaves no
-    // span), shown or removed, in wall time: its stretch kept from its first
-    // adoption, compared with the deleted stretch's wall time on its own track, wherever the
-    // item sits since (unpinned, regrouped). A phone recording's deletion never reaches a
-    // Mac's annotation (ADR 032). One whose wall start could not be read is compared on the
-    // continuous clock, and only with a track of its own conversation. Nothing is read when
-    // there is no annotation at all (the ninth review).
+    // span), shown or removed: only a deletion on a Mac track of its own conversation reaches
+    // it, as when it grows (the tenth review: a media episode of another tab deleted never
+    // does; minutes erased reach it through its conversation). Compared in wall time, its
+    // stretch kept from its first adoption, wherever the item sits since; one whose wall start
+    // could not be read, on the continuous clock. Nothing is read when there is no annotation.
     const annotations = db
       .statement("SELECT item_id, start_us, end_us, wall_start_ms FROM context_annotations")
       .all();
@@ -722,14 +721,14 @@ export function dropPinnedContext(
         const startUs = int(row, "start_us");
         const endUs = int(row, "end_us");
         const wallStart = intOrNull(row, "wall_start_ms");
+        const episodeId = contextEpisodeOf(db, itemId);
+        if (episodeId === null || !runsOfEpisode(db, episodeId).includes(trackRunId)) continue;
         if (wallStart !== null) {
           if (fromWall === null || toWall === null) continue;
           const wallEnd = wallStart + Math.max(0, Math.round((endUs - startUs) / 1_000));
           if (wallStart < toWall && wallEnd > fromWall) filmed.push(itemId);
           continue;
         }
-        const episodeId = contextEpisodeOf(db, itemId);
-        if (episodeId === null || !runsOfEpisode(db, episodeId).includes(trackRunId)) continue;
         const fromUs = continuousAtSample(db, trackRunId, from);
         const toUs = continuousAtSample(db, trackRunId, to);
         if (fromUs !== null && toUs !== null && startUs < toUs && endUs > fromUs)
