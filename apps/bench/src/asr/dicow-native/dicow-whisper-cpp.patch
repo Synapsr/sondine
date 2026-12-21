@@ -44,7 +44,7 @@ index f4cc6bf..b67284f 100644
      // Make sure to call whisper_pcm_to_mel() or whisper_set_mel() first.
      // offset can be used to specify the offset of the first frame in the spectrogram.
 diff --git a/src/whisper.cpp b/src/whisper.cpp
-index 5b6e4b4..748873b 100644
+index 5b6e4b4..80b21b3 100644
 --- a/src/whisper.cpp
 +++ b/src/whisper.cpp
 @@ -634,6 +634,10 @@ struct whisper_layer_encoder {
@@ -139,6 +139,21 @@ index 5b6e4b4..748873b 100644
              if (model.tensors.find(name) == model.tensors.end()) {
                  WHISPER_LOG_ERROR("%s: unknown tensor '%s' in model file\n", __func__, name.data());
                  return false;
+@@ -2006,12 +2070,12 @@ static struct ggml_cgraph * whisper_build_graph_conv(
+             cur = ggml_conv_1d_ph(ctx0, model.e_conv_1_w, mel, 1, 1);
+             cur = ggml_add(ctx0, cur, model.e_conv_1_b);
+ 
+-            cur = ggml_gelu(ctx0, cur);
++            cur = model.has_fddt ? ggml_gelu_erf(ctx0, cur) : ggml_gelu(ctx0, cur);
+ 
+             cur = ggml_conv_1d_ph(ctx0, model.e_conv_2_w, cur, 2, 1);
+             cur = ggml_add(ctx0, cur, model.e_conv_2_b);
+ 
+-            cur = ggml_gelu(ctx0, cur);
++            cur = model.has_fddt ? ggml_gelu_erf(ctx0, cur) : ggml_gelu(ctx0, cur);
+         }
+ 
+         ggml_set_name(cur, "embd_conv");
 @@ -2066,6 +2130,13 @@ static struct ggml_cgraph * whisper_build_graph_encoder(
  
      struct ggml_tensor * cur = ggml_view_tensor(ctx0, wstate.embd_conv);
@@ -181,6 +196,15 @@ index 5b6e4b4..748873b 100644
          // norm
          {
              cur = ggml_norm(ctx0, inpL, hparams.eps);
+@@ -2223,7 +2306,7 @@ static struct ggml_cgraph * whisper_build_graph_encoder(
+             cur = ggml_add(ctx0, cur, layer.mlp_0_b);
+ 
+             // GELU activation
+-            cur = ggml_gelu(ctx0, cur);
++            cur = model.has_fddt ? ggml_gelu_erf(ctx0, cur) : ggml_gelu(ctx0, cur);
+ 
+             // projection
+             cur = ggml_mul_mat(ctx0,
 @@ -2317,7 +2400,7 @@ static struct ggml_cgraph * whisper_build_graph_cross(
          struct ggml_tensor * k;
          struct ggml_tensor * v;
@@ -248,6 +272,15 @@ index 5b6e4b4..748873b 100644
                      if (wstate.aheads_masks.m[il] != nullptr) {
                          struct ggml_tensor * aheads_KQs = ggml_reshape_2d(ctx0, KQ_soft_max, KQ_soft_max->ne[0] * KQ_soft_max->ne[1], KQ_soft_max->ne[2]);
                          aheads_KQs = ggml_transpose(ctx0, aheads_KQs);
+@@ -2783,7 +2899,7 @@ static struct ggml_cgraph * whisper_build_graph_decoder(
+                     layer.mlp_0_b);
+ 
+             // GELU activation
+-            cur = ggml_gelu(ctx0, cur);
++            cur = model.has_fddt ? ggml_gelu_erf(ctx0, cur) : ggml_gelu(ctx0, cur);
+ 
+             // projection
+             cur = ggml_mul_mat(ctx0,
 @@ -3706,8 +3822,7 @@ struct whisper_context * whisper_init_with_params_no_state(struct whisper_model_
      ggml_time_init();
  
@@ -307,7 +340,7 @@ index 5b6e4b4..748873b 100644
  int whisper_encode_with_state(struct whisper_context * ctx, struct whisper_state * state, int offset, int n_threads) {
      if (!whisper_encode_internal(*ctx, *state, offset, n_threads, nullptr, nullptr)) {
          WHISPER_LOG_ERROR("%s: failed to eval\n", __func__);
-@@ -6284,14 +6441,26 @@ static void whisper_process_logits(
+@@ -6284,22 +6441,35 @@ static void whisper_process_logits(
              }
          }
  
@@ -315,29 +348,31 @@ index 5b6e4b4..748873b 100644
 +        // condition timestamp tokens to be increasing (strictly increasing for segment end timestamps,
 +        // matching HF WhisperTimeStampLogitsProcessor)
          // ref: https://github.com/openai/whisper/pull/831#issuecomment-1385910556
-         if (decoder.has_ts) {
+-        if (decoder.has_ts) {
 -            const int tid0 = decoder.seek_delta/2;
++        if (decoder.has_ts || (ctx.model.has_fddt && tokens_cur.size() > 0 && tokens_cur.front().id == vocab.token_beg)) {
 +            const bool last_was_ts = tokens_cur.size() > 0 && tokens_cur.back().id >= vocab.token_beg;
-+            const int tid0 = decoder.seek_delta/2 + (ctx.model.has_fddt && !last_was_ts ? 1 : 0);
-+
-+            for (int i = vocab.token_beg; i < std::min(n_logits, vocab.token_beg + tid0); ++i) {
-+                logits[i] = -INFINITY;
-+            }
-+        }
++            const int last_ts_pos  = decoder.has_ts ? decoder.seek_delta/2 : 0;
++            const int tid0         = last_ts_pos + (ctx.model.has_fddt && !last_was_ts ? 1 : 0);
  
 -            for (int i = vocab.token_beg; i < vocab.token_beg + tid0; ++i) {
++            for (int i = vocab.token_beg; i < std::min(n_logits, vocab.token_beg + tid0); ++i) {
+                 logits[i] = -INFINITY;
+             }
+         }
+ 
 +        // DiCoW (WhisperTimeStampLogitsProcessorCustom): at initial step, allow only timestamps or EOT
 +        const bool dicow_initial = ctx.model.has_fddt && !params.no_timestamps && is_initial;
 +        if (dicow_initial) {
 +            const float raw_eot = logits[vocab.token_eot];
 +            for (int i = 0; i < vocab.token_beg; ++i) {
-                 logits[i] = -INFINITY;
-             }
++                logits[i] = -INFINITY;
++            }
 +            logits[vocab.token_eot] = raw_eot;
-         }
- 
++        }
++
          // populate the logprobs array (log_softmax)
-@@ -6299,7 +6468,7 @@ static void whisper_process_logits(
+         whisper_compute_logprobs(logits, n_logits, logprobs);
  
          // if sum of probability over timestamps is above any other token, sample timestamp
          // ref: https://github.com/openai/whisper/blob/0b1ba3d46ebf7fe6f953acfd8cad62a4f851b49f/whisper/decoding.py#L431-L437
@@ -346,7 +381,7 @@ index 5b6e4b4..748873b 100644
              // logsumexp over timestamps
              float timestamp_logprob = -INFINITY;
              {
-@@ -6799,6 +6968,8 @@ int whisper_full_with_state(
+@@ -6799,6 +6969,8 @@ int whisper_full_with_state(
      auto & result_all = state->result_all;
  
      result_all.clear();
@@ -355,7 +390,7 @@ index 5b6e4b4..748873b 100644
  
      if (n_samples > 0) {
          // compute log mel spectrogram
-@@ -7009,6 +7180,28 @@ int whisper_full_with_state(
+@@ -7009,6 +7181,28 @@ int whisper_full_with_state(
              break;
          }
  
@@ -384,7 +419,16 @@ index 5b6e4b4..748873b 100644
          if (params.encoder_begin_callback) {
              if (params.encoder_begin_callback(ctx, state, params.encoder_begin_callback_user_data) == false) {
                  WHISPER_LOG_ERROR("%s: encoder_begin_callback returned false - aborting\n", __func__);
-@@ -7368,6 +7561,14 @@ int whisper_full_with_state(
+@@ -7181,7 +7375,7 @@ int whisper_full_with_state(
+                 }
+             }
+ 
+-            for (int i = 0, n_max = whisper_n_text_ctx(ctx)/2 - 4; i < n_max; ++i) {
++            for (int i = 0, n_max = ctx->model.has_fddt ? (whisper_n_text_ctx(ctx) - (int) prompt.size() - 1) : (whisper_n_text_ctx(ctx)/2 - 4); i < n_max; ++i) {
+                 const int64_t t_start_sample_us = ggml_time_us();
+ 
+                 if (params.strategy == whisper_sampling_strategy::WHISPER_SAMPLING_BEAM_SEARCH) {
+@@ -7368,6 +7562,14 @@ int whisper_full_with_state(
                             (params.max_tokens > 0 && i >= params.max_tokens) || // max tokens per segment reached
                             (has_ts && seek + seek_delta + delta_min >= seek_end)       // end of audio reached (100ms)
                             ) {
@@ -399,7 +443,22 @@ index 5b6e4b4..748873b 100644
                              if (result_len == 0 && !params.no_timestamps) {
                                  if (seek + seek_delta + delta_min >= seek_end) {
                                      result_len = i + 1;
-@@ -7663,7 +7864,9 @@ int whisper_full_with_state(
+@@ -7399,9 +7601,11 @@ int whisper_full_with_state(
+                     // sometimes, the decoding can get stuck in a repetition loop
+                     // this is an attempt to mitigate such cases - we flag the decoding as failed and use a fallback strategy
+                     if (i == n_max - 1 && (result_len == 0 || seek_delta < 100*WHISPER_CHUNK_SIZE/2)) {
+-                        WHISPER_LOG_DEBUG("%s: decoder %d: failed due to repetition loop\n", __func__, j);
+-                        failed = true;
+-                        continue;
++                        if (!(ctx->model.has_fddt && temperatures.size() == 1 && result_len > 0)) {
++                            WHISPER_LOG_DEBUG("%s: decoder %d: failed due to repetition loop\n", __func__, j);
++                            failed = true;
++                            continue;
++                        }
+                     }
+                 }
+ 
+@@ -7663,7 +7867,9 @@ int whisper_full_with_state(
                              i++;
                          }
                          i--;
@@ -410,7 +469,20 @@ index 5b6e4b4..748873b 100644
                          i0 = i + 1;
                          speaker_turn_next = false;
                      }
-@@ -8846,6 +9049,11 @@ static void whisper_exp_compute_token_level_timestamps_dtw(
+@@ -7728,6 +7934,12 @@ int whisper_full_with_state(
+             if (single_timestamp_ending) {
+                 WHISPER_LOG_DEBUG("single timestamp ending - skip entire chunk\n");
+                 seek_delta = std::min(seek_end - seek, WHISPER_CHUNK_SIZE * 100);
++            } else if (ctx->model.has_fddt && tokens_cur.size() >= 2 &&
++                       tokens_cur[tokens_cur.size() - 2].id > whisper_token_beg(ctx) &&
++                       tokens_cur[tokens_cur.size() - 1].id >= whisper_token_beg(ctx)) {
++                // Match DiCoW generation.py _retrieve_segment: roll back to the closing timestamp
++                // of the last completed segment rather than the opening timestamp of the discarded tail.
++                seek_delta = 2 * (tokens_cur[tokens_cur.size() - 2].id - whisper_token_beg(ctx));
+             }
+ 
+             // update audio window
+@@ -8846,6 +9058,11 @@ static void whisper_exp_compute_token_level_timestamps_dtw(
      }
      tokens.push_back(whisper_token_eot(ctx));
  
