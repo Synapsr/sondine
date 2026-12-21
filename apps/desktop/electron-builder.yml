@@ -48,6 +48,8 @@ extraFiles:
     to: Helpers/Sondine Speech.app
   - from: build/stage/Sondine Transcribe.app
     to: Helpers/Sondine Transcribe.app
+  - from: build/stage/Sondine DiCoW.app
+    to: Helpers/Sondine DiCoW.app
   - from: build/stage/Sondine Text.app
     to: Helpers/Sondine Text.app
   - from: build/stage/Sondine Voice.app
@@ -104,6 +106,7 @@ mac:
     - Contents/Helpers/sondine-aec$
     - Contents/Helpers/Sondine Speech\.app
     - Contents/Helpers/Sondine Transcribe\.app
+    - Contents/Helpers/Sondine DiCoW\.app
     - Contents/Helpers/Sondine Text\.app
     - Contents/Helpers/Sondine Voice\.app
     - Contents/Helpers/Sondine Notch\.app

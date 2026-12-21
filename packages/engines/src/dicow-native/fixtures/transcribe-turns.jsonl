@@ -1,0 +1,4 @@
+{"type":"transcribe","id":"t1","sample_rate":16000,"timestamps":true,"speakers":true,"turns":[[0,0.0,2.5],[1,2.1,5.0],[0,5.2,9.75]]}
+{"type":"transcribe","id":"t2","sample_rate":16000,"timestamps":true,"speakers":true,"language":"fr","turns":[]}
+{"type":"transcribe","id":"t3","sample_rate":16000,"timestamps":false,"speakers":true,"turns":[[3,10,12.5],[0,0.5,1]]}
+{"type":"transcribe","id":"t4","sample_rate":16000,"timestamps":true,"speakers":true,"turns":[[0,0,60.2]]}

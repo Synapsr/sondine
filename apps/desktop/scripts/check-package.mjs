@@ -9,8 +9,9 @@
 // proves the sandbox at run time: Metal works, the models folder is
 // readable, writes outside its container and reads of the database are
 // denied, and a twin signed with its entitlements cannot connect out.
-// transcribe.cpp's worker (ADR 056) gets the same entitlements, and the
-// same proof that it runs sandboxed and reads only the models folder.
+// transcribe.cpp's worker (ADR 056) and DiCoW's (ADR 067) get the same
+// entitlements, and the same proof that they run sandboxed and read only the
+// models folder.
 // Usage: node scripts/check-package.mjs [--app <Sondine.app>] [--release] [--ad-hoc | --unsigned]
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -39,6 +40,7 @@ import { parseArgs } from "node:util";
 import { FuseState, FuseV1Options, getCurrentFuseWire } from "@electron/fuses";
 import { LLAMA_CPP_RUNTIME } from "../../../packages/engines/src/llama-cpp/runtime.ts";
 import { SPEECH_CPP_RUNTIME } from "../../../packages/engines/src/speech-cpp/runtime.ts";
+import { DICOW_NATIVE_RUNTIME } from "../../../packages/engines/src/dicow-native/runtime.ts";
 import { TRANSCRIBE_CPP_RUNTIME } from "../../../packages/engines/src/transcribe-cpp/runtime.ts";
 import { WESPEAKER_MODEL } from "../../../packages/engines/src/voice/wespeaker.ts";
 import { signingIdentity, utf8TextEncoding } from "./signing.mjs";
@@ -373,6 +375,46 @@ check(
       `(transcribe.cpp ${TRANSCRIBE_CPP_RUNTIME.version}, ${TRANSCRIBE_CPP_RUNTIME.revision})`,
     ),
   `transcribe app launches and reports transcribe.cpp ${TRANSCRIBE_CPP_RUNTIME.version} at its revision`,
+);
+
+// DiCoW's worker (ADR 067): whisper.cpp and Sondine's patch built from
+// source, a minimal app bundle like the transcribe app's, its Metal kernels
+// and license in Resources.
+const dicowApp = `${app}/Contents/Helpers/Sondine DiCoW.app`;
+const dicow = `${dicowApp}/Contents/MacOS/${DICOW_NATIVE_RUNTIME.executable}`;
+let dicowRuns = true;
+try {
+  accessSync(dicow, constants.X_OK);
+} catch {
+  dicowRuns = false;
+}
+check(dicowRuns, `Contents/Helpers/Sondine DiCoW.app runs ${DICOW_NATIVE_RUNTIME.executable}`);
+const dicowInfo = (key) => {
+  const result = run("plutil", ["-extract", key, "raw", "-o", "-", `${dicowApp}/Contents/Info.plist`]);
+  return result.ok ? result.stdout.trim() : null;
+};
+check(
+  dicowInfo("CFBundleIdentifier") === "app.sondine.dicow" &&
+    dicowInfo("CFBundleExecutable") === DICOW_NATIVE_RUNTIME.executable &&
+    dicowInfo("LSUIElement") === "true",
+  "DiCoW app is app.sondine.dicow, without a Dock icon",
+);
+check(existsSync(`${dicowApp}/Contents/Resources/default.metallib`), "DiCoW app ships default.metallib");
+for (const notice of DICOW_NATIVE_RUNTIME.notices) {
+  const path = `${dicowApp}/Contents/Resources/${notice.file}`;
+  check(
+    existsSync(path) &&
+      createHash("sha256").update(readFileSync(path)).digest("hex") === notice.sha256,
+    `DiCoW app ships ${notice.file}`,
+  );
+}
+const dicowVersion = dicowRuns ? run(dicow, ["--version"]) : null;
+check(
+  dicowVersion?.ok === true &&
+    dicowVersion.stdout.includes(
+      `(whisper.cpp ${DICOW_NATIVE_RUNTIME.version}, ${DICOW_NATIVE_RUNTIME.revision}, patch ${DICOW_NATIVE_RUNTIME.patch.sha256})`,
+    ),
+  `DiCoW app launches and reports whisper.cpp ${DICOW_NATIVE_RUNTIME.version} at its revision, with the pinned patch`,
 );
 
 // The daily journal's server (ADR 028): llama-server and the libraries it
@@ -814,6 +856,25 @@ if (!values.unsigned) {
   if (values.release) {
     check(/Timestamp=/.test(transcribeFlags), "transcribe app signed with a secure timestamp");
   }
+  // ADR 067: DiCoW's worker, the same entitlements as the speech app's.
+  const dicowEntitlements = entitlements(dicowApp);
+  check(
+    JSON.stringify(dicowEntitlements) === JSON.stringify(speechEntitlements),
+    "DiCoW app has only App Sandbox and read-only access to ~/Library/Application Support/Sondine/models/",
+  );
+  const dicowFlags = flags(dicowApp);
+  check(
+    dicowFlags.includes("Identifier=app.sondine.dicow") &&
+      /flags=0x\w*\(.*runtime.*\)/.test(dicowFlags) &&
+      /Info\.plist entries=\d+/.test(dicowFlags),
+    "DiCoW app signed as app.sondine.dicow, hardened runtime, Info.plist bound",
+  );
+  if (!values["ad-hoc"]) {
+    check(dicowFlags.includes("TeamIdentifier=P5G8WAJ2G2"), "DiCoW app signed by team P5G8WAJ2G2");
+  }
+  if (values.release) {
+    check(/Timestamp=/.test(dicowFlags), "DiCoW app signed with a secure timestamp");
+  }
   // ADR 028: the journal's server gets App Sandbox and the read-only models
   // exception, nothing else: no network, no group container. It listens in
   // its own container's temporary folder.
@@ -980,7 +1041,10 @@ if (!values.unsigned) {
     check(/Timestamp=/.test(dictationFlags), "dictation app signed with a secure timestamp");
   }
   if (speechRuns) await checkSpeechSandbox(join(homedir(), modelsFolder));
-  if (transcribeRuns) await checkTranscribeSandbox(join(homedir(), modelsFolder));
+  if (transcribeRuns) {
+    await checkWorkerSandbox("transcribe app", transcribe, join(homedir(), modelsFolder));
+  }
+  if (dicowRuns) await checkWorkerSandbox("DiCoW app", dicow, join(homedir(), modelsFolder));
 }
 
 /** Resolves true once `child` has run `ms` without exiting, false if it exits first. */
@@ -1208,12 +1272,13 @@ async function checkSpeechSandbox(modelsDir) {
 }
 
 /**
- * Runs the packaged transcribe app under its sandbox on a FIFO in the models
- * folder: it waits on the file (it may read there), the sandbox probe sees it
- * sandboxed with writes and DNS denied, and fed bytes that are not a model it
- * stops with `fatal` `model_file`.
+ * Runs a packaged worker of Sondine's own (the transcribe app, ADR 056; the
+ * DiCoW app, ADR 067) under its sandbox on a FIFO in the models folder: it
+ * waits on the file (it may read there), the sandbox probe sees it sandboxed
+ * with writes and DNS denied, and fed bytes that are not a model it stops
+ * with `fatal` `model_file`.
  */
-async function checkTranscribeSandbox(modelsDir) {
+async function checkWorkerSandbox(label, executable, modelsDir) {
   const work = mkdtempSync(join(tmpdir(), "sondine-check-"));
   mkdirSync(modelsDir, { recursive: true });
   const probeDir = mkdtempSync(join(modelsDir, ".check-package-"));
@@ -1235,7 +1300,7 @@ async function checkTranscribeSandbox(modelsDir) {
     ]);
     if (!run("mkfifo", [fifo]).ok || !built.ok)
       throw new Error("mkfifo or the sandbox probe failed");
-    child = spawn(transcribe, ["worker", fifo, "--device", "gpu", "--threads", "1"], {
+    child = spawn(executable, ["worker", fifo, "--device", "gpu", "--threads", "1"], {
       stdio: ["pipe", "pipe", "ignore"],
     });
     let stdout = "";
@@ -1244,27 +1309,27 @@ async function checkTranscribeSandbox(modelsDir) {
     });
     const exited = new Promise((resolve) => child.once("exit", (code) => resolve(code)));
     const blocked = await survives(child, exited, 1_500);
-    check(blocked, "transcribe app waits on a file in the models folder under its sandbox");
+    check(blocked, `${label} waits on a file in the models folder under its sandbox`);
     if (!blocked) return;
     const queries = [
-      ["file-read-data", fifo, "allowed", "transcribe app may read the models folder"],
+      ["file-read-data", fifo, "allowed", `${label} may read the models folder`],
       [
         "file-write-create",
         join(modelsDir, "check"),
         "denied",
-        "transcribe app cannot write in the models folder",
+        `${label} cannot write in the models folder`,
       ],
       [
         "file-read-data",
         join(homedir(), "Documents"),
         "denied",
-        "transcribe app cannot read ~/Documents",
+        `${label} cannot read ~/Documents`,
       ],
       [
         "network-outbound",
         "/private/var/run/mDNSResponder",
         "denied",
-        "transcribe app cannot reach DNS (no network entitlement in effect)",
+        `${label} cannot reach DNS (no network entitlement in effect)`,
       ],
     ];
     const answers = probeLines(
@@ -1274,7 +1339,7 @@ async function checkTranscribeSandbox(modelsDir) {
         ...queries.map(([operation, path]) => `${operation}=${path}`),
       ]),
     );
-    check(answers[0]?.result === "yes", "transcribe app runs under App Sandbox");
+    check(answers[0]?.result === "yes", `${label} runs under App Sandbox`);
     for (const [index, [, , expected, message]] of queries.entries()) {
       check(answers[index + 1]?.result === expected, message);
     }
@@ -1298,7 +1363,7 @@ async function checkTranscribeSandbox(modelsDir) {
     const code = await Promise.race([exited, sleep(10_000).then(() => "timeout")]);
     check(
       code === 1 && /"type":"fatal".*"code":"model_file"/.test(stdout),
-      "transcribe app read that file and refused it as a model (fatal model_file)",
+      `${label} read that file and refused it as a model (fatal model_file)`,
     );
   } finally {
     child?.kill("SIGKILL");

@@ -10,6 +10,10 @@
 //      the dictation models, stages them as build/stage/Sondine Transcribe.app
 //      (scripts/transcribe-worker.mjs) and signs it with its own entitlements
 //      (ADR 056),
+//   3''. builds whisper.cpp from its pinned revision with Sondine's patch and
+//      the DiCoW worker, stages them as build/stage/Sondine DiCoW.app
+//      (scripts/dicow-worker.mjs) and signs it with its own entitlements
+//      (ADR 067),
 //   3a. stages llama.cpp's server as build/stage/Sondine Text.app from the
 //      pinned release archive (checked by sha256, then every staged file by
 //      its own) with its license, signs each library and the app with its
@@ -81,6 +85,7 @@ import { SPEECH_CPP_RUNTIME } from "../../../packages/engines/src/speech-cpp/run
 import { WESPEAKER_MODEL } from "../../../packages/engines/src/voice/wespeaker.ts";
 import { TEST_UPDATE_FEED } from "../src/shared/updates.ts";
 import { signingIdentity, utf8TextEncoding } from "./signing.mjs";
+import { stageDicowApp } from "./dicow-worker.mjs";
 import { stageTranscribeApp } from "./transcribe-worker.mjs";
 import { checkUpdateFiles, writeUpdateFiles } from "./update-files.mjs";
 
@@ -671,6 +676,20 @@ run("codesign", [
   "--sign",
   identity.sign,
   transcribeApp,
+]);
+
+const dicowApp = stageDicowApp({ stage, cache });
+// The identifier comes from the bundle's Info.plist (app.sondine.dicow).
+run("codesign", [
+  "--force",
+  "--options",
+  "runtime",
+  timestamp,
+  "--entitlements",
+  "build/entitlements.dicow.plist",
+  "--sign",
+  identity.sign,
+  dicowApp,
 ]);
 
 await stageTextApp();

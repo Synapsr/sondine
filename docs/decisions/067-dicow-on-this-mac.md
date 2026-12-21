@@ -133,10 +133,13 @@ they start (decided by the coordinating thread, 2026-12-21).
   30 s windows, skipping a window where the voice is silent, and answers
   `end` with segments, speakers and the words' times. Progress per
   (voice, window). `cancel` reaches whisper.cpp's abort callback between
-  decode steps. Failures in fixed words as ADR 066's: `fatal`
-  `model_load` or `metal_oom`; per request `inference_failed`, `bad_turns`.
-  `turns` gets golden fixtures read by the TypeScript client's test and by
-  the worker's own test.
+  decode steps. Failures in fixed words as ADR 066's: `fatal` `model_file`
+  (not a DiCoW GGML file) or `model_load`; per request the protocol's
+  `invalid_argument` (option `turns` for malformed turns), `out_of_memory`,
+  and `inference_failed`. `turns` gets golden fixtures
+  (`packages/engines/src/dicow-native/fixtures`) read by the TypeScript
+  client's test and by the worker's own (`pnpm --filter @sondine/desktop
+  test:dicow`, no model needed).
 - **Diarization first, never beside DiCoW.** Core runs `speech diarize`
   (speech.cpp 0.9.3, Nemotron-3-Diarization 99M Q8_0, audio on
   `/dev/stdin`) as ADR 062 does, the worker unloaded before it; the worker

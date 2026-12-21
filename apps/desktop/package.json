@@ -18,6 +18,8 @@
     "build": "node scripts/compile-messages.mjs && electron-vite build",
     "build:mac": "node scripts/build-mac.mjs",
     "build:transcribe": "node scripts/transcribe-worker.mjs",
+    "build:dicow": "node scripts/dicow-worker.mjs",
+    "test:dicow": "node scripts/dicow-worker.mjs --test",
     "release:mac": "SONDINE_STATS_ENDPOINT=https://stats.sondine.app/v1/report infisical run --path /desktop -- node scripts/build-mac.mjs --release",
     "check:package": "node scripts/check-package.mjs",
     "messages": "node scripts/compile-messages.mjs",

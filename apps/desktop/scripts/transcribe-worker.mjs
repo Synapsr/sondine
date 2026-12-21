@@ -7,7 +7,8 @@
 //   2. its static libraries, Release, Metal, with the Metal kernels compiled
 //      ahead into default.metallib (and ggml-tensor.metallib): loading them
 //      from source costs 20 s at each start (cmake, Xcode's Metal toolchain),
-//   3. the worker, linked against them and system frameworks only (clang),
+//   3. the worker and native/worker-common, linked against them and system
+//      frameworks only (clang),
 //   4. the bundle: Info.plist, the worker as its executable, the metallibs
 //      and the licenses under Contents/Resources.
 // build-mac.mjs calls stageTranscribeApp() and signs the app. Run alone
@@ -34,6 +35,8 @@ const app = fileURLToPath(new URL("..", import.meta.url));
 const workerSource = fileURLToPath(
   new URL("../../../native/transcribe-worker/sondine-transcribe-worker.c", import.meta.url),
 );
+/** The protocol code Sondine's workers share (native/worker-common). */
+export const workerCommon = fileURLToPath(new URL("../../../native/worker-common", import.meta.url));
 export const TRANSCRIBE_APP = "Sondine Transcribe.app";
 /** As in Package.swift and every helper's LSMinimumSystemVersion. */
 const MACOS_MIN = "27.0";
@@ -166,7 +169,10 @@ function linkWorker(source, build) {
     `-DTRANSCRIBE_SOURCE_REVISION="${TRANSCRIBE_CPP_RUNTIME.revision}"`,
     "-I",
     join(source, "include"),
+    "-I",
+    workerCommon,
     workerSource,
+    join(workerCommon, "worker-io.c"),
     join(build, "src", "libtranscribe.a"),
     join(build, "ggml", "src", "libggml.a"),
     join(build, "ggml", "src", "libggml-cpu.a"),
