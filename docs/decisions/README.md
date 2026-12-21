@@ -72,4 +72,4 @@ and link the replacement.
 | [064](064-dictation-cleanup.md)             | Dictation cleanup: the text tidied before it is pasted, on request  | Accepted |
 | [065](065-annotating-a-call.md)             | Annotating a call: the screen filmed while you speak, ⇧ to draw     | Proposed |
 | [066](066-dicow-compute-engine.md)          | DiCoW + Nemotron-3-Diarization as a lightweight compute engine      | Proposed |
-| [067](067-dicow-on-this-mac.md)             | DiCoW on this Mac: the efficient transcription (replaces 062's engines) | Draft    |
+| [067](067-dicow-on-this-mac.md)             | DiCoW on this Mac: the efficient transcription (replaces 062's engines) | Proposed |
