@@ -128,4 +128,87 @@ Prototype du portage natif de `BUT-FIT/DiCoW_v3_3_large` + `Nemotron-3-Diarizati
 - **FP16 complet sur les 8 réunions :** seul `047a_EDRH` a été mesuré en FP16 natif (parité `0,00 pt` confirmée, `3,24×`, `3,92 Go`) ; les 8 réunions complètes ont été mesurées en `Q8_0` et `Q5_0`.
 - **Quantifications `Q5_K` / `Q4_K` / `Q6_K`, batching décodeur multi-voix et encodeur Core ML ANE :** hors périmètre de la passe 2.
 - **Autres langues que le français et audio champ lointain mono-micro réel :** corpus limité aux 8 réunions SUMM-RE (français, micros proches sommés).
-- **Exécution réelle sur un Mac physique de 8 Go :** la tenue sur 8 Go est déduite du pic mesuré de `1,93 Go` en `Q5_0` (diarisation `0,58 Go` terminée avant chargement) sur ce M2 de 16 Go.
+- **Exécution réelle sur un Mac physique de 8 Go :** la tenue sur 8 Go est déduite du pic mesuré de `1,89–1,93 Go` en `Q5_0` (diarisation `0,58 Go` terminée avant chargement) sur ce M2 de 16 Go.
+
+## 6. Garde-fou anti-boucle et variante DTW « milieu du jeton » (`5365fe5`)
+
+### Implémentation du garde-fou (`dicow-whisper-cpp.patch` + `dicow-cli.cpp`)
+
+- **Déclenchement strict** par fenêtre de 30 s, uniquement dans deux cas :
+  1. la fenêtre atteint `n_max` (`444` jetons) sans `<|endoftext|>` (`hit_nmax`) ;
+  2. le taux de compression `gzip` (zlib niveau 9, framing gzip identique au critère de Whisper) du texte de la fenêtre dépasse `2,4` (`gzip>2.4`).
+  Les seuils `logprob_thold` et `entropy_thold` par défaut de `whisper.cpp` restent désactivés : toute fenêtre qui ne déclenche rien rend la sortie greedy `T = 0` strictement inchangée.
+- **Résolution :** relance uniquement le décodeur (l'encodeur n'est pas recalculé) à `T = 0,2`, puis `0,4`, `0,6`, `0,8`, `1,0` jusqu'à obtenir une sortie sans `hit_nmax` et avec `gzip <= 2,4`. Si aucune température ne passe à `T = 1,0`, le garde-fou reprend la séquence greedy de `T = 0`, coupe la boucle n-gramme répétée en conservant la première occurrence, et ferme proprement le segment.
+- **Journal :** chaque déclenchement est journalisé (`meeting`, `speaker`, fenêtre `[start–end]`, raison, `gzip_ratio`, issue, `retries`) sur stderr et dans `loop_guard_events`.
+
+### Charge et mémoire hôte (banc avec garde-fou)
+
+| Étape | Load (1 / 5 / 15 min) | RAM dispo (`vm_stat`) | Swap utilisé | Pressure |
+| --- | --- | ---: | ---: | ---: |
+| Avant parité FP16 (`047a_EDRH`) | 2,77 / 5,26 / 7,04 | 8,20 Go | 3 007 Mo | 1 |
+| Après parité FP16 (`047a_EDRH`) | 2,02 / 2,98 / 5,34 | 9,32 Go | 2 975 Mo | 1 |
+| Avant `Q8_0` + garde-fou (8 réunions) | 2,51 / 2,92 / 5,14 | 9,00 Go | 2 967 Mo | 1 |
+| Après `Q8_0` + garde-fou (8 réunions)\* | 9,65 / 9,34 / 9,39 | 7,99 Go | 4 883 Mo | 1 |
+| Avant `Q5_0` + garde-fou (8 réunions)\* | 15,99 / 10,90 / 9,95 | 3,55 Go | 4 827 Mo | 1 |
+| Après `Q5_0` + garde-fou (8 réunions)\* | 9,92 / 5,13 / 5,94 | 4,58 Go | 4 377 Mo | 1 |
+
+\* Une charge système externe soutenue sur le runner (`load 9,6–16,0`) a ralenti le temps mur de ce passage par rapport au passage sans garde-fou (`Q8_0` : `2,56×` sous charge vs `3,15×` au calme, le garde-fou lui-même ne relançant que 2 fenêtres sur 1 167, soit < 2 s de calcul).
+
+### Résultats sur les 8 réunions SUMM-RE (avec garde-fou)
+
+| Moteur (8 réunions, 31 704 mots réf.) | Poids | tcpWER seg | tcpWER mot (milieu) | cpWER | WER | Voix | RTFx (M2) | Pic mémoire | Déclenchements / boucles restantes |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Nemotron 3.5 Transcribe 30B IQ4_NL (M5 réf.) | ~17 Go | 17,90 % | 17,9 % | 17,60 % | 26,50 % | 8/8 | 2,7× (M5) | 19,0 Go | – |
+| DiCoW v3.3 large + Nemotron-3-Diar 99M (RTX 5080 BF16) | 3,1 Go | 18,33 % | – | 18,11 % | 22,04 % | 8/8 | 27,6× (5080) | 3,93 Go VRAM | – |
+| DiCoW natif `Q8_0` sans garde-fou (§2) | 1,5 GiB | 18,46 % | 18,54 % | 18,26 % | 22,19 % | 8/8 | 3,15× | 2,53 Go | 0 / 1 |
+| **DiCoW natif `Q8_0` + garde-fou** | **1,5 GiB** | **17,29 %** | **17,37 %** | **17,10 %** | **20,99 %** | **8/8** | **2,56×\*** | **2,44 Go** (`2,43` RSS) | **2 / 0** |
+| DiCoW natif `Q5_0` sans garde-fou (§2) | 1,0 GiB | 19,46 % | 19,52 % | 19,26 % | 23,23 % | 8/8 | 2,59× | 1,93 Go | 0 / 2 |
+| **DiCoW natif `Q5_0` + garde-fou** | **1,0 GiB** | **17,55 %** | **17,62 %** | **17,35 %** | **21,27 %** | **8/8** | **2,61×\*** | **1,89 Go** (`1,91` RSS) | **2 / 0** |
+| Qwen3-ASR 1.7B + Sortformer (léger actuel, ce M2) | ~1,3 Go | 30,20 % | – | 29,60 % | 28,30 % | 8/8 | 4,5× (`4,3×` w/ diar) | 2,34 Go | – |
+
+### Détail par réunion (`Q8_0` et `Q5_0` avec garde-fou)
+
+| Réunion (mots réf.) | Voix | Q8_0 tcpWER (avant → après) | Q8_0 cpWER | Q8_0 décl. / pic | Q5_0 tcpWER (avant → après) | Q5_0 cpWER | Q5_0 décl. / pic |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `007a_ECRH` (5 923) | 4/4 | 18,76 → **18,76 %** (`0,00`) | 18,59 % | 0 / 2,44 Go | 18,79 → **18,79 %** (`0,00`) | 18,61 % | 0 / 1,86 Go |
+| `012c_EBPZ` (3 108) | 3/3 | 18,82 → **18,92 %** (`+0,10`) | 18,76 % | 1 / 2,39 Go | 19,02 → **19,02 %** (`0,00`) | 18,89 % | 0 / 1,84 Go |
+| `013c_EAPD` (3 920) | 4/4 | 15,87 → **15,87 %** (`0,00`) | 15,71 % | 0 / 2,41 Go | 22,93 → **16,43 %** (`−6,50`) | 16,25 % | 1 / 1,87 Go |
+| `024c_EBPH` (3 664) | 3/3 | 10,70 → **10,70 %** (`0,00`) | 10,67 % | 0 / 2,39 Go | 11,00 → **11,00 %** (`0,00`) | 10,97 % | 0 / 1,84 Go |
+| `047a_EDRH` (4 036) | 3/3 | 10,43 → **10,43 %** (`0,00`) | 10,26 % | 0 / 2,39 Go | 10,38 → **10,38 %** (`0,00`) | 10,21 % | 0 / 1,79 Go |
+| `077c_EBPH` (3 585) | 4/4 | 22,26 → **22,26 %** (`0,00`) | 22,01 % | 0 / 2,41 Go | 23,01 → **23,01 %** (`0,00`) | 22,76 % | 0 / 1,87 Go |
+| `093c_EBPZ` (2 639) | 3/3 | 17,92 → **17,92 %** (`0,00`) | 17,66 % | 0 / 2,39 Go | 18,26 → **18,26 %** (`0,00`) | 17,96 % | 0 / 1,85 Go |
+| `102a_EBRH` (4 829) | 4/4 | 30,01 → **22,32 %** (`−7,69`) | 21,95 % | 1 / 2,42 Go | 29,76 → **22,53 %** (`−7,23`) | 22,16 % | 1 / 1,89 Go |
+| **Total 8 réunions (31 704)** | **8/8** | **18,46 → 17,29 %** (`−1,17`) | **17,10 %** | **2 / 2,44 Go** | **19,46 → 17,55 %** (`−1,91`) | **17,35 %** | **2 / 1,89 Go** |
+
+### Journal complet des déclenchements et preuve d'identité hors déclenchement
+
+| Run | Réunion | Voix | Fenêtre | Raison | Ratio gzip | Issue | Vraie boucle ? |
+| --- | --- | --- | --- | --- | ---: | --- | --- |
+| `Q8_0` | `012c_EBPZ` | S0 | `[814,84–844,84 s]` | `n_max+gzip>2.4` | 13,51 | `retry_ok` à `T = 0,2` (1 retry) | Oui (boucle tronquée silencieusement auparavant) |
+| `Q8_0` | `102a_EBRH` | S1 | `[972,62–1002,62 s]` | `n_max+gzip>2.4` | 10,99 | `retry_ok` à `T = 0,4` (2 retries) | Oui (384× `"je"` sans garde-fou) |
+| `Q5_0` | `013c_EAPD` | S3 | `[440,78–470,78 s]` | `gzip>2.4` | 25,67 | `retry_ok` à `T = 0,4` (2 retries) | Oui (257× `"on"` sans garde-fou ; n'atteignait pas `n_max`) |
+| `Q5_0` | `102a_EBRH` | S1 | `[972,62–1002,62 s]` | `n_max+gzip>2.4` | 11,00 | `retry_ok` à `T = 0,4` (2 retries) | Oui (361× `"je"` sans garde-fou) |
+
+- **Bilan des déclenchements :** **4 déclenchements sur 2 338 fenêtres cumulées** (`2 / 1 167` en `Q8_0`, `2 / 1 171` en `Q5_0`, soit `0,17 %`), **4 vraies boucles (0 faux positif)**, toutes résolues par retry à `T = 0,2` ou `0,4` (aucune coupure de secours nécessaire, `0` boucle restante détectée sur les 16 transcriptions).
+- **Preuve que les fenêtres sans déclenchement sont identiques :**
+  - Sur `047a_EDRH` en FP16 : `0` déclenchement, sortie identique au chiffre près (`10,51 %` tcpWER, `10,33 %` cpWER, `15,06 %` WER, `3 560` mots appariés, `3,24×` RTFx, `3,92 Go` pic).
+  - Sur les **6 réunions sans déclenchement de `Q8_0`** (`007a`, `013c`, `024c`, `047a`, `077c`, `093c`) et les **6 réunions sans déclenchement de `Q5_0`** (`007a`, `012c`, `024c`, `047a`, `077c`, `093c`) : `0,00 pt` d'écart sur `tcpWER`, `cpWER`, `WER`, `del_pct`, nombre exact de `matched_words` et médiane des temps de mots identiques au passage sans garde-fou.
+
+### Instants des mots : standard vs variante « milieu du jeton » (sans relancer le décodage)
+
+Dans `whisper.cpp`, l'ancre DTW `t_dtw[k]` correspond au centre acoustique du jeton BPE `k` : prendre `[t_dtw[k], t_dtw[k+1]]` décale chaque mot de `+71 ms`, et prendre `[t_dtw[k-1], t_dtw[k]]` le décale de `−95 ms`. Placer les frontières entre jetons au milieu `[(t_prev + t_cur)/2, (t_cur + t_next)/2]` (calculé sur le même passage DTW, sans relancer le décodage) annule le biais et divise l'erreur médiane par **2,7×** :
+
+| Variante (8 réunions SUMM-RE, sauf FP16 = `047a`) | Mots appariés | tcpWER mot | Médiane | Biais médian | p90 | p95 | > 0,25 s | > 0,5 s | > 1 s | > 2 s | > 5 s | Segments étalés |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `Q8_0` DTW standard `[t_cur, t_next]` | 26 228 | 17,38 % | 80 ms | +71 ms | 230 ms | 360 ms | 8,6 % | 3,0 % | 0,79 % | 0,23 % | 0,04 % | 0 / 4 148 |
+| **`Q8_0` DTW milieu `[(t_prev+t_cur)/2, (t_cur+t_next)/2]`** | **26 228** | **17,37 %** | **30 ms** | **−3 ms** | **185 ms** | **321 ms** | **6,9 %** | **2,6 %** | **0,77 %** | **0,23 %** | **0,04 %** | **0 / 4 148** |
+| `Q5_0` DTW standard `[t_cur, t_next]` | 26 170 | 17,62 % | 80 ms | +71 ms | 230 ms | 358 ms | 8,6 % | 2,9 % | 0,76 % | 0,20 % | 0,03 % | 0 / 4 151 |
+| **`Q5_0` DTW milieu `[(t_prev+t_cur)/2, (t_cur+t_next)/2]`** | **26 170** | **17,62 %** | **30 ms** | **−4 ms** | **184 ms** | **318 ms** | **6,8 %** | **2,5 %** | **0,75 %** | **0,20 %** | **0,03 %** | **0 / 4 151** |
+| _Réf. : FP16 DTW milieu (`047a_EDRH`)_ | _3 560_ | _–_ | _30 ms_ | _−5 ms_ | _188 ms_ | _–_ | _7,1 %_ | _–_ | _–_ | _0,17 %_ | _–_ | _0 / 461_ |
+| _Réf. : Nemotron 30B réparé (`2026-11-09`)_ | _–_ | _17,9 %_ | _50 ms_ | _–_ | _–_ | _–_ | _–_ | _–_ | _–_ | _0,16 %_ | _0,02 %_ | _3 / 5 620_ |
+
+### Conclusion mise à jour pour la proposition d'intégration
+
+Avec le garde-fou anti-boucle et la variante DTW milieu du jeton :
+- **Mac 16 Go (`Q8_0`, `1,5 GiB`, pic `2,44 Go`) :** **`17,29 %` tcpWER** (`17,10 %` cpWER, `8/8` voix) — **meilleur que Nemotron 30B (`17,90 %`, 19 Go) de `−0,61 pt`** à 7,8× moins de mémoire, et **`−12,91 pts`** devant `Qwen3-ASR 1.7B` à mémoire équivalente, avec **`30 ms`** d'erreur médiane sur les mots.
+- **Mac 8 Go (`Q5_0`, `1,0 GiB`, pic `1,89 Go`) :** **`17,55 %` tcpWER** (`17,35 %` cpWER, `8/8` voix) — **lui aussi meilleur que Nemotron 30B (`−0,35 pt`)** et à seulement **`+0,26 pt`** de `Q8_0`, tout en restant sous `1,9 Go` de pic mémoire et à **`30 ms`** d'erreur médiane sur les mots.
