@@ -313,10 +313,17 @@ avec Nemotron » / "Compare with Nemotron", a text button beside
 - **From 32 GB:** on this Mac. Not installed: the click opens its download
   (17 GB), which the user starts (ADR 062); the job waits with `no-model`.
 - **Under 32 GB, once the Cloud's second engine is on** (#146's
-  `cloudEngine`, merged and off: the server serves DiCoW alone; turning it
-  on is Téo's decision, and this section holds only after it):
+  `cloudEngine`; Téo said yes on 2026-12-22, and the server's part is
+  branch `t3/cloud-nemotron-weight`, off until it is measured, as the
+  server's GPU is shared; this section holds once it is on):
   - the user has the Cloud: this episode is transcribed there with
-    Nemotron (`engine: "multilingual"`), whatever the general destination;
+    Nemotron (`engine: "multilingual"`), whatever the general destination.
+    An hour transcribed by Nemotron counts 1.5 h of the Cloud's credit, to
+    favour DiCoW; how the server counts it is ADR 066's, not repeated here.
+    The notice and the click's explanation say it before the person
+    chooses: « Sur le Cloud, une heure avec Nemotron compte 1 h 30 de
+    votre crédit. » / "On the Cloud, an hour with Nemotron counts 1 h 30 of
+    your credit.";
   - the first time it leaves the Mac while the general destination is this
     Mac, a confirmation says so (ADR 040, `docs/network.md`), with
     `ConsentPoints` (ADR 057): « L’audio de cet épisode part vers le Cloud
