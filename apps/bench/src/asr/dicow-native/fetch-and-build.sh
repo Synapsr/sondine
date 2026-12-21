@@ -50,7 +50,7 @@ clang++ -std=c++17 -O2 -Wall -Wextra \
   "$BUILD_DIR/ggml/src/ggml-metal/libggml-metal.a" \
   "$BUILD_DIR/ggml/src/ggml-blas/libggml-blas.a" \
   "$BUILD_DIR/ggml/src/libggml-base.a" \
-  -framework Accelerate -framework CoreFoundation -framework Foundation -framework Metal -framework MetalKit \
+  -framework Accelerate -framework CoreFoundation -framework Foundation -framework Metal -framework MetalKit -lz \
   -o "$BIN_DIR/sondine-dicow-cli"
 
 cp "$BUILD_DIR/bin/whisper-quantize" "$BIN_DIR/whisper-quantize"

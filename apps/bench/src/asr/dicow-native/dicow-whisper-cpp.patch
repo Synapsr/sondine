@@ -12,10 +12,10 @@ index 4dbae20..d3d9746 100644
  
      if (!ggml_common_quantize_0(finp, fout, ftype, { ".*" }, to_skip)) {
 diff --git a/include/whisper.h b/include/whisper.h
-index f4cc6bf..b67284f 100644
+index f4cc6bf..0175344 100644
 --- a/include/whisper.h
 +++ b/include/whisper.h
-@@ -303,6 +303,27 @@ extern "C" {
+@@ -303,6 +303,42 @@ extern "C" {
                                 int   n_len,
                                 int   n_mel);
  
@@ -40,14 +40,51 @@ index f4cc6bf..b67284f 100644
 +    WHISPER_API int whisper_n_windows_total        (struct whisper_context * ctx);
 +    WHISPER_API int whisper_n_windows_skipped      (struct whisper_context * ctx);
 +
++    // DiCoW: anti-loop guard event log from the last whisper_full call.
++    struct whisper_dicow_loop_event {
++        int32_t seek_cs;       // window start in centiseconds (10 ms units)
++        int32_t hit_nmax;      // 1 if greedy decode reached n_max without EOT
++        float   gzip_ratio;    // gzip compression ratio of greedy window text
++        float   resolved_temp; // temperature that resolved the loop (0.2..1.0), or -1.0f if trimmed
++        int32_t trimmed;       // 1 if repetition was trimmed after all retries failed
++        int32_t retries;       // number of temperature retries attempted
++    };
++
++    WHISPER_API int whisper_state_n_loop_events(struct whisper_state * state);
++    WHISPER_API struct whisper_dicow_loop_event whisper_state_get_loop_event(struct whisper_state * state, int i);
++    WHISPER_API int whisper_n_loop_events(struct whisper_context * ctx);
++    WHISPER_API struct whisper_dicow_loop_event whisper_get_loop_event(struct whisper_context * ctx, int i);
++
      // Run the Whisper encoder on the log mel spectrogram stored inside the default state in the provided whisper context.
      // Make sure to call whisper_pcm_to_mel() or whisper_set_mel() first.
      // offset can be used to specify the offset of the first frame in the spectrogram.
+diff --git a/src/CMakeLists.txt b/src/CMakeLists.txt
+index 095a279..ace4a68 100644
+--- a/src/CMakeLists.txt
++++ b/src/CMakeLists.txt
+@@ -127,7 +127,8 @@ if (WHISPER_EXTRA_FLAGS)
+ endif()
+ 
+ find_package(Threads REQUIRED)
+-target_link_libraries(whisper PUBLIC ggml Threads::Threads)
++find_package(ZLIB REQUIRED)
++target_link_libraries(whisper PUBLIC ggml Threads::Threads ZLIB::ZLIB)
+ 
+ if (WHISPER_COREML)
+     target_link_libraries(whisper PRIVATE whisper.coreml)
 diff --git a/src/whisper.cpp b/src/whisper.cpp
-index 5b6e4b4..80b21b3 100644
+index 5b6e4b4..11e2b0b 100644
 --- a/src/whisper.cpp
 +++ b/src/whisper.cpp
-@@ -634,6 +634,10 @@ struct whisper_layer_encoder {
+@@ -33,6 +33,7 @@
+ #include <string>
+ #include <thread>
+ #include <vector>
++#include <zlib.h>
+ 
+ #ifdef _MSC_VER
+ #include <codecvt>
+@@ -634,6 +635,10 @@ struct whisper_layer_encoder {
      // encoder.blocks.*.mlp.2
      struct ggml_tensor * mlp_1_w;
      struct ggml_tensor * mlp_1_b;
@@ -58,7 +95,7 @@ index 5b6e4b4..80b21b3 100644
  };
  
  // token decoding layer
-@@ -725,6 +729,11 @@ struct whisper_model {
+@@ -725,6 +730,11 @@ struct whisper_model {
      // encoder.positional_embedding
      struct ggml_tensor * e_pe;
  
@@ -70,7 +107,7 @@ index 5b6e4b4..80b21b3 100644
      // encoder.conv1
      struct ggml_tensor * e_conv_1_w;
      struct ggml_tensor * e_conv_1_b;
-@@ -882,6 +891,13 @@ struct whisper_state {
+@@ -882,6 +892,14 @@ struct whisper_state {
      std::vector<float> inp_mel;
      std::vector<float> inp_mask;
  
@@ -80,11 +117,12 @@ index 5b6e4b4..80b21b3 100644
 +    std::vector<float> inp_stno;
 +    int32_t            n_windows_total   = 0;
 +    int32_t            n_windows_skipped = 0;
++    std::vector<whisper_dicow_loop_event> dicow_loop_events;
 +
      // decode output (2-dimensional array: [n_tokens][n_vocab])
      std::vector<float> logits;
  
-@@ -1891,6 +1907,54 @@ static bool whisper_model_load(struct whisper_model_loader * loader, whisper_con
+@@ -1891,6 +1909,54 @@ static bool whisper_model_load(struct whisper_model_loader * loader, whisper_con
              loader->read(loader->context, &tmp[0], tmp.size()); // read to buffer
              name.assign(&tmp[0], tmp.size());
  
@@ -139,7 +177,7 @@ index 5b6e4b4..80b21b3 100644
              if (model.tensors.find(name) == model.tensors.end()) {
                  WHISPER_LOG_ERROR("%s: unknown tensor '%s' in model file\n", __func__, name.data());
                  return false;
-@@ -2006,12 +2070,12 @@ static struct ggml_cgraph * whisper_build_graph_conv(
+@@ -2006,12 +2072,12 @@ static struct ggml_cgraph * whisper_build_graph_conv(
              cur = ggml_conv_1d_ph(ctx0, model.e_conv_1_w, mel, 1, 1);
              cur = ggml_add(ctx0, cur, model.e_conv_1_b);
  
@@ -154,7 +192,7 @@ index 5b6e4b4..80b21b3 100644
          }
  
          ggml_set_name(cur, "embd_conv");
-@@ -2066,6 +2130,13 @@ static struct ggml_cgraph * whisper_build_graph_encoder(
+@@ -2066,6 +2132,13 @@ static struct ggml_cgraph * whisper_build_graph_encoder(
  
      struct ggml_tensor * cur = ggml_view_tensor(ctx0, wstate.embd_conv);
  
@@ -168,7 +206,7 @@ index 5b6e4b4..80b21b3 100644
      const float KQscale = 1.0f/sqrtf(float(n_state_head));
  
      // ===================================================================
-@@ -2086,7 +2157,13 @@ static struct ggml_cgraph * whisper_build_graph_encoder(
+@@ -2086,7 +2159,13 @@ static struct ggml_cgraph * whisper_build_graph_encoder(
      const size_t e_pe_offset = model.e_pe->ne[0]*ggml_element_size(model.e_pe)*n_ctx*iter;
  
      struct ggml_tensor * e_pe = ggml_view_2d(ctx0, model.e_pe, model.e_pe->ne[0], n_ctx, e_pe_stride, e_pe_offset);
@@ -183,7 +221,7 @@ index 5b6e4b4..80b21b3 100644
  
      // ===================================================================
  
-@@ -2098,6 +2175,12 @@ static struct ggml_cgraph * whisper_build_graph_encoder(
+@@ -2098,6 +2177,12 @@ static struct ggml_cgraph * whisper_build_graph_encoder(
      for (int il = 0; il < n_layer; ++il) {
          const auto & layer = model.layers_encoder[il];
  
@@ -196,7 +234,7 @@ index 5b6e4b4..80b21b3 100644
          // norm
          {
              cur = ggml_norm(ctx0, inpL, hparams.eps);
-@@ -2223,7 +2306,7 @@ static struct ggml_cgraph * whisper_build_graph_encoder(
+@@ -2223,7 +2308,7 @@ static struct ggml_cgraph * whisper_build_graph_encoder(
              cur = ggml_add(ctx0, cur, layer.mlp_0_b);
  
              // GELU activation
@@ -205,7 +243,7 @@ index 5b6e4b4..80b21b3 100644
  
              // projection
              cur = ggml_mul_mat(ctx0,
-@@ -2317,7 +2400,7 @@ static struct ggml_cgraph * whisper_build_graph_cross(
+@@ -2317,7 +2402,7 @@ static struct ggml_cgraph * whisper_build_graph_cross(
          struct ggml_tensor * k;
          struct ggml_tensor * v;
  
@@ -214,7 +252,7 @@ index 5b6e4b4..80b21b3 100644
              k = ggml_view_1d(ctx0, wstate.kv_cross.k, n_state*n_ctx,
                      (ggml_element_size(wstate.kv_cross.k)*n_state)*(il*n_ctx_pad));
  
-@@ -2428,6 +2511,39 @@ static bool whisper_encode_internal(
+@@ -2428,6 +2513,39 @@ static bool whisper_encode_internal(
              return false;
          }
  
@@ -254,7 +292,7 @@ index 5b6e4b4..80b21b3 100644
          if (!ggml_graph_compute_helper(sched, gf, n_threads)) {
              return false;
          }
-@@ -2677,7 +2793,7 @@ static struct ggml_cgraph * whisper_build_graph_decoder(
+@@ -2677,7 +2795,7 @@ static struct ggml_cgraph * whisper_build_graph_decoder(
                          ggml_reshape_3d(ctx0, Qcur, n_state_head, n_head, n_tokens),
                          0, 2, 1, 3);
  
@@ -263,7 +301,7 @@ index 5b6e4b4..80b21b3 100644
                  struct ggml_tensor * Kcross =
                      ggml_view_3d(ctx0, wstate.kv_cross.k,
                              n_state_head, n_audio_ctx_pad, n_head,
-@@ -2718,7 +2834,7 @@ static struct ggml_cgraph * whisper_build_graph_decoder(
+@@ -2718,7 +2836,7 @@ static struct ggml_cgraph * whisper_build_graph_decoder(
                  struct ggml_tensor * KQ_soft_max = ggml_soft_max_ext(ctx0, KQ, nullptr, KQscale, 0.0f);
  
                  // [EXPERIMENTAL] Token-level timestamps with DTW
@@ -272,7 +310,7 @@ index 5b6e4b4..80b21b3 100644
                      if (wstate.aheads_masks.m[il] != nullptr) {
                          struct ggml_tensor * aheads_KQs = ggml_reshape_2d(ctx0, KQ_soft_max, KQ_soft_max->ne[0] * KQ_soft_max->ne[1], KQ_soft_max->ne[2]);
                          aheads_KQs = ggml_transpose(ctx0, aheads_KQs);
-@@ -2783,7 +2899,7 @@ static struct ggml_cgraph * whisper_build_graph_decoder(
+@@ -2783,7 +2901,7 @@ static struct ggml_cgraph * whisper_build_graph_decoder(
                      layer.mlp_0_b);
  
              // GELU activation
@@ -281,7 +319,7 @@ index 5b6e4b4..80b21b3 100644
  
              // projection
              cur = ggml_mul_mat(ctx0,
-@@ -3706,8 +3822,7 @@ struct whisper_context * whisper_init_with_params_no_state(struct whisper_model_
+@@ -3706,8 +3824,7 @@ struct whisper_context * whisper_init_with_params_no_state(struct whisper_model_
      ggml_time_init();
  
      if (params.flash_attn && params.dtw_token_timestamps) {
@@ -291,7 +329,7 @@ index 5b6e4b4..80b21b3 100644
      }
  
      WHISPER_LOG_INFO("%s: use gpu    = %d\n", __func__, params.use_gpu);
-@@ -3914,6 +4029,48 @@ int whisper_set_mel(
+@@ -3914,6 +4031,172 @@ int whisper_set_mel(
      return whisper_set_mel_with_state(ctx, ctx->state, data, n_len, n_mel);
  }
  
@@ -337,10 +375,134 @@ index 5b6e4b4..80b21b3 100644
 +    return (ctx && ctx->state) ? ctx->state->n_windows_skipped : 0;
 +}
 +
++int whisper_state_n_loop_events(struct whisper_state * state) {
++    return state ? (int) state->dicow_loop_events.size() : 0;
++}
++
++struct whisper_dicow_loop_event whisper_state_get_loop_event(struct whisper_state * state, int i) {
++    if (!state || i < 0 || i >= (int) state->dicow_loop_events.size()) {
++        return { 0, 0, 0.0f, -1.0f, 0, 0 };
++    }
++    return state->dicow_loop_events[i];
++}
++
++int whisper_n_loop_events(struct whisper_context * ctx) {
++    return (ctx && ctx->state) ? whisper_state_n_loop_events(ctx->state) : 0;
++}
++
++struct whisper_dicow_loop_event whisper_get_loop_event(struct whisper_context * ctx, int i) {
++    return (ctx && ctx->state) ? whisper_state_get_loop_event(ctx->state, i) : whisper_dicow_loop_event{ 0, 0, 0.0f, -1.0f, 0, 0 };
++}
++
++// DiCoW anti-loop guard: exact Whisper gzip compression ratio (level 9, gzip framing).
++static float dicow_gzip_compression_ratio(const std::string & text) {
++    if (text.empty()) {
++        return 0.0f;
++    }
++    z_stream zs = {};
++    if (deflateInit2(&zs, Z_BEST_COMPRESSION, Z_DEFLATED, 15 + 16, 8, Z_DEFAULT_STRATEGY) != Z_OK) {
++        return 0.0f;
++    }
++    const uLong bound = deflateBound(&zs, (uLong) text.size()) + 32;
++    std::vector<Bytef> out(bound);
++    zs.next_in   = reinterpret_cast<Bytef *>(const_cast<char *>(text.data()));
++    zs.avail_in  = (uInt) text.size();
++    zs.next_out  = out.data();
++    zs.avail_out = (uInt) out.size();
++    const int ret = deflate(&zs, Z_FINISH);
++    const uLong comp_size = zs.total_out;
++    deflateEnd(&zs);
++    if (ret != Z_STREAM_END || comp_size == 0) {
++        return 0.0f;
++    }
++    return (float) text.size() / (float) comp_size;
++}
++
++// DiCoW anti-loop guard: cut a repeating n-gram loop in `tokens`, keeping the first occurrence
++// and closing the segment cleanly with a valid end timestamp.
++static void dicow_trim_repetition(
++        std::vector<whisper_token_data> & tokens,
++        whisper_token eot_id,
++        whisper_token beg_id,
++        int max_ts_offset_cs) {
++    std::vector<size_t> text_pos;
++    std::vector<whisper_token> text_ids;
++    text_pos.reserve(tokens.size());
++    text_ids.reserve(tokens.size());
++    for (size_t i = 0; i < tokens.size(); ++i) {
++        if (tokens[i].id < eot_id) {
++            text_pos.push_back(i);
++            text_ids.push_back(tokens[i].id);
++        }
++    }
++
++    const size_t n = text_ids.size();
++    size_t cut_text_len = n;
++    bool found = false;
++
++    for (size_t start = 0; start < n && !found; ++start) {
++        const size_t max_p = std::min<size_t>(24, (n - start) / 3);
++        for (size_t p = 1; p <= max_p; ++p) {
++            const size_t min_reps = (p == 1) ? 4 : 3;
++            if (start + p * min_reps > n) {
++                continue;
++            }
++            bool match = true;
++            for (size_t r = 1; r < min_reps && match; ++r) {
++                for (size_t k = 0; k < p; ++k) {
++                    if (text_ids[start + r * p + k] != text_ids[start + k]) {
++                        match = false;
++                        break;
++                    }
++                }
++            }
++            if (match) {
++                cut_text_len = start + p; // keep the first occurrence only
++                found = true;
++                break;
++            }
++        }
++    }
++
++    if (found && cut_text_len > 0) {
++        tokens.resize(text_pos[cut_text_len - 1] + 1);
++    } else if (!found && !tokens.empty()) {
++        // Fallback if repetition wasn't exact token-period aligned: cap at half the window text
++        if (n > 16) {
++            tokens.resize(text_pos[n / 2 - 1] + 1);
++        }
++    }
++
++    // Ensure the trimmed sequence ends with a strictly increasing closing timestamp
++    whisper_token last_ts = beg_id;
++    for (const auto & tk : tokens) {
++        if (tk.id >= beg_id) {
++            last_ts = tk.id;
++        }
++    }
++    const int max_ts_steps = std::max(1, std::min(1500, max_ts_offset_cs / 2));
++    const whisper_token end_ts = std::max<whisper_token>(last_ts + 1, beg_id + max_ts_steps);
++    const whisper_token clamped_ts = std::min<whisper_token>(end_ts, beg_id + 1500);
++    if (tokens.empty() || tokens.back().id < beg_id) {
++        whisper_token_data td = {};
++        td.id   = clamped_ts;
++        td.tid  = clamped_ts;
++        td.p    = 1.0f;
++        td.plog = 0.0f;
++        td.pt   = 1.0f;
++        td.ptsum = 1.0f;
++        td.t0   = -1;
++        td.t1   = -1;
++        td.t_dtw = -1;
++        td.vlen = 0.0f;
++        tokens.push_back(td);
++    }
++}
++
  int whisper_encode_with_state(struct whisper_context * ctx, struct whisper_state * state, int offset, int n_threads) {
      if (!whisper_encode_internal(*ctx, *state, offset, n_threads, nullptr, nullptr)) {
          WHISPER_LOG_ERROR("%s: failed to eval\n", __func__);
-@@ -6284,22 +6441,35 @@ static void whisper_process_logits(
+@@ -6284,14 +6567,27 @@ static void whisper_process_logits(
              }
          }
  
@@ -354,25 +516,25 @@ index 5b6e4b4..80b21b3 100644
 +            const bool last_was_ts = tokens_cur.size() > 0 && tokens_cur.back().id >= vocab.token_beg;
 +            const int last_ts_pos  = decoder.has_ts ? decoder.seek_delta/2 : 0;
 +            const int tid0         = last_ts_pos + (ctx.model.has_fddt && !last_was_ts ? 1 : 0);
++
++            for (int i = vocab.token_beg; i < std::min(n_logits, vocab.token_beg + tid0); ++i) {
++                logits[i] = -INFINITY;
++            }
++        }
  
 -            for (int i = vocab.token_beg; i < vocab.token_beg + tid0; ++i) {
-+            for (int i = vocab.token_beg; i < std::min(n_logits, vocab.token_beg + tid0); ++i) {
-                 logits[i] = -INFINITY;
-             }
-         }
- 
 +        // DiCoW (WhisperTimeStampLogitsProcessorCustom): at initial step, allow only timestamps or EOT
 +        const bool dicow_initial = ctx.model.has_fddt && !params.no_timestamps && is_initial;
 +        if (dicow_initial) {
 +            const float raw_eot = logits[vocab.token_eot];
 +            for (int i = 0; i < vocab.token_beg; ++i) {
-+                logits[i] = -INFINITY;
-+            }
+                 logits[i] = -INFINITY;
+             }
 +            logits[vocab.token_eot] = raw_eot;
-+        }
-+
+         }
+ 
          // populate the logprobs array (log_softmax)
-         whisper_compute_logprobs(logits, n_logits, logprobs);
+@@ -6299,7 +6595,7 @@ static void whisper_process_logits(
  
          // if sum of probability over timestamps is above any other token, sample timestamp
          // ref: https://github.com/openai/whisper/blob/0b1ba3d46ebf7fe6f953acfd8cad62a4f851b49f/whisper/decoding.py#L431-L437
@@ -381,16 +543,17 @@ index 5b6e4b4..80b21b3 100644
              // logsumexp over timestamps
              float timestamp_logprob = -INFINITY;
              {
-@@ -6799,6 +6969,8 @@ int whisper_full_with_state(
+@@ -6799,6 +7095,9 @@ int whisper_full_with_state(
      auto & result_all = state->result_all;
  
      result_all.clear();
 +    state->n_windows_total   = 0;
 +    state->n_windows_skipped = 0;
++    state->dicow_loop_events.clear();
  
      if (n_samples > 0) {
          // compute log mel spectrogram
-@@ -7009,6 +7181,28 @@ int whisper_full_with_state(
+@@ -7009,6 +7308,28 @@ int whisper_full_with_state(
              break;
          }
  
@@ -419,7 +582,19 @@ index 5b6e4b4..80b21b3 100644
          if (params.encoder_begin_callback) {
              if (params.encoder_begin_callback(ctx, state, params.encoder_begin_callback_user_data) == false) {
                  WHISPER_LOG_ERROR("%s: encoder_begin_callback returned false - aborting\n", __func__);
-@@ -7181,7 +7375,7 @@ int whisper_full_with_state(
+@@ -7031,6 +7352,11 @@ int whisper_full_with_state(
+ 
+         int best_decoder_id = 0;
+ 
++        // DiCoW anti-loop guard state for the current 30s window
++        bool dicow_loop_pending = false;
++        whisper_dicow_loop_event dicow_loop_ev = {};
++        std::vector<whisper_token_data> dicow_greedy_tokens;
++
+         for (int it = 0; it < (int) temperatures.size(); ++it) {
+             const float t_cur = temperatures[it];
+ 
+@@ -7181,7 +7507,7 @@ int whisper_full_with_state(
                  }
              }
  
@@ -428,7 +603,7 @@ index 5b6e4b4..80b21b3 100644
                  const int64_t t_start_sample_us = ggml_time_us();
  
                  if (params.strategy == whisper_sampling_strategy::WHISPER_SAMPLING_BEAM_SEARCH) {
-@@ -7368,6 +7562,14 @@ int whisper_full_with_state(
+@@ -7368,6 +7694,14 @@ int whisper_full_with_state(
                             (params.max_tokens > 0 && i >= params.max_tokens) || // max tokens per segment reached
                             (has_ts && seek + seek_delta + delta_min >= seek_end)       // end of audio reached (100ms)
                             ) {
@@ -443,22 +618,115 @@ index 5b6e4b4..80b21b3 100644
                              if (result_len == 0 && !params.no_timestamps) {
                                  if (seek + seek_delta + delta_min >= seek_end) {
                                      result_len = i + 1;
-@@ -7399,9 +7601,11 @@ int whisper_full_with_state(
+@@ -7398,7 +7732,7 @@ int whisper_full_with_state(
+ 
                      // sometimes, the decoding can get stuck in a repetition loop
                      // this is an attempt to mitigate such cases - we flag the decoding as failed and use a fallback strategy
-                     if (i == n_max - 1 && (result_len == 0 || seek_delta < 100*WHISPER_CHUNK_SIZE/2)) {
--                        WHISPER_LOG_DEBUG("%s: decoder %d: failed due to repetition loop\n", __func__, j);
--                        failed = true;
--                        continue;
-+                        if (!(ctx->model.has_fddt && temperatures.size() == 1 && result_len > 0)) {
-+                            WHISPER_LOG_DEBUG("%s: decoder %d: failed due to repetition loop\n", __func__, j);
-+                            failed = true;
-+                            continue;
-+                        }
-                     }
+-                    if (i == n_max - 1 && (result_len == 0 || seek_delta < 100*WHISPER_CHUNK_SIZE/2)) {
++                    if (!ctx->model.has_fddt && i == n_max - 1 && (result_len == 0 || seek_delta < 100*WHISPER_CHUNK_SIZE/2)) {
+                         WHISPER_LOG_DEBUG("%s: decoder %d: failed due to repetition loop\n", __func__, j);
+                         failed = true;
+                         continue;
+@@ -7507,6 +7841,36 @@ int whisper_full_with_state(
                  }
+             }
  
-@@ -7663,7 +7867,9 @@ int whisper_full_with_state(
++            // DiCoW anti-loop guard: triggers ONLY on (1) hitting n_max without EOT or (2) gzip ratio > 2.4.
++            // Windows that trigger neither accept the exact T=0 greedy output unchanged.
++            bool dicow_hit_nmax   = false;
++            float dicow_gzip_ratio = 0.0f;
++            bool dicow_loop_triggered = false;
++            if (ctx->model.has_fddt) {
++                auto & dec0 = state->decoders[0];
++                dicow_hit_nmax = (!dec0.completed && !dec0.failed);
++                const size_t n_check = dec0.completed ? (size_t) dec0.sequence.result_len : dec0.sequence.tokens.size();
++                std::string win_text;
++                for (size_t k = 0; k < n_check && k < dec0.sequence.tokens.size(); ++k) {
++                    if (dec0.sequence.tokens[k].id < whisper_token_eot(ctx)) {
++                        win_text += whisper_token_to_str(ctx, dec0.sequence.tokens[k].id);
++                    }
++                }
++                dicow_gzip_ratio = dicow_gzip_compression_ratio(win_text);
++                dicow_loop_triggered = dicow_hit_nmax || (dicow_gzip_ratio > 2.4f);
++
++                if (it == 0 && dicow_loop_triggered) {
++                    dicow_loop_pending = true;
++                    dicow_loop_ev.seek_cs       = seek;
++                    dicow_loop_ev.hit_nmax      = dicow_hit_nmax ? 1 : 0;
++                    dicow_loop_ev.gzip_ratio    = dicow_gzip_ratio;
++                    dicow_loop_ev.resolved_temp = -1.0f;
++                    dicow_loop_ev.trimmed       = 0;
++                    dicow_loop_ev.retries       = 0;
++                    dicow_greedy_tokens         = dec0.sequence.tokens;
++                }
++            }
++
+             // rank the resulting sequences and select the best one
+             {
+                 double best_score = -INFINITY;
+@@ -7545,17 +7909,50 @@ int whisper_full_with_state(
+ 
+             bool success = true;
+ 
+-            // was the decoding successful for the current temperature?
+-            // do fallback only if:
+-            // - we are not at the last temperature
+-            if (it != (int) temperatures.size() - 1) {
+-                const auto & decoder = state->decoders[best_decoder_id];
+-
+-                if (decoder.failed ||
+-                    (decoder.sequence.avg_logprobs < params.logprob_thold && state->no_speech_prob < params.no_speech_thold)) {
+-                    WHISPER_LOG_DEBUG("%s: failed due to avg_logprobs %8.5f < %8.5f and no_speech_prob %8.5f < %8.5f\n", __func__, decoder.sequence.avg_logprobs, params.logprob_thold, state->no_speech_prob, params.no_speech_thold);
+-                    success = false;
+-                    state->n_fail_p++;
++            if (ctx->model.has_fddt) {
++                auto & dec0 = state->decoders[best_decoder_id];
++                if (dicow_loop_pending && it > 0) {
++                    dicow_loop_ev.retries = it;
++                }
++                const bool retry_needed = (it == 0) ? dicow_loop_triggered : (dicow_loop_triggered || dec0.failed);
++                if (retry_needed) {
++                    if (it != (int) temperatures.size() - 1) {
++                        success = false;
++                        state->n_fail_h++;
++                    } else if (dicow_loop_pending) {
++                        // All temperature retries exhausted: cut repetition from greedy sequence, keep first occurrence
++                        dec0.sequence.tokens = dicow_greedy_tokens;
++                        dicow_trim_repetition(
++                            dec0.sequence.tokens,
++                            whisper_token_eot(ctx),
++                            whisper_token_beg(ctx),
++                            std::min(seek_end - seek, 100 * WHISPER_CHUNK_SIZE));
++                        dec0.sequence.result_len = (int) dec0.sequence.tokens.size();
++                        dec0.seek_delta          = std::min(seek_end - seek, 100 * WHISPER_CHUNK_SIZE);
++                        dec0.failed              = false;
++                        dec0.completed           = true;
++                        dicow_loop_ev.resolved_temp = -1.0f;
++                        dicow_loop_ev.trimmed       = 1;
++                        state->dicow_loop_events.push_back(dicow_loop_ev);
++                    }
++                } else if (dicow_loop_pending) {
++                    dicow_loop_ev.resolved_temp = t_cur;
++                    dicow_loop_ev.trimmed       = 0;
++                    state->dicow_loop_events.push_back(dicow_loop_ev);
++                }
++            } else {
++                // was the decoding successful for the current temperature?
++                // do fallback only if:
++                // - we are not at the last temperature
++                if (it != (int) temperatures.size() - 1) {
++                    const auto & decoder = state->decoders[best_decoder_id];
++
++                    if (decoder.failed ||
++                        (decoder.sequence.avg_logprobs < params.logprob_thold && state->no_speech_prob < params.no_speech_thold)) {
++                        WHISPER_LOG_DEBUG("%s: failed due to avg_logprobs %8.5f < %8.5f and no_speech_prob %8.5f < %8.5f\n", __func__, decoder.sequence.avg_logprobs, params.logprob_thold, state->no_speech_prob, params.no_speech_thold);
++                        success = false;
++                        state->n_fail_p++;
++                    }
+                 }
+             }
+ 
+@@ -7663,7 +8060,9 @@ int whisper_full_with_state(
                              i++;
                          }
                          i--;
@@ -469,7 +737,7 @@ index 5b6e4b4..80b21b3 100644
                          i0 = i + 1;
                          speaker_turn_next = false;
                      }
-@@ -7728,6 +7934,12 @@ int whisper_full_with_state(
+@@ -7728,6 +8127,12 @@ int whisper_full_with_state(
              if (single_timestamp_ending) {
                  WHISPER_LOG_DEBUG("single timestamp ending - skip entire chunk\n");
                  seek_delta = std::min(seek_end - seek, WHISPER_CHUNK_SIZE * 100);
@@ -482,7 +750,7 @@ index 5b6e4b4..80b21b3 100644
              }
  
              // update audio window
-@@ -8846,6 +9058,11 @@ static void whisper_exp_compute_token_level_timestamps_dtw(
+@@ -8846,6 +9251,11 @@ static void whisper_exp_compute_token_level_timestamps_dtw(
      }
      tokens.push_back(whisper_token_eot(ctx));
  

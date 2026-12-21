@@ -129,11 +129,15 @@ def score_run(corpus_dir: Path, out_dir: Path, meetings: list[str], node_bin: st
     ref_seglst: list[dict[str, Any]] = []
     hyp_seg_seglst: list[dict[str, Any]] = []
     hyp_word_seglst: list[dict[str, Any]] = []
+    hyp_word_mid_seglst: list[dict[str, Any]] = []
 
     per_meeting: dict[str, Any] = {}
+    all_loop_events: list[dict[str, Any]] = []
     tot_wer_err = tot_wer_len = tot_wer_del = 0
     all_mid: list[float] = []
     all_signed: list[float] = []
+    all_mid_v2: list[float] = []
+    all_signed_v2: list[float] = []
     tot_audio_s = tot_seg_dur = tot_ref_seg_dur = 0.0
     tot_segs = spread_segs = 0
 
@@ -181,29 +185,35 @@ def score_run(corpus_dir: Path, out_dir: Path, meetings: list[str], node_bin: st
             key=lambda x: (x[0], x[1]),
         )
         ref_tw = expand_words(ref_word_items, node_bin)
-        hyp_word_items = [(float(t["start"]), float(t["end"]), f"S{t['speaker']}", str(t["text"])) for t in hyp.get("tokens", [])]
-        hyp_tw = expand_words(hyp_word_items, node_bin)
+        def align_word_times(tok_list: list[dict[str, Any]], seglst_out: list[dict[str, Any]], mid_out: list[float], signed_out: list[float]) -> list[float]:
+            hyp_word_items = [(float(t["start"]), float(t["end"]), f"S{t['speaker']}", str(t["text"])) for t in tok_list]
+            hyp_tw = expand_words(hyp_word_items, node_bin)
+            for ws, we, spk, tok in hyp_tw:
+                seglst_out.append({"session_id": m, "speaker": spk, "start_time": ws, "end_time": we, "words": tok})
+            ali = kaldialign.align([w[3] for w in ref_tw], [w[3] for w in hyp_tw], "<eps>")
+            ri = hi = 0
+            diffs: list[float] = []
+            for r_tok, h_tok in ali:
+                if r_tok != "<eps>" and h_tok != "<eps>":
+                    if r_tok == h_tok:
+                        sm = 0.5 * (hyp_tw[hi][0] + hyp_tw[hi][1]) - 0.5 * (ref_tw[ri][0] + ref_tw[ri][1])
+                        signed_out.append(sm)
+                        d = abs(sm)
+                        diffs.append(d)
+                        mid_out.append(d)
+                    ri += 1
+                    hi += 1
+                elif r_tok != "<eps>":
+                    ri += 1
+                else:
+                    hi += 1
+            return diffs
 
-        for ws, we, spk, tok in hyp_tw:
-            hyp_word_seglst.append({"session_id": m, "speaker": spk, "start_time": ws, "end_time": we, "words": tok})
+        m_diffs = align_word_times(hyp.get("tokens", []), hyp_word_seglst, all_mid, all_signed)
+        m_diffs_v2 = align_word_times(hyp.get("tokens_midpoint", hyp.get("tokens", [])), hyp_word_mid_seglst, all_mid_v2, all_signed_v2)
 
-        ali = kaldialign.align([w[3] for w in ref_tw], [w[3] for w in hyp_tw], "<eps>")
-        ri = hi = 0
-        m_diffs: list[float] = []
-        for r_tok, h_tok in ali:
-            if r_tok != "<eps>" and h_tok != "<eps>":
-                if r_tok == h_tok:
-                    sm = 0.5 * (hyp_tw[hi][0] + hyp_tw[hi][1]) - 0.5 * (ref_tw[ri][0] + ref_tw[ri][1])
-                    all_signed.append(sm)
-                    d = abs(sm)
-                    m_diffs.append(d)
-                    all_mid.append(d)
-                ri += 1
-                hi += 1
-            elif r_tok != "<eps>":
-                ri += 1
-            else:
-                hi += 1
+        m_loop_events = hyp.get("loop_guard_events", [])
+        all_loop_events.extend(m_loop_events)
 
         ref_sorted = sorted(ref["segments"], key=lambda s: s["start"])
         hyp_sorted = sorted(hyp_segs, key=lambda s: s["start"])
@@ -222,8 +232,10 @@ def score_run(corpus_dir: Path, out_dir: Path, meetings: list[str], node_bin: st
             "del_pct": round(wer["del"] / wer["length"] * 100, 2) if wer["length"] else 0.0,
             "matched_words": len(m_diffs),
             "median_word_err_s": round(statistics.median(m_diffs), 3) if m_diffs else None,
+            "median_word_err_mid_s": round(statistics.median(m_diffs_v2), 3) if m_diffs_v2 else None,
             "gt2s_pct": round(100.0 * sum(1 for d in m_diffs if d > 2.0) / len(m_diffs), 2) if m_diffs else None,
             "gt5s_pct": round(100.0 * sum(1 for d in m_diffs if d > 5.0) / len(m_diffs), 2) if m_diffs else None,
+            "loop_guard_triggers": len(m_loop_events),
             "diar_s": hyp.get("diar_s"),
             "load_s": hyp.get("load_s"),
             "asr_s": hyp.get("asr_s"),
@@ -238,22 +250,44 @@ def score_run(corpus_dir: Path, out_dir: Path, meetings: list[str], node_bin: st
     ref_obj = meeteval.io.SegLST(ref_seglst)
     hyp_seg_obj = meeteval.io.SegLST(hyp_seg_seglst)
     hyp_word_obj = meeteval.io.SegLST(hyp_word_seglst)
+    hyp_word_mid_obj = meeteval.io.SegLST(hyp_word_mid_seglst)
 
     tcp_seg = meeteval.wer.tcpwer(ref_obj, hyp_seg_obj, collar=5)
     cp_seg = meeteval.wer.cpwer(ref_obj, hyp_seg_obj)
     tcp_word = meeteval.wer.tcpwer(ref_obj, hyp_word_obj, collar=5)
+    tcp_word_mid = meeteval.wer.tcpwer(ref_obj, hyp_word_mid_obj, collar=5)
 
     tcp_seg_avg = meeteval.wer.combine_error_rates(tcp_seg)
     cp_seg_avg = meeteval.wer.combine_error_rates(cp_seg)
     tcp_word_avg = meeteval.wer.combine_error_rates(tcp_word)
+    tcp_word_mid_avg = meeteval.wer.combine_error_rates(tcp_word_mid)
 
     for m in meetings:
         per_meeting[m]["tcpwer_seg"] = round(tcp_seg[m].error_rate * 100, 2)
         per_meeting[m]["cpwer"] = round(cp_seg[m].error_rate * 100, 2)
         per_meeting[m]["tcpwer_word"] = round(tcp_word[m].error_rate * 100, 2)
+        per_meeting[m]["tcpwer_word_midpoint"] = round(tcp_word_mid[m].error_rate * 100, 2)
 
-    all_mid.sort()
-    n = len(all_mid)
+    def summarize_wt(mids: list[float], signeds: list[float]) -> dict[str, Any]:
+        s_mids = sorted(mids)
+        n = len(s_mids)
+        return {
+            "matched_words": n,
+            "median_mid_err_s": round(s_mids[n // 2], 3) if n else None,
+            "p90_mid_err_s": round(s_mids[int(0.9 * n)], 3) if n else None,
+            "p95_mid_err_s": round(s_mids[int(0.95 * n)], 3) if n else None,
+            "bias_median_s": round(statistics.median(signeds), 3) if n else None,
+            "gt025s_pct": round(100.0 * sum(1 for d in s_mids if d > 0.25) / n, 1) if n else None,
+            "gt05s_pct": round(100.0 * sum(1 for d in s_mids if d > 0.5) / n, 1) if n else None,
+            "gt1s_pct": round(100.0 * sum(1 for d in s_mids if d > 1.0) / n, 2) if n else None,
+            "gt2s_pct": round(100.0 * sum(1 for d in s_mids if d > 2.0) / n, 2) if n else None,
+            "gt5s_pct": round(100.0 * sum(1 for d in s_mids if d > 5.0) / n, 2) if n else None,
+            "gt30s_pct": round(100.0 * sum(1 for d in s_mids if d > 30.0) / n, 2) if n else None,
+            "segments_over_audio": round(tot_seg_dur / tot_audio_s, 3) if tot_audio_s else None,
+            "ref_segments_over_audio": round(tot_ref_seg_dur / tot_audio_s, 3) if tot_audio_s else None,
+            "spread_segments": f"{spread_segs} of {tot_segs}",
+        }
+
     return {
         "meetings_count": len(meetings),
         "meetings": meetings,
@@ -264,23 +298,14 @@ def score_run(corpus_dir: Path, out_dir: Path, meetings: list[str], node_bin: st
             "cpwer": round(cp_seg_avg.error_rate * 100, 2),
             "tcpwer_seg": round(tcp_seg_avg.error_rate * 100, 2),
             "tcpwer_word": round(tcp_word_avg.error_rate * 100, 2),
+            "tcpwer_word_midpoint": round(tcp_word_mid_avg.error_rate * 100, 2),
             "speakers_exact": f"{sum(1 for m in meetings if per_meeting[m]['hyp_speakers'] == per_meeting[m]['ref_speakers'])}/{len(meetings)}",
         },
-        "word_times": {
-            "matched_words": n,
-            "median_mid_err_s": round(all_mid[n // 2], 3) if n else None,
-            "p90_mid_err_s": round(all_mid[int(0.9 * n)], 3) if n else None,
-            "p95_mid_err_s": round(all_mid[int(0.95 * n)], 3) if n else None,
-            "bias_median_s": round(statistics.median(all_signed), 3) if n else None,
-            "gt025s_pct": round(100.0 * sum(1 for d in all_mid if d > 0.25) / n, 1) if n else None,
-            "gt05s_pct": round(100.0 * sum(1 for d in all_mid if d > 0.5) / n, 1) if n else None,
-            "gt1s_pct": round(100.0 * sum(1 for d in all_mid if d > 1.0) / n, 2) if n else None,
-            "gt2s_pct": round(100.0 * sum(1 for d in all_mid if d > 2.0) / n, 2) if n else None,
-            "gt5s_pct": round(100.0 * sum(1 for d in all_mid if d > 5.0) / n, 2) if n else None,
-            "gt30s_pct": round(100.0 * sum(1 for d in all_mid if d > 30.0) / n, 2) if n else None,
-            "segments_over_audio": round(tot_seg_dur / tot_audio_s, 3) if tot_audio_s else None,
-            "ref_segments_over_audio": round(tot_ref_seg_dur / tot_audio_s, 3) if tot_audio_s else None,
-            "spread_segments": f"{spread_segs} of {tot_segs}",
+        "word_times": summarize_wt(all_mid, all_signed),
+        "word_times_midpoint": summarize_wt(all_mid_v2, all_signed_v2),
+        "loop_guard": {
+            "total_triggers": len(all_loop_events),
+            "events": all_loop_events,
         },
         "per_meeting": per_meeting,
     }
@@ -359,6 +384,9 @@ def main() -> None:
         t1 = time.perf_counter()
         aproc = subprocess.run(cmd, capture_output=True, text=True, check=True)
         asr_wall_s = time.perf_counter() - t1
+        for line in aproc.stderr.splitlines():
+            if "[LOOP-GUARD]" in line:
+                print(line, flush=True)
         asr_tl = parse_time_l(aproc.stderr)
         asr_fp = asr_tl.get("peak_footprint_bytes", 0)
         asr_rss = asr_tl.get("max_rss_bytes", 0)

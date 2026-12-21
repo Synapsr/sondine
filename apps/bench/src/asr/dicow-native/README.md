@@ -9,6 +9,7 @@ This directory is a benchmark prototype outside the desktop app (`apps/desktop/`
 - `dicow-whisper-cpp.patch`: patch against `whisper.cpp` `v1.8.3` adding:
   - 33 diagonal FDDT layers (`encoder.initial_fddt` + `encoder.blocks.0..31.fddt`, kept in F32 during quantization) and 4-channel 50 Hz STNO input (`whisper_set_stno`);
   - `WhisperTimeStampLogitsProcessorCustom` immediate `<|endoftext|>` rule at step 0, strict-increasing segment end timestamps, full `448`-token context limit (`n_max`), exact `ggml_gelu_erf`, and `generation.py`-matching segment boundary slicing and rollback;
+  - targeted anti-loop guard triggering only when a 30 s window hits `n_max` without `<|endoftext|>` or exceeds Whisper's `gzip` compression ratio (`> 2.4`), retrying at `T = 0.2..1.0` and falling back to cutting the repeated n-gram (keeping the first occurrence), with structured event logging;
   - silent-window skipping (`(speaker, 30 s)` windows where target + overlap activity is zero);
   - Flash Attention in the encoder and decoder self-attention alongside `WHISPER_AHEADS_LARGE_V3` DTW word timestamps (cross-attention uses standard matmul only when DTW is enabled).
 - `fetch-and-build.sh`: clones pinned `whisper.cpp` `v1.8.3` into an external work directory, verifies the commit hash, applies `dicow-whisper-cpp.patch`, and builds `libwhisper.a`, `whisper-quantize`, and `sondine-dicow-cli` with Metal enabled.

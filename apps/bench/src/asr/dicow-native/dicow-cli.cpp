@@ -89,6 +89,7 @@ struct SegmentOut {
     double end;
     std::string text;
     std::vector<WordToken> words;
+    std::vector<WordToken> words_mid;
 };
 
 static std::vector<WordToken> synthesize_segment_words(const SegmentOut & seg, double duration_s) {
@@ -127,7 +128,8 @@ static std::vector<WordToken> extract_dtw_words(
         double seg_start,
         double seg_end,
         double duration_s,
-        bool use_dtw) {
+        bool use_dtw,
+        bool midpoint_interval = false) {
     const int n_tok = whisper_full_n_tokens(ctx, i_seg);
     const whisper_token eot = whisper_token_eot(ctx);
 
@@ -152,20 +154,28 @@ static std::vector<WordToken> extract_dtw_words(
         return {};
     }
 
-    // Fill any missing t_dtw monotonically and compute per-token (start, end)
-    std::vector<double> tok_st(text_toks.size()), tok_en(text_toks.size());
+    // Fill any missing t_dtw monotonically and compute per-token (start, end).
+    // Standard mode: tok_st[k] = t_dtw[k], tok_en[k] = t_dtw[k+1] (or seg_end).
+    // Midpoint-boundary mode: tok_st[k] = (t_prev + t_cur)/2, tok_en[k] = (t_cur + t_next)/2,
+    // placing boundaries midway between consecutive DTW anchors so each token stays centered on t_dtw[k].
+    std::vector<double> dtw_t(text_toks.size()), tok_st(text_toks.size()), tok_en(text_toks.size());
     double prev_t = seg_start;
     for (size_t k = 0; k < text_toks.size(); ++k) {
         double t = text_toks[k].t_dtw_s >= 0.0 ? text_toks[k].t_dtw_s : prev_t;
         t = std::clamp(t, seg_start, seg_end);
-        tok_st[k] = t;
+        dtw_t[k] = t;
         prev_t = t;
     }
-    for (size_t k = 0; k < text_toks.size(); ++k) {
-        if (k + 1 < text_toks.size()) {
-            tok_en[k] = std::max(tok_st[k], tok_st[k + 1]);
-        } else {
-            tok_en[k] = std::max(tok_st[k], seg_end);
+    if (midpoint_interval) {
+        for (size_t k = 0; k < text_toks.size(); ++k) {
+            tok_st[k] = (k == 0) ? seg_start : 0.5 * (dtw_t[k - 1] + dtw_t[k]);
+            tok_en[k] = (k + 1 < text_toks.size()) ? 0.5 * (dtw_t[k] + dtw_t[k + 1]) : seg_end;
+            tok_en[k] = std::max(tok_st[k], tok_en[k]);
+        }
+    } else {
+        for (size_t k = 0; k < text_toks.size(); ++k) {
+            tok_st[k] = dtw_t[k];
+            tok_en[k] = (k + 1 < text_toks.size()) ? std::max(dtw_t[k], dtw_t[k + 1]) : std::max(dtw_t[k], seg_end);
         }
     }
 
@@ -393,7 +403,7 @@ int main(int argc, char ** argv) {
     wparams.n_threads         = threads;
     wparams.greedy.best_of    = 1;
     wparams.temperature       = 0.0f;
-    wparams.temperature_inc   = 0.0f;
+    wparams.temperature_inc   = 0.2f; // used ONLY by DiCoW anti-loop guard (n_max or gzip > 2.4)
     wparams.no_context        = true;
     wparams.n_max_text_ctx    = 0;
     wparams.no_timestamps     = false;
@@ -413,6 +423,7 @@ int main(int argc, char ** argv) {
     wparams.logits_filter_callback = dicow_logits_filter;
 
     std::vector<SegmentOut> all_segments;
+    json j_loop_events = json::array();
     std::vector<float> stno_buf(4 * static_cast<size_t>(num_stno_frames));
     int windows_total = 0;
     int windows_skipped = 0;
@@ -450,6 +461,34 @@ int main(int argc, char ** argv) {
         windows_total   += whisper_n_windows_total(ctx);
         windows_skipped += whisper_n_windows_skipped(ctx);
 
+        const int n_loop_ev = whisper_n_loop_events(ctx);
+        for (int li = 0; li < n_loop_ev; ++li) {
+            const whisper_dicow_loop_event ev = whisper_get_loop_event(ctx, li);
+            const double win_st = round3(static_cast<double>(ev.seek_cs) * 0.01);
+            const double win_en = round3(std::min(duration_s, win_st + 30.0));
+            const std::string reason = (ev.hit_nmax && ev.gzip_ratio > 2.4f)
+                ? "n_max+gzip>2.4"
+                : (ev.hit_nmax ? "n_max" : "gzip>2.4");
+            const std::string outcome = ev.trimmed
+                ? "trimmed_after_T=1.0"
+                : ("retry_ok_T=" + std::to_string(ev.resolved_temp).substr(0, 3));
+            std::fprintf(stderr,
+                "[LOOP-GUARD] meeting=%s spk=S%d window=[%.2f-%.2fs] reason=%s ratio=%.2f outcome=%s retries=%d\n",
+                meeting_id.c_str(), s, win_st, win_en, reason.c_str(), ev.gzip_ratio, outcome.c_str(), ev.retries);
+            j_loop_events.push_back({
+                {"meeting", meeting_id},
+                {"speaker", s},
+                {"window_start_s", win_st},
+                {"window_end_s", win_en},
+                {"reason", reason},
+                {"hit_nmax", ev.hit_nmax != 0},
+                {"gzip_ratio", round3(ev.gzip_ratio)},
+                {"resolved_temp", ev.resolved_temp},
+                {"trimmed", ev.trimmed != 0},
+                {"retries", ev.retries},
+            });
+        }
+
         const int n_segs = whisper_full_n_segments(ctx);
         for (int i = 0; i < n_segs; ++i) {
             const char * raw_txt = whisper_full_get_segment_text(ctx, i);
@@ -457,10 +496,12 @@ int main(int argc, char ** argv) {
             if (txt.empty()) continue;
             double st = std::clamp(static_cast<double>(whisper_full_get_segment_t0(ctx, i)) * 0.01, 0.0, duration_s);
             double en = std::clamp(static_cast<double>(whisper_full_get_segment_t1(ctx, i)) * 0.01, st, duration_s);
-            SegmentOut seg{s, round3(st), round3(en), txt, {}};
-            seg.words = extract_dtw_words(ctx, i, s, seg.start, seg.end, duration_s, use_dtw);
+            SegmentOut seg{s, round3(st), round3(en), txt, {}, {}};
+            seg.words = extract_dtw_words(ctx, i, s, seg.start, seg.end, duration_s, use_dtw, false);
+            seg.words_mid = extract_dtw_words(ctx, i, s, seg.start, seg.end, duration_s, use_dtw, true);
             if (seg.words.empty()) {
                 seg.words = synthesize_segment_words(seg, duration_s);
+                seg.words_mid = seg.words;
             }
             all_segments.push_back(std::move(seg));
         }
@@ -477,6 +518,7 @@ int main(int argc, char ** argv) {
 
     json j_segs = json::array();
     json j_toks = json::array();
+    json j_toks_mid = json::array();
     for (const auto & seg : all_segments) {
         j_segs.push_back({
             {"speaker", seg.speaker},
@@ -486,6 +528,14 @@ int main(int argc, char ** argv) {
         });
         for (const auto & w : seg.words) {
             j_toks.push_back({
+                {"speaker", w.speaker},
+                {"start", w.start},
+                {"end", w.end},
+                {"text", w.text},
+            });
+        }
+        for (const auto & w : seg.words_mid) {
+            j_toks_mid.push_back({
                 {"speaker", w.speaker},
                 {"start", w.start},
                 {"end", w.end},
@@ -505,8 +555,10 @@ int main(int argc, char ** argv) {
         {"dtw", use_dtw},
         {"windows_total", windows_total},
         {"windows_skipped", windows_skipped},
+        {"loop_guard_events", j_loop_events},
         {"segments", j_segs},
         {"tokens", j_toks},
+        {"tokens_midpoint", j_toks_mid},
     };
 
     std::ofstream fout(out_path);
