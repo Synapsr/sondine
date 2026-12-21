@@ -1,13 +1,20 @@
 # 067 — DiCoW on this Mac: the efficient transcription
 
-Status: Proposed — 2026-12-21; Accepted, with Téo's words, once the weights'
-hosting is settled. From Téo, 2026-12-21: « oui, remplace le tier léger, parfait et même
-pour les 32 giga avoir la possibilité de choisir entre nemotron et lui ça
-peut être utile ». Supersedes ADR 062's engines (Qwen3-ASR 1.7B, Parakeet's
-light pass) and keeps its consent rules. Amends ADR 066 (« No change to local
-macOS desktop yet »), ADR 018 (the row for Macs under 32 GB), ADR 040 (« Ce
-Mac » is Nemotron or DiCoW) and ADR 028 (« one heavy model » counts DiCoW
-under 32 GB).
+Status: Proposed — 2026-12-21; Accepted, with Téo's words, once the
+coordinating thread has reviewed the weights' repository and made it
+public. From Téo, 2026-12-21: « oui, remplace le tier léger, parfait et
+même pour les 32 giga avoir la possibilité de choisir entre nemotron et lui
+ça peut être utile », then, with the loop guard's figures: « Je pense que ça
+serait plus pertinent du coup d'avoir dicow par défaut partout et d'avoir
+un petit truc éducatif qui dit si votre diarisation a mal marché ou est
+dans plusieurs langues, etc. Dans les cas où Nemotron est meilleur,
+proposer de retranscrire avec Nemotron. Mais en général, peut-être qu'on
+peut partir sur du défaut avec dicow. » On hosting: « on fait ça ».
+Supersedes ADR 062's engines (Qwen3-ASR 1.7B, Parakeet's light pass) and
+keeps its consent rules. Amends ADR 066 (« No change to local macOS desktop
+yet »), ADR 018 (both rows: DiCoW is the default on every Mac), ADR 040
+(« Ce Mac » is DiCoW, or Nemotron from 32 GB) and ADR 028 (« one heavy
+model » counts DiCoW).
 
 ## Context
 
@@ -52,8 +59,9 @@ DiCoW loads:
 
 On this one corpus, in one language, DiCoW now does better than Nemotron
 (17.29 % against 17.90 %); ADR 018's rule (a cheaper engine within 2 points)
-is met. Téo keeps Nemotron the default from 32 GB and lets the user choose
-DiCoW there.
+is met at every size of Mac. Téo makes DiCoW the default everywhere, 32 GB
+included, Nemotron an option from 32 GB, with a notice that offers it on an
+episode DiCoW probably got wrong.
 
 ## Decision
 
@@ -74,8 +82,12 @@ The models step under the DiCoW card says its size from the Mac's memory:
 « 1,5 Go à télécharger » / "1.5 GB to download" from 16 GB, « 1 Go » / "1 GB"
 on 8 GB, plus the diarizer's 0.1 GB when it is not installed.
 
-No « (recommandé) » on the Mac: from 32 GB Nemotron stays the default
-(coordinating thread, 2026-12-21).
+No « (recommandé) » on the Mac. « Ce Mac · efficient » is the choice the
+first run offers on every Mac, 32 GB included; from 32 GB « Ce Mac ·
+conversations multilingues » (Nemotron) stays an option, there and in
+Settings. A choice already made is never changed: a 32 GB Mac already on
+Nemotron stays on it; only the first run and the default change (Téo,
+2026-12-21).
 
 The first run on a Mac under 32 GB: « Ce Mac · conversations multilingues »
 unavailable, and why (`welcome_device_why_detail`): « Ce modèle demande
@@ -97,9 +109,10 @@ conversation. Without this model, Sondine still records, and transcribes
 later."
 
 ADR 062's consent holds unchanged: never switched on for the user; the
-first run on a small Mac shows DiCoW below, not picked; choosing it leads to
-its download, which the user starts; on a Mac of 32 GB the first run shows
-Nemotron as before and Settings offers DiCoW. The choice stays
+first run offers DiCoW on every Mac, not picked until the user picks it;
+choosing it leads to its download, which the user starts; on a Mac of
+32 GB the first run also shows Nemotron, below it, and Settings offers
+both. The choice stays
 `compute.choose({ destination: "device", deviceMode })`; no new procedure,
 no new usage event, nothing new in the anonymous report (ADR 042).
 
@@ -134,7 +147,7 @@ they start (decided by the coordinating thread, 2026-12-21).
   separate app, not a second executable in Sondine Transcribe: whisper.cpp
   and transcribe.cpp carry two ggml versions whose symbols and
   `default.metallib` would collide.
-- **The worker** (`native/dicow-worker/sondine-dicow-worker.c`) speaks
+- **The worker** (`native/dicow-worker/sondine-dicow-worker.cpp`) speaks
   protocol 3 as `sondine-transcribe-worker` does, so
   `createSpeechWorkerEngine` drives it. The JSON, base64 and output code
   both workers need moves to `native/worker-common/`, used by both. One
@@ -193,16 +206,28 @@ they start (decided by the coordinating thread, 2026-12-21).
 - **Artifacts** (user downloads, pinned, sha256-checked, ADR 005 and 016),
   role `dicow` (was `light`):
 
-  | Model                                        | Size    | License     | For            |
-  | -------------------------------------------- | ------- | ----------- | -------------- |
-  | DiCoW v3.3 large `Q8_0`, GGML                | 1.5 GiB | CC-BY-4.0   | 16 GB and more |
-  | DiCoW v3.3 large `Q5_0`, GGML                | 1.0 GiB | CC-BY-4.0   | under 16 GB    |
-  | Nemotron-3-Diarization 99M Q8_0 (`9096d41`)  | 0.11 GB | OpenMDW-1.1 | every DiCoW    |
+  | Model                                        | Size            | License     | For            |
+  | -------------------------------------------- | --------------- | ----------- | -------------- |
+  | DiCoW v3.3 large `Q8_0`, GGML                | 1,657,893,107 B | CC-BY-4.0   | 16 GB and more |
+  | DiCoW v3.3 large `Q5_0`, GGML                | 1,082,495,027 B | CC-BY-4.0   | under 16 GB    |
+  | Nemotron-3-Diarization 99M Q8_0 (`9096d41`)  | 0.11 GB         | OpenMDW-1.1 | every DiCoW    |
 
-  The notices name BUT-FIT's model at revision
-  `e4198692189ff6058eaa1e7b63401911e0d78974`, and the changes CC-BY-4.0
-  asks to state: converted to GGML, CTC head removed, quantized, FDDT
-  layers kept in F32. Where the files come from is Téo's first question.
+  The two GGML files are ours, in `Synapsr/dicow-v3.3-large-ggml` on
+  Hugging Face (Téo: « on fait ça »), pinned at commit
+  `cde2c7a096f9b61d2af096920fb993accd0a749e`:
+
+  - `https://huggingface.co/Synapsr/dicow-v3.3-large-ggml/resolve/cde2c7a096f9b61d2af096920fb993accd0a749e/ggml-dicow-v3.3-large-q8_0.bin`,
+    sha256 `6973ac9ba78860c0b50d990a95cb21b38e866247d279c5979f388668ba6bc382`;
+  - `https://huggingface.co/Synapsr/dicow-v3.3-large-ggml/resolve/cde2c7a096f9b61d2af096920fb993accd0a749e/ggml-dicow-v3.3-large-q5_0.bin`,
+    sha256 `5d98153b438867ee2f84febc7aafad3a6f4608a175333da71ae6f27d5bf09141`.
+
+  `native/dicow-worker/weights/reproduce.sh` rebuilds both byte for byte
+  from BUT-FIT's safetensors (checked 2026-12-21: the same three sha256,
+  F16 included). The repository's card and the notices name BUT-FIT's model
+  at revision `e4198692189ff6058eaa1e7b63401911e0d78974`, and the changes
+  CC-BY-4.0 asks to state: converted to GGML, CTC head removed, quantized,
+  FDDT layers kept in F32. The repository is private until the coordinating
+  thread has reviewed and published it; the catalog's URL works from then.
   Core names the file a Mac needs from its memory (`ModelsStatus.dicow`,
   with ADR 062's 1 GiB margin: a 16 GB Mac reports a little under 16 GiB).
 - **Provenance.** A transcript names `dicow-v3.3-large-nemotron-diar`, the
@@ -231,6 +256,58 @@ they start (decided by the coordinating thread, 2026-12-21).
   together; that is a later measurement, not this decision.
 - **Not measured yet:** the app's whole cycle with Sondine running on a
   16 GB Mac, and any 8 GB Mac. Both are acceptance steps below.
+
+### The notice: an episode DiCoW probably got wrong
+
+DiCoW follows one language and the diarizer's voices; Nemotron follows a
+conversation that changes language and finds its own voices. When an
+episode shows a sign that DiCoW worked badly, a notice offers to transcribe
+it again with Nemotron (Téo, 2026-12-21).
+
+- **Several languages.** The worker still decodes a request in one
+  language, but reads the language probabilities of every window it
+  decodes, from the encoder output `whisper_full` already computed: the
+  patch runs the one decoder step of language detection there
+  (`whisper_get_window_lang_probs`), a few milliseconds a window, no encoder
+  run again. `end` gains `heard`, each language at a high probability with
+  its count of windows (`{"fr": 41, "en": 9}`: no text, no time), which the
+  run's `engine_config` keeps. The episode carries the hint when at least
+  two languages are heard. « High » and the least count of windows are set
+  on the measures under « Measuring outside French » (FLEURS, the mixed
+  French and English probe) and on SUMM-RE's and AMI's meetings, which are
+  in one language: their false positives are written here before release.
+- **Voices badly separated.** Candidates, all from what the diarizer and
+  the worker already give: the share of overlapped speech, the share of
+  turns under 1 s, a voice with under 2 % of the speech, and windows where
+  a voice is active for more than 5 s and DiCoW writes nothing. Each is
+  measured on SUMM-RE's eight meetings and AMI's test meetings against the
+  meetings where Nemotron does better than DiCoW by 2 points or more. A
+  signal ships only if it separates them, with its false positives written
+  here; otherwise only the languages' signal ships. With so few meetings
+  the measure may well keep none.
+- **Where and when.** Only where it can be acted on: a Mac on which Nemotron
+  can run (32 GB and more), Nemotron installed or to download. On a smaller
+  Mac there is no notice, until the Cloud serves Nemotron. Once per
+  episode, on its page, above the transcript; closing it is for good. The
+  why sits behind a hover or a click, as elsewhere in the app.
+- **The action.** « Retranscrire avec Nemotron » calls `analysis.request`
+  with one new member, `engine: "nemotron"`, for that one job (the window's
+  only; the MCP tool's input does not change). Same procedure, same event
+  (`analysis_requested`, rule `action`): no new rule in `USAGE_RULES`,
+  nothing new in the anonymous report (ADR 042). Nemotron not installed:
+  the action opens its download, which the user starts (ADR 062), and the
+  job waits for it with `no-model`.
+
+| Text                   | FR                                                                                                                                       | EN                                                                                                                                 |
+| ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| notice                 | « Transcription peut-être imparfaite. »                                                                                                  | "This transcript may be off."                                                                                                      |
+| why, languages         | « On y entend plusieurs langues, et le moteur efficient n’en suit qu’une. Nemotron suit une conversation qui change de langue. »        | "More than one language is heard here, and the efficient engine follows only one. Nemotron follows a conversation that changes language." |
+| why, voices            | « Les voix s’y chevauchent ou se distinguent mal, et le moteur efficient dépend de leur séparation. Nemotron trouve les voix lui-même. » | "The voices overlap or are hard to tell apart here, and the efficient engine depends on telling them apart. Nemotron finds the voices itself." |
+| action                 | « Retranscrire avec Nemotron »                                                                                                           | "Transcribe again with Nemotron"                                                                                                   |
+| action, not installed  | « Télécharger Nemotron (17 Go) »                                                                                                         | "Download Nemotron (17 GB)"                                                                                                        |
+
+The notice ships in its own pull request, after the engine's: the patch's
+language step, `heard`, the signals' measure, the notice and the action.
 
 ### What becomes of the old
 
@@ -301,10 +378,10 @@ No corpus under a non-commercial license (CHiME's, for one) is used.
 
 ## Consequences
 
-- ADR 018's row for Macs under 32 GB becomes DiCoW (`Q8_0` from 16 GB,
-  `Q5_0` below), its evidence the figures above; revisit with the golden
-  split. At 32 GB Nemotron stays the default by Téo's choice, though the
-  2-point rule would allow DiCoW.
+- ADR 018's two rows become DiCoW (`Q8_0` from 16 GB, `Q5_0` below), its
+  evidence the figures above: within 2 points of Nemotron, and 0.61 pt
+  better on SUMM-RE; revisit with the golden split. From 32 GB Nemotron is
+  an option, and what the notice below offers.
 - ADR 066's « No change to local macOS desktop yet » and its open follow-up
   on native FDDT end here. The Cloud's worker could take the same DTW heads
   for its word times; that is its own change, with its own measure.
