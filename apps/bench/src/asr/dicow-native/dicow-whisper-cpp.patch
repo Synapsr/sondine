@@ -1,0 +1,424 @@
+diff --git a/examples/quantize/quantize.cpp b/examples/quantize/quantize.cpp
+index 4dbae20..d3d9746 100644
+--- a/examples/quantize/quantize.cpp
++++ b/examples/quantize/quantize.cpp
+@@ -163,6 +163,8 @@ static bool whisper_model_quantize(const std::string & fname_inp, const std::str
+         "encoder.conv2.bias",
+         "encoder.positional_embedding",
+         "decoder.positional_embedding",
++        ".*\\.fddt\\..*",
++        "encoder\\.initial_fddt\\..*",
+     };
+ 
+     if (!ggml_common_quantize_0(finp, fout, ftype, { ".*" }, to_skip)) {
+diff --git a/include/whisper.h b/include/whisper.h
+index f4cc6bf..b67284f 100644
+--- a/include/whisper.h
++++ b/include/whisper.h
+@@ -303,6 +303,27 @@ extern "C" {
+                                int   n_len,
+                                int   n_mel);
+ 
++    // DiCoW: set 4-channel 50 Hz STNO mask (interleaved [sil, target, non_target, overlap] per frame, length = 4 * n_frames).
++    // Pass stno = NULL or n_frames = 0 to clear (defaults to all-target when model has FDDT).
++    WHISPER_API void whisper_state_set_stno(
++            struct whisper_state * state,
++                    const float  * stno,
++                            int    n_frames);
++
++    WHISPER_API void whisper_set_stno(
++            struct whisper_context * ctx,
++                    const float    * stno,
++                            int      n_frames);
++
++    // DiCoW: returns 1 if the loaded model carries diagonal FDDT layers, 0 otherwise.
++    WHISPER_API int whisper_model_has_fddt(struct whisper_context * ctx);
++
++    // DiCoW: window statistics from the last whisper_full call.
++    WHISPER_API int whisper_state_n_windows_total  (struct whisper_state * state);
++    WHISPER_API int whisper_state_n_windows_skipped(struct whisper_state * state);
++    WHISPER_API int whisper_n_windows_total        (struct whisper_context * ctx);
++    WHISPER_API int whisper_n_windows_skipped      (struct whisper_context * ctx);
++
+     // Run the Whisper encoder on the log mel spectrogram stored inside the default state in the provided whisper context.
+     // Make sure to call whisper_pcm_to_mel() or whisper_set_mel() first.
+     // offset can be used to specify the offset of the first frame in the spectrogram.
+diff --git a/src/whisper.cpp b/src/whisper.cpp
+index 5b6e4b4..748873b 100644
+--- a/src/whisper.cpp
++++ b/src/whisper.cpp
+@@ -634,6 +634,10 @@ struct whisper_layer_encoder {
+     // encoder.blocks.*.mlp.2
+     struct ggml_tensor * mlp_1_w;
+     struct ggml_tensor * mlp_1_b;
++
++    // DiCoW optional diagonal FDDT weights/biases: [4, n_audio_state] (F32)
++    struct ggml_tensor * fddt_w = nullptr;
++    struct ggml_tensor * fddt_b = nullptr;
+ };
+ 
+ // token decoding layer
+@@ -725,6 +729,11 @@ struct whisper_model {
+     // encoder.positional_embedding
+     struct ggml_tensor * e_pe;
+ 
++    // DiCoW optional pre-pos diagonal FDDT: [4, n_audio_state] (F32)
++    bool has_fddt = false;
++    struct ggml_tensor * e_init_fddt_w = nullptr;
++    struct ggml_tensor * e_init_fddt_b = nullptr;
++
+     // encoder.conv1
+     struct ggml_tensor * e_conv_1_w;
+     struct ggml_tensor * e_conv_1_b;
+@@ -882,6 +891,13 @@ struct whisper_state {
+     std::vector<float> inp_mel;
+     std::vector<float> inp_mask;
+ 
++    // DiCoW 4-channel 50 Hz STNO mask: interleaved [n_frames][4] = {sil, target, non_target, overlap}
++    std::vector<float> stno_data;
++    int32_t            stno_n_frames = 0;
++    std::vector<float> inp_stno;
++    int32_t            n_windows_total   = 0;
++    int32_t            n_windows_skipped = 0;
++
+     // decode output (2-dimensional array: [n_tokens][n_vocab])
+     std::vector<float> logits;
+ 
+@@ -1891,6 +1907,54 @@ static bool whisper_model_load(struct whisper_model_loader * loader, whisper_con
+             loader->read(loader->context, &tmp[0], tmp.size()); // read to buffer
+             name.assign(&tmp[0], tmp.size());
+ 
++            if (model.tensors.find(name) == model.tensors.end()) {
++                // DiCoW: lazily allocate optional diagonal FDDT tensors when present in model file
++                if (!model.has_fddt && (name.find("initial_fddt.") != std::string::npos || name.find(".fddt.") != std::string::npos)) {
++                    const int n_audio_state = model.hparams.n_audio_state;
++                    const int n_audio_layer = model.hparams.n_audio_layer;
++                    const size_t n_fddt = 2 + 2 * (size_t) n_audio_layer;
++
++                    ggml_init_params fddt_params = {
++                        /*.mem_size   =*/ n_fddt * ggml_tensor_overhead(),
++                        /*.mem_buffer =*/ nullptr,
++                        /*.no_alloc   =*/ true,
++                    };
++                    ggml_context * fddt_ctx = ggml_init(fddt_params);
++                    if (!fddt_ctx) {
++                        WHISPER_LOG_ERROR("%s: failed to create ggml context for DiCoW FDDT tensors\n", __func__);
++                        return false;
++                    }
++                    model.ctxs.emplace_back(fddt_ctx);
++
++                    auto make_fddt = [&](const std::string & tname) -> ggml_tensor * {
++                        ggml_tensor * t = ggml_new_tensor_2d(fddt_ctx, GGML_TYPE_F32, 4, n_audio_state);
++                        model.tensors[tname] = t;
++                        return t;
++                    };
++
++                    model.e_init_fddt_w = make_fddt("encoder.initial_fddt.weight");
++                    model.e_init_fddt_b = make_fddt("encoder.initial_fddt.bias");
++                    for (int i = 0; i < n_audio_layer; ++i) {
++                        model.layers_encoder[i].fddt_w = make_fddt(format("encoder.blocks.%d.fddt.weight", i));
++                        model.layers_encoder[i].fddt_b = make_fddt(format("encoder.blocks.%d.fddt.bias", i));
++                    }
++
++                    ggml_backend_buffer_type_t fddt_buft = select_weight_buft(model.hparams, model.e_init_fddt_w, GGML_OP_MUL_MAT, buft_list);
++                    if (!fddt_buft) {
++                        fddt_buft = ggml_backend_cpu_buffer_type();
++                    }
++                    ggml_backend_buffer_t fddt_buf = ggml_backend_alloc_ctx_tensors_from_buft(fddt_ctx, fddt_buft);
++                    if (!fddt_buf) {
++                        WHISPER_LOG_ERROR("%s: failed to allocate buffer for DiCoW FDDT tensors\n", __func__);
++                        return false;
++                    }
++                    model.buffers.emplace_back(fddt_buf);
++                    model.has_fddt = true;
++                    WHISPER_LOG_INFO("%s: DiCoW FDDT enabled (%zu tensors, %.2f MB on %s)\n",
++                            __func__, n_fddt, ggml_backend_buffer_get_size(fddt_buf) / 1e6, ggml_backend_buffer_name(fddt_buf));
++                }
++            }
++
+             if (model.tensors.find(name) == model.tensors.end()) {
+                 WHISPER_LOG_ERROR("%s: unknown tensor '%s' in model file\n", __func__, name.data());
+                 return false;
+@@ -2066,6 +2130,13 @@ static struct ggml_cgraph * whisper_build_graph_encoder(
+ 
+     struct ggml_tensor * cur = ggml_view_tensor(ctx0, wstate.embd_conv);
+ 
++    struct ggml_tensor * stno = nullptr;
++    if (model.has_fddt) {
++        stno = ggml_new_tensor_2d(ctx0, GGML_TYPE_F32, 4, n_ctx);
++        ggml_set_name(stno, "stno");
++        ggml_set_input(stno);
++    }
++
+     const float KQscale = 1.0f/sqrtf(float(n_state_head));
+ 
+     // ===================================================================
+@@ -2086,7 +2157,13 @@ static struct ggml_cgraph * whisper_build_graph_encoder(
+     const size_t e_pe_offset = model.e_pe->ne[0]*ggml_element_size(model.e_pe)*n_ctx*iter;
+ 
+     struct ggml_tensor * e_pe = ggml_view_2d(ctx0, model.e_pe, model.e_pe->ne[0], n_ctx, e_pe_stride, e_pe_offset);
+-    cur = ggml_add(ctx0, e_pe, ggml_cont(ctx0, ggml_transpose(ctx0, cur)));
++    cur = ggml_cont(ctx0, ggml_transpose(ctx0, cur));
++    if (model.has_fddt && model.e_init_fddt_w && stno != nullptr) {
++        struct ggml_tensor * w_eff = ggml_mul_mat(ctx0, model.e_init_fddt_w, stno);
++        struct ggml_tensor * b_eff = ggml_mul_mat(ctx0, model.e_init_fddt_b, stno);
++        cur = ggml_add(ctx0, ggml_mul(ctx0, cur, w_eff), b_eff);
++    }
++    cur = ggml_add(ctx0, e_pe, cur);
+ 
+     // ===================================================================
+ 
+@@ -2098,6 +2175,12 @@ static struct ggml_cgraph * whisper_build_graph_encoder(
+     for (int il = 0; il < n_layer; ++il) {
+         const auto & layer = model.layers_encoder[il];
+ 
++        if (model.has_fddt && layer.fddt_w && stno != nullptr) {
++            struct ggml_tensor * w_eff = ggml_mul_mat(ctx0, layer.fddt_w, stno);
++            struct ggml_tensor * b_eff = ggml_mul_mat(ctx0, layer.fddt_b, stno);
++            inpL = ggml_add(ctx0, ggml_mul(ctx0, inpL, w_eff), b_eff);
++        }
++
+         // norm
+         {
+             cur = ggml_norm(ctx0, inpL, hparams.eps);
+@@ -2317,7 +2400,7 @@ static struct ggml_cgraph * whisper_build_graph_cross(
+         struct ggml_tensor * k;
+         struct ggml_tensor * v;
+ 
+-        if (wctx.params.flash_attn) {
++        if (wctx.params.flash_attn && !wctx.params.dtw_token_timestamps) {
+             k = ggml_view_1d(ctx0, wstate.kv_cross.k, n_state*n_ctx,
+                     (ggml_element_size(wstate.kv_cross.k)*n_state)*(il*n_ctx_pad));
+ 
+@@ -2428,6 +2511,39 @@ static bool whisper_encode_internal(
+             return false;
+         }
+ 
++        if (wctx.model.has_fddt) {
++            struct ggml_tensor * stno = ggml_graph_get_tensor(gf, "stno");
++            if (stno != nullptr) {
++                const int n_ctx = (int) stno->ne[1];
++                wstate.inp_stno.resize(4 * (size_t) n_ctx);
++                float * dst = wstate.inp_stno.data();
++                if (wstate.stno_n_frames > 0 && (int) wstate.stno_data.size() >= 4 * wstate.stno_n_frames) {
++                    const int stno_offset = mel_offset / 2;
++                    for (int t = 0; t < n_ctx; ++t) {
++                        const int src_t = stno_offset + t;
++                        if (src_t >= 0 && src_t < wstate.stno_n_frames) {
++                            memcpy(dst + 4 * t, wstate.stno_data.data() + 4 * src_t, 4 * sizeof(float));
++                        } else {
++                            // trailing padding = silence (channel 0), matching DiCoW generation.py
++                            dst[4 * t + 0] = 1.0f;
++                            dst[4 * t + 1] = 0.0f;
++                            dst[4 * t + 2] = 0.0f;
++                            dst[4 * t + 3] = 0.0f;
++                        }
++                    }
++                } else {
++                    // no STNO mask set: treat all frames as target (used for language ID)
++                    for (int t = 0; t < n_ctx; ++t) {
++                        dst[4 * t + 0] = 0.0f;
++                        dst[4 * t + 1] = 1.0f;
++                        dst[4 * t + 2] = 0.0f;
++                        dst[4 * t + 3] = 0.0f;
++                    }
++                }
++                ggml_backend_tensor_set(stno, dst, 0, 4 * (size_t) n_ctx * sizeof(float));
++            }
++        }
++
+         if (!ggml_graph_compute_helper(sched, gf, n_threads)) {
+             return false;
+         }
+@@ -2677,7 +2793,7 @@ static struct ggml_cgraph * whisper_build_graph_decoder(
+                         ggml_reshape_3d(ctx0, Qcur, n_state_head, n_head, n_tokens),
+                         0, 2, 1, 3);
+ 
+-            if (wctx.params.flash_attn) {
++            if (wctx.params.flash_attn && !wctx.params.dtw_token_timestamps) {
+                 struct ggml_tensor * Kcross =
+                     ggml_view_3d(ctx0, wstate.kv_cross.k,
+                             n_state_head, n_audio_ctx_pad, n_head,
+@@ -2718,7 +2834,7 @@ static struct ggml_cgraph * whisper_build_graph_decoder(
+                 struct ggml_tensor * KQ_soft_max = ggml_soft_max_ext(ctx0, KQ, nullptr, KQscale, 0.0f);
+ 
+                 // [EXPERIMENTAL] Token-level timestamps with DTW
+-                if (wctx.params.dtw_token_timestamps) {
++                if (save_alignment_heads_QKs && wctx.params.dtw_token_timestamps) {
+                     if (wstate.aheads_masks.m[il] != nullptr) {
+                         struct ggml_tensor * aheads_KQs = ggml_reshape_2d(ctx0, KQ_soft_max, KQ_soft_max->ne[0] * KQ_soft_max->ne[1], KQ_soft_max->ne[2]);
+                         aheads_KQs = ggml_transpose(ctx0, aheads_KQs);
+@@ -3706,8 +3822,7 @@ struct whisper_context * whisper_init_with_params_no_state(struct whisper_model_
+     ggml_time_init();
+ 
+     if (params.flash_attn && params.dtw_token_timestamps) {
+-        WHISPER_LOG_WARN("%s: dtw_token_timestamps is not supported with flash_attn - disabling\n", __func__);
+-        params.dtw_token_timestamps = false;
++        WHISPER_LOG_INFO("%s: dtw_token_timestamps enabled with flash_attn (encoder + self-attn use FA; cross-attn uses standard matmul)\n", __func__);
+     }
+ 
+     WHISPER_LOG_INFO("%s: use gpu    = %d\n", __func__, params.use_gpu);
+@@ -3914,6 +4029,48 @@ int whisper_set_mel(
+     return whisper_set_mel_with_state(ctx, ctx->state, data, n_len, n_mel);
+ }
+ 
++void whisper_state_set_stno(
++        struct whisper_state * state,
++                const float  * stno,
++                        int    n_frames) {
++    if (!state) return;
++    if (stno == nullptr || n_frames <= 0) {
++        state->stno_data.clear();
++        state->stno_n_frames = 0;
++        return;
++    }
++    state->stno_n_frames = n_frames;
++    state->stno_data.assign(stno, stno + 4 * (size_t) n_frames);
++}
++
++void whisper_set_stno(
++        struct whisper_context * ctx,
++                const float    * stno,
++                        int      n_frames) {
++    if (!ctx || !ctx->state) return;
++    whisper_state_set_stno(ctx->state, stno, n_frames);
++}
++
++int whisper_model_has_fddt(struct whisper_context * ctx) {
++    return (ctx && ctx->model.has_fddt) ? 1 : 0;
++}
++
++int whisper_state_n_windows_total(struct whisper_state * state) {
++    return state ? state->n_windows_total : 0;
++}
++
++int whisper_state_n_windows_skipped(struct whisper_state * state) {
++    return state ? state->n_windows_skipped : 0;
++}
++
++int whisper_n_windows_total(struct whisper_context * ctx) {
++    return (ctx && ctx->state) ? ctx->state->n_windows_total : 0;
++}
++
++int whisper_n_windows_skipped(struct whisper_context * ctx) {
++    return (ctx && ctx->state) ? ctx->state->n_windows_skipped : 0;
++}
++
+ int whisper_encode_with_state(struct whisper_context * ctx, struct whisper_state * state, int offset, int n_threads) {
+     if (!whisper_encode_internal(*ctx, *state, offset, n_threads, nullptr, nullptr)) {
+         WHISPER_LOG_ERROR("%s: failed to eval\n", __func__);
+@@ -6284,14 +6441,26 @@ static void whisper_process_logits(
+             }
+         }
+ 
+-        // condition timestamp tokens to be increasing
++        // condition timestamp tokens to be increasing (strictly increasing for segment end timestamps,
++        // matching HF WhisperTimeStampLogitsProcessor)
+         // ref: https://github.com/openai/whisper/pull/831#issuecomment-1385910556
+         if (decoder.has_ts) {
+-            const int tid0 = decoder.seek_delta/2;
++            const bool last_was_ts = tokens_cur.size() > 0 && tokens_cur.back().id >= vocab.token_beg;
++            const int tid0 = decoder.seek_delta/2 + (ctx.model.has_fddt && !last_was_ts ? 1 : 0);
++
++            for (int i = vocab.token_beg; i < std::min(n_logits, vocab.token_beg + tid0); ++i) {
++                logits[i] = -INFINITY;
++            }
++        }
+ 
+-            for (int i = vocab.token_beg; i < vocab.token_beg + tid0; ++i) {
++        // DiCoW (WhisperTimeStampLogitsProcessorCustom): at initial step, allow only timestamps or EOT
++        const bool dicow_initial = ctx.model.has_fddt && !params.no_timestamps && is_initial;
++        if (dicow_initial) {
++            const float raw_eot = logits[vocab.token_eot];
++            for (int i = 0; i < vocab.token_beg; ++i) {
+                 logits[i] = -INFINITY;
+             }
++            logits[vocab.token_eot] = raw_eot;
+         }
+ 
+         // populate the logprobs array (log_softmax)
+@@ -6299,7 +6468,7 @@ static void whisper_process_logits(
+ 
+         // if sum of probability over timestamps is above any other token, sample timestamp
+         // ref: https://github.com/openai/whisper/blob/0b1ba3d46ebf7fe6f953acfd8cad62a4f851b49f/whisper/decoding.py#L431-L437
+-        {
++        if (!dicow_initial) {
+             // logsumexp over timestamps
+             float timestamp_logprob = -INFINITY;
+             {
+@@ -6799,6 +6968,8 @@ int whisper_full_with_state(
+     auto & result_all = state->result_all;
+ 
+     result_all.clear();
++    state->n_windows_total   = 0;
++    state->n_windows_skipped = 0;
+ 
+     if (n_samples > 0) {
+         // compute log mel spectrogram
+@@ -7009,6 +7180,28 @@ int whisper_full_with_state(
+             break;
+         }
+ 
++        state->n_windows_total++;
++
++        // DiCoW optimization: skip 30s window if target speaker has zero activity in [seek/2, seek/2 + n_audio_ctx)
++        if (ctx->model.has_fddt && state->stno_n_frames > 0 && (int) state->stno_data.size() >= 4 * state->stno_n_frames) {
++            const int n_audio_ctx = state->exp_n_audio_ctx > 0 ? state->exp_n_audio_ctx : ctx->model.hparams.n_audio_ctx;
++            const int stno_start  = seek / 2;
++            const int stno_end    = std::min(state->stno_n_frames, stno_start + n_audio_ctx);
++            bool has_target = false;
++            for (int t = stno_start; t < stno_end; ++t) {
++                const float * f = state->stno_data.data() + 4 * (size_t) t;
++                if (f[1] > 0.0f || f[3] > 0.0f) {
++                    has_target = true;
++                    break;
++                }
++            }
++            if (!has_target) {
++                state->n_windows_skipped++;
++                seek += WHISPER_CHUNK_SIZE * 100;
++                continue;
++            }
++        }
++
+         if (params.encoder_begin_callback) {
+             if (params.encoder_begin_callback(ctx, state, params.encoder_begin_callback_user_data) == false) {
+                 WHISPER_LOG_ERROR("%s: encoder_begin_callback returned false - aborting\n", __func__);
+@@ -7368,6 +7561,14 @@ int whisper_full_with_state(
+                            (params.max_tokens > 0 && i >= params.max_tokens) || // max tokens per segment reached
+                            (has_ts && seek + seek_delta + delta_min >= seek_end)       // end of audio reached (100ms)
+                            ) {
++                            // DiCoW: immediate EOT at step 0 means silent window for target speaker
++                            if (ctx->model.has_fddt && i == 0 && token.id == whisper_token_eot(ctx)) {
++                                result_len = 0;
++                                seek_delta = 100*WHISPER_CHUNK_SIZE;
++                                completed  = true;
++                                continue;
++                            }
++
+                             if (result_len == 0 && !params.no_timestamps) {
+                                 if (seek + seek_delta + delta_min >= seek_end) {
+                                     result_len = i + 1;
+@@ -7663,7 +7864,9 @@ int whisper_full_with_state(
+                             i++;
+                         }
+                         i--;
+-                        t0 = t1;
++                        // Use the last timestamp token of the pair (start of next segment), not t1 (end of prev segment).
++                        // Critical for sparse target-speaker speech where gaps separate segments within a 30s window.
++                        t0 = seek + 2*(tokens_cur[i].tid - whisper_token_beg(ctx));
+                         i0 = i + 1;
+                         speaker_turn_next = false;
+                     }
+@@ -8846,6 +9049,11 @@ static void whisper_exp_compute_token_level_timestamps_dtw(
+     }
+     tokens.push_back(whisper_token_eot(ctx));
+ 
++    if (tokens.size() <= sot_sequence_length + 2) {
++        ggml_free(gctx);
++        return;
++    }
++
+     // Get result tokens, pass then along to decoder to get cross attention QKs
+     // used in timestamping
+     // Decoder already returns only alignment head QKs, already concatenated in
