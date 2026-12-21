@@ -5,7 +5,6 @@
 // apps/desktop/scripts/dicow-worker.mjs.
 //
 //   sondine-dicow-worker worker MODEL.bin [--device gpu|cpu] [--threads N]
-//                               [--word-times end|middle]
 //   sondine-dicow-worker --version
 //
 // Protocol 3 as sondine-transcribe-worker speaks it, plus one member: the
@@ -74,11 +73,8 @@ const int SUPPRESS_TOKENS[] = {
     49870, 50254, 50258, 50359, 50360, 50361, 50362, 50363,
 };
 
-enum class WordTimes { End, Middle };
-
 whisper_context * ctx      = nullptr;
 int               threads  = 4;
-WordTimes         word_times = WordTimes::Middle;
 std::atomic<bool> abort_requested{ false };
 
 void suppress_logits(whisper_context * c, whisper_state *, const whisper_token_data *, int, float * logits, void *) {
@@ -186,9 +182,10 @@ std::vector<Word> spread_words(const Segment & seg) {
 /**
  * Segment `i`'s words from the DTW times of its tokens, clamped to the
  * segment: a word starts at its first token and ends at its last.
- * `Middle` puts each token's boundaries halfway between its anchor and its
- * neighbours', so a token stays centred on its anchor; `End` takes each
- * anchor as the token's start. Empty when DTW timed nothing.
+ * Each token's boundaries sit halfway between its anchor and its
+ * neighbours', so a token stays centred on its anchor (`dtw-large-v3-mid/1`:
+ * 30 ms median error on the eight SUMM-RE meetings, against 80 ms with the
+ * anchor as the token's start). Empty when DTW timed nothing.
  */
 std::vector<Word> dtw_words(int i, const Segment & seg) {
     const whisper_token eot = whisper_token_eot(ctx);
@@ -217,13 +214,8 @@ std::vector<Word> dtw_words(int i, const Segment & seg) {
     }
     for (size_t k = 0; k < tokens.size(); k++) {
         bool last = k + 1 == tokens.size();
-        if (word_times == WordTimes::Middle) {
-            from[k] = k == 0 ? seg.start : 0.5 * (anchor[k - 1] + anchor[k]);
-            to[k]   = std::max(from[k], last ? seg.end : 0.5 * (anchor[k] + anchor[k + 1]));
-        } else {
-            from[k] = anchor[k];
-            to[k]   = last ? std::max(anchor[k], seg.end) : std::max(anchor[k], anchor[k + 1]);
-        }
+        from[k]   = k == 0 ? seg.start : 0.5 * (anchor[k - 1] + anchor[k]);
+        to[k]     = std::max(from[k], last ? seg.end : 0.5 * (anchor[k] + anchor[k + 1]));
     }
     std::vector<Word> words;
     std::string       text;
@@ -662,7 +654,7 @@ void on_line(char * line, size_t len) {
 // ---------------------------------------------------------------------------
 
 void usage() {
-    fputs("usage: " WORKER_NAME " worker MODEL.bin [--device gpu|cpu] [--threads N] [--word-times end|middle]\n"
+    fputs("usage: " WORKER_NAME " worker MODEL.bin [--device gpu|cpu] [--threads N]\n"
           "       " WORKER_NAME " --version\n",
           stderr);
 }
@@ -678,8 +670,7 @@ void emit_ready(double load_ms) {
         if (id > 0) buf_str(&b, ",");
         buf_json_string(&b, whisper_lang_str(id));
     }
-    buf_str(&b, "],\"language_detect\":true,\"timestamps\":\"word\",\"word_times\":");
-    buf_json_string(&b, word_times == WordTimes::Middle ? "middle" : "end");
+    buf_str(&b, "],\"language_detect\":true,\"timestamps\":\"word\",\"word_times\":\"dtw-large-v3-mid/1\"");
     buf_printf(&b, ",\"max_audio_ms\":%lld},\"load_ms\":%.0f}", MAX_AUDIO_MS, load_ms);
     emit(&b);
     free(b.data);
@@ -718,14 +709,6 @@ int main(int argc, char ** argv) {
                 return 1;
             }
             threads = static_cast<int>(n);
-        } else if (strcmp(argv[i], "--word-times") == 0 && i + 1 < argc) {
-            const char * mode = argv[++i];
-            if (strcmp(mode, "middle") == 0) word_times = WordTimes::Middle;
-            else if (strcmp(mode, "end") == 0) word_times = WordTimes::End;
-            else {
-                emit_fatal("invalid_argument", "--word-times takes end or middle");
-                return 1;
-            }
         } else {
             emit_fatal("invalid_argument", "unknown option");
             return 1;

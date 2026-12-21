@@ -27,24 +27,33 @@ DiCoW loads:
 | Path                                    | tcpWER  | Speed (M2) | Peak    | Download   |
 | --------------------------------------- | ------- | ---------- | ------- | ---------- |
 | Nemotron 3.5 Transcribe 30B (reference) | 17.90 % | 2.7× (M5)  | 19.0 GB | 17 GB      |
-| DiCoW native `Q8_0`                     | 18.46 % | 3.15×      | 2.53 GB | 1.5 GB     |
-| DiCoW native `Q5_0`                     | 19.46 % | ~3.0×      | 1.93 GB | 1.0 GB     |
+| DiCoW native `Q8_0`, loop guard         | 17.29 % | 3.15×      | 2.53 GB | 1.5 GB     |
+| DiCoW native `Q5_0`, loop guard         | 17.55 % | ~3.0×      | 1.93 GB | 1.0 GB     |
 | Qwen3-ASR 1.7B, ADR 062 (replaced)      | 30.2 %  | 4.3×       | 2.41 GB | 2.2 GB     |
 | Parakeet, ADR 062 (replaced)            | 33.8 %  | —          | 2.6 GB  | (live's)   |
 
 - FP16 parity with PyTorch: 0.00 pt on `047a_EDRH`, the 14 segments of a
   60 s clip identical word for word.
-- Real word times, by DTW on large-v3's alignment heads: median error 80 ms,
-  a word's time taken at the middle of its token (`midpoint`) is measured on
-  `047a_EDRH` only, until the run below; `worker.py`'s estimate is 139 ms.
-- Most of `Q5_0`'s extra point is two greedy loops (one 30 s window each);
-  without the two meetings that loop, `Q5_0` costs 0.23 pt against `Q8_0`.
-  Commit `5365fe5` adds a guard for them; its eight-meeting run is in
-  progress (2026-12-21), measures both word-time variants and fills « Loop
-  guard » and « Word times » below.
+- Speed is the run without the guard, on a quiet runner (`Q8_0` 3.15×); the
+  guard's run had an outside load of 9.6 to 16 and gave about 2.6×, of which
+  the guard itself is under 2 s over the eight meetings. Peaks are the
+  highest of the two runs (the guard's: 2.44 GB and 1.89 GB).
+- Without the guard, greedy decoding looped in one 30 s window (`Q8_0`, at
+  18.46 %) or two (`Q5_0`, at 19.46 %). The guard (commit `5365fe5`, results
+  in `7211017`, section 6) fired in 4 of 2,338 windows, each a real loop,
+  each repaired by a retry at T = 0.2 or 0.4; no loop remains. Every meeting
+  where it did not fire gives the same output to the figure; the one rise is
+  `012c_EBPZ` in `Q8_0`, +0.10 pt from its retried window.
+- Real word times, by DTW on large-v3's alignment heads, a word's time taken
+  at the middle of its tokens: median error 30 ms, bias −3 ms, p90 185 ms,
+  6.9 % of words off by more than 0.25 s (`Q8_0`; `Q5_0` 30 ms, 184 ms,
+  6.8 %), no segment stretched. Nemotron's, repaired, is 50 ms; `worker.py`'s
+  estimate 139 ms.
 
-ADR 018's rule (a cheaper engine within 2 points) is met: 0.56 pt. Téo keeps
-Nemotron the default from 32 GB and lets the user choose DiCoW there.
+On this one corpus, in one language, DiCoW now does better than Nemotron
+(17.29 % against 17.90 %); ADR 018's rule (a cheaper engine within 2 points)
+is met. Téo keeps Nemotron the default from 32 GB and lets the user choose
+DiCoW there.
 
 ## Decision
 
@@ -59,7 +68,7 @@ row does (ADR 066), with the same two words:
 | Nemotron | « Ce Mac · conversations multilingues »                                                                                                                                                  | "This Mac · multilingual conversations"                                                                                                                                   |
 | detail   | « Le modèle de référence, qui suit aussi une conversation où l’on change de langue. Demande un Mac de 32 Go et 17 Go à télécharger. »                                                    | "The reference model, which also follows a conversation that changes language. Needs a Mac with 32 GB and a 17 GB download."                                              |
 | DiCoW    | « Ce Mac · efficient »                                                                                                                                                                   | "This Mac · efficient"                                                                                                                                                    |
-| detail   | « Presque aussi précis que le modèle de référence : environ un mot sur cinq faux ou donné à la mauvaise voix, comme lui. Tient sur un Mac de 8 Go. Une seule langue par conversation. » | "Almost as precise as the reference model: about one word in five wrong or given to the wrong voice, as with it. Fits a Mac with 8 GB. One language per conversation." |
+| detail   | « Aussi précis que le modèle de référence sur nos réunions de test : environ un mot sur six faux ou donné à la mauvaise voix. Tient sur un Mac de 8 Go. Une seule langue par conversation. » | "As precise as the reference model on our test meetings: about one word in six wrong or given to the wrong voice. Fits a Mac with 8 GB. One language per conversation." |
 
 The models step under the DiCoW card says its size from the Mac's memory:
 « 1,5 Go à télécharger » / "1.5 GB to download" from 16 GB, « 1 Go » / "1 GB"
@@ -71,17 +80,19 @@ No « (recommandé) » on the Mac: from 32 GB Nemotron stays the default
 The first run on a Mac under 32 GB: « Ce Mac · conversations multilingues »
 unavailable, and why (`welcome_device_why_detail`): « Ce modèle demande
 {needed} Go de mémoire, et ce Mac en a {memory}. Le moteur efficient, juste
-en dessous, tient sur ce Mac et est presque aussi précis. » / "This model
+en dessous, tient sur ce Mac et est aussi précis sur nos réunions de test. »
+/ "This model
 needs {needed} GB of memory, and this Mac has {memory} GB. The efficient
-engine, just below, fits this Mac and is almost as precise." The
+engine, just below, fits this Mac and is as precise on our test meetings."
+The
 introduction of its models step (`welcome_light_intro`, renamed
 `welcome_efficient_intro`): « Le moteur efficient tient sur ce Mac et
-n’envoie rien. Sur des réunions de test, environ un mot sur cinq était faux
-ou donné à la mauvaise voix, comme avec le modèle de référence. Il suit une
+n’envoie rien. Sur nos réunions de test, environ un mot sur six était faux
+ou donné à la mauvaise voix, autant qu’avec le modèle de référence. Il suit une
 seule langue par conversation. Sans ce modèle, Sondine enregistre quand même
 et transcrira plus tard. » / "The efficient engine fits this Mac and sends
-nothing. On test meetings, about one word in five was wrong or given to the
-wrong voice, as with the reference model. It follows one language per
+nothing. On our test meetings, about one word in six was wrong or given to the
+wrong voice, as many as with the reference model. It follows one language per
 conversation. Without this model, Sondine still records, and transcribes
 later."
 
@@ -157,12 +168,16 @@ they start (decided by the coordinating thread, 2026-12-21).
   occurrence. `end` carries the counts (`guard: { retried, cut }`), which
   the run's `engine_config` keeps: no text, no time. Acceptance: on the
   eight meetings, no window at 444 tokens, `Q8_0` at or under 18.46 %, and
-  `Q5_0` within 0.5 pt of `Q8_0`. _Figures of the run in progress go here._
+  `Q5_0` within 0.5 pt of `Q8_0`. Met (`7211017`): 4 windows of 2,338
+  retried, none cut, none left at 444 tokens; `Q8_0` 17.29 %, `Q5_0`
+  17.55 % (0.26 pt above); the one meeting that rose is `012c_EBPZ` in
+  `Q8_0`, +0.10 pt.
 - **Word times.** DTW on large-v3's ten alignment heads, never the turbo
   heads in DiCoW's `generation_config.json` (they give 818 ms median),
-  clamped to its segment; whether a word's time is its token's end or its
-  middle is chosen from the eight-meeting run in progress. _Its figures go
-  here._ Capabilities
+  clamped to its segment. A token's boundaries sit halfway between its DTW
+  anchor and its neighbours' (`dtw-large-v3-mid/1`): 30 ms median error on
+  the eight meetings, against 80 ms with the anchor as the token's start
+  (+71 ms bias), and no other option in the worker. Capabilities
   `wordTimestamps: true`: each word carries its time into the transcript,
   as with Nemotron, and the « Légère » badge does not apply.
 - **Languages.** A request always has one language, never one per window:
@@ -194,7 +209,7 @@ they start (decided by the coordinating thread, 2026-12-21).
   Cloud engine's id (the same pipeline), runtime
   `sondine-dicow-worker 1 (whisper.cpp 1.8.3)`, the GGML file's sha256 as
   its model (so `Q8_0` and `Q5_0` differ), and in `engine_config` the
-  diarizer's sha256, `quant`, `wordTimes` (`dtw-large-v3/1`, with the variant chosen) and the
+  diarizer's sha256, `quant`, `wordTimes` (`dtw-large-v3-mid/1`) and the
   guard's counts.
 
 ### Memory, and one heavy model
