@@ -252,7 +252,8 @@ export function stageDicowApp({ stage, cache }) {
   mkdirSync(resources, { recursive: true });
   // ggml looks for its kernels in the main bundle's Resources first.
   const metallib = join(build, "bin", METALLIB);
-  if (!existsSync(metallib)) throw new Error(`${metallib} is missing: the Metal kernels did not build`);
+  if (!existsSync(metallib))
+    throw new Error(`${metallib} is missing: the Metal kernels did not build`);
   copyFileSync(metallib, join(resources, METALLIB));
   for (const notice of DICOW_NATIVE_RUNTIME.notices) {
     const to = join(resources, notice.file);
@@ -292,7 +293,10 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   } else {
     // Development: stage and sign it where main looks for it.
     const { signingIdentity, utf8TextEncoding } = await import("./signing.mjs");
-    const bundle = stageDicowApp({ stage: join(app, "build", "stage"), cache: defaultBuildCache() });
+    const bundle = stageDicowApp({
+      stage: join(app, "build", "stage"),
+      cache: defaultBuildCache(),
+    });
     const identity = signingIdentity() ?? { sign: "-" };
     execFileSync(
       "codesign",

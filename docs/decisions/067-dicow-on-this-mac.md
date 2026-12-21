@@ -31,13 +31,13 @@ patch of ours, outside the app (`apps/bench/src/asr/dicow-native/`,
 runner-mac-01 (M2, 16 GB), speech.cpp's Sortformer first and gone before
 DiCoW loads:
 
-| Path                                    | tcpWER  | Speed (M2) | Peak    | Download   |
-| --------------------------------------- | ------- | ---------- | ------- | ---------- |
-| Nemotron 3.5 Transcribe 30B (reference) | 17.90 % | 2.7× (M5)  | 19.0 GB | 17 GB      |
-| DiCoW native `Q8_0`, loop guard         | 17.29 % | 3.15×      | 2.53 GB | 1.5 GB     |
-| DiCoW native `Q5_0`, loop guard         | 17.55 % | ~3.0×      | 1.93 GB | 1.0 GB     |
-| Qwen3-ASR 1.7B, ADR 062 (replaced)      | 30.2 %  | 4.3×       | 2.41 GB | 2.2 GB     |
-| Parakeet, ADR 062 (replaced)            | 33.8 %  | —          | 2.6 GB  | (live's)   |
+| Path                                    | tcpWER  | Speed (M2) | Peak    | Download |
+| --------------------------------------- | ------- | ---------- | ------- | -------- |
+| Nemotron 3.5 Transcribe 30B (reference) | 17.90 % | 2.7× (M5)  | 19.0 GB | 17 GB    |
+| DiCoW native `Q8_0`, loop guard         | 17.29 % | 3.15×      | 2.53 GB | 1.5 GB   |
+| DiCoW native `Q5_0`, loop guard         | 17.55 % | ~3.0×      | 1.93 GB | 1.0 GB   |
+| Qwen3-ASR 1.7B, ADR 062 (replaced)      | 30.2 %  | 4.3×       | 2.41 GB | 2.2 GB   |
+| Parakeet, ADR 062 (replaced)            | 33.8 %  | —          | 2.6 GB  | (live's) |
 
 - FP16 parity with PyTorch: 0.00 pt on `047a_EDRH`, the 14 segments of a
   60 s clip identical word for word.
@@ -71,11 +71,11 @@ Settings › Transcription keeps its four cards (ADR 040, ADR 062); the two
 « Ce Mac » cards name what each engine is for, as the Cloud's « Moteur »
 row does (ADR 066), with the same two words:
 
-| Card     | FR                                                                                                                                                                                       | EN                                                                                                                                                                        |
-| -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Nemotron | « Ce Mac · conversations multilingues »                                                                                                                                                  | "This Mac · multilingual conversations"                                                                                                                                   |
-| detail   | « Le modèle de référence, qui suit aussi une conversation où l’on change de langue. Demande un Mac de 32 Go et 17 Go à télécharger. »                                                    | "The reference model, which also follows a conversation that changes language. Needs a Mac with 32 GB and a 17 GB download."                                              |
-| DiCoW    | « Ce Mac · efficient »                                                                                                                                                                   | "This Mac · efficient"                                                                                                                                                    |
+| Card     | FR                                                                                                                                                                                           | EN                                                                                                                                                                      |
+| -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Nemotron | « Ce Mac · conversations multilingues »                                                                                                                                                      | "This Mac · multilingual conversations"                                                                                                                                 |
+| detail   | « Le modèle de référence, qui suit aussi une conversation où l’on change de langue. Demande un Mac de 32 Go et 17 Go à télécharger. »                                                        | "The reference model, which also follows a conversation that changes language. Needs a Mac with 32 GB and a 17 GB download."                                            |
+| DiCoW    | « Ce Mac · efficient »                                                                                                                                                                       | "This Mac · efficient"                                                                                                                                                  |
 | detail   | « Aussi précis que le modèle de référence sur nos réunions de test : environ un mot sur six faux ou donné à la mauvaise voix. Tient sur un Mac de 8 Go. Une seule langue par conversation. » | "As precise as the reference model on our test meetings: about one word in six wrong or given to the wrong voice. Fits a Mac with 8 GB. One language per conversation." |
 
 The models step under the DiCoW card says its size from the Mac's memory:
@@ -206,11 +206,11 @@ they start (decided by the coordinating thread, 2026-12-21).
 - **Artifacts** (user downloads, pinned, sha256-checked, ADR 005 and 016),
   role `dicow` (was `light`):
 
-  | Model                                        | Size            | License     | For            |
-  | -------------------------------------------- | --------------- | ----------- | -------------- |
-  | DiCoW v3.3 large `Q8_0`, GGML                | 1,657,893,107 B | CC-BY-4.0   | 16 GB and more |
-  | DiCoW v3.3 large `Q5_0`, GGML                | 1,082,495,027 B | CC-BY-4.0   | under 16 GB    |
-  | Nemotron-3-Diarization 99M Q8_0 (`9096d41`)  | 0.11 GB         | OpenMDW-1.1 | every DiCoW    |
+  | Model                                       | Size            | License     | For            |
+  | ------------------------------------------- | --------------- | ----------- | -------------- |
+  | DiCoW v3.3 large `Q8_0`, GGML               | 1,657,893,107 B | CC-BY-4.0   | 16 GB and more |
+  | DiCoW v3.3 large `Q5_0`, GGML               | 1,082,495,027 B | CC-BY-4.0   | under 16 GB    |
+  | Nemotron-3-Diarization 99M Q8_0 (`9096d41`) | 0.11 GB         | OpenMDW-1.1 | every DiCoW    |
 
   The two GGML files are ours, in `Synapsr/dicow-v3.3-large-ggml` on
   Hugging Face (Téo: « on fait ça »), pinned at commit
@@ -230,6 +230,7 @@ they start (decided by the coordinating thread, 2026-12-21).
   thread has reviewed and published it; the catalog's URL works from then.
   Core names the file a Mac needs from its memory (`ModelsStatus.dicow`,
   with ADR 062's 1 GiB margin: a 16 GB Mac reports a little under 16 GiB).
+
 - **Provenance.** A transcript names `dicow-v3.3-large-nemotron-diar`, the
   Cloud engine's id (the same pipeline), runtime
   `sondine-dicow-worker 1 (whisper.cpp 1.8.3)`, the GGML file's sha256 as
@@ -285,29 +286,143 @@ it again with Nemotron (Téo, 2026-12-21).
   signal ships only if it separates them, with its false positives written
   here; otherwise only the languages' signal ships. With so few meetings
   the measure may well keep none.
-- **Where and when.** Only where it can be acted on: a Mac on which Nemotron
-  can run (32 GB and more), Nemotron installed or to download. On a smaller
-  Mac there is no notice, until the Cloud serves Nemotron. Once per
-  episode, on its page, above the transcript; closing it is for good. The
-  why sits behind a hover or a click, as elsewhere in the app.
-- **The action.** « Retranscrire avec Nemotron » calls `analysis.request`
-  with one new member, `engine: "nemotron"`, for that one job (the window's
-  only; the MCP tool's input does not change). Same procedure, same event
-  (`analysis_requested`, rule `action`): no new rule in `USAGE_RULES`,
-  nothing new in the anonymous report (ADR 042). Nemotron not installed:
-  the action opens its download, which the user starts (ADR 062), and the
-  job waits for it with `no-model`.
+- **Where and when.** Only where it can be acted on (below): Nemotron on
+  this Mac from 32 GB, installed or to download, or on the Cloud under
+  32 GB once the Cloud's second engine is on. Elsewhere, no notice. Once
+  per episode, on its page, above the transcript; closing it is for good.
+  The why sits behind a hover or a click, as elsewhere in the app.
 
-| Text                   | FR                                                                                                                                       | EN                                                                                                                                 |
-| ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| notice                 | « Transcription peut-être imparfaite. »                                                                                                  | "This transcript may be off."                                                                                                      |
-| why, languages         | « On y entend plusieurs langues, et le moteur efficient n’en suit qu’une. Nemotron suit une conversation qui change de langue. »        | "More than one language is heard here, and the efficient engine follows only one. Nemotron follows a conversation that changes language." |
-| why, voices            | « Les voix s’y chevauchent ou se distinguent mal, et le moteur efficient dépend de leur séparation. Nemotron trouve les voix lui-même. » | "The voices overlap or are hard to tell apart here, and the efficient engine depends on telling them apart. Nemotron finds the voices itself." |
-| action                 | « Retranscrire avec Nemotron »                                                                                                           | "Transcribe again with Nemotron"                                                                                                   |
-| action, not installed  | « Télécharger Nemotron (17 Go) »                                                                                                         | "Download Nemotron (17 GB)"                                                                                                        |
+| Text           | FR                                                                                                                                       | EN                                                                                                                                             |
+| -------------- | ---------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| notice         | « Transcription peut-être imparfaite. »                                                                                                  | "This transcript may be off."                                                                                                                  |
+| why, languages | « On y entend plusieurs langues, et le moteur efficient n’en suit qu’une. Nemotron suit une conversation qui change de langue. »         | "More than one language is heard here, and the efficient engine follows only one. Nemotron follows a conversation that changes language."      |
+| why, voices    | « Les voix s’y chevauchent ou se distinguent mal, et le moteur efficient dépend de leur séparation. Nemotron trouve les voix lui-même. » | "The voices overlap or are hard to tell apart here, and the efficient engine depends on telling them apart. Nemotron finds the voices itself." |
+| action         | « Comparer avec Nemotron »                                                                                                               | "Compare with Nemotron"                                                                                                                        |
 
-The notice ships in its own pull request, after the engine's: the patch's
-language step, `heard`, the signals' measure, the notice and the action.
+### Comparing with Nemotron
+
+The notice's action and a quiet button on every episode DiCoW transcribed
+lead to the same comparison (Téo, 2026-12-21: « un petit bouton genre
+upgrade, et quand on clique dessus, ça explique : tiens, tester cette
+version »). « Upgrade » reads as a purchase: the button says « Comparer
+avec Nemotron » / "Compare with Nemotron", a text button beside
+« Retranscrire » in the episode's menu and its header, never a badge.
+
+**Where Nemotron runs.**
+
+- **From 32 GB:** on this Mac. Not installed: the click opens its download
+  (17 GB), which the user starts (ADR 062); the job waits with `no-model`.
+- **Under 32 GB, once the Cloud's second engine is on** (#146's
+  `cloudEngine`, merged and off: the server serves DiCoW alone; turning it
+  on is Téo's decision, and this section holds only after it):
+  - the user has the Cloud: this episode is transcribed there with
+    Nemotron (`engine: "multilingual"`), whatever the general destination;
+  - the first time it leaves the Mac while the general destination is this
+    Mac, a confirmation says so (ADR 040, `docs/network.md`), with
+    `ConsentPoints` (ADR 057): « L’audio de cet épisode part vers le Cloud
+    de Sondine, qui le transcrit puis l’efface. Ce qui est parti ne peut
+    pas être rappelé. » / "This episode's audio goes to Sondine's Cloud,
+    which transcribes it and then deletes it. What has left cannot be
+    called back." The yes is kept (`cloudTrialConsent`), asked again after
+    a no; a private zone's episode is refused as today (`private-zone`);
+  - without the Cloud: one sentence and a link, nothing sent: « Nemotron
+    demande un Mac de 32 Go ; le Cloud de Sondine le propose. » / "Nemotron
+    needs a Mac with 32 GB; Sondine's Cloud offers it." → Settings ›
+    Transcription, the Cloud's card.
+- **Under 32 GB before that:** no notice, no button.
+
+**What the app does not do today, and what this adds.**
+
+- A job runs with the general setting, never its own: `jobs.payload` is
+  `{ requested }` (`packages/db/src/jobs.ts`), `finalEngineLayer` reads
+  `deviceMode`, `compute.engine()` the destination. The payload gains
+  `compare: { from, where }` (`from`: `languages`, `voices` or `button`;
+  `where`: `device` or `cloud`); the scheduler gives such a job Nemotron on
+  this Mac's lane or the server's, and `RemoteAsr`'s `prefer` takes the
+  job's engine before the setting's.
+- A new transcript deletes the old one for good: `publishAnalysis` →
+  `retireRun` removes its segments, turns, speakers and voices, the run
+  stays `superseded` (`packages/db/src/publish.ts`). Corrections and names
+  survive as assertions anchored on samples, so they apply to either
+  version. A comparison keeps the replaced run instead: status `kept`, its
+  rows left in place and out of the search index; `episode_analysis` still
+  names the run shown. Switching versions points `episode_analysis` at the
+  other run, re-indexes it and projects the assertions again, as a publish
+  does. One kept version per episode, dropped when the user keeps one
+  (« Garder cette version »), at the next ordinary « Retranscrire », or
+  30 days after the comparison. Every read of runs (people's episodes,
+  voice recognition, search) is checked to go through `episode_analysis`
+  only.
+
+**After the comparison.** Above the transcript, one line:
+« Version : Nemotron · DiCoW » (a switch, Nemotron shown first), « Cette
+version vous semble : Mieux · Pareil · Moins bien », and « Garder cette
+version ». Answering is optional and once; the line goes when a version is
+kept. In English: "Version: Nemotron · DiCoW", "This version seems: Better
+· Same · Worse", "Keep this version". The click's explanation, before the
+job: « Nemotron est le modèle de référence, plus lourd ; il suit aussi une
+conversation qui change de langue. Sondine retranscrit cet épisode avec
+lui : vous pourrez comparer, et garder la version que vous préférez. » /
+"Nemotron is the reference model, heavier; it also follows a conversation
+that changes language. Sondine transcribes this episode with it: you can
+compare, and keep the version you prefer." Buttons « Comparer » /
+"Compare" and « Annuler » / "Cancel".
+
+**Procedures** (`packages/api`, the window's only, no MCP tool):
+
+| Procedure                | Event              | `USAGE_RULES` | What                                                          |
+| ------------------------ | ------------------ | ------------- | ------------------------------------------------------------- |
+| `analysis.compare`       | `engines_compared` | `never`       | queues the comparison: `{ episodeId, from }`                  |
+| `analysis.switchVersion` | `version_switched` | `never`       | shows the other version: `{ episodeId }`                      |
+| `analysis.rateVersion`   | `version_rated`    | `never`       | `{ episodeId, verdict: "better" \| "same" \| "worse" }`, once |
+| `analysis.keepVersion`   | `version_kept`     | `never`       | keeps the version shown, drops the other                      |
+
+`never`, because the counts that matter need values an event count does not
+carry (which door, which answer): they go in the report's own field below,
+and nothing is counted twice.
+
+**What the report gains: version 2 of the question (ADR 042).** Nothing is
+collected before Téo has approved these exact fields; the coordinating
+thread presents them to him.
+
+- `trials`, absent on a day without a comparison, each count rounded down
+  to ADR 042's scale (1, 2, 3, 5, 10, 20, 50, 100, 200, 500), a zero left
+  out:
+  - `from`: `{ "languages": n, "voices": n, "button": n }`, comparisons
+    queued by each door (`voices` only if that signal ships);
+  - `verdict`: `{ "better": n, "same": n, "worse": n }`, answers given;
+  - `reverted`: n, episodes where the version kept, or still shown 30 days
+    on, is DiCoW's.
+- No text, no duration, no episode id, no engine version, no time of day.
+  `memory`, already sent, says whether the comparison ran on this Mac
+  (`32plus`) or the Cloud.
+- `USAGE_REPORT_VERSION` 1 → 2, the schema test pinned to it.
+- The question, version 2: `usage_what` unchanged; « Voir ce qui est
+  envoyé » gains `usage_sent_trials`: « Si vous comparez un épisode avec
+  Nemotron : par quel chemin, et votre avis (mieux, pareil, moins bien),
+  arrondi » / "If you compare an episode with Nemotron: from where, and
+  your answer (better, same, worse), rounded".
+- Someone who said yes to version 1: ADR 042's rule as built
+  (`usage.ts`): the yes no longer holds, the counts waiting are deleted,
+  nothing is counted or sent, and the sidebar asks again, its question led
+  by one line: « Nouveau : le rapport compte aussi vos comparaisons avec
+  Nemotron. » / "New: the report also counts your comparisons with
+  Nemotron." A no to version 1 is not asked again.
+- **No local measure of the gap between versions.** A coarse band of words
+  changed would say that the versions differ, not which is right; the
+  user's answer and their return to DiCoW say that. Not added.
+
+### Delivery
+
+- PR 4, after PR 3: the notice. The patch's language step, `heard`, the
+  measure of the signals (Nemotron and DiCoW passes on AMI's test
+  meetings), the notice and its texts. About 1.5 to 2 days, half of it the
+  measure.
+- PR 5, after PR 4: the comparison. The job's `compare` and its routing
+  (about 1 day), kept versions and the switch (1 to 1.5 days), the window
+  (1 day), the report's version 2 (half a day): about 4 days. The Cloud's
+  part waits for its second engine; the report's part for Téo's yes on the
+  fields.
 
 ### What becomes of the old
 

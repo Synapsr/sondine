@@ -390,7 +390,14 @@ try {
 }
 check(dicowRuns, `Contents/Helpers/Sondine DiCoW.app runs ${DICOW_NATIVE_RUNTIME.executable}`);
 const dicowInfo = (key) => {
-  const result = run("plutil", ["-extract", key, "raw", "-o", "-", `${dicowApp}/Contents/Info.plist`]);
+  const result = run("plutil", [
+    "-extract",
+    key,
+    "raw",
+    "-o",
+    "-",
+    `${dicowApp}/Contents/Info.plist`,
+  ]);
   return result.ok ? result.stdout.trim() : null;
 };
 check(
@@ -399,7 +406,10 @@ check(
     dicowInfo("LSUIElement") === "true",
   "DiCoW app is app.sondine.dicow, without a Dock icon",
 );
-check(existsSync(`${dicowApp}/Contents/Resources/default.metallib`), "DiCoW app ships default.metallib");
+check(
+  existsSync(`${dicowApp}/Contents/Resources/default.metallib`),
+  "DiCoW app ships default.metallib",
+);
 for (const notice of DICOW_NATIVE_RUNTIME.notices) {
   const path = `${dicowApp}/Contents/Resources/${notice.file}`;
   check(
