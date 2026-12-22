@@ -337,7 +337,13 @@ swift build -c release --product sondine-readable
 ```
 
 It opens no file but the model's two, so DiCoW's sandbox suits it (App Sandbox,
-the models folder read-only, no network). The app does not start it yet.
+the models folder read-only, no network). The app ships it as
+`Sondine Readable.app` (`build-mac.mjs`, `entitlements.readable.plist`, ONNX
+Runtime's license in its Resources). Core starts it once DiCoW's worker has
+stopped, one process per request at the lowest priority
+(`packages/engines/src/dicow-native/readable.ts`): its two files come with
+DiCoW's download; without them, or on any failure, the transcript keeps
+DiCoW's text and the run says so in its `runtime`.
 
 ## Environment
 

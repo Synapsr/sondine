@@ -477,14 +477,14 @@ Release 1 favours quality on one well-tested machine class (32 GB, macOS 27)
 over reach. Until the first benchmark decision, the product runs this
 reference configuration, labelled in Settings:
 
-| Stage             | Reference engine                                                                                                                                                  |
-| ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| VAD               | Silero v6.2 (ONNX Runtime CPU) behind the energy gate                                                                                                             |
-| ASR + diarization | **Nemotron 3.5 Transcribe 30B IQ4_NL** through a resident `speech.cpp worker`: text, native speakers, and word timestamps in one pass                             |
-| Speaker embedding | WeSpeaker ResNet34-LM on Core ML (`sondine-voice`): links one person's voices within a transcript, suggests names (§8)                                            |
-| Near-live ASR     | Parakeet TDT 0.6B v3 in its own speech.cpp worker, on finished speech every 2 s (ADR 019)                                                                         |
-| Light final ASR   | Under 32 GB, when the user picks it (ADR 062): speech.cpp's Sortformer once per request, then Qwen3-ASR 1.7B (or Parakeet under 16 GB) per voice's piece          |
-| DiCoW on this Mac | When the user picks it (ADR 067): speech.cpp's Nemotron diarizer once, then DiCoW v3.3 large (Q8 from 16 GB, Q5 below) in `sondine-dicow-worker`, given the turns |
+| Stage             | Reference engine                                                                                                                                                |
+| ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| VAD               | Silero v6.2 (ONNX Runtime CPU) behind the energy gate                                                                                                           |
+| ASR + diarization | **Nemotron 3.5 Transcribe 30B IQ4_NL** through a resident `speech.cpp worker`: text, native speakers, and word timestamps in one pass                           |
+| Speaker embedding | WeSpeaker ResNet34-LM on Core ML (`sondine-voice`): links one person's voices within a transcript, suggests names (§8)                                          |
+| Near-live ASR     | Parakeet TDT 0.6B v3 in its own speech.cpp worker, on finished speech every 2 s (ADR 019)                                                                       |
+| Light final ASR   | Under 32 GB, when the user picks it (ADR 062): speech.cpp's Sortformer once per request, then Qwen3-ASR 1.7B (or Parakeet under 16 GB) per voice's piece        |
+| DiCoW on this Mac | When the user picks it (ADR 067): speech.cpp's diarizer, DiCoW v3.3 large (Q8 or Q5) in `sondine-dicow-worker` given the turns, then `sondine-readable`'s marks |
 
 Nemotron 3.5 Transcribe 30B is the only engine Téo has seen diarize French
 conversations well; pyannote community-1 performed poorly in his tests. It is
@@ -504,7 +504,10 @@ ECAPA-TDNN). pyannote community-1 is kept only as a control.
 - Release 1 assumes 32 GB of memory for the complete transcription. Under
   32 GB the user may pick the light one (ADR 062): 2.4 GB at its peak,
   never loaded beside the journal's model (`exclusive`). DiCoW (ADR 067)
-  needs about 2.5 GB at its peak (1.9 GB in Q5), `exclusive` too.
+  needs about 2.5 GB at its peak (1.9 GB in Q5), `exclusive` too; its
+  capitals and punctuation (`sondine-readable`, XLM-RoBERTa in int8 on
+  ONNX Runtime's CPU, 0.74 GB, its words unchanged) start only once DiCoW's
+  worker has stopped.
 - One accelerator-heavy job at a time. Admission uses the engine's measured
   peak for this input duration, the system memory-pressure level, swap
   growth, thermal state, and power source; heavy tiers wait for AC and idle.

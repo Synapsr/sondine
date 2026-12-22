@@ -163,3 +163,21 @@ Without the module, Qwen3-ASR's users would lose readability outright. With
 it, English meetings read about as well, but for questions and contractions;
 read speech, one voice at a time, stays better with Qwen3-ASR, in its marks
 and in its words. The marks count only on the words each engine found.
+
+## In the app (ADR 067)
+
+The app runs `sondine-readable` with the `large` model after native DiCoW
+(`packages/engines/src/dicow-native/readable.ts`), in Sondine Readable.app.
+Measured on 2026-12-22 on an M2 of 16 GB with other work running, on DiCoW
+`Q8_0`'s output of the eight meetings, one process each, loading included:
+
+| Run                                                         | Load  | Per meeting (18 to 20.5 min) | 55 min, 10,076 words | Peak footprint |
+| ----------------------------------------------------------- | ----- | ---------------------------- | -------------------- | -------------- |
+| The release binary alone                                    | 4.5–6 | 1.8 to 5.1 s                 | 6.9 s                | 0.73–0.74 GB   |
+| As core runs it (lowest priority, its checks, words mapped) | 4.5–6 | 2.4 to 4.6 s                 |                      |                |
+| Sondine Readable.app, ad hoc, sandboxed, models folder      | 3.6   | 2.2 s (the longest)          | 3.5 s                | 0.74 GB        |
+
+The 55 min request is three meetings laid end to end and cut at 55 min,
+the longest request DiCoW takes. In every run the words and their times came
+back unchanged; of the segments of three words or more, 2,834 had no capital
+and no mark before, 75 after.

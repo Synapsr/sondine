@@ -91,9 +91,13 @@ row does (ADR 066), with the same two words:
 
 The models step under the DiCoW card says its size from the Mac's memory:
 « 1,7 Go à télécharger » / "1.7 GB to download" from 16 GB, « 1,1 Go » /
-"1.1 GB" on 8 GB, plus the diarizer's 0.1 GB when it is not installed. Sizes
-are decimal, as the app shows them (`renderer/lib/bytes.ts`): `Q8_0` is
-1,657,893,107 bytes, `Q5_0` 1,082,495,027, Nemotron 18,997,225,856. Peaks
+"1.1 GB" on 8 GB, plus the diarizer's 0.1 GB when it is not installed, and
+the 0.28 GB of the capitals and punctuation's model (« Readable text »
+below), which comes in the same download: 2.0 GB from 16 GB, 1.5 GB on 8 GB
+with everything to fetch. Sizes are decimal, as the app shows them
+(`renderer/lib/bytes.ts`): `Q8_0` is 1,657,893,107 bytes, `Q5_0`
+1,082,495,027, the readable model's two files 283,977,703, Nemotron
+18,997,225,856. Peaks
 and memory elsewhere in this ADR are measured footprints, in GB of RAM.
 
 No « (recommandé) » on the Mac. « Ce Mac · efficient » is the choice the
@@ -236,6 +240,8 @@ they start (decided by the coordinating thread, 2026-12-21).
   | DiCoW v3.3 large `Q8_0`, GGML               | 1,657,893,107 B | CC-BY-4.0   | 16 GB and more |
   | DiCoW v3.3 large `Q5_0`, GGML               | 1,082,495,027 B | CC-BY-4.0   | under 16 GB    |
   | Nemotron-3-Diarization 99M Q8_0 (`9096d41`) | 0.11 GB         | OpenMDW-1.1 | every DiCoW    |
+  | XLM-RoBERTa punctuation and case, int8      | 278,908,644 B   | Apache-2.0  | every DiCoW    |
+  | its SentencePiece vocabulary (`sp.model`)   | 5,069,059 B     | Apache-2.0  | every DiCoW    |
 
   The two GGML files are ours, in `Synapsr/dicow-v3.3-large-ggml` on
   Hugging Face (Téo: « on fait ça »), pinned at commit
@@ -258,10 +264,13 @@ they start (decided by the coordinating thread, 2026-12-21).
 
 - **Provenance.** A transcript names `dicow-v3.3-large-nemotron-diar`, the
   Cloud engine's id (the same pipeline), runtime
-  `sondine-dicow-worker 1 (whisper.cpp 1.8.3)`, the GGML file's sha256 as
-  its model (so `Q8_0` and `Q5_0` differ), and in `engine_config` the
-  diarizer's sha256, `quant`, `wordTimes` (`dtw-large-v3-mid/1`) and the
-  guard's counts.
+  `sondine-dicow-worker 1 (whisper.cpp 1.8.3)` followed by what became of
+  its capitals and punctuation, as the Cloud writes it (`, readable large`,
+  `, readable failed`, `, readable missing`, `, readable skipped`; « Readable
+  text » below), the GGML file's sha256 as its model (so `Q8_0` and `Q5_0`
+  differ), and in `engine_config` the diarizer's sha256, `quant`, `wordTimes`
+  (`dtw-large-v3-mid/1`), the guard's counts, and `readableReason` when the
+  marks failed or took a second try.
 
 ### Memory, and one heavy model
 
@@ -269,8 +278,10 @@ they start (decided by the coordinating thread, 2026-12-21).
   together. Beside it may
   stay Parakeet's shared worker (2.0 GB in `PARAKEET_RESOURCES`), loaded for
   near-live text or a dictation: about 4.8 GB of models, and more on a long
-  recording.
-- **8 GB.** The diarizer then DiCoW `Q5_0` (2.19 GB), never together. With
+  recording. The capitals and punctuation (0.74 GB) come after DiCoW's
+  worker has stopped.
+- **8 GB.** The diarizer, then DiCoW `Q5_0` (2.19 GB), then the capitals
+  and punctuation (0.74 GB), never two together. With
   Parakeet loaded beside it, about 4.2 GB of models: too much beside macOS
   and the user's apps. On a Mac under 16 GB a DiCoW pass asks Parakeet's
   shared worker to unload when no live text or dictation holds it, and
@@ -523,14 +534,89 @@ has none. Not optimized now; a later whisper.cpp, or a tensor metallib built
 as Sondine Transcribe builds its own, is its own change with its own
 measure.
 
-### Known limit: readable text
+### Readable text
 
-DiCoW often writes without capitals or punctuation in English, German and
-sometimes French, and it damages contractions: « Paul's signature » comes
-out « paul is signature ». Seen with `Q5_0` on synthetic voices, not yet
-measured: the tcpWER above is computed on normalized text and does not see
-it. Making DiCoW the default waits until this is solved and Téo decides;
-the work is in branch `t3/dicow-readable`.
+DiCoW writes most of its text without capitals or punctuation (98.7 % of
+SUMM-RE's segments bare, 100 % of ICSI's), and it takes contractions apart:
+« Paul's signature » comes out « paul is signature ». The tcpWER above is
+computed on normalized text and does not see it. Its training recipe
+normalizes its texts; nothing in the decoder brings the marks back without
+costing words (`bench/results/dicow-readable-2026-12-22.md`). Téo approved
+the fix: the Cloud's (ADR 066), on this Mac too.
+
+- **What runs.** Once DiCoW's worker is done, `sondine-readable`
+  (`native/Sources/SondineReadable`) reads each voice's words, in order,
+  and writes their capitals and their commas, full stops and question marks
+  with 1-800-BAD-CODE's `xlm-roberta_punctuation_fullstop_truecase`
+  (Apache-2.0, revision `d1769a5`), its weights in int8, on ONNX Runtime's
+  CPU, four threads. The words never change: the module checks every word it
+  returns, core checks them again (`readable.ts`), and the timed words keep
+  their times and voices, only their text changed. A silence of 1 s ends a
+  voice's sentence. Only in the 23 languages measured
+  (`bench/results/readable-languages-2026-12-22.md`); in another, nothing
+  starts. The rules are the Cloud worker's, and both answer
+  `packages/engines/src/readable/fixtures/rules.json`.
+- **Never beside DiCoW.** Core stops DiCoW's worker before it starts the
+  pass (the next request would stop it anyway, so it costs no load), then
+  one process per request at the lowest priority, its deadline 30 s and
+  50 ms for each second of audio (195 s for 55 min). A process that dies
+  within 5 s is started once more (the Cloud's rule), never after a cancel,
+  a timeout or a changed word.
+- **Never fails a transcription.** Without the helper or the model's files,
+  or when the pass fails, the transcript keeps DiCoW's text and is
+  published. The run's `runtime` ends with what happened, as the Cloud's
+  does: `, readable large`, `, readable failed` (its reason in
+  `engine_config.readableReason`, from a closed list: `spawn`, `timeout`,
+  `signal-N`, `exit-N`, `bad-answer`, `words-changed`, `tokens-mismatch`),
+  `, readable missing` (the model or the helper not on this Mac), or
+  `, readable skipped` (a language it does not write, or no word). Never a
+  word of the text, there or in a log.
+- **The helper.** « Sondine Readable.app », `sondine-readable` as its main
+  executable, App Sandbox with the models folder read-only and no network
+  entitlement (`entitlements.readable.plist`, the DiCoW app's), ONNX
+  Runtime 1.24.2's MIT license in its Resources and `NOTICE`. Its own app
+  rather than a second executable in « Sondine DiCoW.app »: a Swift product
+  built by `swift build`, as `sondine-voice` is, where the DiCoW app is
+  whisper.cpp's C++ build; the same entitlements, and no nested code to
+  sign inside another bundle. `check-package.mjs` checks it is there, signed,
+  sandboxed, without network, with its license.
+- **The model's files** are two catalog artifacts, role `dicow`, one pinned
+  file each as the catalog's unit is (`READABLE_MODEL_ARTIFACT`,
+  `READABLE_VOCABULARY_ARTIFACT`), listed in `ModelsStatus.dicow` so DiCoW's
+  one download brings them, each checked by its sha256. They are to be
+  hosted in `Synapsr/xlm-roberta-punctuation-truecase-int8` on Hugging Face;
+  until that repository is published, the catalog pins a placeholder
+  revision of forty zeros, and the download fails rather than fetching
+  another file. `quantize-readable.py` makes `q8.onnx` byte for byte from
+  the pinned upstream file. A Mac that has DiCoW but not these files is not
+  blocked: DiCoW runs and its runs say `readable missing`; the models panel
+  offers what is left of DiCoW's download.
+- **Cost,** measured on 2026-12-22 through the built helper (`swift build
+  -c release`, the real `large` model in int8), on an M2 of 16 GB with
+  other work running (load 4.5 to 6), on DiCoW `Q8_0`'s output
+  of the eight SUMM-RE meetings (18 to 20.5 min, 2,489 to 5,659 words each):
+
+  | Request                                                                | Time         | Peak footprint |
+  | ---------------------------------------------------------------------- | ------------ | -------------- |
+  | One meeting, the helper alone                                          | 1.8 to 5.1 s | 0.73 GB        |
+  | One meeting, as core runs it (`makeReadable`, lowest priority, checks) | 2.4 to 4.6 s | (the helper's) |
+  | 55 min, the longest request DiCoW takes (10,076 words)                 | 6.9 s        | 0.74 GB        |
+
+  Loading is included: about 0.6 % of DiCoW's own 19 min an hour. The words
+  and every word's time came back unchanged in all eight; of their segments
+  of three words or more, 2,834 had neither capital nor mark before, 75
+  after. Its peak, 0.74 GB, is under DiCoW's (2.53 or 1.93 GB) and never
+  beside it, so the figures under « Memory » hold. The same helper staged as Sondine Readable.app, signed ad hoc with its
+  entitlements and run sandboxed on the model's files in the models folder,
+  load 3.6: 2.2 s for the longest meeting, 3.5 s for 55 min, 0.74 GB. The
+  figures are also in `bench/results/dicow-readable-2026-12-22.md`
+  (« In the app »).
+
+- **Not measured:** the quality of the marks in French conversation
+  (SUMM-RE's reference has neither case nor marks), questions outside
+  English, a build signed with the Developer ID (only ad hoc here), and a
+  Mac of 8 GB.
+  Contractions stay apart: the module changes no word (a known limit).
 
 ## Cost
 
@@ -540,10 +626,12 @@ the work is in branch `t3/dicow-readable`.
   worker (2.75 or 2.19 GB; about 3× real time on an M2 with three to four
   voices before its Metal kernels, some 19 min per hour of conversation, and
   about 30 % less since, against 14 min for Qwen3-ASR). Its cost grows with the number of voices: each voice decodes
-  each window where it speaks.
+  each window where it speaks. Then the capitals and punctuation, on the
+  CPU: 0.74 GB, about 7 s for 55 min.
 - **The app:** one more helper bundle (whisper.cpp's static libraries and
-  metallib, a few MB; measured at build), the 2.2 GB Qwen3-ASR download
-  replaced by 1.1 or 1.7 GB.
+  metallib, a few MB; measured at build), and Sondine Readable.app (31 MB,
+  ONNX Runtime linked in); the 2.2 GB Qwen3-ASR download replaced by 1.1 or
+  1.7 GB, and 0.28 GB more for the capitals and punctuation.
 - **Build:** the Metal toolchain, as Sondine Transcribe already needs.
 
 ## Consequences
