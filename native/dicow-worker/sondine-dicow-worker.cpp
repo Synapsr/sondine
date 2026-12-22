@@ -20,9 +20,9 @@
 //   {"type":"progress","id":…,"done":0..1}
 //
 // One language per request, never per window: the one asked for, else the
-// most probable on the request's most active 30 seconds, every voice as
-// target (`detect_meeting_language` in apps/compute/dicow-worker/worker.py),
-// the model's leaning to English taken off (`dicow_language`).
+// most probable on the request's three most active 30 seconds, every voice as
+// target, the model's leaning to English taken off (`dicow_language_windows`
+// and `dicow_language`).
 // No voice in the turns: nothing to transcribe, an empty `end`.
 //
 // Audio arrives as PCM on stdin and text leaves on stdout: the worker opens
@@ -371,20 +371,29 @@ void run_request(Request & r, buf_t * out) {
     }
     Voices               all{ r, duration, mask, voices, n_frames, order, {}, {} };
     std::string          language = r.language;
-    const int            window   = dicow_most_active_window(mask, voices, n_frames);
+    int                  from[DICOW_LANGUAGE_WINDOWS];
+    const int            heard    = dicow_language_windows(mask, voices, n_frames, from);
     bool                 cancelled = false;
 
-    if (window >= 0) {
+    if (heard < 0) {
+        free(mask);
+        answer_error(out, r.id, "out_of_memory", nullptr, "no memory for the language's windows");
+        return;
+    }
+    if (heard > 0) {
         if (language.empty()) {
             // Every voice as target: the patch's default when no STNO is set.
             whisper_set_stno(ctx, nullptr, 0);
-            std::vector<float> probs(static_cast<size_t>(whisper_lang_max_id() + 1), 0.0f);
-            if (whisper_lang_auto_detect(ctx, window * 1000 / DICOW_STNO_HZ, threads, probs.data()) < 0) {
-                free(mask);
-                answer_error(out, r.id, "inference_failed", nullptr, "the language detection failed");
-                return;
+            const int          languages = whisper_lang_max_id() + 1;
+            std::vector<float> probs(static_cast<size_t>(heard * languages), 0.0f);
+            for (int w = 0; w < heard && !abort_requested.load(); w++) {
+                if (whisper_lang_auto_detect(ctx, from[w] * 1000 / DICOW_STNO_HZ, threads, probs.data() + w * languages) < 0) {
+                    free(mask);
+                    answer_error(out, r.id, "inference_failed", nullptr, "the language detection failed");
+                    return;
+                }
             }
-            language = whisper_lang_str(dicow_language(probs.data(), static_cast<int>(probs.size()), whisper_lang_id("en")));
+            language = whisper_lang_str(dicow_language(probs.data(), heard, languages, whisper_lang_id("en")));
         }
 
         whisper_full_params params      = whisper_full_default_params(WHISPER_SAMPLING_GREEDY);
@@ -461,7 +470,7 @@ void run_request(Request & r, buf_t * out) {
     buf_str(out, ",\"text\":");
     buf_json_string(out, text.c_str());
     buf_str(out, ",\"stop\":\"complete\",\"languages\":[");
-    if (window >= 0) buf_json_string(out, language.c_str());
+    if (heard > 0) buf_json_string(out, language.c_str());
     buf_str(out, "],\"segments\":[");
     for (size_t k = 0; k < segments.size(); k++) {
         const Segment & seg = segments[k];

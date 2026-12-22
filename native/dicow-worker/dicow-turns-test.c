@@ -4,7 +4,7 @@
 // cases. No model, no Metal: `node apps/desktop/scripts/dicow-worker.mjs
 // --test` builds and runs it.
 //
-//   dicow-turns-test VALID.jsonl INVALID.jsonl LANGUAGE.tsv
+//   dicow-turns-test VALID.jsonl INVALID.jsonl LANGUAGE.tsv WINDOWS.tsv
 #include "dicow-turns.h"
 #include "worker-io.h"
 
@@ -118,28 +118,51 @@ static void test_stno_channels(void) {
     dicow_turns_free(&turns);
 }
 
-static void test_most_active_window(void) {
-    // 100 s (5000 frames): a little speech at 10 s, a lot from 60 s.
-    const dicow_turn items[] = { { 0, 10.0, 11.0 }, { 1, 60.0, 95.0 } };
-    dicow_turns      turns   = turns_of(items, 2);
-    uint8_t *        mask    = NULL;
-    int              order[DICOW_MAX_SPEAKERS];
-    int              voices  = dicow_voice_mask(&turns, 5000, &mask, order);
-    int              from    = dicow_most_active_window(mask, voices, 5000);
-    // The earliest 30 s fully inside 60..95 s starts at frame 3000.
-    EXPECT(from == 3000, "window from frame 3000, got %d", from);
-    free(mask);
-    dicow_turns_free(&turns);
-
-    dicow_turns none = { 0 };
-    none.present     = true;
-    voices           = dicow_voice_mask(&none, 1500, &mask, order);
-    EXPECT(voices == 0, "no voice, got %d", voices);
-    EXPECT(dicow_most_active_window(mask, voices, 1500) == -1, "no window without a voice");
-    free(mask);
+/** `100<TAB>10-11 60-95<TAB>60`: the recording's seconds, where a voice speaks, where the windows start. */
+static void test_language_windows(const char * path) {
+    FILE * f = fopen(path, "r");
+    if (f == NULL) {
+        EXPECT(false, "cannot open %s", path);
+        return;
+    }
+    char line[512];
+    int  count = 0;
+    while (fgets(line, sizeof line, f) != NULL) {
+        line[strcspn(line, "\n")] = '\0';
+        char * rest    = line;
+        char * seconds = strsep(&rest, "\t");
+        char * spans   = strsep(&rest, "\t");
+        if (spans == NULL || rest == NULL) {
+            EXPECT(false, "line %d is not three columns", count + 1);
+            continue;
+        }
+        const int n_frames = (int) lround(strtod(seconds, NULL) * DICOW_STNO_HZ);
+        // Two voices in turn: the windows count any of them.
+        uint8_t * mask  = calloc(2 * (size_t) n_frames, 1);
+        int       voice = 0;
+        for (char * span; (span = strsep(&spans, " ")) != NULL;) {
+            double start = 0, end = 0;
+            if (sscanf(span, "%lf-%lf", &start, &end) != 2) continue;
+            for (int k = (int) lround(start * DICOW_STNO_HZ); k < (int) lround(end * DICOW_STNO_HZ); k++) {
+                mask[(size_t) voice * (size_t) n_frames + (size_t) k] = 1;
+            }
+            voice = 1 - voice;
+        }
+        int  from[DICOW_LANGUAGE_WINDOWS];
+        int  n        = dicow_language_windows(mask, 2, n_frames, from);
+        char got[128] = "";
+        for (int k = 0; k < n; k++) {
+            snprintf(got + strlen(got), sizeof got - strlen(got), "%s%g", k > 0 ? " " : "", (double) from[k] / DICOW_STNO_HZ);
+        }
+        EXPECT(strcmp(got, rest) == 0, "line %d: windows at \"%s\", got \"%s\"", count + 1, rest, got);
+        free(mask);
+        count++;
+    }
+    EXPECT(count > 0, "%s holds no line", path);
+    fclose(f);
 }
 
-/** `it<TAB>en=0.46 it=0.42`: the language to choose, then the model's probabilities. */
+/** `it<TAB>en=0.46 it=0.42`: the language to choose, then the model's probabilities, one column a window. */
 static void test_language(const char * path) {
     FILE * f = fopen(path, "r");
     if (f == NULL) {
@@ -149,23 +172,27 @@ static void test_language(const char * path) {
     char line[512];
     int  count = 0;
     while (fgets(line, sizeof line, f) != NULL) {
-        char * expected = strtok(line, "\t\n");
-        if (expected == NULL) continue;
-        const char * names[16];
-        float        probabilities[16];
-        int          n       = 0;
-        int          english = -1;
-        for (char * item; n < 16 && (item = strtok(NULL, " \n")) != NULL; n++) {
-            char * equals = strchr(item, '=');
-            if (equals == NULL) break;
-            *equals          = '\0';
-            names[n]         = item;
-            probabilities[n] = strtof(equals + 1, NULL);
-            if (strcmp(item, "en") == 0) english = n;
+        line[strcspn(line, "\n")] = '\0';
+        char *       rest     = line;
+        const char * expected = strsep(&rest, "\t");
+        const char * names[8];
+        float        probabilities[DICOW_LANGUAGE_WINDOWS * 8];
+        int          n = 0, windows = 0, english = -1;
+        for (char * window; windows < DICOW_LANGUAGE_WINDOWS && (window = strsep(&rest, "\t")) != NULL; windows++) {
+            int k = 0;
+            for (char * item; k < 8 && (item = strsep(&window, " ")) != NULL; k++) {
+                const char * name = strsep(&item, "=");
+                if (item == NULL) break;
+                if (windows == 0) names[k] = name;
+                EXPECT(strcmp(names[k], name) == 0, "line %d: a window lists other languages", count + 1);
+                probabilities[windows * n + k] = strtof(item, NULL);
+                if (strcmp(name, "en") == 0) english = k;
+            }
+            if (windows == 0) n = k;
         }
-        EXPECT(n > 0, "no probability for %s", expected);
+        EXPECT(n > 0, "line %d holds no probability", count + 1);
         if (n == 0) continue;
-        int got = dicow_language(probabilities, n, english);
+        int got = dicow_language(probabilities, windows, n, english);
         EXPECT(strcmp(names[got], expected) == 0, "line %d: %s, got %s", count + 1, expected, names[got]);
         count++;
     }
@@ -206,16 +233,16 @@ static void test_segment_start(void) {
 }
 
 int main(int argc, char ** argv) {
-    if (argc != 4) {
-        fputs("usage: dicow-turns-test VALID.jsonl INVALID.jsonl LANGUAGE.tsv\n", stderr);
+    if (argc != 5) {
+        fputs("usage: dicow-turns-test VALID.jsonl INVALID.jsonl LANGUAGE.tsv WINDOWS.tsv\n", stderr);
         return 2;
     }
     each_line(argv[1], 1);
     each_line(argv[2], 0);
     test_language(argv[3]);
+    test_language_windows(argv[4]);
     test_voices_by_first_appearance();
     test_stno_channels();
-    test_most_active_window();
     test_voice_windows();
     test_segment_start();
     if (failures > 0) {

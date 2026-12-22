@@ -282,6 +282,7 @@ export function testDicowWorker() {
       join(fixtures, "transcribe-turns.jsonl"),
       join(fixtures, "transcribe-turns-invalid.jsonl"),
       join(fixtures, "language.tsv"),
+      join(fixtures, "language-windows.tsv"),
     ]);
   } finally {
     rmSync(out, { recursive: true, force: true });
