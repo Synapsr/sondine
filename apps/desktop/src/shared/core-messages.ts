@@ -498,6 +498,8 @@ export const CoreArguments = z.strictObject({
   speechBinary: z.string().min(1).nullable(),
   /** Sondine Transcribe.app's worker, for the dictation models on transcribe.cpp (ADR 056); null without one. */
   transcribeBinary: z.string().min(1).nullable().default(null),
+  /** Sondine DiCoW.app's worker, for DiCoW's transcription on this Mac (ADR 067); null without one. */
+  dicowBinary: z.string().min(1).nullable().default(null),
   /** sondine-voice and its WeSpeaker model; null when this build has none (see main/paths.ts). */
   voiceBinary: z.string().min(1).nullable(),
   voiceModel: z.string().min(1).nullable(),
@@ -550,6 +552,7 @@ export function coreArgv(args: CoreArguments): string[] {
     `--models-dir=${args.modelsDir}`,
     ...(args.speechBinary === null ? [] : [`--speech-binary=${args.speechBinary}`]),
     ...(args.transcribeBinary === null ? [] : [`--transcribe-binary=${args.transcribeBinary}`]),
+    ...(args.dicowBinary === null ? [] : [`--dicow-binary=${args.dicowBinary}`]),
     ...(args.voiceBinary === null ? [] : [`--voice-binary=${args.voiceBinary}`]),
     ...(args.voiceModel === null ? [] : [`--voice-model=${args.voiceModel}`]),
     ...(args.aecBinary === null ? [] : [`--aec-binary=${args.aecBinary}`]),

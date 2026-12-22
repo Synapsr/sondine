@@ -2,6 +2,8 @@ import { homedir, totalmem } from "node:os";
 import type { InstalledModel, ModelPickResult, ModelsStatus } from "@sondine/api";
 import {
   MODEL_CATALOG,
+  REMOVED_ARTIFACTS,
+  type ArtifactRef,
   type CatalogArtifact,
   type DownloadPolicy,
   type InstalledArtifact,
@@ -37,6 +39,8 @@ export class Models extends Context.Service<Models, ModelsService>()("sondine/co
 export interface ModelsOptions {
   /** `MODEL_CATALOG` by default; tests use small synthetic artifacts. */
   readonly catalog?: readonly CatalogArtifact[];
+  /** `REMOVED_ARTIFACTS` by default. */
+  readonly removed?: readonly ArtifactRef[];
   /** `DOWNLOAD_POLICY` by default; tests allow http on 127.0.0.1. */
   readonly policy?: DownloadPolicy;
   readonly fetch?: typeof globalThis.fetch;
@@ -61,6 +65,7 @@ export const modelsLayer = (options: ModelsOptions = {}) =>
         root: config.modelsDir,
         homeDir: options.homeDir ?? homedir(),
         catalog: options.catalog ?? MODEL_CATALOG,
+        removed: options.removed ?? REMOVED_ARTIFACTS,
         ...(options.policy === undefined ? {} : { policy: options.policy }),
         ...(options.fetch === undefined ? {} : { fetch: options.fetch }),
         ...(options.freeBytes === undefined ? {} : { freeBytes: options.freeBytes }),

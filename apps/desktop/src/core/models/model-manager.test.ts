@@ -1,5 +1,13 @@
 import { createHash, randomBytes } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -9,6 +17,7 @@ import {
   ARTIFACT_LAYOUT,
   artifactDirectory,
   importArtifact,
+  type ArtifactRef,
   type CatalogArtifact,
   type DownloadPolicy,
   type InstalledArtifact,
@@ -124,6 +133,7 @@ function harness(
     pick?: string | null;
     free?: number;
     retryDelaysMs?: number[];
+    removed?: ArtifactRef[];
   } = {},
 ): Harness {
   const statuses: ModelsStatus[] = [];
@@ -136,6 +146,7 @@ function harness(
     root,
     homeDir: home,
     catalog: options.catalog ?? [artifact()],
+    ...(options.removed === undefined ? {} : { removed: options.removed }),
     policy,
     freeBytes: () => options.free ?? 1e15,
     memoryBytes: 32 * 1024 ** 3,
@@ -183,6 +194,24 @@ const placeFound = () => {
 };
 
 describe("model manager", () => {
+  it("deletes a gone engine's artifact under the models folder at launch, and logs no path", async () => {
+    const gone = { artifactId: "gone-asr", version: "1" };
+    const dir = artifactDirectory(root, gone);
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "model.gguf"), content);
+    // The file it was imported from stays where the user keeps it.
+    const kept = placeFound();
+    const h = harness({ removed: [gone] });
+    h.manager.start();
+    await waitUntil(() => h.logged.some((entry) => entry.event === "model.removed"), {
+      label: "removed",
+    });
+    expect(existsSync(dir)).toBe(false);
+    expect(existsSync(join(root, gone.artifactId))).toBe(false);
+    expect(readFileSync(kept).equals(content)).toBe(true);
+    expect(h.logged.find((entry) => entry.event === "model.removed")?.fields).toEqual(gone);
+  });
+
   it("reports a missing artifact with its license, the disk and the memory", async () => {
     const h = harness({ free: 50 * 1024 ** 3 });
     h.manager.start();
@@ -209,6 +238,8 @@ describe("model manager", () => {
       memoryBytes: 32 * 1024 ** 3,
       // From 16 GB, the light transcription writes with Qwen3-ASR (ADR 062).
       light: ["qwen3-asr-1.7b-q8", "nemotron-3-diarization-99m-q8"],
+      // From 16 GB, DiCoW's Q8_0 weights, and the diarizer (ADR 067).
+      dicow: ["dicow-v3.3-large-q8", "nemotron-3-diarization-99m-q8"],
     });
   });
 

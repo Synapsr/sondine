@@ -556,6 +556,14 @@ export const MODEL_CATALOG: readonly CatalogArtifact[] = [
   COHERE_TRANSCRIBE_ARTIFACT,
 ];
 
+/**
+ * Artifacts of an engine that is gone: no engine reads them any more, so
+ * core deletes their directory under the models folder at launch, and never
+ * a file outside it (ADR 067). The dictations' retired models are not here:
+ * they stay for whoever chose them (dictation-models.ts).
+ */
+export const REMOVED_ARTIFACTS: readonly ArtifactRef[] = [];
+
 /** The catalog entry for an artifact id, at `version` or the newest one listed. */
 export function catalogArtifact(
   artifactId: string,

@@ -11,14 +11,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const core = vi.hoisted(() => ({
   destination: "device",
-  deviceMode: "full",
+  deviceMode: "nemotron",
   tooBig: false,
   /** Every call that could send something, or change the place in force. */
   calls: [] as string[],
   lastInvite: undefined as string | undefined,
   reset() {
     this.destination = "device";
-    this.deviceMode = "full";
+    this.deviceMode = "nemotron";
     this.tooBig = false;
     this.calls = [];
     this.lastInvite = undefined;
