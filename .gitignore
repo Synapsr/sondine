@@ -40,3 +40,6 @@ coverage
 
 # Built native dependencies (native/scripts/build-webrtc-apm.sh)
 native/.deps
+
+# Python bytecode (bench and weights scripts)
+__pycache__/
