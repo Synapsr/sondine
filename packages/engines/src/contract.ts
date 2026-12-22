@@ -64,7 +64,22 @@ export interface EngineResources {
    * which never loads anything, never runs on it.
    */
   readonly tracesWhenWarm?: boolean;
+  /**
+   * When an automatic job on it may start (ADR 016, "Admission"). `idle`, the
+   * default: on power, after 2 min without input, at normal memory pressure
+   * before a cold load. `in-use`: light enough to run while the Mac is used
+   * (DiCoW, Parakeet, ADR 067): on power, with no call or dictation going on,
+   * warn pressure enough; critical pressure, heat and swap room still refuse.
+   * A choice the user made in the panel overrides either.
+   */
+  readonly automaticStart?: AutomaticStart;
 }
+
+export type AutomaticStart = "idle" | "in-use";
+
+/** What an engine declares, `idle` when it says nothing. */
+export const automaticStartOf = (resources: EngineResources): AutomaticStart =>
+  resources.automaticStart ?? "idle";
 
 export function peakBytesFor(resources: EngineResources, audioSeconds: number): number {
   return resources.peakBytesBase + (resources.peakBytesPerAudioHour * audioSeconds) / 3600;

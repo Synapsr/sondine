@@ -2,10 +2,12 @@ import type { AnalysisCheck, AnalysisStatus, AnalysisWaitReason } from "@sondine
 
 // What the next transcription waits for, one row per condition (ADR 016
 // admission), from `analysis.check`: met or not, and what the Mac reports
-// when it matters. A request skips power and idle, so those rows go. Words
-// are the panel's (analysis-checks.tsx).
+// when it matters. A request skips power, idle, calls and dictations, so
+// those rows go. An engine run while the Mac is in use (ADR 067) adds the
+// call and dictation row, and its idle switch is off until the user turns it
+// on. Words are the panel's (analysis-checks.tsx).
 
-export type CheckKey = "model" | "server" | "power" | "idle" | "heat" | "memory";
+export type CheckKey = "model" | "server" | "power" | "idle" | "busy" | "heat" | "memory";
 
 /** Why the compute server takes nothing now. */
 export type ServerReason =
@@ -28,6 +30,8 @@ export type CheckDetail =
   | { readonly kind: "on-battery" }
   | { readonly kind: "locked" }
   | { readonly kind: "used"; readonly seconds: number }
+  | { readonly kind: "in-call" }
+  | { readonly kind: "dictating" }
   | { readonly kind: "idle"; readonly seconds: number }
   | { readonly kind: "hot" }
   | {
@@ -39,6 +43,8 @@ export type CheckDetail =
   | { readonly kind: "swap" }
   /** The user turned this condition off: automatic jobs no longer wait for it. */
   | { readonly kind: "waived" }
+  /** Idle, on an engine that starts while the Mac is in use, the user having chosen nothing. */
+  | { readonly kind: "in-use" }
   | { readonly kind: "unknown" };
 
 /** The conditions the user may turn off; the model and heat always count. */
@@ -61,9 +67,12 @@ export type CheckSummary =
   /** Only traces wait: they run only while the engine is loaded for other work. */
   | "traces"
   | "ready"
-  /** Only power or idle stand in the way: a conversation's « Transcrire maintenant » skips both. */
+  /** Only power, idle, a call or a dictation stand in the way: « Transcrire maintenant » skips them. */
   | "request-now"
   | null;
+
+/** What « Transcrire maintenant » does not wait for. */
+const SKIPPED_BY_REQUEST: ReadonlySet<CheckKey> = new Set(["power", "idle", "busy"]);
 
 const blocks = (check: AnalysisCheck, ...reasons: readonly AnalysisWaitReason[]) =>
   reasons.some((reason) => check.reasons.includes(reason));
@@ -72,6 +81,8 @@ export function checkRows(check: AnalysisCheck): readonly CheckRow[] {
   const model = !blocks(check, "no-model");
   const power = !blocks(check, "on-battery");
   const idle = !blocks(check, "not-idle");
+  const busy = !blocks(check, "in-call", "dictating");
+  const inUse = check.automaticStart === "in-use";
   const heat = !blocks(check, "thermal");
   const memory = !blocks(check, "memory", "swap");
   const waived = (key: AdjustableKey) => !check.waitFor[key];
@@ -92,9 +103,27 @@ export function checkRows(check: AnalysisCheck): readonly CheckRow[] {
     {
       key: "idle",
       ok: idle,
-      detail: waived("idle") ? { kind: "waived" } : idleDetail(check, idle),
+      detail: waived("idle")
+        ? inUse && !check.waitForChosen.idle
+          ? { kind: "in-use" }
+          : { kind: "waived" }
+        : idleDetail(check, idle),
       waitedFor: check.waitFor.idle,
     },
+    ...(inUse
+      ? [
+          {
+            key: "busy" as const,
+            ok: busy,
+            detail: busy
+              ? null
+              : blocks(check, "in-call")
+                ? { kind: "in-call" as const }
+                : { kind: "dictating" as const },
+            waitedFor: null,
+          },
+        ]
+      : []),
     {
       key: "heat",
       ok: heat,
@@ -128,7 +157,7 @@ export function checkRows(check: AnalysisCheck): readonly CheckRow[] {
         .map((row) => ({ ...row, waitedFor: null })),
     ];
   }
-  return check.requested ? rows.filter((row) => row.key !== "power" && row.key !== "idle") : rows;
+  return check.requested ? rows.filter((row) => !SKIPPED_BY_REQUEST.has(row.key)) : rows;
 }
 
 function idleDetail(check: AnalysisCheck, ok: boolean): CheckDetail {
@@ -207,7 +236,7 @@ export function checkSummary(
   }
   const blocked = rows.filter((row) => !row.ok);
   if (blocked.length === 0) return "ready";
-  return !check.requested && blocked.every((row) => row.key === "power" || row.key === "idle")
+  return !check.requested && blocked.every((row) => SKIPPED_BY_REQUEST.has(row.key))
     ? "request-now"
     : null;
 }

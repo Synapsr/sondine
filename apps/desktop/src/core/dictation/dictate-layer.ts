@@ -40,6 +40,7 @@ import { Models } from "../models/models-layer";
 import { AnalysisQueue } from "../analysis/analysis-layer";
 import { EpisodeBuilder } from "../episodes/episode-builder";
 import { CoreState } from "../status/core-state";
+import { PersonBusy } from "../person-busy";
 import { dictationNotes, type DictationNotes as Notes } from "./dictation-changes";
 import { DictationController, type DictationModelInfo } from "./controller";
 import { SAMPLE_RATE } from "./pieces";
@@ -173,6 +174,7 @@ export const dictateLayer = Layer.effect(
     const engines = yield* DictationEngines;
     const audio = yield* TrackAudioSource;
     const queue = yield* AnalysisQueue;
+    const busy = yield* PersonBusy;
     const run = <A, E>(effect: Effect.Effect<A, E>) => Effect.runPromise(effect);
     // The user's Claude for the cleanup (ADR 063, ADR 064): confined as the
     // journal's, Sonnet, in a private empty folder of its own.
@@ -324,6 +326,7 @@ export const dictateLayer = Layer.effect(
       Effect.forkScoped,
     );
     controller.announce();
+    busy.register("dictation", () => controller.active());
 
     // A dictation's kept text goes after a day, whether another dictation comes or not.
     const prune = () => pruneSondineDictations(db, Date.now());

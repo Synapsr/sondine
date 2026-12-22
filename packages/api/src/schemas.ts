@@ -458,6 +458,10 @@ export const AnalysisWaitReason = z.enum([
   "no-model",
   "on-battery",
   "not-idle",
+  /** A call goes on: an engine run while the Mac is in use waits for its end (ADR 067). */
+  "in-call",
+  /** A dictation goes on, the same way. */
+  "dictating",
   "thermal",
   "memory",
   "swap",
@@ -501,8 +505,18 @@ export const AnalysisRequest = z.strictObject({
 });
 export type AnalysisRequest = z.output<typeof AnalysisRequest>;
 
+/**
+ * When this Mac's engine starts an automatic transcription (ADR 016, ADR 067):
+ * `idle` once nobody uses it, `in-use` while it is used, outside a call or a
+ * dictation; both on power, unless the user chose otherwise.
+ */
+export const AnalysisAutomaticStart = z.enum(["idle", "in-use"]);
+export type AnalysisAutomaticStart = z.output<typeof AnalysisAutomaticStart>;
+
 export const AnalysisStatus = z.strictObject({
   worker: AnalysisWorkerState,
+  /** This Mac's engine and the user's idle switch; `idle` while a compute server transcribes. */
+  automaticStart: AnalysisAutomaticStart,
   /**
    * Jobs waiting, by what they analyse. Traces run only while the engine is
    * already loaded for other work, after everything else (ADR 016, "Jobs").
@@ -564,7 +578,12 @@ export const AnalysisCheck = z.strictObject({
    * at warn pressure. False with no job queued: the automatic terms.
    */
   requested: z.boolean(),
+  /** Resolved on the engine: a switch the user never moved follows `automaticStart`. */
   waitFor: AnalysisWaitFor,
+  /** The next job's engine: `in-use` adds the call and dictation condition. */
+  automaticStart: AnalysisAutomaticStart,
+  /** What the user chose themself: a switch left out follows the engine. */
+  waitForChosen: z.strictObject({ power: z.boolean(), idle: z.boolean(), memory: z.boolean() }),
   /** A compute server transcribes: no model here, so nothing waits for power, idle or memory. */
   remote: z.boolean(),
   /** Empty: the next job would start now. */

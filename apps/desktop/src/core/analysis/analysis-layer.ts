@@ -1,13 +1,16 @@
 import { homedir, totalmem } from "node:os";
 import type { AnalysisCheck, PowerStatus } from "@sondine/api";
-import type { WaitFor } from "@sondine/db";
+import { dictationAppListening, type WaitFor, type WaitForChoices } from "@sondine/db";
 import {
+  automaticStartOf,
   createDicowNativeEngine,
   createNemotronEngine,
   createParakeetEngine,
   DIARIZER_ARTIFACT,
   dicowArtifactFor,
+  DICOW_Q8_RESOURCES,
   NEMOTRON_ARTIFACT,
+  NEMOTRON_RESOURCES,
   PARAKEET_ARTIFACT,
   READABLE_MODEL_ARTIFACT,
   READABLE_VOCABULARY_ARTIFACT,
@@ -34,6 +37,7 @@ import { AnalysisScheduler, type AnalysisRequestOutcome, type SchedulerTiming } 
 import { createSystemSignals, type IdleState, type SystemSignalsPort } from "./system-signals";
 import { workerProcessTools, type WorkerProcessTools } from "./worker-process";
 import { UsageStatistics } from "../usage/usage-layer";
+import { PersonBusy } from "../person-busy";
 
 /**
  * The installed ASR engine, or null while no model is installed (the status
@@ -260,7 +264,7 @@ export interface AnalysisQueueService {
   /** Recovery left a speech worker it could not stop: no worker starts until the next launch. */
   blocked(): boolean;
   /** Turns a condition of automatic jobs on or off, and looks at the queue now. */
-  setWaitFor(condition: keyof WaitFor, wait: boolean): WaitFor;
+  setWaitFor(condition: keyof WaitFor, wait: boolean): WaitForChoices;
   /** Takes the past dictations an app still keeps the text of, once per app (ADR 020). */
   takePastDictations(): void;
   /** Called after each transcript is published, with its episode. */
@@ -298,6 +302,8 @@ export const analysisQueueLayer = (options: AnalysisOptions = {}) =>
       const journal = yield* Journal;
       const compute = yield* Compute;
       const usage = yield* UsageStatistics;
+      const person = yield* PersonBusy;
+      const now = options.now ?? Date.now;
       const published = new Set<(episodeId: number) => void>();
       const home = options.dictationHome === undefined ? homedir() : options.dictationHome;
       const texts = home === null ? null : dictationTexts(db, home);
@@ -311,6 +317,13 @@ export const analysisQueueLayer = (options: AnalysisOptions = {}) =>
         models: () => models.installedModels(),
         readAudio: audio.reader,
         signals,
+        // A dictation app listening counts as a dictation too (ADR 020).
+        busy: () => person.now() ?? (dictationAppListening(db, now()) ? "dictation" : null),
+        // The mode chosen, before its model is installed: DiCoW's Q8_0 and Q5_0 start alike.
+        expectedStart: () =>
+          automaticStartOf(
+            compute.deviceMode() === "dicow" ? DICOW_Q8_RESOURCES : NEMOTRON_RESOURCES,
+          ),
         processes:
           options.processes ??
           workerProcessTools([config.speechBinary, config.dicowBinary, config.readableBinary]),
@@ -339,7 +352,7 @@ export const analysisQueueLayer = (options: AnalysisOptions = {}) =>
         if (texts === null) return;
         try {
           const taken = await texts.takePast(
-            (options.now ?? Date.now)(),
+            now(),
             (input, text) => scheduler.publishPastDictation(input, text),
             () => closing,
           );

@@ -1,3 +1,4 @@
+import type { AnalysisAutomaticStart } from "@sondine/api";
 import { Avatar, AvatarFallback } from "@sondine/ui/components/avatar";
 import { Badge } from "@sondine/ui/components/badge";
 import { Hint, HintDemo, HintDemoStep } from "@sondine/ui/components/hint";
@@ -8,14 +9,16 @@ import { m } from "../../paraglide/messages.js";
 // how a voice gets its name. Each demo is the app's own parts on invented
 // words, and is gone once « Compris » is pressed.
 
-/** Beside « Transcrire maintenant »: the queue's rule, shown once. */
-export function TranscribeHint() {
+/** Beside « Transcrire maintenant »: the queue's rule, as its engine has it (ADR 067), shown once. */
+export function TranscribeHint({ automaticStart }: { automaticStart: AnalysisAutomaticStart }) {
   return (
     <Hint
       id="episode.when-transcribed"
       label={m.hint_how()}
       title={m.hint_transcribe_title()}
-      line={m.hint_transcribe_line()}
+      line={
+        automaticStart === "in-use" ? m.hint_transcribe_line_in_use() : m.hint_transcribe_line()
+      }
       done={m.hint_done()}
       demo={
         <HintDemo>

@@ -38,6 +38,9 @@ export const PARAKEET_CAPABILITIES: AsrCapabilities = {
 /**
  * On Téo's Mac (2026-11-08): loaded in 0.3 s, 7.9 s of French transcribed in
  * 0.26 s. The peak is an estimate until `analysis_runs.metrics` records it.
+ * A dictation's final pass starts while the Mac is in use (`in-use`): it is
+ * lighter than DiCoW, and one waiting for idle would hold DiCoW's jobs behind
+ * it (ADR 016, "Order").
  */
 export const PARAKEET_RESOURCES: EngineResources = {
   peakBytesBase: 2_000_000_000,
@@ -45,6 +48,7 @@ export const PARAKEET_RESOURCES: EngineResources = {
   coldLoadMs: 1_000,
   unloadLatencyMs: 1_000,
   computeUnits: ["gpu"],
+  automaticStart: "in-use",
 };
 
 export interface ParakeetEngineOptions {

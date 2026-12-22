@@ -70,6 +70,7 @@ import { selfEchoLayer } from "./echo/self-echo-layer";
 import { rpcHostLayer } from "./rpc-host";
 import { usageLayer, type UsageOptions, type UsageStatistics } from "./usage/usage-layer";
 import { goingOnActionsLayer } from "./going-on";
+import { personBusyLayer } from "./person-busy";
 import { updatesLayer, type UpdatesOptions } from "./updates/updates-layer";
 import { spansLayer, tracerLayer } from "./spans";
 import {
@@ -209,6 +210,8 @@ export function coreLayer(
     chatKeysLayer,
     // The journal's server and the dictation's cleanup take turns (ADR 064).
     textServerTurnsLayer,
+    // Calls and dictations going on, for the queue (ADR 067).
+    personBusyLayer,
   ).pipe(Layer.provideMerge(infrastructure));
   const onboarding = onboardingLayer(options.onboarding).pipe(Layer.provideMerge(domain));
   // Retention follows the importer's reconciliations.

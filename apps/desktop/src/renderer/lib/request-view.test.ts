@@ -4,6 +4,7 @@ import { requestView } from "./request-view";
 
 const idle: AnalysisStatus = {
   worker: "absent",
+  automaticStart: "idle",
   queued: { requested: 1, conversations: 0, moments: 0, media: 0, traces: 0 },
   running: null,
   waitingFor: [],

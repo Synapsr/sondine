@@ -1,6 +1,8 @@
 export {
+  automaticStartOf,
   EngineError,
   peakBytesFor,
+  type AutomaticStart,
   type AdapterClass,
   type ArtifactRef,
   type AsrCapabilities,

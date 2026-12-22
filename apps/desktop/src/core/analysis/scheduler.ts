@@ -42,8 +42,11 @@ import {
   selfEchoStretches,
   transaction,
   updateEpisodeSize,
+  resolveWaitFor,
   setWaitFor,
-  waitFor,
+  WAIT_FOR_ALL,
+  WAIT_FOR_IN_USE,
+  waitForChoices,
   wallMsAtSample,
   type AnalysisInput,
   type AttemptRef,
@@ -54,11 +57,15 @@ import {
   type SegmentInput,
   type TurnInput,
   type WaitFor,
+  type WaitForChoices,
 } from "@sondine/db";
 import {
+  automaticStartOf,
   EngineError,
   peakBytesFor,
   type AsrEngine,
+  type AutomaticStart,
+  type EngineResources,
   type AsrResult,
   type EngineProvenance,
   type EngineState,
@@ -77,9 +84,11 @@ import {
   pressureRefuses,
   remainingMs,
   shouldCancel,
+  stopsAfterRequest,
   SWAP_ROOM_MARGIN_BYTES,
   type AdmissionDecision,
   type AdmissionInput,
+  type Busy,
   type SystemSample,
 } from "./admission";
 import { NORMAL_BELOW_SHARE, WARNING_BELOW_SHARE } from "./memory-use";
@@ -211,6 +220,10 @@ export interface SchedulerDeps {
   /** Reads a run's audio back from the spool or the archive; null waits like a missing model. */
   readonly readAudio: () => ReadTrackAudio | null;
   readonly signals: SystemSignalsPort;
+  /** A call or a dictation going on now: an engine run while the Mac is in use waits (ADR 067). */
+  readonly busy?: () => Busy;
+  /** When this Mac's engine will start, from the mode chosen, while it is not installed. */
+  readonly expectedStart?: () => AutomaticStart;
   readonly processes: WorkerProcessTools;
   readonly onStatus: (status: AnalysisStatus) => void;
   /** A transcript was published: its voices can be linked now. */
@@ -544,10 +557,10 @@ export class AnalysisScheduler {
   }
 
   /** The user turned a condition of automatic jobs on or off: it applies at the next look, now. */
-  setWaitFor(condition: keyof WaitFor, wait: boolean): WaitFor {
-    const rules = setWaitFor(this.deps.db, condition, wait, this.now());
+  setWaitFor(condition: keyof WaitFor, wait: boolean): WaitForChoices {
+    const choices = setWaitFor(this.deps.db, condition, wait, this.now());
     this.wake();
-    return rules;
+    return choices;
   }
 
   /** Recovery left a speech worker it could not stop: no worker may start until the next launch. */
@@ -891,6 +904,7 @@ export class AnalysisScheduler {
           first === undefined ? null : await this.settledBaseline(first, null);
         const { decision, sample } = await this.admission({
           requested: false,
+          resources: first?.resources ?? null,
           warm: true,
           loading: false,
           peakBytes: 0,
@@ -972,6 +986,7 @@ export class AnalysisScheduler {
     const { decision, sample } = await this.admission({
       requested: job.requested,
       dictation: job.dictation,
+      resources: engine.resources,
       warm,
       loading: false,
       peakBytes,
@@ -1116,6 +1131,7 @@ export class AnalysisScheduler {
     const swapBaselineBytes = this.baselineOf(engine);
     const { decision, sample } = await this.admission({
       requested: unit.requested,
+      resources: null,
       warm,
       loading: false,
       peakBytes,
@@ -1183,6 +1199,7 @@ export class AnalysisScheduler {
       const swapBaselineBytes = this.baselineOf(engine);
       const { decision, sample } = await this.admission({
         requested: unit.requested,
+        resources: null,
         warm: true,
         loading: engine.state() === "loading",
         peakBytes,
@@ -1300,8 +1317,9 @@ export class AnalysisScheduler {
       peakBytes = this.peakFor(engine, input === null ? [] : this.plansFor(engine, input));
     }
     const sample = await this.sample();
-    const rules = this.rulesFor(job?.dictation ?? false);
     if (engine !== null && isRemote(engine)) return this.checkRemote(engine, requested, sample);
+    const automaticStart = this.startOf(engine?.resources ?? null);
+    const rules = this.rulesFor(automaticStart, job?.dictation ?? false);
     const decision = admit({
       sample,
       requested,
@@ -1310,6 +1328,8 @@ export class AnalysisScheduler {
       peakBytes,
       swapBaselineBytes: warm ? this.baselineOf(engine) : null,
       waitFor: rules,
+      automaticStart,
+      busy: this.deps.busy?.() ?? null,
     });
     const model =
       engine !== null &&
@@ -1322,6 +1342,8 @@ export class AnalysisScheduler {
     return {
       requested,
       waitFor: rules,
+      automaticStart,
+      waitForChosen: this.chosen(),
       remote: false,
       reasons: [
         ...(model ? [] : (["no-model"] as const)),
@@ -1362,6 +1384,8 @@ export class AnalysisScheduler {
     return {
       requested,
       waitFor: { power: false, idle: false, memory: false },
+      automaticStart: "idle",
+      waitForChosen: this.chosen(),
       remote: true,
       reasons: paused === null ? [...admitRemote(sample)] : [paused],
       onBattery: sample.onBattery,
@@ -1439,32 +1463,69 @@ export class AnalysisScheduler {
    */
   private async admission({
     dictation = false,
+    resources,
     ...input
-  }: Omit<AdmissionInput, "sample" | "waitFor"> & {
+  }: Omit<AdmissionInput, "sample" | "waitFor" | "automaticStart" | "busy"> & {
     readonly dictation?: boolean;
+    /** The engine the job runs on: its `automaticStart`; none (the journal's) waits for idle. */
+    readonly resources: EngineResources | null;
   }): Promise<Admission> {
-    // What the user lets automatic jobs wait for, read after the Mac is: a
-    // switch moved while it was read applies to this decision.
+    // What the user lets automatic jobs wait for, and whether a call or a
+    // dictation goes on, read after the Mac is: a switch moved while it was
+    // read applies to this decision.
+    const automaticStart = resources === null ? "idle" : automaticStartOf(resources);
+    const terms = () => ({
+      waitFor: this.rulesFor(automaticStart, dictation),
+      automaticStart,
+      busy: this.deps.busy?.() ?? null,
+    });
     const cheap = await this.deps.signals.cheap();
     if (!input.warm) {
-      const rules = this.rulesFor(dictation);
-      const quick = admitCheap({ sample: cheap, requested: input.requested, waitFor: rules });
+      const quick = admitCheap({ sample: cheap, requested: input.requested, ...terms() });
       if (!quick.admitted) return { decision: quick, sample: cheap };
     }
     const sample = { ...cheap, ...(await this.deps.signals.memory()) };
-    return { decision: admit({ ...input, sample, waitFor: this.rulesFor(dictation) }), sample };
+    return { decision: admit({ ...input, sample, ...terms() }), sample };
+  }
+
+  /** An engine's `automaticStart`; with none installed, the one the mode chosen will load. */
+  private startOf(resources: EngineResources | null): AutomaticStart {
+    return resources === null
+      ? (this.deps.expectedStart?.() ?? "idle")
+      : automaticStartOf(resources);
+  }
+
+  /** The switches the user moved: the others follow the engine. */
+  private chosen(): WaitFor {
+    const choices = waitForChoices(this.deps.db);
+    return {
+      power: choices.power !== undefined,
+      idle: choices.idle !== undefined,
+      memory: choices.memory !== undefined,
+    };
   }
 
   /**
-   * What an automatic job waits for. While a server transcribes the rest,
-   * dictations, about a second of Parakeet each, wait for neither power nor
-   * idle (Téo, 2026-11-25); heat and memory still hold them.
+   * What an automatic job waits for: the user's choices over the engine's
+   * defaults (ADR 067). While a server transcribes the rest, dictations,
+   * about a second of Parakeet each, wait for neither power nor idle (Téo,
+   * 2026-11-25); heat and memory still hold them.
    */
-  private rulesFor(dictation: boolean): WaitFor {
-    const rules = waitFor(this.deps.db);
+  private rulesFor(automaticStart: AutomaticStart, dictation: boolean): WaitFor {
+    const rules = resolveWaitFor(
+      waitForChoices(this.deps.db),
+      automaticStart === "in-use" ? WAIT_FOR_IN_USE : WAIT_FOR_ALL,
+    );
     return dictation && isRemote(this.deps.engine())
       ? { ...rules, power: false, idle: false }
       : rules;
+  }
+
+  /** When this Mac's next automatic transcription starts, for the status; `idle` on a server. */
+  private automaticStart(): AutomaticStart {
+    const engine = this.deps.engine();
+    if (engine !== null && isRemote(engine)) return "idle";
+    return this.rulesFor(this.startOf(engine?.resources ?? null), false).idle ? "idle" : "in-use";
   }
 
   /**
@@ -1666,6 +1727,14 @@ export class AnalysisScheduler {
       });
     }, this.timing.rssIntervalMs);
     let finished = false;
+    /** A call or a dictation alone refused the job: it stops before its next request. */
+    const after: {
+      request: {
+        readonly reasons: readonly AnalysisWaitReason[];
+        readonly sample: SystemSample;
+        readonly swapBaselineBytes: number | null;
+      } | null;
+    } = { request: null };
     // True while a fresh load's pressure spike settles: the timer waits too.
     let settling = false;
     /**
@@ -1700,13 +1769,29 @@ export class AnalysisScheduler {
       const { decision, sample } = await this.admission({
         requested: job.requested,
         dictation: job.dictation,
+        resources: engine.resources,
         warm: true,
         loading: engine.state() === "loading",
         peakBytes,
         swapBaselineBytes,
       });
       // A late sample must not affect a stopped or already published attempt.
-      if (finished || controller.signal.aborted || decision.admitted) return;
+      if (finished || controller.signal.aborted) return;
+      if (decision.admitted) {
+        after.request = null;
+        return;
+      }
+      if (stopsAfterRequest(decision)) {
+        // A call or a dictation began: the request under way ends, then the job waits.
+        if (after.request === null) {
+          log.info("analysis.stop-after-request", {
+            jobId: claim.jobId,
+            reasons: decision.reasons.join(),
+          });
+        }
+        after.request = { reasons: decision.reasons, sample, swapBaselineBytes };
+        return;
+      }
       const remaining =
         allowFinish && computeStartedAt !== null
           ? remainingMs(progress, this.now() - computeStartedAt)
@@ -1955,6 +2040,17 @@ export class AnalysisScheduler {
           pass.provenance ??= kept.provenance;
           done += plan.samples;
           continue;
+        }
+        if (after.request !== null) {
+          const { reasons, sample, swapBaselineBytes } = after.request;
+          cancel.refusal = {
+            reasons: reasons.join(),
+            fields: refusalFields(reasons, sample, swapBaselineBytes),
+          };
+          each.waitingFor = reasons;
+          each.waitingEpisodeId = job.episodeId;
+          controller.abort();
+          controller.signal.throwIfAborted();
         }
         const audio = assemble(readAudio, plan);
         missing += audio.missing;
@@ -2306,6 +2402,7 @@ export class AnalysisScheduler {
       pause !== null && now < pause.until && waitingFor.includes(pause.reason) ? pause.until : null;
     const status: AnalysisStatus = {
       worker: (this.away.engine ?? this.here.engine ?? this.deps.engine())?.state() ?? "absent",
+      automaticStart: this.automaticStart(),
       queued: analysisQueueCounts(this.deps.db),
       running,
       waitingFor: [...waitingFor],

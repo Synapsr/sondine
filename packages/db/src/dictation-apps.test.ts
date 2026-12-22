@@ -1,12 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { recordListenActive, recordSpanEnded } from "./calls";
 import {
+  dictationAppListening,
   dictationApps,
   dictationText,
   listeningApps,
   setDictationApp,
   setDictationText,
 } from "./dictation-apps";
+import { touchSpans } from "./calls";
 import { t0, tempDatabase, type TempDatabase } from "./test-helpers";
 
 let temp: TempDatabase;
@@ -105,5 +107,36 @@ describe("dictation apps", () => {
         text: true,
       },
     ]);
+  });
+});
+
+describe("a dictation app listening now (ADR 067)", () => {
+  const open = (uid: string, bundleId: string, sec: number) =>
+    recordListenActive(temp.db, {
+      uid,
+      sessionId: "s",
+      bundleId,
+      via: "app",
+      at: at(sec),
+      nowMs: t0,
+    });
+
+  it("counts an open span of a dictation app the helper still sees", () => {
+    expect(dictationAppListening(temp.db, t0)).toBe(false);
+    open("a", "anomaly.hex", 0);
+    expect(dictationAppListening(temp.db, t0 + 10_000)).toBe(true);
+    // Not seen for longer than three clocks: a span the helper lost.
+    expect(dictationAppListening(temp.db, t0 + 31_000)).toBe(false);
+    touchSpans(temp.db, "listens", { uids: ["a"], at: at(30) });
+    expect(dictationAppListening(temp.db, t0 + 31_000)).toBe(true);
+    recordSpanEnded(temp.db, "listens", { uid: "a", at: at(40), nowMs: t0 });
+    expect(dictationAppListening(temp.db, t0 + 40_000)).toBe(false);
+  });
+
+  it("leaves an app that does not count as dictation alone", () => {
+    open("b", "com.example.recorder", 0);
+    expect(dictationAppListening(temp.db, t0)).toBe(false);
+    setDictationApp(temp.db, "com.example.recorder", true, t0);
+    expect(dictationAppListening(temp.db, t0)).toBe(true);
   });
 });

@@ -4,6 +4,7 @@ import { queueLine, queueLineText, waitReasonText } from "./queue-line";
 
 const analysis = (patch: Partial<AnalysisStatus> = {}): AnalysisStatus => ({
   worker: "absent",
+  automaticStart: "idle",
   queued: { requested: 0, conversations: 0, moments: 0, media: 0, traces: 0 },
   running: null,
   waitingFor: [],
@@ -127,5 +128,17 @@ describe("queue line", () => {
     expect(
       queueLineText(queueLine(retrying(new Date(2026, 10, 8, 18, 42).getTime())), "en"),
     ).toMatch(/^12 waiting · next try: /);
+  });
+});
+
+describe("an engine run while the Mac is in use (DiCoW, ADR 067)", () => {
+  it("says it resumes after the call or the dictation, never when the Mac is idle", () => {
+    const call = analysis({ automaticStart: "in-use", queued, waitingFor: ["in-call"] });
+    expect(queueLineText(queueLine(call), "fr")).toBe("12 en attente · reprend après l’appel");
+    expect(queueLineText(queueLine(call), "en")).toBe("12 waiting · resumes after the call");
+    const dictating = analysis({ automaticStart: "in-use", queued, waitingFor: ["dictating"] });
+    expect(waitReasonText(dictating, conversation, "fr")).toBe("reprend après la dictée");
+    const battery = analysis({ automaticStart: "in-use", queued, waitingFor: ["on-battery"] });
+    expect(waitReasonText(battery, conversation, "fr")).toBe("reprend quand le Mac est branché");
   });
 });

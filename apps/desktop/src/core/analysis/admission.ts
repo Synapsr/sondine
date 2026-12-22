@@ -1,5 +1,6 @@
 import type { AnalysisWaitReason } from "@sondine/api";
 import { WAIT_FOR_ALL, type WaitFor } from "@sondine/db";
+import type { AutomaticStart } from "@sondine/engines";
 
 // ADR 016, "Admission": checked before each job and every 10 s during one.
 
@@ -18,6 +19,9 @@ export const FINISH_WINDOW_MS = 60_000;
 export const SWAP_GROWTH_TOLERANCE_BYTES = 2 * 1024 ** 3;
 
 export type MemoryPressure = "normal" | "warn" | "critical";
+
+/** What the person is doing that an engine run while the Mac is in use must leave alone. */
+export type Busy = "call" | "dictation" | null;
 
 /** What the Mac reports now; null when a source did not answer. */
 export interface SystemSample {
@@ -58,8 +62,18 @@ export interface AdmissionInput {
   readonly peakBytes: number;
   /** Swap in use when the warm engine finished loading; null while it loads, and when cold. */
   readonly swapBaselineBytes: number | null;
-  /** What the user lets automatic jobs wait for (all by default); heat always counts. */
+  /**
+   * What the user lets automatic jobs wait for, resolved on the engine's
+   * defaults (all by default); heat always counts.
+   */
   readonly waitFor?: WaitFor;
+  /**
+   * The engine's `automaticStart` (`idle` by default). `in-use`: an automatic
+   * job never starts, nor goes on past its request, during a call or a
+   * dictation (`busy`), whatever the switches say (ADR 067).
+   */
+  readonly automaticStart?: AutomaticStart;
+  readonly busy?: Busy;
 }
 
 export type AdmissionDecision =
@@ -72,7 +86,12 @@ const order: readonly AnalysisWaitReason[] = [
   "memory",
   "swap",
   "not-idle",
+  "in-call",
+  "dictating",
 ];
+
+/** Refusals that let the request under way finish before the job stops (`stopsAfterRequest`). */
+const BUSY_REASONS: ReadonlySet<AnalysisWaitReason> = new Set(["in-call", "dictating"]);
 
 /**
  * Whether the pressure level refuses the job. A warm engine holds pressure
@@ -117,6 +136,10 @@ export function admit(input: AdmissionInput): AdmissionDecision {
   const idle =
     sample.locked || (sample.idleSeconds !== null && sample.idleSeconds >= IDLE_REQUIRED_SECONDS);
   if (!input.requested && rules.idle && !idle) reasons.add("not-idle");
+  if (!input.requested && input.automaticStart === "in-use") {
+    if (input.busy === "call") reasons.add("in-call");
+    if (input.busy === "dictation") reasons.add("dictating");
+  }
   if (reasons.size === 0) return { admitted: true };
   return { admitted: false, reasons: order.filter((reason) => reasons.has(reason)) };
 }
@@ -159,9 +182,22 @@ export function remainingMs(progress: number | null, elapsedMs: number): number 
   return (elapsedMs * (1 - progress)) / progress;
 }
 
-/** Memory, swap and heat stop at the next check; only idle/power refusals get finish grace. */
+/**
+ * A call or a dictation alone, during a job: the request under way finishes
+ * (its work kept for the job's next attempt), then the job stops and waits.
+ * Stopping at once would throw away up to a 55 min request's work.
+ */
+export function stopsAfterRequest(decision: AdmissionDecision): boolean {
+  return !decision.admitted && decision.reasons.every((reason) => BUSY_REASONS.has(reason));
+}
+
+/**
+ * Memory, swap and heat stop at the next check; idle/power refusals get
+ * finish grace; a call or a dictation alone waits for the request's end
+ * (`stopsAfterRequest`).
+ */
 export function shouldCancel(decision: AdmissionDecision, remaining: number | null): boolean {
-  if (decision.admitted) return false;
+  if (decision.admitted || stopsAfterRequest(decision)) return false;
   if (
     decision.reasons.some(
       (reason) => reason === "memory" || reason === "swap" || reason === "thermal",

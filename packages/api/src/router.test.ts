@@ -80,6 +80,8 @@ const computeStatus: ComputeStatus = {
 const analysisCheck: AnalysisCheck = {
   requested: false,
   waitFor: { power: true, idle: true, memory: true },
+  automaticStart: "idle",
+  waitForChosen: { power: false, idle: false, memory: false },
   remote: false,
   reasons: [],
   onBattery: false,
@@ -214,6 +216,7 @@ const status: Status = {
   importer: { imported: 0, errors: 0, lastError: null },
   analysis: {
     worker: "absent",
+    automaticStart: "idle",
     queued: { requested: 0, conversations: 0, moments: 0, media: 0, traces: 0 },
     running: null,
     waitingFor: [],
@@ -671,6 +674,8 @@ function fakeServices(overrides: Partial<ApiServices> = {}) {
       check: async () => ({
         requested: false,
         waitFor: { power: true, idle: true, memory: true },
+        automaticStart: "idle",
+        waitForChosen: { power: false, idle: false, memory: false },
         remote: false,
         reasons: ["not-idle"],
         onBattery: false,

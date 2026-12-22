@@ -4,6 +4,7 @@ import { Effect, Fiber, Stream, SubscriptionRef } from "effect";
 import { afterEach, describe, expect, it } from "vitest";
 import { Api } from "../src/core/api-services";
 import { Database } from "../src/core/database";
+import { PersonBusy } from "../src/core/person-busy";
 import { makeCoreRuntime, type CoreLayerOptions, type CoreRuntime } from "../src/core/runtime";
 import { CoreState } from "../src/core/status/core-state";
 import { fakeSignals } from "./fake-engine";
@@ -121,6 +122,20 @@ async function started(fake: FakeHelper, data: TempDataDir, options?: CoreLayerO
 }
 
 describe("call offers", () => {
+  it("tells the queue a call goes on, offers turned off or not (ADR 067)", async () => {
+    const data = setup();
+    const fake = await helper(data);
+    const { runtime } = await started(fake, data);
+    const api = await runtime.runPromise(Api);
+    await api.callOffers.setEnabled({ enabled: false });
+    const busy = () => runtime.runPromise(Effect.map(PersonBusy, (person) => person.now()));
+    expect(await busy()).toBeNull();
+    fake.emit(seen(DISCORD, "active"));
+    await waitUntil(async () => (await busy()) === "call", { label: "call seen" });
+    fake.emit(seen(DISCORD, "ended"));
+    await waitUntil(async () => (await busy()) === null, { label: "call over" });
+  });
+
   it("offers a call during an old pause, listens to it, then pauses again", async () => {
     const data = setup();
     const fake = await helper(data);
