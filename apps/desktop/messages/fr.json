@@ -2177,7 +2177,7 @@
   "cloud_wave": "Tarif fondateur",
   "cloud_engine": "Moteur",
   "cloud_engine_efficient": "Efficient (recommandé)",
-  "cloud_engine_efficient_info": "Pour la plupart des conversations, dans une seule langue. 3 à 4 fois plus rapide ; l’instant de chaque mot est estimé.",
+  "cloud_engine_efficient_info": "Pour la plupart des conversations, dans une seule langue. Plus rapide ; l’instant de chaque mot est estimé.",
   "cloud_engine_multilingual": "Conversations multilingues",
   "cloud_engine_multilingual_info": "Seulement si une même conversation mêle plusieurs langues. Plus lent ; l’instant de chaque mot vient du modèle.",
   "cloud_engine_weighted": "{label} · {weight}×",

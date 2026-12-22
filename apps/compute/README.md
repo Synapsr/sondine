@@ -239,7 +239,8 @@ Nemotron's memory limit (24g: one engine is loaded at a time, the larger
 sets it). Sondine from 0.28 shows « Efficient (recommandé) » and
 « Conversations multilingues » under the Cloud's card; older Macs, and Macs
 that do not choose, get the default. A request for the other engine waits for the one loaded to leave
-the card first, about 10 s towards DiCoW and 25 to 35 s towards Nemotron; the
+the card first, about 10 s towards DiCoW and 45 s towards Nemotron (measured on
+the Cloud, 2026-12-22); the
 server logs each change as `engine-switched`, with its duration.
 
 With both, an hour of audio on Nemotron costs 1.5 hours of a place's plan

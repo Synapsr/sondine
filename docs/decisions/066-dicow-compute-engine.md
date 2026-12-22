@@ -144,9 +144,12 @@ quel modèle il veut et mettre en défaut DiCoW ? »
   people asking for different engines wait in `queued`, never `busy`, and each
   change costs its time. The server logs `engine-switched` with the two ids
   and how long it took, to see whether grouping requests by engine is ever
-  worth the wait it would add. From the figures in the code
-  (`*_RESOURCES.coldLoadMs`, `gpu-cost-and-latency.md`): about 25 to 35 s
-  towards Nemotron, about 10 s towards DiCoW.
+  worth the wait it would add. Towards Nemotron, about 45 s (its cold load,
+  measured on the Cloud on 2026-12-22); towards DiCoW, about 10 s (the code's
+  `DICOW_RESOURCES.coldLoadMs`, not measured there).
+  On the Cloud, DiCoW is about 1.6 times as fast as Nemotron, not 3 to 4
+  (« Measured on the Cloud's card »): the row says « Plus rapide » /
+  "Faster", with no figure.
 - **Memory.** The container keeps Nemotron's limit, 24g (14.5 GB resident
   loaded; 16g killed the worker on 2026-12-11), the larger of the two: one
   engine is loaded at a time. When the shared card or the memory is too full
@@ -213,12 +216,36 @@ weights, 14.5 GB of RAM besides) where DiCoW takes 4 GB.
   engine's seconds (`docs/network.md`, the privacy policy). Checkout keeps
   the terms of 2026-11-27 and their consent text, « heures déjà
   transcrites », which is the same as « utilisées » while every hour weighs one.
-- **Measured 2026-12-22 on the Cloud's card, shared:** 733 to 899 MiB free
-  from 00:53 to 01:09 (Paris), and speech.cpp refused to load Nemotron in
-  2.1 s: `out_of_memory: Vulkan0 has 0.8 GiB free, and Nemotron 3.5
-  Transcribe needs 3.5 GiB there beside its experts`. The service's log
+- **Measured on the Cloud's card, shared, 2026-12-22.** At night, 733 to 899
+  MiB free from 00:53 to 01:09 (Paris), and speech.cpp refused to load
+  Nemotron in 2.1 s: `out_of_memory: Vulkan0 has 0.8 GiB free, and Nemotron
+  3.5 Transcribe needs 3.5 GiB there beside its experts`; the service's log
   showed DiCoW itself failing to load (`cuda_oom`) five times between
-  2026-12-20 and 2026-12-22. Not turned on, on this measure (the coordination thread, 2026-12-22).
+  2026-12-20 and 2026-12-22. In the afternoon, on a throwaway server beside
+  the service, the same 600 s of two synthetic French voices, one run each, on
+  a loaded machine (load average 33 to 73):
+
+  |                                     | 600 s took | × real time | The card                              | The machine's memory available  |
+  | ----------------------------------- | ---------- | ----------- | ------------------------------------- | ------------------------------- |
+  | Nemotron, unbounded                 | 162 s      | 3.7         | all of it (15.8 GB of 16, 3 MiB free) | 26.5 → 13.3 GiB                 |
+  | Nemotron, 6 GiB visible at its load | 366 s      | 1.6         | about 4.3 GiB                         | 27.4 → 4.9 GiB (15.9 GB `anon`) |
+  | DiCoW, with its marks               | 103 s      | 5.8         | 4.8 GB at most                        |                                 |
+
+  Nemotron's cold load took about 45 s. Filling the card during its
+  transcription changed nothing: no failure, the same speed (only 644 MiB
+  were left to take; loaded, it asks almost nothing more), so neither
+  `crashed` nor `cuda-oom` came up. Bounded at 8 GiB was not measured: the
+  card had another user. The queue served for real meanwhile: a Mac got
+  `busy` four times, then its transcriptions went through. Limits: one run
+  per line, one clip, one language, a loaded and varying machine; these are
+  orders of magnitude, not a benchmark.
+
+- **No bound on Nemotron's share of the card.** speech.cpp 0.9.3 has no
+  setting for it (it keeps as many layers of experts on the card as is free at
+  its load, `src/common/expert-placement.cpp`; its ADR turned down a load
+  parameter), and showing it less at its load saves the card but moves its
+  experts to the machine's memory, shared too: 4.9 GiB left in the measure
+  above, at less than half the speed. Not coded.
 
 ### The day the second engine is turned on
 
@@ -228,13 +255,10 @@ place […] autoriser les demandes et mettre en file d'attente ? C'est pas grave
 si ça prend du temps. »). The server waits for room instead (« Waiting for
 room », #155, on the Cloud since 2026-12-22 at 12:36): a request for an engine
 that does not fit is answered `busy` at its opening, before any audio leaves,
-and one already sent waits in line. One condition remains: a measure of
-Nemotron on the Cloud's card at a moment it has room, in a container of its
-own beside the service: its load, its real-time factor, its peak on the card
-and in memory, and what it returns when the card fills during a
-transcription. `load_failed` or `cuda-oom` waits in line; anything else, a
-crash for instance, fails the request as before, and would need its own fix
-first. Then:
+and one already sent waits in line. Nemotron was measured on the Cloud's card
+on 2026-12-22 (above): unbounded, it takes the whole card while it is loaded,
+and transcribes at 3.7 times real time. What remains is Téo's choice: turn it
+on as it is, or not now. Then:
 
 1. Téo reads the site's texts (branch `t3/cloud-nemotron-weight` of
    Sondine-Website: terms of 2026-12-22, privacy policy), and
@@ -267,9 +291,9 @@ first. Then:
    - In the Cloud's guides, « Au quotidien » / "Day to day", before the
      network's line:
 
-     > **Deux moteurs**, dans **Réglages ▸ Transcription**, sous la carte du Cloud : « Efficient (recommandé) » (DiCoW, par défaut) ou « Conversations multilingues » (Nemotron 3.5 Transcribe 30B), pour une conversation qui mêle plusieurs langues. Une heure d'audio sur Nemotron compte 1,5 heure de votre forfait ; sur DiCoW, une heure. Les deux tournent sur le même serveur, qui reçoit et garde la même chose, et compte les heures transcrites par chaque moteur. Quand quelqu'un vient de transcrire avec l'autre, le serveur change de modèle avant votre demande : 10 à 35 secondes de plus.
+     > **Deux moteurs**, dans **Réglages ▸ Transcription**, sous la carte du Cloud : « Efficient (recommandé) » (DiCoW, par défaut) ou « Conversations multilingues » (Nemotron 3.5 Transcribe 30B), pour une conversation qui mêle plusieurs langues. Une heure d'audio sur Nemotron compte 1,5 heure de votre forfait ; sur DiCoW, une heure. Les deux tournent sur le même serveur, qui reçoit et garde la même chose, et compte les heures transcrites par chaque moteur. Quand quelqu'un vient de transcrire avec l'autre, le serveur change de modèle avant votre demande : 10 à 45 secondes de plus.
 
-     > **Two engines**, in **Settings ▸ Transcription**, under the Cloud's card: "Efficient (recommended)" (DiCoW, the default) or "Multilingual conversations" (Nemotron 3.5 Transcribe 30B), for a conversation that mixes languages. An hour of audio on Nemotron counts as 1.5 hours of your plan; on DiCoW, as one. Both run on the same server, which receives and keeps the same things, and counts the hours each engine transcribed. When someone has just transcribed with the other, the server changes models before your request: 10 to 35 seconds more.
+     > **Two engines**, in **Settings ▸ Transcription**, under the Cloud's card: "Efficient (recommended)" (DiCoW, the default) or "Multilingual conversations" (Nemotron 3.5 Transcribe 30B), for a conversation that mixes languages. An hour of audio on Nemotron counts as 1.5 hours of your plan; on DiCoW, as one. Both run on the same server, which receives and keeps the same things, and counts the hours each engine transcribed. When someone has just transcribed with the other, the server changes models before your request: 10 to 45 seconds more.
 
 ### Readable text
 
@@ -385,7 +409,8 @@ build.
   int8 (8.2 and 8.1 % of the words), and against FLEURS's own punctuation
   each mark's F1 is within 5 points, now above, now below, in the five languages. The words are the same everywhere.
 - **Throughput:** ~27.6× real time on an idle RTX 5080 (`Nemotron-3-Diarization`
-  at ~167–1,454× sequentially before DiCoW).
+  at ~167–1,454× sequentially before DiCoW); 5.8× on the Cloud's shared,
+  loaded machine with its marks (2026-12-22), against 3.7× for Nemotron.
 - **Desktop client:** no always-on cost and no UI change. One more handshake
   per Cloud request, and the run's engine updated when the pass ends.
   Already-installed Macs use the server with no update.
