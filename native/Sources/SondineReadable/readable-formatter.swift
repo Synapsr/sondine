@@ -44,6 +44,11 @@ public struct ReadableFormatter {
     private static let sentenceEnds: Set<Character> = [".", "?", "!", "…"]
     /// The marks the model may write; any other label is left out.
     private static let written: Set<String> = [".", ",", "?"]
+    /// Of the 47 languages both models know, those written with these marks and measured
+    /// (`bench/results/readable-languages-2026-12-22.md`). Another comes back as it was.
+    private static let languages = Set(
+        "bg de en es et fi fr hr hu id it kk ky lt lv mk nl pl pt ro ru sr uk".split(separator: " ").map(String.init)
+    )
 
     private let model: any PunctuationModel
     private let tokenizer: Tokenizer
@@ -56,6 +61,7 @@ public struct ReadableFormatter {
     /// As many words back as given, each in its place. Nil when a word would have changed:
     /// the caller keeps the text it has.
     public func format(_ segments: [Segment], language: String?) throws -> [Segment]? {
+        guard let language, Self.languages.contains(language) else { return segments }
         var result = segments
         let punctuated = segments.map(Self.isPunctuated)
         for speaker in Set(segments.map(\.speaker)).sorted() {
@@ -112,7 +118,7 @@ public struct ReadableFormatter {
         apart && after.start - before.end >= turnGap
     }
 
-    private func write(_ bare: [String], language: String?) throws -> [String] {
+    private func write(_ bare: [String], language: String) throws -> [String] {
         let pieces = bare.map { tokenizer.pieces(of: $0) }
         let marks = try marks(of: pieces.flatMap { $0.map(\.id) })
         var at = 0
@@ -129,8 +135,7 @@ public struct ReadableFormatter {
                 }
             }
             var word = String(text.enumerated().map { i, character in
-                let upper = character.uppercased()
-                return i < capitals.count && capitals[i] && upper.count == 1 ? Character(upper) : character
+                i < capitals.count && capitals[i] ? Self.capital(character) : character
             })
             if mine.first?.before == "¿" { word = "¿" + word }
             if let after = mine.last?.after, Self.written.contains(after) {
@@ -194,7 +199,12 @@ public struct ReadableFormatter {
 
     private static func capitalized(_ word: String) -> String {
         guard let i = word.firstIndex(where: \.isLetter), word[..<i].allSatisfy({ $0 == "¿" }) else { return word }
-        let upper = word[i].uppercased()
-        return upper.count == 1 ? word.replacingCharacters(in: i...i, with: upper) : word
+        return word.replacingCharacters(in: i...i, with: String(capital(word[i])))
+    }
+
+    /// Its capital, when that one's small letter is the same again: not « ß », nor a Turkish « ı ».
+    private static func capital(_ character: Character) -> Character {
+        let upper = character.uppercased()
+        return upper.count == 1 && upper.lowercased() == String(character) ? Character(upper) : character
     }
 }
