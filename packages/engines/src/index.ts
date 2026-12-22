@@ -105,6 +105,13 @@ export {
   type VerifyResult,
 } from "./models/store.ts";
 export {
+  READABLE_FAILED,
+  READABLE_FILES,
+  READABLE_MODELS,
+  readableSizeOf,
+  type ReadableSize,
+} from "./readable/models.ts";
+export {
   DICOW_CAPABILITIES,
   DICOW_LANGUAGES,
   DICOW_MANIFEST,

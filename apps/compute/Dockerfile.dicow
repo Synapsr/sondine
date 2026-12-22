@@ -35,6 +35,7 @@ ENV SONDINE_COMPUTE_ENGINE=dicow \
     SONDINE_COMPUTE_DIARIZER_MODEL=/models/diarizer.gguf \
     SONDINE_COMPUTE_DICOW_WORKER=/opt/dicow-worker/worker.py \
     SONDINE_COMPUTE_DICOW_MODEL=/models/dicow \
+    SONDINE_COMPUTE_READABLE_MODEL=/models/readable \
     SONDINE_COMPUTE_PYTHON=/opt/dicow-venv/bin/python \
     SONDINE_COMPUTE_STATE=/state \
     HF_HOME=/tmp/hf-cache \

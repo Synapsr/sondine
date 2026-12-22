@@ -4,6 +4,7 @@ import {
   DICOW_MODEL_SHA256,
   NEMOTRON_ARTIFACT,
   NEMOTRON_MANIFEST,
+  READABLE_FAILED,
 } from "@sondine/engines";
 import { afterEach, expect, it, vi } from "vitest";
 import { NEMOTRON_SERVED } from "../src/server.ts";
@@ -49,4 +50,35 @@ it("a Mac 0.27 gets the default, DiCoW, from a server running both", async () =>
   stop = peer.stop;
   await transcribeOnce(peer.link);
   expect(peer.trail).toEqual([`ran:${DICOW_MANIFEST.id}`]);
+});
+
+it("a Mac 0.27 takes a text whose marks were written, and one where that failed, which the log says", async () => {
+  const dicow = {
+    id: DICOW_MANIFEST.id,
+    version: DICOW_MANIFEST.version,
+    modelSha256: DICOW_MODEL_SHA256,
+    maxRequestSeconds: DICOW_CAPABILITIES.maxRequestSeconds,
+  };
+  for (const [ran, logged] of [
+    [{ runtime: "dicow-worker 1, readable large" }, [{ event: "transcribed" }]],
+    [
+      { runtime: "dicow-worker 1, readable large", reason: "signal-9" },
+      [{ event: "transcribed" }, { event: "readable-retried", reason: "signal-9" }],
+    ],
+    [
+      { runtime: `dicow-worker 1${READABLE_FAILED}`, reason: "timeout" },
+      [{ event: "transcribed" }, { event: "readable-failed", reason: "timeout" }],
+    ],
+  ] as const) {
+    const peer = await servePeer(dicow, ran);
+    stop = peer.stop;
+    const result = await transcribeOnce(peer.link);
+    expect(result.text).toBe("bonjour");
+    expect(result.provenance.runtime).toBe(`sondine-compute, ${ran.runtime}`);
+    // The reason stays on the server.
+    expect(JSON.stringify(result)).not.toContain("eason");
+    expect(peer.logged).toEqual(logged);
+    await peer.stop();
+    stop = async () => undefined;
+  }
 });

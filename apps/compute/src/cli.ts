@@ -16,9 +16,12 @@ import {
   NEMOTRON_RESOURCES,
   nemotronProgress,
   repairWordTimes,
+  READABLE_FILES,
+  readableSizeOf,
   sha256File,
   SPEECH_CPP_RUNTIME,
   type AsrEngine,
+  type ReadableSize,
 } from "@sondine/engines";
 import { formatServerLink, parseEndpoint, QuotaPlan } from "@sondine/engines/remote";
 import { BillingService } from "./billing.ts";
@@ -31,6 +34,18 @@ import { createStripeHttp } from "./stripe.ts";
 type EngineChoice = "nemotron" | "dicow";
 const isEngineChoice = (name: string): name is EngineChoice =>
   name === "nemotron" || name === "dicow";
+
+/** Which model that writes capitals and punctuation a folder holds; null when it holds neither. */
+async function readableSize(folder: string): Promise<ReadableSize | null> {
+  try {
+    return readableSizeOf(
+      await sha256File(join(folder, READABLE_FILES.model)),
+      await sha256File(join(folder, READABLE_FILES.vocabulary)),
+    );
+  } catch {
+    return null;
+  }
+}
 
 export const USAGE = `sondine-compute: transcribes for Macs that cannot run Sondine's model.
 
@@ -56,6 +71,8 @@ Environment:
   SONDINE_COMPUTE_DIARIZER_MODEL  Nemotron-3-Diarization 99M Q8_0 GGUF (default ./model/diarizer.gguf; dicow only)
   SONDINE_COMPUTE_DICOW_WORKER    dicow-worker script (default ./dicow-worker/worker.py; dicow only)
   SONDINE_COMPUTE_DICOW_MODEL     local DiCoW snapshot dir or HF repo (default ${DICOW_MODEL.repoId}; dicow only)
+  SONDINE_COMPUTE_READABLE_MODEL  folder of the model that writes DiCoW's capitals and punctuation, checked by
+                                  SHA-256 (default none: text as DiCoW writes it; dicow only)
   SONDINE_COMPUTE_PYTHON          Python interpreter for dicow-worker (default python3; dicow only)
   SONDINE_COMPUTE_LISTEN   address:port (default 127.0.0.1:8443)
   SONDINE_COMPUTE_NAME     the name Sondine shows (default this machine's)
@@ -255,6 +272,17 @@ export async function runCli(args: readonly string[], io: CliIo = {}): Promise<n
             }
             const dicowModel = envMap["SONDINE_COMPUTE_DICOW_MODEL"];
             const workerEnv: Record<string, string> = {};
+            // Capitals and punctuation, written on the CPU after DiCoW. Without its two
+            // files the server transcribes as it did, and its log says so.
+            const readable = envMap["SONDINE_COMPUTE_READABLE_MODEL"] ?? "";
+            if (readable !== "") {
+              const size = await readableSize(readable);
+              log(size === null ? "readable-off" : "readable-on");
+              if (size !== null) {
+                workerEnv["SONDINE_DICOW_READABLE"] = readable;
+                workerEnv["SONDINE_DICOW_READABLE_SIZE"] = size;
+              }
+            }
             for (const key of [
               "HF_HOME",
               "HF_HUB_OFFLINE",

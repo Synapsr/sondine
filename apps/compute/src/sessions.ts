@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { EngineError, type AsrEngine, type AsrResult } from "@sondine/engines";
+import { EngineError, READABLE_FAILED, type AsrEngine, type AsrResult } from "@sondine/engines";
 import {
   CHUNK_BYTES,
   CHUNK_LABEL,
@@ -398,6 +398,13 @@ export class Sessions {
       }
       this.setState(session, { state: "done", result: remoteResult(result) });
       this.log("transcribed");
+      // Without its capitals and punctuation, or with them at the second try: why, in
+      // fixed words, here alone. The Mac reads « readable failed » at most.
+      const { runtime, config } = result.provenance;
+      const reason = config["readableReason"];
+      const why = typeof reason === "string" ? { reason } : null;
+      if (runtime.endsWith(READABLE_FAILED)) this.log("readable-failed", why ?? {});
+      else if (why !== null) this.log("readable-retried", why);
     } catch (error) {
       if (!this.sessions.has(session.id)) return;
       const code = error instanceof EngineError ? error.code : "internal";

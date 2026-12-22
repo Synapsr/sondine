@@ -1,0 +1,14 @@
+# Capitals and punctuation (ADR 066) added to a DiCoW image that is there already,
+# without building it again: three small packages, and this version's programs.
+# Built from the same folder as Dockerfile.dicow; see README.md, « Capitals and punctuation ».
+ARG BASE=sondine-compute-dicow:before-readable
+FROM ${BASE}
+USER root
+COPY dicow-worker /opt/dicow-worker
+# Their other needs, numpy and packaging, are in the image at the versions of constraints.txt.
+RUN /opt/dicow-venv/bin/pip install --no-cache-dir --no-deps --only-binary=:all: \
+      -c /opt/dicow-worker/constraints.txt onnxruntime flatbuffers protobuf \
+ && /opt/dicow-venv/bin/python -c "import onnxruntime"
+COPY sondine-compute.js /srv/sondine-compute.js
+ENV SONDINE_COMPUTE_READABLE_MODEL=/models/readable
+USER node

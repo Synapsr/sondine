@@ -678,7 +678,8 @@ export function createSpeechWorkerEngine(options: SpeechWorkerEngineOptions): As
       provenance: {
         engineId: manifest.id,
         engineVersion: manifest.version,
-        runtime: manifest.runtime,
+        runtime:
+          end.readable == null ? manifest.runtime : `${manifest.runtime}, readable ${end.readable}`,
         adapterClass: manifest.adapterClass,
         modelSha256: options.modelSha256,
         config: {
@@ -687,6 +688,7 @@ export function createSpeechWorkerEngine(options: SpeechWorkerEngineOptions): As
           timestamps: asked.timestamps,
           speakers: asked.speakers,
           language: asked.language ?? "auto",
+          ...(end.readableReason == null ? {} : { readableReason: end.readableReason }),
         },
       },
       metrics: {

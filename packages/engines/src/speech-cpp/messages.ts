@@ -52,6 +52,22 @@ export const RecognitionEnd = z.looseObject({
   languages: z.array(z.string()).nullish(),
   /** Why the model could not time its text; then neither segments nor tokens come. */
   untimed: z.string().nullish(),
+  /**
+   * DiCoW's worker alone (ADR 066): the model that wrote the text's capitals and
+   * punctuation, or `failed`. An unknown word counts as left out.
+   */
+  readable: z.enum(["large", "small", "failed"]).nullish().catch(null),
+  /**
+   * Why that failed, or why it took a second try: a code of readable.py's closed
+   * list, with an exception's type at most. Anything of another shape is left out.
+   */
+  readableReason: z
+    .string()
+    .regex(
+      /^(?:spawn|timeout|signal-\d{1,3}|exit-\d{1,3}(?:-[A-Za-z]{1,30})?|bad-answer|words-changed|tokens-mismatch)$/u,
+    )
+    .nullish()
+    .catch(null),
 });
 export type RecognitionEnd = z.output<typeof RecognitionEnd>;
 
