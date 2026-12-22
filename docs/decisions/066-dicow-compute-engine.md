@@ -188,7 +188,7 @@ weights, 14.5 GB of RAM besides) where DiCoW takes 4 GB.
   `ServedEngine` (a loose object; a server from before sends none, read as
   1). Golden answers, with and without it, in
   `packages/engines/src/remote/fixtures/engines-replies.jsonl`. A Mac 0.27
-  never asks `engines`: the answer came after it, with #146. `compute.engines` carries the weights to the
+  never asks `engines`: the answer came after it, with #145. `compute.engines` carries the weights to the
   window, and the row says « Conversations multilingues · 1,5× », with « Chaque
   heure d'audio en compte 1,5. » under the pointer (Téo wants the fewest
   words). The gauge reads the server's `usedSeconds`, which is what was
