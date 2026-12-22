@@ -8,13 +8,13 @@ under it.
 
 ## Data
 
-| Corpus | Language | Licence | Reference | Part |
-| --- | --- | --- | --- | --- |
-| FLEURS, development | en, fr, de, es, it | CC-BY-4.0 | cased, punctuated | tunes, 6 min a language |
-| FLEURS, test | en, fr, de, es, it | CC-BY-4.0 | cased, punctuated | checks, 25 min a language |
-| ICSI, Bmr021 | en | CC BY 4.0 | cased, punctuated | tunes, minutes 3 to 15 |
-| ICSI, Bmr013, Bmr018, Bro021 | en | CC BY 4.0 | cased, punctuated | checks, minutes 3 to 15 |
-| SUMM-RE test, the bench's eight meetings | fr | CC-BY-SA-4.0 | lower case, no marks | checks, words and voices only |
+| Corpus                                   | Language           | Licence      | Reference            | Part                          |
+| ---------------------------------------- | ------------------ | ------------ | -------------------- | ----------------------------- |
+| FLEURS, development                      | en, fr, de, es, it | CC-BY-4.0    | cased, punctuated    | tunes, 6 min a language       |
+| FLEURS, test                             | en, fr, de, es, it | CC-BY-4.0    | cased, punctuated    | checks, 25 min a language     |
+| ICSI, Bmr021                             | en                 | CC BY 4.0    | cased, punctuated    | tunes, minutes 3 to 15        |
+| ICSI, Bmr013, Bmr018, Bro021             | en                 | CC BY 4.0    | cased, punctuated    | checks, minutes 3 to 15       |
+| SUMM-RE test, the bench's eight meetings | fr                 | CC-BY-SA-4.0 | lower case, no marks | checks, words and voices only |
 
 - FLEURS is read speech, one sentence a turn: the sentences are laid end to
   end as a conversation of two voices of about 75 s (`prepare-readable.py`),
