@@ -169,7 +169,9 @@ identity, and publish and worker gaps; this version answers them.
   before may finish (a few seconds) before the engine unloads. A user
   request on a trace is a normal request. Each trace costs its request's compute (about 1 s warm, not yet
   measured per trace); a backlog waits for the next warm session and shows
-  in the status queue counts.
+  in the status queue counts. An engine whose requests load part of it
+  again (`tracesWhenWarm: false`, DiCoW) takes them in lots instead, on
+  power (ADR 067, « Traces »).
 - **Admission**, before each job and every 10 s during one: AC power and
   thermal state nominal or fair. Before a cold load, memory pressure normal
   and free disk for swap at least the engine's measured peak for the

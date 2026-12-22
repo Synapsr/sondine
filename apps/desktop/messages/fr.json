@@ -162,6 +162,7 @@
     }
   ],
   "analysis_queue_traces": "Les traces ne sont transcrites que lorsque le modèle est déjà chargé pour autre chose.",
+  "analysis_queue_traces_batch": "Les traces sont transcrites par lot, sur secteur : après une conversation ou un moment, ou dès que {count} attendent.",
   "analysis_queue_traces_server": "Les traces partent au serveur après une conversation, ou dès que {count} attendent.",
   "analysis_running": "Transcription en cours",
   "analysis_running_starting": "Démarrage",

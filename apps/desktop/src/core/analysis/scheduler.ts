@@ -114,8 +114,10 @@ import type { WorkerProcessTools } from "./worker-process";
 // terms, and unloads within 90 s after the last job that was not a trace,
 // checking admission while idle. Traces run only on the final engine already
 // loaded, after every other job, at most `tracesPerWarmSession` per load: they
-// never load it and never keep it loaded, so none runs on an engine whose
-// requests load part of it again (`tracesWhenWarm: false`, DiCoW, ADR 067). The daily journal (ADR 028) runs on
+// never load it and never keep it loaded. On an engine whose requests load
+// part of it again (`tracesWhenWarm: false`, DiCoW, ADR 067) they go in lots,
+// as to a server: after a conversation or a moment, or once `TRACE_BATCH`
+// wait, on power, at most `tracesPerWarmSession` a lot. The daily journal (ADR 028) runs on
 // its text model in the same loop, under the same admission: a journal the
 // user asked for before automatic transcription, an automatic one after
 // every transcription, and never two heavy models loaded at once. A compute
@@ -344,10 +346,17 @@ export class AnalysisScheduler {
   private readonly holding = new Set<ResidentEngine>();
   /** The journal's model failed to load: not before this time again. */
   private journalRetryAt = 0;
-  /** Trace jobs claimed since the final engine last loaded, or a server last did other work. */
+  /**
+   * Trace jobs claimed since the final engine last loaded, or a server last
+   * did other work; on an engine that takes them in lots, in this lot.
+   */
   private tracesThisLoad = 0;
   /** The server takes every trace that waits: there were `TRACE_BATCH` of them. */
   private traceBatch = false;
+  /** The same on this Mac, for an engine that takes traces in lots (DiCoW, ADR 067). */
+  private traceLot = false;
+  /** When this Mac's last trace ended: a lot that reached its cap rests from here. */
+  private lastTraceAt: number | null = null;
   /** The compute server last did other work, and has the model loaded until then. */
   private serverWarm: { readonly engine: AsrEngine; readonly until: number } | null = null;
   private lastStatus = "";
@@ -760,6 +769,27 @@ export class AnalysisScheduler {
     return analysisQueueCounts(this.deps.db).traces >= TRACE_BATCH;
   }
 
+  /**
+   * Whether traces go now on an engine that takes them in lots (DiCoW, ADR
+   * 067): in the residency after a conversation or a moment ended on it,
+   * where those left at its end wait for the next time; or once
+   * `TRACE_BATCH` wait, a lot then going to its last trace. At most
+   * `tracesPerWarmSession` a lot: one that reached its cap waits for other
+   * work, or for the engine's residency to pass with no trace.
+   */
+  private tracesInLot(engine: AsrEngine, now: number): boolean {
+    if (this.lastTraceAt !== null && now - this.lastTraceAt >= this.timing.idleUnloadMs) {
+      this.tracesThisLoad = 0;
+      this.lastTraceAt = null;
+    }
+    if (this.tracesThisLoad >= (this.deps.tracesPerWarmSession ?? TRACES_PER_WARM_SESSION)) {
+      return false;
+    }
+    const follows =
+      this.lastWork.has(engine) && now - this.lastWorkOf(engine) < this.timing.idleUnloadMs;
+    return follows || this.traceLot || this.tracesMakeBatch();
+  }
+
   /** A dictation runs on Parakeet, here; the rest on the final engine. */
   private engineFor(dictation: boolean): AsrEngine | null {
     return dictation ? (this.deps.dictationEngine?.() ?? null) : this.deps.engine();
@@ -853,19 +883,26 @@ export class AnalysisScheduler {
     const final = this.deps.engine();
     // A trace runs only on the final engine already loaded, within its
     // residency, and up to the per-load bound: it never loads it, nor keeps
-    // it loaded. A dictation is never a trace.
+    // it loaded. An engine that takes them in lots has its own rule. A
+    // dictation is never a trace.
     const traces =
       final !== null &&
       !isRemote(final) &&
-      final.resources.tracesWhenWarm !== false &&
-      final.state() === "ready" &&
-      now - this.lastWorkOf(final) < this.timing.idleUnloadMs &&
-      this.tracesThisLoad < (this.deps.tracesPerWarmSession ?? TRACES_PER_WARM_SESSION);
+      (takesTraceLots(final)
+        ? this.tracesInLot(final, now)
+        : final.state() === "ready" &&
+          now - this.lastWorkOf(final) < this.timing.idleUnloadMs &&
+          this.tracesThisLoad < (this.deps.tracesPerWarmSession ?? TRACES_PER_WARM_SESSION));
     // Their apps' text needs no model: without Parakeet too, they do not wait for it.
     if ((this.deps.dictationEngine?.() ?? null) === null) {
       for (const job of runnableDictations(db, now)) this.publishDictated(job);
     }
     const picked = this.pick(now, traces);
+    if (takesTraceLots(final)) {
+      // Once begun, down to the last one; none left, or none allowed now, ends the lot.
+      if (picked === null) this.traceLot = false;
+      else if (isTraceJob(picked.job) && this.tracesMakeBatch()) this.traceLot = true;
+    }
     const journal = this.journalUnit(picked, now);
     const working = journal?.engine ?? picked?.engine;
     const unused = isRemote(final) ? (this.deps.idleEngine?.() ?? null) : null;
@@ -930,6 +967,17 @@ export class AnalysisScheduler {
       this.publishStatus();
       return waitMs;
     }
+    // A trace in a lot comes after every other work, the automatic journal
+    // included; refused, it holds nothing back, and a journal that waits
+    // (for idle) does not hold the traces either.
+    if (takesTraceLots(picked.engine) && isTraceJob(picked.job)) {
+      const automatic = this.automaticJournal(now);
+      if (automatic !== null) {
+        const journalWaitMs = await this.tickJournal(automatic.unit, automatic.engine, signal);
+        if (journalWaitMs === 0 || signal.aborted) return 0;
+        return Math.min(journalWaitMs, await this.tickJob(picked, this.now(), signal, true));
+      }
+    }
     return this.tickJob(picked, now, signal, true);
   }
 
@@ -986,6 +1034,7 @@ export class AnalysisScheduler {
     const { decision, sample } = await this.admission({
       requested: job.requested,
       dictation: job.dictation,
+      trace: isTraceJob(job),
       resources: engine.resources,
       warm,
       loading: false,
@@ -997,7 +1046,8 @@ export class AnalysisScheduler {
     if (this.superseded(engine, job.dictation)) return 0;
     // The engine went away while admission was read: the trace waits for the next load.
     // From here to the claim nothing awaits, so the engine cannot unload in between.
-    if (isTraceJob(job) && engine.state() !== "ready") return 0;
+    // An engine that takes traces in lots loads for them.
+    if (isTraceJob(job) && !takesTraceLots(engine) && engine.state() !== "ready") return 0;
     if (!decision.admitted) {
       const roomOnly = decision.reasons.every((reason) => reason === "memory" || reason === "swap");
       // A dictation on a lighter engine may fit where this job does not.
@@ -1463,10 +1513,13 @@ export class AnalysisScheduler {
    */
   private async admission({
     dictation = false,
+    trace = false,
     resources,
     ...input
   }: Omit<AdmissionInput, "sample" | "waitFor" | "automaticStart" | "busy"> & {
     readonly dictation?: boolean;
+    /** A trace on an engine that takes them in lots waits for power, whatever the switch says (ADR 067). */
+    readonly trace?: boolean;
     /** The engine the job runs on: its `automaticStart`; none (the journal's) waits for idle. */
     readonly resources: EngineResources | null;
   }): Promise<Admission> {
@@ -1475,7 +1528,11 @@ export class AnalysisScheduler {
     // read applies to this decision.
     const automaticStart = resources === null ? "idle" : automaticStartOf(resources);
     const terms = () => ({
-      waitFor: this.rulesFor(automaticStart, dictation),
+      waitFor: this.rulesFor(
+        automaticStart,
+        dictation,
+        trace && resources?.tracesWhenWarm === false,
+      ),
       automaticStart,
       busy: this.deps.busy?.() ?? null,
     });
@@ -1511,11 +1568,12 @@ export class AnalysisScheduler {
    * about a second of Parakeet each, wait for neither power nor idle (Téo,
    * 2026-11-25); heat and memory still hold them.
    */
-  private rulesFor(automaticStart: AutomaticStart, dictation: boolean): WaitFor {
+  private rulesFor(automaticStart: AutomaticStart, dictation: boolean, lotTrace = false): WaitFor {
     const rules = resolveWaitFor(
       waitForChoices(this.deps.db),
       automaticStart === "in-use" ? WAIT_FOR_IN_USE : WAIT_FOR_ALL,
     );
+    if (lotTrace) return { ...rules, power: true };
     return dictation && isRemote(this.deps.engine())
       ? { ...rules, power: false, idle: false }
       : rules;
@@ -1769,6 +1827,7 @@ export class AnalysisScheduler {
       const { decision, sample } = await this.admission({
         requested: job.requested,
         dictation: job.dictation,
+        trace: isTraceJob(job),
         resources: engine.resources,
         warm: true,
         loading: engine.state() === "loading",
@@ -1858,10 +1917,12 @@ export class AnalysisScheduler {
         throw audioGone();
       }
       let loadMs = 0;
-      // Never for a trace: `tick` saw the engine ready, with no await before here.
+      // Never for a trace (`tick` saw the engine ready, with no await before
+      // here), but on an engine that takes them in lots.
       if (!remote && engine.state() === "absent") {
         this.publishStatus();
-        if (engine === this.deps.engine()) this.tracesThisLoad = 0;
+        // A lot's count outlives the loads it makes.
+        if (engine === this.deps.engine() && !takesTraceLots(engine)) this.tracesThisLoad = 0;
         loadMs = (await engine.load(controller.signal)).loadMs;
         stopSuperseded();
         controller.signal.throwIfAborted();
@@ -2102,8 +2163,11 @@ export class AnalysisScheduler {
       if (remote) stopSending();
       controller.signal.throwIfAborted();
       this.carried.delete(claim.jobId);
-      if (!remote) this.memoryRefusals = 0;
-      else {
+      if (!remote) {
+        this.memoryRefusals = 0;
+        // Other work done: the next lot has its whole cap.
+        if (!trace && takesTraceLots(engine)) this.tracesThisLoad = 0;
+      } else {
         // It transcribes: the failures behind it were not its own.
         if (this.remotePauses > 0 || this.remoteFailed.size > 0 || this.remotePause !== null) {
           this.remotePauses = 0;
@@ -2276,6 +2340,7 @@ export class AnalysisScheduler {
         await this.unload(engine, "superseded");
       }
       if (!trace) this.lastWork.set(engine, this.now());
+      else if (!remote) this.lastTraceAt = this.now();
       if (!signal.aborted) {
         this.publishStatus();
         // What the job left may be the other loop's: a transcript to write the
@@ -2364,8 +2429,9 @@ export class AnalysisScheduler {
       await engine.unload();
       this.holding.delete(engine);
       this.forgetBaseline(engine);
-      // The traces belong to the final engine's load.
-      if (engine === this.deps.engine()) this.tracesThisLoad = 0;
+      // The traces belong to the final engine's load; a lot's, to the lot.
+      const final = this.deps.engine();
+      if (engine === final && !takesTraceLots(final)) this.tracesThisLoad = 0;
       this.deps.log.info("analysis.unloaded", { reason, engine: engine.manifest.id, ...fields });
     } catch (error) {
       this.deps.log.warn("analysis.unload-failed", { reason, message: messageOf(error) });
@@ -2396,6 +2462,7 @@ export class AnalysisScheduler {
     const now = this.now();
     // A server's job runs for minutes and a dictation for a second: the server's says more.
     const running = this.away.running ?? this.here.running;
+    const final = this.deps.engine();
     const { waitingFor, waitingEpisodeId } =
       this.away.waitingFor.length > 0 ? this.away : this.here;
     const retrying = waitingFor.includes("retry-later");
@@ -2406,6 +2473,7 @@ export class AnalysisScheduler {
       worker: (this.away.engine ?? this.here.engine ?? this.deps.engine())?.state() ?? "absent",
       automaticStart: this.automaticStart(),
       queued: analysisQueueCounts(this.deps.db),
+      tracesBatched: takesTraceLots(final),
       running,
       waitingFor: [...waitingFor],
       waitingEpisodeId: waitingFor.length === 0 ? null : waitingEpisodeId,
@@ -2458,6 +2526,11 @@ function isCancelled(error: unknown): boolean {
     (error instanceof EngineError && error.code === "cancelled") ||
     (error instanceof Error && error.name === "AbortError")
   );
+}
+
+/** DiCoW on this Mac (ADR 067): its traces go in lots, never only while it is warm. */
+function takesTraceLots(engine: AsrEngine | null): boolean {
+  return engine !== null && !isRemote(engine) && engine.resources.tracesWhenWarm === false;
 }
 
 /** A trace's automatic job; a user request on a trace is a request. */

@@ -396,6 +396,47 @@ DiCoW takes 2.8 GB at most.
   (`setpriority`, or a background QoS) and fewer CPU threads (`--threads`
   2 instead of 4), neither of which changes the text.
 
+### Traces
+
+Seen on Téo's Mac on 2026-12-22: 17 traces queued since 17:47, none done,
+everything else transcribed. ADR 016 runs a trace only on an engine already
+loaded for other work; DiCoW says `tracesWhenWarm: false`, since each of its
+requests starts its worker again, so no trace ever ran on it, and the panel
+said they would wait for a loaded model.
+
+- **In lots, as to a server** (Téo, 2026-11-25, for ADR 040): on an engine
+  that says `tracesWhenWarm: false`, traces go in the residency (90 s)
+  after a conversation or a moment ended on it, and those left when it ends
+  wait for the next time; or once `TRACE_BATCH` (30) wait, and that lot
+  goes to its last trace. Still after every other job, the automatic
+  journal included: a job that comes in goes first, between two traces; a
+  journal that may go is written first, and a refused trace never holds it
+  back, nor a journal that waits for idle the traces. At most
+  `TRACES_PER_WARM_SESSION` (50) a lot; its count starts again after other
+  work, or once 90 s passed with no trace, so a backlog goes 50 at a time
+  with a rest between. Nemotron and Parakeet keep ADR 016's rule; the
+  Cloud keeps ADR 040's.
+- **Admission.** DiCoW's own (`in-use`, above), and power whatever the
+  switch says: a trace is never worth the battery. A call or a dictation
+  that begins lets the trace under way finish (it is one request), and the
+  next waits for its end; unplugged, the next waits for power.
+- **The words.** `AnalysisStatus.tracesBatched` tells the panel: « Les
+  traces sont transcrites par lot, sur secteur : après une conversation ou
+  un moment, ou dès que 30 attendent. »
+- **Cost, measured** on runner-mac-01 (M2, 16 GB), 2026-12-22, with other
+  work running (load 6 to 19), on 20 synthetic clips of macOS `say` (French
+  and English, four voices, 1.6 to 2.7 s, half a second of silence on each
+  side), `Q8_0`, the worker of `bench/results/dicow-speed-2026-12-22.md`:
+  the median trace took 3.75 s in one series and 5.0 s in a second, busier
+  one, as core runs it (the diarizer, 0.12 s, then the worker started
+  again). The time is the decoding of one 30 s window; loading is little
+  (0.55 s for the worker). One voice without the diarizer, the worker kept
+  for the lot, took 2.58 s, the same words in all 20: about 30 % for a
+  second path through the engine, and not taken. The capitals and
+  punctuation were not measured (their files were not on this Mac): from
+  « Readable text » below, at most about 1.8 s a trace, mostly its load, is
+  an estimate. A lot of 30 holds the GPU for about two to three minutes.
+
 ### The notice: an episode DiCoW probably got wrong
 
 DiCoW follows one language and the diarizer's voices; Nemotron follows a

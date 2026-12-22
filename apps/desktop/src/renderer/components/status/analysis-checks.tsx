@@ -86,11 +86,14 @@ function detailText(detail: CheckDetail): string {
   }
 }
 
-/** When traces are transcribed. */
+/** When traces are transcribed: by a server, in lots here (DiCoW, ADR 067), or while the model is loaded. */
 export function tracesText(analysis: AnalysisStatus): string {
-  return analysis.server === null
-    ? m.analysis_queue_traces()
-    : m.analysis_queue_traces_server({ count: String(TRACE_BATCH) });
+  if (analysis.server !== null) {
+    return m.analysis_queue_traces_server({ count: String(TRACE_BATCH) });
+  }
+  return analysis.tracesBatched
+    ? m.analysis_queue_traces_batch({ count: String(TRACE_BATCH) })
+    : m.analysis_queue_traces();
 }
 
 const summaryText: Record<NonNullable<CheckSummary>, (analysis: AnalysisStatus) => string> = {

@@ -60,8 +60,9 @@ export interface EngineResources {
   readonly exclusive?: boolean;
   /**
    * False: a request loads part of the engine even when it says it is ready
-   * (DiCoW's worker, stopped before each diarization, ADR 067), so a trace,
-   * which never loads anything, never runs on it.
+   * (DiCoW's worker, stopped before each diarization, ADR 067), so traces do
+   * not wait for it to be warm: they go in lots, as to a compute server,
+   * after a conversation or a moment, or once enough wait, on power.
    */
   readonly tracesWhenWarm?: boolean;
   /**

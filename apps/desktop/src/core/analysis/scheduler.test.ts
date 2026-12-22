@@ -15,6 +15,7 @@ import type { ReadTrackAudio } from "../audio/track-audio";
 import { runEpisodePass } from "../episodes/episode-pass";
 import type { Busy } from "./admission";
 import { AnalysisScheduler, defaultSchedulerTiming, type SchedulerTiming } from "./scheduler";
+import { TRACE_BATCH } from "../../shared/traces";
 import type { WorkerProcessTools } from "./worker-process";
 
 const BOOT = Date.UTC(2026, 10, 5, 8, 0, 0);
@@ -419,23 +420,6 @@ describe("traces", () => {
       true,
     ]);
     expect(story().at(-1)).toBe("unloaded idle");
-  });
-
-  it("runs no trace on an engine whose requests load part of it again (ADR 067)", async () => {
-    traces(2);
-    let clock = Date.now();
-    const counters = fakeEngine();
-    // DiCoW: ready, yet each request starts its worker again after its diarization.
-    const engine: typeof counters = {
-      ...counters,
-      resources: { ...counters.resources, tracesWhenWarm: false },
-    };
-    scheduled(engine, { now: () => clock }).start();
-    await waitUntil(() => succeededJobs() === 1, { label: "the conversation published" });
-    clock += 60;
-    await waitUntil(() => counters.unloads === 1, { label: "idle unload" });
-    expect(succeededJobs()).toBe(1);
-    expect(queuedTraces()).toBe(2);
   });
 
   it("never keeps the engine loaded: the idle unload counts from the last job that was not a trace", async () => {
@@ -1433,6 +1417,173 @@ describe("what transcription waits for", () => {
     const check = await scheduled(engine, { signals }).check();
     expect(check.reasons).toEqual([]);
     expect([check.swapRoomBytes, check.swapRoomNeededBytes]).toEqual([null, null]);
+  });
+});
+
+describe("traces in lots, on an engine whose requests load part of it again (DiCoW, ADR 067)", () => {
+  /** DiCoW's terms on the fake engine: it starts while the Mac is in use, and takes traces in lots. */
+  const inLots = (base: FakeEngine): FakeEngine => ({
+    ...base,
+    resources: { ...base.resources, automaticStart: "in-use", tracesWhenWarm: false },
+  });
+  const startedTraces = () => logged("analysis.started").map((entry) => entry.fields["trace"]);
+
+  it("takes the traces after a conversation or a moment, and says so in the status", async () => {
+    traces(3);
+    const base = fakeEngine();
+    const clock = Date.now();
+    scheduled(inLots(base), { signals: fakeSignals({ idleSeconds: 0 }), now: () => clock }).start();
+    await waitUntil(() => succeededJobs() === 4, { label: "the moment and its traces" });
+    expect(startedTraces()).toEqual([false, true, true, true]);
+    expect(statuses.at(-1)?.tracesBatched).toBe(true);
+  });
+
+  it("never takes them alone below TRACE_BATCH, and takes a whole lot once they are that many", async () => {
+    temp.db.client.prepare("UPDATE jobs SET state = 'succeeded'").run();
+    traces(2);
+    const base = fakeEngine();
+    const created = scheduled(inLots(base), { signals: fakeSignals({ idleSeconds: 0 }) });
+    created.start();
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    expect(base.requests).toHaveLength(0);
+    expect(queuedTraces()).toBe(2);
+    expect(statuses.at(-1)?.waitingFor).toEqual([]);
+    // The first two are among them: TRACE_BATCH in all.
+    traces(TRACE_BATCH);
+    expect(queuedTraces()).toBe(TRACE_BATCH);
+    created.wake();
+    // Once begun, down to the last one: below TRACE_BATCH again, the lot goes on.
+    await waitUntil(() => queuedTraces() === 0, { label: "the lot done", timeoutMs: 10_000 });
+    expect(succeededJobs()).toBe(1 + TRACE_BATCH);
+  });
+
+  it("stops a lot at its cap, until other work or a rest", async () => {
+    traces(3);
+    const base = fakeEngine();
+    let clock = Date.now();
+    scheduled(inLots(base), {
+      signals: fakeSignals({ idleSeconds: 0 }),
+      tracesPerWarmSession: 2,
+      now: () => clock,
+    }).start();
+    await waitUntil(() => succeededJobs() === 3, { label: "the moment and two traces" });
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(queuedTraces()).toBe(1);
+    // The rest passed, but nothing makes a lot: no conversation, fewer than TRACE_BATCH.
+    clock += 60;
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(queuedTraces()).toBe(1);
+    expect(startedTraces()).toEqual([false, true, true]);
+  });
+
+  it("lets a job that comes in go first, between two traces", async () => {
+    traces(3);
+    let requests = 0;
+    const base = fakeEngine({
+      whileRunning: () => {
+        requests += 1;
+        // A moment closes while the first trace is transcribed.
+        if (requests === 2) {
+          boot.chunks(mic, 700, 900);
+          boot.region(mic, 800, 805);
+          runEpisodePass(temp.db, { nowMs: boot.wallMs(900), fullScan: true });
+        }
+      },
+    });
+    const clock = Date.now();
+    scheduled(inLots(base), { signals: fakeSignals({ idleSeconds: 0 }), now: () => clock }).start();
+    await waitUntil(() => succeededJobs() === 5, { label: "everything published" });
+    expect(startedTraces()).toEqual([false, true, false, true, true]);
+  });
+
+  it("waits for power, whatever the switch says", async () => {
+    traces(1);
+    const signals = fakeSignals({ idleSeconds: 0, onBattery: true });
+    const base = fakeEngine();
+    const clock = Date.now();
+    const created = scheduled(inLots(base), { signals, now: () => clock });
+    expect(created.setWaitFor("power", false)).toEqual({ power: false });
+    created.start();
+    // The moment goes on battery, as the user chose; its trace does not.
+    await waitUntil(() => succeededJobs() === 1, { label: "the moment on battery" });
+    await waitUntil(() => statuses.at(-1)?.waitingFor.includes("on-battery") === true, {
+      label: "the trace waits for power",
+    });
+    expect(queuedTraces()).toBe(1);
+    signals.set({ onBattery: false });
+    created.wake();
+    await waitUntil(() => succeededJobs() === 2, { label: "the trace on power" });
+  });
+
+  it.each([
+    ["call", "in-call"],
+    ["dictation", "dictating"],
+  ] as const)(
+    "finishes the trace under way when a %s begins, and starts no other",
+    async (kind, reason) => {
+      traces(2);
+      let busy: Busy = null;
+      let requests = 0;
+      const base = fakeEngine({
+        whileRunning: () => {
+          requests += 1;
+          if (requests === 2) busy = kind;
+        },
+      });
+      const clock = Date.now();
+      const created = scheduled(inLots(base), {
+        signals: fakeSignals({ idleSeconds: 0 }),
+        busy: () => busy,
+        now: () => clock,
+      });
+      created.start();
+      await waitUntil(() => statuses.at(-1)?.waitingFor.includes(reason) === true, {
+        label: `waits for the ${kind}`,
+      });
+      await new Promise((resolve) => setTimeout(resolve, 60));
+      // One request: the trace under way had nothing left after it, so it was published.
+      expect(succeededJobs()).toBe(2);
+      expect(queuedTraces()).toBe(1);
+      expect(base.requests).toHaveLength(2);
+      busy = null;
+      created.wake();
+      await waitUntil(() => succeededJobs() === 3, { label: `the last trace after the ${kind}` });
+    },
+  );
+
+  it("starts no other trace once unplugged in the middle of a lot", async () => {
+    traces(2);
+    const signals = fakeSignals({ idleSeconds: 0 });
+    let requests = 0;
+    const base = fakeEngine({
+      whileRunning: () => {
+        requests += 1;
+        if (requests === 2) signals.set({ onBattery: true });
+      },
+    });
+    const clock = Date.now();
+    const created = scheduled(inLots(base), { signals, now: () => clock });
+    created.start();
+    await waitUntil(() => statuses.at(-1)?.waitingFor.includes("on-battery") === true, {
+      label: "waits for power",
+    });
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    expect(queuedTraces()).toBeGreaterThanOrEqual(1);
+    expect(base.requests.length).toBeLessThanOrEqual(2);
+    signals.set({ onBattery: false });
+    created.wake();
+    await waitUntil(() => queuedTraces() === 0, { label: "the lot done on power" });
+    expect(succeededJobs()).toBe(3);
+  });
+
+  it("keeps Nemotron's rule: traces only while it is loaded, and the status says so", async () => {
+    temp.db.client.prepare("UPDATE jobs SET state = 'succeeded'").run();
+    traces(2);
+    const engine = fakeEngine();
+    scheduled(engine).start();
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    expect(engine.loads).toBe(0);
+    expect(statuses.at(-1)?.tracesBatched).toBe(false);
   });
 });
 
