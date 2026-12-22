@@ -505,6 +505,15 @@ has none. Not optimized now; a later whisper.cpp, or a tensor metallib built
 as Sondine Transcribe builds its own, is its own change with its own
 measure.
 
+### Known limit: readable text
+
+DiCoW often writes without capitals or punctuation in English, German and
+sometimes French, and it damages contractions: « Paul's signature » comes
+out « paul is signature ». Seen with `Q5_0` on synthetic voices, not yet
+measured: the tcpWER above is computed on normalized text and does not see
+it. Making DiCoW the default waits until this is solved and Téo decides;
+the work is in branch `t3/dicow-readable`.
+
 ## Cost
 
 - **Always-on path:** unchanged. No capture, VAD or near-live change; the
