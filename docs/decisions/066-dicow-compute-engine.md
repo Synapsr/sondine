@@ -20,7 +20,11 @@ trouve ça con de réserver de la place. Est-ce qu'on peut pas faire un truc,
 autoriser les demandes et mettre en file d'attente ? C'est pas grave si ça
 prend du temps. »): nothing is set aside on the shared card; an engine runs
 once the card and the memory have room for it, and requests wait for it; see
-« Waiting for room ». Amended 2026-12-22 (Téo: « j'aimerais proposer Nemotron sur le serveur […] dire que ça utilise 1,5 fois le temps, son crédit, pour inciter plus les gens à utiliser DiCoW »): where both run, an hour on Nemotron counts 1.5 hours of a place's plan, and the server counts each engine's hours; see « Nemotron counts 1.5 ».
+« Waiting for room ». Amended 2026-12-22 (Téo: « j'aimerais proposer Nemotron
+sur le serveur […] dire que ça utilise 1,5 fois le temps, son crédit, pour
+inciter plus les gens à utiliser DiCoW »): where both run, an hour on Nemotron
+counts 1.5 hours of a place's plan, and the server counts each engine's hours;
+see « Nemotron counts 1.5 ».
 
 ## Context
 
@@ -221,13 +225,16 @@ weights, 14.5 GB of RAM besides) where DiCoW takes 4 GB.
 No room is set aside on the card (Téo, 2026-12-22: « on n'a pas beaucoup
 d'utilisateurs qui utilisent le cloud, donc je trouve ça con de réserver de la
 place […] autoriser les demandes et mettre en file d'attente ? C'est pas grave
-si ça prend du temps. »). Instead, the server looks at the card's free memory
-and the machine's before it admits a request and before it loads an engine: a
-request for an engine that does not fit is answered `busy` at its opening,
-before any audio leaves, and one already sent waits in line rather than being
-dropped (#155, « Waiting for room »). Nemotron is turned on
-once that is on the server, and after one new measure of Nemotron there (load,
-real-time factor, peak VRAM) at a moment the card has room:
+si ça prend du temps. »). The server waits for room instead (« Waiting for
+room », #155, on the Cloud since 2026-12-22 at 12:36): a request for an engine
+that does not fit is answered `busy` at its opening, before any audio leaves,
+and one already sent waits in line. One condition remains: a measure of
+Nemotron on the Cloud's card at a moment it has room, in a container of its
+own beside the service: its load, its real-time factor, its peak on the card
+and in memory, and what it returns when the card fills during a
+transcription. `load_failed` or `cuda-oom` waits in line; anything else, a
+crash for instance, fails the request as before, and would need its own fix
+first. Then:
 
 1. Téo reads the site's texts (branch `t3/cloud-nemotron-weight` of
    Sondine-Website: terms of 2026-12-22, privacy policy), and
