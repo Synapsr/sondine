@@ -1225,6 +1225,8 @@ export const contract = {
       .meta({ event: "model_cancelled", mcp: null })
       .input(ModelCancelInput)
       .output(ModelsStatus),
+    /** The multilingual engine's model deleted, to free its disk (ADR 067). */
+    erase: base.meta({ event: "model_erased", mcp: null }).input(ModelInput).output(ModelsStatus),
   },
   // The user's voice read (ADR 034), in the app only: an agent never records.
   voiceRead: {

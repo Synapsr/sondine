@@ -159,6 +159,14 @@ Mac's memory. A stored choice, of this Mac, the user's machine or the Cloud,
 is never changed, and a new install stores nothing: it reads the default,
 DiCoW (Téo, 2026-12-22).
 
+The multilingual engine's model, 19 GB, stays on the Mac when the user moves
+to another engine. Settings › Transcription then shows it under the choice,
+« Effacer (19 Go) » behind « Détails », asked first, the dialog saying it
+can be downloaded again. One procedure, `models.erase`, not counted until the
+question names it (ADR 042); core refuses any other model (the diarizer, a
+dictation's, the journal's) and refuses Nemotron's while this Mac
+transcribes with it (Téo, 2026-12-22).
+
 ### The engine
 
 - **Runtime.** whisper.cpp v1.8.3, commit

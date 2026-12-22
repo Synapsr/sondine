@@ -28,6 +28,8 @@ export interface ModelsService {
   addFile(artifactIds: readonly string[]): Promise<ModelPickResult>;
   download(artifactId: string): Promise<ModelsStatus>;
   cancel(artifactId: string, discard: boolean): Promise<ModelsStatus>;
+  /** Deletes an installed artifact's files; a job on it leaves it as it is. */
+  erase(artifactId: string): Promise<ModelsStatus>;
   installed(artifactId: string): InstalledArtifact | null;
   installedModels(): InstalledModel[];
   /** Called each time an artifact becomes ready. */
@@ -100,6 +102,7 @@ export const modelsLayer = (options: ModelsOptions = {}) =>
         addFile: (artifactIds) => manager.addFile(artifactIds),
         download: (artifactId) => manager.download(artifactId),
         cancel: (artifactId, discard) => manager.cancel(artifactId, discard),
+        erase: (artifactId) => manager.erase(artifactId),
         installed: (artifactId) => manager.installed(artifactId),
         installedModels: () => manager.installedModels(),
         onInstalled: (listener) => {

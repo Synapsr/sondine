@@ -1,4 +1,10 @@
-import type { DeviceMode, ModelArtifactStatus, ModelProblemCode, ModelsStatus } from "@sondine/api";
+import type {
+  ComputeStatus,
+  DeviceMode,
+  ModelArtifactStatus,
+  ModelProblemCode,
+  ModelsStatus,
+} from "@sondine/api";
 
 // What the model section offers for one catalog artifact, in the first run
 // and in Settings (ADR 016 "Models"): a file already on this Mac comes first
@@ -262,4 +268,18 @@ export function engineParts(status: ModelsStatus): EnginePart[] {
       },
     ];
   });
+}
+
+/**
+ * The multilingual engine's model, installed while this Mac does not
+ * transcribe with it (ADR 067), which Settings offers to erase; null
+ * otherwise. Only the transcript's own model: never the diarizer, a
+ * dictation's models or the journal's.
+ */
+export function unusedNemotron(
+  status: ModelsStatus,
+  compute: Pick<ComputeStatus, "destination" | "deviceMode">,
+): ModelArtifactStatus | null {
+  if (compute.destination === "device" && compute.deviceMode === "nemotron") return null;
+  return finalModels(status).find((artifact) => artifact.phase === "ready") ?? null;
 }

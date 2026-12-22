@@ -4,7 +4,7 @@ import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import { ServiceFailure, type ModelPhase } from "@sondine/api";
-import type { CatalogArtifact } from "@sondine/engines";
+import { NEMOTRON_ARTIFACT, type CatalogArtifact } from "@sondine/engines";
 import { Effect, SubscriptionRef } from "effect";
 import { afterEach, describe, expect, it } from "vitest";
 import { Api } from "../src/core/api-services";
@@ -73,6 +73,8 @@ async function setup() {
       catalog: [
         testArtifact("picked-model", `${origin}/picked.gguf`),
         testArtifact("downloaded-model", `${origin}/downloaded.gguf`),
+        // The multilingual engine's model, under its own id (ADR 067).
+        testArtifact(NEMOTRON_ARTIFACT.artifactId, `${origin}/nemotron.gguf`),
       ],
       policy: {
         protocols: ["http:"],
@@ -145,5 +147,34 @@ describe("models through core", () => {
     await expect(api.models.import({ artifactId: "picked-model" })).rejects.toMatchObject({
       code: "not-found",
     });
+  });
+
+  it("erases only the multilingual engine's model, and never while it transcribes (ADR 067)", async () => {
+    const { api } = await setup();
+    const nemotron = { artifactId: NEMOTRON_ARTIFACT.artifactId };
+    const phaseOf = async (artifactId: string) =>
+      (await api.models.status()).artifacts.find((artifact) => artifact.artifactId === artifactId)
+        ?.phase;
+    await api.models.download(nemotron);
+    await api.models.download({ artifactId: "downloaded-model" });
+    await waitUntil(async () => (await phaseOf(nemotron.artifactId)) === "ready", {
+      label: "nemotron ready",
+    });
+    await waitUntil(async () => (await phaseOf("downloaded-model")) === "ready", {
+      label: "other ready",
+    });
+    // Any other model stays: the diarizer, a dictation's, the journal's.
+    await expect(api.models.erase({ artifactId: "downloaded-model" })).rejects.toMatchObject({
+      code: "invalid-input",
+    });
+    // While this Mac transcribes with it, it stays.
+    await api.compute.choose({ destination: "device", deviceMode: "nemotron" });
+    await expect(api.models.erase(nemotron)).rejects.toMatchObject({ code: "invalid-input" });
+    expect(await phaseOf(nemotron.artifactId)).toBe("ready");
+    // Another engine chosen: its files go, and it can be downloaded again.
+    await api.compute.choose({ destination: "device", deviceMode: "dicow" });
+    await api.models.erase(nemotron);
+    expect(await phaseOf(nemotron.artifactId)).toBe("missing");
+    expect(await phaseOf("downloaded-model")).toBe("ready");
   });
 });
