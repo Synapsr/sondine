@@ -139,6 +139,21 @@ static void test_most_active_window(void) {
     free(mask);
 }
 
+static void test_voice_windows(void) {
+    // Voice 0 in the first and last block, the last one short; voice 1 across two.
+    const dicow_turn items[] = { { 0, 1.0, 2.0 }, { 1, 29.0, 31.0 }, { 0, 61.0, 62.0 } };
+    dicow_turns      turns   = turns_of(items, 3);
+    uint8_t *        mask    = NULL;
+    int              order[DICOW_MAX_SPEAKERS];
+    dicow_voice_mask(&turns, 3200, &mask, order);
+    int first  = dicow_voice_windows(mask, 3200, 0);
+    int second = dicow_voice_windows(mask, 3200, 1);
+    EXPECT(first == 2, "voice 0 speaks in 2 blocks, got %d", first);
+    EXPECT(second == 2, "voice 1 speaks in 2 blocks, got %d", second);
+    free(mask);
+    dicow_turns_free(&turns);
+}
+
 static void test_segment_start(void) {
     // Two voices in one 10.6 s window: voice 1 enters at 6.143 s, yet the
     // model opens both segments at <|0.00|>.
@@ -166,6 +181,7 @@ int main(int argc, char ** argv) {
     test_voices_by_first_appearance();
     test_stno_channels();
     test_most_active_window();
+    test_voice_windows();
     test_segment_start();
     if (failures > 0) {
         fprintf(stderr, "%d failures\n", failures);

@@ -4,7 +4,7 @@
 // drives it. Built and staged as « Sondine DiCoW.app » by
 // apps/desktop/scripts/dicow-worker.mjs.
 //
-//   sondine-dicow-worker worker MODEL.bin [--device gpu|cpu] [--threads N]
+//   sondine-dicow-worker worker MODEL.bin [--device gpu|cpu] [--threads N] [--voices N]
 //   sondine-dicow-worker --version
 //
 // Protocol 3 as sondine-transcribe-worker speaks it, plus one member: the
@@ -43,6 +43,7 @@
 #include <cstring>
 #include <fcntl.h>
 #include <limits>
+#include <mutex>
 #include <pthread.h>
 #include <string>
 #include <unistd.h>
@@ -75,6 +76,8 @@ const int SUPPRESS_TOKENS[] = {
 
 whisper_context * ctx      = nullptr;
 int               threads  = 4;
+/** Voices decoded together (whisper_full_voices): faster, about 335 MB each past the first. */
+int               streams  = 2;
 std::atomic<bool> abort_requested{ false };
 
 void suppress_logits(whisper_context * c, whisper_state *, const whisper_token_data *, int, float * logits, void *) {
@@ -187,7 +190,7 @@ std::vector<Word> spread_words(const Segment & seg) {
  * 30 ms median error on the eight SUMM-RE meetings, against 80 ms with the
  * anchor as the token's start). Empty when DTW timed nothing.
  */
-std::vector<Word> dtw_words(int i, const Segment & seg) {
+std::vector<Word> dtw_words(whisper_state * state, int i, const Segment & seg) {
     const whisper_token eot = whisper_token_eot(ctx);
     struct Token {
         std::string text;
@@ -195,10 +198,10 @@ std::vector<Word> dtw_words(int i, const Segment & seg) {
     };
     std::vector<Token> tokens;
     bool               timed = false;
-    for (int j = 0, n = whisper_full_n_tokens(ctx, i); j < n; j++) {
-        whisper_token_data data = whisper_full_get_token_data(ctx, i, j);
+    for (int j = 0, n = whisper_full_n_tokens_from_state(state, i); j < n; j++) {
+        whisper_token_data data = whisper_full_get_token_data_from_state(state, i, j);
         if (data.id >= eot) continue;
-        const char * text = whisper_full_get_token_text(ctx, i, j);
+        const char * text = whisper_full_get_token_text_from_state(ctx, state, i, j);
         if (text == nullptr || text[0] == '\0') continue;
         double t = data.t_dtw >= 0 ? static_cast<double>(data.t_dtw) * 0.01 : -1.0;
         timed    = timed || t >= 0;
@@ -268,16 +271,20 @@ void answer_error(buf_t * out, const std::string & id, const char * code, const 
     buf_str(out, "}");
 }
 
+/** How much of each voice is done; the streams report at once. */
 struct Progress {
     const std::string * id;
-    int                 voice;
-    int                 voices;
-    double              sent;
+    std::mutex          mutex;
+    std::vector<double> done;
+    double              sent = 0;
 };
 
-void on_progress(whisper_context *, whisper_state *, int percent, void * user_data) {
-    auto * p    = static_cast<Progress *>(user_data);
-    double done = (p->voice + std::clamp(percent, 0, 100) / 100.0) / p->voices;
+void on_progress(whisper_context *, whisper_state * state, int percent, void * user_data) {
+    auto *                      p = static_cast<Progress *>(user_data);
+    std::lock_guard<std::mutex> guard(p->mutex);
+    p->done[static_cast<size_t>(whisper_state_voice(state))] = std::clamp(percent, 0, 100) / 100.0;
+    double done = 0;
+    for (double d : p->done) done += d / static_cast<double>(p->done.size());
     if (done < p->sent + 0.01) return;
     p->sent  = done;
     buf_t b  = {};
@@ -288,17 +295,70 @@ void on_progress(whisper_context *, whisper_state *, int percent, void * user_da
     free(b.data);
 }
 
+/** What the voices of one request read and fill, one voice at a time. */
+struct Voices {
+    const Request &      request;
+    double               duration;
+    const uint8_t *      mask;
+    int                  n_voices;
+    int                  n_frames;
+    const int *          speakers;
+    std::vector<float>   stno;
+    std::vector<Segment> segments;
+    int                  retried = 0, cut = 0, total = 0, skipped = 0;
+};
+
+void on_voice_begin(whisper_context *, whisper_state * state, int voice, void * user_data) {
+    auto * v = static_cast<Voices *>(user_data);
+    v->stno.resize(4 * static_cast<size_t>(v->n_frames));
+    dicow_stno(v->mask, v->n_voices, v->n_frames, voice, v->stno.data());
+    whisper_state_set_stno(state, v->stno.data(), v->n_frames);
+}
+
+void on_voice_end(whisper_context *, whisper_state * state, int voice, void * user_data) {
+    auto *          v = static_cast<Voices *>(user_data);
+    const Request & r = v->request;
+    v->total += whisper_state_n_windows_total(state);
+    v->skipped += whisper_state_n_windows_skipped(state);
+    for (int e = 0, n = whisper_state_n_loop_events(state); e < n; e++) {
+        whisper_dicow_loop_event event = whisper_state_get_loop_event(state, e);
+        if (event.trimmed) v->cut++;
+        else v->retried++;
+        // Times and counts only: never what was heard.
+        fprintf(stderr, WORKER_NAME ": %s loop guard, voice %d, window at %.2f s, %s, %d retries\n", r.id.c_str(),
+                voice, event.seek_cs * 0.01, event.trimmed ? "cut" : "retried", event.retries);
+    }
+    for (int i = 0, n = whisper_full_n_segments_from_state(state); i < n; i++) {
+        std::string text = collapse_spaces(whisper_full_get_segment_text_from_state(state, i));
+        if (text.empty()) continue;
+        double start = std::clamp(whisper_full_get_segment_t0_from_state(state, i) * 0.01, 0.0, v->duration);
+        double end   = std::clamp(whisper_full_get_segment_t1_from_state(state, i) * 0.01, start, v->duration);
+        // A voice entering mid-window gets <|0.00|>: start at its turn.
+        start = std::min(dicow_segment_start(&r.turns, v->speakers[voice], start, end), end);
+        Segment seg{ voice, start, end, text, {} };
+        if (r.timestamps) {
+            seg.words = dtw_words(state, i, seg);
+            if (seg.words.empty()) seg.words = spread_words(seg);
+        }
+        v->segments.push_back(std::move(seg));
+    }
+}
+
 /** Runs one request and writes its answer line (`end`, `cancelled` or `error`) into `out`. */
 void run_request(Request & r, buf_t * out) {
     const double started  = now_ms();
     const double duration = static_cast<double>(r.samples.size()) / WORKER_SAMPLE_RATE;
-    std::vector<float> pcm(r.samples.size());
-    for (size_t i = 0; i < r.samples.size(); i++) pcm[i] = static_cast<float>(r.samples[i]) / 32768.0f;
+    {
+        std::vector<float> pcm(r.samples.size());
+        for (size_t i = 0; i < r.samples.size(); i++) pcm[i] = static_cast<float>(r.samples[i]) / 32768.0f;
+        // Nothing reads the audio past the spectrogram: 346 MB an hour given back before the decoding.
+        std::vector<int16_t>().swap(r.samples);
 
-    // The mel spectrogram once for the whole request; every voice reads it.
-    if (whisper_pcm_to_mel(ctx, pcm.data(), static_cast<int>(pcm.size()), threads) != 0) {
-        answer_error(out, r.id, "inference_failed", nullptr, "the spectrogram failed");
-        return;
+        // The mel spectrogram once for the whole request; every voice reads it.
+        if (whisper_pcm_to_mel(ctx, pcm.data(), static_cast<int>(pcm.size()), threads) != 0) {
+            answer_error(out, r.id, "inference_failed", nullptr, "the spectrogram failed");
+            return;
+        }
     }
     const int n_frames = std::max(DICOW_WINDOW_FRAMES, (whisper_n_len(ctx) + 1) / 2);
     uint8_t * mask     = nullptr;
@@ -308,8 +368,7 @@ void run_request(Request & r, buf_t * out) {
         answer_error(out, r.id, "out_of_memory", nullptr, "no memory for the voices");
         return;
     }
-    std::vector<Segment> segments;
-    int                  retried = 0, cut = 0, total = 0, skipped = 0;
+    Voices               all{ r, duration, mask, voices, n_frames, order, {}, {} };
     std::string          language = r.language;
     const int            window   = dicow_most_active_window(mask, voices, n_frames);
     bool                 cancelled = false;
@@ -355,55 +414,30 @@ void run_request(Request & r, buf_t * out) {
         params.logits_filter_callback   = suppress_logits;
         params.abort_callback           = abort_callback;
         params.abort_callback_user_data = nullptr;
-        Progress progress{ &r.id, 0, voices, 0.0 };
+        Progress progress{ &r.id, {}, std::vector<double>(static_cast<size_t>(voices), 0.0) };
         params.progress_callback           = on_progress;
         params.progress_callback_user_data = &progress;
 
-        std::vector<float> stno(4 * static_cast<size_t>(n_frames));
-        for (int v = 0; v < voices && !cancelled; v++) {
-            progress.voice = v;
-            dicow_stno(mask, voices, n_frames, v, stno.data());
-            whisper_set_stno(ctx, stno.data(), n_frames);
-            // No samples: the spectrogram computed above is the input.
-            int status = whisper_full(ctx, params, nullptr, 0);
-            if (abort_requested.load()) {
-                cancelled = true;
-                break;
-            }
-            if (status != 0) {
-                free(mask);
-                answer_error(out, r.id, "inference_failed", nullptr, "the decoder failed");
-                return;
-            }
-            total += whisper_n_windows_total(ctx);
-            skipped += whisper_n_windows_skipped(ctx);
-            for (int e = 0, n = whisper_n_loop_events(ctx); e < n; e++) {
-                whisper_dicow_loop_event event = whisper_get_loop_event(ctx, e);
-                if (event.trimmed) cut++;
-                else retried++;
-                // Times and counts only: never what was heard.
-                fprintf(stderr, WORKER_NAME ": %s loop guard, voice %d, window at %.2f s, %s, %d retries\n",
-                        r.id.c_str(), v, event.seek_cs * 0.01, event.trimmed ? "cut" : "retried", event.retries);
-            }
-            for (int i = 0, n = whisper_full_n_segments(ctx); i < n; i++) {
-                std::string text = collapse_spaces(whisper_full_get_segment_text(ctx, i));
-                if (text.empty()) continue;
-                double start = std::clamp(whisper_full_get_segment_t0(ctx, i) * 0.01, 0.0, duration);
-                double end   = std::clamp(whisper_full_get_segment_t1(ctx, i) * 0.01, start, duration);
-                // A voice entering mid-window gets <|0.00|>: start at its turn.
-                start = std::min(dicow_segment_start(&r.turns, order[v], start, end), end);
-                Segment seg{ v, start, end, text, {} };
-                if (r.timestamps) {
-                    seg.words = dtw_words(i, seg);
-                    if (seg.words.empty()) seg.words = spread_words(seg);
-                }
-                segments.push_back(std::move(seg));
-            }
+        // The voices that speak most first, so that the last ones decoded are not alone for long.
+        std::vector<int> turn(static_cast<size_t>(voices));
+        for (int v = 0; v < voices; v++) turn[static_cast<size_t>(v)] = v;
+        std::vector<int> windows(static_cast<size_t>(voices));
+        for (int v = 0; v < voices; v++) windows[static_cast<size_t>(v)] = dicow_voice_windows(mask, n_frames, v);
+        std::stable_sort(turn.begin(), turn.end(), [&](int a, int b) {
+            return windows[static_cast<size_t>(a)] > windows[static_cast<size_t>(b)];
+        });
+        int status = whisper_full_voices(ctx, params, turn.data(), voices, streams, on_voice_begin, on_voice_end, &all);
+        cancelled  = abort_requested.load();
+        if (!cancelled && status != 0) {
+            free(mask);
+            answer_error(out, r.id, "inference_failed", nullptr, "the decoder failed");
+            return;
         }
     }
+    auto & segments = all.segments;
     free(mask);
     fprintf(stderr, WORKER_NAME ": %s, %.2f s of audio, %d voices, %d of %d windows skipped, in %.0f ms\n",
-            r.id.c_str(), duration, voices, skipped, total, now_ms() - started);
+            r.id.c_str(), duration, voices, all.skipped, all.total, now_ms() - started);
     if (cancelled) {
         out->len = 0;
         buf_str(out, "{\"type\":\"cancelled\",\"id\":");
@@ -464,8 +498,8 @@ void run_request(Request & r, buf_t * out) {
         }
         buf_str(out, "]");
     }
-    buf_printf(out, ",\"guard\":{\"retried\":%d,\"cut\":%d},\"windows\":{\"total\":%d,\"skipped\":%d}}", retried,
-               cut, total, skipped);
+    buf_printf(out, ",\"guard\":{\"retried\":%d,\"cut\":%d},\"windows\":{\"total\":%d,\"skipped\":%d}}", all.retried,
+               all.cut, all.total, all.skipped);
 }
 
 void * run_thread(void *) {
@@ -656,7 +690,7 @@ void on_line(char * line, size_t len) {
 // ---------------------------------------------------------------------------
 
 void usage() {
-    fputs("usage: " WORKER_NAME " worker MODEL.bin [--device gpu|cpu] [--threads N]\n"
+    fputs("usage: " WORKER_NAME " worker MODEL.bin [--device gpu|cpu] [--threads N] [--voices N]\n"
           "       " WORKER_NAME " --version\n",
           stderr);
 }
@@ -711,6 +745,14 @@ int main(int argc, char ** argv) {
                 return 1;
             }
             threads = static_cast<int>(n);
+        } else if (strcmp(argv[i], "--voices") == 0 && i + 1 < argc) {
+            char * end = nullptr;
+            long   n   = strtol(argv[++i], &end, 10);
+            if (end == nullptr || *end != '\0' || n < 1 || n > 3) {
+                emit_fatal("invalid_argument", "--voices takes 1 to 3");
+                return 1;
+            }
+            streams = static_cast<int>(n);
         } else {
             emit_fatal("invalid_argument", "unknown option");
             return 1;

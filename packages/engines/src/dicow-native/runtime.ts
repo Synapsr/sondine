@@ -18,12 +18,12 @@ export const DICOW_NATIVE_RUNTIME = {
    * Sondine's patch on that revision (native/dicow-worker): DiCoW's 33
    * diagonal FDDT layers and STNO input, the early <|endoftext|> rule, the
    * full 448-token window, exact GELU, generation.py's segment slicing,
-   * silent windows skipped, and the loop guard. Under the repository's
-   * license (ADR 067).
+   * silent windows skipped, the loop guard, and voices decoded together
+   * (whisper_full_voices). Under the repository's license (ADR 067).
    */
   patch: {
     path: "whisper-cpp-dicow.patch",
-    sha256: "1245d1d98db63696f59b7453724a408dfd7cadac6801ca5358f926ca5db9681e",
+    sha256: "9864f04ce7e99363591bb9485a7399f76e11317b20c40d51ad6149f71e20bb17",
   },
   /** The protocol Sondine's worker speaks (speech.cpp's docs/worker.md). */
   workerProtocol: 3,

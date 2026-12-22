@@ -74,6 +74,9 @@ void dicow_stno(const uint8_t * mask, int n_voices, int n_frames, int voice, flo
  */
 int dicow_most_active_window(const uint8_t * mask, int n_voices, int n_frames);
 
+/** How many of the request's 30 s blocks have voice `voice` in them: how much of the decoding is its own. */
+int dicow_voice_windows(const uint8_t * mask, int n_frames, int voice);
+
 /**
  * Where a segment of `speaker` (the diarizer's number) really starts: the
  * whisper.cpp segment's `start`, raised to the earliest of that speaker's

@@ -191,6 +191,16 @@ int dicow_most_active_window(const uint8_t * mask, int n_voices, int n_frames) {
     return best_from;
 }
 
+int dicow_voice_windows(const uint8_t * mask, int n_frames, int voice) {
+    const uint8_t * m = mask + (size_t) voice * (size_t) n_frames;
+    int             n = 0;
+    for (int f = 0; f < n_frames; f += DICOW_WINDOW_FRAMES) {
+        int width = n_frames - f < DICOW_WINDOW_FRAMES ? n_frames - f : DICOW_WINDOW_FRAMES;
+        if (memchr(m + f, 1, (size_t) width) != NULL) n++;
+    }
+    return n;
+}
+
 double dicow_segment_start(const dicow_turns * turns, int speaker, double start, double end) {
     double first = INFINITY;
     for (size_t i = 0; i < turns->n; i++) {
