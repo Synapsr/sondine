@@ -21,6 +21,8 @@ const args: CoreArguments = {
     "/Applications/Sondine.app/Contents/Helpers/Sondine Transcribe.app/Contents/MacOS/sondine-transcribe-worker",
   dicowBinary:
     "/Applications/Sondine.app/Contents/Helpers/Sondine DiCoW.app/Contents/MacOS/sondine-dicow-worker",
+  readableBinary:
+    "/Applications/Sondine.app/Contents/Helpers/Sondine Readable.app/Contents/MacOS/sondine-readable",
   voiceBinary:
     "/Applications/Sondine.app/Contents/Helpers/Sondine Voice.app/Contents/MacOS/sondine-voice",
   voiceModel:

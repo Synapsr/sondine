@@ -125,6 +125,7 @@ import {
   dictationTool,
   transcribeExecutable,
   dicowExecutable,
+  readableExecutable,
   phoneRelay,
   preloadScript,
   rendererDirectory,
@@ -743,6 +744,8 @@ function start(): void {
   log.info("transcribe.executable", { path: transcribeBinary });
   const dicowBinary = dicowExecutable();
   log.info("dicow.executable", { path: dicowBinary });
+  const readableBinary = readableExecutable();
+  log.info("readable.executable", { path: readableBinary });
   // The flow lab reads a voice with its fakes (scripts/lab-fakes): no microphone, no model.
   const labVoice = flowLabRoot === undefined ? undefined : process.env["SONDINE_FLOW_LAB_VOICE"];
   const voice = labVoice === undefined ? voiceTool() : { binary: labVoice, model: "unused" };
@@ -811,6 +814,7 @@ function start(): void {
       speechBinary,
       transcribeBinary,
       dicowBinary,
+      readableBinary,
       voiceBinary: voice?.binary ?? null,
       voiceModel: voice?.model ?? null,
       aecBinary: aecTool(),
