@@ -98,9 +98,14 @@ for it (Téo, 2026-12-22).
 DiCoW's models step is one card named after the engine, with its size and one
 button, « Télécharger (2 Go) », that fetches every file it lacks: one
 progress, « Pause », the download resumed with what is left (« Reprendre le
-téléchargement ({size}) »), and what went wrong. Its files, their real names,
-their licenses and « Choisir un fichier… » wait behind « Détails », closed at
-first. When only the capitals and punctuation's files fail, the engine is
+téléchargement ({size}) »), and what went wrong. Behind « Détails », closed
+at first, one line per part, what it does first and its model's name small
+under it: « Écrit ce qui est dit » (DiCoW v3.3 large), « Reconnaît qui
+parle » (Nemotron 3 Diarization 99M), « Ajoute majuscules et ponctuation »
+(XLM-RoBERTa Punctuation Truecase, its two files one line), each with its
+size, its state on the same line (« Installé » or a percentage) and its
+license as a link at the end; « Choisir un fichier… » once, for the list
+(Téo, 2026-12-22: « pourquoi ici on télécharge 4 trucs ? »). When only the capitals and punctuation's files fail, the engine is
 ready (« Prêt à transcrire, sans majuscules ni ponctuation pour l’instant. »)
 and the rest can be resumed (Téo, 2026-12-22).
 

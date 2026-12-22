@@ -6,6 +6,7 @@ import {
   efficientModels,
   engineDownloadView,
   engineModelsMissing,
+  engineParts,
   modelsBusy,
   modelsReady,
   modelsTooBig,
@@ -301,5 +302,60 @@ describe("the efficient engine as one download (ADR 067)", () => {
       artifact({ ...punctuation, phase: "ready", downloadNeedsBytes: 0 }),
     );
     expect(failed).toMatchObject({ ready: false, complete: false, problems: ["disk_full"] });
+  });
+});
+
+describe("the efficient engine's parts, by what each does (ADR 067)", () => {
+  const weights = artifact({
+    artifactId: "dicow-v3.3-large-q8",
+    displayName: "DiCoW v3.3 large (Q8_0)",
+    role: "dicow",
+    sizeBytes: 1_657_893_107,
+    phase: "ready",
+    license: { name: "CC-BY-4.0", url: "https://example.invalid/dicow" },
+  });
+  const diarizer = artifact({
+    artifactId: "nemotron-3-diarization-99m-q8",
+    displayName: "Nemotron 3 Diarization 99M (Q8_0)",
+    role: "dicow",
+    sizeBytes: 106_179_488,
+    phase: "downloading",
+    progress: 0.25,
+  });
+  const punctuation = artifact({
+    artifactId: "xlm-roberta-punctuation-truecase-q8",
+    displayName: "XLM-RoBERTa Punctuation Truecase (int8)",
+    role: "dicow",
+    sizeBytes: 278_908_644,
+    partialBytes: 100_000_000,
+    license: { name: "Apache-2.0", url: "https://example.invalid/xlm" },
+  });
+  const vocabulary = artifact({
+    artifactId: "xlm-roberta-punctuation-truecase-vocabulary",
+    displayName: "XLM-RoBERTa Punctuation Truecase (sp.model)",
+    role: "dicow",
+    sizeBytes: 5_069_059,
+    phase: "ready",
+    license: { name: "Apache-2.0", url: "https://example.invalid/xlm" },
+  });
+  // The catalog's order differs from core's: the parts follow core's.
+  const on = {
+    ...status(weights),
+    artifacts: [punctuation, vocabulary, diarizer, weights],
+    dicow: [weights, diarizer, punctuation, vocabulary].map((a) => a.artifactId),
+    dicowOptional: [punctuation.artifactId, vocabulary.artifactId],
+  };
+
+  it("makes three parts, the two punctuation files one, named without their format", () => {
+    const parts = engineParts(on);
+    expect(parts.map((part) => [part.role, part.name, part.sizeBytes, part.ready])).toEqual([
+      ["writes", "DiCoW v3.3 large", 1_657_893_107, true],
+      ["voices", "Nemotron 3 Diarization 99M", 106_179_488, false],
+      ["readable", "XLM-RoBERTa Punctuation Truecase", 283_977_703, false],
+    ]);
+    expect(parts[1]?.done).toBeCloseTo(0.25);
+    // The kept bytes and the installed vocabulary count: one state for both files.
+    expect(parts[2]?.done).toBeCloseTo((100_000_000 + 5_069_059) / 283_977_703);
+    expect(parts[2]?.license.name).toBe("Apache-2.0");
   });
 });

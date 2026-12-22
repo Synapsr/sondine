@@ -160,14 +160,16 @@ export interface EngineDownloadView {
   readonly running: readonly string[];
 }
 
+/** What a file still needs downloaded, a stopped download's kept bytes left out. */
+const remaining = (artifact: ModelArtifactStatus) =>
+  Math.max(0, artifact.sizeBytes - artifact.partialBytes);
+
 export function engineDownloadView(
   status: ModelsStatus,
   models: readonly ModelArtifactStatus[],
   optional: readonly string[] = [],
 ): EngineDownloadView {
   const missing = models.filter((artifact) => artifact.phase !== "ready");
-  const remaining = (artifact: ModelArtifactStatus) =>
-    Math.max(0, artifact.sizeBytes - artifact.partialBytes);
   const leftBytes = missing.reduce((sum, artifact) => sum + remaining(artifact), 0);
   // One margin for the recording, not one per file: core adds the same to each file's need.
   const headroom = Math.max(
@@ -206,4 +208,58 @@ export function engineDownloadView(
     toDownload: missing.filter((artifact) => !isBusy(artifact)).map((a) => a.artifactId),
     running: models.filter(isBusy).map((artifact) => artifact.artifactId),
   };
+}
+
+/** What each part of the efficient engine does (ADR 067), as « Détails » names it. */
+export type EnginePartRole = "writes" | "voices" | "readable";
+
+export interface EnginePart {
+  readonly role: EnginePartRole;
+  /** The model's name, without its file's format. */
+  readonly name: string;
+  readonly artifacts: readonly ModelArtifactStatus[];
+  readonly sizeBytes: number;
+  /** Every file installed. */
+  readonly ready: boolean;
+  /** 0 to 1: what is here of it, a stopped download's kept bytes included. */
+  readonly done: number;
+  readonly license: ModelArtifactStatus["license"];
+}
+
+/** « DiCoW v3.3 large (Q8_0) » → « DiCoW v3.3 large ». */
+const modelName = (label: string) => label.replace(/\s*\([^)]*\)$/u, "");
+
+/**
+ * DiCoW's files by what they do, in core's order (`ModelsStatus.dicow`): its
+ * weights write what is said, the diarizer tells who speaks, and the
+ * capitals and punctuation's two files (`dicowOptional`) make one part.
+ */
+export function engineParts(status: ModelsStatus): EnginePart[] {
+  const files = status.dicow.flatMap((id) =>
+    status.artifacts.filter((artifact) => artifact.artifactId === id),
+  );
+  const readable = files.filter((artifact) => status.dicowOptional.includes(artifact.artifactId));
+  const [weights, diarizer] = files.filter((artifact) => !readable.includes(artifact));
+  const groups: [EnginePartRole, readonly ModelArtifactStatus[]][] = [
+    ["writes", weights === undefined ? [] : [weights]],
+    ["voices", diarizer === undefined ? [] : [diarizer]],
+    ["readable", readable],
+  ];
+  return groups.flatMap(([role, artifacts]) => {
+    const [first] = artifacts;
+    if (first === undefined) return [];
+    const view = engineDownloadView(status, artifacts);
+    return [
+      {
+        role,
+        name: modelName(first.displayName),
+        artifacts,
+        sizeBytes: view.sizeBytes,
+        ready: view.complete,
+        done: view.sizeBytes === 0 ? 0 : view.doneBytes / view.sizeBytes,
+        // The readable files share one license (ADR 067).
+        license: first.license,
+      },
+    ];
+  });
 }
