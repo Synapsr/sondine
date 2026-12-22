@@ -13,8 +13,13 @@ import {
   lightTextFor,
   NEMOTRON_ARTIFACT,
   PARAKEET_ARTIFACT,
+  READABLE_MODEL_ARTIFACT,
+  READABLE_VOCABULARY_ARTIFACT,
   shareEngine,
   type AsrEngine,
+  type CatalogArtifact,
+  type InstalledArtifact,
+  type ReadableFiles,
 } from "@sondine/engines";
 import { usageError } from "@sondine/protocol";
 import { Context, Effect, Layer, Stream, SubscriptionRef } from "effect";
@@ -78,11 +83,40 @@ export function engineSlot() {
 }
 
 /**
+ * DiCoW's files on this Mac (ADR 067): its weights and the diarizer, without
+ * which it cannot run (null), and its capitals and punctuation's, which it
+ * runs without (`readable missing`). Those are read at each request, never part
+ * of the engine's key: a download that ends during a transcription must not
+ * replace the engine that runs it, and one that failed leaves DiCoW as it was.
+ */
+export function dicowFiles(
+  installed: (artifactId: string) => InstalledArtifact | null,
+  dicowModel: CatalogArtifact,
+  readableBinary: string | null,
+): {
+  readonly model: InstalledArtifact;
+  readonly diarizer: InstalledArtifact;
+  readonly readable: () => ReadableFiles | null;
+} | null {
+  const model = installed(dicowModel.artifactId);
+  const diarizer = installed(DIARIZER_ARTIFACT.artifactId);
+  if (model === null || diarizer === null) return null;
+  const readable = (): ReadableFiles | null => {
+    const weights = installed(READABLE_MODEL_ARTIFACT.artifactId);
+    const vocabulary = installed(READABLE_VOCABULARY_ARTIFACT.artifactId);
+    if (readableBinary === null || weights === null || vocabulary === null) return null;
+    return { binary: readableBinary, model: weights, vocabulary };
+  };
+  return { model, diarizer, readable };
+}
+
+/**
  * The compute server the user chose (ADR 040), or this Mac's engine: the
  * reference one (ADR 016), or the light one when the user picked it
  * (ADR 062), Qwen3-ASR from 16 GB and Parakeet's shared worker below, or
  * DiCoW (ADR 067), its Q8_0 weights from 16 GB and its Q5_0 ones below, after
- * speech.cpp's diarizer. Each once Models has verified its weights (at
+ * speech.cpp's diarizer, then its capitals and punctuation when their model
+ * is installed too (without it DiCoW runs, `readable missing`). Each once Models has verified its weights (at
  * launch, or after an import or a download) and its binaries exist; until then the queue waits with
  * `no-model`. One engine per verified set of files: a model that becomes
  * ready while core runs is used at once.
@@ -94,7 +128,7 @@ export const finalEngineLayer = Layer.effect(
     const models = yield* Models;
     const compute = yield* Compute;
     const parakeet = yield* ParakeetEngineProvider;
-    const { speechBinary, dicowBinary } = config;
+    const { speechBinary, dicowBinary, readableBinary } = config;
     const memoryBytes = totalmem();
     const dicowModel = dicowArtifactFor(memoryBytes);
     const slot = engineSlot();
@@ -129,11 +163,11 @@ export const finalEngineLayer = Layer.effect(
       );
     };
     const dicow = (binary: string): AsrEngine | null => {
-      const model = models.installed(dicowModel.artifactId);
-      const diarizer = models.installed(DIARIZER_ARTIFACT.artifactId);
-      if (dicowBinary === null || model === null || diarizer === null) return null;
+      const files = dicowFiles(models.installed, dicowModel, readableBinary);
+      if (dicowBinary === null || files === null) return null;
+      const { model, diarizer, readable } = files;
       return keep(`dicow:${model.path}:${diarizer.path}`, () =>
-        createDicowNativeEngine({ dicowBinary, speechBinary: binary, model, diarizer }),
+        createDicowNativeEngine({ dicowBinary, speechBinary: binary, model, diarizer, readable }),
       );
     };
     const local = () => {
@@ -313,7 +347,8 @@ export const analysisQueueLayer = (options: AnalysisOptions = {}) =>
         readAudio: audio.reader,
         signals,
         processes:
-          options.processes ?? workerProcessTools([config.speechBinary, config.dicowBinary]),
+          options.processes ??
+          workerProcessTools([config.speechBinary, config.dicowBinary, config.readableBinary]),
         onStatus: (analysis) =>
           state.publish((status, nowMs) => ({ ...status, analysis, updatedAtMs: nowMs })),
         onPublished: (episodeId) => {

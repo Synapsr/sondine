@@ -8,6 +8,8 @@ import {
   DIARIZER_ARTIFACT,
   DICOW_Q5_ARTIFACT,
   DICOW_Q8_ARTIFACT,
+  READABLE_MODEL_ARTIFACT,
+  READABLE_VOCABULARY_ARTIFACT,
   type CatalogArtifact,
 } from "../models/catalog.ts";
 import type { InstalledArtifact } from "../models/store.ts";
@@ -21,6 +23,7 @@ import {
   dicowTurns,
   type DicowTurn,
 } from "./engine.ts";
+import type { ReadableFiles } from "./readable.ts";
 import { DICOW_NATIVE_RUNTIME } from "./runtime.ts";
 
 // DiCoW on this Mac against test/fake-speech-worker.ts's `dicow` scenario,
@@ -28,6 +31,7 @@ import { DICOW_NATIVE_RUNTIME } from "./runtime.ts";
 // test. No model runs.
 
 const fakeWorker = resolve(import.meta.dirname, "../../test/fake-speech-worker.ts");
+const fakeReadable = resolve(import.meta.dirname, "../../test/fake-readable.ts");
 const fixtures = resolve(import.meta.dirname, "fixtures");
 let dir: string;
 const engines: AsrEngine[] = [];
@@ -58,7 +62,15 @@ function installed(artifact: CatalogArtifact): InstalledArtifact {
 
 function engineFor(
   diarize: Diarize,
-  { scenario = "dicow", model = DICOW_Q8_ARTIFACT } = {},
+  {
+    scenario = "dicow",
+    model = DICOW_Q8_ARTIFACT,
+    readable,
+  }: {
+    scenario?: string;
+    model?: CatalogArtifact;
+    readable?: () => ReadableFiles | null;
+  } = {},
 ): { engine: AsrEngine; entries: () => Record<string, unknown>[] } {
   const log = join(dir, `worker-${engines.length}-${Date.now()}.jsonl`);
   const engine = createDicowNativeEngine({
@@ -77,6 +89,7 @@ function engineFor(
     diarizer: installed(DIARIZER_ARTIFACT),
     deadlines: { readyMs: 3_000, requestBaseMs: 3_000, cancelMs: 300, unloadGraceMs: 300 },
     diarize,
+    ...(readable === undefined ? {} : { readable }),
   });
   engines.push(engine);
   const entries = () =>
@@ -171,8 +184,18 @@ describe("which DiCoW a Mac gets", () => {
     expect(dicowArtifactFor(15.9 * 1024 ** 3)).toBe(DICOW_Q8_ARTIFACT);
     expect(dicowArtifactFor(32 * 1024 ** 3)).toBe(DICOW_Q8_ARTIFACT);
     expect(dicowArtifactFor(8 * 1024 ** 3)).toBe(DICOW_Q5_ARTIFACT);
-    expect(dicowArtifactsFor(8 * 1024 ** 3)).toEqual([DICOW_Q5_ARTIFACT, DIARIZER_ARTIFACT]);
-    expect(dicowArtifactsFor(16 * 1024 ** 3)).toEqual([DICOW_Q8_ARTIFACT, DIARIZER_ARTIFACT]);
+    // Its capitals and punctuation's two files come in the same download.
+    const readable = [READABLE_MODEL_ARTIFACT, READABLE_VOCABULARY_ARTIFACT];
+    expect(dicowArtifactsFor(8 * 1024 ** 3)).toEqual([
+      DICOW_Q5_ARTIFACT,
+      DIARIZER_ARTIFACT,
+      ...readable,
+    ]);
+    expect(dicowArtifactsFor(16 * 1024 ** 3)).toEqual([
+      DICOW_Q8_ARTIFACT,
+      DIARIZER_ARTIFACT,
+      ...readable,
+    ]);
   });
 });
 
@@ -228,7 +251,8 @@ describe("DiCoW on this Mac", () => {
     const result = await engine.transcribe(request(4));
     expect(result.provenance).toMatchObject({
       engineId: "dicow-v3.3-large-nemotron-diar",
-      runtime: "sondine-dicow-worker 1 (whisper.cpp 1.8.3)",
+      // No capitals and punctuation's model here: DiCoW's text as it is.
+      runtime: "sondine-dicow-worker 1 (whisper.cpp 1.8.3), readable missing",
       modelSha256: DICOW_Q5_ARTIFACT.sha256,
       config: {
         diarizer: DIARIZER_ARTIFACT.sha256,
@@ -238,6 +262,40 @@ describe("DiCoW on this Mac", () => {
         guardCut: 0,
         language: "auto",
       },
+    });
+  });
+
+  it("writes capitals and punctuation once the worker is gone, its words and times kept", async () => {
+    const log = join(dir, `readable-${Date.now()}.jsonl`);
+    const readable = (): ReadableFiles => ({
+      binary: process.execPath,
+      executableArgs: [fakeReadable, "--log", log],
+      model: installed(READABLE_MODEL_ARTIFACT),
+      vocabulary: installed(READABLE_VOCABULARY_ARTIFACT),
+    });
+    const { engine, entries } = engineFor(
+      () => Promise.resolve([turn("0", 0, 3), turn("1", 3.5, 5)]),
+      { readable },
+    );
+    const result = await engine.transcribe(request(6));
+    // The worker saw its stdin close: it was unloaded, not left beside the pass.
+    expect(entries().map((entry) => entry["event"])).toContain("eof");
+    expect(result.segments.map((segment) => segment.text)).toEqual(["Voice 0.", "Voice 1."]);
+    expect(result.segments[0]?.tokens).toEqual([
+      { startSec: 0, endSec: 1.5, text: "Voice" },
+      { startSec: 1.5, endSec: 3, text: " 0." },
+    ]);
+    expect(result.text).toBe("Voice 0. Voice 1.");
+    expect(result.provenance.runtime).toBe(
+      "sondine-dicow-worker 1 (whisper.cpp 1.8.3), readable large",
+    );
+    const sent = JSON.parse(readFileSync(log, "utf8").trim()) as { request: unknown };
+    expect(sent.request).toEqual({
+      language: "fr",
+      segments: [
+        { speaker: 0, start: 0, end: 3, words: ["voice", "0"] },
+        { speaker: 1, start: 3.5, end: 5, words: ["voice", "1"] },
+      ],
     });
   });
 

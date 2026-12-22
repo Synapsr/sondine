@@ -43,6 +43,7 @@ export function tempDataDir(): TempDataDir {
       speechBinary: null,
       transcribeBinary: null,
       dicowBinary: null,
+      readableBinary: null,
       textServer: null,
       voiceTool: null,
       aecBinary: null,

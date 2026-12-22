@@ -125,6 +125,41 @@ export function dicowExecutable(): string | null {
   return existsSync(staged) ? staged : null;
 }
 
+const READABLE_APP = "Sondine Readable.app";
+const READABLE_TOOL = "sondine-readable";
+
+/**
+ * DiCoW's capitals and punctuation (ADR 067). Packaged: the sandboxed
+ * `Sondine Readable.app`. Development: `SONDINE_READABLE_BINARY` when set,
+ * else the app staged by the last `pnpm build:mac`, else none and DiCoW's
+ * text stays as it writes it (`readable missing`).
+ */
+export function readableExecutable(): string | null {
+  if (app.isPackaged) {
+    return join(
+      process.resourcesPath,
+      "..",
+      "Helpers",
+      READABLE_APP,
+      "Contents",
+      "MacOS",
+      READABLE_TOOL,
+    );
+  }
+  const override = process.env.SONDINE_READABLE_BINARY;
+  if (override !== undefined && override !== "") return override;
+  const staged = join(
+    app.getAppPath(),
+    "build",
+    "stage",
+    READABLE_APP,
+    "Contents",
+    "MacOS",
+    READABLE_TOOL,
+  );
+  return existsSync(staged) ? staged : null;
+}
+
 const TEXT_APP = "Sondine Text.app";
 /** Its bundle id: the sandbox gives it `~/Library/Containers/<id>/Data/tmp` for its socket. */
 const TEXT_BUNDLE_ID = "app.sondine.text";

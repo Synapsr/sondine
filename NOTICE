@@ -79,6 +79,16 @@ transcribe.cpp authors) and what it vendors: ggml (MIT, Copyright (c)
 from source by apps/desktop/scripts/transcribe-worker.mjs, are not in this
 repository, and ship with their license texts in the app's Contents/Resources.
 
+Sondine Readable.app, which writes capitals and punctuation over DiCoW's text
+(ADR 067), is Sondine's own program (native/Sources/sondine-readable) linked
+statically against ONNX Runtime 1.24.2 (https://github.com/microsoft/onnxruntime;
+MIT, Copyright (c) Microsoft Corporation), Microsoft's pod archive pinned by
+its checksum in native/Package.swift, not modified, not in this repository; its
+license text ships in the app's Contents/Resources (LICENSE-onnxruntime.txt).
+The model it reads (1-800-BAD-CODE's xlm-roberta_punctuation_fullstop_truecase,
+Apache-2.0, its weights quantized to int8 by Sondine) is downloaded by the user
+with DiCoW's, its license and notices next to its files.
+
 Sondine's own dictation (ADR 056) follows the behaviour of Hex
 (https://github.com/anomalyco/hex, MIT, Copyright (c) 2026 Christopher
 Langton), read at 1374f33: no source of Hex is copied.

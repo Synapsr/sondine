@@ -51,6 +51,8 @@ scripts/tap-probe-app.sh taps.jsonl [--counts 0,1,2,4,8] [--seconds 60]  # cost 
 | `sondine-audio`         | `serve` (the always-on helper), `segment` (file mode, used by the bench), and the `self-test` commands `sandbox`, `listeners` and `taps`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | `SondineVoice`          | `VoiceEmbedder`: WeSpeaker v2 (CC-BY-4.0, Fluid Inference's Core ML conversion) on the CPU and Neural Engine; a voice's exclusive speech, in pieces, to one pooled 256-d unit vector (windows of at most 10 s, never across two pieces, 3 to 30 s of speech). No ONNX Runtime.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | `sondine-voice`         | `embed`: one JSON request on stdin (PCM16 pieces in base64, so no file is opened but the model), one JSON answer on stdout.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| `SondineReadable`       | `ReadableFormatter`: capitals and marks over each voice's words, which never change; `Tokenizer`: SentencePiece's unigram model; `OnnxPunctuation`: the model, on ONNX Runtime's CPU.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| `sondine-readable`      | One JSON request on stdin, one answer on stdout (below).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | `sondine-meter`         | Budget meter for the bench: `sample`, `summarize`, `list` (see `apps/bench`).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | `SondineNotch`          | The notch's wire (`packages/protocol/src/notch-messages.ts`, strict) and its geometry: where the notch is, and the island's three states around it. No AppKit.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | `sondine-notch`         | Call context beside the notch (ADR 025): reads `show` lines on stdin, writes the row clicked on stdout, exits at end of input. A non-activating panel above the menu bar, SwiftUI inside.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
@@ -302,6 +304,46 @@ As for the transcribe worker, the staged app reads models only in
 `~/Library/Application Support/Sondine/models`; the binary in the build
 cache, with `default.metallib` from `build/bin` beside it, reads one
 anywhere.
+
+## Readable text (`sondine-readable`)
+
+Capitals and punctuation over a transcript that has none (ADR 067: DiCoW was
+trained on texts without either). It needs no audio and knows no engine: one
+JSON request on stdin, a conversation's words with voices and times and its
+language, one answer on stdout. `ReadableFormatter` keeps these rules, whatever
+the model says:
+
+- the words are the same, in the same order and the same places: only their
+  case and the marks around them change. The module checks it on everything it
+  returns; otherwise the answer is the request's text, with `checked` false;
+- a segment that already has marks, and a word listed in `corrected` (the
+  user's own), come back to the byte;
+- each voice is read apart, and a silence of 1 s ends its sentence;
+- only in the 23 languages measured (`bench/results/readable-languages-2026-12-22.md`);
+  another language, or none given, leaves the text as it is.
+
+The Cloud's worker follows the same rules (`apps/compute/dicow-worker/readable.py`,
+ADR 066); both answer `packages/engines/src/readable/fixtures/rules.json`.
+
+The model is one of 1-800-BAD-CODE's two (Apache-2.0), in int8 on ONNX
+Runtime's CPU: `large` (XLM-RoBERTa base, 279 MB) or `small` (59 MB). They are
+not in the repository; `apps/bench/src/asr/dicow-native/quantize-readable.py`
+makes them from the published files, with their sha256. Figures:
+`bench/results/dicow-readable-2026-12-22.md`.
+
+```bash
+swift build -c release --product sondine-readable
+.build/release/sondine-readable --size large --model q8.onnx --vocabulary sp.model < request.json
+```
+
+It opens no file but the model's two, so DiCoW's sandbox suits it (App Sandbox,
+the models folder read-only, no network). The app ships it as
+`Sondine Readable.app` (`build-mac.mjs`, `entitlements.readable.plist`, ONNX
+Runtime's license in its Resources). Core starts it once DiCoW's worker has
+stopped, one process per request at the lowest priority
+(`packages/engines/src/dicow-native/readable.ts`): its two files come with
+DiCoW's download; without them, or on any failure, the transcript keeps
+DiCoW's text and the run says so in its `runtime`.
 
 ## Environment
 

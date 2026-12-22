@@ -47,10 +47,16 @@ let requests: { path: string; range: string | undefined }[];
 let dropFirst: number;
 /** Holds the body after 512 KiB until released (for cancel and idempotence tests). */
 let hold: boolean;
+/** Paths answered 404: a download that fails. */
+let refused: Set<string>;
 const held = new Set<ServerResponse>();
 
 function handle(request: IncomingMessage, response: ServerResponse) {
   requests.push({ path: request.url ?? "/", range: request.headers.range });
+  if (refused.has(request.url ?? "/")) {
+    response.writeHead(404).end();
+    return;
+  }
   const body = request.url === "/wrong" ? Buffer.alloc(content.byteLength, 1) : content;
   const range = /^bytes=(\d+)-$/.exec(request.headers.range ?? "");
   const start = range === null ? 0 : Number(range[1]);
@@ -84,6 +90,7 @@ beforeEach(async () => {
   requests = [];
   dropFirst = 0;
   hold = false;
+  refused = new Set();
   server = createServer(handle);
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
@@ -238,8 +245,17 @@ describe("model manager", () => {
       memoryBytes: 32 * 1024 ** 3,
       // From 16 GB, the light transcription writes with Qwen3-ASR (ADR 062).
       light: ["qwen3-asr-1.7b-q8", "nemotron-3-diarization-99m-q8"],
-      // From 16 GB, DiCoW's Q8_0 weights, and the diarizer (ADR 067).
-      dicow: ["dicow-v3.3-large-q8", "nemotron-3-diarization-99m-q8"],
+      // From 16 GB, DiCoW's Q8_0 weights, the diarizer, and its capitals and punctuation (ADR 067).
+      dicow: [
+        "dicow-v3.3-large-q8",
+        "nemotron-3-diarization-99m-q8",
+        "xlm-roberta-punctuation-truecase-q8",
+        "xlm-roberta-punctuation-truecase-vocabulary",
+      ],
+      dicowOptional: [
+        "xlm-roberta-punctuation-truecase-q8",
+        "xlm-roberta-punctuation-truecase-vocabulary",
+      ],
     });
   });
 
@@ -423,6 +439,56 @@ describe("model manager", () => {
     expect(broken.logged.filter((entry) => entry.event === "models.download-retry")).toHaveLength(
       2,
     );
+  });
+
+  it("keeps DiCoW and the diarizer when the readable model's download fails, and a retry fetches it alone", async () => {
+    const part = (artifactId: string, path: string): CatalogArtifact => ({
+      ...artifact(path),
+      artifactId,
+      role: "dicow",
+      knownLocations: [],
+    });
+    const catalog = [
+      part("dicow-v3.3-large-q8", "/dicow.bin"),
+      part("nemotron-3-diarization-99m-q8", "/diarizer.gguf"),
+      part("xlm-roberta-punctuation-truecase-q8", "/q8.onnx"),
+    ];
+    refused.add("/q8.onnx");
+    const h = harness({ catalog, retryDelaysMs: [10] });
+    h.manager.start();
+    const phaseOf = (id: string) =>
+      h.manager.status().artifacts.find((entry) => entry.artifactId === id)?.phase;
+    await waitUntil(() => phaseOf("xlm-roberta-punctuation-truecase-q8") === "missing", {
+      label: "launch check",
+    });
+    // The models step starts each missing file, as one action.
+    for (const entry of catalog) void h.manager.download(entry.artifactId);
+    await waitUntil(() => phaseOf("xlm-roberta-punctuation-truecase-q8") === "failed", {
+      label: "readable failed",
+    });
+    await waitUntil(() => phaseOf("nemotron-3-diarization-99m-q8") === "ready", {
+      label: "diarizer ready",
+    });
+    await waitUntil(() => phaseOf("dicow-v3.3-large-q8") === "ready", { label: "dicow ready" });
+    expect(h.manager.installed("dicow-v3.3-large-q8")).not.toBeNull();
+    expect(h.manager.installed("nemotron-3-diarization-99m-q8")).not.toBeNull();
+    expect(h.manager.installed("xlm-roberta-punctuation-truecase-q8")).toBeNull();
+
+    // Published now: the retry asks for the missing file only.
+    refused.clear();
+    requests = [];
+    for (const entry of h.manager.status().artifacts) {
+      if (entry.phase !== "ready") void h.manager.download(entry.artifactId);
+    }
+    await waitUntil(() => phaseOf("xlm-roberta-punctuation-truecase-q8") === "ready", {
+      label: "readable ready",
+    });
+    expect(new Set(requests.map((request) => request.path))).toEqual(new Set(["/q8.onnx"]));
+    expect(h.installed.map((entry) => entry.artifactId).sort()).toEqual([
+      "dicow-v3.3-large-q8",
+      "nemotron-3-diarization-99m-q8",
+      "xlm-roberta-punctuation-truecase-q8",
+    ]);
   });
 
   it("fails a download whose file is not the model, and one the disk cannot hold", async () => {

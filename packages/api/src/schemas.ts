@@ -2442,10 +2442,16 @@ export const ModelsStatus = z.strictObject({
    */
   light: z.array(z.string()),
   /**
-   * The artifacts DiCoW needs on this Mac (ADR 067): its Q8_0 weights from
-   * 16 GB, its Q5_0 ones below, and the diarizer.
+   * The artifacts DiCoW's download brings to this Mac (ADR 067): its Q8_0
+   * weights from 16 GB, its Q5_0 ones below, the diarizer, and the two files
+   * of its capitals and punctuation, without which DiCoW still runs.
    */
   dicow: z.array(z.string()),
+  /**
+   * Of `dicow`, the files DiCoW runs without (its capitals and punctuation's):
+   * while one is missing the app says DiCoW is ready, and offers it alone.
+   */
+  dicowOptional: z.array(z.string()),
 });
 export type ModelsStatus = z.output<typeof ModelsStatus>;
 

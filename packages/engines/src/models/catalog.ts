@@ -1,4 +1,5 @@
 import type { ArtifactRef } from "../contract.ts";
+import { READABLE_FILES, READABLE_MODELS } from "../readable/models.ts";
 import {
   APACHE_2_0_LICENSE,
   CC_BY_4_0_LICENSE,
@@ -489,7 +490,7 @@ https://huggingface.co/Synapsr/dicow-v3.3-large-ggml
 
 /**
  * DiCoW on a Mac of 16 GB or more (ADR 067): 17.29 % tcpWER on SUMM-RE's
- * eight meetings against Nemotron's 17.90 %, 2.53 GB at its peak.
+ * eight meetings against Nemotron's 17.90 %, 2.75 GB at its peak.
  */
 export const DICOW_Q8_ARTIFACT: CatalogArtifact = dicowArtifact(
   "q8_0",
@@ -497,11 +498,87 @@ export const DICOW_Q8_ARTIFACT: CatalogArtifact = dicowArtifact(
   "6973ac9ba78860c0b50d990a95cb21b38e866247d279c5979f388668ba6bc382",
 );
 
-/** DiCoW on a Mac under 16 GB (ADR 067): 17.55 % tcpWER, 1.93 GB at its peak. */
+/** DiCoW on a Mac under 16 GB (ADR 067): 17.55 % tcpWER, 2.19 GB at its peak. */
 export const DICOW_Q5_ARTIFACT: CatalogArtifact = dicowArtifact(
   "q5_0",
   1_082_495_027,
   "5d98153b438867ee2f84febc7aafad3a6f4608a175333da71ae6f27d5bf09141",
+);
+
+/**
+ * The int8 weights of the model that writes DiCoW's capitals and punctuation
+ * (ADR 067), on Hugging Face as DiCoW's own GGML files are: one revision for
+ * both files, and `version` its first seven characters.
+ */
+const READABLE_REPOSITORY = "Synapsr/xlm-roberta-punctuation-truecase-int8";
+const READABLE_REVISION = "212ec283c7840debc700a703b17aa82946aa1591";
+
+/** 1-800-BAD-CODE's model (Apache-2.0), as `quantize-readable.py` makes `q8.onnx` from it. */
+const readableArtifact = (
+  part: "model" | "vocabulary",
+  fileName: string,
+  sizeBytes: number,
+  sha256: string,
+): CatalogArtifact => ({
+  artifactId: `xlm-roberta-punctuation-truecase-${part === "model" ? "q8" : "vocabulary"}`,
+  version: READABLE_REVISION.slice(0, 7),
+  // A model's name, as every label here: the app shows it as it is, in any language.
+  label:
+    part === "model"
+      ? "XLM-RoBERTa Punctuation Truecase (int8)"
+      : "XLM-RoBERTa Punctuation Truecase (sp.model)",
+  fileName,
+  url: `https://huggingface.co/${READABLE_REPOSITORY}/resolve/${READABLE_REVISION}/${fileName}`,
+  sizeBytes,
+  sha256,
+  license: {
+    // The published repository's LICENSE, this text; the source's repository
+    // holds none, and its card names Apache-2.0.
+    id: "Apache-2.0",
+    text: APACHE_2_0_LICENSE,
+    sha256: "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+    url: `https://huggingface.co/${READABLE_REPOSITORY}/blob/${READABLE_REVISION}/LICENSE`,
+  },
+  // The card states no copyright line: its author and license, as written there.
+  notices: `xlm-roberta_punctuation_fullstop_truecase, developed by 1-800-BAD-CODE, as its
+model card states. Licensed under the Apache License, Version 2.0 (LICENSE.txt).
+
+Source model: https://huggingface.co/${READABLE_MODELS.large.repoId}
+(revision ${READABLE_MODELS.large.revision}).
+${
+  part === "model"
+    ? `Changes made by Sondine: model.onnx's weights quantized to int8 by ONNX Runtime's
+dynamic quantization (apps/bench/src/asr/dicow-native/quantize-readable.py
+rebuilds the file byte for byte):`
+    : "Sondine uses its sp.model unchanged, from:"
+}
+https://huggingface.co/${READABLE_REPOSITORY}
+(revision ${READABLE_REVISION}).
+`,
+  distribution: "user-download",
+  minimumMemoryBytes: 8 * 1024 ** 3,
+  knownLocations: [],
+  role: "dicow",
+});
+
+/**
+ * Capitals and punctuation over DiCoW's words on this Mac (ADR 067), after
+ * DiCoW and never beside it: 735 MB at its peak, some 7 s an hour. The large
+ * model, as the Cloud's server runs it (ADR 066): one pin for both.
+ */
+export const READABLE_MODEL_ARTIFACT: CatalogArtifact = readableArtifact(
+  "model",
+  READABLE_FILES.model,
+  278_908_644,
+  READABLE_MODELS.large.modelSha256,
+);
+
+/** The SentencePiece vocabulary `READABLE_MODEL_ARTIFACT` reads its words with. */
+export const READABLE_VOCABULARY_ARTIFACT: CatalogArtifact = readableArtifact(
+  "vocabulary",
+  READABLE_FILES.vocabulary,
+  5_069_059,
+  READABLE_MODELS.large.vocabularySha256,
 );
 
 /**
@@ -550,6 +627,8 @@ export const MODEL_CATALOG: readonly CatalogArtifact[] = [
   LIGHT_ASR_ARTIFACT,
   DICOW_Q8_ARTIFACT,
   DICOW_Q5_ARTIFACT,
+  READABLE_MODEL_ARTIFACT,
+  READABLE_VOCABULARY_ARTIFACT,
   DIARIZER_ARTIFACT,
   JOURNAL_ARTIFACT,
   CLEANUP_ARTIFACT,

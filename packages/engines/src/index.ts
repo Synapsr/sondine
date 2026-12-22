@@ -48,6 +48,14 @@ export {
   type DicowQuant,
   type DicowTurn,
 } from "./dicow-native/engine.ts";
+export {
+  READABLE_ARTIFACTS,
+  READABLE_LANGUAGES,
+  READABLE_REASON,
+  type ReadableFiles,
+  type ReadableOutcome,
+  type ReadableReason,
+} from "./dicow-native/readable.ts";
 export { DICOW_NATIVE_RUNTIME } from "./dicow-native/runtime.ts";
 export {
   createLightEngine,
@@ -80,6 +88,8 @@ export {
   NEMOTRON_ARTIFACT,
   NEMOTRON_STREAMING_ARTIFACT,
   PARAKEET_ARTIFACT,
+  READABLE_MODEL_ARTIFACT,
+  READABLE_VOCABULARY_ARTIFACT,
   REMOVED_ARTIFACTS,
   WHISPER_TURBO_ARTIFACT,
   catalogArtifact,

@@ -8,10 +8,10 @@ import {
 
 // The final pass's workers as OS processes: core records the pid on the
 // attempt, samples its resident memory, and at startup stops every process
-// running one of our worker binaries (speech.cpp's, and DiCoW's, ADR 067:
-// only core spawns them, so any left is an orphan), then kills one an
-// attempt recorded, but only while that pid still runs one of them as a
-// worker (pids are reused).
+// running one of our worker binaries (speech.cpp's, DiCoW's and
+// sondine-readable, ADR 067: only core spawns them, so any left is an
+// orphan), then kills one an attempt recorded, but only while that pid still
+// runs one of them as a worker (pids are reused).
 
 export interface WorkerProcessTools {
   /** Stops every process running one of our worker binaries: SIGTERM, then SIGKILL. */

@@ -25,6 +25,7 @@ import {
   type SpeechWorkerDeadlines,
   type SpeechWorkerExit,
 } from "../speech-cpp/worker-engine.ts";
+import { makeReadable, READABLE_ARTIFACTS, type ReadableFiles } from "./readable.ts";
 import { DICOW_NATIVE_RUNTIME } from "./runtime.ts";
 
 // DiCoW on this Mac (ADR 067): speech.cpp's `speech diarize` finds who
@@ -32,7 +33,8 @@ import { DICOW_NATIVE_RUNTIME } from "./runtime.ts";
 // and Sondine's patch) transcribes each voice with those turns as they are.
 // The diarizer is a short process per request; the worker starts once the
 // turns are in and stops before the next diarization, so the two models
-// never share memory.
+// never share memory. Then `sondine-readable` writes capitals and
+// punctuation over DiCoW's words (readable.ts), the worker gone first.
 
 /** The worker's revision (`WORKER_REVISION` in native/dicow-worker), which the transcript names. */
 const WORKER_REVISION = "1";
@@ -74,11 +76,10 @@ export const DICOW_NATIVE_CAPABILITIES: AsrCapabilities = {
 };
 
 /**
- * The worker's wired memory on an M2 of 16 GB, rounded up: 2.8 GB for Q8_0,
- * 2.2 GB for Q5_0, and about 0.9 GB more for each hour of sound
- * (`bench/results/dicow-speed-2026-12-22.md`, branch `t3/dicow-speed`,
- * measured with the faster worker; ADR 067's eight-meeting figures, 2.53 and
- * 1.93 GB, are `time -l` footprints). The diarizer (0.58 GB) runs before the
+ * The worker's wired memory on an M2 of 16 GB, rounded up: 2.8 GB for Q8_0
+ * (2.75 measured), 2.2 GB for Q5_0 (2.19), and 0.9 GB more for each hour of
+ * sound (about 0.85), as ADR 067 and `bench/results/dicow-speed-2026-12-22.md`
+ * give them. The diarizer (0.58 GB) runs before the
  * worker, never beside it. Never beside the journal's model (`exclusive`,
  * ADR 028), and each request starts the worker again after its diarization,
  * so no trace runs on it.
@@ -104,10 +105,15 @@ export const dicowArtifactFor = (memoryBytes: number): CatalogArtifact =>
     ? DICOW_Q8_ARTIFACT
     : DICOW_Q5_ARTIFACT;
 
-/** The models DiCoW asks for on a Mac of `memoryBytes`: its weights and the diarizer. */
+/**
+ * The models DiCoW asks for on a Mac of `memoryBytes`, downloaded together:
+ * its weights, the diarizer, and the model of its capitals and punctuation.
+ * The engine runs without the last two files (`readable missing`).
+ */
 export const dicowArtifactsFor = (memoryBytes: number): readonly CatalogArtifact[] => [
   dicowArtifactFor(memoryBytes),
   DIARIZER_ARTIFACT,
+  ...READABLE_ARTIFACTS,
 ];
 
 /** A turn as the worker's `transcribe` takes it: `[speaker, start, end]`, seconds. */
@@ -183,6 +189,8 @@ export interface DicowPassOptions {
   readonly diarize: Diarize;
   /** Gives a request's turns to the worker's next `transcribe` message. */
   readonly giveTurns: (requestId: string, turns: readonly DicowTurn[]) => void;
+  /** The capitals and punctuation's helper and files, read at each request; null or absent: `readable missing`. */
+  readonly readable?: () => ReadableFiles | null;
 }
 
 /**
@@ -197,6 +205,7 @@ export function createDicowPass(options: DicowPassOptions): AsrEngine {
   /** One unload at a time: every caller waits for the same one. */
   let unloading: Promise<void> | null = null;
   let diarizerPid: number | undefined;
+  let readablePid: number | undefined;
   let active: { readonly controller: AbortController; readonly done: Promise<unknown> } | null =
     null;
 
@@ -244,9 +253,20 @@ export function createDicowPass(options: DicowPassOptions): AsrEngine {
     // Stopped by `unload`: no worker is started for this request.
     if (signal.aborted) throw cancelled();
     options.giveTurns(request.id, dicowTurns(turns, request.samples.length / 16_000));
-    return worker.transcribe(request, {
+    const result = await worker.transcribe(request, {
       signal,
       onProgress: (fraction) => report(0.1 + 0.9 * fraction),
+    });
+    return makeReadable(result, {
+      files: options.readable?.() ?? null,
+      // The one DiCoW used: the request's, or the one it detected.
+      language: result.languages[0] ?? request.language,
+      signal,
+      onPid: (pid) => {
+        readablePid = pid;
+      },
+      // Never beside DiCoW's worker, which the next request would stop anyway.
+      beforeRun: () => worker.unload(),
     });
   }
 
@@ -273,9 +293,11 @@ export function createDicowPass(options: DicowPassOptions): AsrEngine {
     // Unloading until its processes are gone, never absent before.
     state: () =>
       unloading !== null ? "unloading" : active !== null ? "busy" : holding ? "ready" : "absent",
-    // The diarizer while it runs, then the worker: core samples both.
+    // The diarizer while it runs, then the worker, then sondine-readable: core samples each.
     pid: () =>
-      diarizerPid ?? (holding || active !== null || unloading !== null ? worker.pid() : undefined),
+      diarizerPid ??
+      readablePid ??
+      (holding || active !== null || unloading !== null ? worker.pid() : undefined),
     load,
     unload,
     transcribe,
@@ -308,6 +330,8 @@ export interface DicowNativeOptions {
   readonly executableArgs?: readonly string[];
   /** Tests: the diarization; `speech diarize` by default. */
   readonly diarize?: Diarize;
+  /** The capitals and punctuation's helper and files, read at each request; absent: `readable missing`. */
+  readonly readable?: () => ReadableFiles | null;
 }
 
 /** DiCoW on this Mac, on the weights `model` names. */
@@ -354,5 +378,6 @@ export function createDicowNativeEngine(options: DicowNativeOptions): AsrEngine 
     giveTurns: (id, given) => {
       turns = { id, turns: given };
     },
+    ...(options.readable === undefined ? {} : { readable: options.readable }),
   });
 }
