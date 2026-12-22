@@ -191,6 +191,19 @@ int dicow_most_active_window(const uint8_t * mask, int n_voices, int n_frames) {
     return best_from;
 }
 
+int dicow_language(const float * probabilities, int n, int english) {
+    int   best = 0;
+    float top  = -1.0f;
+    for (int i = 0; i < n; i++) {
+        float p = i == english ? probabilities[i] / DICOW_ENGLISH_ODDS : probabilities[i];
+        if (p > top) {
+            top  = p;
+            best = i;
+        }
+    }
+    return best;
+}
+
 int dicow_voice_windows(const uint8_t * mask, int n_frames, int voice) {
     const uint8_t * m = mask + (size_t) voice * (size_t) n_frames;
     int             n = 0;

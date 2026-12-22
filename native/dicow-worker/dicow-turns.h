@@ -74,6 +74,21 @@ void dicow_stno(const uint8_t * mask, int n_voices, int n_frames, int voice, flo
  */
 int dicow_most_active_window(const uint8_t * mask, int n_voices, int n_frames);
 
+/**
+ * How many times more probable than any other language English has to be. The
+ * model leans to it without hearing it (0.44 on plain silence), and nearly
+ * every wrong language was English; English itself, when spoken, is at least
+ * 40 times ahead (bench/results/dicow-language-2026-12-22.md).
+ */
+#define DICOW_ENGLISH_ODDS 20.0f
+
+/**
+ * The language to write a request in, from the model's probability of each:
+ * the most probable, English counting for DICOW_ENGLISH_ODDS times less.
+ * `english` is English's index; the first of equals wins.
+ */
+int dicow_language(const float * probabilities, int n, int english);
+
 /** How many of the request's 30 s blocks have voice `voice` in them: how much of the decoding is its own. */
 int dicow_voice_windows(const uint8_t * mask, int n_frames, int voice);
 

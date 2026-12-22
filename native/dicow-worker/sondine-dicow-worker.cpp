@@ -21,7 +21,8 @@
 //
 // One language per request, never per window: the one asked for, else the
 // most probable on the request's most active 30 seconds, every voice as
-// target (`detect_meeting_language` in apps/compute/dicow-worker/worker.py).
+// target (`detect_meeting_language` in apps/compute/dicow-worker/worker.py),
+// the model's leaning to English taken off (`dicow_language`).
 // No voice in the turns: nothing to transcribe, an empty `end`.
 //
 // Audio arrives as PCM on stdin and text leaves on stdout: the worker opens
@@ -378,13 +379,12 @@ void run_request(Request & r, buf_t * out) {
             // Every voice as target: the patch's default when no STNO is set.
             whisper_set_stno(ctx, nullptr, 0);
             std::vector<float> probs(static_cast<size_t>(whisper_lang_max_id() + 1), 0.0f);
-            int id = whisper_lang_auto_detect(ctx, window * 1000 / DICOW_STNO_HZ, threads, probs.data());
-            if (id < 0) {
+            if (whisper_lang_auto_detect(ctx, window * 1000 / DICOW_STNO_HZ, threads, probs.data()) < 0) {
                 free(mask);
                 answer_error(out, r.id, "inference_failed", nullptr, "the language detection failed");
                 return;
             }
-            language = whisper_lang_str(id);
+            language = whisper_lang_str(dicow_language(probs.data(), static_cast<int>(probs.size()), whisper_lang_id("en")));
         }
 
         whisper_full_params params      = whisper_full_default_params(WHISPER_SAMPLING_GREEDY);

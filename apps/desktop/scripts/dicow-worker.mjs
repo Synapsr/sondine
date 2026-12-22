@@ -263,7 +263,7 @@ export function stageDicowApp({ stage, cache }) {
   return bundle;
 }
 
-/** The worker's own test: the turns' fixtures and the STNO masks, no model. */
+/** The worker's own test: the turns' and the language's fixtures and the STNO masks, no model. */
 export function testDicowWorker() {
   const out = mkdtempSync(join(tmpdir(), "sondine-dicow-test-"));
   try {
@@ -281,6 +281,7 @@ export function testDicowWorker() {
     run(binary, [
       join(fixtures, "transcribe-turns.jsonl"),
       join(fixtures, "transcribe-turns-invalid.jsonl"),
+      join(fixtures, "language.tsv"),
     ]);
   } finally {
     rmSync(out, { recursive: true, force: true });

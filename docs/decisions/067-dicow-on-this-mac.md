@@ -227,8 +227,15 @@ they start (decided by the coordinating thread, 2026-12-21).
   detects it on the request's most active 30 seconds, every voice as
   target, as `worker.py`'s `detect_meeting_language` (the bench's CLI does
   it with `whisper_lang_auto_detect`). The most probable language of that
-  window is taken, however uncertain; the prototype's fallback to `fr`
-  goes. A request where the diarizer heard no voice has nothing to
+  window is taken, however uncertain, but English only when it is 20 times
+  more probable than any other (`dicow_language`): the model leans to
+  English without hearing it, 0.44 on plain silence, and a request heard in
+  the wrong language comes out translated. No second window: without that
+  correction, adding windows made short French requests worse, and with it
+  one window is enough when one language is spoken. A conversation mostly in
+  English with some French can come out in French: three windows added would
+  settle it, a next step (`bench/results/dicow-language-2026-12-22.md`). The
+  prototype's fallback to `fr` goes. A request where the diarizer heard no voice has nothing to
   transcribe: an empty `end`, no detection. The request's `languages` holds
   the one used. Capabilities: Whisper large-v3's 99 (`DICOW_LANGUAGES`,
   shared with the Cloud's engine).
