@@ -31,11 +31,11 @@ patch of ours, outside the app (`apps/bench/src/asr/dicow-native/`,
 runner-mac-01 (M2, 16 GB), speech.cpp's Sortformer first and gone before
 DiCoW loads:
 
-| Path                                    | tcpWER  | Speed (M2) | Peak    | Download |
+| Path                                    | tcpWER  | Speed (M2) | Memory  | Download |
 | --------------------------------------- | ------- | ---------- | ------- | -------- |
 | Nemotron 3.5 Transcribe 30B (reference) | 17.90 % | 2.7× (M5)  | 19.0 GB | 19 GB    |
-| DiCoW native `Q8_0`, loop guard         | 17.29 % | 3.15×      | 2.53 GB | 1.7 GB   |
-| DiCoW native `Q5_0`, loop guard         | 17.55 % | ~3.0×      | 1.93 GB | 1.1 GB   |
+| DiCoW native `Q8_0`, loop guard         | 17.29 % | 3.15×      | 2.75 GB | 1.7 GB   |
+| DiCoW native `Q5_0`, loop guard         | 17.55 % | ~3.0×      | 2.19 GB | 1.1 GB   |
 | Qwen3-ASR 1.7B, ADR 062 (replaced)      | 30.2 %  | 4.3×       | 2.41 GB | 2.2 GB   |
 | Parakeet, ADR 062 (replaced)            | 33.8 %  | —          | 2.6 GB  | (live's) |
 
@@ -43,8 +43,19 @@ DiCoW loads:
   60 s clip identical word for word.
 - Speed is the run without the guard, on a quiet runner (`Q8_0` 3.15×); the
   guard's run had an outside load of 9.6 to 16 and gave about 2.6×, of which
-  the guard itself is under 2 s over the eight meetings. Peaks are the
-  highest of the two runs (the guard's: 2.44 GB and 1.89 GB).
+  the guard itself is under 2 s over the eight meetings.
+- Since then the worker decodes two voices at once and has Metal kernels of
+  its own: about 30 % less time, every word, voice and time unchanged
+  (`bench/results/dicow-speed-2026-12-22.md`). The eight meetings were not
+  timed again: the table's speeds are the worker before.
+- DiCoW's memory is the Mac's: the median of the system's wired pages while
+  it decodes, minus their median in the 8 s before the worker starts, on two
+  minutes of a four-voice meeting, median of three runs. The worker before
+  took 2.93 GB and 2.36 GB, counted the same way. The 2.53 GB and 1.93 GB
+  this ADR first gave came from `/usr/bin/time -l`, which misses the pages
+  only the GPU writes; the other rows still come from it or from their own
+  measure, so they compare only roughly. A longer recording takes more:
+  about 0.85 GB per hour of sound, estimated from `time -l`.
 - Without the guard, greedy decoding looped in one 30 s window (`Q8_0`, at
   18.46 %) or two (`Q5_0`, at 19.46 %). The guard (commit `5365fe5`, results
   in `7211017`, section 6) fired in 4 of 2,338 windows, each a real loop,
@@ -254,12 +265,13 @@ they start (decided by the coordinating thread, 2026-12-21).
 
 ### Memory, and one heavy model
 
-- **16 GB.** The diarizer (0.58 GB) then DiCoW `Q8_0` (2.53 GB at the peak,
-  of which 0.6 GB is DTW's decode buffer), never together. Beside it may
+- **16 GB.** The diarizer (0.58 GB) then DiCoW `Q8_0` (2.75 GB), never
+  together. Beside it may
   stay Parakeet's shared worker (2.0 GB in `PARAKEET_RESOURCES`), loaded for
-  near-live text or a dictation: about 4.5 GB of models at worst.
-- **8 GB.** The diarizer then DiCoW `Q5_0` (1.93 GB), never together. With
-  Parakeet loaded beside it, about 3.9 GB of models: too much beside macOS
+  near-live text or a dictation: about 4.8 GB of models, and more on a long
+  recording.
+- **8 GB.** The diarizer then DiCoW `Q5_0` (2.19 GB), never together. With
+  Parakeet loaded beside it, about 4.2 GB of models: too much beside macOS
   and the user's apps. On a Mac under 16 GB a DiCoW pass asks Parakeet's
   shared worker to unload when no live text or dictation holds it, and
   waits otherwise; a dictation that starts during a pass loads Parakeet
@@ -525,9 +537,9 @@ the work is in branch `t3/dicow-readable`.
 - **Always-on path:** unchanged. No capture, VAD or near-live change; the
   helper runs only during a final pass, as Qwen3-ASR's worker did.
 - **A final pass:** the diarizer (0.58 GB, about 170× real time), then the
-  worker (2.53 or 1.93 GB, about 3× real time on an M2 with three to four
-  voices: some 19 min per hour of conversation, against 14 min for
-  Qwen3-ASR). Its cost grows with the number of voices: each voice decodes
+  worker (2.75 or 2.19 GB; about 3× real time on an M2 with three to four
+  voices before its Metal kernels, some 19 min per hour of conversation, and
+  about 30 % less since, against 14 min for Qwen3-ASR). Its cost grows with the number of voices: each voice decodes
   each window where it speaks.
 - **The app:** one more helper bundle (whisper.cpp's static libraries and
   metallib, a few MB; measured at build), the 2.2 GB Qwen3-ASR download
@@ -547,5 +559,5 @@ the work is in branch `t3/dicow-readable`.
   running, languages other than French until the three measures above.
   The DiCoW card's « Tient sur un Mac de 8 Go » rests on the 8 GB
   acceptance measure, or failing an 8 GB Mac, on the deduction under
-  « Memory » (1.93 GB at the peak on a 16 GB M2): it stays deduced, not
+  « Memory » (2.19 GB on a 16 GB M2, more for a long recording): it stays deduced, not
   measured, until then.

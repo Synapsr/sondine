@@ -11,11 +11,1207 @@ index 4dbae20..d3d9746 100644
      };
  
      if (!ggml_common_quantize_0(finp, fout, ftype, { ".*" }, to_skip)) {
+diff --git a/ggml/src/ggml-metal/ggml-metal-common.cpp b/ggml/src/ggml-metal/ggml-metal-common.cpp
+index 95627d3..f5c2d0d 100644
+--- a/ggml/src/ggml-metal/ggml-metal-common.cpp
++++ b/ggml/src/ggml-metal/ggml-metal-common.cpp
+@@ -380,11 +380,81 @@ void ggml_graph_optimize(ggml_cgraph * gf) {
+             /*.fused =*/ {},
+         };
+ 
++        auto view_root_opt = [](const ggml_tensor * t) -> const ggml_tensor * {
++            while (t && t->view_src) {
++                if (t->view_offs != 0) return nullptr;
++                t = t->view_src;
++            }
++            return t;
++        };
++
++        // Sondine: keep our fused patterns intact across ggml_graph_optimize
++        bool packed = false;
++
++        // 1. Cross-attention: MUL_MAT(K, Q) -> SOFT_MAX -> [empty views] -> MUL_MAT(V, KQ)
++        if (!packed && node.op() == GGML_OP_MUL_MAT && i + 2 < n &&
++            node.node->src[0]->type == GGML_TYPE_F16 && node.node->src[1]->type == GGML_TYPE_F32 &&
++            node.node->src[0]->ne[0] == 64 && node.node->src[1]->ne[1] == 1 &&
++            ggml_node_has_n_uses(gf, i, 1) &&
++            gf->nodes[i + 1]->op == GGML_OP_SOFT_MAX && gf->nodes[i + 1]->src[0] == node.node &&
++            ggml_node_has_n_uses(gf, i + 1, 1)) {
++            int k = i + 2;
++            while (k < n && k < i + MAX_FUSE && ggml_op_is_empty(gf->nodes[k]->op)) k++;
++            if (k < n && k < i + MAX_FUSE && gf->nodes[k]->op == GGML_OP_MUL_MAT && gf->nodes[k]->src[1] == gf->nodes[i + 1]) {
++                for (int m = i + 1; m <= k; ++m) node.add_fused(gf->nodes[m]);
++                i = k;
++                packed = true;
++            }
++        }
++
++        // 2. Encoder FDDT: MUL_MAT[ne00==4] -> MUL -> MUL_MAT[ne00==4] -> ADD
++        if (!packed && node.op() == GGML_OP_MUL_MAT && i + 3 < n &&
++            node.node->src[0]->ne[0] == 4 && node.node->src[0]->type == GGML_TYPE_F32 &&
++            ggml_node_has_n_uses(gf, i, 1) && ggml_node_has_n_uses(gf, i + 1, 1) && ggml_node_has_n_uses(gf, i + 2, 1)) {
++            ggml_tensor * n1 = gf->nodes[i + 1];
++            ggml_tensor * n2 = gf->nodes[i + 2];
++            ggml_tensor * n3 = gf->nodes[i + 3];
++            if (n1->op == GGML_OP_MUL && n2->op == GGML_OP_MUL_MAT && n3->op == GGML_OP_ADD &&
++                (n1->src[0] == node.node || n1->src[1] == node.node) &&
++                n2->src[1] == node.node->src[1] && n2->src[0]->ne[0] == 4 &&
++                ((n3->src[0] == n1 && n3->src[1] == n2) || (n3->src[0] == n2 && n3->src[1] == n1))) {
++                for (int m = i + 1; m <= i + 3; ++m) node.add_fused(gf->nodes[m]);
++                i += 3;
++                packed = true;
++            }
++        }
++
++        // 3. Encoder MLP: ADD -> UNARY(GELU_ERF) -> CPY(F16)
++        if (!packed && node.op() == GGML_OP_ADD && i + 2 < n &&
++            ggml_node_has_n_uses(gf, i, 1) && ggml_node_has_n_uses(gf, i + 1, 1) &&
++            gf->nodes[i + 1]->op == GGML_OP_UNARY && ggml_get_unary_op(gf->nodes[i + 1]) == GGML_UNARY_OP_GELU_ERF &&
++            gf->nodes[i + 1]->src[0] == node.node &&
++            gf->nodes[i + 2]->op == GGML_OP_CPY && gf->nodes[i + 2]->src[0] == gf->nodes[i + 1] &&
++            gf->nodes[i + 2]->type == GGML_TYPE_F16) {
++            node.add_fused(gf->nodes[i + 1]);
++            node.add_fused(gf->nodes[i + 2]);
++            i += 2;
++            packed = true;
++        }
++
++        // 4. Cross K / V: (SCALE or ADD) -> [empty views] -> CPY(F16)
++        if (!packed && (node.op() == GGML_OP_SCALE || node.op() == GGML_OP_ADD) && i + 1 < n &&
++            ggml_node_has_n_uses(gf, i, 1)) {
++            int k = i + 1;
++            while (k < n && k < i + MAX_FUSE && ggml_op_is_empty(gf->nodes[k]->op)) k++;
++            if (k < n && k < i + MAX_FUSE && gf->nodes[k]->op == GGML_OP_CPY &&
++                gf->nodes[k]->type == GGML_TYPE_F16 && view_root_opt(gf->nodes[k]->src[0]) == node.node) {
++                for (int m = i + 1; m <= k; ++m) node.add_fused(gf->nodes[m]);
++                i = k;
++                packed = true;
++            }
++        }
++
+         // fuse only ops that start with these operations
+         // can be expanded when needed
+-        if (node.op() == GGML_OP_ADD ||
++        if (!packed && (node.op() == GGML_OP_ADD ||
+             node.op() == GGML_OP_NORM ||
+-            node.op() == GGML_OP_RMS_NORM) {
++            node.op() == GGML_OP_RMS_NORM)) {
+             ops[0] = node.op();
+ 
+             int f = i + 1;
+diff --git a/ggml/src/ggml-metal/ggml-metal-device.cpp b/ggml/src/ggml-metal/ggml-metal-device.cpp
+index b073479..d802b92 100644
+--- a/ggml/src/ggml-metal/ggml-metal-device.cpp
++++ b/ggml/src/ggml-metal/ggml-metal-device.cpp
+@@ -79,6 +79,88 @@ struct ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_base(ggml
+     return res;
+ }
+ 
++ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_cpy_c4(ggml_metal_library_t lib) {
++    const char * name = "kernel_cpy_f32_f16_c4";
++    ggml_metal_pipeline_with_params res = ggml_metal_library_get_pipeline(lib, name);
++    if (!res.pipeline) res = ggml_metal_library_compile_pipeline(lib, name, name, nullptr);
++    return res;
++}
++
++ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_cpy_t2d(ggml_metal_library_t lib) {
++    const char * name = "kernel_cpy_f32_f16_t2d";
++    ggml_metal_pipeline_with_params res = ggml_metal_library_get_pipeline(lib, name);
++    if (!res.pipeline) res = ggml_metal_library_compile_pipeline(lib, name, name, nullptr);
++    return res;
++}
++
++ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_mul_mm_64x64(ggml_metal_library_t lib, const ggml_tensor * op) {
++    char name[256];
++    snprintf(name, sizeof(name), "kernel_mul_mm_64x64_%s_%s", ggml_type_name(op->src[0]->type), ggml_type_name(op->src[1]->type));
++    ggml_metal_pipeline_with_params res = ggml_metal_library_get_pipeline(lib, name);
++    if (!res.pipeline) res = ggml_metal_library_compile_pipeline(lib, name, name, nullptr);
++    res.smem = 64 * 36 * 2 * 2; // 9216 bytes
++    return res;
++}
++
++ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_cross_attn(ggml_metal_library_t lib) {
++    const char * name = "kernel_cross_attn_f16_d64";
++    ggml_metal_pipeline_with_params res = ggml_metal_library_get_pipeline(lib, name);
++    if (!res.pipeline) res = ggml_metal_library_compile_pipeline(lib, name, name, nullptr);
++    res.smem = (1536 + 8) * sizeof(float);
++    return res;
++}
++
++ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_mul_mv_q5_x2(ggml_metal_library_t lib) {
++    const int nsg = 2;
++    const char * base = "kernel_mul_mv_q5_0_f32_x2";
++    const char * name = "kernel_mul_mv_q5_0_f32_x2_nsg=2";
++    ggml_metal_pipeline_with_params res = ggml_metal_library_get_pipeline(lib, name);
++    if (!res.pipeline) {
++        ggml_metal_cv_t cv = ggml_metal_cv_init();
++        ggml_metal_cv_set_int16(cv, nsg, FC_MUL_MV + 0);
++        res = ggml_metal_library_compile_pipeline(lib, base, name, cv);
++        ggml_metal_cv_free(cv);
++    }
++    res.nr0 = 4;
++    res.nsg = nsg;
++    return res;
++}
++
++ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_add_gelu_f16(ggml_metal_library_t lib) {
++    const char * name = "kernel_add_row_gelu_erf_f16";
++    ggml_metal_pipeline_with_params res = ggml_metal_library_get_pipeline(lib, name);
++    if (!res.pipeline) res = ggml_metal_library_compile_pipeline(lib, name, name, nullptr);
++    return res;
++}
++
++ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_scale_cpy_c4(ggml_metal_library_t lib) {
++    const char * name = "kernel_scale_cpy_f32_f16_c4";
++    ggml_metal_pipeline_with_params res = ggml_metal_library_get_pipeline(lib, name);
++    if (!res.pipeline) res = ggml_metal_library_compile_pipeline(lib, name, name, nullptr);
++    return res;
++}
++
++ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_scale_khead(ggml_metal_library_t lib) {
++    const char * name = "kernel_scale_khead_f32_f16";
++    ggml_metal_pipeline_with_params res = ggml_metal_library_get_pipeline(lib, name);
++    if (!res.pipeline) res = ggml_metal_library_compile_pipeline(lib, name, name, nullptr);
++    return res;
++}
++
++ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_add_cpy_t2d(ggml_metal_library_t lib) {
++    const char * name = "kernel_add_row_cpy_f32_f16_t2d";
++    ggml_metal_pipeline_with_params res = ggml_metal_library_get_pipeline(lib, name);
++    if (!res.pipeline) res = ggml_metal_library_compile_pipeline(lib, name, name, nullptr);
++    return res;
++}
++
++ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_dicow_fddt(ggml_metal_library_t lib) {
++    const char * name = "kernel_dicow_fddt_f32";
++    ggml_metal_pipeline_with_params res = ggml_metal_library_get_pipeline(lib, name);
++    if (!res.pipeline) res = ggml_metal_library_compile_pipeline(lib, name, name, nullptr);
++    return res;
++}
++
+ ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_cpy(ggml_metal_library_t lib, ggml_type tsrc, ggml_type tdst) {
+     char base[256];
+     char name[256];
+diff --git a/ggml/src/ggml-metal/ggml-metal-device.h b/ggml/src/ggml-metal/ggml-metal-device.h
+index 9c3b001..1d2896e 100644
+--- a/ggml/src/ggml-metal/ggml-metal-device.h
++++ b/ggml/src/ggml-metal/ggml-metal-device.h
+@@ -104,6 +104,16 @@ struct ggml_metal_pipeline_with_params ggml_metal_library_compile_pipeline(ggml_
+ 
+ struct ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_base              (ggml_metal_library_t lib, enum ggml_op op);
+ struct ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_cpy               (ggml_metal_library_t lib, enum ggml_type tsrc, enum ggml_type tdst);
++struct ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_cpy_c4            (ggml_metal_library_t lib);
++struct ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_cpy_t2d           (ggml_metal_library_t lib);
++struct ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_mul_mm_64x64      (ggml_metal_library_t lib, const struct ggml_tensor * op);
++struct ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_cross_attn        (ggml_metal_library_t lib);
++struct ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_mul_mv_q5_x2      (ggml_metal_library_t lib);
++struct ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_add_gelu_f16      (ggml_metal_library_t lib);
++struct ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_scale_cpy_c4      (ggml_metal_library_t lib);
++struct ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_scale_khead       (ggml_metal_library_t lib);
++struct ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_add_cpy_t2d       (ggml_metal_library_t lib);
++struct ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_dicow_fddt        (ggml_metal_library_t lib);
+ struct ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_pool_2d           (ggml_metal_library_t lib, const struct ggml_tensor * op, enum ggml_op_pool op_pool);
+ struct ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_get_rows          (ggml_metal_library_t lib, enum ggml_type tsrc);
+ struct ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_set_rows          (ggml_metal_library_t lib, enum ggml_type tidx, enum ggml_type tdst);
+diff --git a/ggml/src/ggml-metal/ggml-metal-device.m b/ggml/src/ggml-metal/ggml-metal-device.m
+index ff899a8..752cf2f 100644
+--- a/ggml/src/ggml-metal/ggml-metal-device.m
++++ b/ggml/src/ggml-metal/ggml-metal-device.m
+@@ -1098,7 +1098,9 @@ bool ggml_metal_device_supports_op(ggml_metal_device_t dev, const struct ggml_te
+             return true;
+         case GGML_OP_MUL_MAT:
+         case GGML_OP_MUL_MAT_ID:
+-            return has_simdgroup_reduction;
++            // quantized weights times F16 activations: there is a matrix-matrix kernel only
++            return has_simdgroup_reduction &&
++                (has_simdgroup_mm || !ggml_is_quantized(op->src[0]->type) || op->src[1]->type != GGML_TYPE_F16);
+         case GGML_OP_CPY:
+         case GGML_OP_DUP:
+         case GGML_OP_CONT:
+diff --git a/ggml/src/ggml-metal/ggml-metal-impl.h b/ggml/src/ggml-metal/ggml-metal-impl.h
+index d3b0e73..39a4f50 100644
+--- a/ggml/src/ggml-metal/ggml-metal-impl.h
++++ b/ggml/src/ggml-metal/ggml-metal-impl.h
+@@ -193,6 +193,48 @@ typedef struct {
+     float max;
+ } ggml_metal_kargs_clamp;
+ 
++typedef struct {
++    int64_t n4;
++} ggml_metal_kargs_cpy_c4;
++
++typedef struct {
++    int32_t ne00; // dst cols (= src rows)
++    int32_t ne01; // dst rows (= src cols)
++} ggml_metal_kargs_cpy_t2d;
++
++typedef struct {
++    int32_t  T;
++    int32_t  H;
++    uint64_t nb_k1;
++    uint64_t nb_k2;
++    uint64_t nb_q2;
++    uint64_t nb_v1;
++    uint64_t nb_v2;
++    float    scale;
++} ggml_metal_kargs_cross_attn;
++
++typedef struct {
++    int64_t n4;
++    int32_t nb;
++} ggml_metal_kargs_add_gelu_f16;
++
++typedef struct {
++    int64_t n4;
++    float   scale;
++    float   bias;
++} ggml_metal_kargs_scale_cpy_c4;
++
++typedef struct {
++    int32_t n_head;
++    int32_t n_ctx;
++    float   scale;
++} ggml_metal_kargs_scale_khead;
++
++typedef struct {
++    int32_t ne01;
++    int32_t ne11;
++} ggml_metal_kargs_fddt;
++
+ typedef struct {
+     int64_t  nk0;
+     int64_t  ne00;
+diff --git a/ggml/src/ggml-metal/ggml-metal-ops.cpp b/ggml/src/ggml-metal/ggml-metal-ops.cpp
+index a50b12b..b33ccce 100644
+--- a/ggml/src/ggml-metal/ggml-metal-ops.cpp
++++ b/ggml/src/ggml-metal/ggml-metal-ops.cpp
+@@ -88,6 +88,50 @@ struct ggml_metal_op {
+         return ggml_can_fuse_ext(gf, idxs.data() + i0, ops, n_ops);
+     }
+ 
++    bool can_fuse_cross_attn(int i0) const {
++        if (!use_fusion || i0 + 3 > n_nodes()) {
++            return false;
++        }
++        const ggml_op fops2[2] = { GGML_OP_MUL_MAT, GGML_OP_SOFT_MAX };
++        if (!ggml_can_fuse_ext(gf, idxs.data() + i0, fops2, 2)) {
++            return false;
++        }
++        if (!ggml_node_has_n_uses(gf, idxs[i0 + 1], 1)) {
++            return false;
++        }
++        const ggml_tensor * n1 = ggml_graph_node(gf, idxs[i0 + 1]);
++        const ggml_tensor * n2 = ggml_graph_node(gf, idxs[i0 + 2]);
++        return n2->op == GGML_OP_MUL_MAT && n2->src[1] == n1;
++    }
++
++    bool node_has_1_use(int i0) const {
++        return i0 >= 0 && i0 < n_nodes() && ggml_node_has_n_uses(gf, idxs[i0], 1);
++    }
++
++    // A fused kernel reads its sources while it writes its destination, and ggml's allocator, which knows
++    // nothing of the fusion, may have given the destination the memory of a source it holds for freed.
++    // `same` may be exactly the destination: that source is read and written element by element (or head by head).
++    static bool fused_dst_is_apart(const ggml_tensor * dst, std::initializer_list<const ggml_tensor *> srcs, const ggml_tensor * same = nullptr) {
++        const auto d = ggml_metal_get_buffer_id(dst);
++        const size_t nd = ggml_nbytes(dst);
++        for (const ggml_tensor * src : srcs) {
++            const auto s = ggml_metal_get_buffer_id(src);
++            const size_t ns = ggml_nbytes(src);
++            if (s.metal != d.metal || s.offs + ns <= d.offs || d.offs + nd <= s.offs) continue;
++            if (src == same && s.offs == d.offs && ns == nd) continue;
++            return false;
++        }
++        return true;
++    }
++
++    static const ggml_tensor * view_root(const ggml_tensor * t) {
++        while (t && t->view_src) {
++            if (t->view_offs != 0) return nullptr;
++            t = t->view_src;
++        }
++        return t;
++    }
++
+     ggml_metal_device_t  dev;
+     ggml_metal_library_t lib;
+     ggml_metal_encoder_t enc;
+@@ -733,6 +777,48 @@ int ggml_metal_op_scale(ggml_metal_op_t ctx, int idx) {
+         n /= 4;
+     }
+ 
++    if (ctx->use_fusion && idx + 1 < ctx->n_nodes() && ctx->node_has_1_use(idx) &&
++        op->src[0]->type == GGML_TYPE_F32 && op->type == GGML_TYPE_F32 && ggml_is_contiguous(op->src[0])) {
++        ggml_tensor * n1 = ctx->node(idx + 1);
++        if (n1->op == GGML_OP_CPY && n1->type == GGML_TYPE_F16 && ggml_is_contiguous(n1) &&
++            ggml_nelements(n1) == ggml_nelements(op)) {
++            const auto bid_src0 = ggml_metal_get_buffer_id(op->src[0]);
++            const auto bid_dst  = ggml_metal_get_buffer_id(n1);
++            if (n1->src[0] == op && ggml_metal_op::fused_dst_is_apart(n1, { op->src[0] }) && (ggml_nelements(op) % 4 == 0) &&
++                (bid_src0.offs % 16 == 0) && (bid_dst.offs % 8 == 0)) {
++                if (!ggml_metal_op_concurrency_check(ctx, n1)) ggml_metal_op_concurrency_reset(ctx);
++                const int64_t n4 = ggml_nelements(op) / 4;
++                auto p2 = ggml_metal_library_get_pipeline_scale_cpy_c4(lib);
++                ggml_metal_kargs_scale_cpy_c4 a2 = { n4, scale, bias };
++                ggml_metal_encoder_set_pipeline(enc, p2);
++                ggml_metal_encoder_set_bytes   (enc, &a2, sizeof(a2), 0);
++                ggml_metal_encoder_set_buffer  (enc, bid_src0, 1);
++                ggml_metal_encoder_set_buffer  (enc, bid_dst,  2);
++                ggml_metal_encoder_dispatch_threadgroups(enc, (int)((n4 + 255) / 256), 1, 1, 256, 1, 1);
++                return 2;
++            }
++            if (bias == 0.0f && ggml_metal_op::view_root(n1->src[0]) == op && ggml_metal_op::fused_dst_is_apart(n1, { op->src[0] }) &&
++                n1->src[0]->ne[0] == 64 && n1->src[0]->ne[3] == 1 &&
++                n1->src[0]->nb[0] == 4 &&
++                n1->src[0]->nb[2] == 64 * 4 &&
++                n1->src[0]->nb[1] == (uint64_t)n1->src[0]->ne[2] * 64 * 4 &&
++                (bid_src0.offs % 16 == 0) && (bid_dst.offs % 8 == 0)) {
++                if (!ggml_metal_op_concurrency_check(ctx, n1)) ggml_metal_op_concurrency_reset(ctx);
++                const int32_t n_head = (int32_t)n1->src[0]->ne[2];
++                const int32_t n_ctx  = (int32_t)n1->src[0]->ne[1];
++                const int64_t total  = 16LL * n_head * n_ctx;
++                auto p2 = ggml_metal_library_get_pipeline_scale_khead(lib);
++                ggml_metal_kargs_scale_khead a2 = { n_head, n_ctx, scale };
++                ggml_metal_encoder_set_pipeline(enc, p2);
++                ggml_metal_encoder_set_bytes   (enc, &a2, sizeof(a2), 0);
++                ggml_metal_encoder_set_buffer  (enc, bid_src0, 1);
++                ggml_metal_encoder_set_buffer  (enc, bid_dst,  2);
++                ggml_metal_encoder_dispatch_threadgroups(enc, (int)((total + 255) / 256), 1, 1, 256, 1, 1);
++                return 2;
++            }
++        }
++    }
++
+     auto pipeline = ggml_metal_library_get_pipeline_unary(lib, op);
+ 
+     ggml_metal_encoder_set_pipeline(enc, pipeline);
+@@ -1560,6 +1646,39 @@ int ggml_metal_op_cpy(ggml_metal_op_t ctx, int idx) {
+     GGML_TENSOR_LOCALS( int32_t, ne,  op,         ne);
+     GGML_TENSOR_LOCALS(uint64_t, nb,  op,         nb);
+ 
++    if (op->src[0]->type == GGML_TYPE_F32 && op->type == GGML_TYPE_F16) {
++        const auto bid_src0 = ggml_metal_get_buffer_id(op->src[0]);
++        const auto bid_dst  = ggml_metal_get_buffer_id(op);
++        if (ggml_is_contiguous(op->src[0]) && ggml_is_contiguous(op) &&
++            ggml_nelements(op->src[0]) == ggml_nelements(op) &&
++            (ggml_nelements(op) % 4 == 0) &&
++            (bid_src0.offs % 16 == 0) && (bid_dst.offs % 8 == 0)) {
++            const int64_t n4 = ggml_nelements(op) / 4;
++            auto pipeline = ggml_metal_library_get_pipeline_cpy_c4(lib);
++            ggml_metal_kargs_cpy_c4 args = { n4 };
++            ggml_metal_encoder_set_pipeline(enc, pipeline);
++            ggml_metal_encoder_set_bytes   (enc, &args, sizeof(args), 0);
++            ggml_metal_encoder_set_buffer  (enc, bid_src0, 1);
++            ggml_metal_encoder_set_buffer  (enc, bid_dst,  2);
++            ggml_metal_encoder_dispatch_threadgroups(enc, (int)((n4 + 255) / 256), 1, 1, 256, 1, 1);
++            return 1;
++        }
++        if (ne02 == 1 && ne03 == 1 && ne2 == 1 && ne3 == 1 &&
++            ne0 == ne00 && ne1 == ne01 &&
++            nb01 == sizeof(float) && nb00 == (uint64_t)ne01 * sizeof(float) &&
++            ggml_is_contiguous(op) &&
++            (bid_src0.offs % 4 == 0) && (bid_dst.offs % 2 == 0)) {
++            auto pipeline = ggml_metal_library_get_pipeline_cpy_t2d(lib);
++            ggml_metal_kargs_cpy_t2d args = { ne00, ne01 };
++            ggml_metal_encoder_set_pipeline(enc, pipeline);
++            ggml_metal_encoder_set_bytes   (enc, &args, sizeof(args), 0);
++            ggml_metal_encoder_set_buffer  (enc, bid_src0, 1);
++            ggml_metal_encoder_set_buffer  (enc, bid_dst,  2);
++            ggml_metal_encoder_dispatch_threadgroups(enc, (ne00 + 31) / 32, (ne01 + 31) / 32, 1, 32, 8, 1);
++            return 1;
++        }
++    }
++
+     auto pipeline = ggml_metal_library_get_pipeline_cpy(lib, op->src[0]->type, op->type);
+ 
+     GGML_ASSERT(ne00 % ggml_blck_size(op->src[0]->type) == 0);
+@@ -1709,6 +1828,128 @@ int ggml_metal_op_mul_mat(ggml_metal_op_t ctx, int idx) {
+     // to the matrix-vector kernel
+     const int ne11_mm_min = 8;
+ 
++    // Sondine: fused cross-attention (K*Q -> softmax -> V*KQ) for D=64, n_tokens=1
++    if (ctx->can_fuse_cross_attn(idx) &&
++        op->src[0]->type == GGML_TYPE_F16 && op->src[1]->type == GGML_TYPE_F32 &&
++        ne00 == 64 && ne01 <= 1536 && (ne01 % 4 == 0) && ne03 == 1 &&
++        ne11 == 1 && ne12 == ne02 && ne13 == 1 &&
++        nb00 == 2 && nb10 == 4) {
++        ggml_tensor * n1 = ctx->node(idx + 1);
++        ggml_tensor * n2 = ctx->node(idx + 2);
++        float scale = 0.0f, max_bias = 0.0f;
++        memcpy(&scale,    ((const int32_t *) n1->op_params) + 0, sizeof(scale));
++        memcpy(&max_bias, ((const int32_t *) n1->op_params) + 1, sizeof(max_bias));
++        if (n1->src[1] == nullptr && n1->src[2] == nullptr && max_bias == 0.0f &&
++            n2->src[0]->type == GGML_TYPE_F16 &&
++            n2->src[0]->ne[0] == ne01 && n2->src[0]->ne[1] == 64 &&
++            n2->src[0]->ne[2] == ne02 && n2->src[0]->ne[3] == 1 &&
++            n2->src[0]->nb[0] == 2 && (n2->src[0]->nb[1] % 8 == 0) &&
++            (nb01 % 8 == 0) && (nb02 % 8 == 0) && (nb12 % 16 == 0) &&
++            (n2->src[0]->nb[2] % 8 == 0) &&
++            ggml_is_contiguous(n2)) {
++            const auto bid_k   = ggml_metal_get_buffer_id(op->src[0]);
++            const auto bid_q   = ggml_metal_get_buffer_id(op->src[1]);
++            const auto bid_v   = ggml_metal_get_buffer_id(n2->src[0]);
++            const auto bid_dst = ggml_metal_get_buffer_id(n2);
++            if ((bid_k.offs % 8 == 0) && (bid_q.offs % 16 == 0) && (bid_v.offs % 8 == 0) &&
++                ggml_metal_op::fused_dst_is_apart(n2, { op->src[0], op->src[1], n2->src[0] }, op->src[1]) &&
++                ggml_metal_pipeline_max_theads_per_threadgroup(ggml_metal_library_get_pipeline_cross_attn(lib)) >= 256) {
++                for (int i = 1; i < 3; ++i) {
++                    if (!ggml_metal_op_concurrency_check(ctx, ctx->node(idx + i))) {
++                        ggml_metal_op_concurrency_reset(ctx);
++                        break;
++                    }
++                }
++                auto pipeline = ggml_metal_library_get_pipeline_cross_attn(lib);
++                ggml_metal_kargs_cross_attn args = {
++                    /*.T     =*/ ne01,
++                    /*.H     =*/ ne02,
++                    /*.nb_k1 =*/ nb01,
++                    /*.nb_k2 =*/ nb02,
++                    /*.nb_q2 =*/ nb12,
++                    /*.nb_v1 =*/ n2->src[0]->nb[1],
++                    /*.nb_v2 =*/ n2->src[0]->nb[2],
++                    /*.scale =*/ scale,
++                };
++                ggml_metal_encoder_set_pipeline(enc, pipeline);
++                ggml_metal_encoder_set_bytes   (enc, &args, sizeof(args), 0);
++                ggml_metal_encoder_set_buffer  (enc, bid_k,   1);
++                ggml_metal_encoder_set_buffer  (enc, bid_q,   2);
++                ggml_metal_encoder_set_buffer  (enc, bid_v,   3);
++                ggml_metal_encoder_set_buffer  (enc, bid_dst, 4);
++                ggml_metal_encoder_set_threadgroup_memory_size(enc, pipeline.smem, 0);
++                ggml_metal_encoder_dispatch_threadgroups(enc, ne02, 1, 1, 32, 8, 1);
++                return 3;
++            }
++        }
++    }
++
++    // Sondine: fused DiCoW FDDT (mul_mat(fddt_w, stno) * inp + mul_mat(fddt_b, stno))
++    if (ctx->use_fusion && idx + 3 < ctx->n_nodes() &&
++        ne00 == 4 && op->src[0]->type == GGML_TYPE_F32 && op->src[1]->type == GGML_TYPE_F32 &&
++        ne02 == 1 && ne03 == 1 && ne12 == 1 && ne13 == 1 &&
++        ggml_is_contiguous(op->src[0]) && ggml_is_contiguous(op->src[1]) &&
++        ctx->node_has_1_use(idx) && ctx->node_has_1_use(idx + 1) && ctx->node_has_1_use(idx + 2)) {
++        ggml_tensor * n1 = ctx->node(idx + 1);
++        ggml_tensor * n2 = ctx->node(idx + 2);
++        ggml_tensor * n3 = ctx->node(idx + 3);
++        if (n1->op == GGML_OP_MUL && n2->op == GGML_OP_MUL_MAT && n3->op == GGML_OP_ADD &&
++            (n1->src[0] == op || n1->src[1] == op) &&
++            n2->src[1] == op->src[1] && n2->src[0]->type == GGML_TYPE_F32 &&
++            ggml_are_same_shape(n2->src[0], op->src[0]) && ggml_is_contiguous(n2->src[0]) &&
++            ((n3->src[0] == n1 && n3->src[1] == n2) || (n3->src[0] == n2 && n3->src[1] == n1))) {
++            ggml_tensor * inp = (n1->src[0] == op) ? n1->src[1] : n1->src[0];
++            if (inp->type == GGML_TYPE_F32 && ggml_is_contiguous(inp) &&
++                ggml_are_same_shape(inp, op) && ggml_is_contiguous(n3)) {
++                const auto bid_inp = ggml_metal_get_buffer_id(inp);
++                const auto bid_fw  = ggml_metal_get_buffer_id(op->src[0]);
++                const auto bid_fb  = ggml_metal_get_buffer_id(n2->src[0]);
++                const auto bid_st  = ggml_metal_get_buffer_id(op->src[1]);
++                const auto bid_dst = ggml_metal_get_buffer_id(n3);
++                if ((bid_fw.offs % 16 == 0) && (bid_fb.offs % 16 == 0) && (bid_st.offs % 16 == 0) &&
++                    ggml_metal_op::fused_dst_is_apart(n3, { inp, op->src[0], n2->src[0], op->src[1] }, inp)) {
++                    for (int i = 1; i < 4; ++i) {
++                        if (!ggml_metal_op_concurrency_check(ctx, ctx->node(idx + i))) {
++                            ggml_metal_op_concurrency_reset(ctx);
++                            break;
++                        }
++                    }
++                    auto p_fddt = ggml_metal_library_get_pipeline_dicow_fddt(lib);
++                    ggml_metal_kargs_fddt a_fddt = { ne01, ne11 };
++                    ggml_metal_encoder_set_pipeline(enc, p_fddt);
++                    ggml_metal_encoder_set_bytes   (enc, &a_fddt, sizeof(a_fddt), 0);
++                    ggml_metal_encoder_set_buffer  (enc, bid_inp, 1);
++                    ggml_metal_encoder_set_buffer  (enc, bid_fw,  2);
++                    ggml_metal_encoder_set_buffer  (enc, bid_fb,  3);
++                    ggml_metal_encoder_set_buffer  (enc, bid_st,  4);
++                    ggml_metal_encoder_set_buffer  (enc, bid_dst, 5);
++                    ggml_metal_encoder_dispatch_threadgroups(enc, ne11, (ne01 + 255) / 256, 1, 256, 1, 1);
++                    return 4;
++                }
++            }
++        }
++    }
++
++    // Sondine: fast 2-vector Q5_0 mat-vec matching step1 arithmetic
++    if (op->src[0]->type == GGML_TYPE_Q5_0 && op->src[1]->type == GGML_TYPE_F32 &&
++        ne11 == 2 && ne12 == 1 && ne13 == 1 && (ne00 % 32 == 0)) {
++        auto pipeline = ggml_metal_library_get_pipeline_mul_mv_q5_x2(lib);
++        ggml_metal_kargs_mul_mv args = {};
++        args.ne00 = ne00;
++        args.ne01 = ne01;
++        args.nb01 = nb01;
++        args.nb11 = nb11;
++        args.ne0  = ne0;
++        ggml_metal_encoder_set_pipeline(enc, pipeline);
++        ggml_metal_encoder_set_bytes   (enc, &args, sizeof(args), 0);
++        ggml_metal_encoder_set_buffer  (enc, ggml_metal_get_buffer_id(op->src[0]), 1);
++        ggml_metal_encoder_set_buffer  (enc, ggml_metal_get_buffer_id(op->src[1]), 2);
++        ggml_metal_encoder_set_buffer  (enc, ggml_metal_get_buffer_id(op),         3);
++        const int nr = pipeline.nr0 * pipeline.nsg;
++        ggml_metal_encoder_dispatch_threadgroups(enc, (ne01 + nr - 1) / nr, 1, 1, 32, pipeline.nsg, 1);
++        return 1;
++    }
++
+     // first try to use small-batch mat-mv kernels
+     // these should be efficient for BS [2, ~8]
+     if (op->src[1]->type == GGML_TYPE_F32 && (ne00%128 == 0) &&
+@@ -1812,6 +2053,38 @@ int ggml_metal_op_mul_mat(ggml_metal_op_t ctx, int idx) {
+         // for now the matrix-matrix multiplication kernel only works on A14+/M1+ SoCs
+         // AMD GPU and older A-chips will reuse matrix-vector multiplication kernel
+         props_dev->has_simdgroup_mm && ne00 >= 64 && ne11 > ne11_mm_min) {
++        if (ne11 >= 64 && (ne00 % 32 == 0) &&
++            (op->src[0]->type == GGML_TYPE_Q5_0 || op->src[0]->type == GGML_TYPE_Q8_0) &&
++            (op->src[1]->type == GGML_TYPE_F16  || op->src[1]->type == GGML_TYPE_F32) &&
++            ggml_metal_pipeline_max_theads_per_threadgroup(ggml_metal_library_get_pipeline_mul_mm_64x64(lib, op)) >= 128) {
++            auto pipeline = ggml_metal_library_get_pipeline_mul_mm_64x64(lib, op);
++            ggml_metal_kargs_mul_mm args = {
++                /*.ne00 =*/ ne00,
++                /*.ne02 =*/ ne02,
++                /*.nb01 =*/ nb01,
++                /*.nb02 =*/ nb02,
++                /*.nb03 =*/ nb03,
++                /*.ne12 =*/ ne12,
++                /*.nb10 =*/ nb10,
++                /*.nb11 =*/ nb11,
++                /*.nb12 =*/ nb12,
++                /*.nb13 =*/ nb13,
++                /*.ne0  =*/ ne0,
++                /*.ne1  =*/ ne1,
++                /*.r2   =*/ r2,
++                /*.r3   =*/ r3,
++            };
++            ggml_metal_encoder_set_pipeline(enc, pipeline);
++            ggml_metal_encoder_set_bytes   (enc, &args, sizeof(args), 0);
++            ggml_metal_encoder_set_buffer  (enc, ggml_metal_get_buffer_id(op->src[0]), 1);
++            ggml_metal_encoder_set_buffer  (enc, ggml_metal_get_buffer_id(op->src[1]), 2);
++            ggml_metal_encoder_set_buffer  (enc, ggml_metal_get_buffer_id(op),         3);
++            ggml_metal_encoder_set_threadgroup_memory_size(enc, pipeline.smem, 0);
++            const int nt0 = (ne01 + 63) / 64;
++            const int nt1 = (ne11 + 63) / 64;
++            ggml_metal_encoder_dispatch_threadgroups(enc, nt0 * nt1, 1, ne12 * ne13, 128, 1, 1);
++            return 1;
++        }
+         //GGML_LOG_INFO("matrix: ne00 = %6d, ne01 = %6d, ne02 = %6d, ne11 = %6d, ne12 = %6d\n", ne00, ne01, ne02, ne11, ne12);
+ 
+         // some Metal matrix data types require aligned pointers
+@@ -2874,6 +3147,64 @@ int ggml_metal_op_bin(ggml_metal_op_t ctx, int idx) {
+     ggml_metal_encoder_set_buffer  (enc, bid_src1, 2);
+     ggml_metal_encoder_set_buffer  (enc, bid_dst,  3);
+ 
++    if (bcast_row && ctx->use_fusion && op->op == GGML_OP_ADD && n_fuse == 1 && ctx->node_has_1_use(idx)) {
++        if (idx + 2 < ctx->n_nodes() && ctx->node_has_1_use(idx + 1)) {
++            ggml_tensor * n1 = ctx->node(idx + 1);
++            ggml_tensor * n2 = ctx->node(idx + 2);
++            if (n1->op == GGML_OP_UNARY && ggml_get_unary_op(n1) == GGML_UNARY_OP_GELU_ERF && n1->src[0] == op &&
++                n2->op == GGML_OP_CPY && n2->src[0] == n1 && n2->type == GGML_TYPE_F16 &&
++                ggml_is_contiguous(n2) && ggml_nelements(n2) == ggml_nelements(op)) {
++                const auto bid_bias = ggml_metal_get_buffer_id(op->src[1]);
++                const auto bid_d2   = ggml_metal_get_buffer_id(n2);
++                if ((bid_src0.offs % 16 == 0) && (bid_bias.offs % 16 == 0) && (bid_d2.offs % 8 == 0) &&
++                    ggml_metal_op::fused_dst_is_apart(n2, { op->src[0], op->src[1] })) {
++                    for (int i = 1; i < 3; ++i) {
++                        if (!ggml_metal_op_concurrency_check(ctx, ctx->node(idx + i))) {
++                            ggml_metal_op_concurrency_reset(ctx);
++                            break;
++                        }
++                    }
++                    const int64_t n4 = ggml_nelements(op) / 4;
++                    auto p_ag = ggml_metal_library_get_pipeline_add_gelu_f16(lib);
++                    ggml_metal_kargs_add_gelu_f16 a_ag = { n4, (int32_t)(ne00 / 4) };
++                    ggml_metal_encoder_set_pipeline(enc, p_ag);
++                    ggml_metal_encoder_set_bytes   (enc, &a_ag, sizeof(a_ag), 0);
++                    ggml_metal_encoder_set_buffer  (enc, bid_src0, 1);
++                    ggml_metal_encoder_set_buffer  (enc, bid_bias, 2);
++                    ggml_metal_encoder_set_buffer  (enc, bid_d2,   3);
++                    ggml_metal_encoder_dispatch_threadgroups(enc, (int)((n4 + 255) / 256), 1, 1, 256, 1, 1);
++                    return 3;
++                }
++            }
++        }
++        if (idx + 1 < ctx->n_nodes()) {
++            ggml_tensor * n1 = ctx->node(idx + 1);
++            if (n1->op == GGML_OP_CPY && n1->type == GGML_TYPE_F16 && ggml_is_contiguous(n1) &&
++                ggml_metal_op::view_root(n1->src[0]) == op &&
++                n1->src[0]->ne[2] == 1 && n1->src[0]->ne[3] == 1 && n1->ne[2] == 1 && n1->ne[3] == 1 &&
++                n1->ne[0] == n1->src[0]->ne[0] && n1->ne[1] == n1->src[0]->ne[1] &&
++                n1->src[0]->ne[1] == ne00 &&
++                n1->src[0]->nb[1] == sizeof(float) &&
++                n1->src[0]->nb[0] == (uint64_t)n1->src[0]->ne[1] * sizeof(float)) {
++                const auto bid_bias = ggml_metal_get_buffer_id(op->src[1]);
++                const auto bid_d1   = ggml_metal_get_buffer_id(n1);
++                if ((bid_src0.offs % 4 == 0) && (bid_bias.offs % 4 == 0) && (bid_d1.offs % 2 == 0) &&
++                    ggml_metal_op::fused_dst_is_apart(n1, { op->src[0], op->src[1] })) {
++                    if (!ggml_metal_op_concurrency_check(ctx, n1)) ggml_metal_op_concurrency_reset(ctx);
++                    auto p_at = ggml_metal_library_get_pipeline_add_cpy_t2d(lib);
++                    ggml_metal_kargs_cpy_t2d a_at = { (int32_t)n1->ne[0], (int32_t)n1->ne[1] };
++                    ggml_metal_encoder_set_pipeline(enc, p_at);
++                    ggml_metal_encoder_set_bytes   (enc, &a_at, sizeof(a_at), 0);
++                    ggml_metal_encoder_set_buffer  (enc, bid_src0, 1);
++                    ggml_metal_encoder_set_buffer  (enc, bid_bias, 2);
++                    ggml_metal_encoder_set_buffer  (enc, bid_d1,   3);
++                    ggml_metal_encoder_dispatch_threadgroups(enc, (a_at.ne00 + 31) / 32, (a_at.ne01 + 31) / 32, 1, 32, 8, 1);
++                    return 2;
++                }
++            }
++        }
++    }
++
+     if (bcast_row) {
+         const int64_t n = ggml_nelements(op)/4;
+ 
+diff --git a/ggml/src/ggml-metal/ggml-metal.metal b/ggml/src/ggml-metal/ggml-metal.metal
+index 16d17d2..dbbea9a 100644
+--- a/ggml/src/ggml-metal/ggml-metal.metal
++++ b/ggml/src/ggml-metal/ggml-metal.metal
+@@ -9988,3 +9988,544 @@ kernel void kernel_count_equal(
+ typedef decltype(kernel_count_equal<int32_t>) kernel_count_equal_t;
+ 
+ template [[host_name("kernel_count_equal_i32")]] kernel kernel_count_equal_t kernel_count_equal<int32_t>;
++
++// =========================================================================
++// Sondine DiCoW Metal optimizations
++// =========================================================================
++
++kernel void kernel_cpy_f32_f16_c4(
++        constant ggml_metal_kargs_cpy_c4 & args,
++        device const float4 * src0,
++        device       half4  * dst,
++        uint tpig[[thread_position_in_grid]]) {
++    if ((int64_t)tpig < args.n4) {
++        dst[tpig] = half4(src0[tpig]);
++    }
++}
++
++kernel void kernel_cpy_f32_f16_t2d(
++        constant ggml_metal_kargs_cpy_t2d & args,
++        device const float * src0,
++        device       half  * dst,
++        uint2   tgpig[[threadgroup_position_in_grid]],
++        ushort2 tpitg[[thread_position_in_threadgroup]]) {
++    threadgroup half tile[32][33];
++
++    const int bx = tgpig.x * 32;
++    const int by = tgpig.y * 32;
++    const int tx = tpitg.x;
++    const int ty = tpitg.y;
++
++    const int ne00 = args.ne00;
++    const int ne01 = args.ne01;
++
++    const int y_in = by + tx;
++    if (y_in < ne01) {
++        FOR_UNROLL (int k = 0; k < 32; k += 8) {
++            const int x_in = bx + ty + k;
++            if (x_in < ne00) {
++                tile[ty + k][tx] = (half) src0[(int64_t)x_in * ne01 + y_in];
++            }
++        }
++    }
++
++    threadgroup_barrier(mem_flags::mem_threadgroup);
++
++    const int x_out = bx + tx;
++    if (x_out < ne00) {
++        FOR_UNROLL (int k = 0; k < 32; k += 8) {
++            const int y_out = by + ty + k;
++            if (y_out < ne01) {
++                dst[(int64_t)y_out * ne00 + x_out] = tile[tx][ty + k];
++            }
++        }
++    }
++}
++
++static inline void dequantize_q5_0_h4x4(device const block_q5_0 * xb, short il, thread half4x4 & reg) {
++    device const ushort * qs = (device const ushort *)xb + 3;
++    const half d = xb->d;
++    const ushort qh16 = ((device const ushort *)xb->qh)[il];
++    const ushort shift = il << 2;
++
++    FOR_UNROLL (short k = 0; k < 4; ++k) {
++        const ushort q0 = qs[2*k + 0];
++        const ushort q1 = qs[2*k + 1];
++        const ushort4 qv = (ushort4(q0, q0 >> 8, q1, q1 >> 8) >> shift) & 0x000F;
++        const ushort4 hb = (ushort4(qh16) >> ushort4(4*k, 4*k + 1, 4*k + 2, 4*k + 3)) & 1;
++        const short4  xv = short4(qv | (hb << 4)) - 16;
++        reg[k] = half4(xv) * d;
++    }
++}
++
++static inline void dequantize_q8_0_h4x4(device const block_q8_0 * xb, short il, thread half4x4 & reg) {
++    device const int8_t * qs = xb->qs + 16*il;
++    const half d = xb->d;
++
++    FOR_UNROLL (short k = 0; k < 4; ++k) {
++        reg[k] = half4(qs[4*k + 0], qs[4*k + 1], qs[4*k + 2], qs[4*k + 3]) * d;
++    }
++}
++
++template<typename block_q, void (*deq_h4x4)(device const block_q *, short, thread half4x4 &), typename T1, typename T1_4>
++static inline void mul_mm_64x64_impl(
++        constant ggml_metal_kargs_mul_mm & args,
++        device const char * src0,
++        device const char * src1,
++        device       char * dst,
++        threadgroup  char * shmem,
++        uint3  tgpig,
++        ushort tiitg,
++        ushort sgitg) {
++    constexpr int NR0 = 64;
++    constexpr int NR1 = 64;
++    constexpr int NK  = 32;
++    constexpr int STR = 36; // padded stride in halfs (72 bytes, 9216B total smem -> 3 TGs/core)
++
++    threadgroup half * sa = (threadgroup half *)(shmem);
++    threadgroup half * sb = (threadgroup half *)(shmem + NR0 * STR * sizeof(half));
++
++    const int n_tiles0 = (args.ne0 + NR0 - 1) / NR0;
++    const int n_tiles1 = (args.ne1 + NR1 - 1) / NR1;
++
++    // 2D L2-cache swizzle: group 4 N-tiles and sweep all M-tiles
++    const int group_n         = 4;
++    const int tiles_per_group = group_n * n_tiles0;
++    const int tid_blk         = (int) tgpig.x;
++    const int group_id        = tid_blk / tiles_per_group;
++    const int first_n         = group_id * group_n;
++    const int actual_gn       = min(group_n, n_tiles1 - first_n);
++    const int rem             = tid_blk - group_id * tiles_per_group;
++    const int tile0           = rem / actual_gn;
++    const int tile1           = first_n + (rem - tile0 * actual_gn);
++
++    const int r0 = tile0 * NR0;
++    const int r1 = tile1 * NR1;
++    const int im = (int) tgpig.z;
++
++    const short nr0 = (args.ne0 - r0 < NR0) ? (short)(args.ne0 - r0) : NR0;
++    const short nr1 = (args.ne1 - r1 < NR1) ? (short)(args.ne1 - r1) : NR1;
++
++    const short row_a   = tiitg >> 1;
++    const short il      = tiitg &  1;
++    const short lr0     = row_a < nr0 ? row_a : (nr0 - 1);
++    const short lr1     = row_a < nr1 ? row_a : (nr1 - 1);
++
++    const int i12 = im % args.ne12;
++    const int i13 = im / args.ne12;
++
++    const uint64_t offset0 = (uint64_t)(i12 / args.r2) * args.nb02 + (uint64_t)(i13 / args.r3) * args.nb03;
++    device const block_q * x = (device const block_q *)(src0 + args.nb01 * (r0 + lr0) + offset0);
++
++    device const T1 * y = (device const T1 *)(src1
++        + args.nb13 * i13
++        + args.nb12 * i12
++        + args.nb11 * (r1 + lr1)
++        + args.nb10 * (16 * il));
++
++    simdgroup_half8x8  ma[4];
++    simdgroup_half8x8  mb[4];
++    simdgroup_float8x8 mc[16];
++
++    FOR_UNROLL (short i = 0; i < 16; ++i) {
++        mc[i] = make_filled_simdgroup_matrix<float, 8>(0.0f);
++    }
++
++    threadgroup half4 * dst_sa = (threadgroup half4 *)(sa + row_a * STR + 16 * il);
++    threadgroup half4 * dst_sb = (threadgroup half4 *)(sb + row_a * STR + 16 * il);
++
++    threadgroup const half * lsma = sa + (32 * (sgitg &  1)) * STR;
++    threadgroup const half * lsmb = sb + (32 * (sgitg >> 1)) * STR;
++
++    for (int loop_k = 0; loop_k < args.ne00; loop_k += NK) {
++        half4x4 temp_a;
++        deq_h4x4(x, il, temp_a);
++        x += 1;
++
++        const half4 b0 = half4(*(device const T1_4 *)(y +  0));
++        const half4 b1 = half4(*(device const T1_4 *)(y +  4));
++        const half4 b2 = half4(*(device const T1_4 *)(y +  8));
++        const half4 b3 = half4(*(device const T1_4 *)(y + 12));
++        y += NK;
++
++        threadgroup_barrier(mem_flags::mem_threadgroup);
++
++        dst_sa[0] = temp_a[0];
++        dst_sa[1] = temp_a[1];
++        dst_sa[2] = temp_a[2];
++        dst_sa[3] = temp_a[3];
++
++        dst_sb[0] = b0;
++        dst_sb[1] = b1;
++        dst_sb[2] = b2;
++        dst_sb[3] = b3;
++
++        threadgroup_barrier(mem_flags::mem_threadgroup);
++
++        FOR_UNROLL (short ik = 0; ik < 4; ++ik) {
++            FOR_UNROLL (short i = 0; i < 4; ++i) {
++                simdgroup_load(ma[i], lsma + (8*i)*STR + 8*ik, STR, 0, true);
++            }
++            FOR_UNROLL (short j = 0; j < 4; ++j) {
++                simdgroup_load(mb[j], lsmb + (8*j)*STR + 8*ik, STR, 0, false);
++            }
++            FOR_UNROLL (short j = 0; j < 4; ++j) {
++                FOR_UNROLL (short i = 0; i < 4; ++i) {
++                    simdgroup_multiply_accumulate(mc[j*4 + i], mb[j], ma[i], mc[j*4 + i]);
++                }
++            }
++        }
++    }
++
++    if (r0 + NR0 <= args.ne0 && r1 + NR1 <= args.ne1) {
++        device float * C = (device float *) dst
++            + (r0 + 32 * (sgitg &  1))
++            + (r1 + 32 * (sgitg >> 1)) * (int64_t)args.ne0
++            + (int64_t)im * args.ne1 * args.ne0;
++
++        FOR_UNROLL (short j = 0; j < 4; ++j) {
++            FOR_UNROLL (short i = 0; i < 4; ++i) {
++                simdgroup_store(mc[j*4 + i], C + 8*i + (int64_t)(8*j) * args.ne0, args.ne0, 0, false);
++            }
++        }
++    } else {
++        threadgroup float * sc = (threadgroup float *) shmem;
++        for (short half_r1 = 0; half_r1 < 2; ++half_r1) {
++            const short r1_base = half_r1 * 32;
++            if (r1_base >= nr1) break;
++            threadgroup_barrier(mem_flags::mem_threadgroup);
++            if ((sgitg >> 1) == half_r1) {
++                threadgroup float * temp_str = sc + 32 * (sgitg & 1);
++                FOR_UNROLL (short j = 0; j < 4; ++j) {
++                    FOR_UNROLL (short i = 0; i < 4; ++i) {
++                        simdgroup_store(mc[j*4 + i], temp_str + 8*i + 8*j*NR0, NR0, 0, false);
++                    }
++                }
++            }
++            threadgroup_barrier(mem_flags::mem_threadgroup);
++            const short n_rows = min((short)32, (short)(nr1 - r1_base));
++            const int total = (int)n_rows * (int)nr0;
++            device float * D_base = (device float *) dst + (int64_t)im * args.ne1 * args.ne0;
++            for (int idx = tiitg; idx < total; idx += 128) {
++                const int j = idx / nr0;
++                const int i = idx - j * nr0;
++                D_base[(int64_t)(r1 + r1_base + j) * args.ne0 + r0 + i] = sc[j * NR0 + i];
++            }
++        }
++    }
++}
++
++#define SONDINE_MM64(name, bq, deq, t1, t14) \
++kernel void kernel_mul_mm_64x64_##name( \
++        constant ggml_metal_kargs_mul_mm & args, \
++        device const char * src0, \
++        device const char * src1, \
++        device       char * dst, \
++        threadgroup  char * shmem [[threadgroup(0)]], \
++        uint3  tgpig[[threadgroup_position_in_grid]], \
++        ushort tiitg[[thread_index_in_threadgroup]], \
++        ushort sgitg[[simdgroup_index_in_threadgroup]]) { \
++    mul_mm_64x64_impl<bq, deq, t1, t14>(args, src0, src1, dst, shmem, tgpig, tiitg, sgitg); \
++}
++SONDINE_MM64(q5_0_f16, block_q5_0, dequantize_q5_0_h4x4, half,  half4)
++SONDINE_MM64(q5_0_f32, block_q5_0, dequantize_q5_0_h4x4, float, float4)
++SONDINE_MM64(q8_0_f16, block_q8_0, dequantize_q8_0_h4x4, half,  half4)
++SONDINE_MM64(q8_0_f32, block_q8_0, dequantize_q8_0_h4x4, float, float4)
++#undef SONDINE_MM64
++
++kernel void kernel_cross_attn_f16_d64(
++        constant ggml_metal_kargs_cross_attn & args,
++        device const char * src_k,
++        device const char * src_q,
++        device const char * src_v,
++        device       float * dst,
++        threadgroup  float * shmem [[threadgroup(0)]],
++        uint   tgpig[[threadgroup_position_in_grid]],
++        ushort tiitg[[thread_index_in_threadgroup]],
++        ushort tiisg[[thread_index_in_simdgroup]],
++        ushort sgitg[[simdgroup_index_in_threadgroup]]) {
++    threadgroup float * kq  = shmem;
++    threadgroup float * red = shmem + 1536;
++
++    const int h = (int) tgpig;
++    const int T = args.T;
++
++    const ushort lane16  = tiisg & 15;
++    const ushort half_sg = tiisg >> 4;
++    const int    wid     = (int)sgitg * 2 + (int)half_sg;
++
++    device const float4 * q_ptr = (device const float4 *)(src_q + (uint64_t)h * args.nb_q2);
++    const float4 q4 = q_ptr[lane16];
++
++    device const char * k_head = src_k + (uint64_t)h * args.nb_k2;
++
++    float lmax = -INFINITY;
++    for (int t = wid; t < T; t += 16) {
++        device const half4 * kp = (device const half4 *)(k_head + (uint64_t)t * args.nb_k1);
++        float s = dot(float4(kp[lane16]), q4);
++        s += simd_shuffle_xor(s, 8);
++        s += simd_shuffle_xor(s, 4);
++        s += simd_shuffle_xor(s, 2);
++        s += simd_shuffle_xor(s, 1);
++        if (lane16 == 0) {
++            const float val = s * args.scale;
++            kq[t] = val;
++            lmax = max(lmax, val);
++        }
++    }
++
++    lmax = max(lmax, simd_shuffle_xor(lmax, 16));
++    if (tiisg == 0) red[sgitg] = lmax;
++    threadgroup_barrier(mem_flags::mem_threadgroup);
++
++    float gmax = (tiisg < 8) ? red[tiisg] : -INFINITY;
++    gmax = simd_max(gmax);
++
++    float lsum = 0.0f;
++    for (int t = (int)tiitg; t < T; t += 256) {
++        const float e = exp(kq[t] - gmax);
++        kq[t] = e;
++        lsum += e;
++    }
++    lsum = simd_sum(lsum);
++    if (tiisg == 0) red[sgitg] = lsum;
++    threadgroup_barrier(mem_flags::mem_threadgroup);
++
++    float gsum = (tiisg < 8) ? red[tiisg] : 0.0f;
++    gsum = simd_sum(gsum);
++    const float inv_sum = 1.0f / gsum;
++
++    for (int t = (int)tiitg; t < T; t += 256) {
++        kq[t] *= inv_sum;
++    }
++    threadgroup_barrier(mem_flags::mem_threadgroup);
++
++    device const char * v_head = src_v + (uint64_t)h * args.nb_v2;
++    device float * dst_head = dst + h * 64;
++    const int T4 = T >> 2;
++    threadgroup const float4 * kq4 = (threadgroup const float4 *) kq;
++
++    FOR_UNROLL (int grp = 0; grp < 2; ++grp) {
++        const int d0 = (int)sgitg * 8 + grp * 4;
++        device const half4 * vp0 = (device const half4 *)(v_head + (uint64_t)(d0 + 0) * args.nb_v1);
++        device const half4 * vp1 = (device const half4 *)(v_head + (uint64_t)(d0 + 1) * args.nb_v1);
++        device const half4 * vp2 = (device const half4 *)(v_head + (uint64_t)(d0 + 2) * args.nb_v1);
++        device const half4 * vp3 = (device const half4 *)(v_head + (uint64_t)(d0 + 3) * args.nb_v1);
++
++        float a0 = 0.0f, a1 = 0.0f, a2 = 0.0f, a3 = 0.0f;
++        for (int t4 = (int)tiisg; t4 < T4; t4 += 32) {
++            const float4 p = kq4[t4];
++            a0 += dot(float4(vp0[t4]), p);
++            a1 += dot(float4(vp1[t4]), p);
++            a2 += dot(float4(vp2[t4]), p);
++            a3 += dot(float4(vp3[t4]), p);
++        }
++        a0 = simd_sum(a0);
++        a1 = simd_sum(a1);
++        a2 = simd_sum(a2);
++        a3 = simd_sum(a3);
++        if (tiisg == 0) {
++            dst_head[d0 + 0] = a0;
++            dst_head[d0 + 1] = a1;
++            dst_head[d0 + 2] = a2;
++            dst_head[d0 + 3] = a3;
++        }
++    }
++}
++
++kernel void kernel_mul_mv_q5_0_f32_x2(
++        constant ggml_metal_kargs_mul_mv & args,
++        device const char * src0,
++        device const char * src1,
++        device       char * dst,
++        uint3  tgpig[[threadgroup_position_in_grid]],
++        ushort tiisg[[thread_index_in_simdgroup]],
++        ushort sgitg[[simdgroup_index_in_threadgroup]]) {
++    constexpr short NR0 = 4;
++    const short NSG = FC_mul_mv_nsg;
++    const int nb = args.ne00 / QK5_0;
++    const int r0 = (tgpig.x * NSG + sgitg) * NR0;
++
++    device const block_q5_0 * ax[NR0];
++    FOR_UNROLL (short row = 0; row < NR0; ++row) {
++        const int rr = min(r0 + row, args.ne01 - 1);
++        ax[row] = (device const block_q5_0 *)(src0 + (uint64_t)rr * args.nb01);
++    }
++
++    const short ix = tiisg >> 1;
++    const short il = (tiisg & 1) * 8;
++
++    device const float * yb0 = (device const float *)(src1)             + ix * QK5_0 + il;
++    device const float * yb1 = (device const float *)(src1 + args.nb11) + ix * QK5_0 + il;
++
++    float sumf0[NR0] = { 0.f, 0.f, 0.f, 0.f };
++    float sumf1[NR0] = { 0.f, 0.f, 0.f, 0.f };
++
++    for (int ib = ix; ib < nb; ib += 16) {
++        float yl0[16], yl1[16];
++        float sumy0 = 0.f, sumy1 = 0.f;
++
++        FOR_UNROLL (short i = 0; i < 8; i += 2) {
++            sumy0 += yb0[i + 0] + yb0[i + 1] + yb0[i + 16] + yb0[i + 17];
++            yl0[i + 0] = yb0[i +  0];
++            yl0[i + 1] = yb0[i +  1] * (1.f / 256.f);
++            yl0[i + 8] = yb0[i + 16] * (1.f / 16.f);
++            yl0[i + 9] = yb0[i + 17] * (1.f / 4096.f);
++
++            sumy1 += yb1[i + 0] + yb1[i + 1] + yb1[i + 16] + yb1[i + 17];
++            yl1[i + 0] = yb1[i +  0];
++            yl1[i + 1] = yb1[i +  1] * (1.f / 256.f);
++            yl1[i + 8] = yb1[i + 16] * (1.f / 16.f);
++            yl1[i + 9] = yb1[i + 17] * (1.f / 4096.f);
++        }
++
++        FOR_UNROLL (short row = 0; row < NR0; ++row) {
++            device const block_q5_0 * qb = ax[row] + ib;
++            const float d = qb->d;
++            device const uint16_t * qs = (device const uint16_t *)qb + 3 + (il >> 1);
++            device const uint16_t * qhp = (device const uint16_t *)qb->qh;
++            const uint32_t qh = (uint32_t)qhp[0] | ((uint32_t)qhp[1] << 16);
++
++            float a00 = 0.f, a01 = 0.f, a02 = 0.f, a03 = 0.f;
++            float a10 = 0.f, a11 = 0.f, a12 = 0.f, a13 = 0.f;
++
++            FOR_UNROLL (short i = 0; i < 8; i += 2) {
++                const uint16_t q = qs[i >> 1];
++                const float w0 = (float)((q & 0x000F) | (((qh >> (i + 0 + il     )) <<  4) & 0x00010));
++                const float w1 = (float)((q & 0x0F00) | (((qh >> (i + 1 + il     )) << 12) & 0x01000));
++                const float w2 = (float)((q & 0x00F0) | (((qh >> (i + 0 + il + 16)) <<  8) & 0x00100));
++                const float w3 = (float)((q & 0xF000) | (((qh >> (i + 1 + il + 16)) << 16) & 0x10000));
++
++                a00 += yl0[i + 0] * w0; a10 += yl1[i + 0] * w0;
++                a01 += yl0[i + 1] * w1; a11 += yl1[i + 1] * w1;
++                a02 += yl0[i + 8] * w2; a12 += yl1[i + 8] * w2;
++                a03 += yl0[i + 9] * w3; a13 += yl1[i + 9] * w3;
++            }
++
++            sumf0[row] += d * (sumy0 * -16.f + a00 + a01 + a02 + a03);
++            sumf1[row] += d * (sumy1 * -16.f + a10 + a11 + a12 + a13);
++        }
++
++        yb0 += QK5_0 * 16;
++        yb1 += QK5_0 * 16;
++    }
++
++    device float * dst0 = (device float *) dst;
++    device float * dst1 = (device float *) dst + args.ne0;
++    FOR_UNROLL (short row = 0; row < NR0; ++row) {
++        const float t0 = simd_sum(sumf0[row]);
++        const float t1 = simd_sum(sumf1[row]);
++        if (tiisg == 0 && r0 + row < args.ne01) {
++            dst0[r0 + row] = t0;
++            dst1[r0 + row] = t1;
++        }
++    }
++}
++
++#pragma clang fp contract(off)
++kernel void kernel_add_row_gelu_erf_f16(
++        constant ggml_metal_kargs_add_gelu_f16 & args,
++        device const float4 * src0,
++        device const float4 * bias,
++        device       half4  * dst,
++        uint tpig[[thread_position_in_grid]]) {
++    if ((int64_t)tpig < args.n4) {
++        const uint i = (uint)((uint64_t)tpig % (uint64_t)args.nb);
++        const float4 x = src0[tpig] + bias[i];
++        const float4 g = 0.5f * x * (1.0f + erf_approx<float4>(x * SQRT_2_INV));
++        dst[tpig] = half4(g);
++    }
++}
++#pragma clang fp contract(on)
++
++kernel void kernel_scale_cpy_f32_f16_c4(
++        constant ggml_metal_kargs_scale_cpy_c4 & args,
++        device const float4 * src0,
++        device       half4  * dst,
++        uint tpig[[thread_position_in_grid]]) {
++    if ((int64_t)tpig < args.n4) {
++        dst[tpig] = half4(src0[tpig] * args.scale + args.bias);
++    }
++}
++
++kernel void kernel_scale_khead_f32_f16(
++        constant ggml_metal_kargs_scale_khead & args,
++        device const float4 * src0,
++        device       half4  * dst,
++        uint tpig[[thread_position_in_grid]]) {
++    const int total = 16 * args.n_head * args.n_ctx;
++    if ((int)tpig < total) {
++        const int d4      = (int)(tpig & 15);
++        const int hf      = (int)(tpig >> 4);
++        const int h       = hf % args.n_head;
++        const int t       = hf / args.n_head;
++        const int dst_idx = (h * args.n_ctx + t) * 16 + d4;
++        dst[dst_idx] = half4(src0[tpig] * args.scale);
++    }
++}
++
++kernel void kernel_add_row_cpy_f32_f16_t2d(
++        constant ggml_metal_kargs_cpy_t2d & args,
++        device const float * src0,
++        device const float * bias,
++        device       half  * dst,
++        uint2   tgpig[[threadgroup_position_in_grid]],
++        ushort2 tpitg[[thread_position_in_threadgroup]]) {
++    threadgroup half tile[32][33];
++
++    const int bx = tgpig.x * 32;
++    const int by = tgpig.y * 32;
++    const int tx = tpitg.x;
++    const int ty = tpitg.y;
++
++    const int ne00 = args.ne00;
++    const int ne01 = args.ne01;
++
++    const int y_in = by + tx;
++    if (y_in < ne01) {
++        const float b = bias[y_in];
++        FOR_UNROLL (int k = 0; k < 32; k += 8) {
++            const int x_in = bx + ty + k;
++            if (x_in < ne00) {
++                tile[ty + k][tx] = (half)(src0[(int64_t)x_in * ne01 + y_in] + b);
++            }
++        }
++    }
++
++    threadgroup_barrier(mem_flags::mem_threadgroup);
++
++    const int x_out = bx + tx;
++    if (x_out < ne00) {
++        FOR_UNROLL (int k = 0; k < 32; k += 8) {
++            const int y_out = by + ty + k;
++            if (y_out < ne01) {
++                dst[(int64_t)y_out * ne00 + x_out] = tile[tx][ty + k];
++            }
++        }
++    }
++}
++
++#pragma clang fp contract(off)
++kernel void kernel_dicow_fddt_f32(
++        constant ggml_metal_kargs_fddt & args,
++        device const float  * inp,
++        device const float4 * fddt_w,
++        device const float4 * fddt_b,
++        device const float4 * stno,
++        device       float  * dst,
++        uint2   tgpig[[threadgroup_position_in_grid]],
++        ushort2 tpitg[[thread_position_in_threadgroup]]) {
++    const int t = (int)tgpig.x;
++    const int c = (int)tgpig.y * 256 + (int)tpitg.x;
++    if (c < args.ne01) {
++        const float4 s  = stno[t];
++        const float4 fw = fddt_w[c];
++        const float4 fb = fddt_b[c];
++        const float w = ((fw[0]*s[0] + fw[1]*s[1]) + fw[2]*s[2]) + fw[3]*s[3];
++        const float b = ((fb[0]*s[0] + fb[1]*s[1]) + fb[2]*s[2]) + fb[3]*s[3];
++        const int64_t idx = (int64_t)t * args.ne01 + c;
++        const float p = inp[idx] * w;
++        dst[idx] = p + b;
++    }
++}
++#pragma clang fp contract(on)
 diff --git a/include/whisper.h b/include/whisper.h
-index f4cc6bf..0175344 100644
+index f4cc6bf..4be82eb 100644
 --- a/include/whisper.h
 +++ b/include/whisper.h
-@@ -303,6 +303,42 @@ extern "C" {
+@@ -303,6 +303,61 @@ extern "C" {
                                 int   n_len,
                                 int   n_mel);
  
@@ -55,6 +1251,25 @@ index f4cc6bf..0175344 100644
 +    WHISPER_API int whisper_n_loop_events(struct whisper_context * ctx);
 +    WHISPER_API struct whisper_dicow_loop_event whisper_get_loop_event(struct whisper_context * ctx, int i);
 +
++    // DiCoW: whisper_full over `voices`, in that order, `n_streams` at a time, on the spectrogram the context holds
++    // (whisper_pcm_to_mel). The streams share the encoder's buffers and run their decoder steps as one graph; each
++    // extra stream costs its KV caches (about 335 MB on large-v3), freed on return.
++    // `begin` sets a voice's STNO on its state, `end` reads its results; both run one at a time, on the streams' threads.
++    // Every other callback of `params` runs on the streams' threads too, several at once (whisper_state_voice tells which).
++    typedef void (*whisper_voice_callback)(struct whisper_context * ctx, struct whisper_state * state, int voice, void * user_data);
++
++    WHISPER_API int whisper_full_voices(
++                struct whisper_context * ctx,
++            struct whisper_full_params   params,
++                             const int * voices,
++                                   int   n_voices,
++                                   int   n_streams,
++                whisper_voice_callback   begin,
++                whisper_voice_callback   end,
++                                  void * user_data);
++
++    WHISPER_API int whisper_state_voice(struct whisper_state * state);
++
      // Run the Whisper encoder on the log mel spectrogram stored inside the default state in the provided whisper context.
      // Make sure to call whisper_pcm_to_mel() or whisper_set_mel() first.
      // offset can be used to specify the offset of the first frame in the spectrogram.
@@ -73,18 +1288,33 @@ index 095a279..ace4a68 100644
  if (WHISPER_COREML)
      target_link_libraries(whisper PRIVATE whisper.coreml)
 diff --git a/src/whisper.cpp b/src/whisper.cpp
-index 5b6e4b4..11e2b0b 100644
+index 5b6e4b4..cb8cae3 100644
 --- a/src/whisper.cpp
 +++ b/src/whisper.cpp
-@@ -33,6 +33,7 @@
+@@ -33,6 +33,9 @@
  #include <string>
  #include <thread>
  #include <vector>
++#include <condition_variable>
++#include <mutex>
 +#include <zlib.h>
  
  #ifdef _MSC_VER
  #include <codecvt>
-@@ -634,6 +635,10 @@ struct whisper_layer_encoder {
+@@ -146,6 +149,12 @@ static constexpr float WHISPER_HISTORY_CONDITIONING_TEMP_CUTOFF = 0.5f;
+ 
+ #define WHISPER_MAX_NODES 4096
+ 
++// DiCoW: tokens per decoder graph of the DTW pass; it bounds the decoder's compute buffer
++#define DICOW_DTW_BATCH 64
++
++// DiCoW: most voices decoded together, what one graph of WHISPER_MAX_NODES holds
++#define DICOW_MAX_STREAMS 3
++
+ static std::string format(const char * fmt, ...) {
+     va_list ap;
+     va_list ap2;
+@@ -634,6 +643,10 @@ struct whisper_layer_encoder {
      // encoder.blocks.*.mlp.2
      struct ggml_tensor * mlp_1_w;
      struct ggml_tensor * mlp_1_b;
@@ -95,7 +1325,7 @@ index 5b6e4b4..11e2b0b 100644
  };
  
  // token decoding layer
-@@ -725,6 +730,11 @@ struct whisper_model {
+@@ -725,6 +738,11 @@ struct whisper_model {
      // encoder.positional_embedding
      struct ggml_tensor * e_pe;
  
@@ -107,7 +1337,16 @@ index 5b6e4b4..11e2b0b 100644
      // encoder.conv1
      struct ggml_tensor * e_conv_1_w;
      struct ggml_tensor * e_conv_1_b;
-@@ -882,6 +892,14 @@ struct whisper_state {
+@@ -831,6 +849,8 @@ struct vad_time_mapping {
+     int64_t original_time;   // Corresponding time in original audio
+ };
+ 
++struct whisper_dicow_group;
++
+ struct whisper_state {
+     int64_t t_sample_us = 0;
+     int64_t t_encode_us = 0;
+@@ -882,6 +902,24 @@ struct whisper_state {
      std::vector<float> inp_mel;
      std::vector<float> inp_mask;
  
@@ -119,10 +1358,90 @@ index 5b6e4b4..11e2b0b 100644
 +    int32_t            n_windows_skipped = 0;
 +    std::vector<whisper_dicow_loop_event> dicow_loop_events;
 +
++    // DiCoW voices decoded together: a stream borrows its host's schedulers, mel, kv_pad and masks,
++    // and owns its KV caches, its STNO and its results.
++    whisper_state       * host        = nullptr;
++    whisper_dicow_group * group       = nullptr;
++    int                   dicow_voice = 0;
++    int                   stream      = 0;
++    bool                  step_done   = false;
++    bool                  step_ok     = false;
++    bool                  group_step  = false; // its step runs alone, on the ordinary graph
++
      // decode output (2-dimensional array: [n_tokens][n_vocab])
      std::vector<float> logits;
  
-@@ -1891,6 +1909,54 @@ static bool whisper_model_load(struct whisper_model_loader * loader, whisper_con
+@@ -934,6 +972,27 @@ struct whisper_state {
+     std::vector<vad_time_mapping> vad_mapping_table;
+ };
+ 
++// DiCoW: the streams of one request. Each runs whisper_full on a thread of its own, one voice after
++// another; their one-token decoder steps meet here and run as one graph. A step runs once every active
++// stream asks for one, never on a timer, so the batches, and the output, are the same at every run.
++struct whisper_dicow_group {
++    std::recursive_mutex gpu; // the host's schedulers hold one graph at a time
++
++    std::mutex                   mutex;
++    std::condition_variable      changed;
++    int                          active = 0;
++    std::vector<whisper_state *> waiting;
++};
++
++// the state whose schedulers, mel, kv_pad and masks `state` uses
++static whisper_state & dicow_host(whisper_state & state) {
++    return state.host ? *state.host : state;
++}
++
++static std::unique_lock<std::recursive_mutex> dicow_lock_gpu(whisper_state & state) {
++    return state.group ? std::unique_lock<std::recursive_mutex>(state.group->gpu) : std::unique_lock<std::recursive_mutex>();
++}
++
+ struct whisper_context {
+     int64_t t_load_us  = 0;
+     int64_t t_start_us = 0;
+@@ -971,7 +1030,8 @@ static bool whisper_kv_cache_init(
+                            ggml_type   wtype,
+                              int64_t   n_text_state,
+                              int64_t   n_text_layer,
+-                                 int   n_ctx) {
++                                 int   n_ctx,
++                                bool   clear_data = true) {
+     const int64_t n_mem      = n_text_layer*n_ctx;
+     const int64_t n_elements = n_text_state*n_mem;
+ 
+@@ -1005,7 +1065,11 @@ static bool whisper_kv_cache_init(
+         return false;
+     }
+ 
+-    ggml_backend_buffer_clear(cache.buffer, 0);
++    // DiCoW: left as the system gives it, zeroed (a masked cell is read with a weight of 0, so it must be
++    // finite); pages never written cost no memory
++    if (clear_data) {
++        ggml_backend_buffer_clear(cache.buffer, 0);
++    }
+ 
+     ggml_free(ctx);
+ 
+@@ -1078,14 +1142,16 @@ static int32_t whisper_kv_cache_cell_max(const struct whisper_kv_cache & cache)
+     return 1;
+ }
+ 
+-static void whisper_kv_cache_clear(struct whisper_kv_cache & cache) {
++static void whisper_kv_cache_clear(struct whisper_kv_cache & cache, bool clear_data = true) {
+     for (int32_t i = 0; i < (int32_t) cache.size; ++i) {
+         cache.cells[i].pos = -1;
+         cache.cells[i].seq_id.clear();
+     }
+     cache.head = 0;
+ 
+-    ggml_backend_buffer_clear(cache.buffer, 0);
++    if (clear_data) {
++        ggml_backend_buffer_clear(cache.buffer, 0);
++    }
+ }
+ 
+ static void whisper_kv_cache_seq_rm(
+@@ -1891,6 +1957,54 @@ static bool whisper_model_load(struct whisper_model_loader * loader, whisper_con
              loader->read(loader->context, &tmp[0], tmp.size()); // read to buffer
              name.assign(&tmp[0], tmp.size());
  
@@ -177,7 +1496,18 @@ index 5b6e4b4..11e2b0b 100644
              if (model.tensors.find(name) == model.tensors.end()) {
                  WHISPER_LOG_ERROR("%s: unknown tensor '%s' in model file\n", __func__, name.data());
                  return false;
-@@ -2006,12 +2072,12 @@ static struct ggml_cgraph * whisper_build_graph_conv(
+@@ -1985,8 +2099,8 @@ static struct ggml_cgraph * whisper_build_graph_conv(
+     const int n_mels = hparams.n_mels;
+ 
+     struct ggml_init_params params = {
+-        /*.mem_size   =*/ wstate.sched_conv.meta.size(),
+-        /*.mem_buffer =*/ wstate.sched_conv.meta.data(),
++        /*.mem_size   =*/ dicow_host(wstate).sched_conv.meta.size(),
++        /*.mem_buffer =*/ dicow_host(wstate).sched_conv.meta.data(),
+         /*.no_alloc   =*/ true,
+     };
+ 
+@@ -2006,12 +2120,12 @@ static struct ggml_cgraph * whisper_build_graph_conv(
              cur = ggml_conv_1d_ph(ctx0, model.e_conv_1_w, mel, 1, 1);
              cur = ggml_add(ctx0, cur, model.e_conv_1_b);
  
@@ -192,7 +1522,44 @@ index 5b6e4b4..11e2b0b 100644
          }
  
          ggml_set_name(cur, "embd_conv");
-@@ -2066,6 +2132,13 @@ static struct ggml_cgraph * whisper_build_graph_encoder(
+@@ -2035,6 +2149,17 @@ static struct ggml_cgraph * whisper_build_graph_conv(
+     return gf;
+ }
+ 
++// whether the activations go to the GPU as F16: Metal's matrix kernels read them as half anyway, so the
++// product is the same bit for bit and the memory traffic is halved. Only where the GPU has such a kernel.
++static bool dicow_f16_activations(whisper_context & wctx, whisper_state & wstate, ggml_context * ctx0, ggml_tensor * weights, ggml_tensor * cur) {
++    if (!wctx.model.has_fddt || !wctx.params.use_gpu || cur->ne[1] < 64 || dicow_host(wstate).backends.empty()) {
++        return false;
++    }
++    ggml_backend_dev_t dev = ggml_backend_get_device(dicow_host(wstate).backends[0]);
++    return ggml_backend_dev_type(dev) == GGML_BACKEND_DEVICE_TYPE_GPU &&
++        ggml_backend_dev_supports_op(dev, ggml_mul_mat(ctx0, weights, ggml_cast(ctx0, cur, GGML_TYPE_F16)));
++}
++
+ static struct ggml_cgraph * whisper_build_graph_encoder(
+         whisper_context & wctx,
+           whisper_state & wstate) {
+@@ -2048,15 +2173,15 @@ static struct ggml_cgraph * whisper_build_graph_encoder(
+ 
+     const int n_state_head = n_state/n_head;
+ 
+-    auto & kv_pad = wstate.kv_pad;
++    auto & kv_pad = dicow_host(wstate).kv_pad;
+ 
+     WHISPER_ASSERT(!!kv_pad.buffer);
+ 
+     const int n_ctx_pad = GGML_PAD(n_ctx, 256);
+ 
+     struct ggml_init_params params = {
+-        /*.mem_size   =*/ wstate.sched_encode.meta.size(),
+-        /*.mem_buffer =*/ wstate.sched_encode.meta.data(),
++        /*.mem_size   =*/ dicow_host(wstate).sched_encode.meta.size(),
++        /*.mem_buffer =*/ dicow_host(wstate).sched_encode.meta.data(),
+         /*.no_alloc   =*/ true,
+     };
+ 
+@@ -2066,6 +2191,13 @@ static struct ggml_cgraph * whisper_build_graph_encoder(
  
      struct ggml_tensor * cur = ggml_view_tensor(ctx0, wstate.embd_conv);
  
@@ -206,7 +1573,7 @@ index 5b6e4b4..11e2b0b 100644
      const float KQscale = 1.0f/sqrtf(float(n_state_head));
  
      // ===================================================================
-@@ -2086,7 +2159,13 @@ static struct ggml_cgraph * whisper_build_graph_encoder(
+@@ -2086,18 +2218,32 @@ static struct ggml_cgraph * whisper_build_graph_encoder(
      const size_t e_pe_offset = model.e_pe->ne[0]*ggml_element_size(model.e_pe)*n_ctx*iter;
  
      struct ggml_tensor * e_pe = ggml_view_2d(ctx0, model.e_pe, model.e_pe->ne[0], n_ctx, e_pe_stride, e_pe_offset);
@@ -221,7 +1588,13 @@ index 5b6e4b4..11e2b0b 100644
  
      // ===================================================================
  
-@@ -2098,6 +2177,12 @@ static struct ggml_cgraph * whisper_build_graph_encoder(
+     // original:
+     //cur = ggml_add(ctx0, model.e_pe, ggml_transpose(ctx0, cur));
+ 
++    const bool dicow_f16_act = dicow_f16_activations(wctx, wstate, ctx0, model.layers_encoder[0].attn_q_w, cur);
++
+     struct ggml_tensor * inpL = cur;
+ 
      for (int il = 0; il < n_layer; ++il) {
          const auto & layer = model.layers_encoder[il];
  
@@ -234,7 +1607,51 @@ index 5b6e4b4..11e2b0b 100644
          // norm
          {
              cur = ggml_norm(ctx0, inpL, hparams.eps);
-@@ -2223,7 +2308,7 @@ static struct ggml_cgraph * whisper_build_graph_encoder(
+@@ -2110,9 +2256,10 @@ static struct ggml_cgraph * whisper_build_graph_encoder(
+ 
+         // self-attention
+         {
++            struct ggml_tensor * cur_mm = dicow_f16_act ? ggml_cast(ctx0, cur, GGML_TYPE_F16) : cur;
+             struct ggml_tensor * Qcur = ggml_mul_mat(ctx0,
+                     layer.attn_q_w,
+-                    cur);
++                    cur_mm);
+ 
+             Qcur = ggml_add(ctx0, Qcur, layer.attn_q_b);
+ 
+@@ -2121,13 +2268,13 @@ static struct ggml_cgraph * whisper_build_graph_encoder(
+             // note: no bias for Key
+             struct ggml_tensor * Kcur = ggml_mul_mat(ctx0,
+                     layer.attn_k_w,
+-                    cur);
++                    cur_mm);
+ 
+             //Kcur = ggml_scale(ctx0, Kcur, pow(float(n_state_head), -0.25));
+ 
+             struct ggml_tensor * Vcur = ggml_mul_mat(ctx0,
+                     layer.attn_v_w,
+-                    cur);
++                    cur_mm);
+ 
+             Vcur = ggml_add(ctx0, Vcur, layer.attn_v_b);
+ 
+@@ -2191,6 +2338,7 @@ static struct ggml_cgraph * whisper_build_graph_encoder(
+ 
+         // projection
+         {
++            if (dicow_f16_act) cur = ggml_cast(ctx0, cur, GGML_TYPE_F16);
+             cur = ggml_mul_mat(ctx0,
+                     layer.attn_ln_1_w,
+                     cur);
+@@ -2216,6 +2364,7 @@ static struct ggml_cgraph * whisper_build_graph_encoder(
+             }
+ 
+             // fully connected
++            if (dicow_f16_act) cur = ggml_cast(ctx0, cur, GGML_TYPE_F16);
+             cur = ggml_mul_mat(ctx0,
+                     layer.mlp_0_w,
+                     cur);
+@@ -2223,9 +2372,10 @@ static struct ggml_cgraph * whisper_build_graph_encoder(
              cur = ggml_add(ctx0, cur, layer.mlp_0_b);
  
              // GELU activation
@@ -242,8 +1659,32 @@ index 5b6e4b4..11e2b0b 100644
 +            cur = model.has_fddt ? ggml_gelu_erf(ctx0, cur) : ggml_gelu(ctx0, cur);
  
              // projection
++            if (dicow_f16_act) cur = ggml_cast(ctx0, cur, GGML_TYPE_F16);
              cur = ggml_mul_mat(ctx0,
-@@ -2317,7 +2402,7 @@ static struct ggml_cgraph * whisper_build_graph_cross(
+                     layer.mlp_1_w,
+                     cur);
+@@ -2284,8 +2434,8 @@ static struct ggml_cgraph * whisper_build_graph_cross(
+     const int n_ctx_pad = GGML_PAD(n_ctx, 256);
+ 
+     struct ggml_init_params params = {
+-        /*.mem_size   =*/ wstate.sched_cross.meta.size(),
+-        /*.mem_buffer =*/ wstate.sched_cross.meta.data(),
++        /*.mem_size   =*/ dicow_host(wstate).sched_cross.meta.size(),
++        /*.mem_buffer =*/ dicow_host(wstate).sched_cross.meta.data(),
+         /*.no_alloc   =*/ true,
+     };
+ 
+@@ -2294,6 +2444,9 @@ static struct ggml_cgraph * whisper_build_graph_cross(
+     ggml_cgraph * gf = ggml_new_graph(ctx0);
+ 
+     struct ggml_tensor * cur = ggml_view_tensor(ctx0, wstate.embd_enc);
++    if (dicow_f16_activations(wctx, wstate, ctx0, model.layers_decoder[0].cross_attn_k_w, cur)) {
++        cur = ggml_cast(ctx0, cur, GGML_TYPE_F16);
++    }
+ 
+     const float  Kscale = pow(float(n_state_head), -0.25);
+ 
+@@ -2317,7 +2470,7 @@ static struct ggml_cgraph * whisper_build_graph_cross(
          struct ggml_tensor * k;
          struct ggml_tensor * v;
  
@@ -252,7 +1693,59 @@ index 5b6e4b4..11e2b0b 100644
              k = ggml_view_1d(ctx0, wstate.kv_cross.k, n_state*n_ctx,
                      (ggml_element_size(wstate.kv_cross.k)*n_state)*(il*n_ctx_pad));
  
-@@ -2428,6 +2513,39 @@ static bool whisper_encode_internal(
+@@ -2326,8 +2479,16 @@ static struct ggml_cgraph * whisper_build_graph_cross(
+         } else {
+             Vcross = ggml_transpose(ctx0, ggml_reshape_2d(ctx0, Vcross, n_state, n_ctx));
+ 
+-            k = ggml_view_1d(ctx0, wstate.kv_cross.k, n_state*n_ctx,
+-                    (ggml_element_size(wstate.kv_cross.k)*n_state)*(il*n_ctx));
++            if (model.has_fddt) {
++                Kcross = ggml_permute(ctx0, ggml_reshape_3d(ctx0, Kcross, n_state_head, n_head, n_ctx), 0, 2, 1, 3);
++                k = ggml_view_3d(ctx0, wstate.kv_cross.k, n_state_head, n_ctx, n_head,
++                        ggml_element_size(wstate.kv_cross.k)*n_state_head,
++                        ggml_element_size(wstate.kv_cross.k)*n_state_head*n_ctx,
++                        (ggml_element_size(wstate.kv_cross.k)*n_state)*(il*n_ctx));
++            } else {
++                k = ggml_view_1d(ctx0, wstate.kv_cross.k, n_state*n_ctx,
++                        (ggml_element_size(wstate.kv_cross.k)*n_state)*(il*n_ctx));
++            }
+ 
+             v = ggml_view_2d(ctx0, wstate.kv_cross.v, n_ctx, n_state,
+                     (   n_ctx)*ggml_element_size(wstate.kv_cross.v),
+@@ -2362,11 +2523,13 @@ static bool whisper_encode_internal(
+               const int   n_threads,
+     ggml_abort_callback   abort_callback,
+                    void * abort_callback_data) {
++    const auto gpu = dicow_lock_gpu(wstate);
++
+     const int64_t t_start_us = ggml_time_us();
+ 
+     // conv
+     {
+-        auto & sched = wstate.sched_conv.sched;
++        auto & sched = dicow_host(wstate).sched_conv.sched;
+ 
+         ggml_cgraph * gf = whisper_build_graph_conv(wctx, wstate);
+ 
+@@ -2379,7 +2542,7 @@ static bool whisper_encode_internal(
+ 
+         // set the input
+         {
+-            const auto & mel_inp = wstate.mel;
++            const auto & mel_inp = dicow_host(wstate).mel;
+             const int n_ctx      = wstate.exp_n_audio_ctx > 0 ? wstate.exp_n_audio_ctx : wctx.model.hparams.n_audio_ctx;
+ 
+             assert(mel->type == GGML_TYPE_F32);
+@@ -2419,7 +2582,7 @@ static bool whisper_encode_internal(
+ 
+     // encoder
+     if (!whisper_encode_external(wstate)) {
+-        auto & sched = wstate.sched_encode.sched;
++        auto & sched = dicow_host(wstate).sched_encode.sched;
+ 
+         ggml_cgraph * gf = whisper_build_graph_encoder(wctx, wstate);
+ 
+@@ -2428,6 +2591,39 @@ static bool whisper_encode_internal(
              return false;
          }
  
@@ -292,7 +1785,43 @@ index 5b6e4b4..11e2b0b 100644
          if (!ggml_graph_compute_helper(sched, gf, n_threads)) {
              return false;
          }
-@@ -2677,7 +2795,7 @@ static struct ggml_cgraph * whisper_build_graph_decoder(
+@@ -2435,7 +2631,7 @@ static bool whisper_encode_internal(
+ 
+     // cross
+     {
+-        auto & sched = wstate.sched_cross.sched;
++        auto & sched = dicow_host(wstate).sched_cross.sched;
+ 
+         ggml_cgraph * gf = whisper_build_graph_cross(wctx, wstate);
+ 
+@@ -2486,8 +2682,8 @@ static struct ggml_cgraph * whisper_build_graph_decoder(
+     //WHISPER_LOG_DEBUG("%s: n_past = %d, n_tokens = %d, n_audio_ctx = %d, n_ctx = %d\n", __func__, n_past, n_tokens, n_audio_ctx, n_ctx);
+ 
+     struct ggml_init_params params = {
+-        /*.mem_size   =*/ wstate.sched_decode.meta.size(),
+-        /*.mem_buffer =*/ wstate.sched_decode.meta.data(),
++        /*.mem_size   =*/ dicow_host(wstate).sched_decode.meta.size(),
++        /*.mem_buffer =*/ dicow_host(wstate).sched_decode.meta.data(),
+         /*.no_alloc   =*/ true,
+     };
+ 
+@@ -2522,6 +2718,15 @@ static struct ggml_cgraph * whisper_build_graph_decoder(
+     // [EXPERIMENTAL] Token-level timestamps with DTW
+     struct ggml_tensor * aheads_cross_QKs = nullptr;
+ 
++    // DiCoW: the DTW pass reads the alignment heads only, no layer after them and no logits
++    const bool dtw_only = save_alignment_heads_QKs && model.has_fddt;
++    int dtw_last_layer = -1;
++    for (int il = 0; dtw_only && il < n_layer; ++il) {
++        if (!get_alignment_heads_by_layer(wctx.params, il, n_layer, n_head).empty()) {
++            dtw_last_layer = il;
++        }
++    }
++
+     for (int il = 0; il < n_layer; ++il) {
+         const auto & layer = model.layers_decoder[il];
+ 
+@@ -2677,7 +2882,7 @@ static struct ggml_cgraph * whisper_build_graph_decoder(
                          ggml_reshape_3d(ctx0, Qcur, n_state_head, n_head, n_tokens),
                          0, 2, 1, 3);
  
@@ -301,16 +1830,42 @@ index 5b6e4b4..11e2b0b 100644
                  struct ggml_tensor * Kcross =
                      ggml_view_3d(ctx0, wstate.kv_cross.k,
                              n_state_head, n_audio_ctx_pad, n_head,
-@@ -2718,7 +2836,7 @@ static struct ggml_cgraph * whisper_build_graph_decoder(
+@@ -2696,7 +2901,12 @@ static struct ggml_cgraph * whisper_build_graph_decoder(
+ 
+                 cur = ggml_reshape_2d(ctx0, cur, n_state, n_tokens);
+             } else {
+-                struct ggml_tensor * Kcross =
++                struct ggml_tensor * Kcross = model.has_fddt ?
++                    ggml_view_3d(ctx0, wstate.kv_cross.k,
++                            n_state_head, n_audio_ctx, n_head,
++                            ggml_element_size(wstate.kv_cross.k)*n_state_head,
++                            ggml_element_size(wstate.kv_cross.k)*n_state_head*n_audio_ctx,
++                            ggml_element_size(wstate.kv_cross.k)*n_state*n_audio_ctx*il) :
+                     ggml_view_3d(ctx0, wstate.kv_cross.k,
+                             n_state_head, n_audio_ctx, n_head,
+                             ggml_element_size(wstate.kv_cross.k)*n_state,
+@@ -2718,8 +2928,18 @@ static struct ggml_cgraph * whisper_build_graph_decoder(
                  struct ggml_tensor * KQ_soft_max = ggml_soft_max_ext(ctx0, KQ, nullptr, KQscale, 0.0f);
  
                  // [EXPERIMENTAL] Token-level timestamps with DTW
 -                if (wctx.params.dtw_token_timestamps) {
+-                    if (wstate.aheads_masks.m[il] != nullptr) {
 +                if (save_alignment_heads_QKs && wctx.params.dtw_token_timestamps) {
-                     if (wstate.aheads_masks.m[il] != nullptr) {
++                    if (model.has_fddt) {
++                        // each head as it is, instead of a product with a 0/1 mask over all of them
++                        for (uint32_t head : get_alignment_heads_by_layer(wctx.params, il, n_layer, n_head)) {
++                            struct ggml_tensor * aheads_KQs = ggml_view_3d(ctx0, KQ_soft_max,
++                                    KQ_soft_max->ne[0], KQ_soft_max->ne[1], 1, KQ_soft_max->nb[1], KQ_soft_max->nb[2], head*KQ_soft_max->nb[2]);
++                            aheads_cross_QKs = aheads_cross_QKs ? ggml_concat(ctx0, aheads_cross_QKs, aheads_KQs, 2) : aheads_KQs;
++                        }
++                        if (il == dtw_last_layer) {
++                            break;
++                        }
++                    } else if (wstate.aheads_masks.m[il] != nullptr) {
                          struct ggml_tensor * aheads_KQs = ggml_reshape_2d(ctx0, KQ_soft_max, KQ_soft_max->ne[0] * KQ_soft_max->ne[1], KQ_soft_max->ne[2]);
                          aheads_KQs = ggml_transpose(ctx0, aheads_KQs);
-@@ -2783,7 +2901,7 @@ static struct ggml_cgraph * whisper_build_graph_decoder(
+                         aheads_KQs = ggml_cont(ctx0, aheads_KQs);
+@@ -2783,7 +3003,7 @@ static struct ggml_cgraph * whisper_build_graph_decoder(
                      layer.mlp_0_b);
  
              // GELU activation
@@ -319,7 +1874,352 @@ index 5b6e4b4..11e2b0b 100644
  
              // projection
              cur = ggml_mul_mat(ctx0,
-@@ -3706,8 +3824,7 @@ struct whisper_context * whisper_init_with_params_no_state(struct whisper_model_
+@@ -2798,6 +3018,15 @@ static struct ggml_cgraph * whisper_build_graph_decoder(
+         inpL = ggml_add(ctx0, cur, inpFF);
+     }
+ 
++    if (dtw_only) {
++        wstate.aheads_cross_QKs = ggml_cont(ctx0, ggml_transpose(ctx0, aheads_cross_QKs));
++        ggml_build_forward_expand(gf, wstate.aheads_cross_QKs);
++
++        ggml_free(ctx0);
++
++        return gf;
++    }
++
+     cur = inpL;
+ 
+     // norm
+@@ -2835,6 +3064,266 @@ static struct ggml_cgraph * whisper_build_graph_decoder(
+     return gf;
+ }
+ 
++// DiCoW: one step of the decoder for several streams, one token each. The products with the model's
++// weights take the streams' rows together; each stream attends to its own KV caches, on views, with the
++// operations of whisper_build_graph_decoder.
++static struct ggml_cgraph * whisper_build_graph_decoder_streams(
++        whisper_context & wctx,
++        const std::vector<whisper_state *> & streams,
++        int n_kv) {
++    const auto & model   = wctx.model;
++    const auto & hparams = model.hparams;
++
++    const int n_streams    = (int) streams.size();
++    const int n_state      = hparams.n_text_state;
++    const int n_head       = hparams.n_text_head;
++    const int n_layer      = hparams.n_text_layer;
++    const int n_state_head = n_state/n_head;
++    const int n_audio_ctx  = hparams.n_audio_ctx;
++
++    auto & sched = dicow_host(*streams[0]).sched_decode;
++
++    struct ggml_init_params params = {
++        /*.mem_size   =*/ sched.meta.size(),
++        /*.mem_buffer =*/ sched.meta.data(),
++        /*.no_alloc   =*/ true,
++    };
++
++    struct ggml_context * ctx0 = ggml_init(params);
++
++    ggml_cgraph * gf = ggml_new_graph_custom(ctx0, WHISPER_MAX_NODES, false);
++
++    struct ggml_tensor * embd = ggml_new_tensor_1d(ctx0, GGML_TYPE_I32, n_streams);
++    ggml_set_name(embd, "embd");
++    ggml_set_input(embd);
++
++    struct ggml_tensor * position = ggml_new_tensor_1d(ctx0, GGML_TYPE_I32, n_streams);
++    ggml_set_name(position, "position");
++    ggml_set_input(position);
++
++    struct ggml_tensor * KQ_mask = ggml_new_tensor_2d(ctx0, GGML_TYPE_F32, n_kv, n_streams);
++    ggml_set_name(KQ_mask, "KQ_mask");
++    ggml_set_input(KQ_mask);
++
++    struct ggml_tensor * KQ_mask_f16 = ggml_cast(ctx0, KQ_mask, GGML_TYPE_F16);
++
++    const float KQscale_self  = pow(float(n_state_head), -0.25);
++    const float KQscale_cross = KQscale_self;
++
++    const auto row = [&](struct ggml_tensor * t, int k) {
++        return ggml_view_2d(ctx0, t, t->ne[0], 1, t->nb[1], k*t->nb[1]);
++    };
++    const auto join = [&](struct ggml_tensor * all, struct ggml_tensor * one) {
++        return all ? ggml_concat(ctx0, all, one, 1) : one;
++    };
++    // one stream's query: [n_state_head, 1, n_head]
++    const auto query = [&](struct ggml_tensor * t, int k) {
++        return ggml_permute(ctx0, ggml_reshape_3d(ctx0, row(t, k), n_state_head, n_head, 1), 0, 2, 1, 3);
++    };
++
++    struct ggml_tensor * cur =
++        ggml_add(ctx0,
++                ggml_get_rows(ctx0, model.d_te, embd),
++                ggml_get_rows(ctx0, model.d_pe, position));
++
++    struct ggml_tensor * inpL = cur;
++
++    for (int il = 0; il < n_layer; ++il) {
++        const auto & layer = model.layers_decoder[il];
++
++        cur = ggml_norm(ctx0, inpL, hparams.eps);
++        cur = ggml_add(ctx0, ggml_mul(ctx0, cur, layer.attn_ln_0_w), layer.attn_ln_0_b);
++
++        // self-attention
++        {
++            struct ggml_tensor * Qcur = ggml_scale(ctx0, ggml_add(ctx0, ggml_mul_mat(ctx0, layer.attn_q_w, cur), layer.attn_q_b), KQscale_self);
++            struct ggml_tensor * Kcur = ggml_scale(ctx0, ggml_mul_mat(ctx0, layer.attn_k_w, cur), KQscale_self);
++            struct ggml_tensor * Vcur = ggml_add(ctx0, ggml_mul_mat(ctx0, layer.attn_v_w, cur), layer.attn_v_b);
++
++            for (int k = 0; k < n_streams; ++k) {
++                const auto & kv = streams[k]->kv_self;
++                const size_t at = ggml_element_size(kv.k)*n_state*(il*(size_t) kv.size + kv.head);
++                ggml_build_forward_expand(gf, ggml_cpy(ctx0, row(Kcur, k), ggml_view_1d(ctx0, kv.k, n_state, at)));
++                ggml_build_forward_expand(gf, ggml_cpy(ctx0, row(Vcur, k), ggml_view_1d(ctx0, kv.v, n_state, at)));
++            }
++
++            cur = nullptr;
++            for (int k = 0; k < n_streams; ++k) {
++                const auto & kv = streams[k]->kv_self;
++                const size_t es = ggml_element_size(kv.k);
++                const auto past = [&](struct ggml_tensor * t) {
++                    return ggml_view_3d(ctx0, t, n_state_head, n_kv, n_head, es*n_state, es*n_state_head, es*n_state*il*(size_t) kv.size);
++                };
++                struct ggml_tensor * out = ggml_flash_attn_ext(ctx0, query(Qcur, k), past(kv.k), past(kv.v), row(KQ_mask_f16, k), 1.0f, 0.0f, 0.0f);
++                cur = join(cur, ggml_reshape_2d(ctx0, out, n_state, 1));
++            }
++        }
++
++        cur = ggml_add(ctx0, ggml_mul_mat(ctx0, layer.attn_ln_1_w, cur), layer.attn_ln_1_b);
++
++        struct ggml_tensor * inpCA = ggml_add(ctx0, cur, inpL);
++
++        cur = ggml_norm(ctx0, inpCA, hparams.eps);
++        cur = ggml_add(ctx0, ggml_mul(ctx0, cur, layer.cross_attn_ln_0_w), layer.cross_attn_ln_0_b);
++
++        // cross-attention, in the layout the DTW pass reads
++        {
++            struct ggml_tensor * Qcur = ggml_add(ctx0, ggml_mul_mat(ctx0, layer.cross_attn_q_w, cur), layer.cross_attn_q_b);
++
++            cur = nullptr;
++            for (int k = 0; k < n_streams; ++k) {
++                const auto & kv = streams[k]->kv_cross;
++                const size_t es = ggml_element_size(kv.k);
++                const size_t at = es*n_state*n_audio_ctx*il;
++
++                struct ggml_tensor * K = ggml_view_3d(ctx0, kv.k, n_state_head, n_audio_ctx, n_head, es*n_state_head, es*n_state_head*n_audio_ctx, at);
++                struct ggml_tensor * V = ggml_view_3d(ctx0, kv.v, n_audio_ctx, n_state_head, n_head, es*n_audio_ctx, es*n_audio_ctx*n_state_head, at);
++
++                struct ggml_tensor * KQ  = ggml_soft_max_ext(ctx0, ggml_mul_mat(ctx0, K, query(Qcur, k)), nullptr, KQscale_cross, 0.0f);
++                struct ggml_tensor * KQV = ggml_mul_mat(ctx0, V, KQ);
++
++                cur = join(cur, ggml_reshape_2d(ctx0, KQV, n_state, 1));
++            }
++        }
++
++        cur = ggml_add(ctx0, ggml_mul_mat(ctx0, layer.cross_attn_ln_1_w, cur), layer.cross_attn_ln_1_b);
++        cur = ggml_add(ctx0, cur, inpCA);
++
++        struct ggml_tensor * inpFF = cur;
++
++        cur = ggml_norm(ctx0, inpFF, hparams.eps);
++        cur = ggml_add(ctx0, ggml_mul(ctx0, cur, layer.mlp_ln_w), layer.mlp_ln_b);
++        cur = ggml_add(ctx0, ggml_mul_mat(ctx0, layer.mlp_0_w, cur), layer.mlp_0_b);
++        cur = ggml_gelu_erf(ctx0, cur);
++        cur = ggml_add(ctx0, ggml_mul_mat(ctx0, layer.mlp_1_w, cur), layer.mlp_1_b);
++
++        inpL = ggml_add(ctx0, cur, inpFF);
++    }
++
++    cur = ggml_norm(ctx0, inpL, hparams.eps);
++    cur = ggml_add(ctx0, ggml_mul(ctx0, cur, model.d_ln_w), model.d_ln_b);
++
++    ggml_build_forward_expand(gf, ggml_mul_mat(ctx0, model.d_te, cur));
++
++    ggml_free(ctx0);
++
++    return gf;
++}
++
++static bool whisper_decode_internal(
++        whisper_context & wctx,
++          whisper_state & wstate,
++    const whisper_batch & batch,
++              const int   n_threads,
++                   bool   save_alignment_heads_QKs,
++    ggml_abort_callback   abort_callback,
++                   void * abort_callback_data);
++
++static bool whisper_decode_streams(whisper_context & wctx, const std::vector<whisper_state *> & streams, const int n_threads) {
++    int n_kv = 0;
++    for (auto * stream : streams) {
++        auto & kv = stream->kv_self;
++        if (!whisper_kv_cache_find_slot(kv, stream->batch)) {
++            return false;
++        }
++        const uint32_t pad = whisper_kv_cache_get_padding(wctx);
++        kv.n = std::min(kv.size, std::max(pad, GGML_PAD(whisper_kv_cache_cell_max(kv), pad)));
++        n_kv = std::max(n_kv, (int) kv.n);
++    }
++
++    const auto gpu = dicow_lock_gpu(*streams[0]);
++
++    auto & sched = dicow_host(*streams[0]).sched_decode.sched;
++
++    ggml_cgraph * gf = whisper_build_graph_decoder_streams(wctx, streams, n_kv);
++
++    if (!ggml_backend_sched_alloc_graph(sched, gf)) {
++        return false;
++    }
++
++    std::vector<int32_t> token, pos;
++    std::vector<float>   mask(n_kv*streams.size(), 0.0f);
++    for (size_t k = 0; k < streams.size(); ++k) {
++        const auto & batch = streams[k]->batch;
++        const auto & kv    = streams[k]->kv_self;
++        token.push_back(batch.token[0]);
++        pos.push_back(batch.pos[0]);
++        for (int i = 0; i < n_kv; ++i) {
++            if (!kv.cells[i].has_seq_id(batch.seq_id[0][0]) || kv.cells[i].pos > batch.pos[0]) {
++                mask[k*n_kv + i] = -INFINITY;
++            }
++        }
++    }
++    ggml_backend_tensor_set(ggml_graph_get_tensor(gf, "embd"),     token.data(), 0, token.size()*sizeof(int32_t));
++    ggml_backend_tensor_set(ggml_graph_get_tensor(gf, "position"), pos.data(),   0, pos.size()*sizeof(int32_t));
++    ggml_backend_tensor_set(ggml_graph_get_tensor(gf, "KQ_mask"),  mask.data(),  0, mask.size()*sizeof(float));
++
++    struct ggml_tensor * logits = ggml_graph_node(gf, -1);
++
++    if (!ggml_graph_compute_helper(sched, gf, n_threads)) {
++        return false;
++    }
++
++    const size_t n_vocab = wctx.model.hparams.n_vocab;
++    for (size_t k = 0; k < streams.size(); ++k) {
++        streams[k]->logits.resize(n_vocab);
++        ggml_backend_tensor_get(logits, streams[k]->logits.data(), k*n_vocab*sizeof(float), n_vocab*sizeof(float));
++    }
++
++    return true;
++}
++
++// Runs the step every active stream waits for; the group's mutex is held.
++static void dicow_group_run(whisper_context & wctx, whisper_dicow_group & group, const int n_threads) {
++    std::vector<whisper_state *> streams;
++    streams.swap(group.waiting);
++    std::sort(streams.begin(), streams.end(), [](const whisper_state * a, const whisper_state * b) { return a->stream < b->stream; });
++
++    bool ok;
++    if (streams.size() == 1) {
++        streams[0]->group_step = true;
++        ok = whisper_decode_internal(wctx, *streams[0], streams[0]->batch, n_threads, false, nullptr, nullptr);
++        streams[0]->group_step = false;
++    } else {
++        ok = whisper_decode_streams(wctx, streams, n_threads);
++    }
++    for (auto * stream : streams) {
++        stream->step_ok   = ok;
++        stream->step_done = true;
++    }
++    group.changed.notify_all();
++}
++
++// One stream's one-token step: the last stream to ask runs it for all.
++static bool whisper_decode_step(
++        whisper_context & wctx,
++          whisper_state & wstate,
++              const int   n_threads,
++    ggml_abort_callback   abort_callback,
++                   void * abort_callback_data) {
++    auto & group = *wstate.group;
++    {
++        std::unique_lock<std::mutex> lock(group.mutex);
++        wstate.step_done = false;
++        group.waiting.push_back(&wstate);
++        if ((int) group.waiting.size() == group.active) {
++            dicow_group_run(wctx, group, n_threads);
++        } else {
++            group.changed.wait(lock, [&] { return wstate.step_done; });
++        }
++    }
++    return wstate.step_ok && !(abort_callback && abort_callback(abort_callback_data));
++}
++
++// A stream with no voice left: the others no longer wait for it.
++static void dicow_group_leave(whisper_context & wctx, whisper_dicow_group & group, const int n_threads) {
++    std::unique_lock<std::mutex> lock(group.mutex);
++    group.active--;
++    if (group.active > 0 && (int) group.waiting.size() == group.active) {
++        dicow_group_run(wctx, group, n_threads);
++    }
++}
++
+ // evaluate the decoder
+ //
+ // given text prompt + audio features -> computes the logits for the next token
+@@ -2853,6 +3342,12 @@ static bool whisper_decode_internal(
+                    bool   save_alignment_heads_QKs,
+     ggml_abort_callback   abort_callback,
+                    void * abort_callback_data) {
++    if (wstate.group && batch.n_tokens == 1 && !save_alignment_heads_QKs && !wstate.group_step) {
++        return whisper_decode_step(wctx, wstate, n_threads, abort_callback, abort_callback_data);
++    }
++
++    const auto gpu = dicow_lock_gpu(wstate);
++
+     const int64_t t_start_us = ggml_time_us();
+ 
+     const auto & model   = wctx.model;
+@@ -2882,7 +3377,7 @@ static bool whisper_decode_internal(
+ 
+     // decoder
+     {
+-        auto & sched = wstate.sched_decode.sched;
++        auto & sched = dicow_host(wstate).sched_decode.sched;
+ 
+         ggml_cgraph * gf = whisper_build_graph_decoder(wctx, wstate, batch, save_alignment_heads_QKs, false);
+ 
+@@ -2946,6 +3441,10 @@ static bool whisper_decode_internal(
+         }
+     }
+ 
++    if (save_alignment_heads_QKs && model.has_fddt) {
++        return !(abort_callback && abort_callback(abort_callback_data));
++    }
++
+     logits_out.resize(n_tokens*n_vocab);
+     for (int i = 0; i < n_tokens; i++) {
+         if (batch.logits[i] == 0) {
+@@ -3387,7 +3886,8 @@ struct whisper_state * whisper_init_state(whisper_context * ctx) {
+     if (!whisper_kv_cache_init(state->kv_self, state->backends[0], ctx->itype,
+                 ctx->model.hparams.n_text_state,
+                 ctx->model.hparams.n_text_layer,
+-                GGML_PAD(ctx->model.hparams.n_text_ctx, 256))) {
++                GGML_PAD(ctx->model.hparams.n_text_ctx, 256),
++                !ctx->model.has_fddt)) {
+         WHISPER_LOG_ERROR("%s: whisper_kv_cache_init() failed for self-attention cache\n", __func__);
+         whisper_free_state(state);
+         return nullptr;
+@@ -3401,7 +3901,8 @@ struct whisper_state * whisper_init_state(whisper_context * ctx) {
+     if (!whisper_kv_cache_init(state->kv_cross, state->backends[0], ctx->itype,
+                 ctx->model.hparams.n_text_state,
+                 ctx->model.hparams.n_text_layer,
+-                GGML_PAD(ctx->model.hparams.n_audio_ctx, 256))) {
++                GGML_PAD(ctx->model.hparams.n_audio_ctx, 256),
++                !ctx->model.has_fddt)) {
+         WHISPER_LOG_ERROR("%s: whisper_kv_cache_init() failed for cross-attention cache\n", __func__);
+         whisper_free_state(state);
+         return nullptr;
+@@ -3524,7 +4025,7 @@ struct whisper_state * whisper_init_state(whisper_context * ctx) {
+                     const auto & hparams = ctx->model.hparams;
+ 
+                     // TODO: make sure this is the worst-case scenario
+-                    const int n_tokens = hparams.n_text_ctx;
++                    const int n_tokens = ctx->model.has_fddt ? DICOW_DTW_BATCH : hparams.n_text_ctx;
+                     const int n_past   = 0;
+ 
+                     whisper_batch_prep_legacy(state->batch, nullptr, n_tokens, n_past, 0);
+@@ -3706,8 +4207,7 @@ struct whisper_context * whisper_init_with_params_no_state(struct whisper_model_
      ggml_time_init();
  
      if (params.flash_attn && params.dtw_token_timestamps) {
@@ -329,7 +2229,7 @@ index 5b6e4b4..11e2b0b 100644
      }
  
      WHISPER_LOG_INFO("%s: use gpu    = %d\n", __func__, params.use_gpu);
-@@ -3914,6 +4031,172 @@ int whisper_set_mel(
+@@ -3914,6 +4414,172 @@ int whisper_set_mel(
      return whisper_set_mel_with_state(ctx, ctx->state, data, n_len, n_mel);
  }
  
@@ -502,7 +2402,16 @@ index 5b6e4b4..11e2b0b 100644
  int whisper_encode_with_state(struct whisper_context * ctx, struct whisper_state * state, int offset, int n_threads) {
      if (!whisper_encode_internal(*ctx, *state, offset, n_threads, nullptr, nullptr)) {
          WHISPER_LOG_ERROR("%s: failed to eval\n", __func__);
-@@ -6284,14 +6567,27 @@ static void whisper_process_logits(
+@@ -4167,7 +4833,7 @@ const char *whisper_model_type_readable(struct whisper_context * ctx) {
+ }
+ 
+ int whisper_n_len_from_state(struct whisper_state * state) {
+-    return state->mel.n_len_org;
++    return dicow_host(*state).mel.n_len_org;
+ }
+ 
+ int whisper_n_len(struct whisper_context * ctx) {
+@@ -6284,14 +6950,27 @@ static void whisper_process_logits(
              }
          }
  
@@ -534,7 +2443,7 @@ index 5b6e4b4..11e2b0b 100644
          }
  
          // populate the logprobs array (log_softmax)
-@@ -6299,7 +6595,7 @@ static void whisper_process_logits(
+@@ -6299,7 +6978,7 @@ static void whisper_process_logits(
  
          // if sum of probability over timestamps is above any other token, sample timestamp
          // ref: https://github.com/openai/whisper/blob/0b1ba3d46ebf7fe6f953acfd8cad62a4f851b49f/whisper/decoding.py#L431-L437
@@ -543,7 +2452,7 @@ index 5b6e4b4..11e2b0b 100644
              // logsumexp over timestamps
              float timestamp_logprob = -INFINITY;
              {
-@@ -6799,6 +7095,9 @@ int whisper_full_with_state(
+@@ -6799,6 +7478,9 @@ int whisper_full_with_state(
      auto & result_all = state->result_all;
  
      result_all.clear();
@@ -553,7 +2462,19 @@ index 5b6e4b4..11e2b0b 100644
  
      if (n_samples > 0) {
          // compute log mel spectrogram
-@@ -7009,6 +7308,28 @@ int whisper_full_with_state(
+@@ -6875,6 +7557,11 @@ int whisper_full_with_state(
+ 
+     n_decoders = std::max(1, n_decoders);
+ 
++    if (ctx->model.has_fddt) {
++        // the same seed for every voice: its retries depend neither on the others' nor on the request before
++        state->decoders[0].rng = std::mt19937(0);
++    }
++
+     if (n_decoders > WHISPER_MAX_DECODERS) {
+         WHISPER_LOG_ERROR("%s: too many decoders requested (%d), max = %d\n", __func__, n_decoders, WHISPER_MAX_DECODERS);
+         return -4;
+@@ -7009,6 +7696,28 @@ int whisper_full_with_state(
              break;
          }
  
@@ -582,7 +2503,7 @@ index 5b6e4b4..11e2b0b 100644
          if (params.encoder_begin_callback) {
              if (params.encoder_begin_callback(ctx, state, params.encoder_begin_callback_user_data) == false) {
                  WHISPER_LOG_ERROR("%s: encoder_begin_callback returned false - aborting\n", __func__);
-@@ -7031,6 +7352,11 @@ int whisper_full_with_state(
+@@ -7031,6 +7740,11 @@ int whisper_full_with_state(
  
          int best_decoder_id = 0;
  
@@ -594,7 +2515,16 @@ index 5b6e4b4..11e2b0b 100644
          for (int it = 0; it < (int) temperatures.size(); ++it) {
              const float t_cur = temperatures[it];
  
-@@ -7181,7 +7507,7 @@ int whisper_full_with_state(
+@@ -7139,7 +7853,7 @@ int whisper_full_with_state(
+                     state->kv_self_n_dec = n_decoders_cur;
+                 }
+ 
+-                whisper_kv_cache_clear(state->kv_self);
++                whisper_kv_cache_clear(state->kv_self, !ctx->model.has_fddt);
+ 
+                 whisper_batch_prep_legacy(state->batch, prompt.data(), prompt.size(), 0, 0);
+ 
+@@ -7181,7 +7895,7 @@ int whisper_full_with_state(
                  }
              }
  
@@ -603,7 +2533,7 @@ index 5b6e4b4..11e2b0b 100644
                  const int64_t t_start_sample_us = ggml_time_us();
  
                  if (params.strategy == whisper_sampling_strategy::WHISPER_SAMPLING_BEAM_SEARCH) {
-@@ -7368,6 +7694,14 @@ int whisper_full_with_state(
+@@ -7368,6 +8082,14 @@ int whisper_full_with_state(
                             (params.max_tokens > 0 && i >= params.max_tokens) || // max tokens per segment reached
                             (has_ts && seek + seek_delta + delta_min >= seek_end)       // end of audio reached (100ms)
                             ) {
@@ -618,7 +2548,7 @@ index 5b6e4b4..11e2b0b 100644
                              if (result_len == 0 && !params.no_timestamps) {
                                  if (seek + seek_delta + delta_min >= seek_end) {
                                      result_len = i + 1;
-@@ -7398,7 +7732,7 @@ int whisper_full_with_state(
+@@ -7398,7 +8120,7 @@ int whisper_full_with_state(
  
                      // sometimes, the decoding can get stuck in a repetition loop
                      // this is an attempt to mitigate such cases - we flag the decoding as failed and use a fallback strategy
@@ -627,7 +2557,7 @@ index 5b6e4b4..11e2b0b 100644
                          WHISPER_LOG_DEBUG("%s: decoder %d: failed due to repetition loop\n", __func__, j);
                          failed = true;
                          continue;
-@@ -7507,6 +7841,36 @@ int whisper_full_with_state(
+@@ -7507,6 +8229,36 @@ int whisper_full_with_state(
                  }
              }
  
@@ -664,7 +2594,7 @@ index 5b6e4b4..11e2b0b 100644
              // rank the resulting sequences and select the best one
              {
                  double best_score = -INFINITY;
-@@ -7545,17 +7909,50 @@ int whisper_full_with_state(
+@@ -7545,17 +8297,50 @@ int whisper_full_with_state(
  
              bool success = true;
  
@@ -726,7 +2656,7 @@ index 5b6e4b4..11e2b0b 100644
                  }
              }
  
-@@ -7663,7 +8060,9 @@ int whisper_full_with_state(
+@@ -7663,7 +8448,9 @@ int whisper_full_with_state(
                              i++;
                          }
                          i--;
@@ -737,7 +2667,7 @@ index 5b6e4b4..11e2b0b 100644
                          i0 = i + 1;
                          speaker_turn_next = false;
                      }
-@@ -7728,6 +8127,12 @@ int whisper_full_with_state(
+@@ -7728,6 +8515,12 @@ int whisper_full_with_state(
              if (single_timestamp_ending) {
                  WHISPER_LOG_DEBUG("single timestamp ending - skip entire chunk\n");
                  seek_delta = std::min(seek_end - seek, WHISPER_CHUNK_SIZE * 100);
@@ -750,7 +2680,208 @@ index 5b6e4b4..11e2b0b 100644
              }
  
              // update audio window
-@@ -8846,6 +9251,11 @@ static void whisper_exp_compute_token_level_timestamps_dtw(
+@@ -7763,6 +8556,115 @@ int whisper_full(
+     return whisper_full_with_state(ctx, ctx->state, params, samples, n_samples);
+ }
+ 
++static struct whisper_state * dicow_init_stream(whisper_context * ctx, whisper_dicow_group * group, int index) {
++    auto * host  = ctx->state;
++    auto * state = new whisper_state;
++
++    state->host   = host;
++    state->group  = group;
++    state->stream = index;
++
++    const auto & hparams = ctx->model.hparams;
++
++    state->kv_self_n_dec = 1;
++    if (!whisper_kv_cache_init(state->kv_self, host->backends[0], ctx->itype, hparams.n_text_state, hparams.n_text_layer,
++                GGML_PAD(hparams.n_text_ctx, 256), false) ||
++        !whisper_kv_cache_init(state->kv_cross, host->backends[0], ctx->itype, hparams.n_text_state, hparams.n_text_layer,
++                GGML_PAD(hparams.n_audio_ctx, 256), false)) {
++        WHISPER_LOG_ERROR("%s: no memory for another stream\n", __func__);
++        whisper_free_state(state);
++        return nullptr;
++    }
++
++    state->batch = whisper_batch_init(hparams.n_text_ctx, WHISPER_MAX_DECODERS);
++
++    // TAGS: WHISPER_DECODER_INIT
++    state->decoders[0].sequence.tokens.reserve(hparams.n_text_ctx);
++    state->decoders[0].probs.reserve    (ctx->vocab.n_vocab);
++    state->decoders[0].logits.reserve   (ctx->vocab.n_vocab);
++    state->decoders[0].logprobs.reserve (ctx->vocab.n_vocab);
++    state->decoders[0].logits_id.reserve(hparams.n_vocab);
++
++    return state;
++}
++
++int whisper_state_voice(struct whisper_state * state) {
++    return state ? state->dicow_voice : 0;
++}
++
++int whisper_full_voices(
++        struct whisper_context * ctx,
++    struct whisper_full_params   params,
++                     const int * voices,
++                           int   n_voices,
++                           int   n_streams,
++    whisper_voice_callback       begin,
++    whisper_voice_callback       end,
++                          void * user_data) {
++    if (!ctx || !ctx->state || !ctx->model.has_fddt || n_voices < 0) {
++        return -1;
++    }
++    n_streams = std::max(1, std::min(n_streams, std::min(n_voices, DICOW_MAX_STREAMS)));
++
++    whisper_dicow_group group;
++
++    // the context's own state is the first stream, and hosts the others
++    std::vector<whisper_state *> streams = { ctx->state };
++    while ((int) streams.size() < n_streams) {
++        auto * state = dicow_init_stream(ctx, &group, (int) streams.size());
++        if (!state) {
++            break; // fewer at once, the same output
++        }
++        streams.push_back(state);
++    }
++    ctx->state->group = streams.size() > 1 ? &group : nullptr;
++    group.active      = (int) streams.size();
++
++    std::mutex mutex; // `next`, `status` and the callbacks
++    int        next   = 0;
++    int        status = 0;
++
++    const auto run = [&](whisper_state * state) {
++        while (true) {
++            {
++                std::lock_guard<std::mutex> lock(mutex);
++                if (status != 0 || next == n_voices) {
++                    break;
++                }
++                state->dicow_voice = voices[next++];
++                begin(ctx, state, state->dicow_voice, user_data);
++            }
++            const int ret = whisper_full_with_state(ctx, state, params, nullptr, 0);
++
++            std::lock_guard<std::mutex> lock(mutex);
++            if (ret != 0) {
++                status = status != 0 ? status : ret;
++                break;
++            }
++            end(ctx, state, state->dicow_voice, user_data);
++        }
++        if (state->group) {
++            dicow_group_leave(*ctx, *state->group, params.n_threads);
++        }
++    };
++
++    std::vector<std::thread> threads;
++    for (size_t k = 1; k < streams.size(); ++k) {
++        threads.emplace_back(run, streams[k]);
++    }
++    run(ctx->state);
++    for (auto & thread : threads) {
++        thread.join();
++    }
++
++    ctx->state->group = nullptr;
++    for (size_t k = 1; k < streams.size(); ++k) {
++        whisper_free_state(streams[k]);
++    }
++
++    return status;
++}
++
+ int whisper_full_parallel(
+         struct whisper_context * ctx,
+         struct whisper_full_params params,
+@@ -8679,21 +9581,20 @@ static ggml_tensor * dtw_and_backtrace(ggml_context * ctx, ggml_tensor * x) {
+ 
+     int64_t N = x->ne[0];
+     int64_t M = x->ne[1];
+-    struct ggml_tensor * cost = ggml_new_tensor_2d(ctx, GGML_TYPE_F32, N + 1, M + 1);
+     struct ggml_tensor * trace = ggml_new_tensor_2d(ctx, GGML_TYPE_I32, N + 1, M + 1);
+-
+-    cost = whisper_set_f32(cost, INFINITY);
+     trace = whisper_set_i32(trace, -1);
+-    whisper_set_f32_nd(cost, 0, 0, 0, 0, 0.0);
+ 
+-    // dtw
+-    // supposedly can be optmized by computing diagonals in parallel ?
+-    // Not sure it is worth it since x will be GENERATED_TOKENS*1500 size at most.
++    // dtw, one audio row after the other: the costs of the row before are all it reads
++    std::vector<float> before(N + 1, INFINITY), costs(N + 1, INFINITY);
++    before[0] = 0.0f;
+     for (int64_t j = 1; j < M + 1; ++j) {
++        const char * x_row     = (const char *) x->data + (j - 1)*x->nb[1];
++        int32_t    * trace_row = (int32_t *) ((char *) trace->data + j*trace->nb[1]);
++        costs[0] = INFINITY;
+         for (int64_t i = 1; i < N + 1; ++i) {
+-            float c0 = whisper_get_f32_nd(cost, i - 1, j - 1, 0, 0);
+-            float c1 = whisper_get_f32_nd(cost, i - 1, j, 0, 0);
+-            float c2 = whisper_get_f32_nd(cost, i, j - 1, 0, 0);
++            const float c0 = before[i - 1];
++            const float c1 = costs[i - 1];
++            const float c2 = before[i];
+ 
+             float c;
+             int32_t t;
+@@ -8708,10 +9609,10 @@ static ggml_tensor * dtw_and_backtrace(ggml_context * ctx, ggml_tensor * x) {
+                 t = 2;
+             }
+ 
+-            c = whisper_get_f32_nd(x, i - 1, j - 1, 0, 0) + c;
+-            whisper_set_f32_nd(cost, i, j, 0, 0, c);
+-            whisper_set_i32_nd(trace, i, j, 0, 0, t);
++            costs[i]     = *(const float *) (x_row + (i - 1)*x->nb[0]) + c;
++            trace_row[i] = t;
+         }
++        before.swap(costs);
+     }
+ 
+     // Backtrace
+@@ -8774,6 +9675,39 @@ static void median_filter(struct ggml_tensor * dst , const struct ggml_tensor *
+     WHISPER_ASSERT(ggml_n_dims(a) == 3);
+     WHISPER_ASSERT(a->type == GGML_TYPE_F32);
+ 
++    if (filter_width == 7 && a->nb[1] == sizeof(float)) {
++        // The same medians, a row of tokens at a time: tokens lie side by side here, so the network vectorizes.
++        const int64_t n = a->ne[1];
++        std::vector<float> out(n);
++        for (int64_t i = 0; i < a->ne[0]; ++i) {
++            for (int64_t k = 0; k < a->ne[2]; ++k) {
++                const float * p[7];
++                for (int64_t off = -3; off <= 3; ++off) {
++                    // "reflect" padding
++                    int64_t idx = k + off < 0 ? -(k + off) : k + off;
++                    if (idx >= a->ne[2]) {
++                        idx = 2*(a->ne[2] - 1) - idx;
++                    }
++                    p[off + 3] = (const float *) ((const char *) a->data + i*a->nb[0] + idx*a->nb[2]);
++                }
++                float * res = out.data();
++                for (int64_t j = 0; j < n; ++j) {
++                    float v[7] = { p[0][j], p[1][j], p[2][j], p[3][j], p[4][j], p[5][j], p[6][j] };
++                    #define DICOW_SORT2(x, y) { const float lo = v[x] < v[y] ? v[x] : v[y]; const float hi = v[x] < v[y] ? v[y] : v[x]; v[x] = lo; v[y] = hi; }
++                    DICOW_SORT2(0, 5) DICOW_SORT2(0, 3) DICOW_SORT2(1, 6) DICOW_SORT2(2, 4) DICOW_SORT2(0, 1) DICOW_SORT2(3, 5) DICOW_SORT2(2, 6)
++                    DICOW_SORT2(2, 3) DICOW_SORT2(3, 6) DICOW_SORT2(4, 5) DICOW_SORT2(1, 4) DICOW_SORT2(1, 3) DICOW_SORT2(3, 4)
++                    #undef DICOW_SORT2
++                    res[j] = v[3];
++                }
++                char * to = (char *) dst->data + i*dst->nb[0] + k*dst->nb[2];
++                for (int64_t j = 0; j < n; ++j) {
++                    *(float *) (to + j*dst->nb[1]) = res[j];
++                }
++            }
++        }
++        return;
++    }
++
+     std::vector<float> filter;
+     filter.reserve(filter_width);
+     for (int64_t i = 0; i < a->ne[0]; ++i) {
+@@ -8846,35 +9780,58 @@ static void whisper_exp_compute_token_level_timestamps_dtw(
      }
      tokens.push_back(whisper_token_eot(ctx));
  
@@ -762,3 +2893,66 @@ index 5b6e4b4..11e2b0b 100644
      // Get result tokens, pass then along to decoder to get cross attention QKs
      // used in timestamping
      // Decoder already returns only alignment head QKs, already concatenated in
+     // one tensor.
+-    whisper_kv_cache_clear(state->kv_self);
+-    whisper_batch_prep_legacy(state->batch, tokens.data(), tokens.size(), 0, 0);
+-    whisper_kv_cache_seq_rm(state->kv_self, 0, 0, -1);
+-    if (!whisper_decode_internal(*ctx, *state, state->batch, n_threads, true, nullptr, nullptr)) {
+-        WHISPER_LOG_INFO("DECODER FAILED\n");
+-        WHISPER_ASSERT(0);
++    // DiCoW: in even batches of at most DICOW_DTW_BATCH, each reading the ones before in the KV cache
++    whisper_kv_cache_clear(state->kv_self, !ctx->model.has_fddt);
++    const int n_tokens  = (int) tokens.size();
++    const int n_batches = ctx->model.has_fddt ? (n_tokens + DICOW_DTW_BATCH - 1)/DICOW_DTW_BATCH : 1;
++    int64_t n_heads = 0;
++    auto & data = state->aheads_cross_QKs_data;
++    std::vector<float> part;
++    for (int b = 0; b < n_batches; ++b) {
++        const int from = (int) ((int64_t) n_tokens*b/n_batches);
++        const int n    = (int) ((int64_t) n_tokens*(b + 1)/n_batches) - from;
++
++        const auto gpu = dicow_lock_gpu(*state); // until the heads are read
++        whisper_batch_prep_legacy(state->batch, tokens.data() + from, n, from, 0);
++        if (!whisper_decode_internal(*ctx, *state, state->batch, n_threads, true, nullptr, nullptr)) {
++            WHISPER_LOG_INFO("DECODER FAILED\n");
++            WHISPER_ASSERT(0);
++        }
++        const auto * QKs = state->aheads_cross_QKs;
++        WHISPER_ASSERT(QKs != nullptr);
++        WHISPER_ASSERT(QKs->type == GGML_TYPE_F32);
++        WHISPER_ASSERT(ggml_is_contiguous(QKs));
++        WHISPER_ASSERT(QKs->ne[0] == n && QKs->ne[1] == n_audio_ctx);
++        n_heads = QKs->ne[2];
++        data.resize((size_t) n_tokens*n_audio_ctx*n_heads);
++        if (n_batches == 1) {
++            ggml_backend_tensor_get(QKs, data.data(), 0, ggml_nbytes(QKs));
++        } else {
++            part.resize((size_t) n*n_audio_ctx*n_heads);
++            ggml_backend_tensor_get(QKs, part.data(), 0, ggml_nbytes(QKs));
++            for (int64_t r = 0; r < n_audio_ctx*n_heads; ++r) {
++                memcpy(data.data() + r*n_tokens + from, part.data() + r*n, n*sizeof(float));
++            }
++        }
+     }
+-    WHISPER_ASSERT(state->aheads_cross_QKs != nullptr);
+ 
+     const auto n_audio_tokens = n_frames/2;
+-    WHISPER_ASSERT(state->aheads_cross_QKs != NULL);
+-    WHISPER_ASSERT(n_audio_tokens <= state->aheads_cross_QKs->ne[1]);
+-    const auto n_tokens = state->aheads_cross_QKs->ne[0];
+-    const auto n_heads = state->aheads_cross_QKs->ne[2];
++    WHISPER_ASSERT(n_audio_tokens <= n_audio_ctx);
+ 
+     // Copy data from decoder buffer to a local CPU tensor, discarding unused audio
+     // tokens (i.e. discarding rows at the end of tensor)
+     // IN: Tensor with N_TOKENS*audio_ctx*N_ALIGNMENT_HEADS dims
+     // OUT: Tensor with N_TOKENS*N_AUDIO_TOKENS*N_ALIGNMENT_HEADS dims
+-    WHISPER_ASSERT(state->aheads_cross_QKs->type == GGML_TYPE_F32);
+-    WHISPER_ASSERT(ggml_is_contiguous(state->aheads_cross_QKs));
+     ggml_tensor * w = ggml_new_tensor_3d(gctx, GGML_TYPE_F32, n_tokens, n_audio_tokens, n_heads);
+-    auto & data = state->aheads_cross_QKs_data;
+-    data.resize(n_tokens * n_audio_ctx * n_heads);
+-    ggml_backend_tensor_get(state->aheads_cross_QKs, data.data(), 0, sizeof(float) * n_tokens * n_audio_ctx * n_heads);
+     for (int k = 0; k < n_heads; ++k) {
+         for (int j = 0; j < n_audio_tokens; ++j) {
+             memcpy(
