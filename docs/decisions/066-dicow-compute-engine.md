@@ -225,7 +225,7 @@ si ça prend du temps. »). Instead, the server looks at the card's free memory
 and the machine's before it admits a request and before it loads an engine: a
 request for an engine that does not fit is answered `busy` at its opening,
 before any audio leaves, and one already sent waits in line rather than being
-dropped (its own pull request, « Waiting for room »). Nemotron is turned on
+dropped (#155, « Waiting for room »). Nemotron is turned on
 once that is on the server, and after one new measure of Nemotron there (load,
 real-time factor, peak VRAM) at a moment the card has room:
 
