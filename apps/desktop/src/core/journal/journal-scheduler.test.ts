@@ -35,7 +35,9 @@ import {
 import { makeChatKeys } from "../chat/chat-keys";
 import { makeChatService } from "../chat/chat-service";
 import { revokeWithChat } from "./journal-layer";
+import type { Busy } from "../analysis/admission";
 import { AnalysisScheduler, HEAVY_ENGINE_BYTES } from "../analysis/scheduler";
+import { TRACE_BATCH } from "../../shared/traces";
 import { runEpisodePass } from "../episodes/episode-pass";
 import {
   doneSignature,
@@ -118,6 +120,8 @@ function scheduled(
     dictation?: FakeEngine;
     /** Engines the user's choice replaced, still unloading. */
     retiring?: readonly ResidentEngine[];
+    /** A call or a dictation going on (ADR 067). */
+    busy?: () => Busy;
     /** The final engine as the user's choice makes it now; `asr` without one. */
     current?: () => AsrEngine;
     /**
@@ -151,6 +155,7 @@ function scheduled(
     ...(writing.dictation === undefined
       ? {}
       : { dictationEngine: () => writing.dictation ?? null }),
+    ...(writing.busy === undefined ? {} : { busy: writing.busy }),
     readAudio: () => regionAudioReader(temp.db),
     signals: signals.service,
     processes: {
@@ -1510,5 +1515,81 @@ describe("the Vocabulary in the analysis scheduler", () => {
     addVocabularyWord(temp.db, { word: "Sondinne", note: null, nowMs: boot.wallMs(0) });
     await waitUntil(() => segmentText().includes("Bonjour Sondinne"), { label: "spelled" });
     expect(scalar(temp.db, "SELECT original_text FROM segments")).toBe("Bonjour Sondine");
+  });
+});
+
+describe("the journal beside traces in lots (DiCoW, ADR 067)", () => {
+  /** Closed traces (1 s of speech) 100 s apart after the seeded moment, each with its job. */
+  function traces(count: number): void {
+    boot.chunks(mic, 120, 300 + count * 100);
+    for (let index = 0; index < count; index += 1) {
+      boot.region(mic, 200 + index * 100, 201 + index * 100);
+    }
+    runEpisodePass(temp.db, { nowMs: boot.wallMs(300 + count * 100), fullScan: true });
+  }
+  const queuedTraces = () =>
+    Number(scalar(temp.db, "SELECT count(*) FROM jobs WHERE state = 'queued' AND priority = 50"));
+  /** DiCoW's terms on the fake engine; `whileRunning` sees each request's number. */
+  function inLots(whileRunning: (request: number) => void = () => undefined): FakeEngine {
+    let requests = 0;
+    const base = fakeEngine({
+      whileRunning: () => {
+        requests += 1;
+        whileRunning(requests);
+      },
+    });
+    return {
+      ...base,
+      resources: { ...base.resources, automaticStart: "in-use", tracesWhenWarm: false },
+    };
+  }
+
+  it("writes the journal while a lot of traces waits for a call to end", async () => {
+    traces(TRACE_BATCH);
+    let busy: Busy = null;
+    // The call begins while the moment is transcribed: every trace then waits for its end.
+    const asr = inLots((request) => {
+      if (request === 1) busy = "call";
+    });
+    const signals = fakeSignals({ idleSeconds: 300 });
+    const { scheduler: running } = scheduled(asr, fakeTextEngine(), signals, {
+      busy: () => busy,
+    });
+    await running.recover();
+    running.start();
+    await waitUntil(() => published() === 1, { label: "the journal written during the call" });
+    expect(queuedTraces()).toBe(TRACE_BATCH);
+  });
+
+  it("writes the journal before the traces when both may go", async () => {
+    traces(3);
+    let writtenAtFirstTrace: number | null = null;
+    const asr = inLots((request) => {
+      if (request === 2) writtenAtFirstTrace = published();
+    });
+    const { scheduler: running } = scheduled(
+      asr,
+      fakeTextEngine(),
+      fakeSignals({ idleSeconds: 300 }),
+    );
+    await running.recover();
+    running.start();
+    await waitUntil(() => queuedTraces() === 0, { label: "the traces done" });
+    expect(writtenAtFirstTrace).toBe(1);
+  });
+
+  it("lets the traces go while the journal waits for idle", async () => {
+    traces(3);
+    const asr = inLots();
+    const { scheduler: running } = scheduled(
+      asr,
+      fakeTextEngine(),
+      fakeSignals({ idleSeconds: 0 }),
+    );
+    await running.recover();
+    running.start();
+    await waitUntil(() => queuedTraces() === 0, { label: "the traces done while the Mac is used" });
+    expect(published()).toBe(0);
+    expect(events).toContain("journal.waiting");
   });
 });

@@ -406,9 +406,12 @@ said they would wait for a loaded model.
 
 - **In lots, as to a server** (Téo, 2026-11-25, for ADR 040): on an engine
   that says `tracesWhenWarm: false`, traces go in the residency (90 s)
-  after a conversation or a moment ended on it, or once `TRACE_BATCH` (30)
-  wait; a lot begun goes to its last trace. Still after every other job: a
-  job that comes in goes first, between two traces. At most
+  after a conversation or a moment ended on it, and those left when it ends
+  wait for the next time; or once `TRACE_BATCH` (30) wait, and that lot
+  goes to its last trace. Still after every other job, the automatic
+  journal included: a job that comes in goes first, between two traces; a
+  journal that may go is written first, and a refused trace never holds it
+  back, nor a journal that waits for idle the traces. At most
   `TRACES_PER_WARM_SESSION` (50) a lot; its count starts again after other
   work, or once 90 s passed with no trace, so a backlog goes 50 at a time
   with a rest between. Nemotron and Parakeet keep ADR 016's rule; the

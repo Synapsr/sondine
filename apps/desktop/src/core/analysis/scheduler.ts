@@ -771,10 +771,11 @@ export class AnalysisScheduler {
 
   /**
    * Whether traces go now on an engine that takes them in lots (DiCoW, ADR
-   * 067): in the residency after a conversation or a moment ended on it, in
-   * a lot begun, or once `TRACE_BATCH` wait; at most `tracesPerWarmSession`
-   * a lot. A lot that reached its cap waits for other work, or for the
-   * engine's residency to pass with no trace.
+   * 067): in the residency after a conversation or a moment ended on it,
+   * where those left at its end wait for the next time; or once
+   * `TRACE_BATCH` wait, a lot then going to its last trace. At most
+   * `tracesPerWarmSession` a lot: one that reached its cap waits for other
+   * work, or for the engine's residency to pass with no trace.
    */
   private tracesInLot(engine: AsrEngine, now: number): boolean {
     if (this.lastTraceAt !== null && now - this.lastTraceAt >= this.timing.idleUnloadMs) {
@@ -897,7 +898,7 @@ export class AnalysisScheduler {
       for (const job of runnableDictations(db, now)) this.publishDictated(job);
     }
     const picked = this.pick(now, traces);
-    if (final !== null && takesTraceLots(final)) {
+    if (takesTraceLots(final)) {
       // Once begun, down to the last one; none left, or none allowed now, ends the lot.
       if (picked === null) this.traceLot = false;
       else if (isTraceJob(picked.job) && this.tracesMakeBatch()) this.traceLot = true;
@@ -965,6 +966,17 @@ export class AnalysisScheduler {
       }
       this.publishStatus();
       return waitMs;
+    }
+    // A trace in a lot comes after every other work, the automatic journal
+    // included; refused, it holds nothing back, and a journal that waits
+    // (for idle) does not hold the traces either.
+    if (takesTraceLots(picked.engine) && isTraceJob(picked.job)) {
+      const automatic = this.automaticJournal(now);
+      if (automatic !== null) {
+        const journalWaitMs = await this.tickJournal(automatic.unit, automatic.engine, signal);
+        if (journalWaitMs === 0 || signal.aborted) return 0;
+        return Math.min(journalWaitMs, await this.tickJob(picked, this.now(), signal, true));
+      }
     }
     return this.tickJob(picked, now, signal, true);
   }
@@ -2419,7 +2431,7 @@ export class AnalysisScheduler {
       this.forgetBaseline(engine);
       // The traces belong to the final engine's load; a lot's, to the lot.
       const final = this.deps.engine();
-      if (final !== null && engine === final && !takesTraceLots(final)) this.tracesThisLoad = 0;
+      if (engine === final && !takesTraceLots(final)) this.tracesThisLoad = 0;
       this.deps.log.info("analysis.unloaded", { reason, engine: engine.manifest.id, ...fields });
     } catch (error) {
       this.deps.log.warn("analysis.unload-failed", { reason, message: messageOf(error) });
@@ -2461,7 +2473,7 @@ export class AnalysisScheduler {
       worker: (this.away.engine ?? this.here.engine ?? this.deps.engine())?.state() ?? "absent",
       automaticStart: this.automaticStart(),
       queued: analysisQueueCounts(this.deps.db),
-      tracesBatched: final !== null && takesTraceLots(final),
+      tracesBatched: takesTraceLots(final),
       running,
       waitingFor: [...waitingFor],
       waitingEpisodeId: waitingFor.length === 0 ? null : waitingEpisodeId,
@@ -2517,8 +2529,8 @@ function isCancelled(error: unknown): boolean {
 }
 
 /** DiCoW on this Mac (ADR 067): its traces go in lots, never only while it is warm. */
-function takesTraceLots(engine: AsrEngine): boolean {
-  return !isRemote(engine) && engine.resources.tracesWhenWarm === false;
+function takesTraceLots(engine: AsrEngine | null): boolean {
+  return engine !== null && !isRemote(engine) && engine.resources.tracesWhenWarm === false;
 }
 
 /** A trace's automatic job; a user request on a trace is a request. */
