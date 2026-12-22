@@ -17,6 +17,7 @@ import { CLOUD_WAITLIST_URL } from "../../../shared/cloud";
 import { errorMessage, orpc } from "../../core/orpc";
 import { useLocale } from "../../i18n/locale";
 import { m } from "../../paraglide/messages.js";
+import { getLocale } from "../../paraglide/runtime.js";
 import { SKY_PLUM, SkySurface } from "../welcome/sky-surface";
 import { SettingsGroup, SettingsRow } from "./settings-rows";
 
@@ -96,9 +97,11 @@ const engineText: Record<
 /**
  * How the Cloud transcribes, on a server that runs both engines (ADR 066):
  * asked of the server only while this page shows, and nothing when it runs
- * one. Each choice says the rest under the pointer.
+ * one. Each choice says the rest under the pointer, and an engine that counts
+ * more than its hours says how much, as the server counts it.
  */
 export function CloudEngineRow() {
+  const times = new Intl.NumberFormat(getLocale(), { maximumFractionDigits: 2 });
   const queryClient = useQueryClient();
   const engines = useQuery({
     ...orpc.compute.engines.queryOptions(),
@@ -127,14 +130,26 @@ export function CloudEngineRow() {
                 set.mutate({ engine: next });
               }}
             >
-              {offer.offered.map((engine) => (
-                <Tooltip key={engine}>
-                  <TooltipTrigger render={<ToggleGroupItem<CloudEngine> value={engine} />}>
-                    {engineText[engine].label()}
-                  </TooltipTrigger>
-                  <TooltipPopup className="max-w-[20rem]">{engineText[engine].info()}</TooltipPopup>
-                </Tooltip>
-              ))}
+              {offer.offered.map((engine) => {
+                const weight = offer.weights[engine] ?? 1;
+                const counted = weight === 1 ? null : times.format(weight);
+                return (
+                  <Tooltip key={engine}>
+                    <TooltipTrigger render={<ToggleGroupItem<CloudEngine> value={engine} />}>
+                      {counted === null
+                        ? engineText[engine].label()
+                        : m.cloud_engine_weighted({
+                            label: engineText[engine].label(),
+                            weight: counted,
+                          })}
+                    </TooltipTrigger>
+                    <TooltipPopup className="max-w-[20rem]">
+                      {engineText[engine].info()}
+                      {counted === null ? null : ` ${m.cloud_engine_weight({ weight: counted })}`}
+                    </TooltipPopup>
+                  </Tooltip>
+                );
+              })}
             </ToggleGroup>
           }
         />

@@ -1,6 +1,7 @@
 # 047 — Payer le Cloud Sondine depuis l'app
 
 Statut : **Accepted — 2026-11-27.** Téo veut que la 0.11 ouvre le Cloud « clean, comme Granola ou les autres apps du genre » : une personne installe Sondine, prend 60 minutes gratuites en un clic, s'abonne et gère tout depuis l'app. La conception a été validée le même jour par le fil de coordination, puis construite par Claude Opus 5.5.
+Amendé le 2026-12-22 par l'[ADR 066](066-dicow-compute-engine.md) (« Nemotron counts 1.5 ») : là où le serveur propose deux moteurs, une heure d'audio sur Nemotron compte 1,5 heure du forfait (essai, période, recharges), et les conditions passent à une version datée du 2026-12-22.
 Amende : [ADR 040](040-remote-compute.md) (la place de bêta devient une place de vague, avec un essai) et [ADR 002](002-local-only.md) (une question de plus au serveur choisi). Ne change rien à l'[ADR 042](042-usage-statistics.md) : aucun champ nouveau dans le rapport anonyme.
 
 ## Contexte
@@ -56,7 +57,7 @@ L'ADR 040 a ouvert une bêta gratuite de quelques places sur une machine de Syna
 
 ### 5. Le droit de la consommation
 
-- **Rétractation, au prorata des heures utilisées.** Au paiement, la personne demande que le service commence tout de suite. Si elle se rétracte dans les 14 jours, elle paie les heures déjà utilisées, au prorata du prix : heures de la période ÷ 40 h × prix payé pour l'abonnement, heures utilisées ÷ 10 h × 10 € pour une recharge (article L.221-25 du Code de la consommation ; Téo, 2026-11-27). Le texte d'acceptation de Checkout le dit, en français et en anglais (`CONSENT`, `billing.ts`).
+- **Rétractation, au prorata des heures utilisées.** Au paiement, la personne demande que le service commence tout de suite. Si elle se rétracte dans les 14 jours, elle paie les heures déjà utilisées, au prorata du prix : heures de la période utilisées (au poids de leur moteur, ADR 066) ÷ 40 h × prix payé pour l'abonnement, heures utilisées ÷ 10 h × 10 € pour une recharge (article L.221-25 du Code de la consommation ; Téo, 2026-11-27). Le texte d'acceptation de Checkout le dit, en français et en anglais (`CONSENT`, `billing.ts`).
 - **Confirmation sur support durable** (article L.221-13). C'est l'e-mail de reçu de Stripe et la facture PDF, avec un lien vers les conditions et une phrase qui résume la rétractation. Pour une recharge, la session Checkout porte elle-même ce pied de facture (`INVOICE_FOOTER`, avec la date d'acceptation). Pour un abonnement, ce sont le pied de facture par défaut du compte et les e-mails de reçu, réglés dans le tableau de bord de Stripe.
 - **Pas de médiateur de la consommation.** C'est la décision de Téo, le 2026-11-27 : « on oublie, c'est pas important ». Il a entendu le risque : l'article L.612-1 impose à un professionnel qui vend à des particuliers de proposer un médiateur, et l'article L.641-1 prévoit une amende administrative en cas de manquement. Le site retire l'emplacement `MEDIATOR` et son blocage. À revoir si le Cloud s'ouvre au-delà des premières vagues.
 

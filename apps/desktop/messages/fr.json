@@ -2180,6 +2180,8 @@
   "cloud_engine_efficient_info": "Pour la plupart des conversations, dans une seule langue. 3 à 4 fois plus rapide ; l’instant de chaque mot est estimé.",
   "cloud_engine_multilingual": "Conversations multilingues",
   "cloud_engine_multilingual_info": "Seulement si une même conversation mêle plusieurs langues. Plus lent ; l’instant de chaque mot vient du modèle.",
+  "cloud_engine_weighted": "{label} · {weight}×",
+  "cloud_engine_weight": "Chaque heure d’audio en compte {weight}.",
   "cloud_wave_taken": "{percent} % des places prises",
   "cloud_wave_full": "Le tarif fondateur est complet",
   "cloud_wave_full_detail": "Toutes les places au tarif fondateur sont prises. Laissez votre adresse pour les suivantes, ou transcrivez sur votre propre machine.",

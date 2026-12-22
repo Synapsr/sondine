@@ -20,7 +20,7 @@ The audio of finished conversations: the speech, up to 1.5 s before and 0.8 s af
 ## What the others keep
 
 - **The server's program, in memory:** the audio until it is transcribed, the text until your Mac has it, ten minutes at most.
-- **The server's program, on disk, for your place:** a hash of its token, when it was made, when it was last charged for a transcription, the seconds transcribed in the period (the total for the trial). If you subscribe: a random reference of the place at Stripe and your Stripe customer and subscription identifiers, with which Synapsr can find in Stripe who paid. A trial never used and given back is erased; otherwise the place stays until the operator removes it, at your request.
+- **The server's program, on disk, for your place:** a hash of its token, when it was made, when it was last charged for a transcription, the seconds of your plan used in the period (the total for the trial), and the seconds of audio each engine transcribed in the month. If you subscribe: a random reference of the place at Stripe and your Stripe customer and subscription identifiers, with which Synapsr can find in Stripe who paid. A trial never used and given back is erased; otherwise the place stays until the operator removes it, at your request.
 - **The server's log:** the time and the kind of each event. No content, no duration, no place, no address.
 - **Cloudflare**, which carries the connection: your IP address, the times and the sizes, never the content. It passes the address to the server, which keeps a salted hash of it in memory to limit trials per address.
 - **Stripe**, if you pay, in your browser: your e-mail, billing address, card and, if you give it, your VAT number. Sondine never talks to Stripe.
@@ -37,6 +37,7 @@ The audio of finished conversations: the speech, up to 1.5 s before and 0.8 s af
 
 - **Offline, or the server busy:** conversations wait on the Mac and Sondine tries again less and less often (30 seconds to 15 minutes). "Transcribe now" tries at once. Retention keeps running: "Keep audio" protects a conversation.
 - **Limits:** one request at a time for everyone, each in turn; 60 minutes for the trial, then 40 hours per paid period, plus your top-ups. Once they are used, conversations wait on the Mac and go as soon as hours come back.
+- **Two engines**, in **Settings ▸ Transcription**, under the Cloud's card: "Efficient (recommended)" (DiCoW, the default) or "Multilingual conversations" (Nemotron 3.5 Transcribe 30B), for a conversation that mixes languages. An hour of audio on Nemotron counts as 1.5 hours of your plan; on DiCoW, as one. Both run on the same server, which receives and keeps the same things, and counts the hours each engine transcribed. When someone has just transcribed with the other, the server changes models before your request: 10 to 35 seconds more.
 - **Network:** about 115 MB per hour of audio, on any connection, metered ones included.
 - **Deletion:** what is leaving stops within about a second. What already left cannot be called back; the server drops it when your Mac says so, or ten minutes after it last heard from your Mac or finished transcribing.
 - **Dictations** go on on your Mac meanwhile, and the journal goes on where you chose.

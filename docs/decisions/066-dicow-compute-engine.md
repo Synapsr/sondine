@@ -20,7 +20,7 @@ trouve ça con de réserver de la place. Est-ce qu'on peut pas faire un truc,
 autoriser les demandes et mettre en file d'attente ? C'est pas grave si ça
 prend du temps. »): nothing is set aside on the shared card; an engine runs
 once the card and the memory have room for it, and requests wait for it; see
-« Waiting for room ».
+« Waiting for room ». Amended 2026-12-22 (Téo: « j'aimerais proposer Nemotron sur le serveur […] dire que ça utilise 1,5 fois le temps, son crédit, pour inciter plus les gens à utiliser DiCoW »): where both run, an hour on Nemotron counts 1.5 hours of a place's plan, and the server counts each engine's hours; see « Nemotron counts 1.5 ».
 
 ## Context
 
@@ -162,8 +162,52 @@ quel modèle il veut et mettre en défaut DiCoW ? »
   guides and changelog say nothing of it until the second engine is turned
   on, with its note then.
 - **What leaves does not change**: the same server, the same audio; the choice
-  adds an engine's id inside the sealed job. `docs/network.md` and the privacy
-  policy hold as they are.
+  adds an engine's id inside the sealed job. What the server keeps changes
+  with the weight: see « Nemotron counts 1.5 ».
+
+### Nemotron counts 1.5
+
+Téo (2026-12-22) wants Nemotron offered on the Cloud, to know who uses it, and
+DiCoW chosen more often: Nemotron holds most of a shared 16 GB card (19 GB of
+weights, 14.5 GB of RAM besides) where DiCoW takes 4 GB.
+
+- **A weight per engine.** `ServerEngine.weight`: DiCoW 1, Nemotron 1.5
+  (`NEMOTRON_WEIGHT`). It applies only on a server that offers a choice: with
+  one engine, Nemotron's included, every hour weighs one, since nobody could
+  have chosen otherwise (`weightOf`).
+- **What is charged.** `usage/<id>.json`'s `seconds` are the plan's seconds,
+  audio at its engine's weight, for every plan: the trial's 60 minutes, a
+  period's 40 hours, the beta's hours, then top-ups. `own` places stay
+  unlimited; their seconds are counted the same way.
+- **Admission.** A request is refused with `quota` when its audio at its
+  engine's weight, plus the requests not charged yet at theirs
+  (`Sessions.pendingSeconds`), is more than what is left. A Nemotron request
+  the hours left pay only at DiCoW's weight is refused; the same audio on DiCoW
+  passes.
+- **The Mac is told.** Each entry of `engines` gains `weight`, optional in
+  `ServedEngine` (a loose object: a Mac 0.27 drops it; a server from before
+  sends none, read as 1). Golden answers in
+  `packages/engines/src/remote/fixtures/engines-replies.jsonl`, read by the
+  current schema and by 0.27's. `compute.engines` carries the weights to the
+  window, and the row says « Conversations multilingues · 1,5× », with « Chaque
+  heure d'audio en compte 1,5. » under the pointer (Téo wants the fewest
+  words). The gauge reads the server's `usedSeconds`, which is what was
+  charged: it needs no change.
+- **What the server learns.** `usage/<id>.json` gains `engines`: the seconds
+  of audio each engine transcribed for the place in the UTC calendar month,
+  by the engine's id. Counts alone, never audio, text, or what a request was.
+  `sondine-compute engines` adds them up: each engine's hours of the month,
+  and how many places used it. A file from before reads as it is; a file this
+  version writes is refused by an older server's strict schema (it reads the
+  place as never charged that month): back up `state/` before the update, and
+  roll back with the copy.
+- **A Mac 0.27** never chooses: it gets the default, DiCoW, at 1×.
+- **Texts.** The terms get a new dated version (ADR 047), with the weight and
+  withdrawal pro rata of the hours used; Checkout's consent says « heures déjà
+  utilisées » for « transcrites »; the privacy policy and `docs/network.md`
+  name the engines' counts.
+- **Turning it on** waits for a measure of Nemotron on the shared card, and
+  for the terms' new version to be published before the server links to it.
 
 ### Readable text
 

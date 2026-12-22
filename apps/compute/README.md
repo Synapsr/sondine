@@ -242,6 +242,26 @@ that do not choose, get the default. A request for the other engine waits for th
 the card first, about 10 s towards DiCoW and 25 to 35 s towards Nemotron; the
 server logs each change as `engine-switched`, with its duration.
 
+With both, an hour of audio on Nemotron costs 1.5 hours of a place's plan
+(trial, Cloud, beta, top-ups), at admission and when charged; DiCoW's costs
+one. The server tells Macs each engine's weight in `engines`, and Sondine
+0.28 shows « Conversations multilingues · 1,5× ». A server with one engine
+counts every hour as one, Nemotron's included. `own` places stay unlimited.
+Each place's `usage/` file also counts the seconds of audio each engine
+transcribed in the UTC month, and `sondine-compute engines` adds them up:
+
+```text
+2026-12
+dicow-v3.3-large-nemotron-diar         12.4 h  5 places
+nemotron-3.5-transcribe-iq4nl           1.5 h  1 place
+```
+
+> **Before updating to this version:** back up `state/` (`cp -a state
+> state.bak-avant-poids-$(date -u +%Y%m%dT%H%MZ)`). A `usage/` file it writes
+> holds the engines' counts, which an older server's strict schema refuses: it
+> would read that place as never charged this month. Roll back with the copy,
+> not on the files this version wrote. Older files are read as they are.
+
 ### Waiting for room on a shared card
 
 Before it takes a request for an engine that is not loaded, and before it

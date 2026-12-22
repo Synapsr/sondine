@@ -5,9 +5,6 @@ import { parseArgs } from "node:util";
 import {
   createDicowEngine,
   createSpeechWorkerEngine,
-  DICOW_CAPABILITIES,
-  DICOW_MANIFEST,
-  DICOW_MODEL_SHA256,
   DIARIZER_ARTIFACT,
   DICOW_MODEL,
   NEMOTRON_ARTIFACT,
@@ -26,7 +23,7 @@ import {
 import { formatServerLink, parseEndpoint, QuotaPlan } from "@sondine/engines/remote";
 import { BillingService } from "./billing.ts";
 import { ClientStore, planOf, SERVING_BEAT_MS, TOPUP_SECONDS } from "./clients.ts";
-import { createComputeServer, NEMOTRON_SERVED, type ServerEngine } from "./server.ts";
+import { createComputeServer, DICOW_SERVED, NEMOTRON_SERVED, type ServerEngine } from "./server.ts";
 import { createRoom, DEFAULT_NEEDS, DEFAULT_ROOM_WAIT_MS, NO_ROOM, parseNeed } from "./room.ts";
 import { Sessions } from "./sessions.ts";
 import { workerExitFields } from "./worker-failure.ts";
@@ -58,6 +55,7 @@ export const USAGE = `sondine-compute: transcribes for Macs that cannot run Sond
   sondine-compute topup ID [--hours N | --minutes N]
                                             adds persistent top-up hours to a Cloud plan (default 10 h)
   sondine-compute list                      the Macs, their plan, and the hours used
+  sondine-compute engines                   this month, by engine: hours of audio, and the places they were for
   sondine-compute remove ID                 removes one; its link stops working at once
   sondine-compute rekey ID --endpoint URL   a new link for the same place (a lost Mac); the old one stops
   sondine-compute places [N]                the Cloud wave's places, and how many are taken; N sets them (0 closes)
@@ -66,7 +64,8 @@ export const USAGE = `sondine-compute: transcribes for Macs that cannot run Sond
 Environment:
   SONDINE_COMPUTE_STATE    the server's key and the Macs' hashes (default ./state)
   SONDINE_COMPUTE_ENGINE   nemotron (30B, default) or dicow (1.6B + Nemotron-3-Diarization 99M, ~4 GB VRAM),
-                           or both, comma-separated, the first the default: Macs choose (ADR 066)
+                           or both, comma-separated, the first the default: Macs choose (ADR 066),
+                           and an hour on Nemotron then counts 1.5 hours of a place's plan
   SONDINE_COMPUTE_MODEL    the model file, checked by its SHA-256 (default ./model/model.gguf; nemotron only)
   SONDINE_COMPUTE_SPEECH   speech.cpp ${SPEECH_CPP_RUNTIME.version}'s executable (default ./speech)
   SONDINE_COMPUTE_DIARIZER_MODEL  Nemotron-3-Diarization 99M Q8_0 GGUF (default ./model/diarizer.gguf; dicow only)
@@ -94,8 +93,8 @@ Payment, for a server that sells its Cloud (ADR 047); all three, or none:
   SONDINE_COMPUTE_STRIPE_WEBHOOK_SECRET  the webhook's signing secret; Stripe calls PUBLIC_URL/v1/stripe
   SONDINE_COMPUTE_PUBLIC_URL             this server's public address, where Stripe sends the browser back
   SONDINE_COMPUTE_STRIPE_PORTAL          a customer portal configuration (bpc_…), optional
-  SONDINE_COMPUTE_TERMS_URL              the dated terms Checkout links to, in English (default https://sondine.app/terms/2026-11-27)
-  SONDINE_COMPUTE_TERMS_URL_FR           the same in French (default https://sondine.app/fr/terms/2026-11-27)
+  SONDINE_COMPUTE_TERMS_URL              the dated terms Checkout links to, in English (default https://sondine.app/terms/2026-12-22)
+  SONDINE_COMPUTE_TERMS_URL_FR           the same in French (default https://sondine.app/fr/terms/2026-12-22)
 `;
 
 export interface CliIo {
@@ -192,8 +191,8 @@ function billingFrom(
     publicUrl,
     termsUrl: {
       // A fixed version: what a buyer accepts never changes under them.
-      en: env["SONDINE_COMPUTE_TERMS_URL"] ?? "https://sondine.app/terms/2026-11-27",
-      fr: env["SONDINE_COMPUTE_TERMS_URL_FR"] ?? "https://sondine.app/fr/terms/2026-11-27",
+      en: env["SONDINE_COMPUTE_TERMS_URL"] ?? "https://sondine.app/terms/2026-12-22",
+      fr: env["SONDINE_COMPUTE_TERMS_URL_FR"] ?? "https://sondine.app/fr/terms/2026-12-22",
     },
     ...(portal === undefined || portal === "" ? {} : { portalConfiguration: portal }),
     log,
@@ -319,15 +318,7 @@ export async function runCli(args: readonly string[], io: CliIo = {}): Promise<n
               ...(Object.keys(workerEnv).length === 0 ? {} : { env: workerEnv }),
               onExit,
             });
-            return {
-              engine,
-              served: {
-                id: DICOW_MANIFEST.id,
-                version: DICOW_MANIFEST.version,
-                modelSha256: DICOW_MODEL_SHA256,
-                maxRequestSeconds: DICOW_CAPABILITIES.maxRequestSeconds,
-              },
-            };
+            return { engine, served: DICOW_SERVED };
           }
           const weights = env("MODEL", join("model", "model.gguf"));
           if (!existsSync(weights)) throw new CliError(`no model at ${weights}`);
@@ -391,7 +382,8 @@ export async function runCli(args: readonly string[], io: CliIo = {}): Promise<n
           needs,
           log,
           known: (id) => clients.has(id),
-          onTranscribed: (id, seconds) => clients.charge(id, seconds, betaSecondsPerMonth),
+          onTranscribed: (id, seconds, engine) =>
+            clients.charge(id, seconds, betaSecondsPerMonth, engine),
         });
         const header = envMap["SONDINE_COMPUTE_ADDRESS_HEADER"]?.toLowerCase();
         const server = createComputeServer({
@@ -516,6 +508,17 @@ export async function runCli(args: readonly string[], io: CliIo = {}): Promise<n
             billing?.subscription === undefined ? "" : `  ${billing.subscription.status}`;
           out(`${id.slice(0, 12)}  ${plan.padEnd(5)}  ${limit}${extra}  ${client.name}${status}`);
         }
+        return 0;
+      }
+      case "engines": {
+        const { month, engines } = clients.engineMonth();
+        out(month);
+        for (const [id, { seconds, places }] of engines) {
+          out(
+            `${id.padEnd(32)}  ${formatHours(seconds).padStart(8)}  ${places} place${places === 1 ? "" : "s"}`,
+          );
+        }
+        if (engines.size === 0) out("nothing transcribed yet");
         return 0;
       }
       case "remove": {

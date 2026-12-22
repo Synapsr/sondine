@@ -2065,9 +2065,14 @@ export type ComputeStatus = z.output<typeof ComputeStatus>;
 export const CloudEngine = z.enum(["efficient", "multilingual"]);
 export type CloudEngine = z.output<typeof CloudEngine>;
 
-/** `offered`: what the Cloud's server lets choose, empty when it runs one engine. */
+/**
+ * `offered`: what the Cloud's server lets choose, empty when it runs one engine.
+ * `weights`: for each one offered, the hours of the plan one hour of audio
+ * costs, as the server counts them (1 when it does not say).
+ */
 export const ComputeEngines = z.strictObject({
   offered: z.array(CloudEngine),
+  weights: z.partialRecord(CloudEngine, z.number().positive()),
   chosen: CloudEngine,
 });
 export type ComputeEngines = z.output<typeof ComputeEngines>;

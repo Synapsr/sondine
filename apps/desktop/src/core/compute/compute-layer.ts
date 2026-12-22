@@ -127,11 +127,15 @@ export const computeLayer = (options: ComputeOptions = {}) =>
       const offeredEngines = async (): Promise<ComputeEngines> => {
         const { beta: place, cloudEngine } = computeSettings(db);
         const listed = place === null ? null : await listEngines(place, network).catch(() => null);
-        const ids = new Set(listed?.map(({ id }) => id) ?? []);
+        const weight = new Map(listed?.map(({ id, weight: given }) => [id, given ?? 1]) ?? []);
         const known = (["efficient", "multilingual"] as const).filter((kind) =>
-          ids.has(CLOUD_ENGINE_IDS[kind]),
+          weight.has(CLOUD_ENGINE_IDS[kind]),
         );
-        return { offered: known.length > 1 ? known : [], chosen: cloudEngine };
+        if (known.length < 2) return { offered: [], weights: {}, chosen: cloudEngine };
+        const weights = Object.fromEntries(
+          known.map((kind) => [kind, weight.get(CLOUD_ENGINE_IDS[kind]) ?? 1]),
+        );
+        return { offered: known, weights, chosen: cloudEngine };
       };
 
       return Compute.of({

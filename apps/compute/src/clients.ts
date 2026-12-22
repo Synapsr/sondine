@@ -21,7 +21,8 @@ import { z } from "zod";
 // What the server keeps on disk, all of it: its key; for each client a
 // token's hash, its kind/plan/quotas and opaque label in `clients/` (written
 // by the CLI, and by the server when someone takes a place); when it was last
-// charged and the seconds transcribed in `usage/`; for a place that paid, its
+// charged, the hours of its plan used, and the seconds of audio of the month
+// each engine transcribed (ADR 066) in `usage/`; for a place that paid, its
 // Stripe customer and subscription in `billing/`; the Stripe events already
 // handled; and the wave's number of places. `usage/`, `billing/` and the events
 // are written by the running server alone. Never audio, text, or what a
@@ -48,16 +49,35 @@ const Client = z.strictObject({
 });
 export type Client = z.output<typeof Client>;
 
+/**
+ * Seconds of audio each engine transcribed for a place in `month`, the UTC
+ * calendar month, by the id the server names it (ADR 066): counts alone.
+ */
+const EngineSeconds = z.strictObject({
+  month: z.string(),
+  seconds: z.record(z.string().max(64), z.number().nonnegative()),
+});
+export type EngineSeconds = z.output<typeof EngineSeconds>;
+
 const Usage = z.strictObject({
   lastUsedAt: z.int(),
   month: z.string(),
+  /** The hours of the plan used this period: audio at its engine's weight (ADR 066). */
   seconds: z.number(),
   /** Cumulative seconds across months (stored only for `trial` clients). */
   totalSeconds: z.number().nonnegative().optional(),
   /** Cumulative top-up seconds already spent (stored only once top-ups are spent). */
   extraSpent: z.number().nonnegative().optional(),
+  /** Absent from files written before 2026-12-22, and from places never charged since. */
+  engines: EngineSeconds.optional(),
 });
 export type Usage = z.output<typeof Usage>;
+
+/** One engine's month: seconds of audio, and the places they were for. */
+export interface EngineTotal {
+  readonly seconds: number;
+  readonly places: number;
+}
 
 const KeyFile = z.strictObject({ publicKey: z.base64url(), privateKey: z.base64url() });
 
@@ -330,14 +350,22 @@ export class ClientStore {
     const month = this.periodOf(id);
     if (!stored.success) return { lastUsedAt: 0, month, seconds: 0 };
     if (stored.data.month === month) return stored.data;
-    const { totalSeconds, extraSpent, lastUsedAt } = stored.data;
+    const { totalSeconds, extraSpent, lastUsedAt, engines } = stored.data;
     return {
       lastUsedAt,
       month,
       seconds: 0,
       ...(totalSeconds === undefined ? {} : { totalSeconds }),
       ...(extraSpent === undefined ? {} : { extraSpent }),
+      // Counted by calendar month, not by the plan's period.
+      ...(engines === undefined ? {} : { engines }),
     };
+  }
+
+  /** The seconds of audio each engine transcribed for a place this calendar month. */
+  engineSeconds(id: string): Readonly<Record<string, number>> {
+    const engines = this.usage(id).engines;
+    return engines?.month === monthOf(this.now()) ? engines.seconds : {};
   }
 
   /** Current plan, usage and limits for one client. */
@@ -395,14 +423,30 @@ export class ClientStore {
   }
 
   /**
-   * Charges transcribed seconds to `usage/<id>.json` only (never touches
-   * `clients/<id>.json`). Keeps `own` and `beta` usage files minimal when no
-   * top-up is spent.
+   * Charges transcribed audio to `usage/<id>.json` only (never touches
+   * `clients/<id>.json`): `audioSeconds` at the engine's weight against the
+   * plan, and as they are in the engine's count of the month (ADR 066). Keeps
+   * `own` and `beta` usage files minimal when no top-up is spent.
    */
-  charge(id: string, seconds: number, betaSecondsPerMonth: number | null = null): void {
+  charge(
+    id: string,
+    audioSeconds: number,
+    betaSecondsPerMonth: number | null = null,
+    engine: { readonly id: string; readonly weight: number } | null = null,
+  ): void {
     const parsed = Client.safeParse(readJson(this.clientPath(id)));
     if (!parsed.success) return;
     const usage = this.usage(id);
+    const seconds = audioSeconds * (engine?.weight ?? 1);
+    const month = monthOf(this.now());
+    const counted = this.engineSeconds(id);
+    const engines: EngineSeconds | undefined =
+      engine === null
+        ? usage.engines
+        : {
+            month,
+            seconds: { ...counted, [engine.id]: (counted[engine.id] ?? 0) + audioSeconds },
+          };
     const snapshot = this.quota(id, betaSecondsPerMonth);
     if (snapshot === null) return;
 
@@ -425,6 +469,7 @@ export class ClientStore {
         seconds: usage.seconds + seconds,
         totalSeconds: nextTotal,
         ...(nextExtraSpent > 0 ? { extraSpent: nextExtraSpent } : {}),
+        ...(engines === undefined ? {} : { engines }),
       } satisfies Usage);
       return;
     }
@@ -436,7 +481,23 @@ export class ClientStore {
       seconds: nextSeconds,
       ...(usage.totalSeconds === undefined ? {} : { totalSeconds: usage.totalSeconds }),
       ...(nextExtraSpent > 0 ? { extraSpent: nextExtraSpent } : {}),
+      ...(engines === undefined ? {} : { engines }),
     } satisfies Usage);
+  }
+
+  /**
+   * This calendar month, by engine: the hours of audio it transcribed, and
+   * how many places it transcribed for (ADR 066). For the operator: `engines`.
+   */
+  engineMonth(): { readonly month: string; readonly engines: Map<string, EngineTotal> } {
+    const engines = new Map<string, EngineTotal>();
+    for (const { id } of this.list()) {
+      for (const [engine, seconds] of Object.entries(this.engineSeconds(id))) {
+        const total = engines.get(engine) ?? { seconds: 0, places: 0 };
+        engines.set(engine, { seconds: total.seconds + seconds, places: total.places + 1 });
+      }
+    }
+    return { month: monthOf(this.now()), engines };
   }
 
   /** A self-claimed open-beta place, or null when all `places` are taken by active users. */

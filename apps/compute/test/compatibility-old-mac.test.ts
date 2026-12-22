@@ -1,13 +1,11 @@
 import {
-  DICOW_CAPABILITIES,
   DICOW_MANIFEST,
-  DICOW_MODEL_SHA256,
   NEMOTRON_ARTIFACT,
   NEMOTRON_MANIFEST,
   READABLE_FAILED,
 } from "@sondine/engines";
 import { afterEach, expect, it, vi } from "vitest";
-import { NEMOTRON_SERVED } from "../src/server.ts";
+import { DICOW_SERVED, NEMOTRON_SERVED } from "../src/server.ts";
 import { DEFAULT_NEEDS } from "../src/room.ts";
 import { servePeer, transcribeOnce } from "./peers.ts";
 import { ask, gib, serveRoom, watching } from "./room-peers.ts";
@@ -23,12 +21,7 @@ let stop: () => Promise<void> = async () => undefined;
 afterEach(() => stop());
 
 it("a Mac 0.27 gets the server's engine, DiCoW, under Nemotron's names", async () => {
-  const peer = await servePeer({
-    id: DICOW_MANIFEST.id,
-    version: DICOW_MANIFEST.version,
-    modelSha256: DICOW_MODEL_SHA256,
-    maxRequestSeconds: DICOW_CAPABILITIES.maxRequestSeconds,
-  });
+  const peer = await servePeer(DICOW_SERVED);
   stop = peer.stop;
   const result = await transcribeOnce(peer.link);
   expect(result.text).toBe("bonjour");
@@ -40,27 +33,14 @@ it("a Mac 0.27 gets the server's engine, DiCoW, under Nemotron's names", async (
 });
 
 it("a Mac 0.27 gets the default, DiCoW, from a server running both", async () => {
-  const peer = await servePeer([
-    {
-      id: DICOW_MANIFEST.id,
-      version: DICOW_MANIFEST.version,
-      modelSha256: DICOW_MODEL_SHA256,
-      maxRequestSeconds: DICOW_CAPABILITIES.maxRequestSeconds,
-    },
-    NEMOTRON_SERVED,
-  ]);
+  const peer = await servePeer([DICOW_SERVED, NEMOTRON_SERVED]);
   stop = peer.stop;
   await transcribeOnce(peer.link);
   expect(peer.trail).toEqual([`ran:${DICOW_MANIFEST.id}`]);
 });
 
 it("a Mac 0.27 takes a text whose marks were written, and one where that failed, which the log says", async () => {
-  const dicow = {
-    id: DICOW_MANIFEST.id,
-    version: DICOW_MANIFEST.version,
-    modelSha256: DICOW_MODEL_SHA256,
-    maxRequestSeconds: DICOW_CAPABILITIES.maxRequestSeconds,
-  };
+  const dicow = DICOW_SERVED;
   for (const [ran, logged] of [
     [{ runtime: "dicow-worker 1, readable large" }, [{ event: "transcribed" }]],
     [
@@ -86,13 +66,7 @@ it("a Mac 0.27 takes a text whose marks were written, and one where that failed,
 });
 
 it("a Mac 0.27 reads a full card as a busy server, sends no audio, and waits in line once sent", async () => {
-  const dicow = {
-    id: DICOW_MANIFEST.id,
-    version: DICOW_MANIFEST.version,
-    modelSha256: DICOW_MODEL_SHA256,
-    maxRequestSeconds: DICOW_CAPABILITIES.maxRequestSeconds,
-  };
-  const peer = await serveRoom([dicow, NEMOTRON_SERVED], {
+  const peer = await serveRoom([DICOW_SERVED, NEMOTRON_SERVED], {
     needs: new Map([[DICOW_MANIFEST.id, DEFAULT_NEEDS.dicow]]),
     reading: gib(0.8, 30),
   });
@@ -109,4 +83,15 @@ it("a Mac 0.27 reads a full card as a busy server, sends no audio, and waits in 
   });
   await expect(ask(peer.mac(), { fetch: sent.fetch })).resolves.toMatchObject({ text: "bonjour" });
   expect(peer.engines.trail).toEqual([`ran:${DICOW_MANIFEST.id}`]);
+});
+
+it("charges a Mac 0.27's request on a server running both at DiCoW's weight, 1×", async () => {
+  const peer = await servePeer([DICOW_SERVED, NEMOTRON_SERVED], undefined, {
+    plan: "trial",
+    limitSeconds: 60,
+  });
+  stop = peer.stop;
+  await transcribeOnce(peer.link);
+  expect(peer.clients.quota(peer.id)).toMatchObject({ usedSeconds: 1 });
+  expect(peer.clients.engineSeconds(peer.id)).toEqual({ [DICOW_MANIFEST.id]: 1 });
 });
