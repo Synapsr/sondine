@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Sondine Readable.app (Contents/Helpers): sondine-readable, DiCoW's
+     capitals and punctuation on ONNX Runtime's CPU (ADR 067). Words come in
+     on stdin and go out on stdout, so it needs no device, no application
+     group and no network: the same entitlements as Sondine DiCoW.app. -->
+<plist version="1.0">
+  <dict>
+    <!-- ADR 010: App Sandbox with no network entitlement denies outbound
+         network; scripts/check-package.mjs proves it on every signed build. -->
+    <key>com.apple.security.app-sandbox</key>
+    <true/>
+    <!-- Its model's two files, read-only (ADR 013). The sandbox denies the app
+         bundle, the group container (database, spool) and the rest of home. -->
+    <key>com.apple.security.temporary-exception.files.home-relative-path.read-only</key>
+    <array>
+      <string>/Library/Application Support/Sondine/models/</string>
+    </array>
+  </dict>
+</plist>

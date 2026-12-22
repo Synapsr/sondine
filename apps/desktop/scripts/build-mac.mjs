@@ -14,6 +14,9 @@
 //      the DiCoW worker, stages them as build/stage/Sondine DiCoW.app
 //      (scripts/dicow-worker.mjs) and signs it with its own entitlements
 //      (ADR 067),
+//   3'''. stages sondine-readable, DiCoW's capitals and punctuation on ONNX
+//      Runtime, as build/stage/Sondine Readable.app with ONNX Runtime's
+//      license, and signs it with its own entitlements (ADR 067),
 //   3a. stages llama.cpp's server as build/stage/Sondine Text.app from the
 //      pinned release archive (checked by sha256, then every staged file by
 //      its own) with its license, signs each library and the app with its
@@ -81,6 +84,7 @@ import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { fileURLToPath } from "node:url";
 import { LLAMA_CPP_RUNTIME } from "../../../packages/engines/src/llama-cpp/runtime.ts";
+import { READABLE_RUNTIME } from "../../../packages/engines/src/dicow-native/readable-runtime.ts";
 import { SPEECH_CPP_RUNTIME } from "../../../packages/engines/src/speech-cpp/runtime.ts";
 import { WESPEAKER_MODEL } from "../../../packages/engines/src/voice/wespeaker.ts";
 import { TEST_UPDATE_FEED } from "../src/shared/updates.ts";
@@ -98,6 +102,7 @@ const extensionDist = fileURLToPath(
 const stage = `${app}build/stage/`;
 const speechApp = `${stage}Sondine Speech.app`;
 const textApp = `${stage}Sondine Text.app`;
+const readableApp = `${stage}${READABLE_RUNTIME.app}`;
 const voiceApp = `${stage}Sondine Voice.app`;
 const notchApp = `${stage}Sondine Notch.app`;
 const dictationApp = `${stage}Sondine Dictation.app`;
@@ -412,6 +417,57 @@ function stageVoiceApp() {
   }
 }
 
+const readableInfoPlist = `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+  <dict>
+    <key>CFBundleIdentifier</key>
+    <string>${READABLE_RUNTIME.bundleId}</string>
+    <key>CFBundleName</key>
+    <string>Sondine Readable</string>
+    <key>CFBundleExecutable</key>
+    <string>${READABLE_RUNTIME.executable}</string>
+    <key>CFBundlePackageType</key>
+    <string>APPL</string>
+    <key>CFBundleInfoDictionaryVersion</key>
+    <string>6.0</string>
+    <key>CFBundleShortVersionString</key>
+    <string>1.0</string>
+    <key>CFBundleVersion</key>
+    <string>1</string>
+    <key>LSMinimumSystemVersion</key>
+    <string>27.0</string>
+    <key>LSUIElement</key>
+    <true/>
+    <key>NSHumanReadableCopyright</key>
+    <string>${READABLE_RUNTIME.onnxRuntime.name} ${READABLE_RUNTIME.onnxRuntime.version}, ${READABLE_RUNTIME.onnxRuntime.license} License (Resources/${READABLE_RUNTIME.notices[0].file})</string>
+  </dict>
+</plist>
+`;
+
+/**
+ * Sondine Readable.app: sondine-readable as the main executable of a minimal
+ * app bundle (App Sandbox needs a bundle identity), ONNX Runtime's license in
+ * Resources. Its own app rather than a second executable in Sondine
+ * DiCoW.app: a Swift product built here, as sondine-voice is, while the DiCoW
+ * app is whisper.cpp's C++ build; the same entitlements.
+ */
+function stageReadableApp() {
+  mkdirSync(`${readableApp}/Contents/MacOS`, { recursive: true });
+  const executable = `${readableApp}/Contents/MacOS/${READABLE_RUNTIME.executable}`;
+  copyFileSync(`${native}.build/release/${READABLE_RUNTIME.executable}`, executable);
+  chmodSync(executable, 0o755);
+  writeFileSync(`${readableApp}/Contents/Info.plist`, readableInfoPlist);
+  mkdirSync(`${readableApp}/Contents/Resources`, { recursive: true });
+  for (const notice of READABLE_RUNTIME.notices) {
+    const from = `${native}${notice.path}`;
+    if (!existsSync(from) || sha256(readFileSync(from)) !== notice.sha256) {
+      throw new Error(`${from} is missing or not the pinned ${notice.file}`);
+    }
+    copyFileSync(from, `${readableApp}/Contents/Resources/${notice.file}`);
+  }
+}
+
 const notchInfoPlist = `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -537,6 +593,7 @@ function stageAnnotateApp() {
 
 run("swift", ["build", "-c", "release", "--product", "sondine-audio"], native);
 run("swift", ["build", "-c", "release", "--product", "sondine-voice"], native);
+run("swift", ["build", "-c", "release", "--product", READABLE_RUNTIME.executable], native);
 run("swift", ["build", "-c", "release", "--product", "sondine-notch"], native);
 run("swift", ["build", "-c", "release", "--product", "sondine-dictation"], native);
 run("swift", ["build", "-c", "release", "--product", "sondine-annotate"], native);
@@ -690,6 +747,20 @@ run("codesign", [
   "--sign",
   identity.sign,
   dicowApp,
+]);
+
+stageReadableApp();
+// The identifier comes from the bundle's Info.plist (app.sondine.readable).
+run("codesign", [
+  "--force",
+  "--options",
+  "runtime",
+  timestamp,
+  "--entitlements",
+  "build/entitlements.readable.plist",
+  "--sign",
+  identity.sign,
+  readableApp,
 ]);
 
 await stageTextApp();

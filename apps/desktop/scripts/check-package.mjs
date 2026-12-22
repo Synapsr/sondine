@@ -11,7 +11,8 @@
 // denied, and a twin signed with its entitlements cannot connect out.
 // transcribe.cpp's worker (ADR 056) and DiCoW's (ADR 067) get the same
 // entitlements, and the same proof that they run sandboxed and read only the
-// models folder.
+// models folder; so does sondine-readable, DiCoW's capitals and punctuation
+// (ADR 067), with ONNX Runtime's license beside it.
 // Usage: node scripts/check-package.mjs [--app <Sondine.app>] [--release] [--ad-hoc | --unsigned]
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -41,6 +42,7 @@ import { FuseState, FuseV1Options, getCurrentFuseWire } from "@electron/fuses";
 import { LLAMA_CPP_RUNTIME } from "../../../packages/engines/src/llama-cpp/runtime.ts";
 import { SPEECH_CPP_RUNTIME } from "../../../packages/engines/src/speech-cpp/runtime.ts";
 import { DICOW_NATIVE_RUNTIME } from "../../../packages/engines/src/dicow-native/runtime.ts";
+import { READABLE_RUNTIME } from "../../../packages/engines/src/dicow-native/readable-runtime.ts";
 import { TRANSCRIBE_CPP_RUNTIME } from "../../../packages/engines/src/transcribe-cpp/runtime.ts";
 import { WESPEAKER_MODEL } from "../../../packages/engines/src/voice/wespeaker.ts";
 import { signingIdentity, utf8TextEncoding } from "./signing.mjs";
@@ -426,6 +428,51 @@ check(
     ),
   `DiCoW app launches and reports whisper.cpp ${DICOW_NATIVE_RUNTIME.version} at its revision, with the pinned patch`,
 );
+
+// DiCoW's capitals and punctuation (ADR 067): sondine-readable on ONNX
+// Runtime, a minimal app bundle, ONNX Runtime's license in Resources.
+const readableApp = `${app}/Contents/Helpers/${READABLE_RUNTIME.app}`;
+const readable = `${readableApp}/Contents/MacOS/${READABLE_RUNTIME.executable}`;
+let readableRuns = true;
+try {
+  accessSync(readable, constants.X_OK);
+} catch {
+  readableRuns = false;
+}
+check(readableRuns, `Contents/Helpers/${READABLE_RUNTIME.app} runs ${READABLE_RUNTIME.executable}`);
+const readableInfo = (key) => {
+  const result = run("plutil", [
+    "-extract",
+    key,
+    "raw",
+    "-o",
+    "-",
+    `${readableApp}/Contents/Info.plist`,
+  ]);
+  return result.ok ? result.stdout.trim() : null;
+};
+check(
+  readableInfo("CFBundleIdentifier") === READABLE_RUNTIME.bundleId &&
+    readableInfo("CFBundleExecutable") === READABLE_RUNTIME.executable &&
+    readableInfo("LSUIElement") === "true",
+  `readable app is ${READABLE_RUNTIME.bundleId}, without a Dock icon`,
+);
+for (const notice of READABLE_RUNTIME.notices) {
+  const path = `${readableApp}/Contents/Resources/${notice.file}`;
+  check(
+    existsSync(path) &&
+      createHash("sha256").update(readFileSync(path)).digest("hex") === notice.sha256,
+    `readable app ships ${notice.file}`,
+  );
+}
+if (readableRuns) {
+  // Without its arguments it says how to call it and stops: it launched.
+  const usage = spawnSync(readable, [], { encoding: "utf8", input: "", timeout: 15_000 });
+  check(
+    usage.status === 1 && /usage: sondine-readable/.test(usage.stderr ?? ""),
+    `readable app launches and answers its usage${usage.error === undefined ? "" : ` (${usage.error.message})`}`,
+  );
+}
 
 // The daily journal's server (ADR 028): llama-server and the libraries it
 // loads from its own folder, in a minimal app bundle, with its license.
@@ -885,6 +932,28 @@ if (!values.unsigned) {
   if (values.release) {
     check(/Timestamp=/.test(dicowFlags), "DiCoW app signed with a secure timestamp");
   }
+  // ADR 067: DiCoW's capitals and punctuation, the same entitlements as the DiCoW app's.
+  const readableEntitlements = entitlements(readableApp);
+  check(
+    JSON.stringify(readableEntitlements) === JSON.stringify(speechEntitlements),
+    "readable app has only App Sandbox and read-only access to ~/Library/Application Support/Sondine/models/",
+  );
+  const readableFlags = flags(readableApp);
+  check(
+    readableFlags.includes(`Identifier=${READABLE_RUNTIME.bundleId}`) &&
+      /flags=0x\w*\(.*runtime.*\)/.test(readableFlags) &&
+      /Info\.plist entries=\d+/.test(readableFlags),
+    `readable app signed as ${READABLE_RUNTIME.bundleId}, hardened runtime, Info.plist bound`,
+  );
+  if (!values["ad-hoc"]) {
+    check(
+      readableFlags.includes("TeamIdentifier=P5G8WAJ2G2"),
+      "readable app signed by team P5G8WAJ2G2",
+    );
+  }
+  if (values.release) {
+    check(/Timestamp=/.test(readableFlags), "readable app signed with a secure timestamp");
+  }
   // ADR 028: the journal's server gets App Sandbox and the read-only models
   // exception, nothing else: no network, no group container. It listens in
   // its own container's temporary folder.
@@ -1055,6 +1124,7 @@ if (!values.unsigned) {
     await checkWorkerSandbox("transcribe app", transcribe, join(homedir(), modelsFolder));
   }
   if (dicowRuns) await checkWorkerSandbox("DiCoW app", dicow, join(homedir(), modelsFolder));
+  if (readableRuns) await checkReadableSandbox(join(homedir(), modelsFolder));
 }
 
 /** Resolves true once `child` has run `ms` without exiting, false if it exits first. */
@@ -1374,6 +1444,94 @@ async function checkWorkerSandbox(label, executable, modelsDir) {
     check(
       code === 1 && /"type":"fatal".*"code":"model_file"/.test(stdout),
       `${label} read that file and refused it as a model (fatal model_file)`,
+    );
+  } finally {
+    child?.kill("SIGKILL");
+    rmSync(probeDir, { recursive: true, force: true });
+    rmSync(work, { recursive: true, force: true });
+  }
+}
+
+/**
+ * Runs sondine-readable under its sandbox: while it waits for its request on
+ * stdin, the sandbox probe sees it sandboxed, the models folder readable and
+ * writes, ~/Documents and DNS denied; given a request, it opens the file named
+ * as its model in the models folder (bytes that are not one) and stops with
+ * 1, its stdout empty.
+ */
+async function checkReadableSandbox(modelsDir) {
+  const label = "readable app";
+  const work = mkdtempSync(join(tmpdir(), "sondine-check-"));
+  mkdirSync(modelsDir, { recursive: true });
+  const probeDir = mkdtempSync(join(modelsDir, ".check-package-"));
+  const model = join(probeDir, "q8.onnx");
+  writeFileSync(model, "not a model\n");
+  let child = null;
+  try {
+    const probe = join(work, "sandbox-probe");
+    const probeSource = fileURLToPath(new URL("../native/sandbox-probe.c", import.meta.url));
+    const built = run("clang", [
+      "-O2",
+      "-Wall",
+      "-Werror",
+      "-arch",
+      "arm64",
+      "-mmacosx-version-min=27.0",
+      "-o",
+      probe,
+      probeSource,
+    ]);
+    if (!built.ok) throw new Error("the sandbox probe failed to build");
+    child = spawn(
+      readable,
+      ["--size", "large", "--model", model, "--vocabulary", join(probeDir, "sp.model")],
+      { stdio: ["pipe", "pipe", "ignore"] },
+    );
+    let stdout = "";
+    child.stdout.on("data", (chunk) => {
+      stdout += chunk;
+    });
+    const exited = new Promise((resolve) => child.once("exit", (code) => resolve(code)));
+    const waiting = await survives(child, exited, 1_500);
+    check(waiting, `${label} waits for its request under its sandbox`);
+    if (!waiting) return;
+    const queries = [
+      ["file-read-data", model, "allowed", `${label} may read the models folder`],
+      [
+        "file-write-create",
+        join(modelsDir, "check"),
+        "denied",
+        `${label} cannot write in the models folder`,
+      ],
+      [
+        "file-read-data",
+        join(homedir(), "Documents"),
+        "denied",
+        `${label} cannot read ~/Documents`,
+      ],
+      [
+        "network-outbound",
+        "/private/var/run/mDNSResponder",
+        "denied",
+        `${label} cannot reach DNS (no network entitlement in effect)`,
+      ],
+    ];
+    const answers = probeLines(
+      run(probe, [
+        "check",
+        String(child.pid),
+        ...queries.map(([operation, path]) => `${operation}=${path}`),
+      ]),
+    );
+    check(answers[0]?.result === "yes", `${label} runs under App Sandbox`);
+    for (const [index, [, , expected, message]] of queries.entries()) {
+      check(answers[index + 1]?.result === expected, message);
+    }
+    child.stdin.end('{"language":"fr","segments":[]}');
+    const code = await Promise.race([exited, sleep(10_000).then(() => "timeout")]);
+    check(
+      code === 1 && stdout === "",
+      `${label} read that file and refused it as a model (exit 1, nothing written)`,
     );
   } finally {
     child?.kill("SIGKILL");
