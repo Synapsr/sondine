@@ -242,6 +242,22 @@ that do not choose, get the default. A request for the other engine waits for th
 the card first, about 10 s towards DiCoW and 25 to 35 s towards Nemotron; the
 server logs each change as `engine-switched`, with its duration.
 
+### Waiting for room on a shared card
+
+Before it takes a request for an engine that is not loaded, and before it
+loads one, the server reads the first card's free memory (`nvidia-smi`) and
+the memory it may still take (the machine's, within the container's limit).
+An engine that does not fit makes the Mac wait: `busy` before any audio
+leaves, or, for a request already sent, a place in line with its audio kept,
+for 20 minutes at most. A request for an engine that fits goes first. What
+each engine needs, in GiB (as `nvidia-smi` and Docker's `8g` count) of the card
+then of memory: `SONDINE_COMPUTE_ROOM_DICOW=4.5,5` and `SONDINE_COMPUTE_ROOM_NEMOTRON=4.5,20`
+(the defaults); `SONDINE_COMPUTE_ROOM_WAIT_MIN=20`; `SONDINE_COMPUTE_ROOM=off`
+tries every engine as before. Where `nvidia-smi` cannot be run, the server
+tries as before too. The log says `busy-for-room` and `waiting-for-room` with
+the engine and what is short (`card`, `memory`, `load`), then `room-found` or
+`room-gave-up`.
+
 ## The beta and invited waves
 
 > **Upgrading from 0.9.0:** back up `state/` before updating `sondine-compute`.

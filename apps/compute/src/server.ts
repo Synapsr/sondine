@@ -282,6 +282,13 @@ export function createComputeServer(options: ComputeServerOptions): Server {
         if (!sessions.hasRoom(known.id, job.samples * 2)) {
           return refuse("busy");
         }
+        // No room on the card or in memory for an engine that is not loaded:
+        // `busy` before any audio leaves, and the Mac asks again later.
+        const short = sessions.shortFor(engine.id);
+        if (short !== null) {
+          log("busy-for-room", { engine: engine.id, short });
+          return refuse("busy");
+        }
         const id = sessions.newId();
         return {
           reply: { kind: "session", id },

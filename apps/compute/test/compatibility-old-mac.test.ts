@@ -8,7 +8,9 @@ import {
 } from "@sondine/engines";
 import { afterEach, expect, it, vi } from "vitest";
 import { NEMOTRON_SERVED } from "../src/server.ts";
+import { DEFAULT_NEEDS } from "../src/room.ts";
 import { servePeer, transcribeOnce } from "./peers.ts";
+import { ask, gib, serveRoom, watching } from "./room-peers.ts";
 
 // A Mac 0.27 never asks `engines` and names Nemotron's model in its job; its
 // schemas are the same strict ones, which this server's answers still fit.
@@ -81,4 +83,30 @@ it("a Mac 0.27 takes a text whose marks were written, and one where that failed,
     await peer.stop();
     stop = async () => undefined;
   }
+});
+
+it("a Mac 0.27 reads a full card as a busy server, sends no audio, and waits in line once sent", async () => {
+  const dicow = {
+    id: DICOW_MANIFEST.id,
+    version: DICOW_MANIFEST.version,
+    modelSha256: DICOW_MODEL_SHA256,
+    maxRequestSeconds: DICOW_CAPABILITIES.maxRequestSeconds,
+  };
+  const peer = await serveRoom([dicow, NEMOTRON_SERVED], {
+    needs: new Map([[DICOW_MANIFEST.id, DEFAULT_NEEDS.dicow]]),
+    reading: gib(0.8, 30),
+  });
+  stop = peer.stop;
+  const refused = watching();
+  await expect(ask(peer.mac(), { fetch: refused.fetch })).rejects.toMatchObject({
+    code: "server_busy",
+  });
+  expect(refused.chunks()).toBe(0);
+  peer.room.reading = gib(10, 30);
+  const sent = watching(() => {
+    peer.room.reading = gib(0.8, 30);
+    setTimeout(() => (peer.room.reading = gib(10, 30)), 100);
+  });
+  await expect(ask(peer.mac(), { fetch: sent.fetch })).resolves.toMatchObject({ text: "bonjour" });
+  expect(peer.engines.trail).toEqual([`ran:${DICOW_MANIFEST.id}`]);
 });

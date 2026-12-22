@@ -13,13 +13,16 @@ import {
   type Channel,
   type SessionState,
 } from "@sondine/engines/remote";
+import { DEFAULT_ROOM_WAIT_MS, shortOf, type EngineNeed, type Room } from "./room.ts";
 import { workerFailureFields } from "./worker-failure.ts";
 
 // The requests a server holds, in memory only: their audio as it arrives, one
 // at a time on the engine, taking turns between clients, and the result until
 // its client has it. Everything of a session is dropped with it. A server with
 // several engines (ADR 066) keeps one loaded at a time: a request for another
-// lets go of it first, in its turn.
+// lets go of it first, in its turn. With a `room`, an engine that is not loaded
+// runs only once the card and the memory have room for it: its requests wait,
+// and a request for an engine that fits goes before them.
 
 export interface SessionLimits {
   /** Audio held at once, over every session. */
@@ -34,6 +37,12 @@ export interface SessionLimits {
   readonly maxAgeMs: number;
   /** The engine lets go of the GPU after this long without work; `Infinity` keeps it. */
   readonly unloadMs: number;
+  /** A request waiting for room longer than this goes back to its Mac as `busy`. */
+  readonly roomWaitMs: number;
+  /** How often waiting requests look at the room again. */
+  readonly roomCheckMs: number;
+  /** After an engine failed to load for lack of room, how long before it is tried again. */
+  readonly loadRetryMs: number;
 }
 
 export const defaultLimits: SessionLimits = {
@@ -44,6 +53,10 @@ export const defaultLimits: SessionLimits = {
   keepResultMs: 10 * 60_000,
   maxAgeMs: 6 * 3_600_000,
   unloadMs: 180_000,
+  // Well under the 30 min a Mac waits without change before it gives up.
+  roomWaitMs: DEFAULT_ROOM_WAIT_MS,
+  roomCheckMs: 5_000,
+  loadRetryMs: 60_000,
 };
 
 interface Session {
@@ -56,6 +69,15 @@ interface Session {
   readonly bytes: number;
   readonly chunkCount: number;
   chunks: (Buffer | null)[];
+  /** The audio, once put together: kept while the request waits to run again. */
+  audio: Int16Array | null;
+  /** Since when it waits for room this time; null while it does not. */
+  waitingSince: number | null;
+  /**
+   * When it first had to wait: a try that failed does not start the count
+   * again, so an engine that never loads gives the request back in time.
+   */
+  firstWaitedAt: number | null;
   received: number;
   state: SessionState;
   /** Of the last thing its client did, or its result: idle counts from here. */
@@ -83,7 +105,14 @@ export interface SessionsOptions {
   readonly known?: (clientId: string) => boolean;
   /** A request ended with its result: its client's seconds. */
   readonly onTranscribed?: (clientId: string, seconds: number) => void;
+  /** The card's and the memory's room; none: every engine fits, as before. */
+  readonly room?: Room;
+  /** What each engine takes once loaded, by the id the server names it. */
+  readonly needs?: ReadonlyMap<string, EngineNeed>;
 }
+
+/** Why a request waits: the card, the memory, or a load that just failed for room. */
+export type RoomShort = "card" | "memory" | "load";
 
 export class Sessions {
   private readonly sessions = new Map<string, Session>();
@@ -97,6 +126,9 @@ export class Sessions {
   /** The engine that ran last, which may still hold the card. */
   private loaded: AsrEngine | null = null;
   private unloadTimer: NodeJS.Timeout | null = null;
+  private roomTimer: NodeJS.Timeout | null = null;
+  /** Engines that failed to load for room, until when they are not tried. */
+  private readonly blocked = new Map<AsrEngine, number>();
   private readonly sweeper: NodeJS.Timeout;
   private readonly options: SessionsOptions;
 
@@ -154,6 +186,9 @@ export class Sessions {
       bytes,
       chunkCount,
       chunks: Array.from({ length: chunkCount }, () => null),
+      audio: null,
+      waitingSince: null,
+      firstWaitedAt: null,
       received: 0,
       state: { state: "uploading", missing: [] },
       touchedAt: this.now(),
@@ -259,6 +294,8 @@ export class Sessions {
     session.cancel.abort();
     for (const chunk of session.chunks) chunk?.fill(0);
     session.chunks = [];
+    session.audio?.fill(0);
+    session.audio = null;
     session.state = { state: "uploading", missing: [] };
     session.channel.toServer.wipe();
     session.channel.toClient.wipe();
@@ -272,9 +309,19 @@ export class Sessions {
     }
   }
 
+  /**
+   * What `engineId` (null: the default) lacks to run now; null when it fits:
+   * it is loaded, nothing is known of the room, or the room is enough once the
+   * engine loaded now lets go. Synchronous, for the admission (server.ts).
+   */
+  shortFor(engineId: string | null): RoomShort | null {
+    return this.shortOfEngine(engineId === null ? this.options.engine : this.engineById(engineId));
+  }
+
   async stop(): Promise<void> {
     clearInterval(this.sweeper);
     if (this.unloadTimer !== null) clearTimeout(this.unloadTimer);
+    if (this.roomTimer !== null) clearTimeout(this.roomTimer);
     for (const id of this.sessions.keys()) this.drop(id);
     await Promise.all(this.allEngines().map((engine) => engine.unload()));
   }
@@ -284,9 +331,46 @@ export class Sessions {
   }
 
   private engineOf(session: Session): AsrEngine {
-    return session.engineId === null
-      ? this.options.engine
-      : (this.options.engines?.get(session.engineId) ?? this.options.engine);
+    return session.engineId === null ? this.options.engine : this.engineById(session.engineId);
+  }
+
+  private engineById(id: string): AsrEngine {
+    return this.options.engines?.get(id) ?? this.options.engine;
+  }
+
+  /** The id the server names `engine` by, for its need and the log. */
+  private idOf(engine: AsrEngine): string {
+    for (const [id, each] of this.options.engines ?? []) if (each === engine) return id;
+    return engine.manifest.id;
+  }
+
+  private shortOfEngine(engine: AsrEngine): RoomShort | null {
+    if (this.loaded === engine && holds(engine)) return null;
+    if ((this.blocked.get(engine) ?? 0) > this.now()) return "load";
+    const need = this.options.needs?.get(this.idOf(engine));
+    if (need === undefined) return null;
+    const other =
+      this.loaded !== null && this.loaded !== engine && holds(this.loaded) ? this.loaded : null;
+    const freed = other === null ? null : (this.options.needs?.get(this.idOf(other)) ?? null);
+    return shortOf(this.options.room?.latest() ?? null, need, freed);
+  }
+
+  /** A request starts to wait for room: said once, in fixed words, nothing of whose. */
+  private wait(session: Session, short: RoomShort): void {
+    if (session.waitingSince !== null) return;
+    session.waitingSince = this.now();
+    session.firstWaitedAt ??= session.waitingSince;
+    this.log("waiting-for-room", { engine: this.idOf(this.engineOf(session)), short });
+  }
+
+  /** Looks at the room again in a while, and runs what then fits. */
+  private checkRoomLater(): void {
+    if (this.roomTimer !== null) return;
+    this.roomTimer = setTimeout(() => {
+      this.roomTimer = null;
+      void (this.options.room?.refresh() ?? Promise.resolve(null)).then(() => this.next());
+    }, this.limits.roomCheckMs);
+    this.roomTimer.unref();
   }
 
   /**
@@ -332,8 +416,23 @@ export class Sessions {
 
   private async next(): Promise<void> {
     if (this.current !== null) return;
-    const session = this.inTurn().find(({ id }) => this.has(id));
+    // In turn, the first whose engine fits; the others wait, and look again later.
+    let session: Session | undefined;
+    for (const each of this.inTurn()) {
+      if (!this.has(each.id)) continue;
+      const short = this.shortOfEngine(this.engineOf(each));
+      if (short === null) {
+        session = each;
+        break;
+      }
+      this.wait(each, short);
+    }
+    if (this.queued().some(({ waitingSince }) => waitingSince !== null)) this.checkRoomLater();
     if (session === undefined) return;
+    if (session.waitingSince !== null) {
+      this.log("room-found", { engine: this.idOf(this.engineOf(session)) });
+      session.waitingSince = null;
+    }
     this.current = session;
     this.served.set(session.clientId, ++this.turns);
     if (this.unloadTimer !== null) clearTimeout(this.unloadTimer);
@@ -359,14 +458,19 @@ export class Sessions {
 
   private async transcribe(session: Session): Promise<void> {
     const { job } = session;
-    const samples = new Int16Array(job.samples);
-    const bytes = new Uint8Array(samples.buffer);
-    session.chunks.forEach((chunk, index) => {
-      if (chunk === null) return;
-      bytes.set(chunk, index * CHUNK_BYTES);
-      chunk.fill(0);
-    });
-    session.chunks = [];
+    // Put together once, and kept while the request may wait to run again.
+    const samples = session.audio ?? new Int16Array(job.samples);
+    if (session.audio === null) {
+      const bytes = new Uint8Array(samples.buffer);
+      session.chunks.forEach((chunk, index) => {
+        if (chunk === null) return;
+        bytes.set(chunk, index * CHUNK_BYTES);
+        chunk.fill(0);
+      });
+      session.chunks = [];
+      session.audio = samples;
+    }
+    let again = false;
     try {
       const engine = this.engineOf(session);
       await this.switchTo(engine);
@@ -417,19 +521,46 @@ export class Sessions {
       if (code === "load_failed" || reason === "cuda-oom") {
         // The model did not load (the card or the memory full, 3 and 7 Dec
         // 2026), or the card filled during the request (it is shared): the
-        // server's trouble, not the audio's. The session is forgotten, so its
-        // Mac's next look reads « forgot the session », `server_busy` to every
-        // Mac already installed: it waits and sends it again later, nothing
-        // counted against the episode.
-        this.drop(session.id);
+        // server's trouble, not the audio's. Where the room can be read, the
+        // request waits in line for it, its audio kept, and its engine is not
+        // tried again for a while. Else, as before, the session is forgotten,
+        // so its Mac's next look reads « forgot the session », `server_busy`
+        // to every Mac already installed: it waits and sends it again later,
+        // nothing counted against the episode.
+        if ((this.options.room?.latest() ?? null) === null) {
+          this.drop(session.id);
+          return;
+        }
+        // Waited long enough already, over every try: back to its Mac now.
+        if (this.waitedTooLong(session)) {
+          this.log("room-gave-up", { engine: this.idOf(this.engineOf(session)) });
+          this.drop(session.id);
+          return;
+        }
+        const engine = this.engineOf(session);
+        this.blocked.set(engine, this.now() + this.limits.loadRetryMs);
+        if (this.loaded === engine) this.loaded = null;
+        again = true;
+        this.setState(session, { state: "queued", ahead: 0 });
+        this.wait(session, "load");
         return;
       }
       this.setState(session, { state: "failed", code: own ? code : "failed", reason });
     } finally {
-      samples.fill(0);
       session.touchedAt = this.now();
-      session.settledAt = this.now();
+      if (!again) {
+        samples.fill(0);
+        session.audio = null;
+        session.settledAt = this.now();
+      }
     }
+  }
+
+  /** Counted from its first wait, whatever ran between: under the Mac's 30 min. */
+  private waitedTooLong(session: Session): boolean {
+    return (
+      session.firstWaitedAt !== null && this.now() - session.firstWaitedAt > this.limits.roomWaitMs
+    );
   }
 
   private setState(session: Session, state: SessionState): void {
@@ -442,6 +573,12 @@ export class Sessions {
     for (const session of this.sessions.values()) {
       const { idleMs, keepResultMs, maxAgeMs } = this.limits;
       // Queued or running too: a client that stopped asking does not want it any more.
+      if (session.state.state === "queued" && this.waitedTooLong(session)) {
+        // Back to its Mac as « forgot the session », `server_busy`: it sends it again later.
+        this.log("room-gave-up", { engine: this.idOf(this.engineOf(session)) });
+        this.drop(session.id);
+        continue;
+      }
       const over =
         now - session.touchedAt > idleMs ||
         now - session.openedAt > maxAgeMs ||
@@ -454,6 +591,9 @@ export class Sessions {
     }
   }
 }
+
+/** Whether an engine holds the card: loading, ready or at work. */
+const holds = (engine: AsrEngine) => engine.state() !== "absent" && engine.state() !== "unloading";
 
 function missingOf(session: Session): number[] {
   const missing: number[] = [];
