@@ -583,14 +583,15 @@ the fix: the Cloud's (ADR 066), on this Mac too.
 - **The model's files** are two catalog artifacts, role `dicow`, one pinned
   file each as the catalog's unit is (`READABLE_MODEL_ARTIFACT`,
   `READABLE_VOCABULARY_ARTIFACT`), listed in `ModelsStatus.dicow` so DiCoW's
-  one download brings them, each checked by its sha256. They are to be
-  hosted in `Synapsr/xlm-roberta-punctuation-truecase-int8` on Hugging Face;
-  until that repository is published, the catalog pins a placeholder
-  revision of forty zeros, and the download fails rather than fetching
-  another file. `quantize-readable.py` makes `q8.onnx` byte for byte from
-  the pinned upstream file. A Mac that has DiCoW but not these files is not
-  blocked: DiCoW runs and its runs say `readable missing`; the models panel
-  offers what is left of DiCoW's download.
+  one download brings them, each checked by its sha256. They are hosted in
+  `Synapsr/xlm-roberta-punctuation-truecase-int8` on Hugging Face, pinned at
+  revision `212ec283c7840debc700a703b17aa82946aa1591`, with a `LICENSE`
+  file, the Apache License 2.0's text (sha256 `cfc7749b…3d30`), which the
+  catalog keeps beside the files; the source's repository holds none, and
+  its card names Apache-2.0. `quantize-readable.py` makes `q8.onnx` byte for
+  byte from the pinned upstream file. A Mac that has DiCoW but not these
+  files is not blocked: DiCoW runs and its runs say `readable missing`; the
+  models panel offers what is left of DiCoW's download.
 - **Cost,** measured on 2026-12-22 through the built helper (`swift build
   -c release`, the real `large` model in int8), on an M2 of 16 GB with
   other work running (load 4.5 to 6), on DiCoW `Q8_0`'s output

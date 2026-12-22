@@ -507,13 +507,11 @@ export const DICOW_Q5_ARTIFACT: CatalogArtifact = dicowArtifact(
 
 /**
  * The int8 weights of the model that writes DiCoW's capitals and punctuation
- * (ADR 067), on Hugging Face as DiCoW's own GGML files are.
- * PLACEHOLDER: the repository is not published yet. Its commit replaces these
- * zeros, and `version` takes its first seven characters; until then the URL
- * answers nothing and the download fails, never a file of another revision.
+ * (ADR 067), on Hugging Face as DiCoW's own GGML files are: one revision for
+ * both files, and `version` its first seven characters.
  */
 const READABLE_REPOSITORY = "Synapsr/xlm-roberta-punctuation-truecase-int8";
-const READABLE_REVISION = "0000000000000000000000000000000000000000";
+const READABLE_REVISION = "212ec283c7840debc700a703b17aa82946aa1591";
 
 /** 1-800-BAD-CODE's model (Apache-2.0), as `quantize-readable.py` makes `q8.onnx` from it. */
 const readableArtifact = (
@@ -533,11 +531,12 @@ const readableArtifact = (
   sizeBytes,
   sha256,
   license: {
-    // The repository holds no license file; its card names Apache-2.0.
+    // The published repository's LICENSE, this text; the source's repository
+    // holds none, and its card names Apache-2.0.
     id: "Apache-2.0",
     text: APACHE_2_0_LICENSE,
     sha256: "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
-    url: "https://www.apache.org/licenses/LICENSE-2.0.txt",
+    url: `https://huggingface.co/${READABLE_REPOSITORY}/blob/${READABLE_REVISION}/LICENSE`,
   },
   // The card states no copyright line: its author and license, as written there.
   notices: `xlm-roberta_punctuation_fullstop_truecase, developed by 1-800-BAD-CODE, as its
