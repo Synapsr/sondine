@@ -27,6 +27,7 @@ import { formatServerLink, parseEndpoint, QuotaPlan } from "@sondine/engines/rem
 import { BillingService } from "./billing.ts";
 import { ClientStore, planOf, SERVING_BEAT_MS, TOPUP_SECONDS } from "./clients.ts";
 import { createComputeServer, NEMOTRON_SERVED, type ServerEngine } from "./server.ts";
+import { createRoom, DEFAULT_NEEDS, DEFAULT_ROOM_WAIT_MS, NO_ROOM, parseNeed } from "./room.ts";
 import { Sessions } from "./sessions.ts";
 import { workerExitFields } from "./worker-failure.ts";
 import { createStripeHttp } from "./stripe.ts";
@@ -79,6 +80,11 @@ Environment:
   SONDINE_COMPUTE_THREADS  the CPU's threads (default 8)
   SONDINE_COMPUTE_DEVICE   gpu, cpu or auto (default gpu)
   SONDINE_COMPUTE_IDLE_UNLOAD_SEC  seconds without work before the model leaves the card (default 180; 0: never)
+  SONDINE_COMPUTE_ROOM     on (default): an engine not loaded runs only once the card and the memory have
+                           room for it, its requests wait, and one that cannot be sent yet is told busy; off: never read
+  SONDINE_COMPUTE_ROOM_DICOW     GB of the card, then of memory, DiCoW needs to load (default 4.5,4)
+  SONDINE_COMPUTE_ROOM_NEMOTRON  the same for Nemotron (default 4.5,16)
+  SONDINE_COMPUTE_ROOM_WAIT_MIN  minutes a request waits for room before it goes back to its Mac (default 20; under 30)
   SONDINE_COMPUTE_BETA_PLACES   places anyone may take in one click (default 0: none)
   SONDINE_COMPUTE_BETA_HOURS    hours of audio per open-beta place and month (default 40)
   SONDINE_COMPUTE_ADDRESS_HEADER  where a trusted tunnel puts the caller's address
@@ -345,11 +351,33 @@ export async function runCli(args: readonly string[], io: CliIo = {}): Promise<n
           });
           return { engine, served: NEMOTRON_SERVED };
         };
-        const built = [];
+        const built: { engine: AsrEngine; served: ServerEngine }[] = [];
         for (const choice of engineChoices) built.push(await build(choice));
         const [first] = built;
         if (first === undefined) throw new CliError("SONDINE_COMPUTE_ENGINE names no engine");
         const idleUnloadSec = positive("IDLE_UNLOAD_SEC", "180");
+        // Room on the card and in memory before an engine loads (ADR 066, « Waiting for room »).
+        const roomOn = env("ROOM", "on");
+        if (roomOn !== "on" && roomOn !== "off")
+          throw new CliError("SONDINE_COMPUTE_ROOM must be on or off");
+        const needs = new Map(
+          engineChoices.map((choice, index) => {
+            const given = envMap[`SONDINE_COMPUTE_ROOM_${choice.toUpperCase()}`];
+            const need = given === undefined ? DEFAULT_NEEDS[choice] : parseNeed(given);
+            if (need === null) {
+              throw new CliError(
+                `SONDINE_COMPUTE_ROOM_${choice.toUpperCase()} is not card,memory in GB`,
+              );
+            }
+            return [built[index]?.served.id ?? choice, need] as const;
+          }),
+        );
+        const roomWaitMin = positive("ROOM_WAIT_MIN", String(DEFAULT_ROOM_WAIT_MS / 60_000));
+        // A Mac gives a request up after 30 min without change: give it back before.
+        if (roomWaitMin <= 0 || roomWaitMin >= 30) {
+          throw new CliError("SONDINE_COMPUTE_ROOM_WAIT_MIN must be above 0 and under 30");
+        }
+        const room = roomOn === "on" ? createRoom() : NO_ROOM;
         const places = positive("BETA_PLACES", "0");
         const betaSecondsPerMonth = places === 0 ? null : positive("BETA_HOURS", "40") * 3_600;
         const sessions = new Sessions({
@@ -357,7 +385,10 @@ export async function runCli(args: readonly string[], io: CliIo = {}): Promise<n
           engines: new Map(built.map(({ engine, served }) => [served.id, engine])),
           limits: {
             unloadMs: idleUnloadSec === 0 ? Number.POSITIVE_INFINITY : idleUnloadSec * 1000,
+            roomWaitMs: roomWaitMin * 60_000,
           },
+          room,
+          needs,
           log,
           known: (id) => clients.has(id),
           onTranscribed: (id, seconds) => clients.charge(id, seconds, betaSecondsPerMonth),
@@ -389,6 +420,7 @@ export async function runCli(args: readonly string[], io: CliIo = {}): Promise<n
           if (stopping) return;
           stopping = true;
           clearInterval(beat);
+          room.stop();
           clients.stopped();
           server.close();
           server.closeAllConnections();

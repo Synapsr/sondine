@@ -14,7 +14,13 @@ the server writes the capitals and punctuation DiCoW leaves out, on Synapsr's
 Cloud since that day; see « Readable text ». Synapsr's Cloud keeps one engine,
 DiCoW, for now (Téo, 2026-12-17: « pour le moment, sur le serveur, on va juste
 garder un modèle, c'est juste pour prévoir par la suite »): the choice shows
-nowhere until a second engine is turned on there.
+nowhere until a second engine is turned on there. Amended 2026-12-22 again
+(Téo: « on n'a pas beaucoup d'utilisateurs qui utilisent le cloud, donc je
+trouve ça con de réserver de la place. Est-ce qu'on peut pas faire un truc,
+autoriser les demandes et mettre en file d'attente ? C'est pas grave si ça
+prend du temps. »): nothing is set aside on the shared card; an engine runs
+once the card and the memory have room for it, and requests wait for it; see
+« Waiting for room ».
 
 ## Context
 
@@ -105,8 +111,9 @@ turns a worker's code into the refusal's reason (`cuda-oom`…, any unknown one
 `worker-error`), the engine's own refusals carry `bad-request` or
 `engine-busy`, and the server logs it with `failed`: no `rejected` without a
 reason. A card full during a request (`cuda-oom`) is the server's trouble, not
-the audio's: the session is forgotten as for a model that did not load, and
-the Mac sends it again later. After `cuda_error` the worker exits, since a
+the audio's: as for a model that did not load, the request waits for room
+again (« Waiting for room »), or, where the room cannot be read, the session
+is forgotten and the Mac sends it again later. After `cuda_error` the worker exits, since a
 failed CUDA context fails every request after; the next request loads a new
 one. `FailureReason` gains these words; a Mac 0.27 reads an unknown one as
 null.
@@ -138,9 +145,9 @@ quel modèle il veut et mettre en défaut DiCoW ? »
   towards Nemotron, about 10 s towards DiCoW.
 - **Memory.** The container keeps Nemotron's limit, 24g (14.5 GB resident
   loaded; 16g killed the worker on 2026-12-11), the larger of the two: one
-  engine is loaded at a time. When the shared card is too full for Nemotron,
-  it fails to load as before: `load_failed`, the Mac reads `server_busy` and
-  sends again later; it never falls back to DiCoW in silence.
+  engine is loaded at a time. When the shared card or the memory is too full
+  for Nemotron, its requests wait for room (« Waiting for room »); it never
+  falls back to DiCoW in silence.
 - **On the Mac**, Settings ▸ Transcription, right under the Cloud's card while
   it is the choice, a row « Moteur » / "Engine": « Efficient (recommandé) » /
   "Efficient (recommended)" (DiCoW, the default) and « Conversations
@@ -192,6 +199,51 @@ write the same bare text on the clips compared).
   before can be told apart. A pass of several requests keeps the last one's.
 - **The Mac's module and the server's answer the same examples**
   (`packages/engines/src/readable/fixtures/rules.json`), with a model of fixed marks.
+
+### Waiting for room
+
+The card is shared with the machine's other work (14.9 GB of 16 taken at
+00:45 and at 01:09 on 2026-12-22; DiCoW failed to load for it five times
+between 2026-12-20 and 2026-12-22, and Nemotron refused to load with 0.8 GiB
+free). Nothing is set aside for Sondine: few people use the Cloud, and a
+request may take its time (Téo, 2026-12-22).
+
+- **What an engine needs** (`apps/compute/src/room.ts`, `DEFAULT_NEEDS`), from
+  the measures with about half a gigabyte more: DiCoW 4.5 GB of the card (3.93
+  at its peak) and 4 GB of memory (not measured alone: half its 8 GB
+  container); Nemotron 4.5 GB of the card (speech.cpp asks 3.5 GiB beside its
+  experts) and 16 GB of memory (about 14.5 resident). Each can be set:
+  `SONDINE_COMPUTE_ROOM_DICOW`, `SONDINE_COMPUTE_ROOM_NEMOTRON` (`card,memory`
+  in GB).
+- **What is free,** read every 5 s and before a waiting request looks again:
+  the first card's free memory (`nvidia-smi`), and the memory the server may
+  still take, the smaller of the machine's `MemAvailable` and its container's
+  cgroup limit less what it uses, inactive file cache aside (as `docker
+  stats` counts it). The engine this server has loaded gives its room back
+  before the other loads: it counts as free for that one.
+- **Before any audio leaves.** An `asr` opening for an engine that is not
+  loaded and does not fit is refused with `busy`: the Mac reads `server_busy`,
+  keeps its audio, says « le serveur est occupé » and asks again later. An
+  engine already loaded needs no more room.
+- **A request already sent** when the room went (the card filled between the
+  opening and the audio, or the engine failed to load, or ran out of card,
+  `cuda-oom`) stays `queued`, its audio kept in memory, and waits; an engine
+  that failed to load is not tried again for a minute. Requests take their
+  turns as before, but one whose engine fits goes before those that wait:
+  a Nemotron request waiting for memory never holds back a DiCoW one.
+- **Not forever.** A request that waited 20 minutes (`SONDINE_COMPUTE_ROOM_WAIT_MIN`,
+  under 30) is forgotten, and its Mac reads `server_busy` and sends it again
+  later: a Mac gives a request up after 30 minutes without a change
+  (`STALLED_MS`), and would count that as the network's fault.
+- **Unread, as before.** Where neither the card nor the memory can be read
+  (no `nvidia-smi`, another system), or with `SONDINE_COMPUTE_ROOM=off`, every
+  engine is tried, and one that does not load is forgotten as before.
+- **The log says why,** in fixed words and nothing of whose: `busy-for-room`
+  (an opening refused) and `waiting-for-room` (a request in line), each with
+  the engine's id and what is short, `card`, `memory` or `load`; then
+  `room-found` or `room-gave-up`, with the engine's id.
+- **A Mac 0.27** needs nothing new: `busy` and a forgotten session were
+  already `server_busy` to it, and `queued` a state it waits through.
 
 ### A pinned image
 

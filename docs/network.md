@@ -110,7 +110,8 @@ has a token per Mac.
   be called back: the server drops it when the Mac says so, or ten minutes
   after it last heard from the Mac or finished transcribing.
 - **What the program keeps** (`apps/compute/src/clients.ts`, `sessions.ts`):
-  - _In memory:_ the audio until transcribed, the text until the Mac has it
+  - _In memory:_ the audio until transcribed (while a request waits for room
+    on the card or in memory, at most 20 minutes in line), the text until the Mac has it
     (ten minutes at most), everything at most six hours. The program
     overwrites its audio buffers; the text, and what the engine's process and
     the graphics card free, is released without being erased byte by byte.
