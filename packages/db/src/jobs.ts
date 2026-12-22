@@ -529,8 +529,9 @@ export interface RunOutcome {
   readonly modelSha256: string | null;
   readonly engineConfig?: Readonly<Record<string, unknown>>;
   /**
-   * The engine that ran, when only its result says: a compute server names
-   * its own (ADR 066), the run was claimed under the Mac's name for it.
+   * The engine that ran, as its result says: a compute server names its own
+   * (ADR 066), the run was claimed under the Mac's name for it; and the
+   * runtime ends with what the pass did (`…, readable large`, ADR 067).
    */
   readonly engine?: {
     readonly engineId: string;

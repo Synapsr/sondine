@@ -2048,16 +2048,18 @@ export class AnalysisScheduler {
           },
           modelSha256: pass.provenance?.modelSha256 ?? null,
           ...(pass.provenance === null ? {} : { engineConfig: pass.provenance.config }),
-          // A compute server says which engine ran there (ADR 066).
-          ...(remote && pass.provenance !== null
-            ? {
+          // The runtime the result names: what the pass did, `…, readable large`
+          // and the like (ADR 067). A compute server also says which engine
+          // ran there (ADR 066); on this Mac, it is the one claimed.
+          ...(pass.provenance === null
+            ? {}
+            : {
                 engine: {
-                  engineId: pass.provenance.engineId,
-                  engineVersion: pass.provenance.engineVersion,
+                  engineId: remote ? pass.provenance.engineId : engine.manifest.id,
+                  engineVersion: remote ? pass.provenance.engineVersion : engine.manifest.version,
                   engineRuntime: pass.provenance.runtime,
                 },
-              }
-            : {}),
+              }),
           nowMs: this.now(),
         },
         job.requested,
