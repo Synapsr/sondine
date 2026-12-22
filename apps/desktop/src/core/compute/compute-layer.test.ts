@@ -283,6 +283,11 @@ describe("where transcription runs", () => {
       { v: 1, at: expect.any(Number), kind: "engines", token },
       { v: 1, at: expect.any(Number), kind: "engines", token },
     ]);
+    // A change of engine is a change of place: what waited for a busy server goes again.
+    let changes = 0;
+    service.onChanged(() => (changes += 1));
+    await service.setEngine("multilingual");
+    expect(changes).toBe(1);
     // One engine, or a server that does not say: nothing to choose.
     const one = await compute({
       beta: { endpoint, serverKey },

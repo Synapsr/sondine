@@ -249,6 +249,27 @@ describe("a compute server", () => {
     expect(jobState()).toBe("queued");
   });
 
+  it("ends a busy server's pause when the user changes the Cloud's engine (ADR 066)", async () => {
+    // Nemotron had no room on the server: « le serveur est occupé ».
+    const failing: { error: EngineError | null } = {
+      error: new EngineError("server_busy", "no room on the card"),
+    };
+    const base = remoteEngine();
+    const engine: FakeEngine = {
+      ...base,
+      transcribe: (request, options) =>
+        failing.error === null ? base.transcribe(request, options) : Promise.reject(failing.error),
+    };
+    // The clock stands still: the pause of 30 s and more never ends by itself here.
+    const clock = { now: Date.now() };
+    const started = start(engine, { now: () => clock.now });
+    await waitUntil(() => last()?.waitingFor.includes("server-busy") === true, { label: "busy" });
+    // Back to Efficient, which has room: compute.setEngine saves, and core calls placeChanged.
+    failing.error = null;
+    started.placeChanged();
+    await waitUntil(() => jobState() === "succeeded", { label: "sent again at once" });
+  });
+
   describe("when the server's engine fails", () => {
     /** Two more episodes, at 200 s and 400 s: three in all, oldest first. */
     function threeEpisodes(): [number, number, number] {
