@@ -145,8 +145,9 @@ has a token per Mac.
     subscription, and Stripe calls the server's `/v1/stripe` with signed
     events. Stripe receives the reference, never the token, audio or text.
   - _In its log:_ the time and one word (`beta-claimed`, `trial-started`,
-    `transcribed`, `billing-active` and the like, `failed` with an error code,
-    `expired`), with no Mac, no duration, no address. The machine's journal keeps it as long as it is set to.
+    `transcribed`, `billing-active` and the like, `expired`), or a word with a
+    fixed code (`failed`, `readable-failed`, `readable-retried`), with no Mac,
+    no duration, no address. The machine's journal keeps it as long as it is set to.
   - _For the beta:_ a salted hash of the address that claims places, in
     memory, to allow three a day.
 - **Not zero data retention towards its administrators.** Someone with root,

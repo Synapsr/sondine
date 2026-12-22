@@ -9,10 +9,12 @@ worker's refusals carry a fixed reason; the image's Python packages are
 pinned. See « The server names its engine » and « Failures, in fixed words »
 below. Amended again 2026-12-17 (Téo: « oui go » to the choice and its words):
 a server may run both engines and let the user choose, DiCoW the default; see
-« Choosing the engine ». Synapsr's Cloud keeps one engine, DiCoW, for now
-(Téo, 2026-12-17: « pour le moment, sur le serveur, on va juste garder un
-modèle, c'est juste pour prévoir par la suite »): the choice shows nowhere
-until a second engine is turned on there.
+« Choosing the engine ». Amended 2026-12-22 (Téo: « oui » to the large model):
+the server writes the capitals and punctuation DiCoW leaves out, on Synapsr's
+Cloud since that day; see « Readable text ». Synapsr's Cloud keeps one engine,
+DiCoW, for now (Téo, 2026-12-17: « pour le moment, sur le serveur, on va juste
+garder un modèle, c'est juste pour prévoir par la suite »): the choice shows
+nowhere until a second engine is turned on there.
 
 ## Context
 
@@ -156,6 +158,41 @@ quel modèle il veut et mettre en défaut DiCoW ? »
   adds an engine's id inside the sealed job. `docs/network.md` and the privacy
   policy hold as they are.
 
+### Readable text
+
+DiCoW writes most of its text without capitals or punctuation. On public
+corpora, the segments of three words or more that have neither: all of them on
+ICSI's meetings and on FLEURS in English, 98.7 % on SUMM-RE's French meetings,
+88 to 98 % on FLEURS in French, German, Spanish and Italian (measured
+2026-12-22, on the Mac's conversion of the same weights; the original ones
+write the same bare text on the clips compared).
+
+- **On the server,** so that every Mac gets it, 0.27 included, with no update.
+  After DiCoW and before `end`, `readable.py` has a small text model
+  (1-800-BAD-CODE's XLM-RoBERTa base, Apache-2.0, 279 MB in int8; a 59 MB one is
+  accepted too) say where the marks go.
+- **The words and the times never change.** Each voice is read apart, a silence
+  of 1 s ends its sentence, a segment that has marks stays. Every word is
+  checked, by the module and again by the worker. The words' times are spread
+  over DiCoW's own text before the marks are written.
+- **It never costs a transcript.** It is a process of its own for each request,
+  on the CPU (two threads, low priority), stopped after two minutes, first in
+  line if the container runs out of memory. Whatever goes wrong, the Mac gets
+  DiCoW's text, and the server's log says why, in a closed list of codes and
+  never the text's words. A process that dies within five seconds is started
+  once more, never one that changed a word or took too long. Without the model's files the server does as before.
+- **23 languages,** those written with these marks where it was measured well enough
+  (`bench/results/readable-languages-2026-12-22.md`); the others stay as DiCoW writes them.
+- **Said in the runtime,** not in the engine's version: `dicow-worker 1,
+  readable large`, or `readable failed`, for each request. The engine's id,
+  version and fingerprint are what a job must name: changing them would refuse
+  the requests of a Mac that asked just before, and the engine is the same.
+  The runtime is free text on the wire: a Mac 0.27 reads it and
+  does not record it; from 0.28 it goes in the run's row, so episodes written
+  before can be told apart. A pass of several requests keeps the last one's.
+- **The Mac's module and the server's answer the same examples**
+  (`packages/engines/src/readable/fixtures/rules.json`), with a model of fixed marks.
+
 ### A pinned image
 
 `dicow-worker/constraints.txt` holds every package of the venv as it ran on
@@ -168,6 +205,16 @@ build.
 - **VRAM / RAM (`sondine-compute`):** ~3.93 GB peak VRAM (BF16), zero MoE CPU
   offload, 8 GB container memory limit (`compose.dicow.yaml`) against 24 GB
   for Nemotron 30B (`compose.yaml`).
+- **Readable text:** on the Cloud's server (i7-14700KF, two threads, a load
+  average of 35 from other work), 6 to 15 s for 20 min of conversation, loading
+  included, and 509 MB at the peak; on an M2, 3 to 8 s and 776 MB. For the time of
+  the request only, once DiCoW is loaded, so not at the peak of its loading, which
+  can reach the 8 GB limit by itself: `memory.peak` tells nothing of it. Read
+  `memory.current`, and `oom_kill` in `memory.events`, during a transcription.
+- **The same weights mark 4.8 % of the words otherwise on x86 than on ARM**
+  (37,012 words of SUMM-RE and ICSI). Neither is closer to the model before its
+  int8 (8.2 and 8.1 % of the words), and against FLEURS's own punctuation
+  each mark's F1 is within 5 points, now above, now below, in the five languages. The words are the same everywhere.
 - **Throughput:** ~27.6× real time on an idle RTX 5080 (`Nemotron-3-Diarization`
   at ~167–1,454× sequentially before DiCoW).
 - **Desktop client:** no always-on cost and no UI change. One more handshake

@@ -151,6 +151,86 @@ The image installs the worker's Python packages at the versions of
 `diarize-exit`, `diarize-output`, `inference-failed`…), never the worker's
 words; `cuda-oom` makes the Mac send the request again later.
 
+### Capitals and punctuation
+
+DiCoW writes most of its text without either. With a second, small model
+(`readable.py`, 1-800-BAD-CODE's, Apache-2.0) the worker writes them once
+DiCoW is done, in 23 languages; no word and no time changes. It runs on the
+CPU, two threads at a low priority, in a process of its own for each request.
+If anything goes wrong there, the Mac gets DiCoW's text as it was.
+
+Its folder holds two files, `q8.onnx` and `sp.model`. The first is made once,
+on any machine, from the pinned files:
+
+```bash
+base=https://huggingface.co/1-800-BAD-CODE/xlm-roberta_punctuation_fullstop_truecase/resolve/d1769a597ce8dfaa070d436bc67d4ee761f58884
+mkdir readable && curl -fL -o readable/model.onnx $base/model.onnx && curl -fL -o readable/sp.model $base/sp.model
+python3 -m venv quantize && quantize/bin/pip install onnx==1.24.0 onnxruntime==1.32.0
+quantize/bin/python <repository>/apps/bench/src/asr/dicow-native/quantize-readable.py large readable
+```
+
+To turn it on, on a server that runs already:
+
+1. put the two files in `model/readable/`, readable by the server's user
+   (the 1.1 GB `model.onnx` is not needed there);
+2. keep the image that runs: `docker tag sondine-compute-dicow sondine-compute-dicow:before-readable`;
+3. copy `Dockerfile.readable`, `dicow-worker/` and `dist/sondine-compute.js`
+   there, the last two over the old ones, together;
+4. add the three packages to that image, which is not built again (about
+   30 MB to download, ONNX Runtime nearly all of it):
+
+   ```bash
+   docker build -f Dockerfile.readable -t sondine-compute-dicow .
+   docker compose -f compose.dicow.yaml up -d
+   ```
+
+   Without `--build`, which would build the whole image from `Dockerfile.dicow`.
+   That works too, and gives the same versions.
+
+The log says `readable-on`; `readable-off` means that a file is missing or is
+not the pinned one, and the server transcribes as before.
+
+A server whose compose file mounts `worker.py` and `sondine-compute.js` over
+the image's must mount `readable.py` beside them, or the worker does not start
+with an image that lacks it:
+
+```yaml
+volumes:
+  - ./dicow-worker/worker.py:/opt/dicow-worker/worker.py:ro
+  - ./dicow-worker/readable.py:/opt/dicow-worker/readable.py:ro
+  - ./sondine-compute.js:/srv/sondine-compute.js:ro
+```
+
+To turn it off, `SONDINE_COMPUTE_READABLE_MODEL=` (empty) in `.env`, then
+`docker compose -f compose.dicow.yaml up -d`: no build. To go back altogether,
+`docker tag sondine-compute-dicow:before-readable sondine-compute-dicow`, the
+old files back where they are mounted, then the same command. Restarting drops
+the requests in progress; the Macs send them again.
+
+When the marks could not be written, the log says `readable-failed` with a
+`reason` of a closed list: `spawn`, `timeout`, `signal-9` (or another),
+`exit-1-MemoryError` (an exception's type, never its message), `bad-answer`,
+`words-changed`, `tokens-mismatch`. A process that dies within five seconds is
+started once more; if that one writes them, the log says `readable-retried`
+with the first one's reason.
+
+**Memory.** It needs about 0.8 GB more while it writes, within the container's
+8 GB. DiCoW is loaded by then, so this does not add to the peak of its loading;
+past the limit the kernel is asked to stop it first, and not the worker.
+`memory.peak` tells nothing here: loading DiCoW, whose files count in the
+cache, can bring it to the limit by itself. Look during a transcription, in the
+container's cgroup: `memory.current`, and `memory.events`, where `oom_kill`
+must not rise. `memory.current` counts the files' cache too, which the kernel
+takes back; `anon` in `memory.stat` is what it cannot.
+
+```bash
+docker compose -f compose.dicow.yaml exec compute sh -c \
+  'cat /sys/fs/cgroup/memory.current /sys/fs/cgroup/memory.events; grep ^anon /sys/fs/cgroup/memory.stat'
+```
+
+A Mac from 0.28 records it with the transcript: `sondine-compute, dicow-worker 1, readable large`,
+or `readable failed`.
+
 ### Both engines, the Macs choose
 
 `SONDINE_COMPUTE_ENGINE=dicow,nemotron` runs both in the DiCoW image, the first

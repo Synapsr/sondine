@@ -8,6 +8,8 @@ Environment:
     SONDINE_DICOW_SPEECH    Path to speech.cpp executable (for `speech diarize`)
     SONDINE_DICOW_MODEL     Local directory or HF repo id (default BUT-FIT/DiCoW_v3_3_large)
     SONDINE_DICOW_REVISION  Pinned HF revision (default e4198692189ff6058eaa1e7b63401911e0d78974)
+    SONDINE_DICOW_READABLE       Folder of the capitals and punctuation model (q8.onnx, sp.model); none: text as DiCoW writes it
+    SONDINE_DICOW_READABLE_SIZE  large | small: which of the two models the folder holds
     SONDINE_DICOW_DTYPE     bf16 | fp16 | fp32 (default bf16 on CUDA, fp32 on CPU)
 
 Privacy: never writes audio or transcript text to disk or stderr.
@@ -39,6 +41,8 @@ import numpy as np
 import torch
 import torch.nn.functional as F
 from transformers import AutoFeatureExtractor, AutoModelForSpeechSeq2Seq, AutoTokenizer
+
+from readable import Readable
 
 PROTOCOL_VERSION = 3
 WORKER_VERSION = "1"
@@ -236,7 +240,9 @@ class DicowWorker:
         revision: str,
         device_arg: str,
         threads: int,
+        readable: Readable | None = None,
     ) -> None:
+        self.readable = readable
         self.diarizer_path = diarizer_path
         self.speech_bin = speech_bin
         self.device_arg = device_arg
@@ -299,6 +305,13 @@ class DicowWorker:
             except OSError:
                 pass
 
+    def set_active(self, req_id: str, proc: subprocess.Popen[bytes] | None) -> None:
+        """The process a cancelled request kills, while it runs; at once if it was cancelled already."""
+        with self._cancel_lock:
+            self._active_proc = proc
+            if proc is not None and req_id in self._cancelled_ids:
+                proc.kill()
+
     def is_cancelled(self, req_id: str) -> bool:
         with self._cancel_lock:
             return req_id in self._cancelled_ids
@@ -337,14 +350,11 @@ class DicowWorker:
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
             )
-            with self._cancel_lock:
-                self._active_proc = proc
+            self.set_active(req_id, proc)
             try:
                 stdout, _stderr = proc.communicate(input=wav)
             finally:
-                with self._cancel_lock:
-                    if self._active_proc is proc:
-                        self._active_proc = None
+                self.set_active(req_id, None)
 
             if self.is_cancelled(req_id):
                 return []
@@ -525,11 +535,23 @@ class DicowWorker:
 
         # 3. Sort chronologically and enforce Sondine's exact output.ts invariants
         all_segments.sort(key=lambda s: (s["start"], s["end"], s["speaker"]))
+        # The words' times come from DiCoW's own text: the marks written after move none of them.
+        tokens = synthesize_tokens(all_segments, duration_s) if timestamps else None
+        readable = readable_reason = None
+        if self.readable is not None:
+            all_segments, tokens, readable, readable_reason = self.readable.format(
+                all_segments,
+                tokens,
+                resolved_lang,
+                lambda proc: self.set_active(req_id, proc),
+                lambda: self.is_cancelled(req_id),
+            )
+            if self.is_cancelled(req_id):
+                return None
         if not speakers:
             for seg in all_segments:
                 seg["speaker"] = None
         full_text = " ".join(s["text"] for s in all_segments)
-        tokens = synthesize_tokens(all_segments, duration_s) if timestamps else None
         langs = detected_langs
 
         result: dict[str, Any] = {
@@ -542,6 +564,10 @@ class DicowWorker:
         }
         if timestamps:
             result["tokens"] = tokens
+        if readable is not None:
+            result["readable"] = readable
+        if readable_reason is not None:
+            result["readableReason"] = readable_reason
         return result
 
 
@@ -565,6 +591,9 @@ def main() -> int:
     model_ref = os.environ.get("SONDINE_DICOW_MODEL", DEFAULT_MODEL)
     revision = os.environ.get("SONDINE_DICOW_REVISION", DEFAULT_REVISION)
 
+    readable_folder = os.environ.get("SONDINE_DICOW_READABLE", "")
+    readable_size = os.environ.get("SONDINE_DICOW_READABLE_SIZE", "large")
+
     if not speech_bin or not os.access(speech_bin, os.X_OK):
         emit_fatal("load_failed", "SONDINE_DICOW_SPEECH is missing or not executable")
         return 1
@@ -580,6 +609,7 @@ def main() -> int:
             revision=revision,
             device_arg=args.device,
             threads=args.threads,
+            readable=Readable(readable_folder, readable_size) if readable_folder else None,
         )
     except Exception as exc:
         code = failure_code(exc, loading=True)

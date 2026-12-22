@@ -18,7 +18,10 @@ import { Sessions } from "../src/sessions.ts";
 // A server and a Mac of different releases (ADR 066): compatibility-*.test.ts
 // mock one side to its older self.
 
-const heard = (request: AsrRequest): AsrResult => ({
+/** What the engine says ran, and why its capitals and punctuation failed or took two tries. */
+type Ran = { readonly runtime: string; readonly reason?: string };
+
+const heard = (request: AsrRequest, { runtime, reason }: Ran): AsrResult => ({
   requestId: request.id,
   text: "bonjour",
   stop: "complete",
@@ -35,10 +38,10 @@ const heard = (request: AsrRequest): AsrResult => ({
   provenance: {
     engineId: "test",
     engineVersion: "1",
-    runtime: "dicow-worker 1",
+    runtime,
     adapterClass: "product",
     modelSha256: "x",
-    config: {},
+    config: reason === undefined ? {} : { readableReason: reason },
   },
   metrics: { audioMs: 1000, computeMs: 12 },
 });
@@ -47,7 +50,7 @@ const heard = (request: AsrRequest): AsrResult => ({
 export type Trail = string[];
 
 /** A fake engine named `id`, whose loads, unloads and requests go on `trail`. */
-function fakeEngine(id: string, trail: Trail): AsrEngine {
+function fakeEngine(id: string, trail: Trail, ran: Ran): AsrEngine {
   let loaded = false;
   return {
     manifest: { ...NEMOTRON_MANIFEST, id },
@@ -67,7 +70,7 @@ function fakeEngine(id: string, trail: Trail): AsrEngine {
     transcribe: async (request) => {
       loaded = true;
       trail.push(`ran:${id}`);
-      return heard(request);
+      return heard(request, ran);
     },
   };
 }
@@ -78,15 +81,18 @@ type Logged = { event: string; [field: string]: unknown };
  * A server running `served` (one engine, or several, the first the default),
  * one Mac's link to it, what its engines did and logged, and how to stop it all.
  */
-export async function servePeer(served?: ServerEngine | readonly ServerEngine[]) {
+export async function servePeer(
+  served?: ServerEngine | readonly ServerEngine[],
+  ran: Ran = { runtime: "dicow-worker 1" },
+) {
   const state = mkdtempSync(join(tmpdir(), "sondine-compute-"));
   const clients = new ClientStore(state);
   const list = served === undefined ? [] : "id" in served ? [served] : served;
   const trail: Trail = [];
   const logged: Logged[] = [];
-  const engines = new Map(list.map(({ id }) => [id, fakeEngine(id, trail)]));
+  const engines = new Map(list.map(({ id }) => [id, fakeEngine(id, trail, ran)]));
   const sessions = new Sessions({
-    engine: engines.values().next().value ?? fakeEngine("nemotron", trail),
+    engine: engines.values().next().value ?? fakeEngine("nemotron", trail, ran),
     engines,
     known: (id) => clients.has(id),
     log: (event, fields) => logged.push({ event, ...fields }),

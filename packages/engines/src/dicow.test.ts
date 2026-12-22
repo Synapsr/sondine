@@ -9,6 +9,9 @@ import {
   DICOW_MANIFEST,
   DICOW_MODEL_SHA256,
   DICOW_RUNTIME,
+  READABLE_FAILED,
+  READABLE_MODELS,
+  readableSizeOf,
 } from "./index.ts";
 
 let dir: string;
@@ -49,6 +52,13 @@ describe("dicow engine", () => {
     ).toThrow(/is not/u);
   });
 
+  it("knows the two models that write marks by both their files, and no mix of them", () => {
+    const { large, small } = READABLE_MODELS;
+    expect(readableSizeOf(large.modelSha256, large.vocabularySha256)).toBe("large");
+    expect(readableSizeOf(small.modelSha256, small.vocabularySha256)).toBe("small");
+    expect(readableSizeOf(large.modelSha256, small.vocabularySha256)).toBeNull();
+  });
+
   it("drives a protocol-3 worker end to end and stamps DiCoW provenance", async () => {
     const weights = join(dir, "diarizer.gguf");
     writeFileSync(weights, "stub");
@@ -78,6 +88,8 @@ rl.on("line", (line) => {
         { start: 0, end: 0.4, text: "bonjour" },
         { start: 0.3, end: 0.8, text: " salut" },
       ],
+      readableReason: { "say-failed": "exit-1-MemoryError", "say-other": "bonjour marie" }[msg.id],
+      readable: { "say-large": "large", "say-failed": "failed", "say-other": 7 }[msg.id],
     });
   }
 });
@@ -114,6 +126,26 @@ rl.on("line", (line) => {
       expect(result.segments[1]?.speaker).toBe(1);
       expect(result.provenance.engineId).toBe(DICOW_MANIFEST.id);
       expect(result.provenance.modelSha256).toBe(DICOW_MODEL_SHA256);
+      expect(result.provenance.runtime).toBe("dicow-worker 1");
+      // What wrote the marks is said after the runtime, never instead of the engine;
+      // a word this version does not know fails nothing.
+      // Its reason is a code of a closed list: free words are left out.
+      const said = async (id: string) => {
+        const { provenance } = await engine.transcribe({
+          id,
+          samples: new Int16Array(16_000),
+          sampleRate: 16_000,
+          speakers: true,
+          timestamps: true,
+        });
+        return [provenance.runtime, provenance.config["readableReason"]];
+      };
+      expect(await said("say-large")).toEqual(["dicow-worker 1, readable large", undefined]);
+      expect(await said("say-failed")).toEqual([
+        `dicow-worker 1${READABLE_FAILED}`,
+        "exit-1-MemoryError",
+      ]);
+      expect(await said("say-other")).toEqual(["dicow-worker 1", undefined]);
     } finally {
       await engine.unload();
     }
