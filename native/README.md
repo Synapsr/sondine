@@ -318,7 +318,12 @@ the model says:
   returns; otherwise the answer is the request's text, with `checked` false;
 - a segment that already has marks, and a word listed in `corrected` (the
   user's own), come back to the byte;
-- each voice is read apart, and a silence of 1 s ends its sentence.
+- each voice is read apart, and a silence of 1 s ends its sentence;
+- only in the 23 languages measured (`bench/results/readable-languages-2026-12-22.md`);
+  another language, or none given, leaves the text as it is.
+
+The Cloud's worker follows the same rules (`apps/compute/dicow-worker/readable.py`,
+ADR 066); both answer `packages/engines/src/readable/fixtures/rules.json`.
 
 The model is one of 1-800-BAD-CODE's two (Apache-2.0), in int8 on ONNX
 Runtime's CPU: `large` (XLM-RoBERTa base, 279 MB) or `small` (59 MB). They are

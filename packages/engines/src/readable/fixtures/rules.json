@@ -1,0 +1,1384 @@
+{
+  "about": "What the Mac's sondine-readable (native/Sources/SondineReadable) and the server's readable.py both answer, with a model of fixed marks: the words' tokens come from this vocabulary (text, score, SentencePiece type).",
+  "vocabulary": [
+    ["<s>", 0, 3],
+    ["<pad>", 0, 3],
+    ["</s>", 0, 3],
+    ["<unk>", 0, 2],
+    ["▁", -5, 1],
+    ["a", -4, 1],
+    ["b", -4, 1],
+    ["c", -4, 1],
+    ["d", -4, 1],
+    ["e", -4, 1],
+    ["f", -4, 1],
+    ["g", -4, 1],
+    ["h", -4, 1],
+    ["i", -4, 1],
+    ["j", -4, 1],
+    ["k", -4, 1],
+    ["l", -4, 1],
+    ["m", -4, 1],
+    ["n", -4, 1],
+    ["o", -4, 1],
+    ["p", -4, 1],
+    ["q", -4, 1],
+    ["r", -4, 1],
+    ["s", -4, 1],
+    ["t", -4, 1],
+    ["u", -4, 1],
+    ["v", -4, 1],
+    ["w", -4, 1],
+    ["x", -4, 1],
+    ["y", -4, 1],
+    ["z", -4, 1],
+    ["é", -4, 1],
+    ["à", -4, 1],
+    ["ù", -4, 1],
+    ["ı", -4, 1],
+    ["ß", -4, 1],
+    ["'", -4, 1],
+    ["0", -4, 1],
+    ["1", -4, 1],
+    ["2", -4, 1],
+    ["3", -4, 1],
+    ["4", -4, 1],
+    ["5", -4, 1],
+    ["6", -4, 1],
+    ["7", -4, 1],
+    ["8", -4, 1],
+    ["9", -4, 1],
+    [".", -4, 1],
+    [",", -4, 1],
+    ["▁paul", -2, 1],
+    ["▁est", -2, 1],
+    ["▁là", -2, 1],
+    ["▁vous", -2, 1],
+    ["▁venez", -2, 1],
+    ["▁pa", -2.5, 1],
+    ["ul", -1, 1]
+  ],
+  "pieces": [
+    {
+      "word": "paul",
+      "ids": [49]
+    },
+    {
+      "word": "paulé",
+      "ids": [49, 31]
+    },
+    {
+      "word": "a漢字b",
+      "ids": [4, 5, 3, 6]
+    },
+    {
+      "word": "ﬁn",
+      "ids": [4, 10, 13, 18]
+    },
+    {
+      "word": "",
+      "ids": [4]
+    }
+  ],
+  "cases": [
+    {
+      "name": "the model's capitals and marks, and a voice's last sentence closed",
+      "language": "fr",
+      "windowTokens": 256,
+      "marks": {
+        "▁paul": {
+          "capitals": [false, true]
+        },
+        "▁là": {
+          "after": ","
+        }
+      },
+      "segments": [
+        {
+          "speaker": 0,
+          "start": 0,
+          "end": 1,
+          "words": ["vous", "venez", "là", "paul", "est", "là"]
+        }
+      ],
+      "expected": [
+        {
+          "speaker": 0,
+          "start": 0,
+          "end": 1,
+          "words": ["Vous", "venez", "là,", "Paul", "est", "là."]
+        }
+      ]
+    },
+    {
+      "name": "a capital inside a word, over two pieces",
+      "language": "en",
+      "windowTokens": 256,
+      "marks": {
+        "p": {
+          "capitals": [true]
+        },
+        "ul": {
+          "capitals": [false, true]
+        }
+      },
+      "segments": [
+        {
+          "speaker": 0,
+          "start": 0,
+          "end": 1,
+          "words": ["xpul", "est"]
+        }
+      ],
+      "expected": [
+        {
+          "speaker": 0,
+          "start": 0,
+          "end": 1,
+          "words": ["XPuL", "est."]
+        }
+      ]
+    },
+    {
+      "name": "a silence of 1 s ends a sentence, a shorter one does not",
+      "language": "fr",
+      "windowTokens": 256,
+      "marks": {},
+      "segments": [
+        {
+          "speaker": 0,
+          "start": 0,
+          "end": 1,
+          "words": ["paul", "est"]
+        },
+        {
+          "speaker": 0,
+          "start": 1.2,
+          "end": 2,
+          "words": ["là"]
+        },
+        {
+          "speaker": 0,
+          "start": 2.9,
+          "end": 4,
+          "words": ["vous", "venez"]
+        },
+        {
+          "speaker": 0,
+          "start": 5,
+          "end": 6,
+          "words": ["là"]
+        }
+      ],
+      "expected": [
+        {
+          "speaker": 0,
+          "start": 0,
+          "end": 1,
+          "words": ["Paul", "est"]
+        },
+        {
+          "speaker": 0,
+          "start": 1.2,
+          "end": 2,
+          "words": ["là"]
+        },
+        {
+          "speaker": 0,
+          "start": 2.9,
+          "end": 4,
+          "words": ["vous", "venez."]
+        },
+        {
+          "speaker": 0,
+          "start": 5,
+          "end": 6,
+          "words": ["Là."]
+        }
+      ]
+    },
+    {
+      "name": "a comma before a silence becomes a period, a question stays",
+      "language": "en",
+      "windowTokens": 256,
+      "marks": {
+        "▁là": {
+          "after": ","
+        },
+        "▁est": {
+          "after": "?"
+        }
+      },
+      "segments": [
+        {
+          "speaker": 0,
+          "start": 0,
+          "end": 1,
+          "words": ["paul", "là"]
+        },
+        {
+          "speaker": 0,
+          "start": 3,
+          "end": 4,
+          "words": ["paul", "est"]
+        },
+        {
+          "speaker": 0,
+          "start": 6,
+          "end": 7,
+          "words": ["vous"]
+        }
+      ],
+      "expected": [
+        {
+          "speaker": 0,
+          "start": 0,
+          "end": 1,
+          "words": ["Paul", "là."]
+        },
+        {
+          "speaker": 0,
+          "start": 3,
+          "end": 4,
+          "words": ["Paul", "est?"]
+        },
+        {
+          "speaker": 0,
+          "start": 6,
+          "end": 7,
+          "words": ["Vous."]
+        }
+      ]
+    },
+    {
+      "name": "each voice apart, in time order whatever the order given",
+      "language": "fr",
+      "windowTokens": 256,
+      "marks": {},
+      "segments": [
+        {
+          "speaker": 0,
+          "start": 1.1,
+          "end": 2,
+          "words": ["là"]
+        },
+        {
+          "speaker": 1,
+          "start": 0.5,
+          "end": 1.5,
+          "words": ["venez"]
+        },
+        {
+          "speaker": 0,
+          "start": 0,
+          "end": 1,
+          "words": ["paul"]
+        }
+      ],
+      "expected": [
+        {
+          "speaker": 0,
+          "start": 1.1,
+          "end": 2,
+          "words": ["là."]
+        },
+        {
+          "speaker": 1,
+          "start": 0.5,
+          "end": 1.5,
+          "words": ["Venez."]
+        },
+        {
+          "speaker": 0,
+          "start": 0,
+          "end": 1,
+          "words": ["Paul"]
+        }
+      ]
+    },
+    {
+      "name": "a question in French has a space before its mark",
+      "language": "fr",
+      "windowTokens": 256,
+      "marks": {
+        "▁venez": {
+          "after": "?"
+        }
+      },
+      "segments": [
+        {
+          "speaker": 0,
+          "start": 0,
+          "end": 1,
+          "words": ["vous", "venez"]
+        }
+      ],
+      "expected": [
+        {
+          "speaker": 0,
+          "start": 0,
+          "end": 1,
+          "words": ["Vous", "venez ?"]
+        }
+      ]
+    },
+    {
+      "name": "a question in Spanish opens with its own mark",
+      "language": "es",
+      "windowTokens": 256,
+      "marks": {
+        "▁vous": {
+          "before": "¿"
+        },
+        "▁venez": {
+          "after": "?"
+        }
+      },
+      "segments": [
+        {
+          "speaker": 0,
+          "start": 0,
+          "end": 1,
+          "words": ["vous", "venez"]
+        }
+      ],
+      "expected": [
+        {
+          "speaker": 0,
+          "start": 0,
+          "end": 1,
+          "words": ["¿Vous", "venez?"]
+        }
+      ]
+    },
+    {
+      "name": "a label that is no mark of these languages is left out",
+      "language": "en",
+      "windowTokens": 256,
+      "marks": {
+        "▁venez": {
+          "after": "。"
+        }
+      },
+      "segments": [
+        {
+          "speaker": 0,
+          "start": 0,
+          "end": 1,
+          "words": ["venez", "vous"]
+        }
+      ],
+      "expected": [
+        {
+          "speaker": 0,
+          "start": 0,
+          "end": 1,
+          "words": ["Venez", "vous."]
+        }
+      ]
+    },
+    {
+      "name": "a segment that has marks stays, and its end opens the next one's sentence",
+      "language": "fr",
+      "windowTokens": 256,
+      "marks": {
+        "▁là": {
+          "after": ","
+        }
+      },
+      "segments": [
+        {
+          "speaker": 0,
+          "start": 0,
+          "end": 1,
+          "words": ["paul", "est,", "là.Vous"]
+        },
+        {
+          "speaker": 0,
+          "start": 1,
+          "end": 2,
+          "words": ["PAUL", "est", "là."]
+        },
+        {
+          "speaker": 0,
+          "start": 2,
+          "end": 3,
+          "words": ["vous", "là", "venez"]
+        }
+      ],
+      "expected": [
+        {
+          "speaker": 0,
+          "start": 0,
+          "end": 1,
+          "words": ["paul", "est,", "là.Vous"]
+        },
+        {
+          "speaker": 0,
+          "start": 1,
+          "end": 2,
+          "words": ["PAUL", "est", "là."]
+        },
+        {
+          "speaker": 0,
+          "start": 2,
+          "end": 3,
+          "words": ["Vous", "là,", "venez."]
+        }
+      ]
+    },
+    {
+      "name": "a segment that has marks stays, and a comma at its end opens nothing",
+      "language": "fr",
+      "windowTokens": 256,
+      "marks": {},
+      "segments": [
+        {
+          "speaker": 0,
+          "start": 0,
+          "end": 1,
+          "words": ["paul", "est", "là,"]
+        },
+        {
+          "speaker": 0,
+          "start": 1.1,
+          "end": 2,
+          "words": ["vous", "venez"]
+        }
+      ],
+      "expected": [
+        {
+          "speaker": 0,
+          "start": 0,
+          "end": 1,
+          "words": ["paul", "est", "là,"]
+        },
+        {
+          "speaker": 0,
+          "start": 1.1,
+          "end": 2,
+          "words": ["vous", "venez."]
+        }
+      ]
+    },
+    {
+      "name": "corrected words stay, in case and marks, and theirs are not the engine's",
+      "language": "en",
+      "windowTokens": 256,
+      "marks": {
+        "▁paul": {
+          "capitals": [false, true]
+        },
+        "▁là": {
+          "after": "?"
+        }
+      },
+      "segments": [
+        {
+          "speaker": 0,
+          "start": 0,
+          "end": 1,
+          "words": ["paul", "est", "là"],
+          "corrected": [0, 2]
+        },
+        {
+          "speaker": 0,
+          "start": 3,
+          "end": 4,
+          "words": ["vous,", "paul", "est"],
+          "corrected": [0]
+        }
+      ],
+      "expected": [
+        {
+          "speaker": 0,
+          "start": 0,
+          "end": 1,
+          "words": ["paul", "est", "là"],
+          "corrected": [0, 2]
+        },
+        {
+          "speaker": 0,
+          "start": 3,
+          "end": 4,
+          "words": ["vous,", "Paul", "est."],
+          "corrected": [0]
+        }
+      ]
+    },
+    {
+      "name": "the engine's own capitals stay inside a segment; at its start only a sign does",
+      "language": "en",
+      "windowTokens": 256,
+      "marks": {},
+      "segments": [
+        {
+          "speaker": 0,
+          "start": 0,
+          "end": 1,
+          "words": ["est", "Paul", "NATO"]
+        },
+        {
+          "speaker": 0,
+          "start": 1.1,
+          "end": 2,
+          "words": ["Paul", "est"]
+        },
+        {
+          "speaker": 0,
+          "start": 2.1,
+          "end": 3,
+          "words": ["NATO", "est"]
+        }
+      ],
+      "expected": [
+        {
+          "speaker": 0,
+          "start": 0,
+          "end": 1,
+          "words": ["Est", "Paul", "NATO"]
+        },
+        {
+          "speaker": 0,
+          "start": 1.1,
+          "end": 2,
+          "words": ["paul", "est"]
+        },
+        {
+          "speaker": 0,
+          "start": 2.1,
+          "end": 3,
+          "words": ["NATO", "est."]
+        }
+      ]
+    },
+    {
+      "name": "a number's point is no mark, and its segment is still bare",
+      "language": "en",
+      "windowTokens": 256,
+      "marks": {},
+      "segments": [
+        {
+          "speaker": 0,
+          "start": 0,
+          "end": 1,
+          "words": ["est", "3.5", "10,000", "là"]
+        }
+      ],
+      "expected": [
+        {
+          "speaker": 0,
+          "start": 0,
+          "end": 1,
+          "words": ["Est", "3.5", "10,000", "là."]
+        }
+      ]
+    },
+    {
+      "name": "a small letter without a capital of its own stays",
+      "language": "en",
+      "windowTokens": 256,
+      "marks": {
+        "▁": {
+          "capitals": [false]
+        },
+        "ı": {
+          "capitals": [true]
+        },
+        "ß": {
+          "capitals": [true]
+        },
+        "a": {
+          "capitals": [true]
+        }
+      },
+      "segments": [
+        {
+          "speaker": 0,
+          "start": 0,
+          "end": 1,
+          "words": ["vous", "ıaß"]
+        }
+      ],
+      "expected": [
+        {
+          "speaker": 0,
+          "start": 0,
+          "end": 1,
+          "words": ["Vous", "ıAß."]
+        }
+      ]
+    },
+    {
+      "name": "a character the vocabulary does not know",
+      "language": "en",
+      "windowTokens": 256,
+      "marks": {
+        "▁": {
+          "capitals": [false]
+        }
+      },
+      "segments": [
+        {
+          "speaker": 0,
+          "start": 0,
+          "end": 1,
+          "words": ["a漢字b", "漢", "vous"]
+        }
+      ],
+      "expected": [
+        {
+          "speaker": 0,
+          "start": 0,
+          "end": 1,
+          "words": ["A漢字b", "漢", "vous."]
+        }
+      ]
+    },
+    {
+      "name": "a language that is not written with these marks, or was not measured",
+      "language": "ja",
+      "windowTokens": 256,
+      "marks": {
+        "▁paul": {
+          "capitals": [false, true]
+        }
+      },
+      "segments": [
+        {
+          "speaker": 0,
+          "start": 0,
+          "end": 1,
+          "words": ["paul", "est"]
+        }
+      ],
+      "expected": [
+        {
+          "speaker": 0,
+          "start": 0,
+          "end": 1,
+          "words": ["paul", "est"]
+        }
+      ]
+    },
+    {
+      "name": "no language",
+      "language": null,
+      "windowTokens": 256,
+      "marks": {
+        "▁paul": {
+          "capitals": [false, true]
+        }
+      },
+      "segments": [
+        {
+          "speaker": 0,
+          "start": 0,
+          "end": 1,
+          "words": ["paul", "est"]
+        }
+      ],
+      "expected": [
+        {
+          "speaker": 0,
+          "start": 0,
+          "end": 1,
+          "words": ["paul", "est"]
+        }
+      ]
+    },
+    {
+      "name": "nothing to write",
+      "language": "en",
+      "windowTokens": 256,
+      "marks": {},
+      "segments": [
+        {
+          "speaker": 0,
+          "start": 0,
+          "end": 1,
+          "words": []
+        },
+        {
+          "speaker": 0,
+          "start": 1,
+          "end": 2,
+          "words": ["..."]
+        },
+        {
+          "speaker": 0,
+          "start": 2,
+          "end": 3,
+          "words": ["?", "!"]
+        }
+      ],
+      "expected": [
+        {
+          "speaker": 0,
+          "start": 0,
+          "end": 1,
+          "words": []
+        },
+        {
+          "speaker": 0,
+          "start": 1,
+          "end": 2,
+          "words": ["..."]
+        },
+        {
+          "speaker": 0,
+          "start": 2,
+          "end": 3,
+          "words": ["?", "!"]
+        }
+      ]
+    },
+    {
+      "name": "windows that overlap give each token its marks once",
+      "language": "en",
+      "windowTokens": 50,
+      "marks": {
+        "▁paul": {
+          "capitals": [false, true],
+          "after": ","
+        }
+      },
+      "segments": [
+        {
+          "speaker": 0,
+          "start": 0,
+          "end": 60,
+          "words": [
+            "paul",
+            "est",
+            "est",
+            "est",
+            "est",
+            "est",
+            "est",
+            "paul",
+            "est",
+            "est",
+            "est",
+            "est",
+            "est",
+            "est",
+            "paul",
+            "est",
+            "est",
+            "est",
+            "est",
+            "est",
+            "est",
+            "paul",
+            "est",
+            "est",
+            "est",
+            "est",
+            "est",
+            "est",
+            "paul",
+            "est",
+            "est",
+            "est",
+            "est",
+            "est",
+            "est",
+            "paul",
+            "est",
+            "est",
+            "est",
+            "est",
+            "est",
+            "est",
+            "paul",
+            "est",
+            "est",
+            "est",
+            "est",
+            "est",
+            "est",
+            "paul",
+            "est",
+            "est",
+            "est",
+            "est",
+            "est",
+            "est",
+            "paul",
+            "est",
+            "est",
+            "est",
+            "est",
+            "est",
+            "est",
+            "paul",
+            "est",
+            "est",
+            "est",
+            "est",
+            "est",
+            "est",
+            "paul",
+            "est",
+            "est",
+            "est",
+            "est",
+            "est",
+            "est",
+            "paul",
+            "est",
+            "est",
+            "est",
+            "est",
+            "est",
+            "est",
+            "paul",
+            "est",
+            "est",
+            "est",
+            "est",
+            "est",
+            "est",
+            "paul",
+            "est",
+            "est",
+            "est",
+            "est",
+            "est",
+            "est",
+            "paul",
+            "est",
+            "est",
+            "est",
+            "est",
+            "est",
+            "est",
+            "paul",
+            "est",
+            "est",
+            "est",
+            "est",
+            "est",
+            "est",
+            "paul",
+            "est",
+            "est",
+            "est",
+            "est",
+            "est",
+            "est",
+            "paul",
+            "est",
+            "est",
+            "est",
+            "est",
+            "est",
+            "est",
+            "paul",
+            "est",
+            "est",
+            "est",
+            "est",
+            "est",
+            "est",
+            "paul",
+            "est",
+            "est",
+            "est",
+            "est",
+            "est",
+            "est",
+            "paul",
+            "est",
+            "est",
+            "est",
+            "est",
+            "est",
+            "est",
+            "paul",
+            "est",
+            "est",
+            "est",
+            "est",
+            "est",
+            "est",
+            "paul",
+            "est",
+            "est",
+            "est",
+            "est",
+            "est",
+            "est",
+            "paul",
+            "est",
+            "est",
+            "est",
+            "est",
+            "est",
+            "est",
+            "paul",
+            "est",
+            "est",
+            "est",
+            "est",
+            "est",
+            "est",
+            "paul",
+            "est",
+            "est",
+            "est",
+            "est",
+            "est",
+            "est",
+            "paul",
+            "est",
+            "est",
+            "est",
+            "est",
+            "est",
+            "est",
+            "paul",
+            "est",
+            "est",
+            "est",
+            "est",
+            "est",
+            "est",
+            "paul",
+            "est",
+            "est",
+            "est"
+          ]
+        }
+      ],
+      "expected": [
+        {
+          "speaker": 0,
+          "start": 0,
+          "end": 60,
+          "words": [
+            "Paul,",
+            "est",
+            "est",
+            "est",
+            "est",
+            "est",
+            "est",
+            "Paul,",
+            "est",
+            "est",
+            "est",
+            "est",
+            "est",
+            "est",
+            "Paul,",
+            "est",
+            "est",
+            "est",
+            "est",
+            "est",
+            "est",
+            "Paul,",
+            "est",
+            "est",
+            "est",
+            "est",
+            "est",
+            "est",
+            "Paul,",
+            "est",
+            "est",
+            "est",
+            "est",
+            "est",
+            "est",
+            "Paul,",
+            "est",
+            "est",
+            "est",
+            "est",
+            "est",
+            "est",
+            "Paul,",
+            "est",
+            "est",
+            "est",
+            "est",
+            "est",
+            "est",
+            "Paul,",
+            "est",
+            "est",
+            "est",
+            "est",
+            "est",
+            "est",
+            "Paul,",
+            "est",
+            "est",
+            "est",
+            "est",
+            "est",
+            "est",
+            "Paul,",
+            "est",
+            "est",
+            "est",
+            "est",
+            "est",
+            "est",
+            "Paul,",
+            "est",
+            "est",
+            "est",
+            "est",
+            "est",
+            "est",
+            "Paul,",
+            "est",
+            "est",
+            "est",
+            "est",
+            "est",
+            "est",
+            "Paul,",
+            "est",
+            "est",
+            "est",
+            "est",
+            "est",
+            "est",
+            "Paul,",
+            "est",
+            "est",
+            "est",
+            "est",
+            "est",
+            "est",
+            "Paul,",
+            "est",
+            "est",
+            "est",
+            "est",
+            "est",
+            "est",
+            "Paul,",
+            "est",
+            "est",
+            "est",
+            "est",
+            "est",
+            "est",
+            "Paul,",
+            "est",
+            "est",
+            "est",
+            "est",
+            "est",
+            "est",
+            "Paul,",
+            "est",
+            "est",
+            "est",
+            "est",
+            "est",
+            "est",
+            "Paul,",
+            "est",
+            "est",
+            "est",
+            "est",
+            "est",
+            "est",
+            "Paul,",
+            "est",
+            "est",
+            "est",
+            "est",
+            "est",
+            "est",
+            "Paul,",
+            "est",
+            "est",
+            "est",
+            "est",
+            "est",
+            "est",
+            "Paul,",
+            "est",
+            "est",
+            "est",
+            "est",
+            "est",
+            "est",
+            "Paul,",
+            "est",
+            "est",
+            "est",
+            "est",
+            "est",
+            "est",
+            "Paul,",
+            "est",
+            "est",
+            "est",
+            "est",
+            "est",
+            "est",
+            "Paul,",
+            "est",
+            "est",
+            "est",
+            "est",
+            "est",
+            "est",
+            "Paul,",
+            "est",
+            "est",
+            "est",
+            "est",
+            "est",
+            "est",
+            "Paul,",
+            "est",
+            "est",
+            "est",
+            "est",
+            "est",
+            "est",
+            "Paul,",
+            "est",
+            "est",
+            "est",
+            "est",
+            "est",
+            "est",
+            "Paul,",
+            "est",
+            "est",
+            "est."
+          ]
+        }
+      ]
+    }
+  ],
+  "check": {
+    "before": [
+      {
+        "speaker": 0,
+        "start": 0,
+        "end": 1,
+        "words": ["paul", "est", "là"]
+      },
+      {
+        "speaker": 0,
+        "start": 0,
+        "end": 1,
+        "words": ["oui,", "Paul"]
+      },
+      {
+        "speaker": 0,
+        "start": 0,
+        "end": 1,
+        "words": ["x", "y"],
+        "corrected": [1]
+      }
+    ],
+    "after": [
+      {
+        "name": "case and marks",
+        "segments": [
+          {
+            "speaker": 0,
+            "start": 0,
+            "end": 1,
+            "words": ["Paul", "est,", "là ?"]
+          },
+          {
+            "speaker": 0,
+            "start": 0,
+            "end": 1,
+            "words": ["oui,", "Paul"]
+          },
+          {
+            "speaker": 0,
+            "start": 0,
+            "end": 1,
+            "words": ["X,", "y"],
+            "corrected": [1]
+          }
+        ],
+        "same": true
+      },
+      {
+        "name": "a word changed",
+        "segments": [
+          {
+            "speaker": 0,
+            "start": 0,
+            "end": 1,
+            "words": ["Paul", "es", "là"]
+          },
+          {
+            "speaker": 0,
+            "start": 0,
+            "end": 1,
+            "words": ["oui,", "Paul"]
+          },
+          {
+            "speaker": 0,
+            "start": 0,
+            "end": 1,
+            "words": ["x", "y"],
+            "corrected": [1]
+          }
+        ],
+        "same": false
+      },
+      {
+        "name": "words moved",
+        "segments": [
+          {
+            "speaker": 0,
+            "start": 0,
+            "end": 1,
+            "words": ["est", "paul", "là"]
+          },
+          {
+            "speaker": 0,
+            "start": 0,
+            "end": 1,
+            "words": ["oui,", "Paul"]
+          },
+          {
+            "speaker": 0,
+            "start": 0,
+            "end": 1,
+            "words": ["x", "y"],
+            "corrected": [1]
+          }
+        ],
+        "same": false
+      },
+      {
+        "name": "a word missing",
+        "segments": [
+          {
+            "speaker": 0,
+            "start": 0,
+            "end": 1,
+            "words": ["paul", "est"]
+          },
+          {
+            "speaker": 0,
+            "start": 0,
+            "end": 1,
+            "words": ["oui,", "Paul"]
+          },
+          {
+            "speaker": 0,
+            "start": 0,
+            "end": 1,
+            "words": ["x", "y"],
+            "corrected": [1]
+          }
+        ],
+        "same": false
+      },
+      {
+        "name": "a segment that had marks touched",
+        "segments": [
+          {
+            "speaker": 0,
+            "start": 0,
+            "end": 1,
+            "words": ["paul", "est", "là"]
+          },
+          {
+            "speaker": 0,
+            "start": 0,
+            "end": 1,
+            "words": ["Oui,", "Paul"]
+          },
+          {
+            "speaker": 0,
+            "start": 0,
+            "end": 1,
+            "words": ["x", "y"],
+            "corrected": [1]
+          }
+        ],
+        "same": false
+      },
+      {
+        "name": "a corrected word touched",
+        "segments": [
+          {
+            "speaker": 0,
+            "start": 0,
+            "end": 1,
+            "words": ["paul", "est", "là"]
+          },
+          {
+            "speaker": 0,
+            "start": 0,
+            "end": 1,
+            "words": ["oui,", "Paul"]
+          },
+          {
+            "speaker": 0,
+            "start": 0,
+            "end": 1,
+            "words": ["x", "Y"],
+            "corrected": [1]
+          }
+        ],
+        "same": false
+      },
+      {
+        "name": "a time moved",
+        "segments": [
+          {
+            "speaker": 0,
+            "start": 0,
+            "end": 1.5,
+            "words": ["paul", "est", "là"]
+          },
+          {
+            "speaker": 0,
+            "start": 0,
+            "end": 1,
+            "words": ["oui,", "Paul"]
+          },
+          {
+            "speaker": 0,
+            "start": 0,
+            "end": 1,
+            "words": ["x", "y"],
+            "corrected": [1]
+          }
+        ],
+        "same": false
+      },
+      {
+        "name": "a segment missing",
+        "segments": [
+          {
+            "speaker": 0,
+            "start": 0,
+            "end": 1,
+            "words": ["paul", "est", "là"]
+          },
+          {
+            "speaker": 0,
+            "start": 0,
+            "end": 1,
+            "words": ["oui,", "Paul"]
+          }
+        ],
+        "same": false
+      }
+    ]
+  }
+}

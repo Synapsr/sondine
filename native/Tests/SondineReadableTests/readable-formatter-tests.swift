@@ -2,116 +2,95 @@ import Foundation
 import Testing
 @testable import SondineReadable
 
-// No model here: the marks come from a rule on the tokens.
+// No model here: the marks come from the examples, which the server's readable.py answers too
+// (apps/compute/dicow-worker/readable_test.py), so that both write the same text.
 
-private let vocabulary: [(text: String, score: Float, type: Int)] = [
-    ("<s>", 0, 3), ("<pad>", 0, 3), ("</s>", 0, 3), ("<unk>", 0, 2), ("▁", -5, 1),
-] + "abcdefghijklmnopqrstuvwxyzéù'0123456789.".map { (String($0), -4, 1) } + [
-    ("▁paul", -2, 1), ("▁est", -2, 1), ("▁là", -2, 1), ("▁vous", -2, 1), ("▁venez", -2, 1), ("▁pa", -2.5, 1), ("ul", -1, 1),
-]
+private struct Rules: Decodable {
+    struct Marks: Decodable {
+        var before: String?
+        var after: String?
+        var capitals: [Bool]?
+    }
+    struct Case: Decodable, CustomTestStringConvertible {
+        let name: String
+        let language: String?
+        let windowTokens: Int
+        let marks: [String: Marks]
+        let segments: [ReadableFormatter.Segment]
+        let expected: [ReadableFormatter.Segment]
+        var testDescription: String { name }
+    }
+    struct Piece: Decodable {
+        let text: String
+        let score: Float
+        let type: Int
+        init(from decoder: Decoder) throws {
+            var values = try decoder.unkeyedContainer()
+            (text, score, type) = (try values.decode(String.self), try values.decode(Float.self), try values.decode(Int.self))
+        }
+    }
+    struct Word: Decodable {
+        let word: String
+        let ids: [Int64]
+    }
+    struct Check: Decodable {
+        struct After: Decodable {
+            let name: String
+            let segments: [ReadableFormatter.Segment]
+            let same: Bool
+        }
+        let before: [ReadableFormatter.Segment]
+        let after: [After]
+    }
+    let vocabulary: [Piece]
+    let pieces: [Word]
+    let cases: [Case]
+    let check: Check
 
-private struct Rule: PunctuationModel {
-    var windowTokens = 256
-    var mark: @Sendable (Int64) -> TokenMarks = { _ in TokenMarks() }
+    func tokenizer() throws -> Tokenizer {
+        try Tokenizer(pieces: vocabulary.map { ($0.text, $0.score, $0.type) })
+    }
+
+    static let shared: Rules = {
+        let path = URL(fileURLWithPath: #filePath)
+            .appendingPathComponent("../../../../packages/engines/src/readable/fixtures/rules.json").standardized
+        // The tests are nothing without it.
+        return try! JSONDecoder().decode(Rules.self, from: Data(contentsOf: path))
+    }()
+}
+
+private struct FixedMarks: PunctuationModel {
+    let windowTokens: Int
+    let start: Int64
+    let end: Int64
+    let marksById: [Int64: TokenMarks]
+    init(_ example: Rules.Case, _ tokenizer: Tokenizer) {
+        (windowTokens, start, end) = (example.windowTokens, tokenizer.start, tokenizer.end)
+        let ids = Dictionary(uniqueKeysWithValues: Rules.shared.vocabulary.enumerated().map { ($1.text, Int64($0)) })
+        marksById = Dictionary(uniqueKeysWithValues: example.marks.map { piece, marks in
+            (ids[piece]!, TokenMarks(before: marks.before ?? "", after: marks.after ?? "", capitals: marks.capitals ?? []))
+        })
+    }
     func marks(tokens: [Int64]) throws -> [TokenMarks] {
-        #expect(tokens.count <= windowTokens && tokens.first == 0 && tokens.last == 2)
-        return tokens.map(mark)
+        #expect(tokens.count <= windowTokens && tokens.first == start && tokens.last == end)
+        return tokens.map { marksById[$0] ?? TokenMarks() }
     }
 }
-
-private func id(_ text: String) -> Int64 { Int64(vocabulary.firstIndex { $0.text == text }!) }
-
-private func formatter(windowTokens: Int = 256, _ rules: [String: TokenMarks] = [:]) throws -> ReadableFormatter {
-    let byId = Dictionary(uniqueKeysWithValues: rules.map { (id($0.key), $0.value) })
-    return ReadableFormatter(
-        model: Rule(windowTokens: windowTokens) { byId[$0] ?? TokenMarks() }, tokenizer: try Tokenizer(pieces: vocabulary)
-    )
-}
-
-private func segment(_ text: String, _ start: Double = 0, _ end: Double = 1, speaker: Int = 0, corrected: [Int]? = nil) -> ReadableFormatter.Segment {
-    .init(speaker: speaker, start: start, end: end, words: text.split(separator: "_").map(String.init), corrected: corrected)
-}
-
-private let paul = TokenMarks(capitals: [false, true])
 
 @Suite("readable formatter")
 struct ReadableFormatterTests {
-    @Test("writes the model's capitals and marks, and closes a voice's last sentence")
-    func writes() throws {
-        let f = try formatter(["▁paul": paul, "▁là": .init(after: ",")])
-        #expect(try f.format([segment("vous_venez_là_paul_est_là")], language: "fr") == [segment("Vous_venez_là,_Paul_est_là.")])
-    }
-
-    @Test("a silence ends a sentence; a segment cut in the middle of one does not")
-    func silence() throws {
-        let f = try formatter()
-        let result = try f.format([segment("paul_est", 0, 1), segment("là", 1.2, 2), segment("vous_venez", 3.1, 4)], language: "fr")
-        #expect(result == [segment("Paul_est", 0, 1), segment("là.", 1.2, 2), segment("Vous_venez.", 3.1, 4)])
-    }
-
-    @Test("each voice is read apart, in time order, whatever the order given")
-    func voices() throws {
-        let f = try formatter()
-        let result = try f.format(
-            [segment("là", 1.1, 2), segment("venez", 0.5, 1.5, speaker: 1), segment("paul", 0, 1)], language: "fr")
-        #expect(result == [segment("là.", 1.1, 2), segment("Venez.", 0.5, 1.5, speaker: 1), segment("Paul", 0, 1)])
-    }
-
-    @Test("a question: a space before its mark in French only, ¿ in Spanish")
-    func questions() throws {
-        let f = try formatter(["▁vous": .init(before: "¿"), "▁venez": .init(after: "?")])
-        #expect(try f.format([segment("vous_venez")], language: "es") == [segment("¿Vous_venez?")])
-        #expect(try formatter(["▁venez": .init(after: "?")]).format([segment("vous_venez")], language: "fr") == [segment("Vous_venez ?")])
-    }
-
-    @Test("a segment that has marks comes back to the byte, and opens the next one's sentence")
-    func punctuated() throws {
-        let f = try formatter(["▁là": .init(after: ",")])
-        let result = try f.format([segment("paul_est,_là.Vous", 0, 1), segment("PAUL_est_là.", 1, 2), segment("vous_là_venez", 2, 3)], language: "fr")
-        #expect(result == [segment("paul_est,_là.Vous", 0, 1), segment("PAUL_est_là.", 1, 2), segment("Vous_là,_venez.", 2, 3)])
-        #expect(try f.format(try #require(result), language: "fr") == result)
-    }
-
-    @Test("a corrected word comes back to the byte, its own marks not taken for the engine's")
-    func corrected() throws {
-        let f = try formatter(["▁paul": paul, "▁là": .init(after: "?")])
-        let result = try f.format([segment("paul_est_là", corrected: [0, 2])], language: "en")
-        #expect(result == [segment("paul_est_là", corrected: [0, 2])])
-        #expect(try f.format([segment("vous,_paul_est", corrected: [0])], language: "en") == [segment("vous,_Paul_est.", corrected: [0])])
-    }
-
-    @Test("the engine's own capitals stay inside a segment, and a number's point is no mark")
-    func capitals() throws {
-        let f = try formatter()
-        #expect(try f.format([segment("est_Paul_NATO_3.5")], language: "en") == [segment("Est_Paul_NATO_3.5.")])
-    }
-
-    @Test("windows that overlap give each token its marks once")
-    func windows() throws {
-        let words = (0..<200).map { $0 % 7 == 0 ? "paul" : "est" }
-        let rules = ["▁paul": TokenMarks(after: ",", capitals: [false, true])]
-        let long = ReadableFormatter.Segment(speaker: 0, start: 0, end: 60, words: words)
-        #expect(try formatter(windowTokens: 50, rules).format([long], language: "en") == formatter(rules).format([long], language: "en"))
+    @Test("answers the golden examples", arguments: Rules.shared.cases)
+    fileprivate func answers(_ example: Rules.Case) throws {
+        let tokenizer = try Rules.shared.tokenizer()
+        let formatter = ReadableFormatter(model: FixedMarks(example, tokenizer), tokenizer: tokenizer)
+        #expect(try formatter.format(example.segments, language: example.language) == example.expected)
     }
 
     @Test("the check refuses a changed, moved or missing word, and a touched one that had marks")
     func check() {
-        let before = [segment("paul_est_là"), segment("oui,_Paul", corrected: nil), segment("x_y", corrected: [1])]
-        let same = { (after: [ReadableFormatter.Segment]) in ReadableFormatter.sameWords(before, after) }
-        #expect(same([segment("Paul_est_là ?"), before[1], segment("X_y", corrected: [1])]))
-        #expect(!same([segment("Paul_es_là"), before[1], before[2]]))
-        #expect(!same([segment("est_paul_là"), before[1], before[2]]))
-        #expect(!same([segment("paul_est"), before[1], before[2]]))
-        #expect(!same([before[0], segment("Oui,_Paul"), before[2]]))
-        #expect(!same([before[0], before[1], segment("x_Y", corrected: [1])]))
-        #expect(!same([before[0], before[1]]))
-    }
-
-    @Test("nothing to write: no segment, no word, a word of marks alone")
-    func empty() throws {
-        let f = try formatter()
-        for segments in [[], [segment("")], [segment("...")], [segment("?_!")]] {
-            #expect(try f.format(segments, language: nil) == segments)
+        let check = Rules.shared.check
+        for after in check.after {
+            #expect(ReadableFormatter.sameWords(check.before, after.segments) == after.same, "\(after.name)")
         }
     }
 }
@@ -120,10 +99,10 @@ struct ReadableFormatterTests {
 struct TokenizerTests {
     @Test("the most probable pieces, unknown characters as one")
     func pieces() throws {
-        let tokenizer = try Tokenizer(pieces: vocabulary)
-        #expect(tokenizer.pieces(of: "paul").map(\.text) == ["▁paul"])
-        #expect(tokenizer.pieces(of: "paulé").map(\.text) == ["▁paul", "é"])
-        #expect(tokenizer.pieces(of: "a漢字b").map(\.id) == [id("▁"), id("a"), 3, id("b")])
+        let tokenizer = try Rules.shared.tokenizer()
+        for piece in Rules.shared.pieces {
+            #expect(tokenizer.pieces(of: piece.word).map(\.id) == piece.ids, "\(piece.word)")
+        }
     }
 
     @Test("reads a SentencePiece file, refuses another")
