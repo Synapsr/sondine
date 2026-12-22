@@ -1,7 +1,12 @@
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { DICOW_MANIFEST, NEMOTRON_ARTIFACT, NEMOTRON_MANIFEST } from "@sondine/engines";
+import {
+  DICOW_MANIFEST,
+  NEMOTRON_ARTIFACT,
+  NEMOTRON_MANIFEST,
+  READABLE_FAILED,
+} from "@sondine/engines";
 import { listEngines, readQuota } from "@sondine/engines/remote";
 import { afterEach, expect, it } from "vitest";
 import { runCli } from "../src/cli.ts";
@@ -180,5 +185,27 @@ it("tells the operator each engine's hours of the month, and how many places use
     ]);
   } finally {
     rmSync(state, { recursive: true, force: true });
+  }
+});
+
+it("charges Nemotron 1.5 and DiCoW 1 whatever came of the capitals and punctuation", async () => {
+  // Only DiCoW's worker writes them (cli.ts gives SONDINE_DICOW_READABLE to it
+  // alone); the weight comes from the engine chosen, never from the result.
+  for (const ran of [
+    { runtime: "dicow-worker 1, readable large" },
+    { runtime: `dicow-worker 1${READABLE_FAILED}`, reason: "timeout" },
+    { runtime: "speech.cpp 0.9.3" },
+  ]) {
+    const peer = await servePeer([dicow, NEMOTRON_SERVED], ran, {
+      plan: "trial",
+      limitSeconds: 60,
+    });
+    stop = peer.stop;
+    await transcribeOnce(peer.link, NEMOTRON_MANIFEST.id);
+    await expect(readQuota(peer.link)).resolves.toMatchObject({ usedSeconds: 1.5 });
+    await transcribeOnce(peer.link, DICOW_MANIFEST.id);
+    await expect(readQuota(peer.link)).resolves.toMatchObject({ usedSeconds: 2.5 });
+    await peer.stop();
+    stop = async () => undefined;
   }
 });

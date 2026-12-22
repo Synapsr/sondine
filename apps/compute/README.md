@@ -260,7 +260,10 @@ nemotron-3.5-transcribe-iq4nl           1.5 h  1 place
 > state.bak-avant-poids-$(date -u +%Y%m%dT%H%MZ)`). A `usage/` file it writes
 > holds the engines' counts, which an older server's strict schema refuses: it
 > would read that place as never charged this month. Roll back with the copy,
-> not on the files this version wrote. Older files are read as they are.
+> not on the files this version wrote, and with the `sondine-compute.js` that
+> ran before. Older files are read as they are. This version adds no Python
+> package: the image stays as it is, and `sondine-compute-dicow:before-readable`
+> is still the one to go back to from before the capitals and punctuation.
 
 ### Waiting for room on a shared card
 

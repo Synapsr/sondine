@@ -204,7 +204,8 @@ weights, 14.5 GB of RAM besides) where DiCoW takes 4 GB.
 - **A Mac 0.27** never chooses: its job names no engine, it gets the default,
   DiCoW, at 1× (tested in `compatibility-old-mac.test.ts`).
 - **Until Nemotron is turned on** the weight changes nothing: the Cloud runs
-  DiCoW alone, at 1×, and nobody sees the row. The server already counts each
+  main with « Readable text » since 2026-12-22, DiCoW alone, at 1×, and nobody
+  sees the row. The server already counts each
   engine's seconds (`docs/network.md`, the privacy policy). Checkout keeps
   the terms of 2026-11-27 and their consent text, « heures déjà
   transcrites », which is the same as « utilisées » while every hour weighs one.
@@ -217,9 +218,16 @@ weights, 14.5 GB of RAM besides) where DiCoW takes 4 GB.
 
 ### The day the second engine is turned on
 
-Only once VRAM is set aside for Sondine on the card (an agreement with the
-machine's other account, or a second card), and one new measure of Nemotron
-there (load, real-time factor, peak VRAM) shows at least 4 GiB free reliably:
+No room is set aside on the card (Téo, 2026-12-22: « on n'a pas beaucoup
+d'utilisateurs qui utilisent le cloud, donc je trouve ça con de réserver de la
+place […] autoriser les demandes et mettre en file d'attente ? C'est pas grave
+si ça prend du temps. »). Instead, the server looks at the card's free memory
+and the machine's before it admits a request and before it loads an engine: a
+request for an engine that does not fit is answered `busy` at its opening,
+before any audio leaves, and one already sent waits in line rather than being
+dropped (its own pull request, « Waiting for room »). Nemotron is turned on
+once that is on the server, and after one new measure of Nemotron there (load,
+real-time factor, peak VRAM) at a moment the card has room:
 
 1. Téo reads the site's texts (branch `t3/cloud-nemotron-weight` of
    Sondine-Website: terms of 2026-12-22, privacy policy), and
@@ -232,9 +240,16 @@ there (load, real-time factor, peak VRAM) shows at least 4 GiB free reliably:
    paierai les heures déjà utilisées, au prorata des 40 h. » / "I will pay for
    the hours already used, pro rata of the 40 h.": hours used and hours
    transcribed then differ, and the new terms count the hours used.
-5. `state/` is backed up (`cp -a state state.bak-avant-poids-…`).
+5. `state/` is backed up (`cp -a state state.bak-avant-poids-…`), and the
+   running `sondine-compute.js` kept beside it. This version adds no Python
+   package: the image stays, and `sondine-compute-dicow:before-readable`, the
+   image from before « Readable text », stays the one to go back to beyond it.
 6. The server goes to `SONDINE_COMPUTE_ENGINE=dicow,nemotron`,
-   `SONDINE_COMPUTE_MODEL` pointing at Nemotron's file, `mem_limit` 24g.
+   `SONDINE_COMPUTE_MODEL` pointing at Nemotron's file (mounted read-only),
+   `mem_limit` 24g, keeping `SONDINE_COMPUTE_READABLE_MODEL` and the
+   `readable.py` mount. The marks are written for DiCoW's requests alone
+   (only its worker is given the model), while Nemotron is off the card and
+   out of memory: one engine is loaded at a time.
 7. The user-facing texts come back, word for word:
    - `changes/cloud-engine-choice.md`, `type: new`:
 
