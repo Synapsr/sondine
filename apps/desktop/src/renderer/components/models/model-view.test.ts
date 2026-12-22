@@ -4,6 +4,7 @@ import {
   allReady,
   downloadLeft,
   efficientModels,
+  engineDownloadView,
   engineModelsMissing,
   modelsBusy,
   modelsReady,
@@ -203,5 +204,102 @@ describe("the sidebar's « waits for its model » (ADR 067)", () => {
   it("reads Nemotron's own model on Nemotron", () => {
     expect(engineModelsMissing(on(artifact()), "nemotron")).toBe(true);
     expect(engineModelsMissing(on(artifact({ phase: "ready" })), "nemotron")).toBe(false);
+  });
+});
+
+describe("the efficient engine as one download (ADR 067)", () => {
+  const dicow = artifact({
+    artifactId: "dicow",
+    sizeBytes: 1.6 * GB,
+    downloadNeedsBytes: 1.6 * GB + 14 * GB,
+  });
+  const diarizer = artifact({
+    artifactId: "diarizer",
+    sizeBytes: 0.1 * GB,
+    downloadNeedsBytes: 0.1 * GB + 14 * GB,
+  });
+  const punctuation = artifact({
+    artifactId: "punctuation",
+    sizeBytes: 0.3 * GB,
+    downloadNeedsBytes: 0.3 * GB + 14 * GB,
+  });
+  const of = (...models: ModelArtifactStatus[]) => ({
+    ...status(models[0] ?? dicow),
+    artifacts: models,
+  });
+  const view = (...models: ModelArtifactStatus[]) =>
+    engineDownloadView(of(...models), models, ["punctuation"]);
+
+  it("downloads every missing file with one button, one margin for the recording", () => {
+    const missing = view(dicow, diarizer, punctuation);
+    expect(missing).toMatchObject({
+      sizeBytes: 2 * GB,
+      leftBytes: 2 * GB,
+      doneBytes: 0,
+      busy: false,
+      ready: false,
+      resumes: false,
+      missingDiskBytes: 0,
+      toDownload: ["dicow", "diarizer", "punctuation"],
+      running: [],
+    });
+    const small = engineDownloadView(
+      { ...of(dicow, diarizer, punctuation), freeDiskBytes: 10 * GB },
+      [dicow, diarizer, punctuation],
+    );
+    expect(small.missingDiskBytes).toBeCloseTo(6 * GB);
+  });
+
+  it("shows one progress, and pauses only what runs", () => {
+    const running = view(
+      artifact({ ...dicow, phase: "downloading", progress: 0.5 }),
+      artifact({ ...diarizer, phase: "ready", downloadNeedsBytes: 0 }),
+      punctuation,
+    );
+    expect(running.busy).toBe(true);
+    expect(running.doneBytes).toBeCloseTo(0.9 * GB);
+    expect(running.running).toEqual(["dicow"]);
+    expect(running.toDownload).toEqual(["punctuation"]);
+  });
+
+  it("resumes with what is left, the kept bytes left out", () => {
+    const paused = view(
+      artifact({ ...dicow, partialBytes: 1 * GB, downloadNeedsBytes: 0.6 * GB + 14 * GB }),
+      diarizer,
+      punctuation,
+    );
+    expect(paused.resumes).toBe(true);
+    expect(paused.leftBytes).toBeCloseTo(1 * GB);
+    expect(paused.doneBytes).toBeCloseTo(1 * GB);
+  });
+
+  it("is ready when only the capitals and punctuation failed, and keeps the rest to resume", () => {
+    const failed = view(
+      artifact({ ...dicow, phase: "ready", downloadNeedsBytes: 0 }),
+      artifact({ ...diarizer, phase: "ready", downloadNeedsBytes: 0 }),
+      artifact({
+        ...punctuation,
+        phase: "failed",
+        partialBytes: 0.1 * GB,
+        problem: { code: "network", message: "reset", atMs: 0 },
+      }),
+    );
+    expect(failed).toMatchObject({
+      ready: true,
+      complete: false,
+      resumes: true,
+      problems: ["network"],
+      toDownload: ["punctuation"],
+    });
+    expect(failed.leftBytes).toBeCloseTo(0.2 * GB);
+  });
+
+  it("is not ready while a file it needs failed", () => {
+    const failed = view(
+      artifact({ ...dicow, phase: "failed", problem: { code: "disk_full", message: "", atMs: 0 } }),
+      artifact({ ...diarizer, phase: "ready", downloadNeedsBytes: 0 }),
+      artifact({ ...punctuation, phase: "ready", downloadNeedsBytes: 0 }),
+    );
+    expect(failed).toMatchObject({ ready: false, complete: false, problems: ["disk_full"] });
   });
 });

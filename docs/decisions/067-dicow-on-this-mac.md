@@ -82,14 +82,29 @@ Settings › Transcription keeps its four cards (ADR 040, ADR 062); the two
 « Ce Mac » cards name what each engine is for, as the Cloud's « Moteur »
 row does (ADR 066), with the same two words:
 
-| Card     | FR                                                                                                                                                                           | EN                                                                                                                                                          |
-| -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Nemotron | « Ce Mac · conversations multilingues »                                                                                                                                      | "This Mac · multilingual conversations"                                                                                                                     |
-| detail   | « Le modèle de référence, qui suit aussi une conversation où l’on change de langue. Demande un Mac de 32 Go et 19 Go à télécharger. »                                        | "The reference model, which also follows a conversation that changes language. Needs a Mac with 32 GB and a 19 GB download."                                |
-| DiCoW    | « Ce Mac · efficient »                                                                                                                                                       | "This Mac · efficient"                                                                                                                                      |
-| detail   | « Sur nos réunions de test en français, environ un mot sur six faux ou donné à la mauvaise voix, autant qu’avec le modèle de référence. Une seule langue par conversation. » | "On our French test meetings, about one word in six wrong or given to the wrong voice, as many as with the reference model. One language per conversation." |
+| Card                  | FR                                                                                                                                                                             | EN                                                                                                                                                       |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| DiCoW                 | « Ce Mac · efficient »                                                                                                                                                         | "This Mac · efficient"                                                                                                                                   |
+| detail                | « Rien ne quitte ce Mac. Recommandé. »                                                                                                                                         | "Nothing leaves this Mac. Recommended."                                                                                                                  |
+| ⓘ, on hover and focus | « Aussi précis que le modèle de référence sur nos réunions de test en français : environ un mot sur six faux ou donné à la mauvaise voix. Une seule langue par conversation. » | "As precise as the reference model on our French test meetings: about one word in six wrong or given to the wrong voice. One language per conversation." |
+| Nemotron              | « Ce Mac · conversations multilingues »                                                                                                                                        | "This Mac · multilingual conversations"                                                                                                                  |
+| detail                | « Pour les conversations qui changent de langue. 19 Go à télécharger. »                                                                                                        | "For conversations that change language. A 19 GB download."                                                                                              |
+| on a Mac too small    | « Demande un Mac de 32 Go. », greyed, no ⓘ                                                                                                                                     | "Needs a Mac with 32 GB.", greyed, no ⓘ                                                                                                                  |
 
-The models step under the DiCoW card says its size from the Mac's memory:
+« Ce Mac · efficient » comes first in the first run and in Settings, whatever
+the Mac's memory; the multilingual card after it, greyed on a Mac too small
+for it (Téo, 2026-12-22).
+
+DiCoW's models step is one card named after the engine, with its size and one
+button, « Télécharger (2 Go) », that fetches every file it lacks: one
+progress, « Pause », the download resumed with what is left (« Reprendre le
+téléchargement ({size}) »), and what went wrong. Its files, their real names,
+their licenses and « Choisir un fichier… » wait behind « Détails », closed at
+first. When only the capitals and punctuation's files fail, the engine is
+ready (« Prêt à transcrire, sans majuscules ni ponctuation pour l’instant. »)
+and the rest can be resumed (Téo, 2026-12-22).
+
+Its size follows the Mac's memory:
 « 1,7 Go à télécharger » / "1.7 GB to download" from 16 GB, « 1,1 Go » /
 "1.1 GB" on 8 GB, plus the diarizer's 0.1 GB when it is not installed, and
 the 0.28 GB of the capitals and punctuation's model (« Readable text »
@@ -100,27 +115,27 @@ with everything to fetch. Sizes are decimal, as the app shows them
 18,997,225,856. Peaks
 and memory elsewhere in this ADR are measured footprints, in GB of RAM.
 
-No « (recommandé) » on the Mac. « Ce Mac · efficient » is the choice the
+« Ce Mac · efficient » is the choice the
 first run offers on every Mac, 32 GB included; from 32 GB « Ce Mac ·
 conversations multilingues » (Nemotron) stays an option, there and in
 Settings. A choice already made is never changed: a 32 GB Mac already on
 Nemotron stays on it; only the first run and the default change (Téo,
 2026-12-21).
 
-The first run on a Mac under 32 GB: « Ce Mac · conversations multilingues »
-unavailable, and why (`welcome_device_why_detail`): « Ce modèle demande {needed} Go de mémoire, et ce Mac en a {memory}. Le moteur efficient, juste en dessous, tourne sur ce Mac, et sur nos réunions de test en français il est aussi précis. » / "This model needs {needed} GB of memory, and this Mac has {memory} GB. The efficient engine, just below, runs on this Mac, and on our French test meetings it is as precise."
 The introduction of its models step (`welcome_light_intro`, renamed
-`welcome_efficient_intro`): « Le moteur efficient tourne sur ce Mac et n’envoie rien. Sur nos réunions de test en français, environ un mot sur six était faux ou donné à la mauvaise voix, autant qu’avec le modèle de référence. Il suit une seule langue par conversation. Sans ce modèle, Sondine enregistre quand même et transcrira plus tard. » / "The efficient engine runs on this Mac and sends nothing. On our French test meetings, about one word in six was wrong or given to the wrong voice, as many as with the reference model. It follows one language per conversation. Without this model, Sondine still records, and transcribes later."
+`welcome_efficient_intro`), in the first run and in Settings: « Il tourne sur
+ce Mac et n’envoie rien. En attendant le téléchargement, Sondine enregistre et
+transcrira plus tard. » / "It runs on this Mac and sends nothing. Until it is
+downloaded, Sondine records, and transcribes later."
 
 The cards say neither that DiCoW fits an 8 GB Mac, which is deduced and not
 measured (« Memory » below), nor that it is as precise in another language
 than French, the only one measured (« Measuring outside French »).
 
-ADR 062's consent holds unchanged: never switched on for the user; the
-first run offers DiCoW on every Mac, not picked until the user picks it;
-choosing it leads to its download, which the user starts; on a Mac of
-32 GB the first run also shows Nemotron, below it, and Settings offers
-both. The choice stays
+ADR 062's consent holds unchanged: no server is ever switched on for the
+user; the first run picks DiCoW on every Mac, and its download is the
+user's to start; Nemotron comes after it, greyed under 32 GB, there and in
+Settings. The choice stays
 `compute.choose({ destination: "device", deviceMode })`; no new procedure,
 no new usage event, nothing new in the anonymous report (ADR 042).
 
@@ -130,6 +145,14 @@ migration rewrites the stored row once (`full` → `nemotron`, `light` →
 transcription keeps a local choice, `dicow`, and is not asked again: their
 queue waits with `no-model`, and a notice offers DiCoW's download, which
 they start (decided by the coordinating thread, 2026-12-21).
+
+An install from before that never stored a choice (no `compute` row, but
+settings, recordings or runs) is settled once, by core at launch
+(`settleDefaultEngine`, `core/compute/default-engine.ts`): Nemotron if its
+file is there, installed or partly downloaded, otherwise DiCoW, whatever the
+Mac's memory. A stored choice, of this Mac, the user's machine or the Cloud,
+is never changed, and a new install stores nothing: it reads the default,
+DiCoW (Téo, 2026-12-22).
 
 ### The engine
 

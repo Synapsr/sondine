@@ -26,6 +26,9 @@ import { errorMessage, orpc } from "../../core/orpc";
 import { Loading } from "../shell/loading-screen";
 import { m } from "../../paraglide/messages.js";
 import { SkySurface } from "../welcome/sky-surface";
+import { useModels } from "../models/model-panel";
+import { memoryAsked, modelsTooBig } from "../models/model-view";
+import { InfoTip } from "./settings-rows";
 
 // Where transcription runs (ADR 040): this Mac, with Nemotron or DiCoW, the
 // efficient engine (ADR 067), a machine of the user's, or the beta in one click. Each server asks first, saying what leaves and who
@@ -110,17 +113,54 @@ export function destinationOption(
   label: string,
   detail: string,
   disabled = false,
+  info?: string,
 ) {
   return (
     // A place you can see under the pointer (Téo, 2026-12-02), the size of Settings' rows.
     <RadioLabel className="cursor-pointer items-start p-m not-has-data-disabled:not-has-data-checked:hover:bg-neutral-2">
       <Radio value={value} disabled={disabled} className="mt-xxs" />
       <span className="flex flex-col gap-xxs">
-        <span className="text-body-m">{label}</span>
+        <span className="inline-flex items-center gap-xxs text-body-m">
+          {label}
+          {info === undefined ? null : <InfoTip info={info} />}
+        </span>
         <span className="text-body-s text-cte-text-muted">{detail}</span>
       </span>
     </RadioLabel>
   );
+}
+
+/**
+ * This Mac's two engines (ADR 067): the efficient one first on every Mac,
+ * whatever its memory, its detail behind the ⓘ; then the multilingual one,
+ * greyed on a Mac too small for it, with the memory it asks for.
+ */
+export function deviceOptions(tooSmall: { readonly needed: number } | null) {
+  return (
+    <>
+      {destinationOption(
+        "efficient",
+        m.compute_device_efficient(),
+        m.compute_device_efficient_detail(),
+        false,
+        m.compute_device_efficient_info(),
+      )}
+      {destinationOption(
+        "device",
+        m.compute_device_nemotron(),
+        tooSmall === null
+          ? m.compute_device_nemotron_detail()
+          : m.compute_device_nemotron_too_small({ memory: String(tooSmall.needed) }),
+        tooSmall !== null,
+      )}
+    </>
+  );
+}
+
+/** The Mac too small for the multilingual engine, and the memory it asks for; null when it fits. */
+export function useTooSmall(): { readonly needed: number } | null {
+  const models = useModels();
+  return models.data !== undefined && modelsTooBig(models.data) ? memoryAsked(models.data) : null;
 }
 
 /**
@@ -159,6 +199,7 @@ export function ComputeSection({
   const compute = useCompute();
   const [asking, setAsking] = useState<"own" | "beta" | null>(null);
   const choose = useChoose();
+  const tooSmall = useTooSmall();
   const disconnect = useMutation(orpc.compute.disconnect.mutationOptions({ onSuccess: store }));
   const leave = useMutation(orpc.compute.leaveBeta.mutationOptions({ onSuccess: store }));
   const status = compute.data;
@@ -191,16 +232,7 @@ export function ComputeSection({
           }
         }}
       >
-        {destinationOption(
-          "device",
-          m.compute_device_nemotron(),
-          m.compute_device_nemotron_detail(),
-        )}
-        {destinationOption(
-          "efficient",
-          m.compute_device_efficient(),
-          m.compute_device_efficient_detail(),
-        )}
+        {deviceOptions(tooSmall)}
         {destinationOption(
           "own",
           m.compute_own(),

@@ -96,11 +96,14 @@ vi.mock("../models/model-view", () => ({
   modelsBusy: () => false,
   modelsReady: () => false,
   modelsTooBig: () => core.tooBig,
-  allReady: () => false,
-  // DiCoW's Q8_0 weights and the diarizer, neither installed (ADR 067).
-  downloadLeft: () => 1_657_893_107 + 106_179_488,
   efficientModels: () => [],
+  engineDownloadView: () => ({ ready: false, busy: false }),
   memoryAsked: () => ({ needed: 32, memory: 16 }),
+}));
+
+vi.mock("../models/engine-download", () => ({
+  EngineDownload: ({ title }: { title: string }) =>
+    createElement("section", { id: "engine-download" }, title),
 }));
 
 vi.mock("../models/small-mac", () => ({ setSmallMac: () => undefined, useSmallMac: () => false }));
@@ -185,7 +188,6 @@ vi.mock("@sondine/ui/components/input", () => ({
 }));
 
 const { m } = await import("../../paraglide/messages.js");
-const { formatBytes } = await import("../../lib/bytes");
 const { TranscriptionStep } = await import("./transcription-step");
 
 let root: Root;
@@ -312,17 +314,19 @@ describe("the first run's transcription step", () => {
     expect(core.destination).toBe("device");
   });
 
-  it("shows Nemotron unavailable when this Mac is too small, and why", async () => {
+  it("shows Nemotron unavailable after the efficient engine when this Mac is too small, and why", async () => {
     core.tooBig = true;
     // An install from before ADR 067 keeps Nemotron: nothing is picked for it.
     core.deviceMode = "nemotron";
     await render();
     expect(picked()).toBe("");
     expect(document.querySelector<HTMLButtonElement>("#radio-device")?.disabled).toBe(true);
-    expect(document.body.textContent).toContain(m.welcome_cloud_title());
+    const places = [...document.querySelectorAll("[id^='radio-']")].map((radio) => radio.id);
+    expect(places.slice(0, 2)).toEqual(["radio-efficient", "radio-device"]);
     expect(document.body.textContent).toContain(
-      m.welcome_device_why_detail({ needed: "32", memory: "16" }),
+      m.compute_device_nemotron_too_small({ memory: "32" }),
     );
+    expect(document.body.textContent).not.toContain(m.compute_device_nemotron_detail());
     press(m.welcome_without_model());
     expect(steps).toEqual(["next"]);
   });
@@ -337,10 +341,10 @@ describe("the first run's transcription step", () => {
     await open("efficient");
     await vi.waitFor(() => expect(title()).toBe(m.compute_device_efficient()));
     expect(document.body.textContent).toContain(m.welcome_efficient_intro());
-    // Its size from the Mac's memory, the diarizer's included, in decimal units.
-    const size = formatBytes(1_657_893_107 + 106_179_488, "fr");
-    expect(size).toMatch(/^1,8\sGo$/);
-    expect(document.body.textContent).toContain(m.compute_device_download({ size }));
+    // One card for the engine's download, named after it.
+    expect(document.querySelector("#engine-download")?.textContent).toBe(
+      m.compute_device_efficient(),
+    );
     expect(core.calls).toEqual(["choose"]);
     expect(core.status()).toMatchObject({ destination: "device", deviceMode: "dicow" });
   });

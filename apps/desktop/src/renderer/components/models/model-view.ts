@@ -1,4 +1,4 @@
-import type { DeviceMode, ModelArtifactStatus, ModelsStatus } from "@sondine/api";
+import type { DeviceMode, ModelArtifactStatus, ModelProblemCode, ModelsStatus } from "@sondine/api";
 
 // What the model section offers for one catalog artifact, in the first run
 // and in Settings (ADR 016 "Models"): a file already on this Mac comes first
@@ -64,17 +64,18 @@ export function modelsReady(status: ModelsStatus): boolean {
   return models.length > 0 && models.every((artifact) => artifact.phase === "ready");
 }
 
+/** A job runs on this model: importing, downloading or verifying. */
+const isBusy = (artifact: ModelArtifactStatus) =>
+  artifact.phase === "importing" ||
+  artifact.phase === "downloading" ||
+  artifact.phase === "verifying";
+
 /** Whether a job runs on a model the transcript needs (by default, the complete one's). */
 export function modelsBusy(
   status: ModelsStatus,
   models: readonly ModelArtifactStatus[] = finalModels(status),
 ): boolean {
-  return models.some(
-    (artifact) =>
-      artifact.phase === "importing" ||
-      artifact.phase === "downloading" ||
-      artifact.phase === "verifying",
-  );
+  return models.some(isBusy);
 }
 
 /**
@@ -126,4 +127,83 @@ export function engineModelsMissing(status: ModelsStatus, mode: DeviceMode): boo
       (artifact) => !status.dicowOptional.includes(artifact.artifactId),
     ),
   );
+}
+
+/**
+ * An engine's models as one download (ADR 067: « Ce Mac · efficient », one
+ * button for every file it lacks, one progress, one pause). `optional` names
+ * the files the engine runs without: once the others are ready, it is ready,
+ * and the rest can be resumed.
+ */
+export interface EngineDownloadView {
+  /** Every file's size. */
+  readonly sizeBytes: number;
+  /** What is still to download, the bytes a stopped download kept left out. */
+  readonly leftBytes: number;
+  /** What is here: installed files, then the kept or downloaded bytes of the others. */
+  readonly doneBytes: number;
+  /** A job runs on one of the files. */
+  readonly busy: boolean;
+  /** The engine can transcribe: every file it needs is installed. */
+  readonly ready: boolean;
+  /** Every file is installed, the optional ones too. */
+  readonly complete: boolean;
+  /** A stopped download kept bytes: the button resumes. */
+  readonly resumes: boolean;
+  /** Free space still missing for the rest; 0 when there is enough. */
+  readonly missingDiskBytes: number;
+  /** What went wrong, once per kind. */
+  readonly problems: readonly ModelProblemCode[];
+  /** The files the button downloads: not installed, no job running. */
+  readonly toDownload: readonly string[];
+  /** The files whose job « Pause » stops, keeping their bytes. */
+  readonly running: readonly string[];
+}
+
+export function engineDownloadView(
+  status: ModelsStatus,
+  models: readonly ModelArtifactStatus[],
+  optional: readonly string[] = [],
+): EngineDownloadView {
+  const missing = models.filter((artifact) => artifact.phase !== "ready");
+  const remaining = (artifact: ModelArtifactStatus) =>
+    Math.max(0, artifact.sizeBytes - artifact.partialBytes);
+  const leftBytes = missing.reduce((sum, artifact) => sum + remaining(artifact), 0);
+  // One margin for the recording, not one per file: core adds the same to each file's need.
+  const headroom = Math.max(
+    0,
+    ...missing.map((artifact) => artifact.downloadNeedsBytes - remaining(artifact)),
+  );
+  const done = (artifact: ModelArtifactStatus) => {
+    if (artifact.phase === "ready" || artifact.phase === "verifying") return artifact.sizeBytes;
+    if (isBusy(artifact) && artifact.progress !== null) {
+      return artifact.sizeBytes * artifact.progress;
+    }
+    return artifact.partialBytes;
+  };
+  const problems = [
+    ...new Set(
+      missing.flatMap((artifact) =>
+        artifact.phase === "failed" && artifact.problem !== null ? [artifact.problem.code] : [],
+      ),
+    ),
+  ];
+  return {
+    sizeBytes: models.reduce((sum, artifact) => sum + artifact.sizeBytes, 0),
+    leftBytes,
+    doneBytes: models.reduce((sum, artifact) => sum + done(artifact), 0),
+    busy: models.some(isBusy),
+    ready:
+      models.length > 0 &&
+      models.every(
+        (artifact) => artifact.phase === "ready" || optional.includes(artifact.artifactId),
+      ),
+    complete: allReady(models),
+    resumes: missing.some((artifact) => artifact.partialBytes > 0),
+    missingDiskBytes:
+      missing.length === 0 ? 0 : Math.max(0, leftBytes + headroom - status.freeDiskBytes),
+    problems,
+    toDownload: missing.filter((artifact) => !isBusy(artifact)).map((a) => a.artifactId),
+    running: models.filter(isBusy).map((artifact) => artifact.artifactId),
+  };
 }

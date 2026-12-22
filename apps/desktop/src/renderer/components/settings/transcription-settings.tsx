@@ -22,10 +22,11 @@ import { CLOUD_WAITLIST_URL, COMPUTE_GUIDE_URL } from "../../../shared/cloud";
 import { WhereHint } from "./settings-hints";
 import { m } from "../../paraglide/messages.js";
 import { ModelPanel, useModels } from "../models/model-panel";
+import { EngineDownload } from "../models/engine-download";
 import {
-  allReady,
   downloadLeft,
   efficientModels,
+  engineDownloadView,
   modelsBusy,
   modelsReady,
 } from "../models/model-view";
@@ -300,17 +301,13 @@ function BetaStep({
   );
 }
 
-/** The models of this Mac's engine, as core names them; Nemotron's by default. */
-const engineModels = (status: ModelsStatus, engine: DeviceMode) =>
-  engine === "dicow" ? efficientModels(status) : undefined;
-
-/** Nemotron's model, or the efficient engine's models (ADR 067). */
+/** Nemotron's model, or the efficient engine as one download (ADR 067). */
 function EnginePanel({ engine }: { engine: DeviceMode }) {
-  const models = useModels();
-  if (engine === "nemotron") return <ModelPanel compact />;
-  if (models.data === undefined) return null;
-  const only = engineModels(models.data, engine)?.map((artifact) => artifact.artifactId) ?? [];
-  return <ModelPanel compact only={only} />;
+  return engine === "nemotron" ? (
+    <ModelPanel compact />
+  ) : (
+    <EngineDownload title={deviceTitle(engine)} />
+  );
 }
 
 /**
@@ -321,15 +318,7 @@ function ModelStepRow({ engine, onOpen }: { engine: DeviceMode; onOpen: () => vo
   const models = useModels();
   const { locale } = useLocale();
   const status = models.data;
-  const own = status === undefined ? undefined : engineModels(status, engine);
-  const state =
-    status === undefined
-      ? null
-      : (own === undefined ? modelsReady(status) : allReady(own))
-        ? m.settings_model_ready()
-        : modelsBusy(status, own)
-          ? m.settings_model_busy()
-          : m.compute_device_download({ size: formatBytes(downloadLeft(status, own), locale) });
+  const state = status === undefined ? null : modelState(status, engine, locale);
   return (
     <button
       type="button"
@@ -344,6 +333,18 @@ function ModelStepRow({ engine, onOpen }: { engine: DeviceMode; onOpen: () => vo
       <ChevronRightIcon className="text-cte-text-muted" />
     </button>
   );
+}
+
+function modelState(status: ModelsStatus, engine: DeviceMode, locale: string): string {
+  if (engine === "nemotron") {
+    if (modelsReady(status)) return m.settings_model_ready();
+    if (modelsBusy(status)) return m.settings_model_busy();
+    return m.compute_device_download({ size: formatBytes(downloadLeft(status), locale) });
+  }
+  const view = engineDownloadView(status, efficientModels(status), status.dicowOptional);
+  if (view.ready) return m.settings_model_ready();
+  if (view.busy) return m.settings_model_busy();
+  return m.compute_device_download({ size: formatBytes(view.leftBytes, locale) });
 }
 
 /**

@@ -3,11 +3,9 @@ import { Button } from "@sondine/ui/components/button";
 import {
   Dialog,
   DialogClose,
-  DialogDescription,
   DialogFooter,
   DialogPopup,
   DialogTitle,
-  DialogTrigger,
 } from "@sondine/ui/components/dialog";
 import { RadioGroup } from "@sondine/ui/components/radio-group";
 import {
@@ -26,16 +24,8 @@ import { useLocale } from "../../i18n/locale";
 import { Loading } from "../shell/loading-screen";
 import { m } from "../../paraglide/messages.js";
 import { ModelPanel, useModels } from "../models/model-panel";
-import {
-  allReady,
-  downloadLeft,
-  efficientModels,
-  memoryAsked,
-  modelsBusy,
-  modelsReady,
-  modelsTooBig,
-} from "../models/model-view";
-import { formatBytes } from "../../lib/bytes";
+import { EngineDownload } from "../models/engine-download";
+import { efficientModels, engineDownloadView, modelsBusy, modelsReady } from "../models/model-view";
 import { setSmallMac, useSmallMac } from "../models/small-mac";
 import { useWaveFull, WaveGauge } from "../settings/cloud-section";
 import {
@@ -44,12 +34,14 @@ import {
   CloudOption,
   destinationOption,
   deviceModeOf,
+  deviceOptions,
   type ComputeChoice,
   OwnLinkForm,
   useChoose,
   useCompute,
   useConnectOwn,
   useJoinBeta,
+  useTooSmall,
 } from "../settings/compute-section";
 import { deviceIntro, deviceTitle } from "../settings/device-engine";
 import { SkySurface } from "./sky-surface";
@@ -67,9 +59,9 @@ import { startWelcomeTransition, type StepDirection } from "./welcome-transition
 // This Mac shows what the model needs and its download; a server shows what
 // leaves and who could read it, as Settings' dialogs say it, and nothing
 // leaves before its button. « Retour » goes back to the choice. The
-// efficient engine, DiCoW, is the first offer on every Mac (ADR 067), its
-// download started by the user; Nemotron below it from 32 GB, and above it,
-// unavailable, with why on demand, on a Mac too small for it. The Cloud is a card of its own, its terms in it (Téo, 2026-11-28).
+// efficient engine, DiCoW, is the first offer on every Mac (ADR 067), one
+// download the user starts; Nemotron after it, greyed on a Mac too small for
+// it. The Cloud is a card of its own, its terms in it (Téo, 2026-11-28).
 
 export function TranscriptionStep({
   onBack,
@@ -135,9 +127,9 @@ function ChoiceScreen({
   onOpen: (screen: ComputeChoice) => void;
   onSkip: () => void;
 }) {
-  const models = useModels();
   const choose = useChoose();
-  const tooBig = models.data !== undefined && modelsTooBig(models.data);
+  const tooSmall = useTooSmall();
+  const tooBig = tooSmall !== null;
   const [picked, setPicked] = useState<ComputeChoice | null>(null);
   const inForce = choiceOf(status);
   const shown = picked ?? firstPick(inForce, tooBig);
@@ -173,33 +165,8 @@ function ChoiceScreen({
         value={shown}
         onValueChange={(next) => setPicked(next)}
       >
-        {tooBig && models.data !== undefined ? (
-          // Too small for Nemotron: unavailable, and why; the efficient engine just below.
-          <div className="flex items-center">
-            <span className="min-w-0 flex-1">
-              {destinationOption(
-                "device",
-                m.compute_device_nemotron(),
-                m.welcome_cloud_title(),
-                true,
-              )}
-            </span>
-            <DeviceWhy {...memoryAsked(models.data)} />
-          </div>
-        ) : null}
-        {/* The efficient engine first on every Mac, 32 GB included (ADR 067). */}
-        {destinationOption(
-          "efficient",
-          m.compute_device_efficient(),
-          m.compute_device_efficient_detail(),
-        )}
-        {tooBig
-          ? null
-          : destinationOption(
-              "device",
-              m.compute_device_nemotron(),
-              m.compute_device_nemotron_detail(),
-            )}
+        {/* The efficient engine first on every Mac, the multilingual one after it (ADR 067). */}
+        {deviceOptions(tooSmall)}
         {destinationOption(
           "own",
           m.compute_own(),
@@ -225,12 +192,13 @@ function DeviceScreen({
   onNext: () => void;
 }) {
   const models = useModels();
-  const { locale } = useLocale();
   const status = models.data;
-  const own = status === undefined || engine === "nemotron" ? undefined : efficientModels(status);
-  const ready = status !== undefined && (own === undefined ? modelsReady(status) : allReady(own));
-  const busy = status !== undefined && modelsBusy(status, own);
-  const left = status === undefined ? 0 : downloadLeft(status, own);
+  const own =
+    status === undefined || engine === "nemotron"
+      ? undefined
+      : engineDownloadView(status, efficientModels(status), status.dicowOptional);
+  const ready = status !== undefined && (own === undefined ? modelsReady(status) : own.ready);
+  const busy = status !== undefined && (own === undefined ? modelsBusy(status) : own.busy);
   const continues = modelStepContinues(ready, busy);
   return (
     <Step
@@ -247,12 +215,7 @@ function DeviceScreen({
       }
     >
       <p className="text-cte-text-muted">{deviceIntro(engine)}</p>
-      {engine === "dicow" && left > 0 ? (
-        <p className="text-body-s text-cte-text-muted">
-          {m.compute_device_download({ size: formatBytes(left, locale) })}
-        </p>
-      ) : null}
-      <ModelPanel compact {...(own === undefined ? {} : { only: own.map((a) => a.artifactId) })} />
+      {engine === "dicow" ? <EngineDownload title={deviceTitle(engine)} /> : <ModelPanel compact />}
     </Step>
   );
 }
@@ -428,26 +391,6 @@ function BetaScreen({
         </p>
       )}
     </Step>
-  );
-}
-
-/** Why this Mac cannot transcribe well, and that it may later (Téo, 2026-11-28). */
-function DeviceWhy({ needed, memory }: { needed: number; memory: number }) {
-  return (
-    <Dialog>
-      <DialogTrigger variant="secondary" size="icon" aria-label={m.welcome_device_why()}>
-        <InfoIcon />
-      </DialogTrigger>
-      <DialogPopup className="w-[min(28rem,calc(100vw-var(--space-xl)))]">
-        <DialogTitle>{m.welcome_device_why()}</DialogTitle>
-        <DialogDescription>
-          {m.welcome_device_why_detail({ needed: String(needed), memory: String(memory) })}
-        </DialogDescription>
-        <DialogFooter>
-          <DialogClose>{m.usage_close()}</DialogClose>
-        </DialogFooter>
-      </DialogPopup>
-    </Dialog>
   );
 }
 
