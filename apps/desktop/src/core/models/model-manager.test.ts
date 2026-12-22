@@ -47,13 +47,13 @@ let requests: { path: string; range: string | undefined }[];
 let dropFirst: number;
 /** Holds the body after 512 KiB until released (for cancel and idempotence tests). */
 let hold: boolean;
-/** Paths answered 404, as a repository not published yet. */
-let unpublished: Set<string>;
+/** Paths answered 404: a download that fails. */
+let refused: Set<string>;
 const held = new Set<ServerResponse>();
 
 function handle(request: IncomingMessage, response: ServerResponse) {
   requests.push({ path: request.url ?? "/", range: request.headers.range });
-  if (unpublished.has(request.url ?? "/")) {
+  if (refused.has(request.url ?? "/")) {
     response.writeHead(404).end();
     return;
   }
@@ -90,7 +90,7 @@ beforeEach(async () => {
   requests = [];
   dropFirst = 0;
   hold = false;
-  unpublished = new Set();
+  refused = new Set();
   server = createServer(handle);
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
@@ -453,7 +453,7 @@ describe("model manager", () => {
       part("nemotron-3-diarization-99m-q8", "/diarizer.gguf"),
       part("xlm-roberta-punctuation-truecase-q8", "/q8.onnx"),
     ];
-    unpublished.add("/q8.onnx");
+    refused.add("/q8.onnx");
     const h = harness({ catalog, retryDelaysMs: [10] });
     h.manager.start();
     const phaseOf = (id: string) =>
@@ -475,7 +475,7 @@ describe("model manager", () => {
     expect(h.manager.installed("xlm-roberta-punctuation-truecase-q8")).toBeNull();
 
     // Published now: the retry asks for the missing file only.
-    unpublished.clear();
+    refused.clear();
     requests = [];
     for (const entry of h.manager.status().artifacts) {
       if (entry.phase !== "ready") void h.manager.download(entry.artifactId);
