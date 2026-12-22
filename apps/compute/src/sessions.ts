@@ -66,6 +66,8 @@ interface Session {
   readonly job: AsrJob;
   /** The engine it runs on: one of `SessionsOptions.engines`, or the default's null. */
   readonly engineId: string | null;
+  /** The hours of its place one hour of its audio costs (ADR 066). */
+  readonly weight: number;
   readonly bytes: number;
   readonly chunkCount: number;
   chunks: (Buffer | null)[];
@@ -103,12 +105,25 @@ export interface SessionsOptions {
   readonly now?: () => number;
   /** Whether a client may still use the server; a removed one's sessions go. */
   readonly known?: (clientId: string) => boolean;
-  /** A request ended with its result: its client's seconds. */
-  readonly onTranscribed?: (clientId: string, seconds: number) => void;
+  /**
+   * A request ended with its result: its client's seconds of audio, and the
+   * engine that heard them with its weight (null: the default, weighing 1).
+   */
+  readonly onTranscribed?: (
+    clientId: string,
+    seconds: number,
+    engine: SessionEngine | null,
+  ) => void;
   /** The card's and the memory's room; none: every engine fits, as before. */
   readonly room?: Room;
   /** What each engine takes once loaded, by the id the server names it. */
   readonly needs?: ReadonlyMap<string, EngineNeed>;
+}
+
+/** The engine a session runs on, by the id the server names it, and its weight. */
+export interface SessionEngine {
+  readonly id: string;
+  readonly weight: number;
 }
 
 /** Why a request waits: the card, the memory, or a load that just failed for room. */
@@ -160,12 +175,14 @@ export class Sessions {
     );
   }
 
-  /** Seconds a client has asked for and not been charged for yet. */
+  /** Seconds a client has asked for and not been charged for yet, each at its engine's weight. */
   pendingSeconds(clientId: string): number {
     let seconds = 0;
     for (const session of this.sessions.values()) {
       const charged = session.state.state === "done" || session.state.state === "failed";
-      if (session.clientId === clientId && !charged) seconds += session.job.samples / 16_000;
+      if (session.clientId === clientId && !charged) {
+        seconds += (session.job.samples / 16_000) * session.weight;
+      }
     }
     return seconds;
   }
@@ -174,7 +191,7 @@ export class Sessions {
     return randomBytes(16).toString("hex");
   }
 
-  add(id: string, clientId: string, channel: Channel, job: AsrJob, engineId?: string): void {
+  add(id: string, clientId: string, channel: Channel, job: AsrJob, engine?: SessionEngine): void {
     const bytes = job.samples * 2;
     const chunkCount = Math.ceil(bytes / CHUNK_BYTES);
     this.sessions.set(id, {
@@ -182,7 +199,8 @@ export class Sessions {
       clientId,
       channel,
       job,
-      engineId: engineId ?? null,
+      engineId: engine?.id ?? null,
+      weight: engine?.weight ?? 1,
       bytes,
       chunkCount,
       chunks: Array.from({ length: chunkCount }, () => null),
@@ -498,7 +516,11 @@ export class Sessions {
       if (!this.sessions.has(session.id)) return;
       // Audio the model heard to its end is charged; a cut one goes again in halves.
       if (result.stop === "complete") {
-        this.options.onTranscribed?.(session.clientId, job.samples / 16_000);
+        this.options.onTranscribed?.(
+          session.clientId,
+          job.samples / 16_000,
+          session.engineId === null ? null : { id: session.engineId, weight: session.weight },
+        );
       }
       this.setState(session, { state: "done", result: remoteResult(result) });
       this.log("transcribed");

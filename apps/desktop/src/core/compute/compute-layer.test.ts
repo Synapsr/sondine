@@ -246,8 +246,13 @@ describe("where transcription runs", () => {
     const both: OpenReply = {
       kind: "engines",
       engines: [
-        { id: DICOW_MANIFEST.id, version: "1", modelSha256: "a".repeat(64) },
-        { id: NEMOTRON_MANIFEST.id, version: "1", modelSha256: NEMOTRON_ARTIFACT.sha256 },
+        { id: DICOW_MANIFEST.id, version: "1", modelSha256: "a".repeat(64), weight: 1 },
+        {
+          id: NEMOTRON_MANIFEST.id,
+          version: "1",
+          modelSha256: NEMOTRON_ARTIFACT.sha256,
+          weight: 1.5,
+        },
       ],
     };
     setComputeSettings(
@@ -265,10 +270,12 @@ describe("where transcription runs", () => {
     const service = await compute({ beta: { endpoint, serverKey }, fetch: server.fetch });
     expect(await service.engines()).toEqual({
       offered: ["efficient", "multilingual"],
+      weights: { efficient: 1, multilingual: 1.5 },
       chosen: "efficient",
     });
     expect(await service.setEngine("multilingual")).toEqual({
       offered: ["efficient", "multilingual"],
+      weights: { efficient: 1, multilingual: 1.5 },
       chosen: "multilingual",
     });
     expect(computeSettings(temp.db).cloudEngine).toBe("multilingual");
@@ -276,17 +283,33 @@ describe("where transcription runs", () => {
       { v: 1, at: expect.any(Number), kind: "engines", token },
       { v: 1, at: expect.any(Number), kind: "engines", token },
     ]);
+    // A change of engine is a change of place: what waited for a busy server goes again.
+    let changes = 0;
+    service.onChanged(() => (changes += 1));
+    await service.setEngine("multilingual");
+    expect(changes).toBe(1);
     // One engine, or a server that does not say: nothing to choose.
     const one = await compute({
       beta: { endpoint, serverKey },
       fetch: answering({ kind: "engines", engines: [both.engines[0]!] }).fetch,
     });
-    expect(await one.engines()).toEqual({ offered: [], chosen: "multilingual" });
+    expect(await one.engines()).toEqual({ offered: [], weights: {}, chosen: "multilingual" });
+    // A server that offers both but names no weight counts every hour as one.
+    const unweighted = await compute({
+      beta: { endpoint, serverKey },
+      fetch: answering({
+        kind: "engines",
+        engines: both.engines.map(({ id, version, modelSha256 }) => ({ id, version, modelSha256 })),
+      }).fetch,
+    });
+    expect(await unweighted.engines()).toMatchObject({
+      weights: { efficient: 1, multilingual: 1 },
+    });
     const old = await compute({
       beta: { endpoint, serverKey },
       fetch: answering({ kind: "refused", code: "mismatch" }).fetch,
     });
-    expect(await old.engines()).toEqual({ offered: [], chosen: "multilingual" });
+    expect(await old.engines()).toEqual({ offered: [], weights: {}, chosen: "multilingual" });
   });
 
   it("reads anything unclear as this Mac", () => {

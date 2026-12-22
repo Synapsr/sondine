@@ -120,9 +120,11 @@ has a token per Mac.
     machine the owner added, a place in the open beta, a trial of the wave, or a
     plan the operator gave, with a label (an opaque id, never a name or e-mail),
     its included and top-up seconds, and when it was made. In `usage/`, when it
-    was last charged and the seconds transcribed in the current period (the UTC
-    month, or a subscription's own period), plus a cumulative `totalSeconds`
-    for a trial and `extraSpent` once top-ups are drawn down. For a place that
+    was last charged and the seconds of its plan used in the current period (the
+    UTC month, or a subscription's own period; audio on Nemotron counts 1.5 times
+    where DiCoW is the other choice, ADR 066), the seconds of audio each engine
+    transcribed in the UTC month, by the engine's id, plus a cumulative
+    `totalSeconds` for a trial and `extraSpent` once top-ups are drawn down. For a place that
     paid, in `billing/`: a random reference Stripe knows it by (neither the
     token nor its hash), its Stripe customer and subscription identifiers, the
     subscription's status, the start and end of its period, whether it ends

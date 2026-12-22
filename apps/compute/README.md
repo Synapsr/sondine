@@ -239,8 +239,32 @@ Nemotron's memory limit (24g: one engine is loaded at a time, the larger
 sets it). Sondine from 0.28 shows « Efficient (recommandé) » and
 « Conversations multilingues » under the Cloud's card; older Macs, and Macs
 that do not choose, get the default. A request for the other engine waits for the one loaded to leave
-the card first, about 10 s towards DiCoW and 25 to 35 s towards Nemotron; the
+the card first, about 10 s towards DiCoW and 45 s towards Nemotron (measured on
+the Cloud, 2026-12-22); the
 server logs each change as `engine-switched`, with its duration.
+
+With both, an hour of audio on Nemotron costs 1.5 hours of a place's plan
+(trial, Cloud, beta, top-ups), at admission and when charged; DiCoW's costs
+one. The server tells Macs each engine's weight in `engines`, and Sondine
+0.28 shows « Conversations multilingues · 1,5× ». A server with one engine
+counts every hour as one, Nemotron's included. `own` places stay unlimited.
+Each place's `usage/` file also counts the seconds of audio each engine
+transcribed in the UTC month, and `sondine-compute engines` adds them up:
+
+```text
+2026-12
+dicow-v3.3-large-nemotron-diar         12.4 h  5 places
+nemotron-3.5-transcribe-iq4nl           1.5 h  1 place
+```
+
+> **Before updating to this version:** back up `state/` (`cp -a state
+> state.bak-avant-poids-$(date -u +%Y%m%dT%H%MZ)`). A `usage/` file it writes
+> holds the engines' counts, which an older server's strict schema refuses: it
+> would read that place as never charged this month. Roll back with the copy,
+> not on the files this version wrote, and with the `sondine-compute.js` that
+> ran before. Older files are read as they are. This version adds no Python
+> package: the image stays as it is, and `sondine-compute-dicow:before-readable`
+> is still the one to go back to from before the capitals and punctuation.
 
 ### Waiting for room on a shared card
 

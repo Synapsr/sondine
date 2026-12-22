@@ -1,6 +1,13 @@
 import { createHash, randomBytes } from "node:crypto";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
-import { NEMOTRON_ARTIFACT, NEMOTRON_CAPABILITIES, NEMOTRON_MANIFEST } from "@sondine/engines";
+import {
+  DICOW_CAPABILITIES,
+  DICOW_MANIFEST,
+  DICOW_MODEL_SHA256,
+  NEMOTRON_ARTIFACT,
+  NEMOTRON_CAPABILITIES,
+  NEMOTRON_MANIFEST,
+} from "@sondine/engines";
 import {
   CHUNK_BYTES,
   MAX_COMMAND_BYTES,
@@ -32,9 +39,17 @@ export interface BetaOptions {
 }
 
 /** The engine this server runs, as it names it to Macs (ADR 066). */
-export interface ServerEngine extends ServedEngine {
+export interface ServerEngine extends Omit<ServedEngine, "weight"> {
   readonly maxRequestSeconds: number;
+  /**
+   * The hours of a place one hour of audio costs, where the Mac chose this
+   * engine among several; a server with one engine counts every hour as one.
+   */
+  readonly weight: number;
 }
+
+/** What an hour on Nemotron costs where DiCoW is the other choice (Téo, 2026-12-22). */
+export const NEMOTRON_WEIGHT = 1.5;
 
 /** Nemotron, the only engine a server ran before ADR 066. */
 export const NEMOTRON_SERVED: ServerEngine = {
@@ -42,7 +57,25 @@ export const NEMOTRON_SERVED: ServerEngine = {
   version: NEMOTRON_MANIFEST.version,
   modelSha256: NEMOTRON_ARTIFACT.sha256,
   maxRequestSeconds: NEMOTRON_CAPABILITIES.maxRequestSeconds,
+  weight: NEMOTRON_WEIGHT,
 };
+
+/** DiCoW, the default where both run: an hour of audio costs an hour. */
+export const DICOW_SERVED: ServerEngine = {
+  id: DICOW_MANIFEST.id,
+  version: DICOW_MANIFEST.version,
+  modelSha256: DICOW_MODEL_SHA256,
+  maxRequestSeconds: DICOW_CAPABILITIES.maxRequestSeconds,
+  weight: 1,
+};
+
+/**
+ * What one second of audio on `engine` costs a place here: its weight on a
+ * server that offers a choice, else 1, since there is nothing to choose.
+ */
+export function weightOf(engine: ServerEngine, engines: readonly ServerEngine[]): number {
+  return engines.length > 1 ? engine.weight : 1;
+}
 
 export interface ComputeServerOptions {
   readonly clients: ClientStore;
@@ -76,6 +109,7 @@ interface Decision {
     readonly clientId: string;
     readonly job: AsrJob;
     readonly engineId: string;
+    readonly weight: number;
   };
 }
 
@@ -219,7 +253,12 @@ export function createComputeServer(options: ComputeServerOptions): Server {
         return {
           reply: {
             kind: "engines",
-            engines: engines.map(({ id, version, modelSha256 }) => ({ id, version, modelSha256 })),
+            engines: engines.map((served) => ({
+              id: served.id,
+              version: served.version,
+              modelSha256: served.modelSha256,
+              weight: weightOf(served, engines),
+            })),
           },
         };
       case "quota": {
@@ -273,11 +312,16 @@ export function createComputeServer(options: ComputeServerOptions): Server {
         if (seconds > engine.maxRequestSeconds) {
           return refuse("bad_request");
         }
+        // The hours it would cost, at its engine's weight, against what is left
+        // once the requests not charged yet are, at theirs.
+        const weight = weightOf(engine, engines);
         const snapshot = clients.quota(known.id, beta?.secondsPerMonth ?? null);
         if (snapshot !== null && snapshot.limitSeconds !== null) {
           const remaining =
             Math.max(0, snapshot.limitSeconds - snapshot.usedSeconds) + snapshot.extraSeconds;
-          if (sessions.pendingSeconds(known.id) + seconds > remaining) return refuse("quota");
+          if (sessions.pendingSeconds(known.id) + seconds * weight > remaining) {
+            return refuse("quota");
+          }
         }
         if (!sessions.hasRoom(known.id, job.samples * 2)) {
           return refuse("busy");
@@ -292,7 +336,7 @@ export function createComputeServer(options: ComputeServerOptions): Server {
         const id = sessions.newId();
         return {
           reply: { kind: "session", id },
-          session: { id, clientId: known.id, job, engineId: engine.id },
+          session: { id, clientId: known.id, job, engineId: engine.id, weight },
         };
       }
     }
@@ -306,7 +350,10 @@ export function createComputeServer(options: ComputeServerOptions): Server {
     const { reply, session } = "later" in decided ? await decided.later : decided;
     const { message, ...channel } = received.answer(Buffer.from(JSON.stringify(reply)));
     if (session !== undefined) {
-      sessions.add(session.id, session.clientId, channel, session.job, session.engineId);
+      sessions.add(session.id, session.clientId, channel, session.job, {
+        id: session.engineId,
+        weight: session.weight,
+      });
     }
     send(response, 200, message);
   }

@@ -4,7 +4,6 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
-  DICOW_CAPABILITIES,
   DICOW_MANIFEST,
   DICOW_MODEL_SHA256,
   DICOW_RUNTIME,
@@ -44,6 +43,7 @@ import {
 import {
   CLAIMS_PER_DAY,
   createComputeServer,
+  DICOW_SERVED,
   NEMOTRON_SERVED,
   OPENS_PER_SECOND,
   type BetaOptions,
@@ -1161,18 +1161,13 @@ describe("dicow compute engine", () => {
     expect(result.provenance.runtime).toBe(`sondine-compute, ${dicowRuntime}`);
   });
 
-  const dicow: ServerEngine = {
-    id: DICOW_MANIFEST.id,
-    version: DICOW_MANIFEST.version,
-    modelSha256: DICOW_MODEL_SHA256,
-    maxRequestSeconds: DICOW_CAPABILITIES.maxRequestSeconds,
-  };
+  const dicow = DICOW_SERVED;
 
   it("names the engine that ran, and the Mac records it", async () => {
     const { link } = await serve(undefined, { engine: dicow });
     const mac = link();
     await expect(listEngines(mac)).resolves.toEqual([
-      { id: dicow.id, version: dicow.version, modelSha256: dicow.modelSha256 },
+      { id: dicow.id, version: dicow.version, modelSha256: dicow.modelSha256, weight: 1 },
     ]);
     // A Mac from before ADR 066 checks Nemotron's names in the greeting.
     await expect(hello(mac)).resolves.toMatchObject({

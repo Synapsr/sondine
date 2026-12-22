@@ -33,7 +33,11 @@ const core = vi.hoisted(() => {
     waveAsked: 0,
     outcome: "joined",
     /** What the Cloud's server lets choose (ADR 066), and the choice. */
-    engines: { offered: [] as string[], chosen: "efficient" },
+    engines: {
+      offered: [] as string[],
+      weights: {} as Record<string, number>,
+      chosen: "efficient",
+    },
     /** Resolves when the server answers. */
     answer: Promise.resolve(),
     reset() {
@@ -45,7 +49,7 @@ const core = vi.hoisted(() => {
       this.waveData = null;
       this.waveAsked = 0;
       this.outcome = "joined";
-      this.engines = { offered: [], chosen: "efficient" };
+      this.engines = { offered: [], weights: {}, chosen: "efficient" };
       this.answer = Promise.resolve();
     },
     status() {
@@ -377,10 +381,17 @@ describe("choosing where transcription runs", () => {
 
   it("offers the Cloud's engines under its card, and keeps the one chosen (ADR 066)", async () => {
     core.state.joined = true;
-    core.engines = { offered: ["efficient", "multilingual"], chosen: "efficient" };
+    core.engines = {
+      offered: ["efficient", "multilingual"],
+      weights: { efficient: 1, multilingual: 1.5 },
+      chosen: "efficient",
+    };
     await ask("beta");
     await vi.waitFor(() => expect(document.querySelector("#engine")).not.toBeNull());
     expect(document.querySelector("#engine")?.getAttribute("data-value")).toBe("efficient");
+    // The engine that counts more says how much, as the server counts it.
+    expect(document.querySelector("#engine-efficient")?.textContent).not.toContain("×");
+    expect(document.querySelector("#engine-multilingual")?.textContent).toMatch(/ · 1[.,]5×$/u);
     click("#engine-multilingual");
     await vi.waitFor(() =>
       expect(document.querySelector("#engine")?.getAttribute("data-value")).toBe("multilingual"),

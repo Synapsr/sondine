@@ -10,7 +10,7 @@ import {
   type AsrRequest,
   type AsrResult,
 } from "@sondine/engines";
-import { createRemoteAsrEngine, type ServerLink } from "@sondine/engines/remote";
+import { createRemoteAsrEngine, type QuotaPlan, type ServerLink } from "@sondine/engines/remote";
 import { ClientStore } from "../src/clients.ts";
 import { createComputeServer, type ServerEngine } from "../src/server.ts";
 import { Sessions } from "../src/sessions.ts";
@@ -79,11 +79,13 @@ type Logged = { event: string; [field: string]: unknown };
 
 /**
  * A server running `served` (one engine, or several, the first the default),
- * one Mac's link to it, what its engines did and logged, and how to stop it all.
+ * one Mac's link to it (an `own` place, or `place`), what its engines did and
+ * logged, its places' store, and how to stop it all.
  */
 export async function servePeer(
   served?: ServerEngine | readonly ServerEngine[],
   ran: Ran = { runtime: "dicow-worker 1" },
+  place: { readonly plan: QuotaPlan; readonly limitSeconds?: number } = { plan: "own" },
 ) {
   const state = mkdtempSync(join(tmpdir(), "sondine-compute-"));
   const clients = new ClientStore(state);
@@ -96,6 +98,7 @@ export async function servePeer(
     engines,
     known: (id) => clients.has(id),
     log: (event, fields) => logged.push({ event, ...fields }),
+    onTranscribed: (id, seconds, engine) => clients.charge(id, seconds, null, engine),
   });
   const server = createComputeServer({
     clients,
@@ -106,10 +109,11 @@ export async function servePeer(
     ...(list.length === 0 ? {} : { engines: list }),
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const { id, token } = clients.add(place.plan === "own" ? "own" : "beta", "mac", place);
   const link: ServerLink = {
     endpoint: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
     serverKey: clients.key().publicKey.toString("base64url"),
-    token: clients.add("own", "mac").token,
+    token,
   };
   const stop = async () => {
     server.closeAllConnections();
@@ -117,7 +121,7 @@ export async function servePeer(
     await sessions.stop();
     rmSync(state, { recursive: true, force: true });
   };
-  return { link, stop, trail, logged };
+  return { link, stop, trail, logged, clients, id };
 }
 
 export const transcribeOnce = (link: ServerLink, prefer?: string) =>

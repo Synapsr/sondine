@@ -20,7 +20,7 @@ The audio of finished conversations: the speech, up to 1.5 s before and 0.8 s af
 ## What the others keep
 
 - **The server's program, in memory:** the audio until it is transcribed, the text until your Mac has it, ten minutes at most.
-- **The server's program, on disk, for your place:** a hash of its token, when it was made, when it was last charged for a transcription, the seconds transcribed in the period (the total for the trial). If you subscribe: a random reference of the place at Stripe and your Stripe customer and subscription identifiers, with which Synapsr can find in Stripe who paid. A trial never used and given back is erased; otherwise the place stays until the operator removes it, at your request.
+- **The server's program, on disk, for your place:** a hash of its token, when it was made, when it was last charged for a transcription, the seconds of your plan used in the period (the total for the trial), and the seconds of audio each engine transcribed in the month. If you subscribe: a random reference of the place at Stripe and your Stripe customer and subscription identifiers, with which Synapsr can find in Stripe who paid. A trial never used and given back is erased; otherwise the place stays until the operator removes it, at your request.
 - **The server's log:** the time and the kind of each event. No content, no duration, no place, no address.
 - **Cloudflare**, which carries the connection: your IP address, the times and the sizes, never the content. It passes the address to the server, which keeps a salted hash of it in memory to limit trials per address.
 - **Stripe**, if you pay, in your browser: your e-mail, billing address, card and, if you give it, your VAT number. Sondine never talks to Stripe.

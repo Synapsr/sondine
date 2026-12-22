@@ -1,9 +1,4 @@
-import {
-  DICOW_CAPABILITIES,
-  DICOW_MANIFEST,
-  DICOW_MODEL_SHA256,
-  NEMOTRON_MANIFEST,
-} from "@sondine/engines";
+import { DICOW_MANIFEST, NEMOTRON_MANIFEST } from "@sondine/engines";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   createRoom,
@@ -14,7 +9,7 @@ import {
   parseNeed,
   shortOf,
 } from "../src/room.ts";
-import { NEMOTRON_SERVED, type ServerEngine } from "../src/server.ts";
+import { DICOW_SERVED, NEMOTRON_SERVED } from "../src/server.ts";
 import { ask, gib, serveRoom, watching } from "./room-peers.ts";
 
 // Waiting for room (ADR 066): the card is shared and nothing is set aside, so
@@ -22,12 +17,7 @@ import { ask, gib, serveRoom, watching } from "./room-peers.ts";
 // room for it; until then a request is told `busy` before any audio leaves,
 // or waits in line once it is sent.
 
-const dicow: ServerEngine = {
-  id: DICOW_MANIFEST.id,
-  version: DICOW_MANIFEST.version,
-  modelSha256: DICOW_MODEL_SHA256,
-  maxRequestSeconds: DICOW_CAPABILITIES.maxRequestSeconds,
-};
+const dicow = DICOW_SERVED;
 const needs = new Map([
   [DICOW_MANIFEST.id, DEFAULT_NEEDS.dicow],
   [NEMOTRON_MANIFEST.id, DEFAULT_NEEDS.nemotron],

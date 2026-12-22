@@ -64,6 +64,12 @@ export const ServedEngine = z.object({
   version: z.string().min(1).max(32),
   /** The model's SHA-256, or a fingerprint of its pinned parts. */
   modelSha256: z.string().regex(/^[0-9a-f]{64}$/u),
+  /**
+   * The hours of a place one hour of audio costs on this engine (ADR 066):
+   * 1.5 for Nemotron where DiCoW is the other choice. Left out by a server
+   * from before, which counts every hour as one.
+   */
+  weight: z.number().positive().max(10).optional(),
 });
 export type ServedEngine = z.output<typeof ServedEngine>;
 
