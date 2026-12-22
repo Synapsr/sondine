@@ -1,0 +1,551 @@
+# 067 — DiCoW on this Mac: the efficient transcription
+
+Status: Proposed — 2026-12-21; Accepted, with Téo's words, once the
+coordinating thread has reviewed the weights' repository and made it
+public. From Téo, 2026-12-21: « oui, remplace le tier léger, parfait et
+même pour les 32 giga avoir la possibilité de choisir entre nemotron et lui
+ça peut être utile », then, with the loop guard's figures: « Je pense que ça
+serait plus pertinent du coup d'avoir dicow par défaut partout et d'avoir
+un petit truc éducatif qui dit si votre diarisation a mal marché ou est
+dans plusieurs langues, etc. Dans les cas où Nemotron est meilleur,
+proposer de retranscrire avec Nemotron. Mais en général, peut-être qu'on
+peut partir sur du défaut avec dicow. » On hosting: « on fait ça ».
+Supersedes ADR 062's engines (Qwen3-ASR 1.7B, Parakeet's light pass) and
+keeps its consent rules. Amends ADR 066 (« No change to local macOS desktop
+yet »), ADR 018 (both rows: DiCoW is the default on every Mac), ADR 040
+(« Ce Mac » is DiCoW, or Nemotron from 32 GB) and ADR 028 (« one heavy
+model » counts DiCoW).
+
+## Context
+
+ADR 062 gave Macs under 32 GB a light transcription at 30.2 % tcpWER
+(Qwen3-ASR) or 33.8 % (Parakeet), a tier below Nemotron's 17.9 %. ADR 066 put
+DiCoW v3.3 large (BUT-FIT, CC-BY-4.0) on the Cloud at 18.33 %, and left the
+Mac aside: no FDDT layers in speech.cpp or transcribe.cpp, no Python in the
+sandbox.
+
+Branch `t3/dicow-on-mac` ported DiCoW to whisper.cpp v1.8.3 (MIT) with a
+patch of ours, outside the app (`apps/bench/src/asr/dicow-native/`,
+`bench/results/dicow-native-2026-12-20.md`,
+`bench/results/dicow-mac-2026-12-20.md`). On the eight SUMM-RE meetings, on
+runner-mac-01 (M2, 16 GB), speech.cpp's Sortformer first and gone before
+DiCoW loads:
+
+| Path                                    | tcpWER  | Speed (M2) | Peak    | Download |
+| --------------------------------------- | ------- | ---------- | ------- | -------- |
+| Nemotron 3.5 Transcribe 30B (reference) | 17.90 % | 2.7× (M5)  | 19.0 GB | 19 GB    |
+| DiCoW native `Q8_0`, loop guard         | 17.29 % | 3.15×      | 2.53 GB | 1.7 GB   |
+| DiCoW native `Q5_0`, loop guard         | 17.55 % | ~3.0×      | 1.93 GB | 1.1 GB   |
+| Qwen3-ASR 1.7B, ADR 062 (replaced)      | 30.2 %  | 4.3×       | 2.41 GB | 2.2 GB   |
+| Parakeet, ADR 062 (replaced)            | 33.8 %  | —          | 2.6 GB  | (live's) |
+
+- FP16 parity with PyTorch: 0.00 pt on `047a_EDRH`, the 14 segments of a
+  60 s clip identical word for word.
+- Speed is the run without the guard, on a quiet runner (`Q8_0` 3.15×); the
+  guard's run had an outside load of 9.6 to 16 and gave about 2.6×, of which
+  the guard itself is under 2 s over the eight meetings. Peaks are the
+  highest of the two runs (the guard's: 2.44 GB and 1.89 GB).
+- Without the guard, greedy decoding looped in one 30 s window (`Q8_0`, at
+  18.46 %) or two (`Q5_0`, at 19.46 %). The guard (commit `5365fe5`, results
+  in `7211017`, section 6) fired in 4 of 2,338 windows, each a real loop,
+  each repaired by a retry at T = 0.2 or 0.4; no loop remains. Every meeting
+  where it did not fire gives the same output to the figure; the one rise is
+  `012c_EBPZ` in `Q8_0`, +0.10 pt from its retried window.
+- Real word times, by DTW on large-v3's alignment heads, a word's time taken
+  at the middle of its tokens: median error 30 ms, bias −3 ms, p90 185 ms,
+  6.9 % of words off by more than 0.25 s (`Q8_0`; `Q5_0` 30 ms, 184 ms,
+  6.8 %), no segment stretched. Nemotron's, repaired, is 50 ms; `worker.py`'s
+  estimate 139 ms.
+
+On this one corpus, in one language, DiCoW now does better than Nemotron
+(17.29 % against 17.90 %); ADR 018's rule (a cheaper engine within 2 points)
+is met at every size of Mac. Téo makes DiCoW the default everywhere, 32 GB
+included, Nemotron an option from 32 GB, with a notice that offers it on an
+episode DiCoW probably got wrong.
+
+## Decision
+
+### What the user sees
+
+Settings › Transcription keeps its four cards (ADR 040, ADR 062); the two
+« Ce Mac » cards name what each engine is for, as the Cloud's « Moteur »
+row does (ADR 066), with the same two words:
+
+| Card     | FR                                                                                                                                                                                           | EN                                                                                                                                                                      |
+| -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Nemotron | « Ce Mac · conversations multilingues »                                                                                                                                                      | "This Mac · multilingual conversations"                                                                                                                                 |
+| detail   | « Le modèle de référence, qui suit aussi une conversation où l’on change de langue. Demande un Mac de 32 Go et 19 Go à télécharger. »                                                        | "The reference model, which also follows a conversation that changes language. Needs a Mac with 32 GB and a 19 GB download."                                            |
+| DiCoW    | « Ce Mac · efficient »                                                                                                                                                                       | "This Mac · efficient"                                                                                                                                                  |
+| detail   | « Aussi précis que le modèle de référence sur nos réunions de test : environ un mot sur six faux ou donné à la mauvaise voix. Tient sur un Mac de 8 Go. Une seule langue par conversation. » | "As precise as the reference model on our test meetings: about one word in six wrong or given to the wrong voice. Fits a Mac with 8 GB. One language per conversation." |
+
+The models step under the DiCoW card says its size from the Mac's memory:
+« 1,7 Go à télécharger » / "1.7 GB to download" from 16 GB, « 1,1 Go » /
+"1.1 GB" on 8 GB, plus the diarizer's 0.1 GB when it is not installed. Sizes
+are decimal, as the app shows them (`renderer/lib/bytes.ts`): `Q8_0` is
+1,657,893,107 bytes, `Q5_0` 1,082,495,027, Nemotron 18,997,225,856. Peaks
+and memory elsewhere in this ADR are measured footprints, in GB of RAM.
+
+No « (recommandé) » on the Mac. « Ce Mac · efficient » is the choice the
+first run offers on every Mac, 32 GB included; from 32 GB « Ce Mac ·
+conversations multilingues » (Nemotron) stays an option, there and in
+Settings. A choice already made is never changed: a 32 GB Mac already on
+Nemotron stays on it; only the first run and the default change (Téo,
+2026-12-21).
+
+The first run on a Mac under 32 GB: « Ce Mac · conversations multilingues »
+unavailable, and why (`welcome_device_why_detail`): « Ce modèle demande
+{needed} Go de mémoire, et ce Mac en a {memory}. Le moteur efficient, juste
+en dessous, tient sur ce Mac et est aussi précis sur nos réunions de test. »
+/ "This model
+needs {needed} GB of memory, and this Mac has {memory} GB. The efficient
+engine, just below, fits this Mac and is as precise on our test meetings."
+The
+introduction of its models step (`welcome_light_intro`, renamed
+`welcome_efficient_intro`): « Le moteur efficient tient sur ce Mac et
+n’envoie rien. Sur nos réunions de test, environ un mot sur six était faux
+ou donné à la mauvaise voix, autant qu’avec le modèle de référence. Il suit une
+seule langue par conversation. Sans ce modèle, Sondine enregistre quand même
+et transcrira plus tard. » / "The efficient engine fits this Mac and sends
+nothing. On our test meetings, about one word in six was wrong or given to the
+wrong voice, as many as with the reference model. It follows one language per
+conversation. Without this model, Sondine still records, and transcribes
+later."
+
+ADR 062's consent holds unchanged: never switched on for the user; the
+first run offers DiCoW on every Mac, not picked until the user picks it;
+choosing it leads to its download, which the user starts; on a Mac of
+32 GB the first run also shows Nemotron, below it, and Settings offers
+both. The choice stays
+`compute.choose({ destination: "device", deviceMode })`; no new procedure,
+no new usage event, nothing new in the anonymous report (ADR 042).
+
+`deviceMode` becomes `"nemotron" | "dicow"` (was `"full" | "light"`): a
+migration rewrites the stored row once (`full` → `nemotron`, `light` →
+`dicow`), so no alias stays in the code. A user who had chosen the light
+transcription keeps a local choice, `dicow`, and is not asked again: their
+queue waits with `no-model`, and a notice offers DiCoW's download, which
+they start (decided by the coordinating thread, 2026-12-21).
+
+### The engine
+
+- **Runtime.** whisper.cpp v1.8.3, commit
+  `2eeeba56e9edd762b4b38467bab96c2517163158`, fetched at build time, checked
+  as transcribe.cpp is (HEAD, clean tree, notices by sha256), then our patch
+  applied (`native/dicow-worker/whisper-cpp-dicow.patch`, moved from the
+  bench): the 33 diagonal FDDT layers and the STNO input
+  (`whisper_set_stno`), the early `<|endoftext|>` rule, the full 448-token
+  window, exact GELU, `generation.py`'s segment slicing, silent-window
+  skipping, DTW with `WHISPER_AHEADS_LARGE_V3`, and the loop guard.
+  whisper.cpp's and ggml's MIT notices go in the bundle's Resources and the
+  third-party notices, as transcribe.cpp's do; the patch is Sondine's,
+  under the repository's license (decided by the coordinating thread,
+  2026-12-21).
+- **The helper.** « Sondine DiCoW.app », staged by
+  `apps/desktop/scripts/dicow-worker.mjs` exactly as
+  `transcribe-worker.mjs` stages « Sondine Transcribe.app »: static
+  libraries, Release, Metal, kernels compiled ahead into
+  `default.metallib`, the worker linked against system frameworks only,
+  App Sandbox with the models read-only (`entitlements.dicow.plist`, a copy
+  of the transcribe one), no network entitlement, no network code. A
+  separate app, not a second executable in Sondine Transcribe: whisper.cpp
+  and transcribe.cpp carry two ggml versions whose symbols and
+  `default.metallib` would collide.
+- **The worker** (`native/dicow-worker/sondine-dicow-worker.cpp`) speaks
+  protocol 3 as `sondine-transcribe-worker` does, so
+  `createSpeechWorkerEngine` drives it. The JSON, base64 and output code
+  both workers need moves to `native/worker-common/`, used by both. One
+  addition: the `transcribe` message carries `"turns"`, the diarizer's
+  `[speaker, start, end]` in seconds; the worker builds the STNO masks
+  (`get_stno_mask`, as `worker.py`), runs each voice over the request's
+  30 s windows, skipping a window where the voice is silent, and answers
+  `end` with segments, speakers and the words' times. Progress per
+  (voice, window). `cancel` reaches whisper.cpp's abort callback between
+  decode steps. Failures in fixed words as ADR 066's: `fatal` `model_file`
+  (not a DiCoW GGML file) or `model_load`; per request the protocol's
+  `invalid_argument` (option `turns` for malformed turns), `out_of_memory`,
+  and `inference_failed`. `turns` gets golden fixtures
+  (`packages/engines/src/dicow-native/fixtures`) read by the TypeScript
+  client's test and by the worker's own (`pnpm --filter @sondine/desktop
+  test:dicow`, no model needed).
+- **Diarization first, never beside DiCoW.** Core runs `speech diarize`
+  (speech.cpp 0.9.3, Nemotron-3-Diarization 99M Q8_0, audio on
+  `/dev/stdin`) as ADR 062 does, the worker unloaded before it; the worker
+  starts once the turns are in (about 2 s to load `Q8_0`) and stops before
+  the next diarization. `light.ts`'s diarizer code (`speechDiarizer`,
+  `parseDiarization`, `waveFile`) moves to `diarize.ts`; ADR 062's cut at
+  voice changes (`splitAtVoices`) goes, as DiCoW takes the turns as they
+  are. Resources: `dedicated`, `exclusive`, `tracesWhenWarm: false`, as
+  Qwen3-ASR's.
+- **Loop guard.** Greedy decoding as `worker.py` (no previous-window prompt,
+  no temperature fallback) except when a 30 s window reaches 444 tokens
+  without `<|endoftext|>` or its gzip ratio passes 2.4: that window alone is
+  decoded again at T = 0.2 to 1.0 (a fixed seed, so a run is repeatable),
+  and if it still loops the repeated n-gram is cut after its first
+  occurrence. `end` carries the counts (`guard: { retried, cut }`), which
+  the run's `engine_config` keeps: no text, no time. Acceptance: on the
+  eight meetings, no window at 444 tokens, `Q8_0` at or under 18.46 %, and
+  `Q5_0` within 0.5 pt of `Q8_0`. Met (`7211017`): 4 windows of 2,338
+  retried, none cut, none left at 444 tokens; `Q8_0` 17.29 %, `Q5_0`
+  17.55 % (0.26 pt above); the one meeting that rose is `012c_EBPZ` in
+  `Q8_0`, +0.10 pt.
+- **Word times.** DTW on large-v3's ten alignment heads, never the turbo
+  heads in DiCoW's `generation_config.json` (they give 818 ms median),
+  clamped to its segment. A token's boundaries sit halfway between its DTW
+  anchor and its neighbours' (`dtw-large-v3-mid/1`): 30 ms median error on
+  the eight meetings, against 80 ms with the anchor as the token's start
+  (+71 ms bias), and no other option in the worker. A segment starts no
+  earlier than the first turn of its voice it overlaps: a voice entering
+  mid-window gets `<|0.00|>` from the model, and its segment and first
+  word would open at the window's start (found on a signed run,
+  2026-12-22; `dicow_segment_start`, tested without a model). Measured
+  again on the eight meetings with the bound
+  (`bench/results/dicow-segment-start-2026-12-22.md`): the same 17.29 % and
+  17.55 %, the same 30 ms median, and each segment's first word at 45 ms
+  median and 395 to 398 ms p90 against 400 ms without it. It moves about one
+  segment in seven, by 10 ms median and 0.85 s at most. Anchoring the start
+  on the first token's DTW time gains nothing more and is not added.
+  Capabilities
+  `wordTimestamps: true`: each word carries its time into the transcript,
+  as with Nemotron, and the « Légère » badge does not apply.
+- **Languages.** A request always has one language, never one per window:
+  without a language in the request (the queue sends none), the worker
+  detects it on the request's most active 30 seconds, every voice as
+  target, as `worker.py`'s `detect_meeting_language` (the bench's CLI does
+  it with `whisper_lang_auto_detect`). The most probable language of that
+  window is taken, however uncertain; the prototype's fallback to `fr`
+  goes. A request where the diarizer heard no voice has nothing to
+  transcribe: an empty `end`, no detection. The request's `languages` holds
+  the one used. Capabilities: Whisper large-v3's 99 (`DICOW_LANGUAGES`,
+  shared with the Cloud's engine).
+- **Artifacts** (user downloads, pinned, sha256-checked, ADR 005 and 016),
+  role `dicow` (was `light`):
+
+  | Model                                       | Size            | License     | For            |
+  | ------------------------------------------- | --------------- | ----------- | -------------- |
+  | DiCoW v3.3 large `Q8_0`, GGML               | 1,657,893,107 B | CC-BY-4.0   | 16 GB and more |
+  | DiCoW v3.3 large `Q5_0`, GGML               | 1,082,495,027 B | CC-BY-4.0   | under 16 GB    |
+  | Nemotron-3-Diarization 99M Q8_0 (`9096d41`) | 0.11 GB         | OpenMDW-1.1 | every DiCoW    |
+
+  The two GGML files are ours, in `Synapsr/dicow-v3.3-large-ggml` on
+  Hugging Face (Téo: « on fait ça »), pinned at commit
+  `cde2c7a096f9b61d2af096920fb993accd0a749e`:
+
+  - `https://huggingface.co/Synapsr/dicow-v3.3-large-ggml/resolve/cde2c7a096f9b61d2af096920fb993accd0a749e/ggml-dicow-v3.3-large-q8_0.bin`,
+    sha256 `6973ac9ba78860c0b50d990a95cb21b38e866247d279c5979f388668ba6bc382`;
+  - `https://huggingface.co/Synapsr/dicow-v3.3-large-ggml/resolve/cde2c7a096f9b61d2af096920fb993accd0a749e/ggml-dicow-v3.3-large-q5_0.bin`,
+    sha256 `5d98153b438867ee2f84febc7aafad3a6f4608a175333da71ae6f27d5bf09141`.
+
+  `native/dicow-worker/weights/reproduce.sh` rebuilds both byte for byte
+  from BUT-FIT's safetensors (checked 2026-12-21: the same three sha256,
+  F16 included). The repository's card and the notices name BUT-FIT's model
+  at revision `e4198692189ff6058eaa1e7b63401911e0d78974`, and the changes
+  CC-BY-4.0 asks to state: converted to GGML, CTC head removed, quantized,
+  FDDT layers kept in F32. The repository is private until the coordinating
+  thread has reviewed and published it; the catalog's URL works from then.
+  Core names the file a Mac needs from its memory (`ModelsStatus.dicow`,
+  with ADR 062's 1 GiB margin: a 16 GB Mac reports a little under 16 GiB).
+
+- **Provenance.** A transcript names `dicow-v3.3-large-nemotron-diar`, the
+  Cloud engine's id (the same pipeline), runtime
+  `sondine-dicow-worker 1 (whisper.cpp 1.8.3)`, the GGML file's sha256 as
+  its model (so `Q8_0` and `Q5_0` differ), and in `engine_config` the
+  diarizer's sha256, `quant`, `wordTimes` (`dtw-large-v3-mid/1`) and the
+  guard's counts.
+
+### Memory, and one heavy model
+
+- **16 GB.** The diarizer (0.58 GB) then DiCoW `Q8_0` (2.53 GB at the peak,
+  of which 0.6 GB is DTW's decode buffer), never together. Beside it may
+  stay Parakeet's shared worker (2.0 GB in `PARAKEET_RESOURCES`), loaded for
+  near-live text or a dictation: about 4.5 GB of models at worst.
+- **8 GB.** The diarizer then DiCoW `Q5_0` (1.93 GB), never together. With
+  Parakeet loaded beside it, about 3.9 GB of models: too much beside macOS
+  and the user's apps. On a Mac under 16 GB a DiCoW pass asks Parakeet's
+  shared worker to unload when no live text or dictation holds it, and
+  waits otherwise; a dictation that starts during a pass loads Parakeet
+  (1 s), as the user waits for its text. The queue's memory check
+  (`memory-use.ts`) still decides before each load.
+- **ADR 028.** DiCoW is `exclusive`: under `HEAVY_ENGINE_BYTES` (4 GB), it
+  is still unloaded before the journal's model loads (6.3 GB) and the other
+  way round, at every size of Mac for now. At 32 GB the two would fit
+  together; that is a later measurement, not this decision.
+- **Not measured yet:** the app's whole cycle with Sondine running on a
+  16 GB Mac, and any 8 GB Mac. Both are acceptance steps below.
+
+### The notice: an episode DiCoW probably got wrong
+
+DiCoW follows one language and the diarizer's voices; Nemotron follows a
+conversation that changes language and finds its own voices. When an
+episode shows a sign that DiCoW worked badly, a notice offers to transcribe
+it again with Nemotron (Téo, 2026-12-21).
+
+- **Several languages.** The worker still decodes a request in one
+  language, but reads the language probabilities of every window it
+  decodes, from the encoder output `whisper_full` already computed: the
+  patch runs the one decoder step of language detection there
+  (`whisper_get_window_lang_probs`), a few milliseconds a window, no encoder
+  run again. `end` gains `heard`, each language at a high probability with
+  its count of windows (`{"fr": 41, "en": 9}`: no text, no time), which the
+  run's `engine_config` keeps. The episode carries the hint when at least
+  two languages are heard. « High » and the least count of windows are set
+  on the measures under « Measuring outside French » (FLEURS, the mixed
+  French and English probe) and on SUMM-RE's and AMI's meetings, which are
+  in one language: their false positives are written here before release.
+- **Voices badly separated.** Candidates, all from what the diarizer and
+  the worker already give: the share of overlapped speech, the share of
+  turns under 1 s, a voice with under 2 % of the speech, and windows where
+  a voice is active for more than 5 s and DiCoW writes nothing. Each is
+  measured on SUMM-RE's eight meetings and AMI's test meetings against the
+  meetings where Nemotron does better than DiCoW by 2 points or more. A
+  signal ships only if it separates them, with its false positives written
+  here; otherwise only the languages' signal ships. With so few meetings
+  the measure may well keep none.
+- **Where and when.** Only where it can be acted on (below): Nemotron on
+  this Mac from 32 GB, installed or to download, or on the Cloud under
+  32 GB once the Cloud's second engine is on. Elsewhere, no notice. Once
+  per episode, on its page, above the transcript; closing it is for good.
+  The why sits behind a hover or a click, as elsewhere in the app.
+
+| Text           | FR                                                                                                                                       | EN                                                                                                                                             |
+| -------------- | ---------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| notice         | « Transcription peut-être imparfaite. »                                                                                                  | "This transcript may be off."                                                                                                                  |
+| why, languages | « On y entend plusieurs langues, et le moteur efficient n’en suit qu’une. Nemotron suit une conversation qui change de langue. »         | "More than one language is heard here, and the efficient engine follows only one. Nemotron follows a conversation that changes language."      |
+| why, voices    | « Les voix s’y chevauchent ou se distinguent mal, et le moteur efficient dépend de leur séparation. Nemotron trouve les voix lui-même. » | "The voices overlap or are hard to tell apart here, and the efficient engine depends on telling them apart. Nemotron finds the voices itself." |
+| action         | « Comparer avec Nemotron »                                                                                                               | "Compare with Nemotron"                                                                                                                        |
+
+### Comparing with Nemotron
+
+The notice's action and a quiet button on every episode DiCoW transcribed
+lead to the same comparison (Téo, 2026-12-21: « un petit bouton genre
+upgrade, et quand on clique dessus, ça explique : tiens, tester cette
+version »). « Upgrade » reads as a purchase: the button says « Comparer
+avec Nemotron » / "Compare with Nemotron", a text button beside
+« Retranscrire » in the episode's menu and its header, never a badge.
+
+**Where Nemotron runs.**
+
+- **From 32 GB:** on this Mac. Not installed: the click opens its download
+  (19 GB), which the user starts (ADR 062); the job waits with `no-model`.
+- **Under 32 GB, once the Cloud's second engine is on** (#146's
+  `cloudEngine`; Téo said yes on 2026-12-22, and the server's part is
+  branch `t3/cloud-nemotron-weight`, off until it is measured, as the
+  server's GPU is shared; this section holds once it is on):
+  - the user has the Cloud: this episode is transcribed there with
+    Nemotron (`engine: "multilingual"`), whatever the general destination.
+    An hour transcribed by Nemotron counts 1.5 h of the Cloud's credit, to
+    favour DiCoW; how the server counts it is ADR 066's, not repeated here.
+    The notice and the click's explanation say it before the person
+    chooses: « Sur le Cloud, une heure avec Nemotron compte 1 h 30 de
+    votre crédit. » / "On the Cloud, an hour with Nemotron counts 1 h 30 of
+    your credit.";
+  - the first time it leaves the Mac while the general destination is this
+    Mac, a confirmation says so (ADR 040, `docs/network.md`), with
+    `ConsentPoints` (ADR 057): « L’audio de cet épisode part vers le Cloud
+    de Sondine, qui le transcrit puis l’efface. Ce qui est parti ne peut
+    pas être rappelé. » / "This episode's audio goes to Sondine's Cloud,
+    which transcribes it and then deletes it. What has left cannot be
+    called back." The yes is kept (`cloudTrialConsent`), asked again after
+    a no; a private zone's episode is refused as today (`private-zone`);
+  - without the Cloud: one sentence and a link, nothing sent: « Nemotron
+    demande un Mac de 32 Go ; le Cloud de Sondine le propose. » / "Nemotron
+    needs a Mac with 32 GB; Sondine's Cloud offers it." → Settings ›
+    Transcription, the Cloud's card.
+- **Under 32 GB before that:** no notice, no button.
+
+**What the app does not do today, and what this adds.**
+
+- A job runs with the general setting, never its own: `jobs.payload` is
+  `{ requested }` (`packages/db/src/jobs.ts`), `finalEngineLayer` reads
+  `deviceMode`, `compute.engine()` the destination. The payload gains
+  `compare: { from, where }` (`from`: `languages`, `voices` or `button`;
+  `where`: `device` or `cloud`); the scheduler gives such a job Nemotron on
+  this Mac's lane or the server's, and `RemoteAsr`'s `prefer` takes the
+  job's engine before the setting's.
+- A new transcript deletes the old one for good: `publishAnalysis` →
+  `retireRun` removes its segments, turns, speakers and voices, the run
+  stays `superseded` (`packages/db/src/publish.ts`). Corrections and names
+  survive as assertions anchored on samples, so they apply to either
+  version. A comparison keeps the replaced run instead: status `kept`, its
+  rows left in place and out of the search index; `episode_analysis` still
+  names the run shown. Switching versions points `episode_analysis` at the
+  other run, re-indexes it and projects the assertions again, as a publish
+  does. One kept version per episode, dropped when the user keeps one
+  (« Garder cette version »), at the next ordinary « Retranscrire », or
+  30 days after the comparison. Every read of runs (people's episodes,
+  voice recognition, search) is checked to go through `episode_analysis`
+  only.
+
+**After the comparison.** Above the transcript, one line:
+« Version : Nemotron · DiCoW » (a switch, Nemotron shown first), « Cette
+version vous semble : Mieux · Pareil · Moins bien », and « Garder cette
+version ». Answering is optional and once; the line goes when a version is
+kept. In English: "Version: Nemotron · DiCoW", "This version seems: Better
+· Same · Worse", "Keep this version". The click's explanation, before the
+job: « Nemotron est le modèle de référence, plus lourd ; il suit aussi une
+conversation qui change de langue. Sondine retranscrit cet épisode avec
+lui : vous pourrez comparer, et garder la version que vous préférez. » /
+"Nemotron is the reference model, heavier; it also follows a conversation
+that changes language. Sondine transcribes this episode with it: you can
+compare, and keep the version you prefer." Buttons « Comparer » /
+"Compare" and « Annuler » / "Cancel".
+
+**Procedures** (`packages/api`, the window's only, no MCP tool):
+
+| Procedure                | Event              | `USAGE_RULES` | What                                                          |
+| ------------------------ | ------------------ | ------------- | ------------------------------------------------------------- |
+| `analysis.compare`       | `engines_compared` | `never`       | queues the comparison: `{ episodeId, from }`                  |
+| `analysis.switchVersion` | `version_switched` | `never`       | shows the other version: `{ episodeId }`                      |
+| `analysis.rateVersion`   | `version_rated`    | `never`       | `{ episodeId, verdict: "better" \| "same" \| "worse" }`, once |
+| `analysis.keepVersion`   | `version_kept`     | `never`       | keeps the version shown, drops the other                      |
+
+`never`, because the counts that matter need values an event count does not
+carry (which door, which answer): they go in the report's own field below,
+and nothing is counted twice.
+
+**What the report gains: version 2 of the question (ADR 042).** Téo said
+yes to these three fields, `from`, `verdict` and `reverted`, on 2026-12-22,
+knowing that the yeses already given are asked again; no other field.
+Nothing is collected before PR 5 ships them.
+
+- `trials`, absent on a day without a comparison, each count rounded down
+  to ADR 042's scale (1, 2, 3, 5, 10, 20, 50, 100, 200, 500), a zero left
+  out:
+  - `from`: `{ "languages": n, "voices": n, "button": n }`, comparisons
+    queued by each door (`voices` only if that signal ships);
+  - `verdict`: `{ "better": n, "same": n, "worse": n }`, answers given;
+  - `reverted`: n, episodes where the version kept, or still shown 30 days
+    on, is DiCoW's.
+- No text, no duration, no episode id, no engine version, no time of day.
+  `memory`, already sent, says whether the comparison ran on this Mac
+  (`32plus`) or the Cloud.
+- `USAGE_REPORT_VERSION` 1 → 2, the schema test pinned to it.
+- The question, version 2: `usage_what` unchanged; « Voir ce qui est
+  envoyé » gains `usage_sent_trials`: « Si vous comparez un épisode avec
+  Nemotron : par quel chemin, votre avis (mieux, pareil, moins bien), et si
+  vous êtes revenu à la première version, arrondi » / "If you compare an
+  episode with Nemotron: from where, your answer (better, same, worse), and
+  whether you went back to the first version, rounded".
+- Someone who said yes to version 1: ADR 042's rule as built
+  (`usage.ts`): the yes no longer holds, the counts waiting are deleted,
+  nothing is counted or sent, and the sidebar asks again, its question led
+  by one line: « Nouveau : le rapport compte aussi vos comparaisons avec
+  Nemotron. » / "New: the report also counts your comparisons with
+  Nemotron." A no to version 1 is not asked again.
+- **No local measure of the gap between versions.** A coarse band of words
+  changed would say that the versions differ, not which is right; the
+  user's answer and their return to DiCoW say that. Not added.
+
+### Delivery
+
+- PR 4, after PR 3: the notice. The patch's language step, `heard`, the
+  measure of the signals (Nemotron and DiCoW passes on AMI's test
+  meetings), the notice and its texts. About 1.5 to 2 days, half of it the
+  measure.
+- PR 5, after PR 4: the comparison. The job's `compare` and its routing
+  (about 1 day), kept versions and the switch (1 to 1.5 days), the window
+  (1 day), the report's version 2 (half a day): about 4 days. The Cloud's
+  part waits for its second engine; the report's part for Téo's yes on the
+  fields.
+
+### What becomes of the old
+
+- **Episodes transcribed light** keep their transcript and their
+  « Légère » badge: their runs name `light-qwen3-asr-1.7b` or
+  `light-parakeet-tdt-0.6b-v3`. The badge is read from that list of two
+  retired ids, not from the `light-` prefix. Its tooltip:
+  « Transcrite par l’ancienne transcription légère, moins précise. Pour la
+  refaire avec le moteur efficient : « Retranscrire ». » / "Transcribed by
+  the former light transcription, less precise. To redo it with the
+  efficient engine: « Transcribe again »."
+- **`analysis_runs.engine_id`** is never rewritten: old rows keep their
+  engine, new ones name DiCoW. No migration of runs.
+- **Qwen3-ASR's code goes**, in the release that brings DiCoW:
+  `LIGHT_ASR_ARTIFACT`, `LIGHT_ASR_MANIFEST`, `createLightQwen3Engine`,
+  `createLightParakeetEngine`, `lightTextFor`, `lightArtifactsFor`,
+  `light-engines.ts`, `splitAtVoices` and its tests, `light.real.test.ts`,
+  Parakeet's fourth handle (`shareEngine(engine, 3)`), role `light`,
+  `ModelsStatus.light`, the `compute_device_light*` and
+  `welcome_light_intro` messages, and the guides' lines on the light
+  transcription. The bench keeps its Qwen3-ASR probe: it reproduces
+  ADR 062's figures and is not product code. A search for each old name
+  (`rg`) is part of the last pull request.
+- **Qwen3-ASR's file** (2.18 GB) is deleted by core at the first launch of
+  the release, since no engine reads it any more (decided by the
+  coordinating thread, 2026-12-21); the `changes/` note says so. Nothing
+  cleans orphaned artifacts today, and the dictations' `retired` models
+  are another case (kept for whoever chose them): the catalog gains
+  `REMOVED_ARTIFACTS`, the `{ artifactId, version }` of an engine that is
+  gone, whose directory under the models folder Models deletes at launch.
+  Never a file outside it (`knownLocations`, the bench's copies).
+- **No « Tout retranscrire »:** each episode's « Retranscrire » is enough
+  (coordinating thread, 2026-12-21).
+
+### Measuring outside French
+
+Every figure above is French (SUMM-RE, CC-BY-SA-4.0). Before release:
+
+1. **AMI Meeting Corpus** (English, CC-BY-4.0, checked at the pinned
+   revision), its test meetings, summed headsets and the far-field array:
+   tcpWER native `Q8_0`/`Q5_0` against Nemotron 30B on Téo's M5. DiCoW was
+   trained on AMI's train split, so this checks the port and the language
+   path in English, not how DiCoW generalizes; the report says it.
+2. **FLEURS** (CC-BY-4.0), already in the bench: German, Spanish, Italian,
+   Dutch, Portuguese, English, a few minutes per language joined into one
+   request with one voice: the detected language against the truth, and
+   WER native against PyTorch MPS (the bench's venv on `/Volumes/T7`).
+3. **Changing language:** French and English FLEURS utterances in
+   alternation in one request, two voices: what DiCoW writes when a
+   conversation changes language. It is expected to fail, and documents the
+   card's « une seule langue par conversation ».
+
+No corpus under a non-commercial license (CHiME's, for one) is used.
+
+### Known limit: the M5's tensor API
+
+On an M5 (macOS 27.2.1), ggml logs « error compiling source » at start and
+turns its tensor API off, signed or not, in the sandbox or out of it. In
+whisper.cpp 1.8.3 `has_tensor` only serves compiling the kernels from
+source; with our precompiled `default.metallib` the result is right, but
+the M5's neural accelerators go unused. Measured speeds are an M2's, which
+has none. Not optimized now; a later whisper.cpp, or a tensor metallib built
+as Sondine Transcribe builds its own, is its own change with its own
+measure.
+
+### Known limit: readable text
+
+DiCoW often writes without capitals or punctuation in English, German and
+sometimes French, and it damages contractions: « Paul's signature » comes
+out « paul is signature ». Seen with `Q5_0` on synthetic voices, not yet
+measured: the tcpWER above is computed on normalized text and does not see
+it. Making DiCoW the default waits until this is solved and Téo decides;
+the work is in branch `t3/dicow-readable`.
+
+## Cost
+
+- **Always-on path:** unchanged. No capture, VAD or near-live change; the
+  helper runs only during a final pass, as Qwen3-ASR's worker did.
+- **A final pass:** the diarizer (0.58 GB, about 170× real time), then the
+  worker (2.53 or 1.93 GB, about 3× real time on an M2 with three to four
+  voices: some 19 min per hour of conversation, against 14 min for
+  Qwen3-ASR). Its cost grows with the number of voices: each voice decodes
+  each window where it speaks.
+- **The app:** one more helper bundle (whisper.cpp's static libraries and
+  metallib, a few MB; measured at build), the 2.2 GB Qwen3-ASR download
+  replaced by 1.1 or 1.7 GB.
+- **Build:** the Metal toolchain, as Sondine Transcribe already needs.
+
+## Consequences
+
+- ADR 018's two rows become DiCoW (`Q8_0` from 16 GB, `Q5_0` below), its
+  evidence the figures above: within 2 points of Nemotron, and 0.61 pt
+  better on SUMM-RE; revisit with the golden split. From 32 GB Nemotron is
+  an option, and what the notice below offers.
+- ADR 066's « No change to local macOS desktop yet » and its open follow-up
+  on native FDDT end here. The Cloud's worker could take the same DTW heads
+  for its word times; that is its own change, with its own measure.
+- Not measured: an 8 GB Mac, the app's cycle on 16 GB with Sondine
+  running, languages other than French until the three measures above.
+  The DiCoW card's « Tient sur un Mac de 8 Go » rests on the 8 GB
+  acceptance measure, or failing an 8 GB Mac, on the deduction under
+  « Memory » (1.93 GB at the peak on a 16 GB M2): it stays deduced, not
+  measured, until then.

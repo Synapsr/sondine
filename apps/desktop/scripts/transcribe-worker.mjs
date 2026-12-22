@@ -7,7 +7,8 @@
 //   2. its static libraries, Release, Metal, with the Metal kernels compiled
 //      ahead into default.metallib (and ggml-tensor.metallib): loading them
 //      from source costs 20 s at each start (cmake, Xcode's Metal toolchain),
-//   3. the worker, linked against them and system frameworks only (clang),
+//   3. the worker and native/worker-common, linked against them and system
+//      frameworks only (clang),
 //   4. the bundle: Info.plist, the worker as its executable, the metallibs
 //      and the licenses under Contents/Resources.
 // build-mac.mjs calls stageTranscribeApp() and signs the app. Run alone
@@ -33,6 +34,10 @@ import { TRANSCRIBE_CPP_RUNTIME } from "../../../packages/engines/src/transcribe
 const app = fileURLToPath(new URL("..", import.meta.url));
 const workerSource = fileURLToPath(
   new URL("../../../native/transcribe-worker/sondine-transcribe-worker.c", import.meta.url),
+);
+/** The protocol code Sondine's workers share (native/worker-common). */
+export const workerCommon = fileURLToPath(
+  new URL("../../../native/worker-common", import.meta.url),
 );
 export const TRANSCRIBE_APP = "Sondine Transcribe.app";
 /** As in Package.swift and every helper's LSMinimumSystemVersion. */
@@ -109,7 +114,7 @@ function buildLibraries(source, cache) {
     "-DGGML_NATIVE=OFF",
   ]);
   run("cmake", ["--build", build, "--config", "Release", "--parallel"]);
-  addConvToTensorLibrary(build);
+  addConvToTensorLibrary(source, build);
   return build;
 }
 
@@ -121,10 +126,13 @@ function buildLibraries(source, cache) {
  * the first conv_2d (Nemotron Streaming's subsampling) finds no kernel and
  * the worker aborts. conv.metal is compiled again as those two are and linked
  * beside them; ggml then takes every conv kernel from ggml-tensor.metallib.
- * Run after each build, as the library's own rule may have relinked it.
+ * Run after each build, as the library's own rule may have relinked it. From
+ * the source tree: once default.metallib is linked, ggml's rule deletes the
+ * kernels and headers it copied into bin/, so a cold build has none there.
  */
-function addConvToTensorLibrary(build) {
+function addConvToTensorLibrary(source, build) {
   const bin = join(build, "bin");
+  const metal = join(source, "ggml", "src", "ggml-metal");
   const air = (name) => join(bin, `${name}_tensor.air`);
   run("xcrun", [
     "-sdk",
@@ -135,9 +143,11 @@ function addConvToTensorLibrary(build) {
     "-DGGML_METAL_HAS_TENSOR",
     "-DGGML_METAL_HAS_BF16",
     "-I",
-    bin,
+    metal,
+    "-I",
+    join(metal, "kernels"),
     "-c",
-    join(bin, "kernels", "conv.metal"),
+    join(metal, "kernels", "conv.metal"),
     "-o",
     air("conv"),
   ]);
@@ -166,7 +176,10 @@ function linkWorker(source, build) {
     `-DTRANSCRIBE_SOURCE_REVISION="${TRANSCRIBE_CPP_RUNTIME.revision}"`,
     "-I",
     join(source, "include"),
+    "-I",
+    workerCommon,
     workerSource,
+    join(workerCommon, "worker-io.c"),
     join(build, "src", "libtranscribe.a"),
     join(build, "ggml", "src", "libggml.a"),
     join(build, "ggml", "src", "libggml-cpu.a"),

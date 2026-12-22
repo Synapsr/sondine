@@ -272,6 +272,37 @@ Whisper 760 ms to 1.2 s (it pads to 30 s); on transcribe.cpp 0.6.0, 2 to
 worker's footprint stays at 110 to 240 MB, the weights (0.5 to 2.4 GB) sit
 in the page cache.
 
+The protocol code both of Sondine's own workers share (JSON lines out, flat
+JSON objects in, base64 PCM16 chunks, stdin read line by line) lives in
+`worker-common/worker-io.c`, compiled into each.
+
+## DiCoW worker (`dicow-worker/`)
+
+`sondine-dicow-worker` runs DiCoW v3.3 large, the final transcription with
+voices on a Mac (ADR 067): whisper.cpp v1.8.3 with Sondine's patch
+(`whisper-cpp-dicow.patch`: DiCoW's FDDT layers and STNO input, silent
+windows skipped, the loop guard), behind speech.cpp's worker protocol 3. Its
+`transcribe` message carries one member more, `turns`: the `[speaker, start,
+end]` that `speech diarize` found, which the worker turns into each voice's
+STNO mask (`dicow-turns.c`, as `apps/compute/dicow-worker/worker.py` does).
+C++ over whisper.cpp's C API, for the same reason as the transcribe worker;
+a separate app, as whisper.cpp's ggml and transcribe.cpp's would collide.
+
+```bash
+pnpm --filter @sondine/desktop build:dicow   # fetches whisper.cpp at its pinned revision into
+                                             # ~/Library/Caches/Sondine/build, applies the patch (checked by
+                                             # its sha256), builds it (Metal, Release, kernels compiled
+                                             # ahead), links the worker, stages and signs build/stage/Sondine DiCoW.app
+pnpm --filter @sondine/desktop test:dicow    # the worker's own test: the turns' golden fixtures
+                                             # (packages/engines/src/dicow-native/fixtures) and the STNO masks; no model
+<cache>/whisper.cpp/<revision>/build/sondine-worker/sondine-dicow-worker worker MODEL.bin --device gpu --threads 4
+```
+
+As for the transcribe worker, the staged app reads models only in
+`~/Library/Application Support/Sondine/models`; the binary in the build
+cache, with `default.metallib` from `build/bin` beside it, reads one
+anywhere.
+
 ## Environment
 
 - `SONDINE_VAD_MODEL`: Silero model path for `segment` and `serve` (default: the nearest
