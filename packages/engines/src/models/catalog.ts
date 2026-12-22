@@ -1,4 +1,5 @@
 import type { ArtifactRef } from "../contract.ts";
+import { READABLE_FILES, READABLE_MODELS } from "../readable/models.ts";
 import {
   APACHE_2_0_LICENSE,
   CC_BY_4_0_LICENSE,
@@ -542,8 +543,8 @@ const readableArtifact = (
   notices: `xlm-roberta_punctuation_fullstop_truecase, developed by 1-800-BAD-CODE, as its
 model card states. Licensed under the Apache License, Version 2.0 (LICENSE.txt).
 
-Source model: https://huggingface.co/1-800-BAD-CODE/xlm-roberta_punctuation_fullstop_truecase
-(revision d1769a597ce8dfaa070d436bc67d4ee761f58884).
+Source model: https://huggingface.co/${READABLE_MODELS.large.repoId}
+(revision ${READABLE_MODELS.large.revision}).
 ${
   part === "model"
     ? `Changes made by Sondine: model.onnx's weights quantized to int8 by ONNX Runtime's
@@ -562,21 +563,22 @@ https://huggingface.co/${READABLE_REPOSITORY}
 
 /**
  * Capitals and punctuation over DiCoW's words on this Mac (ADR 067), after
- * DiCoW and never beside it: 735 MB at its peak, some 7 s an hour.
+ * DiCoW and never beside it: 735 MB at its peak, some 7 s an hour. The large
+ * model, as the Cloud's server runs it (ADR 066): one pin for both.
  */
 export const READABLE_MODEL_ARTIFACT: CatalogArtifact = readableArtifact(
   "model",
-  "q8.onnx",
+  READABLE_FILES.model,
   278_908_644,
-  "fe1f2776f183f0cc28374642e116d986590f95fa8883679a2f2b3542f02a086c",
+  READABLE_MODELS.large.modelSha256,
 );
 
 /** The SentencePiece vocabulary `READABLE_MODEL_ARTIFACT` reads its words with. */
 export const READABLE_VOCABULARY_ARTIFACT: CatalogArtifact = readableArtifact(
   "vocabulary",
-  "sp.model",
+  READABLE_FILES.vocabulary,
   5_069_059,
-  "7f944d0be93b275f62e1913fd409f378ddbba108e57fe4a9cb47e8c047f6bef1",
+  READABLE_MODELS.large.vocabularySha256,
 );
 
 /**
