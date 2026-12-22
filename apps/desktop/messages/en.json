@@ -162,6 +162,7 @@
     }
   ],
   "analysis_queue_traces": "Traces are transcribed only while the model is already loaded for other work.",
+  "analysis_queue_traces_batch": "Traces are transcribed in batches, on power: after a conversation or a moment, or once {count} wait.",
   "analysis_queue_traces_server": "Traces go to the server after a conversation, or once {count} wait.",
   "analysis_running": "Transcribing",
   "analysis_running_starting": "Starting",

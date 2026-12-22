@@ -6,8 +6,9 @@ import { TRACE_BATCH } from "./traces";
 
 // The transcription queue in one line, at the bottom of the sidebar and in
 // the menu bar: what runs, how many episodes wait, and the main reason they
-// wait. Traces are left out of the count: they are transcribed only while the
-// model is already loaded for something else, so they never wait for the Mac.
+// wait. Traces are left out of the count: they go after everything else, while
+// the model is loaded for other work or in lots (ADR 067), and never hold
+// anything back.
 
 export type QueueReason = AnalysisWaitReason | "power-and-idle";
 

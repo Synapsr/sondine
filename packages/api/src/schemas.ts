@@ -518,8 +518,9 @@ export const AnalysisStatus = z.strictObject({
   /** This Mac's engine and the user's idle switch; `idle` while a compute server transcribes. */
   automaticStart: AnalysisAutomaticStart,
   /**
-   * Jobs waiting, by what they analyse. Traces run only while the engine is
-   * already loaded for other work, after everything else (ADR 016, "Jobs").
+   * Jobs waiting, by what they analyse. Traces run after everything else,
+   * only while the engine is already loaded for other work, or in lots
+   * (`tracesBatched`; ADR 016, "Jobs").
    */
   queued: z.strictObject({
     requested: Count,
@@ -528,6 +529,12 @@ export const AnalysisStatus = z.strictObject({
     media: Count,
     traces: Count,
   }),
+  /**
+   * This Mac's engine takes traces in lots rather than only while it is
+   * loaded (DiCoW, ADR 067): after a conversation or a moment, or once
+   * `TRACE_BATCH` wait, on power. A compute server's rule goes with `server`.
+   */
+  tracesBatched: z.boolean(),
   /** The compute server's job rather than this Mac's, while both run (ADR 040). */
   running: AnalysisJobSummary.nullable(),
   /** Empty while the queue is empty, or runs and nothing else waits for the Mac. */

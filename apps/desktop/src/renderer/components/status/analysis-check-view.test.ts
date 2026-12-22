@@ -29,6 +29,7 @@ const status = (
   worker: "absent",
   automaticStart: "idle",
   queued: { requested: 0, conversations: 0, moments: 0, media: 0, traces: 0, ...queued },
+  tracesBatched: false,
   running,
   waitingFor: [],
   waitingEpisodeId: null,

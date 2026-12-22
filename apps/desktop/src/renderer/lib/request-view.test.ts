@@ -6,6 +6,7 @@ const idle: AnalysisStatus = {
   worker: "absent",
   automaticStart: "idle",
   queued: { requested: 1, conversations: 0, moments: 0, media: 0, traces: 0 },
+  tracesBatched: false,
   running: null,
   waitingFor: [],
   waitingEpisodeId: null,
