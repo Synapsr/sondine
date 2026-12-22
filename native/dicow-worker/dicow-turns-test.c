@@ -139,6 +139,23 @@ static void test_most_active_window(void) {
     free(mask);
 }
 
+static void test_segment_start(void) {
+    // Two voices in one 10.6 s window: voice 1 enters at 6.143 s, yet the
+    // model opens both segments at <|0.00|>.
+    const dicow_turn items[] = { { 0, 0.6, 5.543 }, { 1, 6.143, 10.017 } };
+    dicow_turns      turns   = turns_of(items, 2);
+    double           s0      = dicow_segment_start(&turns, 0, 0.0, 5.5);
+    double           s1      = dicow_segment_start(&turns, 1, 0.0, 9.76);
+    EXPECT(s0 == 0.6, "voice 0 starts at 0.6 s, got %.3f", s0);
+    EXPECT(s1 == 6.143, "voice 1 starts at 6.143 s, got %.3f", s1);
+    // Never earlier than the model's start, and unchanged without a turn.
+    double later = dicow_segment_start(&turns, 1, 7.0, 9.0);
+    EXPECT(later == 7.0, "a start inside the turn stays, got %.3f", later);
+    double none = dicow_segment_start(&turns, 1, 0.0, 5.0);
+    EXPECT(none == 0.0, "no overlapping turn: unchanged, got %.3f", none);
+    dicow_turns_free(&turns);
+}
+
 int main(int argc, char ** argv) {
     if (argc != 3) {
         fputs("usage: dicow-turns-test VALID.jsonl INVALID.jsonl\n", stderr);
@@ -149,6 +166,7 @@ int main(int argc, char ** argv) {
     test_voices_by_first_appearance();
     test_stno_channels();
     test_most_active_window();
+    test_segment_start();
     if (failures > 0) {
         fprintf(stderr, "%d failures\n", failures);
         return 1;

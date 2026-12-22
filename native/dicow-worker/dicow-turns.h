@@ -74,6 +74,15 @@ void dicow_stno(const uint8_t * mask, int n_voices, int n_frames, int voice, flo
  */
 int dicow_most_active_window(const uint8_t * mask, int n_voices, int n_frames);
 
+/**
+ * Where a segment of `speaker` (the diarizer's number) really starts: the
+ * whisper.cpp segment's `start`, raised to the earliest of that speaker's
+ * turns overlapping [start, end). A voice that enters mid-window gets
+ * `<|0.00|>` from the model, and its segment would open at the window's
+ * start. Unchanged when no turn of that speaker overlaps the segment.
+ */
+double dicow_segment_start(const dicow_turns * turns, int speaker, double start, double end);
+
 #ifdef __cplusplus
 }
 #endif

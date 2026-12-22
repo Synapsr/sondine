@@ -390,6 +390,8 @@ void run_request(Request & r, buf_t * out) {
                 if (text.empty()) continue;
                 double start = std::clamp(whisper_full_get_segment_t0(ctx, i) * 0.01, 0.0, duration);
                 double end   = std::clamp(whisper_full_get_segment_t1(ctx, i) * 0.01, start, duration);
+                // A voice entering mid-window gets <|0.00|>: start at its turn.
+                start = std::min(dicow_segment_start(&r.turns, order[v], start, end), end);
                 Segment seg{ v, start, end, text, {} };
                 if (r.timestamps) {
                     seg.words = dtw_words(i, seg);

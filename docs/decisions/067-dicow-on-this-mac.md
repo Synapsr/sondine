@@ -33,9 +33,9 @@ DiCoW loads:
 
 | Path                                    | tcpWER  | Speed (M2) | Peak    | Download |
 | --------------------------------------- | ------- | ---------- | ------- | -------- |
-| Nemotron 3.5 Transcribe 30B (reference) | 17.90 % | 2.7× (M5)  | 19.0 GB | 17 GB    |
-| DiCoW native `Q8_0`, loop guard         | 17.29 % | 3.15×      | 2.53 GB | 1.5 GB   |
-| DiCoW native `Q5_0`, loop guard         | 17.55 % | ~3.0×      | 1.93 GB | 1.0 GB   |
+| Nemotron 3.5 Transcribe 30B (reference) | 17.90 % | 2.7× (M5)  | 19.0 GB | 19 GB    |
+| DiCoW native `Q8_0`, loop guard         | 17.29 % | 3.15×      | 2.53 GB | 1.7 GB   |
+| DiCoW native `Q5_0`, loop guard         | 17.55 % | ~3.0×      | 1.93 GB | 1.1 GB   |
 | Qwen3-ASR 1.7B, ADR 062 (replaced)      | 30.2 %  | 4.3×       | 2.41 GB | 2.2 GB   |
 | Parakeet, ADR 062 (replaced)            | 33.8 %  | —          | 2.6 GB  | (live's) |
 
@@ -74,13 +74,16 @@ row does (ADR 066), with the same two words:
 | Card     | FR                                                                                                                                                                                           | EN                                                                                                                                                                      |
 | -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Nemotron | « Ce Mac · conversations multilingues »                                                                                                                                                      | "This Mac · multilingual conversations"                                                                                                                                 |
-| detail   | « Le modèle de référence, qui suit aussi une conversation où l’on change de langue. Demande un Mac de 32 Go et 17 Go à télécharger. »                                                        | "The reference model, which also follows a conversation that changes language. Needs a Mac with 32 GB and a 17 GB download."                                            |
+| detail   | « Le modèle de référence, qui suit aussi une conversation où l’on change de langue. Demande un Mac de 32 Go et 19 Go à télécharger. »                                                        | "The reference model, which also follows a conversation that changes language. Needs a Mac with 32 GB and a 19 GB download."                                            |
 | DiCoW    | « Ce Mac · efficient »                                                                                                                                                                       | "This Mac · efficient"                                                                                                                                                  |
 | detail   | « Aussi précis que le modèle de référence sur nos réunions de test : environ un mot sur six faux ou donné à la mauvaise voix. Tient sur un Mac de 8 Go. Une seule langue par conversation. » | "As precise as the reference model on our test meetings: about one word in six wrong or given to the wrong voice. Fits a Mac with 8 GB. One language per conversation." |
 
 The models step under the DiCoW card says its size from the Mac's memory:
-« 1,5 Go à télécharger » / "1.5 GB to download" from 16 GB, « 1 Go » / "1 GB"
-on 8 GB, plus the diarizer's 0.1 GB when it is not installed.
+« 1,7 Go à télécharger » / "1.7 GB to download" from 16 GB, « 1,1 Go » /
+"1.1 GB" on 8 GB, plus the diarizer's 0.1 GB when it is not installed. Sizes
+are decimal, as the app shows them (`renderer/lib/bytes.ts`): `Q8_0` is
+1,657,893,107 bytes, `Q5_0` 1,082,495,027, Nemotron 18,997,225,856. Peaks
+and memory elsewhere in this ADR are measured footprints, in GB of RAM.
 
 No « (recommandé) » on the Mac. « Ce Mac · efficient » is the choice the
 first run offers on every Mac, 32 GB included; from 32 GB « Ce Mac ·
@@ -190,7 +193,12 @@ they start (decided by the coordinating thread, 2026-12-21).
   clamped to its segment. A token's boundaries sit halfway between its DTW
   anchor and its neighbours' (`dtw-large-v3-mid/1`): 30 ms median error on
   the eight meetings, against 80 ms with the anchor as the token's start
-  (+71 ms bias), and no other option in the worker. Capabilities
+  (+71 ms bias), and no other option in the worker. A segment starts no
+  earlier than the first turn of its voice it overlaps: a voice entering
+  mid-window gets `<|0.00|>` from the model, and its segment and first
+  word would open at the window's start (found on a signed run,
+  2026-12-22; `dicow_segment_start`, tested without a model). The
+  eight-meeting figures above were measured before this bound. Capabilities
   `wordTimestamps: true`: each word carries its time into the transcript,
   as with Nemotron, and the « Légère » badge does not apply.
 - **Languages.** A request always has one language, never one per window:
@@ -311,7 +319,7 @@ avec Nemotron » / "Compare with Nemotron", a text button beside
 **Where Nemotron runs.**
 
 - **From 32 GB:** on this Mac. Not installed: the click opens its download
-  (17 GB), which the user starts (ADR 062); the job waits with `no-model`.
+  (19 GB), which the user starts (ADR 062); the job waits with `no-model`.
 - **Under 32 GB, once the Cloud's second engine is on** (#146's
   `cloudEngine`; Téo said yes on 2026-12-22, and the server's part is
   branch `t3/cloud-nemotron-weight`, off until it is measured, as the
@@ -406,9 +414,10 @@ thread presents them to him.
 - `USAGE_REPORT_VERSION` 1 → 2, the schema test pinned to it.
 - The question, version 2: `usage_what` unchanged; « Voir ce qui est
   envoyé » gains `usage_sent_trials`: « Si vous comparez un épisode avec
-  Nemotron : par quel chemin, et votre avis (mieux, pareil, moins bien),
-  arrondi » / "If you compare an episode with Nemotron: from where, and
-  your answer (better, same, worse), rounded".
+  Nemotron : par quel chemin, votre avis (mieux, pareil, moins bien), et si
+  vous êtes revenu à la première version, arrondi » / "If you compare an
+  episode with Nemotron: from where, your answer (better, same, worse), and
+  whether you went back to the first version, rounded".
 - Someone who said yes to version 1: ADR 042's rule as built
   (`usage.ts`): the yes no longer holds, the counts waiting are deleted,
   nothing is counted or sent, and the sidebar asks again, its question led
@@ -484,6 +493,17 @@ Every figure above is French (SUMM-RE, CC-BY-SA-4.0). Before release:
 
 No corpus under a non-commercial license (CHiME's, for one) is used.
 
+### Known limit: the M5's tensor API
+
+On an M5 (macOS 27.2.1), ggml logs « error compiling source » at start and
+turns its tensor API off, signed or not, in the sandbox or out of it. In
+whisper.cpp 1.8.3 `has_tensor` only serves compiling the kernels from
+source; with our precompiled `default.metallib` the result is right, but
+the M5's neural accelerators go unused. Measured speeds are an M2's, which
+has none. Not optimized now; a later whisper.cpp, or a tensor metallib built
+as Sondine Transcribe builds its own, is its own change with its own
+measure.
+
 ## Cost
 
 - **Always-on path:** unchanged. No capture, VAD or near-live change; the
@@ -495,7 +515,7 @@ No corpus under a non-commercial license (CHiME's, for one) is used.
   each window where it speaks.
 - **The app:** one more helper bundle (whisper.cpp's static libraries and
   metallib, a few MB; measured at build), the 2.2 GB Qwen3-ASR download
-  replaced by 1.0 or 1.5 GB.
+  replaced by 1.1 or 1.7 GB.
 - **Build:** the Metal toolchain, as Sondine Transcribe already needs.
 
 ## Consequences

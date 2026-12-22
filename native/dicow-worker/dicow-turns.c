@@ -190,3 +190,12 @@ int dicow_most_active_window(const uint8_t * mask, int n_voices, int n_frames) {
     free(any);
     return best_from;
 }
+
+double dicow_segment_start(const dicow_turns * turns, int speaker, double start, double end) {
+    double first = INFINITY;
+    for (size_t i = 0; i < turns->n; i++) {
+        const dicow_turn * t = &turns->items[i];
+        if (t->speaker == speaker && t->end > start && t->start < end && t->start < first) first = t->start;
+    }
+    return isfinite(first) && first > start ? first : start;
+}
