@@ -433,6 +433,27 @@ export class ModelManager {
     return this.status();
   }
 
+  /**
+   * Deletes an installed artifact's files, to free its disk (ADR 067: the
+   * engine the user no longer uses). A job on it, or nothing installed,
+   * leaves it as it is; it can be downloaded or imported again.
+   */
+  async erase(artifactId: string): Promise<ModelsStatus> {
+    const entry = this.entry(artifactId);
+    await this.afterLaunchCheck(entry);
+    if (entry.job !== null || entry.picking || entry.installed === null) return this.status();
+    const { artifact } = entry;
+    await removeArtifacts(this.deps.root, [
+      { artifactId: artifact.artifactId, version: artifact.version },
+    ]);
+    this.deps.log.info("models.erased", { artifact: artifactId });
+    entry.installed = null;
+    entry.problem = null;
+    await this.refreshLocal(entry);
+    this.publish(true);
+    return this.status();
+  }
+
   /** A request made while the launch check runs waits for its answer (installed or not). */
   private async afterLaunchCheck(entry: Entry): Promise<void> {
     while (entry.job?.kind === "verify") await entry.job.done;

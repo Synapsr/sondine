@@ -582,6 +582,13 @@ export interface ApiServices {
     download(input: z.output<typeof ModelInput>): Promise<ModelsStatus>;
     /** Stops an import or a download; a download keeps its bytes for resume unless `discard`. */
     cancel(input: z.output<typeof ModelCancelInput>): Promise<ModelsStatus>;
+    /**
+     * Deletes the multilingual engine's model, to free its disk, while this
+     * Mac transcribes with another (ADR 067); throws
+     * `ServiceFailure("invalid-input")` for any other model, or while it is
+     * the engine in use.
+     */
+    erase(input: z.output<typeof ModelInput>): Promise<ModelsStatus>;
   };
   /**
    * The user's voice read (ADR 034). Each returns the status after the

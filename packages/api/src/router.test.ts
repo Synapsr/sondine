@@ -993,6 +993,10 @@ function fakeServices(overrides: Partial<ApiServices> = {}) {
         calls.push({ method: "models.cancel", input });
         return models;
       },
+      erase: async (input) => {
+        calls.push({ method: "models.erase", input });
+        return models;
+      },
     },
     voiceRead: {
       get: async () => voiceRead,
@@ -1285,6 +1289,7 @@ describe("contract metadata", () => {
       "models.addFile",
       "models.cancel",
       "models.download",
+      "models.erase",
       "models.import",
       "models.pick",
       "models.status",

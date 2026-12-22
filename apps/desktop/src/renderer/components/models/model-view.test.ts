@@ -11,6 +11,7 @@ import {
   modelsReady,
   modelsTooBig,
   modelView,
+  unusedNemotron,
 } from "./model-view";
 
 const GB = 1_000_000_000;
@@ -357,5 +358,31 @@ describe("the efficient engine's parts, by what each does (ADR 067)", () => {
     // The kept bytes and the installed vocabulary count: one state for both files.
     expect(parts[2]?.done).toBeCloseTo((100_000_000 + 5_069_059) / 283_977_703);
     expect(parts[2]?.license.name).toBe("Apache-2.0");
+  });
+});
+
+describe("the multilingual engine's model, kept but unused (ADR 067)", () => {
+  const ready = artifact({ phase: "ready", downloadNeedsBytes: 0 });
+  const diarizer = artifact({ artifactId: "diarizer", role: "dicow", phase: "ready" });
+  const journal = artifact({ artifactId: "journal", role: "journal", phase: "ready" });
+  const on = (...artifacts: ModelArtifactStatus[]) => ({ ...status(ready), artifacts });
+
+  it("is offered to erase while another engine transcribes", () => {
+    for (const compute of [
+      { destination: "device", deviceMode: "dicow" },
+      { destination: "own", deviceMode: "nemotron" },
+      { destination: "beta", deviceMode: "nemotron" },
+    ] as const) {
+      expect(unusedNemotron(on(ready, diarizer, journal), compute)?.artifactId).toBe(
+        ready.artifactId,
+      );
+    }
+  });
+
+  it("never while it is the engine in use, nor when it is not installed", () => {
+    const compute = { destination: "device", deviceMode: "nemotron" } as const;
+    expect(unusedNemotron(on(ready), compute)).toBeNull();
+    const dicow = { destination: "device", deviceMode: "dicow" } as const;
+    expect(unusedNemotron(on(artifact(), diarizer, journal), dicow)).toBeNull();
   });
 });

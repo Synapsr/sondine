@@ -1,3 +1,4 @@
+import { NEMOTRON_ARTIFACT } from "@sondine/engines";
 import { join } from "node:path";
 import { cpus, homedir } from "node:os";
 import {
@@ -3320,6 +3321,22 @@ export const apiLayer = Layer.effect(
         cancel: (input) => {
           log.info("api.call", { procedure: "models.cancel" });
           return modelCall(() => models.cancel(input.artifactId, input.discard));
+        },
+        erase: async (input) => {
+          log.info("api.call", { procedure: "models.erase" });
+          // Only the multilingual engine's 19 GB, and only while another engine
+          // transcribes (ADR 067): never the diarizer, a dictation's models or the journal's.
+          if (input.artifactId !== NEMOTRON_ARTIFACT.artifactId) {
+            throw new ServiceFailure(
+              "invalid-input",
+              "Only the multilingual engine's model is erased.",
+            );
+          }
+          const { destination, deviceMode } = compute.status();
+          if (destination === "device" && deviceMode === "nemotron") {
+            throw new ServiceFailure("invalid-input", "This Mac transcribes with this model.");
+          }
+          return modelCall(() => models.erase(input.artifactId));
         },
       },
       backup: {

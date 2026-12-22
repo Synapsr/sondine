@@ -23,6 +23,7 @@ import { WhereHint } from "./settings-hints";
 import { m } from "../../paraglide/messages.js";
 import { ModelPanel, useModels } from "../models/model-panel";
 import { EngineDownload } from "../models/engine-download";
+import { UnusedEngine } from "../models/unused-engine";
 import {
   downloadLeft,
   efficientModels,
@@ -85,6 +86,8 @@ export function TranscriptionSettings({
       {status?.destination === "device" ? (
         <ModelStepRow engine={engine} onOpen={() => setStep("model")} />
       ) : null}
+      {/* The multilingual engine's 19 GB, while another one transcribes (ADR 067). */}
+      {status === undefined ? null : <UnusedEngine compute={status} />}
     </>
   );
 }

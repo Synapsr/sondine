@@ -279,6 +279,28 @@ describe("model manager", () => {
     expect(JSON.stringify(h.logged)).not.toContain(source);
   });
 
+  it("erases an installed model's files to free its disk, the user's own copy kept (ADR 067)", async () => {
+    const source = placeFound();
+    const h = harness();
+    h.manager.start();
+    await phase(h, "found");
+    await h.manager.import("test-model");
+    await phase(h, "ready");
+    const dir = artifactDirectory(root, artifact());
+    expect(existsSync(dir)).toBe(true);
+    await h.manager.erase("test-model");
+    expect(existsSync(dir)).toBe(false);
+    expect(h.manager.installed("test-model")).toBeNull();
+    // It can come back: the copy it was imported from is still there to import.
+    expect(h.latest()).toMatchObject({ phase: "found", found: { path: source } });
+    expect(readFileSync(source).equals(content)).toBe(true);
+    expect(h.logged.find((entry) => entry.event === "models.erased")?.fields).toEqual({
+      artifact: "test-model",
+    });
+    // Nothing installed: nothing to erase.
+    expect((await h.manager.erase("test-model")).artifacts[0]?.phase).toBe("found");
+  });
+
   it("runs one job when an import and a download start together", async () => {
     placeFound();
     const h = harness();

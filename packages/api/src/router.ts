@@ -636,6 +636,9 @@ export const router = os.router({
     cancel: os.models.cancel.handler(({ context, input, errors }) =>
       guard(errors, () => context.services.models.cancel(input)),
     ),
+    erase: os.models.erase.handler(({ context, input, errors }) =>
+      guard(errors, () => context.services.models.erase(input)),
+    ),
   },
   voiceRead: {
     get: os.voiceRead.get.handler(({ context, errors }) =>

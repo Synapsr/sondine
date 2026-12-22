@@ -163,6 +163,8 @@ export const USAGE_RULES = {
   model_imported: "action",
   model_picked: "action",
   model_file_added: "never",
+  // Not counted until the question the user answered names it (ADR 042).
+  model_erased: "never",
   models_viewed: "never",
   models_watched: "never",
   month_viewed: "never",
