@@ -74,15 +74,18 @@ export const DICOW_NATIVE_CAPABILITIES: AsrCapabilities = {
 };
 
 /**
- * The eight SUMM-RE meetings on an M2 of 16 GB, every child process summed
- * (ADR 067, `bench/results/dicow-mac-2026-12-20.md`): the diarizer (0.58 GB)
- * then the worker, never both; 0.6 GB of the peak is DTW's decode buffer.
- * Never beside the journal's model (`exclusive`, ADR 028), and each request
- * starts the worker again after its diarization, so no trace runs on it.
+ * The worker's wired memory on an M2 of 16 GB, rounded up: 2.8 GB for Q8_0,
+ * 2.2 GB for Q5_0, and about 0.9 GB more for each hour of sound
+ * (`bench/results/dicow-speed-2026-12-22.md`, branch `t3/dicow-speed`,
+ * measured with the faster worker; ADR 067's eight-meeting figures, 2.53 and
+ * 1.93 GB, are `time -l` footprints). The diarizer (0.58 GB) runs before the
+ * worker, never beside it. Never beside the journal's model (`exclusive`,
+ * ADR 028), and each request starts the worker again after its diarization,
+ * so no trace runs on it.
  */
 const dicowResources = (peakBytesBase: number): EngineResources => ({
   peakBytesBase,
-  peakBytesPerAudioHour: 0,
+  peakBytesPerAudioHour: 900_000_000,
   // About 2 s to load Q8_0.
   coldLoadMs: 3_000,
   unloadLatencyMs: 1_000,
@@ -91,8 +94,8 @@ const dicowResources = (peakBytesBase: number): EngineResources => ({
   tracesWhenWarm: false,
 });
 
-export const DICOW_Q8_RESOURCES: EngineResources = dicowResources(2_530_000_000);
-export const DICOW_Q5_RESOURCES: EngineResources = dicowResources(1_930_000_000);
+export const DICOW_Q8_RESOURCES: EngineResources = dicowResources(2_800_000_000);
+export const DICOW_Q5_RESOURCES: EngineResources = dicowResources(2_200_000_000);
 
 /** The file a Mac of `memoryBytes` needs (ADR 067): Q8_0 from 16 GB, Q5_0 below. */
 export const dicowArtifactFor = (memoryBytes: number): CatalogArtifact =>
