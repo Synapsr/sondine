@@ -55,8 +55,9 @@ and after, and which language a two-language conversation gets.
 
 A Mac with an M2, 16 GB, `Q8_0` unless said. Published in steps: the
 native worker first, `worker.py` after it. The Multilingual LibriSpeech cuts
-and part of the FLEURS and conversation cuts had not run when the rule was
-chosen: 836 cuts are counted here, and the 16 meetings whole.
+had not run when the rule was chosen, and have their own table; part of the
+FLEURS and conversation cuts never ran: 836 are counted, and the 16 meetings
+whole.
 
 ## The choice
 
@@ -92,6 +93,22 @@ halves of the speakers and meetings, the errors outside English go from 32 to
 Of the 21 errors left, 20 last 1 or 2 s: 8 German, 8 Italian, 5 French, and one
 of the German ones lasts 5 s. A few now go to a language nobody speaks there
 (one French cut of 2 s to Chinese) instead of English.
+
+Multilingual LibriSpeech was heard after the rule was chosen, on readers it
+had never been set on, at 3, 5 and 30 s:
+
+| readings | 3 s          | 5 s          | 30 s        | all               |
+| -------- | ------------ | ------------ | ----------- | ----------------- |
+| French   | 0 → 0 / 40   | 0 → 0 / 40   | 0 → 0 / 40  | 0 → 0 / 120       |
+| German   | 6 → 2 / 40   | 4 → 2 / 40   | 1 → 1 / 40  | 11 → 5 / 120      |
+| Italian  | 13 → 4 / 40  | 8 → 3 / 40   | 0 → 0 / 40  | 21 → 7 / 120      |
+| Spanish  | 1 → 0 / 40   | 1 → 0 / 40   | 0 → 0 / 40  | 2 → 0 / 120       |
+| **all**  | 20 → 6 / 160 | 13 → 5 / 160 | 1 → 1 / 160 | **34 → 12 / 480** |
+
+So the errors left are not only at 1 or 2 s: old Italian and German read aloud
+is still misheard at 3 and 5 s, about one time in fifteen. With these, 20 stays
+the right place: 92 → 33 errors of 1,316 cuts, against 31 at 30, and 29 with
+the first English cut lost at 50.
 
 ## Whole meetings
 
@@ -141,11 +158,11 @@ half of the conversations and checked on the other, gave from 3 errors of 96
 up; the best are too close to this one to be told apart, so the threshold
 measured on one language stays.
 
-One language, with the windows the worker itself chooses: 232 requests, none
-wrong. French meetings cut to 1 min (82, one wrong before), 2 min (36), 5 min
-(14), 10 min (8) and whole (5); English ones to 2 min (44), 5 min (11), 10 min
-(6) and whole (1); 25 two-minute readings in French, German, Spanish and
-Italian. As many again were still to run.
+One language, with the windows the worker itself chooses: 461 requests, none
+wrong. French meetings cut to 1 min (155, one wrong before), 2 min (77), 5 min
+(29), 10 min (13) and whole (8); English ones to 2 min (83), 5 min (33), 10 min
+(15) and whole (8); 40 two-minute readings in French, German, Spanish and
+Italian.
 
 Cost on a 20 min meeting: 5.3 s for the two more windows (median of 7, this M2
 busy with other work), of 375 s for the whole request. Nothing under a minute.
