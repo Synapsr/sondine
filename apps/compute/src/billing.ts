@@ -39,13 +39,13 @@ export const CONSENT: Readonly<
 > = {
   fr: {
     subscription: (terms) =>
-      `J’accepte les [conditions](${terms}) et je demande que le service commence tout de suite, avant la fin du délai de rétractation de 14 jours. Si je me rétracte dans ce délai, je paierai les heures déjà utilisées, au prorata des 40 h.`,
+      `J’accepte les [conditions](${terms}) et je demande que le service commence tout de suite, avant la fin du délai de rétractation de 14 jours. Si je me rétracte dans ce délai, je paierai les heures déjà transcrites, au prorata des 40 h.`,
     topup: (terms) =>
       `J’accepte les [conditions](${terms}) et je demande que les 10 heures soient créditées tout de suite, avant la fin du délai de rétractation de 14 jours. Si je me rétracte dans ce délai, je paierai les heures utilisées jusqu’à ce que je vous en informe.`,
   },
   en: {
     subscription: (terms) =>
-      `I accept the [terms](${terms}) and ask for the service to start right away, before the 14-day withdrawal period ends. If I withdraw within that period, I will pay for the hours already used, pro rata of the 40 h.`,
+      `I accept the [terms](${terms}) and ask for the service to start right away, before the 14-day withdrawal period ends. If I withdraw within that period, I will pay for the hours already transcribed, pro rata of the 40 h.`,
     topup: (terms) =>
       `I accept the [terms](${terms}) and ask for the 10 hours to be credited right away, before the 14-day withdrawal period ends. If I withdraw within that period, I will pay for the hours used until I tell you.`,
   },

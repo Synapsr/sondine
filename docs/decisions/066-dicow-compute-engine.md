@@ -185,10 +185,10 @@ weights, 14.5 GB of RAM besides) where DiCoW takes 4 GB.
   the hours left pay only at DiCoW's weight is refused; the same audio on DiCoW
   passes.
 - **The Mac is told.** Each entry of `engines` gains `weight`, optional in
-  `ServedEngine` (a loose object: a Mac 0.27 drops it; a server from before
-  sends none, read as 1). Golden answers in
-  `packages/engines/src/remote/fixtures/engines-replies.jsonl`, read by the
-  current schema and by 0.27's. `compute.engines` carries the weights to the
+  `ServedEngine` (a loose object; a server from before sends none, read as
+  1). Golden answers, with and without it, in
+  `packages/engines/src/remote/fixtures/engines-replies.jsonl`. A Mac 0.27
+  never asks `engines`: the answer came after it, with #146. `compute.engines` carries the weights to the
   window, and the row says « Conversations multilingues · 1,5× », with « Chaque
   heure d'audio en compte 1,5. » under the pointer (Téo wants the fewest
   words). The gauge reads the server's `usedSeconds`, which is what was
@@ -201,13 +201,53 @@ weights, 14.5 GB of RAM besides) where DiCoW takes 4 GB.
   version writes is refused by an older server's strict schema (it reads the
   place as never charged that month): back up `state/` before the update, and
   roll back with the copy.
-- **A Mac 0.27** never chooses: it gets the default, DiCoW, at 1×.
-- **Texts.** The terms get a new dated version (ADR 047), with the weight and
-  withdrawal pro rata of the hours used; Checkout's consent says « heures déjà
-  utilisées » for « transcrites »; the privacy policy and `docs/network.md`
-  name the engines' counts.
-- **Turning it on** waits for a measure of Nemotron on the shared card, and
-  for the terms' new version to be published before the server links to it.
+- **A Mac 0.27** never chooses: its job names no engine, it gets the default,
+  DiCoW, at 1× (tested in `compatibility-old-mac.test.ts`).
+- **Until Nemotron is turned on** the weight changes nothing: the Cloud runs
+  DiCoW alone, at 1×, and nobody sees the row. The server already counts each
+  engine's seconds (`docs/network.md`, the privacy policy). Checkout keeps
+  the terms of 2026-11-27 and their consent text, « heures déjà
+  transcrites », which is the same as « utilisées » while every hour weighs one.
+- **Measured 2026-12-22 on the Cloud's card, shared:** 733 to 899 MiB free
+  from 00:53 to 01:09 (Paris), and speech.cpp refused to load Nemotron in
+  2.1 s: `out_of_memory: Vulkan0 has 0.8 GiB free, and Nemotron 3.5
+  Transcribe needs 3.5 GiB there beside its experts`. The service's log
+  showed DiCoW itself failing to load (`cuda_oom`) five times between
+  2026-12-20 and 2026-12-22. Not turned on, on this measure (the coordination thread, 2026-12-22).
+
+### The day the second engine is turned on
+
+Only once VRAM is set aside for Sondine on the card (an agreement with the
+machine's other account, or a second card), and one new measure of Nemotron
+there (load, real-time factor, peak VRAM) shows at least 4 GiB free reliably:
+
+1. Téo reads the site's texts (branch `t3/cloud-nemotron-weight` of
+   Sondine-Website: terms of 2026-12-22, privacy policy), and
+   `LEGAL_REVIEWED` goes back to `true`.
+2. The site is published, with `/terms/2026-12-22` and `/fr/terms/2026-12-22`.
+3. The link of Stripe's default invoice footer moves to the new date.
+4. `SONDINE_COMPUTE_TERMS_URL` and `SONDINE_COMPUTE_TERMS_URL_FR` (the
+   defaults in `cli.ts`, or the service's environment) move to
+   `/terms/2026-12-22`, and Checkout's consent for a subscription says « je
+   paierai les heures déjà utilisées, au prorata des 40 h. » / "I will pay for
+   the hours already used, pro rata of the 40 h.": hours used and hours
+   transcribed then differ, and the new terms count the hours used.
+5. `state/` is backed up (`cp -a state state.bak-avant-poids-…`).
+6. The server goes to `SONDINE_COMPUTE_ENGINE=dicow,nemotron`,
+   `SONDINE_COMPUTE_MODEL` pointing at Nemotron's file, `mem_limit` 24g.
+7. The user-facing texts come back, word for word:
+   - `changes/cloud-engine-choice.md`, `type: new`:
+
+     > ## Choose how the Cloud transcribes
+     >
+     > In Settings ▸ Transcription, under the Cloud's card: Efficient, the default, or Multilingual conversations, for a conversation that mixes languages. An hour on Multilingual conversations counts as 1.5 hours of your plan.
+
+   - In the Cloud's guides, « Au quotidien » / "Day to day", before the
+     network's line:
+
+     > **Deux moteurs**, dans **Réglages ▸ Transcription**, sous la carte du Cloud : « Efficient (recommandé) » (DiCoW, par défaut) ou « Conversations multilingues » (Nemotron 3.5 Transcribe 30B), pour une conversation qui mêle plusieurs langues. Une heure d'audio sur Nemotron compte 1,5 heure de votre forfait ; sur DiCoW, une heure. Les deux tournent sur le même serveur, qui reçoit et garde la même chose, et compte les heures transcrites par chaque moteur. Quand quelqu'un vient de transcrire avec l'autre, le serveur change de modèle avant votre demande : 10 à 35 secondes de plus.
+
+     > **Two engines**, in **Settings ▸ Transcription**, under the Cloud's card: "Efficient (recommended)" (DiCoW, the default) or "Multilingual conversations" (Nemotron 3.5 Transcribe 30B), for a conversation that mixes languages. An hour of audio on Nemotron counts as 1.5 hours of your plan; on DiCoW, as one. Both run on the same server, which receives and keeps the same things, and counts the hours each engine transcribed. When someone has just transcribed with the other, the server changes models before your request: 10 to 35 seconds more.
 
 ### Readable text
 

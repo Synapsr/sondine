@@ -37,7 +37,6 @@ The audio of finished conversations: the speech, up to 1.5 s before and 0.8 s af
 
 - **Offline, or the server busy:** conversations wait on the Mac and Sondine tries again less and less often (30 seconds to 15 minutes). "Transcribe now" tries at once. Retention keeps running: "Keep audio" protects a conversation.
 - **Limits:** one request at a time for everyone, each in turn; 60 minutes for the trial, then 40 hours per paid period, plus your top-ups. Once they are used, conversations wait on the Mac and go as soon as hours come back.
-- **Two engines**, in **Settings ▸ Transcription**, under the Cloud's card: "Efficient (recommended)" (DiCoW, the default) or "Multilingual conversations" (Nemotron 3.5 Transcribe 30B), for a conversation that mixes languages. An hour of audio on Nemotron counts as 1.5 hours of your plan; on DiCoW, as one. Both run on the same server, which receives and keeps the same things, and counts the hours each engine transcribed. When someone has just transcribed with the other, the server changes models before your request: 10 to 35 seconds more.
 - **Network:** about 115 MB per hour of audio, on any connection, metered ones included.
 - **Deletion:** what is leaving stops within about a second. What already left cannot be called back; the server drops it when your Mac says so, or ten minutes after it last heard from your Mac or finished transcribing.
 - **Dictations** go on on your Mac meanwhile, and the journal goes on where you chose.

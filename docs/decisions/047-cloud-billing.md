@@ -1,7 +1,7 @@
 # 047 — Payer le Cloud Sondine depuis l'app
 
 Statut : **Accepted — 2026-11-27.** Téo veut que la 0.11 ouvre le Cloud « clean, comme Granola ou les autres apps du genre » : une personne installe Sondine, prend 60 minutes gratuites en un clic, s'abonne et gère tout depuis l'app. La conception a été validée le même jour par le fil de coordination, puis construite par Claude Opus 5.5.
-Amendé le 2026-12-22 par l'[ADR 066](066-dicow-compute-engine.md) (« Nemotron counts 1.5 ») : là où le serveur propose deux moteurs, une heure d'audio sur Nemotron compte 1,5 heure du forfait (essai, période, recharges), et les conditions passent à une version datée du 2026-12-22.
+Amendé le 2026-12-22 par l'[ADR 066](066-dicow-compute-engine.md) (« Nemotron counts 1.5 ») : là où le serveur propose deux moteurs, une heure d'audio sur Nemotron compte 1,5 heure du forfait (essai, période, recharges), et les conditions passeront, le jour où le second moteur est activé, à une version datée du 2026-12-22 (les étapes sont dans l'ADR 066).
 Amende : [ADR 040](040-remote-compute.md) (la place de bêta devient une place de vague, avec un essai) et [ADR 002](002-local-only.md) (une question de plus au serveur choisi). Ne change rien à l'[ADR 042](042-usage-statistics.md) : aucun champ nouveau dans le rapport anonyme.
 
 ## Contexte
