@@ -39,7 +39,9 @@ Public, CC BY 4.0 or as noted, cut and scored outside the repository.
 4. the voice that speaks most in the window, with its own mask;
 5. one window, and more only when the first is in doubt;
 6. a short recording repeated to fill the 30 s;
-7. a language proposed by the Mac, as a tie-break: simulated only.
+7. a language proposed by the Mac, as a tie-break: simulated only;
+8. (added after the first 80 clips, before any total) the model's own leaning
+   taken off: on silence it says English, and nearly every error went there.
 
 ## How a rule is chosen
 
