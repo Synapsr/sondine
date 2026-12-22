@@ -197,8 +197,14 @@ they start (decided by the coordinating thread, 2026-12-21).
   earlier than the first turn of its voice it overlaps: a voice entering
   mid-window gets `<|0.00|>` from the model, and its segment and first
   word would open at the window's start (found on a signed run,
-  2026-12-22; `dicow_segment_start`, tested without a model). The
-  eight-meeting figures above were measured before this bound. Capabilities
+  2026-12-22; `dicow_segment_start`, tested without a model). Measured
+  again on the eight meetings with the bound
+  (`bench/results/dicow-segment-start-2026-12-22.md`): the same 17.29 % and
+  17.55 %, the same 30 ms median, and each segment's first word at 45 ms
+  median and 395 to 398 ms p90 against 400 ms without it. It moves about one
+  segment in seven, by 10 ms median and 0.85 s at most. Anchoring the start
+  on the first token's DTW time gains nothing more and is not added.
+  Capabilities
   `wordTimestamps: true`: each word carries its time into the transcript,
   as with Nemotron, and the « Légère » badge does not apply.
 - **Languages.** A request always has one language, never one per window:
