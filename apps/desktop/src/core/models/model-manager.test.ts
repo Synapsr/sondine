@@ -238,8 +238,13 @@ describe("model manager", () => {
       memoryBytes: 32 * 1024 ** 3,
       // From 16 GB, the light transcription writes with Qwen3-ASR (ADR 062).
       light: ["qwen3-asr-1.7b-q8", "nemotron-3-diarization-99m-q8"],
-      // From 16 GB, DiCoW's Q8_0 weights, and the diarizer (ADR 067).
-      dicow: ["dicow-v3.3-large-q8", "nemotron-3-diarization-99m-q8"],
+      // From 16 GB, DiCoW's Q8_0 weights, the diarizer, and its capitals and punctuation (ADR 067).
+      dicow: [
+        "dicow-v3.3-large-q8",
+        "nemotron-3-diarization-99m-q8",
+        "xlm-roberta-punctuation-truecase-q8",
+        "xlm-roberta-punctuation-truecase-vocabulary",
+      ],
     });
   });
 

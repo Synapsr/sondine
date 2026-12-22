@@ -505,6 +505,81 @@ export const DICOW_Q5_ARTIFACT: CatalogArtifact = dicowArtifact(
 );
 
 /**
+ * The int8 weights of the model that writes DiCoW's capitals and punctuation
+ * (ADR 067), on Hugging Face as DiCoW's own GGML files are.
+ * PLACEHOLDER: the repository is not published yet. Its commit replaces these
+ * zeros, and `version` takes its first seven characters; until then the URL
+ * answers nothing and the download fails, never a file of another revision.
+ */
+const READABLE_REPOSITORY = "Synapsr/xlm-roberta-punctuation-truecase-int8";
+const READABLE_REVISION = "0000000000000000000000000000000000000000";
+
+/** 1-800-BAD-CODE's model (Apache-2.0), as `quantize-readable.py` makes `q8.onnx` from it. */
+const readableArtifact = (
+  part: "model" | "vocabulary",
+  fileName: string,
+  sizeBytes: number,
+  sha256: string,
+): CatalogArtifact => ({
+  artifactId: `xlm-roberta-punctuation-truecase-${part === "model" ? "q8" : "vocabulary"}`,
+  version: READABLE_REVISION.slice(0, 7),
+  label:
+    part === "model"
+      ? "Capitals and punctuation, XLM-RoBERTa (int8)"
+      : "Capitals and punctuation, XLM-RoBERTa (vocabulary)",
+  fileName,
+  url: `https://huggingface.co/${READABLE_REPOSITORY}/resolve/${READABLE_REVISION}/${fileName}`,
+  sizeBytes,
+  sha256,
+  license: {
+    // The repository holds no license file; its card names Apache-2.0.
+    id: "Apache-2.0",
+    text: APACHE_2_0_LICENSE,
+    sha256: "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+    url: "https://www.apache.org/licenses/LICENSE-2.0.txt",
+  },
+  // The card states no copyright line: its author and license, as written there.
+  notices: `xlm-roberta_punctuation_fullstop_truecase, developed by 1-800-BAD-CODE, as its
+model card states. Licensed under the Apache License, Version 2.0 (LICENSE.txt).
+
+Source model: https://huggingface.co/1-800-BAD-CODE/xlm-roberta_punctuation_fullstop_truecase
+(revision d1769a597ce8dfaa070d436bc67d4ee761f58884).
+${
+  part === "model"
+    ? `Changes made by Sondine: model.onnx's weights quantized to int8 by ONNX Runtime's
+dynamic quantization (apps/bench/src/asr/dicow-native/quantize-readable.py
+rebuilds the file byte for byte):`
+    : "Sondine uses its sp.model unchanged, from:"
+}
+https://huggingface.co/${READABLE_REPOSITORY}
+(revision ${READABLE_REVISION}).
+`,
+  distribution: "user-download",
+  minimumMemoryBytes: 8 * 1024 ** 3,
+  knownLocations: [],
+  role: "dicow",
+});
+
+/**
+ * Capitals and punctuation over DiCoW's words on this Mac (ADR 067), after
+ * DiCoW and never beside it: 735 MB at its peak, some 7 s an hour.
+ */
+export const READABLE_MODEL_ARTIFACT: CatalogArtifact = readableArtifact(
+  "model",
+  "q8.onnx",
+  278_908_644,
+  "fe1f2776f183f0cc28374642e116d986590f95fa8883679a2f2b3542f02a086c",
+);
+
+/** The SentencePiece vocabulary `READABLE_MODEL_ARTIFACT` reads its words with. */
+export const READABLE_VOCABULARY_ARTIFACT: CatalogArtifact = readableArtifact(
+  "vocabulary",
+  "sp.model",
+  5_069_059,
+  "7f944d0be93b275f62e1913fd409f378ddbba108e57fe4a9cb47e8c047f6bef1",
+);
+
+/**
  * Who speaks when, for the light final transcription (ADR 062): NVIDIA's
  * Nemotron 3 Diarization, a Streaming Sortformer of 99M parameters, in
  * speech.cpp. 13.6 % DER on SUMM-RE, the right number of voices in 8 of 8.
@@ -550,6 +625,8 @@ export const MODEL_CATALOG: readonly CatalogArtifact[] = [
   LIGHT_ASR_ARTIFACT,
   DICOW_Q8_ARTIFACT,
   DICOW_Q5_ARTIFACT,
+  READABLE_MODEL_ARTIFACT,
+  READABLE_VOCABULARY_ARTIFACT,
   DIARIZER_ARTIFACT,
   JOURNAL_ARTIFACT,
   CLEANUP_ARTIFACT,
