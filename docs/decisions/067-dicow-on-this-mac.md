@@ -373,6 +373,21 @@ DiCoW takes 2.8 GB at most.
   episode's hint say it transcribes even while the Mac is used
   (`AnalysisStatus.automaticStart`).
 
+- **Measured** on Téo's M5 (32 GB, on power, load average about 9 from
+  other work, 2026-12-22): a small Metal window's presented frames over 60 s,
+  and a 2 ms main-thread timer's lateness (a stand-in for handling input),
+  without and with DiCoW (`Q5_0`, `nice -n 19`, the AMI ES2004a excerpt
+  looped to 4 min). Frames longer than 1.5 refreshes: 5 of 3 595 (0.14 %)
+  without, 33 of 3 559 (0.93 %) with; the 99th percentile frame stays at
+  16.7 ms. Timer lateness at the 99th percentile: 0.35 ms without, 14 ms
+  with. A dropped frame every two seconds, and input sometimes handled a
+  frame late: noticeable in a fast animation, not in typing. Not measured
+  yet: `Q8_0`, the M2 runner, a video call beside it, and Sondine's own
+  worker rather than dicow.cpp's (the same patched whisper.cpp). If it
+  proves too much, the simplest settings are the worker's priority
+  (`setpriority`, or a background QoS) and fewer CPU threads (`--threads`
+  2 instead of 4), neither of which changes the text.
+
 ### The notice: an episode DiCoW probably got wrong
 
 DiCoW follows one language and the diarizer's voices; Nemotron follows a
