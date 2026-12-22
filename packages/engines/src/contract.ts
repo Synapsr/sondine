@@ -54,14 +54,14 @@ export interface EngineResources {
   readonly computeUnits: readonly ("cpu" | "gpu" | "ane")[];
   /**
    * Never loaded beside another heavy model, though lighter than
-   * `HEAVY_ENGINE_BYTES` (the light final transcription on a small Mac,
-   * ADR 062); a model at least that large always is.
+   * `HEAVY_ENGINE_BYTES` (DiCoW, ADR 067 and ADR 028); a model at least that
+   * large always is.
    */
   readonly exclusive?: boolean;
   /**
    * False: a request loads part of the engine even when it says it is ready
-   * (the light transcription's Qwen3-ASR, stopped before each diarization,
-   * ADR 062), so a trace, which never loads anything, never runs on it.
+   * (DiCoW's worker, stopped before each diarization, ADR 067), so a trace,
+   * which never loads anything, never runs on it.
    */
   readonly tracesWhenWarm?: boolean;
 }
@@ -80,11 +80,6 @@ export interface AsrRequest {
   readonly language?: string;
   readonly speakers: boolean;
   readonly timestamps: boolean;
-  /**
-   * Where speech is in the audio sent (Silero's regions, without roll), for
-   * an engine that cuts it (ADR 062); omitted: the engine finds it.
-   */
-  readonly speech?: readonly { readonly startSec: number; readonly endSec: number }[];
 }
 
 export interface AsrToken {

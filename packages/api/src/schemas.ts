@@ -2400,11 +2400,10 @@ export const ModelArtifactStatus = z.strictObject({
    * `final`: the transcript, which onboarding asks for; `live`: near-live
    * text, from its setting; `journal`: the daily journal's model (ADR 028);
    * `dictation`: a dictation model besides Parakeet, on demand (ADR 056);
-   * `light`: the light final transcription of a Mac under 32 GB (ADR 062);
    * `dicow`: DiCoW's transcription on this Mac (ADR 067);
    * `cleanup`: the dictation's cleanup on this Mac (ADR 064).
    */
-  role: z.enum(["final", "live", "journal", "dictation", "light", "dicow", "cleanup"]),
+  role: z.enum(["final", "live", "journal", "dictation", "dicow", "cleanup"]),
   phase: ModelPhase,
   /** 0 to 1 within the current phase (importing by copy, downloading, verifying); null otherwise. */
   progress: z.number().min(0).max(1).nullable(),
@@ -2433,11 +2432,6 @@ export const ModelsStatus = z.strictObject({
   freeDiskBytes: Count,
   /** This Mac's memory. */
   memoryBytes: Count,
-  /**
-   * The artifacts the light final transcription needs on this Mac (ADR 062):
-   * Qwen3-ASR and the diarizer from 16 GB, Parakeet and the diarizer below.
-   */
-  light: z.array(z.string()),
   /**
    * The artifacts DiCoW's download brings to this Mac (ADR 067): its Q8_0
    * weights from 16 GB, its Q5_0 ones below, the diarizer, and the two files

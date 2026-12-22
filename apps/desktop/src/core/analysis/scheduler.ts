@@ -90,7 +90,6 @@ import {
   mapResult,
   MAX_SPLIT_DEPTH,
   planRequests,
-  speechSecondsIn,
   splitRequest,
   type RequestPlan,
 } from "./requests";
@@ -107,7 +106,7 @@ import type { WorkerProcessTools } from "./worker-process";
 // checking admission while idle. Traces run only on the final engine already
 // loaded, after every other job, at most `tracesPerWarmSession` per load: they
 // never load it and never keep it loaded, so none runs on an engine whose
-// requests load part of it again (`tracesWhenWarm: false`, ADR 062). The daily journal (ADR 028) runs on
+// requests load part of it again (`tracesWhenWarm: false`, DiCoW, ADR 067). The daily journal (ADR 028) runs on
 // its text model in the same loop, under the same admission: a journal the
 // user asked for before automatic transcription, an automatic one after
 // every transcription, and never two heavy models loaded at once. A compute
@@ -162,7 +161,7 @@ const MAX_CARRIED_JOBS = 4;
 /** A model this large or larger is never loaded beside another one (Nemotron, the journal's). */
 export const HEAVY_ENGINE_BYTES = 4 * 1024 ** 3;
 
-/** Never beside another heavy model: that large, or `exclusive` (the light transcription, ADR 062). */
+/** Never beside another heavy model: that large, or `exclusive` (DiCoW, ADR 067). */
 const isHeavy = (engine: ResidentEngine) =>
   engine.resources.peakBytesBase >= HEAVY_ENGINE_BYTES || engine.resources.exclusive === true;
 
@@ -1864,7 +1863,6 @@ export class AnalysisScheduler {
               sampleRate: 16_000,
               speakers,
               timestamps: true,
-              speech: speechSecondsIn(plan),
             },
             {
               signal: controller.signal,

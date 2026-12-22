@@ -2073,8 +2073,6 @@
   "compute_device_efficient": "This Mac · efficient",
   "compute_device_efficient_detail": "On our French test meetings, about one word in six wrong or given to the wrong voice, as many as with the reference model. One language per conversation.",
   "compute_device_download": "{size} to download",
-  "compute_device_light": "This Mac · light transcription",
-  "compute_device_light_detail": "For a Mac under 32 GB, sending nothing. Less precise than the complete one: about one word in three wrong or given to the wrong voice, against one in five.",
   "compute_mismatch": "This is not the expected server, or it runs another version than Sondine.",
   "compute_offline": "The server does not answer.",
   "compute_own": "Your machine",

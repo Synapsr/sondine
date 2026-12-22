@@ -2060,8 +2060,6 @@
   "compute_device_efficient": "Ce Mac · efficient",
   "compute_device_efficient_detail": "Sur nos réunions de test en français, environ un mot sur six faux ou donné à la mauvaise voix, autant qu’avec le modèle de référence. Une seule langue par conversation.",
   "compute_device_download": "{size} à télécharger",
-  "compute_device_light": "Ce Mac · transcription légère",
-  "compute_device_light_detail": "Pour un Mac de moins de 32 Go, sans rien envoyer. Moins précise que la complète : environ un mot sur trois faux ou donné à la mauvaise voix, contre un sur cinq.",
   "compute_mismatch": "Ce serveur n’est pas celui attendu, ou n’a pas la même version que Sondine.",
   "compute_offline": "Le serveur ne répond pas.",
   "compute_own": "Votre machine",

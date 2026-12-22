@@ -202,7 +202,7 @@ const placeFound = () => {
 
 describe("model manager", () => {
   it("deletes a gone engine's artifact under the models folder at launch, and logs no path", async () => {
-    const gone = { artifactId: "gone-asr", version: "1" };
+    const gone = { artifactId: "qwen3-asr-1.7b-q8", version: "81e2423" };
     const dir = artifactDirectory(root, gone);
     mkdirSync(dir, { recursive: true });
     writeFileSync(join(dir, "model.gguf"), content);
@@ -243,8 +243,6 @@ describe("model manager", () => {
       ],
       freeDiskBytes: 50 * 1024 ** 3,
       memoryBytes: 32 * 1024 ** 3,
-      // From 16 GB, the light transcription writes with Qwen3-ASR (ADR 062).
-      light: ["qwen3-asr-1.7b-q8", "nemotron-3-diarization-99m-q8"],
       // From 16 GB, DiCoW's Q8_0 weights, the diarizer, and its capitals and punctuation (ADR 067).
       dicow: [
         "dicow-v3.3-large-q8",

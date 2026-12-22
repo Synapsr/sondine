@@ -418,11 +418,11 @@ describe("traces", () => {
     expect(story().at(-1)).toBe("unloaded idle");
   });
 
-  it("runs no trace on an engine whose requests load part of it again (ADR 062)", async () => {
+  it("runs no trace on an engine whose requests load part of it again (ADR 067)", async () => {
     traces(2);
     let clock = Date.now();
     const counters = fakeEngine();
-    // The light transcription's Qwen3-ASR: ready, yet each request starts its worker again.
+    // DiCoW: ready, yet each request starts its worker again after its diarization.
     const engine: typeof counters = {
       ...counters,
       resources: { ...counters.resources, tracesWhenWarm: false },
