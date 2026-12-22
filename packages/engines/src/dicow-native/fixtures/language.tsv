@@ -5,3 +5,7 @@ en	fr=0.04 en=0.9 de=0.03
 es	es=0.5 it=0.4 en=0.05
 de	de=0.98
 en	en=0.44 ru=0.01 ja=0.02
+en	en=0.6 fr=0.4	en=0.97 fr=0.01	en=0.95 fr=0.01
+fr	en=0.3 fr=0.7	en=0.8 fr=0.2
+en	en=0.1 fr=0.9	en=0.99 fr=0.001	en=0.98 fr=0.002
+fr	en=0 fr=0.9	en=0.9 fr=0.1

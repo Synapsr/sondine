@@ -7,6 +7,8 @@
 
 /** Past the audio's end by less than this is the diarizer's rounding, clamped. */
 #define END_SLACK_S 0.5
+/** Less voice than this (3 s) in a further window says nothing of the language. */
+#define DICOW_LANGUAGE_MIN_FRAMES 150
 
 static bool push(dicow_turns * turns, dicow_turn turn) {
     if (turns->n == turns->cap) {
@@ -157,47 +159,55 @@ void dicow_stno(const uint8_t * mask, int n_voices, int n_frames, int voice, flo
     }
 }
 
-int dicow_most_active_window(const uint8_t * mask, int n_voices, int n_frames) {
-    if (n_voices <= 0 || n_frames <= 0) return -1;
-    uint8_t * any = calloc((size_t) n_frames, 1);
-    if (any == NULL) return 0;
-    long total = 0;
-    for (int f = 0; f < n_frames; f++) {
-        for (int v = 0; v < n_voices; v++) {
-            if (mask[(size_t) v * (size_t) n_frames + f]) {
-                any[f] = 1;
-                total++;
-                break;
-            }
-        }
+/** Where any voice speaks, one byte a frame; NULL when out of memory. */
+static uint8_t * any_voice(const uint8_t * mask, int n_voices, int n_frames) {
+    uint8_t * any = calloc((size_t) (n_frames > 0 ? n_frames : 1), 1);
+    if (any == NULL) return NULL;
+    for (int v = 0; v < n_voices; v++) {
+        for (int f = 0; f < n_frames; f++) any[f] |= mask[(size_t) v * (size_t) n_frames + f];
     }
-    if (total == 0) {
-        free(any);
-        return -1;
-    }
-    int  width = n_frames < DICOW_WINDOW_FRAMES ? n_frames : DICOW_WINDOW_FRAMES;
-    long sum   = 0;
-    for (int f = 0; f < width; f++) sum += any[f];
-    long best      = sum;
-    int  best_from = 0;
-    for (int f = width; f < n_frames; f++) {
-        sum += any[f] - any[f - width];
-        if (sum > best) {
-            best      = sum;
-            best_from = f - width + 1;
-        }
-    }
-    free(any);
-    return best_from;
+    return any;
 }
 
-int dicow_language(const float * probabilities, int n, int english) {
-    int   best = 0;
-    float top  = -1.0f;
+int dicow_language_windows(const uint8_t * mask, int n_voices, int n_frames, int from[DICOW_LANGUAGE_WINDOWS]) {
+    uint8_t * any = any_voice(mask, n_voices, n_frames);
+    if (any == NULL) return -1;
+    const int width = n_frames < DICOW_WINDOW_FRAMES ? n_frames : DICOW_WINDOW_FRAMES;
+    int       n     = 0;
+    while (n < DICOW_LANGUAGE_WINDOWS) {
+        // The first window needs a voice, the others enough of one to say something.
+        int best = n == 0 ? 0 : DICOW_LANGUAGE_MIN_FRAMES - 1;
+        int at   = -1;
+        int sum  = 0;
+        for (int f = 0; f < n_frames; f++) {
+            sum += any[f];
+            if (f >= width) sum -= any[f - width];
+            const int start = f - width + 1;
+            if (start < 0 || sum <= best) continue;
+            bool apart = true;
+            for (int k = 0; k < n; k++) apart = apart && abs(start - from[k]) >= width;
+            if (!apart) continue;
+            best = sum;
+            at   = start;
+        }
+        if (at < 0) break;
+        from[n++] = at;
+    }
+    free(any);
+    return n;
+}
+
+int dicow_language(const float * probabilities, int n_windows, int n, int english) {
+    int    best = 0;
+    double top  = -INFINITY;
     for (int i = 0; i < n; i++) {
-        float p = i == english ? probabilities[i] / DICOW_ENGLISH_ODDS : probabilities[i];
-        if (p > top) {
-            top  = p;
+        double sum = 0;
+        for (int w = 0; w < n_windows; w++) {
+            double p = probabilities[(size_t) w * (size_t) n + i];
+            sum += log(fmax(i == english ? p / DICOW_ENGLISH_ODDS : p, 1e-30));
+        }
+        if (sum > top) {
+            top  = sum;
             best = i;
         }
     }

@@ -67,12 +67,17 @@ int dicow_voice_mask(const dicow_turns * turns, int n_frames, uint8_t ** mask, i
  */
 void dicow_stno(const uint8_t * mask, int n_voices, int n_frames, int voice, float * stno);
 
+/** The language is heard on this many 30 s windows at most. */
+#define DICOW_LANGUAGE_WINDOWS 3
+
 /**
- * The first frame of the 30 s where most frames have any voice
- * (`detect_meeting_language` in worker.py); the earliest such window.
- * -1 when no frame has a voice: there is nothing to transcribe.
+ * The first frames of the windows the language is heard on, into `from`:
+ * the most active 30 s, then the most active 30 s that overlap none chosen
+ * before, whole in the recording and with 3 s of voice at least. Returns how
+ * many: 0 when no frame has a voice, 1 in a recording under a minute, -1
+ * when out of memory.
  */
-int dicow_most_active_window(const uint8_t * mask, int n_voices, int n_frames);
+int dicow_language_windows(const uint8_t * mask, int n_voices, int n_frames, int from[DICOW_LANGUAGE_WINDOWS]);
 
 /**
  * How many times more probable than any other language English has to be. The
@@ -83,11 +88,12 @@ int dicow_most_active_window(const uint8_t * mask, int n_voices, int n_frames);
 #define DICOW_ENGLISH_ODDS 20.0f
 
 /**
- * The language to write a request in, from the model's probability of each:
- * the most probable, English counting for DICOW_ENGLISH_ODDS times less.
- * `english` is English's index; the first of equals wins.
+ * The language to write a request in, from the model's probability of each on
+ * each window (`n` a window, one window after the other): the greatest sum of
+ * log-probabilities, English counting for DICOW_ENGLISH_ODDS times less on
+ * each. `english` is English's index; the first of equals wins.
  */
-int dicow_language(const float * probabilities, int n, int english);
+int dicow_language(const float * probabilities, int n_windows, int n, int english);
 
 /** How many of the request's 30 s blocks have voice `voice` in them: how much of the decoding is its own. */
 int dicow_voice_windows(const uint8_t * mask, int n_frames, int voice);

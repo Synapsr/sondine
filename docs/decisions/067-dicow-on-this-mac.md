@@ -238,17 +238,17 @@ DiCoW (Téo, 2026-12-22).
 - **Languages.** A request always has one language, never one per window:
   without a language in the request (the queue sends none), the worker
   detects it on the request's most active 30 seconds, every voice as
-  target, as `worker.py`'s `detect_meeting_language` (the bench's CLI does
-  it with `whisper_lang_auto_detect`). The most probable language of that
-  window is taken, however uncertain, but English only when it is 20 times
-  more probable than any other (`dicow_language`): the model leans to
-  English without hearing it, 0.44 on plain silence, and a request heard in
-  the wrong language comes out translated. No second window: without that
-  correction, adding windows made short French requests worse, and with it
-  one window is enough when one language is spoken. A conversation mostly in
-  English with some French can come out in French: three windows added would
-  settle it, a next step (`bench/results/dicow-language-2026-12-22.md`). The
-  prototype's fallback to `fr` goes. A request where the diarizer heard no voice has nothing to
+  target, and on the next two most active 30 seconds that overlap none
+  before, when the recording has them with 3 s of voice at least
+  (`dicow_language_windows`): a recording under a minute has one. The
+  language with the greatest sum of log-probabilities is taken, however
+  uncertain, but English counts 20 times less on each window
+  (`dicow_language`): the model leans to English without hearing it, 0.44
+  on plain silence, and a request heard in the wrong language comes out
+  translated. Three windows are for a conversation in two languages: one
+  alone may hold the lesser one. Without the correction, adding windows made
+  short French requests worse (`bench/results/dicow-language-2026-12-22.md`).
+  The prototype's fallback to `fr` goes. A request where the diarizer heard no voice has nothing to
   transcribe: an empty `end`, no detection. The request's `languages` holds
   the one used. Capabilities: Whisper large-v3's 99 (`DICOW_LANGUAGES`,
   shared with the Cloud's engine).

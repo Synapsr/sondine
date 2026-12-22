@@ -61,8 +61,8 @@ chosen: 836 cuts are counted here, and the 16 meetings whole.
 ## The choice
 
 **English is kept only when it is 20 times more probable than any other
-language** (3 nats taken off its log-probability); one window, as before, at
-no cost. On plain silence the model says English at 0.44, Russian at 0.11,
+language** (3 nats taken off its log-probability); one window under a minute,
+three above (see « Two languages »). On plain silence the model says English at 0.44, Russian at 0.11,
 Japanese at 0.07: it leans to English when it hears little, and 53 of the 58
 errors were English.
 
@@ -101,7 +101,7 @@ after at 2, 5, 10 min and whole.
 
 ## What was not kept
 
-- **More windows without the correction:** worse. Three, five or all windows
+- **More windows without the correction:** worse on one language. Three, five or all windows
   of a French minute: 4 wrong of 163, against 1 with one window.
 - **Silence marked as silence, or the main voice's own mask:** far worse, up
   to 34 wrong of 36 on French cuts of 1 s.
@@ -109,25 +109,46 @@ after at 2, 5, 10 min and whole.
 - **The whole silence distribution taken off** (instead of English alone): 26
   to 27 errors at 0.5 to 0.75 of it, and more languages nobody speaks.
 
-## Two languages in one conversation
+## Two languages in one conversation: three windows
 
-French and English FLEURS sentences in turn, five minutes, six conversations
-a line. How many get French:
+The single window with the correction had a cost: a mostly English
+conversation with some French could come out in French, when that window held
+a French sentence. So a long request is now heard on three windows: the most
+active 30 s, then the most active 30 s that overlap none before, whole in the
+recording and with 3 s of voice at least. Their log-probabilities are added,
+English 20 times less probable on each. A recording under a minute has one
+window: nothing changes for it, the cuts above included.
 
-| share of English | before | after     | after, three windows added |
-| ---------------- | ------ | --------- | -------------------------- |
-| 20 %             | 3 / 6  | 4 / 6     | 6 / 6                      |
-| 35 %             | 1 / 6  | 6 / 6     | 6 / 6                      |
-| 50 %             | 1 / 6  | 4 / 6     | 6 / 6                      |
-| 65 %             | 0 / 6  | 0 / 6     | 0 / 6                      |
-| 80 %             | 0 / 6  | **3 / 6** | 0 / 6                      |
+French and English FLEURS sentences in turn, five minutes, 16 conversations a
+line (a first try with 6 had said 24 right of 24: too few to trust). How many
+come out in the lesser language:
 
-Behaviour does change. Leaving out the even share, the main language is found
-in 19 of 24 conversations against 16, but **a mostly English conversation with
-some French can now come out in French**: the single window may hold a French
-sentence. Three windows added, with the correction, find it in 24 of 24, for
-two more encoder passes (about 2 s on this M2) on requests over 30 s. It
-changes nothing where one language is spoken, so it is left as a next step.
+| share of English | before  | one window, 20 | **three windows, 20** |
+| ---------------- | ------- | -------------- | --------------------- |
+| 10 %             | 7 / 16  | 0 / 16         | **0 / 16**            |
+| 20 %             | 8 / 16  | 2 / 16         | **0 / 16**            |
+| 35 %             | 11 / 16 | 0 / 16         | **0 / 16**            |
+| 65 %             | 1 / 16  | 10 / 16        | **6 / 16**            |
+| 80 %             | 1 / 16  | 6 / 16         | **0 / 16**            |
+| 90 %             | 0 / 16  | 6 / 16         | **0 / 16**            |
+| all              | 28 / 96 | 24 / 96        | **6 / 96**            |
+
+At an even share, French is given 3, 11 and 13 times of 16. What is left is
+at 65 % of English, where the lesser language is a third of the conversation.
+Other ways to put the same three windows together (another threshold, taken
+once or on each, the mean of the probabilities, a majority), compared on one
+half of the conversations and checked on the other, gave from 3 errors of 96
+up; the best are too close to this one to be told apart, so the threshold
+measured on one language stays.
+
+One language, with the windows the worker itself chooses: 232 requests, none
+wrong. French meetings cut to 1 min (82, one wrong before), 2 min (36), 5 min
+(14), 10 min (8) and whole (5); English ones to 2 min (44), 5 min (11), 10 min
+(6) and whole (1); 25 two-minute readings in French, German, Spanish and
+Italian. As many again were still to run.
+
+Cost on a 20 min meeting: 5.3 s for the two more windows (median of 7, this M2
+busy with other work), of 375 s for the whole request. Nothing under a minute.
 
 ## Same language, same text
 
@@ -138,6 +159,9 @@ byte for byte (text, times, voices); 10 change language, all from English to
 the right one. `Q8_0`, two runs: 32 answers keep their language, all 32
 identical; 10 change, nine to French and one to Chinese. The Italian reading that came out in
 English in `Q5_0` is now in Italian.
+
+Three windows against one (`Q8_0`): 28 requests, a 20 min meeting among them,
+all identical.
 
 ## The other weights
 
