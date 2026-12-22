@@ -35,6 +35,9 @@ under it.
 3. **Marks and capitals,** on the words found: precision, recall and F1 of
    the comma (`,` `;` `:`), the period (`.` `!` `…`), the question mark, and
    the capital that opens a word.
+   Added after the tuning part was read, before the checking part: the marks
+   out of place, for 1,000 words found: a sentence closed where the reference
+   goes on, and a comma where it has no mark.
 4. **English contractions and possessives,** when all their words are found:
    the share written in two words.
 5. **Loops:** the guard's counts, and segments that repeat (gzip above 2.4,
