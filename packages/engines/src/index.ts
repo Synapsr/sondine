@@ -58,23 +58,6 @@ export {
 } from "./dicow-native/readable.ts";
 export { DICOW_NATIVE_RUNTIME } from "./dicow-native/runtime.ts";
 export {
-  createLightEngine,
-  lightManifest,
-  splitAtVoices,
-  type LightEngineOptions,
-  type VoicePiece,
-} from "./light.ts";
-export {
-  createLightParakeetEngine,
-  createLightQwen3Engine,
-  LIGHT_ASR_CAPABILITIES,
-  LIGHT_ASR_MANIFEST,
-  LIGHT_PARAKEET_RESOURCES,
-  LIGHT_QWEN3_RESOURCES,
-  lightArtifactsFor,
-  lightTextFor,
-} from "./light-engines.ts";
-export {
   CLEANUP_ARTIFACT,
   COHERE_TRANSCRIBE_2_ARTIFACT,
   COHERE_TRANSCRIBE_2_NANO_ARTIFACT,
@@ -83,7 +66,6 @@ export {
   DICOW_Q5_ARTIFACT,
   DICOW_Q8_ARTIFACT,
   JOURNAL_ARTIFACT,
-  LIGHT_ASR_ARTIFACT,
   MODEL_CATALOG,
   NEMOTRON_ARTIFACT,
   NEMOTRON_STREAMING_ARTIFACT,

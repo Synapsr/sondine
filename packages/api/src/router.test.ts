@@ -155,7 +155,6 @@ const models: ModelsStatus = {
   ],
   freeDiskBytes: 100 * 1024 ** 3,
   memoryBytes: 32 * 1024 ** 3,
-  light: [],
   dicow: [],
   dicowOptional: [],
 };

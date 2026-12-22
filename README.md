@@ -44,7 +44,7 @@
 </p>
 
 <p align="center">
-  <sub>Free · Open source (AGPL-3.0) · Apple Silicon, macOS 27 · 32 GB for the complete transcription, a light one below</sub><br>
+  <sub>Free · Open source (AGPL-3.0) · Apple Silicon, macOS 27 · 32 GB for Nemotron, an efficient engine from 8 GB</sub><br>
   <sub>If Sondine helps you, a ⭐ on GitHub helps others find it.</sub>
 </p>
 
@@ -67,7 +67,7 @@ companion records by hand and hands its recordings to the Mac.
   ⌘V with the pointer on it, to add it to the conversation without leaving
   the call.
 - **Transcribes** French and English, and separates the voices, on your Mac
-  (with a light transcription under 32 GB). Name them, and after a few
+  (with an efficient engine on a Mac of 8 GB or more). Name them, and after a few
   confirmed examples Sondine suggests or recognizes them in later
   conversations. Each person can have a photo, a color and a few
   words on who they are, which the journal and agents read.
@@ -218,8 +218,8 @@ it back. [ADR 011](docs/decisions/011-agent-access.md) has the details.
 
 ## Pricing & Cloud
 
-- **On your Mac** (Apple Silicon, macOS 27; 32 GB, or the light transcription
-  with less): free, under the
+- **On your Mac** (Apple Silicon, macOS 27; 32 GB, or the efficient engine
+  from 8 GB): free, under the
   GNU AGPL-3.0, unlimited, with no account.
 - **On your own Linux PC with an NVIDIA card** (`sondine-compute`, in this
   repository): free and open source. Your Mac sends it the audio of finished
@@ -298,15 +298,16 @@ tap is on its way.
 Requirements:
 
 - a Mac with Apple Silicon and macOS 27;
-- 32 GB of memory for the complete transcription on the Mac.
+- 32 GB of memory for Nemotron, the reference model, on the Mac; 8 GB for
+  the efficient engine (deduced from a 16 GB Mac, not yet measured on 8 GB).
 
-With less memory, pick the light transcription: “This Mac · light
-transcription” in Settings ▸ Transcription, or at the first run. It sends
-nothing and still tells the voices apart, but it is less precise: on French
-test meetings, about one word in three was missed, wrong or given to the wrong
-voice, against fewer than one in five with the complete transcription. Its
-models are a 2.3 GB download from 16 GB. It was tried on a 16 GB Mac, not yet
-on an 8 GB one. Each conversation it wrote carries a “Light” badge.
+The first run offers the efficient engine first, on every Mac: “This Mac ·
+efficient”, also in Settings ▸ Transcription. It sends nothing, tells the
+voices apart, and on our French test meetings is as precise as the reference
+model: about one word in six wrong or given to the wrong voice. It follows one
+language per conversation. Its models are a 2.0 GB download from 16 GB, 1.5 GB
+below. Conversations the former light transcription wrote keep a “Light”
+badge.
 
 Another machine can also do the final transcription: a Linux PC with an
 NVIDIA card and 32 GB of RAM

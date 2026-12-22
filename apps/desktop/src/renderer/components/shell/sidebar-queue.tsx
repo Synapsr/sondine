@@ -9,9 +9,16 @@ import {
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { orpc } from "../../core/orpc";
+import { useLocale } from "../../i18n/locale";
+import { formatBytes } from "../../lib/bytes";
 import { m } from "../../paraglide/messages.js";
 import { queueLine, queueLineText } from "../../../shared/queue-line";
-import { modelsReady, modelsTooBig } from "../models/model-view";
+import {
+  downloadLeft,
+  efficientModels,
+  engineModelsMissing,
+  modelsTooBig,
+} from "../models/model-view";
 import { useModels } from "../models/model-panel";
 import { AnalysisChecks } from "../status/analysis-checks";
 
@@ -20,13 +27,15 @@ import { AnalysisChecks } from "../status/analysis-checks";
 // the next one waits for, with the switches that stop waiting for it, as
 // Settings ▸ Avancé does. It teaches how transcription runs on this Mac alone.
 // Without a model, the button that installs it instead, or, on a Mac too small
-// for it, why and where else. Nothing when nothing waits, or when another
-// machine transcribes.
+// for it, why and where else. With DiCoW chosen and its models missing, the
+// notice that offers them, and their size (ADR 067); the user starts the
+// download. Nothing when nothing waits, or when another machine transcribes.
 
 export function SidebarQueueCard() {
   const compute = useQuery(orpc.compute.get.queryOptions());
   const models = useModels();
   const status = useQuery(orpc.status.watch.experimental_liveOptions({ retry: true }));
+  const { locale } = useLocale();
   const analysis = status.data?.analysis;
   if (compute.data?.destination !== "device" || analysis === undefined) return null;
   const line = queueLine(analysis);
@@ -35,15 +44,30 @@ export function SidebarQueueCard() {
   // No model: no list of conditions, the one thing to do (Téo, 2026-12-02); on a Mac
   // too small for it, why, and the other places to transcribe.
   // Only when the model is missing indeed: installed, it is the conditions that tell.
-  const modelMissing = models.data !== undefined && !modelsReady(models.data);
+  const mode = compute.data.deviceMode;
+  const own =
+    models.data === undefined || mode === "nemotron" ? undefined : efficientModels(models.data);
+  const modelMissing = models.data !== undefined && engineModelsMissing(models.data, mode);
   if (line.kind === "waiting" && line.reason === "no-model" && modelMissing) {
-    const tooBig = models.data !== undefined && modelsTooBig(models.data);
+    // DiCoW fits every Mac: only Nemotron can be too big (ADR 067).
+    const tooBig = mode === "nemotron" && models.data !== undefined && modelsTooBig(models.data);
+    const efficient = mode === "dicow" && models.data !== undefined;
     return (
       <section aria-label={m.analysis_heading()} className="mb-s flex flex-col gap-xs px-xs">
         <p className="text-body-s">
           <span className="font-medium">{m.queue_waiting({ count: String(line.waiting) })}</span>
-          <span className="text-cte-text-muted"> · {m.queue_sidebar_no_model()}</span>
+          <span className="text-cte-text-muted">
+            {" · "}
+            {efficient ? m.queue_sidebar_efficient_missing() : m.queue_sidebar_no_model()}
+          </span>
         </p>
+        {efficient && models.data !== undefined ? (
+          <p className="text-body-xs text-cte-text-muted">
+            {m.compute_device_download({
+              size: formatBytes(downloadLeft(models.data, own), locale),
+            })}
+          </p>
+        ) : null}
         {tooBig ? (
           <p className="text-body-xs text-cte-text-muted">{m.queue_sidebar_too_small()}</p>
         ) : null}

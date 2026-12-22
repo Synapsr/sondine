@@ -36,6 +36,7 @@ import { Context, Effect, Layer } from "effect";
 import { CLOUD_BETA } from "../../shared/cloud";
 import { Database } from "../database";
 import { log } from "../log";
+import { settleDefaultEngine } from "./default-engine";
 
 // Where the final transcription runs (ADR 040): this Mac unless the user
 // chose a machine of theirs or the beta. Nothing here reaches the network
@@ -84,6 +85,11 @@ export interface ComputeOptions {
   /** The beta's server; `CLOUD_BETA` by default. */
   readonly beta?: ServerAddress | null;
   readonly fetch?: Fetch;
+  /**
+   * The models folder: an install from before ADR 067 that never chose gets
+   * Nemotron when its file is there, DiCoW otherwise (`settleDefaultEngine`).
+   */
+  readonly modelsDir?: string;
   readonly now?: () => number;
 }
 
@@ -102,6 +108,12 @@ export const computeLayer = (options: ComputeOptions = {}) =>
       const db = yield* Database;
       const beta = options.beta === undefined ? CLOUD_BETA : options.beta;
       const now = options.now ?? Date.now;
+      if (options.modelsDir !== undefined) {
+        const settled = settleDefaultEngine(db, options.modelsDir, now());
+        if (settled === "nemotron" || settled === "dicow") {
+          log.info("compute.default-engine", { deviceMode: settled });
+        }
+      }
       const network = options.fetch === undefined ? {} : { fetch: options.fetch };
       const listeners: (() => void)[] = [];
       const hoursListeners: (() => void)[] = [];

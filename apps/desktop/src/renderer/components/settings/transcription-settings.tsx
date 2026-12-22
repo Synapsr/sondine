@@ -1,4 +1,4 @@
-import type { ComputeDestination } from "@sondine/api";
+import type { ComputeDestination, DeviceMode, ModelsStatus } from "@sondine/api";
 import { Button } from "@sondine/ui/components/button";
 import { Notice } from "@sondine/ui/components/notice";
 import {
@@ -22,7 +22,16 @@ import { CLOUD_WAITLIST_URL, COMPUTE_GUIDE_URL } from "../../../shared/cloud";
 import { WhereHint } from "./settings-hints";
 import { m } from "../../paraglide/messages.js";
 import { ModelPanel, useModels } from "../models/model-panel";
-import { lightModels, lightReady, modelsBusy, modelsReady } from "../models/model-view";
+import { EngineDownload } from "../models/engine-download";
+import {
+  downloadLeft,
+  efficientModels,
+  engineDownloadView,
+  modelsBusy,
+  modelsReady,
+} from "../models/model-view";
+import { useLocale } from "../../i18n/locale";
+import { formatBytes } from "../../lib/bytes";
 import { ConsentPoints } from "../shell/consent-points";
 import { useWaveFull, WaveGauge } from "./cloud-section";
 import {
@@ -34,6 +43,7 @@ import {
   useConnectOwn,
   useJoinBeta,
 } from "./compute-section";
+import { deviceIntro, deviceTitle } from "./device-engine";
 
 // Settings › Transcription in the first run's steps (Téo, 2026-12-01;
 // welcome/transcription-step.tsx): where to transcribe, then a step of its
@@ -58,15 +68,13 @@ export function TranscriptionSettings({
   if (status !== undefined && step === "beta") {
     return <BetaStep current={status.destination} joined={status.beta.joined} onDone={back} />;
   }
-  const light = status?.deviceMode === "light";
+  const engine = status?.deviceMode ?? "nemotron";
   if (step === "model" && status?.destination === "device") {
     return (
-      <StepFrame title={light ? m.compute_device_light() : m.compute_device()} onBack={back}>
-        <p className="text-cte-text-muted">
-          {light ? m.welcome_light_intro() : m.welcome_model_intro()}
-        </p>
+      <StepFrame title={deviceTitle(engine)} onBack={back}>
+        <p className="text-cte-text-muted">{deviceIntro(engine)}</p>
         <div className="w-full">
-          <LightOrFullPanel light={light} />
+          <EnginePanel engine={engine} />
         </div>
       </StepFrame>
     );
@@ -75,7 +83,7 @@ export function TranscriptionSettings({
     <>
       {part(m.compute_title(), <ComputeSection onOpen={setStep} />, <WhereHint />)}
       {status?.destination === "device" ? (
-        <ModelStepRow light={light} onOpen={() => setStep("model")} />
+        <ModelStepRow engine={engine} onOpen={() => setStep("model")} />
       ) : null}
     </>
   );
@@ -293,25 +301,24 @@ function BetaStep({
   );
 }
 
-/** The complete transcription's model, or the light one's models as core names them (ADR 062). */
-function LightOrFullPanel({ light }: { light: boolean }) {
-  const models = useModels();
-  if (!light) return <ModelPanel compact />;
-  return models.data === undefined ? null : <ModelPanel compact only={models.data.light} />;
+/** Nemotron's model, or the efficient engine as one download (ADR 067). */
+function EnginePanel({ engine }: { engine: DeviceMode }) {
+  return engine === "nemotron" ? (
+    <ModelPanel compact />
+  ) : (
+    <EngineDownload title={deviceTitle(engine)} />
+  );
 }
 
-/** This Mac's model in one line, ready or to get, opening its step. */
-function ModelStepRow({ light, onOpen }: { light: boolean; onOpen: () => void }) {
+/**
+ * This Mac's model in one line, ready or to get, opening its step; what is
+ * left to download, from the Mac's memory for DiCoW (ADR 067).
+ */
+function ModelStepRow({ engine, onOpen }: { engine: DeviceMode; onOpen: () => void }) {
   const models = useModels();
+  const { locale } = useLocale();
   const status = models.data;
-  const state =
-    status === undefined
-      ? null
-      : (light ? lightReady(status) : modelsReady(status))
-        ? m.settings_model_ready()
-        : modelsBusy(status, light ? lightModels(status) : undefined)
-          ? m.settings_model_busy()
-          : m.settings_model_missing();
+  const state = status === undefined ? null : modelState(status, engine, locale);
   return (
     <button
       type="button"
@@ -326,6 +333,18 @@ function ModelStepRow({ light, onOpen }: { light: boolean; onOpen: () => void })
       <ChevronRightIcon className="text-cte-text-muted" />
     </button>
   );
+}
+
+function modelState(status: ModelsStatus, engine: DeviceMode, locale: string): string {
+  if (engine === "nemotron") {
+    if (modelsReady(status)) return m.settings_model_ready();
+    if (modelsBusy(status)) return m.settings_model_busy();
+    return m.compute_device_download({ size: formatBytes(downloadLeft(status), locale) });
+  }
+  const view = engineDownloadView(status, efficientModels(status), status.dicowOptional);
+  if (view.ready) return m.settings_model_ready();
+  if (view.busy) return m.settings_model_busy();
+  return m.compute_device_download({ size: formatBytes(view.leftBytes, locale) });
 }
 
 /**

@@ -6,6 +6,7 @@ import type { SettingsPage } from "../../routes/search-params";
 import { m } from "../../paraglide/messages.js";
 import { languageNames } from "../shell/language-switch";
 import { themeNames } from "../shell/theme-switch";
+import { deviceTitle } from "./device-engine";
 
 // Settings at a glance (Téo, 2026-12-02: « l'état actuel visible d'un coup
 // d'œil »): what each section is set to, on its row. All of it is read from
@@ -38,9 +39,7 @@ export function useSummaries(): Partial<Record<SettingsPage, string>> {
     compute === undefined
       ? undefined
       : compute.destination === "device"
-        ? compute.deviceMode === "light"
-          ? m.compute_device_light()
-          : m.compute_device()
+        ? deviceTitle(compute.deviceMode)
         : compute.destination === "beta"
           ? m.compute_beta()
           : (compute.own?.name ?? m.compute_own()),

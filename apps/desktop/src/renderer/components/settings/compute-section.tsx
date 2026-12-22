@@ -3,6 +3,7 @@ import type {
   ComputeDestination,
   ComputeJoinOutcome,
   ComputeStatus,
+  DeviceMode,
 } from "@sondine/api";
 import {
   AlertDialog,
@@ -25,9 +26,12 @@ import { errorMessage, orpc } from "../../core/orpc";
 import { Loading } from "../shell/loading-screen";
 import { m } from "../../paraglide/messages.js";
 import { SkySurface } from "../welcome/sky-surface";
+import { useModels } from "../models/model-panel";
+import { memoryAsked, modelsTooBig } from "../models/model-view";
+import { InfoTip } from "./settings-rows";
 
-// Where transcription runs (ADR 040): this Mac, completely or lightly
-// (ADR 062), a machine of the user's, or the beta in one click. Each server asks first, saying what leaves and who
+// Where transcription runs (ADR 040): this Mac, with Nemotron or DiCoW, the
+// efficient engine (ADR 067), a machine of the user's, or the beta in one click. Each server asks first, saying what leaves and who
 // could read it. The beta shows only in a build that knows one. Settings asks
 // in a dialog; the first run shows the same words and the same calls in its
 // page (welcome/transcription-step.tsx).
@@ -53,11 +57,25 @@ const joinText: Record<Exclude<ComputeJoinOutcome, "joined" | "cancelled">, () =
   mismatch: () => m.compute_mismatch(),
 };
 
-/** A place in the list: a destination, this Mac's light transcription apart (ADR 062). */
-export type ComputeChoice = ComputeDestination | "light";
+/** A place in the list: a destination, this Mac's efficient engine apart (ADR 067). */
+export type ComputeChoice = ComputeDestination | "efficient";
 
 export const choiceOf = (status: ComputeStatus): ComputeChoice =>
-  status.destination === "device" && status.deviceMode === "light" ? "light" : status.destination;
+  status.destination === "device" && status.deviceMode === "dicow"
+    ? "efficient"
+    : status.destination;
+
+/** The mode a choice of this Mac asks core for, or null for a server. */
+export function deviceModeOf(choice: ComputeChoice): DeviceMode | null {
+  switch (choice) {
+    case "device":
+      return "nemotron";
+    case "efficient":
+      return "dicow";
+    default:
+      return null;
+  }
+}
 
 export function useCompute() {
   return useQuery(orpc.compute.get.queryOptions());
@@ -95,17 +113,54 @@ export function destinationOption(
   label: string,
   detail: string,
   disabled = false,
+  info?: string,
 ) {
   return (
     // A place you can see under the pointer (Téo, 2026-12-02), the size of Settings' rows.
     <RadioLabel className="cursor-pointer items-start p-m not-has-data-disabled:not-has-data-checked:hover:bg-neutral-2">
       <Radio value={value} disabled={disabled} className="mt-xxs" />
       <span className="flex flex-col gap-xxs">
-        <span className="text-body-m">{label}</span>
+        <span className="inline-flex items-center gap-xxs text-body-m">
+          {label}
+          {info === undefined ? null : <InfoTip info={info} />}
+        </span>
         <span className="text-body-s text-cte-text-muted">{detail}</span>
       </span>
     </RadioLabel>
   );
+}
+
+/**
+ * This Mac's two engines (ADR 067): the efficient one first on every Mac,
+ * whatever its memory, its detail behind the ⓘ; then the multilingual one,
+ * greyed on a Mac too small for it, with the memory it asks for.
+ */
+export function deviceOptions(tooSmall: { readonly needed: number } | null) {
+  return (
+    <>
+      {destinationOption(
+        "efficient",
+        m.compute_device_efficient(),
+        m.compute_device_efficient_detail(),
+        false,
+        m.compute_device_efficient_info(),
+      )}
+      {destinationOption(
+        "device",
+        m.compute_device_nemotron(),
+        tooSmall === null
+          ? m.compute_device_nemotron_detail()
+          : m.compute_device_nemotron_too_small({ memory: String(tooSmall.needed) }),
+        tooSmall !== null,
+      )}
+    </>
+  );
+}
+
+/** The Mac too small for the multilingual engine, and the memory it asks for; null when it fits. */
+export function useTooSmall(): { readonly needed: number } | null {
+  const models = useModels();
+  return models.data !== undefined && modelsTooBig(models.data) ? memoryAsked(models.data) : null;
 }
 
 /**
@@ -144,6 +199,7 @@ export function ComputeSection({
   const compute = useCompute();
   const [asking, setAsking] = useState<"own" | "beta" | null>(null);
   const choose = useChoose();
+  const tooSmall = useTooSmall();
   const disconnect = useMutation(orpc.compute.disconnect.mutationOptions({ onSuccess: store }));
   const leave = useMutation(orpc.compute.leaveBeta.mutationOptions({ onSuccess: store }));
   const status = compute.data;
@@ -168,17 +224,15 @@ export function ComputeSection({
         disabled={choose.isPending || disconnect.isPending || leave.isPending}
         onValueChange={(next) => {
           if (next === choice) return;
-          if (next === "device" || next === "light") {
-            choose.mutate({
-              destination: "device",
-              deviceMode: next === "light" ? "light" : "nemotron",
-            });
-          } else if (onOpen !== undefined) onOpen(next);
-          else setAsking(next);
+          const deviceMode = deviceModeOf(next);
+          if (deviceMode !== null) choose.mutate({ destination: "device", deviceMode });
+          else if (next === "own" || next === "beta") {
+            if (onOpen !== undefined) onOpen(next);
+            else setAsking(next);
+          }
         }}
       >
-        {destinationOption("device", m.compute_device_full(), m.compute_device_detail())}
-        {destinationOption("light", m.compute_device_light(), m.compute_device_light_detail())}
+        {deviceOptions(tooSmall)}
         {destinationOption(
           "own",
           m.compute_own(),

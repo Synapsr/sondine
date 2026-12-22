@@ -29,8 +29,7 @@ import { dictationOutput } from "./output";
 // (silence after the last word: 200 ms, as the helper's energy gate ends it)
 // and says `dictation.stopped` at its next tick. The near-live text may run
 // beside it (SONDINE_BENCH_LIVE=1): it transcribes 4 s windows on its own
-// handle, as LiveTranscriber does; so may a light final transcription
-// (SONDINE_BENCH_FINAL=1): 30 s windows on the final handle (ADR 062). With
+// handle, as LiveTranscriber does. With
 // SONDINE_BENCH_RELEASE=mid the key comes up 150 ms before the last word ends,
 // and the tail lasts until 100 ms after it, as the helper's gate would. Each
 // delivered text is compared with one pass on exactly the audio the helper
@@ -54,7 +53,6 @@ const TICK_MS = 100;
 const HELPER_MODES = ["main", "tick25", "drain25"] as const;
 const HELPER = HELPER_MODES.find((mode) => mode === process.env["SONDINE_BENCH_HELPER"]) ?? "main";
 const LIVE = process.env["SONDINE_BENCH_LIVE"] === "1";
-const FINAL = process.env["SONDINE_BENCH_FINAL"] === "1";
 const MID = process.env["SONDINE_BENCH_RELEASE"] === "mid";
 /**
  * A room under the voice, all along: `pink:<dBFS>` (a fan, an office) or
@@ -190,7 +188,7 @@ describe.runIf(enabled)("dictation, release to text", { timeout: 1_800_000 }, ()
         licenseId: "CC-BY-4.0",
       },
     });
-    handles = shareEngine(engine, 4, { first: [2] });
+    handles = shareEngine(engine, 3, { first: [2] });
     await engine.load();
   }, 300_000);
 
@@ -255,32 +253,6 @@ describe.runIf(enabled)("dictation, release to text", { timeout: 1_800_000 }, ()
     const full = handles[1];
     if (full === undefined) throw new Error("no engine");
     const vocabulary = buildVocabulary({ names: ["Camille"], corrections: [] });
-
-    // A light final transcription beside it: 30 s windows, one after another.
-    const finalHandle = handles[3];
-    let stopFinal = false;
-    let finalRequests = 0;
-    const finalLoop = (async () => {
-      if (!FINAL || finalHandle === undefined) return;
-      const long = voices.get("long") ?? new Int16Array(0);
-      const window = new Int16Array(30 * RATE);
-      for (let at = 0; at < window.length; at += long.length)
-        window.set(long.subarray(0, Math.min(long.length, window.length - at)), at);
-      for (;;) {
-        if (stopFinal) break;
-        finalRequests += 1;
-        await finalHandle
-          .transcribe({
-            id: `final-${finalRequests}`,
-            samples: window,
-            sampleRate: RATE,
-            speakers: false,
-            timestamps: true,
-          })
-          .catch(() => undefined);
-        await sleep(50);
-      }
-    })();
 
     // The near-live text beside it: 4 s windows of another voice, one after another.
     const other = voices.get("long") ?? new Int16Array(0);
@@ -416,9 +388,7 @@ describe.runIf(enabled)("dictation, release to text", { timeout: 1_800_000 }, ()
       }
     } finally {
       stopLive = true;
-      stopFinal = true;
       liveRun.abort?.abort();
-      await finalLoop;
       await liveLoop;
     }
     const deliveredCount = posted.filter((message) => message.kind === "deliver").length;
@@ -437,11 +407,9 @@ describe.runIf(enabled)("dictation, release to text", { timeout: 1_800_000 }, ()
       JSON.stringify({
         tickMs: TICK_MS,
         live: LIVE,
-        final: FINAL,
         release: MID ? "mid" : "end",
         noise: NOISE,
         liveRequests,
-        finalRequests,
         delivered: deliveredCount,
         earlyKept,
         summary,
@@ -450,7 +418,7 @@ describe.runIf(enabled)("dictation, release to text", { timeout: 1_800_000 }, ()
     if (RESULTS !== undefined)
       writeFileSync(
         RESULTS,
-        `${JSON.stringify({ helper: HELPER, live: LIVE, final: FINAL, release: MID ? "mid" : "end", noise: NOISE, delivered: deliveredCount, earlyKept, summary }, null, 2)}\n`,
+        `${JSON.stringify({ helper: HELPER, live: LIVE, release: MID ? "mid" : "end", noise: NOISE, delivered: deliveredCount, earlyKept, summary }, null, 2)}\n`,
       );
     await controller.close();
   });

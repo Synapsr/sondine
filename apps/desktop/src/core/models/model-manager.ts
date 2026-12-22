@@ -19,7 +19,6 @@ import {
   dicowArtifactsFor,
   findArtifactFile,
   importArtifact,
-  lightArtifactsFor,
   READABLE_ARTIFACTS,
   removeArtifacts,
   verifyArtifact,
@@ -276,7 +275,6 @@ export class ModelManager {
       artifacts: [...this.entries.values()].map((entry) => this.artifactStatus(entry)),
       freeDiskBytes,
       memoryBytes: this.deps.memoryBytes,
-      light: lightArtifactsFor(this.deps.memoryBytes).map((artifact) => artifact.artifactId),
       dicow: dicowArtifactsFor(this.deps.memoryBytes).map((artifact) => artifact.artifactId),
       dicowOptional: READABLE_ARTIFACTS.map((artifact) => artifact.artifactId),
     };

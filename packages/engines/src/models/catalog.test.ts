@@ -5,6 +5,7 @@ import {
   NEMOTRON_ARTIFACT,
   READABLE_MODEL_ARTIFACT,
   READABLE_VOCABULARY_ARTIFACT,
+  REMOVED_ARTIFACTS,
   catalogArtifact,
 } from "./catalog.ts";
 
@@ -38,6 +39,15 @@ describe("model catalog", () => {
       );
       // ADR 056: nothing of dictation is bundled.
       expect(artifact.distribution).toBe("user-download");
+    }
+  });
+
+  it("deletes only what no engine reads: a removed artifact is in the catalog no more", () => {
+    for (const removed of REMOVED_ARTIFACTS) {
+      expect(
+        catalogArtifact(removed.artifactId, removed.version),
+        removed.artifactId,
+      ).toBeUndefined();
     }
   });
 

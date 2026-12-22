@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { sumErrorCounts, wordErrorRate, type ErrorCounts } from "@sondine/core";
-import { splitAtVoices } from "@sondine/engines";
+import { splitAtVoices } from "./split-at-voices.ts";
 import { SORTFORMER_MODEL } from "../golden/tools.ts";
 import { cachePath, fetchPinned, PROBE_WEIGHTS, SILERO_VAD, speechExecutable } from "./assets.ts";
 import {

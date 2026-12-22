@@ -22,7 +22,7 @@ import { modelView, type ModelAction } from "./model-view";
 // progress of a job with Cancel, and what went wrong. Status comes from
 // `models.watch`; every action is a mutation that answers with the status.
 
-const problemText: Record<ModelProblemCode, () => string> = {
+export const problemText: Record<ModelProblemCode, () => string> = {
   not_a_file: () => m.model_problem_not_a_file(),
   size_mismatch: () => m.model_problem_size_mismatch(),
   hash_mismatch: () => m.model_problem_hash_mismatch(),
@@ -56,12 +56,15 @@ export function ModelPanel({
   role = "final",
   only,
   compact = false,
+  filesOnly = false,
 }: {
   role?: ModelArtifactStatus["role"];
   /** These artifacts, whatever their role (a dictation's models, ADR 056). */
   only?: readonly string[];
   /** The first run: where it comes from, the free disk and the license in one line that never moves. */
   compact?: boolean;
+  /** Behind an engine's « Détails »: its files, their licenses and a file to choose, its download on the card above. */
+  filesOnly?: boolean;
 }) {
   const models = useModels();
   if (models.data === undefined) {
@@ -86,6 +89,7 @@ export function ModelPanel({
             status={status}
             artifact={artifact}
             compact={compact}
+            filesOnly={filesOnly}
           />
         ))}
     </div>
@@ -96,13 +100,23 @@ function ArtifactPanel({
   status,
   artifact,
   compact,
+  filesOnly,
 }: {
   status: ModelsStatus;
   artifact: ModelArtifactStatus;
   compact: boolean;
+  filesOnly: boolean;
 }) {
   const locale = getLocale();
-  const view = modelView(status, artifact);
+  const whole = modelView(status, artifact);
+  const view = filesOnly
+    ? {
+        ...whole,
+        actions: whole.actions.filter(
+          (action) => action !== "download" && action !== "resume" && action !== "cancel",
+        ),
+      }
+    : whole;
   const size = formatBytes(artifact.sizeBytes, locale);
   const input = { artifactId: artifact.artifactId };
   const importFound = useMutation(orpc.models.import.mutationOptions());

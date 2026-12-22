@@ -34,6 +34,8 @@ const core = vi.hoisted(() => {
     outcome: "joined",
     /** What the Cloud's server lets choose (ADR 066), and the choice. */
     engines: { offered: [] as string[], chosen: "efficient" },
+    /** A Mac too small for Nemotron, which is not installed (ADR 067). */
+    tooSmall: false,
     /** Resolves when the server answers. */
     answer: Promise.resolve(),
     reset() {
@@ -46,6 +48,7 @@ const core = vi.hoisted(() => {
       this.waveAsked = 0;
       this.outcome = "joined";
       this.engines = { offered: [], chosen: "efficient" };
+      this.tooSmall = false;
       this.answer = Promise.resolve();
     },
     status() {
@@ -187,9 +190,10 @@ vi.mock("@sondine/ui/components/radio-group", () => {
       ({ value, onValueChange: choose } = props);
       return createElement("div", { id: "choice", "data-value": props.value }, props.children);
     },
-    Radio: (props: { value: string }) =>
+    Radio: (props: { value: string; disabled?: boolean }) =>
       createElement("button", {
         id: `radio-${props.value}`,
+        disabled: props.disabled === true,
         "data-checked": props.value === value,
         onClick: () => choose(props.value),
       }),
@@ -265,6 +269,13 @@ vi.mock("@sondine/ui/components/input", () => ({
       onInput: (event: Event) =>
         props.onChange?.({ target: { value: (event.target as HTMLInputElement).value } }),
     }),
+}));
+
+vi.mock("../models/model-panel", () => ({ useModels: () => ({ data: {} }) }));
+
+vi.mock("../models/model-view", () => ({
+  modelsTooBig: () => core.tooSmall,
+  memoryAsked: () => ({ needed: 32, memory: 16 }),
 }));
 
 const { m } = await import("../../paraglide/messages.js");
@@ -348,13 +359,42 @@ async function reread(): Promise<ComputeStatus["destination"] | null | undefined
 }
 
 describe("choosing where transcription runs", () => {
-  it("chooses this Mac's light transcription, and its complete one again, with no dialog (ADR 062)", async () => {
-    click("#radio-light");
-    await vi.waitFor(() => expect(shown()).toBe("light"));
+  it("chooses this Mac's efficient engine, and Nemotron again, with no dialog (ADR 067)", async () => {
+    click("#radio-efficient");
+    await vi.waitFor(() => expect(shown()).toBe("efficient"));
     expect(dialog()).toBeNull();
     click("#radio-device");
     await vi.waitFor(() => expect(shown()).toBe("device"));
-    expect(core.chosen).toEqual(["device:light", "device:nemotron"]);
+    expect(core.chosen).toEqual(["device:dicow", "device:nemotron"]);
+  });
+
+  it("offers the efficient engine first, its detail behind the ⓘ (ADR 067)", () => {
+    const places = [...document.querySelectorAll("[id^='radio-']")].map((radio) => radio.id);
+    expect(places.slice(0, 2)).toEqual(["radio-efficient", "radio-device"]);
+    expect(document.body.textContent).toContain(m.compute_device_efficient_detail());
+    // Reached with Tab, the detail its name.
+    const info = document.querySelector(`[aria-label="${m.compute_device_efficient_info()}"]`);
+    expect(info?.getAttribute("tabindex")).toBe("0");
+    expect(document.body.textContent).toContain(m.compute_device_nemotron_detail());
+  });
+
+  it("greys Nemotron after the efficient engine on a Mac too small for it (ADR 067)", async () => {
+    core.tooSmall = true;
+    root.render(
+      createElement(
+        QueryClientProvider,
+        { client },
+        createElement(ComputeSection, { key: "small" }),
+      ),
+    );
+    await vi.waitFor(() =>
+      expect(document.body.textContent).toContain(
+        m.compute_device_nemotron_too_small({ memory: "32" }),
+      ),
+    );
+    expect(document.querySelector<HTMLButtonElement>("#radio-device")?.disabled).toBe(true);
+    const places = [...document.querySelectorAll("[id^='radio-']")].map((radio) => radio.id);
+    expect(places.slice(0, 2)).toEqual(["radio-efficient", "radio-device"]);
   });
 
   it("keeps the cloud once a place is taken", async () => {

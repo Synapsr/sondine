@@ -45,11 +45,10 @@ export interface CatalogArtifact extends ArtifactRef {
    * `live`: near-live text, only for the setting that turns it on.
    * `journal`: the daily journal's language model (ADR 028), from Settings ▸ Journal.
    * `dictation`: a model of Sondine's dictation (ADR 056) besides Parakeet, on demand.
-   * `light`: the light final transcription of a Mac under 32 GB (ADR 062), when the user picks it.
    * `dicow`: DiCoW's transcription on this Mac (ADR 067), when the user picks it.
    * `cleanup`: the dictation's cleanup on this Mac (ADR 064), from Settings ▸ Dictée.
    */
-  readonly role: "final" | "live" | "journal" | "dictation" | "light" | "dicow" | "cleanup";
+  readonly role: "final" | "live" | "journal" | "dictation" | "dicow" | "cleanup";
 }
 
 export const NEMOTRON_ARTIFACT: CatalogArtifact = {
@@ -402,48 +401,6 @@ https://huggingface.co/handy-computer/whisper-large-v3-turbo-gguf
   role: "dictation",
 };
 
-/**
- * The light final transcription's text on a Mac of 16 GB or more under 32 GB
- * (ADR 062): Qwen3-ASR 1.7B, given each voice's turns one at a time. 30.2 %
- * tcpWER on SUMM-RE against Nemotron's 17.9 %
- * (`bench/results/diarization-coreml-2026-12-03.md`).
- */
-export const LIGHT_ASR_ARTIFACT: CatalogArtifact = {
-  artifactId: "qwen3-asr-1.7b-q8",
-  // The GGUF repository's revision, shortened.
-  version: "81e2423",
-  label: "Qwen3-ASR 1.7B (Q8_0)",
-  fileName: "model.gguf",
-  url: "https://huggingface.co/sakasegawa/Qwen3-ASR-1.7B-GGUF/resolve/81e2423d24073cdeeccb5951df16accc89e075a2/Qwen3-ASR-1.7B-Q8_0.gguf",
-  sizeBytes: 2_176_109_216,
-  sha256: "5f219b78a1d9c3b9e97da27708b36f8a0bc1bfc1650b541c0a6dbaf87c9a62d0",
-  license: {
-    // Neither repository holds a license file; both cards name Apache-2.0.
-    id: "Apache-2.0",
-    text: APACHE_2_0_LICENSE,
-    sha256: "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
-    url: "https://www.apache.org/licenses/LICENSE-2.0.txt",
-  },
-  notices: `Qwen3-ASR-1.7B
-Copyright (c) Alibaba Cloud, the Qwen team.
-Licensed under the Apache License, Version 2.0 (LICENSE.txt), as its model card states.
-
-Source model: https://huggingface.co/Qwen/Qwen3-ASR-1.7B
-(revision 7278e1e70fe206f11671096ffdd38061171dd6e5).
-GGUF conversion for speech.cpp, Q8_0 weights, by Sakasegawa:
-https://huggingface.co/sakasegawa/Qwen3-ASR-1.7B-GGUF
-(revision 81e2423d24073cdeeccb5951df16accc89e075a2). Sondine uses the file unchanged.
-`,
-  distribution: "user-download",
-  minimumMemoryBytes: 16 * 1024 ** 3,
-  knownLocations: [
-    // The bench's pinned copy (apps/bench/src/asr/assets.ts).
-    "Library/Caches/sondine-bench/models/qwen3-asr-1.7b/Qwen3-ASR-1.7B-Q8_0.gguf",
-    "Library/Application Support/sondine-bench/models/qwen3-asr-1.7b/Qwen3-ASR-1.7B-Q8_0.gguf",
-  ],
-  role: "light",
-};
-
 /** DiCoW v3.3 large in GGML, as Sondine converted it (ADR 067): one file per quantization. */
 const dicowArtifact = (
   quant: "q8_0" | "q5_0",
@@ -582,9 +539,9 @@ export const READABLE_VOCABULARY_ARTIFACT: CatalogArtifact = readableArtifact(
 );
 
 /**
- * Who speaks when, for the light final transcription (ADR 062): NVIDIA's
- * Nemotron 3 Diarization, a Streaming Sortformer of 99M parameters, in
- * speech.cpp. 13.6 % DER on SUMM-RE, the right number of voices in 8 of 8.
+ * Who speaks when, before DiCoW (ADR 067): NVIDIA's Nemotron 3 Diarization,
+ * a Streaming Sortformer of 99M parameters, in speech.cpp. 13.6 % DER on
+ * SUMM-RE, the right number of voices in 8 of 8. One file for both DiCoWs.
  */
 export const DIARIZER_ARTIFACT: CatalogArtifact = {
   artifactId: "nemotron-3-diarization-99m-q8",
@@ -618,13 +575,12 @@ https://huggingface.co/sakasegawa/Nemotron-3-Diarization-GGUF
     "Library/Caches/sondine-bench/models/nemotron-3-diarization/Nemotron-3-Diarization-99M-Q8_0.gguf",
     "Library/Application Support/sondine-bench/models/nemotron-3-diarization/Nemotron-3-Diarization-99M-Q8_0.gguf",
   ],
-  role: "light",
+  role: "dicow",
 };
 
 export const MODEL_CATALOG: readonly CatalogArtifact[] = [
   NEMOTRON_ARTIFACT,
   PARAKEET_ARTIFACT,
-  LIGHT_ASR_ARTIFACT,
   DICOW_Q8_ARTIFACT,
   DICOW_Q5_ARTIFACT,
   READABLE_MODEL_ARTIFACT,
@@ -645,7 +601,10 @@ export const MODEL_CATALOG: readonly CatalogArtifact[] = [
  * a file outside it (ADR 067). The dictations' retired models are not here:
  * they stay for whoever chose them (dictation-models.ts).
  */
-export const REMOVED_ARTIFACTS: readonly ArtifactRef[] = [];
+export const REMOVED_ARTIFACTS: readonly ArtifactRef[] = [
+  // Qwen3-ASR 1.7B (Q8_0), the light transcription's text from 16 GB (ADR 062), 2.18 GB.
+  { artifactId: "qwen3-asr-1.7b-q8", version: "81e2423" },
+];
 
 /** The catalog entry for an artifact id, at `version` or the newest one listed. */
 export function catalogArtifact(

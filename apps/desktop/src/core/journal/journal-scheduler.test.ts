@@ -23,12 +23,10 @@ import { fakeTextEngine, type FakeTextEngine } from "../../../test/fake-text-eng
 import { waitUntil } from "../../../test/support";
 import {
   createClaudeTextEngine,
-  createLightEngine,
+  createDicowPass,
+  DICOW_Q5_RESOURCES,
+  DICOW_Q8_RESOURCES,
   EngineError,
-  LIGHT_PARAKEET_RESOURCES,
-  LIGHT_QWEN3_RESOURCES,
-  lightManifest,
-  shareEngine,
   type AssistantProvider,
   type AsrEngine,
   type ResidentEngine,
@@ -316,51 +314,44 @@ describe("the journal in the analysis scheduler", () => {
   });
 
   it.each([
-    ["Qwen3-ASR's", LIGHT_QWEN3_RESOURCES, true],
-    ["Parakeet's", LIGHT_PARAKEET_RESOURCES, false],
+    ["Q8_0", DICOW_Q8_RESOURCES],
+    ["Q5_0", DICOW_Q5_RESOURCES],
   ] as const)(
-    "never keeps %s light transcription loaded beside the journal's model (ADR 062)",
-    async (_name, resources, dedicated) => {
+    "never keeps DiCoW %s loaded beside the journal's model (ADR 067, ADR 028)",
+    async (_name, resources) => {
       // As production declares it: under 4 GB, but `exclusive`.
-      const worker = fakeEngine({ speakers: false });
-      const light = createLightEngine({
-        manifest: lightManifest(worker.manifest),
-        text: worker,
-        diarize: () => Promise.resolve([{ speaker: "0", start: 0, end: 3600 }]),
-        diarizerSha256: "diarizer",
-        dedicated,
-        textSha256: "text",
+      const worker = fakeEngine();
+      const dicow = createDicowPass({
+        manifest: worker.manifest,
         resources,
+        worker,
+        diarize: () => Promise.resolve([{ speaker: "0", start: 0, end: 3600 }]),
+        giveTurns: () => undefined,
       });
       const text = fakeTextEngine();
       // Never unloaded for idleness here: only the exclusion may take it away.
-      const { scheduler: running } = scheduled(light, text, fakeSignals(), {
+      const { scheduler: running } = scheduled(dicow, text, fakeSignals(), {
         idleUnloadMs: NEVER_IDLE,
       });
       await running.recover();
       running.start();
       await waitUntil(() => published() === 1, { label: "journal published" });
       expect(worker.requests.length).toBeGreaterThan(0);
-      expect(light.state()).toBe("absent");
+      expect(dicow.state()).toBe("absent");
       expect(unloadReasons).toContain("exclusive");
       expect(events.indexOf("analysis.unloaded")).toBeLessThan(events.indexOf("journal.loaded"));
     },
   );
 
   it("stops a job on the engine the user replaced, never loads it again, and runs it on the new one (ADR 062)", async () => {
-    // Parakeet's one worker, as on 8 GB: near-live text holds it, the light pass a handle.
-    const worker = fakeEngine({ speakers: false, hang: true });
-    const [live, handle] = shareEngine(worker, 2);
-    if (live === undefined || handle === undefined) throw new Error("no handles");
-    await live.load();
-    const old = createLightEngine({
-      manifest: lightManifest(worker.manifest),
-      text: handle,
+    // DiCoW, its worker mid-request when the user picks Nemotron.
+    const worker = fakeEngine({ hang: true });
+    const old = createDicowPass({
+      manifest: worker.manifest,
+      resources: DICOW_Q8_RESOURCES,
+      worker,
       diarize: () => Promise.resolve([{ speaker: "0", start: 0, end: 3600 }]),
-      diarizerSha256: "diarizer",
-      dedicated: false,
-      textSha256: "text",
-      resources: LIGHT_PARAKEET_RESOURCES,
+      giveTurns: () => undefined,
     });
     const next = fakeEngine();
     let current: AsrEngine = old;
@@ -369,17 +360,17 @@ describe("the journal in the analysis scheduler", () => {
     });
     await running.recover();
     running.start();
-    await waitUntil(() => worker.requests.length > 0, { label: "the light pass running" });
+    await waitUntil(() => worker.requests.length > 0, { label: "DiCoW's pass running" });
     const asked = worker.requests.length;
-    // The user picks the complete transcription mid-pass.
+    // The user picks Nemotron mid-pass.
     current = next;
     running.placeChanged();
     await waitUntil(() => events.includes("analysis.published"), { label: "published on the new" });
     expect(next.requests.length).toBeGreaterThan(0);
     expect(worker.requests).toHaveLength(asked);
     expect(old.state()).toBe("absent");
-    // Near-live text still holds Parakeet: only the light pass gave its hold back.
-    expect(worker.state()).not.toBe("absent");
+    // Its worker went with it.
+    expect(worker.state()).toBe("absent");
     expect(
       scalar(temp.db, "SELECT count(*) FROM job_attempts WHERE error_code = 'engine_changed'"),
     ).toBe(1);
@@ -453,23 +444,23 @@ describe("the journal in the analysis scheduler", () => {
     expect(events).not.toContain("analysis.failed");
   });
 
-  /** Qwen3-ASR's light engine as production declares it, over a fake worker. */
-  const qwenLight = () =>
-    createLightEngine({
-      manifest: lightManifest(fakeEngine().manifest),
-      text: fakeEngine({ speakers: false }),
+  /** DiCoW as production declares it, over a fake worker. */
+  const dicowPass = () => {
+    const worker = fakeEngine();
+    return createDicowPass({
+      manifest: worker.manifest,
+      resources: DICOW_Q8_RESOURCES,
+      worker,
       diarize: () => Promise.resolve([{ speaker: "0", start: 0, end: 3600 }]),
-      diarizerSha256: "diarizer",
-      dedicated: true,
-      textSha256: "text",
-      resources: LIGHT_QWEN3_RESOURCES,
+      giveTurns: () => undefined,
     });
+  };
 
-  it("keeps the light transcription loaded while an AI provider writes the journal (ADR 062, 063)", async () => {
+  it("keeps DiCoW loaded while an AI provider writes the journal (ADR 067, 063)", async () => {
     const device = fakeTextEngine();
     const provider = fakeTextEngine({ provider: true });
-    const light = qwenLight();
-    const { scheduler: running } = scheduled(light, device, fakeSignals(), {
+    const dicow = dicowPass();
+    const { scheduler: running } = scheduled(dicow, device, fakeSignals(), {
       writer: () => "claude",
       claude: provider,
       idleUnloadMs: NEVER_IDLE,
@@ -480,17 +471,17 @@ describe("the journal in the analysis scheduler", () => {
     await waitUntil(() => published() === 1, { label: "written by the provider" });
     expect(device.loads).toBe(0);
     expect(unloadReasons).toEqual([]);
-    expect(light.state()).not.toBe("absent");
+    expect(dicow.state()).not.toBe("absent");
   });
 
-  it("never loads the Mac's fallback beside the light transcription when the provider does not answer (ADR 062, 063)", async () => {
-    const light = qwenLight();
+  it("never loads the Mac's fallback beside DiCoW when the provider does not answer (ADR 067, 063)", async () => {
+    const dicow = dicowPass();
     const device = fakeTextEngine();
     const provider = fakeTextEngine({
       provider: true,
       fail: () => new EngineError("rejected", "refused", { reason: "http-401" }),
     });
-    const { scheduler: running } = scheduled(light, device, fakeSignals(), {
+    const { scheduler: running } = scheduled(dicow, device, fakeSignals(), {
       writer: () => "claude",
       claude: provider,
       // Never unloaded for idleness here: only the exclusion may take it away.
@@ -505,7 +496,7 @@ describe("the journal in the analysis scheduler", () => {
   });
 
   it("unloads an engine the user's choice replaced, before the journal's model loads", async () => {
-    // Nemotron, loaded when the user switched to the light transcription.
+    // Nemotron, loaded when the user switched to DiCoW.
     const { engine: replaced, counters } = heavyAsr();
     await replaced.load();
     const text = fakeTextEngine();

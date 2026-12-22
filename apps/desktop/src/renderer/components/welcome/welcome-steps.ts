@@ -101,8 +101,8 @@ export type TranscriptionScreen = "choice" | ComputeChoice;
 
 /**
  * The choice's first pick: the place in force, unless this Mac cannot run
- * the complete model. The light transcription is offered, never picked for
- * the user (ADR 062).
+ * Nemotron. The efficient engine is offered, never picked for the user
+ * (ADR 062, ADR 067).
  */
 export function firstPick(choice: ComputeChoice, tooBig: boolean): ComputeChoice | null {
   return choice === "device" && tooBig ? null : choice;

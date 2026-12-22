@@ -798,12 +798,30 @@ describe("migrations", () => {
       deviceMode: "nemotron",
       own,
     });
-    expect(after({ destination: "device", deviceMode: "light" }).deviceMode).toBe("light");
+    // The next migration gives the light one's users DiCoW.
+    expect(after({ destination: "device", deviceMode: "light" }).deviceMode).toBe("dicow");
     expect(after({ destination: "device" }).deviceMode).toBe("nemotron");
     expect(after([1]).deviceMode).toBe("nemotron");
     expect(
       temp?.db.client.prepare("SELECT value FROM settings WHERE key = 'compute'").get(),
     ).toEqual({ value: "[1]" });
+  }, 30_000);
+
+  it("give DiCoW to whoever picked the light transcription, once (ADR 067)", () => {
+    const own = { endpoint: "https://gpu.local", serverKey: "k", token: "t", name: "GPU" };
+    const after = (value: unknown) => computeAfter("light_to_dicow", storedCompute(value));
+    expect(after({ destination: "device", deviceMode: "light" })).toMatchObject({
+      destination: "device",
+      deviceMode: "dicow",
+    });
+    // Kept for when the user comes back to this Mac from their own machine.
+    expect(after({ destination: "own", deviceMode: "light", own })).toMatchObject({
+      destination: "own",
+      deviceMode: "dicow",
+      own,
+    });
+    expect(after({ destination: "device", deviceMode: "nemotron" }).deviceMode).toBe("nemotron");
+    expect(after("light").deviceMode).toBe("nemotron");
   }, 30_000);
 
   it("roll back a failing migration and keep foreign keys on", () => {
