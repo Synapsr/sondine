@@ -151,6 +151,12 @@ def score_clip(clip: dict, end: dict, c: Counter) -> None:
             if a[2] and b[2] and rw["cased"]:
                 c["cap_" + ("tp" if rw["cap"] and hw["cap"] else "fn" if rw["cap"] else "fp" if hw["cap"] else "tn")] += 1
             if a[3] and b[3]:
+                c["ends"] += 1
+                # A sentence closed where the reference goes on: worse to read than a missing mark.
+                if hw["mark"] in ("period", "question") and rw["mark"] in (None, "comma"):
+                    c["cut"] += 1
+                    c["cut_bare"] += rw["mark"] is None
+                c["comma_stray"] += hw["mark"] == "comma" and rw["mark"] is None
                 for k in CLASSES:
                     in_ref, in_hyp = rw["mark"] == k, hw["mark"] == k
                     if in_ref or in_hyp:
@@ -191,6 +197,9 @@ def summary(c: Counter) -> dict:
         "segments": c["segments"],
         "capitals": f1(c, "cap"),
         **{k: f1(c, k) for k in CLASSES},
+        # For 1,000 words found: a sentence closed where the reference goes on (of which with no
+        # mark at all there), a comma where it has nothing.
+        "misplaced": {k: round(1000 * c[k] / c["ends"], 1) if c["ends"] else None for k in ("cut", "cut_bare", "comma_stray")},
         "loops": c["loops"],
         "guard": {"retried": c["guard_retried"], "cut": c["guard_cut"]},
         "glued": c["glued"],
@@ -267,6 +276,8 @@ def self_test() -> None:
     assert s["bare"] == 0 and s["contractions_apart"]["pct"] == 0 and s["capitals"]["f1"] == s["period"]["f1"] == s["question"]["f1"] == 100, s
     s = one("Bonjour Marie. Est-ce prêt pour lundi ?", "Bonjour Marie.Est ce prêt pour mardi ?", "fr")
     assert s["glued"] == 1 and s["period"]["f1"] == 100 and s["question"]["n"] == 0 and s["wer"] == pct(1, 7), s
+    s = one("I went home. Then we ate", "I went. Home then, we ate")
+    assert s["misplaced"] == {"cut": round(1000 / 6, 1), "cut_bare": round(1000 / 6, 1), "comma_stray": round(1000 / 6, 1)}, s
     assert one("Trois chats.", "3 chats", "fr")["wer"] == 0
     assert loops("oui oui oui oui oui oui") and not loops("oui, oui, je crois que oui")
     print("ok")

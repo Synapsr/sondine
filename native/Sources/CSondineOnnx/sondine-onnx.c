@@ -206,3 +206,71 @@ int sondine_silero_run(SondineSilero *silero, const float *input, float *state, 
     *probability = silero->output[0];
     return 0;
 }
+
+struct SondineReadable {
+    OrtSession *session;
+    OrtMemoryInfo *memory;
+};
+
+static const char *const readable_inputs[1] = {"input_ids"};
+static const char *const readable_outputs[3] = {"pre_preds", "post_preds", "cap_preds"};
+
+SondineReadable *sondine_readable_create(const char *model_path, const SondineOrtOptions *options, char *error, size_t error_length) {
+    if (!ensure_api(error, error_length)) return NULL;
+    SondineReadable *readable = calloc(1, sizeof(SondineReadable));
+    if (readable == NULL) {
+        write_error(error, error_length, "out of memory");
+        return NULL;
+    }
+    if (take_status(ort_api->CreateSession(ort_env, model_path, options->options, &readable->session), error, error_length) ||
+        take_status(ort_api->CreateCpuMemoryInfo(OrtArenaAllocator, OrtMemTypeDefault, &readable->memory), error, error_length)) {
+        sondine_readable_destroy(readable);
+        return NULL;
+    }
+    return readable;
+}
+
+void sondine_readable_destroy(SondineReadable *readable) {
+    if (readable == NULL) return;
+    if (readable->memory != NULL) ort_api->ReleaseMemoryInfo(readable->memory);
+    if (readable->session != NULL) ort_api->ReleaseSession(readable->session);
+    free(readable);
+}
+
+/// Copies `count` elements of an output, once its type and size are the ones expected.
+static int copy_output(OrtValue *value, ONNXTensorElementDataType type, void *to, size_t count, size_t size, char *error, size_t length) {
+    OrtTensorTypeAndShapeInfo *info = NULL;
+    if (take_status(ort_api->GetTensorTypeAndShape(value, &info), error, length)) return 0;
+    ONNXTensorElementDataType got = ONNX_TENSOR_ELEMENT_DATA_TYPE_UNDEFINED;
+    size_t elements = 0;
+    int failed = take_status(ort_api->GetTensorElementType(info, &got), error, length) ||
+        take_status(ort_api->GetTensorShapeElementCount(info, &elements), error, length);
+    ort_api->ReleaseTensorTypeAndShapeInfo(info);
+    if (failed) return 0;
+    if (got != type || elements != count) {
+        write_error(error, length, "unexpected output of the punctuation model");
+        return 0;
+    }
+    void *data = NULL;
+    if (take_status(ort_api->GetTensorMutableData(value, &data), error, length)) return 0;
+    memcpy(to, data, count * size);
+    return 1;
+}
+
+int sondine_readable_run(SondineReadable *readable, const int64_t *tokens, size_t count, int64_t *pre, int64_t *post, uint8_t *cased, char *error, size_t error_length) {
+    const int64_t shape[2] = {1, (int64_t)count};
+    OrtValue *input = NULL;
+    OrtValue *outputs[3] = {NULL, NULL, NULL};
+    // ORT reads the tokens and never writes them; its API takes no const.
+    if (take_status(ort_api->CreateTensorWithDataAsOrtValue(readable->memory, (void *)tokens, count * sizeof(int64_t), shape, 2, ONNX_TENSOR_ELEMENT_DATA_TYPE_INT64, &input), error, error_length)) return -1;
+    OrtStatus *status = ort_api->Run(readable->session, NULL, readable_inputs, (const OrtValue *const *)&input, 1, readable_outputs, 3, outputs);
+    int ok = !take_status(status, error, error_length) &&
+        copy_output(outputs[0], ONNX_TENSOR_ELEMENT_DATA_TYPE_INT64, pre, count, sizeof(int64_t), error, error_length) &&
+        copy_output(outputs[1], ONNX_TENSOR_ELEMENT_DATA_TYPE_INT64, post, count, sizeof(int64_t), error, error_length) &&
+        copy_output(outputs[2], ONNX_TENSOR_ELEMENT_DATA_TYPE_BOOL, cased, count * SONDINE_READABLE_CASED, 1, error, error_length);
+    for (int index = 0; index < 3; index++) {
+        if (outputs[index] != NULL) ort_api->ReleaseValue(outputs[index]);
+    }
+    ort_api->ReleaseValue(input);
+    return ok ? 0 : -1;
+}

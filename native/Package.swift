@@ -23,6 +23,7 @@ let package = Package(
         .executable(name: "sondine-audio", targets: ["sondine-audio"]),
         .executable(name: "sondine-meter", targets: ["sondine-meter"]),
         .executable(name: "sondine-voice", targets: ["sondine-voice"]),
+        .executable(name: "sondine-readable", targets: ["sondine-readable"]),
         .executable(name: "sondine-mcp", targets: ["sondine-mcp"]),
         .executable(name: "sondine-browser", targets: ["sondine-browser"]),
         .executable(name: "sondine-lan", targets: ["sondine-lan"]),
@@ -74,6 +75,10 @@ let package = Package(
         // Speaker embeddings (WeSpeaker v2 on Core ML) for naming voices. No ONNX Runtime.
         .target(name: "SondineVoice", linkerSettings: [.linkedFramework("CoreML")]),
         .executableTarget(name: "sondine-voice", dependencies: ["SondineVoice"]),
+        // Capitals and punctuation over DiCoW's words (ADR 067), on ONNX Runtime CPU:
+        // the words themselves never change.
+        .target(name: "SondineReadable", dependencies: ["CSondineOnnx"]),
+        .executableTarget(name: "sondine-readable", dependencies: ["SondineReadable"]),
         // Agents' stdio to core's MCP socket (ADR 011): a byte relay, no logic.
         .executableTarget(
             name: "sondine-mcp",
@@ -158,6 +163,7 @@ let package = Package(
         .testTarget(name: "SondineCaptureTests", dependencies: ["SondineKit", "SondineCapture"]),
         .testTarget(name: "SondineMeterTests", dependencies: ["sondine-meter"]),
         .testTarget(name: "SondineVoiceTests", dependencies: ["SondineVoice"]),
+        .testTarget(name: "SondineReadableTests", dependencies: ["SondineReadable"]),
         .testTarget(name: "SondineNotchTests", dependencies: ["SondineNotch"]),
         .testTarget(name: "SondineDictationTests", dependencies: ["SondineDictation"]),
         .testTarget(name: "SondineAnnotateTests", dependencies: ["SondineAnnotate", "sondine-annotate"]),
