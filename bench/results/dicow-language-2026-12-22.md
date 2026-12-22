@@ -200,5 +200,9 @@ real silence instead:
 | silence               | 26 / 150                | 9 / 150       | 0 → 0 / 50 |
 
 So the zeros made the Cloud's defect worse, and the rule makes up for them:
-they stay. PyTorch itself was not run: the model here is `Q8_0` in
-whisper.cpp, with `worker.py`'s spectrogram.
+they stay. This table is `Q8_0` in whisper.cpp, with `worker.py`'s spectrogram.
+
+The new `worker.py` itself then ran with the real model on the server's GPU, beside the service, on 16 public
+clips: the two German ones of 2 and 5 s went from English to German, the other
+fourteen kept their language, and silence gave an empty answer. It added at
+most 2 s on 200 s of sound, and serves the Cloud since 2026-12-22, 19:11.
