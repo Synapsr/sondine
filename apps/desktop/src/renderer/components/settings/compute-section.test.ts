@@ -348,13 +348,16 @@ async function reread(): Promise<ComputeStatus["destination"] | null | undefined
 }
 
 describe("choosing where transcription runs", () => {
-  it("chooses this Mac's light transcription, and its complete one again, with no dialog (ADR 062)", async () => {
-    click("#radio-light");
-    await vi.waitFor(() => expect(shown()).toBe("light"));
+  it("chooses this Mac's efficient engine, and Nemotron again, with no dialog (ADR 067)", async () => {
+    // The light transcription is not offered to whoever did not pick it.
+    await vi.waitFor(() => expect(document.querySelector("#radio-efficient")).not.toBeNull());
+    expect(document.querySelector("#radio-light")).toBeNull();
+    click("#radio-efficient");
+    await vi.waitFor(() => expect(shown()).toBe("efficient"));
     expect(dialog()).toBeNull();
     click("#radio-device");
     await vi.waitFor(() => expect(shown()).toBe("device"));
-    expect(core.chosen).toEqual(["device:light", "device:nemotron"]);
+    expect(core.chosen).toEqual(["device:dicow", "device:nemotron"]);
   });
 
   it("keeps the cloud once a place is taken", async () => {

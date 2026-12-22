@@ -1,4 +1,4 @@
-import type { ModelArtifactStatus, ModelsStatus } from "@sondine/api";
+import type { DeviceMode, ModelArtifactStatus, ModelsStatus } from "@sondine/api";
 
 // What the model section offers for one catalog artifact, in the first run
 // and in Settings (ADR 016 "Models"): a file already on this Mac comes first
@@ -88,16 +88,48 @@ export function modelsTooBig(status: ModelsStatus): boolean {
   );
 }
 
-/**
- * The light final transcription's models on this Mac (ADR 062), as core
- * names them: Qwen3-ASR and the diarizer from 16 GB, Parakeet and the
- * diarizer below.
- */
-export const lightModels = (status: ModelsStatus): ModelArtifactStatus[] =>
-  status.artifacts.filter((artifact) => status.light.includes(artifact.artifactId));
+/** The catalog artifacts named `ids`, as core lists an engine's models. */
+export const modelsNamed = (status: ModelsStatus, ids: readonly string[]): ModelArtifactStatus[] =>
+  status.artifacts.filter((artifact) => ids.includes(artifact.artifactId));
 
-/** Whether every model of the light transcription is installed and verified. */
-export function lightReady(status: ModelsStatus): boolean {
-  const models = lightModels(status);
-  return models.length > 0 && models.every((artifact) => artifact.phase === "ready");
+/**
+ * DiCoW's models on this Mac, the efficient engine (ADR 067), as core names
+ * them: its Q8_0 weights from 16 GB, its Q5_0 ones below, and the diarizer.
+ */
+export const efficientModels = (status: ModelsStatus): ModelArtifactStatus[] =>
+  modelsNamed(status, status.dicow);
+
+/** The models of the light transcription someone picked before DiCoW (ADR 062). */
+export const lightModels = (status: ModelsStatus): ModelArtifactStatus[] =>
+  modelsNamed(status, status.light);
+
+/** Whether every one of `models` is installed and verified. */
+export const allReady = (models: readonly ModelArtifactStatus[]): boolean =>
+  models.length > 0 && models.every((artifact) => artifact.phase === "ready");
+
+/** What is left to download of `models` (by default, Nemotron's), in bytes. */
+export function downloadLeft(
+  status: ModelsStatus,
+  models: readonly ModelArtifactStatus[] = finalModels(status),
+): number {
+  return models
+    .filter((artifact) => artifact.phase !== "ready")
+    .reduce((sum, artifact) => sum + artifact.sizeBytes, 0);
+}
+
+/**
+ * Whether this Mac's engine lacks a model it cannot run without, so the
+ * sidebar says it waits for its model: Nemotron's, the light transcription's,
+ * or DiCoW's but the files it runs without (`dicowOptional`: its capitals and
+ * punctuation's, ADR 067), which the models step still offers.
+ */
+export function engineModelsMissing(status: ModelsStatus, mode: DeviceMode): boolean {
+  if (mode === "nemotron") return !modelsReady(status);
+  const own =
+    mode === "dicow"
+      ? efficientModels(status).filter(
+          (artifact) => !status.dicowOptional.includes(artifact.artifactId),
+        )
+      : lightModels(status);
+  return !allReady(own);
 }

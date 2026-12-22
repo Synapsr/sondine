@@ -67,7 +67,8 @@ describe("first run", () => {
     expect(firstPick("device", true)).toBeNull();
     expect(firstPick("beta", true)).toBe("beta");
     expect(firstPick("own", false)).toBe("own");
-    // The light transcription stays once the user picked it.
+    // The efficient engine, and the light transcription, stay once the user picked them.
+    expect(firstPick("efficient", true)).toBe("efficient");
     expect(firstPick("light", true)).toBe("light");
   });
 

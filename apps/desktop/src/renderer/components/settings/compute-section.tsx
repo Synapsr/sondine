@@ -3,6 +3,7 @@ import type {
   ComputeDestination,
   ComputeJoinOutcome,
   ComputeStatus,
+  DeviceMode,
 } from "@sondine/api";
 import {
   AlertDialog,
@@ -26,8 +27,8 @@ import { Loading } from "../shell/loading-screen";
 import { m } from "../../paraglide/messages.js";
 import { SkySurface } from "../welcome/sky-surface";
 
-// Where transcription runs (ADR 040): this Mac, completely or lightly
-// (ADR 062), a machine of the user's, or the beta in one click. Each server asks first, saying what leaves and who
+// Where transcription runs (ADR 040): this Mac, with Nemotron or DiCoW, the
+// efficient engine (ADR 067), a machine of the user's, or the beta in one click. Each server asks first, saying what leaves and who
 // could read it. The beta shows only in a build that knows one. Settings asks
 // in a dialog; the first run shows the same words and the same calls in its
 // page (welcome/transcription-step.tsx).
@@ -53,11 +54,31 @@ const joinText: Record<Exclude<ComputeJoinOutcome, "joined" | "cancelled">, () =
   mismatch: () => m.compute_mismatch(),
 };
 
-/** A place in the list: a destination, this Mac's light transcription apart (ADR 062). */
-export type ComputeChoice = ComputeDestination | "light";
+/**
+ * A place in the list: a destination, this Mac's efficient engine apart
+ * (ADR 067), and the light transcription (ADR 062) for whoever still runs it.
+ */
+export type ComputeChoice = ComputeDestination | "efficient" | "light";
 
-export const choiceOf = (status: ComputeStatus): ComputeChoice =>
-  status.destination === "device" && status.deviceMode === "light" ? "light" : status.destination;
+export const choiceOf = (status: ComputeStatus): ComputeChoice => {
+  if (status.destination !== "device") return status.destination;
+  if (status.deviceMode === "dicow") return "efficient";
+  return status.deviceMode === "light" ? "light" : "device";
+};
+
+/** The mode a choice of this Mac asks core for, or null for a server. */
+export function deviceModeOf(choice: ComputeChoice): DeviceMode | null {
+  switch (choice) {
+    case "device":
+      return "nemotron";
+    case "efficient":
+      return "dicow";
+    case "light":
+      return "light";
+    default:
+      return null;
+  }
+}
 
 export function useCompute() {
   return useQuery(orpc.compute.get.queryOptions());
@@ -168,17 +189,28 @@ export function ComputeSection({
         disabled={choose.isPending || disconnect.isPending || leave.isPending}
         onValueChange={(next) => {
           if (next === choice) return;
-          if (next === "device" || next === "light") {
-            choose.mutate({
-              destination: "device",
-              deviceMode: next === "light" ? "light" : "nemotron",
-            });
-          } else if (onOpen !== undefined) onOpen(next);
-          else setAsking(next);
+          const deviceMode = deviceModeOf(next);
+          if (deviceMode !== null) choose.mutate({ destination: "device", deviceMode });
+          else if (next === "own" || next === "beta") {
+            if (onOpen !== undefined) onOpen(next);
+            else setAsking(next);
+          }
         }}
       >
-        {destinationOption("device", m.compute_device_full(), m.compute_device_detail())}
-        {destinationOption("light", m.compute_device_light(), m.compute_device_light_detail())}
+        {destinationOption(
+          "device",
+          m.compute_device_nemotron(),
+          m.compute_device_nemotron_detail(),
+        )}
+        {destinationOption(
+          "efficient",
+          m.compute_device_efficient(),
+          m.compute_device_efficient_detail(),
+        )}
+        {/* Only for whoever picked it before DiCoW, until the migration names it (ADR 067). */}
+        {choice === "light"
+          ? destinationOption("light", m.compute_device_light(), m.compute_device_light_detail())
+          : null}
         {destinationOption(
           "own",
           m.compute_own(),

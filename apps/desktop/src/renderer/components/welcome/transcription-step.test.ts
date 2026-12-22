@@ -84,15 +84,23 @@ vi.mock("../../core/orpc", () => {
 
 vi.mock("../models/model-panel", () => ({
   ModelPanel: () => createElement("div", { id: "model-panel" }),
-  useModels: () => ({ data: { light: ["qwen3-asr-1.7b-q8", "nemotron-3-diarization-99m-q8"] } }),
+  useModels: () => ({
+    data: {
+      dicow: ["dicow-v3.3-large-q8", "nemotron-3-diarization-99m-q8"],
+      light: ["qwen3-asr-1.7b-q8", "nemotron-3-diarization-99m-q8"],
+    },
+  }),
 }));
 
 vi.mock("../models/model-view", () => ({
   modelsBusy: () => false,
   modelsReady: () => false,
   modelsTooBig: () => core.tooBig,
+  allReady: () => false,
+  // DiCoW's Q8_0 weights and the diarizer, neither installed (ADR 067).
+  downloadLeft: () => 1_657_893_107 + 106_179_488,
+  efficientModels: () => [],
   lightModels: () => [],
-  lightReady: () => false,
   memoryAsked: () => ({ needed: 32, memory: 16 }),
 }));
 
@@ -178,6 +186,7 @@ vi.mock("@sondine/ui/components/input", () => ({
 }));
 
 const { m } = await import("../../paraglide/messages.js");
+const { formatBytes } = await import("../../lib/bytes");
 const { TranscriptionStep } = await import("./transcription-step");
 
 let root: Root;
@@ -226,7 +235,7 @@ function press(text: string): void {
   button.click();
 }
 
-async function open(destination: "device" | "light" | "own" | "beta"): Promise<void> {
+async function open(destination: "device" | "efficient" | "light" | "own" | "beta"): Promise<void> {
   // The models' query may still arrive and draw the choice again, so a click
   // on the radio found before it is lost: picked again until it holds.
   await vi.waitFor(() => {
@@ -249,7 +258,7 @@ describe("the first run's transcription step", () => {
   it("shows the model only once this Mac is chosen", async () => {
     await render();
     await open("device");
-    await vi.waitFor(() => expect(title()).toBe(m.compute_device()));
+    await vi.waitFor(() => expect(title()).toBe(m.compute_device_nemotron()));
     expect(document.querySelector("#model-panel")).not.toBeNull();
     expect(core.calls).toEqual([]);
   });
@@ -317,23 +326,39 @@ describe("the first run's transcription step", () => {
     expect(steps).toEqual(["next"]);
   });
 
-  it("offers the light transcription on a small Mac, never picked for the user (ADR 062)", async () => {
+  it("offers the efficient engine on a small Mac, never picked for the user (ADR 067)", async () => {
     core.tooBig = true;
     await render();
-    await vi.waitFor(() => expect(document.querySelector("#radio-light")).not.toBeNull());
+    await vi.waitFor(() => expect(document.querySelector("#radio-efficient")).not.toBeNull());
     expect(picked()).toBe("");
-    expect(document.body.textContent).toContain(m.compute_device_light_detail());
-    await open("light");
-    await vi.waitFor(() => expect(title()).toBe(m.compute_device_light()));
-    expect(document.body.textContent).toContain(m.welcome_light_intro());
+    expect(document.body.textContent).toContain(m.compute_device_efficient_detail());
+    expect(document.querySelector("#radio-light")).toBeNull();
+    await open("efficient");
+    await vi.waitFor(() => expect(title()).toBe(m.compute_device_efficient()));
+    expect(document.body.textContent).toContain(m.welcome_efficient_intro());
+    // Its size from the Mac's memory, the diarizer's included, in decimal units.
+    const size = formatBytes(1_657_893_107 + 106_179_488, "fr");
+    expect(size).toMatch(/^1,8\sGo$/);
+    expect(document.body.textContent).toContain(m.compute_device_download({ size }));
     expect(core.calls).toEqual(["choose"]);
-    expect(core.status()).toMatchObject({ destination: "device", deviceMode: "light" });
+    expect(core.status()).toMatchObject({ destination: "device", deviceMode: "dicow" });
   });
 
-  it("keeps the light offer away from a Mac that runs the complete one", async () => {
+  it("keeps Nemotron the first run's pick from 32 GB, the efficient engine away (ADR 067)", async () => {
     await render();
     await vi.waitFor(() => expect(picked()).toBe("device"));
+    expect(document.querySelector("#radio-efficient")).toBeNull();
     expect(document.querySelector("#radio-light")).toBeNull();
+    expect(document.body.textContent).toContain(m.compute_device_nemotron_detail());
+  });
+
+  it("keeps the light transcription for whoever picked it (ADR 062)", async () => {
+    core.deviceMode = "light";
+    await render();
+    await vi.waitFor(() => expect(picked()).toBe("light"));
+    await open("light");
+    await vi.waitFor(() => expect(title()).toBe(m.compute_device_light()));
+    expect(core.calls).toEqual([]);
   });
 
   it("lets a user join with a Cloud invite link or code during the first run", async () => {
