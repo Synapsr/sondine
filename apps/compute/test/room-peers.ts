@@ -56,6 +56,8 @@ const heard = (request: AsrRequest): AsrResult => ({
 export interface Engines {
   readonly trail: string[];
   readonly audio: number[];
+  /** The audio each request was handed, as the engine saw it. */
+  readonly handed: Int16Array[];
   /** Loads to fail with `load_failed`, by engine id. */
   readonly failLoads: Map<string, number>;
   /** While set, requests on this engine wait for it to resolve. */
@@ -78,6 +80,7 @@ function fakeEngine(id: string, engines: Engines): AsrEngine {
       loaded = false;
     },
     transcribe: async (request) => {
+      engines.handed.push(request.samples);
       const failing = engines.failLoads.get(id) ?? 0;
       if (failing > 0) {
         engines.failLoads.set(id, failing - 1);
@@ -105,7 +108,7 @@ export async function serveRoom(
 ) {
   const state = mkdtempSync(join(tmpdir(), "sondine-compute-"));
   const clients = new ClientStore(state);
-  const engines: Engines = { trail: [], audio: [], failLoads: new Map(), gate: null };
+  const engines: Engines = { trail: [], audio: [], handed: [], failLoads: new Map(), gate: null };
   const logged: Logged[] = [];
   const room: Room & { reading: RoomReading | null } = {
     reading: options.reading,

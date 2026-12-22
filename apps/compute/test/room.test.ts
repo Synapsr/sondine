@@ -94,6 +94,24 @@ describe("the server's room", () => {
     });
   });
 
+  it("gives back in time a request whose engine never loads, room or not, and wipes its audio", async () => {
+    const peer = await serveRoom([dicow], {
+      needs,
+      reading: gib(10, 30),
+      limits: { roomWaitMs: 300 },
+    });
+    stop = peer.stop;
+    // A broken file, or Python's own error: it fails at every try, with room to spare.
+    peer.engines.failLoads.set(DICOW_MANIFEST.id, 1_000);
+    await expect(ask(peer.mac())).rejects.toMatchObject({ code: "server_busy" });
+    expect(peer.engines.trail.length).toBeGreaterThan(1);
+    expect(peer.engines.trail.every((step) => step === `failed:${DICOW_MANIFEST.id}`)).toBe(true);
+    expect(peer.logged).toContainEqual({ event: "room-gave-up", engine: DICOW_MANIFEST.id });
+    expect(peer.sessions.size).toBe(0);
+    for (const audio of peer.engines.handed)
+      expect(audio.every((sample) => sample === 0)).toBe(true);
+  }, 15_000);
+
   it("does as before when it cannot read the room: it tries, and forgets a request that did not load", async () => {
     const peer = await serveRoom([dicow], { needs, reading: null });
     stop = peer.stop;
@@ -157,16 +175,31 @@ describe("reading the room", () => {
       14_390_028 * 1024,
     );
     expect(
-      parseCgroupFree("8589934592\n", "4339769344\n", "anon 1\ninactive_file 2384781312\n"),
-    ).toBe(8_589_934_592 - (4_339_769_344 - 2_384_781_312));
+      parseCgroupFree(
+        "8589934592\n",
+        "4339769344\n",
+        "anon 1\nactive_file 1871847424\ninactive_file 2384781312\n",
+      ),
+    ).toBe(8_589_934_592 - (4_339_769_344 - 1_871_847_424 - 2_384_781_312));
     expect(parseCgroupFree("max\n", "1", "")).toBeNull();
-    expect(parseNeed("4.5,16")).toEqual(DEFAULT_NEEDS.nemotron);
+    expect(parseNeed("4.5,20")).toEqual(DEFAULT_NEEDS.nemotron);
     expect(parseNeed("4.5")).toBeNull();
     expect(parseNeed("a,b")).toBeNull();
     // What the engine loaded gives back counts.
     expect(shortOf(gib(1, 30), DEFAULT_NEEDS.nemotron, null)).toBe("card");
     expect(shortOf(gib(1, 30), DEFAULT_NEEDS.nemotron, DEFAULT_NEEDS.dicow)).toBeNull();
     expect(shortOf(gib(10, 12), DEFAULT_NEEDS.nemotron, null)).toBe("memory");
+    // Weights read twice sit in the active file cache, which the kernel takes back too:
+    // 7.5 GiB used of 8, 7 of it cache, and DiCoW still fits.
+    const cached = parseCgroupFree(
+      String(8 * 1024 ** 3),
+      String(7.5 * 1024 ** 3),
+      `anon 524288000\nactive_file ${6.5 * 1024 ** 3}\ninactive_file ${0.5 * 1024 ** 3}\n`,
+    );
+    expect(cached).toBe(7.5 * 1024 ** 3);
+    expect(
+      shortOf({ cardFreeBytes: null, memoryFreeBytes: cached }, DEFAULT_NEEDS.dicow, null),
+    ).toBeNull();
     expect(
       shortOf({ cardFreeBytes: null, memoryFreeBytes: null }, DEFAULT_NEEDS.nemotron, null),
     ).toBeNull();

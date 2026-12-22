@@ -71,8 +71,13 @@ interface Session {
   chunks: (Buffer | null)[];
   /** The audio, once put together: kept while the request waits to run again. */
   audio: Int16Array | null;
-  /** Since when it waits for room; null while it does not. */
+  /** Since when it waits for room this time; null while it does not. */
   waitingSince: number | null;
+  /**
+   * When it first had to wait: a try that failed does not start the count
+   * again, so an engine that never loads gives the request back in time.
+   */
+  firstWaitedAt: number | null;
   received: number;
   state: SessionState;
   /** Of the last thing its client did, or its result: idle counts from here. */
@@ -183,6 +188,7 @@ export class Sessions {
       chunks: Array.from({ length: chunkCount }, () => null),
       audio: null,
       waitingSince: null,
+      firstWaitedAt: null,
       received: 0,
       state: { state: "uploading", missing: [] },
       touchedAt: this.now(),
@@ -353,6 +359,7 @@ export class Sessions {
   private wait(session: Session, short: RoomShort): void {
     if (session.waitingSince !== null) return;
     session.waitingSince = this.now();
+    session.firstWaitedAt ??= session.waitingSince;
     this.log("waiting-for-room", { engine: this.idOf(this.engineOf(session)), short });
   }
 
@@ -524,6 +531,12 @@ export class Sessions {
           this.drop(session.id);
           return;
         }
+        // Waited long enough already, over every try: back to its Mac now.
+        if (this.waitedTooLong(session)) {
+          this.log("room-gave-up", { engine: this.idOf(this.engineOf(session)) });
+          this.drop(session.id);
+          return;
+        }
         const engine = this.engineOf(session);
         this.blocked.set(engine, this.now() + this.limits.loadRetryMs);
         if (this.loaded === engine) this.loaded = null;
@@ -543,6 +556,13 @@ export class Sessions {
     }
   }
 
+  /** Counted from its first wait, whatever ran between: under the Mac's 30 min. */
+  private waitedTooLong(session: Session): boolean {
+    return (
+      session.firstWaitedAt !== null && this.now() - session.firstWaitedAt > this.limits.roomWaitMs
+    );
+  }
+
   private setState(session: Session, state: SessionState): void {
     session.state = state;
     for (const wake of session.waiting) wake();
@@ -553,11 +573,7 @@ export class Sessions {
     for (const session of this.sessions.values()) {
       const { idleMs, keepResultMs, maxAgeMs } = this.limits;
       // Queued or running too: a client that stopped asking does not want it any more.
-      const waited =
-        session.waitingSince !== null &&
-        session.state.state === "queued" &&
-        now - session.waitingSince > this.limits.roomWaitMs;
-      if (waited) {
+      if (session.state.state === "queued" && this.waitedTooLong(session)) {
         // Back to its Mac as « forgot the session », `server_busy`: it sends it again later.
         this.log("room-gave-up", { engine: this.idOf(this.engineOf(session)) });
         this.drop(session.id);

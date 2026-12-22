@@ -22,21 +22,22 @@ export interface EngineNeed {
 const GIB = 1024 ** 3;
 
 /**
- * From the measures (ADR 066), with about half a gigabyte more: DiCoW peaks at
- * 3.93 GB of the card; Nemotron asks speech.cpp for 3.5 GiB of it beside its
- * experts (2026-12-22, about 3.7 GB) and holds about 14.5 GB of memory
- * (2026-12-11). DiCoW's memory was not measured on its own: half of the 8 GB
- * its container runs in.
+ * In GiB, as `nvidia-smi`, speech.cpp and Docker's limits count, from the
+ * measures (ADR 066) with a margin. The card: DiCoW peaks at 3.93 GB (3.66
+ * GiB); Nemotron asks speech.cpp for 3.5 GiB beside its experts (2026-12-22).
+ * Memory: DiCoW peaked at 4.3 GB (4.0 GiB) with its worker and readable.py
+ * (2026-12-22); Nemotron holds about 14.5 GB (13.5 GiB) and, on a machine
+ * shared with a full swap, leaves the others room: 20 GiB.
  */
 export const DEFAULT_NEEDS = {
-  dicow: { cardBytes: 4.5 * GIB, memoryBytes: 4 * GIB },
-  nemotron: { cardBytes: 4.5 * GIB, memoryBytes: 16 * GIB },
+  dicow: { cardBytes: 4.5 * GIB, memoryBytes: 5 * GIB },
+  nemotron: { cardBytes: 4.5 * GIB, memoryBytes: 20 * GIB },
 } as const satisfies Record<string, EngineNeed>;
 
 /** How long a request already sent waits for room before the server gives it back (`busy`). */
 export const DEFAULT_ROOM_WAIT_MS = 20 * 60_000;
 
-/** `"4.5,16"`: gigabytes of the card, then of memory; null when it is not that. */
+/** `"4.5,20"`: GiB of the card, then of memory; null when it is not that. */
 export function parseNeed(text: string): EngineNeed | null {
   const parts = text.split(",").map((part) => Number(part.trim()));
   const [card, memory] = parts;
@@ -80,16 +81,18 @@ export function parseMemAvailable(meminfo: string): number | null {
 }
 
 /**
- * What a cgroup v2 limit leaves, as `docker stats` counts it: the limit less
- * what is used, the inactive file cache aside. Null without a limit.
+ * What a cgroup v2 limit leaves: the limit less what is used, the file cache
+ * aside, active and inactive. The kernel takes either back when a program
+ * needs it, and model weights read twice sit in the active one: counting it
+ * would refuse an engine with nothing running. Null without a limit.
  */
 export function parseCgroupFree(max: string, current: string, stat: string): number | null {
   if (max.trim() === "max") return null;
   const limit = Number(max.trim());
   const used = Number(current.trim());
-  const inactive = /^inactive_file (\d+)$/mu.exec(stat)?.[1];
+  const cache = (name: string) => Number(new RegExp(`^${name} (\\d+)$`, "mu").exec(stat)?.[1] ?? 0);
   if (!Number.isFinite(limit) || !Number.isFinite(used)) return null;
-  return Math.max(0, limit - (used - Number(inactive ?? 0)));
+  return Math.max(0, limit - (used - cache("active_file") - cache("inactive_file")));
 }
 
 export interface Room {

@@ -82,8 +82,8 @@ Environment:
   SONDINE_COMPUTE_IDLE_UNLOAD_SEC  seconds without work before the model leaves the card (default 180; 0: never)
   SONDINE_COMPUTE_ROOM     on (default): an engine not loaded runs only once the card and the memory have
                            room for it, its requests wait, and one that cannot be sent yet is told busy; off: never read
-  SONDINE_COMPUTE_ROOM_DICOW     GB of the card, then of memory, DiCoW needs to load (default 4.5,4)
-  SONDINE_COMPUTE_ROOM_NEMOTRON  the same for Nemotron (default 4.5,16)
+  SONDINE_COMPUTE_ROOM_DICOW     GiB of the card, then of memory, DiCoW needs to load (default 4.5,5)
+  SONDINE_COMPUTE_ROOM_NEMOTRON  the same for Nemotron (default 4.5,20)
   SONDINE_COMPUTE_ROOM_WAIT_MIN  minutes a request waits for room before it goes back to its Mac (default 20; under 30)
   SONDINE_COMPUTE_BETA_PLACES   places anyone may take in one click (default 0: none)
   SONDINE_COMPUTE_BETA_HOURS    hours of audio per open-beta place and month (default 40)
@@ -366,7 +366,7 @@ export async function runCli(args: readonly string[], io: CliIo = {}): Promise<n
             const need = given === undefined ? DEFAULT_NEEDS[choice] : parseNeed(given);
             if (need === null) {
               throw new CliError(
-                `SONDINE_COMPUTE_ROOM_${choice.toUpperCase()} is not card,memory in GB`,
+                `SONDINE_COMPUTE_ROOM_${choice.toUpperCase()} is not card,memory in GiB`,
               );
             }
             return [built[index]?.served.id ?? choice, need] as const;

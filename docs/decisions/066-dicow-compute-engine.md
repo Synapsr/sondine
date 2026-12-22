@@ -208,18 +208,25 @@ between 2026-12-20 and 2026-12-22, and Nemotron refused to load with 0.8 GiB
 free). Nothing is set aside for Sondine: few people use the Cloud, and a
 request may take its time (Téo, 2026-12-22).
 
-- **What an engine needs** (`apps/compute/src/room.ts`, `DEFAULT_NEEDS`), from
-  the measures with about half a gigabyte more: DiCoW 4.5 GB of the card (3.93
-  at its peak) and 4 GB of memory (not measured alone: half its 8 GB
-  container); Nemotron 4.5 GB of the card (speech.cpp asks 3.5 GiB beside its
-  experts) and 16 GB of memory (about 14.5 resident). Each can be set:
-  `SONDINE_COMPUTE_ROOM_DICOW`, `SONDINE_COMPUTE_ROOM_NEMOTRON` (`card,memory`
-  in GB).
+- **What an engine needs** (`apps/compute/src/room.ts`, `DEFAULT_NEEDS`), in
+  GiB, as `nvidia-smi`, speech.cpp and Docker's limits count, from the
+  measures with a margin:
+  - DiCoW: 4.5 GiB of the card (3.93 GB, 3.66 GiB, at its peak) and 5 GiB of
+    memory (4.3 GB at its peak, `anon`, with its worker and `readable.py`, on
+    three clips, measured on the Cloud on 2026-12-22).
+  - Nemotron: 4.5 GiB of the card (speech.cpp asks 3.5 GiB beside its
+    experts) and 20 GiB of memory (about 14.5 GB resident). 16 would leave
+    1.5 GB to the other programs of a machine shared with a full swap. On the
+    Cloud, `sysstat` (1,210 readings, 2026-12-13 to 2026-12-22) shows at
+    least 20 GB available 92 % of the time, with a wait of 2 h at most; 16 GB
+    97 % of the time, 50 min at most.
+  - Each can be set: `SONDINE_COMPUTE_ROOM_DICOW`,
+    `SONDINE_COMPUTE_ROOM_NEMOTRON` (`card,memory`, in GiB).
 - **What is free,** read every 5 s and before a waiting request looks again:
   the first card's free memory (`nvidia-smi`), and the memory the server may
   still take, the smaller of the machine's `MemAvailable` and its container's
-  cgroup limit less what it uses, inactive file cache aside (as `docker
-  stats` counts it). The engine this server has loaded gives its room back
+  cgroup limit less what it uses, its file cache aside, active and inactive:
+  the kernel takes either back, and weights read twice sit in the active one. The engine this server has loaded gives its room back
   before the other loads: it counts as free for that one.
 - **Before any audio leaves.** An `asr` opening for an engine that is not
   loaded and does not fit is refused with `busy`: the Mac reads `server_busy`,
@@ -235,6 +242,10 @@ request may take its time (Téo, 2026-12-22).
   under 30) is forgotten, and its Mac reads `server_busy` and sends it again
   later: a Mac gives a request up after 30 minutes without a change
   (`STALLED_MS`), and would count that as the network's fault.
+  The 20 minutes count from its first wait, over every try: an engine that
+  never loads for another reason (a damaged file, Python's own error) gives
+  the request back in time, its audio wiped, rather than trying it every
+  minute for six hours while its Mac sees `running` and `queued` alternate.
 - **Unread, as before.** Where neither the card nor the memory can be read
   (no `nvidia-smi`, another system), or with `SONDINE_COMPUTE_ROOM=off`, every
   engine is tried, and one that does not load is forgotten as before.

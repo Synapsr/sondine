@@ -250,8 +250,8 @@ the memory it may still take (the machine's, within the container's limit).
 An engine that does not fit makes the Mac wait: `busy` before any audio
 leaves, or, for a request already sent, a place in line with its audio kept,
 for 20 minutes at most. A request for an engine that fits goes first. What
-each engine needs, in GB of the card then of memory:
-`SONDINE_COMPUTE_ROOM_DICOW=4.5,4` and `SONDINE_COMPUTE_ROOM_NEMOTRON=4.5,16`
+each engine needs, in GiB (as `nvidia-smi` and Docker's `8g` count) of the card
+then of memory: `SONDINE_COMPUTE_ROOM_DICOW=4.5,5` and `SONDINE_COMPUTE_ROOM_NEMOTRON=4.5,20`
 (the defaults); `SONDINE_COMPUTE_ROOM_WAIT_MIN=20`; `SONDINE_COMPUTE_ROOM=off`
 tries every engine as before. Where `nvidia-smi` cannot be run, the server
 tries as before too. The log says `busy-for-room` and `waiting-for-room` with
