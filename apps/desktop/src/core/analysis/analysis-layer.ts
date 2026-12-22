@@ -3,14 +3,10 @@ import type { AnalysisCheck, PowerStatus } from "@sondine/api";
 import type { WaitFor } from "@sondine/db";
 import {
   createDicowNativeEngine,
-  createLightParakeetEngine,
-  createLightQwen3Engine,
   createNemotronEngine,
   createParakeetEngine,
   DIARIZER_ARTIFACT,
   dicowArtifactFor,
-  LIGHT_ASR_ARTIFACT,
-  lightTextFor,
   NEMOTRON_ARTIFACT,
   PARAKEET_ARTIFACT,
   READABLE_MODEL_ARTIFACT,
@@ -111,15 +107,14 @@ export function dicowFiles(
 }
 
 /**
- * The compute server the user chose (ADR 040), or this Mac's engine: the
- * reference one (ADR 016), or the light one when the user picked it
- * (ADR 062), Qwen3-ASR from 16 GB and Parakeet's shared worker below, or
- * DiCoW (ADR 067), its Q8_0 weights from 16 GB and its Q5_0 ones below, after
- * speech.cpp's diarizer, then its capitals and punctuation when their model
- * is installed too (without it DiCoW runs, `readable missing`). Each once Models has verified its weights (at
- * launch, or after an import or a download) and its binaries exist; until then the queue waits with
- * `no-model`. One engine per verified set of files: a model that becomes
- * ready while core runs is used at once.
+ * The compute server the user chose (ADR 040), or this Mac's engine: Nemotron
+ * (ADR 016), or DiCoW (ADR 067), its Q8_0 weights from 16 GB and its Q5_0
+ * ones below, after speech.cpp's diarizer, then its capitals and punctuation
+ * when their model is installed too (without it DiCoW runs, `readable
+ * missing`). Each once Models has verified its
+ * weights (at launch, or after an import or a download) and its binaries
+ * exist; until then the queue waits with `no-model`. One engine per verified
+ * set of files: a model that becomes ready while core runs is used at once.
  */
 export const finalEngineLayer = Layer.effect(
   EngineProvider,
@@ -127,54 +122,27 @@ export const finalEngineLayer = Layer.effect(
     const config = yield* CoreConfig;
     const models = yield* Models;
     const compute = yield* Compute;
-    const parakeet = yield* ParakeetEngineProvider;
     const { speechBinary, dicowBinary, readableBinary } = config;
-    const memoryBytes = totalmem();
-    const dicowModel = dicowArtifactFor(memoryBytes);
+    const dicowModel = dicowArtifactFor(totalmem());
     const slot = engineSlot();
-    const keep = (key: string, make: () => AsrEngine) => slot.keep(key, make);
     const nemotron = (binary: string): AsrEngine | null => {
       const installed = models.installed(NEMOTRON_ARTIFACT.artifactId);
       if (installed === null) return null;
-      return keep(`nemotron:${installed.path}`, () =>
+      return slot.keep(`nemotron:${installed.path}`, () =>
         createNemotronEngine({ speechBinary: binary, artifact: installed }),
-      );
-    };
-    const light = (binary: string): AsrEngine | null => {
-      const diarizer = models.installed(DIARIZER_ARTIFACT.artifactId);
-      if (diarizer === null) return null;
-      if (lightTextFor(memoryBytes) === "qwen3") {
-        const text = models.installed(LIGHT_ASR_ARTIFACT.artifactId);
-        if (text === null) return null;
-        return keep(`light:${text.path}:${diarizer.path}`, () =>
-          createLightQwen3Engine({ speechBinary: binary, text, diarizer }),
-        );
-      }
-      const shared = parakeet.final();
-      const weights = models.installed(PARAKEET_ARTIFACT.artifactId);
-      if (shared === null || weights === null) return null;
-      return keep(`light:${weights.path}:${diarizer.path}`, () =>
-        createLightParakeetEngine({
-          speechBinary: binary,
-          parakeet: shared,
-          parakeetSha256: weights.sha256,
-          diarizer,
-        }),
       );
     };
     const dicow = (binary: string): AsrEngine | null => {
       const files = dicowFiles(models.installed, dicowModel, readableBinary);
       if (dicowBinary === null || files === null) return null;
       const { model, diarizer, readable } = files;
-      return keep(`dicow:${model.path}:${diarizer.path}`, () =>
+      return slot.keep(`dicow:${model.path}:${diarizer.path}`, () =>
         createDicowNativeEngine({ dicowBinary, speechBinary: binary, model, diarizer, readable }),
       );
     };
     const local = () => {
       if (speechBinary === null) return null;
-      const mode = compute.deviceMode();
-      if (mode === "dicow") return dicow(speechBinary);
-      return mode === "light" ? light(speechBinary) : nemotron(speechBinary);
+      return compute.deviceMode() === "dicow" ? dicow(speechBinary) : nemotron(speechBinary);
     };
     return EngineProvider.of({
       current: () => compute.engine() ?? local(),

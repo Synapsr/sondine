@@ -25,8 +25,8 @@ describe("this Mac's engine slot", () => {
     };
     expect(slot.keep("nemotron", () => full)).toBe(full);
     expect(slot.keep("nemotron", () => fakeEngine())).toBe(full);
-    const light = fakeEngine();
-    expect(slot.keep("light", () => light)).toBe(light);
+    const dicow = fakeEngine();
+    expect(slot.keep("dicow", () => dicow)).toBe(dicow);
     expect(slot.retiring()).toEqual([full]);
     finish();
     await new Promise((resolve) => setTimeout(resolve, 0));

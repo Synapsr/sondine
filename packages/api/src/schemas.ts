@@ -2041,11 +2041,8 @@ export const RETIRED_LIGHT_ENGINE_IDS: readonly string[] = [
 export const ComputeDestination = z.enum(["device", "own", "beta"]);
 export type ComputeDestination = z.output<typeof ComputeDestination>;
 
-/**
- * On this Mac: Nemotron's complete transcription (ADR 016), the light one
- * (ADR 062), or DiCoW, the efficient engine (ADR 067), which the user picks.
- */
-export const DeviceMode = z.enum(["nemotron", "light", "dicow"]);
+/** On this Mac: Nemotron (ADR 016), or DiCoW, the efficient engine (ADR 067), which the user picks. */
+export const DeviceMode = z.enum(["nemotron", "dicow"]);
 export type DeviceMode = z.output<typeof DeviceMode>;
 
 export const ComputeStatus = z.strictObject({

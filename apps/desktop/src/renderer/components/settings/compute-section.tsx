@@ -54,17 +54,13 @@ const joinText: Record<Exclude<ComputeJoinOutcome, "joined" | "cancelled">, () =
   mismatch: () => m.compute_mismatch(),
 };
 
-/**
- * A place in the list: a destination, this Mac's efficient engine apart
- * (ADR 067), and the light transcription (ADR 062) for whoever still runs it.
- */
-export type ComputeChoice = ComputeDestination | "efficient" | "light";
+/** A place in the list: a destination, this Mac's efficient engine apart (ADR 067). */
+export type ComputeChoice = ComputeDestination | "efficient";
 
-export const choiceOf = (status: ComputeStatus): ComputeChoice => {
-  if (status.destination !== "device") return status.destination;
-  if (status.deviceMode === "dicow") return "efficient";
-  return status.deviceMode === "light" ? "light" : "device";
-};
+export const choiceOf = (status: ComputeStatus): ComputeChoice =>
+  status.destination === "device" && status.deviceMode === "dicow"
+    ? "efficient"
+    : status.destination;
 
 /** The mode a choice of this Mac asks core for, or null for a server. */
 export function deviceModeOf(choice: ComputeChoice): DeviceMode | null {
@@ -73,8 +69,6 @@ export function deviceModeOf(choice: ComputeChoice): DeviceMode | null {
       return "nemotron";
     case "efficient":
       return "dicow";
-    case "light":
-      return "light";
     default:
       return null;
   }
@@ -207,10 +201,6 @@ export function ComputeSection({
           m.compute_device_efficient(),
           m.compute_device_efficient_detail(),
         )}
-        {/* Only for whoever picked it before DiCoW, until the migration names it (ADR 067). */}
-        {choice === "light"
-          ? destinationOption("light", m.compute_device_light(), m.compute_device_light_detail())
-          : null}
         {destinationOption(
           "own",
           m.compute_own(),

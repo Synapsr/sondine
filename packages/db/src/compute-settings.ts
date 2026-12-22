@@ -9,11 +9,10 @@ export const COMPUTE_DESTINATIONS = ["device", "own", "beta"] as const;
 export type ComputeDestination = (typeof COMPUTE_DESTINATIONS)[number];
 
 /**
- * On this Mac: Nemotron's complete transcription, the light one of a Mac
- * under 32 GB (ADR 062), or DiCoW, the efficient engine (ADR 067), which the
- * user picks; never chosen for them.
+ * On this Mac: Nemotron, from 32 GB, or DiCoW, the efficient engine, on
+ * every Mac (ADR 067), which the user picks; never chosen for them.
  */
-export const DEVICE_MODES = ["nemotron", "light", "dicow"] as const;
+export const DEVICE_MODES = ["nemotron", "dicow"] as const;
 export type DeviceMode = (typeof DEVICE_MODES)[number];
 
 /**
@@ -81,11 +80,8 @@ export function computeSettings(db: Database): ComputeSettings {
     (stored["destination"] === "beta" && beta !== null)
       ? (stored["destination"] as ComputeDestination)
       : "device";
-  // The migration `device_modes` renamed `full` once (ADR 067); anything else is Nemotron.
-  const deviceMode: DeviceMode =
-    stored["deviceMode"] === "light" || stored["deviceMode"] === "dicow"
-      ? stored["deviceMode"]
-      : "nemotron";
+  // The migrations `device_modes` and `light_to_dicow` named every stored mode once (ADR 067).
+  const deviceMode: DeviceMode = stored["deviceMode"] === "dicow" ? "dicow" : "nemotron";
   const cloudEngine: CloudEngine =
     stored["cloudEngine"] === "multilingual" ? "multilingual" : "efficient";
   return { destination, deviceMode, cloudEngine, own, beta };

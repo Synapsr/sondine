@@ -309,16 +309,13 @@ describe("where transcription runs", () => {
     }
   });
 
-  it("keeps the light transcription the user picked for this Mac, and only that (ADR 062)", async () => {
+  it("keeps the engine the user picked for this Mac, and only that (ADR 067)", async () => {
     const service = await compute({ beta: null });
     expect(service.deviceMode()).toBe("nemotron");
-    expect(service.choose("device", "light")).toBe(true);
-    expect(service.status()).toMatchObject({ destination: "device", deviceMode: "light" });
+    expect(service.choose("device", "dicow")).toBe(true);
+    expect(service.status()).toMatchObject({ destination: "device", deviceMode: "dicow" });
     // Choosing this Mac again without a mode keeps the one chosen.
     expect(service.choose("device")).toBe(true);
-    expect(service.deviceMode()).toBe("light");
-    // DiCoW (ADR 067), chosen through the same procedure.
-    expect(service.choose("device", "dicow")).toBe(true);
     expect(service.deviceMode()).toBe("dicow");
     temp.db
       .statement("UPDATE settings SET value = ? WHERE key = 'compute'")

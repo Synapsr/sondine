@@ -26,7 +26,6 @@ import {
   allReady,
   downloadLeft,
   efficientModels,
-  lightModels,
   modelsBusy,
   modelsReady,
 } from "../models/model-view";
@@ -303,13 +302,9 @@ function BetaStep({
 
 /** The models of this Mac's engine, as core names them; Nemotron's by default. */
 const engineModels = (status: ModelsStatus, engine: DeviceMode) =>
-  engine === "dicow"
-    ? efficientModels(status)
-    : engine === "light"
-      ? lightModels(status)
-      : undefined;
+  engine === "dicow" ? efficientModels(status) : undefined;
 
-/** Nemotron's model, or the efficient engine's models (ADR 067), or the light one's (ADR 062). */
+/** Nemotron's model, or the efficient engine's models (ADR 067). */
 function EnginePanel({ engine }: { engine: DeviceMode }) {
   const models = useModels();
   if (engine === "nemotron") return <ModelPanel compact />;

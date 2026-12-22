@@ -67,9 +67,8 @@ describe("first run", () => {
     expect(firstPick("device", true)).toBeNull();
     expect(firstPick("beta", true)).toBe("beta");
     expect(firstPick("own", false)).toBe("own");
-    // The efficient engine, and the light transcription, stay once the user picked them.
+    // The efficient engine stays once the user picked it.
     expect(firstPick("efficient", true)).toBe("efficient");
-    expect(firstPick("light", true)).toBe("light");
   });
 
   it("asks a server's consent on its own screen, and goes on once it is in force", () => {

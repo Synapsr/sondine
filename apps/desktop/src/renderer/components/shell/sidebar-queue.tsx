@@ -17,7 +17,6 @@ import {
   downloadLeft,
   efficientModels,
   engineModelsMissing,
-  lightModels,
   modelsTooBig,
 } from "../models/model-view";
 import { useModels } from "../models/model-panel";
@@ -47,11 +46,7 @@ export function SidebarQueueCard() {
   // Only when the model is missing indeed: installed, it is the conditions that tell.
   const mode = compute.data.deviceMode;
   const own =
-    models.data === undefined || mode === "nemotron"
-      ? undefined
-      : mode === "dicow"
-        ? efficientModels(models.data)
-        : lightModels(models.data);
+    models.data === undefined || mode === "nemotron" ? undefined : efficientModels(models.data);
   const modelMissing = models.data !== undefined && engineModelsMissing(models.data, mode);
   if (line.kind === "waiting" && line.reason === "no-model" && modelMissing) {
     // DiCoW fits every Mac: only Nemotron can be too big (ADR 067).

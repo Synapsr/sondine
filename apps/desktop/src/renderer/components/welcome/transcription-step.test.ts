@@ -87,7 +87,6 @@ vi.mock("../models/model-panel", () => ({
   useModels: () => ({
     data: {
       dicow: ["dicow-v3.3-large-q8", "nemotron-3-diarization-99m-q8"],
-      light: ["qwen3-asr-1.7b-q8", "nemotron-3-diarization-99m-q8"],
     },
   }),
 }));
@@ -100,7 +99,6 @@ vi.mock("../models/model-view", () => ({
   // DiCoW's Q8_0 weights and the diarizer, neither installed (ADR 067).
   downloadLeft: () => 1_657_893_107 + 106_179_488,
   efficientModels: () => [],
-  lightModels: () => [],
   memoryAsked: () => ({ needed: 32, memory: 16 }),
 }));
 
@@ -235,7 +233,7 @@ function press(text: string): void {
   button.click();
 }
 
-async function open(destination: "device" | "efficient" | "light" | "own" | "beta"): Promise<void> {
+async function open(destination: "device" | "efficient" | "own" | "beta"): Promise<void> {
   // The models' query may still arrive and draw the choice again, so a click
   // on the radio found before it is lost: picked again until it holds.
   await vi.waitFor(() => {
@@ -332,7 +330,6 @@ describe("the first run's transcription step", () => {
     await vi.waitFor(() => expect(document.querySelector("#radio-efficient")).not.toBeNull());
     expect(picked()).toBe("");
     expect(document.body.textContent).toContain(m.compute_device_efficient_detail());
-    expect(document.querySelector("#radio-light")).toBeNull();
     await open("efficient");
     await vi.waitFor(() => expect(title()).toBe(m.compute_device_efficient()));
     expect(document.body.textContent).toContain(m.welcome_efficient_intro());
@@ -348,16 +345,15 @@ describe("the first run's transcription step", () => {
     await render();
     await vi.waitFor(() => expect(picked()).toBe("device"));
     expect(document.querySelector("#radio-efficient")).toBeNull();
-    expect(document.querySelector("#radio-light")).toBeNull();
     expect(document.body.textContent).toContain(m.compute_device_nemotron_detail());
   });
 
-  it("keeps the light transcription for whoever picked it (ADR 062)", async () => {
-    core.deviceMode = "light";
+  it("reopens on the efficient engine once it is the choice, a light one's user included (ADR 067)", async () => {
+    core.deviceMode = "dicow";
     await render();
-    await vi.waitFor(() => expect(picked()).toBe("light"));
-    await open("light");
-    await vi.waitFor(() => expect(title()).toBe(m.compute_device_light()));
+    await vi.waitFor(() => expect(picked()).toBe("efficient"));
+    await open("efficient");
+    await vi.waitFor(() => expect(title()).toBe(m.compute_device_efficient()));
     expect(core.calls).toEqual([]);
   });
 

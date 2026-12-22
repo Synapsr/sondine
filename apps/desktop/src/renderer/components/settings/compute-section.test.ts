@@ -349,9 +349,6 @@ async function reread(): Promise<ComputeStatus["destination"] | null | undefined
 
 describe("choosing where transcription runs", () => {
   it("chooses this Mac's efficient engine, and Nemotron again, with no dialog (ADR 067)", async () => {
-    // The light transcription is not offered to whoever did not pick it.
-    await vi.waitFor(() => expect(document.querySelector("#radio-efficient")).not.toBeNull());
-    expect(document.querySelector("#radio-light")).toBeNull();
     click("#radio-efficient");
     await vi.waitFor(() => expect(shown()).toBe("efficient"));
     expect(dialog()).toBeNull();

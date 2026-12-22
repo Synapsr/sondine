@@ -30,7 +30,6 @@ import {
   allReady,
   downloadLeft,
   efficientModels,
-  lightModels,
   memoryAsked,
   modelsBusy,
   modelsReady,
@@ -117,8 +116,6 @@ export function TranscriptionStep({
       return <DeviceScreen key="device" engine="nemotron" onBack={choice} onNext={onNext} />;
     case "efficient":
       return <DeviceScreen key="efficient" engine="dicow" onBack={choice} onNext={onNext} />;
-    case "light":
-      return <DeviceScreen key="light" engine="light" onBack={choice} onNext={onNext} />;
     case "own":
       return <OwnScreen key="own" status={status} onBack={choice} onNext={onNext} />;
     case "beta":
@@ -203,9 +200,6 @@ function ChoiceScreen({
               m.compute_device_efficient_detail(),
             )
           : null}
-        {inForce === "light"
-          ? destinationOption("light", m.compute_device_light(), m.compute_device_light_detail())
-          : null}
         {destinationOption(
           "own",
           m.compute_own(),
@@ -233,12 +227,7 @@ function DeviceScreen({
   const models = useModels();
   const { locale } = useLocale();
   const status = models.data;
-  const own =
-    status === undefined || engine === "nemotron"
-      ? undefined
-      : engine === "dicow"
-        ? efficientModels(status)
-        : lightModels(status);
+  const own = status === undefined || engine === "nemotron" ? undefined : efficientModels(status);
   const ready = status !== undefined && (own === undefined ? modelsReady(status) : allReady(own));
   const busy = status !== undefined && modelsBusy(status, own);
   const left = status === undefined ? 0 : downloadLeft(status, own);

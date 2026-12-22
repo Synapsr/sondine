@@ -99,10 +99,6 @@ export const modelsNamed = (status: ModelsStatus, ids: readonly string[]): Model
 export const efficientModels = (status: ModelsStatus): ModelArtifactStatus[] =>
   modelsNamed(status, status.dicow);
 
-/** The models of the light transcription someone picked before DiCoW (ADR 062). */
-export const lightModels = (status: ModelsStatus): ModelArtifactStatus[] =>
-  modelsNamed(status, status.light);
-
 /** Whether every one of `models` is installed and verified. */
 export const allReady = (models: readonly ModelArtifactStatus[]): boolean =>
   models.length > 0 && models.every((artifact) => artifact.phase === "ready");
@@ -119,17 +115,15 @@ export function downloadLeft(
 
 /**
  * Whether this Mac's engine lacks a model it cannot run without, so the
- * sidebar says it waits for its model: Nemotron's, the light transcription's,
- * or DiCoW's but the files it runs without (`dicowOptional`: its capitals and
- * punctuation's, ADR 067), which the models step still offers.
+ * sidebar says it waits for its model: Nemotron's, or DiCoW's but the files it
+ * runs without (`dicowOptional`: its capitals and punctuation's, ADR 067),
+ * which the models step still offers.
  */
 export function engineModelsMissing(status: ModelsStatus, mode: DeviceMode): boolean {
   if (mode === "nemotron") return !modelsReady(status);
-  const own =
-    mode === "dicow"
-      ? efficientModels(status).filter(
-          (artifact) => !status.dicowOptional.includes(artifact.artifactId),
-        )
-      : lightModels(status);
-  return !allReady(own);
+  return !allReady(
+    efficientModels(status).filter(
+      (artifact) => !status.dicowOptional.includes(artifact.artifactId),
+    ),
+  );
 }
