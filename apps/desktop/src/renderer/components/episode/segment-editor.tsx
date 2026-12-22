@@ -174,15 +174,9 @@ const quotedList = (words: readonly string[]) =>
 
 /** The names learned, with « Voir le vocabulaire »: the dialog, the words marked (vocabulary-dialog.tsx). */
 const tellLearned = (toasts: Toasts, words: readonly string[]) => {
-  const id: string = toasts.add({
+  toasts.add({
     title: m.vocabulary_learned({ words: quotedList(words) }),
-    actionProps: {
-      children: m.vocabulary_show(),
-      onClick: () => {
-        toasts.close(id);
-        askToShowVocabulary(words);
-      },
-    },
+    actionProps: { children: m.vocabulary_show(), onClick: () => askToShowVocabulary(words) },
   });
 };
 
@@ -199,23 +193,19 @@ function tellLessons(result: TranscriptCorrectResult, toasts: Toasts, queryClien
       continue;
     }
     const { word } = lesson;
-    const id = toasts.add({
+    toasts.add({
       title: m.vocabulary_unheard_title({ word }),
       description: m.vocabulary_unheard_description(),
       actionProps: {
         children: m.vocabulary_add(),
         onClick: () => {
-          toasts.close(id);
           connection.client.vocabulary.add({ word }).then(
             () => {
-              const added: string = toasts.add({
+              toasts.add({
                 title: m.vocabulary_added({ word }),
                 actionProps: {
                   children: m.vocabulary_show(),
-                  onClick: () => {
-                    toasts.close(added);
-                    askToShowVocabulary([word]);
-                  },
+                  onClick: () => askToShowVocabulary([word]),
                 },
               });
               void queryClient.invalidateQueries({ queryKey: orpc.vocabulary.key() });

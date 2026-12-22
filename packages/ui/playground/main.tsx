@@ -1,5 +1,6 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
+import { ToastProvider } from "../src/components/toast";
 import { DesignSystemPage } from "../src/design-system/design-system-page";
 import { isTheme } from "../src/theme/theme-controller";
 import { ThemeProvider } from "../src/theme/theme-provider";
@@ -20,7 +21,10 @@ if (root === null) throw new Error("#root is missing from index.html");
 createRoot(root).render(
   <StrictMode>
     <ThemeProvider storage={storage}>
-      <DesignSystemPage />
+      {/* The app's region, as in apps/desktop/src/renderer/app.tsx. */}
+      <ToastProvider closeLabel="Fermer" regionLabel="Notifications">
+        <DesignSystemPage />
+      </ToastProvider>
     </ThemeProvider>
   </StrictMode>,
 );

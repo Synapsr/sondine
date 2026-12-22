@@ -1,20 +1,7 @@
-import { Toast as ToastPrimitive } from "@base-ui/react/toast";
 import { useEffect } from "react";
 import { Button } from "../../components/button";
-import {
-  createToastManager,
-  Toast,
-  ToastAction,
-  ToastActions,
-  ToastClose,
-  ToastContent,
-  ToastDescription,
-  ToastProvider,
-  ToastRoot,
-  ToastTitle,
-  ToastViewport,
-  useToastManager,
-} from "../../components/toast";
+import { ToastRegion, type ToastOptions, useToastManager } from "../../components/toast";
+import { cn } from "../../lib/cn";
 import { Section, Specimen } from "../section";
 
 const CLOSE_LABEL = "Fermer";
@@ -36,20 +23,20 @@ function Triggers() {
       </Button>
       <Button
         variant="outline"
-        onClick={() => {
-          const id = toasts.add({
-            title: "Conversation supprimée",
-            description: "Point hebdo produit",
-            actionProps: { children: "Annuler", onClick: () => toasts.close(id) },
-          });
-        }}
+        onClick={() =>
+          toasts.add({
+            title: "Retiré des engagements",
+            actionProps: { children: "Annuler" },
+          })
+        }
       >
-        Supprimer la conversation
+        Retirer un engagement
       </Button>
       <Button
         variant="outline"
         onClick={() =>
           toasts.add({
+            id: "paused",
             title: "Écoute en pause",
             description: "Reprise automatique dans 15 minutes.",
             actionProps: { children: "Reprendre" },
@@ -58,78 +45,64 @@ function Triggers() {
       >
         Mettre en pause l’écoute
       </Button>
-      <Button variant="outline" disabled>
-        Exporter
-      </Button>
     </>
   );
 }
 
-// The static stack lives in its own provider so its toasts never time out
-// and stay inside the section.
-const examples = createToastManager();
-const DISABLED_ID = "example-disabled";
+// Each static stage has its own region, whose toasts never time out.
+// `contain-layout` holds the region's fixed position inside the stage.
+const STAGES = {
+  single: [{ title: "Retiré des engagements", actionProps: { children: "Annuler" } }],
+  stack: [
+    { title: "Conversation enregistrée", description: "Point hebdo produit · Zoom · 42 min" },
+    {
+      title: "Conversation supprimée",
+      description: "Entretien avec Camille · 18 min",
+      actionProps: { children: "Annuler" },
+    },
+    { title: "Retiré des engagements", actionProps: { children: "Annuler" } },
+  ],
+} satisfies Record<string, ToastOptions[]>;
 
-function ExampleList() {
-  const { toasts } = useToastManager();
-  return toasts.map((toast) =>
-    toast.id === DISABLED_ID ? (
-      <ToastRoot key={toast.id} toast={toast}>
-        <ToastContent>
-          <ToastTitle data-disabled="" />
-          <ToastDescription data-disabled="" />
-          <ToastActions>
-            <ToastAction disabled>Annuler</ToastAction>
-          </ToastActions>
-          <ToastClose aria-label={CLOSE_LABEL} disabled />
-        </ToastContent>
-      </ToastRoot>
-    ) : (
-      <Toast key={toast.id} toast={toast} closeLabel={CLOSE_LABEL} />
-    ),
+function Stage({ id, height, expand = false }: { id: string; height: string; expand?: boolean }) {
+  return (
+    <div className={cn("relative w-[26rem] contain-layout", height)}>
+      <ToastRegion
+        id={id}
+        expand={expand}
+        offset="var(--space-s)"
+        closeLabel={CLOSE_LABEL}
+        regionLabel="Exemples de notifications"
+      />
+    </div>
   );
 }
 
 export default function ToastSection() {
-  // The provider subscribes to the manager in its own effect, which runs first.
+  const toasts = useToastManager();
   useEffect(() => {
-    examples.add({
-      id: "example-rest",
-      title: "Conversation enregistrée",
-      description: "Point hebdo produit · Zoom · 42 min",
-      timeout: 0,
-    });
-    examples.add({
-      id: "example-action",
-      title: "Conversation supprimée",
-      description: "Entretien avec Camille · 18 min",
-      actionProps: { children: "Annuler" },
-      timeout: 0,
-    });
-    examples.add({
-      id: DISABLED_ID,
-      title: "Conversation supprimée",
-      description: "La corbeille a été vidée : annulation impossible.",
-      timeout: 0,
-    });
-  }, []);
+    const show = (toasterId: string, stage: readonly ToastOptions[]) =>
+      stage.forEach((toast, index) =>
+        toasts.add({ ...toast, id: `${toasterId}-${index}`, toasterId, timeout: 0 }),
+      );
+    show("example-single", STAGES.single);
+    show("example-stack", STAGES.stack);
+    show("example-expanded", STAGES.stack);
+  }, [toasts]);
 
   return (
     <Section id="toast" title="Toast">
       <Specimen label="Live (bottom right)">
-        <ToastProvider closeLabel={CLOSE_LABEL} regionLabel="Notifications">
-          <Triggers />
-        </ToastProvider>
+        <Triggers />
       </Specimen>
-      <Specimen label="Rest, with action, disabled">
-        <ToastPrimitive.Provider toastManager={examples}>
-          <ToastViewport
-            aria-label="Exemples de notifications"
-            className="relative inset-auto z-0 h-[26rem]"
-          >
-            <ExampleList />
-          </ToastViewport>
-        </ToastPrimitive.Provider>
+      <Specimen label="Single">
+        <Stage id="example-single" height="h-[5rem]" />
+      </Specimen>
+      <Specimen label="Stacked">
+        <Stage id="example-stack" height="h-[7rem]" />
+      </Specimen>
+      <Specimen label="Expanded">
+        <Stage id="example-expanded" height="h-[16rem]" expand />
       </Specimen>
     </Section>
   );

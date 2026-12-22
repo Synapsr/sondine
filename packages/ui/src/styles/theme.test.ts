@@ -20,7 +20,9 @@ async function loadStylesheet(id: string, base: string) {
       ? path.join(tailwindDir, "index.css")
       : id.startsWith("tailwindcss/")
         ? path.join(tailwindDir, id.slice("tailwindcss/".length))
-        : path.resolve(base, id);
+        : id.startsWith(".")
+          ? path.resolve(base, id)
+          : require.resolve(id);
   return { path: file, base: path.dirname(file), content: await readFile(file, "utf8") };
 }
 

@@ -266,6 +266,9 @@ catalogs:
     smol-toml:
       specifier: 1.9.1
       version: 1.9.1
+    sonner:
+      specifier: 2.0.8
+      version: 2.0.8
     tailwind-merge:
       specifier: 3.7.0
       version: 3.7.0
@@ -295,6 +298,9 @@ overrides:
   minimatch@>=7.0.0 <11.0.10: ^11.0.10
   semver@>=7.0.0 <7.8.6: ^7.8.6
   tar@>=7.5.22 <8.0.0: ^8.0.0
+
+patchedDependencies:
+  sonner@2.0.8: 42e110ae774b3f0c756c26e26fd019f638eb1492d06f788ccfffa61f6fc14f7d
 
 importers:
 
@@ -634,6 +640,9 @@ importers:
       motion:
         specifier: 'catalog:'
         version: 14.9.0(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      sonner:
+        specifier: 'catalog:'
+        version: 2.0.8(patch_hash=42e110ae774b3f0c756c26e26fd019f638eb1492d06f788ccfffa61f6fc14f7d)(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       tailwind-merge:
         specifier: 'catalog:'
         version: 3.7.0
@@ -3631,6 +3640,16 @@ packages:
     resolution: {integrity: sha512-j7WyPdf0CJoutMzMoPLF/bVXHtKZIT9Rb4eGeEbWw8X2t5oirjPgpL+OpaENZrILYaXqYwnVH+qgUwVbl+pUJQ==}
     engines: {node: '>= 18'}
 
+  sonner@2.0.8:
+    resolution: {integrity: sha512-UM/ByIoFra8yzV75n1o0Puu0bw5U/9UNnDacrJNspekBewIfsQ3D6ez1nvlWpt7aTsO6rujQtifBpycwIivqlg==}
+    peerDependencies:
+      '@types/react': ^18.0.0 || ^19.0.0
+      react: ^18.0.0 || ^19.0.0 || ^19.0.0-rc
+      react-dom: ^18.0.0 || ^19.0.0 || ^19.0.0-rc
+    peerDependenciesMeta:
+      '@types/react':
+        optional: true
+
   source-map-js@1.2.2:
     resolution: {integrity: sha512-KGj/8Y43x35aZVDtt+J4mK1hoLGHULMYfSkODJNQjNDC3oW1PqPoxMwo0pLUsWM/UEGzON/NxeHywEfNXNP3Vw==}
     engines: {node: '>=0.10.0'}
@@ -6610,6 +6629,13 @@ snapshots:
       semver: 7.8.6
 
   smol-toml@1.9.1: {}
+
+  sonner@2.0.8(patch_hash=42e110ae774b3f0c756c26e26fd019f638eb1492d06f788ccfffa61f6fc14f7d)(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1):
+    dependencies:
+      react: 19.3.1
+      react-dom: 19.3.1(react@19.3.1)
+    optionalDependencies:
+      '@types/react': 19.3.0
 
   source-map-js@1.2.2: {}
 

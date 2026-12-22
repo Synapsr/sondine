@@ -234,10 +234,10 @@ function DictationRow({ item }: { item: DictationHistoryItem }) {
         }
         void navigator.clipboard.writeText(result.text).then(
           () => toasts.add({ title: m.episode_dictate_redone() }),
-          (error: unknown) => toasts.add({ title: errorMessage(error), type: "error" }),
+          (error: unknown) => toasts.add({ title: errorMessage(error) }),
         );
       },
-      onError: (error) => toasts.add({ title: errorMessage(error), type: "error" }),
+      onError: (error) => toasts.add({ title: errorMessage(error) }),
     }),
   );
   // The text read again from core: one deleted meanwhile is not copied. What
@@ -256,7 +256,7 @@ function DictationRow({ item }: { item: DictationHistoryItem }) {
       })
       .then(
         () => toasts.add({ title: m.dictations_copied() }),
-        (error: unknown) => toasts.add({ title: errorMessage(error), type: "error" }),
+        (error: unknown) => toasts.add({ title: errorMessage(error) }),
       );
   const where = item.saidTo ?? item.dictatedBy;
   const time = clock(item.startedAtMs);

@@ -533,7 +533,7 @@ export function RedoMenu({
           title:
             result.text === null ? m.episode_dictate_redo_failed() : m.episode_dictate_redone(),
         }),
-      onError: (error) => toasts.add({ title: errorMessage(error), type: "error" }),
+      onError: (error) => toasts.add({ title: errorMessage(error) }),
     }),
   );
   const current = status.data?.settings.model;
