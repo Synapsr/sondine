@@ -464,9 +464,13 @@ const dicowArtifact = (
     sha256: "9ba9550ad48438d0836ddab3da480b3b69ffa0aac7b7878b5a0039e7ab429411",
     url: "https://creativecommons.org/licenses/by/4.0/legalcode.txt",
   },
-  notices: `DiCoW v3.3 large
-Copyright (c) Brno University of Technology, Speech@FIT (BUT-FIT).
+  // BUT-FIT's card states no copyright line: its authors and license, as written there.
+  notices: `DiCoW v3.3 large, developed by BUT Speech@FIT (Brno University of
+Technology, Faculty of Information Technology), as its model card states.
 Licensed under Creative Commons Attribution 4.0 International (LICENSE.txt).
+Paper: Polok et al., « DiCoW: Diarization-conditioned Whisper for target
+speaker automatic speech recognition », Computer Speech & Language 95
+(2026), doi:10.1016/j.csl.2025.101841.
 
 Source model: https://huggingface.co/BUT-FIT/DiCoW_v3_3_large
 (revision e4198692189ff6058eaa1e7b63401911e0d78974), fine-tuned by BUT-FIT

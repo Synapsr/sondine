@@ -17,7 +17,8 @@ describe("model catalog", () => {
     for (const artifact of MODEL_CATALOG) {
       expect(artifact.sha256).toMatch(/^[0-9a-f]{64}$/);
       expect(artifact.url).toMatch(/^https:\/\/huggingface\.co\/.+\/resolve\/[0-9a-f]{40}\//);
-      expect(artifact.notices).toContain("Copyright");
+      // Who made it: a copyright line, or the authors as a card without one names them.
+      expect(artifact.notices).toMatch(/Copyright|developed by/);
     }
   });
 
