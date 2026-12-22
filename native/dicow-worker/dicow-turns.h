@@ -84,6 +84,7 @@ int dicow_language_windows(const uint8_t * mask, int n_voices, int n_frames, int
  * model leans to it without hearing it (0.44 on plain silence), and nearly
  * every wrong language was English; English itself, when spoken, is at least
  * 40 times ahead (bench/results/dicow-language-2026-12-22.md).
+ * `ENGLISH_ODDS` in worker.py.
  */
 #define DICOW_ENGLISH_ODDS 20.0f
 

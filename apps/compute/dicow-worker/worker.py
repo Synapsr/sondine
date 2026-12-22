@@ -18,7 +18,9 @@ from __future__ import annotations
 
 import argparse
 import base64
+import itertools
 import json
+import math
 import os
 import queue
 import re
@@ -26,6 +28,7 @@ import struct
 import subprocess
 import sys
 import threading
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
@@ -50,6 +53,15 @@ DEFAULT_MODEL = "BUT-FIT/DiCoW_v3_3_large"
 DEFAULT_REVISION = "e4198692189ff6058eaa1e7b63401911e0d78974"
 SAMPLE_RATE = 16_000
 STNO_HZ = 50.0  # 20 ms per encoder frame
+WINDOW_FRAMES = 1500  # Whisper's 30 s, in encoder frames
+# The language, chosen as the Mac's worker chooses it (native/dicow-worker/dicow-turns.c):
+# on this many windows at most, a further one only with 3 s of voice in it.
+LANGUAGE_WINDOWS = 3
+LANGUAGE_MIN_FRAMES = 150
+# How many times more probable than any other language English has to be. The model leans
+# to it without hearing it, and nearly every wrong language was English
+# (bench/results/dicow-language-2026-12-22.md).
+ENGLISH_ODDS = 20.0
 
 _stdout_lock = threading.Lock()
 
@@ -122,6 +134,28 @@ def wave_bytes(pcm16_bytes: bytes, sample_rate: int = SAMPLE_RATE) -> bytes:
         data_len,
     )
     return header + pcm16_bytes
+
+
+def language_windows(voiced: Sequence[bool]) -> list[int]:
+    """First frames of the windows the language is heard on, from the frames where any voice speaks:
+    the most active 30 s, then the most active 30 s that overlap none chosen before."""
+    width = min(WINDOW_FRAMES, len(voiced))
+    until = [0, *itertools.accumulate(int(v) for v in voiced)]
+    active = [until[start + width] - until[start] for start in range(len(voiced) - width + 1)]
+    chosen: list[int] = []
+    while len(chosen) < LANGUAGE_WINDOWS:
+        apart = (start for start in range(len(active)) if all(abs(start - other) >= width for other in chosen))
+        best = max(apart, key=active.__getitem__, default=None)
+        if best is None or active[best] < (LANGUAGE_MIN_FRAMES if chosen else 1):
+            break
+        chosen.append(best)
+    return chosen
+
+
+def choose_language(windows: Sequence[dict[str, float]]) -> str:
+    """The language to write a request in, from the log-probability of each on each window."""
+    lean = math.log(ENGLISH_ODDS)
+    return max(windows[0], key=lambda lang: sum(window[lang] - (lean if lang == "en" else 0.0) for window in windows))
 
 
 def create_lower_uppercase_mapping(tokenizer: Any) -> None:
@@ -393,41 +427,29 @@ class DicowWorker:
         input_features: torch.Tensor,
         diar_mask: torch.Tensor,
     ) -> str | None:
-        """Detect the dominant language once on the most active 30s window (all speakers as target)."""
-        total_mel = int(input_features.shape[-1])
-        win_mel = min(3000, total_mel)
-        win_stno = win_mel // 2
-        any_speech = (diar_mask.max(dim=0).values > 0.5).float()
-        if any_speech.shape[0] > win_stno:
-            sums = F.conv1d(any_speech.view(1, 1, -1), torch.ones((1, 1, win_stno))).flatten()
-            best_stno = int(torch.argmax(sums).item())
-        else:
-            best_stno = 0
-        mel_start = best_stno * 2
-        mel_slice = input_features[:, :, mel_start : mel_start + win_mel]
-        if mel_slice.shape[-1] < 3000:
-            mel_slice = F.pad(mel_slice, (0, 3000 - mel_slice.shape[-1]))
-        # All-target STNO mask so encoder hears every voice cleanly for language ID
-        stno_all = torch.zeros((1, 4, 1500), device=self.device, dtype=self.dtype)
-        stno_all[:, 1, :] = 1.0
+        """The request's one language, heard on its most active windows with every voice as target."""
         lang_to_id: dict[str, int] = getattr(self.model.generation_config, "lang_to_id", None) or {}
-        if not lang_to_id:
+        starts = language_windows((diar_mask.max(dim=0).values > 0.5).tolist())
+        if not lang_to_id or not starts:
             return None
+        # All-target STNO mask so encoder hears every voice cleanly for language ID
+        stno_all = torch.zeros((1, 4, WINDOW_FRAMES), device=self.device, dtype=self.dtype)
+        stno_all[:, 1, :] = 1.0
         sot_id = int(self.model.generation_config.decoder_start_token_id)
         decoder_input_ids = torch.tensor([[sot_id]], device=self.device, dtype=torch.long)
-        with torch.inference_mode():
-            out = self.model(
-                input_features=mel_slice,
-                stno_mask=stno_all,
-                decoder_input_ids=decoder_input_ids,
-            )
-            logits = out.logits[0, 0]
-            lang_ids = list(lang_to_id.values())
-            lang_tags = list(lang_to_id.keys())
-            best_idx = int(torch.argmax(logits[lang_ids]).item())
-            tag = lang_tags[best_idx]
-        m = re.fullmatch(r"<\|([a-z]{2,3})\|>", tag)
-        return m.group(1) if m else None
+        langs = [tag.strip("<|>") for tag in lang_to_id]
+        windows: list[dict[str, float]] = []
+        for start in starts:
+            # Two mel frames an encoder frame. `transcribe` pads a request to 30 s at least.
+            with torch.inference_mode():
+                out = self.model(
+                    input_features=input_features[:, :, start * 2 : (start + WINDOW_FRAMES) * 2],
+                    stno_mask=stno_all,
+                    decoder_input_ids=decoder_input_ids,
+                )
+                scores = torch.log_softmax(out.logits[0, 0][list(lang_to_id.values())].float(), dim=-1)
+            windows.append(dict(zip(langs, scores.tolist())))
+        return choose_language(windows)
 
     def transcribe(
         self,
