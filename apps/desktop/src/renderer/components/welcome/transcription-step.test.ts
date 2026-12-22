@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { parseHTML } from "linkedom";
-import { createElement, type ReactNode } from "react";
+import { cloneElement, createElement, type ReactElement, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -104,6 +104,14 @@ vi.mock("../models/model-view", () => ({
 vi.mock("../models/engine-download", () => ({
   EngineDownload: ({ title }: { title: string }) =>
     createElement("section", { id: "engine-download" }, title),
+}));
+
+vi.mock("@sondine/ui/components/tooltip", () => ({
+  Tooltip: ({ children }: { children: ReactNode }) => children,
+  // The trigger becomes the element it renders, holding the label.
+  TooltipTrigger: (props: { render: ReactElement; children: ReactNode }) =>
+    cloneElement(props.render, {}, props.children),
+  TooltipPopup: () => null,
 }));
 
 vi.mock("../models/small-mac", () => ({ setSmallMac: () => undefined, useSmallMac: () => false }));
@@ -260,7 +268,7 @@ describe("the first run's transcription step", () => {
     await render();
     await open("efficient");
     await vi.waitFor(() => expect(title()).toBe(m.compute_device_efficient()));
-    expect(document.querySelector("#model-panel")).not.toBeNull();
+    expect(document.querySelector("#engine-download")).not.toBeNull();
     expect(core.calls).toEqual([]);
   });
 
