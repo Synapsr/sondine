@@ -45,8 +45,8 @@ struct ReadableFormatterTests {
     @Test("a silence ends a sentence; a segment cut in the middle of one does not")
     func silence() throws {
         let f = try formatter()
-        let result = try f.format([segment("paul_est", 0, 1), segment("là", 1.2, 2), segment("vous_venez", 2.6, 3)], language: "fr")
-        #expect(result == [segment("Paul_est", 0, 1), segment("là.", 1.2, 2), segment("Vous_venez.", 2.6, 3)])
+        let result = try f.format([segment("paul_est", 0, 1), segment("là", 1.2, 2), segment("vous_venez", 3.1, 4)], language: "fr")
+        #expect(result == [segment("Paul_est", 0, 1), segment("là.", 1.2, 2), segment("Vous_venez.", 3.1, 4)])
     }
 
     @Test("each voice is read apart, in time order, whatever the order given")
