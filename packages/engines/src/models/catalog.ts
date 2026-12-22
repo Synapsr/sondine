@@ -522,10 +522,11 @@ const readableArtifact = (
 ): CatalogArtifact => ({
   artifactId: `xlm-roberta-punctuation-truecase-${part === "model" ? "q8" : "vocabulary"}`,
   version: READABLE_REVISION.slice(0, 7),
+  // A model's name, as every label here: the app shows it as it is, in any language.
   label:
     part === "model"
-      ? "Capitals and punctuation, XLM-RoBERTa (int8)"
-      : "Capitals and punctuation, XLM-RoBERTa (vocabulary)",
+      ? "XLM-RoBERTa Punctuation Truecase (int8)"
+      : "XLM-RoBERTa Punctuation Truecase (sp.model)",
   fileName,
   url: `https://huggingface.co/${READABLE_REPOSITORY}/resolve/${READABLE_REVISION}/${fileName}`,
   sizeBytes,
