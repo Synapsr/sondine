@@ -4,7 +4,7 @@
 // cases. No model, no Metal: `node apps/desktop/scripts/dicow-worker.mjs
 // --test` builds and runs it.
 //
-//   dicow-turns-test VALID.jsonl INVALID.jsonl
+//   dicow-turns-test VALID.jsonl INVALID.jsonl LANGUAGE.tsv
 #include "dicow-turns.h"
 #include "worker-io.h"
 
@@ -139,6 +139,40 @@ static void test_most_active_window(void) {
     free(mask);
 }
 
+/** `it<TAB>en=0.46 it=0.42`: the language to choose, then the model's probabilities. */
+static void test_language(const char * path) {
+    FILE * f = fopen(path, "r");
+    if (f == NULL) {
+        EXPECT(false, "cannot open %s", path);
+        return;
+    }
+    char line[512];
+    int  count = 0;
+    while (fgets(line, sizeof line, f) != NULL) {
+        char * expected = strtok(line, "\t\n");
+        if (expected == NULL) continue;
+        const char * names[16];
+        float        probabilities[16];
+        int          n       = 0;
+        int          english = -1;
+        for (char * item; n < 16 && (item = strtok(NULL, " \n")) != NULL; n++) {
+            char * equals = strchr(item, '=');
+            if (equals == NULL) break;
+            *equals          = '\0';
+            names[n]         = item;
+            probabilities[n] = strtof(equals + 1, NULL);
+            if (strcmp(item, "en") == 0) english = n;
+        }
+        EXPECT(n > 0, "no probability for %s", expected);
+        if (n == 0) continue;
+        int got = dicow_language(probabilities, n, english);
+        EXPECT(strcmp(names[got], expected) == 0, "line %d: %s, got %s", count + 1, expected, names[got]);
+        count++;
+    }
+    EXPECT(count > 0, "%s holds no line", path);
+    fclose(f);
+}
+
 static void test_voice_windows(void) {
     // Voice 0 in the first and last block, the last one short; voice 1 across two.
     const dicow_turn items[] = { { 0, 1.0, 2.0 }, { 1, 29.0, 31.0 }, { 0, 61.0, 62.0 } };
@@ -172,12 +206,13 @@ static void test_segment_start(void) {
 }
 
 int main(int argc, char ** argv) {
-    if (argc != 3) {
-        fputs("usage: dicow-turns-test VALID.jsonl INVALID.jsonl\n", stderr);
+    if (argc != 4) {
+        fputs("usage: dicow-turns-test VALID.jsonl INVALID.jsonl LANGUAGE.tsv\n", stderr);
         return 2;
     }
     each_line(argv[1], 1);
     each_line(argv[2], 0);
+    test_language(argv[3]);
     test_voices_by_first_appearance();
     test_stno_channels();
     test_most_active_window();
