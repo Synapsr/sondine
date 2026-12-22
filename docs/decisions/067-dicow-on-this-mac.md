@@ -13,8 +13,8 @@ peut partir sur du défaut avec dicow. » On hosting: « on fait ça ».
 Supersedes ADR 062's engines (Qwen3-ASR 1.7B, Parakeet's light pass) and
 keeps its consent rules. Amends ADR 066 (« No change to local macOS desktop
 yet »), ADR 018 (both rows: DiCoW is the default on every Mac), ADR 040
-(« Ce Mac » is DiCoW, or Nemotron from 32 GB) and ADR 028 (« one heavy
-model » counts DiCoW).
+(« Ce Mac » is DiCoW, or Nemotron from 32 GB), ADR 028 (« one heavy
+model » counts DiCoW) and ADR 016's admission (« When it starts » below).
 
 ## Context
 
@@ -319,6 +319,59 @@ DiCoW (Téo, 2026-12-22).
   together; that is a later measurement, not this decision.
 - **Not measured yet:** the app's whole cycle with Sondine running on a
   16 GB Mac, and any 8 GB Mac. Both are acceptance steps below.
+
+### When it starts
+
+Téo, 2026-12-22, after ten recordings waited over half an hour on DiCoW for
+no reason he could see: « Avec DiCoW, un Mac branché transcrit tout de
+suite, même pendant que tu t'en sers. Sur batterie, il attend toujours. »
+ADR 016's wait for idle and normal pressure was made for Nemotron's 17 GB;
+DiCoW takes 2.8 GB at most.
+
+- **The rule is the engine's.** `EngineResources.automaticStart` says it:
+  `in-use` for DiCoW (`Q8_0` and `Q5_0`) and Parakeet, whose dictations
+  would otherwise wait for idle at the head of the queue and hold DiCoW's
+  jobs behind them; nothing, so `idle`, for Nemotron and the journal's
+  model, which keep ADR 016's rule. The scheduler reads the job's engine,
+  never its name.
+- **What an `in-use` engine waits for**, the user having chosen nothing:
+
+  | Condition               | Automatic job                 | « Transcrire maintenant » |
+  | ----------------------- | ----------------------------- | ------------------------- |
+  | Power                   | waits on battery              | starts                    |
+  | Idle                    | not waited for                | starts                    |
+  | Call going on           | waits for its end             | starts                    |
+  | Dictation going on      | waits for its end             | starts                    |
+  | Memory pressure         | warn enough; critical refuses | the same                  |
+  | Swap room before a load | checked                       | checked                   |
+  | Heat                    | refuses                       | refuses                   |
+
+  A call is any the helper sees (`call.seen`, ADR 036), answered or not,
+  paused or not, call offers on or off. A dictation is Sondine's own
+  (ADR 056), heard or its text still being made, or a dictation app's open
+  `listens` span seen within 30 s (known only while Sondine captures).
+
+- **A call that begins during a job** lets the request under way finish,
+  its segments kept for the job's next attempt, and the job stops before
+  its next request (`analysis.stop-after-request`, then a cancellation
+  `in-call`); it resumes after the call without sending a finished request
+  again. Stopping at once would lose up to a 55 min request's work; letting
+  the whole job run would hold the GPU for its whole length. A call or a
+  dictation with another refusal (battery, heat, memory) keeps that
+  refusal's terms.
+- **The switches.** `analysis.waitFor` stores only what the user moved
+  (version 2). With DiCoW, a switch never touched follows the table above;
+  idle turned on is kept, and the panel then waits for idle as before. A
+  row from before 0.28 wrote all three switches at each change, so a `true`
+  there cannot be told from the default: its `false` are kept, its `true`
+  read as untouched. Someone who turned idle off and on again before 0.28
+  gets DiCoW's rule; turning it on again keeps it.
+- **The words.** With an `in-use` engine and idle not chosen, the queue
+  says « reprend après l'appel » or « reprend après la dictée », never
+  « inactif »; the panel adds « personne n'est en appel ni en dictée » and
+  says of idle « Ce modèle ne l'attend pas » ; the first run and the
+  episode's hint say it transcribes even while the Mac is used
+  (`AnalysisStatus.automaticStart`).
 
 ### The notice: an episode DiCoW probably got wrong
 

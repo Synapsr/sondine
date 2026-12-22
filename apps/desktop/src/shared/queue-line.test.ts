@@ -130,3 +130,15 @@ describe("queue line", () => {
     ).toMatch(/^12 waiting · next try: /);
   });
 });
+
+describe("an engine run while the Mac is in use (DiCoW, ADR 067)", () => {
+  it("says it resumes after the call or the dictation, never when the Mac is idle", () => {
+    const call = analysis({ automaticStart: "in-use", queued, waitingFor: ["in-call"] });
+    expect(queueLineText(queueLine(call), "fr")).toBe("12 en attente · reprend après l’appel");
+    expect(queueLineText(queueLine(call), "en")).toBe("12 waiting · resumes after the call");
+    const dictating = analysis({ automaticStart: "in-use", queued, waitingFor: ["dictating"] });
+    expect(waitReasonText(dictating, conversation, "fr")).toBe("reprend après la dictée");
+    const battery = analysis({ automaticStart: "in-use", queued, waitingFor: ["on-battery"] });
+    expect(waitReasonText(battery, conversation, "fr")).toBe("reprend quand le Mac est branché");
+  });
+});

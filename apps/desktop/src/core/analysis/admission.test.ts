@@ -1,3 +1,4 @@
+import { resolveWaitFor, WAIT_FOR_ALL, WAIT_FOR_IN_USE } from "@sondine/db";
 import { describe, expect, it } from "vitest";
 import {
   admit,
@@ -6,7 +7,9 @@ import {
   SWAP_ROOM_MARGIN_BYTES,
   remainingMs,
   shouldCancel,
+  stopsAfterRequest,
   type AdmissionInput,
+  type Busy,
   type SystemSample,
 } from "./admission";
 
@@ -214,5 +217,118 @@ describe("conditions the user turned off", () => {
       admitted: false,
       reasons: ["memory"],
     });
+  });
+});
+
+describe("an engine run while the Mac is in use (DiCoW, ADR 067)", () => {
+  /** DiCoW Q8_0 before a cold load, nothing chosen by the user. */
+  const dicow: AdmissionInput = {
+    ...base,
+    peakBytes: 2.8e9,
+    automaticStart: "in-use",
+    waitFor: resolveWaitFor({}, WAIT_FOR_IN_USE),
+  };
+  /** Nemotron, as before: the engine says nothing, so it waits for idle. */
+  const nemotron: AdmissionInput = { ...base, waitFor: resolveWaitFor({}, WAIT_FOR_ALL) };
+  const used: Partial<SystemSample> = { idleSeconds: 0 };
+
+  const table: readonly [string, AdmissionInput, Partial<SystemSample>, Busy, string[]][] = [
+    ["DiCoW, on power, Mac in use", dicow, used, null, []],
+    ["DiCoW, on power, idle", dicow, {}, null, []],
+    ["DiCoW, on battery, Mac in use", dicow, { ...used, onBattery: true }, null, ["on-battery"]],
+    ["DiCoW, on battery, idle", dicow, { onBattery: true }, null, ["on-battery"]],
+    ["DiCoW, power unknown", dicow, { onBattery: null }, null, ["on-battery"]],
+    ["DiCoW, normal pressure", dicow, used, null, []],
+    ["DiCoW, warn pressure", dicow, { ...used, memoryPressure: "warn" }, null, []],
+    ["DiCoW, critical pressure", dicow, { memoryPressure: "critical" }, null, ["memory"]],
+    // As for a request: only a critical reading refuses.
+    ["DiCoW, pressure unknown", dicow, { memoryPressure: null }, null, []],
+    ["DiCoW, hot", dicow, { thermalState: "serious" }, null, ["thermal"]],
+    [
+      "DiCoW, no swap room",
+      dicow,
+      { swapRoomBytes: 2.8e9 + SWAP_ROOM_MARGIN_BYTES - 1 },
+      null,
+      ["memory"],
+    ],
+    ["DiCoW, during a call", dicow, used, "call", ["in-call"]],
+    ["DiCoW, during a call, idle", dicow, {}, "call", ["in-call"]],
+    ["DiCoW, during a dictation", dicow, used, "dictation", ["dictating"]],
+    ["DiCoW, a call on battery", dicow, { onBattery: true }, "call", ["on-battery", "in-call"]],
+    [
+      "DiCoW, warm, a call begins",
+      { ...dicow, warm: true, swapBaselineBytes: 1 * GB },
+      used,
+      "call",
+      ["in-call"],
+    ],
+    [
+      "DiCoW, requested during a call on battery",
+      { ...dicow, requested: true },
+      { onBattery: true },
+      "call",
+      [],
+    ],
+    [
+      "DiCoW, the user asked to wait for idle",
+      { ...dicow, waitFor: resolveWaitFor({ idle: true }, WAIT_FOR_IN_USE) },
+      used,
+      null,
+      ["not-idle"],
+    ],
+    [
+      "DiCoW, the user asked to wait for normal pressure",
+      { ...dicow, waitFor: resolveWaitFor({ memory: true }, WAIT_FOR_IN_USE) },
+      { memoryPressure: "warn" },
+      null,
+      ["memory"],
+    ],
+    [
+      "DiCoW, the user let it run on battery",
+      { ...dicow, waitFor: resolveWaitFor({ power: false }, WAIT_FOR_IN_USE) },
+      { ...used, onBattery: true },
+      null,
+      [],
+    ],
+    ["Nemotron, on power, Mac in use", nemotron, used, null, ["not-idle"]],
+    ["Nemotron, on power, idle", nemotron, {}, null, []],
+    ["Nemotron, warn pressure", nemotron, { memoryPressure: "warn" }, null, ["memory"]],
+    // Nemotron keeps its rule: a call is not one of its conditions.
+    ["Nemotron, during a call, idle", nemotron, {}, "call", []],
+    ["Nemotron, during a dictation, in use", nemotron, used, "dictation", ["not-idle"]],
+  ];
+
+  it.each(table)("%s", (_name, input, sample, busy, reasons) => {
+    const decision = admit({ ...input, busy, sample: { ...ok, ...sample } });
+    expect(decision.admitted ? [] : decision.reasons).toEqual(reasons);
+  });
+
+  it("refuses a call before reading memory", () => {
+    const sample = { ...ok, idleSeconds: 0, memoryPressure: null, swapRoomBytes: null };
+    expect(
+      admitCheap({
+        sample,
+        requested: false,
+        waitFor: resolveWaitFor({}, WAIT_FOR_IN_USE),
+        automaticStart: "in-use",
+        busy: "call",
+      }),
+    ).toEqual({ admitted: false, reasons: ["in-call"] });
+  });
+
+  it("lets the request under way finish when only a call or a dictation refuses", () => {
+    for (const reasons of [["in-call"], ["dictating"], ["in-call", "dictating"]] as const) {
+      const decision = { admitted: false, reasons } as const;
+      expect(stopsAfterRequest(decision)).toBe(true);
+      expect(shouldCancel(decision, null)).toBe(false);
+    }
+    // Anything else keeps its own terms.
+    const hot = { admitted: false, reasons: ["thermal", "in-call"] } as const;
+    expect(stopsAfterRequest(hot)).toBe(false);
+    expect(shouldCancel(hot, 1)).toBe(true);
+    const battery = { admitted: false, reasons: ["on-battery", "in-call"] } as const;
+    expect(shouldCancel(battery, 59_999)).toBe(false);
+    expect(shouldCancel(battery, null)).toBe(true);
+    expect(stopsAfterRequest({ admitted: true })).toBe(false);
   });
 });

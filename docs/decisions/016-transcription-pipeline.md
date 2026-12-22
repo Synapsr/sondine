@@ -188,7 +188,15 @@ identity, and publish and worker gaps; this version answers them.
   none followed by a success, 2026-11-19). Asking for normal pressure
   between jobs unloaded and reloaded the engine for every job (8 loads for
   8 jobs, swap from 19.5 to 24.9 GB, 2026-11-05). Automatic jobs also need
-  idle: 2 min without input, or the screen locked or asleep. A user request
+  idle: 2 min without input, or the screen locked or asleep. That is the
+  rule of an engine that declares nothing (Nemotron, the journal's model):
+  an engine whose resources say `automaticStart: "in-use"` (DiCoW, 2.8 GB
+  at most, and Parakeet; ADR 067) starts on power while the Mac is in use,
+  at warn pressure (critical, heat and swap room still refuse), but never
+  during a call the helper sees or a dictation, Sondine's or a dictation
+  app's (Téo, 2026-12-22). A call or a dictation that begins during its job
+  lets the request under way finish, its work kept, and the job stops before
+  the next one: up to a 55 min request's work is not thrown away. A user request
   skips idle and AC, and loads at warn pressure, not critical, with the same
   swap room: Téo's Mac sat at warn with 16.7 GB of swap for hours, so a
   request he made never started (Téo chose to load anyway, 2026-11-07). Pressure is not read while the
@@ -220,7 +228,11 @@ identity, and publish and worker gaps; this version answers them.
   from the sidebar's queue line and on the status screen. There the user may
   stop automatic jobs waiting for power, idle, or normal memory pressure
   (warn then suffices, as for a request); heat, critical pressure and swap
-  room always count (Téo, 2026-11-08: start now rather than wait for idle). While pressure
+  room always count (Téo, 2026-11-08: start now rather than wait for idle).
+  Only a switch the user moved is stored (`analysis.waitFor`, `v: 2`), so one
+  never touched follows the engine; asking to wait for idle with DiCoW is
+  kept. A row from before 0.28 wrote every switch at each change: its `false`
+  are kept as choices, its `true` read as the default they equal. While pressure
   refuses, it adds what holds the memory: with the compressor on a Mac above
   3 GB, macOS (XNU `vm_pageout.c`) leaves warning once the RAM the
   compressor occupies is under 40 % of it plus the uncompressed pages, and
@@ -486,8 +498,9 @@ identity, and publish and worker gaps; this version answers them.
 ## Consequences
 
 - Transcripts appear when the Mac is on AC and idle, unless Téo asks; capture
-  is never slowed by analysis. If idle windows prove too rare, the rule is
-  revisited with measurements.
+  is never slowed by analysis. Idle windows proved too rare for DiCoW: ten
+  recordings waited over half an hour on 2026-12-22, so an engine light
+  enough now starts while the Mac is in use (ADR 067).
 - A call on the built-in speakers was transcribed twice (mic and system)
   until M3's echo evidence (`echo/1`, 2026-11-07), and the mic's copy of the
   far side could outweigh the user's voice in a short call: `self` could

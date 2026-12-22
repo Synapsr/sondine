@@ -221,3 +221,67 @@ describe("why transcription waits", () => {
     });
   });
 });
+
+describe("an engine run while the Mac is in use (DiCoW, ADR 067)", () => {
+  const dicow: AnalysisCheck = {
+    ...ready,
+    automaticStart: "in-use",
+    waitFor: { power: true, idle: false, memory: false },
+    idleSeconds: 2,
+  };
+
+  it("adds the call and dictation row, and says idle is not waited for", () => {
+    const rows = checkRows(dicow);
+    expect(rows.map((row) => row.key)).toEqual([
+      "model",
+      "power",
+      "idle",
+      "busy",
+      "heat",
+      "memory",
+    ]);
+    expect(rows.find((row) => row.key === "idle")).toEqual({
+      key: "idle",
+      ok: true,
+      detail: { kind: "in-use" },
+      waitedFor: false,
+    });
+    expect(rows.find((row) => row.key === "busy")).toEqual({
+      key: "busy",
+      ok: true,
+      detail: null,
+      waitedFor: null,
+    });
+  });
+
+  it("says a call or a dictation holds it, which a request skips", () => {
+    const call: AnalysisCheck = { ...dicow, reasons: ["in-call"] };
+    expect(unmet(call)).toEqual([["busy", { kind: "in-call" }]]);
+    expect(checkSummary(status({ conversations: 1 }), call, checkRows(call))).toBe("request-now");
+    expect(unmet({ ...dicow, reasons: ["dictating"] })).toEqual([["busy", { kind: "dictating" }]]);
+    expect(checkRows({ ...call, requested: true }).map((row) => row.key)).toEqual([
+      "model",
+      "heat",
+      "memory",
+    ]);
+  });
+
+  it("keeps the idle condition the user asked for, and one they turned off", () => {
+    const asked: AnalysisCheck = {
+      ...dicow,
+      waitFor: { ...dicow.waitFor, idle: true },
+      waitForChosen: { power: false, idle: true, memory: false },
+      reasons: ["not-idle"],
+    };
+    expect(unmet(asked)).toEqual([["idle", { kind: "used", seconds: 2 }]]);
+    const off: AnalysisCheck = {
+      ...dicow,
+      waitForChosen: { power: false, idle: true, memory: false },
+    };
+    expect(checkRows(off).find((row) => row.key === "idle")?.detail).toEqual({ kind: "waived" });
+  });
+
+  it("has no such row for Nemotron", () => {
+    expect(checkRows(ready).some((row) => row.key === "busy")).toBe(false);
+  });
+});

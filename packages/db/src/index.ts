@@ -214,7 +214,6 @@ export {
   setWaitFor,
   WAIT_FOR_ALL,
   WAIT_FOR_IN_USE,
-  waitFor,
   waitForChoices,
   type WaitFor,
   type WaitForChoices,

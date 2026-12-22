@@ -259,9 +259,7 @@ export const LISTEN_FRESH_MS = 30_000;
 export function dictationAppListening(db: Database, nowMs: number): boolean {
   const apps = dictationApps(db);
   const open = db
-    .statement(
-      `SELECT bundle_id FROM listens WHERE end_reason IS NULL AND last_seen_wall_ms >= ?`,
-    )
+    .statement(`SELECT bundle_id FROM listens WHERE end_reason IS NULL AND last_seen_wall_ms >= ?`)
     .all(nowMs - LISTEN_FRESH_MS);
   return open.some((row) => apps.has(str(row, "bundle_id")));
 }

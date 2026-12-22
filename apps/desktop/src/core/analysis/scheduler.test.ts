@@ -13,6 +13,7 @@ import {
 import { waitUntil } from "../../../test/support";
 import type { ReadTrackAudio } from "../audio/track-audio";
 import { runEpisodePass } from "../episodes/episode-pass";
+import type { Busy } from "./admission";
 import { AnalysisScheduler, defaultSchedulerTiming, type SchedulerTiming } from "./scheduler";
 import type { WorkerProcessTools } from "./worker-process";
 
@@ -91,6 +92,7 @@ function scheduled(
     readonly now?: () => number;
     readonly tracesPerWarmSession?: number;
     readonly onStatus?: (status: AnalysisStatus) => void;
+    readonly busy?: () => Busy;
   } = {},
 ) {
   const readAudio = options.readAudio ?? regionAudioReader(temp.db);
@@ -105,6 +107,7 @@ function scheduled(
       ? {}
       : { dictationEngine: () => options.dictationEngine ?? null }),
     ...(options.dictated === undefined ? {} : { dictated: options.dictated }),
+    ...(options.busy === undefined ? {} : { busy: options.busy }),
     readAudio: () => readAudio,
     signals: (options.signals ?? fakeSignals()).service,
     processes: options.processes ?? quietProcesses(),
@@ -1333,6 +1336,8 @@ describe("what transcription waits for", () => {
     expect(check).toEqual({
       requested: false,
       waitFor: { power: true, idle: true, memory: true },
+      automaticStart: "idle",
+      waitForChosen: { power: false, idle: false, memory: false },
       remote: false,
       reasons: ["not-idle"],
       onBattery: false,
@@ -1415,7 +1420,7 @@ describe("what transcription waits for", () => {
     created.start();
     await new Promise((resolve) => setTimeout(resolve, 60));
     expect(engine.requests).toHaveLength(0);
-    expect(created.setWaitFor("idle", false)).toEqual({ power: true, idle: false, memory: true });
+    expect(created.setWaitFor("idle", false)).toEqual({ idle: false });
     await waitUntil(() => engine.requests.length > 0, { label: "started while used" });
     const check = await created.check();
     expect(check.waitFor.idle).toBe(false);
@@ -1428,5 +1433,189 @@ describe("what transcription waits for", () => {
     const check = await scheduled(engine, { signals }).check();
     expect(check.reasons).toEqual([]);
     expect([check.swapRoomBytes, check.swapRoomNeededBytes]).toEqual([null, null]);
+  });
+});
+
+describe("an engine run while the Mac is in use (DiCoW, ADR 067)", () => {
+  /** DiCoW's terms on the fake engine: it declares `in-use`. */
+  const inUse = (base: FakeEngine = fakeEngine()): FakeEngine => ({
+    ...base,
+    resources: { ...base.resources, automaticStart: "in-use" },
+  });
+
+  it("starts on power while the Mac is used, at warn pressure", async () => {
+    const signals = fakeSignals({ idleSeconds: 0, memoryPressure: "warn" });
+    const engine = inUse();
+    scheduled(engine, { signals }).start();
+    await waitUntil(() => succeededJobs() === 1, { label: "published while used" });
+  });
+
+  it("keeps Nemotron's rule: an engine that says nothing waits for idle and normal pressure", async () => {
+    const signals = fakeSignals({ idleSeconds: 0 });
+    const engine = fakeEngine();
+    const created = scheduled(engine, { signals });
+    created.start();
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    expect(engine.requests).toHaveLength(0);
+    signals.set({ idleSeconds: 300, memoryPressure: "warn" });
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    expect(engine.requests).toHaveLength(0);
+    expect(statuses.at(-1)?.automaticStart).toBe("idle");
+  });
+
+  it("waits on battery, and at critical pressure", async () => {
+    const signals = fakeSignals({ idleSeconds: 0, onBattery: true });
+    const engine = inUse();
+    const created = scheduled(engine, { signals });
+    created.start();
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    expect((await created.check()).reasons).toEqual(["on-battery"]);
+    signals.set({ onBattery: false, memoryPressure: "critical" });
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    expect(engine.requests).toHaveLength(0);
+    expect((await created.check()).reasons).toEqual(["memory"]);
+    signals.set({ memoryPressure: "warn" });
+    await waitUntil(() => succeededJobs() === 1, { label: "published once memory allows" });
+  });
+
+  it.each([
+    ["call", "in-call"],
+    ["dictation", "dictating"],
+  ] as const)("never starts during a %s, and starts once it ends", async (kind, reason) => {
+    let busy: Busy = kind;
+    const signals = fakeSignals({ idleSeconds: 0 });
+    const engine = inUse();
+    const created = scheduled(engine, { signals, busy: () => busy });
+    created.start();
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    expect(engine.requests).toHaveLength(0);
+    expect(statuses.at(-1)?.waitingFor).toEqual([reason]);
+    expect((await created.check()).reasons).toEqual([reason]);
+    busy = null;
+    created.wake();
+    await waitUntil(() => succeededJobs() === 1, { label: `published after the ${kind}` });
+  });
+
+  it("transcribes the user's request during a call, on battery", async () => {
+    const signals = fakeSignals({ idleSeconds: 0, onBattery: true });
+    const engine = inUse();
+    const created = scheduled(engine, { signals, busy: () => "call" });
+    expect(created.request(episodeId)?.outcome).toBe("already-queued");
+    created.start();
+    await waitUntil(() => succeededJobs() === 1, { label: "request published" });
+  });
+
+  it("keeps the user's explicit choice to wait for idle", async () => {
+    const signals = fakeSignals({ idleSeconds: 0 });
+    const engine = inUse();
+    const created = scheduled(engine, { signals });
+    expect(created.setWaitFor("idle", true)).toEqual({ idle: true });
+    created.start();
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    expect(engine.requests).toHaveLength(0);
+    const check = await created.check();
+    expect(check).toMatchObject({
+      automaticStart: "in-use",
+      waitFor: { power: true, idle: true, memory: false },
+      waitForChosen: { power: false, idle: true, memory: false },
+      reasons: ["not-idle"],
+    });
+    // The status says the Mac waits for idle again.
+    expect(statuses.at(-1)?.automaticStart).toBe("idle");
+    signals.set({ idleSeconds: 300 });
+    await waitUntil(() => succeededJobs() === 1, { label: "published once idle" });
+  });
+
+  it("reads a row from before 0.28 as the default, but for what was turned off", async () => {
+    // Every switch was written at each change: idle's `true` is the old default.
+    temp.db
+      .statement("INSERT INTO settings (key, value, updated_at_ms) VALUES (?, ?, 0)")
+      .run("analysis.waitFor", JSON.stringify({ power: false, idle: true, memory: true }));
+    const signals = fakeSignals({ idleSeconds: 0, onBattery: true, memoryPressure: "warn" });
+    const created = scheduled(inUse(), { signals });
+    const check = await created.check();
+    expect(check.waitFor).toEqual({ power: false, idle: false, memory: false });
+    expect(check.waitForChosen).toEqual({ power: true, idle: false, memory: false });
+    expect(check.reasons).toEqual([]);
+  });
+
+  it("says in the status and the check that it starts while the Mac is in use", async () => {
+    const created = scheduled(inUse(), { signals: fakeSignals({ idleSeconds: 0 }) });
+    const check = await created.check();
+    expect(check).toMatchObject({
+      automaticStart: "in-use",
+      waitFor: { power: true, idle: false, memory: false },
+      waitForChosen: { power: false, idle: false, memory: false },
+      reasons: [],
+    });
+    created.start();
+    await waitUntil(() => statuses.at(-1)?.automaticStart === "in-use", { label: "status" });
+  });
+
+  it("finishes the request under way when a call begins, then waits for its end", async () => {
+    let busy: Busy = null;
+    const signals = fakeSignals({ idleSeconds: 0 });
+    const base = fakeEngine();
+    let calls = 0;
+    const release = Promise.withResolvers<void>();
+    // Requests of 4 s at most: the 10 s region, with its roll, goes in four.
+    const engine: FakeEngine = {
+      ...inUse(base),
+      capabilities: { ...base.capabilities, maxRequestSeconds: 4 },
+      async transcribe(request, options) {
+        calls += 1;
+        // The second request runs while the call begins.
+        if (calls === 2) await release.promise;
+        return base.transcribe(request, options);
+      },
+    };
+    const created = scheduled(engine, { signals, busy: () => busy });
+    created.start();
+    await waitUntil(() => calls === 2, { label: "second request sent" });
+    busy = "call";
+    await waitUntil(() => logged("analysis.stop-after-request").length === 1, {
+      label: "the call seen",
+    });
+    // Not cancelled: the request under way goes on.
+    expect(jobState()).toBe("running");
+    release.resolve();
+    await waitUntil(() => jobState() === "queued", { label: "stopped after its request" });
+    expect(base.requests).toHaveLength(2);
+    expect(logged("analysis.cancelled")[0]?.fields).toMatchObject({ reasons: "in-call" });
+    expect(statuses.at(-1)?.waitingFor).toEqual(["in-call"]);
+    busy = null;
+    created.wake();
+    await waitUntil(() => jobState() === "succeeded", { label: "published after the call" });
+    // The two requests done before the call are not sent again.
+    expect(base.requests).toHaveLength(4);
+  });
+
+  it("goes on when the call ends before the request does", async () => {
+    let busy: Busy = null;
+    const signals = fakeSignals({ idleSeconds: 0 });
+    const base = fakeEngine();
+    let calls = 0;
+    const release = Promise.withResolvers<void>();
+    const engine: FakeEngine = {
+      ...inUse(base),
+      capabilities: { ...base.capabilities, maxRequestSeconds: 4 },
+      async transcribe(request, options) {
+        calls += 1;
+        if (calls === 2) await release.promise;
+        return base.transcribe(request, options);
+      },
+    };
+    scheduled(engine, { signals, busy: () => busy }).start();
+    await waitUntil(() => calls === 2, { label: "second request sent" });
+    busy = "dictation";
+    await waitUntil(() => logged("analysis.stop-after-request").length === 1, {
+      label: "the dictation seen",
+    });
+    busy = null;
+    // The next look admits the job again: nothing stops it.
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    release.resolve();
+    await waitUntil(() => jobState() === "succeeded", { label: "published in one attempt" });
+    expect(logged("analysis.cancelled")).toHaveLength(0);
   });
 });

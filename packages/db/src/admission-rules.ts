@@ -58,11 +58,6 @@ export function resolveWaitFor(choices: WaitForChoices, defaults: WaitFor): Wait
   };
 }
 
-/** What an engine that waits for idle waits for: `resolveWaitFor` on `WAIT_FOR_ALL`. */
-export function waitFor(db: Database): WaitFor {
-  return resolveWaitFor(waitForChoices(db), WAIT_FOR_ALL);
-}
-
 export function setWaitFor(
   db: Database,
   condition: keyof WaitFor,
