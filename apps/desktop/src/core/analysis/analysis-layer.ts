@@ -17,6 +17,8 @@ import {
   READABLE_VOCABULARY_ARTIFACT,
   shareEngine,
   type AsrEngine,
+  type CatalogArtifact,
+  type InstalledArtifact,
   type ReadableFiles,
 } from "@sondine/engines";
 import { usageError } from "@sondine/protocol";
@@ -81,6 +83,34 @@ export function engineSlot() {
 }
 
 /**
+ * DiCoW's files on this Mac (ADR 067): its weights and the diarizer, without
+ * which it cannot run (null), and its capitals and punctuation's, which it
+ * runs without (`readable missing`). Those are read at each request, never part
+ * of the engine's key: a download that ends during a transcription must not
+ * replace the engine that runs it, and one that failed leaves DiCoW as it was.
+ */
+export function dicowFiles(
+  installed: (artifactId: string) => InstalledArtifact | null,
+  dicowModel: CatalogArtifact,
+  readableBinary: string | null,
+): {
+  readonly model: InstalledArtifact;
+  readonly diarizer: InstalledArtifact;
+  readonly readable: () => ReadableFiles | null;
+} | null {
+  const model = installed(dicowModel.artifactId);
+  const diarizer = installed(DIARIZER_ARTIFACT.artifactId);
+  if (model === null || diarizer === null) return null;
+  const readable = (): ReadableFiles | null => {
+    const weights = installed(READABLE_MODEL_ARTIFACT.artifactId);
+    const vocabulary = installed(READABLE_VOCABULARY_ARTIFACT.artifactId);
+    if (readableBinary === null || weights === null || vocabulary === null) return null;
+    return { binary: readableBinary, model: weights, vocabulary };
+  };
+  return { model, diarizer, readable };
+}
+
+/**
  * The compute server the user chose (ADR 040), or this Mac's engine: the
  * reference one (ADR 016), or the light one when the user picked it
  * (ADR 062), Qwen3-ASR from 16 GB and Parakeet's shared worker below, or
@@ -132,18 +162,10 @@ export const finalEngineLayer = Layer.effect(
         }),
       );
     };
-    // Read at each request, never part of the engine's key: a download that
-    // ends during a transcription must not replace the engine that runs it.
-    const readable = (): ReadableFiles | null => {
-      const model = models.installed(READABLE_MODEL_ARTIFACT.artifactId);
-      const vocabulary = models.installed(READABLE_VOCABULARY_ARTIFACT.artifactId);
-      if (readableBinary === null || model === null || vocabulary === null) return null;
-      return { binary: readableBinary, model, vocabulary };
-    };
     const dicow = (binary: string): AsrEngine | null => {
-      const model = models.installed(dicowModel.artifactId);
-      const diarizer = models.installed(DIARIZER_ARTIFACT.artifactId);
-      if (dicowBinary === null || model === null || diarizer === null) return null;
+      const files = dicowFiles(models.installed, dicowModel, readableBinary);
+      if (dicowBinary === null || files === null) return null;
+      const { model, diarizer, readable } = files;
       return keep(`dicow:${model.path}:${diarizer.path}`, () =>
         createDicowNativeEngine({ dicowBinary, speechBinary: binary, model, diarizer, readable }),
       );

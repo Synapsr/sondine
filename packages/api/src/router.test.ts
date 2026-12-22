@@ -157,6 +157,7 @@ const models: ModelsStatus = {
   memoryBytes: 32 * 1024 ** 3,
   light: [],
   dicow: [],
+  dicowOptional: [],
 };
 
 const voiceRead: VoiceReadStatus = {

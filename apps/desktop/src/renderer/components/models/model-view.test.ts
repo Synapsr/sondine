@@ -27,6 +27,7 @@ const status = (entry: ModelArtifactStatus, patch: Partial<ModelsStatus> = {}): 
   memoryBytes: 32 * 1024 ** 3,
   light: [],
   dicow: [],
+  dicowOptional: [],
   ...patch,
 });
 
@@ -77,7 +78,14 @@ describe("model view", () => {
     expect(modelsReady(status(artifact({ phase: "ready" })))).toBe(true);
     expect(modelsReady(status(artifact()))).toBe(false);
     expect(
-      modelsReady({ artifacts: [], freeDiskBytes: 0, memoryBytes: 0, light: [], dicow: [] }),
+      modelsReady({
+        artifacts: [],
+        freeDiskBytes: 0,
+        memoryBytes: 0,
+        light: [],
+        dicow: [],
+        dicowOptional: [],
+      }),
     ).toBe(false);
     expect(modelsBusy(status(artifact({ phase: "verifying" })))).toBe(true);
     expect(modelsBusy(status(artifact({ phase: "found" })))).toBe(false);

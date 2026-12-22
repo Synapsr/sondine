@@ -2447,6 +2447,11 @@ export const ModelsStatus = z.strictObject({
    * of its capitals and punctuation, without which DiCoW still runs.
    */
   dicow: z.array(z.string()),
+  /**
+   * Of `dicow`, the files DiCoW runs without (its capitals and punctuation's):
+   * while one is missing the app says DiCoW is ready, and offers it alone.
+   */
+  dicowOptional: z.array(z.string()),
 });
 export type ModelsStatus = z.output<typeof ModelsStatus>;
 
