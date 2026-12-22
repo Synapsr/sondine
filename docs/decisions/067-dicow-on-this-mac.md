@@ -617,68 +617,13 @@ the fix: the Cloud's (ADR 066), on this Mac too.
   English, a build signed with the Developer ID (only ad hoc here), and a
   Mac of 8 GB.
   Contractions stay apart: the module changes no word (a known limit).
-
-### Proposed: the conversations already transcribed without marks
-
-Not built; a proposal for Téo. From 2026-12-12 until the Cloud's server
-ran `readable large` (2026-12-22 08:46 UTC, #154), the Cloud's DiCoW sent
-its text without capitals or punctuation. A conversation transcribed by
-DiCoW on this Mac before this change is in the same state. The text is
-on the Mac already. Writing its marks needs neither its audio nor the
-server, so nothing leaves the Mac and no Cloud credit is spent.
-
-- **Which ones.** A conversation qualifies when its current transcript
-  (the `asr` run in `analysis_runs`) comes from DiCoW and its
-  `engine_runtime` names no `readable` outcome. DiCoW here means the
-  Cloud's `dicow-v3.3-large-nemotron-diar` or this Mac's native engine.
-  The text must also be bare, as `sondine-readable` judges it, and in one
-  of its 23 languages. A conversation from any other engine never
-  qualifies, nor one whose segments already carry marks.
-- **When.** Only once the readable model is on the Mac. It comes with
-  DiCoW's download. A person on the Cloud with no local DiCoW downloads it
-  alone (0.28 GB), and only when they choose to. The repair is a
-  background job in the existing queue, under new transcriptions, one
-  conversation at a time, at the queue's low priority. It needs about
-  7 s an hour of conversation with `large`.
-- **What the person sees.** A notice in Settings › Transcription, never
-  a prompt at launch, and nothing changes before they say yes. Proposed
-  words, to be approved:
-  - FR « {count} conversations transcrites sans majuscules ni ponctuation.
-    Sondine peut les écrire sur ce Mac, sans toucher aux mots ni aux
-    corrections. » with the button « Mettre en forme ».
-  - EN "{count} conversations transcribed without capitals or punctuation.
-    Sondine can write them on this Mac, without touching the words or your
-    corrections." with the button "Format them".
-
-  The queue card counts what is left. A formatted conversation reads as
-  usual; its details give « Mise en forme sur ce Mac » / "Formatted on
-  this Mac".
-
-- **The person's corrections.** The pass formats the engine's text
-  (`original_text`), never the corrected one. A segment the person
-  corrected goes in with every word listed in `corrected`, so it comes
-  back to the byte. Each `transcript_edit` assertion is then applied again
-  over the new transcript, as after « Retranscrire »
-  (`transcript-edits.ts`). Times, voices and names are copied from the
-  run before. The module refuses any answer whose words differ
-  (`checked: false`); in that case the conversation keeps its text and is
-  not tried again.
-- **Going back.** The formatted transcript is a new `asr` run derived
-  from the previous one, and records it in `engine_config`
-  (`derived_from`, `readable large`). The previous run is kept, not
-  deleted. Two ways back:
-  - one conversation: its menu offers « Revenir au texte d'origine » /
-    "Back to the original text", which makes the previous run current
-    again, corrections included;
-  - all of them: the same notice offers it for every conversation this
-    pass formatted.
-
-  « Retranscrire » still works as before.
-
-- **Not in the report.** ADR 042's report gets no new field for this: a
-  field would need a new version of its question.
-- **To measure before building it:** the time on a real library, and the
-  search index rebuilt for each conversation.
+- **Conversations already transcribed** without marks, by the Cloud since
+  2026-12-12 or by DiCoW on this Mac, stay as they are: no pass repairs them
+  (Téo, 2026-12-22: « si c'est juste de la ponctuation et des majuscules,
+  ça va »). « Retranscrire » transcribes one again, on request, with the
+  engine chosen now, which writes the marks: Nemotron, the Cloud's DiCoW
+  since its server runs `readable large` (2026-12-22, #154), or DiCoW on this
+  Mac once the readable model's two files are installed.
 
 ## Cost
 
