@@ -592,7 +592,7 @@ function Untranscribed({ detail, status }: { detail: EpisodeDetail; status: Stat
       <div className="flex flex-wrap items-center justify-center gap-s">
         {noModel || detail.requested ? null : <TranscribeButton episode={episode} />}
         {noModel || detail.requested || view !== null || !canTranscribe(episode) ? null : (
-          <TranscribeHint />
+          <TranscribeHint automaticStart={status?.analysis.automaticStart ?? "idle"} />
         )}
         {noModel ? (
           // The page's one forward action.

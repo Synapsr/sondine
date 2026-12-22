@@ -23,6 +23,7 @@ import { Database } from "../database";
 import { HelperClient, type HelperRequestError } from "../helper/helper-client";
 import { Listening } from "../listening";
 import { log } from "../log";
+import { PersonBusy } from "../person-busy";
 import { CoreState } from "../status/core-state";
 import {
   CALL_END_GRACE_MS,
@@ -103,6 +104,7 @@ export const callOffersLayer = (options: CallOffersOptions = {}) =>
       const listening = yield* Listening;
       const state = yield* CoreState;
       const importer = yield* Importer;
+      const busy = yield* PersonBusy;
       const now = options.now ?? Date.now;
       const endGraceMs = options.endGraceMs ?? CALL_END_GRACE_MS;
 
@@ -120,6 +122,10 @@ export const callOffersLayer = (options: CallOffersOptions = {}) =>
       /** When the call listened to is over, if its app has not been seen again by then. */
       const endAt = yield* Ref.make<number | null>(null);
       const wake = yield* Queue.sliding<void>(1);
+      // Any call the helper sees, answered or not, paused or not, offers on or
+      // off: the queue's in-use engines wait for its end (ADR 067).
+      let calling = false;
+      busy.register("call", () => calling);
 
       const settings = Effect.sync((): CallOfferSettings => ({
         enabled: callOffersEnabled(db),
@@ -152,6 +158,7 @@ export const callOffersLayer = (options: CallOffersOptions = {}) =>
       const evaluate = Effect.gen(function* () {
         const intent = yield* listening.intent;
         const seen = [...(yield* Ref.get(calls)).values()];
+        calling = seen.some((call) => call.endedMs === null);
         const input = {
           enabled: callOffersEnabled(db),
           flags: intent.flags,

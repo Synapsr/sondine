@@ -195,6 +195,11 @@ export class DictationController {
     rmSync(join(deps.dataDir, "run", "dictation"), { recursive: true, force: true });
   }
 
+  /** A dictation is heard, or its text still being made: the queue's in-use engines wait (ADR 067). */
+  active(): boolean {
+    return this.#current !== null || this.#finishing.size > 0;
+  }
+
   status(): DictationStatus {
     const settings = this.#deps.settings();
     return {

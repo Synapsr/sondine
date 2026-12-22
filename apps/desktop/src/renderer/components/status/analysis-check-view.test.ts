@@ -7,6 +7,8 @@ const GB = 1024 ** 3;
 const ready: AnalysisCheck = {
   requested: false,
   waitFor: { power: true, idle: true, memory: true },
+  automaticStart: "idle",
+  waitForChosen: { power: false, idle: false, memory: false },
   remote: false,
   reasons: [],
   onBattery: false,
@@ -25,6 +27,7 @@ const status = (
   running: AnalysisStatus["running"] = null,
 ): AnalysisStatus => ({
   worker: "absent",
+  automaticStart: "idle",
   queued: { requested: 0, conversations: 0, moments: 0, media: 0, traces: 0, ...queued },
   running,
   waitingFor: [],

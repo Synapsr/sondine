@@ -82,7 +82,8 @@ export const DICOW_NATIVE_CAPABILITIES: AsrCapabilities = {
  * give them. The diarizer (0.58 GB) runs before the
  * worker, never beside it. Never beside the journal's model (`exclusive`,
  * ADR 028), and each request starts the worker again after its diarization,
- * so no trace runs on it.
+ * so no trace runs on it. Light enough to start while the Mac is in use, on
+ * power, outside a call or a dictation (`in-use`, Téo, 2026-12-22).
  */
 const dicowResources = (peakBytesBase: number): EngineResources => ({
   peakBytesBase,
@@ -93,6 +94,7 @@ const dicowResources = (peakBytesBase: number): EngineResources => ({
   computeUnits: ["gpu"],
   exclusive: true,
   tracesWhenWarm: false,
+  automaticStart: "in-use",
 });
 
 export const DICOW_Q8_RESOURCES: EngineResources = dicowResources(2_800_000_000);

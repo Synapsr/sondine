@@ -33,6 +33,7 @@ const conditionText: Record<CheckKey, (idleMs: number) => string> = {
   server: () => m.analysis_check_server(),
   power: () => m.analysis_check_power(),
   idle: (idleMs) => m.analysis_check_idle({ duration: formatDuration(idleMs) }),
+  busy: () => m.analysis_check_busy(),
   heat: () => m.analysis_check_heat(),
   memory: () => m.analysis_check_memory(),
 };
@@ -57,6 +58,12 @@ function detailText(detail: CheckDetail): string {
       return m.analysis_check_locked();
     case "used":
       return m.analysis_check_used({ duration: formatDuration(detail.seconds * 1000) });
+    case "in-call":
+      return m.analysis_check_in_call();
+    case "dictating":
+      return m.analysis_check_dictating();
+    case "in-use":
+      return m.analysis_check_in_use();
     case "idle":
       return m.analysis_check_idle_for({ duration: formatDuration(detail.seconds * 1000) });
     case "hot":

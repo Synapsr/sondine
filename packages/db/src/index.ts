@@ -209,7 +209,16 @@ export {
   type CaptureSpan,
   type DeletedRange,
 } from "./deleted-ranges";
-export { setWaitFor, WAIT_FOR_ALL, waitFor, type WaitFor } from "./admission-rules";
+export {
+  resolveWaitFor,
+  setWaitFor,
+  WAIT_FOR_ALL,
+  WAIT_FOR_IN_USE,
+  waitFor,
+  waitForChoices,
+  type WaitFor,
+  type WaitForChoices,
+} from "./admission-rules";
 export {
   NO_REMOTE_TROUBLE,
   remoteTrouble,
@@ -221,6 +230,7 @@ export {
   DEFAULT_DICTATION_APPS,
   dictationAppOf,
   dictationApps,
+  dictationAppListening,
   DICTATION_TEXT_APPS,
   dictationText,
   dictationTextPastTaken,

@@ -61,6 +61,8 @@ const reasonText: Record<
   "power-and-idle": (options) => m.queue_reason_power_and_idle({}, options),
   "on-battery": (options) => m.queue_reason_on_battery({}, options),
   "not-idle": (options) => m.queue_reason_not_idle({}, options),
+  "in-call": (options) => m.queue_reason_in_call({}, options),
+  dictating: (options) => m.queue_reason_dictating({}, options),
   thermal: (options) => m.queue_reason_thermal({}, options),
   memory: (options) => m.queue_reason_memory({}, options),
   swap: (options) => m.queue_reason_swap({}, options),

@@ -244,3 +244,24 @@ export function listeningApps(db: Database, installed: ReadonlySet<string>): Lis
   }
   return [...seen, ...waiting];
 }
+
+/**
+ * The helper proves an open span still active at each clock, every 10 s
+ * while it captures: a span not seen for longer is one it lost.
+ */
+export const LISTEN_FRESH_MS = 30_000;
+
+/**
+ * A dictation app listens now (ADR 020): an open span of an app that counts
+ * as dictation, seen within `LISTEN_FRESH_MS`. Known only while Sondine
+ * captures; the queue's in-use engines wait for its end (ADR 067).
+ */
+export function dictationAppListening(db: Database, nowMs: number): boolean {
+  const apps = dictationApps(db);
+  const open = db
+    .statement(
+      `SELECT bundle_id FROM listens WHERE end_reason IS NULL AND last_seen_wall_ms >= ?`,
+    )
+    .all(nowMs - LISTEN_FRESH_MS);
+  return open.some((row) => apps.has(str(row, "bundle_id")));
+}

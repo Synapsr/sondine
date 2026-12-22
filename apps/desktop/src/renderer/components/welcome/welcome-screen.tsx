@@ -644,6 +644,7 @@ function StartStep({ onBack }: { onBack: () => void }) {
       <StartBody
         lead={listening ? m.welcome_already_listening() : m.welcome_start_lead()}
         notes={notes}
+        automaticStart={status.data?.analysis.automaticStart ?? "idle"}
       />
       {complete.error === null ? null : (
         <p role="alert" className="text-error">
@@ -683,6 +684,7 @@ function AgainDoneStep({ onBack, onDone }: { onBack: () => void; onDone: () => v
       <StartBody
         lead={isListening(status.data) ? m.welcome_again_listening() : m.welcome_again_paused()}
         notes={notes}
+        automaticStart={status.data?.analysis.automaticStart ?? "idle"}
       />
     </Step>
   );
