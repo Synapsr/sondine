@@ -3,6 +3,7 @@ import { createHash, randomBytes } from "node:crypto";
 import {
   chmodSync,
   existsSync,
+  symlinkSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -25,6 +26,7 @@ import {
   importArtifact,
   listInstalled,
   modelsDirectory,
+  removeArtifacts,
   verifyArtifact,
   type ImportProgress,
 } from "./store.ts";
@@ -333,6 +335,49 @@ describe("model store", () => {
       ]);
       expect(await listInstalled(join(dir, "nowhere"))).toEqual([]);
     });
+  });
+});
+
+describe("removeArtifacts", () => {
+  it("deletes a gone engine's artifact under the models folder, never the file it was imported from", async () => {
+    const other = { ...artifact, version: "def5678" };
+    for (const ref of [artifact, other]) {
+      // As an import leaves it: a clone of the user's file, read-only, and its notices.
+      const at = artifactDirectory(root, ref);
+      mkdirSync(at, { recursive: true });
+      writeFileSync(join(at, ref.fileName), content);
+      chmodSync(join(at, ref.fileName), 0o444);
+      writeFileSync(join(at, ARTIFACT_LAYOUT.manifest), "{}");
+    }
+    const deleted = await removeArtifacts(root, [
+      { artifactId: artifact.artifactId, version: artifact.version },
+      { artifactId: "never-installed", version: "1" },
+    ]);
+    expect(deleted).toEqual([{ artifactId: artifact.artifactId, version: artifact.version }]);
+    expect(existsSync(artifactDirectory(root, artifact))).toBe(false);
+    // Another version stays, and so does the user's own file.
+    expect(existsSync(artifactDirectory(root, other))).toBe(true);
+    expect(readFileSync(source).equals(content)).toBe(true);
+    await removeArtifacts(root, [{ artifactId: other.artifactId, version: other.version }]);
+    // Nothing left of the artifact id.
+    expect(readdirSync(root)).toEqual([]);
+  });
+
+  it("follows no link and takes no name that would leave the models folder", async () => {
+    const outside = join(dir, "outside");
+    mkdirSync(outside);
+    writeFileSync(join(outside, "keep.txt"), "mine");
+    mkdirSync(join(root, "linked"), { recursive: true });
+    symlinkSync(outside, join(root, "linked", "1"));
+    expect(await removeArtifacts(root, [{ artifactId: "linked", version: "1" }])).toEqual([]);
+    expect(readFileSync(join(outside, "keep.txt"), "utf8")).toBe("mine");
+    await expect(removeArtifacts(root, [{ artifactId: "..", version: "outside" }])).rejects.toThrow(
+      /not an artifact's name/,
+    );
+    await expect(removeArtifacts(root, [{ artifactId: "a/b", version: "1" }])).rejects.toThrow(
+      /not an artifact's name/,
+    );
+    expect(existsSync(outside)).toBe(true);
   });
 });
 

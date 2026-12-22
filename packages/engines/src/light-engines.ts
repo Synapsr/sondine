@@ -1,5 +1,6 @@
 import type { AsrCapabilities, AsrEngine, EngineManifest, EngineResources } from "./contract.ts";
-import { createLightEngine, lightManifest, speechDiarizer } from "./light.ts";
+import { speechDiarizer } from "./diarize.ts";
+import { createLightEngine, lightManifest } from "./light.ts";
 import { DIARIZER_ARTIFACT, LIGHT_ASR_ARTIFACT, PARAKEET_ARTIFACT } from "./models/catalog.ts";
 import type { InstalledArtifact } from "./models/store.ts";
 import { PARAKEET_MANIFEST } from "./parakeet.ts";

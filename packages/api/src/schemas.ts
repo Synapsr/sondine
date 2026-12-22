@@ -2391,9 +2391,10 @@ export const ModelArtifactStatus = z.strictObject({
    * text, from its setting; `journal`: the daily journal's model (ADR 028);
    * `dictation`: a dictation model besides Parakeet, on demand (ADR 056);
    * `light`: the light final transcription of a Mac under 32 GB (ADR 062);
+   * `dicow`: DiCoW's transcription on this Mac (ADR 067);
    * `cleanup`: the dictation's cleanup on this Mac (ADR 064).
    */
-  role: z.enum(["final", "live", "journal", "dictation", "light", "cleanup"]),
+  role: z.enum(["final", "live", "journal", "dictation", "light", "dicow", "cleanup"]),
   phase: ModelPhase,
   /** 0 to 1 within the current phase (importing by copy, downloading, verifying); null otherwise. */
   progress: z.number().min(0).max(1).nullable(),

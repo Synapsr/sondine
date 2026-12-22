@@ -4,7 +4,10 @@
 //   node fake-speech-worker.ts --scenario NAME [--log FILE] worker MODEL --device gpu --threads 4
 //
 // `normal` answers each request with one segment per 10 s chunk, speakers
-// alternating, one token per word. The other scenarios break one rule each.
+// alternating, one token per word. `dicow` answers as Sondine's DiCoW worker
+// does: one segment per turn of the request's `turns`, its voice and two
+// timed words, and the loop guard's counts. The other scenarios break one
+// rule each.
 import { appendFileSync, existsSync } from "node:fs";
 import { createInterface } from "node:readline";
 import { parseArgs } from "node:util";
@@ -45,6 +48,7 @@ if (positionals[0] !== "worker" || workerArgs[1] === undefined || !existsSync(wo
 interface Pending {
   chunks: number[];
   answered: boolean;
+  turns?: unknown;
 }
 const requests = new Map<string, Pending>();
 
@@ -99,6 +103,32 @@ function normalEnd(id: string, chunks: readonly number[]) {
     stop: "complete",
     segments,
     tokens,
+  };
+}
+
+/** DiCoW's `end`: a turn is a segment of its voice, "voice N" in two words timed within it. */
+function dicowEnd(id: string, turns: unknown) {
+  const items = Array.isArray(turns) ? (turns as [number, number, number][]) : [];
+  const segments = items.map(([speaker, start, end]) => ({
+    start,
+    end,
+    text: `voice ${speaker}`,
+    speaker,
+  }));
+  const tokens = items.flatMap(([speaker, start, end]) => [
+    { start, end: (start + end) / 2, text: "voice" },
+    { start: (start + end) / 2, end, text: ` ${speaker}` },
+  ]);
+  return {
+    type: "end",
+    id,
+    text: segments.map((segment) => segment.text).join(" "),
+    stop: "complete",
+    languages: segments.length === 0 ? [] : ["fr"],
+    segments,
+    tokens,
+    guard: { retried: 1, cut: 0 },
+    windows: { total: 4, skipped: 1 },
   };
 }
 
@@ -183,6 +213,13 @@ function answer(id: string, request: Pending) {
     case "untimed":
       send({ type: "end", id, text: "hello", stop: "complete", untimed: "no timestamp head" });
       return;
+    case "dicow":
+      for (const done of [0.5, 1]) send({ type: "progress", id, done });
+      send(dicowEnd(id, request.turns));
+      return;
+    case "dicow-no-guard":
+      send({ ...dicowEnd(id, request.turns), guard: null });
+      return;
     default:
       send(normalEnd(id, request.chunks));
   }
@@ -213,6 +250,7 @@ input.on("line", (line) => {
     case "transcribe": {
       log({ event: "transcribe", id, message: { ...message } });
       const request = requests.get(id) ?? { chunks: [], answered: false };
+      request.turns = message.turns;
       requests.set(id, request);
       answer(id, request);
       return;

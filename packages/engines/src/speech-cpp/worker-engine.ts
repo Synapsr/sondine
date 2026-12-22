@@ -116,6 +116,10 @@ export interface SpeechWorkerEngineOptions {
   readonly progress?: ProgressShape;
   /** Corrects the model's word times and the segment bounds they give; as written without it. */
   readonly wordTimes?: (segments: readonly AsrSegment[], durationSec: number) => AsrSegment[];
+  /** Members a worker of ours takes besides protocol 3's, added to `transcribe` (DiCoW's `turns`). */
+  readonly transcribeMembers?: (request: AsrRequest) => Readonly<Record<string, unknown>>;
+  /** What the worker's `end` adds to the provenance's `config` (DiCoW's loop guard); throws on a malformed `end`. */
+  readonly endConfig?: (end: RecognitionEnd) => Readonly<Record<string, string | number | boolean>>;
 }
 
 interface Worker {
@@ -689,6 +693,7 @@ export function createSpeechWorkerEngine(options: SpeechWorkerEngineOptions): As
           speakers: asked.speakers,
           language: asked.language ?? "auto",
           ...(end.readableReason == null ? {} : { readableReason: end.readableReason }),
+          ...options.endConfig?.(end),
         },
       },
       metrics: {
@@ -716,6 +721,7 @@ export function createSpeechWorkerEngine(options: SpeechWorkerEngineOptions): As
       timestamps,
       speakers,
       ...(language === undefined ? {} : { language }),
+      ...options.transcribeMembers?.(request.request),
     });
   }
 

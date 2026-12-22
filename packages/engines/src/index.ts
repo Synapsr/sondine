@@ -24,16 +24,37 @@ export {
   type TranscribeOptions,
 } from "./contract.ts";
 export {
-  createLightEngine,
-  lightManifest,
+  DIARIZER_CLOSE_GRACE_MS,
   parseDiarization,
   speechDiarizer,
-  splitAtVoices,
   waveFile,
   type Diarize,
+  type DiarizeOptions,
+  type VoiceTurn,
+} from "./diarize.ts";
+export {
+  createDicowNativeEngine,
+  createDicowPass,
+  DICOW_NATIVE_CAPABILITIES,
+  DICOW_Q5_RESOURCES,
+  DICOW_Q8_RESOURCES,
+  DICOW_WORD_TIMES,
+  dicowArtifactFor,
+  dicowArtifactsFor,
+  dicowNativeManifest,
+  dicowTurns,
+  type DicowNativeOptions,
+  type DicowPassOptions,
+  type DicowQuant,
+  type DicowTurn,
+} from "./dicow-native/engine.ts";
+export { DICOW_NATIVE_RUNTIME } from "./dicow-native/runtime.ts";
+export {
+  createLightEngine,
+  lightManifest,
+  splitAtVoices,
   type LightEngineOptions,
   type VoicePiece,
-  type VoiceTurn,
 } from "./light.ts";
 export {
   createLightParakeetEngine,
@@ -51,6 +72,8 @@ export {
   COHERE_TRANSCRIBE_2_NANO_ARTIFACT,
   COHERE_TRANSCRIBE_ARTIFACT,
   DIARIZER_ARTIFACT,
+  DICOW_Q5_ARTIFACT,
+  DICOW_Q8_ARTIFACT,
   JOURNAL_ARTIFACT,
   LIGHT_ASR_ARTIFACT,
   MODEL_CATALOG,
@@ -90,6 +113,7 @@ export {
   availableBytes,
   importArtifact,
   listInstalled,
+  removeArtifacts,
   modelsDirectory,
   sameVolume,
   sha256File,
