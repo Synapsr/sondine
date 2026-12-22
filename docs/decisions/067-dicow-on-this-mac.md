@@ -396,9 +396,10 @@ compare, and keep the version you prefer." Buttons « Comparer » /
 carry (which door, which answer): they go in the report's own field below,
 and nothing is counted twice.
 
-**What the report gains: version 2 of the question (ADR 042).** Nothing is
-collected before Téo has approved these exact fields; the coordinating
-thread presents them to him.
+**What the report gains: version 2 of the question (ADR 042).** Téo said
+yes to these three fields, `from`, `verdict` and `reverted`, on 2026-12-22,
+knowing that the yeses already given are asked again; no other field.
+Nothing is collected before PR 5 ships them.
 
 - `trials`, absent on a day without a comparison, each count rounded down
   to ADR 042's scale (1, 2, 3, 5, 10, 20, 50, 100, 200, 500), a zero left
