@@ -201,7 +201,10 @@ export function coreLayer(
     importerLayer,
     statusProjectionLayer,
     modelsLayer(options.models),
-    computeLayer(options.compute ?? developmentCompute(config)),
+    computeLayer({
+      ...(options.compute ?? developmentCompute(config)),
+      modelsDir: config.modelsDir,
+    }),
     agentAccessLayer,
     chatKeysLayer,
     // The journal's server and the dictation's cleanup take turns (ADR 064).

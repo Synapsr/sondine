@@ -824,27 +824,6 @@ describe("migrations", () => {
     expect(after("light").deviceMode).toBe("nemotron");
   }, 30_000);
 
-  it("keep Nemotron for an install that never stored a choice, DiCoW for a new one (ADR 067)", () => {
-    const setting = `INSERT INTO settings (key, value, updated_at_ms) VALUES ('live.enabled', 'true', 0);`;
-    expect(computeAfter("nemotron_kept", setting)).toMatchObject({
-      destination: "device",
-      deviceMode: "nemotron",
-    });
-    const run = `INSERT INTO track_runs (id, uid, track_key, source_kind, started_wall_ms, updated_at_ms)
-      VALUES (1, 'run-1', 'input:mic', 'input', 0, 0);`;
-    expect(computeAfter("nemotron_kept", run).deviceMode).toBe("nemotron");
-    // A stored choice is never changed.
-    expect(
-      computeAfter("nemotron_kept", storedCompute({ destination: "device", deviceMode: "dicow" }))
-        .deviceMode,
-    ).toBe("dicow");
-    // A new install stores nothing: DiCoW is its default, still to download.
-    expect(computeAfter("nemotron_kept", "").deviceMode).toBe("dicow");
-    expect(
-      temp?.db.client.prepare("SELECT count(*) AS n FROM settings WHERE key = 'compute'").get(),
-    ).toEqual({ n: 0 });
-  }, 30_000);
-
   it("roll back a failing migration and keep foreign keys on", () => {
     const folder = copyMigrations();
     temp = tempDatabase({ migrationsFolder: folder });

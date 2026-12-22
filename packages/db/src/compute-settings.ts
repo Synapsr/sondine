@@ -45,7 +45,7 @@ const KEY = "compute";
 /**
  * Before any choice: this Mac, with DiCoW, the first run's default on every
  * Mac (ADR 067). Nothing runs until the user downloads its model; an install
- * from before keeps Nemotron (migration `nemotron_kept`).
+ * from before keeps Nemotron when its file is there (core's `settleDefaultEngine`).
  */
 const ON_DEVICE: ComputeSettings = {
   destination: "device",
