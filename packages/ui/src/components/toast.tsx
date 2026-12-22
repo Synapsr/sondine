@@ -188,7 +188,7 @@ function ToastCard({ id, title, description, actionProps }: ToastCardProps) {
 // the surface and replace its timing with the large curve. Behind the front
 // toast, a collapsed toast shows only its surface.
 const toastClassName = cn(
-  "w-(--width) corner-m bg-neutral-1 py-xs ps-m pe-xs text-neutral-10 shadow-m ring-s ring-neutral-4-transparent dark:bg-neutral-2",
+  "w-(--width) corner-m bg-neutral-1 py-xs ps-m pe-xs text-neutral-10 shadow-m ring-[1px] ring-neutral-4 dark:bg-neutral-2",
   "font-body font-regular text-body-s",
   "focus-ring",
   "transition-[transform,opacity,height] duration-motion-large ease-motion-large",
