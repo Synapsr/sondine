@@ -11,14 +11,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const core = vi.hoisted(() => ({
   destination: "device",
-  deviceMode: "nemotron",
+  // A new install's default (ADR 067).
+  deviceMode: "dicow",
   tooBig: false,
   /** Every call that could send something, or change the place in force. */
   calls: [] as string[],
   lastInvite: undefined as string | undefined,
   reset() {
     this.destination = "device";
-    this.deviceMode = "nemotron";
+    this.deviceMode = "dicow";
     this.tooBig = false;
     this.calls = [];
     this.lastInvite = undefined;
@@ -245,18 +246,18 @@ async function open(destination: "device" | "efficient" | "own" | "beta"): Promi
 }
 
 describe("the first run's transcription step", () => {
-  it("only asks where, with this Mac picked and no download", async () => {
+  it("only asks where, with the efficient engine picked and no download (ADR 067)", async () => {
     await render();
     // The place in force arrives with the query: waited for, not assumed after a fixed delay.
-    await vi.waitFor(() => expect(picked()).toBe("device"));
+    await vi.waitFor(() => expect(picked()).toBe("efficient"));
     expect(document.querySelector("#model-panel")).toBeNull();
     expect(document.querySelector("#radio-beta")).not.toBeNull();
   });
 
-  it("shows the model only once this Mac is chosen", async () => {
+  it("shows the models only once this Mac is chosen", async () => {
     await render();
-    await open("device");
-    await vi.waitFor(() => expect(title()).toBe(m.compute_device_nemotron()));
+    await open("efficient");
+    await vi.waitFor(() => expect(title()).toBe(m.compute_device_efficient()));
     expect(document.querySelector("#model-panel")).not.toBeNull();
     expect(core.calls).toEqual([]);
   });
@@ -311,8 +312,10 @@ describe("the first run's transcription step", () => {
     expect(core.destination).toBe("device");
   });
 
-  it("shows this Mac unavailable when it is too small, and why", async () => {
+  it("shows Nemotron unavailable when this Mac is too small, and why", async () => {
     core.tooBig = true;
+    // An install from before ADR 067 keeps Nemotron: nothing is picked for it.
+    core.deviceMode = "nemotron";
     await render();
     expect(picked()).toBe("");
     expect(document.querySelector<HTMLButtonElement>("#radio-device")?.disabled).toBe(true);
@@ -324,8 +327,9 @@ describe("the first run's transcription step", () => {
     expect(steps).toEqual(["next"]);
   });
 
-  it("offers the efficient engine on a small Mac, never picked for the user (ADR 067)", async () => {
+  it("offers the efficient engine on a small Mac, never switched to for the user (ADR 067)", async () => {
     core.tooBig = true;
+    core.deviceMode = "nemotron";
     await render();
     await vi.waitFor(() => expect(document.querySelector("#radio-efficient")).not.toBeNull());
     expect(picked()).toBe("");
@@ -341,15 +345,27 @@ describe("the first run's transcription step", () => {
     expect(core.status()).toMatchObject({ destination: "device", deviceMode: "dicow" });
   });
 
-  it("keeps Nemotron the first run's pick from 32 GB, the efficient engine away (ADR 067)", async () => {
+  it("offers the efficient engine first from 32 GB, and Nemotron below it (ADR 067)", async () => {
     await render();
-    await vi.waitFor(() => expect(picked()).toBe("device"));
-    expect(document.querySelector("#radio-efficient")).toBeNull();
+    await vi.waitFor(() => expect(picked()).toBe("efficient"));
+    const places = [...document.querySelectorAll("[id^='radio-']")].map((radio) => radio.id);
+    expect(places.slice(0, 2)).toEqual(["radio-efficient", "radio-device"]);
     expect(document.body.textContent).toContain(m.compute_device_nemotron_detail());
+    await open("device");
+    await vi.waitFor(() => expect(title()).toBe(m.compute_device_nemotron()));
+    expect(core.status()).toMatchObject({ destination: "device", deviceMode: "nemotron" });
+  });
+
+  it("picks the efficient engine first on a new small Mac, its download still the user's (ADR 067)", async () => {
+    core.tooBig = true;
+    await render();
+    await vi.waitFor(() => expect(picked()).toBe("efficient"));
+    await open("efficient");
+    await vi.waitFor(() => expect(title()).toBe(m.compute_device_efficient()));
+    expect(core.calls).toEqual([]);
   });
 
   it("reopens on the efficient engine once it is the choice, a light one's user included (ADR 067)", async () => {
-    core.deviceMode = "dicow";
     await render();
     await vi.waitFor(() => expect(picked()).toBe("efficient"));
     await open("efficient");

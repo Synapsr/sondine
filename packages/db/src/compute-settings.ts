@@ -42,9 +42,14 @@ export interface ComputeSettings {
 }
 
 const KEY = "compute";
+/**
+ * Before any choice: this Mac, with DiCoW, the first run's default on every
+ * Mac (ADR 067). Nothing runs until the user downloads its model; an install
+ * from before keeps Nemotron (migration `nemotron_kept`).
+ */
 const ON_DEVICE: ComputeSettings = {
   destination: "device",
-  deviceMode: "nemotron",
+  deviceMode: "dicow",
   cloudEngine: "efficient",
   own: null,
   beta: null,
@@ -70,7 +75,8 @@ export function computeSettings(db: Database): ComputeSettings {
   const row = db.statement("SELECT value FROM settings WHERE key = ?").get(KEY);
   if (row === undefined) return ON_DEVICE;
   const value: unknown = JSON.parse(str(row, "value"));
-  if (typeof value !== "object" || value === null) return ON_DEVICE;
+  // A choice was made: an unreadable one is this Mac with Nemotron, as before ADR 067.
+  if (typeof value !== "object" || value === null) return { ...ON_DEVICE, deviceMode: "nemotron" };
   const stored = value as Record<string, unknown>;
   const own = server(stored["own"]);
   const beta = server(stored["beta"]);

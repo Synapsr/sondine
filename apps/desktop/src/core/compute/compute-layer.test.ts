@@ -54,7 +54,8 @@ describe("where transcription runs", () => {
     const service = await compute({ beta: { endpoint, serverKey }, fetch: server.fetch });
     expect(service.status()).toEqual({
       destination: "device",
-      deviceMode: "nemotron",
+      // A new install's default (ADR 067); nothing runs before its download.
+      deviceMode: "dicow",
       own: null,
       beta: { available: true, joined: false, invited: false, reference: null },
     });
@@ -311,11 +312,13 @@ describe("where transcription runs", () => {
 
   it("keeps the engine the user picked for this Mac, and only that (ADR 067)", async () => {
     const service = await compute({ beta: null });
-    expect(service.deviceMode()).toBe("nemotron");
-    expect(service.choose("device", "dicow")).toBe(true);
-    expect(service.status()).toMatchObject({ destination: "device", deviceMode: "dicow" });
+    expect(service.deviceMode()).toBe("dicow");
+    expect(service.choose("device", "nemotron")).toBe(true);
+    expect(service.status()).toMatchObject({ destination: "device", deviceMode: "nemotron" });
     // Choosing this Mac again without a mode keeps the one chosen.
     expect(service.choose("device")).toBe(true);
+    expect(service.deviceMode()).toBe("nemotron");
+    expect(service.choose("device", "dicow")).toBe(true);
     expect(service.deviceMode()).toBe("dicow");
     temp.db
       .statement("UPDATE settings SET value = ? WHERE key = 'compute'")

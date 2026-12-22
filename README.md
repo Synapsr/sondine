@@ -301,8 +301,8 @@ Requirements:
 - 32 GB of memory for Nemotron, the reference model, on the Mac; 8 GB for
   the efficient engine (deduced from a 16 GB Mac, not yet measured on 8 GB).
 
-With less memory, pick the efficient engine: “This Mac · efficient” in
-Settings ▸ Transcription, or at the first run. It sends nothing, tells the
+The first run offers the efficient engine first, on every Mac: “This Mac ·
+efficient”, also in Settings ▸ Transcription. It sends nothing, tells the
 voices apart, and on our French test meetings is as precise as the reference
 model: about one word in six wrong or given to the wrong voice. It follows one
 language per conversation. Its models are a 2.0 GB download from 16 GB, 1.5 GB

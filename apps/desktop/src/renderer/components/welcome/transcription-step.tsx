@@ -66,10 +66,10 @@ import { startWelcomeTransition, type StepDirection } from "./welcome-transition
 // where to transcribe, one line per place, then what that place asks for.
 // This Mac shows what the model needs and its download; a server shows what
 // leaves and who could read it, as Settings' dialogs say it, and nothing
-// leaves before its button. « Retour » goes back to the choice. A Mac too
-// small for Nemotron shows it unavailable, and why on demand, and offers the
-// efficient engine, DiCoW, below it, never picked for the user (ADR 062,
-// ADR 067). The Cloud is a card of its own, its terms in it (Téo, 2026-11-28).
+// leaves before its button. « Retour » goes back to the choice. The
+// efficient engine, DiCoW, is the first offer on every Mac (ADR 067), its
+// download started by the user; Nemotron below it from 32 GB, and above it,
+// unavailable, with why on demand, on a Mac too small for it. The Cloud is a card of its own, its terms in it (Téo, 2026-11-28).
 
 export function TranscriptionStep({
   onBack,
@@ -174,6 +174,7 @@ function ChoiceScreen({
         onValueChange={(next) => setPicked(next)}
       >
         {tooBig && models.data !== undefined ? (
+          // Too small for Nemotron: unavailable, and why; the efficient engine just below.
           <div className="flex items-center">
             <span className="min-w-0 flex-1">
               {destinationOption(
@@ -185,21 +186,20 @@ function ChoiceScreen({
             </span>
             <DeviceWhy {...memoryAsked(models.data)} />
           </div>
-        ) : (
-          destinationOption(
-            "device",
-            m.compute_device_nemotron(),
-            m.compute_device_nemotron_detail(),
-          )
+        ) : null}
+        {/* The efficient engine first on every Mac, 32 GB included (ADR 067). */}
+        {destinationOption(
+          "efficient",
+          m.compute_device_efficient(),
+          m.compute_device_efficient_detail(),
         )}
-        {/* From 32 GB, only once picked, while Nemotron stays the default (ADR 067). */}
-        {tooBig || inForce === "efficient"
-          ? destinationOption(
-              "efficient",
-              m.compute_device_efficient(),
-              m.compute_device_efficient_detail(),
-            )
-          : null}
+        {tooBig
+          ? null
+          : destinationOption(
+              "device",
+              m.compute_device_nemotron(),
+              m.compute_device_nemotron_detail(),
+            )}
         {destinationOption(
           "own",
           m.compute_own(),
