@@ -53,7 +53,7 @@ and after, and which language a two-language conversation gets.
 
 # Results
 
-A Mac with an M2, 16 GB, `Q8_0` unless said. Published in two steps: the
+A Mac with an M2, 16 GB, `Q8_0` unless said. Published in steps: the
 native worker first, `worker.py` after it. The Multilingual LibriSpeech cuts
 and part of the FLEURS and conversation cuts had not run when the rule was
 chosen: 836 cuts are counted here, and the 16 meetings whole.
@@ -168,3 +168,20 @@ all identical.
 200 of the cuts of 1 to 5 s heard again in `Q5_0`: outside English 35 → 11
 wrong of 150 (`Q8_0` on the same ones: 27 → 9), English 0 → 0 of 50, and the
 two weights choose the same language on 198 of 200. `F16` was not measured.
+
+## The Cloud's worker
+
+`worker.py` chooses by the same rule, on the same windows and the same
+examples. It differs in one thing: it fills a recording under 30 s with zeros
+in the spectrogram, where zero is not silence but a flat noise. The same 200
+short cuts, given to the model on this Mac as `worker.py` makes them and with
+real silence instead:
+
+| after the recording   | outside English, before | with the rule | English    |
+| --------------------- | ----------------------- | ------------- | ---------- |
+| zeros, as `worker.py` | 39 / 150                | **9 / 150**   | 0 → 0 / 50 |
+| silence               | 26 / 150                | 9 / 150       | 0 → 0 / 50 |
+
+So the zeros made the Cloud's defect worse, and the rule makes up for them:
+they stay. PyTorch itself was not run: the model here is `Q8_0` in
+whisper.cpp, with `worker.py`'s spectrogram.

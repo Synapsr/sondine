@@ -295,7 +295,8 @@ build.
   still records Nemotron for a DiCoW transcript.
 - What DiCoW gives up against Nemotron: word times are estimated, spread over
   each segment in proportion to the words' length (`synthesize_tokens`), and a
-  request has one language, detected on its most active 30 seconds
-  (`detect_meeting_language`).
+  request has one language, detected on its three most active 30 seconds
+  (`detect_meeting_language`), by the rule and on the examples of the Mac's
+  worker (ADR 067).
 - Open follow-ups: measure far-field / non-French accuracy on the golden split;
   evaluate native FDDT support (GGUF / MLX) for local macOS Macs under 32 GB.
