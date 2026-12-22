@@ -13,13 +13,14 @@ import { formatBytes } from "../../lib/bytes";
 import { m } from "../../paraglide/messages.js";
 import { getLocale } from "../../paraglide/runtime.js";
 import { Loading } from "../shell/loading-screen";
-import { ModelPanel, problemText, useModels } from "./model-panel";
+import { EngineParts } from "./engine-parts";
+import { problemText, useModels } from "./model-panel";
 import { efficientModels, engineDownloadView } from "./model-view";
 
 // The efficient engine as one download (ADR 067; Téo, 2026-12-22): a card
 // named after it, its size, one button for every file it lacks, one
-// progress, « Pause », and what went wrong. Its files, their real names and
-// licenses, and choosing a file wait behind « Détails », closed at first.
+// progress, « Pause », and what went wrong. What each part does, its model,
+// its license, and choosing a file wait behind « Détails », closed at first.
 // The same in the first run and in Settings.
 
 export function EngineDownload({ title }: { title: string }) {
@@ -122,7 +123,7 @@ function EngineCard({ title, status }: { title: string; status: ModelsStatus }) 
           {m.model_details()}
         </CollapsibleTrigger>
         <CollapsiblePanel className="pt-xs">
-          <ModelPanel filesOnly only={files.map((artifact) => artifact.artifactId)} />
+          <EngineParts status={status} />
         </CollapsiblePanel>
       </Collapsible>
       {error === null ? null : (

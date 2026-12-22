@@ -56,15 +56,12 @@ export function ModelPanel({
   role = "final",
   only,
   compact = false,
-  filesOnly = false,
 }: {
   role?: ModelArtifactStatus["role"];
   /** These artifacts, whatever their role (a dictation's models, ADR 056). */
   only?: readonly string[];
   /** The first run: where it comes from, the free disk and the license in one line that never moves. */
   compact?: boolean;
-  /** Behind an engine's « Détails »: its files, their licenses and a file to choose, its download on the card above. */
-  filesOnly?: boolean;
 }) {
   const models = useModels();
   if (models.data === undefined) {
@@ -89,7 +86,6 @@ export function ModelPanel({
             status={status}
             artifact={artifact}
             compact={compact}
-            filesOnly={filesOnly}
           />
         ))}
     </div>
@@ -100,23 +96,13 @@ function ArtifactPanel({
   status,
   artifact,
   compact,
-  filesOnly,
 }: {
   status: ModelsStatus;
   artifact: ModelArtifactStatus;
   compact: boolean;
-  filesOnly: boolean;
 }) {
   const locale = getLocale();
-  const whole = modelView(status, artifact);
-  const view = filesOnly
-    ? {
-        ...whole,
-        actions: whole.actions.filter(
-          (action) => action !== "download" && action !== "resume" && action !== "cancel",
-        ),
-      }
-    : whole;
+  const view = modelView(status, artifact);
   const size = formatBytes(artifact.sizeBytes, locale);
   const input = { artifactId: artifact.artifactId };
   const importFound = useMutation(orpc.models.import.mutationOptions());
