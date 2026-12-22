@@ -1,6 +1,12 @@
 import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import { MODEL_CATALOG, NEMOTRON_ARTIFACT, catalogArtifact } from "./catalog.ts";
+import {
+  MODEL_CATALOG,
+  NEMOTRON_ARTIFACT,
+  READABLE_MODEL_ARTIFACT,
+  READABLE_VOCABULARY_ARTIFACT,
+  catalogArtifact,
+} from "./catalog.ts";
 
 const sha256 = (text: string) => createHash("sha256").update(text, "utf8").digest("hex");
 
@@ -42,5 +48,21 @@ describe("model catalog", () => {
     );
     expect(catalogArtifact(NEMOTRON_ARTIFACT.artifactId, "0")).toBeUndefined();
     expect(catalogArtifact("whisper")).toBeUndefined();
+  });
+});
+
+describe("the readable model's pin (ADR 067)", () => {
+  it("is one Hugging Face revision for both files: their URL, their version and their notices", () => {
+    const revisions = [READABLE_MODEL_ARTIFACT, READABLE_VOCABULARY_ARTIFACT].map((artifact) => {
+      const revision = /\/resolve\/([0-9a-f]{40})\//u.exec(artifact.url)?.[1];
+      expect(revision).toBeDefined();
+      expect(artifact.url).toContain(
+        "https://huggingface.co/Synapsr/xlm-roberta-punctuation-truecase-int8/",
+      );
+      expect(artifact.version).toBe(revision?.slice(0, 7));
+      expect(artifact.notices).toContain(`(revision ${revision ?? ""})`);
+      return revision;
+    });
+    expect(new Set(revisions).size).toBe(1);
   });
 });
