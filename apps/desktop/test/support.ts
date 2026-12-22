@@ -42,6 +42,7 @@ export function tempDataDir(): TempDataDir {
       modelsDir: join(dir, "models"),
       speechBinary: null,
       transcribeBinary: null,
+      dicowBinary: null,
       textServer: null,
       voiceTool: null,
       aecBinary: null,

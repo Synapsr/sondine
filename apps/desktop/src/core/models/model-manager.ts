@@ -16,10 +16,13 @@ import {
   discardDownload,
   downloadArtifact,
   downloadedBytes,
+  dicowArtifactsFor,
   findArtifactFile,
   importArtifact,
   lightArtifactsFor,
+  removeArtifacts,
   verifyArtifact,
+  type ArtifactRef,
   type CatalogArtifact,
   type DownloadPolicy,
   type DownloadProgress,
@@ -71,6 +74,8 @@ export interface ModelManagerDeps {
   /** Where `findArtifactFile` looks for files the user already has. */
   readonly homeDir: string;
   readonly catalog: readonly CatalogArtifact[];
+  /** Artifacts of engines that are gone (`REMOVED_ARTIFACTS`), deleted from `root` at launch. */
+  readonly removed?: readonly ArtifactRef[];
   /** `DOWNLOAD_POLICY` by default. */
   readonly policy?: DownloadPolicy;
   readonly fetch?: typeof globalThis.fetch;
@@ -196,6 +201,7 @@ export class ModelManager {
   private trailing: ReturnType<typeof setTimeout> | null = null;
   private lastKey = "";
   private stopped = false;
+  private removing: Promise<void> = Promise.resolve();
 
   constructor(private readonly deps: ModelManagerDeps) {
     this.timing = { ...defaultModelTiming, ...deps.timing };
@@ -220,10 +226,29 @@ export class ModelManager {
     );
   }
 
-  /** Checks every installed artifact (a rehash only when size, inode or mtime changed). */
+  /**
+   * Checks every installed artifact (a rehash only when size, inode or mtime
+   * changed), and deletes the removed ones (ADR 067), which no entry names.
+   */
   start(): void {
     for (const entry of this.entries.values()) {
       this.startJob(entry, "verify", (signal) => this.verifyInstalled(entry, signal));
+    }
+    this.removing = this.removeGone();
+  }
+
+  private async removeGone(): Promise<void> {
+    const removed = this.deps.removed ?? [];
+    if (removed.length === 0) return;
+    try {
+      for (const ref of await removeArtifacts(this.deps.root, removed)) {
+        this.deps.log.info("model.removed", { artifactId: ref.artifactId, version: ref.version });
+      }
+    } catch (error) {
+      // Kept for the next launch; nothing reads it meanwhile.
+      this.deps.log.warn("model.remove-failed", {
+        code: error instanceof Error && "code" in error ? String(error.code) : "error",
+      });
     }
   }
 
@@ -236,7 +261,7 @@ export class ModelManager {
       entry.job === null ? [] : [entry.job],
     );
     for (const job of jobs) job.controller.abort();
-    await Promise.all(jobs.map((job) => job.done));
+    await Promise.all([...jobs.map((job) => job.done), this.removing]);
   }
 
   status(): ModelsStatus {
@@ -251,6 +276,7 @@ export class ModelManager {
       freeDiskBytes,
       memoryBytes: this.deps.memoryBytes,
       light: lightArtifactsFor(this.deps.memoryBytes).map((artifact) => artifact.artifactId),
+      dicow: dicowArtifactsFor(this.deps.memoryBytes).map((artifact) => artifact.artifactId),
     };
   }
 

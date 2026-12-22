@@ -45,9 +45,10 @@ export interface CatalogArtifact extends ArtifactRef {
    * `journal`: the daily journal's language model (ADR 028), from Settings ▸ Journal.
    * `dictation`: a model of Sondine's dictation (ADR 056) besides Parakeet, on demand.
    * `light`: the light final transcription of a Mac under 32 GB (ADR 062), when the user picks it.
+   * `dicow`: DiCoW's transcription on this Mac (ADR 067), when the user picks it.
    * `cleanup`: the dictation's cleanup on this Mac (ADR 064), from Settings ▸ Dictée.
    */
-  readonly role: "final" | "live" | "journal" | "dictation" | "light" | "cleanup";
+  readonly role: "final" | "live" | "journal" | "dictation" | "light" | "dicow" | "cleanup";
 }
 
 export const NEMOTRON_ARTIFACT: CatalogArtifact = {
@@ -442,6 +443,67 @@ https://huggingface.co/sakasegawa/Qwen3-ASR-1.7B-GGUF
   role: "light",
 };
 
+/** DiCoW v3.3 large in GGML, as Sondine converted it (ADR 067): one file per quantization. */
+const dicowArtifact = (
+  quant: "q8_0" | "q5_0",
+  sizeBytes: number,
+  sha256: string,
+): CatalogArtifact => ({
+  artifactId: `dicow-v3.3-large-${quant.replace("_0", "")}`,
+  // The GGML repository's revision, shortened.
+  version: "cde2c7a",
+  label: `DiCoW v3.3 large (${quant.toUpperCase()})`,
+  fileName: "model.bin",
+  url: `https://huggingface.co/Synapsr/dicow-v3.3-large-ggml/resolve/cde2c7a096f9b61d2af096920fb993accd0a749e/ggml-dicow-v3.3-large-${quant}.bin`,
+  sizeBytes,
+  sha256,
+  license: {
+    id: "CC-BY-4.0",
+    // The same text as Parakeet's, byte for byte.
+    text: CC_BY_4_0_LICENSE,
+    sha256: "9ba9550ad48438d0836ddab3da480b3b69ffa0aac7b7878b5a0039e7ab429411",
+    url: "https://creativecommons.org/licenses/by/4.0/legalcode.txt",
+  },
+  // BUT-FIT's card states no copyright line: its authors and license, as written there.
+  notices: `DiCoW v3.3 large, developed by BUT Speech@FIT (Brno University of
+Technology, Faculty of Information Technology), as its model card states.
+Licensed under Creative Commons Attribution 4.0 International (LICENSE.txt).
+Paper: Polok et al., « DiCoW: Diarization-conditioned Whisper for target
+speaker automatic speech recognition », Computer Speech & Language 95
+(2026), doi:10.1016/j.csl.2025.101841.
+
+Source model: https://huggingface.co/BUT-FIT/DiCoW_v3_3_large
+(revision e4198692189ff6058eaa1e7b63401911e0d78974), fine-tuned by BUT-FIT
+from OpenAI's Whisper large-v3.
+Changes made by Sondine: converted to GGML for whisper.cpp, the CTC head
+removed, the weights quantized to ${quant.toUpperCase()}, the FDDT layers kept in F32
+(native/dicow-worker/weights/reproduce.sh rebuilds the file byte for byte):
+https://huggingface.co/Synapsr/dicow-v3.3-large-ggml
+(revision cde2c7a096f9b61d2af096920fb993accd0a749e).
+`,
+  distribution: "user-download",
+  minimumMemoryBytes: (quant === "q8_0" ? 16 : 8) * 1024 ** 3,
+  knownLocations: [],
+  role: "dicow",
+});
+
+/**
+ * DiCoW on a Mac of 16 GB or more (ADR 067): 17.29 % tcpWER on SUMM-RE's
+ * eight meetings against Nemotron's 17.90 %, 2.53 GB at its peak.
+ */
+export const DICOW_Q8_ARTIFACT: CatalogArtifact = dicowArtifact(
+  "q8_0",
+  1_657_893_107,
+  "6973ac9ba78860c0b50d990a95cb21b38e866247d279c5979f388668ba6bc382",
+);
+
+/** DiCoW on a Mac under 16 GB (ADR 067): 17.55 % tcpWER, 1.93 GB at its peak. */
+export const DICOW_Q5_ARTIFACT: CatalogArtifact = dicowArtifact(
+  "q5_0",
+  1_082_495_027,
+  "5d98153b438867ee2f84febc7aafad3a6f4608a175333da71ae6f27d5bf09141",
+);
+
 /**
  * Who speaks when, for the light final transcription (ADR 062): NVIDIA's
  * Nemotron 3 Diarization, a Streaming Sortformer of 99M parameters, in
@@ -486,6 +548,8 @@ export const MODEL_CATALOG: readonly CatalogArtifact[] = [
   NEMOTRON_ARTIFACT,
   PARAKEET_ARTIFACT,
   LIGHT_ASR_ARTIFACT,
+  DICOW_Q8_ARTIFACT,
+  DICOW_Q5_ARTIFACT,
   DIARIZER_ARTIFACT,
   JOURNAL_ARTIFACT,
   CLEANUP_ARTIFACT,
@@ -495,6 +559,14 @@ export const MODEL_CATALOG: readonly CatalogArtifact[] = [
   COHERE_TRANSCRIBE_2_NANO_ARTIFACT,
   COHERE_TRANSCRIBE_ARTIFACT,
 ];
+
+/**
+ * Artifacts of an engine that is gone: no engine reads them any more, so
+ * core deletes their directory under the models folder at launch, and never
+ * a file outside it (ADR 067). The dictations' retired models are not here:
+ * they stay for whoever chose them (dictation-models.ts).
+ */
+export const REMOVED_ARTIFACTS: readonly ArtifactRef[] = [];
 
 /** The catalog entry for an artifact id, at `version` or the newest one listed. */
 export function catalogArtifact(

@@ -1,6 +1,11 @@
 import { cn } from "@sondine/ui";
 import { ORPCError } from "@orpc/client";
-import type { EpisodeDetail, EpisodeWebPage, Status } from "@sondine/api";
+import {
+  RETIRED_LIGHT_ENGINE_IDS,
+  type EpisodeDetail,
+  type EpisodeWebPage,
+  type Status,
+} from "@sondine/api";
 import { Badge } from "@sondine/ui/components/badge";
 import { Button } from "@sondine/ui/components/button";
 import { Progress } from "@sondine/ui/components/progress";
@@ -516,8 +521,8 @@ function Provisional({ detail, status }: { detail: EpisodeDetail; status: Status
   return <FinalPassState episode={episode} pass={pass} />;
 }
 
-/** The light transcription's engines are named `light-…` (ADR 062, `lightManifest`). */
-const isLightTranscript = (engineId: string) => engineId.startsWith("light-");
+/** The light transcription's two retired engines (ADR 062, ADR 067). */
+const isLightTranscript = (engineId: string) => RETIRED_LIGHT_ENGINE_IDS.includes(engineId);
 
 /** « nemotron-3.5-transcribe-iq4nl » as « Nemotron 3.5 transcribe iq4nl ». */
 function engineName(engineId: string): string {

@@ -171,7 +171,7 @@ export function ComputeSection({
           if (next === "device" || next === "light") {
             choose.mutate({
               destination: "device",
-              deviceMode: next === "light" ? "light" : "full",
+              deviceMode: next === "light" ? "light" : "nemotron",
             });
           } else if (onOpen !== undefined) onOpen(next);
           else setAsking(next);

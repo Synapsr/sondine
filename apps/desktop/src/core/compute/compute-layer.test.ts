@@ -54,7 +54,7 @@ describe("where transcription runs", () => {
     const service = await compute({ beta: { endpoint, serverKey }, fetch: server.fetch });
     expect(service.status()).toEqual({
       destination: "device",
-      deviceMode: "full",
+      deviceMode: "nemotron",
       own: null,
       beta: { available: true, joined: false, invited: false, reference: null },
     });
@@ -195,7 +195,7 @@ describe("where transcription runs", () => {
       temp.db,
       {
         destination: "beta",
-        deviceMode: "full",
+        deviceMode: "nemotron",
         cloudEngine: "efficient",
         own: null,
         beta: { endpoint, serverKey, token: oldToken, name: "Sondine" },
@@ -254,7 +254,7 @@ describe("where transcription runs", () => {
       temp.db,
       {
         destination: "beta",
-        deviceMode: "full",
+        deviceMode: "nemotron",
         cloudEngine: "efficient",
         own: null,
         beta: { endpoint, serverKey, token, name: "Sondine" },
@@ -293,7 +293,13 @@ describe("where transcription runs", () => {
     const stored = { endpoint, serverKey, token, name: "a" };
     setComputeSettings(
       temp.db,
-      { destination: "own", deviceMode: "full", cloudEngine: "efficient", own: stored, beta: null },
+      {
+        destination: "own",
+        deviceMode: "nemotron",
+        cloudEngine: "efficient",
+        own: stored,
+        beta: null,
+      },
       1,
     );
     expect(computeSettings(temp.db).destination).toBe("own");
@@ -305,16 +311,19 @@ describe("where transcription runs", () => {
 
   it("keeps the light transcription the user picked for this Mac, and only that (ADR 062)", async () => {
     const service = await compute({ beta: null });
-    expect(service.deviceMode()).toBe("full");
+    expect(service.deviceMode()).toBe("nemotron");
     expect(service.choose("device", "light")).toBe(true);
     expect(service.status()).toMatchObject({ destination: "device", deviceMode: "light" });
     // Choosing this Mac again without a mode keeps the one chosen.
     expect(service.choose("device")).toBe(true);
     expect(service.deviceMode()).toBe("light");
+    // DiCoW (ADR 067), chosen through the same procedure.
+    expect(service.choose("device", "dicow")).toBe(true);
+    expect(service.deviceMode()).toBe("dicow");
     temp.db
       .statement("UPDATE settings SET value = ? WHERE key = 'compute'")
       .run('{"destination":"device","deviceMode":"tiny"}');
-    expect(service.deviceMode()).toBe("full");
+    expect(service.deviceMode()).toBe("nemotron");
   });
 });
 

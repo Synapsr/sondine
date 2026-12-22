@@ -90,6 +90,41 @@ export function transcribeExecutable(): string | null {
   return existsSync(staged) ? staged : null;
 }
 
+const DICOW_APP = "Sondine DiCoW.app";
+const DICOW_WORKER = "sondine-dicow-worker";
+
+/**
+ * DiCoW's worker on whisper.cpp (ADR 067). Packaged: the sandboxed
+ * `Sondine DiCoW.app`. Development: `SONDINE_DICOW_BINARY` when set, else the
+ * app staged by the last `pnpm build:mac` or `pnpm --filter @sondine/desktop
+ * build:dicow`, else none and DiCoW's transcription waits for one.
+ */
+export function dicowExecutable(): string | null {
+  if (app.isPackaged) {
+    return join(
+      process.resourcesPath,
+      "..",
+      "Helpers",
+      DICOW_APP,
+      "Contents",
+      "MacOS",
+      DICOW_WORKER,
+    );
+  }
+  const override = process.env.SONDINE_DICOW_BINARY;
+  if (override !== undefined && override !== "") return override;
+  const staged = join(
+    app.getAppPath(),
+    "build",
+    "stage",
+    DICOW_APP,
+    "Contents",
+    "MacOS",
+    DICOW_WORKER,
+  );
+  return existsSync(staged) ? staged : null;
+}
+
 const TEXT_APP = "Sondine Text.app";
 /** Its bundle id: the sandbox gives it `~/Library/Containers/<id>/Data/tmp` for its socket. */
 const TEXT_BUNDLE_ID = "app.sondine.text";

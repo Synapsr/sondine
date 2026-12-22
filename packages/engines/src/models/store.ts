@@ -1,7 +1,18 @@
 import { execFile } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { createReadStream, statfsSync, statSync, type BigIntStats } from "node:fs";
-import { chmod, mkdir, open, readFile, readdir, rename, rm, stat } from "node:fs/promises";
+import {
+  chmod,
+  lstat,
+  mkdir,
+  open,
+  readFile,
+  readdir,
+  rename,
+  rm,
+  rmdir,
+  stat,
+} from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { promisify } from "node:util";
@@ -669,6 +680,46 @@ async function directories(path: string): Promise<string[]> {
     if (errnoCode(error) === "ENOENT") return [];
     throw error;
   }
+}
+
+/** A plain name, as an artifact id or a version is: never a path out of the folder. */
+const PLAIN_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*$/u;
+
+/**
+ * Deletes what `removed` names under `root`: the artifacts of an engine
+ * that is gone (ADR 067, `REMOVED_ARTIFACTS`), each its own directory, then
+ * its artifact id's directory once empty. Never a file outside `root`: an
+ * import cloned the user's file, which stays where it was, and
+ * `knownLocations` are not looked at. Resolves to the artifacts it deleted.
+ */
+export async function removeArtifacts(
+  root: string,
+  removed: readonly ArtifactRef[],
+): Promise<ArtifactRef[]> {
+  const deleted: ArtifactRef[] = [];
+  for (const ref of removed) {
+    if (!PLAIN_NAME.test(ref.artifactId) || !PLAIN_NAME.test(ref.version)) {
+      throw new Error(`${ref.artifactId}@${ref.version} is not an artifact's name`);
+    }
+    const dir = artifactDirectory(root, ref);
+    try {
+      // A directory of the store, not a link someone put there.
+      if (!(await lstat(dir)).isDirectory()) continue;
+    } catch (error) {
+      if (errnoCode(error) === "ENOENT") continue;
+      throw error;
+    }
+    await rm(dir, { recursive: true, force: true });
+    deleted.push({ artifactId: ref.artifactId, version: ref.version });
+    try {
+      await rmdir(join(root, ref.artifactId));
+    } catch (error) {
+      // Another version is still there, or nothing is left to remove.
+      const code = errnoCode(error);
+      if (code !== "ENOTEMPTY" && code !== "EEXIST" && code !== "ENOENT") throw error;
+    }
+  }
+  return deleted;
 }
 
 /**

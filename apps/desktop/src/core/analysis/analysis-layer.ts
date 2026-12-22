@@ -2,11 +2,13 @@ import { homedir, totalmem } from "node:os";
 import type { AnalysisCheck, PowerStatus } from "@sondine/api";
 import type { WaitFor } from "@sondine/db";
 import {
+  createDicowNativeEngine,
   createLightParakeetEngine,
   createLightQwen3Engine,
   createNemotronEngine,
   createParakeetEngine,
   DIARIZER_ARTIFACT,
+  dicowArtifactFor,
   LIGHT_ASR_ARTIFACT,
   lightTextFor,
   NEMOTRON_ARTIFACT,
@@ -78,9 +80,10 @@ export function engineSlot() {
 /**
  * The compute server the user chose (ADR 040), or this Mac's engine: the
  * reference one (ADR 016), or the light one when the user picked it
- * (ADR 062), Qwen3-ASR from 16 GB and Parakeet's shared worker below. Each
- * once Models has verified its weights (at launch, or after an import or a
- * download) and the speech binary exists; until then the queue waits with
+ * (ADR 062), Qwen3-ASR from 16 GB and Parakeet's shared worker below, or
+ * DiCoW (ADR 067), its Q8_0 weights from 16 GB and its Q5_0 ones below, after
+ * speech.cpp's diarizer. Each once Models has verified its weights (at
+ * launch, or after an import or a download) and its binaries exist; until then the queue waits with
  * `no-model`. One engine per verified set of files: a model that becomes
  * ready while core runs is used at once.
  */
@@ -91,14 +94,15 @@ export const finalEngineLayer = Layer.effect(
     const models = yield* Models;
     const compute = yield* Compute;
     const parakeet = yield* ParakeetEngineProvider;
-    const speechBinary = config.speechBinary;
+    const { speechBinary, dicowBinary } = config;
     const memoryBytes = totalmem();
+    const dicowModel = dicowArtifactFor(memoryBytes);
     const slot = engineSlot();
     const keep = (key: string, make: () => AsrEngine) => slot.keep(key, make);
-    const full = (binary: string): AsrEngine | null => {
+    const nemotron = (binary: string): AsrEngine | null => {
       const installed = models.installed(NEMOTRON_ARTIFACT.artifactId);
       if (installed === null) return null;
-      return keep(`full:${installed.path}`, () =>
+      return keep(`nemotron:${installed.path}`, () =>
         createNemotronEngine({ speechBinary: binary, artifact: installed }),
       );
     };
@@ -124,9 +128,19 @@ export const finalEngineLayer = Layer.effect(
         }),
       );
     };
+    const dicow = (binary: string): AsrEngine | null => {
+      const model = models.installed(dicowModel.artifactId);
+      const diarizer = models.installed(DIARIZER_ARTIFACT.artifactId);
+      if (dicowBinary === null || model === null || diarizer === null) return null;
+      return keep(`dicow:${model.path}:${diarizer.path}`, () =>
+        createDicowNativeEngine({ dicowBinary, speechBinary: binary, model, diarizer }),
+      );
+    };
     const local = () => {
       if (speechBinary === null) return null;
-      return compute.deviceMode() === "light" ? light(speechBinary) : full(speechBinary);
+      const mode = compute.deviceMode();
+      if (mode === "dicow") return dicow(speechBinary);
+      return mode === "light" ? light(speechBinary) : nemotron(speechBinary);
     };
     return EngineProvider.of({
       current: () => compute.engine() ?? local(),
@@ -298,7 +312,8 @@ export const analysisQueueLayer = (options: AnalysisOptions = {}) =>
         models: () => models.installedModels(),
         readAudio: audio.reader,
         signals,
-        processes: options.processes ?? workerProcessTools(config.speechBinary),
+        processes:
+          options.processes ?? workerProcessTools([config.speechBinary, config.dicowBinary]),
         onStatus: (analysis) =>
           state.publish((status, nowMs) => ({ ...status, analysis, updatedAtMs: nowMs })),
         onPublished: (episodeId) => {

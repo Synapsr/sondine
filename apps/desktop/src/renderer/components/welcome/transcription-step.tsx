@@ -154,7 +154,7 @@ function ChoiceScreen({
               if ((shown === "device" || shown === "light") && shown !== inForce) {
                 choose.mutate({
                   destination: "device",
-                  deviceMode: shown === "light" ? "light" : "full",
+                  deviceMode: shown === "light" ? "light" : "nemotron",
                 });
               }
               onOpen(shown);

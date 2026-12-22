@@ -1853,6 +1853,7 @@ export const EpisodeDetail = z.strictObject({
     .strictObject({
       /** The transcript's version: naming a voice names it in this one (`speakers.name`). */
       runId: z.int().positive(),
+      /** The engine that wrote it; one of `RETIRED_LIGHT_ENGINE_IDS` for a light one. */
       engineId: z.string(),
       /** Share of the sent audio that was there; below 1 when parts were missing. */
       coverage: z.number().min(0).max(1).nullable(),
@@ -2027,12 +2028,24 @@ export const AnalysisRequestOutcome = z.enum([
 ]);
 export type AnalysisRequestOutcome = z.output<typeof AnalysisRequestOutcome>;
 
+/**
+ * The light transcription's two engines (ADR 062), retired by DiCoW (ADR 067):
+ * an episode they transcribed keeps its transcript and its « Légère » badge.
+ */
+export const RETIRED_LIGHT_ENGINE_IDS: readonly string[] = [
+  "light-qwen3-asr-1.7b",
+  "light-parakeet-tdt-0.6b-v3",
+];
+
 /** Where the final transcription runs (ADR 040): this Mac, a machine of the user's, or the beta. */
 export const ComputeDestination = z.enum(["device", "own", "beta"]);
 export type ComputeDestination = z.output<typeof ComputeDestination>;
 
-/** On this Mac: Nemotron's complete transcription, or the light one (ADR 062). */
-export const DeviceMode = z.enum(["full", "light"]);
+/**
+ * On this Mac: Nemotron's complete transcription (ADR 016), the light one
+ * (ADR 062), or DiCoW, the efficient engine (ADR 067), which the user picks.
+ */
+export const DeviceMode = z.enum(["nemotron", "light", "dicow"]);
 export type DeviceMode = z.output<typeof DeviceMode>;
 
 export const ComputeStatus = z.strictObject({
@@ -2391,9 +2404,10 @@ export const ModelArtifactStatus = z.strictObject({
    * text, from its setting; `journal`: the daily journal's model (ADR 028);
    * `dictation`: a dictation model besides Parakeet, on demand (ADR 056);
    * `light`: the light final transcription of a Mac under 32 GB (ADR 062);
+   * `dicow`: DiCoW's transcription on this Mac (ADR 067);
    * `cleanup`: the dictation's cleanup on this Mac (ADR 064).
    */
-  role: z.enum(["final", "live", "journal", "dictation", "light", "cleanup"]),
+  role: z.enum(["final", "live", "journal", "dictation", "light", "dicow", "cleanup"]),
   phase: ModelPhase,
   /** 0 to 1 within the current phase (importing by copy, downloading, verifying); null otherwise. */
   progress: z.number().min(0).max(1).nullable(),
@@ -2427,6 +2441,11 @@ export const ModelsStatus = z.strictObject({
    * Qwen3-ASR and the diarizer from 16 GB, Parakeet and the diarizer below.
    */
   light: z.array(z.string()),
+  /**
+   * The artifacts DiCoW needs on this Mac (ADR 067): its Q8_0 weights from
+   * 16 GB, its Q5_0 ones below, and the diarizer.
+   */
+  dicow: z.array(z.string()),
 });
 export type ModelsStatus = z.output<typeof ModelsStatus>;
 

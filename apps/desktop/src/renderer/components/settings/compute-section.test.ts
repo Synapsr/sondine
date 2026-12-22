@@ -14,7 +14,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const core = vi.hoisted(() => {
   const initial = {
     destination: "device",
-    deviceMode: "full",
+    deviceMode: "nemotron",
     own: false,
     joined: false,
     invited: false,
@@ -354,7 +354,7 @@ describe("choosing where transcription runs", () => {
     expect(dialog()).toBeNull();
     click("#radio-device");
     await vi.waitFor(() => expect(shown()).toBe("device"));
-    expect(core.chosen).toEqual(["device:light", "device:full"]);
+    expect(core.chosen).toEqual(["device:light", "device:nemotron"]);
   });
 
   it("keeps the cloud once a place is taken", async () => {

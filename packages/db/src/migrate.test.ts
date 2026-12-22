@@ -15,6 +15,7 @@ import { is } from "drizzle-orm";
 import { getTableConfig, SQLiteTable } from "drizzle-orm/sqlite-core";
 import { afterEach, describe, expect, it } from "vitest";
 import { importRecording } from "./audio-import";
+import { computeSettings } from "./compute-settings";
 import { connectionPragmas, openDatabase, transaction } from "./database";
 import {
   bundledMigrationsFolder,
@@ -789,6 +790,22 @@ describe("migrations", () => {
     ).toThrow(/CHECK/);
   });
 
+  it("name Nemotron's transcription once, keeping every stored choice's engine (ADR 067)", () => {
+    const own = { endpoint: "https://gpu.local", serverKey: "k", token: "t", name: "GPU" };
+    const after = (value: unknown) => computeAfter("device_modes", storedCompute(value));
+    expect(after({ destination: "own", deviceMode: "full", own })).toMatchObject({
+      destination: "own",
+      deviceMode: "nemotron",
+      own,
+    });
+    expect(after({ destination: "device", deviceMode: "light" }).deviceMode).toBe("light");
+    expect(after({ destination: "device" }).deviceMode).toBe("nemotron");
+    expect(after([1]).deviceMode).toBe("nemotron");
+    expect(
+      temp?.db.client.prepare("SELECT value FROM settings WHERE key = 'compute'").get(),
+    ).toEqual({ value: "[1]" });
+  }, 30_000);
+
   it("roll back a failing migration and keep foreign keys on", () => {
     const folder = copyMigrations();
     temp = tempDatabase({ migrationsFolder: folder });
@@ -891,3 +908,28 @@ function copyMigrations(upTo?: string): string {
   }
   return folder;
 }
+
+/**
+ * This Mac's compute choice after the migrations from the one named
+ * `…_${suffix}` on, run over a database set up by `setup` before them.
+ */
+function computeAfter(suffix: string, setup: string) {
+  const folder = copyMigrations();
+  const all = readMigrations(folder);
+  const from = all.findIndex((m) => m.name.endsWith(`_${suffix}`));
+  if (from < 0) throw new Error(`no ${suffix} migration`);
+  const later = all.slice(from).map((m) => m.name);
+  const parked = mkdtempSync(join(tmpdir(), "sondine-parked-"));
+  scratchDirs.push(parked);
+  for (const name of later) renameSync(join(folder, name), join(parked, name));
+  temp?.cleanup();
+  temp = tempDatabase({ migrationsFolder: folder });
+  temp.db.client.exec(setup);
+  for (const name of later) renameSync(join(parked, name), join(folder, name));
+  const upgraded = temp.reopen({ migrationsFolder: folder });
+  expect(upgraded.migrations.applied).toEqual(later);
+  return computeSettings(upgraded);
+}
+
+const storedCompute = (value: unknown) =>
+  `INSERT INTO settings (key, value, updated_at_ms) VALUES ('compute', '${JSON.stringify(value)}', 0);`;
