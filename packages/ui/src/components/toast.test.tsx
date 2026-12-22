@@ -1,28 +1,7 @@
-import { Toast as ToastPrimitive } from "@base-ui/react/toast";
-import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
-import {
-  Toast,
-  ToastAction,
-  ToastActions,
-  ToastClose,
-  ToastContent,
-  ToastDescription,
-  type ToastObject,
-  ToastProvider,
-  ToastRoot,
-  ToastTitle,
-  ToastViewport,
-} from "./toast";
-
-function inViewport(children: ReactNode): string {
-  return renderToStaticMarkup(
-    <ToastPrimitive.Provider>
-      <ToastViewport aria-label="Notifications">{children}</ToastViewport>
-    </ToastPrimitive.Provider>,
-  );
-}
+import { toast as sonner } from "sonner";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ToastProvider, toastManager, ToastRegion, useToastManager } from "./toast";
 
 function element(markup: string, slot: string): string {
   const start = markup.indexOf(`data-slot="${slot}"`);
@@ -31,106 +10,122 @@ function element(markup: string, slot: string): string {
   return markup.slice(open, markup.indexOf(">", start) + 1);
 }
 
-const deleted: ToastObject = {
-  id: "deleted",
-  title: "Conversation supprimée",
-  description: "Point hebdo produit · Zoom",
-  actionProps: { children: "Annuler" },
-};
+/** The card Sonner was given for a toast, as markup. */
+function card(id: string): string {
+  const shown = sonner.getToasts().find((toast) => toast.id === id);
+  if (shown === undefined || !("jsx" in shown)) throw new Error(`no toast ${id}`);
+  return renderToStaticMarkup(shown.jsx);
+}
 
-describe("Toast", () => {
-  it("renders the standard layout inside the notification region", () => {
-    const markup = inViewport(<Toast toast={deleted} closeLabel="Fermer" />);
+const isShown = (id: string) =>
+  sonner.getToasts().some((toast) => toast.id === id && !("dismiss" in toast));
 
-    const viewport = element(markup, "toast-viewport");
-    expect(viewport).toContain('role="region"');
-    expect(viewport).toContain('aria-label="Notifications"');
-    expect(viewport).toContain("fixed right-l bottom-l");
-    expect(viewport).toContain("w-[min(360px,calc(100vw-var(--space-xl)))]");
+beforeEach(() => {
+  vi.useFakeTimers();
+  // Sonner dismisses on the next frame.
+  vi.stubGlobal("requestAnimationFrame", (run: () => void) => setTimeout(run, 0));
+  vi.stubGlobal("cancelAnimationFrame", (id: number) => clearTimeout(id));
+});
 
-    const root = element(markup, "toast");
-    expect(root).toContain('role="dialog"');
-    expect(root).toContain("corner-m bg-neutral-1");
-    expect(root).toContain("dark:bg-neutral-2");
-    expect(root).toContain("ring-s ring-neutral-4-transparent");
-    expect(root).toContain("shadow-m");
-    expect(root).toContain("duration-motion-large ease-motion-large");
-    expect(root).toContain("--toast-offset-y");
-    expect(root).toContain("data-limited:opacity-0");
-    expect(root).toContain("focus-ring");
+afterEach(() => {
+  for (const toast of sonner.getToasts()) toastManager.close(String(toast.id));
+  vi.runAllTimers();
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
 
-    expect(element(markup, "toast-content")).toContain("flex flex-col gap-xs p-m");
+describe("toastManager", () => {
+  it("is what useToastManager returns", () => {
+    expect(useToastManager()).toBe(toastManager);
+  });
 
-    const title = element(markup, "toast-title");
-    expect(title).toMatch(/^<h2/);
-    expect(title).toContain("text-neutral-10 font-body font-medium text-body-s");
-    expect(title).toContain("group-has-[[data-slot=toast-close]]/toast:pe-xl");
-    expect(markup).toContain("Conversation supprimée</h2>");
-
-    const description = element(markup, "toast-description");
-    expect(description).toContain("text-neutral-7 font-body font-regular text-body-s");
-    expect(markup).toContain("Point hebdo produit · Zoom</p>");
-
-    expect(element(markup, "toast-actions")).toContain("flex items-center justify-end gap-xs");
-    const action = element(markup, "toast-action");
-    expect(action).toContain('data-variant="secondary"');
+  it("lays out the title, description, action and close on one row", () => {
+    const id = toastManager.add({
+      title: "Retiré des engagements",
+      description: "Envoyer le devis à Camille",
+      actionProps: { children: "Annuler" },
+    });
+    const markup = card(id);
+    expect(element(markup, "toast-content")).toContain("flex items-center gap-xs");
+    expect(element(markup, "toast-title")).toContain("font-medium text-body-s");
+    expect(markup).toContain("Retiré des engagements</p>");
+    expect(element(markup, "toast-description")).toContain("text-neutral-7");
+    expect(markup).toContain("Envoyer le devis à Camille</p>");
+    expect(element(markup, "toast-action")).toContain('data-variant="secondary"');
     expect(markup).toContain(">Annuler</span>");
-
     const close = element(markup, "toast-close");
     expect(close).toContain('data-variant="ghost"');
     expect(close).toContain('data-size="icon"');
-    expect(close).toContain('aria-label="Fermer"');
-    expect(close).toContain("absolute end-s top-s");
     expect(markup.slice(markup.indexOf('data-slot="toast-close"'))).toContain('data-slot="icon"');
   });
 
-  it("omits the actions row without actionProps", () => {
-    const markup = inViewport(
-      <Toast toast={{ id: "saved", title: "Conversation enregistrée" }} closeLabel="Fermer" />,
-    );
-    expect(markup).not.toContain("toast-actions");
+  it("leaves out the description and the action when there are none", () => {
+    const markup = card(toastManager.add({ title: "Conversation enregistrée" }));
+    expect(markup).not.toContain("toast-description");
     expect(markup).not.toContain("toast-action");
     expect(markup).toContain('data-slot="toast-close"');
   });
 
-  it("disables the action from actionProps", () => {
-    const markup = inViewport(
-      <Toast
-        toast={{ ...deleted, actionProps: { children: "Annuler", disabled: true } }}
-        closeLabel="Fermer"
-      />,
-    );
-    const action = element(markup, "toast-action");
-    expect(action).toContain("data-disabled");
-    expect(action).toMatch(/\sdisabled(=|\s|>)/);
+  it("closes after its timeout, 5 s by default, and says so once", () => {
+    const onClose = vi.fn();
+    const id = toastManager.add({ title: "Copié", onClose });
+    vi.advanceTimersByTime(4999);
+    expect(onClose).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+    expect(onClose).toHaveBeenCalledTimes(1);
+    vi.runAllTimers();
+    expect(isShown(id)).toBe(false);
+    toastManager.close(id);
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("stays without a timeout", () => {
+    const onClose = vi.fn();
+    const id = toastManager.add({ title: "Écoute en pause", timeout: 0, onClose });
+    vi.advanceTimersByTime(60_000);
+    expect(onClose).not.toHaveBeenCalled();
+    expect(isShown(id)).toBe(true);
+  });
+
+  it("updates the toast with the same id instead of adding one", () => {
+    const first = vi.fn();
+    toastManager.add({ id: "undo", title: "Retiré des engagements", onClose: first });
+    toastManager.add({ id: "undo", title: "Ajouté aux engagements", timeout: 1000 });
+    expect(sonner.getToasts().filter((toast) => toast.id === "undo")).toHaveLength(1);
+    expect(card("undo")).toContain("Ajouté aux engagements");
+    vi.advanceTimersByTime(1000);
+    // The update replaced the first toast's callback and timer.
+    expect(first).not.toHaveBeenCalled();
+  });
+
+  it("closes from code, and a toast added again with that id starts afresh", () => {
+    const first = vi.fn();
+    const second = vi.fn();
+    toastManager.add({ id: "elsewhere", title: "Annulé ailleurs", onClose: first });
+    toastManager.close("elsewhere");
+    expect(first).toHaveBeenCalledTimes(1);
+    toastManager.add({ id: "elsewhere", title: "Annulé ailleurs", onClose: second });
+    // Past the frame the dismissal waited for.
+    vi.advanceTimersByTime(100);
+    expect(isShown("elsewhere")).toBe(true);
+    expect(second).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(4900);
+    expect(second).toHaveBeenCalledTimes(1);
+    expect(first).toHaveBeenCalledTimes(1);
   });
 });
 
-describe("Toast parts", () => {
-  it("compose with disabled text, a custom close label and merged classes", () => {
-    const markup = inViewport(
-      <ToastRoot toast={deleted} className="w-[20rem]">
-        <ToastContent>
-          <ToastTitle data-disabled="" />
-          <ToastDescription data-disabled="">Annulation impossible</ToastDescription>
-          <ToastActions>
-            <ToastAction disabled>Annuler</ToastAction>
-          </ToastActions>
-          <ToastClose aria-label="Fermer" disabled />
-        </ToastContent>
-      </ToastRoot>,
+describe("ToastRegion", () => {
+  it("renders Sonner's region with its label", () => {
+    const markup = renderToStaticMarkup(
+      <ToastRegion closeLabel="Fermer" regionLabel="Notifications" />,
     );
-    const root = element(markup, "toast");
-    expect(root).toContain("w-[20rem]");
-    expect(root).not.toContain("w-full");
-    expect(element(markup, "toast-title")).toContain("data-disabled");
-    expect(element(markup, "toast-description")).toContain("data-disabled:text-neutral-6");
-    expect(markup).toContain("Annulation impossible</p>");
-    expect(element(markup, "toast-close")).toContain("data-disabled");
-    expect(element(markup, "toast-action")).toContain("data-disabled");
+    expect(markup).toContain('data-slot="toast-region"');
+    expect(markup).toContain('aria-label="Notifications"');
+    expect(markup).toContain('aria-live="polite"');
   });
 
-  it("lets the provider render its children (the viewport is portalled)", () => {
+  it("lets the provider render its children (the region is portalled)", () => {
     const markup = renderToStaticMarkup(
       <ToastProvider closeLabel="Fermer" regionLabel="Notifications">
         <p>Contenu</p>

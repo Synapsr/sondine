@@ -7,6 +7,8 @@
  */
 
 @import "tailwindcss";
+/* The toasts' stack (Sonner), under the utilities so the theme's classes win. */
+@import "sonner/dist/styles.css" layer(components);
 @import "./reset.css";
 @import "../../../../graphical/generated/tailwind-theme.css";
 @import "../../../../graphical/generated/theme.css";

@@ -77,6 +77,14 @@ catalog:
   # A person's photo, cropped before it is kept (Téo, 2026-12-02): MIT, no runtime dependency, no network.
   "@zriz/core": 0.3.0
   "@zriz/react": 0.3.0
+  # The toasts' stack and lifecycle (Téo, 2026-12-22): MIT, no dependency, no network.
+  sonner: 2.0.8
 
   # Config files of other apps (Settings ▸ Agents)
   smol-toml: 1.9.1
+
+# Sonner writes its stylesheet into a <style> tag, which the renderer's CSP
+# refuses (style-src 'self', ADR 010). The patch stops that; @sondine/ui
+# imports the same sheet from sonner/dist/styles.css. Redo it with Sonner.
+patchedDependencies:
+  sonner@2.0.8: patches/sonner@2.0.8.patch
