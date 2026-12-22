@@ -9,11 +9,12 @@ worker's refusals carry a fixed reason; the image's Python packages are
 pinned. See « The server names its engine » and « Failures, in fixed words »
 below. Amended again 2026-12-17 (Téo: « oui go » to the choice and its words):
 a server may run both engines and let the user choose, DiCoW the default; see
-« Choosing the engine ». Proposed 2026-12-22, not deployed: the server writes
-the capitals and punctuation DiCoW leaves out; see « Readable text ». Synapsr's Cloud keeps one engine, DiCoW, for now
-(Téo, 2026-12-17: « pour le moment, sur le serveur, on va juste garder un
-modèle, c'est juste pour prévoir par la suite »): the choice shows nowhere
-until a second engine is turned on there.
+« Choosing the engine ». Amended 2026-12-22 (Téo: « oui » to the large model):
+the server writes the capitals and punctuation DiCoW leaves out, on Synapsr's
+Cloud since that day; see « Readable text ». Synapsr's Cloud keeps one engine,
+DiCoW, for now (Téo, 2026-12-17: « pour le moment, sur le serveur, on va juste
+garder un modèle, c'est juste pour prévoir par la suite »): the choice shows
+nowhere until a second engine is turned on there.
 
 ## Context
 
@@ -204,11 +205,16 @@ build.
 - **VRAM / RAM (`sondine-compute`):** ~3.93 GB peak VRAM (BF16), zero MoE CPU
   offload, 8 GB container memory limit (`compose.dicow.yaml`) against 24 GB
   for Nemotron 30B (`compose.yaml`).
-- **Readable text:** measured on an M2's CPU with two threads, not on the server: 3 to
-  8 s for 20 min of conversation, loading included, and 776 MB at the peak, for the
-  time of the request only. It runs once DiCoW is loaded, so not at the peak of its
-  loading, which can reach the 8 GB limit by itself: `memory.peak` tells nothing of it.
-  Read `memory.current`, and `oom_kill` in `memory.events`, during a transcription.
+- **Readable text:** on the Cloud's server (i7-14700KF, two threads, a load
+  average of 35 from other work), 6 to 15 s for 20 min of conversation, loading
+  included, and 509 MB at the peak; on an M2, 3 to 8 s and 776 MB. For the time of
+  the request only, once DiCoW is loaded, so not at the peak of its loading, which
+  can reach the 8 GB limit by itself: `memory.peak` tells nothing of it. Read
+  `memory.current`, and `oom_kill` in `memory.events`, during a transcription.
+- **The same weights mark 4.8 % of the words otherwise on x86 than on ARM**
+  (37,012 words of SUMM-RE and ICSI). Neither is closer to the model before its
+  int8 (8.2 and 8.1 % of the words), and against FLEURS's own punctuation
+  each mark's F1 is within 5 points, now above, now below, in the five languages. The words are the same everywhere.
 - **Throughput:** ~27.6× real time on an idle RTX 5080 (`Nemotron-3-Diarization`
   at ~167–1,454× sequentially before DiCoW).
 - **Desktop client:** no always-on cost and no UI change. One more handshake
