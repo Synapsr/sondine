@@ -76,11 +76,10 @@ export const DICOW_NATIVE_CAPABILITIES: AsrCapabilities = {
 };
 
 /**
- * The worker's wired memory on an M2 of 16 GB, rounded up: 2.8 GB for Q8_0,
- * 2.2 GB for Q5_0, and about 0.9 GB more for each hour of sound
- * (`bench/results/dicow-speed-2026-12-22.md`, branch `t3/dicow-speed`,
- * measured with the faster worker; ADR 067's eight-meeting figures, 2.53 and
- * 1.93 GB, are `time -l` footprints). The diarizer (0.58 GB) runs before the
+ * The worker's wired memory on an M2 of 16 GB, rounded up: 2.8 GB for Q8_0
+ * (2.75 measured), 2.2 GB for Q5_0 (2.19), and 0.9 GB more for each hour of
+ * sound (about 0.85), as ADR 067 and `bench/results/dicow-speed-2026-12-22.md`
+ * give them. The diarizer (0.58 GB) runs before the
  * worker, never beside it. Never beside the journal's model (`exclusive`,
  * ADR 028), and each request starts the worker again after its diarization,
  * so no trace runs on it.

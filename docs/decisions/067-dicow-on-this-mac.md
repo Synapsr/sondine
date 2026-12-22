@@ -606,7 +606,7 @@ the fix: the Cloud's (ADR 066), on this Mac too.
   Loading is included: about 0.6 % of DiCoW's own 19 min an hour. The words
   and every word's time came back unchanged in all eight; of their segments
   of three words or more, 2,834 had neither capital nor mark before, 75
-  after. Its peak, 0.74 GB, is under DiCoW's (2.53 or 1.93 GB) and never
+  after. Its peak, 0.74 GB, is under DiCoW's (2.75 or 2.19 GB) and never
   beside it, so the figures under « Memory » hold. The same helper staged as Sondine Readable.app, signed ad hoc with its
   entitlements and run sandboxed on the model's files in the models folder,
   load 3.6: 2.2 s for the longest meeting, 3.5 s for 55 min, 0.74 GB. The

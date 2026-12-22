@@ -490,7 +490,7 @@ https://huggingface.co/Synapsr/dicow-v3.3-large-ggml
 
 /**
  * DiCoW on a Mac of 16 GB or more (ADR 067): 17.29 % tcpWER on SUMM-RE's
- * eight meetings against Nemotron's 17.90 %, 2.53 GB at its peak.
+ * eight meetings against Nemotron's 17.90 %, 2.75 GB at its peak.
  */
 export const DICOW_Q8_ARTIFACT: CatalogArtifact = dicowArtifact(
   "q8_0",
@@ -498,7 +498,7 @@ export const DICOW_Q8_ARTIFACT: CatalogArtifact = dicowArtifact(
   "6973ac9ba78860c0b50d990a95cb21b38e866247d279c5979f388668ba6bc382",
 );
 
-/** DiCoW on a Mac under 16 GB (ADR 067): 17.55 % tcpWER, 1.93 GB at its peak. */
+/** DiCoW on a Mac under 16 GB (ADR 067): 17.55 % tcpWER, 2.19 GB at its peak. */
 export const DICOW_Q5_ARTIFACT: CatalogArtifact = dicowArtifact(
   "q5_0",
   1_082_495_027,
