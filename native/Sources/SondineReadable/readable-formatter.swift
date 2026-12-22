@@ -37,7 +37,7 @@ public struct ReadableFormatter {
     }
 
     /// A voice silent this long has finished its sentence.
-    public static let turnGap = 0.5
+    public static let turnGap = 1.0
     /// Tokens a window shares with the next: neither trusts its last ones.
     private static let overlap = 16
     private static let marks: Set<Character> = [".", ",", "?", "!", ";", ":", "…", "¿", "¡", "\"", "«", "»"]
