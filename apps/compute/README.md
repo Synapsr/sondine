@@ -190,6 +190,9 @@ To turn it on, on a server that runs already:
 The log says `readable-on`; `readable-off` means that a file is missing or is
 not the pinned one, and the server transcribes as before.
 
+`state-unwritable` means that the server cannot write in `state/`, most often a
+full disk: it goes on, and says `state-writable` once it can again.
+
 A server whose compose file mounts `worker.py` and `sondine-compute.js` over
 the image's must mount `readable.py` and `hyphens.py` beside them. The two go
 together: `readable.py` imports `hyphens.py`, and a `readable.py` mounted alone

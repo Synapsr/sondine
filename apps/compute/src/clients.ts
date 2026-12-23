@@ -551,9 +551,18 @@ export class ClientStore {
     return stored.success ? stored.data : {};
   }
 
-  /** The running server says it runs, every few seconds (`SERVING_BEAT_MS`). */
-  beat(): void {
-    writeFileSync(join(this.directory, "serving"), String(this.now()), { mode: 0o600 });
+  /**
+   * The running server says it runs, every few seconds (`SERVING_BEAT_MS`).
+   * False when it could not be written, as on a full disk: only `rekey` reads
+   * it, no reason for the server to stop.
+   */
+  beat(): boolean {
+    try {
+      writeFileSync(join(this.directory, "serving"), String(this.now()), { mode: 0o600 });
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   stopped(): void {

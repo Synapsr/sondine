@@ -409,8 +409,14 @@ export async function runCli(args: readonly string[], io: CliIo = {}): Promise<n
         if (listen?.[1] === undefined)
           throw new CliError("SONDINE_COMPUTE_LISTEN is not address:port");
         // `rekey` moves a place's files: it waits for no server to run on them.
-        clients.beat();
-        const beat = setInterval(() => clients.beat(), SERVING_BEAT_MS);
+        let writable = true;
+        const sayServing = () => {
+          const written = clients.beat();
+          if (written !== writable) log(written ? "state-writable" : "state-unwritable");
+          writable = written;
+        };
+        sayServing();
+        const beat = setInterval(sayServing, SERVING_BEAT_MS);
         beat.unref();
         server.listen(Number(listen[2]), listen[1], () =>
           log("listening", { places, wave: clients.wave().places, billing: billing ? 1 : 0 }),
