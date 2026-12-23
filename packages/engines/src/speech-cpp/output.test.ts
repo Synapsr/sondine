@@ -134,6 +134,31 @@ describe("recognition output", () => {
     });
   });
 
+  it("takes a word glued to a joining hyphen, as DiCoW's worker writes it (ADR 066)", () => {
+    const result = recognitionFrom(
+      end({
+        text: "Il est peut-être là. Oui.",
+        segments: [
+          { start: 0, end: 1.5, text: "Il est peut-être là.", speaker: 0 },
+          { start: 2, end: 3, text: "Oui.", speaker: 1 },
+        ],
+        tokens: [
+          { start: 0, end: 0.2, text: "Il" },
+          { start: 0.2, end: 0.5, text: " est" },
+          { start: 0.5, end: 0.8, text: " peut-" },
+          { start: 0.8, end: 1.1, text: "être" },
+          { start: 1.1, end: 1.5, text: " là." },
+          { start: 2, end: 3, text: "Oui." },
+        ],
+      }),
+      context,
+    );
+    expect(result.segments.map((segment) => segment.tokens.map((token) => token.text))).toEqual([
+      ["Il", " est", " peut-", "être", " là."],
+      ["Oui."],
+    ]);
+  });
+
   it("keeps speakers out when they were not asked for", () => {
     const result = recognitionFrom(end(valid), { ...context, speakers: false });
     expect(result.segments.map((segment) => segment.speaker)).toEqual([null, null]);

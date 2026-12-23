@@ -1161,6 +1161,158 @@
           ]
         }
       ]
+    },
+    {
+      "name": "French words written apart take back their hyphen, each in its place",
+      "language": "fr",
+      "windowTokens": 256,
+      "marks": {},
+      "segments": [
+        {
+          "speaker": 0,
+          "start": 0,
+          "end": 1,
+          "words": ["il", "est", "peut", "être", "là"]
+        }
+      ],
+      "expected": [
+        {
+          "speaker": 0,
+          "start": 0,
+          "end": 1,
+          "words": ["Il", "est", "peut-", "être", "là."]
+        }
+      ]
+    },
+    {
+      "name": "no hyphen after a mark the model wrote",
+      "language": "fr",
+      "windowTokens": 256,
+      "marks": {
+        "▁est": {
+          "after": ","
+        }
+      },
+      "segments": [
+        {
+          "speaker": 0,
+          "start": 0,
+          "end": 1,
+          "words": ["oui", "est", "ce", "que", "vous", "venez"]
+        }
+      ],
+      "expected": [
+        {
+          "speaker": 0,
+          "start": 0,
+          "end": 1,
+          "words": ["Oui", "est,", "ce", "que", "vous", "venez."]
+        }
+      ]
+    },
+    {
+      "name": "no hyphen across segments, with a word the user corrected, or in a segment that had marks",
+      "language": "fr",
+      "windowTokens": 256,
+      "marks": {},
+      "segments": [
+        {
+          "speaker": 0,
+          "start": 0,
+          "end": 1,
+          "words": ["c'est", "peut"]
+        },
+        {
+          "speaker": 0,
+          "start": 1.2,
+          "end": 2,
+          "words": ["être", "là"]
+        },
+        {
+          "speaker": 0,
+          "start": 2.2,
+          "end": 3,
+          "words": ["est", "ce", "que", "vous", "venez"],
+          "corrected": [1]
+        },
+        {
+          "speaker": 0,
+          "start": 3.2,
+          "end": 4,
+          "words": ["est", "ce", "que", "vous", "venez,"]
+        }
+      ],
+      "expected": [
+        {
+          "speaker": 0,
+          "start": 0,
+          "end": 1,
+          "words": ["C'est", "peut"]
+        },
+        {
+          "speaker": 0,
+          "start": 1.2,
+          "end": 2,
+          "words": ["être", "là"]
+        },
+        {
+          "speaker": 0,
+          "start": 2.2,
+          "end": 3,
+          "words": ["est", "ce", "que", "vous", "venez"],
+          "corrected": [1]
+        },
+        {
+          "speaker": 0,
+          "start": 3.2,
+          "end": 4,
+          "words": ["est", "ce", "que", "vous", "venez,"]
+        }
+      ]
+    },
+    {
+      "name": "no hyphen in another language",
+      "language": "en",
+      "windowTokens": 256,
+      "marks": {},
+      "segments": [
+        {
+          "speaker": 0,
+          "start": 0,
+          "end": 1,
+          "words": ["est", "ce", "que", "vous", "venez"]
+        }
+      ],
+      "expected": [
+        {
+          "speaker": 0,
+          "start": 0,
+          "end": 1,
+          "words": ["Est", "ce", "que", "vous", "venez."]
+        }
+      ]
+    },
+    {
+      "name": "a fixed word written with its capitals",
+      "language": "fr",
+      "windowTokens": 256,
+      "marks": {},
+      "segments": [
+        {
+          "speaker": 0,
+          "start": 0,
+          "end": 1,
+          "words": ["les", "états", "unis", "et", "vis", "à", "vis"]
+        }
+      ],
+      "expected": [
+        {
+          "speaker": 0,
+          "start": 0,
+          "end": 1,
+          "words": ["Les", "États-", "Unis", "et", "vis-", "à-", "vis."]
+        }
+      ]
     }
   ],
   "check": {

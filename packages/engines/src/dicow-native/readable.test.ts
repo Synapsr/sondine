@@ -288,6 +288,53 @@ describe("DiCoW's capitals and punctuation", () => {
     expect(JSON.parse(readableRequest(result, "fr"))).toMatchObject({ language: "fr" });
   });
 
+  it("glues a word to the one before when the pass joined them with a hyphen, each keeping its time", () => {
+    expect(normalizedWord("peut-")).toBe("peut");
+    expect(normalizedWord("peut-être")).toBe("peut-être");
+    const tokens = [
+      { startSec: 0, endSec: 0.3, text: "il" },
+      { startSec: 0.3, endSec: 0.5, text: " est" },
+      { startSec: 0.5, endSec: 0.8, text: " peut" },
+      { startSec: 0.8, endSec: 1.1, text: " être" },
+      { startSec: 1.1, endSec: 1.5, text: " là" },
+    ];
+    const before: AsrResult = {
+      ...dicow(),
+      text: "il est peut être là",
+      segments: [{ startSec: 0, endSec: 1.5, text: "il est peut être là", speaker: 0, tokens }],
+    };
+    const written = withReadableWords(before, answer([["Il", "est", "peut-", "être", "là."]]));
+    expect(written.text).toBe("Il est peut-être là.");
+    expect(written.segments[0]?.tokens).toEqual([
+      { startSec: 0, endSec: 0.3, text: "Il" },
+      { startSec: 0.3, endSec: 0.5, text: " est" },
+      { startSec: 0.5, endSec: 0.8, text: " peut-" },
+      { startSec: 0.8, endSec: 1.1, text: "être" },
+      { startSec: 1.1, endSec: 1.5, text: " là." },
+    ]);
+    // A hyphen the engine wrote itself joins nothing new; one more letter is still a changed word.
+    const own: AsrResult = {
+      ...before,
+      text: "particu- lier",
+      segments: [
+        {
+          startSec: 0,
+          endSec: 1,
+          text: "particu- lier",
+          speaker: 0,
+          tokens: [
+            { startSec: 0, endSec: 0.5, text: "particu-" },
+            { startSec: 0.5, endSec: 1, text: " lier" },
+          ],
+        },
+      ],
+    };
+    expect(withReadableWords(own, answer([["Particu-", "lier."]])).text).toBe("Particu- lier.");
+    expect(() =>
+      withReadableWords(before, answer([["Il", "est", "peut-", "-être", "là."]])),
+    ).toThrow(/words-changed/u);
+  });
+
   it("gives a long conversation more time, from half a minute", () => {
     expect(readableTimeoutMs(0)).toBe(30_000);
     expect(readableTimeoutMs(55 * 60)).toBe(195_000);

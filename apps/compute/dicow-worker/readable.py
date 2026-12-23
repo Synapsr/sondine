@@ -2,9 +2,10 @@
 """Capitals and punctuation over a transcript that has none, on the CPU (ADR 066).
 
 DiCoW writes most of its text without either. A small text model reads each voice's
-words, in order, and says where the marks go; the words never change. The rules
+words, in order, and says where the marks go; the words never change. In French,
+hyphens.py then joins the words written apart (« peut- » « être »). The rules
 are those of the Mac's `sondine-readable`, and both answer the same golden
-examples (packages/engines/src/readable/fixtures/rules.json).
+examples (packages/engines/src/readable/fixtures/rules.json, hyphens.json).
 
     readable.py --size large|small MODEL.onnx VOCABULARY.model
 
@@ -26,6 +27,8 @@ import sys
 import time
 import unicodedata
 from typing import Any, Callable, NamedTuple
+
+import hyphens
 
 # A voice silent this long, in seconds, has finished its sentence.
 TURN_GAP = 1.0
@@ -186,8 +189,20 @@ def unmarked(word: str) -> str:
 
 
 def normalized(word: str) -> str:
-    """What must not change of a word: its letters and digits, whatever their case."""
-    return "".join(c for c in unmarked(word) if not c.isspace()).lower()
+    """What must not change of a word: its letters and digits, whatever their case. A
+    hyphen at its end joins it to the next word (« peut- » « être »), and is no letter."""
+    text = "".join(c for c in unmarked(word) if not c.isspace()).lower()
+    return text[:-1] if text.endswith("-") else text
+
+
+def glued(before: str, after: str) -> bool:
+    """Whether the pass joined this word to the next: it ends with a hyphen it did not have."""
+    return after.endswith("-") and not before.endswith("-")
+
+
+def joined(before: list[str], after: list[str]) -> str:
+    """A segment's written words as its text: a space between two, none after a joining hyphen."""
+    return "".join(word + ("" if k + 1 == len(after) or glued(before[k], word) else " ") for k, word in enumerate(after))
 
 
 def is_punctuated(segment: dict[str, Any]) -> bool:
@@ -304,9 +319,40 @@ def format_segments(
                 word = word.removesuffix(",")
                 if word[-1:] not in (".", "?"):
                     word += "."
+            words[n] = word
+        if language == "fr":
+            hyphenate(segments, places, words, punctuated)
+        for (segment, k), word in zip(places, words):
             if not punctuated[segment] and k not in (segments[segment].get("corrected") or ()):
                 result[segment]["words"][k] = word
     return result if same_words(segments, result) else None
+
+
+def hyphenate(
+    segments: list[dict[str, Any]], places: list[tuple[int, int]], words: list[str], punctuated: list[bool]
+) -> None:
+    """French words written apart take back their hyphen (hyphens.py): within one segment,
+    between two neighbouring words the user did not correct, when the first has no mark after it."""
+    start = 0
+    while start < len(places):
+        end = start + 1
+        while end < len(places) and places[end] == (places[start][0], places[end - 1][1] + 1):
+            end += 1
+        segment = places[start][0]
+        corrected = segments[segment].get("corrected") or ()
+        if not punctuated[segment]:
+            bare = [normalized(segments[segment]["words"][k]) for _, k in places[start:end]]
+            for i, family in enumerate(hyphens.joins(bare)):
+                n = start + i
+                if family is None or places[n][1] in corrected or places[n + 1][1] in corrected:
+                    continue
+                if not words[n][-1:].isalnum():
+                    continue
+                first, second = hyphens.capitals(bare, i) if family == "fixed" else (False, False)
+                words[n] = (capitalized(words[n]) if first else words[n]) + "-"
+                if second:
+                    words[n + 1] = capitalized(words[n + 1])
+        start = end
 
 
 # What readable.py may say of its own failure: an exception's type, never its message.
@@ -426,14 +472,20 @@ class Readable:
         if not same:
             raise Failure("words-changed")
         words = [word for segment in written for word in segment["words"]]
+        # A word after a joining hyphen is glued to it: no space before it.
+        after_hyphen = [
+            k > 0 and glued(r["words"][k - 1], w["words"][k - 1])
+            for r, w in zip(request, written)
+            for k in range(len(w["words"]))
+        ]
         if tokens is not None:
             if len(tokens) != len(words):
                 raise Failure("tokens-mismatch")
             tokens = [
-                {**token, "text": " " + word if token["text"].startswith(" ") else word}
-                for token, word in zip(tokens, words)
+                {**token, "text": " " + word if token["text"].startswith(" ") and not glue else word}
+                for token, word, glue in zip(tokens, words, after_hyphen)
             ]
-        return [{**s, "text": " ".join(w["words"])} for s, w in zip(segments, written)], tokens
+        return [{**s, "text": joined(r["words"], w["words"])} for s, r, w in zip(segments, request, written)], tokens
 
 
 def main(arguments: list[str]) -> int:

@@ -120,3 +120,52 @@ struct TokenizerTests {
         #expect(throws: ReadableError.self) { try Tokenizer(pieces: [("a", 0, 1)]) }
     }
 }
+
+/// The French hyphens' lists and cases, which the server's hyphens.py answers too
+/// (apps/compute/dicow-worker/readable_test.py).
+private struct HyphenRules: Decodable {
+    struct Case: Decodable, CustomTestStringConvertible {
+        let words: [String]
+        let families: [String?]
+        let expected: [String]
+        var testDescription: String { words.joined(separator: " ") }
+    }
+    let lists: [String: [String]]
+    let cases: [Case]
+
+    static let shared: HyphenRules = {
+        let path = URL(fileURLWithPath: #filePath)
+            .appendingPathComponent("../../../../packages/engines/src/readable/fixtures/hyphens.json").standardized
+        return try! JSONDecoder().decode(HyphenRules.self, from: Data(contentsOf: path))
+    }()
+}
+
+@Suite("French hyphens")
+struct FrenchHyphensTests {
+    @Test("the lists are the server's")
+    func lists() {
+        #expect(FrenchHyphens.lists.mapValues { $0.sorted() } == HyphenRules.shared.lists)
+    }
+
+    @Test("answers the examples", arguments: HyphenRules.shared.cases)
+    fileprivate func answers(_ example: HyphenRules.Case) {
+        let families = FrenchHyphens.joins(example.words)
+        #expect(families == example.families)
+        let written = example.words.enumerated().map { k, word in
+            let first = k < families.count && families[k] == "fixed" && FrenchHyphens.capitals(example.words, k).0
+            let second = k > 0 && families[k - 1] == "fixed" && FrenchHyphens.capitals(example.words, k - 1).1
+            let cased = first || second ? word.prefix(1).uppercased() + word.dropFirst() : word
+            return cased + (k < families.count && families[k] != nil ? "-" : "")
+        }
+        #expect(written == example.expected)
+    }
+
+    @Test("a joining hyphen is no letter")
+    func check() {
+        #expect(ReadableFormatter.normalized("peut-") == "peut")
+        #expect(ReadableFormatter.normalized("peut-être") == "peut-être")
+        let before = [ReadableFormatter.Segment(speaker: 0, start: 0, end: 1, words: ["peut", "être"])]
+        #expect(ReadableFormatter.sameWords(before, [.init(speaker: 0, start: 0, end: 1, words: ["Peut-", "être."])]))
+        #expect(!ReadableFormatter.sameWords(before, [.init(speaker: 0, start: 0, end: 1, words: ["Peut-", "-être."])]))
+    }
+}

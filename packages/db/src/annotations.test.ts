@@ -377,6 +377,23 @@ describe("annotations (ADR 065)", () => {
     ]);
   });
 
+  it("films « peut-être » as one word, DiCoW's two timed words under it (ADR 067)", () => {
+    expect(
+      wholeWords("Il est peut-être là.", [
+        { charStart: 0, charEnd: 2, startMs: 0, endMs: 200 },
+        { charStart: 3, charEnd: 6, startMs: 200, endMs: 500 },
+        { charStart: 7, charEnd: 12, startMs: 500, endMs: 800 },
+        { charStart: 12, charEnd: 16, startMs: 800, endMs: 1_100 },
+        { charStart: 17, charEnd: 20, startMs: 1_100, endMs: 1_500 },
+      ]),
+    ).toEqual([
+      { text: "Il", startMs: 0, endMs: 200 },
+      { text: "est", startMs: 200, endMs: 500 },
+      { text: "peut-être", startMs: 500, endMs: 1_100 },
+      { text: "là.", startMs: 1_100, endMs: 1_500 },
+    ]);
+  });
+
   it("grows a call's one annotation by a moment, never brings back a removed one", () => {
     const { episodeId, trackRunId } = seedEpisode(temp.db, [[10, 40]]);
     chunks(trackRunId, 40);
