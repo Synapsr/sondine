@@ -5,10 +5,12 @@ import { useQueries } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { orpc } from "../../core/orpc";
+import { copyDocument } from "../../lib/copy-document";
 import { clock } from "../../lib/labels";
 import { m } from "../../paraglide/messages.js";
 import {
   excerptDocument,
+  excerptHtml,
   excerptTurns,
   excerptWhen,
   type ExcerptPassage,
@@ -19,9 +21,9 @@ import type { ExcerptRef } from "./answer-markdown";
 // passage, Sondine writes it from the transcript, word for word, never from
 // what the agent typed. Who said what at what time (the clock, as the
 // discussion's links), folded past a few turns, « Copier » for the whole of
-// it in Markdown, and the passage's times opening the conversation there. A
-// passage the discussion did not read, or that changed since, says so and
-// shows nothing.
+// it in Markdown and as HTML, and the passage's times opening the
+// conversation there. A passage the discussion did not read, or that changed
+// since, says so and shows nothing.
 
 /** Turns shown before « Tout afficher ». */
 const FOLDED_TURNS = 4;
@@ -67,6 +69,7 @@ export function AnswerExcerpt({
   );
   const title = passages[0]?.title ?? m.excerpt_title();
   const document = excerptDocument(found, m.excerpt_title());
+  const html = excerptHtml(found, m.excerpt_title());
   const turnCount = found.reduce((sum, item) => sum + excerptTurns(item.detail).length, 0);
   const folded = !open && turnCount > FOLDED_TURNS;
   let budget = folded ? FOLDED_TURNS : Number.POSITIVE_INFINITY;
@@ -87,7 +90,10 @@ export function AnswerExcerpt({
             disabled={loading || document === null}
             onClick={() =>
               document !== null &&
-              void navigator.clipboard.writeText(document).then(() => setCopied(true))
+              html !== null &&
+              void copyDocument({ text: document, html }).then((written) => {
+                if (written) setCopied(true);
+              })
             }
           >
             {copied ? <CheckIcon /> : null}

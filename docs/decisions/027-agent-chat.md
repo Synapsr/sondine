@@ -311,6 +311,12 @@ model that retypes can also reword.
   its « Passage introuvable » line, every link into Sondine by its text, and
   never a `sondine://` address; it waits for every excerpt. ✓ for two
   seconds, announced. The excerpt's card keeps its « Copier » in words.
+  Both copies (2026-12-23) write two forms of the same content: the Markdown
+  as `text/plain`, unchanged, and `text/html` for an app that pastes
+  formatted text, built from the passages' data and the answer's blocks
+  as the window shows them, everything escaped, links only to http and
+  https, never a `sondine://` address nor an image; when both cannot be
+  written, the text alone is.
 - **A summary stays a summary.** An excerpt answers a request for the words;
   a summary is written as before; both can follow each other. « --- » alone
   on a line is a break.

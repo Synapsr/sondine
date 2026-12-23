@@ -5,15 +5,18 @@ import { CheckIcon, CopyIcon } from "@sondine/ui/icon";
 import { useQueries } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import { orpc } from "../../core/orpc";
+import { copyDocument } from "../../lib/copy-document";
 import { m } from "../../paraglide/messages.js";
-import { answerDocument, answerExcerpts, samePassage } from "./answer-copy";
+import type { ExcerptRef } from "./answer-markdown";
+import { answerDocument, answerExcerpts, answerHtml, samePassage } from "./answer-copy";
 
 // « Copier la réponse » (Téo, 2026-12-23: « de façon très légère, un peu
 // comme toutes les autres applications »): an icon alone, muted, at the foot
 // of an agent's answer. Always shown under the last answer; under the others
 // on pointing at the answer or on keyboard focus, in a place kept for it so
-// nothing moves. It copies the answer as answer-copy.ts writes it, once
-// every excerpt it names has arrived; ✓ for two seconds, announced.
+// nothing moves. It copies the answer as answer-copy.ts writes it, its
+// Markdown and its HTML, once every excerpt it names has arrived; ✓ for two
+// seconds, announced.
 
 /** How long the ✓ stays. */
 const COPIED_MS = 2_000;
@@ -51,16 +54,16 @@ export function AnswerCopyButton({
     return () => clearTimeout(timer);
   }, [copied]);
   const loading = discussionId !== null && results.some((result) => result.isPending);
+  const excerpt = (ref: ExcerptRef) =>
+    results[refs.findIndex((named) => samePassage(named, ref))]?.data;
   const copy = () => {
-    const document = answerDocument(
-      text,
-      (ref) => results[refs.findIndex((named) => samePassage(named, ref))]?.data,
-      {
-        excerptTitle: m.excerpt_title(),
-        missing: m.excerpt_missing(),
-      },
-    );
-    void navigator.clipboard.writeText(document).then(() => setCopied(true));
+    const words = { excerptTitle: m.excerpt_title(), missing: m.excerpt_missing() };
+    void copyDocument({
+      text: answerDocument(text, excerpt, words),
+      html: answerHtml(text, excerpt, words),
+    }).then((written) => {
+      if (written) setCopied(true);
+    });
   };
   const label = m.chat_copy_answer();
   return (
