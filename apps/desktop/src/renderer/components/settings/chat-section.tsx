@@ -23,6 +23,8 @@ import { m } from "../../paraglide/messages.js";
 import { initialChoice, ModelPicker } from "../chat/model-picker";
 import { ConsentPoints } from "../shell/consent-points";
 import { InfoLabel, InfoTip, SettingsGroup, SettingsRow } from "./settings-rows";
+import { forgetDiscussions } from "../chat/discussion-copies";
+import { discussionCopies } from "../chat/discussion-follow";
 
 // Settings ▸ IA (ADR 063), Claude working for Sondine (ADR 027): the user's
 // Claude answering in « Demander » and writing the journal, off until Téo
@@ -109,7 +111,7 @@ function useSetChatEnabled(onDone: () => void = () => {}) {
         queryClient.setQueryData(orpc.chat.status.queryKey(), next);
         onDone();
         // Off forgets every discussion: the window forgets them too.
-        if (!next.enabled) queryClient.removeQueries({ queryKey: orpc.chat.watch.key() });
+        if (!next.enabled) forgetDiscussions(queryClient, discussionCopies());
       },
     }),
   );

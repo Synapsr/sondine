@@ -277,7 +277,11 @@ model that retypes can also reword.
   one shown). Otherwise the card says « Passage introuvable » and shows no
   word. The message keeps only the link: erasing the episode, a passage or
   the discussion erases the excerpt with it, and an excerpt never keeps a
-  text the user erased.
+  text the user erased. The window keeps no excerpt once no card shows it, forgets
+  every one wherever it forgets discussions (a deletion, a person deleted or
+  merged, the switch off, a discussion deleted), and reads them again
+  whenever it reads the episodes again (a voice named, a sentence corrected,
+  a transcript made again). « Copier » waits for every passage.
 - **The card.** The title, the date and the clock times (« 14:41 », as the
   links) opening the conversation there, who said what at what time, folded
   past four turns, and « Copier ». The copy is always the whole excerpt, every
@@ -294,7 +298,10 @@ model that retypes can also reword.
   not the window's track, audio offset or empty marks), so a long call takes
   far fewer windows.
   A field a tool does not take is refused with the fields it does take, so
-  a model that guessed one corrects itself in one call.
+  a model that guessed one corrects itself in one call. A read refused for
+  its size is advice the agent follows with a shorter window: its step shows
+  with its line on why, without the red « échec », and does not count as a
+  failure.
 - **A summary stays a summary.** An excerpt answers a request for the words;
   a summary is written as before; both can follow each other. « --- » alone
   on a line is a break.

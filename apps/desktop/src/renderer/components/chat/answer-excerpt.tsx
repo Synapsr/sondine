@@ -44,6 +44,8 @@ export function AnswerExcerpt({
           fromMs: passage.fromMs,
           toMs: passage.toMs,
         },
+        // Never kept once no card shows it: an erased word does not wait in memory.
+        gcTime: 0,
       }),
     ),
   });
@@ -77,11 +79,16 @@ export function AnswerExcerpt({
     >
       <div className="flex items-start justify-between gap-s">
         <p className="min-w-0 pt-xxs font-medium">{title}</p>
-        {document === null ? null : (
+        {/* Every passage first: a copy never holds part of the excerpt. */}
+        {!loading && document === null ? null : (
           <Button
             variant="secondary"
             className="shrink-0"
-            onClick={() => void navigator.clipboard.writeText(document).then(() => setCopied(true))}
+            disabled={loading || document === null}
+            onClick={() =>
+              document !== null &&
+              void navigator.clipboard.writeText(document).then(() => setCopied(true))
+            }
           >
             {copied ? <CheckIcon /> : null}
             {copied ? m.excerpt_copied() : m.excerpt_copy()}

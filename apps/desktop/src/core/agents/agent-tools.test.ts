@@ -459,8 +459,14 @@ describe("segmentForAgent", () => {
     expect(segmentForAgent({ ...said, app: null })).not.toHaveProperty("app");
   });
 
-  it("sends get_episode's sentences compact", () => {
-    const { json } = agentOutput(tool("get_episode"), { segments: [said], context: [] });
-    expect((json as { segments: unknown[] }).segments[0]).not.toHaveProperty("trackRunId");
+  it("sends get_episode's sentences compact, each app in front once with its bundle id", () => {
+    const { json } = agentOutput(tool("get_episode"), {
+      segments: [said, { ...said, id: 13 }, { ...said, id: 14, app: null }],
+      context: [],
+    });
+    const sent = json as { segments: unknown[]; foregroundApps: unknown[] };
+    expect(sent.segments[0]).not.toHaveProperty("trackRunId");
+    // What `search_transcripts`'s `foregroundApp` takes, from the name a sentence gives.
+    expect(sent.foregroundApps).toEqual([{ bundleId: "com.hnc.Discord", name: "Discord" }]);
   });
 });

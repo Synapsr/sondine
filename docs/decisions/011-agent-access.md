@@ -93,8 +93,9 @@ unauthenticated local endpoint.
   Zod's message for unknown keys), for outside agents and discussions alike.
 - `get_episode` sends its sentences compact (2026-12-23): id, times, voice
   label, text, language, the app's name, and `self`, `edited` or a search's
-  marks only when set; the track, the audio offset and the app's bundle id
-  stay in the app.
+  marks only when set; the track and the audio offset stay in the app. Each
+  app in front comes once with its bundle id in `foregroundApps`, what
+  `search_transcripts`'s `foregroundApp` takes.
 
 ## Sondine's own confined CLIs (ADR 063, 2026-12-03)
 

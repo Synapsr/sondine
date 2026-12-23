@@ -218,18 +218,30 @@ const base64Of = (value: unknown, limit: number): { data: string; mimeType: stri
 };
 
 /**
- * What an agent receives of an output: `get_episode`'s context notes cut
- * at 2,000 characters (`get_context_item` gives them whole), and
- * `get_context_item`'s image (MCP image content) or file as it is (an
- * embedded resource) apart from the JSON.
- */
-/**
  * A sentence as an agent reads it: what was said, when and by whom, without
  * the window's own fields (its track, its place in the audio, empty marks and
  * defaults). About a third of the characters, so a long call fits in far
  * fewer reads (ADR 027, 2026-12-23). `self`, `edited` and the app in front
- * come only when they say something.
+ * (by its name; its bundle id once in `foregroundApps`) come only when they
+ * say something.
  */
+/** The apps in front while the sentences were said, each once: its bundle id and its name. */
+function appsInFront(segments: readonly unknown[]): { bundleId: string; name: string }[] {
+  const apps = new Map<string, string>();
+  for (const segment of segments) {
+    const app =
+      typeof segment === "object" && segment !== null
+        ? (segment as Record<string, unknown>)["app"]
+        : null;
+    if (typeof app !== "object" || app === null) continue;
+    const { bundleId, name } = app as Record<string, unknown>;
+    if (typeof bundleId === "string" && typeof name === "string" && !apps.has(bundleId)) {
+      apps.set(bundleId, name);
+    }
+  }
+  return [...apps].map(([bundleId, name]) => ({ bundleId, name }));
+}
+
 export function segmentForAgent(segment: unknown): unknown {
   if (typeof segment !== "object" || segment === null) return segment;
   const {
@@ -252,6 +264,14 @@ export function segmentForAgent(segment: unknown): unknown {
   };
 }
 
+/**
+ * What an agent receives of an output: `get_episode`'s context notes cut
+ * at 2,000 characters (`get_context_item` gives them whole), and
+ * `get_context_item`'s image (MCP image content) or file as it is (an
+ * embedded resource) apart from the JSON. `get_episode`'s sentences go
+ * compact (`segmentForAgent`), each app in front named once with its bundle
+ * id in `foregroundApps`, what `search_transcripts`'s `foregroundApp` takes.
+ */
 export function agentOutput(
   tool: AgentTool,
   output: unknown,
@@ -265,8 +285,9 @@ export function agentOutput(
   if (tool.name === "get_episode") {
     const segments = Array.isArray(record["segments"]) ? record["segments"] : [];
     const compact = segments.map(segmentForAgent);
+    const foregroundApps = appsInFront(segments);
     if (!Array.isArray(record["context"])) {
-      return { json: { ...record, segments: compact }, attachment: null };
+      return { json: { ...record, segments: compact, foregroundApps }, attachment: null };
     }
     const context = (record["context"] as Record<string, unknown>[]).map((item) => {
       const { file, ...rest } = item;
@@ -284,7 +305,7 @@ export function agentOutput(
         ? { ...kept, text: `${note.slice(0, CONTEXT_NOTE_CHARS)}…`, textTruncated: true }
         : kept;
     });
-    return { json: { ...record, segments: compact, context }, attachment: null };
+    return { json: { ...record, segments: compact, foregroundApps, context }, attachment: null };
   }
   if (tool.name === "get_context_item") {
     const { image, file, ...rest } = record;

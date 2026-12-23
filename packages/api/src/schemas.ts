@@ -1954,7 +1954,8 @@ export const SearchInput = z
     contexts: z.array(EpisodeContext).min(1).max(6).optional(),
     /**
      * Only the segments said while this app (bundle ID) was in front on the
-     * Mac, as `TranscriptSegment.app` names it; every app when omitted.
+     * Mac, as `TranscriptSegment.app` names it (for agents, `get_episode`'s
+     * `foregroundApps` and the search hits' `app`); every app when omitted.
      */
     foregroundApp: BundleId.optional(),
     /**
