@@ -7,6 +7,9 @@ import {
   parseInline,
 } from "./answer-markdown";
 
+const link = (title: string, from = 1_000, to = 2_000, episode = 42) =>
+  `[${title}](sondine://excerpt/${episode}?from=${from}&to=${to})`;
+
 describe("answer markdown", () => {
   it("reads bold, italic, code and plain text, never HTML", () => {
     expect(parseInline("Un **devis** à *revoir* avec `curl` <img src=x>")).toEqual([
@@ -56,9 +59,6 @@ describe("answer markdown", () => {
   });
 
   describe("excerpts", () => {
-    const link = (title: string, from = 1_000, to = 2_000, episode = 42) =>
-      `[${title}](sondine://excerpt/${episode}?from=${from}&to=${to})`;
-
     it("reads a passage named alone on its line, and passages that follow each other as one", () => {
       const blocks = parseAnswer(
         `Voici le passage :\n\n${link("Paiement")}\n\n- ${link("Suite", 3_000, 4_000)}\n\nC'est tout.`,

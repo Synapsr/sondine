@@ -106,6 +106,8 @@ export function AnswerExcerpt({
           const turns = excerptTurns(result.detail);
           const visible = turns.slice(0, Math.max(0, budget));
           budget -= visible.length;
+          // Folded, a passage none of whose turns fits yet waits for « Tout afficher ».
+          if (visible.length === 0 && folded) return null;
           const when = excerptWhen(result.detail);
           const first = result.detail.segments[0];
           return (
@@ -145,7 +147,7 @@ export function AnswerExcerpt({
       {turnCount > FOLDED_TURNS ? (
         <Button
           variant="ghost"
-          className="self-start"
+          className="-ms-s self-start"
           aria-expanded={open}
           onClick={() => setOpen((value) => !value)}
         >
