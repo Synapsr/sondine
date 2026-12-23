@@ -391,23 +391,24 @@ describe("erasing what was recorded despite « Rien »", () => {
   const ZONE_OFF = t0 + 3_000_000;
   const NOW = t0 + 2 * DAY_MS;
 
-  /** 2 s blocks over the run's first `seconds`. */
-  function spool(trackRunId: number, seconds: number): void {
+  /** 2 s blocks over the 30 s of the run around `startS`, where its episode is. */
+  function spool(trackRunId: number, startS: number): void {
+    const firstBlock = Math.max(0, startS / 2 - 5);
     const { spoolFileId } = recordSpoolFile(temp.db, {
       trackRunId,
       seq: 0,
       relPath: `spool/app/${trackRunId}/0000.pcm`,
-      sampleStart: 0,
+      sampleStart: at(firstBlock * 2),
       createdWallMs: t0,
     });
     const block = 2 * rate;
-    for (let index = 0; index * 2 < seconds; index++) {
+    for (let index = 0; index < 15; index++) {
       recordSpoolCommit(temp.db, {
         spoolFileId,
         byteOffset: index * block * 2,
         byteLength: block * 2,
-        sampleStart: index * block,
-        wallMs: t0 + index * 2000,
+        sampleStart: (firstBlock + index) * block,
+        wallMs: t0 + (firstBlock + index) * 2000,
         crc32: index,
       });
     }
@@ -465,8 +466,15 @@ describe("erasing what was recorded despite « Rien »", () => {
     addRegion(mixed.episodeId, otherRun.trackRunId, 2_205);
     updateZone(temp.db, zone.id, { on: false }, ZONE_OFF);
     const after = helperEpisode(service, 4_000);
-    for (const episode of [before, during, kept, mixed, after, otherRun]) {
-      spool(episode.trackRunId, 4_100);
+    for (const [episode, startS] of [
+      [before, 10],
+      [during, 2_000],
+      [kept, 2_100],
+      [mixed, 2_200],
+      [otherRun, 2_300],
+      [after, 4_000],
+    ] as const) {
+      spool(episode.trackRunId, startS);
       transcribed(episode.episodeId);
     }
     keepEpisodeAudio(temp.db, kept.episodeId, NOW - 1);
