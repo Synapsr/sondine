@@ -36,6 +36,8 @@ export function fakeTextEngine(
     readonly hangBriefs?: boolean;
     /** A brief's request takes this long before it answers. */
     readonly briefDelayMs?: number;
+    /** Called as each request starts. */
+    readonly whileRunning?: () => void;
     /** Each journal also says P1 already did it (`done`), for « Fait ? ». */
     readonly saysDone?: boolean;
     /** How it answers « Fait ? »: yes, no, or an answer not the shape asked for. */
@@ -84,6 +86,7 @@ export function fakeTextEngine(
       const failure = options.fail?.() ?? null;
       if (failure !== null) throw failure;
       state = "busy";
+      options.whileRunning?.();
       try {
         const isBrief = request.id.includes("-brief-");
         if (isBrief && options.briefDelayMs !== undefined) {

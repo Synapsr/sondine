@@ -129,6 +129,8 @@ function scheduled(
      * exclusion sets it long, so only the exclusion can unload an engine.
      */
     idleUnloadMs?: number;
+    /** The scheduler's clock; the real one by default. */
+    clock?: () => number;
   } = {},
 ): { scheduler: AnalysisScheduler; work: JournalWork } {
   const work = new JournalWork({
@@ -172,6 +174,7 @@ function scheduled(
       warn: (event) => events.push(event),
     },
     journal: work,
+    ...(writing.clock === undefined ? {} : { now: writing.clock }),
     textProcesses: { stopAll: async () => ({ stopped: [], survivors: [] }) },
     timing: {
       admissionIntervalMs: 20,
@@ -1519,6 +1522,8 @@ describe("the Vocabulary in the analysis scheduler", () => {
 });
 
 describe("the journal beside traces in lots (DiCoW, ADR 067)", () => {
+  /** The app's: how long after a conversation the traces may go. */
+  const RESIDENCY_MS = 90_000;
   /** Closed traces (1 s of speech) 100 s apart after the seeded moment, each with its job. */
   function traces(count: number): void {
     boot.chunks(mic, 120, 300 + count * 100);
@@ -1571,11 +1576,27 @@ describe("the journal beside traces in lots (DiCoW, ADR 067)", () => {
       asr,
       fakeTextEngine(),
       fakeSignals({ idleSeconds: 300 }),
+      { idleUnloadMs: RESIDENCY_MS },
     );
     await running.recover();
     running.start();
     await waitUntil(() => queuedTraces() === 0, { label: "the traces done" });
     expect(writtenAtFirstTrace).toBe(1);
+  });
+
+  it("lets the traces follow a journal longer than the residency", async () => {
+    traces(3);
+    let ahead = 0;
+    // Each request of the journal takes twice the residency.
+    const text = fakeTextEngine({ whileRunning: () => (ahead += 2 * RESIDENCY_MS) });
+    const { scheduler: running } = scheduled(inLots(), text, fakeSignals({ idleSeconds: 300 }), {
+      idleUnloadMs: RESIDENCY_MS,
+      clock: () => Date.now() + ahead,
+    });
+    await running.recover();
+    running.start();
+    await waitUntil(() => queuedTraces() === 0, { label: "the traces done after the journal" });
+    expect(published()).toBe(1);
   });
 
   it("lets the traces go while the journal waits for idle", async () => {
@@ -1585,6 +1606,7 @@ describe("the journal beside traces in lots (DiCoW, ADR 067)", () => {
       asr,
       fakeTextEngine(),
       fakeSignals({ idleSeconds: 0 }),
+      { idleUnloadMs: RESIDENCY_MS },
     );
     await running.recover();
     running.start();
