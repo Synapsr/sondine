@@ -24,7 +24,7 @@ A French conversation transcribed by the efficient engine, on this Mac or on the
 
 #### An app you left out stays out, even outside the Applications folder
 
-An app you left out could still be recorded when it runs from outside the Applications folder, as Discord does since December. Sondine now leaves such an app out from its first sound, sees its calls as soon as the microphone opens, and shows Discord with its own name and icon again. At the first launch, what it recorded while you had left it out is erased, sound and text, and a recording that mixed it with another app goes whole. A recording you added a note, a tag, a correction or anything else of your own to is spared, and so is one you chose « Keep the audio » for; nothing recorded before or after you left the app out is touched.
+An app you left out could still be recorded when it runs from outside the Applications folder, as Discord does since December. Sondine now leaves such an app out from its first sound, sees its calls as soon as the microphone opens, and shows Discord with its own name and icon again. At the first launch, what it recorded while you had left it out is erased, sound and text, and a recording that mixed it with another app goes whole. If you had added something of your own to a recording, a note, a tag, a correction, its text stays and only its sound goes; « Keep the audio » keeps both. If you had chosen « Text only », « Audio only » or « Deleted after 1 day » or « 7 days » for that app, that choice now applies to these recordings too. What was recorded before you left the app out, or after you let it back in, is not touched.
 
 #### Short noises no longer wait when a summary takes time
 
