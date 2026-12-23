@@ -54,6 +54,7 @@ import { pinsBySentence } from "./annotation-film";
 import { useShortcut } from "../../shortcuts/shortcuts-provider";
 import { usePlayer, usePlayerState } from "../player/player-provider";
 import { AppIcon } from "../shell/app-icon";
+import { ScrollEnds, type ScrollEnd } from "../shell/scroll-ends";
 import type { PlayerSnapshot } from "../player/player-store";
 import { segmentAt, stepSegment, wallAt } from "../player/player-time";
 import type { SearchScreenSearch } from "../../routes/search-params";
@@ -442,6 +443,19 @@ export function Transcript({
     if (playingIndex >= 0 && mayFollow(Date.now(), lastUserScroll.current)) scrollTo(playingIndex);
   }, [playingIndex, scrollTo, editing]);
 
+  /**
+   * To the top or the bottom (scroll-ends.tsx): the user's own scroll, so
+   * playback is not followed back at once and the arrival's hold ends; from
+   * the keyboard, the focus goes to the first or the last sentence.
+   */
+  const jumped = (end: ScrollEnd, keyboard: boolean) => {
+    lastUserScroll.current = Date.now();
+    release();
+    if (keyboard) {
+      buttons.current.get(end === "top" ? 0 : segments.length - 1)?.focus({ preventScroll: true });
+    }
+  };
+
   const endEditing = (index: number, end: EditEnd) => {
     setEditing(null);
     // Back on the segment after Enter or Escape; a click elsewhere keeps its own focus.
@@ -586,110 +600,119 @@ export function Transcript({
     [],
   );
   const splitPendingAt = split.isPending ? split.variables.atMs : null;
+  const liveText = detail.episode.live || (detail.episode.state === "open" && saying !== "");
   return (
     <AddingContext value={adding}>
-      {q === undefined ? null : (
-        <MatchBar
-          q={q}
-          results={results}
-          count={matches.length}
-          position={matchPosition}
-          onStep={stepToMatch}
-          onClose={onCloseSearch}
-        />
-      )}
-      {detail.episode.live || (detail.episode.state === "open" && saying !== "") ? (
-        <LiveText
-          segments={segments}
-          episodeStart={episodeStart}
-          playing={playingIndex}
-          currentMatch={currentMatch}
-          saying={saying}
-          ongoing={detail.episode.state === "open"}
-          register={actions.register}
-          onPlay={actions.play}
-          onKey={(event, index) => actions.key(event, index)}
-        />
-      ) : turns.length === 0 ? null : (
-        <ol
-          aria-label={m.episode_transcript()}
-          // The page has Today's width; the text keeps a reading measure (Téo, 2026-12-02).
-          className="flex max-w-[52rem] flex-col gap-m"
-          // Selected text is for choosing and copying: dragged, it would pin itself as context.
-          onDragStart={(event) => event.preventDefault()}
-        >
-          {turns.map((turn) => {
-            const within = (index: number) => (turn.segments.includes(index) ? index : -1);
-            const first = segments[turn.segments[0] ?? -1];
-            const last = segments[turn.segments.at(-1) ?? -1];
-            const chosenSpan =
-              span !== null &&
-              first !== undefined &&
-              last !== undefined &&
-              first.startMs < span.endMs &&
-              turn.segments.some((index) => {
-                const segment = segments[index];
-                return segment !== undefined && inSpan(segment, span);
-              })
-                ? span
-                : null;
-            return (
-              <TurnRow
-                key={turn.key}
-                turn={turn}
-                segments={segments}
-                speaker={speakerOf(detail, turn)}
-                runId={detail.recognized ? (runId ?? null) : null}
-                source={source}
-                episodeId={episodeId}
-                episodeStart={episodeStart}
-                playing={within(playingIndex)}
-                currentMatch={within(currentMatch)}
-                span={chosenSpan}
-                editing={editing !== null && within(editing.index) >= 0 ? editing : null}
-                editTarget={editTarget}
-                pinned={pinned}
-                deletable={deletable}
-                splittable={splittable}
-                splitPendingAt={splitPendingAt}
-                actions={actions}
-              />
-            );
-          })}
-        </ol>
-      )}
-      {passage === null || span === null ? null : (
-        <PassageBar
-          ref={bar}
-          cancelRef={barCancel}
-          count={taken}
-          whole={whole}
-          from={formatOffset(span.startMs - episodeStart)}
-          to={formatOffset(span.endMs - episodeStart)}
-          onFromStart={
-            passage.from > 0 && !whole
-              ? () => setPassage((current) => current && { ...current, from: 0, held: true })
-              : undefined
-          }
-          onToEnd={
-            passage.to < segments.length - 1 && !whole
-              ? () =>
-                  setPassage(
-                    (current) => current && { ...current, to: segments.length - 1, held: true },
-                  )
-              : undefined
-          }
-          pending={removePassage.isPending || removeEpisode.isPending}
-          error={removePassage.error ?? removeEpisode.error}
-          onHold={() => setPassage((current) => current && { ...current, held: true })}
-          onCancel={cancelPassage}
-          onDelete={() =>
-            whole
-              ? removeEpisode.mutate({ episodeId })
-              : removePassage.mutate({ episodeId, fromMs: span.startMs, toMs: span.endMs })
-          }
-        />
-      )}
+      {/* The text, and beside it a column of its own for the jumps to either end. */}
+      <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-s">
+        <div className="flex min-w-0 flex-col gap-l">
+          {q === undefined ? null : (
+            <MatchBar
+              q={q}
+              results={results}
+              count={matches.length}
+              position={matchPosition}
+              onStep={stepToMatch}
+              onClose={onCloseSearch}
+            />
+          )}
+          {liveText ? (
+            <LiveText
+              segments={segments}
+              episodeStart={episodeStart}
+              playing={playingIndex}
+              currentMatch={currentMatch}
+              saying={saying}
+              ongoing={detail.episode.state === "open"}
+              register={actions.register}
+              onPlay={actions.play}
+              onKey={(event, index) => actions.key(event, index)}
+            />
+          ) : turns.length === 0 ? null : (
+            <ol
+              aria-label={m.episode_transcript()}
+              // The page has Today's width; the text keeps a reading measure (Téo, 2026-12-02).
+              className="flex max-w-[52rem] flex-col gap-m"
+              // Selected text is for choosing and copying: dragged, it would pin itself as context.
+              onDragStart={(event) => event.preventDefault()}
+            >
+              {turns.map((turn) => {
+                const within = (index: number) => (turn.segments.includes(index) ? index : -1);
+                const first = segments[turn.segments[0] ?? -1];
+                const last = segments[turn.segments.at(-1) ?? -1];
+                const chosenSpan =
+                  span !== null &&
+                  first !== undefined &&
+                  last !== undefined &&
+                  first.startMs < span.endMs &&
+                  turn.segments.some((index) => {
+                    const segment = segments[index];
+                    return segment !== undefined && inSpan(segment, span);
+                  })
+                    ? span
+                    : null;
+                return (
+                  <TurnRow
+                    key={turn.key}
+                    turn={turn}
+                    segments={segments}
+                    speaker={speakerOf(detail, turn)}
+                    runId={detail.recognized ? (runId ?? null) : null}
+                    source={source}
+                    episodeId={episodeId}
+                    episodeStart={episodeStart}
+                    playing={within(playingIndex)}
+                    currentMatch={within(currentMatch)}
+                    span={chosenSpan}
+                    editing={editing !== null && within(editing.index) >= 0 ? editing : null}
+                    editTarget={editTarget}
+                    pinned={pinned}
+                    deletable={deletable}
+                    splittable={splittable}
+                    splitPendingAt={splitPendingAt}
+                    actions={actions}
+                  />
+                );
+              })}
+            </ol>
+          )}
+          {passage === null || span === null ? null : (
+            <PassageBar
+              ref={bar}
+              cancelRef={barCancel}
+              count={taken}
+              whole={whole}
+              from={formatOffset(span.startMs - episodeStart)}
+              to={formatOffset(span.endMs - episodeStart)}
+              onFromStart={
+                passage.from > 0 && !whole
+                  ? () => setPassage((current) => current && { ...current, from: 0, held: true })
+                  : undefined
+              }
+              onToEnd={
+                passage.to < segments.length - 1 && !whole
+                  ? () =>
+                      setPassage(
+                        (current) => current && { ...current, to: segments.length - 1, held: true },
+                      )
+                  : undefined
+              }
+              pending={removePassage.isPending || removeEpisode.isPending}
+              error={removePassage.error ?? removeEpisode.error}
+              onHold={() => setPassage((current) => current && { ...current, held: true })}
+              onCancel={cancelPassage}
+              onDelete={() =>
+                whole
+                  ? removeEpisode.mutate({ episodeId })
+                  : removePassage.mutate({ episodeId, fromMs: span.startMs, toMs: span.endMs })
+              }
+            />
+          )}
+        </div>
+        {segments.length === 0 && saying === "" ? null : (
+          <ScrollEnds live={liveText && detail.episode.state === "open"} onJump={jumped} />
+        )}
+      </div>
     </AddingContext>
   );
 }
