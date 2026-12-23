@@ -73,8 +73,9 @@ export function serveRenderer(rendererDir: string): void {
 }
 
 /**
- * The one permission the window has: writing text to the clipboard (« Copier »
- * on an agent's setup command). It never reads the clipboard; the transcript
+ * The one permission the window has: writing to the clipboard (« Copier »
+ * on an agent's setup command; an excerpt or an answer as text and as HTML,
+ * which Chromium sanitizes). It never reads the clipboard; the transcript
  * goes there through main (exports), not this way.
  */
 const allowedPermission = (permission: string) => permission === "clipboard-sanitized-write";

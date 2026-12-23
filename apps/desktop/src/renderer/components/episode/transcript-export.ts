@@ -286,6 +286,42 @@ export function excerptDocument(
   return sections.length === 0 ? null : `${sections.join("\n\n")}\n`;
 }
 
+/** Text as HTML: each character shown as it is, none read as markup. */
+export const htmlText = (text: string) =>
+  text
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&#39;");
+
+/**
+ * The same excerpt as HTML, for an app that pastes formatted text: built
+ * from the passages themselves, never from the Markdown, so a word of the
+ * transcript stays that word. Null when no passage has words.
+ */
+export function excerptHtml(
+  passages: readonly ExcerptPassage[],
+  fallbackTitle: string,
+): string | null {
+  const sections = passages.flatMap(({ title, detail }) => {
+    const turns = excerptTurns(detail);
+    const when = excerptWhen(detail);
+    if (turns.length === 0 || when === null) return [];
+    return [
+      [
+        `<h2>${htmlText(oneLine(title ?? fallbackTitle))}</h2>`,
+        `<p>${htmlText(when)}</p>`,
+        ...turns.map(
+          (turn) =>
+            `<p><strong>${htmlText(oneLine(turn.name))}</strong> · ${htmlText(clock(turn.atMs))}<br>${htmlText(turn.text)}</p>`,
+        ),
+      ].join("\n"),
+    ];
+  });
+  return sections.length === 0 ? null : `${sections.join("\n")}\n`;
+}
+
 /**
  * A day's transcripts in one document (Markdown or `sondine.day/3`), in time
  * order; null when none of them has words.

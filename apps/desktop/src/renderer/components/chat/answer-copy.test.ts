@@ -1,7 +1,8 @@
 import type { ChatExcerpt, EpisodeDetail } from "@sondine/api";
 import { describe, expect, it } from "vitest";
 import { clock } from "../../lib/labels";
-import { answerDocument, answerExcerpts } from "./answer-copy";
+import { excerptDocument, excerptHtml } from "../episode/transcript-export";
+import { answerDocument, answerExcerpts, answerHtml } from "./answer-copy";
 
 // Invented words; messages resolve to English in tests.
 
@@ -113,6 +114,91 @@ describe("an answer as copied", () => {
     const nested = "- Paiement\n    - à  part\n    - vu à [14:39](sondine://episode/293), oui";
     expect(answerDocument(nested, lookup, words)).toBe(
       "- Paiement\n    - à  part\n    - vu à 14:39, oui\n",
+    );
+  });
+});
+
+describe("an excerpt as HTML", () => {
+  const tricky = detail(["Le <b>prix</b> & les **frais**, vus sur sondine://episode/9."]);
+
+  it("is built from the passage's data, every word escaped", () => {
+    const html = excerptHtml([{ title: "Prix <b> & **frais**", detail: tricky }], "Excerpt") ?? "";
+    expect(html.trimEnd().split("\n")).toEqual([
+      "<h2>Prix &lt;b&gt; &amp; **frais**</h2>",
+      expect.stringMatching(/^<p>.*2026 · .*<\/p>$/u),
+      `<p><strong>Unknown voice</strong> · ${clock(AT)}<br>Le &lt;b&gt;prix&lt;/b&gt; &amp; les **frais**, vus sur sondine://episode/9.</p>`,
+    ]);
+  });
+
+  it("holds every passage under its title, as the text does, and nothing without words", () => {
+    const passages = [
+      { title: "Paiement", detail: found.detail },
+      { title: null, detail: detail(["Et la livraison."]) },
+      { title: "Vide", detail: detail([]) },
+    ];
+    const html = excerptHtml(passages, "Excerpt") ?? "";
+    expect(html.match(/<h2>[^<]*<\/h2>/gu)).toEqual(["<h2>Paiement</h2>", "<h2>Excerpt</h2>"]);
+    expect(excerptDocument(passages, "Excerpt")?.match(/^## .*$/gmu)).toEqual([
+      "## Paiement",
+      "## Excerpt",
+    ]);
+    expect(excerptHtml([{ title: "Vide", detail: detail([]) }], "Excerpt")).toBeNull();
+  });
+});
+
+describe("an answer as HTML", () => {
+  it("writes the answer's blocks, each excerpt by its HTML, a missing one by its line", () => {
+    const html = answerHtml(answer, lookup, words);
+    expect(html).toContain("<p>Voici la partie sur le paiement, à 14:39 :</p>");
+    expect(html).toContain("<h2>Paiement</h2>");
+    expect(html).toContain("<br>Bon, le *paiement*, alors.</p>");
+    expect(html).toContain("<p>Autre appel · Passage not found</p>");
+    expect(html).toContain("<hr>");
+    expect(html).toContain("<p>En bref : <strong>Stripe</strong> reste recommandé. Voir.</p>");
+    expect(html).not.toContain("sondine:");
+  });
+
+  it("keeps lists, nested ones included, code and emphasis", () => {
+    const text = [
+      "## Suite",
+      "1. Relire le `devis`",
+      "2. *Appeler* la banque",
+      "- Paiement",
+      "  - à part",
+      "    - plus loin",
+      "[Paiement](sondine://excerpt/293?from=1&to=2)",
+    ].join("\n");
+    expect(answerHtml(text, lookup, words).split("\n").slice(0, 4)).toEqual([
+      // A heading reads as a bold line, as on screen.
+      "<p><strong>Suite</strong></p>",
+      "<ol><li>Relire le <code>devis</code></li><li><em>Appeler</em> la banque</li></ol>",
+      "<ul><li>Paiement</li><li>à part</li></ul>",
+      // Past three spaces the app shows the line as written: so does the copy.
+      "<p>    - plus loin</p>",
+    ]);
+    expect(answerHtml(text, lookup, words)).toContain("<h2>Paiement</h2>");
+  });
+
+  it("lets only http and https through as links, and no address of Sondine", () => {
+    const text = [
+      "Voir [le site](https://example.com/a?b=1&c=<2>) ou [ici](javascript:alert(1)).",
+      "Et [là](sondine://episode/4?t=5), [ailleurs](SONDINE://episode/4) et ![logo](https://example.com/logo.png).",
+      "Un <img src=x onerror=alert(1)> & <script>alert(1)</script>",
+    ].join("\n");
+    const html = answerHtml(text, lookup, words);
+    expect(html).toContain('<a href="https://example.com/a?b=1&amp;c=&lt;2&gt;">le site</a>');
+    expect(html).toContain("ici (javascript:alert(1)");
+    expect(html).not.toContain('href="javascript');
+    expect(html).not.toMatch(/sondine:/iu);
+    expect(html).not.toContain("<img");
+    expect(html).not.toContain("<script");
+    expect(html).toContain("Un &lt;img src=x onerror=alert(1)&gt; &amp; &lt;script&gt;");
+    expect(html.match(/<a /gu)).toHaveLength(2);
+  });
+
+  it("leaves the text form as it was", () => {
+    expect(answerDocument(answer, lookup, words).split("\n")[0]).toBe(
+      "Voici la partie sur le paiement, à 14:39 :",
     );
   });
 });
