@@ -2338,6 +2338,8 @@
   "live_final_soon": "Final transcript to come",
   "live_why": "Written live, approximate, without voices: the final transcript will replace it.",
   "live_back": "Back to live",
+  "scroll_top": "To the top",
+  "scroll_bottom": "To the bottom",
   "final_kept": "The text written live stays.",
   "final_retry_at": "Next try around {time}.",
   "final_waiting_because": "Waiting · {reason}.",

@@ -2329,6 +2329,8 @@
   "live_final_soon": "Transcription finale à venir",
   "live_why": "Écrit en direct, approximatif, sans les voix : la transcription finale le remplacera.",
   "live_back": "Revenir au direct",
+  "scroll_top": "Tout en haut",
+  "scroll_bottom": "Tout en bas",
   "final_kept": "Le texte écrit en direct reste.",
   "final_retry_at": "Nouvel essai vers {time}.",
   "final_waiting_because": "En attente · {reason}.",

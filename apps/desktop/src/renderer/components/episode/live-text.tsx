@@ -1,7 +1,5 @@
 import type { TranscriptSegment } from "@sondine/api";
 import { cn } from "@sondine/ui";
-import { Button } from "@sondine/ui/components/button";
-import { ArrowUpIcon } from "@sondine/ui/icon";
 import {
   Fragment,
   useEffect,
@@ -22,7 +20,8 @@ import { m } from "../../paraglide/messages.js";
 // sentences run on in paragraphs cut at the pauses, each paragraph's time in
 // the margin, and the sentence being said ends the last one. A click on a
 // sentence plays from there. The page follows what is said while its end is
-// in view; scrolled up, « Revenir au direct » brings it back.
+// in view; scrolled up, the transcript's way down (scroll-ends.tsx), named
+// « Revenir au direct » then, brings it back.
 
 /** A pause this long starts a new paragraph. */
 const PAUSE_MS = 4_000;
@@ -102,7 +101,7 @@ export function LiveText({
       ? [{ key: 0, startMs: Date.now(), indexes: [] }]
       : paragraphs;
   return (
-    <div className="relative flex flex-col">
+    <div className="flex flex-col">
       <ol aria-label={m.episode_transcript()} className="flex max-w-[52rem] flex-col gap-m">
         {shown.map((paragraph, at) => (
           <li key={paragraph.key} className="grid grid-cols-[3.5rem_minmax(0,1fr)] gap-s">
@@ -172,20 +171,6 @@ export function LiveText({
         ))}
       </ol>
       <div ref={end} aria-hidden className="h-xs" />
-      {ongoing && away ? (
-        <div className="pointer-events-none sticky bottom-m flex justify-center">
-          <Button
-            variant="secondary"
-            className="pointer-events-auto shadow-m"
-            onClick={() =>
-              end.current?.scrollIntoView({ block: "end", behavior: scrollBehavior() })
-            }
-          >
-            <ArrowUpIcon className="rotate-180" />
-            {m.live_back()}
-          </Button>
-        </div>
-      ) : null}
     </div>
   );
 }
