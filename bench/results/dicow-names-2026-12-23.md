@@ -135,5 +135,12 @@ On the second half, list of 100:
    names spoken than today followed by `vocabulary/4`. Otherwise the answer is
    that none is.
 
+**Early stop** (added 2026-12-23, before any figure of A, B or C, to spare
+the GPU). Every variant runs first on the first half with the list of 100.
+One that already invents more than 5 times the ceiling of rule 1 there (more
+than 5 names per hour of conversation, or 5 per 100 short traces, beyond
+today) is noted « not eligible », and neither its other sizes nor the second
+half are run. The figures it got are given as they are.
+
 A and B change the decoding, so the language and the loop guard can move;
 C changes only the words it replaces, so the language cannot.
