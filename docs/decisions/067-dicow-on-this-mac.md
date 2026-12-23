@@ -408,7 +408,9 @@ said they would wait for a loaded model.
   that says `tracesWhenWarm: false`, traces go in the residency (90 s)
   after a conversation or a moment ended on it, and those left when it ends
   wait for the next time; or once `TRACE_BATCH` (30) wait, and that lot
-  goes to its last trace. Still after every other job, the automatic
+  goes to its last trace. A journal written in the residency starts it again
+  when it ends: it goes before the traces, and one longer than 90 s left
+  them for the next time (2026-12-23). Still after every other job, the automatic
   journal included: a job that comes in goes first, between two traces; a
   journal that may go is written first, and a refused trace never holds it
   back, nor a journal that waits for idle the traces. At most

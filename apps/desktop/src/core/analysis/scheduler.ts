@@ -355,6 +355,11 @@ export class AnalysisScheduler {
   private traceBatch = false;
   /** The same on this Mac, for an engine that takes traces in lots (DiCoW, ADR 067). */
   private traceLot = false;
+  /**
+   * Until when traces follow the last conversation on an engine that takes
+   * them in lots: a journal written meanwhile goes first and starts it again.
+   */
+  private tracesFollow: { readonly engine: ResidentEngine; readonly until: number } | null = null;
   /** When this Mac's last trace ended: a lot that reached its cap rests from here. */
   private lastTraceAt: number | null = null;
   /** The compute server last did other work, and has the model loaded until then. */
@@ -771,8 +776,9 @@ export class AnalysisScheduler {
 
   /**
    * Whether traces go now on an engine that takes them in lots (DiCoW, ADR
-   * 067): in the residency after a conversation or a moment ended on it,
-   * where those left at its end wait for the next time; or once
+   * 067): in the residency after a conversation or a moment ended on it, or
+   * after the journal that followed (`tracesFollow`), where those left at its
+   * end wait for the next time; or once
    * `TRACE_BATCH` wait, a lot then going to its last trace. At most
    * `tracesPerWarmSession` a lot: one that reached its cap waits for other
    * work, or for the engine's residency to pass with no trace.
@@ -785,8 +791,8 @@ export class AnalysisScheduler {
     if (this.tracesThisLoad >= (this.deps.tracesPerWarmSession ?? TRACES_PER_WARM_SESSION)) {
       return false;
     }
-    const follows =
-      this.lastWork.has(engine) && now - this.lastWorkOf(engine) < this.timing.idleUnloadMs;
+    const follow = this.tracesFollow;
+    const follows = follow !== null && follow.engine === engine && now < follow.until;
     return follows || this.traceLot || this.tracesMakeBatch();
   }
 
@@ -1235,6 +1241,8 @@ export class AnalysisScheduler {
     const journal = this.deps.journal;
     if (journal === undefined) return;
     const { log } = this.deps;
+    const follow = this.tracesFollow;
+    const tracesNext = follow !== null && this.now() < follow.until;
     this.holding.add(engine);
     this.here.engine = engine;
     this.publishStatus();
@@ -1341,6 +1349,10 @@ export class AnalysisScheduler {
       signal.removeEventListener("abort", forward);
       this.here.engine = null;
       this.lastWork.set(engine, this.now());
+      // The traces waited for it: they have their whole time after it.
+      if (tracesNext) {
+        this.tracesFollow = { ...follow, until: this.now() + this.timing.idleUnloadMs };
+      }
       if (!signal.aborted) this.publishStatus();
     }
   }
@@ -2339,8 +2351,12 @@ export class AnalysisScheduler {
       if (!remote && this.superseded(engine, job.dictation) && engine.state() !== "absent") {
         await this.unload(engine, "superseded");
       }
-      if (!trace) this.lastWork.set(engine, this.now());
-      else if (!remote) this.lastTraceAt = this.now();
+      if (!trace) {
+        this.lastWork.set(engine, this.now());
+        if (takesTraceLots(engine)) {
+          this.tracesFollow = { engine, until: this.now() + this.timing.idleUnloadMs };
+        }
+      } else if (!remote) this.lastTraceAt = this.now();
       if (!signal.aborted) {
         this.publishStatus();
         // What the job left may be the other loop's: a transcript to write the
