@@ -35,6 +35,7 @@ import {
   type OpenedDatabase,
 } from "@sondine/db";
 import { Context, Effect, Layer } from "effect";
+import * as z from "zod";
 import { Api } from "../api-services";
 import {
   CHAT_TOKEN_PATTERN,
@@ -48,7 +49,7 @@ import { Database } from "../database";
 import { log } from "../log";
 import { closePrivate, listenPrivate } from "../private-socket";
 import { AgentAccess, type AgentAccessService } from "./agent-access";
-import { makeToolRunner, serverInstructions } from "./agent-tools";
+import { makeToolRunner, serverInstructions, unknownFieldsMessage } from "./agent-tools";
 import { UsageStatistics } from "../usage/usage-layer";
 import { PolicyTransport } from "./policy-transport";
 import {
@@ -57,6 +58,11 @@ import {
   type PolicyReply,
   type TransportPolicy,
 } from "./socket-transport";
+
+// The MCP server checks a call's arguments before Sondine sees it, with
+// Zod's messages: a field a tool does not take is named with those it does
+// (core's process only, where the window's own forms say nothing of it).
+z.config({ customError: unknownFieldsMessage });
 
 // Core's side of agent access (ADR 011). While the user's switch is on, core
 // listens on `run/mcp.sock` (0600, in the 0700 run directory: only this user

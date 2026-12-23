@@ -43,6 +43,8 @@ import {
   CallOfferInput,
   CallOfferSettings,
   ChatDiscussionInput,
+  ChatExcerpt,
+  ChatExcerptInput,
   ChatChoiceInput,
   ChatOthers,
   ChatEnabledInput,
@@ -1193,6 +1195,14 @@ export const contract = {
       .meta({ event: "chat_discussion_removed", mcp: null })
       .input(ChatDiscussionInput)
       .output(NoOutput),
+    /**
+     * A passage an answer names as an excerpt, written from the database
+     * (ADR 027); only of an episode this discussion read, as it was then.
+     */
+    excerpt: base
+      .meta({ event: "chat_excerpt_viewed", mcp: null })
+      .input(ChatExcerptInput)
+      .output(ChatExcerpt),
     /** « Limiter » on or off for a discussion: core applies it to the next tool call already. */
     setLimited: base
       .meta({ event: "chat_limit_set", mcp: null })

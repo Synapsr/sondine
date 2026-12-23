@@ -603,6 +603,10 @@ function fakeServices(overrides: Partial<ApiServices> = {}) {
         calls.push({ method: "chat.setLimited", input });
         return {};
       },
+      excerpt: async (input) => {
+        calls.push({ method: "chat.excerpt", input });
+        return { found: false, reason: "not-read" };
+      },
     },
     agents: {
       status: async () => agentsStatus,
@@ -1201,6 +1205,7 @@ describe("contract metadata", () => {
       "calls.notch",
       "calls.setNotch",
       "calls.watch",
+      "chat.excerpt",
       "chat.others",
       "chat.remove",
       "chat.send",

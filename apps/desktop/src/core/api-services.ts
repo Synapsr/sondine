@@ -20,6 +20,7 @@ import {
   type TranscriptFormat,
   type UndoPlace,
   type UndoStep,
+  SEARCH_EPISODE_HITS,
 } from "@sondine/api";
 import { correctionLessons, pageLinkAt, positionAt, siteName, webPageOf } from "@sondine/core";
 import {
@@ -172,6 +173,7 @@ import {
   failuresSince,
   jobCounts,
   annotationOf,
+  chatReadEpisode,
 } from "@sondine/db";
 import type { PermissionsEvent } from "@sondine/protocol";
 import { Context, Effect, Layer, Ref, Stream, SubscriptionRef } from "effect";
@@ -198,6 +200,7 @@ import { BrowserLink } from "./browser/browser-link";
 import { PhoneSync } from "./phone/phone-layer";
 import { AgentAccess } from "./agents/agent-access";
 import { Chat } from "./chat/chat-layer";
+import { chatExcerpt } from "./chat/chat-excerpt";
 import { makeAgentServices } from "./agents/agent-services";
 import { AnalysisQueue } from "./analysis/analysis-layer";
 import { Compute } from "./compute/compute-layer";
@@ -2007,8 +2010,15 @@ export const apiLayer = Layer.effect(
                 return { episodes: [], total: 0, untranscribed: 0 };
               }
               // A person's recordings, kept before paging: the oldest are found too.
-              const episodeIds =
+              const ofPerson =
                 input.personId === undefined ? undefined : episodesOfPerson(input.personId);
+              // One recording: the person's filter still applies to it.
+              const episodeIds =
+                input.episodeId === undefined
+                  ? ofPerson
+                  : ofPerson === undefined || ofPerson.includes(input.episodeId)
+                    ? [input.episodeId]
+                    : [];
               if (episodeIds !== undefined && episodeIds.length === 0) {
                 return { episodes: [], total: 0, untranscribed: 0 };
               }
@@ -2024,6 +2034,8 @@ export const apiLayer = Layer.effect(
                   : { foregroundApp: input.foregroundApp }),
                 ...(tagIds.length === 0 ? {} : { tagIds }),
                 ...(episodeIds === undefined ? {} : { episodeIds }),
+                // In one recording, every match up to the page: where a topic starts and ends.
+                ...(input.episodeId === undefined ? {} : { hitsPerEpisode: SEARCH_EPISODE_HITS }),
               };
               const result =
                 input.text === undefined
@@ -3740,6 +3752,16 @@ export const apiLayer = Layer.effect(
               },
               catch: (error) => error,
             }),
+          ),
+        excerpt: (input) =>
+          call(
+            "chat.excerpt",
+            Effect.sync(() =>
+              chatExcerpt(input, {
+                read: (discussionId, episodeId) => chatReadEpisode(db, discussionId, episodeId),
+                detail: (episodeId) => episodeDetail(db, episodeId),
+              }),
+            ),
           ),
         setLimited: (input) =>
           call(

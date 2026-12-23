@@ -10,6 +10,8 @@ import {
   MAX_IMAGE_CHARS,
   MAX_RESULT_CHARS,
   overlaps,
+  segmentForAgent,
+  unknownFieldsMessage,
   type TranscriptWindow,
 } from "./agent-tools";
 
@@ -391,5 +393,80 @@ describe("what an answer carries of Sondine", () => {
     });
     expect(JSON.stringify(json)).not.toContain("sondine-media");
     expect(JSON.stringify(json)).not.toContain("pts");
+  });
+});
+
+describe("unknownFieldsMessage", () => {
+  const issues = (name: string, args: unknown) =>
+    tool(name)
+      .input.safeParse(args, { error: unknownFieldsMessage })
+      .error?.issues.map((issue) => issue.message) ?? [];
+
+  it("names the fields a tool takes when a call gives one it does not", () => {
+    expect(issues("get_journal", { day: "2026-12-23", episodeId: 4 })).toEqual([
+      'Unknown field "episodeId": this tool takes only day.',
+    ]);
+    // Through its refinements and default, as `search_transcripts` is built.
+    expect(issues("search_transcripts", { text: "paiement", speaker: "Camille" })[0]).toMatch(
+      /^Unknown field "speaker": this tool takes only text, tag, tags, personId, .*episodeId, limit, offset\.$/u,
+    );
+  });
+
+  it("leaves Zod's other messages as they are", () => {
+    expect(unknownFieldsMessage({ code: "too_small" })).toBeUndefined();
+  });
+
+  it("narrows a search to one recording", () => {
+    expect(issues("search_transcripts", { text: "paiement", episodeId: 4 })).toEqual([]);
+  });
+});
+
+describe("segmentForAgent", () => {
+  const said = {
+    id: 12,
+    trackRunId: 3,
+    startMs: 1_798_033_207_699,
+    endMs: 1_798_033_210_000,
+    speakerLabel: "input:BuiltInMicrophoneDevice/1/1",
+    self: false,
+    text: "Bon, le processeur de paiement, alors.",
+    lang: "fr",
+    edited: false,
+    highlights: [],
+    app: { bundleId: "com.hnc.Discord", name: "Discord" },
+    mediaMs: 4_200,
+  };
+
+  it("keeps what was said, when and by whom, and drops the window's own fields", () => {
+    expect(segmentForAgent(said)).toEqual({
+      id: 12,
+      startMs: 1_798_033_207_699,
+      endMs: 1_798_033_210_000,
+      speakerLabel: "input:BuiltInMicrophoneDevice/1/1",
+      text: "Bon, le processeur de paiement, alors.",
+      lang: "fr",
+      app: "Discord",
+    });
+    expect(JSON.stringify(segmentForAgent(said)).length).toBeLessThan(
+      JSON.stringify(said).length * 0.75,
+    );
+  });
+
+  it("says the user, a correction and a search's marks only when there are some", () => {
+    expect(
+      segmentForAgent({ ...said, self: true, edited: true, highlights: [[0, 3]], app: null }),
+    ).toMatchObject({ self: true, edited: true, highlights: [[0, 3]] });
+    expect(segmentForAgent({ ...said, app: null })).not.toHaveProperty("app");
+  });
+
+  it("sends get_episode's sentences compact, each app in front once with its bundle id", () => {
+    const { json } = agentOutput(tool("get_episode"), {
+      segments: [said, { ...said, id: 13 }, { ...said, id: 14, app: null }],
+      context: [],
+    });
+    const sent = json as { segments: unknown[]; foregroundApps: unknown[] };
+    expect(sent.segments[0]).not.toHaveProperty("trackRunId");
+    // What `search_transcripts`'s `foregroundApp` takes, from the name a sentence gives.
+    expect(sent.foregroundApps).toEqual([{ bundleId: "com.hnc.Discord", name: "Discord" }]);
   });
 });

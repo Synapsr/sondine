@@ -20,6 +20,7 @@ import {
   chatEnabled,
   chatMessages,
   chatReadCount,
+  chatReadEpisode,
   createChatDiscussion,
   deleteChatDiscussion,
   finishChatMessage,
@@ -396,5 +397,23 @@ describe("chat discussions", () => {
     recordChatReads(temp.db, readsPassage, { episodes: [passage], people: [], items: [] });
     expect(staleChatDiscussions(temp.db)).toContain(readsPassage);
     expect(chatDiscussionsReading(temp.db, [kept, 999])).toEqual([readsKept, readsPassage]);
+  });
+  it("says whether a discussion read an episode as it still is, for an excerpt", () => {
+    const trackRunId = seedTrackRun(temp.db);
+    const read = seedEpisode(temp.db, [[10, 20]], trackRunId).episodeId;
+    const other = seedEpisode(temp.db, [[30, 40]], trackRunId).episodeId;
+    const gone = seedEpisode(temp.db, [[50, 60]], trackRunId).episodeId;
+    const id = discussion();
+    const elsewhere = discussion("Autre");
+    recordChatReads(temp.db, id, { episodes: [read, gone], people: [], items: [] });
+    recordChatReads(temp.db, elsewhere, { episodes: [other], people: [], items: [] });
+    expect(chatReadEpisode(temp.db, id, read)).toBe("read");
+    // Read by another discussion only: not this one's to show.
+    expect(chatReadEpisode(temp.db, id, other)).toBe("not-read");
+    expect(chatReadEpisode(temp.db, id, 999)).toBe("not-read");
+    bumpInputGeneration(temp.db, read, t0 + 1);
+    expect(chatReadEpisode(temp.db, id, read)).toBe("changed");
+    temp.db.client.prepare("DELETE FROM episodes WHERE id = ?").run(gone);
+    expect(chatReadEpisode(temp.db, id, gone)).toBe("changed");
   });
 });

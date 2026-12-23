@@ -610,6 +610,27 @@ export function chatDiscussionsReading(db: Database, episodeIds: readonly number
   return [...found].toSorted((a, b) => a - b);
 }
 
+/**
+ * Whether a discussion read this episode and it is still as read then: the
+ * same input generation (no passage deleted, nothing regrouped). An excerpt
+ * in an answer shows only such an episode (ADR 027).
+ */
+export function chatReadEpisode(
+  db: Database,
+  discussionId: number,
+  episodeId: number,
+): "read" | "changed" | "not-read" {
+  const row = db
+    .statement(
+      `SELECT r.generation IS e.input_generation AS same, e.id IS NOT NULL AS present
+       FROM chat_reads r LEFT JOIN episodes e ON e.id = r.ref_id
+       WHERE r.discussion_id = ? AND r.kind = 'episode' AND r.ref_id = ?`,
+    )
+    .get(discussionId, episodeId);
+  if (row === undefined) return "not-read";
+  return int(row, "present") === 1 && int(row, "same") === 1 ? "read" : "changed";
+}
+
 /** How many reads a discussion holds (diagnostics and tests). */
 export function chatReadCount(db: Database, discussionId: number): number {
   const row = db

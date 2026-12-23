@@ -4,6 +4,7 @@ import { orpc } from "../../core/orpc";
 import { usePlayer } from "../player/player-provider";
 import { followDictationRevision, forgetDictations } from "../dictations/dictations-follow";
 import { forgetDeleted } from "./forget-deleted";
+import { discussionCopies } from "../chat/discussion-follow";
 
 /**
  * Something was deleted, here or from the menu bar (`Status.deletions`): the
@@ -31,7 +32,7 @@ export function useFollowDeletions(): void {
         // The sentence being said may hold what was just deleted.
         orpc.live.partial.key(),
         // So may a discussion's answers: core erased those that read Sondine (ADR 027).
-        orpc.chat.watch.key(),
+        ...discussionCopies(),
       ],
       // The journal's lines and commitments, even on a screen open on them.
       reset: [orpc.journal.key()],

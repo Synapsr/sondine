@@ -62,6 +62,10 @@ import { toolTarget } from "./tool-target";
 import { ChatConfirmDialog } from "../settings/chat-section";
 import { NARROW_WINDOW } from "../shell/app-sidebar";
 import { useToday } from "../../lib/today";
+import { forgetDiscussions } from "./discussion-copies";
+import { discussionCopies } from "./discussion-follow";
+import { explains, isFailure } from "./tool-failure";
+import { AnswerCopyButton } from "./answer-copy-button";
 
 // The agent panel (ADR 027, ADR 037): Téo asks, an agent of his own
 // subscription answers from what Sondine recorded, reading it through
@@ -184,7 +188,7 @@ function ToolLine({ tool }: { tool: ChatToolUse }) {
         {tool.state === "running" ? (
           <LoaderIcon className="animate-spin motion-reduce:animate-none" />
         ) : null}
-        {isFailure(tool) ? (
+        {explains(tool) ? (
           <button
             type="button"
             aria-expanded={explained}
@@ -193,7 +197,9 @@ function ToolLine({ tool }: { tool: ChatToolUse }) {
           >
             <span className="min-w-0 truncate">
               {label}
-              <span className="text-error"> · {m.chat_tool_failed()}</span>
+              {isFailure(tool) ? (
+                <span className="text-error"> · {m.chat_tool_failed()}</span>
+              ) : null}
             </span>
             <ChevronDownIcon
               className={cn(
@@ -219,16 +225,11 @@ function ToolLine({ tool }: { tool: ChatToolUse }) {
           </Link>
         )}
       </div>
-      {isFailure(tool) && explained ? (
+      {explains(tool) && explained ? (
         <p className="text-body-xs text-cte-text-muted">{toolFailureText(tool.failure)}</p>
       ) : null}
     </li>
   );
-}
-
-/** A read that went wrong; one the limit refused is expected, not wrong. */
-function isFailure(tool: ChatToolUse): boolean {
-  return tool.state === "failed" && tool.failure !== "outside-limit";
 }
 
 /**
@@ -239,7 +240,8 @@ function isFailure(tool: ChatToolUse): boolean {
 function ToolSteps({ tools, working }: { tools: readonly ChatToolUse[]; working: boolean }) {
   const [open, setOpen] = useState(false);
   // A read refused outside the discussion's limit is the limit doing its job,
-  // not a failure (Téo, 2026-12-01): no red for it.
+  // not a failure (Téo, 2026-12-01), and one refused for its size is advice
+  // (2026-12-23): no red for either.
   const failed = tools.filter((tool) => isFailure(tool));
   if (working) {
     const current = tools.at(-1);
@@ -297,7 +299,16 @@ function ThinkingMark() {
   );
 }
 
-function Message({ message }: { message: ChatMessage }) {
+function Message({
+  message,
+  discussionId,
+  last,
+}: {
+  message: ChatMessage;
+  discussionId: number | null;
+  /** The discussion's last answer: its copy shows at rest. */
+  last: boolean;
+}) {
   if (message.role === "user") {
     return (
       <div className="max-w-[85%] self-end corner-m bg-color-1 px-m py-s whitespace-pre-wrap text-cte-accent-text">
@@ -306,13 +317,19 @@ function Message({ message }: { message: ChatMessage }) {
     );
   }
   return (
-    <div className="flex flex-col gap-xs">
+    <div className="group flex flex-col gap-xs">
       <ToolSteps tools={message.tools} working={message.streaming && message.text === ""} />
-      {message.text === "" ? null : <AnswerText text={message.text} />}
+      {message.text === "" ? null : (
+        <AnswerText text={message.text} discussionId={discussionId} arriving={message.streaming} />
+      )}
       {message.stopped ? (
         <p className="text-body-s text-cte-text-muted">{m.chat_stopped()}</p>
       ) : null}
       {message.failure === null ? null : <Notice>{failureText(message.failure)}</Notice>}
+      {/* An answer done, with words: not one arriving, nor one stopped before any. */}
+      {message.streaming || message.text.trim() === "" ? null : (
+        <AnswerCopyButton text={message.text} discussionId={discussionId} always={last} />
+      )}
     </div>
   );
 }
@@ -324,7 +341,7 @@ function DiscussionMenu({ current }: { current: number }) {
   const remove = useMutation(
     orpc.chat.remove.mutationOptions({
       // Every copy of the discussion the window holds goes with it.
-      onSuccess: () => queryClient.removeQueries({ queryKey: orpc.chat.watch.key() }),
+      onSuccess: () => forgetDiscussions(queryClient, discussionCopies()),
     }),
   );
   return (
@@ -649,8 +666,13 @@ export function ChatPanel() {
             className="flex min-h-0 flex-1 flex-col gap-l overflow-y-auto [mask-image:linear-gradient(to_bottom,transparent,black_var(--space-m),black_calc(100%-var(--space-l)),transparent)] pt-m pb-l"
           >
             {greeting ? <ChatHello /> : null}
-            {(discussion?.messages ?? []).map((message) => (
-              <Message key={message.id} message={message} />
+            {(discussion?.messages ?? []).map((message, index, messages) => (
+              <Message
+                key={message.id}
+                message={message}
+                discussionId={discussion?.id ?? null}
+                last={messages.findLastIndex((other) => other.role === "agent") === index}
+              />
             ))}
           </div>
           <Composer

@@ -25,6 +25,7 @@ import {
 } from "./follow-deletions";
 import { ListeningBanner } from "./listening-banner";
 import { SCREEN_OVERLAY_ID, screenCardClassName } from "./screen";
+import { useExcerptsFollowEpisodes } from "../chat/discussion-follow";
 
 // The window once the first run is done: the sidebar (with search and
 // « Demander »), a banner when audio is not stored, the screen, and the
@@ -39,6 +40,7 @@ function StatusFollowers() {
   useFollowDeletions();
   useFollowEpisodeChanges();
   useFollowDictations();
+  useExcerptsFollowEpisodes();
   return null;
 }
 

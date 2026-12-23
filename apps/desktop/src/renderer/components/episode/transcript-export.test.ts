@@ -1,6 +1,7 @@
 import { DayJsonV3, TranscriptJsonV3, type EpisodeDetail } from "@sondine/api";
 import { describe, expect, it } from "vitest";
-import { dayDocument, transcriptDocument } from "./transcript-export";
+import { clock } from "../../lib/labels";
+import { dayDocument, excerptDocument, transcriptDocument } from "./transcript-export";
 
 // Messages resolve to English in tests (no chosen or Mac language).
 
@@ -319,5 +320,61 @@ describe("transcript export", () => {
   it("has nothing to take without words", () => {
     expect(transcriptDocument(detail([]), "md", null)).toBeNull();
     expect(transcriptDocument(detail([segment(1, null, 0, "  ")]), "srt", null)).toBeNull();
+  });
+});
+
+describe("excerpt document", () => {
+  // Inès is only recognized (ADR 030): what leaves the app keeps her voice's number.
+  const recognized = {
+    ...call,
+    speakers: call.speakers.map((speaker) =>
+      speaker.label === "sys/0/1"
+        ? {
+            ...speaker,
+            recognized: {
+              person: { id: 4, name: "Inès", self: false },
+              similarity: 0.9,
+              confidence: 0.995,
+              references: 3,
+              dictations: 0,
+              reads: 0,
+            },
+          }
+        : speaker,
+    ),
+  };
+  // The clock as the window writes it in the user's language (« 14:05 », "2:05 PM").
+  const time = clock;
+
+  it("writes each turn at its clock time, a recognized voice by its number, markup escaped", () => {
+    const text = excerptDocument([{ title: "Le *budget*", detail: recognized }], "Excerpt") ?? "";
+    const [heading, when, ...turns] = text.split("\n");
+    expect(heading).toBe("## Le \\*budget\\*");
+    expect(when).toMatch(/2026 · /u);
+    expect(turns).toEqual([
+      "",
+      `**Me** · ${time(START + 1_000)}`,
+      "Bonjour, on commence ? Le \\*budget\\* d'abord.",
+      "",
+      `**Voice 1** · ${time(START + 65_250)}`,
+      "D'accord --\\> \\<je note\\>.",
+      "",
+    ]);
+    expect(text).not.toContain("Inès");
+  });
+
+  it("puts every passage with its own title, date and times, untitled ones under the fallback", () => {
+    const later = detail([segment(9, "sys/0/1", 300, "Dernier point.")]);
+    const text = excerptDocument(
+      [
+        { title: "Budget", detail: call },
+        { title: null, detail: later },
+      ],
+      "Excerpt",
+    );
+    expect(text?.match(/^## /gmu)).toHaveLength(2);
+    expect(text).toContain("\n\n## Excerpt\n");
+    expect(text?.match(/2026 · /gu)).toHaveLength(2);
+    expect(excerptDocument([{ title: "Vide", detail: detail([]) }], "Excerpt")).toBeNull();
   });
 });

@@ -31,6 +31,8 @@ import { PersonAvatar, usePersonLooks, usePersonTint } from "./person-looks";
 import { PersonEpisodes, PersonFacts } from "./person-facts";
 import { PersonPhotoButton, PersonProfile, usePersonPhoto } from "./person-profile";
 import { titleClassName } from "../shell/screen";
+import { forgetDiscussions } from "../chat/discussion-copies";
+import { discussionCopies } from "../chat/discussion-follow";
 
 // A person (`/people/$personId`): their profile (a photo, a colour, the
 // user's words on them, ADR 050), the conversations their name reaches, and
@@ -121,7 +123,7 @@ function PersonHeader({ personId, name, self }: { personId: number; name: string
         setConfirming(false);
         queryClient.removeQueries({ queryKey: orpc.people.get.key() });
         // Core erased the discussions that read Sondine (ADR 027): so does the window.
-        queryClient.removeQueries({ queryKey: orpc.chat.watch.key() });
+        forgetDiscussions(queryClient, discussionCopies());
         await navigate({ to: "/people" });
         await refresh();
       },
@@ -255,7 +257,7 @@ function MergePerson({
         setOpen(false);
         setText("");
         // Core erased the discussions that read the name merged away (ADR 027).
-        queryClient.removeQueries({ queryKey: orpc.chat.watch.key() });
+        forgetDiscussions(queryClient, discussionCopies());
         await onMerged();
       },
     }),

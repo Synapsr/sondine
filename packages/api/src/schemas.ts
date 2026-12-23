@@ -1954,9 +1954,15 @@ export const SearchInput = z
     contexts: z.array(EpisodeContext).min(1).max(6).optional(),
     /**
      * Only the segments said while this app (bundle ID) was in front on the
-     * Mac, as `TranscriptSegment.app` names it; every app when omitted.
+     * Mac, as `TranscriptSegment.app` names it (for agents, `get_episode`'s
+     * `foregroundApps` and the search hits' `app`); every app when omitted.
      */
     foregroundApp: BundleId.optional(),
+    /**
+     * Only this recording, with up to `SEARCH_EPISODE_HITS` of its matches
+     * instead of 5: where a topic starts and ends in one long conversation.
+     */
+    episodeId: z.int().positive().optional(),
     /** Episodes per page. */
     limit: z.int().min(1).max(50).default(20),
     /** Episodes to skip. */
@@ -2010,6 +2016,9 @@ export const ContextHit = z.strictObject({
 });
 export type ContextHit = z.output<typeof ContextHit>;
 
+/** Matches a search of one recording brings (`SearchInput.episodeId`): where a topic starts and ends. */
+export const SEARCH_EPISODE_HITS = 50;
+
 export const SearchEpisode = z.strictObject({
   episode: EpisodeSummary,
   /**
@@ -2020,8 +2029,11 @@ export const SearchEpisode = z.strictObject({
   selfOrdinal: z.int().positive().nullable(),
   /** Matching segments in the episode; 0 when only its context matched. */
   hitCount: Count,
-  /** The best matches (at most 5), in time order. */
-  hits: z.array(SearchHit).max(5),
+  /**
+   * The best matches, in time order: at most 5, or 50 in a search of one
+   * recording (`SearchInput.episodeId`).
+   */
+  hits: z.array(SearchHit).max(SEARCH_EPISODE_HITS),
   /** Its context that matched (at most 5), oldest first. */
   contextHits: z.array(ContextHit).max(5),
 });
@@ -3682,6 +3694,37 @@ export type ChatSendResult = z.output<typeof ChatSendResult>;
 
 export const ChatDiscussionInput = z.strictObject({ discussionId: z.int().positive() });
 export type ChatDiscussionInput = z.input<typeof ChatDiscussionInput>;
+
+/**
+ * A passage an agent's answer names as an excerpt (`sondine://excerpt/…`,
+ * ADR 027): Sondine writes it from the database, word for word, never from
+ * what the agent typed. Bounds in either order; the whole segments they touch.
+ */
+export const ChatExcerptInput = z.strictObject({
+  discussionId: z.int().positive(),
+  episodeId: z.int().positive(),
+  fromMs: WallMs,
+  toMs: WallMs,
+});
+export type ChatExcerptInput = z.input<typeof ChatExcerptInput>;
+
+/**
+ * Why a passage cannot be shown: this discussion never read the episode,
+ * the episode changed or went since (its text may be erased), or nothing was
+ * said between the bounds.
+ */
+export const ChatExcerptMissing = z.enum(["not-read", "changed", "empty"]);
+export type ChatExcerptMissing = z.output<typeof ChatExcerptMissing>;
+
+export const ChatExcerpt = z.discriminatedUnion("found", [
+  z.strictObject({
+    found: z.literal(true),
+    /** The episode with only the segments the bounds touch. */
+    detail: EpisodeDetail,
+  }),
+  z.strictObject({ found: z.literal(false), reason: ChatExcerptMissing }),
+]);
+export type ChatExcerpt = z.output<typeof ChatExcerpt>;
 // The daily journal and commitments (ADR 028).
 
 /** A voice of a journal line, named as the transcript names it now. */

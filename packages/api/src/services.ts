@@ -217,6 +217,8 @@ import type {
   StatisticsMonth,
   StatisticsMonthInput,
   ChatLimitInput,
+  ChatExcerpt,
+  ChatExcerptInput,
   TagDeleteInput,
   TagDeleteResult,
   TagList,
@@ -563,6 +565,8 @@ export interface ApiServices {
     stop(input: z.output<typeof ChatDiscussionInput>): Promise<Record<string, never>>;
     remove(input: z.output<typeof ChatDiscussionInput>): Promise<Record<string, never>>;
     setLimited(input: z.output<typeof ChatLimitInput>): Promise<Record<string, never>>;
+    /** A passage of an episode this discussion read as it still is; otherwise why not. */
+    excerpt(input: z.output<typeof ChatExcerptInput>): Promise<ChatExcerpt>;
   };
   /**
    * Model artifacts (ADR 016 "Models"). Starting what already runs, or what is

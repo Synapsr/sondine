@@ -1261,6 +1261,13 @@
   "chat_panel_narrow": "Narrow the panel",
   "chat_open": "open",
   "chat_stopped": "Stopped.",
+  "chat_copy_answer": "Copy answer",
+  "excerpt_title": "Excerpt",
+  "excerpt_copy": "Copy",
+  "excerpt_copied": "Copied",
+  "excerpt_show_all": "Show all ({count})",
+  "excerpt_fold": "Show less",
+  "excerpt_missing": "Passage not found",
   "chat_answering": "The agent is answering…",
   "chat_erased": [
     {

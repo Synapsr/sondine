@@ -227,6 +227,65 @@ function markdownBody(detail: EpisodeDetail, heading = "##"): string[] {
   return lines;
 }
 
+/** A passage of an excerpt an agent named (ADR 027): its title, when it gave one, and its sentences. */
+export interface ExcerptPassage {
+  readonly title: string | null;
+  readonly detail: EpisodeDetail;
+}
+
+/** Who said what in a passage, each turn at its clock time (« 14:41 »), as the discussion's links say it. */
+export function excerptTurns(
+  detail: EpisodeDetail,
+): { readonly name: string; readonly atMs: number; readonly text: string }[] {
+  const segments = detail.segments.filter((segment) => oneLine(segment.text) !== "");
+  const voices = voicesByLabel(detail.speakers, { recognized: false });
+  return groupTurns(segments, voices).map((turn) => ({
+    name: voiceName(turn.voice),
+    atMs: turn.startMs,
+    text: turn.segments.map((index) => oneLine(segments[index]?.text ?? "")).join(" "),
+  }));
+}
+
+/** When a passage was said: its date and its clock times. */
+export function excerptWhen(detail: EpisodeDetail): string | null {
+  const first = detail.segments[0];
+  const last = detail.segments.at(-1);
+  if (first === undefined || last === undefined) return null;
+  const end = Math.max(
+    ...detail.segments.map((segment) => Math.max(segment.endMs, segment.startMs)),
+  );
+  return `${fullDate(dayOf(first.startMs))} · ${timeRange(first.startMs, end)}`;
+}
+
+/**
+ * An excerpt as copied (ADR 027): each passage under its title, with its
+ * date and times, then who said what at what time, word for word from the
+ * transcript. A voice Sondine only recognized keeps its number (ADR 030).
+ * Null when no passage has words.
+ */
+export function excerptDocument(
+  passages: readonly ExcerptPassage[],
+  fallbackTitle: string,
+): string | null {
+  const sections = passages.flatMap(({ title, detail }) => {
+    const turns = excerptTurns(detail);
+    const when = excerptWhen(detail);
+    if (turns.length === 0 || when === null) return [];
+    return [
+      [
+        `## ${markdownText(title ?? fallbackTitle)}`,
+        when,
+        ...turns.flatMap((turn) => [
+          "",
+          `**${markdownText(turn.name)}** · ${clock(turn.atMs)}`,
+          markdownText(turn.text),
+        ]),
+      ].join("\n"),
+    ];
+  });
+  return sections.length === 0 ? null : `${sections.join("\n\n")}\n`;
+}
+
 /**
  * A day's transcripts in one document (Markdown or `sondine.day/3`), in time
  * order; null when none of them has words.
