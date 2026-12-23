@@ -302,6 +302,15 @@ model that retypes can also reword.
   its size is advice the agent follows with a shorter window: its step shows
   with its line on why, without the red « échec », and does not count as a
   failure.
+- **A whole answer copied** (Téo, 2026-12-23: « de façon très légère, un peu
+  comme toutes les autres applications »). A muted icon alone at the foot of
+  each finished answer with words, « Copier la réponse » in its tooltip and
+  label, shown at rest under the last answer and on pointing or keyboard
+  focus under the others, in a place kept for it. It copies the answer's
+  Markdown, each excerpt replaced by its card's document, one not found by
+  its « Passage introuvable » line, every link into Sondine by its text, and
+  never a `sondine://` address; it waits for every excerpt. ✓ for two
+  seconds, announced. The excerpt's card keeps its « Copier » in words.
 - **A summary stays a summary.** An excerpt answers a request for the words;
   a summary is written as before; both can follow each other. « --- » alone
   on a line is a break.

@@ -23,6 +23,7 @@ export { ClockIcon } from "./clock";
 export { ClockOutlineIcon } from "./clock-outline";
 export { CommandIcon } from "./command";
 export { CommandOutlineIcon } from "./command-outline";
+export { CopyIcon } from "./copy";
 export { CreditCardIcon } from "./credit-card";
 export { CreditCardOutlineIcon } from "./credit-card-outline";
 export { DownloadIcon } from "./download";

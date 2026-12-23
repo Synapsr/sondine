@@ -72,7 +72,8 @@ function excerptTitle(label: string): string | null {
     : plain;
 }
 
-function excerptLine(line: string): ExcerptRef | null {
+/** The passage a line names when it holds an excerpt's link alone, or null. */
+export function excerptLine(line: string): ExcerptRef | null {
   const match = EXCERPT_LINE.exec(line);
   if (match === null) return null;
   const target = excerptTarget(match[2] ?? "");

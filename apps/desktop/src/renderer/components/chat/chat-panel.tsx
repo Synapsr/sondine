@@ -65,6 +65,7 @@ import { useToday } from "../../lib/today";
 import { forgetDiscussions } from "./discussion-copies";
 import { discussionCopies } from "./discussion-follow";
 import { explains, isFailure } from "./tool-failure";
+import { AnswerCopyButton } from "./answer-copy-button";
 
 // The agent panel (ADR 027, ADR 037): Téo asks, an agent of his own
 // subscription answers from what Sondine recorded, reading it through
@@ -298,7 +299,16 @@ function ThinkingMark() {
   );
 }
 
-function Message({ message, discussionId }: { message: ChatMessage; discussionId: number | null }) {
+function Message({
+  message,
+  discussionId,
+  last,
+}: {
+  message: ChatMessage;
+  discussionId: number | null;
+  /** The discussion's last answer: its copy shows at rest. */
+  last: boolean;
+}) {
   if (message.role === "user") {
     return (
       <div className="max-w-[85%] self-end corner-m bg-color-1 px-m py-s whitespace-pre-wrap text-cte-accent-text">
@@ -307,7 +317,7 @@ function Message({ message, discussionId }: { message: ChatMessage; discussionId
     );
   }
   return (
-    <div className="flex flex-col gap-xs">
+    <div className="group flex flex-col gap-xs">
       <ToolSteps tools={message.tools} working={message.streaming && message.text === ""} />
       {message.text === "" ? null : (
         <AnswerText text={message.text} discussionId={discussionId} arriving={message.streaming} />
@@ -316,6 +326,10 @@ function Message({ message, discussionId }: { message: ChatMessage; discussionId
         <p className="text-body-s text-cte-text-muted">{m.chat_stopped()}</p>
       ) : null}
       {message.failure === null ? null : <Notice>{failureText(message.failure)}</Notice>}
+      {/* An answer done, with words: not one arriving, nor one stopped before any. */}
+      {message.streaming || message.text.trim() === "" ? null : (
+        <AnswerCopyButton text={message.text} discussionId={discussionId} always={last} />
+      )}
     </div>
   );
 }
@@ -652,8 +666,13 @@ export function ChatPanel() {
             className="flex min-h-0 flex-1 flex-col gap-l overflow-y-auto [mask-image:linear-gradient(to_bottom,transparent,black_var(--space-m),black_calc(100%-var(--space-l)),transparent)] pt-m pb-l"
           >
             {greeting ? <ChatHello /> : null}
-            {(discussion?.messages ?? []).map((message) => (
-              <Message key={message.id} message={message} discussionId={discussion?.id ?? null} />
+            {(discussion?.messages ?? []).map((message, index, messages) => (
+              <Message
+                key={message.id}
+                message={message}
+                discussionId={discussion?.id ?? null}
+                last={messages.findLastIndex((other) => other.role === "agent") === index}
+              />
             ))}
           </div>
           <Composer
