@@ -108,4 +108,11 @@ describe("an answer as copied", () => {
       "Un **devis** à revoir.\n\n- un\n- deux\n",
     );
   });
+
+  it("keeps the indents and the spacing of the lines, a link into Sondine or not", () => {
+    const nested = "- Paiement\n    - à  part\n    - vu à [14:39](sondine://episode/293), oui";
+    expect(answerDocument(nested, lookup, words)).toBe(
+      "- Paiement\n    - à  part\n    - vu à 14:39, oui\n",
+    );
+  });
 });

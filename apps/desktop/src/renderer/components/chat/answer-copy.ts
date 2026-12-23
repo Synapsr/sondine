@@ -30,7 +30,6 @@ function withoutSondineLinks(line: string): string {
       .replace(/\[([^\]\n]*)\]\(\s*sondine:\/\/[^)\s]*\s*\)/gu, "$1")
       // A bare address goes with the space before it; the punctuation after it stays.
       .replace(/\s?<?sondine:\/\/[^\s)>]*[^\s)>.,;:!?]>?/gu, "")
-      .replace(/[ \t]{2,}/gu, " ")
       .trimEnd()
   );
 }
