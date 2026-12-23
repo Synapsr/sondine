@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -1250,6 +1250,18 @@ describe("dicow compute engine", () => {
     });
     expect(logged).toContainEqual({ event: "failed", code: "rejected", reason: "cuda-oom" });
     await expect.poll(() => sessions.size).toBe(0);
+  });
+
+  it("goes on when it cannot write that it runs, on a full disk", () => {
+    const clients = new ClientStore(state);
+    expect(clients.beat()).toBe(true);
+    expect(clients.serving()).toBe(true);
+    // A directory in its place refuses the write, as a full disk does, for any user.
+    clients.stopped();
+    mkdirSync(join(state, "serving"));
+    expect(clients.beat()).toBe(false);
+    rmSync(join(state, "serving"), { recursive: true });
+    expect(clients.beat()).toBe(true);
   });
 
   it("refuses an unknown SONDINE_COMPUTE_ENGINE value in the CLI", async () => {
