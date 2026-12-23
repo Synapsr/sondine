@@ -10,6 +10,7 @@ import {
   MAX_IMAGE_CHARS,
   MAX_RESULT_CHARS,
   overlaps,
+  segmentForAgent,
   unknownFieldsMessage,
   type TranscriptWindow,
 } from "./agent-tools";
@@ -417,5 +418,49 @@ describe("unknownFieldsMessage", () => {
 
   it("narrows a search to one recording", () => {
     expect(issues("search_transcripts", { text: "paiement", episodeId: 4 })).toEqual([]);
+  });
+});
+
+describe("segmentForAgent", () => {
+  const said = {
+    id: 12,
+    trackRunId: 3,
+    startMs: 1_798_033_207_699,
+    endMs: 1_798_033_210_000,
+    speakerLabel: "input:BuiltInMicrophoneDevice/1/1",
+    self: false,
+    text: "Bon, le processeur de paiement, alors.",
+    lang: "fr",
+    edited: false,
+    highlights: [],
+    app: { bundleId: "com.hnc.Discord", name: "Discord" },
+    mediaMs: 4_200,
+  };
+
+  it("keeps what was said, when and by whom, and drops the window's own fields", () => {
+    expect(segmentForAgent(said)).toEqual({
+      id: 12,
+      startMs: 1_798_033_207_699,
+      endMs: 1_798_033_210_000,
+      speakerLabel: "input:BuiltInMicrophoneDevice/1/1",
+      text: "Bon, le processeur de paiement, alors.",
+      lang: "fr",
+      app: "Discord",
+    });
+    expect(JSON.stringify(segmentForAgent(said)).length).toBeLessThan(
+      JSON.stringify(said).length * 0.75,
+    );
+  });
+
+  it("says the user, a correction and a search's marks only when there are some", () => {
+    expect(
+      segmentForAgent({ ...said, self: true, edited: true, highlights: [[0, 3]], app: null }),
+    ).toMatchObject({ self: true, edited: true, highlights: [[0, 3]] });
+    expect(segmentForAgent({ ...said, app: null })).not.toHaveProperty("app");
+  });
+
+  it("sends get_episode's sentences compact", () => {
+    const { json } = agentOutput(tool("get_episode"), { segments: [said], context: [] });
+    expect((json as { segments: unknown[] }).segments[0]).not.toHaveProperty("trackRunId");
   });
 });

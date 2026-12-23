@@ -1958,8 +1958,8 @@ export const SearchInput = z
      */
     foregroundApp: BundleId.optional(),
     /**
-     * Only this recording, its matches all brought (up to 50): where a topic
-     * starts and ends in one long conversation.
+     * Only this recording, with up to `SEARCH_EPISODE_HITS` of its matches
+     * instead of 5: where a topic starts and ends in one long conversation.
      */
     episodeId: z.int().positive().optional(),
     /** Episodes per page. */
@@ -2015,6 +2015,9 @@ export const ContextHit = z.strictObject({
 });
 export type ContextHit = z.output<typeof ContextHit>;
 
+/** Matches a search of one recording brings (`SearchInput.episodeId`): where a topic starts and ends. */
+export const SEARCH_EPISODE_HITS = 50;
+
 export const SearchEpisode = z.strictObject({
   episode: EpisodeSummary,
   /**
@@ -2025,8 +2028,11 @@ export const SearchEpisode = z.strictObject({
   selfOrdinal: z.int().positive().nullable(),
   /** Matching segments in the episode; 0 when only its context matched. */
   hitCount: Count,
-  /** The best matches (at most 5), in time order. */
-  hits: z.array(SearchHit).max(5),
+  /**
+   * The best matches, in time order: at most 5, or 50 in a search of one
+   * recording (`SearchInput.episodeId`).
+   */
+  hits: z.array(SearchHit).max(SEARCH_EPISODE_HITS),
   /** Its context that matched (at most 5), oldest first. */
   contextHits: z.array(ContextHit).max(5),
 });

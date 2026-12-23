@@ -223,6 +223,35 @@ const base64Of = (value: unknown, limit: number): { data: string; mimeType: stri
  * `get_context_item`'s image (MCP image content) or file as it is (an
  * embedded resource) apart from the JSON.
  */
+/**
+ * A sentence as an agent reads it: what was said, when and by whom, without
+ * the window's own fields (its track, its place in the audio, empty marks and
+ * defaults). About a third of the characters, so a long call fits in far
+ * fewer reads (ADR 027, 2026-12-23). `self`, `edited` and the app in front
+ * come only when they say something.
+ */
+export function segmentForAgent(segment: unknown): unknown {
+  if (typeof segment !== "object" || segment === null) return segment;
+  const {
+    trackRunId: _track,
+    mediaMs: _media,
+    highlights,
+    edited,
+    self,
+    app,
+    ...rest
+  } = segment as Record<string, unknown>;
+  const name =
+    typeof app === "object" && app !== null ? (app as Record<string, unknown>)["name"] : null;
+  return {
+    ...rest,
+    ...(self === true ? { self: true } : {}),
+    ...(edited === true ? { edited: true } : {}),
+    ...(Array.isArray(highlights) && highlights.length > 0 ? { highlights } : {}),
+    ...(typeof name === "string" ? { app: name } : {}),
+  };
+}
+
 export function agentOutput(
   tool: AgentTool,
   output: unknown,
@@ -233,8 +262,12 @@ export function agentOutput(
     return { json: withoutBriefContext(output), attachment: null };
   }
   const record = output as Record<string, unknown>;
-  if (tool.name === "get_episode" && Array.isArray(record["context"])) {
+  if (tool.name === "get_episode") {
     const segments = Array.isArray(record["segments"]) ? record["segments"] : [];
+    const compact = segments.map(segmentForAgent);
+    if (!Array.isArray(record["context"])) {
+      return { json: { ...record, segments: compact }, attachment: null };
+    }
     const context = (record["context"] as Record<string, unknown>[]).map((item) => {
       const { file, ...rest } = item;
       const note = typeof item["text"] === "string" ? item["text"] : "";
@@ -251,7 +284,7 @@ export function agentOutput(
         ? { ...kept, text: `${note.slice(0, CONTEXT_NOTE_CHARS)}…`, textTruncated: true }
         : kept;
     });
-    return { json: { ...record, context }, attachment: null };
+    return { json: { ...record, segments: compact, context }, attachment: null };
   }
   if (tool.name === "get_context_item") {
     const { image, file, ...rest } = record;

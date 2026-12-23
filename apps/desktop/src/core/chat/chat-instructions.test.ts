@@ -26,8 +26,8 @@ describe("the agent's instructions", () => {
     expect(text).toContain("When the user asks for a summary, write a summary and no excerpt");
   });
 
-  it("points at a search within one conversation and a whole read first", () => {
-    expect(text).toContain("search_transcripts with its episodeId");
-    expect(text).toContain("ask for it whole first");
+  it("points at a search within one conversation before reading windows around it", () => {
+    expect(text).toContain("search_transcripts with its episodeId first");
+    expect(text).toContain("at most 30 minutes apart");
   });
 });

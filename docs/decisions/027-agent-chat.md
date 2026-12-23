@@ -289,7 +289,10 @@ model that retypes can also reword.
   written on the Mac from the agent's own reads.
 - **Fewer steps.** The instructions say to name the passage rather than
   retype it, to find its bounds with `search_transcripts` restricted to the
-  episode (`episodeId`, ADR 011), and to ask for a conversation whole first.
+  episode (`episodeId`, ADR 011) before reading windows around them.
+  `get_episode` sends each sentence compact (what was said, when, by whom;
+  not the window's track, audio offset or empty marks), so a long call takes
+  far fewer windows.
   A field a tool does not take is refused with the fields it does take, so
   a model that guessed one corrects itself in one call.
 - **A summary stays a summary.** An excerpt answers a request for the words;

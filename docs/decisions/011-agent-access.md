@@ -91,6 +91,10 @@ unauthenticated local endpoint.
   ends in one long conversation. Optional, it narrows what is read. A field a
   tool does not take is refused with the list of those it does (core sets
   Zod's message for unknown keys), for outside agents and discussions alike.
+- `get_episode` sends its sentences compact (2026-12-23): id, times, voice
+  label, text, language, the app's name, and `self`, `edited` or a search's
+  marks only when set; the track, the audio offset and the app's bundle id
+  stay in the app.
 
 ## Sondine's own confined CLIs (ADR 063, 2026-12-03)
 

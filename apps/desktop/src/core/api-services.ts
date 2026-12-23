@@ -20,6 +20,7 @@ import {
   type TranscriptFormat,
   type UndoPlace,
   type UndoStep,
+  SEARCH_EPISODE_HITS,
 } from "@sondine/api";
 import { correctionLessons, pageLinkAt, positionAt, siteName, webPageOf } from "@sondine/core";
 import {
@@ -856,8 +857,6 @@ function dayFileName(startedAtMs: number, extension: TranscriptFormat): string {
 }
 /** How far a forget's confirmed end may sit from now. */
 const CLOCK_SLACK_MS = 1_000;
-/** Matches a search in one recording brings: enough to see where a topic starts and ends. */
-const EPISODE_SEARCH_HITS = 50;
 const FORGET_MAX_AGE_MS = 60 * MINUTE_MS;
 
 /** The transcript's segments that overlap `[fromMs, toMs)`; the rest of the episode as is. */
@@ -2036,7 +2035,7 @@ export const apiLayer = Layer.effect(
                 ...(tagIds.length === 0 ? {} : { tagIds }),
                 ...(episodeIds === undefined ? {} : { episodeIds }),
                 // In one recording, every match up to the page: where a topic starts and ends.
-                ...(input.episodeId === undefined ? {} : { hitsPerEpisode: EPISODE_SEARCH_HITS }),
+                ...(input.episodeId === undefined ? {} : { hitsPerEpisode: SEARCH_EPISODE_HITS }),
               };
               const result =
                 input.text === undefined
