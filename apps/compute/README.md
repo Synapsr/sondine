@@ -191,13 +191,16 @@ The log says `readable-on`; `readable-off` means that a file is missing or is
 not the pinned one, and the server transcribes as before.
 
 A server whose compose file mounts `worker.py` and `sondine-compute.js` over
-the image's must mount `readable.py` beside them, or the worker does not start
-with an image that lacks it:
+the image's must mount `readable.py` and `hyphens.py` beside them. The two go
+together: `readable.py` imports `hyphens.py`, and a `readable.py` mounted alone
+over an image that lacks `hyphens.py` stops the worker. It then refuses to
+start, with `fatal: file_missing` in the log:
 
 ```yaml
 volumes:
   - ./dicow-worker/worker.py:/opt/dicow-worker/worker.py:ro
   - ./dicow-worker/readable.py:/opt/dicow-worker/readable.py:ro
+  - ./dicow-worker/hyphens.py:/opt/dicow-worker/hyphens.py:ro
   - ./sondine-compute.js:/srv/sondine-compute.js:ro
 ```
 

@@ -45,7 +45,16 @@ import torch
 import torch.nn.functional as F
 from transformers import AutoFeatureExtractor, AutoModelForSpeechSeq2Seq, AutoTokenizer
 
-from readable import Readable
+# readable.py and hyphens.py go beside this file, together: a server that mounts
+# them over its image mounts both (README.md). Without one, the worker says so.
+try:
+    from readable import Readable
+except ModuleNotFoundError as missing:
+    if missing.name not in ("readable", "hyphens"):
+        raise
+    MISSING_FILE: str | None = f"{missing.name}.py"
+else:
+    MISSING_FILE = None
 
 PROTOCOL_VERSION = 3
 WORKER_VERSION = "1"
@@ -603,6 +612,9 @@ def parse_cli() -> argparse.Namespace:
 
 
 def main() -> int:
+    if MISSING_FILE is not None:
+        emit_fatal("file_missing", f"{MISSING_FILE} is missing beside worker.py: readable.py and hyphens.py go together")
+        return 1
     try:
         args = parse_cli()
     except SystemExit as exc:
