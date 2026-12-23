@@ -29,9 +29,14 @@ public struct ProcessResolution: Sendable, Equatable {
 /// 2. parent ancestry up to the topmost app (Chromium and Electron helpers),
 /// 3. the outermost `.app` around the executable,
 /// 4. the daemon map (call daemons and known system services),
-/// 5. for an app's main executable whose bundle the helper cannot read (App Sandbox opens
-///    `/Applications` only: an app in `~/Applications` or a build folder), the bundle id Core
-///    Audio reports for it, named after its `.app` folder. Never for anything else.
+/// 5. for a helper app nested in an app whose bundle the helper cannot read (App Sandbox opens
+///    `/Applications` only: Discord runs from `~/Library/Application Support/discord` since
+///    December 2026, an Electron app may sit in `~/Applications`), the outer app: the one installed
+///    in `/Applications` under the outer `.app`'s name when its id is a strict prefix of the bundle
+///    id Core Audio reports, at a dot; else that id without a Chromium helper suffix (`.helper`,
+///    `.helper.Renderer`…), named after the outer `.app` folder. Anything else goes to rule 6.
+/// 6. for an app's main executable whose bundle the helper cannot read, the bundle id Core Audio
+///    reports for it, named after its `.app` folder. Never for anything else.
 public struct ProcessResolver: Sendable {
     public struct DaemonEntry: Sendable, Equatable {
         public var bundleId: String
@@ -98,9 +103,43 @@ public struct ProcessResolver: Sendable {
             return mapped(resolution, AppBundle(bundleId: daemon.bundleId, name: daemon.name), .daemonMap, .high, viaTerminal: false)
         }
         if let halBundleID, !halBundleID.isEmpty, let path, let name = Self.appOfMainExecutable(path) {
+            if let outer = Self.outerAppOfNestedHelper(path), let app = outerApp(named: outer, halBundleID: halBundleID) {
+                return mapped(resolution, app, .halBundleId, .medium, viaTerminal: false)
+            }
             return mapped(resolution, AppBundle(bundleId: halBundleID, name: name), .halBundleId, .medium, viaTerminal: false)
         }
         return resolution
+    }
+
+    /// The suffixes Chromium and Electron give their helper apps' bundle ids, lowercased.
+    static let helperSuffixes = [".helper", ".helper.renderer", ".helper.gpu", ".helper.plugin", ".helper.alerts"]
+
+    /// `com.hnc.Discord.helper.Renderer` → `com.hnc.Discord`; nil when no helper suffix ends the id,
+    /// or what is left is no bundle id of an app (at least two parts).
+    public static func helperBase(_ bundleId: String) -> String? {
+        let lowered = bundleId.lowercased()
+        guard let suffix = helperSuffixes.filter({ lowered.hasSuffix($0) }).max(by: { $0.count < $1.count }) else { return nil }
+        let base = String(bundleId.dropLast(suffix.count))
+        guard base.contains("."), !base.hasPrefix("."), !base.hasSuffix(".") else { return nil }
+        return base
+    }
+
+    /// `…/Outer.app/Contents/Frameworks/…/Inner.app/Contents/MacOS/<executable>` → "Outer": the
+    /// outermost `.app` of a helper app inside another app's `Contents/Frameworks`.
+    static func outerAppOfNestedHelper(_ path: String) -> String? {
+        let components = path.split(separator: "/", omittingEmptySubsequences: false)
+        guard let outer = components.firstIndex(where: { $0.hasSuffix(".app") && $0.count > 4 }),
+              components.count > outer + 2, components[outer + 1] == "Contents", components[outer + 2] == "Frameworks",
+              components[(outer + 3)...].contains(where: { $0.hasSuffix(".app") })
+        else { return nil }
+        return String(components[outer].dropLast(4))
+    }
+
+    private func outerApp(named outer: String, halBundleID: String) -> AppBundle? {
+        if let installed = introspection.installedApp(named: outer), halBundleID.hasPrefix(installed.bundleId + "."), installed.bundleId.contains(".") {
+            return installed
+        }
+        return Self.helperBase(halBundleID).map { AppBundle(bundleId: $0, name: outer) }
     }
 
     /// `…/Name.app/Contents/MacOS/<executable>` → "Name".

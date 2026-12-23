@@ -383,6 +383,51 @@ function canonical(situation: ZoneSituation): string {
 }
 
 /**
+ * Moves the app zones of one bundle id to another app: a helper's id that
+ * stood for its app (`com.hnc.Discord.helper.Renderer` for Discord), merged
+ * into the app. The zone and every span it had take the app, so it applies
+ * where it was on and nowhere else; a zone the app already had with the same
+ * state and outcome stays alone, the other's spans kept as history. Returns
+ * how many zones moved or went.
+ */
+export function moveAppZones(
+  db: Database,
+  from: string,
+  to: { readonly bundleId: string; readonly name: string },
+  nowMs: number,
+): number {
+  return transaction(db, () => {
+    const situation: ZoneSituation = { kind: "app", bundleId: to.bundleId, name: to.name };
+    db.statement(
+      `UPDATE privacy_zone_spans SET situation = ?
+       WHERE json_extract(situation, '$.kind') = 'app' AND json_extract(situation, '$.bundleId') = ?`,
+    ).run(canonical(situation), from);
+    const stored = storedZones(db);
+    let changed = 0;
+    const zones: StoredZone[] = [];
+    for (const zone of stored.zones) {
+      if (zone.situation.kind !== "app" || zone.situation.bundleId !== from) {
+        zones.push(zone);
+        continue;
+      }
+      changed += 1;
+      const twin = stored.zones.some(
+        (other) =>
+          other.situation.kind === "app" &&
+          other.situation.bundleId === to.bundleId &&
+          other.on === zone.on &&
+          other.outcome === zone.outcome,
+      );
+      if (!twin) zones.push({ ...zone, situation });
+    }
+    if (changed === 0) return 0;
+    // The spans already say the app: saving opens no new one for a moved zone.
+    saveZones(db, { ...stored, zones }, nowMs);
+    return changed;
+  });
+}
+
+/**
  * Makes `privacy_zone_spans` say what is on now: a span closes when its zone
  * is switched off, removed or changed, and each zone on has one open span
  * with its outcome and situation. Idempotent; run after every zone change

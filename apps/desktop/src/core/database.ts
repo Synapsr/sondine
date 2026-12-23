@@ -3,6 +3,7 @@ import { dirname } from "node:path";
 import {
   checkpointTruncate,
   ensureSearchNormalizer,
+  mergeHelperApps,
   openDatabase,
   type OpenedDatabase,
 } from "@sondine/db";
@@ -37,6 +38,15 @@ export const databaseLayer = Layer.effect(
           // The index follows the search normalizer (ADR 016); a no-op unless it changed.
           const search = ensureSearchNormalizer(db);
           if (search.reindexed > 0) log.info("search.reindexed", { ...search });
+          // Once, before any zone reaches the helper: apps named after a helper of theirs.
+          const helpers = mergeHelperApps(db, Date.now());
+          if (helpers !== null) {
+            log.info("apps.helpers-merged", {
+              merged: helpers.merged.length,
+              kept: helpers.kept.length,
+              conflicts: helpers.conflicts.length,
+            });
+          }
           return db;
         },
         catch: (error) =>
