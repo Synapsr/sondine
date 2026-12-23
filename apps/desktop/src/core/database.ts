@@ -45,6 +45,7 @@ export const databaseLayer = Layer.effect(
               merged: helpers.merged.length,
               kept: helpers.kept.length,
               conflicts: helpers.conflicts.length,
+              episodes: helpers.episodes,
             });
           }
           return db;

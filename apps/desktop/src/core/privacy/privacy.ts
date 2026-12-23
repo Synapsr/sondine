@@ -25,6 +25,7 @@ import {
   currentNetworks,
   deleteEpisode,
   durations,
+  dropMergedHelperRecordings,
   durationsSince,
   episodePrivacy,
   heardSites,
@@ -408,6 +409,16 @@ export const privacyLayer = Layer.effect(
     const cursors = { delete: 0, silence: 0 };
     const pass = Effect.gen(function* () {
       const nowMs = Date.now();
+      // Once after the merge of helper apps (ADR 026): what a helper recorded
+      // while « Rien » was on for its app goes as a closing recording would.
+      const helpers = dropMergedHelperRecordings(db, nowMs);
+      if (helpers.episodeIds.length > 0) {
+        log.info("privacy.helper-recordings-dropped", {
+          episodes: helpers.episodeIds.length,
+          chunks: helpers.chunks.length,
+        });
+        for (const listener of listeners) listener(helpers);
+      }
       const toDelete = recordingsToDelete(db, nowMs, { afterId: cursors.delete });
       cursors.delete = toDelete.next;
       const deleteIds = toDelete.ids;

@@ -222,12 +222,24 @@ Decision:
   merge costs one settings read.
 - **Zones after the merge.** A zone on the app now covers the recordings its
   helper made while the zone was on: the periodic pass takes their audio
-  (« Rien », « Texte seul »), their live text (« Rien », « Audio seul ») or
-  deletes them (« Effacé après »), as it would have had they been named
-  right. A recording made before the zone was on is never touched (zones
-  apply by their spans). « Rien » never deletes after the fact: the episode
-  and its final transcript stay, as for any recording a « Rien » zone could
-  not hold back before it closed.
+  (« Texte seul »), their live text (« Audio seul ») or deletes them
+  (« Effacé après »), as it would have had they been named right. A
+  recording made before the zone was on, or after it was switched off, is
+  never touched (zones apply by their spans).
+- **« Rien » erases them, sound and text** (Téo's choice, 2026-12-23). The
+  merge keeps, in the same transaction, the episodes the merged rows cited
+  (their primary app, their regions' runs and attributions, the calls of a
+  call or mixed episode) in `apps.helpersMerged.pending`. The privacy pass
+  sends them, first, through `dropRecordingsKeepingNothing`, the path that
+  drops a recording « Rien » could not hold back at its close, and empties
+  the list in that transaction: a stop before leaves the list whole, a
+  second run does nothing. What it drops is scrubbed and loses what
+  « Supprimer » takes (context, journal items, search). « Garder l'audio »
+  keeps one; an episode Discord is only one of the apps of goes whole, as at
+  a close; an episode the merge did not cite is never read. An episode the
+  old helper's spool left behind is grouped under the app and dropped at its
+  close by the same rule. On Téo's Mac no zone at « Rien » is on a merged
+  app: nothing goes.
 - **Not reclassified.** On a copy of Téo's Mac's base of 2026-12-23, nine
   « media » episodes of `com.hnc.Discord.helper` lie inside a Discord call
   (one conversation of 239 s, one moment of 15 s, seven traces), beside that

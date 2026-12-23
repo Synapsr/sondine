@@ -1,18 +1,34 @@
 import { DAY_MS, type ZoneOutcome } from "@sondine/core";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { upsertApp, upsertTrackRun } from "./capture-import";
+import {
+  closeSpeechRegion,
+  openSpeechRegion,
+  recordSpoolCommit,
+  recordSpoolFile,
+  upsertApp,
+  upsertTrackRun,
+} from "./capture-import";
 import { recordCallActive } from "./calls";
 import { muteCallApp, mutedCallApps } from "./call-offers";
 import { dictationApps, setDictationApp } from "./dictation-apps";
-import { helperAppBase, mergeHelperApps } from "./helper-apps";
+import { dropMergedHelperRecordings, helperAppBase, mergeHelperApps } from "./helper-apps";
 import {
   liveTextToRemove,
   recordingsToDelete,
   recordingsToSilence,
   episodePrivacy,
 } from "./privacy-policy";
-import { addZone, listZones, updateZone } from "./privacy-zones";
-import { count, seedEpisode, startRun, t0, tempDatabase, type TempDatabase } from "./test-helpers";
+import { addZone, keepEpisodeAudio, listZones, updateZone } from "./privacy-zones";
+import {
+  at,
+  count,
+  rate,
+  seedEpisode,
+  startRun,
+  t0,
+  tempDatabase,
+  type TempDatabase,
+} from "./test-helpers";
 
 let temp: TempDatabase;
 beforeEach(() => {
@@ -362,4 +378,149 @@ describe("a zone on Discord after the merge", () => {
       expect(count(temp.db, "episodes")).toBe(2);
     },
   );
+});
+
+/**
+ * Téo's choice (2026-12-23): what was recorded under a helper's name while a
+ * zone at « Rien » was on for its app goes, sound and text, through the path
+ * that drops such a recording at its close. Only the episodes the merged rows
+ * cited; never a sweep of every « Rien ».
+ */
+describe("erasing what was recorded despite « Rien »", () => {
+  const ZONE_ON = t0 + 1_000_000;
+  const ZONE_OFF = t0 + 3_000_000;
+  const NOW = t0 + 2 * DAY_MS;
+
+  /** 2 s blocks over the run's first `seconds`. */
+  function spool(trackRunId: number, seconds: number): void {
+    const { spoolFileId } = recordSpoolFile(temp.db, {
+      trackRunId,
+      seq: 0,
+      relPath: `spool/app/${trackRunId}/0000.pcm`,
+      sampleStart: 0,
+      createdWallMs: t0,
+    });
+    const block = 2 * rate;
+    for (let index = 0; index * 2 < seconds; index++) {
+      recordSpoolCommit(temp.db, {
+        spoolFileId,
+        byteOffset: index * block * 2,
+        byteLength: block * 2,
+        sampleStart: index * block,
+        wallMs: t0 + index * 2000,
+        crc32: index,
+      });
+    }
+  }
+
+  /** A transcribed episode: its text is an analysis run. */
+  function transcribed(episodeId: number): void {
+    const runId = startRun(temp.db, episodeId, "asr");
+    temp.db
+      .statement(
+        "INSERT INTO episode_analysis (episode_id, stage, run_id, input_generation, published_at_ms) VALUES (?, 'asr', ?, 1, ?)",
+      )
+      .run(episodeId, runId, t0);
+  }
+
+  /** One more closed region on another run, in an episode. */
+  function addRegion(episodeId: number, trackRunId: number, startS: number): void {
+    const opened = openSpeechRegion(temp.db, {
+      trackRunId,
+      sampleStart: at(startS),
+      wallStartMs: t0 + startS * 1000,
+      vadVersion: "silero-6.2",
+    });
+    closeSpeechRegion(temp.db, {
+      trackRunId,
+      sampleStart: at(startS),
+      sampleEnd: at(startS + 5),
+      wallEndMs: t0 + (startS + 5) * 1000,
+      endReason: "silence",
+    });
+    temp.db
+      .statement(
+        "INSERT INTO episode_regions (episode_id, speech_region_id, grouping_version, slice_sample_start) VALUES (?, ?, 'g1', ?)",
+      )
+      .run(episodeId, opened.speechRegionId, at(startS));
+  }
+
+  function seeded() {
+    app(DISCORD, "Discord");
+    const service = app(SERVICE, "Discord Helper");
+    const other = app("com.example.player", "Player");
+    const zone = addZone(temp.db, { kind: "app", bundleId: DISCORD, name: "Discord" }, ZONE_ON);
+    addZone(temp.db, { kind: "app", bundleId: "com.example.player", name: "Player" }, ZONE_ON);
+    const before = helperEpisode(service, 10);
+    const during = helperEpisode(service, 2_000);
+    const kept = helperEpisode(service, 2_100);
+    const mixed = helperEpisode(service, 2_200);
+    const otherRun = seedEpisode(temp.db, [[2_300, 2_310]]);
+    temp.db
+      .statement("UPDATE track_runs SET app_id = ?, source_kind = 'app' WHERE id = ?")
+      .run(other, otherRun.trackRunId);
+    temp.db
+      .statement("UPDATE episodes SET context = 'media', primary_app_id = ? WHERE id = ?")
+      .run(other, otherRun.episodeId);
+    addRegion(mixed.episodeId, otherRun.trackRunId, 2_205);
+    updateZone(temp.db, zone.id, { on: false }, ZONE_OFF);
+    const after = helperEpisode(service, 4_000);
+    for (const episode of [before, during, kept, mixed, after, otherRun]) {
+      spool(episode.trackRunId, 4_100);
+      transcribed(episode.episodeId);
+    }
+    keepEpisodeAudio(temp.db, kept.episodeId, NOW - 1);
+    return {
+      before: before.episodeId,
+      during: during.episodeId,
+      duringRun: during.trackRunId,
+      kept: kept.episodeId,
+      mixed: mixed.episodeId,
+      after: after.episodeId,
+      other: otherRun.episodeId,
+    };
+  }
+
+  const exists = (episodeId: number) => count(temp.db, "episodes", `id = ${episodeId}`) === 1;
+
+  it("erases, sound and text, only what the helper recorded while « Rien » was on", () => {
+    const ids = seeded();
+    mergeHelperApps(temp.db, NOW);
+    const dropped = dropMergedHelperRecordings(temp.db, NOW);
+
+    // While « Rien » was on, Discord alone or one of the apps heard: the current rule
+    // drops a recording a zone at « Rien » touches, whatever else it heard.
+    expect([...dropped.episodeIds].toSorted((a, b) => a - b)).toEqual([ids.during, ids.mixed]);
+    expect(exists(ids.during) || exists(ids.mixed)).toBe(false);
+    expect(count(temp.db, "analysis_runs", `episode_id IN (${ids.during}, ${ids.mixed})`)).toBe(0);
+    expect(
+      count(temp.db, "chunks", `track_run_id = ${ids.duringRun} AND audio_state = 'deleted'`),
+    ).toBeGreaterThan(0);
+    expect(dropped.chunks.length).toBeGreaterThan(0);
+    // Before the zone, after it was switched off, kept by « Garder l'audio »: stays.
+    expect([ids.before, ids.after, ids.kept].every(exists)).toBe(true);
+    // An episode the merge never cited stays, even under a « Rien » of its own app.
+    expect(exists(ids.other)).toBe(true);
+  });
+
+  it("survives a stop between the merge and the erasing, and erases once", () => {
+    const ids = seeded();
+    mergeHelperApps(temp.db, NOW);
+    // A stop before the pass: the list is in the database.
+    const db = temp.reopen();
+    const first = dropMergedHelperRecordings(db, NOW + 1);
+    expect([...first.episodeIds].toSorted((a, b) => a - b)).toEqual([ids.during, ids.mixed]);
+    expect(dropMergedHelperRecordings(db, NOW + 2)).toEqual({ episodeIds: [], chunks: [] });
+    expect(
+      [ids.before, ids.after, ids.kept, ids.other].every(
+        (id) => count(db, "episodes", `id = ${id}`) === 1,
+      ),
+    ).toBe(true);
+  });
+
+  it("erases nothing without a merge", () => {
+    seeded();
+    expect(dropMergedHelperRecordings(temp.db, NOW)).toEqual({ episodeIds: [], chunks: [] });
+    expect(count(temp.db, "episodes")).toBe(6);
+  });
 });

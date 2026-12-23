@@ -1,6 +1,8 @@
 import { transaction, type Database } from "./database";
 import { HELPER_SUFFIXES, MERGED_HELPERS_KEY } from "./merged-apps";
+import { dropRecordingsKeepingNothing } from "./privacy-policy";
 import { moveAppZones } from "./privacy-zones";
+import type { DroppedEpisodes } from "./web-plays";
 import { int, intOrNull, str, strOrNull } from "./rows";
 
 // Helper apps that stood for their app (architecture §3, rule 5). Until 0.28,
@@ -38,6 +40,8 @@ export interface HelperMergeReport {
   readonly merged: readonly HelperMerge[];
   /** Rows that looked like a helper's but were left alone: no helper name. */
   readonly kept: readonly string[];
+  /** Episodes the merged rows cited, left for `dropMergedHelperRecordings`. */
+  readonly episodes: number;
   /** Rules the app and its helper both had, and differed on: which one stays is said where it is decided. */
   readonly conflicts: readonly string[];
 }
@@ -184,6 +188,58 @@ function mergeInto(db: Database, helper: AppRow, app: AppRow, nowMs: number): st
 }
 
 /**
+ * The episodes an app row stands in, as `loadEpisodeApps` finds an episode's
+ * apps: its primary app, the apps of its regions' runs and attributions, and
+ * the calls of a call or mixed episode.
+ */
+function citedEpisodes(db: Database, appId: number): number[] {
+  return db
+    .statement(
+      `SELECT id FROM episodes WHERE primary_app_id = :app
+       UNION
+       SELECT er.episode_id FROM episode_regions er
+         JOIN speech_regions r ON r.id = er.speech_region_id
+         JOIN track_runs t ON t.id = r.track_run_id
+       WHERE t.app_id = :app OR r.attributed_app_id = :app
+       UNION
+       SELECT e.id FROM episodes e
+         JOIN calls c ON c.app_id = :app AND c.started_wall_ms <= coalesce(e.ended_at_ms, c.started_wall_ms)
+           AND coalesce(c.ended_wall_ms, e.started_at_ms) >= e.started_at_ms
+       WHERE e.context IN ('call', 'mixed')`,
+    )
+    .all({ app: appId })
+    .map((row) => int(row, "id"));
+}
+
+/**
+ * Erases what an app's helper recorded while a zone at « Rien » was on for the
+ * app (Téo's choice, 2026-12-23, ADR 026): the episodes the merge left in
+ * `pending`, through the path that drops such a recording at its close
+ * (`dropRecordingsKeepingNothing`: « Garder l'audio » keeps one, a recording
+ * made before or after the zone is not touched). The list is emptied in the
+ * same transaction: a stop before leaves it whole, a second call does nothing.
+ * The caller scrubs the chunks and owes the rest of « Supprimer », as for a
+ * pass's deletions.
+ */
+export function dropMergedHelperRecordings(db: Database, nowMs: number): DroppedEpisodes {
+  return transaction(db, () => {
+    const value = readSetting(db, MERGED_HELPERS_KEY);
+    const record = typeof value === "object" && value !== null ? value : null;
+    const pending: unknown = record === null ? undefined : Reflect.get(record, "pending");
+    if (!Array.isArray(pending) || pending.length === 0) return { episodeIds: [], chunks: [] };
+    const ids = pending.filter((id): id is number => Number.isSafeInteger(id));
+    const dropped = dropRecordingsKeepingNothing(db, ids, nowMs);
+    writeSetting(
+      db,
+      MERGED_HELPERS_KEY,
+      { ...record, pending: [], dropped: dropped.episodeIds.length },
+      nowMs,
+    );
+    return dropped;
+  });
+}
+
+/**
  * Merges, once, the apps named after a helper of theirs into their app: a row
  * whose id ends with a Chromium helper suffix and whose name is a helper's
  * (« Discord Helper (Renderer) »). Its app is the row of the id without the
@@ -199,6 +255,7 @@ export function mergeHelperApps(db: Database, nowMs: number): HelperMergeReport 
     const merged: HelperMerge[] = [];
     const kept: string[] = [];
     const conflicts: string[] = [];
+    const episodes = new Set<number>();
     const rows = db
       .statement("SELECT id, bundle_id, name, first_seen_ms, last_seen_ms FROM apps ORDER BY id")
       .all()
@@ -235,11 +292,18 @@ export function mergeHelperApps(db: Database, nowMs: number): HelperMergeReport 
           lastSeenMs: helper.lastSeenMs,
         };
       }
+      for (const id of citedEpisodes(db, helper.id)) episodes.add(id);
       conflicts.push(...mergeInto(db, helper, app, nowMs));
       merged.push({ from: helper.bundleId, to: base });
     }
     // Kept for good: an event the old helper left names the app (`recordedAppId`).
-    writeSetting(db, MERGED_HELPERS_KEY, { atMs: nowMs, merged }, nowMs);
-    return { merged, kept, conflicts };
+    // `pending`: the episodes to read again for « Rien » (`dropMergedHelperRecordings`).
+    writeSetting(
+      db,
+      MERGED_HELPERS_KEY,
+      { atMs: nowMs, merged, pending: [...episodes].toSorted((a, b) => a - b) },
+      nowMs,
+    );
+    return { merged, kept, conflicts, episodes: episodes.size };
   });
 }

@@ -1048,5 +1048,5 @@ export {
   type DictationPart,
   type DictationHistoryOptions,
 } from "./dictation-history";
-export { helperAppBase, mergeHelperApps } from "./helper-apps";
+export { dropMergedHelperRecordings, helperAppBase, mergeHelperApps } from "./helper-apps";
 export type { HelperMerge, HelperMergeReport } from "./helper-apps";
