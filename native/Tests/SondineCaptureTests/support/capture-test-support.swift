@@ -75,6 +75,8 @@ struct FixtureIntrospection: ProcessIntrospection {
     /// `false` simulates a system where the responsibility SPI is missing.
     var hasResponsibilitySPI = true
     var startTimes: [Int32: UInt64] = [:]
+    /// The apps in `/Applications`, by folder name.
+    var installed: [String: AppBundle] = [:]
 
     func responsiblePID(_ pid: Int32) -> Int32? { hasResponsibilitySPI ? rows[pid]?.responsible : nil }
     func parentPID(_ pid: Int32) -> Int32? { rows[pid]?.parent }
@@ -91,6 +93,8 @@ struct FixtureIntrospection: ProcessIntrospection {
         }
         return nil
     }
+
+    func installedApp(named name: String) -> AppBundle? { installed[name] }
 
     static let empty = FixtureIntrospection(rows: [:])
 }

@@ -164,3 +164,100 @@ paused, against the build before (`bench/results/app-taps-2026-11-09.md`):
   spans a change of its scope is not split.
 - More runs: each app's playing time is one run of its track, and each
   `system:other` burst one run of that track.
+
+## Amendment — 2026-12-23: a helper of an app outside `/Applications`
+
+Since its December 2026 updater, `/Applications/Discord.app` (0.0.427) is
+only a launcher: Discord runs from
+`~/Library/Application Support/discord/app-0.0.429/Discord.app`, which App
+Sandbox keeps the helper from reading. Its helper processes then fell to the
+rule above and took their own bundle id and name: the microphone to
+`com.hnc.Discord.helper.Renderer` (« Discord Helper (Renderer) »), the far
+side to `com.hnc.Discord.helper` (« Discord Helper »). Three faults followed,
+each proved by a test that failed first (`nested-helper-tests.swift`):
+
+- **An excluded app was recorded.** `excludedBundleIds` holding
+  `com.hnc.Discord` matched none of its processes: the far side of a Discord
+  call reached `system:other`, and the call did not hold the microphone. An
+  Electron dictation app outside `/Applications` lost its dictation rule the
+  same way. Annotate's film was not affected: ScreenCaptureKit names the
+  windows' owner, the main process, `com.hnc.Discord`.
+- **A call was seen late.** Neither helper id is a call app, and the input
+  and the output were two apps: a call was seen only once the renderer itself
+  played, its start went to « media ».
+- **Name and icon.** « Discord Helper (Renderer) » and a grey letter wherever
+  an app is shown.
+
+Decision:
+
+- **A helper nested in an app the helper cannot read takes the outer app.**
+  When the executable is `…/Outer.app/Contents/Frameworks/…/Inner.app/
+  Contents/MacOS/…`: the app installed as `/Applications/Outer.app` when its
+  bundle id is a strict prefix of Core Audio's, at a dot (Discord's
+  launcher); else Core Audio's id without a Chromium helper suffix
+  (`.helper`, `.helper.Renderer`, `.helper.GPU`, `.helper.Plugin`,
+  `.helper.Alerts`, any case), named after `Outer.app`. Anything else keeps
+  the rule above: `com.anysphere.sand.electron-helper` stays its own app. The
+  evidence stays `hal-bundle-id`, confidence `medium`; the protocol is
+  unchanged.
+- **An exclusion on a helper's id covers its app.** The helper also leaves
+  out an app whose id is an excluded id without its helper suffix, and the
+  hold names the id the user set, so core finds the zone.
+- **Core merges the old rows once** (`mergeHelperApps`, setting
+  `apps.helpersMerged`, before the first `config`): an `apps` row whose id
+  ends with a helper suffix and whose name is a helper's (« X Helper »,
+  « X Helper (Renderer) ») goes into the row of its app's id, created with
+  the name before « Helper » when missing. Every row that cites it follows:
+  runs, regions, foreground spans, web plays, episodes, calls and listens
+  (their `bundle_id` too), dictations, the voices rule per app (the latest
+  stays), app zones and their spans, muted call apps and dictation rules. A
+  run's `track_key` keeps the helper's: it is the key the helper reported.
+  A row with a helper's id but not its name (`….helper` named « MiragePlay »)
+  stays: it may be an app of its own. The ids merged are kept in the setting:
+  what the old helper left behind and core reads after the merge (a spool
+  file of `app:com.hnc.Discord.helper`, which the reconciler links to its
+  app at the next start, or a late call) is recorded under the app, never
+  under a new row of the helper, and the helper's name never renames the
+  app. Only an id with a helper suffix reads the setting; a start after the
+  merge costs one settings read.
+- **Zones after the merge.** A zone on the app now covers the recordings its
+  helper made while the zone was on: the periodic pass takes their audio
+  (« Texte seul »), their live text (« Audio seul ») or deletes them
+  (« Effacé après »), as it would have had they been named right. A
+  recording made before the zone was on, or after it was switched off, is
+  never touched (zones apply by their spans).
+- **« Rien » erases them, sound and text** (Téo's choice, 2026-12-23). The
+  merge keeps, in the same transaction, the episodes the merged rows cited
+  (their primary app, their regions' runs and attributions, the calls of a
+  call or mixed episode) in `apps.helpersMerged.pending`. The privacy pass
+  sends them, first, through `dropRecordingsKeepingNothing`, the path that
+  drops a recording « Rien » could not hold back at its close, and empties
+  the list in that transaction: a stop before leaves the list whole, a
+  second run does nothing. What it drops is scrubbed and loses what
+  « Supprimer » takes (journal items, search). « Garder l'audio » keeps
+  one; an episode Discord is only one of the apps of goes whole, as at a
+  close; an episode the merge did not cite is never read. An episode the
+  user put something of their own into stays, with « Rien »'s audio rule
+  (its audio goes, they may delete it): a note, a link, an image, a file or
+  an annotation, a tag, a sentence corrected by hand, their word on a
+  journal line (a commitment marked done, not one or corrected, a « Fait ? »
+  declined). What Sondine wrote alone (the journal, the commitments it
+  proposed) does not count. This erases less than Téo agreed to: what the
+  user added is theirs to delete. The rule holds for every merged app, not
+  Discord alone. An episode the
+  old helper's spool left behind is grouped under the app and dropped at its
+  close by the same rule. On Téo's Mac no zone at « Rien » is on a merged
+  app: nothing goes.
+- **Not reclassified.** On a copy of Téo's Mac's base of 2026-12-23, nine
+  « media » episodes of `com.hnc.Discord.helper` lie inside a Discord call
+  (one conversation of 239 s, one moment of 15 s, seven traces), beside that
+  call's own episode, and two traces under a microphone listen that ends as
+  the call starts. The merge makes them Discord's and leaves them « media »:
+  joining them to the call would change its episode and its transcript, and
+  no row says what grouping would have done.
+
+Cost: on the always-on path, `resolve` runs once per process incarnation; a
+nested helper costs about 3 µs more than the rule above (5.4 against 2.0 µs
+on fixtures, release build), and one bundle read of `/Applications/Outer.app`
+(0.57 ms cold) once per app per helper launch, then cached. The merge took
+73 ms on that copy (10 rows merged, one kept, no conflict, no row lost).

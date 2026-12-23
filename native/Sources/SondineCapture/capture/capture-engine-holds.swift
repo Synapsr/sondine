@@ -264,14 +264,6 @@ extension CaptureEngine {
         return (anyCall, apps)
     }
 
-    /// The bundle id in `excludedBundleIds` a process is excluded by.
-    private func excludedBundleId(of process: CatalogProcess) -> String? {
-        let excluded = Set(config?.excludedBundleIds ?? [])
-        if let bundle = process.resolution.app?.bundleId, excluded.contains(bundle) { return bundle }
-        if let bundle = process.info.bundleID, excluded.contains(bundle) { return bundle }
-        return nil
-    }
-
     /// A hold starts on the microphone: it stops as a pause stops it (muted; stopped for
     /// Bluetooth), and what it captured from `cutNs` on and did not commit is dropped.
     func holdMicrophone(cutNs: UInt64) {

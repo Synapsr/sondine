@@ -78,7 +78,8 @@ Rules:
 ## 3. Capture
 
 See [ADR 004](decisions/004-capture-and-attribution.md). Release 1 targets
-macOS 27 on Apple silicon with 32 GB, the only tested configuration.
+macOS 27 on Apple silicon: 32 GB is tested for Nemotron, 16 GB for the
+efficient engine (ADR 067).
 
 ### Tracks and timing
 
@@ -104,14 +105,24 @@ macOS 27 on Apple silicon with 32 GB, the only tested configuration.
 - Device listeners: devices, default input and output, alive, nominal rate,
   stream format, data source, `ServiceRestarted`, user session.
 - A process incarnation is (pid, start time); mappings keep their evidence
-  (`responsibility | ancestry | path | daemon-map`) and confidence.
+  (`responsibility | ancestry | path | daemon-map | hal-bundle-id`) and
+  confidence. First success wins: responsibility, ancestry, the outermost
+  `.app`, the daemon map, then, for a bundle the sandboxed helper cannot read
+  (outside `/Applications`), Core Audio's bundle id: a helper nested in such
+  an app takes the outer app (the one installed in `/Applications` under its
+  name when its id is a strict prefix at a dot, else the id without a
+  Chromium helper suffix, `.helper`, `.helper.Renderer`…), and an app's main
+  executable keeps the id as it is. Anything else stays unresolved (ADR 026,
+  amended 2026-12-23).
 
 ### App attribution
 
 [ADR 026](decisions/026-per-app-taps.md). Each app keeps its own sound:
 
 1. **Sondine and excluded apps**: out of every tap. A process resolved to
-   Sondine's own bundle is out even before main reports its pid.
+   Sondine's own bundle is out even before main reports its pid. An
+   exclusion on a helper's id (`com.hnc.Discord.helper.Renderer`) covers its
+   app.
 2. **A call** (a call app, call daemon or web call using a microphone): its
    app's tap while the call lasts and 10 s after, whatever it plays.
 3. **Any other app with output running**: its own tap, by output start, up

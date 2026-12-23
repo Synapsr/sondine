@@ -819,10 +819,25 @@ public final class CaptureEngine: @unchecked Sendable {
         if let responsible = process.resolution.responsiblePID, responsible != process.pid, ownPIDs.contains(responsible) { return .own }
         // Before main reports a new renderer or audio service, its app already names it.
         if let bundle = process.resolution.app?.bundleId, bundle == Self.ownBundleId || bundle.hasPrefix(Self.ownBundleId + ".") { return .own }
-        let excludedApps = Set(config?.excludedBundleIds ?? [])
-        if let bundle = process.resolution.app?.bundleId, excludedApps.contains(bundle) { return .user }
-        if let bundle = process.info.bundleID, excludedApps.contains(bundle) { return .user }
-        return nil
+        return excludedBundleId(of: process) == nil ? nil : .user
+    }
+
+    /// The bundle id in `excludedBundleIds` a process is excluded by: its app's, the one Core Audio
+    /// reports for it, or one of its app's helpers' (`com.hnc.Discord.helper.Renderer` for
+    /// `com.hnc.Discord`), set while the helper still named the helper so: it still leaves out the
+    /// whole app.
+    func excludedBundleId(of process: CatalogProcess) -> String? {
+        let excluded = config?.excludedBundleIds ?? []
+        guard !excluded.isEmpty else { return nil }
+        if let bundle = process.resolution.app?.bundleId, excluded.contains(bundle) { return bundle }
+        if let bundle = process.info.bundleID, excluded.contains(bundle) { return bundle }
+        guard let app = process.resolution.app?.bundleId else { return nil }
+        return excluded.sorted().first { ProcessResolver.helperBase($0) == app }
+    }
+
+    /// Whether a front app is excluded, by its own id or one of its helpers'.
+    func excludesApp(_ bundleId: String) -> Bool {
+        (config?.excludedBundleIds ?? []).contains { $0 == bundleId || ProcessResolver.helperBase($0) == bundleId }
     }
 
     /// The exclusion list (Sondine, excluded apps, apps on their own track) is updated in place
@@ -1003,9 +1018,8 @@ public final class CaptureEngine: @unchecked Sendable {
 
     /// The apps in front over a stretch, without those the user excluded from capture.
     private func foregroundSpans(fromNs: UInt64, toNs: UInt64) -> [ForegroundTimeline.Span] {
-        let excluded = Set(config?.excludedBundleIds ?? [])
         return foreground.spans(fromNs: fromNs, toNs: toNs).filter {
-            !excluded.contains($0.app.bundleId) && WireText.isBundleId($0.app.bundleId)
+            !excludesApp($0.app.bundleId) && WireText.isBundleId($0.app.bundleId)
         }
     }
 

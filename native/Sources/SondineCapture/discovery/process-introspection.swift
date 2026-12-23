@@ -27,6 +27,9 @@ public protocol ProcessIntrospection: Sendable {
     func runningApp(_ pid: Int32) -> AppBundle?
     /// The outermost `.app` bundle that contains `path`.
     func enclosingApp(path: String) -> AppBundle?
+    /// The app installed as `/Applications/<name>.app`, the one folder of apps App Sandbox lets
+    /// the helper read.
+    func installedApp(named name: String) -> AppBundle?
 }
 
 /// The real OS. No AppKit: apps are read from their bundle on disk, which keeps the helper's
@@ -92,6 +95,11 @@ public final class DarwinProcessIntrospection: ProcessIntrospection, @unchecked 
         let components = path.split(separator: "/", omittingEmptySubsequences: false)
         guard let index = components.firstIndex(where: { $0.hasSuffix(".app") }) else { return nil }
         return bundle(at: components[...index].joined(separator: "/"))
+    }
+
+    public func installedApp(named name: String) -> AppBundle? {
+        guard !name.isEmpty, !name.contains("/") else { return nil }
+        return bundle(at: "/Applications/\(name).app")
     }
 
     private func bundle(at path: String) -> AppBundle? {
