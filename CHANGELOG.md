@@ -1,5 +1,51 @@
 # Changelog
 
+## 0.28.0 — 2026-12-23
+
+Homemade: your Mac transcribes your conversations itself, sends nothing, and is as precise as the reference model on our French test meetings.
+
+### New
+
+#### Transcribe on your Mac, nothing sent
+
+« This Mac · efficient » transcribes your conversations on your Mac, with capitals and punctuation, after one download of about 2 GB that you start. On our French test meetings it is as precise as the reference model: about one word in six wrong or given to the wrong voice, with one language per conversation. It now comes first, at the first run and in Settings ▸ Transcription, and on power it transcribes even while you use your Mac, never during a call or a dictation.
+
+### Improved
+
+#### Your engine after the update
+
+A choice you made stays as it is. If you never chose, Sondine keeps the multilingual engine, now « This Mac · multilingual conversations », when its file is already on your Mac, and moves to the efficient one otherwise. The light transcription is gone: if you used it, Sondine moves to the efficient engine, the sidebar offers its download and your recordings wait for it, and its file, 2.2 GB, is deleted at the first launch.
+
+#### 19 GB back from the multilingual engine
+
+When another engine transcribes, Settings ▸ Transcription shows the multilingual engine's model still on your Mac, and erases it, 19 GB, once you confirm. You can download it again whenever you choose that engine.
+
+#### Smaller notifications that stack
+
+A notification now fits its text, its action and its close button on one row. When several arrive, they pile up behind the newest instead of climbing the window, and spread out when you point at them or reach them with the keyboard (F6).
+
+#### The Cloud waits for room on its card
+
+When Sondine Cloud's graphics card is full, a conversation now waits its turn, on the server or on your Mac before its audio leaves, instead of failing to load and starting over. It can take longer; nothing is lost.
+
+#### A lighter engine for your own server
+
+A `sondine-compute` server of yours can now run the efficient engine (`SONDINE_COMPUTE_ENGINE=dicow`: Nemotron-3-Diarization 99M and DiCoW v3.3 Large) in about 4 GB of graphics memory instead of 19 GB, in 99 languages, with voices that speak over each other told apart. Your Macs need no update for it.
+
+### Fixed
+
+#### The Cloud keeps the language that was spoken
+
+A conversation in French, Italian or German could be heard as English and come out translated, most often a short one. Sondine Cloud, and your own server once updated, now keep the language that was spoken. A clip of a few seconds can still be misheard.
+
+#### Cloud transcripts have their punctuation back
+
+A conversation transcribed on the Sondine Cloud, or on your own server once updated, has capitals, commas and full stops again, in 23 languages. Not one word changes, and your Mac needs no update for it.
+
+#### A Cloud transcript names the engine that made it
+
+New conversations transcribed on the Sondine Cloud, or on your own server once updated, say which engine really ran: on the Cloud, DiCoW since 12 December, not Nemotron 30B as it said until now. Earlier ones keep the name they had.
+
 ## 0.27.0 — 2026-12-17
 
 Look here: show what you mean on screen during a call, and Settings says when Light is too slow on this Mac.
