@@ -57,6 +57,8 @@ export const USAGE_RULES = {
   // Which AI CLIs a Mac has names providers: never counted (ADR 042, ADR 063).
   chat_others_viewed: "never",
   chat_discussion_removed: "action",
+  // An excerpt in an answer, read again at each display: never counted (ADR 042).
+  chat_excerpt_viewed: "never",
   chat_limit_set: "action",
   chat_message_sent: "action",
   chat_turn_stopped: "action",

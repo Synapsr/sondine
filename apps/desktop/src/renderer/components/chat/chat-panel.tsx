@@ -297,7 +297,7 @@ function ThinkingMark() {
   );
 }
 
-function Message({ message }: { message: ChatMessage }) {
+function Message({ message, discussionId }: { message: ChatMessage; discussionId: number | null }) {
   if (message.role === "user") {
     return (
       <div className="max-w-[85%] self-end corner-m bg-color-1 px-m py-s whitespace-pre-wrap text-cte-accent-text">
@@ -308,7 +308,9 @@ function Message({ message }: { message: ChatMessage }) {
   return (
     <div className="flex flex-col gap-xs">
       <ToolSteps tools={message.tools} working={message.streaming && message.text === ""} />
-      {message.text === "" ? null : <AnswerText text={message.text} />}
+      {message.text === "" ? null : (
+        <AnswerText text={message.text} discussionId={discussionId} arriving={message.streaming} />
+      )}
       {message.stopped ? (
         <p className="text-body-s text-cte-text-muted">{m.chat_stopped()}</p>
       ) : null}
@@ -650,7 +652,7 @@ export function ChatPanel() {
           >
             {greeting ? <ChatHello /> : null}
             {(discussion?.messages ?? []).map((message) => (
-              <Message key={message.id} message={message} />
+              <Message key={message.id} message={message} discussionId={discussion?.id ?? null} />
             ))}
           </div>
           <Composer

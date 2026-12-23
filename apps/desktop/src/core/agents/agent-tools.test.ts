@@ -10,6 +10,7 @@ import {
   MAX_IMAGE_CHARS,
   MAX_RESULT_CHARS,
   overlaps,
+  unknownFieldsMessage,
   type TranscriptWindow,
 } from "./agent-tools";
 
@@ -391,5 +392,30 @@ describe("what an answer carries of Sondine", () => {
     });
     expect(JSON.stringify(json)).not.toContain("sondine-media");
     expect(JSON.stringify(json)).not.toContain("pts");
+  });
+});
+
+describe("unknownFieldsMessage", () => {
+  const issues = (name: string, args: unknown) =>
+    tool(name)
+      .input.safeParse(args, { error: unknownFieldsMessage })
+      .error?.issues.map((issue) => issue.message) ?? [];
+
+  it("names the fields a tool takes when a call gives one it does not", () => {
+    expect(issues("get_journal", { day: "2026-12-23", episodeId: 4 })).toEqual([
+      'Unknown field "episodeId": this tool takes only day.',
+    ]);
+    // Through its refinements and default, as `search_transcripts` is built.
+    expect(issues("search_transcripts", { text: "paiement", speaker: "Camille" })[0]).toMatch(
+      /^Unknown field "speaker": this tool takes only text, tag, tags, personId, .*episodeId, limit, offset\.$/u,
+    );
+  });
+
+  it("leaves Zod's other messages as they are", () => {
+    expect(unknownFieldsMessage({ code: "too_small" })).toBeUndefined();
+  });
+
+  it("narrows a search to one recording", () => {
+    expect(issues("search_transcripts", { text: "paiement", episodeId: 4 })).toEqual([]);
   });
 });

@@ -267,6 +267,9 @@ export const router = os.router({
     setLimited: os.chat.setLimited.handler(({ context, input, errors }) =>
       guard(errors, () => context.services.chat.setLimited(input)),
     ),
+    excerpt: os.chat.excerpt.handler(({ context, input, errors }) =>
+      guard(errors, () => context.services.chat.excerpt(input)),
+    ),
   },
   agents: {
     status: os.agents.status.handler(({ context, errors }) =>

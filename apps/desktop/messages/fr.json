@@ -1252,6 +1252,12 @@
   "chat_panel_narrow": "Rétrécir le panneau",
   "chat_open": "ouvrir",
   "chat_stopped": "Arrêté.",
+  "excerpt_title": "Extrait",
+  "excerpt_copy": "Copier",
+  "excerpt_copied": "Copié",
+  "excerpt_show_all": "Tout afficher ({count})",
+  "excerpt_fold": "Réduire",
+  "excerpt_missing": "Passage introuvable",
   "chat_answering": "L’agent répond…",
   "chat_erased": [
     {

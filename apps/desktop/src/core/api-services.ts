@@ -172,6 +172,7 @@ import {
   failuresSince,
   jobCounts,
   annotationOf,
+  chatReadEpisode,
 } from "@sondine/db";
 import type { PermissionsEvent } from "@sondine/protocol";
 import { Context, Effect, Layer, Ref, Stream, SubscriptionRef } from "effect";
@@ -198,6 +199,7 @@ import { BrowserLink } from "./browser/browser-link";
 import { PhoneSync } from "./phone/phone-layer";
 import { AgentAccess } from "./agents/agent-access";
 import { Chat } from "./chat/chat-layer";
+import { chatExcerpt } from "./chat/chat-excerpt";
 import { makeAgentServices } from "./agents/agent-services";
 import { AnalysisQueue } from "./analysis/analysis-layer";
 import { Compute } from "./compute/compute-layer";
@@ -854,6 +856,8 @@ function dayFileName(startedAtMs: number, extension: TranscriptFormat): string {
 }
 /** How far a forget's confirmed end may sit from now. */
 const CLOCK_SLACK_MS = 1_000;
+/** Matches a search in one recording brings: enough to see where a topic starts and ends. */
+const EPISODE_SEARCH_HITS = 50;
 const FORGET_MAX_AGE_MS = 60 * MINUTE_MS;
 
 /** The transcript's segments that overlap `[fromMs, toMs)`; the rest of the episode as is. */
@@ -2007,8 +2011,15 @@ export const apiLayer = Layer.effect(
                 return { episodes: [], total: 0, untranscribed: 0 };
               }
               // A person's recordings, kept before paging: the oldest are found too.
-              const episodeIds =
+              const ofPerson =
                 input.personId === undefined ? undefined : episodesOfPerson(input.personId);
+              // One recording: the person's filter still applies to it.
+              const episodeIds =
+                input.episodeId === undefined
+                  ? ofPerson
+                  : ofPerson === undefined || ofPerson.includes(input.episodeId)
+                    ? [input.episodeId]
+                    : [];
               if (episodeIds !== undefined && episodeIds.length === 0) {
                 return { episodes: [], total: 0, untranscribed: 0 };
               }
@@ -2024,6 +2035,8 @@ export const apiLayer = Layer.effect(
                   : { foregroundApp: input.foregroundApp }),
                 ...(tagIds.length === 0 ? {} : { tagIds }),
                 ...(episodeIds === undefined ? {} : { episodeIds }),
+                // In one recording, every match up to the page: where a topic starts and ends.
+                ...(input.episodeId === undefined ? {} : { hitsPerEpisode: EPISODE_SEARCH_HITS }),
               };
               const result =
                 input.text === undefined
@@ -3740,6 +3753,16 @@ export const apiLayer = Layer.effect(
               },
               catch: (error) => error,
             }),
+          ),
+        excerpt: (input) =>
+          call(
+            "chat.excerpt",
+            Effect.sync(() =>
+              chatExcerpt(input, {
+                read: (discussionId, episodeId) => chatReadEpisode(db, discussionId, episodeId),
+                detail: (episodeId) => episodeDetail(db, episodeId),
+              }),
+            ),
           ),
         setLimited: (input) =>
           call(

@@ -4,7 +4,8 @@ Status: Accepted — 2026-11-09. Amended 2026-12-03: the agent may speak
 first, and the user's click may act on their own commitments (§ "The agent
 that speaks first"), withdrawn in 0.19 (§ "Withdrawn"); and turning the
 discussion on makes the user's Claude write every text the journal holds
-(§ "For the daily journal").
+(§ "For the daily journal"). Amended 2026-12-23: a passage the user asks for
+word for word is named by the agent and written by Sondine (§ "Excerpts").
 
 ## Context
 
@@ -250,6 +251,50 @@ answered below.
   before ending the old one, and a queued stop of the socket is dropped if
   a key appeared meanwhile.
 - Turning the switch off, or quitting, ends every session.
+
+### Excerpts (2026-12-23)
+
+Téo (2026-12-23): « récupérer le contenu à copier-coller d'une partie de la
+discussion […] avec un bouton copier, comme quand on partage une
+discussion ». Measured on his request about a 32-minute call: 53 steps (49
+`get_episode` in small windows, 4 failures) and about 10,000 characters
+retyped by the model, mixed with a summary, with no way to copy them. A
+model that retypes can also reword.
+
+- **The agent points, Sondine writes.** When the user asks for the words
+  themselves, the agent names each passage on a line of its own,
+  `[short title](sondine://excerpt/<episodeId>?from=<ms>&to=<ms>)`, and
+  never retypes it. Lines that follow each other are one excerpt with
+  several passages. Plain Markdown, so every provider writes it, and it is
+  read while the answer streams: a line still being written waits for its
+  link to close. A malformed link stays text; one inside a sentence opens
+  the conversation at the passage, as a citation.
+- **From the database, for this discussion's reads.** The window asks core
+  for each passage (`chat.excerpt`, read-only, never counted). Core shows it
+  only when this discussion's `chat_reads` hold the episode at its current
+  input generation, and takes the whole sentences the bounds touch, in
+  either order, from the current transcript (one made again since is the
+  one shown). Otherwise the card says « Passage introuvable » and shows no
+  word. The message keeps only the link: erasing the episode, a passage or
+  the discussion erases the excerpt with it, and an excerpt never keeps a
+  text the user erased.
+- **The card.** The title, the date and the clock times (« 14:41 », as the
+  links) opening the conversation there, who said what at what time, folded
+  past four turns, and « Copier ». The copy is always the whole excerpt, every
+  passage with its own title, date and times, in Markdown, with the names a
+  transcript leaves the app with: a voice Sondine only recognized keeps its
+  number (ADR 030).
+- **Still read-only.** No tool writes or exports; nothing new leaves the
+  Mac: what the agent read already went to its provider, and the excerpt is
+  written on the Mac from the agent's own reads.
+- **Fewer steps.** The instructions say to name the passage rather than
+  retype it, to find its bounds with `search_transcripts` restricted to the
+  episode (`episodeId`, ADR 011), and to ask for a conversation whole first.
+  A field a tool does not take is refused with the fields it does take, so
+  a model that guessed one corrects itself in one call.
+- **A summary stays a summary.** An excerpt answers a request for the words;
+  a summary is written as before; both can follow each other. « --- » alone
+  on a line is a break.
 
 ### For the daily journal (ADR 028, amended 2026-12-03)
 

@@ -1,10 +1,14 @@
+import { Separator } from "@sondine/ui/components/separator";
 import { Link } from "@tanstack/react-router";
 import { Fragment, useMemo, type ReactNode } from "react";
-import { parseAnswer, type Inline } from "./answer-markdown";
+import { AnswerExcerpt } from "./answer-excerpt";
+import { parseAnswer, type Block, type Inline } from "./answer-markdown";
 
 // An agent's answer on screen (ADR 027): the small Markdown of
 // answer-markdown.ts, as React elements only. A link to a conversation opens
-// it at its time; any other address is shown, never followed.
+// it at its time; any other address is shown, never followed. A passage
+// named as an excerpt is written by Sondine from the transcript
+// (answer-excerpt.tsx); « --- » is a break.
 
 const linkClassName = "corner-xs underline underline-offset-4 focus-ring";
 
@@ -54,38 +58,64 @@ function InlineNodes({ nodes }: { nodes: readonly Inline[] }): ReactNode {
   });
 }
 
-export function AnswerText({ text }: { text: string }) {
-  const blocks = useMemo(() => parseAnswer(text), [text]);
+function BlockNode({
+  block,
+  discussionId,
+}: {
+  block: Block;
+  discussionId: number | null;
+}): ReactNode {
+  switch (block.kind) {
+    case "paragraph":
+      return (
+        <p>
+          {block.lines.map((line, lineIndex) => (
+            <Fragment key={lineIndex}>
+              {lineIndex === 0 ? null : <br />}
+              <InlineNodes nodes={line} />
+            </Fragment>
+          ))}
+        </p>
+      );
+    case "list": {
+      const items = block.items.map((item, itemIndex) => (
+        <li key={itemIndex}>
+          <InlineNodes nodes={item} />
+        </li>
+      ));
+      return block.ordered ? (
+        <ol className="flex list-decimal flex-col gap-xxs ps-l">{items}</ol>
+      ) : (
+        <ul className="flex list-disc flex-col gap-xxs ps-l">{items}</ul>
+      );
+    }
+    case "rule":
+      return <Separator className="my-xs" />;
+    case "excerpt":
+      // Outside a discussion (none yet), nothing can be read for it.
+      return discussionId === null ? null : (
+        <AnswerExcerpt passages={block.passages} discussionId={discussionId} />
+      );
+  }
+}
+
+export function AnswerText({
+  text,
+  discussionId,
+  arriving = false,
+}: {
+  text: string;
+  /** The discussion the answer belongs to: its reads decide what an excerpt may show. */
+  discussionId: number | null;
+  /** Still streaming: a passage's line being written waits for its link to close. */
+  arriving?: boolean;
+}) {
+  const blocks = useMemo(() => parseAnswer(text, { arriving }), [text, arriving]);
   return (
     <div className="flex flex-col gap-s">
-      {blocks.map((block, index) =>
-        block.kind === "paragraph" ? (
-          <p key={index}>
-            {block.lines.map((line, lineIndex) => (
-              <Fragment key={lineIndex}>
-                {lineIndex === 0 ? null : <br />}
-                <InlineNodes nodes={line} />
-              </Fragment>
-            ))}
-          </p>
-        ) : block.ordered ? (
-          <ol key={index} className="flex list-decimal flex-col gap-xxs ps-l">
-            {block.items.map((item, itemIndex) => (
-              <li key={itemIndex}>
-                <InlineNodes nodes={item} />
-              </li>
-            ))}
-          </ol>
-        ) : (
-          <ul key={index} className="flex list-disc flex-col gap-xxs ps-l">
-            {block.items.map((item, itemIndex) => (
-              <li key={itemIndex}>
-                <InlineNodes nodes={item} />
-              </li>
-            ))}
-          </ul>
-        ),
-      )}
+      {blocks.map((block, index) => (
+        <BlockNode key={index} block={block} discussionId={discussionId} />
+      ))}
     </div>
   );
 }

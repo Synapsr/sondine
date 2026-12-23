@@ -856,6 +856,7 @@ export {
   chatEnabled,
   chatMessages,
   chatReadCount,
+  chatReadEpisode,
   createChatDiscussion,
   setChatDiscussionLimited,
   deleteChatDiscussion,

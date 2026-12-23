@@ -1957,6 +1957,11 @@ export const SearchInput = z
      * Mac, as `TranscriptSegment.app` names it; every app when omitted.
      */
     foregroundApp: BundleId.optional(),
+    /**
+     * Only this recording, its matches all brought (up to 50): where a topic
+     * starts and ends in one long conversation.
+     */
+    episodeId: z.int().positive().optional(),
     /** Episodes per page. */
     limit: z.int().min(1).max(50).default(20),
     /** Episodes to skip. */
@@ -3682,6 +3687,37 @@ export type ChatSendResult = z.output<typeof ChatSendResult>;
 
 export const ChatDiscussionInput = z.strictObject({ discussionId: z.int().positive() });
 export type ChatDiscussionInput = z.input<typeof ChatDiscussionInput>;
+
+/**
+ * A passage an agent's answer names as an excerpt (`sondine://excerpt/…`,
+ * ADR 027): Sondine writes it from the database, word for word, never from
+ * what the agent typed. Bounds in either order; the whole segments they touch.
+ */
+export const ChatExcerptInput = z.strictObject({
+  discussionId: z.int().positive(),
+  episodeId: z.int().positive(),
+  fromMs: WallMs,
+  toMs: WallMs,
+});
+export type ChatExcerptInput = z.input<typeof ChatExcerptInput>;
+
+/**
+ * Why a passage cannot be shown: this discussion never read the episode,
+ * the episode changed or went since (its text may be erased), or nothing was
+ * said between the bounds.
+ */
+export const ChatExcerptMissing = z.enum(["not-read", "changed", "empty"]);
+export type ChatExcerptMissing = z.output<typeof ChatExcerptMissing>;
+
+export const ChatExcerpt = z.discriminatedUnion("found", [
+  z.strictObject({
+    found: z.literal(true),
+    /** The episode with only the segments the bounds touch. */
+    detail: EpisodeDetail,
+  }),
+  z.strictObject({ found: z.literal(false), reason: ChatExcerptMissing }),
+]);
+export type ChatExcerpt = z.output<typeof ChatExcerpt>;
 // The daily journal and commitments (ADR 028).
 
 /** A voice of a journal line, named as the transcript names it now. */

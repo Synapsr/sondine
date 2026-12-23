@@ -86,6 +86,12 @@ unauthenticated local endpoint.
   Development builds pass `--socket`; packaged ones always use the group
   container.
 
+- `search_transcripts` takes `episodeId` (2026-12-23): only that recording,
+  with up to 50 of its matches instead of 5, to see where a topic starts and
+  ends in one long conversation. Optional, it narrows what is read. A field a
+  tool does not take is refused with the list of those it does (core sets
+  Zod's message for unknown keys), for outside agents and discussions alike.
+
 ## Sondine's own confined CLIs (ADR 063, 2026-12-03)
 
 Outside agents keep the socket and the relay. The CLIs Sondine itself
