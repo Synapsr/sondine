@@ -99,6 +99,7 @@ public struct ReadableFormatter {
                     if words[i].last != ".", words[i].last != "?" { words[i] += "." }
                 }
             }
+            if language == "fr" { Self.hyphenate(segments, places, &words, punctuated) }
             for (place, word) in zip(places, words)
             where !punctuated[place.segment] && segments[place.segment].corrected?.contains(place.word) != true {
                 result[place.segment].words[place.word] = word
@@ -176,9 +177,40 @@ public struct ReadableFormatter {
         }.map { characters[$0] })
     }
 
-    /// What must not change of a word: its letters and digits, whatever their case.
+    /// What must not change of a word: its letters and digits, whatever their case. A hyphen at
+    /// its end joins it to the next word (« peut- » « être »), and is no letter.
     static func normalized(_ word: String) -> String {
-        String(unmarked(word).filter { !$0.isWhitespace }).lowercased()
+        let text = String(unmarked(word).filter { !$0.isWhitespace }).lowercased()
+        return text.hasSuffix("-") ? String(text.dropLast()) : text
+    }
+
+    /// French words written apart take back their hyphen (`FrenchHyphens`): within one segment,
+    /// between two neighbouring words the user did not correct, when the first has no mark after it.
+    private static func hyphenate(
+        _ segments: [Segment], _ places: [(segment: Int, word: Int)], _ words: inout [String], _ punctuated: [Bool]
+    ) {
+        var start = 0
+        while start < places.count {
+            var end = start + 1
+            while end < places.count, places[end].segment == places[start].segment, places[end].word == places[end - 1].word + 1 {
+                end += 1
+            }
+            let segment = places[start].segment
+            let corrected = Set(segments[segment].corrected ?? [])
+            if !punctuated[segment] {
+                let bare = places[start..<end].map { normalized(segments[segment].words[$0.word]) }
+                for (i, family) in FrenchHyphens.joins(bare).enumerated() {
+                    let n = start + i
+                    guard let family, !corrected.contains(places[n].word), !corrected.contains(places[n + 1].word),
+                        let last = words[n].last, last.isLetter || last.isNumber
+                    else { continue }
+                    let (first, second) = family == "fixed" ? FrenchHyphens.capitals(bare, i) : (false, false)
+                    words[n] = (first ? capitalized(words[n]) : words[n]) + "-"
+                    if second { words[n + 1] = capitalized(words[n + 1]) }
+                }
+            }
+            start = end
+        }
     }
 
     /// The check on everything returned: the same words, in the same places, and to the byte

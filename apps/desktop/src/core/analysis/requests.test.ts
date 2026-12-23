@@ -282,6 +282,69 @@ describe("mapResult", () => {
     expect(labels({ ...request, name: "2.1" })).toEqual(["input:mic/voice/1"]);
   });
 
+  // What the Cloud's readable.py sends since French hyphens (ADR 066): « peut- », then « être »
+  // without a space. joinTokens, piecesOf and the wire are as they were in desktop-v0.27.0, so
+  // this is what a Mac of 0.27 or 0.28 makes of it too.
+  it("glues a word to a joining hyphen before it, each word keeping its time", () => {
+    const mapped = mapResult(
+      request,
+      result([
+        {
+          startSec: 1,
+          endSec: 2.5,
+          text: "Il est peut-être là.",
+          speaker: 0,
+          tokens: [
+            { startSec: 1, endSec: 1.2, text: "Il" },
+            { startSec: 1.2, endSec: 1.5, text: " est" },
+            { startSec: 1.5, endSec: 1.8, text: " peut-" },
+            { startSec: 1.8, endSec: 2.1, text: "être" },
+            { startSec: 2.1, endSec: 2.5, text: " là." },
+          ],
+        },
+      ]),
+      { wallMsAt },
+    );
+    expect(mapped.map((segment) => segment.text)).toEqual(["Il est peut-être là."]);
+    expect(mapped[0]?.words).toEqual([
+      { charStart: 0, charEnd: 2, startMs: 0, endMs: 200 },
+      { charStart: 3, charEnd: 6, startMs: 200, endMs: 500 },
+      { charStart: 7, charEnd: 12, startMs: 500, endMs: 800 },
+      { charStart: 12, charEnd: 16, startMs: 800, endMs: 1_100 },
+      { charStart: 17, charEnd: 20, startMs: 1_100, endMs: 1_500 },
+    ]);
+  });
+
+  it("drops a joining hyphen where a segment is cut between two tracks", () => {
+    const mapped = mapResult(
+      request,
+      result([
+        {
+          startSec: 9,
+          endSec: 10.6,
+          text: " il est peut-être",
+          speaker: 0,
+          tokens: [
+            { startSec: 9, endSec: 9.3, text: " il est" },
+            { startSec: 9.4, endSec: 9.8, text: " peut-" },
+            { startSec: 10.1, endSec: 10.6, text: "être" },
+          ],
+        },
+      ]),
+      { wallMsAt },
+    );
+    expect(mapped.map((segment) => [segment.text, segment.words])).toEqual([
+      [
+        "il est peut",
+        [
+          { charStart: 0, charEnd: 6, startMs: 0, endMs: 300 },
+          { charStart: 7, charEnd: 11, startMs: 400, endMs: 800 },
+        ],
+      ],
+      ["être", [{ charStart: 0, charEnd: 4, startMs: 0, endMs: 500 }]],
+    ]);
+  });
+
   it("keeps word times inside their segment and drops a token outside it", () => {
     const mapped = mapResult(
       { ...request, name: "2.1" },

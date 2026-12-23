@@ -321,9 +321,14 @@ the model says:
 - each voice is read apart, and a silence of 1 s ends its sentence;
 - only in the 23 languages measured (`bench/results/readable-languages-2026-12-22.md`);
   another language, or none given, leaves the text as it is.
+- in French, `FrenchHyphens` then joins two neighbouring words of a segment
+  where the sentence settles it (« peut- » « être », « est- » « ce »): the
+  first word ends with the hyphen, the letters stay the same, and core glues
+  the next word to it (`bench/results/hyphens-2026-12-23.md`).
 
 The Cloud's worker follows the same rules (`apps/compute/dicow-worker/readable.py`,
-ADR 066); both answer `packages/engines/src/readable/fixtures/rules.json`.
+ADR 066); both answer `packages/engines/src/readable/fixtures/rules.json`
+and `hyphens.json` beside it.
 
 The model is one of 1-800-BAD-CODE's two (Apache-2.0), in int8 on ONNX
 Runtime's CPU: `large` (XLM-RoBERTa base, 279 MB) or `small` (59 MB). They are

@@ -698,6 +698,51 @@ the fix: the Cloud's (ADR 066), on this Mac too.
   (`bench/results/readable-languages-2026-12-22.md`); in another, nothing
   starts. The rules are the Cloud worker's, and both answer
   `packages/engines/src/readable/fixtures/rules.json`.
+- **French hyphens** (2026-12-23, to ship after 0.28.0). DiCoW writes French
+  almost without them: on two of the maintainer's calls, 36 where Nemotron
+  wrote 207 over the same sound. In French only, after the model's marks, a
+  closed rule over closed lists (`FrenchHyphens`, the server's `hyphens.py`,
+  their lists and cases in `packages/engines/src/readable/fixtures/hyphens.json`)
+  joins two neighbouring words of one segment where the sentence settles it:
+  est-ce, peut-être, c'est-à-dire, inversions (« y a-t-il », « avez-vous »,
+  « dis-moi », « allez-y »), -là and -ci (« celui-là », « là-dessus », « ce
+  cas-là », never after a verb that places: « mets ce bouton là »), même,
+  numbers under a hundred, and 24 fixed words (rendez-vous, week-end,
+  États-Unis with its capitals). Never across segments, with a word the user
+  corrected, after a mark, or in a segment that had marks. « peut être » is
+  joined only after a finite verb or a word such as mais, donc, c'est, or
+  before que or a finite verb, never after a subject: « ça peut être long »
+  stays.
+  - **Each word keeps its time.** The first word ends with the hyphen,
+    « peut- »; the next is glued to it, no space before it in the segment's
+    text and in its timed word. So the text reads « peut-être », and the two
+    timed words are two ranges of it side by side, each with its own time,
+    as word pieces already are. The check (`ReadableFormatter.normalized`,
+    `normalizedWord`) takes a hyphen at a word's end as no letter: the letters
+    are still checked one by one. Search indexes the same as before (fr-norm
+    turns dashes into spaces); copy, export and subtitles read the segment's
+    text, one cue a segment; playing highlights a segment, not a word; the
+    annotation's words are whole (`wholeWords`), « peut-être » one of them;
+    a passage edited cuts at the same ranges; dictation does not go through
+    the pass. Where a segment is cut between two tracks right after
+    « peut- », that part drops the hyphen (`mapResult`). A line of the
+    window may still wrap after a hyphen, as it does for Nemotron's.
+  - **Measured** on public texts only (`bench/results/hyphens-2026-12-23.md`):
+    99.85 % of the joins right on the half of the Assemblée nationale's
+    debates of the 17th legislature kept to check (9.6 M words, spoken and
+    edited for the record), every family from 99.52 % (peut-être); 99.4 and
+    99.5 % on novels of 1857-1930, their dialogue, every family from 98.2 %,
+    « au delà » and « là dedans » not counted (these books write both
+    spellings). About 1.3 µs a word in Python, 2 in Swift: some 20 ms for
+    the longest request.
+  - **Its limits.** It finds 38 % of all the hyphens of the debates: the
+    others are compounds outside these families, left apart (as is « il
+    viendra peut être »). The texts are edited speech and old novels, no work
+    call; SUMM-RE's reference writes most of these words apart, so its
+    meetings were used through DiCoW's own text: 186 joins, judged by hand by
+    the agent that wrote the rule and not blind, the two wrong ones (a word
+    said again) stopped since, so they also tuned it. French only: another
+    language's compounds are an open list.
 - **Never beside DiCoW.** Core stops DiCoW's worker before it starts the
   pass (the next request would stop it anyway, so it costs no load), then
   one process per request at the lowest priority, its deadline 30 s and
@@ -759,7 +804,8 @@ the fix: the Cloud's (ADR 066), on this Mac too.
   (SUMM-RE's reference has neither case nor marks), questions outside
   English, a build signed with the Developer ID (only ad hoc here), and a
   Mac of 8 GB.
-  Contractions stay apart: the module changes no word (a known limit).
+  Contractions stay apart: the module changes no word (a known limit); in
+  French, it writes back only the hyphens of « French hyphens » above.
 - **Conversations already transcribed** without marks, by the Cloud since
   2026-12-12 or by DiCoW on this Mac, stay as they are: no pass repairs them
   (Téo, 2026-12-22: « si c'est juste de la ponctuation et des majuscules,

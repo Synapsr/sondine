@@ -199,6 +199,18 @@ write the same bare text on the clips compared).
   before can be told apart. A pass of several requests keeps the last one's.
 - **The Mac's module and the server's answer the same examples**
   (`packages/engines/src/readable/fixtures/rules.json`), with a model of fixed marks.
+- **French hyphens** (2026-12-23, after 0.28.0): in French, `hyphens.py` gives
+  back the hyphens DiCoW leaves out where the sentence settles it (« peut-être »,
+  « est-ce que », « vingt-cinq »), by the rule and lists of the Mac's module (ADR
+  067, « Readable text »). The first word ends with the hyphen, « peut- », and
+  the next is glued to it, « être » without a space before it, in the segment's
+  text and in its token: each word keeps its time. A Mac 0.27 or 0.28 makes
+  « peut-être » of it with its own code (`mapResult`, `joinTokens` and the wire
+  unchanged since `desktop-v0.27.0`, tested on that version's file), and the
+  server's own check of the worker's `end` takes it (`segmentsMakeText`,
+  `assignTokens`). Where such a Mac cuts a segment between two tracks right
+  after « peut- », the first part ends with « peut- »; from this change the Mac
+  drops that hyphen.
 
 ### Waiting for room
 

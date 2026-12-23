@@ -9,10 +9,13 @@ import unittest.mock
 from pathlib import Path
 
 sys.dont_write_bytecode = True
+import hyphens
 import readable
 from readable import Marks, Readable, Tokenizer, format_segments, same_words, vocabulary
 
-RULES = Path(__file__).parents[3] / "packages/engines/src/readable/fixtures/rules.json"
+FIXTURES = Path(__file__).parents[3] / "packages/engines/src/readable/fixtures"
+RULES = FIXTURES / "rules.json"
+HYPHENS = FIXTURES / "hyphens.json"
 
 
 class FixedMarks:
@@ -66,6 +69,38 @@ class Rules(unittest.TestCase):
             vocabulary(b"\x0a\x50\x0a")
 
 
+class Hyphens(unittest.TestCase):
+    """French hyphens, as native/Tests/SondineReadableTests answers them too."""
+
+    def setUp(self):
+        self.fixture = json.loads(HYPHENS.read_text("utf-8"))
+
+    def test_lists(self):
+        self.assertEqual({name: sorted(words) for name, words in hyphens.LISTS.items()}, self.fixture["lists"])
+
+    def test_cases(self):
+        for case in self.fixture["cases"]:
+            words = case["words"]
+            with self.subTest(" ".join(words)):
+                families = hyphens.joins(words)
+                self.assertEqual(families, case["families"])
+                written = []
+                for k, word in enumerate(words):
+                    first = k < len(families) and families[k] == "fixed" and hyphens.capitals(words, k)[0]
+                    second = k > 0 and families[k - 1] == "fixed" and hyphens.capitals(words, k - 1)[1]
+                    word = readable.capitalized(word) if first or second else word
+                    written.append(word + ("-" if k < len(families) and families[k] else ""))
+                self.assertEqual(written, case["expected"])
+
+    def test_check(self):
+        # A joining hyphen is no letter; anything else still is.
+        self.assertEqual(readable.normalized("peut-"), "peut")
+        self.assertEqual(readable.normalized("peut-être"), "peut-être")
+        before = [{"speaker": 0, "start": 0, "end": 1, "words": ["peut", "être"]}]
+        self.assertTrue(same_words(before, [{**before[0], "words": ["Peut-", "être."]}]))
+        self.assertFalse(same_words(before, [{**before[0], "words": ["Peut-", "-être."]}]))
+
+
 class Process(unittest.TestCase):
     """`Readable` gives back what it was given whatever its process does."""
 
@@ -107,6 +142,29 @@ class Process(unittest.TestCase):
         for before, after in ((self.SEGMENTS, segments), (self.TOKENS, tokens)):
             for old, new in zip(before, after):
                 self.assertEqual({**new, "text": old["text"]}, old)
+
+    def test_hyphen(self):
+        # « peut- » « être »: the text has no space there, and the word after the hyphen none before it.
+        segments = [{"speaker": 0, "start": 0.0, "end": 1.0, "text": "il est peut être là"}]
+        tokens = [
+            {"start": 0.0, "end": 0.2, "text": "il"},
+            {"start": 0.2, "end": 0.4, "text": " est"},
+            {"start": 0.4, "end": 0.6, "text": " peut"},
+            {"start": 0.6, "end": 0.8, "text": " être"},
+            {"start": 0.8, "end": 1.0, "text": " là"},
+        ]
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "fake.py")
+            Path(path).write_text(
+                "import json, sys\nr = json.load(sys.stdin)\ns = r['segments']\n"
+                "s[0]['words'] = ['Il', 'est', 'peut-', 'être', 'là.']\n" + self.ANSWER
+            )
+            subject = Readable(folder, "small")
+            subject.command = [sys.executable, path]
+            written, written_tokens, outcome, _ = subject.format(segments, tokens, "fr")
+        self.assertEqual((written[0]["text"], outcome), ("Il est peut-être là.", "small"))
+        self.assertEqual([t["text"] for t in written_tokens], ["Il", " est", " peut-", "être", " là."])
+        self.assertEqual([(t["start"], t["end"]) for t in written_tokens], [(t["start"], t["end"]) for t in tokens])
 
     def test_without_tokens(self):
         segments, tokens, outcome, _ = self.run_script(self.WRITE + self.ANSWER, tokens=None)

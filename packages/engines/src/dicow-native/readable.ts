@@ -91,10 +91,14 @@ const MARKS = new Set([".", ",", "?", "!", ";", ":", "…", "¿", "¡", '"', "«
 const isDigit = (character: string | undefined) =>
   character !== undefined && /\p{N}/u.test(character);
 
-/** What must not change of a word: its letters and digits, whatever their case (`ReadableFormatter.normalized`). */
+/**
+ * What must not change of a word: its letters and digits, whatever their case
+ * (`ReadableFormatter.normalized`). A hyphen at its end joins it to the next
+ * word (« peut- » « être »), and is no letter.
+ */
 export function normalizedWord(word: string): string {
   const characters = [...word];
-  return characters
+  const text = characters
     .filter(
       (character, i) =>
         !MARKS.has(character) || (isDigit(characters[i - 1]) && isDigit(characters[i + 1])),
@@ -102,7 +106,11 @@ export function normalizedWord(word: string): string {
     .join("")
     .replace(/\s+/gu, "")
     .toLowerCase();
+  return text.endsWith("-") ? text.slice(0, -1) : text;
 }
+
+/** Whether the pass joined a word to the next: it ends with a hyphen it did not have. */
+const glued = (before: string, after: string) => after.endsWith("-") && !before.endsWith("-");
 
 const leadingSpace = (text: string) => /^\s*/u.exec(text)?.[0] ?? "";
 
@@ -158,12 +166,18 @@ export function withReadableWords(result: AsrResult, output: string): AsrResult 
     ) {
       throw new ReadableFailure("words-changed");
     }
+    // A word after a joining hyphen is glued to it: « peut-être », each word keeping its time.
+    const afterHyphen = (k: number) => k > 0 && glued(before[k - 1] ?? "", words[k - 1] ?? "");
     return {
       ...segment,
-      text: before.length === 0 ? segment.text : leadingSpace(segment.text) + words.join(" "),
+      text:
+        before.length === 0
+          ? segment.text
+          : leadingSpace(segment.text) +
+            words.map((word, k) => (k === 0 || afterHyphen(k) ? word : ` ${word}`)).join(""),
       tokens: segment.tokens.map((token, k): AsrToken => ({
         ...token,
-        text: leadingSpace(token.text) + (words[k] ?? ""),
+        text: (afterHyphen(k) ? "" : leadingSpace(token.text)) + (words[k] ?? ""),
       })),
     };
   });

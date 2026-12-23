@@ -551,7 +551,8 @@ export function mapResult(
         : segment.speaker === null
           ? null
           : `${request.trackKey}/${request.name}/${segment.speaker + 1}`;
-    for (const piece of piecesOf(segment, toSample, placeOf)) {
+    const pieces = piecesOf(segment, toSample, placeOf);
+    for (const [index, piece] of pieces.entries()) {
       const extent = piece.placed.extent;
       const length = extent.sampleEnd - extent.sampleStart;
       const local = (sample: number) => Math.min(length, Math.max(0, sample - piece.placed.offset));
@@ -559,11 +560,14 @@ export function mapResult(
       const sampleEnd = Math.max(sampleStart, extent.sampleStart + local(piece.end));
       const startMs = context.wallMsAt(extent.trackRunId, sampleStart);
       const endMs = Math.max(startMs, context.wallMsAt(extent.trackRunId, sampleEnd));
-      const { text, words } = joinTokens(
-        piece.tokens,
-        toSample,
-        { start: piece.start, end: Math.max(piece.start, piece.end) },
-        rate,
+      const { text, words } = cutHyphen(
+        joinTokens(
+          piece.tokens,
+          toSample,
+          { start: piece.start, end: Math.max(piece.start, piece.end) },
+          rate,
+        ),
+        pieces[index + 1]?.tokens[0],
       );
       const body = piece.tokens.length === 0 ? segment.text.trim() : text;
       if (body.length === 0) continue;
@@ -627,6 +631,23 @@ function piecesOf(
       tokens,
     };
   });
+}
+
+/**
+ * A piece's text without the hyphen that joined its last word to the next
+ * piece's first, glued to it (« peut- » « être », ADR 067): a segment cut where
+ * two tracks meet ends with a whole word, not « peut- ».
+ */
+function cutHyphen(
+  piece: { text: string; words: WordTiming[] },
+  next: AsrToken | undefined,
+): { text: string; words: WordTiming[] } {
+  if (next === undefined || /^\s/u.test(next.text) || !piece.text.endsWith("-")) return piece;
+  const text = piece.text.slice(0, -1);
+  return {
+    text,
+    words: piece.words.map((word) => ({ ...word, charEnd: Math.min(word.charEnd, text.length) })),
+  };
 }
 
 /**
