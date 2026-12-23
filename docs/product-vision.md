@@ -80,9 +80,9 @@ Priorities and the features planned after release 1 are in
   model can replace the current one without touching the product.
 - **Open source** under AGPL-3.0. Third-party assets keep their own licenses.
 - **Works very well on few machines rather than poorly on many.** Release 1
-  targets Apple silicon Macs with 32 GB of memory on macOS 27, the only
-  configuration that is tested. Wider support comes only with a test lane
-  for it.
+  targets Apple silicon Macs on macOS 27: 32 GB is tested for Nemotron, the
+  reference model, and 16 GB for the efficient engine (ADR 067). Wider
+  support comes only with a test lane for it.
 
 ## Non-goals for release 1
 
