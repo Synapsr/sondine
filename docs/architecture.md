@@ -78,7 +78,8 @@ Rules:
 ## 3. Capture
 
 See [ADR 004](decisions/004-capture-and-attribution.md). Release 1 targets
-macOS 27 on Apple silicon with 32 GB, the only tested configuration.
+macOS 27 on Apple silicon: 32 GB is tested for Nemotron, 16 GB for the
+efficient engine (ADR 067).
 
 ### Tracks and timing
 
