@@ -1,4 +1,5 @@
 import { transaction, type Database } from "./database";
+import { HELPER_SUFFIXES, MERGED_HELPERS_KEY } from "./merged-apps";
 import { moveAppZones } from "./privacy-zones";
 import { int, intOrNull, str, strOrNull } from "./rows";
 
@@ -9,19 +10,8 @@ import { int, intOrNull, str, strOrNull } from "./rows";
 // Helper (Renderer) ». The resolver now names the app; this merges, once, the
 // rows the old one left into their app's, with everything that cites them.
 
-/** The suffixes Chromium and Electron give their helper apps' bundle ids, lowercased (as `ProcessResolver.helperSuffixes`). */
-const HELPER_SUFFIXES = [
-  ".helper",
-  ".helper.renderer",
-  ".helper.gpu",
-  ".helper.plugin",
-  ".helper.alerts",
-] as const;
-
 /** A helper app's name: « Discord Helper », « Discord Helper (Renderer) ». */
 const HELPER_NAME = /^(.+?) Helper(?: \((?:Renderer|GPU|Plugin|Alerts)\))?$/;
-
-const MERGED_KEY = "apps.helpersMerged";
 
 /** `com.hnc.Discord.helper.Renderer` → `com.hnc.Discord`; null for any other id. */
 export function helperAppBase(bundleId: string): string | null {
@@ -205,7 +195,7 @@ function mergeInto(db: Database, helper: AppRow, app: AppRow, nowMs: number): st
  */
 export function mergeHelperApps(db: Database, nowMs: number): HelperMergeReport | null {
   return transaction(db, () => {
-    if (readSetting(db, MERGED_KEY) !== undefined) return null;
+    if (readSetting(db, MERGED_HELPERS_KEY) !== undefined) return null;
     const merged: HelperMerge[] = [];
     const kept: string[] = [];
     const conflicts: string[] = [];
@@ -248,7 +238,8 @@ export function mergeHelperApps(db: Database, nowMs: number): HelperMergeReport 
       conflicts.push(...mergeInto(db, helper, app, nowMs));
       merged.push({ from: helper.bundleId, to: base });
     }
-    writeSetting(db, MERGED_KEY, { atMs: nowMs, merged: merged.length }, nowMs);
+    // Kept for good: an event the old helper left names the app (`recordedAppId`).
+    writeSetting(db, MERGED_HELPERS_KEY, { atMs: nowMs, merged }, nowMs);
     return { merged, kept, conflicts };
   });
 }

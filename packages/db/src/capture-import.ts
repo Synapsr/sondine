@@ -1,6 +1,7 @@
 import { and, eq, lt } from "drizzle-orm";
 import { transaction, type Database } from "./database";
 import { findDeletedRanges, msToSamples, samplesToMs, type DeletedRange } from "./deleted-ranges";
+import { recordedAppId } from "./merged-apps";
 import { int } from "./rows";
 import {
   apps,
@@ -108,13 +109,16 @@ export function upsertApp(
   input: AppInput,
 ): { readonly appId: number; readonly status: ImportStatus } {
   return transaction(db, () => {
-    const existing = db.orm.select().from(apps).where(eq(apps.bundleId, input.bundleId)).get();
-    const name = input.name ?? existing?.name ?? null;
+    // A helper id merged into its app (left in the spool by an older helper) is the app.
+    const bundleId = recordedAppId(db, input.bundleId);
+    const existing = db.orm.select().from(apps).where(eq(apps.bundleId, bundleId)).get();
+    // The helper's own name (« Discord Helper ») never names its app.
+    const name = (bundleId === input.bundleId ? input.name : undefined) ?? existing?.name ?? null;
     if (existing === undefined) {
       const row = db.orm
         .insert(apps)
         .values({
-          bundleId: input.bundleId,
+          bundleId,
           name,
           firstSeenMs: input.seenAtMs,
           lastSeenMs: input.seenAtMs,

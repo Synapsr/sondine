@@ -2,6 +2,7 @@ import { callAppGroup } from "./call-apps";
 import { transaction, type Database } from "./database";
 import { upsertApp, ImportConflictError, type ImportStatus } from "./capture-import";
 import { endingSql } from "./episode-ends";
+import { recordedAppId } from "./merged-apps";
 import { int, intOrNull, oneOfValues, str, strOrNull, type Row } from "./rows";
 import {
   callEndReasons,
@@ -78,10 +79,12 @@ export function recordListenActive(
 function recordActive(
   db: Database,
   table: SpanTable,
-  input: SpanActiveInput,
+  reported: SpanActiveInput,
   columns: Readonly<Record<string, string | null>>,
 ): { readonly spanId: number; readonly status: ImportStatus } {
   return transaction(db, () => {
+    // A helper id merged into its app names the app, as the span's row does since the merge.
+    const input = { ...reported, bundleId: recordedAppId(db, reported.bundleId) };
     const existing = db
       .statement(`SELECT id, bundle_id, end_reason FROM ${table} WHERE uid = ?`)
       .get(input.uid);

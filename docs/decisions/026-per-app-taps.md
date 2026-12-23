@@ -213,7 +213,13 @@ Decision:
   stays), app zones and their spans, muted call apps and dictation rules. A
   run's `track_key` keeps the helper's: it is the key the helper reported.
   A row with a helper's id but not its name (`….helper` named « MiragePlay »)
-  stays: it may be an app of its own.
+  stays: it may be an app of its own. The ids merged are kept in the setting:
+  what the old helper left behind and core reads after the merge (a spool
+  file of `app:com.hnc.Discord.helper`, which the reconciler links to its
+  app at the next start, or a late call) is recorded under the app, never
+  under a new row of the helper, and the helper's name never renames the
+  app. Only an id with a helper suffix reads the setting; a start after the
+  merge costs one settings read.
 - **Zones after the merge.** A zone on the app now covers the recordings its
   helper made while the zone was on: the periodic pass takes their audio
   (« Rien », « Texte seul »), their live text (« Rien », « Audio seul ») or

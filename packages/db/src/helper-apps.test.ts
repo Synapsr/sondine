@@ -1,6 +1,7 @@
 import { DAY_MS, type ZoneOutcome } from "@sondine/core";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { upsertApp } from "./capture-import";
+import { upsertApp, upsertTrackRun } from "./capture-import";
+import { recordCallActive } from "./calls";
 import { muteCallApp, mutedCallApps } from "./call-offers";
 import { dictationApps, setDictationApp } from "./dictation-apps";
 import { helperAppBase, mergeHelperApps } from "./helper-apps";
@@ -194,10 +195,57 @@ describe("merging apps named after their helper", () => {
     expect(dictationApps(temp.db).has(DISCORD)).toBe(false);
     expect(dictationApps(temp.db).has(SERVICE)).toBe(false);
 
-    // Once.
-    app(RENDERER, "Discord Helper (Renderer)", t0 + 3 * DAY_MS);
+    // Once; the helper's id names Discord from then on, its name never.
+    expect(app(RENDERER, "Discord Helper (Renderer)", t0 + 3 * DAY_MS)).toBe(discord);
     expect(mergeHelperApps(temp.db, t0 + 3 * DAY_MS)).toBeNull();
-    expect(appIdOf(RENDERER)).toBeDefined();
+    expect(appIdOf(RENDERER)).toBeUndefined();
+    expect(temp.db.statement("SELECT name FROM apps WHERE id = ?").get(discord)).toEqual({
+      name: "Discord",
+    });
+  });
+
+  it("never brings a helper's row back from what the old helper left behind", () => {
+    const discord = app(DISCORD, "Discord");
+    app(RENDERER, "Discord Helper (Renderer)");
+    const service = app(SERVICE, "Discord Helper");
+    const left = helperEpisode(service, 10);
+    const uid = String(
+      temp.db.statement("SELECT uid FROM track_runs WHERE id = ?").get(left.trackRunId)?.["uid"],
+    );
+    mergeHelperApps(temp.db, t0 + DAY_MS);
+
+    // The next start reads the spool: an app run's key names the helper (spool-reconciler.ts).
+    const run = (runUid: string) =>
+      upsertTrackRun(temp.db, {
+        uid: runUid,
+        trackKey: `app:${SERVICE}`,
+        sourceKind: "app",
+        startedWallMs: t0,
+        nowMs: t0 + DAY_MS,
+        app: { bundleId: SERVICE, seenAtMs: t0 + DAY_MS },
+      });
+    run(uid);
+    const recovered = run("left-in-the-spool").trackRunId;
+    // A call event the old helper never got to report.
+    recordCallActive(temp.db, {
+      uid: "late",
+      sessionId: "s0",
+      bundleId: RENDERER,
+      via: "call_app",
+      inputDeviceUid: null,
+      at: { wallMs: t0, continuousUs: 1 },
+      nowMs: t0 + DAY_MS,
+    });
+    expect(appIdOf(SERVICE)).toBeUndefined();
+    expect(appIdOf(RENDERER)).toBeUndefined();
+    expect(temp.db.statement("SELECT app_id FROM track_runs WHERE id = ?").get(recovered)).toEqual({
+      app_id: discord,
+    });
+    expect(
+      temp.db.statement("SELECT bundle_id, app_id FROM calls WHERE uid = 'late'").get(),
+    ).toEqual({ bundle_id: DISCORD, app_id: discord });
+    // A later start merges nothing again, and costs one settings read.
+    expect(mergeHelperApps(temp.db, t0 + 2 * DAY_MS)).toBeNull();
   });
 
   it("keeps the latest voices rule when the app's and the helper's differ, and says so", () => {
