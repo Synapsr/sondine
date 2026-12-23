@@ -211,12 +211,51 @@ function citedEpisodes(db: Database, appId: number): number[] {
     .map((row) => int(row, "id"));
 }
 
+/** A member slice of an episode, for `m`/`r`: from its start to its end, or its region's. */
+const SLICES = `FROM episode_regions m JOIN speech_regions r ON r.id = m.speech_region_id
+  WHERE m.episode_id = :episode`;
+const SLICE_END = "coalesce(m.slice_sample_end, r.sample_end, 9007199254740991)";
+
+/**
+ * Whether the user put something of their own into the episode: a note, a
+ * link, an image, a file or an annotation (`context_items`), a tag, a
+ * sentence corrected by hand, or their word on a journal line (a commitment
+ * marked done, not one or corrected, a « Fait ? » declined). What Sondine
+ * wrote alone (the journal, the commitments it proposed) does not count.
+ */
+function userAddedTo(db: Database, episodeId: number): boolean {
+  const overlapping = (table: string, extra = "") =>
+    `EXISTS (SELECT 1 ${SLICES} AND EXISTS (SELECT 1 FROM ${table} x
+       WHERE x.track_run_id = r.track_run_id ${extra}
+         AND x.sample_start < ${SLICE_END} AND x.sample_end > m.slice_sample_start))`;
+  const anchored = (table: string) =>
+    `EXISTS (SELECT 1 ${SLICES} AND EXISTS (SELECT 1 FROM ${table} x
+       WHERE x.track_run_id = r.track_run_id
+         AND x.anchor_sample >= m.slice_sample_start AND x.anchor_sample < ${SLICE_END}))`;
+  const row = db
+    .statement(
+      `SELECT ${[
+        anchored("context_items"),
+        anchored("recording_tags"),
+        overlapping(
+          "user_assertions",
+          "AND x.kind = 'transcript_edit' AND x.revoked_at_ms IS NULL",
+        ),
+        overlapping("journal_mark_spans"),
+        overlapping("journal_done_decline_spans"),
+      ].join(" OR ")} AS added`,
+    )
+    .get({ episode: episodeId });
+  return row !== undefined && int(row, "added") === 1;
+}
+
 /**
  * Erases what an app's helper recorded while a zone at « Rien » was on for the
  * app (Téo's choice, 2026-12-23, ADR 026): the episodes the merge left in
  * `pending`, through the path that drops such a recording at its close
  * (`dropRecordingsKeepingNothing`: « Garder l'audio » keeps one, a recording
- * made before or after the zone is not touched). The list is emptied in the
+ * made before or after the zone is not touched), but for an episode the user
+ * added something of their own to (`userAddedTo`). The list is emptied in the
  * same transaction: a stop before leaves it whole, a second call does nothing.
  * The caller scrubs the chunks and owes the rest of « Supprimer », as for a
  * pass's deletions.
@@ -228,11 +267,17 @@ export function dropMergedHelperRecordings(db: Database, nowMs: number): Dropped
     const pending: unknown = record === null ? undefined : Reflect.get(record, "pending");
     if (!Array.isArray(pending) || pending.length === 0) return { episodeIds: [], chunks: [] };
     const ids = pending.filter((id): id is number => Number.isSafeInteger(id));
-    const dropped = dropRecordingsKeepingNothing(db, ids, nowMs);
+    // What the user added keeps its episode: « Rien » takes its audio, they may delete it.
+    const spared = ids.filter((id) => userAddedTo(db, id));
+    const dropped = dropRecordingsKeepingNothing(
+      db,
+      ids.filter((id) => !spared.includes(id)),
+      nowMs,
+    );
     writeSetting(
       db,
       MERGED_HELPERS_KEY,
-      { ...record, pending: [], dropped: dropped.episodeIds.length },
+      { ...record, pending: [], dropped: dropped.episodeIds.length, spared: spared.length },
       nowMs,
     );
     return dropped;

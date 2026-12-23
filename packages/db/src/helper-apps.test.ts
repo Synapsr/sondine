@@ -518,6 +518,121 @@ describe("erasing what was recorded despite « Rien »", () => {
     ).toBe(true);
   });
 
+  /** What the user puts into an episode, on its run at `sample`. */
+  const ADDED: readonly (readonly [string, (run: number, sample: number) => void])[] = [
+    [
+      "a note",
+      (run, sample) =>
+        temp.db
+          .statement(
+            `INSERT INTO context_items (kind, track_run_id, anchor_sample, body, origin, created_at_ms, updated_at_ms)
+             VALUES ('note', ?, ?, 'x', 'app', ?, ?)`,
+          )
+          .run(run, sample, t0, t0),
+    ],
+    [
+      "an annotation",
+      (run, sample) => {
+        const item = temp.db
+          .statement(
+            `INSERT INTO context_items (kind, track_run_id, anchor_sample, origin, created_at_ms, updated_at_ms)
+             VALUES ('annotation', ?, ?, 'app', ?, ?) RETURNING id`,
+          )
+          .get(run, sample, t0, t0);
+        temp.db
+          .statement(
+            "INSERT INTO context_annotations (item_id, start_us, end_us, manifest, record) VALUES (?, 0, 1, '{}', '{}')",
+          )
+          .run(Number(item?.["id"]));
+      },
+    ],
+    [
+      "a tag",
+      (run, sample) => {
+        const tag = temp.db
+          .statement(
+            "INSERT INTO tags (name, key, created_at_ms, used_at_ms) VALUES ('t', 't', ?, ?) RETURNING id",
+          )
+          .get(t0, t0);
+        temp.db
+          .statement(
+            "INSERT INTO recording_tags (tag_id, track_run_id, anchor_sample, origin, created_at_ms) VALUES (?, ?, ?, 'app', ?)",
+          )
+          .run(Number(tag?.["id"]), run, sample, t0);
+      },
+    ],
+    [
+      "a sentence corrected by hand",
+      (run, sample) =>
+        temp.db
+          .statement(
+            `INSERT INTO user_assertions (kind, track_run_id, sample_start, sample_end, payload, origin, created_at_ms)
+             VALUES ('transcript_edit', ?, ?, ?, '{}', 'app', ?)`,
+          )
+          .run(run, sample, sample + rate, t0),
+    ],
+    [
+      "their word on a commitment",
+      (run, sample) => {
+        const mark = temp.db
+          .statement(
+            `INSERT INTO journal_marks (kind, status, generated_text, source_start_ms, source_end_ms, created_at_ms, updated_at_ms)
+             VALUES ('commitment', 'done', 'x', ?, ?, ?, ?) RETURNING id`,
+          )
+          .get(t0, t0, t0, t0);
+        temp.db
+          .statement(
+            "INSERT INTO journal_mark_spans (mark_id, track_run_id, sample_start, sample_end, wall_start_ms, wall_end_ms) VALUES (?, ?, ?, ?, ?, ?)",
+          )
+          .run(Number(mark?.["id"]), run, sample, sample + rate, t0, t0);
+      },
+    ],
+    [
+      "a « Fait ? » declined",
+      (run, sample) => {
+        const decline = temp.db
+          .statement("INSERT INTO journal_done_declines (created_at_ms) VALUES (?) RETURNING id")
+          .get(t0);
+        temp.db
+          .statement(
+            `INSERT INTO journal_done_decline_spans (decline_id, side, track_run_id, sample_start, sample_end, wall_start_ms, wall_end_ms)
+             VALUES (?, 'done', ?, ?, ?, ?, ?)`,
+          )
+          .run(Number(decline?.["id"]), run, sample, sample + rate, t0, t0);
+      },
+    ],
+  ];
+
+  it.each(ADDED)("keeps an episode the user added %s to, for « Rien »'s audio rule", (_, add) => {
+    const ids = seeded();
+    add(ids.duringRun, at(2_005));
+    mergeHelperApps(temp.db, NOW);
+    const dropped = dropMergedHelperRecordings(temp.db, NOW);
+    expect(dropped.episodeIds).toEqual([ids.mixed]);
+    expect(exists(ids.during)).toBe(true);
+    // « Rien » still takes its audio, as for any recording it could not hold back.
+    expect(recordingsToSilence(temp.db, NOW).ids).toContain(ids.during);
+  });
+
+  it("does not count what Sondine wrote alone: a commitment it proposed", () => {
+    const ids = seeded();
+    const asr = startRun(temp.db, ids.during, "asr", 2);
+    const run = temp.db
+      .statement(
+        `INSERT INTO journal_runs (episode_id, asr_run_id, input_hash, config_key, engine_id, status, started_at_ms)
+         VALUES (?, ?, 'h', 'c', 'e', 'published', ?) RETURNING id`,
+      )
+      .get(ids.during, asr, t0);
+    temp.db
+      .statement(
+        "INSERT INTO journal_items (run_id, episode_id, kind, seq, text, start_ms) VALUES (?, ?, 'commitment', 0, 'x', ?)",
+      )
+      .run(Number(run?.["id"]), ids.during, t0);
+    mergeHelperApps(temp.db, NOW);
+    expect(dropMergedHelperRecordings(temp.db, NOW).episodeIds).toContain(ids.during);
+    expect(exists(ids.during)).toBe(false);
+  });
+
   it("erases nothing without a merge", () => {
     seeded();
     expect(dropMergedHelperRecordings(temp.db, NOW)).toEqual({ episodeIds: [], chunks: [] });

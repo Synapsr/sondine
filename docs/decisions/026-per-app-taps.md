@@ -234,9 +234,17 @@ Decision:
   drops a recording « Rien » could not hold back at its close, and empties
   the list in that transaction: a stop before leaves the list whole, a
   second run does nothing. What it drops is scrubbed and loses what
-  « Supprimer » takes (context, journal items, search). « Garder l'audio »
-  keeps one; an episode Discord is only one of the apps of goes whole, as at
-  a close; an episode the merge did not cite is never read. An episode the
+  « Supprimer » takes (journal items, search). « Garder l'audio » keeps
+  one; an episode Discord is only one of the apps of goes whole, as at a
+  close; an episode the merge did not cite is never read. An episode the
+  user put something of their own into stays, with « Rien »'s audio rule
+  (its audio goes, they may delete it): a note, a link, an image, a file or
+  an annotation, a tag, a sentence corrected by hand, their word on a
+  journal line (a commitment marked done, not one or corrected, a « Fait ? »
+  declined). What Sondine wrote alone (the journal, the commitments it
+  proposed) does not count. This erases less than Téo agreed to: what the
+  user added is theirs to delete. The rule holds for every merged app, not
+  Discord alone. An episode the
   old helper's spool left behind is grouped under the app and dropped at its
   close by the same rule. On Téo's Mac no zone at « Rien » is on a merged
   app: nothing goes.
