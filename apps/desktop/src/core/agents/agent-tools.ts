@@ -217,14 +217,6 @@ const base64Of = (value: unknown, limit: number): { data: string; mimeType: stri
     : null;
 };
 
-/**
- * A sentence as an agent reads it: what was said, when and by whom, without
- * the window's own fields (its track, its place in the audio, empty marks and
- * defaults). About a third of the characters, so a long call fits in far
- * fewer reads (ADR 027, 2026-12-23). `self`, `edited` and the app in front
- * (by its name; its bundle id once in `foregroundApps`) come only when they
- * say something.
- */
 /** The apps in front while the sentences were said, each once: its bundle id and its name. */
 function appsInFront(segments: readonly unknown[]): { bundleId: string; name: string }[] {
   const apps = new Map<string, string>();
@@ -242,6 +234,14 @@ function appsInFront(segments: readonly unknown[]): { bundleId: string; name: st
   return [...apps].map(([bundleId, name]) => ({ bundleId, name }));
 }
 
+/**
+ * A sentence as an agent reads it: what was said, when and by whom, without
+ * the window's own fields (its track, its place in the audio, empty marks and
+ * defaults). About a third of the characters, so a long call fits in far
+ * fewer reads (ADR 027, 2026-12-23). `self`, `edited` and the app in front
+ * (by its name; its bundle id once in `foregroundApps`) come only when they
+ * say something.
+ */
 export function segmentForAgent(segment: unknown): unknown {
   if (typeof segment !== "object" || segment === null) return segment;
   const {
