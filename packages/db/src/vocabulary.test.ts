@@ -25,6 +25,7 @@ import {
   vocabularyNamesKey,
   vocabularyNotes,
   vocabularyOf,
+  vocabularyPromptWords,
 } from "./vocabulary";
 
 // The Vocabulary (ADR 046): the user's list, their People's names at
@@ -225,6 +226,60 @@ describe("the Vocabulary list", () => {
     };
     expect(correct(() => undefined).size).toBe(0);
     expect(correct(() => person("Téo")).get("theo")).toBe("Téo");
+  });
+});
+
+describe("the words an engine hears before it transcribes", () => {
+  it("are the list's as written, the last changed first, never the People's, at most the limit", () => {
+    const add = (word: string, nowMs: number) => {
+      const added = addVocabularyWord(temp.db, { word, heardAs: ["le qualify"], nowMs });
+      if (typeof added === "string") throw new Error(added);
+      return added.id;
+    };
+    const sondine = add("sondine", t0);
+    add("Localify", t0 + 2);
+    add("iPhone", t0 + 1);
+    add("Téo", t0 + 1);
+    person("Hélène");
+    const { episodeId } = conversation(10, (track) => [segment(track, 10, 15, "bonjour")]);
+    // Téo after iPhone on the same instant: the newest row first.
+    expect(vocabularyPromptWords(temp.db, episodeId)).toEqual([
+      "Localify",
+      "Téo",
+      "iPhone",
+      "sondine",
+    ]);
+    updateVocabularyWord(temp.db, { id: sondine, word: "sondine", nowMs: t0 + 3 });
+    expect(vocabularyPromptWords(temp.db, episodeId, 2)).toEqual(["sondine", "Localify"]);
+    expect(vocabularyPromptWords(temp.db, 999)).toEqual([]);
+  });
+
+  it("are none for a trace, a medium or a dictation", () => {
+    addVocabularyWord(temp.db, { word: "Sondine", nowMs: t0 });
+    const { episodeId } = conversation(10, (track) => [segment(track, 10, 15, "bonjour")]);
+    const set = (column: "size" | "context", value: string | null) =>
+      temp.db.client
+        .prepare(`UPDATE episodes SET ${column} = ? WHERE id = ?`)
+        .run(value, episodeId);
+    expect(vocabularyPromptWords(temp.db, episodeId)).toEqual(["Sondine"]);
+    set("size", "trace");
+    expect(vocabularyPromptWords(temp.db, episodeId)).toEqual([]);
+    set("size", "conversation");
+    for (const context of ["media", "dictation"]) {
+      set("context", context);
+      expect(vocabularyPromptWords(temp.db, episodeId)).toEqual([]);
+    }
+    set("context", "call");
+    expect(vocabularyPromptWords(temp.db, episodeId)).toEqual(["Sondine"]);
+  });
+
+  it("leave the user's spelling in the transcript: a word heard with the prompt's capital goes back to theirs", () => {
+    // DiCoW hears « Sondine » (its prompt's capital) for a word the user writes « sondine ».
+    addVocabularyWord(temp.db, { word: "sondine", nowMs: t0 });
+    const { episodeId } = conversation(10, (track) => [
+      segment(track, 10, 15, "j'ouvre Sondine demain"),
+    ]);
+    expect(texts(episodeId)).toEqual([["j'ouvre sondine demain", true]]);
   });
 });
 

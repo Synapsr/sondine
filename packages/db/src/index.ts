@@ -418,6 +418,7 @@ export {
 export {
   VOCABULARY_CHECK_DAYS,
   VOCABULARY_MAX_ATTEMPTS,
+  VOCABULARY_PROMPT_WORDS,
   VOCABULARY_WORDS_MAX,
   addVocabularyWord,
   finishVocabularyPass,
@@ -431,6 +432,7 @@ export {
   vocabularyNamesKey,
   vocabularyNotes,
   vocabularyOf,
+  vocabularyPromptWords,
   type VocabularyChange,
   type VocabularyCheckTarget,
   type VocabularyEntry,

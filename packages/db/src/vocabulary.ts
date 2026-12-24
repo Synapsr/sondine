@@ -204,6 +204,38 @@ export function vocabularyNames(db: Database): VocabularyName[] {
 }
 
 /**
+ * The words an engine that takes them hears before it transcribes (ADR 046,
+ * « The engine hears the list »): bench/results/dicow-vocabulary-prompt-2026-12-24.md
+ * chose this many at most.
+ */
+export const VOCABULARY_PROMPT_WORDS = 50;
+
+/**
+ * The list's words for an episode's transcription, as the user wrote them,
+ * the most recently changed first (the newest row first on a tie), at most
+ * `limit`. Not the People's names, the heard forms or the notes. None for a
+ * trace, a medium or a dictation: a short recording invents more with them
+ * (the bench above), and the Vocabulary spells neither media nor dictations.
+ * A list changed later changes only the transcriptions after it.
+ */
+export function vocabularyPromptWords(
+  db: Database,
+  episodeId: number,
+  limit = VOCABULARY_PROMPT_WORDS,
+): string[] {
+  const episode = db.statement("SELECT context, size FROM episodes WHERE id = ?").get(episodeId);
+  if (episode === undefined) return [];
+  const context = strOrNull(episode, "context");
+  if (strOrNull(episode, "size") === "trace" || context === "media" || context === "dictation") {
+    return [];
+  }
+  return db
+    .statement("SELECT word FROM vocabulary_words ORDER BY updated_at_ms DESC, id DESC LIMIT ?")
+    .all(limit)
+    .map((row) => str(row, "word"));
+}
+
+/**
  * The vocabulary last built for a database, with the rows it was built from:
  * built again only when one of them changed (a dictation's end reads it).
  */
