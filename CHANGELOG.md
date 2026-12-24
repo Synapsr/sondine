@@ -1,5 +1,39 @@
 # Changelog
 
+## 0.29.0 — 2026-12-24
+
+In black and white: ask for a passage of a conversation and copy it as Sondine wrote it down, and reach either end of a long transcript in one click.
+
+### New
+
+#### Copy a passage from « Ask »
+
+Ask the agent for the part of a conversation you want, and it shows that passage as Sondine recorded it: who said what, at what time, with a Copy button. The words come straight from the transcript, never retyped by the agent, and the agent finds them in fewer steps. Any answer can be copied whole too, with the small icon at its foot. Pasted into a mail or a document, a passage or an answer keeps its titles and names in bold; an app that takes plain text gets Markdown.
+
+#### The top or the bottom of a long conversation in one click
+
+In a long transcript, two small arrows on the right take you to the top or the bottom without scrolling. Each shows only when it saves you scrolling, and during a live conversation the arrow down brings you back to what is being said.
+
+### Improved
+
+#### French transcripts write « peut-être » and « est-ce que » with their hyphens
+
+A French conversation transcribed by the efficient engine, on this Mac or on the Sondine Cloud, now has its hyphens where the sentence settles it: « peut-être », « est-ce que », « c'est-à-dire », « y a-t-il », « dis-moi », « celui-là », « moi-même », « vingt-cinq », « rendez-vous ». Not one word or time changes, and a search finds them written either way.
+
+### Fixed
+
+#### An app you left out stays out, even outside the Applications folder
+
+An app you left out could still be recorded when it runs from outside the Applications folder, as Discord does since December. Sondine now leaves such an app out from its first sound, sees its calls as soon as the microphone opens, and shows Discord with its own name and icon again. At the first launch, what it recorded while you had left it out is erased, sound and text, and a recording that mixed it with another app goes whole. If you had added something of your own to a recording, a note, a tag, a correction, its text stays and only its sound goes; « Keep the audio » keeps both. If you had chosen « Text only », « Audio only » or « Deleted after 1 day » or « 7 days » for that app, that choice now applies to these recordings too. What was recorded before you left the app out, or after you let it back in, is not touched.
+
+#### Short noises no longer wait when a summary takes time
+
+With the efficient engine on this Mac, the very short recordings are transcribed right after a conversation. When its summary took more than a minute and a half to write, they were left for the next conversation; now they follow the summary.
+
+#### A full disk no longer stops the compute server
+
+When its disk filled up, a `sondine-compute` server stopped, and started again only to stop at once until there was room. It now keeps running and says so in its log (`state-unwritable`).
+
 ## 0.28.0 — 2026-12-23
 
 Homemade: your Mac transcribes your conversations itself, sends nothing, and is as precise as the reference model on our French test meetings.
