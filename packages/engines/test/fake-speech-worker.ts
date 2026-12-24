@@ -6,7 +6,7 @@
 // `normal` answers each request with one segment per 10 s chunk, speakers
 // alternating, one token per word. `dicow` answers as Sondine's DiCoW worker
 // does: one segment per turn of the request's `turns`, its voice and two
-// timed words, and the loop guard's counts. The other scenarios break one
+// timed words, the loop guard's counts, and with `words` how many it took. The other scenarios break one
 // rule each.
 import { appendFileSync, existsSync } from "node:fs";
 import { createInterface } from "node:readline";
@@ -49,6 +49,7 @@ interface Pending {
   chunks: number[];
   answered: boolean;
   turns?: unknown;
+  words?: unknown;
 }
 const requests = new Map<string, Pending>();
 
@@ -107,7 +108,7 @@ function normalEnd(id: string, chunks: readonly number[]) {
 }
 
 /** DiCoW's `end`: a turn is a segment of its voice, "voice N" in two words timed within it. */
-function dicowEnd(id: string, turns: unknown) {
+function dicowEnd(id: string, turns: unknown, words?: unknown) {
   const items = Array.isArray(turns) ? (turns as [number, number, number][]) : [];
   const segments = items.map(([speaker, start, end]) => ({
     start,
@@ -129,6 +130,18 @@ function dicowEnd(id: string, turns: unknown) {
     tokens,
     guard: { retried: 1, cut: 0 },
     windows: { total: 4, skipped: 1 },
+    ...(Array.isArray(words) && words.length > 0
+      ? {
+          words: {
+            method: "prompt/1",
+            given: words.length,
+            kept: words.length,
+            prompt_tokens: 2 * words.length,
+            again: 0,
+            lines: 0,
+          },
+        }
+      : {}),
   };
 }
 
@@ -215,7 +228,7 @@ function answer(id: string, request: Pending) {
       return;
     case "dicow":
       for (const done of [0.5, 1]) send({ type: "progress", id, done });
-      send(dicowEnd(id, request.turns));
+      send(dicowEnd(id, request.turns, request.words));
       return;
     case "dicow-no-guard":
       send({ ...dicowEnd(id, request.turns), guard: null });
@@ -251,6 +264,7 @@ input.on("line", (line) => {
       log({ event: "transcribe", id, message: { ...message } });
       const request = requests.get(id) ?? { chunks: [], answered: false };
       request.turns = message.turns;
+      request.words = message.words;
       requests.set(id, request);
       answer(id, request);
       return;

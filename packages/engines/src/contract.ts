@@ -40,7 +40,17 @@ export interface AsrCapabilities {
    * compute server the user turned on (ADR 040); it holds no model here.
    */
   readonly locality: "device" | "remote";
+  /**
+   * The user's words it hears before it transcribes (the Vocabulary, ADR 046
+   * and ADR 067), at most `max` of them; absent, it takes none. Only an engine
+   * of this Mac may say so: the words never leave it (`takesWords`).
+   */
+  readonly words?: { readonly max: number };
 }
+
+/** Whether a request's `words` may go to an engine: it takes them, and it is this Mac's. */
+export const takesWords = (capabilities: AsrCapabilities): boolean =>
+  capabilities.words !== undefined && capabilities.locality === "device";
 
 /** Measured costs; admission reads them (ADR 016). */
 export interface EngineResources {
@@ -96,6 +106,12 @@ export interface AsrRequest {
   readonly language?: string;
   readonly speakers: boolean;
   readonly timestamps: boolean;
+  /**
+   * The user's words as they write them, the most important first: what the
+   * engine may hear before it transcribes. Given only to an engine that
+   * `takesWords`; an engine that does not ignores them.
+   */
+  readonly words?: readonly string[];
 }
 
 export interface AsrToken {

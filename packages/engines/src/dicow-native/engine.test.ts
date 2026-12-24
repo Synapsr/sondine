@@ -2,7 +2,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "no
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
-import type { AsrEngine, AsrRequest } from "../contract.ts";
+import { takesWords, type AsrEngine, type AsrRequest } from "../contract.ts";
 import type { Diarize, VoiceTurn } from "../diarize.ts";
 import {
   DIARIZER_ARTIFACT,
@@ -20,6 +20,7 @@ import {
   DICOW_Q8_RESOURCES,
   dicowArtifactFor,
   dicowArtifactsFor,
+  dicowPromptWords,
   dicowTurns,
   type DicowTurn,
 } from "./engine.ts";
@@ -178,6 +179,48 @@ describe("DiCoW's turns", () => {
   });
 });
 
+/**
+ * The worker's own check of `words` (native/dicow-worker/dicow-words.c), on a
+ * `transcribe` line: null when it takes them, else why not.
+ */
+function wordsRefusal(line: Record<string, unknown>): string | null {
+  if (!("words" in line)) return null;
+  const words = line["words"];
+  if (!Array.isArray(words)) return "not-an-array";
+  if (words.length > 500) return "too-many";
+  for (const word of words) {
+    if (typeof word !== "string") return "not-a-string";
+    const bytes = Buffer.byteLength(word, "utf8");
+    if (bytes === 0 || bytes > 100) return "length";
+  }
+  return null;
+}
+
+describe("the user's words for DiCoW", () => {
+  it("are taken as the golden fixtures say, the same rules the worker's own test reads", () => {
+    for (const line of lines("transcribe-words.jsonl")) {
+      expect(wordsRefusal(line), String(line["id"])).toBeNull();
+      expect(turnsRefusal(line, FIXTURE_SECONDS), String(line["id"])).toBeNull();
+    }
+    for (const line of lines("transcribe-words-invalid.jsonl")) {
+      const refused = wordsRefusal(line) ?? turnsRefusal(line, FIXTURE_SECONDS);
+      expect(refused, String(line["id"])).not.toBeNull();
+    }
+  });
+
+  it("go as the user writes them, a word all in lower case with a capital, each once", () => {
+    expect(
+      dicowPromptWords(["sondine", "iPhone", "Téo", " élodie ", "macOS", "sondine", "", "ß"]),
+    ).toEqual(["Sondine", "iPhone", "Téo", "Élodie", "macOS", "SS"]);
+    // Never longer than the worker takes: 100 bytes.
+    expect(dicowPromptWords(["é".repeat(51), "é".repeat(50)])).toEqual([`É${"é".repeat(49)}`]);
+    expect(dicowPromptWords(Array.from({ length: 600 }, (_, k) => `Word${k}`))).toHaveLength(500);
+    for (const line of [{ words: dicowPromptWords(["sondine", "x".repeat(101)]) }]) {
+      expect(wordsRefusal(line)).toBeNull();
+    }
+  });
+});
+
 describe("which DiCoW a Mac gets", () => {
   it("takes Q8_0 from 16 GB, Q5_0 below, and the diarizer with either", () => {
     // A 16 GB Mac reports a little under 16 GiB.
@@ -241,7 +284,7 @@ describe("DiCoW on this Mac", () => {
     });
     expect(engine.manifest).toMatchObject({
       id: "dicow-v3.3-large-nemotron-diar",
-      runtime: "sondine-dicow-worker 1 (whisper.cpp 1.8.3)",
+      runtime: "sondine-dicow-worker 2 (whisper.cpp 1.8.3)",
       stages: ["diarize", "asr"],
       artifacts: [
         { artifactId: DIARIZER_ARTIFACT.artifactId, version: DIARIZER_ARTIFACT.version },
@@ -252,7 +295,7 @@ describe("DiCoW on this Mac", () => {
     expect(result.provenance).toMatchObject({
       engineId: "dicow-v3.3-large-nemotron-diar",
       // No capitals and punctuation's model here: DiCoW's text as it is.
-      runtime: "sondine-dicow-worker 1 (whisper.cpp 1.8.3), readable missing",
+      runtime: "sondine-dicow-worker 2 (whisper.cpp 1.8.3), readable missing",
       modelSha256: DICOW_Q5_ARTIFACT.sha256,
       config: {
         diarizer: DIARIZER_ARTIFACT.sha256,
@@ -263,6 +306,34 @@ describe("DiCoW on this Mac", () => {
         language: "auto",
       },
     });
+  });
+
+  it("gives the user's words in the transcribe message, never the arguments, and counts them in the run", async () => {
+    const { engine, entries } = engineFor(() => Promise.resolve([turn("0", 0, 3)]));
+    const result = await engine.transcribe({ ...request(4), words: ["sondine", "Localify"] });
+    const sent = entries().find((entry) => entry["event"] === "transcribe")?.["message"];
+    expect(sent).toMatchObject({ words: ["Sondine", "Localify"] });
+    const argv = entries().find((entry) => entry["event"] === "start")?.["argv"];
+    expect(JSON.stringify(argv)).not.toMatch(/Sondine|Localify/);
+    expect(result.provenance.config).toMatchObject({
+      words: "prompt/1",
+      wordsGiven: 2,
+      wordsKept: 2,
+      wordsPromptTokens: 4,
+      wordsAgain: 0,
+      wordsLines: 0,
+    });
+    // The run says how many words, never which.
+    expect(JSON.stringify(result.provenance)).not.toMatch(/Sondine|Localify/);
+    // Without words, the message and the run are as before.
+    const plain = await engine.transcribe(request(4, "attempt-1-2"));
+    const second = entries().filter((entry) => entry["event"] === "transcribe")[1]?.["message"];
+    expect(second).not.toHaveProperty("words");
+    expect(plain.provenance.config).not.toHaveProperty("wordsGiven");
+    const empty = await engine.transcribe({ ...request(4, "attempt-1-3"), words: [] });
+    const third = entries().filter((entry) => entry["event"] === "transcribe")[2]?.["message"];
+    expect(third).not.toHaveProperty("words");
+    expect(empty.provenance.config).not.toHaveProperty("words");
   });
 
   it("writes capitals and punctuation once the worker is gone, its words and times kept", async () => {
@@ -287,7 +358,7 @@ describe("DiCoW on this Mac", () => {
     ]);
     expect(result.text).toBe("Voice 0. Voice 1.");
     expect(result.provenance.runtime).toBe(
-      "sondine-dicow-worker 1 (whisper.cpp 1.8.3), readable large",
+      "sondine-dicow-worker 2 (whisper.cpp 1.8.3), readable large",
     );
     const sent = JSON.parse(readFileSync(log, "utf8").trim()) as { request: unknown };
     expect(sent.request).toEqual({
@@ -371,7 +442,8 @@ describe("DiCoW on this Mac", () => {
     expect(engine.pid()).not.toBe(7);
   });
 
-  it("speaks, times words, takes Whisper's languages, and is never beside the journal's model", () => {
+  it("speaks, times words, takes Whisper's languages and the user's words, and is never beside the journal's model", () => {
+    expect(takesWords(DICOW_NATIVE_CAPABILITIES)).toBe(true);
     expect(DICOW_NATIVE_CAPABILITIES).toMatchObject({
       nativeSpeakers: true,
       wordTimestamps: true,
