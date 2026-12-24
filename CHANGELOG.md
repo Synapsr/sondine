@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.29.0 — <date>
+## 0.29.0 — 2026-12-24
 
 In black and white: ask for a passage of a conversation and copy it as Sondine wrote it down, and reach either end of a long transcript in one click.
 
