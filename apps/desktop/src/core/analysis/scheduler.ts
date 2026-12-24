@@ -47,6 +47,7 @@ import {
   WAIT_FOR_ALL,
   WAIT_FOR_IN_USE,
   waitForChoices,
+  vocabularyPromptWords,
   wallMsAtSample,
   type AnalysisInput,
   type AttemptRef,
@@ -63,6 +64,7 @@ import {
   automaticStartOf,
   EngineError,
   peakBytesFor,
+  takesWords,
   type AsrEngine,
   type AutomaticStart,
   type EngineResources,
@@ -1996,6 +1998,13 @@ export class AnalysisScheduler {
       };
       const segments: SegmentInput[] = [];
       const transcribed: RequestPlan[] = [];
+      // The user's words, to an engine of this Mac that hears them before it
+      // transcribes (ADR 046): never to a server, never for a trace. Read once
+      // per attempt: a list changed later changes only later transcriptions.
+      const words =
+        !remote && !trace && takesWords(engine.capabilities)
+          ? vocabularyPromptWords(db, claim.episodeId)
+          : [];
       /** Transcribes a request, halving it while the model stops at its limit. */
       const transcribe = async (
         plan: RequestPlan,
@@ -2021,6 +2030,7 @@ export class AnalysisScheduler {
               sampleRate: 16_000,
               speakers,
               timestamps: true,
+              ...(words.length === 0 ? {} : { words }),
             },
             {
               signal: controller.signal,
