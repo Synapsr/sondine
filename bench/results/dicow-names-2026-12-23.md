@@ -144,3 +144,170 @@ half are run. The figures it got are given as they are.
 
 A and B change the decoding, so the language and the loop guard can move;
 C changes only the words it replaces, so the language cannot.
+
+## Results
+
+Every figure from here was measured after the sections above were
+committed. French, VoxPopuli FR cuts with a name (« VoxPopuli »), SUMM-RE
+5-minute slices (« meetings », 40 min a half) and SUMM-RE traces under 1.5 s
+(« traces »).
+
+**Three changes to the method, made while it ran.**
+
+- **The words go as a user writes them, not in lower case.** A lower-case
+  list made DiCoW write the whole output in lower case on VoxPopuli, where it
+  otherwise writes capitals and punctuation, and that spoiled the text more
+  than any name gained. So the words are given with a capital first letter.
+  B's tree holds each word as given, in lower case and capitalised. C
+  compares case aside. Names are scored case aside, as written above.
+- **B's grid was widened** after its first three settings, (3, 0), (5, 0)
+  and (3, 1), barely moved the text: (8, 0), (5, 2) and (8, 3) were added,
+  on the first half too.
+- **C's time was measured with the list of 500 only**: its gain stopped it
+  before the lists of 20 and 100 (below).
+
+Before any figure, C had a bug: it read the logits of a batched decode from
+the first row instead of the last, so it compared spellings on the wrong
+step. Its first runs were thrown away and C ran again.
+
+### Without a list, the worker is today's
+
+The worker of this branch, built by `apps/desktop/scripts/dicow-worker.mjs`
+itself (the new patch checked by its sha256), run with no `words` member,
+gave the output of today's worker (the patch and worker of `main`) on all 606
+French requests, member for member: text, segments, tokens, word times,
+voices, loop guard, windows, languages (`identity.py`; only the time each
+took differs). C at an unreachable τ (it weighs every candidate of the list
+of 500, replaces none) gave today's output on all 606 French requests, apart
+from the added `words` member of `end`: text, segments, tokens, word times,
+voices, loop guard, windows, languages.
+
+### First half, list of 100: choosing the settings
+
+| condition              | VoxPopuli names found | invented on VoxPopuli: traps / others (per hour) | invented in meetings (per hour) | traces with a name invented (of 96) | WER outside names, VoxPopuli | tcpWER, meetings |
+| ---------------------- | --------------------- | ------------------------------------------------ | ------------------------------- | ----------------------------------- | ---------------------------- | ---------------- |
+| today                  | 196 / 263 (74.5 %)    | 3 / 0 (4.9)                                      | 0                               | 0                                   | 10.77                        | 31.62            |
+| today + `vocabulary/4` | 196 (74.5 %)          | 114 / 0 (184.9)                                  | 2 (3.0)                         | 1                                   | 12.50                        | 31.64            |
+| A, bare list           | 213 (81.0 %)          | 13 / 1 (22.7)                                    | 1 (1.5)                         | 1                                   | 12.13                        | 32.34            |
+| A, sentence            | 212 (80.6 %)          | 11 / 1 (19.5)                                    | 2 (3.0)                         | 1                                   | 11.17                        | 32.48            |
+| B (3, 0)               | 197 (74.9 %)          | 3 / 0 (4.9)                                      | 0                               | 0                                   | 10.77                        | 31.67            |
+| B (5, 0)               | 198 (75.3 %)          | 5 / 0 (8.1)                                      | 0                               | 0                                   | 10.82                        | 31.67            |
+| B (3, 1)               | 199 (75.7 %)          | 4 / 1 (8.1)                                      | 0                               | 0                                   | 10.82                        | 31.46            |
+| B (5, 2)               | 202 (76.8 %)          | 8 / 1 (14.6)                                     | 1 (1.5), 1 loop                 | 0                                   | 11.40                        | 32.23            |
+| B (8, 0)               | 195 (74.1 %)          | 9 / 0 (14.6)                                     | 12 (18.0)                       | 1                                   | 11.12                        | 31.76            |
+| B (8, 3)               | 200 (76.0 %)          | 15 / 4 (30.8)                                    | 22 (33.0), 16 loops             | 5                                   | 11.87                        | 33.37            |
+| C, τ = −1.5 nats       | 199 (75.7 %)          | 3 / 0 (4.9)                                      | 0                               | 0                                   | 10.77                        | 31.62            |
+
+- **A**: +6.5 points of names, but 18 names per hour invented beyond today
+  on VoxPopuli, more than 5 times the ceiling: **not eligible** by the early
+  stop, so no other size and no second half were run. Its text is also
+  worse outside names (+1.4 point of WER, +0.7 of tcpWER). The sentence form
+  does no better. On a short trace A wrote « Cihan Kosti Huitan » for « si un
+  gosse de huit ans ».
+- **B**: λ is added to the tokens that continue a word of the tree, λ₀ to
+  the first token of a word. With λ₀ = 0, B only finishes a name DiCoW has
+  already started, so it barely moves anything (4 to 13 tokens changed on
+  VoxPopuli). With λ₀ > 0 it starts names that were not said. (8, 0) and
+  (8, 3) are not eligible by the early stop. (3, 1) has the most names among
+  those that stay near the ceiling, and (3, 0) is the only one that adds no
+  invented name. Both went to the second half.
+- **C**: τ ≥ 0 replaces nothing; τ = −1.5 recovers 3 of the 67 names today
+  misses without one invented name more; τ = −2 invents one. τ = −1.5 went to
+  the second half.
+- **What C cannot catch, by construction.** Of the 150 names today misses on
+  VoxPopuli (both halves), DiCoW writes 92 with a different phonetic key, or
+  drops them, or merges them into other words (« l'humidité » for a name of
+  two syllables): C only looks where the key matches, so it never sees them.
+  On the 58 it can see, the audio rarely backs the list's spelling: the best
+  spoken name scores −0.34 nats against what DiCoW wrote (« Egypte » →
+  « Égypte »), most below −1.
+
+### Second half, list of 100: the figures that decide
+
+Against today on the same requests (VoxPopuli 199 cuts, 0.67 h; meetings 40
+min; 118 traces).
+
+| condition              | VoxPopuli names found        | invented on VoxPopuli: traps / others | invented in meetings                | traces with a name invented | WER outside names, VoxPopuli | tcpWER, meetings | same voice | loops |
+| ---------------------- | ---------------------------- | ------------------------------------- | ----------------------------------- | --------------------------- | ---------------------------- | ---------------- | ---------- | ----- |
+| today                  | 233 / 315 (74.0 %)           | 5 / 0                                 | 1                                   | 0                           | 9.84                         | 33.91            | n/a        | 0     |
+| today + `vocabulary/4` | 240 (76.2 %), 7 / 82 missed  | 90 / 0                                | 9                                   | 1                           | 11.04                        | 33.99            | 100 %      | 0     |
+| B (3, 1)               | 244 (77.5 %), 13 / 82 missed | 6 / 1                                 | 3 (« Philippe », « big », « dieu ») | 0                           | 9.88                         | 34.24            | 100 %      | 0     |
+| B (3, 0)               | 236 (74.9 %), 3 / 82 missed  | 5 / 1                                 | 1                                   | 0                           | 9.75                         | 33.89            | 100 %      | 0     |
+| C, τ = −1.5            | 237 (75.2 %), 4 / 82 missed  | 4 / 0                                 | 1                                   | 0                           | 9.85                         | 33.91            | 100 %      | 0     |
+
+No condition changed the language chosen. Neither B nor C moved the median
+word start in meetings by more than 0.3 ms (`vocabulary/4` goes through
+`sondine-readable`, whose word times are not comparable).
+
+With the lists of 20 and 500, C finds the same 237 names; with 500 it
+invents one other name (« Cañete »). `vocabulary/4` invents 41 traps with the
+list of 20 and 95 with 500 (and 50 in meetings).
+
+**By the rule.** B (3, 1) invents 2 names more than today in 40 minutes of
+meetings (+3 per hour, the ceiling is +1): not eligible. B (3, 0) and C stay
+within the ceilings on invented names and on the rest of the text. The best
+gain, B (3, 1)'s, is 1.3 points above today + `vocabulary/4`, the second
+best 3.5 points above today alone; the bar is 10 points above today +
+`vocabulary/4`. **None is worth it.**
+
+**Without traps** (the same list of 100 minus its traps: what a user's own
+list looks like; the rule is read with traps). B (3, 1) finds 245 / 315
+(77.8 %, +3.8 points), and invents 1 other name on VoxPopuli (« Jean ») and 2
+in meetings (« big », « dieu »), where today with the same list invents none.
+
+**`vocabulary/4` on these lists** is a separate finding, about the app as it
+is. Of its 90 invented names on VoxPopuli (second half, list 100), 85 align
+with the word they replaced. 77 were written with a capital mid-sentence: 42
+common words in an institution or a title (« Conseil » → « Konseil »,
+« Commissaire » → « Kommissaire », « Droits », « Égalité », « Parlement »)
+and 35 place names (« Canada » → « Kanada », « Chine », « Libye »). Only 1 was
+the first word of a sentence; 7 were in lower case (« madame » →
+« Madamez »). The lists here put a quarter of look-alikes in every request,
+far more than a user's list, but a respelling of a common word that keeps
+its key is exactly what a product name can be.
+
+### English check
+
+VoxPopuli English, second half (141 cuts, 0.5 h), list of 100, B (3, 1):
+159 / 210 names found against 153 today (75.7 % against 72.9 %, +2.8 points);
+11 invented against 12 today. The English traps (« Russia », « Europe »)
+are written as often by today as with B: most come from the normalisation of
+plurals and possessives, so only the difference counts.
+
+### Cost
+
+The machine is shared, so B's time was measured on the same 22 requests of
+the second half (2 meeting slices, 20 VoxPopuli cuts), with no list and with
+the lists of 20, 100 and 500, taking turns, two rounds (`timing.py`). The
+same condition varied by up to 25 % from one round to the next.
+
+| B (3, 1)        | list of 20 | list of 100 | list of 500 |
+| --------------- | ---------- | ----------- | ----------- |
+| time, meetings  | −6 %       | −7 %        | −16 %       |
+| time, VoxPopuli | +4 %       | +4 %        | −11 %       |
+| peak memory     | +25 MB     | +25 MB      | +40 MB      |
+
+B costs nothing measurable here: a bonus added to a hundred logits at each
+step weighs nothing beside the decoder. C, with the list of 500 (every
+candidate weighed): +125 % of time in meetings, +85 % on VoxPopuli, +4 % on
+traces (against today's runs, not taken in turns, so a rough figure), and
++100 to +120 MB. Each candidate costs one encoding of its window again and a
+forced decode of both spellings. A: +100 MB, and a prompt of up to 223 tokens
+before every window.
+
+## Recommendation
+
+1. **None is worth it**: no method reaches the bar of 10 points above today
+   followed by `vocabulary/4`. If one had to ship, only B with λ₀ = 0 adds no
+   invented name, and it gains under a point.
+2. **Gain**: the best, B (3, 1), finds 3.5 points more names than today (1.3
+   above today + `vocabulary/4`), 2.8 more in English. A finds 6.5 more (on
+   the first half: it stopped there), C 1.2.
+3. **Invented**: B (3, 1) adds 3 names an hour in meetings, with traps or
+   without (« big », « dieu »). A adds 18 an hour on VoxPopuli. C adds none.
+4. **Cost**: B, nothing measurable in time and 25 to 40 MB. C, +85 to +125 %
+   of time. A, +100 MB and a worse text outside names.
+5. **Not known**: names DiCoW never writes on its own (a product, a made-up
+   name), which these public names are not. That is the private test on a
+   user's own calls. Also unknown: a beam, which would let B take a bonus
+   back. Today's decoding is greedy.

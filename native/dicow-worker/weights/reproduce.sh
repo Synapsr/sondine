@@ -26,7 +26,7 @@ CONFIG_BLOB="d4da784f7721dfdf93988cb3a8b5c70afe890a85"
 VOCAB_BLOB="b45bc0e97a5511c917c112c42231cdbf455e200d"
 WHISPER_REPOSITORY="https://github.com/ggml-org/whisper.cpp"
 WHISPER_REVISION="2eeeba56e9edd762b4b38467bab96c2517163158"
-PATCH_SHA256="9864f04ce7e99363591bb9485a7399f76e11317b20c40d51ad6149f71e20bb17"
+PATCH_SHA256="a392b4f5ada7d78bd63b90466e8053c2ccdf7f9d9d78f6bbcf8826b5fa4da4ac"
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 MODEL="${1:?usage: reproduce.sh <DiCoW_v3_3_large dir> <work dir>}"

@@ -26,4 +26,5 @@ repository.
 - `score.py`, `brief.py`: the measures, against today. `missed.py`: the names
   today misses and whether C can see them. `vocabulary-kinds.py`: the words
   `vocabulary/4` replaced with a trap, by their place. `timing.py`: the cost,
-  today and B taking turns.
+  today and B taking turns. `identity.py`: whether a run's output is
+  today's, member for member.
