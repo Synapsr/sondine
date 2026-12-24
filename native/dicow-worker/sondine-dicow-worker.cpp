@@ -19,6 +19,16 @@
 //    "guard":{"retried":n,"cut":n},"windows":{"total":n,"skipped":n}}
 //   {"type":"progress","id":…,"done":0..1}
 //
+// It may also carry "words", the user's words (ADR 046), up to 500 strings:
+// they go before each window as Whisper's prompt (`<|startofprev|>`, then the
+// words with a space before each), whole words in the order given until the
+// prompt's 223 tokens are full (`dicow-words.h`). Lines of one voice made of
+// those words only, three or more together, are decoded again without the
+// prompt and that text kept. `end` then says how many words came and were
+// kept, never which: "words":{"method":"prompt/1","given":n,"kept":n,
+// "prompt_tokens":n,"again":n,"lines":n}. Without "words", or with an empty
+// array, nothing differs from a worker without them, byte for byte.
+//
 // One language per request, never per window: the one asked for, else the
 // most probable on the request's three most active 30 seconds, every voice as
 // target, the model's leaning to English taken off (`dicow_language_windows`
@@ -30,6 +40,7 @@
 // time, on its own thread, so that `cancel` reaches whisper.cpp's abort
 // callback between decode steps.
 #include "dicow-turns.h"
+#include "dicow-words.h"
 #include "whisper.h"
 #include "worker-io.h"
 
@@ -52,7 +63,7 @@
 
 #define WORKER_NAME "sondine-dicow-worker"
 // Raised when the worker's behaviour changes; reported in `ready` and --version.
-#define WORKER_REVISION "1"
+#define WORKER_REVISION "2"
 // A request carries at most 55 min (DICOW's maxRequestSeconds); a margin past it.
 #define MAX_AUDIO_MS (60LL * 60 * 1000)
 
@@ -110,6 +121,8 @@ struct Request {
     bool                 speakers   = false;
     std::string          language;
     dicow_turns          turns{};
+    /** `words`, in the order of priority core gave; empty: no prompt. */
+    std::vector<std::string> words;
 
     ~Request() { dicow_turns_free(&turns); }
 };
@@ -345,6 +358,117 @@ void on_voice_end(whisper_context *, whisper_state * state, int voice, void * us
     }
 }
 
+/** `word`'s tokens with a space before it, as the prompt holds it; empty when it cannot be read. */
+std::vector<whisper_token> prompt_tokens_of(const std::string & word) {
+    const std::string          text = " " + word;
+    std::vector<whisper_token> tokens(text.size() + 8);
+    int n = whisper_tokenize(ctx, text.c_str(), tokens.data(), static_cast<int>(tokens.size()));
+    if (n < 0) {
+        tokens.resize(static_cast<size_t>(-n));
+        n = whisper_tokenize(ctx, text.c_str(), tokens.data(), static_cast<int>(tokens.size()));
+    }
+    tokens.resize(static_cast<size_t>(std::max(n, 0)));
+    return tokens;
+}
+
+int count_prompt_tokens(const char * word, void *) {
+    const auto tokens = prompt_tokens_of(word);
+    return tokens.empty() ? -1 : static_cast<int>(tokens.size());
+}
+
+/** What the user's words did in one request: counts only, never the words. */
+struct WordsUse {
+    size_t given = 0, kept = 0;
+    int    tokens = 0;
+    /** Stretches decoded again without the prompt, and the lines they replaced. */
+    int    again = 0, lines = 0;
+};
+
+/**
+ * Lines of one voice made of the kept words only (`dicow_words_listed`), each
+ * starting within DICOW_ECHO_GAP_S of the one before, that hold
+ * DICOW_ECHO_MIN_WORDS of them or more together: the prompt heard in noise
+ * (« x, x, x », or the list itself). That stretch of the voice, a second
+ * either side, is decoded again without the prompt, and the lines it gives
+ * whose middle falls inside the stretch take the place of those. A word said
+ * once or twice stays as DiCoW wrote it with the words. False: the decoder failed.
+ */
+bool decode_echoes(Voices & all, const whisper_full_params & with_words, const std::vector<std::string> & kept,
+                   WordsUse & use) {
+    std::vector<const char *> words;
+    for (const auto & w : kept) words.push_back(w.c_str());
+    struct Echo {
+        int                 voice;
+        double              from, to;
+        std::vector<size_t> lines;
+    };
+    std::vector<Echo> echoes;
+    for (int voice = 0; voice < all.n_voices; voice++) {
+        std::vector<size_t> order;
+        for (size_t k = 0; k < all.segments.size(); k++)
+            if (all.segments[k].voice == voice) order.push_back(k);
+        std::stable_sort(order.begin(), order.end(),
+                         [&](size_t a, size_t b) { return all.segments[a].start < all.segments[b].start; });
+        Echo group{ voice, 0, 0, {} };
+        int  listed = 0;
+        auto close  = [&]() {
+            if (listed >= DICOW_ECHO_MIN_WORDS) echoes.push_back(group);
+            group  = Echo{ voice, 0, 0, {} };
+            listed = 0;
+        };
+        for (size_t k : order) {
+            const Segment & seg = all.segments[k];
+            const int       n   = dicow_words_listed(seg.text.c_str(), words.data(), words.size());
+            if (n == 0) {
+                close();
+                continue;
+            }
+            if (!group.lines.empty() && seg.start > group.to + DICOW_ECHO_GAP_S) close();
+            if (group.lines.empty()) group.from = seg.start;
+            group.to = std::max(group.to, seg.end);
+            group.lines.push_back(k);
+            listed += n;
+        }
+        close();
+    }
+    if (echoes.empty()) return true;
+    std::vector<bool>    dropped(all.segments.size(), false);
+    std::vector<Segment> added;
+    for (const Echo & echo : echoes) {
+        if (abort_requested.load()) return true;
+        whisper_full_params params  = with_words;
+        params.prompt_tokens        = nullptr;
+        params.prompt_n_tokens      = 0;
+        params.carry_initial_prompt = false;
+        params.n_max_text_ctx       = 0;
+        params.progress_callback    = nullptr;
+        const double from           = std::max(0.0, echo.from - 1.0);
+        const double to             = std::min(all.duration, echo.to + 1.0);
+        params.offset_ms            = static_cast<int>(std::floor(from * 1000.0));
+        params.duration_ms          = std::max(100, static_cast<int>(std::ceil((to - from) * 1000.0)));
+        Voices again{ all.request, all.duration, all.mask, all.n_voices, all.n_frames, all.speakers, {}, {} };
+        int    voice = echo.voice;
+        if (whisper_full_voices(ctx, params, &voice, 1, 1, on_voice_begin, on_voice_end, &again) != 0) {
+            return abort_requested.load();
+        }
+        all.retried += again.retried;
+        all.cut += again.cut;
+        for (size_t k : echo.lines) dropped[k] = true;
+        for (auto & seg : again.segments) {
+            const double middle = 0.5 * (seg.start + seg.end);
+            if (middle >= echo.from && middle <= echo.to) added.push_back(std::move(seg));
+        }
+        use.again++;
+        use.lines += static_cast<int>(echo.lines.size());
+    }
+    std::vector<Segment> kept_segments;
+    for (size_t k = 0; k < all.segments.size(); k++)
+        if (!dropped[k]) kept_segments.push_back(std::move(all.segments[k]));
+    for (auto & seg : added) kept_segments.push_back(std::move(seg));
+    all.segments = std::move(kept_segments);
+    return true;
+}
+
 /** Runs one request and writes its answer line (`end`, `cancelled` or `error`) into `out`. */
 void run_request(Request & r, buf_t * out) {
     const double started  = now_ms();
@@ -370,6 +494,21 @@ void run_request(Request & r, buf_t * out) {
         return;
     }
     Voices               all{ r, duration, mask, voices, n_frames, order, {}, {} };
+    // The user's words: whole, in the order given, until the prompt is full.
+    WordsUse                   use;
+    std::vector<std::string>   kept;
+    std::vector<whisper_token> prompt;
+    if (!r.words.empty()) {
+        std::vector<const char *> given;
+        for (const auto & w : r.words) given.push_back(w.c_str());
+        use.given = given.size();
+        use.kept  = dicow_words_fit(given.data(), given.size(), count_prompt_tokens, nullptr, DICOW_PROMPT_TOKENS, &use.tokens);
+        kept.assign(r.words.begin(), r.words.begin() + static_cast<long>(use.kept));
+        for (const auto & w : kept) {
+            const auto tokens = prompt_tokens_of(w);
+            prompt.insert(prompt.end(), tokens.begin(), tokens.end());
+        }
+    }
     std::string          language = r.language;
     int                  from[DICOW_LANGUAGE_WINDOWS];
     const int            heard    = dicow_language_windows(mask, voices, n_frames, from);
@@ -426,6 +565,15 @@ void run_request(Request & r, buf_t * out) {
         Progress progress{ &r.id, {}, std::vector<double>(static_cast<size_t>(voices), 0.0) };
         params.progress_callback           = on_progress;
         params.progress_callback_user_data = &progress;
+        if (!prompt.empty()) {
+            // After <|startofprev|> on every window, and nothing of the window
+            // before: the past's room is the prompt's length exactly. whisper.cpp
+            // drops it at temperatures from 0.5, as the loop guard's last tries.
+            params.prompt_tokens        = prompt.data();
+            params.prompt_n_tokens      = static_cast<int>(prompt.size());
+            params.carry_initial_prompt = true;
+            params.n_max_text_ctx       = static_cast<int>(prompt.size()) + 1;
+        }
 
         // The voices that speak most first, so that the last ones decoded are not alone for long.
         std::vector<int> turn(static_cast<size_t>(voices));
@@ -442,11 +590,22 @@ void run_request(Request & r, buf_t * out) {
             answer_error(out, r.id, "inference_failed", nullptr, "the decoder failed");
             return;
         }
+        if (!cancelled && !kept.empty() && !decode_echoes(all, params, kept, use)) {
+            free(mask);
+            answer_error(out, r.id, "inference_failed", nullptr, "the decoder failed");
+            return;
+        }
+        cancelled = abort_requested.load();
     }
     auto & segments = all.segments;
     free(mask);
     fprintf(stderr, WORKER_NAME ": %s, %.2f s of audio, %d voices, %d of %d windows skipped, in %.0f ms\n",
             r.id.c_str(), duration, voices, all.skipped, all.total, now_ms() - started);
+    if (use.given > 0) {
+        // Counts only: never a word.
+        fprintf(stderr, WORKER_NAME ": %s, %zu words given, %zu kept in %d tokens, %d stretches decoded again\n",
+                r.id.c_str(), use.given, use.kept, use.tokens, use.again);
+    }
     if (cancelled) {
         out->len = 0;
         buf_str(out, "{\"type\":\"cancelled\",\"id\":");
@@ -507,8 +666,15 @@ void run_request(Request & r, buf_t * out) {
         }
         buf_str(out, "]");
     }
-    buf_printf(out, ",\"guard\":{\"retried\":%d,\"cut\":%d},\"windows\":{\"total\":%d,\"skipped\":%d}}", all.retried,
+    buf_printf(out, ",\"guard\":{\"retried\":%d,\"cut\":%d},\"windows\":{\"total\":%d,\"skipped\":%d}", all.retried,
                all.cut, all.total, all.skipped);
+    if (use.given > 0) {
+        buf_printf(out,
+                   ",\"words\":{\"method\":\"prompt/1\",\"given\":%zu,\"kept\":%zu,\"prompt_tokens\":%d,\"again\":%d,"
+                   "\"lines\":%d}",
+                   use.given, use.kept, use.tokens, use.again, use.lines);
+    }
+    buf_str(out, "}");
 }
 
 void * run_thread(void *) {
@@ -606,7 +772,8 @@ std::string whisper_language(const char * tag) {
     return primary;
 }
 
-void on_transcribe(const message_t * m, dicow_turns * turns) {
+void on_transcribe(const message_t * m, dicow_members * members) {
+    dicow_turns * turns = &members->turns;
     pthread_mutex_lock(&lock);
     Request * r    = current;
     bool      mine = r != nullptr && r->id == m->id;
@@ -627,6 +794,9 @@ void on_transcribe(const message_t * m, dicow_turns * turns) {
     } else if (m->language != nullptr && language.empty()) {
         option  = "language";
         message = "this model does not take that language";
+    } else if (members->words.invalid != nullptr) {
+        option  = "words";
+        message = members->words.invalid;
     } else if ((message = dicow_turns_check(turns, static_cast<double>(r->samples.size()) / WORKER_SAMPLE_RATE)) !=
                nullptr) {
         option = "turns";
@@ -646,6 +816,7 @@ void on_transcribe(const message_t * m, dicow_turns * turns) {
     // The request takes the turns; the parser's are empty for the next line.
     r->turns = *turns;
     *turns   = dicow_turns{};
+    r->words.assign(members->words.items, members->words.items + members->words.n);
     r->running = true;
     abort_requested.store(false);
     pthread_cond_broadcast(&changed);
@@ -676,10 +847,10 @@ void on_line(char * line, size_t len) {
     size_t i = 0;
     while (i < len && (line[i] == ' ' || line[i] == '\t' || line[i] == '\r')) i++;
     if (i == len) return;
-    message_t   m;
-    dicow_turns turns{};
-    if (!parse_message(line, len, &m, dicow_turns_hook, &turns) || m.type == nullptr) {
-        dicow_turns_free(&turns);
+    message_t     m;
+    dicow_members members{};
+    if (!parse_message(line, len, &m, dicow_members_hook, &members) || m.type == nullptr) {
+        dicow_members_free(&members);
         emit_error(nullptr, "invalid_json", nullptr, "a line is not a JSON object with a type");
         return;
     }
@@ -689,9 +860,9 @@ void on_line(char * line, size_t len) {
     if (!chunk && !run && !stop) emit_error(nullptr, "invalid_argument", "type", "unknown message type");
     else if (!valid_id(m.id)) emit_error(nullptr, "invalid_argument", "id", "a request needs an id of 1 to 256 bytes");
     else if (chunk) on_chunk(&m);
-    else if (run) on_transcribe(&m, &turns);
+    else if (run) on_transcribe(&m, &members);
     else on_cancel(&m);
-    dicow_turns_free(&turns);
+    dicow_members_free(&members);
 }
 
 // ---------------------------------------------------------------------------

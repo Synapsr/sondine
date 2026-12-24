@@ -1,11 +1,14 @@
 // The worker's own test (ADR 067): the golden `transcribe` lines with turns
-// (packages/engines/src/dicow-native/fixtures), read by the same parser the
-// worker uses, and the STNO masks against worker.py's formulas on small
-// cases. No model, no Metal: `node apps/desktop/scripts/dicow-worker.mjs
+// and with the user's words (packages/engines/src/dicow-native/fixtures),
+// read by the same parser the worker uses, the STNO masks against worker.py's
+// formulas on small cases, how many words the prompt keeps, and which lines
+// are made of the words only. No model, no Metal: `node apps/desktop/scripts/dicow-worker.mjs
 // --test` builds and runs it.
 //
 //   dicow-turns-test VALID.jsonl INVALID.jsonl LANGUAGE.tsv WINDOWS.tsv
+//                    WORDS.jsonl WORDS-INVALID.jsonl LISTED.tsv
 #include "dicow-turns.h"
+#include "dicow-words.h"
 #include "worker-io.h"
 
 #include <math.h>
@@ -30,12 +33,13 @@ static int failures;
 
 /** 1: the line parses and its turns pass the check; 0: refused; -1: not a line. */
 static int accepted(char * line, size_t len) {
-    message_t   m;
-    dicow_turns turns = { 0 };
-    bool        ok    = parse_message(line, len, &m, dicow_turns_hook, &turns);
+    message_t     m;
+    dicow_members members = { 0 };
+    bool          ok      = parse_message(line, len, &m, dicow_members_hook, &members);
     if (ok) ok = m.type != NULL && strcmp(m.type, "transcribe") == 0;
-    if (ok) ok = dicow_turns_check(&turns, FIXTURE_SECONDS) == NULL;
-    dicow_turns_free(&turns);
+    if (ok) ok = dicow_turns_check(&members.turns, FIXTURE_SECONDS) == NULL;
+    if (ok) ok = members.words.invalid == NULL;
+    dicow_members_free(&members);
     return ok ? 1 : 0;
 }
 
@@ -232,13 +236,74 @@ static void test_segment_start(void) {
     dicow_turns_free(&turns);
 }
 
+/** A stand-in tokenizer: one token per four bytes, and a leading space. */
+static int fake_tokens(const char * word, void * user_data) {
+    (void) user_data;
+    return 1 + (int) strlen(word) / 4;
+}
+
+static void test_words_fit(void) {
+    const char * words[] = { "Sondine", "Localify", "Ada Lovelace", "Kubernetes" };
+    int          used    = 0;
+    // 2 + 3 + 4 + 3 tokens.
+    size_t kept = dicow_words_fit(words, 4, fake_tokens, NULL, 12, &used);
+    EXPECT(kept == 4 && used == 12, "all four in 12 tokens, got %zu in %d", kept, used);
+    kept = dicow_words_fit(words, 4, fake_tokens, NULL, 8, &used);
+    EXPECT(kept == 2 && used == 5, "the third does not fit, nor any after it: got %zu in %d", kept, used);
+    kept = dicow_words_fit(words, 4, fake_tokens, NULL, 1, &used);
+    EXPECT(kept == 0 && used == 0, "none fits in 1 token, got %zu in %d", kept, used);
+    // The study's 500 words never pass the prompt's room.
+    const char * many[DICOW_MAX_WORDS];
+    for (int k = 0; k < DICOW_MAX_WORDS; k++) many[k] = "Kubernetes";
+    kept = dicow_words_fit(many, DICOW_MAX_WORDS, fake_tokens, NULL, DICOW_PROMPT_TOKENS, &used);
+    EXPECT(kept == 74 && used == 222, "74 words of 3 tokens in 223, got %zu in %d", kept, used);
+}
+
+/** `TEXT<TAB>WORD|WORD…<TAB>COUNT`, `-` for no word. */
+static void test_words_listed(const char * path) {
+    FILE * f = fopen(path, "r");
+    if (f == NULL) {
+        EXPECT(false, "cannot open %s", path);
+        return;
+    }
+    char line[1024];
+    int  count = 0;
+    while (fgets(line, sizeof line, f) != NULL) {
+        line[strcspn(line, "\n")] = '\0';
+        char * rest  = line;
+        char * text  = strsep(&rest, "\t");
+        char * list  = strsep(&rest, "\t");
+        if (list == NULL || rest == NULL) {
+            EXPECT(false, "line %d is not three columns", count + 1);
+            continue;
+        }
+        const char * words[16];
+        size_t       n = 0;
+        if (strcmp(list, "-") != 0) {
+            for (char * w; (w = strsep(&list, "|")) != NULL && n < 16;) words[n++] = w;
+        }
+        int expected = atoi(rest);
+        int got      = dicow_words_listed(text, words, n);
+        EXPECT(got == expected, "« %s »: %d words of the list, got %d", text, expected, got);
+        count++;
+    }
+    EXPECT(count > 0, "%s holds no line", path);
+    fclose(f);
+}
+
 int main(int argc, char ** argv) {
-    if (argc != 5) {
-        fputs("usage: dicow-turns-test VALID.jsonl INVALID.jsonl LANGUAGE.tsv WINDOWS.tsv\n", stderr);
+    if (argc != 8) {
+        fputs("usage: dicow-turns-test VALID.jsonl INVALID.jsonl LANGUAGE.tsv WINDOWS.tsv WORDS.jsonl WORDS-INVALID.jsonl "
+              "LISTED.tsv\n",
+              stderr);
         return 2;
     }
     each_line(argv[1], 1);
     each_line(argv[2], 0);
+    each_line(argv[5], 1);
+    each_line(argv[6], 0);
+    test_words_fit();
+    test_words_listed(argv[7]);
     test_language(argv[3]);
     test_language_windows(argv[4]);
     test_voices_by_first_appearance();

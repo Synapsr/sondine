@@ -287,7 +287,13 @@ windows skipped, the loop guard), behind speech.cpp's worker protocol 3. Its
 `transcribe` message carries one member more, `turns`: the `[speaker, start,
 end]` that `speech diarize` found, which the worker turns into each voice's
 STNO mask (`dicow-turns.c`, as `apps/compute/dicow-worker/worker.py` does).
-C++ over whisper.cpp's C API, for the same reason as the transcribe worker;
+It may carry `words` too, the user's Vocabulary (ADR 046), up to 500
+strings: the worker puts them before each window as Whisper's prompt,
+whole words in the order given until 223 tokens, and decodes again without
+them a voice's lines made only of those words, three or more together
+(`dicow-words.c`). `end` then counts them (`words`), never naming one.
+Without the member, or with an empty array, the output is the same as
+without, byte for byte. C++ over whisper.cpp's C API, for the same reason as the transcribe worker;
 a separate app, as whisper.cpp's ggml and transcribe.cpp's would collide.
 
 ```bash
@@ -295,8 +301,8 @@ pnpm --filter @sondine/desktop build:dicow   # fetches whisper.cpp at its pinned
                                              # ~/Library/Caches/Sondine/build, applies the patch (checked by
                                              # its sha256), builds it (Metal, Release, kernels compiled
                                              # ahead), links the worker, stages and signs build/stage/Sondine DiCoW.app
-pnpm --filter @sondine/desktop test:dicow    # the worker's own test: the turns' golden fixtures
-                                             # (packages/engines/src/dicow-native/fixtures) and the STNO masks; no model
+pnpm --filter @sondine/desktop test:dicow    # the worker's own test: the turns' and the words' golden
+                                             # fixtures (packages/engines/src/dicow-native/fixtures) and the STNO masks; no model
 <cache>/whisper.cpp/<revision>/build/sondine-worker/sondine-dicow-worker worker MODEL.bin --device gpu --threads 4
 ```
 

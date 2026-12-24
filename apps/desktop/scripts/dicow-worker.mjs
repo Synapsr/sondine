@@ -172,7 +172,11 @@ function linkWorker(source, build) {
   mkdirSync(out, { recursive: true });
   const includes = [workerCommon, workerDir];
   const objects = compileC(
-    [join(workerCommon, "worker-io.c"), join(workerDir, "dicow-turns.c")],
+    [
+      join(workerCommon, "worker-io.c"),
+      join(workerDir, "dicow-turns.c"),
+      join(workerDir, "dicow-words.c"),
+    ],
     includes,
     out,
   );
@@ -263,7 +267,7 @@ export function stageDicowApp({ stage, cache }) {
   return bundle;
 }
 
-/** The worker's own test: the turns' and the language's fixtures and the STNO masks, no model. */
+/** The worker's own test: the turns', the language's and the words' fixtures and the STNO masks, no model. */
 export function testDicowWorker() {
   const out = mkdtempSync(join(tmpdir(), "sondine-dicow-test-"));
   try {
@@ -271,6 +275,7 @@ export function testDicowWorker() {
       [
         join(workerCommon, "worker-io.c"),
         join(workerDir, "dicow-turns.c"),
+        join(workerDir, "dicow-words.c"),
         join(workerDir, "dicow-turns-test.c"),
       ],
       [workerCommon, workerDir],
@@ -283,6 +288,9 @@ export function testDicowWorker() {
       join(fixtures, "transcribe-turns-invalid.jsonl"),
       join(fixtures, "language.tsv"),
       join(fixtures, "language-windows.tsv"),
+      join(fixtures, "transcribe-words.jsonl"),
+      join(fixtures, "transcribe-words-invalid.jsonl"),
+      join(fixtures, "words-listed.tsv"),
     ]);
   } finally {
     rmSync(out, { recursive: true, force: true });
