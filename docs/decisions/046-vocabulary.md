@@ -7,7 +7,8 @@ the model running with the journal off, the 7 days read again, and the
 People's names by sound only). Amended 2026-12-02 (Téo: a double-click
 on a sentence to correct it, and « Voir le vocabulaire » after a correction
 that taught or offered a name), and again: heard forms, `vocabulary/4`, one
-list with the dictation (below). Amends ADR 018's spelling row
+list with the dictation (below); 2026-12-24 (Téo: « oui »): DiCoW on this Mac
+hears the list before it transcribes (below). Amends ADR 018's spelling row
 (`vocabulary/2` → `vocabulary/3`, then `vocabulary/4`). Builds on ADR 006,
 ADR 016, ADR 028.
 
@@ -130,8 +131,9 @@ on the last 7 days' transcripts when the names or the corrections change
 
 The list is plain words with notes, so it can become an engine's « context
 terms » (an `asr` capability, ADR 005), local or on the compute server
-(ADR 040). Nothing is sent now. Sending them to a server is text leaving
-the Mac and needs its own decision.
+(ADR 040). Sending them to a server is text leaving the Mac and needs its
+own decision: none is sent. An engine of this Mac hears them since
+2026-12-24 (« The engine hears the list », below).
 
 ### Amendment, 2026-12-02: what the engine writes for a word (`vocabulary/4`)
 
@@ -160,6 +162,47 @@ their place, everywhere.
 - The editor is one component, in Settings ▸ Vocabulaire and in a dialog
   from the Dictée page. The note stays, behind a small button per row; the
   People's names still count, by sound only.
+
+### Amendment, 2026-12-24: the engine hears the list
+
+On a call of Téo's, DiCoW wrote 45 words of his list of 24 as the user
+spells them with the Vocabulary alone, and 97 when it heard the list before
+transcribing, then `vocabulary/4`. The public study (PR #179) had set that
+aside for the names it invented with lists built from what was about to be
+said; a user's list is not. So the engine on this Mac now hears it.
+
+- **The capability.** `AsrCapabilities.words` (`{ max }`) says an engine takes
+  the user's words, and `AsrRequest.words` carries them. `takesWords` holds
+  only for an engine of this Mac (`locality: "device"`): a remote engine never
+  gets the member, even one that says it takes them, and the Cloud's and a
+  chosen server's requests are built field by field without it (a test reads
+  what the server opens). Today only DiCoW on this Mac takes them (ADR 067).
+- **Which words** (`vocabularyPromptWords`): the list's words as the user
+  wrote them, the most recently changed first, ties broken by id, at most
+  `VOCABULARY_PROMPT_WORDS` (20). A word written all in lower case gets a
+  capital first letter in the prompt only (« sondine » → « Sondine »), since
+  the engine writes a name with the capital its prompt gives it; a word with a
+  capital already stays as it is (« iPhone »). `vocabulary/3` and `/4` then
+  give the transcript the user's own spelling back, as for any heard name.
+- **Not the People's names**, the heard forms or the notes. A person's name
+  heard in the prompt pulls the engine towards it, and two close first names
+  are most often two people (above, « Only the words of the list »): a name
+  the user wants heard goes in the list. Heard forms are what the engine got
+  wrong, and a note is not a word said.
+- **When.** Every transcription by an engine of this Mac that takes them,
+  traces included; not media and not dictations, which the Vocabulary does
+  not spell. The words are read once per attempt: a list changed later
+  changes only later transcriptions. Nothing already transcribed is done
+  again by itself; « Retranscrire » uses the list as it is then.
+- **Why 20.** `bench/results/dicow-vocabulary-prompt-2026-12-24.md`, its rule
+  committed before the figures: on VoxPopuli's French cuts with a name, the
+  names found went from 74.2 % to 83.4 % with 20 words and 82.0 % with 50,
+  with no name invented in meetings, VoxPopuli or traces, and the text around
+  them as today (WER outside names −0.03 point, tcpWER +0.20).
+- **Nothing of the words is kept or told** but counts: the run's
+  `engine_config` says how many were given and kept, the prompt's tokens and
+  what the echo guard did (ADR 067), never a word. No log, no diagnostic, and
+  no field of the anonymous report (ADR 042) carries them.
 
 ## Measurements (Téo's week, 2026-11-19 to 26)
 
