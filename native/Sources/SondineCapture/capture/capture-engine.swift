@@ -5,9 +5,14 @@ import SondineKit
 /// The always-on capture engine of `sondine-audio` (architecture §3): listener-driven discovery,
 /// microphone selection and IO, the `system:other` tap, the drain worker, permissions, power,
 /// health, and the protocol replies. All state lives on one serial utility-QoS queue; IO
-/// callbacks only write rings.
+/// callbacks only write rings. A dictation's own work (its requests, its tick: the drain, the
+/// file, the progress) runs on that queue at `dictationQoS` while it lasts, and only then
+/// (ADR 056, amended 2026-12-25): a block of that priority also raises the one it waits behind.
 public final class CaptureEngine: @unchecked Sendable {
     public let queue = DispatchQueue(label: "app.sondine.audio.engine", qos: .utility)
+    /// What a dictation waits for is the user waiting: under a busy Mac, `utility` waited
+    /// 2.5 s for a start and 4.7 s for a stop.
+    static let dictationQoS = DispatchQoS.userInteractive
     public let sessionId = UUID()
     public weak var sink: (any CaptureEventSink)?
     /// Called on the engine queue after `shutdown` was acknowledged.
@@ -133,6 +138,8 @@ public final class CaptureEngine: @unchecked Sendable {
     var zones = ZoneState()
     /// The dictation recording now, at most one (ADR 056).
     var dictation: DictationRecording?
+    /// Tests: the QoS each request (by its type) and each dictation tick (`tick`) ran at.
+    var qosObserver: ((String, qos_class_t) -> Void)?
 
     public init(environment: CaptureEnvironment) {
         env = environment
@@ -148,8 +155,10 @@ public final class CaptureEngine: @unchecked Sendable {
         queue.sync { setUp() }
     }
 
+    /// A dictation's request runs at `dictationQoS`; every other one at the queue's own.
     public func handle(_ message: ControlMessage) {
-        queue.async { self.process(message) }
+        let qos: DispatchQoS = message.isDictation ? Self.dictationQoS : .utility
+        queue.async(qos: qos, flags: .enforceQoS) { self.process(message) }
     }
 
     /// Commits and closes every run, releases the hardware, and stops the timers.
@@ -286,6 +295,7 @@ public final class CaptureEngine: @unchecked Sendable {
     // MARK: Control messages
 
     private func process(_ message: ControlMessage) {
+        qosObserver?(message.type, qos_class_self())
         guard !stopped else {
             emit(.error(.requestRejected, "The helper is shutting down.", replyTo: message.id))
             return

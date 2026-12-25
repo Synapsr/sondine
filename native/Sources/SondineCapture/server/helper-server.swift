@@ -135,7 +135,20 @@ public final class HelperServer: CaptureEventSink, @unchecked Sendable {
         let isReply = event.replyTo != nil
         let durable = Self.isDurable(event)
         let isReady: Bool = if case .ready = event { true } else { false }
-        queue.async { [weak self] in self?.deliver(Line(data: line, durable: durable), isReply: isReply, isReady: isReady, target: target) }
+        // At the priority it was said at: a dictation's events at its own, the rest at the
+        // queue's.
+        queue.async(qos: Self.callerQoS(), flags: .enforceQoS) { [weak self] in
+            self?.deliver(Line(data: line, durable: durable), isReply: isReply, isReady: isReady, target: target)
+        }
+    }
+
+    /// The calling thread's QoS, never under the server's own (`utility`).
+    static func callerQoS() -> DispatchQoS {
+        switch qos_class_self() {
+        case QOS_CLASS_USER_INTERACTIVE: .userInteractive
+        case QOS_CLASS_USER_INITIATED: .userInitiated
+        default: .utility
+        }
     }
 
     static func isDurable(_ event: HelperEvent) -> Bool {
@@ -326,7 +339,10 @@ public final class HelperServer: CaptureEventSink, @unchecked Sendable {
             nextGeneration += 1
             let connection = Client(fd: fd, generation: nextGeneration)
             let source = DispatchSource.makeReadSource(fileDescriptor: fd, queue: queue)
-            source.setEventHandler { [weak self, weak connection] in
+            // Core's requests are read at a dictation's priority: a `dictation.start` waits for
+            // nothing (2.5 s behind a busy Mac at `utility`). Reading costs nothing at rest, and
+            // the engine runs each request at its own priority (`CaptureEngine.handle`).
+            source.setEventHandler(qos: CaptureEngine.dictationQoS, flags: .enforceQoS) { [weak self, weak connection] in
                 guard let self, let connection, connection.isOpen else { return }
                 self.read(connection)
             }

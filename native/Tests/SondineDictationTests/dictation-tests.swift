@@ -551,13 +551,13 @@ struct DictationGestureTests {
         #expect(gesture.state == .idle(lastTap: nil))
     }
 
-    @Test func aDirtyReleaseCancelsTheLock() {
-        // The second press was clean, but a key or a click came before its release.
+    @Test func aDirtyReleaseEndsTheLock() {
+        // The second press was clean, but a key or a click came before its release: a stop, never a cancel.
         var gesture = DictationGesture(mode: .holdOrDoubleTap, trigger: .key)
         _ = gesture.press(at: 10, clean: true)
         _ = gesture.release(at: 10.1, clean: true)
         #expect(gesture.press(at: 10.3, clean: true).action == .start)
-        #expect(gesture.release(at: 10.6, clean: false) == .cancel(.otherKey))
+        #expect(gesture.release(at: 10.6, clean: false) == .stop)
         #expect(!gesture.recording)
         #expect(gesture.state == .idle(lastTap: nil))
     }
@@ -577,52 +577,43 @@ struct DictationGestureTests {
         var chord = DictationGesture(mode: .holdOrDoubleTap, trigger: .key)
         #expect(chord.press(at: 10, clean: false) == (nil, nil))
         #expect(chord.release(at: 11, clean: true) == nil)
-        // Held alone long enough, then a click before the release: cancelled.
-        var clicked = DictationGesture(mode: .holdOrDoubleTap, trigger: .key)
-        _ = clicked.press(at: 10, clean: true)
-        #expect(clicked.tick(at: 10.3, clean: true) == .start)
-        #expect(clicked.release(at: 12, clean: false) == .cancel(.otherKey))
     }
 
-    @Test func clicksAloneAreToldFromKeysAndOurPastes() {
-        let press = PressMarks(keyDowns: 100, clicks: 40, posted: 3, dirty: false)
-        // A click into the field: clicks alone.
-        #expect(press.onlyClicks(keyDowns: 100, clicks: 41, posted: 3))
-        #expect(!press.clean(keyDowns: 100, clicks: 41, posted: 3))
-        // A key typed with the click: not clicks alone.
-        #expect(!press.onlyClicks(keyDowns: 101, clicks: 41, posted: 3))
-        // Another dictation's text pasted meanwhile (its ⌘V counts as keys), then a key and a click:
-        // whether a key was the user's cannot be told, so not clicks alone (Codex's review).
-        #expect(!press.onlyClicks(keyDowns: 103, clicks: 41, posted: 4))
-        // Nothing but our paste: still clean, as before.
-        #expect(press.clean(keyDowns: 102, clicks: 40, posted: 4))
-        // Another modifier moved: never clicks alone.
-        var spoiled = press
-        spoiled.dirty = true
-        #expect(!spoiled.onlyClicks(keyDowns: 100, clicks: 41, posted: 3))
-        // No click: nothing to keep.
-        #expect(!press.onlyClicks(keyDowns: 100, clicks: 40, posted: 3))
-    }
-
-    @Test func aClickDuringALongDictationHeardKeepsIt() {
-        // Fn held, a click into the field it is said to, 19 s spoken (Téo, 0.19.0): the release ends it.
-        func held(until release: TimeInterval, onlyClicks: Bool, speechHeard: Bool) -> DictationGesture.Action? {
+    @Test func onlyEscapeHeldCancelsADictationUnderWay() {
+        // Fn held (Téo, 0.29.0): a click at 0.5 s or 5 s, a key typed, another
+        // modifier: the release ends it as a clean one would, and pastes.
+        for release in [10.5, 15.0] {
             var gesture = DictationGesture(mode: .holdOrDoubleTap, trigger: .key)
             _ = gesture.press(at: 10, clean: true)
             #expect(gesture.tick(at: 10.3, clean: true) == .start)
-            let action = gesture.release(at: release, clean: false, onlyClicks: onlyClicks, speechHeard: speechHeard)
+            #expect(gesture.release(at: release, clean: false) == .stop)
             #expect(gesture.state == .idle(lastTap: nil))
-            return action
         }
-        // Recording 2 s at least, speech heard, a click only: done, as a clean release.
-        #expect(held(until: 12.3, onlyClicks: true, speechHeard: true) == .stop)
-        #expect(held(until: 29.3, onlyClicks: true, speechHeard: true) == .stop)
-        // No speech heard: still cancelled.
-        #expect(held(until: 29.3, onlyClicks: true, speechHeard: false) == .cancel(.otherKey))
-        // Under 2 s of recording: still cancelled.
-        #expect(held(until: 12.2, onlyClicks: true, speechHeard: true) == .cancel(.otherKey))
-        // A key or another modifier (a shortcut, Fn+←): still cancelled, however long.
-        #expect(held(until: 29.3, onlyClicks: false, speechHeard: true) == .cancel(.otherKey))
+        // ⎋ held: the one cancel.
+        var escaped = DictationGesture(mode: .holdOrDoubleTap, trigger: .key)
+        _ = escaped.press(at: 10, clean: true)
+        #expect(escaped.tick(at: 10.3, clean: true) == .start)
+        #expect(escaped.escape() == .cancel(.escape))
+        #expect(escaped.release(at: 12, clean: false) == nil)
+    }
+
+    @Test func aClickDoesNotSpoilFnBeforeItsThreshold() {
+        let press = PressMarks(keyDowns: 100, clicks: 40, posted: 3, dirty: false)
+        // A click at 0.1 s: Fn still starts; ⌥ or ⌘, which click, do not.
+        #expect(press.clean(keyDowns: 100, clicks: 41, posted: 3, clicksCount: false))
+        #expect(!press.clean(keyDowns: 100, clicks: 41, posted: 3))
+        // A key typed (Fn+←): neither starts.
+        #expect(!press.clean(keyDowns: 101, clicks: 40, posted: 3, clicksCount: false))
+        // Another modifier moved: neither.
+        var spoiled = press
+        spoiled.dirty = true
+        #expect(!spoiled.clean(keyDowns: 100, clicks: 40, posted: 3, clicksCount: false))
+        // Nothing but our paste: still clean, as before.
+        #expect(press.clean(keyDowns: 102, clicks: 40, posted: 4))
+        // The gesture takes what the caller says: Fn clicked at 0.1 s starts at 0.3 s.
+        var gesture = DictationGesture(mode: .holdOrDoubleTap, trigger: .key)
+        _ = gesture.press(at: 10, clean: true)
+        #expect(gesture.tick(at: 10.3, clean: press.clean(keyDowns: 100, clicks: 41, posted: 3, clicksCount: false)) == .start)
     }
 
     @Test func oneKeyTapActsAtACleanRelease() {

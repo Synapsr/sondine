@@ -17,3 +17,5 @@
 {"type":"pressed"}
 {"type":"shortcut","statuses":[],"pasteLast":null}
 {"type":"shortcut","status":"ok","pasteLast":null}
+{"type":"stop","id":"3f1c2b9e-8d7a-4e6f-9a1b-2c3d4e5f6a7b"}
+{"type":"cancel","id":"3f1c2b9e-8d7a-4e6f-9a1b-2c3d4e5f6a7b","reason":"other-key"}

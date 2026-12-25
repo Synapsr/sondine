@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { mkdirSync, openSync, readSync, closeSync, rmSync } from "node:fs";
+import { mkdirSync, openSync, readSync, closeSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
 import type {
   DictationCancelReason,
@@ -34,12 +34,30 @@ import { DictationSession, type SessionDeps } from "./session";
 // Before the paste, the text may be cleaned (ADR 064): what was said stays
 // the transcript, what was pasted is kept beside it.
 
-/** The engine stays loaded this long after the last dictation. */
-export /** A text not kept (private, or not delivered yet) stays for « Recoller » this long. */
+/** A text not kept (private, or not delivered yet) stays for « Recoller » this long. */
 const LAST_IN_MEMORY_MS = 10 * 60_000;
+/** « Transcrire »'s texts kept for « Copier », the newest. */
+const TRANSCRIBED_KEPT = 100;
+/** The engine stays loaded this long after the last dictation. */
 const KEEP_LOADED_MS = 5 * 60_000;
-/** The helper's `dictation.stopped` comes within this after `stop`, or the text is made from what came. */
-const STOPPED_WITHIN_MS = 3_000;
+/**
+ * The helper's `dictation.stopped` is waited for this long after `stop`: it
+ * alone knows where the file ends and whether a zone's hold came in its tail,
+ * and while it runs it always answers (a stalled microphone ends the tail
+ * after 1.5 s). A Mac under load made it late by 4.7 s (amended 2026-12-25):
+ * late is waited for, never taken as silence. Past this, or when the helper
+ * refuses the stop, the text is made from what the file holds.
+ */
+export const STOPPED_PATIENCE_MS = 30_000;
+/**
+ * From the helper's word, the text is waited for this long before the paste
+ * is given up: the dictation then goes to Dictées, its text kept when it
+ * comes. It grows with the audio (`ENGINE_PATIENCE_PER_AUDIO`), so a long
+ * dictation on a slow model is pasted as before.
+ */
+export const ENGINE_PATIENCE_MS = 10_000;
+/** Milliseconds of patience per millisecond of audio, beyond `ENGINE_PATIENCE_MS`. */
+export const ENGINE_PATIENCE_PER_AUDIO = 0.25;
 
 export interface DictationModelInfo {
   readonly artifactId: string;
@@ -124,7 +142,7 @@ interface Current {
   paused: boolean;
   /** A private zone's hold kept the microphone at some point: nothing of it is kept, paused or not. */
   held: boolean;
-  /** The microphone heard speech since it started: the key's helper then keeps it through a click. */
+  /** The microphone heard speech since it started, as the progress said. */
   heard: boolean;
   samples: number;
   /** What the capsule shows: each message carries both, or it would shrink and grow by turns. */
@@ -143,6 +161,10 @@ interface Current {
    * zone's hold came: without it, its text never leaves the Mac.
    */
   told: boolean;
+  /** Another key or a click came with the key alone: nothing heard then ends in silence. */
+  spoiled: boolean;
+  /** Its text came too late to paste: it went to Dictées, and is kept there when it comes. */
+  late: boolean;
 }
 
 interface Delivered {
@@ -179,6 +201,20 @@ export class DictationController {
     readonly toMs: number;
     readonly stop: AbortController;
   }>();
+  /**
+   * What « Refaire » and « Transcrire » made, by episode and part, while core
+   * runs: « Copier » reads it when the episode has no text of its own yet. A
+   * deletion over its time takes it.
+   */
+  readonly #transcribed = new Map<
+    string,
+    {
+      readonly episodeId: number;
+      readonly fromMs: number;
+      readonly toMs: number;
+      readonly text: string;
+    }
+  >();
   /** Engines used beside the dictation's own (the language guess): let go with it. */
   readonly #aux = new Set<AsrEngine>();
   #native: DictationNative | null = null;
@@ -316,6 +352,8 @@ export class DictationController {
       stopTimer: null,
       cleaning: new AbortController(),
       told: false,
+      spoiled: false,
+      late: false,
     };
     this.#current = current;
     this.#lastStarted = id;
@@ -390,27 +428,41 @@ export class DictationController {
       id: current.id,
       phase: "recording",
       level: current.level,
-      speechHeard: current.heard,
       ...(current.text === "" ? {} : { text: current.text }),
     });
   }
 
-  async stop(id: string): Promise<void> {
+  /**
+   * The key came up. `spoiled`: another key or a click came with the key
+   * alone: still a stop (only ⎋ held cancels), but one in which the helper
+   * heard nothing ends in silence.
+   */
+  async stop(id: string, spoiled = false): Promise<void> {
     const current = this.#current;
     if (current?.id !== id || current.stopped) return;
     current.stopped = true;
+    current.spoiled = spoiled;
     // The pass starts on what was said while the helper records its tail.
     current.session.release();
     this.#deps.post({ kind: "indicator", id, phase: "transcribing" });
-    // Without the helper's word in time, the text is made from what came.
-    current.stopTimer = setTimeout(() => {
-      void this.stopped(id, current.samples, true, "stop", false, false, false);
-    }, STOPPED_WITHIN_MS);
+    // A late helper is waited for; only one that never answers leaves the file to say.
+    current.stopTimer = setTimeout(() => this.#endWithoutHelper(current), STOPPED_PATIENCE_MS);
     try {
       await this.#deps.helper.stop(id);
     } catch {
-      void this.stopped(id, current.samples, true, "stop", false, false, false);
+      this.#endWithoutHelper(current);
     }
+  }
+
+  /**
+   * The helper refused the stop or never said it ended: the text is made from
+   * what its file holds, never from the last progress (which a late helper
+   * leaves short, or at 0), and stays on this Mac.
+   */
+  #endWithoutHelper(current: Current): void {
+    if (this.#current !== current) return;
+    this.#log("dictation.helper-silent", { samples: current.samples });
+    void this.stopped(current.id, fileSamples(current.path), true, "stop", false, false, false);
   }
 
   async stopped(
@@ -453,18 +505,25 @@ export class DictationController {
       this.#log("dictation.nothing-heard", {
         samples,
         speechHeard,
+        spoiled: current.spoiled,
         ...levelsOf(current.path, samples),
       });
       current.session.cancel();
       this.#deps.cleaner?.release(id);
       done();
-      this.#deps.post({ kind: "indicator", id, phase: "hidden" });
-      this.#deps.post({ kind: "flash", id, flash: "nothing-heard" });
+      this.#nothingHeard(current);
       return;
     }
     this.#finishing.add(current);
+    // Past its patience, the paste is given up and the dictation goes to Dictées.
+    const patience = setTimeout(
+      () => this.#tooLate(current),
+      ENGINE_PATIENCE_MS + ((samples * 1000) / SAMPLE_RATE) * ENGINE_PATIENCE_PER_AUDIO,
+    );
+    patience.unref?.();
     try {
       const result = await current.session.finish(samples);
+      clearTimeout(patience);
       // Cancelled (⎋, its helper gone) or its time forgotten meanwhile: nothing goes out.
       if (current.dropped) {
         this.#deps.post({ kind: "indicator", id, phase: "hidden" });
@@ -486,10 +545,13 @@ export class DictationController {
       });
       // Made during a pause: kept now, its audio with it, before its file goes.
       if (paused) this.#keepPaused(current, result.text, text, false);
+      if (current.late) {
+        this.#keepLate(current, result.text, text, paused);
+        return;
+      }
       if (text === "") {
         this.#deps.cleaner?.release(id);
-        this.#deps.post({ kind: "indicator", id, phase: "hidden" });
-        this.#deps.post({ kind: "flash", id, flash: "nothing-heard" });
+        this.#nothingHeard(current);
         return;
       }
       // The cleanup, when asked (ADR 064): the capsule says so while the paste waits.
@@ -547,13 +609,19 @@ export class DictationController {
         this.#deps.post({ kind: "flash", id, flash: "raw" });
       }
     } catch (error) {
+      clearTimeout(patience);
       if (current.dropped) return;
+      // Kept in Dictées with its audio, so « Transcrire » gives its text.
+      const kept = this.#keepable(current);
       this.#log("dictation.failed", {
         model: current.settings.model,
         code: error instanceof Error ? error.name : "error",
+        kept,
       });
+      if (kept) this.#keepWithoutText(current);
+      if (current.late) return;
       this.#deps.post({ kind: "indicator", id, phase: "hidden" });
-      this.#deps.post({ kind: "flash", id, flash: "error" });
+      this.#deps.post({ kind: "flash", id, flash: kept ? "kept" : "error" });
     } finally {
       this.#finishing.delete(current);
       done();
@@ -561,10 +629,77 @@ export class DictationController {
     }
   }
 
+  /** Nothing to paste: said, unless another key came with the key alone (Fn+←, ⌥-click). */
+  #nothingHeard(current: Current): void {
+    this.#deps.post({ kind: "indicator", id: current.id, phase: "hidden" });
+    if (!current.spoiled)
+      this.#deps.post({ kind: "flash", id: current.id, flash: "nothing-heard" });
+  }
+
+  /** Whether a dictation may be kept: never under a zone's hold, during a pause with its own audio. */
+  #keepable(current: Current): boolean {
+    return !current.held && (!current.private || current.paused);
+  }
+
   /**
-   * `reason`, from the key's helper: `other-key` (a key or a click came with
-   * one key alone) is said in the capsule; ⎋ and a tap were meant. One the
-   * user cancelled (⎋, another key) after speech was heard is kept, marked
+   * Its text did not come within its patience: the paste is given up, the
+   * capsule says it is in Dictées, and the text is kept when it comes. Under
+   * a zone's hold nothing can be kept: the capsule waits, as before.
+   */
+  #tooLate(current: Current): void {
+    if (current.dropped || !this.#finishing.has(current) || !this.#keepable(current)) return;
+    current.late = true;
+    this.#deps.cleaner?.release(current.id);
+    this.#log("dictation.late", { model: current.settings.model });
+    // Its row now, so Dictées shows it while its text is made.
+    if (!current.paused) this.#markKept(current, false);
+    if (this.#lastStarted === current.id) {
+      this.#deps.post({ kind: "indicator", id: current.id, phase: "hidden" });
+      this.#deps.post({ kind: "flash", id: current.id, flash: "kept" });
+    }
+  }
+
+  /** The text of a dictation gone to Dictées: kept, never pasted; « Recoller » gives it. */
+  #keepLate(current: Current, engineText: string, text: string, paused: boolean): void {
+    this.#deps.cleaner?.release(current.id);
+    if (text === "") return;
+    if (!paused) this.#recordKept(current, engineText, text);
+    this.#last = {
+      id: current.id,
+      text,
+      said: text,
+      cleanup: null,
+      engineText,
+      model: current.settings.model,
+      startedWallMs: current.startedWallMs,
+      endedWallMs: current.endedWallMs ?? this.#now(),
+      private: false,
+      paused,
+      recorded: true,
+      deliveredAtMs: this.#now(),
+    };
+  }
+
+  /** A dictation whose engine failed: its audio and its row, no text. */
+  #keepWithoutText(current: Current): void {
+    if (current.paused) this.#keepPaused(current, "", "", false);
+    else if (!current.late) this.#markKept(current, false);
+  }
+
+  #markKept(current: Current, cancelled: boolean): void {
+    this.#deps.mark({
+      uid: current.id,
+      startedWallMs: current.startedWallMs,
+      endedWallMs: current.endedWallMs ?? this.#now(),
+      cancelled,
+      paused: false,
+      appBundleId: null,
+    });
+  }
+
+  /**
+   * `reason`, from the key's helper: ⎋ held, a tap, or the helper gone. One
+   * the user cancelled with ⎋ after speech was heard is kept, marked
    * cancelled, its text made as for any dictation and never pasted; one
    * cancelled for a deletion, the switch or core closing is not.
    */
@@ -584,10 +719,7 @@ export class DictationController {
     this.#current = null;
     if (current.stopTimer !== null) clearTimeout(current.stopTimer);
     current.endedWallMs = this.#now();
-    const kept =
-      (reason === "escape" || reason === "other-key") &&
-      current.heard &&
-      (!current.private || (current.paused && !current.held));
+    const kept = reason === "escape" && current.heard && this.#keepable(current);
     current.dropped = !kept;
     if (!kept) current.session.cancel();
     // Never pasted, so never cleaned: Claude's CLI started at the press goes unused.
@@ -605,10 +737,6 @@ export class DictationController {
       kept,
     });
     this.#deps.post({ kind: "indicator", id, phase: "hidden" });
-    // Not meant: the capsule says so, and whether it is kept in Dictées.
-    if (reason === "other-key") {
-      this.#deps.post({ kind: "flash", id, flash: kept ? "cancelled-kept" : "cancelled" });
-    }
     try {
       await this.#deps.helper.cancel(id);
     } catch {
@@ -633,14 +761,7 @@ export class DictationController {
         this.#keepPaused(current, result.text, text, true);
       } else if (text !== "") {
         this.#recordKept(current, result.text, text);
-        this.#deps.mark({
-          uid: current.id,
-          startedWallMs: current.startedWallMs,
-          endedWallMs: current.endedWallMs ?? this.#now(),
-          cancelled: true,
-          paused: false,
-          appBundleId: null,
-        });
+        this.#markKept(current, true);
       }
     } catch (error) {
       if (!current.dropped) {
@@ -759,10 +880,43 @@ export class DictationController {
     };
     this.#redoing.add(entry);
     try {
-      return await this.#redo(episodeId, chosen, engine, audio, entry.stop.signal);
+      const result = await this.#redo(episodeId, chosen, engine, audio, entry.stop.signal);
+      if (result.text !== null) {
+        const key = transcribedKey(episodeId, part);
+        this.#transcribed.delete(key);
+        this.#transcribed.set(key, {
+          episodeId,
+          fromMs: entry.fromMs,
+          toMs: entry.toMs,
+          text: result.text,
+        });
+        for (const old of this.#transcribed.keys()) {
+          if (this.#transcribed.size <= TRANSCRIBED_KEPT) break;
+          this.#transcribed.delete(old);
+        }
+      }
+      return result;
     } finally {
       this.#redoing.delete(entry);
     }
+  }
+
+  /**
+   * The text « Transcrire » made for an episode, or one dictation of it; null
+   * when none was made, or once its time or its episode was deleted.
+   */
+  transcribed(
+    episodeId: number,
+    part?: { readonly fromMs: number; readonly toMs: number },
+  ): string | null {
+    const key = transcribedKey(episodeId, part);
+    const entry = this.#transcribed.get(key);
+    if (entry === undefined) return null;
+    if (this.#deps.episodeSpan?.(episodeId) === null) {
+      this.#transcribed.delete(key);
+      return null;
+    }
+    return entry.text;
   }
 
   async #redo(
@@ -837,6 +991,9 @@ export class DictationController {
     if (current !== null && said(current)) void this.cancel(current.id);
     for (const redo of this.#redoing) {
       if (redo.toMs >= fromMs && redo.fromMs < toMs) redo.stop.abort();
+    }
+    for (const [key, entry] of this.#transcribed) {
+      if (entry.toMs >= fromMs && entry.fromMs < toMs) this.#transcribed.delete(key);
     }
   }
 
@@ -927,6 +1084,13 @@ export class DictationController {
   }
 }
 
+function transcribedKey(
+  episodeId: number,
+  part: { readonly fromMs: number; readonly toMs: number } | undefined,
+): string {
+  return part === undefined ? `${episodeId}` : `${episodeId}:${part.fromMs}:${part.toMs}`;
+}
+
 /** The cleanup the settings ask for (ADR 064); null when it is off. */
 function cleanupOf(settings: StoredSettings): CleanupChoice | null {
   return settings.cleanup === "off"
@@ -967,6 +1131,15 @@ function levelsOf(path: string, samples: number): { peakDb: number; rmsDb: numbe
     peak = Math.max(peak, frame / 160);
   }
   return { peakDb: dbfs(peak), rmsDb: dbfs(audio.length === 0 ? 0 : squares / audio.length) };
+}
+
+/** How many samples a dictation's file holds now; 0 when it is gone. */
+function fileSamples(path: string): number {
+  try {
+    return Math.floor(statSync(path).size / 2);
+  } catch {
+    return 0;
+  }
 }
 
 /** Samples [from, to) of a PCM16 LE file the helper is writing; what is not there yet is left out. */

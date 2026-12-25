@@ -3187,7 +3187,7 @@ export const apiLayer = Layer.effect(
         stop: (input) =>
           call(
             "dictation.stop",
-            Effect.promise(() => dictate.stop(input.id)),
+            Effect.promise(() => dictate.stop(input.id, input.spoiled === true)),
           ),
         cancel: (input) =>
           call(
@@ -3260,12 +3260,10 @@ export const apiLayer = Layer.effect(
           call(
             "dictation.text",
             Effect.suspend(() => {
-              const text = dictationEpisodeText(
-                db,
-                input.episodeId,
-                input.part,
-                input.said === true,
-              );
+              // Its own text, else what « Transcrire » made of it (gone with a deletion).
+              const text =
+                dictationEpisodeText(db, input.episodeId, input.part, input.said === true) ??
+                dictate.transcribed(input.episodeId, input.part);
               return text === null
                 ? Effect.fail(notFound(input.episodeId))
                 : Effect.succeed({ text });

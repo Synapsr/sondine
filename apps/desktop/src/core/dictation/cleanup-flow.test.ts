@@ -25,7 +25,7 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { DictationToMain } from "../../shared/core-messages";
 import { DictationCleaner } from "./cleaner";
-import { DictationController } from "./controller";
+import { DictationController, STOPPED_PATIENCE_MS } from "./controller";
 import { synthetic } from "./synthetic-audio";
 
 // A dictation cleaned before its paste (ADR 064), through the controller:
@@ -300,9 +300,9 @@ describe("a dictation cleaned before its paste", () => {
       await controller.start(ID);
       controller.started(ID, false);
       controller.progress(ID, audio.length, 0.5, false, true);
-      // The helper's `dictation.stopped` never comes: core ends it after 3 s.
+      // The helper's `dictation.stopped` never comes: core ends it after 30 s.
       const stopping = controller.stop(ID);
-      await vi.advanceTimersByTimeAsync(3_500);
+      await vi.advanceTimersByTimeAsync(STOPPED_PATIENCE_MS + 500);
       await stopping;
       await vi.waitFor(() => expect(deliveredText(posted)).toEqual([said]));
       expect(claude.asked).toHaveLength(0);

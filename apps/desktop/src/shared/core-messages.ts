@@ -265,8 +265,6 @@ export const DictationToMain = z.discriminatedUnion("kind", [
     /** `cleaning`: the text is cleaned before the paste (ADR 064); main says « Nettoyage ». */
     phase: z.enum(["recording", "transcribing", "cleaning", "hidden"]),
     level: z.number().min(0).max(1).optional(),
-    /** The microphone heard speech since it started (`recording` only). */
-    speechHeard: z.boolean().optional(),
     text: z.string().max(100_000).optional(),
   }),
   z.strictObject({
@@ -279,20 +277,11 @@ export const DictationToMain = z.discriminatedUnion("kind", [
     kind: z.literal("flash"),
     id: z.uuid(),
     /**
-     * `cancelled`: a key or a click came with one key alone; `-kept`: in
-     * Dictées, Sondine listening; `raw`: the cleanup gave nothing in time or
-     * was refused, and what was said went (ADR 064).
+     * `kept`: the text could not be pasted in time (its engine failed or was
+     * too slow), the dictation is in Dictées with its audio; `raw`: the
+     * cleanup gave nothing in time or was refused, and what was said went (ADR 064).
      */
-    flash: z.enum([
-      "nothing-heard",
-      "no-microphone",
-      "no-model",
-      "error",
-      "limit",
-      "cancelled",
-      "cancelled-kept",
-      "raw",
-    ]),
+    flash: z.enum(["nothing-heard", "no-microphone", "no-model", "error", "limit", "kept", "raw"]),
   }),
   z.strictObject({
     kind: z.literal("permission"),

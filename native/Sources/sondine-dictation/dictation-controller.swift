@@ -31,13 +31,13 @@ final class DictationController {
     private var pasteLastStatus: PasteLastStatus?
     /// The latest dictation's id; main's lines for an older one are ignored.
     private var current: String?
-    /// The current dictation heard speech, as core says: a click then no longer cancels a long hold.
-    private var speechHeard = false
     private var permissions: DictationPermissions?
     /// While one key alone is down: what had been typed and clicked at its press, and whether anything else came.
     private var press: PressMarks?
     /// When that key went down: how long a press that started nothing was held.
     private var pressedAt: TimeInterval?
+    /// Which key alone it is: a click spoils ⌥ or ⌘ before the threshold, not Fn.
+    private var pressKey: SoloKey?
     private var wake: DispatchSourceTimer?
     /// Fn answers at its press: its sound and capsule before the threshold, taken back if spoiled.
     private var early = EarlyAnswer()
@@ -154,6 +154,7 @@ final class DictationController {
             let trigger: DictationGesture.Trigger = if case .key = next.shortcuts.first { .key } else { .chord }
             gesture = gesture?.carried(into: next.mode, trigger: trigger) ?? DictationGesture(mode: next.mode, trigger: trigger)
             press = nil
+            pressKey = nil
             chordHold = ChordHold()
             takeBackEarly()
             wake?.cancel()
@@ -261,6 +262,7 @@ final class DictationController {
                 keyDowns: Self.keyDowns(), clicks: Self.clicks(), posted: keys.posted, escapes: escapeTap.filter.escapes, dirty: !alone
             )
             pressedAt = now
+            pressKey = soloTap.held
             let (action, wakeAt) = gesture.press(at: now, clean: alone)
             self.gesture = gesture
             act(action)
@@ -279,15 +281,17 @@ final class DictationController {
         case .up:
             wake?.cancel()
             earlyTimer?.cancel()
-            let clean = pressClean()
+            let startable = pressStartable()
             // Held past the threshold, its timer not yet fired (the main thread was busy): it started.
-            let started = gesture.tick(at: now, clean: clean)
+            let started = gesture.tick(at: now, clean: startable)
             self.gesture = gesture
             act(started, soundOut: started == .start && early.started())
             let before = gesture.state
-            let action = gesture.release(
-                at: now, clean: clean, onlyClicks: pressOnlyClicked(), speechHeard: speechHeard
-            )
+            // Something else came with the key: the helper's ear says whether anything was said.
+            let spoiled = !pressClean()
+            // Whether a press may start (tap mode) or lock; a recording ends whatever came.
+            let clean = gesture.recording ? !spoiled : startable
+            let action = gesture.release(at: now, clean: clean)
             self.gesture = gesture
             // Nothing started, no sound: said, so the misses can be counted.
             if action == nil, let pressedAt, let miss = PressMiss.of(state: before, clean: clean, heldFor: now - pressedAt) {
@@ -295,9 +299,10 @@ final class DictationController {
             }
             press = nil
             pressedAt = nil
+            pressKey = nil
             // Fn's early answer for a press that started nothing: taken back.
             if started == nil, early.ended() == .retract { retract() }
-            act(action)
+            act(action, spoiled: spoiled)
         }
     }
 
@@ -306,9 +311,12 @@ final class DictationController {
         press?.clean(keyDowns: Self.keyDowns(), clicks: Self.clicks(), posted: keys.posted, escapes: escapeTap.filter.escapes) ?? false
     }
 
-    /// Spoiled by clicks alone since the key went down.
-    private func pressOnlyClicked() -> Bool {
-        press?.onlyClicks(keyDowns: Self.keyDowns(), clicks: Self.clicks(), posted: keys.posted, escapes: escapeTap.filter.escapes) ?? false
+    /// Clean enough to start: a click does not spoil Fn, which is not how one clicks.
+    private func pressStartable() -> Bool {
+        press?.clean(
+            keyDowns: Self.keyDowns(), clicks: Self.clicks(), posted: keys.posted, escapes: escapeTap.filter.escapes,
+            clicksCount: pressKey.map { !EarlyAnswer.applies(to: $0) } ?? true
+        ) ?? false
     }
 
     /// How many keys the session has seen go down: read twice, compared. No keystroke is seen.
@@ -344,7 +352,7 @@ final class DictationController {
     private func tick() {
         guard var gesture else { return }
         earlyTimer?.cancel()
-        let action = gesture.tick(at: ProcessInfo.processInfo.systemUptime, clean: pressClean())
+        let action = gesture.tick(at: ProcessInfo.processInfo.systemUptime, clean: pressStartable())
         self.gesture = gesture
         if action == .start {
             act(action, soundOut: early.started())
@@ -371,7 +379,7 @@ final class DictationController {
     private func checkEarly() {
         earlyTimer?.cancel()
         earlyTimer = nil
-        let (step, next) = early.check(at: ProcessInfo.processInfo.systemUptime, clean: pressClean())
+        let (step, next) = early.check(at: ProcessInfo.processInfo.systemUptime, clean: pressStartable())
         switch step {
         case .show:
             if config?.sounds == true { sounds.play(.start) }
@@ -397,8 +405,9 @@ final class DictationController {
         if early.ended() == .retract { retract() }
     }
 
-    /// `soundOut`: Fn's early answer already played the start sound.
-    private func act(_ action: DictationGesture.Action?, soundOut: Bool = false) {
+    /// `soundOut`: Fn's early answer already played the start sound. `spoiled`:
+    /// another key or a click came with the key alone, said with its stop.
+    private func act(_ action: DictationGesture.Action?, soundOut: Bool = false, spoiled: Bool = false) {
         // Back at rest: the sounds' output closes a little later, once the last sound is out.
         defer { if gesture?.active != true { sounds.rest() } }
         guard let action else { return }
@@ -406,13 +415,12 @@ final class DictationController {
         case .start:
             let id = newDictationId()
             current = id
-            speechHeard = false
             send(.start(id: id))
             if !soundOut { play(.start) }
             indicator.record()
         case .stop:
             guard let current else { return }
-            send(.stop(id: current))
+            send(.stop(id: current, spoiled: spoiled))
             play(.stop)
             indicator.transcribe()
         case let .cancel(reason):
@@ -529,7 +537,6 @@ final class DictationController {
         switch update.phase {
         case .recording:
             guard gesture?.recording == true else { return }
-            speechHeard = speechHeard || update.speechHeard
             indicator.record(level: update.level ?? 0, text: update.text)
         case .transcribing:
             endRecording()

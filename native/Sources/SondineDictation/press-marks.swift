@@ -34,15 +34,13 @@ public struct PressMarks: Equatable, Sendable {
 
     /// Nothing typed or clicked since, nor another modifier moved. A paste of
     /// ours types too: then only the clicks and the modifiers tell.
-    public func clean(keyDowns now: UInt32, clicks nowClicks: UInt32, posted nowPosted: Int, escapes nowEscapes: Escapes = Escapes()) -> Bool {
-        guard !dirty, nowClicks == clicks else { return false }
+    /// `clicksCount`: false for Fn, which a click does not spoil (amended
+    /// 2026-12-25): it is not how one clicks, unlike ⌥ or ⌘.
+    public func clean(
+        keyDowns now: UInt32, clicks nowClicks: UInt32, posted nowPosted: Int, escapes nowEscapes: Escapes = Escapes(), clicksCount: Bool = true
+    ) -> Bool {
+        guard !dirty, !clicksCount || nowClicks == clicks else { return false }
         return nowPosted != posted || onlyEscapes(keyDowns: now, escapes: nowEscapes)
-    }
-
-    /// Spoiled by clicks alone: no key typed, no other modifier moved. A paste
-    /// of ours in between hides whether a key was typed: then not clicks alone.
-    public func onlyClicks(keyDowns now: UInt32, clicks nowClicks: UInt32, posted nowPosted: Int, escapes nowEscapes: Escapes = Escapes()) -> Bool {
-        !dirty && nowClicks != clicks && nowPosted == posted && onlyEscapes(keyDowns: now, escapes: nowEscapes)
     }
 
     /// The keys that went down since were ⎋ alone, or none.

@@ -169,12 +169,14 @@ extension CaptureEngine {
 
     // MARK: Recording
 
+    /// Its tick runs at `dictationQoS`, and its events go out at it; the timer goes with the
+    /// dictation (`finishDictation`, whatever ends it), so nothing stays raised after it.
     private func startDictationTimer(_ recording: DictationRecording) {
         guard options.timers else { return }
         let timer = DispatchSource.makeTimerSource(queue: queue)
         let interval = DispatchTimeInterval.milliseconds(options.dictationTickMs)
         timer.schedule(deadline: .now() + interval, repeating: interval, leeway: .milliseconds(10))
-        timer.setEventHandler { [weak self] in self?.dictationTick() }
+        timer.setEventHandler(qos: Self.dictationQoS, flags: .enforceQoS) { [weak self] in self?.dictationTick() }
         timer.resume()
         recording.timer = timer
     }
@@ -182,6 +184,7 @@ extension CaptureEngine {
     /// Every 100 ms while a dictation records: the microphone is drained (the 256 ms drain
     /// alone would make the text and the level late), then the dictation said.
     func dictationTick() {
+        qosObserver?("tick", qos_class_self())
         guard let recording = dictation, !stopped else { return }
         if case .track = recording.source { drainMicrophone(now: env.clock.anchor().continuousNs) }
         serviceDictation(progress: true)

@@ -1,11 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { dictationActions } from "./dictation-actions";
 
-// A row of Dictées (ADR 056): « Copier » only with the episode's text, read
-// again from core; a dictation not transcribed yet, its audio kept, offers
+// A row of Dictées (ADR 056): « Copier » wherever a text is shown, read again
+// from core; a dictation not transcribed yet, its audio kept, offers
 // « Transcrire » (Téo, 0.19.0: a cancelled dictation showed « Copier » and
-// nothing could be done). What « Transcrire » made is copied as core gives
-// it, never again from the page: one deleted meanwhile is not copied.
+// nothing could be done). What « Transcrire » made is copied from core too
+// (Téo, 0.29.0: its text was shown, nothing copied it), never from the page:
+// one deleted meanwhile is not copied.
 
 const item = (text: string, audioGone = false) => ({ text, audioGone });
 
@@ -17,10 +18,10 @@ describe("a dictation's actions", () => {
     });
   });
 
-  it("transcribes one without text, once, and never copies the page's own text", () => {
+  it("transcribes one without text, once, then copies what it made", () => {
     expect(dictationActions(item(""), null)).toEqual({ copy: false, transcribe: true });
     expect(dictationActions(item(""), "Penser au pain.")).toEqual({
-      copy: false,
+      copy: true,
       transcribe: false,
     });
   });
