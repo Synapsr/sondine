@@ -254,7 +254,7 @@ describe("the words an engine hears before it transcribes", () => {
     expect(vocabularyPromptWords(temp.db, 999)).toEqual([]);
   });
 
-  it("are none for a trace, a medium or a dictation", () => {
+  it("go with a trace, never with a medium or a dictation", () => {
     addVocabularyWord(temp.db, { word: "Sondine", nowMs: t0 });
     const { episodeId } = conversation(10, (track) => [segment(track, 10, 15, "bonjour")]);
     const set = (column: "size" | "context", value: string | null) =>
@@ -263,7 +263,7 @@ describe("the words an engine hears before it transcribes", () => {
         .run(value, episodeId);
     expect(vocabularyPromptWords(temp.db, episodeId)).toEqual(["Sondine"]);
     set("size", "trace");
-    expect(vocabularyPromptWords(temp.db, episodeId)).toEqual([]);
+    expect(vocabularyPromptWords(temp.db, episodeId)).toEqual(["Sondine"]);
     set("size", "conversation");
     for (const context of ["media", "dictation"]) {
       set("context", context);

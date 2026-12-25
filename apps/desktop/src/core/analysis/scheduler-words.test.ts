@@ -96,12 +96,12 @@ describe("the user's words before the engine transcribes", () => {
     for (const request of engine.requests) expect(request).not.toHaveProperty("words");
   });
 
-  it("go with no trace", async () => {
+  it("go with a trace too", async () => {
     setEpisode("size", "trace");
     const engine = engineWith({ words: { max: 500 } });
     await transcribed(engine);
     expect(engine.requests.length).toBeGreaterThan(0);
-    for (const request of engine.requests) expect(request).not.toHaveProperty("words");
+    for (const request of engine.requests) expect(request.words).toEqual(["Localify", "sondine"]);
   });
 
   it("go with no medium", async () => {

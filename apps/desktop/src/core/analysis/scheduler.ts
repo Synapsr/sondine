@@ -1999,10 +1999,10 @@ export class AnalysisScheduler {
       const segments: SegmentInput[] = [];
       const transcribed: RequestPlan[] = [];
       // The user's words, to an engine of this Mac that hears them before it
-      // transcribes (ADR 046): never to a server, never for a trace. Read once
+      // transcribes (ADR 046), traces included: never to a server. Read once
       // per attempt: a list changed later changes only later transcriptions.
       const words =
-        !remote && !trace && takesWords(engine.capabilities)
+        !remote && takesWords(engine.capabilities)
           ? vocabularyPromptWords(db, claim.episodeId)
           : [];
       /** Transcribes a request, halving it while the model stops at its limit. */
