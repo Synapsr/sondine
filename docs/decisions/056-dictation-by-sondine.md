@@ -871,9 +871,10 @@ begun 50 ms before each request (`slow-tap-bench-tests.swift`,
 
 Nothing is lost then: the stop is waited for, and the microphone's ring
 (10 s) keeps what was said during the call, which the queue drains into the
-file once it returns (the pre-roll is from before the call). But the capsule
-and its sound wait that long. Building taps off the
-engine queue is the way out that loses nothing; it is left for later.
+file once it returns (the pre-roll is from before the call). The capsule and
+its sound answer at once, as they are the key's helper's own; the words shown
+while speaking and the text wait that long. Building taps off the engine
+queue is the way out that loses nothing; it is left for later.
 
 ## Consequences
 
