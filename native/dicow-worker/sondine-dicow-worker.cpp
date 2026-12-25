@@ -24,9 +24,9 @@
 // words with a space before each, a comma after each and a period after the
 // last: « Sondine, Localify. »), whole words in the order given until the
 // prompt's 223 tokens are full (`dicow-words.h`). Bare words made DiCoW write
-// a name alone and stop on 4 % of short cuts (prompt/1, bench/results). Lines of one voice made of
-// those words only, three or more together, are decoded again without the
-// prompt and that text kept. `end` then says how many words came and were
+// a name alone and stop on 4 % of short cuts (prompt/1, bench/results). Lines
+// of one voice made of those words only, three or more together, are decoded
+// again without the prompt and that text kept. `end` then says how many words came and were
 // kept, never which: "words":{"method":"prompt/2","given":n,"kept":n,
 // "prompt_tokens":n,"again":n,"lines":n}. Without "words", or with an empty
 // array, nothing differs from a worker without them, byte for byte.

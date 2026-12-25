@@ -11,7 +11,7 @@ import { AnalysisScheduler } from "./scheduler";
 // Cloud's does, and a failure's reason is in `engine_config`.
 
 const BOOT = Date.UTC(2026, 11, 22, 8, 0, 0);
-const RUNTIME = "sondine-dicow-worker 1 (whisper.cpp 1.8.3)";
+const RUNTIME = "sondine-dicow-worker 2 (whisper.cpp 1.8.3)";
 
 let temp: TempDb;
 let scheduler: AnalysisScheduler | null;
