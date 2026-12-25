@@ -21,11 +21,13 @@
 //
 // It may also carry "words", the user's words (ADR 046), up to 500 strings:
 // they go before each window as Whisper's prompt (`<|startofprev|>`, then the
-// words with a space before each), whole words in the order given until the
-// prompt's 223 tokens are full (`dicow-words.h`). Lines of one voice made of
+// words with a space before each, a comma after each and a period after the
+// last: « Sondine, Localify. »), whole words in the order given until the
+// prompt's 223 tokens are full (`dicow-words.h`). Bare words made DiCoW write
+// a name alone and stop on 4 % of short cuts (prompt/1, bench/results). Lines of one voice made of
 // those words only, three or more together, are decoded again without the
 // prompt and that text kept. `end` then says how many words came and were
-// kept, never which: "words":{"method":"prompt/1","given":n,"kept":n,
+// kept, never which: "words":{"method":"prompt/2","given":n,"kept":n,
 // "prompt_tokens":n,"again":n,"lines":n}. Without "words", or with an empty
 // array, nothing differs from a worker without them, byte for byte.
 //
@@ -358,9 +360,8 @@ void on_voice_end(whisper_context *, whisper_state * state, int voice, void * us
     }
 }
 
-/** `word`'s tokens with a space before it, as the prompt holds it; empty when it cannot be read. */
-std::vector<whisper_token> prompt_tokens_of(const std::string & word) {
-    const std::string          text = " " + word;
+/** `text`'s tokens; empty when it cannot be read. */
+std::vector<whisper_token> tokens_of(const std::string & text) {
     std::vector<whisper_token> tokens(text.size() + 8);
     int n = whisper_tokenize(ctx, text.c_str(), tokens.data(), static_cast<int>(tokens.size()));
     if (n < 0) {
@@ -371,9 +372,15 @@ std::vector<whisper_token> prompt_tokens_of(const std::string & word) {
     return tokens;
 }
 
+/**
+ * A word's place in the prompt: its tokens with a space before it, then the
+ * separator's, tokenized apart so that a word ending in punctuation (« C++ »)
+ * counts as it is sent. The comma and the period are one token each in
+ * Whisper's vocabulary, so the last word's period takes its comma's room.
+ */
 int count_prompt_tokens(const char * word, void *) {
-    const auto tokens = prompt_tokens_of(word);
-    return tokens.empty() ? -1 : static_cast<int>(tokens.size());
+    const auto tokens = tokens_of(std::string(" ") + word);
+    return tokens.empty() ? -1 : static_cast<int>(tokens.size() + tokens_of(",").size());
 }
 
 /** What the user's words did in one request: counts only, never the words. */
@@ -504,10 +511,14 @@ void run_request(Request & r, buf_t * out) {
         use.given = given.size();
         use.kept  = dicow_words_fit(given.data(), given.size(), count_prompt_tokens, nullptr, DICOW_PROMPT_TOKENS, &use.tokens);
         kept.assign(r.words.begin(), r.words.begin() + static_cast<long>(use.kept));
-        for (const auto & w : kept) {
-            const auto tokens = prompt_tokens_of(w);
+        const auto comma = tokens_of(","), period = tokens_of(".");
+        for (size_t i = 0; i < kept.size(); i++) {
+            const auto tokens = tokens_of(" " + kept[i]);
+            const auto & after = i + 1 < kept.size() ? comma : period;
             prompt.insert(prompt.end(), tokens.begin(), tokens.end());
+            prompt.insert(prompt.end(), after.begin(), after.end());
         }
+        use.tokens = static_cast<int>(prompt.size());
     }
     std::string          language = r.language;
     int                  from[DICOW_LANGUAGE_WINDOWS];
@@ -670,7 +681,7 @@ void run_request(Request & r, buf_t * out) {
                all.cut, all.total, all.skipped);
     if (use.given > 0) {
         buf_printf(out,
-                   ",\"words\":{\"method\":\"prompt/1\",\"given\":%zu,\"kept\":%zu,\"prompt_tokens\":%d,\"again\":%d,"
+                   ",\"words\":{\"method\":\"prompt/2\",\"given\":%zu,\"kept\":%zu,\"prompt_tokens\":%d,\"again\":%d,"
                    "\"lines\":%d}",
                    use.given, use.kept, use.tokens, use.again, use.lines);
     }

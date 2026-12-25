@@ -316,7 +316,7 @@ describe("DiCoW on this Mac", () => {
     const argv = entries().find((entry) => entry["event"] === "start")?.["argv"];
     expect(JSON.stringify(argv)).not.toMatch(/Sondine|Localify/);
     expect(result.provenance.config).toMatchObject({
-      words: "prompt/1",
+      words: "prompt/2",
       wordsGiven: 2,
       wordsKept: 2,
       wordsPromptTokens: 4,

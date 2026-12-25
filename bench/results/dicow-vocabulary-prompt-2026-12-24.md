@@ -120,6 +120,40 @@ Against today (the same worker, no `words`) on the same requests.
 - **Without words, the same output**: the new worker with no `words` against
   today's worker on every French request, member for member.
 
+## prompt/1 failed; prompt/2, fixed before its figures
+
+`prompt/1` (the words bare, one after the other) was measured first, as
+above. It invented almost nothing, but it lost speech: on VoxPopuli, 15 of
+376 cuts (20 words) and 19 (50 words) came out with under half of today's
+words, most often the name that opens the sentence and nothing after it
+(« Nistelrooy » for a 35-word sentence that opens with it, « Trump » for 22
+words), or a short sentence never said. With 50 words, 15 of 214 traces came
+out empty. The WER outside names rose by 2.0 points (20 words) and 3.9 (50),
+over the bound of 0.5, so **no size of prompt/1 is eligible**. The meetings
+lost nothing (tcpWER +0.06 and +0.18). Its figures are in the table below.
+
+A guard on the rate of words (a voice's window under 0.5 word per second of
+its speech decoded again without the prompt) was tried offline on those runs
+and set aside: it caught 8 of the 15 cuts and would have decoded again about
+one meeting window in five.
+
+A bare list of names reads to the model as a list to go on with. One probe,
+on VoxPopuli only with the list of 20, gave each word a comma and the last a
+period (the words themselves carried them, so the echo guard did not apply):
+4 cuts under half instead of 15, the WER outside names 10.26 % against 10.29 %
+today, names found 83.4 % against 74.2 %. That figure was seen before this
+section was written, so it decides nothing.
+
+**prompt/2**, the worker's prompt from here: `<|startofprev|>`, each word
+with a space before it and a comma after it, a period after the last
+(« Sondine, Localify. »), then `<|startoftranscript|>`. The separator is
+tokenized apart from the word; with it a word costs one token more, so fewer
+fit in 223 tokens. Nothing else changes: the words, their order, the echo
+guard, the data, the lists and the rule of choice above. Every condition is
+run again with prompt/2 (the traps' list is dropped: inventions are not what
+failed), and the check that the output without words is the same is run
+again on this worker.
+
 ## The rule of choice
 
 Over all French requests:

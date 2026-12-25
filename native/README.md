@@ -289,7 +289,8 @@ end]` that `speech diarize` found, which the worker turns into each voice's
 STNO mask (`dicow-turns.c`, as `apps/compute/dicow-worker/worker.py` does).
 It may carry `words` too, the user's Vocabulary (ADR 046), up to 500
 strings: the worker puts them before each window as Whisper's prompt,
-whole words in the order given until 223 tokens, and decodes again without
+between commas and ending with a period (« Sondine, Localify. »), whole
+words in the order given until 223 tokens, and decodes again without
 them a voice's lines made only of those words, three or more together
 (`dicow-words.c`). `end` then counts them (`words`), never naming one.
 Without the member, or with an empty array, the output is the same as
