@@ -241,9 +241,10 @@ these runs, under the DiCoW lock. All French requests: 16 meeting slices
 (1.33 h), 376 VoxPopuli cuts with a name (1.29 h), 214 traces. « Today » is
 the same worker without words.
 
-**Without words, the same output.** Both workers (`prompt/1`'s and
-`prompt/2`'s) against the earlier study's worker: the 606 French requests
-and the 141 English ones are the same member for member (time aside).
+**Without words, the same output.** The three workers (`prompt/1`'s,
+`prompt/2`'s and `prompt/3`'s) against the earlier study's worker: the 606
+French requests are the same member for member (time aside), and the 141
+English ones with the first two.
 
 | Prompt, words  | Names found (VoxPopuli) | Invented: meetings, VoxPopuli, traces | WER outside names | tcpWER  | Cuts under half, traces emptied | Same voice | Loop events |
 | -------------- | ----------------------- | ------------------------------------- | ----------------- | ------- | ------------------------------- | ---------- | ----------- |
@@ -254,6 +255,7 @@ and the 141 English ones are the same member for member (time aside).
 | prompt/2, 20   | 83.4 %                  | 0, 0, 0                               | 10.26 %           | 32.93 % | 4, 4                            | 99.94 %    | 0           |
 | prompt/2, 50   | 82.0 %                  | 0, 1, 0                               | 10.33 %           | 32.96 % | 5, 6                            | 99.93 %    | 1           |
 | prompt/2, 100² | 80.6 %                  | 0, 2, 0                               | 10.27 %           | 33.16 % | 3, 8                            | 99.91 %    | 2           |
+| prompt/3, 20   | 83.7 %                  | 0, 0, 0                               | 9.83 %            | 32.98 % | 1, 0                            | 99.94 %    | 0           |
 
 ¹ VoxPopuli: 328 of the 376 cuts (its batch stopped when the queue was cut
 short once prompt/1 had failed); against today on the same 328, 73.7 % and
@@ -274,12 +276,30 @@ short once prompt/1 had failed); against today on the same 328, 73.7 % and
   « on arrive », and « facile » for « ah si là »); the WER on traces rises from
   45.68 % to 47.01 %.
 
+**prompt/3, 20 words** (2026-12-25). The guards decoded again 1 line of the
+16 meeting slices (kept), 2 lines and 3 voices of the 376 VoxPopuli cuts (1
+and 2 kept), and 18 trace voices of 214 (4 kept, the 4 traces prompt/2
+emptied, now today's text exactly); the echo guard, none. Of prompt/2's 4
+cuts under half, 3 are today's text again (« Au nom du Conseil… » by the
+hollow line, « Boutonnet… » and « Je cite. » by the thin voice); the one
+left is the cut of 1.5 s (« No me » for « et ma tessua non mais »). One trace
+of 214 has under half of today's words (« Dawnay » for « dans le nez »,
+today's 3 words), none is empty. No name invented anywhere, none in the
+first 10 s or on a quiet voice; the median word start stays at 40 ms, no
+language changed, no loop event; the meetings lost no word; the WER on
+traces 46.75 % against 45.68 % today (47.01 % with prompt/2).
+
 **Cost** (`timing.py`, prompt/2, 22 requests taking turns, two rounds, peak
 memory of the worker): with 20 words, +3.8 % time on the meetings and −0.2 %
 on VoxPopuli, 1,936 MB against 1,901 MB; with 50, +12.0 % and −2.9 %, 1,964
 MB; with 100, +10.7 % and +8.7 %, 1,963 MB. The time in the queues above
 (+15.2 % for 20 words on the meetings) ran beside other work and is not the
-measure.
+measure. **prompt/3** (`timing.py` again, the same 22 requests): with 20
+words, +10.4 % time on the meetings and −2.0 % on VoxPopuli, 1,939 MB
+against 1,905 MB; with 50, +21.9 % and +17.3 %; with 100, +12.4 % and +0.1 %.
+On the meetings that is mostly the spread of the machine, not the guards:
+the same slice without words took 60 s in one round and 108 s in the other,
+and the guards decoded again one line of the two slices with 20 words.
 
 **Order** (prompt/2, the list of 50 reversed, first halves): names 80.2 %
 against 81.0 %, WER outside names 10.94 % against 11.12 %, 0 invented
@@ -290,6 +310,15 @@ result.
 **English** (prompt/2, 50 words, VoxPopuli English's 141 cuts with a name):
 names found 83.8 % against 72.9 % today, none invented, WER outside names
 14.60 % against 15.78 %.
+
+**Japanese** (prompt/3, FLEURS ja_jp's first 120 utterances, 0.4 h):
+without words and with the first 20 words of the English list, no guard
+fired on any utterance; the character error rate (punctuation and spaces
+aside) is 5.52 % with the words against 6.26 % without, the text changed on
+59 of 120, the language stayed Japanese on all. Today's 120 lines of 4 s or
+more hold 2.2 to 5 text tokens a second (median 3.56): none under the hollow
+line's 1.5. So the guard's threshold, counted in tokens, holds in a language
+written without spaces, on read speech.
 
 Spanish was not run: no time was left for cutting FLEURS. The traps' list
 was dropped with prompt/1 (above).
@@ -306,16 +335,32 @@ was dropped with prompt/1 (above).
 3. **N = 20**: 50 finds 1.4 points fewer names than 20, and 100 fewer still.
 4. **Traces** get the words: with 20, no trace has a name invented.
 5. **Worth it**: 83.4 % against 74.2 %, +9.2 points (at least 3).
+6. **prompt/3, 20** (its own rule, above): kept. 1 cut under half against
+   none today (at most 1 more); no trace emptied (none today), so **traces
+   keep the words**; +10.4 % time on the meetings (at most +15 %), +34 MB;
+   no name invented an hour in meetings; WER outside names −0.46 point;
+   tcpWER +0.25; word start unchanged; 99.94 % same voice; no loop event; no
+   language changed. Names found 83.7 % against 74.2 % (+9.5 points). In
+   Japanese, no guard fired and the character error rate fell by 0.74 point:
+   no limit to report. The app's worker is prompt/3, with N = 20.
 
 ## What is fragile
 
 - prompt/2 was written after prompt/1's figures were read, and its one probe
   (VoxPopuli, 20 words) before its section was committed; every other figure
-  of prompt/2 came after.
+  of prompt/2 came after. prompt/3's guards were set after prompt/2's cuts
+  and the maintainer's two lines were seen, and its section committed before
+  any figure of prompt/3 but a check of the 9 cases it was built for.
 - 20 words of a list: a user with more words gives the engine only the 20
   last changed; the others are still spelled by `vocabulary/3` and `/4`
   after it.
 - Names found are measured on VoxPopuli's speeches, one voice reading a
   name; meetings have no listed name said, so they measure only harm.
-- 4 traces in 214 lose what they said.
+- With prompt/3, 1 cut of 1.5 s and 1 trace in 214 keep under half of what
+  they said; the thin-voice guard decodes again 18 traces in 214 to keep 4,
+  each a second decoding of a short request.
+- The time is measured on 2 meeting slices whose own time, without words,
+  moved by 80 % from one round to the other; +10.4 % is near the bound.
+- Japanese is read speech, one voice: the hollow line was not seen there,
+  so the guard's tokens a second are checked against false alarms only.
 - The echo guard is built and tested without a model, and ran once here.

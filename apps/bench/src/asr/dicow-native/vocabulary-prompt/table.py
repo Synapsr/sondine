@@ -14,7 +14,7 @@ f = lambda x, d=1: "—" if x is None else f"{x:.{d}f}"
 print("| Prompt, words | Names found (VoxPopuli) | Invented: meetings, VoxPopuli, traces | WER outside names | tcpWER | Cuts under half, traces emptied | Same voice | Loops |")
 print("| --- | --- | --- | --- | --- | --- | --- | --- |")
 s = sc("a20"); print(f"| today | {f(s['vox']['found_today_pct'])} % | {s['summre']['inv_today']}, {s['vox']['inv_today']}, 0 | {f(s['vox']['uwer_today'],2)} % | {f(s['summre']['tcpwer_today'],2)} % | 0, 0 | 100 % | 0 |")
-for p, runs in (("prompt/1", ("a20", "a50", "a100")), ("prompt/2", ("p2-a20", "p2-a50", "p2-a100"))):
+for p, runs in (("prompt/1", ("a20", "a50", "a100")), ("prompt/2", ("p2-a20", "p2-a50", "p2-a100")), ("prompt/3", ("p3-a20",))):
     for r in runs:
         s = sc(r)
         if "vox" not in s: continue
