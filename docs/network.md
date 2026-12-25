@@ -99,7 +99,8 @@ has a token per Mac.
   the model's SHA-256, the engine's version, the audio's length, an optional
   language, the time of the Mac's clock, and the place's token. iPhone
   recordings too, once on the Mac.
-- **What does not:** text, voice profiles, names given to voices, the
+- **What does not:** text (the Vocabulary's words included: only an engine
+  of this Mac hears them, ADR 046), voice profiles, names given to voices, the
   database, added context, the journal, dictations, traces, deleted passages,
   and any episode of a private zone that keeps no text, even on « Transcrire
   maintenant ». Zones do not cover imported files and iPhone recordings. Next to such a zone, no margin around the speech goes.
