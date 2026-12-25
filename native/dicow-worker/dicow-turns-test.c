@@ -259,19 +259,41 @@ static void test_words_fit(void) {
     EXPECT(kept == 74 && used == 222, "74 words of 3 tokens in 223, got %zu in %d", kept, used);
 }
 
-static void test_thin(void) {
-    // The cases the guards are for: 21 tokens for 26.3 s, 6 for 13.1 s, a name for 16.5 s.
+static void test_hollow(void) {
+    // The cases the hollow line is for: 21 tokens for 26.3 s, 6 for 13.1 s.
     EXPECT(dicow_line_hollow(31.4, 57.7, 21), "21 tokens in 26.3 s is hollow");
     EXPECT(dicow_line_hollow(6.4, 19.5, 8), "8 tokens in 13.1 s is hollow");
     EXPECT(!dicow_line_hollow(0.0, 26.3, 60), "60 tokens in 26.3 s is speech");
     EXPECT(!dicow_line_hollow(0.0, 3.9, 1), "a line under 4 s is never hollow");
     EXPECT(dicow_line_hollow(0.0, 4.0, 5), "5 tokens in 4 s is hollow");
     EXPECT(!dicow_line_hollow(0.0, 4.0, 6), "6 tokens in 4 s is not");
-    EXPECT(dicow_voice_thin(0.8, 0, 0), "a voice of 0.8 s with no line is emptied");
-    EXPECT(!dicow_voice_thin(0.2, 0, 0), "nor under 0.3 s of turns");
-    EXPECT(dicow_voice_thin(16.5, 1, 7), "7 tokens for 16.5 s of turns is thin");
-    EXPECT(!dicow_voice_thin(16.5, 2, 40), "40 tokens for 16.5 s is not");
-    EXPECT(!dicow_voice_thin(3.9, 1, 1), "a voice under 4 s with a line is not thin");
+}
+
+static void test_uncovered(void) {
+    // Voice 7 speaks 0-10, then 10.4-24 (one stretch: 0.4 s of silence), then 30-31; voice 2 speaks 40-60.
+    dicow_turn  items[] = { { 7, 10.4, 24.0 }, { 7, 0.0, 10.0 }, { 2, 40.0, 60.0 }, { 7, 30.0, 31.0 } };
+    dicow_turns turns   = { items, 4, 4, true, NULL };
+    double      out[8];
+    // Lines for 0-3.5 and 18-24: the name that stops the voice, then 14.5 s of nothing.
+    const double lines[] = { 18.0, 24.0, 0.0, 3.5 };
+    EXPECT(dicow_uncovered(&turns, 7, lines, 2, out, 4) == 1, "one stretch left uncovered");
+    EXPECT(out[0] == 3.5 && out[1] == 18.0, "3.5 to 18.0, not %.2f to %.2f", out[0], out[1]);
+    // 1 s at 30-31 is under 2 s; a line that ends 1.9 s before the stretch's end leaves too little.
+    const double near[] = { 0.0, 22.1 };
+    EXPECT(dicow_uncovered(&turns, 7, near, 1, out, 4) == 0, "1.9 s at the end is under 2 s");
+    const double end[] = { 0.0, 22.0 };
+    EXPECT(dicow_uncovered(&turns, 7, end, 1, out, 4) == 1 && out[0] == 22.0 && out[1] == 24.0, "2 s at the end is");
+    // A voice with no line: each stretch of 0.3 s or more.
+    EXPECT(dicow_uncovered(&turns, 7, NULL, 0, out, 4) == 2, "a voice with no line: both its stretches");
+    EXPECT(out[0] == 0.0 && out[1] == 24.0 && out[2] == 30.0 && out[3] == 31.0, "0-24 and 30-31");
+    dicow_turn  trace[] = { { 0, 0.1, 0.35 } };
+    dicow_turns short_turns = { trace, 1, 1, true, NULL };
+    EXPECT(dicow_uncovered(&short_turns, 0, NULL, 0, out, 4) == 0, "0.25 s with no line is too short");
+    // Lines of another voice cover nothing of this one; more stretches than room are still counted.
+    EXPECT(dicow_uncovered(&turns, 2, NULL, 0, out, 0) == 1, "counted without room");
+    const double gaps[] = { 2.0, 4.0, 6.5, 8.0, 12.0, 13.0 };
+    EXPECT(dicow_uncovered(&turns, 7, gaps, 3, out, 4) == 4, "0-2, 4-6.5, 8-12, 13-24: %ld",
+           dicow_uncovered(&turns, 7, gaps, 3, out, 4));
 }
 
 /** `TEXT<TAB>WORD|WORD…<TAB>COUNT`, `-` for no word. */
@@ -319,7 +341,8 @@ int main(int argc, char ** argv) {
     each_line(argv[6], 0);
     test_words_fit();
     test_words_listed(argv[7]);
-    test_thin();
+    test_hollow();
+    test_uncovered();
     test_language(argv[3]);
     test_language_windows(argv[4]);
     test_voices_by_first_appearance();

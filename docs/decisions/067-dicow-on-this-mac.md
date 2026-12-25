@@ -235,7 +235,7 @@ transcribes with it (Téo, 2026-12-22).
   `words: { max: 500 }`. The `transcribe` message may carry `"words"`, up to
   500 strings of 1 to 100 bytes, never the process's arguments; a malformed
   array is the protocol's `invalid_argument` (option `words`), with golden
-  fixtures beside the turns'. The worker's prompt (`prompt/3`'s, as `prompt/2`'s):
+  fixtures beside the turns'. The worker's prompt (`prompt/4`'s, as `prompt/2`'s):
   `<|startofprev|>`, each word with a space before it and a comma after it, a
   period after the last (« Sondine, Localify. »), the separator tokenized
   apart; the same on every window (`carry_initial_prompt`), nothing of the
@@ -261,30 +261,39 @@ transcribes with it (Téo, 2026-12-22).
   sees them. A line of 4 s or more under 1 word a second flagged those two
   and none of 357 short lines without the list, 2,300 and 2,306 lines of two
   calls without and with a list, or 139 lines of a noisy conversation with
-  one. So two more guards follow the echo guard (`prompt/3`), only when the
-  request had words, each decoding a voice again without the prompt and
-  keeping the new text only when it holds more text tokens (Whisper's
-  tokens, so that a language written without spaces counts too):
-  **hollow line**, a line of 4 s or more under 1.5 text tokens a second
-  (`dicow_line_hollow`), decoded again over its extent, the new lines whose
-  middle falls inside replacing it; **thin voice**, a voice that speaks
-  0.3 s or more in its turns and gives no line, or 4 s or more and under 1
-  text token a second of its turns (`dicow_voice_thin`: the name that stops
-  the voice, an emptied trace), decoded again whole, its new lines replacing
-  the voice's. `end` carries
-  `words: { method, given, kept, prompt_tokens, again, lines, hollow,
-  hollow_kept, thin, thin_kept }`, counts only, and only when words were
-  given; the run's `engine_config` keeps them as `words` (the method),
-  `wordsGiven`, `wordsKept`, `wordsPromptTokens`, `wordsAgain`, `wordsLines`,
-  `wordsHollow`, `wordsHollowKept`, `wordsThin`, `wordsThinKept`. stderr
+  one. So two more guards follow the echo guard, only when the request had
+  words, each decoding a voice again without the prompt. **Hollow line**: a
+  line of 4 s or more under 1.5 text tokens a second (`dicow_line_hollow`;
+  Whisper's tokens, so that a language written without spaces counts too),
+  decoded again over its extent, the new lines whose middle falls inside
+  replacing it only when they hold more text tokens. **Uncovered speech**
+  (`prompt/4`): `prompt/3` had a « thin voice » guard instead (a voice with
+  no line, or under 1 text token a second of its turns, decoded again
+  whole), and the coordinating thread then found, on a conversation of 44
+  min, two stretches of one voice (13.5 s and 23.3 s, 147 words of 7,938
+  without the list) with no line at all, of any voice, while that voice had
+  lines before and after. The patch's loop skips a voice's window whose
+  first token is `<|endoftext|>`, and whisper.cpp what is left of a window
+  that ends on a single timestamp: with the prompt, either can leave speech
+  without a line. Rather than change the patch (its sha256, its output
+  without words), the worker looks at the result: a voice's turns joined
+  across silences of 0.5 s or less, minus the extent of its lines
+  (`dicow_uncovered`); each stretch left of 2 s or more, or of 0.3 s when
+  the voice has no line at all, is decoded again over its extent, and the
+  lines it gives whose middle falls inside are added, nothing replaced.
+  `end` carries `words: { method, given, kept, prompt_tokens, again, lines,
+  hollow, hollow_kept, uncovered, uncovered_added }`, counts only, and only
+  when words were given; the run's `engine_config` keeps them as `words`
+  (the method), `wordsGiven`, `wordsKept`, `wordsPromptTokens`,
+  `wordsAgain`, `wordsLines`, `wordsHollow`, `wordsHollowKept`,
+  `wordsUncovered`, `wordsUncoveredAdded`. stderr
   counts them too, never a word. Without
   `words`, or with an empty array, the output is the same byte for byte
   (checked on the 606 French requests of the bench). Measured in
-  `bench/results/dicow-vocabulary-prompt-2026-12-24.md`: with 20 words the
-  guards decoded again 1 line of 16 meeting slices, 2 lines and 3 voices of
-  376 VoxPopuli cuts and 18 voices of 214 traces; 1 cut under half instead
-  of `prompt/2`'s 4, no trace emptied instead of 4, +10.4 % time on the
-  meetings; in Japanese (120 FLEURS utterances), no guard fired.
+  `bench/results/dicow-vocabulary-prompt-2026-12-24.md`: with `prompt/3` and
+  20 words, 1 cut under half instead of `prompt/2`'s 4, no trace emptied
+  instead of 4, +10.4 % time on the meetings; in Japanese (120 FLEURS
+  utterances), no guard fired.
 - **Word times.** DTW on large-v3's ten alignment heads, never the turbo
   heads in DiCoW's `generation_config.json` (they give 818 ms median),
   clamped to its segment. A token's boundaries sit halfway between its DTW

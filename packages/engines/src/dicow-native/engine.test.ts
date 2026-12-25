@@ -316,7 +316,7 @@ describe("DiCoW on this Mac", () => {
     const argv = entries().find((entry) => entry["event"] === "start")?.["argv"];
     expect(JSON.stringify(argv)).not.toMatch(/Sondine|Localify/);
     expect(result.provenance.config).toMatchObject({
-      words: "prompt/3",
+      words: "prompt/4",
       wordsGiven: 2,
       wordsKept: 2,
       wordsPromptTokens: 4,
@@ -324,8 +324,8 @@ describe("DiCoW on this Mac", () => {
       wordsLines: 0,
       wordsHollow: 1,
       wordsHollowKept: 1,
-      wordsThin: 0,
-      wordsThinKept: 0,
+      wordsUncovered: 2,
+      wordsUncoveredAdded: 1,
     });
     // The run says how many words, never which.
     expect(JSON.stringify(result.provenance)).not.toMatch(/Sondine|Localify/);

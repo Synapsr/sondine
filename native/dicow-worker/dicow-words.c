@@ -244,7 +244,61 @@ bool dicow_line_hollow(double start, double end, int text_tokens) {
     return length >= DICOW_HOLLOW_MIN_S && text_tokens < DICOW_HOLLOW_TOKENS_PER_S * length;
 }
 
-bool dicow_voice_thin(double talk_s, int lines, int text_tokens) {
-    if (lines == 0) return talk_s >= DICOW_EMPTIED_MIN_S;
-    return talk_s >= DICOW_THIN_MIN_S && text_tokens < DICOW_THIN_TOKENS_PER_S * talk_s;
+static int by_start(const void * a, const void * b) {
+    const double x = ((const double *) a)[0], y = ((const double *) b)[0];
+    return (x > y) - (x < y);
+}
+
+long dicow_uncovered(const dicow_turns * turns, int speaker, const double * lines, size_t n_lines, double * out,
+                     size_t max) {
+    size_t   n    = 0;
+    double * talk = malloc(2 * (turns->n + 1) * sizeof(double));
+    double * span = malloc(2 * (n_lines + 1) * sizeof(double));
+    if (talk == NULL || span == NULL) {
+        free(talk);
+        free(span);
+        return -1;
+    }
+    for (size_t t = 0; t < turns->n; t++) {
+        if (turns->items[t].speaker != speaker || turns->items[t].end <= turns->items[t].start) continue;
+        talk[2 * n]     = turns->items[t].start;
+        talk[2 * n + 1] = turns->items[t].end;
+        n++;
+    }
+    memcpy(span, lines, 2 * n_lines * sizeof(double));
+    qsort(talk, n, 2 * sizeof(double), by_start);
+    qsort(span, n_lines, 2 * sizeof(double), by_start);
+    const double min   = n_lines == 0 ? DICOW_EMPTIED_MIN_S : DICOW_UNCOVERED_MIN_S;
+    long         found = 0;
+    size_t       l     = 0;
+    for (size_t t = 0; t < n;) {
+        // One stretch of speech: turns joined across short silences.
+        double from = talk[2 * t], to = talk[2 * t + 1];
+        for (t++; t < n && talk[2 * t] <= to + DICOW_UNCOVERED_GAP_S; t++)
+            if (talk[2 * t + 1] > to) to = talk[2 * t + 1];
+        // Lines that end before it cover nothing of it, nor of the next.
+        while (l < n_lines && span[2 * l + 1] <= from) l++;
+        double at = from;
+        for (size_t k = l; k < n_lines && span[2 * k] < to && at < to; k++) {
+            if (span[2 * k + 1] <= at) continue;
+            if (span[2 * k] > at && span[2 * k] - at >= min) {
+                if ((size_t) found < max) {
+                    out[2 * found]     = at;
+                    out[2 * found + 1] = span[2 * k];
+                }
+                found++;
+            }
+            if (span[2 * k + 1] > at) at = span[2 * k + 1];
+        }
+        if (to - at >= min) {
+            if ((size_t) found < max) {
+                out[2 * found]     = at;
+                out[2 * found + 1] = to;
+            }
+            found++;
+        }
+    }
+    free(talk);
+    free(span);
+    return found;
 }

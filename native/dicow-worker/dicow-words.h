@@ -38,11 +38,12 @@ extern "C" {
 /** A line this long or longer is hollow under DICOW_HOLLOW_TOKENS_PER_S text tokens a second. */
 #define DICOW_HOLLOW_MIN_S 4.0
 #define DICOW_HOLLOW_TOKENS_PER_S 1.5
-/** A voice that speaks this long in its turns and gives no line is emptied. */
+/** A voice's turns are joined across a silence this short or shorter before what no line covers is measured. */
+#define DICOW_UNCOVERED_GAP_S 0.5
+/** A stretch of a voice's speech this long or longer that none of its lines covers is decoded again. */
+#define DICOW_UNCOVERED_MIN_S 2.0
+/** For a voice with no line at all, a stretch this long or longer is (a trace emptied by the prompt). */
 #define DICOW_EMPTIED_MIN_S 0.3
-/** A voice that speaks this long or longer is thin under DICOW_THIN_TOKENS_PER_S text tokens a second of its turns. */
-#define DICOW_THIN_MIN_S 4.0
-#define DICOW_THIN_TOKENS_PER_S 1.0
 
 typedef struct {
     /** Pointers into the parsed line, valid while it lives; copied by the worker. */
@@ -100,12 +101,17 @@ int dicow_words_listed(const char * text, const char * const * words, size_t n);
 bool dicow_line_hollow(double start, double end, int text_tokens);
 
 /**
- * Whether a voice decoded with the user's words gave too little: none of its
- * lines while it speaks DICOW_EMPTIED_MIN_S or more in its turns, or under
- * DICOW_THIN_TOKENS_PER_S text tokens a second of its turns once they reach
- * DICOW_THIN_MIN_S (the prompt can make DiCoW write a name and stop).
+ * The stretches of `speaker`'s speech that none of its lines covers: its
+ * turns, joined across silences of at most DICOW_UNCOVERED_GAP_S, minus the
+ * `n_lines` spans in `lines` (start then end, in seconds). The prompt can make
+ * DiCoW skip a voice's window, or stop after a name, and leave no line at all
+ * there. Only the stretches long enough to be decoded again are kept:
+ * DICOW_UNCOVERED_MIN_S, or DICOW_EMPTIED_MIN_S when the voice has no line.
+ * They go into `out` as pairs, at most `max`; returns how many there are,
+ * more than `max` when they do not all fit, or -1 without memory.
  */
-bool dicow_voice_thin(double talk_s, int lines, int text_tokens);
+long dicow_uncovered(const dicow_turns * turns, int speaker, const double * lines, size_t n_lines, double * out,
+                     size_t max);
 
 #ifdef __cplusplus
 }

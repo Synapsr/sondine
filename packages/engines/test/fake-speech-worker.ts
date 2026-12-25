@@ -133,7 +133,7 @@ function dicowEnd(id: string, turns: unknown, words?: unknown) {
     ...(Array.isArray(words) && words.length > 0
       ? {
           words: {
-            method: "prompt/3",
+            method: "prompt/4",
             given: words.length,
             kept: words.length,
             prompt_tokens: 2 * words.length,
@@ -141,8 +141,8 @@ function dicowEnd(id: string, turns: unknown, words?: unknown) {
             lines: 0,
             hollow: 1,
             hollow_kept: 1,
-            thin: 0,
-            thin_kept: 0,
+            uncovered: 2,
+            uncovered_added: 1,
           },
         }
       : {}),

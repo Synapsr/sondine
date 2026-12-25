@@ -25,14 +25,15 @@
 // last: « Sondine, Localify. »), whole words in the order given until the
 // prompt's 223 tokens are full (`dicow-words.h`). Bare words made DiCoW write
 // a name alone and stop on 4 % of short cuts (prompt/1, bench/results). Three
-// guards then decode a voice again without the prompt (prompt/3): lines made of
+// guards then decode a voice again without the prompt (prompt/4): lines made of
 // those words only, three or more together (echoes), whose text replaces
-// them; a line of 4 s or more with under 1.5 text tokens a second (hollow);
-// a voice with no line, or under 1 text token a second of its turns (thin).
-// The last two keep the new text only when it holds more tokens. `end` then
-// says how many words came and were kept, never which:
-// "words":{"method":"prompt/3","given":n,"kept":n,"prompt_tokens":n,
-// "again":n,"lines":n,"hollow":n,"hollow_kept":n,"thin":n,"thin_kept":n}.
+// them; a line of 4 s or more with under 1.5 text tokens a second (hollow),
+// replaced only when the new text holds more tokens; a stretch of 2 s or more
+// of a voice's turns that none of its lines covers (uncovered; 0.3 s when the
+// voice has no line), whose new lines are added. `end` then says how many
+// words came and were kept, never which:
+// "words":{"method":"prompt/4","given":n,"kept":n,"prompt_tokens":n,
+// "again":n,"lines":n,"hollow":n,"hollow_kept":n,"uncovered":n,"uncovered_added":n}.
 // Without "words", or with an empty array, nothing differs from a worker
 // without them, byte for byte.
 //
@@ -394,8 +395,10 @@ struct WordsUse {
     int    tokens = 0;
     /** Echoes: stretches decoded again without the prompt, and the lines they replaced. */
     int    again = 0, lines = 0;
-    /** Hollow lines and thin voices decoded again without the prompt, and how many of those were kept. */
-    int    hollow = 0, hollow_kept = 0, thin = 0, thin_kept = 0;
+    /** Hollow lines decoded again without the prompt, and how many were replaced. */
+    int    hollow = 0, hollow_kept = 0;
+    /** Uncovered stretches decoded again without the prompt, and how many gave lines. */
+    int    uncovered = 0, uncovered_added = 0;
 };
 
 /** A line's text tokens, as the guards count them; 0 for an empty line. */
@@ -537,38 +540,41 @@ bool decode_hollow(Voices & all, const whisper_full_params & with_words, WordsUs
 }
 
 /**
- * Voices that gave too little with the words for what they say in their
- * turns (`dicow_voice_thin`): none of their lines, or a name and nothing
- * after. Such a voice is decoded again whole without the prompt, and its
- * lines replace the voice's only when they hold more text tokens. False: the
- * decoder failed.
+ * Speech that no line covers once the words were heard (`dicow_uncovered`):
+ * the prompt can make DiCoW skip a voice's window, or stop it after a name,
+ * and write nothing there. Each such stretch of the voice is decoded again
+ * without the prompt, and the lines it gives whose middle falls inside are
+ * added: nothing is replaced, so nothing can be lost. False: the decoder failed.
  */
-bool decode_thin(Voices & all, const whisper_full_params & with_words, WordsUse & use) {
+bool decode_uncovered(Voices & all, const whisper_full_params & with_words, WordsUse & use) {
     for (int voice = 0; voice < all.n_voices; voice++) {
-        if (abort_requested.load()) return true;
-        double talk = 0.0;
-        for (size_t t = 0; t < all.request.turns.n; t++) {
-            const dicow_turn & turn = all.request.turns.items[t];
-            if (turn.speaker == all.speakers[voice]) talk += turn.end - turn.start;
-        }
-        int lines = 0, had = 0;
+        std::vector<double> lines;
         for (const auto & seg : all.segments) {
             if (seg.voice != voice) continue;
-            lines++;
-            had += text_tokens(seg);
+            lines.push_back(seg.start);
+            lines.push_back(seg.end);
         }
-        if (!dicow_voice_thin(talk, lines, had)) continue;
-        use.thin++;
-        std::vector<Segment> plain;
-        if (!decode_plain(all, with_words, voice, 0.0, 0.0, plain)) return abort_requested.load();
-        int now = 0;
-        for (const auto & seg : plain) now += text_tokens(seg);
-        if (now <= had) continue;
-        use.thin_kept++;
-        all.segments.erase(std::remove_if(all.segments.begin(), all.segments.end(),
-                                          [&](const Segment & seg) { return seg.voice == voice; }),
-                           all.segments.end());
-        for (auto & seg : plain) all.segments.push_back(std::move(seg));
+        const size_t n_lines = lines.size() / 2;
+        long         n       = dicow_uncovered(&all.request.turns, all.speakers[voice], lines.data(), n_lines, nullptr, 0);
+        if (n < 0) return false;
+        std::vector<double> stretches(2 * static_cast<size_t>(n));
+        if (n > 0) dicow_uncovered(&all.request.turns, all.speakers[voice], lines.data(), n_lines, stretches.data(),
+                                   static_cast<size_t>(n));
+        for (long k = 0; k < n; k++) {
+            if (abort_requested.load()) return true;
+            const double from = stretches[2 * k], to = stretches[2 * k + 1];
+            use.uncovered++;
+            std::vector<Segment> plain;
+            if (!decode_plain(all, with_words, voice, from, to, plain)) return abort_requested.load();
+            bool added = false;
+            for (auto & seg : plain) {
+                const double middle = 0.5 * (seg.start + seg.end);
+                if (middle < from || middle > to) continue;
+                all.segments.push_back(std::move(seg));
+                added = true;
+            }
+            if (added) use.uncovered_added++;
+        }
     }
     return true;
 }
@@ -699,7 +705,8 @@ void run_request(Request & r, buf_t * out) {
             return;
         }
         if (!cancelled && !kept.empty() &&
-            !(decode_echoes(all, params, kept, use) && decode_hollow(all, params, use) && decode_thin(all, params, use))) {
+            !(decode_echoes(all, params, kept, use) && decode_hollow(all, params, use) &&
+              decode_uncovered(all, params, use))) {
             free(mask);
             answer_error(out, r.id, "inference_failed", nullptr, "the decoder failed");
             return;
@@ -714,9 +721,9 @@ void run_request(Request & r, buf_t * out) {
         // Counts only: never a word.
         fprintf(stderr,
                 WORKER_NAME ": %s, %zu words given, %zu kept in %d tokens, decoded again: %d echoes, %d hollow lines "
-                            "(%d kept), %d thin voices (%d kept)\n",
-                r.id.c_str(), use.given, use.kept, use.tokens, use.again, use.hollow, use.hollow_kept, use.thin,
-                use.thin_kept);
+                            "(%d kept), %d uncovered stretches (%d gave lines)\n",
+                r.id.c_str(), use.given, use.kept, use.tokens, use.again, use.hollow, use.hollow_kept, use.uncovered,
+                use.uncovered_added);
     }
     if (cancelled) {
         out->len = 0;
@@ -782,10 +789,10 @@ void run_request(Request & r, buf_t * out) {
                all.cut, all.total, all.skipped);
     if (use.given > 0) {
         buf_printf(out,
-                   ",\"words\":{\"method\":\"prompt/3\",\"given\":%zu,\"kept\":%zu,\"prompt_tokens\":%d,\"again\":%d,"
-                   "\"lines\":%d,\"hollow\":%d,\"hollow_kept\":%d,\"thin\":%d,\"thin_kept\":%d}",
-                   use.given, use.kept, use.tokens, use.again, use.lines, use.hollow, use.hollow_kept, use.thin,
-                   use.thin_kept);
+                   ",\"words\":{\"method\":\"prompt/4\",\"given\":%zu,\"kept\":%zu,\"prompt_tokens\":%d,\"again\":%d,"
+                   "\"lines\":%d,\"hollow\":%d,\"hollow_kept\":%d,\"uncovered\":%d,\"uncovered_added\":%d}",
+                   use.given, use.kept, use.tokens, use.again, use.lines, use.hollow, use.hollow_kept, use.uncovered,
+                   use.uncovered_added);
     }
     buf_str(out, "}");
 }
