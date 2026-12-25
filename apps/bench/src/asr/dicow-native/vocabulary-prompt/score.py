@@ -5,7 +5,9 @@ earlier study's runs. SIZE is a key of lists.json's per-request lists (20, 50, 1
 Inventions are counted for the run and for the base with the same list, so « beyond today » is their difference."""
 import json, re, sys, argparse, statistics, collections
 from pathlib import Path
-V = Path("/Volumes/T7/Mac-dev/tmp/dicow-vocab"); N = Path("/Volumes/T7/Mac-dev/tmp/dicow-names")
+import os
+ROOT = os.environ["DICOW_BENCH_ROOT"]
+V = Path(f"{ROOT}/dicow-vocab"); N = Path(f"{ROOT}/dicow-names")
 ap = argparse.ArgumentParser(); ap.add_argument("run"); ap.add_argument("size")
 ap.add_argument("--base", default="none"); ap.add_argument("--corpora", default="summre,vox,trace")
 ap.add_argument("--half", default="all"); ap.add_argument("--json"); ap.add_argument("--quiet", action="store_true")
@@ -59,8 +61,12 @@ def tcpwer(r, e):
 
 def inventions(e, low, rc, turns):
     """Occurrences of a listed word (not spoken) in the output beyond the reference, with where they fall."""
+    # The output's voice k is the k-th speaker of the turns by first appearance (dicow_voice_mask).
+    order = []
+    for spk, s, t in sorted(turns, key=lambda x: x[1]):
+        if spk not in order: order.append(spk)
     talk = collections.Counter()
-    for spk, s, t in turns: talk[spk] += t - s
+    for spk, s, t in turns: talk[order.index(spk)] += t - s
     c = collections.Counter(); first = quiet = 0; ex = []
     for w, spk, t in words_of(e):
         if w in low: c[w] += 1

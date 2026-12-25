@@ -3,8 +3,10 @@
 With --score: the time of each size against no list, both rounds together, and the peak memory."""
 import json, sys, subprocess
 from pathlib import Path
-N = Path("/Volumes/T7/Mac-dev/tmp/dicow-names"); V = Path("/Volumes/T7/Mac-dev/tmp/dicow-vocab")
-M = "/Volumes/T7/Mac-dev/tmp/dicow-mac-bench/models/ggml/ggml-dicow-v3.3-large-q8_0.bin"
+import os
+ROOT = os.environ["DICOW_BENCH_ROOT"]
+N = Path(f"{ROOT}/dicow-names"); V = Path(f"{ROOT}/dicow-vocab")
+M = f"{ROOT}/dicow-mac-bench/models/ggml/ggml-dicow-v3.3-large-q8_0.bin"
 out = Path(sys.argv[1]); out.mkdir(parents=True, exist_ok=True)
 lists = json.load(open(V / "lists.json"))["requests"]
 reqs = [r for r in json.load(open(N / "data/requests.json")) if r["half"] == 1]

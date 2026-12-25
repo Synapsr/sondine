@@ -1,7 +1,9 @@
 """rate-guard.py : the guard on the rate of words tried offline on prompt/1 and set aside: a voice's 30 s window under a
 threshold of words per second of its speech, with the list of 20 and today; how many of the truncated requests it catches."""
 import json, collections
-V='/Volumes/T7/Mac-dev/tmp/dicow-vocab/runs/'; N='/Volumes/T7/Mac-dev/tmp/dicow-names/data/requests.json'
+import os
+ROOT = os.environ["DICOW_BENCH_ROOT"]
+V=f'{ROOT}/dicow-vocab/runs/'; N=f'{ROOT}/dicow-names/data/requests.json'
 reqs={r['id']:r for r in json.load(open(N))}
 def ld(n): return {e['id']:e for e in map(json.loads,open(V+n))}
 def cells(e,r):

@@ -5,7 +5,8 @@ Writes one line per job: the worker's `end` plus wall_s, audio_s. The process's 
 import base64, json, os, subprocess, sys, time, re
 from pathlib import Path
 worker, model, jobs_path, out_path, *wargs = sys.argv[1:]
-L = Path("/Volumes/T7/Mac-dev/tmp/dicow-gpu.lock")
+ROOT = os.environ["DICOW_BENCH_ROOT"]
+L = Path(f"{ROOT}/dicow-gpu.lock")
 def take_lock(what):
     while True:
         try:

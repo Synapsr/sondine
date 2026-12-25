@@ -6,7 +6,9 @@ shuffled by the request's id. Meetings and traces: the fixed list without the wo
 Words go as core gives them: all lower case gets a capital first letter; a word with a capital stays."""
 import json, random, re, sys, hashlib
 from pathlib import Path
-N = Path("/Volumes/T7/Mac-dev/tmp/dicow-names")
+import os
+ROOT = os.environ["DICOW_BENCH_ROOT"]
+N = Path(f"{ROOT}/dicow-names")
 PRODUCTS = """Kubernetes Figma Grafana PostgreSQL Tailscale Raycast Supabase Vercel Netlify Terraform Ansible Redis MongoDB
 Elasticsearch Kibana Docker GitLab GitHub Bitbucket Jira Trello Asana Miro Airtable Zapier Shopify WooCommerce Magento Webflow
 Canva Todoist Evernote Dropbox OneDrive iCloud WhatsApp Skype Spotify Deezer Netflix Qonto Doctolib BlaBlaCar Leboncoin Vinted

@@ -1,6 +1,8 @@
 """jobs.py OUT.jsonl LIST|none CORPORA HALF : the requests as batch.py jobs, with their list (lists.json) or none."""
 import json, sys
-N = "/Volumes/T7/Mac-dev/tmp/dicow-names"; V = "/Volumes/T7/Mac-dev/tmp/dicow-vocab"
+import os
+ROOT = os.environ["DICOW_BENCH_ROOT"]
+N = f"{ROOT}/dicow-names"; V = f"{ROOT}/dicow-vocab"
 out, key, corpora, half = sys.argv[1], sys.argv[2], sys.argv[3].split(","), sys.argv[4]
 reqs = json.load(open(f"{N}/data/requests.json")); lists = json.load(open(f"{V}/lists.json"))["requests"]
 sel = [r for r in reqs if r["corpus"] in corpora and (half == "all" or r["half"] == int(half))]

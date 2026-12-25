@@ -1,6 +1,8 @@
 """lost.py RUN... : requests that came out with under half of today's words, or empty (RUN is runs/RUN.jsonl, against runs/none-CORPUS.jsonl)."""
 import json, sys
-V='/Volumes/T7/Mac-dev/tmp/dicow-vocab/runs/'
+import os
+ROOT = os.environ["DICOW_BENCH_ROOT"]
+V=f'{ROOT}/dicow-vocab/runs/'
 def ld(n): return {e['id']:e for e in map(json.loads,open(V+n))}
 for run in sys.argv[1:]:
     corp=run.split('-')[-1]; a=ld(run+'.jsonl'); b=ld(f'none-{corp}.jsonl'); n=h=lost=tot=0; emp=0
