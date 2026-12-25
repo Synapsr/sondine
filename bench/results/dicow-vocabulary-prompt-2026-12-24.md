@@ -175,3 +175,89 @@ Over all French requests:
 
 The traps' list, the reversed order, English and Spanish are reported and
 decide nothing.
+
+## Results
+
+Run on runner-mac-01 (M2, 16 GB), 2026-12-24 and 25, load 2 to 3 besides
+these runs, under the DiCoW lock. All French requests: 16 meeting slices
+(1.33 h), 376 VoxPopuli cuts with a name (1.29 h), 214 traces. « Today » is
+the same worker without words.
+
+**Without words, the same output.** Both workers (`prompt/1`'s and
+`prompt/2`'s) against the earlier study's worker: the 606 French requests
+and the 141 English ones are the same member for member (time aside).
+
+| Prompt, words  | Names found (VoxPopuli) | Invented: meetings, VoxPopuli, traces | WER outside names | tcpWER  | Cuts under half, traces emptied | Same voice | Loop events |
+| -------------- | ----------------------- | ------------------------------------- | ----------------- | ------- | ------------------------------- | ---------- | ----------- |
+| today          | 74.2 %                  | 0, 1, 0                               | 10.29 %           | 32.73 % | 0, 0                            | 100 %      | 0           |
+| prompt/1, 20   | 82.3 %                  | 1, 0, 0                               | 12.29 %           | 32.79 % | 15, 3                           | 99.94 %    | 2           |
+| prompt/1, 50   | 80.3 %                  | 0, 0, 0                               | 14.20 %           | 32.91 % | 19, 15                          | 99.95 %    | 0           |
+| prompt/1, 100¹ | 80.2 %                  | 0, 1, 1                               | 12.56 %           | 32.89 % | 8, 13                           | 99.93 %    | 4           |
+| prompt/2, 20   | 83.4 %                  | 0, 0, 0                               | 10.26 %           | 32.93 % | 4, 4                            | 99.94 %    | 0           |
+| prompt/2, 50   | 82.0 %                  | 0, 1, 0                               | 10.33 %           | 32.96 % | 5, 6                            | 99.93 %    | 1           |
+| prompt/2, 100² | 80.6 %                  | 0, 2, 0                               | 10.27 %           | 33.16 % | 3, 8                            | 99.91 %    | 2           |
+
+¹ VoxPopuli: 328 of the 376 cuts (its batch stopped when the queue was cut
+short once prompt/1 had failed); against today on the same 328, 73.7 % and
+10.05 %. ² 68 words fit in 223 tokens on average, not 100.
+
+- **Invented names** are the occurrences beyond the reference; « today »
+  counts the same list's words in today's output. In the first 10 s of a
+  request and on voices with under 10 s of speech: none with prompt/2 and 20
+  words in meetings or traces (1 and 2 at the start of VoxPopuli cuts with 50
+  and 100). The trial's ghost voice did not show on this data.
+- **The median word start** stays at 40 ms in every condition; **the
+  language** changed on no request.
+- **The echo guard** decoded again 1 stretch in all these runs (prompt/1, 20,
+  VoxPopuli, one line), with the output today's exactly. It was not tested on
+  a ghost voice here: the public data has none.
+- **Traces** with prompt/2 and 20 words: no name invented, but 4 of 214 come
+  out empty where today wrote something (« ouais mais non », « non non non »,
+  « on arrive », and « facile » for « ah si là »); the WER on traces rises from
+  45.68 % to 47.01 %.
+
+**Cost** (`timing.py`, prompt/2, 22 requests taking turns, two rounds, peak
+memory of the worker): with 20 words, +3.8 % time on the meetings and −0.2 %
+on VoxPopuli, 1,936 MB against 1,901 MB; with 50, +12.0 % and −2.9 %, 1,964
+MB; with 100, +10.7 % and +8.7 %, 1,963 MB. The time in the queues above
+(+15.2 % for 20 words on the meetings) ran beside other work and is not the
+measure.
+
+**Order** (prompt/2, the list of 50 reversed, first halves): names 80.2 %
+against 81.0 %, WER outside names 10.94 % against 11.12 %, 0 invented
+against 1, meetings tcpWER 31.27 % against 31.58 %; the text changed on 33
+of 177 cuts and all 8 meeting slices. The order moves single words, not the
+result.
+
+**English** (prompt/2, 50 words, VoxPopuli English's 141 cuts with a name):
+names found 83.8 % against 72.9 % today, none invented, WER outside names
+14.60 % against 15.78 %.
+
+Spanish was not run: no time was left for cutting FLEURS. The traps' list
+was dropped with prompt/1 (above).
+
+## The rule, applied
+
+1. **prompt/1**: no size eligible (WER outside names +2.0, +3.9 and +2.5
+   points).
+2. **prompt/2, 20**: eligible. 0 invented an hour in meetings; WER outside
+   names −0.03 point; tcpWER +0.20; word start unchanged; 99.94 % same voice;
+   no loop event; no language changed; +3.8 % time; +35 MB.
+   **prompt/2, 50**: eligible (+1 loop event in 1.33 h, under +1 an hour;
+   +12.0 % time; +63 MB). **prompt/2, 100**: tcpWER +0.43, eligible.
+3. **N = 20**: 50 finds 1.4 points fewer names than 20, and 100 fewer still.
+4. **Traces** get the words: with 20, no trace has a name invented.
+5. **Worth it**: 83.4 % against 74.2 %, +9.2 points (at least 3).
+
+## What is fragile
+
+- prompt/2 was written after prompt/1's figures were read, and its one probe
+  (VoxPopuli, 20 words) before its section was committed; every other figure
+  of prompt/2 came after.
+- 20 words of a list: a user with more words gives the engine only the 20
+  last changed; the others are still spelled by `vocabulary/3` and `/4`
+  after it.
+- Names found are measured on VoxPopuli's speeches, one voice reading a
+  name; meetings have no listed name said, so they measure only harm.
+- 4 traces in 214 lose what they said.
+- The echo guard is built and tested without a model, and ran once here.
