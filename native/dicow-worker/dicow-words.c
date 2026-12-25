@@ -238,3 +238,13 @@ int dicow_words_listed(const char * text, const char * const * words, size_t n) 
     unfold(&line);
     return count;
 }
+
+bool dicow_line_hollow(double start, double end, int text_tokens) {
+    const double length = end - start;
+    return length >= DICOW_HOLLOW_MIN_S && text_tokens < DICOW_HOLLOW_TOKENS_PER_S * length;
+}
+
+bool dicow_voice_thin(double talk_s, int lines, int text_tokens) {
+    if (lines == 0) return talk_s >= DICOW_EMPTIED_MIN_S;
+    return talk_s >= DICOW_THIN_MIN_S && text_tokens < DICOW_THIN_TOKENS_PER_S * talk_s;
+}

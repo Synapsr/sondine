@@ -35,6 +35,14 @@ extern "C" {
 #define DICOW_ECHO_MIN_WORDS 3
 /** Two such lines of one voice belong together when the second starts this soon after the first ends. */
 #define DICOW_ECHO_GAP_S 3.0
+/** A line this long or longer is hollow under DICOW_HOLLOW_TOKENS_PER_S text tokens a second. */
+#define DICOW_HOLLOW_MIN_S 4.0
+#define DICOW_HOLLOW_TOKENS_PER_S 1.5
+/** A voice that speaks this long in its turns and gives no line is emptied. */
+#define DICOW_EMPTIED_MIN_S 0.3
+/** A voice that speaks this long or longer is thin under DICOW_THIN_TOKENS_PER_S text tokens a second of its turns. */
+#define DICOW_THIN_MIN_S 4.0
+#define DICOW_THIN_TOKENS_PER_S 1.0
 
 typedef struct {
     /** Pointers into the parsed line, valid while it lives; copied by the worker. */
@@ -82,6 +90,22 @@ size_t dicow_words_fit(const char * const * words, size_t n, int (*tokens_of)(co
  * holds two); 0 when any other word is in it, or nothing.
  */
 int dicow_words_listed(const char * text, const char * const * words, size_t n);
+
+/**
+ * Whether a line decoded with the user's words is hollow: DICOW_HOLLOW_MIN_S
+ * long or longer, with under DICOW_HOLLOW_TOKENS_PER_S of its text tokens a
+ * second (tokens, not words: a language written without spaces counts too).
+ * The prompt can make DiCoW write a few words for a long stretch it heard.
+ */
+bool dicow_line_hollow(double start, double end, int text_tokens);
+
+/**
+ * Whether a voice decoded with the user's words gave too little: none of its
+ * lines while it speaks DICOW_EMPTIED_MIN_S or more in its turns, or under
+ * DICOW_THIN_TOKENS_PER_S text tokens a second of its turns once they reach
+ * DICOW_THIN_MIN_S (the prompt can make DiCoW write a name and stop).
+ */
+bool dicow_voice_thin(double talk_s, int lines, int text_tokens);
 
 #ifdef __cplusplus
 }

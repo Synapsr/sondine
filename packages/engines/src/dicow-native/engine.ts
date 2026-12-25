@@ -199,6 +199,10 @@ const GuardEnd = z.looseObject({
       prompt_tokens: z.int().min(0),
       again: z.int().min(0),
       lines: z.int().min(0),
+      hollow: z.int().min(0),
+      hollow_kept: z.int().min(0),
+      thin: z.int().min(0),
+      thin_kept: z.int().min(0),
     })
     .optional(),
 });
@@ -232,6 +236,10 @@ export function dicowConfig(
           wordsPromptTokens: words.prompt_tokens,
           wordsAgain: words.again,
           wordsLines: words.lines,
+          wordsHollow: words.hollow,
+          wordsHollowKept: words.hollow_kept,
+          wordsThin: words.thin,
+          wordsThinKept: words.thin_kept,
         }),
   };
 }

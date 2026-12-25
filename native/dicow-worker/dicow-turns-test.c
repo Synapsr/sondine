@@ -259,6 +259,21 @@ static void test_words_fit(void) {
     EXPECT(kept == 74 && used == 222, "74 words of 3 tokens in 223, got %zu in %d", kept, used);
 }
 
+static void test_thin(void) {
+    // The cases the guards are for: 21 tokens for 26.3 s, 6 for 13.1 s, a name for 16.5 s.
+    EXPECT(dicow_line_hollow(31.4, 57.7, 21), "21 tokens in 26.3 s is hollow");
+    EXPECT(dicow_line_hollow(6.4, 19.5, 8), "8 tokens in 13.1 s is hollow");
+    EXPECT(!dicow_line_hollow(0.0, 26.3, 60), "60 tokens in 26.3 s is speech");
+    EXPECT(!dicow_line_hollow(0.0, 3.9, 1), "a line under 4 s is never hollow");
+    EXPECT(dicow_line_hollow(0.0, 4.0, 5), "5 tokens in 4 s is hollow");
+    EXPECT(!dicow_line_hollow(0.0, 4.0, 6), "6 tokens in 4 s is not");
+    EXPECT(dicow_voice_thin(0.8, 0, 0), "a voice of 0.8 s with no line is emptied");
+    EXPECT(!dicow_voice_thin(0.2, 0, 0), "nor under 0.3 s of turns");
+    EXPECT(dicow_voice_thin(16.5, 1, 7), "7 tokens for 16.5 s of turns is thin");
+    EXPECT(!dicow_voice_thin(16.5, 2, 40), "40 tokens for 16.5 s is not");
+    EXPECT(!dicow_voice_thin(3.9, 1, 1), "a voice under 4 s with a line is not thin");
+}
+
 /** `TEXT<TAB>WORD|WORD…<TAB>COUNT`, `-` for no word. */
 static void test_words_listed(const char * path) {
     FILE * f = fopen(path, "r");
@@ -304,6 +319,7 @@ int main(int argc, char ** argv) {
     each_line(argv[6], 0);
     test_words_fit();
     test_words_listed(argv[7]);
+    test_thin();
     test_language(argv[3]);
     test_language_windows(argv[4]);
     test_voices_by_first_appearance();

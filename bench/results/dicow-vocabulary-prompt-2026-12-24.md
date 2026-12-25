@@ -176,6 +176,62 @@ Over all French requests:
 The traps' list, the reversed order, English and Spanish are reported and
 decide nothing.
 
+## prompt/3: two more guards, fixed before their figures (2026-12-25)
+
+The coordinating thread tried prompt/2 with 20 words on the maintainer's
+recordings: names right 14 times instead of 7, none invented, but 2,846 words
+instead of 3,012, nearly all from two recordings where one line covers a whole
+stretch with almost nothing in it (a line of 26.3 s with 21 words where the
+same stretch has about 110 without the list; a line of 13.1 s with 6 words
+instead of 44). That is this report's « cuts under half ». A line of 4 s or
+more under 1 word a second flagged both and nothing else on its 2,300 to 2,306
+lines of calls with and without lists, 357 short lines without the list, and
+139 lines of a noisy conversation with it. Of prompt/2's 4 cuts under half
+here, 2 are such lines (« Au nom du Conseil. » for 16.5 s, « Je cite. » for 4.1
+s); a third stops after the name (« Boutonnet, s'il vous plaît. », 3.5 s of a
+16.5 s turn), the fourth is a cut of 1.5 s; its 4 emptied traces are voices
+with no line.
+
+**prompt/3** is prompt/2's prompt with two guards after the echo guard, both
+only when the request had words, both decoding a voice again without the
+prompt (as the echo guard does) and keeping the new text only when it holds
+more text tokens than what it replaces:
+
+- **Hollow line**: a line of 4 s or more with under 1.5 text tokens a second
+  (Whisper's tokens of its text, so that a language written without spaces is
+  counted too; the maintainer's two lines are about 0.8 and 0.46 words a
+  second, near 1.1 and 0.6 tokens; today's French lines of 4 s or more on this
+  data start at 2.0, but one at 0.58). Decoded again over the line's extent;
+  the new lines whose middle falls inside replace it.
+- **Thin voice**: a voice that speaks 0.3 s or more in its turns and gives no
+  line, or that speaks 4 s or more and gives under 1 text token a second of
+  its turns. Decoded again whole; its new lines replace all of the voice's.
+  This widens the coordinating thread's « emptied voice » to the name that
+  stops the voice, seen above; on today's output it would flag 3 or 4 voices
+  of the 55 in meetings, which costs a decoding and changes nothing when the
+  new text is not longer.
+
+`end` counts them (`hollow`, `hollow_kept`, `thin`, `thin_kept`), and the
+method becomes `prompt/3`.
+
+**Measured** with 20 words, as above, on every French request, against
+today: names found and invented, WER outside names, tcpWER, same voice, word
+start, loops, language, the guards' counts, cuts under half and traces
+emptied, and time and memory (`timing.py`, none and 20 words). Without words,
+the same output member for member on the 606 requests. **Japanese**, written
+without spaces: FLEURS ja_jp test (CC-BY-4.0), its first 120 utterances,
+without words and with the first 20 words of the English list (products and
+names): how often each guard fires, the character error rate, and the text
+tokens a second of today's lines of 4 s or more.
+
+**The rule**: prompt/3 with 20 words is kept if, against today, at most 1
+more cut is under half, no more trace is emptied, the time on the meetings is
+at most +15 %, and every bound of « The rule of choice » holds. Traces keep
+the words only if no more trace is emptied than today; otherwise they get
+none. In Japanese, a guard that fires on more than 1 utterance in 20 with the
+words, or a character error rate worse by more than 1 point, is reported as a
+limit of the guard for languages without spaces.
+
 ## Results
 
 Run on runner-mac-01 (M2, 16 GB), 2026-12-24 and 25, load 2 to 3 besides
