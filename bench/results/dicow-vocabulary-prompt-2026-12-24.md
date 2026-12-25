@@ -6,7 +6,7 @@ invented 18 names an hour, with lists of 100 words, a quarter of them traps
 that sound like the words spoken. A private trial on the maintainer's Mac,
 with a real list of 24 words, did not behave like that list: on 2 calls (2 h),
 45 words of the list were written with the Vocabulary as it is and 97 with A
-then `vocabulary/4`. On 4 conversations where no word of the list was said
+then `vocabulary/4` (103, counted again later the same way as the 45). On 4 conversations where no word of the list was said
 (88 min), A invented one: a ghost voice at the start of a noisy recording
 that repeated one word of the list. So A is built, with guards, and this
 report measures it on public data before any figure is read. The method, the
@@ -207,9 +207,11 @@ more text tokens than what it replaces:
   line, or that speaks 4 s or more and gives under 1 text token a second of
   its turns. Decoded again whole; its new lines replace all of the voice's.
   This widens the coordinating thread's « emptied voice » to the name that
-  stops the voice, seen above; on today's output it would flag 3 or 4 voices
-  of the 55 in meetings, which costs a decoding and changes nothing when the
-  new text is not longer.
+  stops the voice, seen above. On today's output it flags no voice of the 55
+  in meetings, 3 of the 376 VoxPopuli cuts and the 16 traces whose voice
+  gives no line (corrected after the runs: a first count, written here
+  before them, gave 3 or 4 meeting voices by matching the output's voices to
+  the wrong speakers; the worker matches them right).
 
 `end` counts them (`hollow`, `hollow_kept`, `thin`, `thin_kept`), and the
 method becomes `prompt/3`.

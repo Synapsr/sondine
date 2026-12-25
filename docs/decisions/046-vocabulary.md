@@ -165,9 +165,9 @@ their place, everywhere.
 
 ### Amendment, 2026-12-24: the engine hears the list
 
-On a call of Téo's, DiCoW wrote 45 words of his list of 24 as the user
-spells them with the Vocabulary alone, and 97 when it heard the list before
-transcribing, then `vocabulary/4`. The public study (PR #179) had set that
+On two calls of Téo's (2 h), 45 words of the list (24 words) were written
+as the user spells them with the Vocabulary alone, 103 when DiCoW heard the
+list first, then `vocabulary/4`. The public study (PR #179) had set that
 aside for the names it invented with lists built from what was about to be
 said; a user's list is not. So the engine on this Mac now hears it.
 

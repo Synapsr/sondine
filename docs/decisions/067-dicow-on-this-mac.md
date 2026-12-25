@@ -235,7 +235,7 @@ transcribes with it (Téo, 2026-12-22).
   `words: { max: 500 }`. The `transcribe` message may carry `"words"`, up to
   500 strings of 1 to 100 bytes, never the process's arguments; a malformed
   array is the protocol's `invalid_argument` (option `words`), with golden
-  fixtures beside the turns'. The worker's prompt (`prompt/2`):
+  fixtures beside the turns'. The worker's prompt (`prompt/3`'s, as `prompt/2`'s):
   `<|startofprev|>`, each word with a space before it and a comma after it, a
   period after the last (« Sondine, Localify. »), the separator tokenized
   apart; the same on every window (`carry_initial_prompt`), nothing of the
@@ -251,11 +251,33 @@ transcribes with it (Téo, 2026-12-22).
   holding 3 such words or more, are that voice decoded again without the
   prompt from 1 s before to 1 s after them, and the new lines whose middle
   falls inside replace them. A word said once or twice stays. It runs after
-  the loop guard. `end` carries
-  `words: { method, given, kept, prompt_tokens, again, lines }`, counts only,
-  and only when words were given; the run's `engine_config` keeps them as
-  `words` (the method), `wordsGiven`, `wordsKept`, `wordsPromptTokens`,
-  `wordsAgain`, `wordsLines`. stderr counts them too, never a word. Without
+  the loop guard.
+  **Lost speech** with `prompt/2`, on the maintainer's 84 short recordings
+  tried by the coordinating thread with 20 words: names right 14 times
+  instead of 7 and none invented, but 2,846 words instead of 3,012, nearly
+  all from two lines that cover a whole stretch with almost nothing in it (21
+  words in 26.3 s where the same stretch has about 110 without the list; 6
+  words in 13.1 s instead of 44). Neither the echo guard nor the loop guard
+  sees them. A line of 4 s or more under 1 word a second flagged those two
+  and none of 357 short lines without the list, 2,300 and 2,306 lines of two
+  calls without and with a list, or 139 lines of a noisy conversation with
+  one. So two more guards follow the echo guard (`prompt/3`), only when the
+  request had words, each decoding a voice again without the prompt and
+  keeping the new text only when it holds more text tokens (Whisper's
+  tokens, so that a language written without spaces counts too):
+  **hollow line**, a line of 4 s or more under 1.5 text tokens a second
+  (`dicow_line_hollow`), decoded again over its extent, the new lines whose
+  middle falls inside replacing it; **thin voice**, a voice that speaks
+  0.3 s or more in its turns and gives no line, or 4 s or more and under 1
+  text token a second of its turns (`dicow_voice_thin`: the name that stops
+  the voice, an emptied trace), decoded again whole, its new lines replacing
+  the voice's. `end` carries
+  `words: { method, given, kept, prompt_tokens, again, lines, hollow,
+  hollow_kept, thin, thin_kept }`, counts only, and only when words were
+  given; the run's `engine_config` keeps them as `words` (the method),
+  `wordsGiven`, `wordsKept`, `wordsPromptTokens`, `wordsAgain`, `wordsLines`,
+  `wordsHollow`, `wordsHollowKept`, `wordsThin`, `wordsThinKept`. stderr
+  counts them too, never a word. Without
   `words`, or with an empty array, the output is the same byte for byte
   (checked on the 606 French requests of the bench). Measured in
   `bench/results/dicow-vocabulary-prompt-2026-12-24.md`.
