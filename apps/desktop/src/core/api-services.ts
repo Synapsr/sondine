@@ -3182,7 +3182,7 @@ export const apiLayer = Layer.effect(
         start: (input) =>
           call(
             "dictation.start",
-            Effect.promise(() => dictate.start(input.id)),
+            Effect.promise(() => dictate.start(input.id, input.appBundleId)),
           ),
         stop: (input) =>
           call(

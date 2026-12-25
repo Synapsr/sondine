@@ -119,8 +119,9 @@ beforeEach(() => {
 });
 afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
+/** `said`: what the engine hears, or one text per dictation, in the order they start. */
 function setup(
-  said: string,
+  said: string | (() => string),
   overrides: Partial<DictationSettings>,
   mac: TextEngine | null,
   claude: TextEngine | null = null,
@@ -160,7 +161,7 @@ function setup(
       stop: async () => undefined,
       cancel: async () => undefined,
     },
-    engineFor: () => speech(said),
+    engineFor: () => speech(typeof said === "string" ? said : said()),
     models: () => [],
     vocabulary: () => buildVocabulary({ names: [], corrections: [] }),
     cleaner,
@@ -311,7 +312,46 @@ describe("a dictation cleaned before its paste", () => {
     }
   });
 
-  it("never pastes a dictation once the next one records, and keeps it (Codex's review)", async () => {
+  it("cleans each of two dictations said one after another, then pastes them joined", async () => {
+    const texts = ["Euh, on se voit mardi, non, mercredi.", "Euh, devant la gare, quoi."];
+    let next = 0;
+    const cleaned: Record<string, string> = {
+      [texts[0] ?? ""]: "On se voit mercredi.",
+      [texts[1] ?? ""]: "Devant la gare.",
+    };
+    const fake = cleanupEngine((request) => {
+      const { dictation } = JSON.parse(request.user) as { dictation: string };
+      return JSON.stringify({ text: cleaned[dictation] ?? dictation });
+    }, 200);
+    const { controller, posted, recorded, audio } = setup(
+      () => texts[next++] ?? "",
+      {},
+      fake.engine,
+    );
+    await controller.start(ID, "com.apple.mail");
+    controller.started(ID, false);
+    controller.progress(ID, audio.length, 0.5, false, true);
+    await controller.stop(ID);
+    const first = controller.stopped(ID, audio.length, true, "stop");
+    await controller.start(OTHER, "com.apple.mail");
+    controller.started(OTHER, false);
+    controller.progress(OTHER, audio.length, 0.5, false, true);
+    await controller.stop(OTHER);
+    await Promise.all([first, controller.stopped(OTHER, audio.length, true, "stop")]);
+    // Each cleaned on its own, never the two in one request.
+    expect(fake.asked.map((request) => JSON.parse(request.user))).toEqual([
+      { dictation: texts[0] },
+      { dictation: texts[1] },
+    ]);
+    expect(deliveredText(posted)).toEqual(["On se voit mercredi. Devant la gare."]);
+    controller.delivered(OTHER, "pasted", "com.apple.mail");
+    expect(recorded.map((entry) => [entry.text, entry.pastedText, entry.cleanup])).toEqual([
+      [texts[0], "On se voit mercredi.", "done"],
+      [texts[1], "Devant la gare.", "done"],
+    ]);
+  });
+
+  it("never pastes a dictation where the next one starts in an app it cannot name, and keeps it cleaned (Codex's review)", async () => {
     const said = "Euh, on se voit mardi, non, mercredi.";
     const slow = cleanupEngine(() => JSON.stringify({ text: "On se voit mercredi." }), 200);
     const { controller, posted, recorded, audio } = setup(said, {}, slow.engine);

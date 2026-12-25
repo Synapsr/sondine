@@ -5,7 +5,10 @@
 {"type":"shortcut","statuses":["ok"],"pasteLast":"needs-permission"}
 {"type":"paste-last","id":"3f1c2b9e-8d7a-4e6f-9a1b-2c3d4e5f6a7b"}
 {"type":"start"}
-{"type":"start","id":"not-a-uuid"}
+{"type":"start","id":"not-a-uuid","app":null}
+{"type":"start","id":"3f1c2b9e-8d7a-4e6f-9a1b-2c3d4e5f6a7b"}
+{"type":"start","id":"3f1c2b9e-8d7a-4e6f-9a1b-2c3d4e5f6a7b","app":"com.apple Notes"}
+{"type":"start","id":"3f1c2b9e-8d7a-4e6f-9a1b-2c3d4e5f6a7b","app":"com.apple.Notes","window":"Notes"}
 {"type":"stop","id":"3f1c2b9e-8d7a-4e6f-9a1b-2c3d4e5f6a7b","samples":12}
 {"type":"cancel","id":"3f1c2b9e-8d7a-4e6f-9a1b-2c3d4e5f6a7b"}
 {"type":"cancel","id":"3f1c2b9e-8d7a-4e6f-9a1b-2c3d4e5f6a7b","reason":"timeout"}

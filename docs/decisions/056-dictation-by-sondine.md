@@ -779,8 +779,8 @@ either.
   before without the helper's word.
 - **A dictation released never blocks the next.** Once its stop is sent, it
   leaves core's current dictation and waits for its `dictation.stopped`
-  under its id (its timer, a cancel, a deletion, core closing and
-  `overtaken` find it there): the next press starts at once. In the helper,
+  under its id (its timer, a cancel, a deletion and core closing find it
+  there): the next press starts at once. In the helper,
   a `dictation.start` during a released dictation's tail ends that one there
   (`stopped`, reason `stop`) and starts the new one: the first keeps the
   shortest tail (200 ms), the second takes the rest of the microphone's
@@ -799,8 +799,8 @@ either.
   does the same, without text: the row offers « Transcrire » on its audio
   (its file archived during a pause). Under a zone's hold nothing is kept:
   the capsule waits, and a failure says « Erreur », as before. A deletion
-  meanwhile wins (`forget`). A dictation begun since keeps the capsule
-  (`overtaken`, as before).
+  meanwhile wins (`forget`). A dictation begun since keeps the capsule; how
+  the two texts go is « Chained » below.
 - **The dictation's path at the user's priority, only while it lasts.** In
   `sondine-audio`: core's requests are read at `userInteractive` (reading
   costs nothing at rest), the dictation's requests run at it on the engine
@@ -876,10 +876,81 @@ its sound answer at once, as they are the key's helper's own; the words shown
 while speaking and the text wait that long. Building taps off the engine
 queue is the way out that loses nothing; it is left for later.
 
+## Chained (amended 2026-12-25)
+
+**Why.** With « Never lost, at once », a second dictation could start while
+the first's text was still being made; the first then went to Dictées
+without a word (`overtaken`), and only the second was pasted. To the user,
+the first had vanished. On Téo's Mac one dictation in eight starts less than
+5 s after the one before, so this comes as soon as the Mac is slow.
+
+**Decided** (Téo, 2026-12-25: « oui » to pasting both, in order):
+
+- **One paste, in the order said.** Core keeps the dictations still to be
+  pasted in the order they started (`#queue`): the one recording, those the
+  helper is ending or the engine transcribing, and those whose text waits.
+  It pastes once each of them is ready and none records: the texts joined
+  with one space (none added after a space already there), each cleaned on
+  its own first (ADR 064), so a cleanup never sees two dictations at once.
+  A chain of three or more follows the same rule. « Copier seulement » puts
+  the joined text on the clipboard. Alone, a dictation is pasted as before:
+  the same messages, in the same order, with no delay.
+- **Nothing is pasted while a dictation records.** A key is held then, and
+  the ⌘V would be wrong: the first's text waits for the second's.
+- **A second that gives nothing never takes the first with it.** Cancelled
+  (⎋ held, a press too short), nothing heard, no text, its start refused, no
+  microphone, its engine failed, deleted: it leaves the queue, and what waits
+  is pasted at that moment, and its capsule's last word comes after that
+  paste.
+- **A second ready first waits for the first, within the first's patience**
+  (« Never lost, at once »). Past it, the first goes to Dictées (its row at
+  once, its text when it comes), the second is pasted, and the capsule says
+  « Gardée dans Dictées » after the paste.
+- **Never mixed across apps.** The key's helper says the app in front at
+  each press (`start {id, app}`, a bundle ID only, as `delivered` does). A
+  press in another app sets aside what waits: it goes to Dictées as a text
+  too late does, and the second's paste is followed by « Gardée dans
+  Dictées ». **An app the helper cannot name** (none in front, or one
+  without a bundle ID) is taken as another app: a text pasted where it was
+  not said is worse than one kept a click away, with its audio. The bundle
+  ID cannot tell two windows or two fields of the same app apart; within an
+  app, the texts are joined.
+- **Each dictation keeps its own row.** Its text, its audio, and its real
+  outcome: the helper answers the paste once, under the id of the capsule it
+  showed (the last dictation's), and core gives that outcome and app to
+  each dictation joined in it (`#sent`). One set aside is « none », as a text
+  too late was.
+- **« Recoller » gives what was pasted last**, joined as it was, each part
+  following its own row: a part deleted since never comes back, alone or
+  joined, and a deletion that comes before the helper's answer keeps its row
+  from being made. A text set aside does not take « Recoller » from a paste
+  of something said after it; with nothing pasted since, it gives it, as
+  before. A deletion while a text waits wins: it is dropped, and the rest is
+  pasted without it (nothing is pasted until the deletion has taken all it
+  covers). Under a zone's hold nothing is kept, as before, and without the
+  helper's word nothing leaves the Mac, each dictation on its own.
+- **The capsule's last word, when a dictation ends without a text** (core's
+  `#end`): « Aucun micro » and « Erreur » first, as the user must act on
+  them; then « Gardée dans Dictées » for one set aside before it, or the
+  word of what its leaving pasted (« 10 min max », « Brut »); then « Rien
+  entendu ». One word only: what was set aside is still in Dictées when
+  « Aucun micro » or « Erreur » takes the capsule. No `hidden` ever follows
+  a flash (the helper would let the capsule go before it is read) nor a
+  paste; a flash needs no `hidden` before it. When the first's row comes
+  only after the second ended (the helper slow to end the first),
+  « Gardée dans Dictées » follows the second's own word.
+- No setting and no new words on screen.
+
+**Known limit.** Core holds the paste while a dictation records, but the key's
+helper starts one on its own: a paste core sent a few milliseconds before a
+press reaches the helper just after it. That window was there before and is
+not widened.
+
 ## Consequences
 
 - One more native process while the switch is on, unsandboxed;
   Accessibility (and Input Monitoring for a key alone among the shortcuts)
   granted to Sondine.app.
 - A new runtime, transcribe.cpp, staged and signed like speech.cpp's.
-- The helper's protocol is version 8: helper and core ship together.
+- Main and the key's helper ship together in the app, with no version
+  between them: `start` now says the app in front.

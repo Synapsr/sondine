@@ -414,7 +414,8 @@ final class DictationController {
         case .start:
             let id = newDictationId()
             current = id
-            send(.start(id: id))
+            // Where it is said: core pastes it with the one before only in the same app.
+            send(.start(id: id, app: NSWorkspace.shared.frontmostApplication?.bundleIdentifier))
             if !soundOut { play(.start) }
             indicator.record()
         case .stop:

@@ -35,7 +35,8 @@ export interface DictationLabels {
 
 /** What main tells core, through its own oRPC client. */
 export interface DictationCore {
-  start(id: string): void;
+  /** `app`: the app in front at the press, by bundle ID; null when none has one. */
+  start(id: string, app: string | null): void;
   /** `spoiled`: another key or a click came with the key alone. */
   stop(id: string, spoiled: boolean): void;
   cancel(id: string, reason: DictationCancelReason): void;
@@ -154,7 +155,7 @@ export function createDictation(options: DictationOptions): Dictation {
         return;
       case "start":
         recording = event.id;
-        core.start(event.id);
+        core.start(event.id, event.app);
         return;
       case "stop":
         if (recording === event.id) recording = null;

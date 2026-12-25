@@ -16,7 +16,7 @@ import { named } from "./registry";
 //
 // The flow of one dictation:
 //
-//   helper  start {id}                  the gesture began; the helper shows the
+//   helper  start {id, app}             the gesture began; the helper shows the
 //                                       capsule (recording) and plays « Tink »
 //   main    indicator {id, recording}   every 100 ms: the level, the text so far
 //   helper  stop {id}                   the gesture ended; « Pop », three dots
@@ -232,8 +232,12 @@ export const DictationEvent = named(
         .max(DICTATION_SHORTCUTS_MAX),
       pasteLast: z.enum(["ok", "taken", "refused"]).nullable(),
     }),
-    /** A dictation begins: main starts the recording. */
-    z.strictObject({ type: z.literal("start"), id: DictationId }),
+    /**
+     * A dictation begins: main starts the recording. `app`: the app in front
+     * then, by bundle ID; null when none has one. A dictation is pasted with
+     * the one before it only in the same app.
+     */
+    z.strictObject({ type: z.literal("start"), id: DictationId, app: BundleId.nullable() }),
     /** The « Recoller » chord was pressed: main delivers the last text again. */
     z.strictObject({ type: z.literal("paste-last") }),
     /**

@@ -97,6 +97,11 @@ struct DictationMessageTests {
     @Test func anAppTheWireWouldRefuseIsSentAsNull() throws {
         let odd = DictationEvent.delivered(id: id, outcome: .pasted, app: "com.example app")
         #expect(try object(odd.encodedLine().dropLast())["app"] is NSNull)
+        // The app at the press, which core joins two dictations by, likewise.
+        let start = DictationEvent.start(id: id, app: "com.example app")
+        #expect(try object(start.encodedLine().dropLast())["app"] is NSNull)
+        let notes = DictationEvent.start(id: id, app: "com.apple.Notes")
+        #expect(try DictationEvent.decode(line: notes.encodedLine().dropLast()) == notes)
         #expect(DictationEvent.bundleId("com.apple.Notes") == "com.apple.Notes")
     }
 
@@ -110,7 +115,7 @@ struct DictationMessageTests {
 
     @Test func idsAreLowercaseUuids() throws {
         let made = newDictationId()
-        #expect(try DictationEvent.decode(line: DictationEvent.start(id: made).encodedLine().dropLast()) == .start(id: made))
+        #expect(try DictationEvent.decode(line: DictationEvent.start(id: made, app: nil).encodedLine().dropLast()) == .start(id: made, app: nil))
     }
 
     @Test func aTextAsLongAsTheWireAllowsFitsOneLine() throws {
