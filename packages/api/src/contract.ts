@@ -83,7 +83,7 @@ import {
   DictationDeliveredInput,
   DictationCancelInput,
   DictationKeyTraceInput,
-  DictationIdInput,
+  DictationStartInput,
   DictationStopInput,
   DictationNative,
   DictationPermissionInput,
@@ -1039,7 +1039,7 @@ export const contract = {
     /** The key went down: a dictation starts. Main's client only. */
     start: base
       .meta({ event: "dictation_started", mcp: null })
-      .input(DictationIdInput)
+      .input(DictationStartInput)
       .output(z.void()),
     /** The key came up (or the second press): its text comes. Main's client only. */
     stop: base

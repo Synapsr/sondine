@@ -32,7 +32,9 @@ import { DictationSession, type SessionDeps } from "./session";
 // One made during a pause is kept too, its audio the helper's file (amended
 // 2026-12-10), and one cancelled after speech was heard is kept, marked.
 // Before the paste, the text may be cleaned (ADR 064): what was said stays
-// the transcript, what was pasted is kept beside it.
+// the transcript, what was pasted is kept beside it. Dictations that follow
+// one another in the same app are pasted once, in the order they were said,
+// when the last is ready (amended 2026-12-25, « Chained »).
 
 /** A text not kept (private, or not delivered yet) stays for « Recoller » this long. */
 const LAST_IN_MEMORY_MS = 10 * 60_000;
@@ -172,11 +174,35 @@ interface Current {
   told: boolean;
   /** Another key or a click came with the key alone: nothing heard then ends in silence. */
   spoiled: boolean;
-  /** Its text came too late to paste: it went to Dictées, and is kept there when it comes. */
-  late: boolean;
+  /**
+   * Never pasted: it went to Dictées, too late or because the next began in
+   * another app, and its text is kept there when it comes.
+   */
+  setAside: boolean;
+  /** The order it started in: a text kept aside never takes « Recoller » from a later paste. */
+  readonly seq: number;
+  /** The app in front at its start, by bundle ID, as the key's helper said; null when unknown. */
+  readonly app: string | null;
+  /** Its text, made and cleaned, waiting for its turn in the paste; null until then. */
+  ready: Ready | null;
 }
 
-interface Delivered {
+/** A dictation's text, ready to paste: it waits for those said with it. */
+interface Ready {
+  /** What is pasted: cleaned, or what was said. */
+  readonly text: string;
+  /** What was said: the engine's text with the Vocabulary. */
+  readonly said: string;
+  readonly cleanup: SondineDictationCleanup | null;
+  readonly engineText: string;
+  /** Made during a pause: kept already, with its audio. */
+  readonly paused: boolean;
+  /** The longest dictation was reached: the capsule says why it stopped. */
+  readonly limit: boolean;
+}
+
+/** One dictation of a paste: a paste joins those said one after another. */
+interface Part {
   readonly id: string;
   /** What was pasted: cleaned, or what was said. */
   readonly text: string;
@@ -197,11 +223,45 @@ interface Delivered {
   readonly deliveredAtMs: number;
 }
 
+/** What a paste, or a dictation set aside, leaves the capsule to say after it. */
+type Word = "kept" | "limit" | "raw";
+
+/** What came of a dictation leaving the paste: what was pasted, and the capsule's word for it. */
+interface Left {
+  /** The capsule the helper shows: the last dictation's. */
+  readonly capsule: string;
+  /** The paste went, its `hidden` before it: nothing may hide the capsule after it. */
+  readonly pasted: boolean;
+  readonly word: Word | null;
+}
+
+/** At most this many pastes wait for the helper's `delivered`. */
+const SENT_KEPT = 16;
+
 export class DictationController {
   #current: Current | null = null;
-  /** The dictation started last: one finished before it is never pasted after it began. */
+  /** The dictation started last: its capsule is the one the helper shows. */
   #lastStarted: string | null = null;
-  #last: Delivered | null = null;
+  /** Dictations started, counted: their order. */
+  #seq = 0;
+  /** The last paste, by part, or a text kept aside since: what « Recoller » gives. */
+  #last: readonly Part[] = [];
+  /** The latest `seq` started when something was last pasted. */
+  #pastedThrough = 0;
+  /**
+   * The dictations to paste together, in the order they started: the one
+   * recording, those being ended or transcribed, and those whose text waits
+   * for the others. Pasted once each is ready and none records.
+   */
+  #queue: readonly Current[] = [];
+  /** A dictation went to Dictées since the last paste: the next paste's capsule says so. */
+  #keptAside = false;
+  /** A deletion is under way: nothing is pasted until all it takes has left. */
+  #holding = false;
+  /** The capsule whose last word was a flash: no `hidden` takes it away. */
+  #flashed: string | null = null;
+  /** Pastes sent, by the id main answers `delivered` with: each one's parts. */
+  readonly #sent = new Map<string, readonly Part[]>();
   /** Dictations stopped, their text still being made: still cancelled or forgotten. */
   readonly #finishing = new Set<Current>();
   /**
@@ -270,7 +330,7 @@ export class DictationController {
       native: this.#native,
       // Read by the service, while Fn is a shortcut (`withFnKey`).
       fnKey: null,
-      hasLast: this.#lastKept() !== null,
+      hasLast: this.#lastText() !== null,
       cleanup: this.#deps.cleanupStatus?.() ?? {
         mac: "unavailable",
         macTooSlow: false,
@@ -323,7 +383,8 @@ export class DictationController {
     this.#native = native;
   }
 
-  async start(id: string): Promise<void> {
+  /** `app`: the app in front at the press, by bundle ID, as the key's helper said; null when unknown. */
+  async start(id: string, app: string | null = null): Promise<void> {
     const settings = this.#deps.settings();
     if (!settings.enabled) return;
     // One still recording (its release never came): refused, and the capsule
@@ -378,10 +439,16 @@ export class DictationController {
       cleaning: new AbortController(),
       told: false,
       spoiled: false,
-      late: false,
+      setAside: false,
+      seq: this.#seq + 1,
+      app,
+      ready: null,
     };
+    this.#seq = current.seq;
+    this.#flashed = null;
     this.#current = current;
     this.#lastStarted = id;
+    this.#join(current);
     this.#keep(engine);
     // The cleanup's model loads, or Claude's CLI starts, while the user speaks (ADR 064).
     const choice = cleanupOf(settings);
@@ -405,8 +472,8 @@ export class DictationController {
       const noMicrophone =
         error instanceof Error && /permission\.denied|micro/iu.test(error.message);
       this.#log("dictation.start-failed", { noMicrophone });
-      this.#deps.post({ kind: "indicator", id, phase: "hidden" });
-      this.#deps.post({ kind: "flash", id, flash: noMicrophone ? "no-microphone" : "error" });
+      // What was said before it is pasted alone, now.
+      this.#end(id, this.#leave(current), noMicrophone ? "no-microphone" : "error");
     }
   }
 
@@ -533,15 +600,14 @@ export class DictationController {
       current.session.cancel();
       this.#deps.cleaner?.release(id);
       done();
-      this.#deps.post({ kind: "indicator", id, phase: "hidden" });
-      this.#deps.post({ kind: "flash", id, flash: reason === "error" ? "error" : "no-microphone" });
+      this.#end(id, this.#leave(current), reason === "error" ? "error" : "no-microphone");
       return;
     }
     if (reason === "cancel") {
       current.session.cancel();
       this.#deps.cleaner?.release(id);
       done();
-      this.#deps.post({ kind: "indicator", id, phase: "hidden" });
+      this.#end(id, this.#leave(current), null);
       return;
     }
     if (!speechHeard || samples === 0) {
@@ -554,10 +620,15 @@ export class DictationController {
       current.session.cancel();
       this.#deps.cleaner?.release(id);
       done();
-      this.#nothingHeard(current);
+      this.#nothingHeard(current, this.#leave(current));
       return;
     }
     this.#finishing.add(current);
+    // Set aside while the helper ended it (the next began in another app): its row now.
+    if (current.setAside) {
+      this.#markAside(current);
+      this.#flush();
+    }
     // Past its patience, the paste is given up and the dictation goes to Dictées.
     const patience = setTimeout(
       () => this.#tooLate(current),
@@ -569,7 +640,7 @@ export class DictationController {
       clearTimeout(patience);
       // Cancelled (⎋, its helper gone) or its time forgotten meanwhile: nothing goes out.
       if (current.dropped) {
-        this.#deps.post({ kind: "indicator", id, phase: "hidden" });
+        this.#hide(id);
         return;
       }
       const text = dictationOutput(result.text, this.#deps.vocabulary());
@@ -588,13 +659,21 @@ export class DictationController {
       });
       // Made during a pause: kept now, its audio with it, before its file goes.
       if (paused) this.#keepPaused(current, result.text, text, false);
-      if (current.late) {
-        this.#keepLate(current, result.text, text, paused);
+      const said: Ready = {
+        text,
+        said: text,
+        cleanup: null,
+        engineText: result.text,
+        paused,
+        limit: reason === "limit",
+      };
+      if (current.setAside) {
+        this.#keepAside(current, said);
         return;
       }
       if (text === "") {
         this.#deps.cleaner?.release(id);
-        this.#nothingHeard(current);
+        this.#nothingHeard(current, this.#leave(current));
         return;
       }
       // The cleanup, when asked (ADR 064): the capsule says so while the paste waits.
@@ -610,7 +689,7 @@ export class DictationController {
           signal: current.cleaning.signal,
         });
         if (current.dropped) {
-          this.#deps.post({ kind: "indicator", id, phase: "hidden" });
+          this.#hide(id);
           return;
         }
         pasted = cleaned.text;
@@ -621,36 +700,15 @@ export class DictationController {
           releaseToPasteMs: result.releaseToTextMs + cleaned.ms,
         });
       }
-      // Another dictation started meanwhile: the capsule and the cursor are its own.
-      const overtaken = this.#lastStarted !== id;
-      if (!overtaken) this.#deps.post({ kind: "indicator", id, phase: "hidden" });
-      this.#last = {
-        id,
-        text: pasted,
-        said: text,
-        cleanup,
-        engineText: result.text,
-        model: current.settings.model,
-        startedWallMs: current.startedWallMs,
-        endedWallMs: current.endedWallMs ?? this.#now(),
-        private: current.private && !paused,
-        paused,
-        recorded: paused && text !== "",
-        deliveredAtMs: this.#now(),
-      };
-      if (overtaken) {
-        // Never pasted where the user moved on: kept, and « Recoller » gives it.
-        this.#log("dictation.overtaken", { cleanup });
-        this.delivered(id, "none", null);
+      const ready: Ready = { ...said, text: pasted, cleanup };
+      // Set aside while it was cleaned (the next began in another app): kept, never pasted.
+      if (current.setAside) {
+        this.#keepAside(current, ready);
         return;
       }
-      this.#deps.post({ kind: "deliver", id, text: pasted, output: current.settings.output });
-      // The longest dictation reached: what was said went, and the capsule says why.
-      if (reason === "limit") this.#deps.post({ kind: "flash", id, flash: "limit" });
-      // A cleanup asked for that gave nothing in time, or was refused: what was said went.
-      else if (cleanup !== null && cleanup !== "done" && cleanup !== "skipped") {
-        this.#deps.post({ kind: "flash", id, flash: "raw" });
-      }
+      // Pasted now, or once those said with it are ready and none records.
+      current.ready = ready;
+      this.#flush();
     } catch (error) {
       clearTimeout(patience);
       if (current.dropped) return;
@@ -662,9 +720,10 @@ export class DictationController {
         kept,
       });
       if (kept) this.#keepWithoutText(current);
-      if (current.late) return;
-      this.#deps.post({ kind: "indicator", id, phase: "hidden" });
-      this.#deps.post({ kind: "flash", id, flash: kept ? "kept" : "error" });
+      if (current.setAside) return;
+      // What was said before it is pasted, the capsule then saying it is in Dictées.
+      if (kept) this.#keptAside = true;
+      this.#end(id, this.#leave(current), kept ? null : "error");
     } finally {
       this.#finishing.delete(current);
       done();
@@ -673,10 +732,41 @@ export class DictationController {
   }
 
   /** Nothing to paste: said, unless another key came with the key alone (Fn+←, ⌥-click). */
-  #nothingHeard(current: Current): void {
-    this.#deps.post({ kind: "indicator", id: current.id, phase: "hidden" });
-    if (!current.spoiled)
-      this.#deps.post({ kind: "flash", id: current.id, flash: "nothing-heard" });
+  #nothingHeard(current: Current, left: Left | null): void {
+    this.#end(current.id, left, current.spoiled ? null : "nothing-heard");
+  }
+
+  /**
+   * The capsule's last word for a dictation that ends without a text, once
+   * what its leaving pasted or set aside is known: « Aucun micro » and
+   * « Erreur », which the user must act on, then « Gardée dans Dictées » for
+   * the one before it (or the paste's own word), then « Rien entendu ». Never
+   * a `hidden` after a paste or a flash.
+   */
+  #end(
+    id: string,
+    left: Left | null,
+    own: "nothing-heard" | "no-microphone" | "error" | null,
+  ): void {
+    let said = left;
+    if (said !== null && said.capsule !== id) {
+      this.#say(said);
+      said = null;
+    }
+    const word = own === "no-microphone" || own === "error" ? own : (said?.word ?? own);
+    if (said?.pasted !== true) this.#hide(id);
+    if (word !== null) this.#flash(id, word);
+  }
+
+  /** The capsule goes, unless its last word is a flash, which must stay to be read. */
+  #hide(id: string): void {
+    if (this.#flashed === id) return;
+    this.#deps.post({ kind: "indicator", id, phase: "hidden" });
+  }
+
+  #flash(id: string, flash: Word | "nothing-heard" | "no-microphone" | "error"): void {
+    this.#flashed = id;
+    this.#deps.post({ kind: "flash", id, flash });
   }
 
   /** Whether a dictation may be kept: never under a zone's hold, during a pause with its own audio. */
@@ -691,42 +781,167 @@ export class DictationController {
    */
   #tooLate(current: Current): void {
     if (current.dropped || !this.#finishing.has(current) || !this.#keepable(current)) return;
-    current.late = true;
     this.#deps.cleaner?.release(current.id);
     this.#log("dictation.late", { model: current.settings.model });
-    // Its row now, so Dictées shows it while its text is made.
-    if (!current.paused) this.#markKept(current, false);
-    if (this.#lastStarted === current.id) {
-      this.#deps.post({ kind: "indicator", id: current.id, phase: "hidden" });
-      this.#deps.post({ kind: "flash", id: current.id, flash: "kept" });
-    }
+    this.#setAside(current);
   }
 
-  /** The text of a dictation gone to Dictées: kept, never pasted; « Recoller » gives it. */
-  #keepLate(current: Current, engineText: string, text: string, paused: boolean): void {
+  /**
+   * A dictation starts: it is pasted with those still waiting to be, after
+   * them, if it is in the same app. In another, or one the helper could not
+   * name, they go to Dictées instead: a text is never pasted where it was
+   * not said (amended 2026-12-25).
+   */
+  #join(current: Current): void {
+    const before = this.#queue.at(-1);
+    if (before !== undefined && (current.app === null || before.app !== current.app)) {
+      this.#log("dictation.elsewhere", { known: current.app !== null && before.app !== null });
+      for (const entry of this.#queue) this.#setAside(entry);
+    }
+    this.#queue = [...this.#queue, current];
+  }
+
+  /**
+   * Out of the paste, into Dictées: its row now (or once the helper says it
+   * ended), so Dictées shows it while its text is made, and its text when it
+   * comes. Those said after it are pasted without it.
+   */
+  #setAside(current: Current): void {
+    current.setAside = true;
+    this.#queue = this.#queue.filter((entry) => entry !== current);
+    if (current.ready !== null) {
+      this.#markAside(current);
+      this.#keepAside(current, current.ready);
+      current.ready = null;
+    } else if (this.#finishing.has(current)) {
+      this.#markAside(current);
+    }
+    this.#flush();
+  }
+
+  /** The row of a dictation set aside, and the capsule's word for it at the next paste. */
+  #markAside(current: Current): void {
+    if (!this.#keepable(current)) return;
+    // During a pause, its own run is kept with its text (`keepPaused`).
+    if (!current.paused) this.#markKept(current, false);
+    this.#keptAside = true;
+  }
+
+  /**
+   * The text of a dictation set aside: kept, never pasted; « Recoller » gives
+   * it unless something said after it was pasted since. Under a zone's hold
+   * nothing is kept: « Recoller » alone has it, in memory.
+   */
+  #keepAside(current: Current, ready: Ready): void {
     this.#deps.cleaner?.release(current.id);
-    if (text === "") return;
-    if (!paused) this.#recordKept(current, engineText, text);
-    this.#last = {
+    if (ready.said === "") return;
+    const keepable = this.#keepable(current);
+    if (keepable && !ready.paused) this.#recordKept(current, ready.engineText, ready.said, ready);
+    if (current.seq <= this.#pastedThrough) return;
+    this.#last = [{ ...this.#part(current, ready), private: !keepable, recorded: keepable }];
+  }
+
+  /**
+   * Leaves the paste (cancelled, nothing heard, failed, forgotten): those said
+   * before it are pasted without it, now if none waits or records.
+   */
+  #leave(current: Current): Left | null {
+    this.#queue = this.#queue.filter((entry) => entry !== current);
+    return this.#paste();
+  }
+
+  /** Pastes what waits, if it may, and says what came of it. */
+  #flush(): void {
+    this.#say(this.#paste());
+  }
+
+  /** The capsule's word after a paste, or for a dictation set aside with nothing pasted. */
+  #say(left: Left | null): void {
+    if (left === null || left.word === null) return;
+    if (!left.pasted) this.#hide(left.capsule);
+    this.#flash(left.capsule, left.word);
+  }
+
+  /**
+   * Pastes what waits, once: nothing while a dictation records (a key is held,
+   * the ⌘V would be wrong), nor while one of them is still being made (each
+   * one's patience bounds the wait). The texts are joined in the order they
+   * were said, one space between; each keeps its own row. The capsule's word
+   * after it is the caller's to say (`#say`, `#end`): null when nothing went.
+   */
+  #paste(): Left | null {
+    const capsule = this.#lastStarted;
+    if (this.#holding || this.#current !== null || capsule === null) return null;
+    if (this.#queue.some((entry) => entry.ready === null)) return null;
+    const entries = this.#queue;
+    this.#queue = [];
+    const kept = this.#keptAside;
+    this.#keptAside = false;
+    const last = entries.at(-1);
+    if (last === undefined) {
+      // Nothing to paste: what went to Dictées is said on the capsule shown.
+      return kept ? { capsule, pasted: false, word: "kept" } : null;
+    }
+    const parts = entries.flatMap((entry) =>
+      entry.ready === null ? [] : [this.#part(entry, entry.ready)],
+    );
+    const readies = entries.flatMap((entry) => (entry.ready === null ? [] : [entry.ready]));
+    for (const entry of entries) entry.ready = null;
+    if (entries.length > 1) this.#log("dictation.joined", { count: entries.length });
+    this.#hide(capsule);
+    this.#last = parts;
+    this.#pastedThrough = this.#seq;
+    // Answered under the capsule's id: the helper shows only the last dictation's.
+    this.#sent.set(capsule, parts);
+    for (const old of this.#sent.keys()) {
+      if (this.#sent.size <= SENT_KEPT) break;
+      this.#sent.delete(old);
+    }
+    this.#deps.post({
+      kind: "deliver",
+      id: capsule,
+      text: joinTexts(parts.map((part) => part.text)),
+      output: last.settings.output,
+    });
+    // Something said before went to Dictées: the capsule says so, after the paste.
+    // Else the longest dictation reached: what was said went, and the capsule says why.
+    // Else a cleanup asked for that gave nothing in time, or was refused: what was said went.
+    const raw = readies.some(
+      (ready) => ready.cleanup !== null && ready.cleanup !== "done" && ready.cleanup !== "skipped",
+    );
+    const word: Word | null = kept
+      ? "kept"
+      : readies.some((ready) => ready.limit)
+        ? "limit"
+        : raw
+          ? "raw"
+          : null;
+    return { capsule, pasted: true, word };
+  }
+
+  /** A dictation's part of a paste, or of « Recoller ». */
+  #part(current: Current, ready: Ready): Part {
+    const at = this.#now();
+    return {
       id: current.id,
-      text,
-      said: text,
-      cleanup: null,
-      engineText,
+      text: ready.text,
+      said: ready.said,
+      cleanup: ready.cleanup,
+      engineText: ready.engineText,
       model: current.settings.model,
       startedWallMs: current.startedWallMs,
-      endedWallMs: current.endedWallMs ?? this.#now(),
-      private: false,
-      paused,
-      recorded: true,
-      deliveredAtMs: this.#now(),
+      endedWallMs: current.endedWallMs ?? at,
+      private: current.private && !ready.paused,
+      paused: ready.paused,
+      recorded: ready.paused,
+      deliveredAtMs: at,
     };
   }
 
   /** A dictation whose engine failed: its audio and its row, no text. */
   #keepWithoutText(current: Current): void {
     if (current.paused) this.#keepPaused(current, "", "", false);
-    else if (!current.late) this.#markKept(current, false);
+    else if (!current.setAside) this.#markKept(current, false);
   }
 
   #markKept(current: Current, cancelled: boolean): void {
@@ -754,7 +969,15 @@ export class DictationController {
       finishing.session.cancel();
       finishing.cleaning.abort();
       this.#deps.cleaner?.release(id);
-      this.#deps.post({ kind: "indicator", id, phase: "hidden" });
+      this.#end(id, this.#leave(finishing), null);
+      return;
+    }
+    // Its text waits for those said with it: it goes, and they are pasted without it.
+    const waiting = this.#queue.find((entry) => entry.id === id && entry.ready !== null);
+    if (waiting !== undefined) {
+      waiting.dropped = true;
+      waiting.ready = null;
+      this.#say(this.#leave(waiting));
       return;
     }
     const current = this.#recordingOrStopping(id);
@@ -780,7 +1003,8 @@ export class DictationController {
       paused: current.paused,
       kept,
     });
-    this.#deps.post({ kind: "indicator", id, phase: "hidden" });
+    // Never pasted: what was said before it is pasted alone, now.
+    this.#end(id, this.#leave(current), null);
     try {
       await this.#deps.helper.cancel(id);
     } catch {
@@ -841,65 +1065,83 @@ export class DictationController {
     }
   }
 
-  /** Its text kept before any delivery: its episode may be transcribed at once. */
-  #recordKept(current: Current, engineText: string, text: string): void {
+  /**
+   * Its text kept before any delivery: its episode may be transcribed at once.
+   * `cleaned`: what its cleanup made of it, when it was set aside after that.
+   */
+  #recordKept(
+    current: Current,
+    engineText: string,
+    text: string,
+    cleaned?: Pick<Ready, "text" | "cleanup">,
+  ): void {
     this.#deps.record({
       uid: current.id,
       startedWallMs: current.startedWallMs,
       endedWallMs: current.endedWallMs ?? this.#now(),
       engineText,
       text,
+      ...(cleaned === undefined
+        ? {}
+        : {
+            pastedText: cleaned.text === text ? null : cleaned.text,
+            cleanup: cleaned.cleanup,
+          }),
       model: current.settings.model,
       appBundleId: null,
       outcome: "none",
     });
   }
 
+  /** How a paste went: each dictation joined in it keeps its own row, with where it went. */
   delivered(
     id: string,
-    outcome: "pasted" | "copied" | "secure-input" | "refused" | "none",
+    outcome: "pasted" | "copied" | "secure-input" | "refused",
     appBundleId: string | null,
   ): void {
-    const last = this.#last;
-    if (last?.id !== id) return;
-    // Under a zone's hold nothing is kept (ADR 056); during a pause, it is (2026-12-10).
-    if (last.private) return;
-    last.recorded = true;
-    // Where it went; during a pause, its mark was made at its end, and this adds the app.
-    this.#deps.mark({
-      uid: last.id,
-      startedWallMs: last.startedWallMs,
-      endedWallMs: last.endedWallMs,
-      cancelled: false,
-      paused: last.paused,
-      appBundleId,
-      pastedText: last.text === last.said ? null : last.text,
-    });
-    this.#deps.record({
-      uid: last.id,
-      startedWallMs: last.startedWallMs,
-      endedWallMs: last.endedWallMs,
-      engineText: last.engineText,
-      // The transcript is what was said; what was pasted is kept beside it.
-      text: last.said,
-      pastedText: last.text === last.said ? null : last.text,
-      cleanup: last.cleanup,
-      model: last.model,
-      appBundleId,
-      outcome: outcome === "secure-input" ? "secure_input" : outcome,
-    });
+    const parts = this.#sent.get(id);
+    if (parts === undefined) return;
+    this.#sent.delete(id);
+    for (const part of parts) {
+      // Under a zone's hold nothing is kept (ADR 056); during a pause, it is (2026-12-10).
+      if (part.private) continue;
+      part.recorded = true;
+      // Where it went; during a pause, its mark was made at its end, and this adds the app.
+      this.#deps.mark({
+        uid: part.id,
+        startedWallMs: part.startedWallMs,
+        endedWallMs: part.endedWallMs,
+        cancelled: false,
+        paused: part.paused,
+        appBundleId,
+        pastedText: part.text === part.said ? null : part.text,
+      });
+      this.#deps.record({
+        uid: part.id,
+        startedWallMs: part.startedWallMs,
+        endedWallMs: part.endedWallMs,
+        engineText: part.engineText,
+        // The transcript is what was said; what was pasted is kept beside it.
+        text: part.said,
+        pastedText: part.text === part.said ? null : part.text,
+        cleanup: part.cleanup,
+        model: part.model,
+        appBundleId,
+        outcome: outcome === "secure-input" ? "secure_input" : outcome,
+      });
+    }
   }
 
   pasteLast(): { text: string | null } {
-    const last = this.#lastKept();
-    if (last === null) return { text: null };
+    const text = this.#lastText();
+    if (text === null) return { text: null };
     this.#deps.post({
       kind: "deliver",
       id: randomUUID(),
-      text: last.text,
+      text,
       output: this.#deps.settings().output,
     });
-    return { text: last.text };
+    return { text };
   }
 
   async redo(
@@ -1003,18 +1245,17 @@ export class DictationController {
   }
 
   /**
-   * The last text, while it may be pasted again: one kept follows its row
-   * (deleted with its episode, a passage, a range, or after a day); a private
-   * one stays in memory only, 10 minutes at most.
+   * The last text, while it may be pasted again: each part kept follows its
+   * row (deleted with its episode, a passage, a range, or after a day); a
+   * private one stays in memory only, 10 minutes at most. A part deleted
+   * never comes back, alone or in a joined paste.
    */
-  #lastKept(): Delivered | null {
-    const last = this.#last;
-    if (last === null) return null;
-    const kept = last.recorded
-      ? this.#deps.isKept(last.id)
-      : this.#now() - last.deliveredAtMs < LAST_IN_MEMORY_MS;
-    if (!kept) this.#last = null;
-    return kept ? last : null;
+  #lastText(): string | null {
+    const now = this.#now();
+    this.#last = this.#last.filter((part) =>
+      part.recorded ? this.#deps.isKept(part.id) : now - part.deliveredAtMs < LAST_IN_MEMORY_MS,
+    );
+    return this.#last.length === 0 ? null : joinTexts(this.#last.map((part) => part.text));
   }
 
   /**
@@ -1023,13 +1264,34 @@ export class DictationController {
    * dropped, so its text reaches neither the database nor « Recoller ».
    */
   forget(fromMs: number, toMs: number): void {
-    const last = this.#last;
-    if (last !== null && last.endedWallMs >= fromMs && last.startedWallMs < toMs) this.#last = null;
+    this.#holding = true;
+    try {
+      this.#forget(fromMs, toMs);
+    } finally {
+      this.#holding = false;
+    }
+    // What the deletion left of a paste goes now, without what it took.
+    this.#flush();
+  }
+
+  #forget(fromMs: number, toMs: number): void {
+    const there = (part: Part) => part.endedWallMs >= fromMs && part.startedWallMs < toMs;
+    this.#last = this.#last.filter((part) => !there(part));
+    // A paste waiting for the helper's word: what was deleted is never recorded when it comes.
+    for (const [id, parts] of this.#sent) {
+      const rest = parts.filter((part) => !there(part));
+      if (rest.length === 0) this.#sent.delete(id);
+      else this.#sent.set(id, rest);
+    }
     // Its own time: from its start to its recording's end, or now while it records.
     const said = (entry: Current) =>
       (entry.endedWallMs ?? this.#now()) >= fromMs && entry.startedWallMs < toMs;
     for (const entry of this.#finishing) {
       if (said(entry)) void this.cancel(entry.id);
+    }
+    // Its text waiting for the others: the deletion wins, and they are pasted without it.
+    for (const entry of this.#queue) {
+      if (entry.ready !== null && said(entry)) void this.cancel(entry.id);
     }
     const current = this.#current;
     if (current !== null && said(current)) void this.cancel(current.id);
@@ -1058,6 +1320,9 @@ export class DictationController {
       rmSync(entry.path, { force: true });
     }
     this.#finishing.clear();
+    // What waited to be pasted goes nowhere.
+    for (const entry of this.#queue) entry.dropped = true;
+    this.#queue = [];
     this.#unloadNow();
     this.#deps.cleaner?.unload();
   }
@@ -1130,6 +1395,14 @@ export class DictationController {
   #log(event: string, fields: Record<string, string | number | boolean | null>): void {
     this.#deps.log?.(event, fields);
   }
+}
+
+/** Texts said one after another, as one paste: a space between, none doubled. */
+function joinTexts(texts: readonly string[]): string {
+  return texts.reduce(
+    (all, next) => (all === "" ? next : /\s$/u.test(all) ? `${all}${next}` : `${all} ${next}`),
+    "",
+  );
 }
 
 function transcribedKey(

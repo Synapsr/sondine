@@ -401,8 +401,11 @@ function start(): void {
   const dictation = createDictation({
     binary: dictationTool(),
     core: {
-      start: (id) =>
-        void core.client()?.dictation.start({ id }).catch(logFailure("dictation.start")),
+      start: (id, appBundleId) =>
+        void core
+          .client()
+          ?.dictation.start({ id, appBundleId })
+          .catch(logFailure("dictation.start")),
       stop: (id, spoiled) =>
         void core.client()?.dictation.stop({ id, spoiled }).catch(logFailure("dictation.stop")),
       cancel: (id, reason) =>

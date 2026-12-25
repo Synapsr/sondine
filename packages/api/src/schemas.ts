@@ -844,8 +844,16 @@ export const DictationStatus = z.strictObject({
 });
 export type DictationStatus = z.output<typeof DictationStatus>;
 
-export const DictationIdInput = z.strictObject({ id: z.uuid() });
-export type DictationIdInput = z.input<typeof DictationIdInput>;
+/**
+ * The key went down. `appBundleId`: the app in front then, as the key's
+ * helper said; null when it has none. A dictation is pasted with the one
+ * before it only in the same app (ADR 056, amended 2026-12-25).
+ */
+export const DictationStartInput = z.strictObject({
+  id: z.uuid(),
+  appBundleId: BundleId.nullable(),
+});
+export type DictationStartInput = z.input<typeof DictationStartInput>;
 
 /**
  * The key came up. `spoiled`: another key or a click came with the key

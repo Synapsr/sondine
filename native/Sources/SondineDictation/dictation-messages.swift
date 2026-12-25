@@ -290,7 +290,9 @@ public enum DictationEvent: Equatable, Sendable {
     case shortcut([ShortcutStatus], pasteLast: PasteLastStatus?)
     /// The « Recoller » chord was pressed.
     case pasteLast
-    case start(id: String)
+    /// `app`: the app in front at the press, by bundle ID; nil when none has one (`bundleId` checks it).
+    /// A dictation is pasted with the one before it only in the same app (ADR 056).
+    case start(id: String, app: String?)
     /// `spoiled`: another key or a click came with the one key alone (only ⎋ held cancels).
     case stop(id: String, spoiled: Bool)
     case cancel(id: String, reason: CancelReason)
@@ -305,7 +307,7 @@ public enum DictationEvent: Equatable, Sendable {
         case let .shortcut(statuses, pasteLast):
             ["type": "shortcut", "statuses": statuses.map(\.rawValue), "pasteLast": pasteLast?.rawValue ?? NSNull()]
         case .pasteLast: ["type": "paste-last"]
-        case let .start(id): ["type": "start", "id": id]
+        case let .start(id, app): ["type": "start", "id": id, "app": app.flatMap(Self.bundleId) ?? NSNull()]
         case let .stop(id, spoiled): ["type": "stop", "id": id, "spoiled": spoiled]
         case let .cancel(id, reason): ["type": "cancel", "id": id, "reason": reason.rawValue]
         case let .delivered(id, outcome, app):
@@ -348,8 +350,8 @@ public enum DictationEvent: Equatable, Sendable {
             try object.only(["type"])
             return .pasteLast
         case "start":
-            try object.only(["type", "id"])
-            return .start(id: try object.uuid("id"))
+            try object.only(["type", "id", "app"])
+            return .start(id: try object.uuid("id"), app: try app(object))
         case "stop":
             try object.only(["type", "id", "spoiled"])
             return .stop(id: try object.uuid("id"), spoiled: try object.bool("spoiled"))
@@ -361,10 +363,7 @@ public enum DictationEvent: Equatable, Sendable {
             return .delivered(
                 id: try object.uuid("id"),
                 outcome: try object.oneOf("outcome", DeliveryOutcome.init(rawValue:)),
-                app: try object.nullable("app") { fields in
-                    guard let app = bundleId(try fields.string("app")) else { throw DictationMessageError.invalid("app") }
-                    return app
-                }
+                app: try app(object)
             )
         case "permissions":
             try object.only(["type", "accessibility", "postEvents", "listenEvents"])
@@ -380,6 +379,14 @@ public enum DictationEvent: Equatable, Sendable {
 }
 
 extension DictationEvent {
+    /// The `app` field: a bundle ID the wire takes, or null; required.
+    private static func app(_ object: Fields) throws -> String? {
+        try object.nullable("app") { fields in
+            guard let app = bundleId(try fields.string("app")) else { throw DictationMessageError.invalid("app") }
+            return app
+        }
+    }
+
     /// A bundle ID as the wire takes it (`BundleId`); nil for one it would refuse.
     public static func bundleId(_ value: String) -> String? {
         value.range(of: #"^[A-Za-z0-9][A-Za-z0-9_.-]{0,254}$"#, options: .regularExpression) != nil ? value : nil

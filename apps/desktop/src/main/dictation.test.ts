@@ -39,7 +39,7 @@ function setup() {
   const helpers: FakeHelper[] = [];
   const calls: string[] = [];
   const core: DictationCore = {
-    start: (id) => calls.push(`start ${id}`),
+    start: (id, app) => calls.push(app === null ? `start ${id}` : `start ${id} in ${app}`),
     stop: (id, spoiled) => calls.push(spoiled ? `stop ${id} spoiled` : `stop ${id}`),
     cancel: (id, reason) => calls.push(`cancel ${id} ${reason}`),
     delivered: (id, outcome, app) => calls.push(`delivered ${id} ${outcome} ${app}`),
@@ -117,7 +117,7 @@ describe("createDictation", () => {
     });
     expect(helper.lines[1]).toEqual({ type: "permissions.check" });
     helper.say({ type: "shortcut", statuses: ["ok", "needs-permission"], pasteLast: "ok" });
-    helper.say({ type: "start", id: ID });
+    helper.say({ type: "start", id: ID, app: "com.apple.Notes" });
     helper.say({ type: "stop", id: ID, spoiled: false });
     helper.say({ type: "delivered", id: ID, outcome: "not-allowed", app: "com.apple.Notes" });
     helper.say({ type: "paste-last" });
@@ -126,7 +126,7 @@ describe("createDictation", () => {
     await tick();
     expect(calls).toEqual([
       "native ok,needs-permission",
-      `start ${ID}`,
+      `start ${ID} in com.apple.Notes`,
       `stop ${ID}`,
       `delivered ${ID} copied com.apple.Notes`,
       "paste-last",
@@ -177,9 +177,9 @@ describe("createDictation", () => {
     dictation.apply(config);
     const helper = helpers[0];
     if (helper === undefined) throw new Error("started");
-    helper.say({ type: "start", id: ID });
+    helper.say({ type: "start", id: ID, app: null });
     helper.say({ type: "cancel", id: ID, reason: "escape" });
-    helper.say({ type: "start", id: ID });
+    helper.say({ type: "start", id: ID, app: null });
     helper.say({ type: "stop", id: ID, spoiled: true });
     await tick();
     expect(calls).toContain(`cancel ${ID} escape`);
@@ -203,7 +203,7 @@ describe("createDictation", () => {
     dictation.apply(config);
     const helper = helpers[0];
     if (helper === undefined) throw new Error("started");
-    helper.say({ type: "start", id: ID });
+    helper.say({ type: "start", id: ID, app: null });
     await tick();
     helper.kill();
     await tick();

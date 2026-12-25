@@ -62,9 +62,19 @@
             },
             "id": {
               "$ref": "#/$defs/DictationId"
+            },
+            "app": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/BundleId"
+                },
+                {
+                  "type": "null"
+                }
+              ]
             }
           },
-          "required": ["type", "id"],
+          "required": ["type", "id", "app"],
           "additionalProperties": false
         },
         {

@@ -22,6 +22,9 @@ import { synthetic } from "./synthetic-audio";
 
 const OTHER = "0a1b2c3d-0000-4000-8000-000000000001";
 const ID = "6f1d6c1e-2f6b-4d61-9d0e-5c3a0f2b1a10";
+const THIRD = "0a1b2c3d-0000-4000-8000-000000000003";
+const NOTES = "com.apple.Notes";
+const MAIL = "com.apple.mail";
 
 function engine(text: string): AsrEngine {
   return {
@@ -851,12 +854,12 @@ describe("a dictation is never lost (2026-12-25)", () => {
       engineFor: () => whose,
     });
     const length = marked(0).length;
-    await controller.start(ID);
+    await controller.start(ID, NOTES);
     controller.started(ID, false);
     void controller.stop(ID);
     await pass(0);
     // The first still waits for its `dictation.stopped`: the next press starts all the same.
-    await controller.start(OTHER);
+    await controller.start(OTHER, NOTES);
     expect(two.said.filter((line) => line.startsWith("start"))).toEqual([
       `start ${ID}`,
       `start ${OTHER}`,
@@ -871,12 +874,12 @@ describe("a dictation is never lost (2026-12-25)", () => {
     await controller.stopped(OTHER, length, true, "stop");
     await pass(0);
     const texts = posted.flatMap((message) => (message.kind === "deliver" ? [message.text] : []));
-    // The first was overtaken: kept, not pasted; the second pasted.
-    expect(texts).toEqual(["Second."]);
+    // Both pasted once, in the order they were said, each of its own audio.
+    expect(texts).toEqual(["Premier. Second."]);
     controller.delivered(OTHER, "pasted", null);
-    expect(recorded.map((entry) => [entry.uid, entry.text])).toEqual([
-      [ID, "Premier."],
-      [OTHER, "Second."],
+    expect(recorded.map((entry) => [entry.uid, entry.text, entry.outcome])).toEqual([
+      [ID, "Premier.", "pasted"],
+      [OTHER, "Second.", "pasted"],
     ]);
   });
 
@@ -965,5 +968,486 @@ describe("a dictation is never lost (2026-12-25)", () => {
     controller.helperGone();
     await pass(0);
     expect(deliveries(posted)).toEqual([expect.objectContaining({ id: ID, output: "paste" })]);
+  });
+});
+
+describe("dictations said one after another (amended 2026-12-25)", () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  async function pass(ms: number): Promise<void> {
+    await vi.advanceTimersByTimeAsync(ms);
+  }
+
+  const MARKS: Record<string, number> = { [ID]: 21_111, [OTHER]: 22_222, [THIRD]: 23_333 };
+  const TEXTS: Record<number, string> = {
+    21_111: "Premier.",
+    22_222: "Second.",
+    23_333: "Troisième.",
+  };
+
+  /** Each dictation's own audio, marked, so the engine says whose it read. */
+  function own(id: string): Int16Array {
+    const audio = synthetic([
+      ["speech", 1_500],
+      ["silence", 300],
+    ]);
+    for (let i = 0; i < audio.length; i += 400) audio[i] = MARKS[id] ?? 0;
+    return audio;
+  }
+  const length = own(ID).length;
+
+  /**
+   * An engine that answers each dictation when the test opens its gate: one
+   * text per marker, « Rien. » for none, and a throw for those told to fail.
+   */
+  function gated() {
+    const gates = new Map<number, { open: () => void; wait: Promise<void> }>();
+    const gate = (marker: number) => {
+      let entry = gates.get(marker);
+      if (entry === undefined) {
+        let open = () => undefined as void;
+        const wait = new Promise<void>((resolve) => {
+          open = resolve;
+        });
+        entry = { open: () => open(), wait };
+        gates.set(marker, entry);
+      }
+      return entry;
+    };
+    const failing = new Set<number>();
+    const empty = new Set<number>();
+    const asr: AsrEngine = {
+      ...engine(""),
+      transcribe: async (request) => {
+        const marker = Object.keys(TEXTS)
+          .map(Number)
+          .find((value) => request.samples.includes(value));
+        if (marker === undefined) return engine("").transcribe(request);
+        await gate(marker).wait;
+        if (failing.has(marker)) throw new Error("worker exited");
+        return engine(empty.has(marker) ? "" : (TEXTS[marker] ?? "")).transcribe(request);
+      },
+    };
+    return {
+      engine: asr,
+      open: (id: string) => gate(MARKS[id] ?? 0).open(),
+      fail: (id: string) => failing.add(MARKS[id] ?? 0),
+      empty: (id: string) => empty.add(MARKS[id] ?? 0),
+    };
+  }
+
+  function chained(
+    overrides: Partial<DictationSettings> = {},
+    deps: Parameters<typeof setup>[2] = {},
+  ) {
+    const asr = gated();
+    /** Wall time, moved by each press and release: each dictation has a span of its own. */
+    let clock = 1_000_000;
+    const made = setup(overrides, "", {
+      now: () => clock,
+      engineFor: () => asr.engine,
+      helper: {
+        start: async (id, path) => writeFileSync(path, pcm(own(id))),
+        stop: async () => undefined,
+        cancel: async () => undefined,
+      },
+      ...deps,
+    });
+    /** The key pressed in `app`, speech heard, released: its text then waits for its gate. */
+    /** Its text, still being made, in `done`: the next press may come before it. */
+    const say = async (id: string, app: string | null = NOTES) => {
+      await press(id, app);
+      clock += 2_000;
+      await made.controller.stop(id);
+      return { done: made.controller.stopped(id, length, true, "stop") };
+    };
+    /** Pressed, still held. */
+    const press = async (id: string, app: string | null = NOTES) => {
+      clock += 2_000;
+      await made.controller.start(id, app);
+      made.controller.started(id, false);
+      made.controller.progress(id, length, 0.5, false, true);
+    };
+    const release = async (id: string) => {
+      clock += 2_000;
+      await made.controller.stop(id);
+      return made.controller.stopped(id, length, true, "stop");
+    };
+    const pasted = () =>
+      made.posted.flatMap((message) => (message.kind === "deliver" ? [message] : []));
+    const rows = () => made.recorded.map((entry) => [entry.uid, entry.text, entry.outcome]);
+    return { ...made, asr, say, press, release, pasted, rows };
+  }
+
+  it("leaves a lone dictation as it was: the same messages, in the same order, at once", async () => {
+    const { controller, posted, asr, say } = chained();
+    asr.open(ID);
+    await (
+      await say(ID)
+    ).done;
+    // No time passes: nothing waits when nothing follows.
+    expect(
+      posted.filter((message) => message.kind !== "indicator" || message.phase !== "recording"),
+    ).toEqual([
+      { kind: "indicator", id: ID, phase: "transcribing" },
+      { kind: "indicator", id: ID, phase: "hidden" },
+      { kind: "deliver", id: ID, text: "Premier.", output: "paste" },
+    ]);
+    controller.delivered(ID, "pasted", NOTES);
+    expect(controller.pasteLast().text).toBe("Premier.");
+  });
+
+  it("pastes two dictations once, in the order said, each its own row and its real outcome", async () => {
+    const { controller, posted, marks, asr, say, press, release, pasted, rows } = chained();
+    const first = (await say(ID)).done;
+    await press(OTHER);
+    // The first's text comes while the second records: it waits, the key is held.
+    asr.open(ID);
+    await first;
+    await pass(0);
+    expect(pasted()).toEqual([]);
+    asr.open(OTHER);
+    await release(OTHER);
+    expect(pasted()).toEqual([
+      { kind: "deliver", id: OTHER, text: "Premier. Second.", output: "paste" },
+    ]);
+    // The capsule is the second's: it goes as the paste is sent.
+    expect(posted.at(-2)).toEqual({ kind: "indicator", id: OTHER, phase: "hidden" });
+    controller.delivered(OTHER, "pasted", NOTES);
+    expect(rows()).toEqual([
+      [ID, "Premier.", "pasted"],
+      [OTHER, "Second.", "pasted"],
+    ]);
+    expect(marks.map((mark) => [mark.uid, mark.appBundleId])).toEqual([
+      [ID, NOTES],
+      [OTHER, NOTES],
+    ]);
+    // « Recoller » gives what was pasted last: both.
+    expect(controller.pasteLast().text).toBe("Premier. Second.");
+  });
+
+  it("pastes a chain of three once, in order", async () => {
+    const { controller, asr, say, pasted, rows } = chained();
+    const first = (await say(ID)).done;
+    const second = (await say(OTHER)).done;
+    const third = (await say(THIRD)).done;
+    asr.open(THIRD);
+    asr.open(OTHER);
+    await pass(0);
+    expect(pasted()).toEqual([]);
+    asr.open(ID);
+    await Promise.all([first, second, third]);
+    expect(pasted().map((message) => message.text)).toEqual(["Premier. Second. Troisième."]);
+    controller.delivered(THIRD, "pasted", NOTES);
+    expect(rows().map(([uid]) => uid)).toEqual([ID, OTHER, THIRD]);
+  });
+
+  it.each([
+    ["cancelled with ⎋", "escape"],
+    ["a tap too short", "short"],
+  ] as const)("pastes the first alone when the second is %s", async (_, reason) => {
+    const { controller, asr, say, press, pasted, rows } = chained();
+    const first = (await say(ID)).done;
+    await press(OTHER);
+    asr.open(ID);
+    await first;
+    expect(pasted()).toEqual([]);
+    // ⎋ after speech: its text is still made, kept marked cancelled, never pasted.
+    asr.open(OTHER);
+    await controller.cancel(OTHER, reason);
+    expect(pasted().map((message) => message.text)).toEqual(["Premier."]);
+    controller.delivered(OTHER, "pasted", NOTES);
+    expect(rows()).toEqual(
+      reason === "escape"
+        ? [
+            [OTHER, "Second.", "none"],
+            [ID, "Premier.", "pasted"],
+          ]
+        : [[ID, "Premier.", "pasted"]],
+    );
+  });
+
+  it("pastes the first alone when nothing is heard in the second", async () => {
+    const { controller, posted, asr, say, pasted } = chained();
+    const first = (await say(ID)).done;
+    await controller.start(OTHER, NOTES);
+    controller.started(OTHER, false);
+    asr.open(ID);
+    await first;
+    await controller.stop(OTHER);
+    await controller.stopped(OTHER, length, false, "stop");
+    expect(pasted().map((message) => message.text)).toEqual(["Premier."]);
+    // Then the capsule says what came of the second.
+    expect(posted.at(-1)).toEqual({ kind: "flash", id: OTHER, flash: "nothing-heard" });
+  });
+
+  it("pastes the first alone when the second's engine writes nothing, or fails", async () => {
+    for (const how of ["empty", "fail"] as const) {
+      const { asr, say, posted, pasted } = chained();
+      const first = (await say(ID)).done;
+      if (how === "empty") asr.empty(OTHER);
+      else asr.fail(OTHER);
+      const second = (await say(OTHER)).done;
+      asr.open(ID);
+      await first;
+      asr.open(OTHER);
+      await second;
+      expect(pasted().map((message) => message.text)).toEqual(["Premier."]);
+      // A failed one is kept with its audio, and the capsule says so after the paste.
+      if (how === "fail")
+        expect(posted.at(-1)).toEqual({ kind: "flash", id: OTHER, flash: "kept" });
+    }
+  });
+
+  it("pastes the first alone when the second's start is refused, or finds no microphone", async () => {
+    for (const refusal of ["refused", "no-microphone"] as const) {
+      const { controller, asr, say, pasted, posted } = chained(
+        {},
+        {
+          helper: {
+            start: async (id, path) => {
+              if (id === OTHER)
+                throw new Error(refusal === "refused" ? "busy" : "permission.denied");
+              writeFileSync(path, pcm(own(id)));
+            },
+            stop: async () => undefined,
+            cancel: async () => undefined,
+          },
+        },
+      );
+      const first = (await say(ID)).done;
+      asr.open(ID);
+      await controller.start(OTHER, NOTES);
+      await first;
+      expect(pasted().map((message) => message.text)).toEqual(["Premier."]);
+      // Said at once; the first, made after, is pasted when it comes.
+      expect(posted).toContainEqual({
+        kind: "flash",
+        id: OTHER,
+        flash: refusal === "refused" ? "error" : "no-microphone",
+      });
+    }
+  });
+
+  it("waits for the first when the second is ready before it", async () => {
+    const { asr, say, pasted } = chained();
+    const first = (await say(ID)).done;
+    asr.open(OTHER);
+    await (
+      await say(OTHER)
+    ).done;
+    await pass(5_000);
+    expect(pasted()).toEqual([]);
+    asr.open(ID);
+    await first;
+    expect(pasted().map((message) => message.text)).toEqual(["Premier. Second."]);
+  });
+
+  it("keeps a first too slow in Dictées, pastes the second, and says so after the paste", async () => {
+    const { controller, posted, marks, asr, say, pasted, rows } = chained();
+    const first = (await say(ID)).done;
+    asr.open(OTHER);
+    await (
+      await say(OTHER)
+    ).done;
+    // The first's patience: 10 s, and a quarter of its 1.8 s.
+    await pass(10_400);
+    expect(pasted()).toEqual([]);
+    await pass(100);
+    expect(pasted()).toEqual([{ kind: "deliver", id: OTHER, text: "Second.", output: "paste" }]);
+    expect(posted.at(-1)).toEqual({ kind: "flash", id: OTHER, flash: "kept" });
+    expect(marks[0]).toMatchObject({ uid: ID, cancelled: false, appBundleId: null });
+    asr.open(ID);
+    await first;
+    controller.delivered(OTHER, "pasted", NOTES);
+    expect(rows()).toEqual([
+      [ID, "Premier.", "none"],
+      [OTHER, "Second.", "pasted"],
+    ]);
+    // What was pasted last is the second: the first's late text does not take « Recoller ».
+    expect(controller.pasteLast().text).toBe("Second.");
+  });
+
+  it.each([
+    ["another app", MAIL],
+    ["an app the helper could not name", null],
+  ])(
+    "never mixes in %s: the first goes to Dictées, said after the second's paste",
+    async (_, app) => {
+      const { controller, posted, marks, asr, say, press, release, pasted, rows } = chained();
+      const first = (await say(ID, NOTES)).done;
+      await press(OTHER, app);
+      asr.open(ID);
+      await first;
+      // Its row at once, its text kept, never pasted.
+      expect(marks).toEqual([expect.objectContaining({ uid: ID, cancelled: false })]);
+      expect(rows()).toEqual([[ID, "Premier.", "none"]]);
+      asr.open(OTHER);
+      await release(OTHER);
+      expect(pasted()).toEqual([{ kind: "deliver", id: OTHER, text: "Second.", output: "paste" }]);
+      expect(posted.at(-1)).toEqual({ kind: "flash", id: OTHER, flash: "kept" });
+      controller.delivered(OTHER, "pasted", app);
+      expect(rows()).toEqual([
+        [ID, "Premier.", "none"],
+        [OTHER, "Second.", "pasted"],
+      ]);
+      expect(controller.pasteLast().text).toBe("Second.");
+    },
+  );
+
+  /** What the second's capsule is told, past its recording. */
+  const told = (posted: readonly DictationToMain[]) =>
+    posted.filter(
+      (message) =>
+        message.kind !== "deliver" &&
+        "id" in message &&
+        message.id === OTHER &&
+        !(message.kind === "indicator" && message.phase === "recording"),
+    );
+  const hidden = { kind: "indicator", id: OTHER, phase: "hidden" } as const;
+  const transcribing = { kind: "indicator", id: OTHER, phase: "transcribing" } as const;
+  const flash = (word: string) => ({ kind: "flash", id: OTHER, flash: word });
+
+  it.each([
+    ["cancelled with ⎋", [hidden, flash("kept")]],
+    ["a tap too short", [hidden, flash("kept")]],
+    ["silent", [transcribing, hidden, flash("kept")]],
+    ["silent, another key with it (Fn+←)", [transcribing, hidden, flash("kept")]],
+    ["written as nothing by its engine", [transcribing, hidden, flash("kept")]],
+    ["failed by its engine", [transcribing, hidden, flash("kept")]],
+    ["ended without a microphone", [hidden, flash("no-microphone")]],
+    ["ended by an error", [hidden, flash("error")]],
+    ["refused at its start", [hidden, flash("error")]],
+  ] as const)(
+    "ends on « Gardée dans Dictées » for a first set aside when the second is %s, « Aucun micro » and « Erreur » first",
+    async (how, expected) => {
+      const made = chained(
+        {},
+        {
+          helper: {
+            start: async (id, path) => {
+              if (id === OTHER && how === "refused at its start") throw new Error("busy");
+              writeFileSync(path, pcm(own(id)));
+            },
+            stop: async () => undefined,
+            cancel: async () => undefined,
+          },
+        },
+      );
+      const { controller, posted, asr, say, press, release } = made;
+      asr.open(ID);
+      const first = (await say(ID, NOTES)).done;
+      if (how === "refused at its start") {
+        await controller.start(OTHER, MAIL);
+      } else {
+        await press(OTHER, MAIL);
+      }
+      await first;
+      if (how === "cancelled with ⎋") {
+        asr.open(OTHER);
+        await controller.cancel(OTHER, "escape");
+      } else if (how === "a tap too short") {
+        await controller.cancel(OTHER, "short");
+      } else if (how.startsWith("silent")) {
+        await controller.stop(OTHER, how !== "silent");
+        await controller.stopped(OTHER, length, false, "stop");
+      } else if (how === "written as nothing by its engine" || how === "failed by its engine") {
+        if (how === "failed by its engine") asr.fail(OTHER);
+        else asr.empty(OTHER);
+        asr.open(OTHER);
+        await release(OTHER);
+      } else if (how === "ended without a microphone") {
+        await controller.stopped(OTHER, length, true, "no-microphone");
+      } else if (how === "ended by an error") {
+        await controller.stopped(OTHER, length, true, "error");
+      }
+      await pass(0);
+      expect(made.pasted()).toEqual([]);
+      expect(told(posted)).toEqual(expected);
+      // The first is in Dictées all the same.
+      expect(made.rows()[0]).toEqual([ID, "Premier.", "none"]);
+    },
+  );
+
+  it("never hides the capsule after a flash, even when the first's row comes after the second ended", async () => {
+    let stopFirst = () => undefined as void;
+    const firstStops = new Promise<void>((resolve) => {
+      stopFirst = resolve;
+    });
+    const { controller, posted, asr, press } = chained();
+    asr.open(ID);
+    await press(ID, NOTES);
+    await controller.stop(ID);
+    // The helper says the first ended only after the second, said elsewhere, heard nothing.
+    await press(OTHER, MAIL);
+    await controller.stop(OTHER);
+    await controller.stopped(OTHER, length, false, "stop");
+    void firstStops.then(() => controller.stopped(ID, length, true, "stop"));
+    stopFirst();
+    await pass(0);
+    expect(told(posted)).toEqual([transcribing, hidden, flash("nothing-heard"), flash("kept")]);
+  });
+
+  it("never pastes a first deleted while it waits, alone or joined, nor gives it again", async () => {
+    const { controller, recorded, asr, say, press, release, pasted } = chained();
+    const first = (await say(ID)).done;
+    await press(OTHER);
+    asr.open(ID);
+    await first;
+    // « Effacer » over the first's time (1,002,000 to 1,004,000) while the second records.
+    controller.forget(1_001_000, 1_005_000);
+    asr.open(OTHER);
+    await release(OTHER);
+    expect(pasted().map((message) => message.text)).toEqual(["Second."]);
+    controller.delivered(OTHER, "pasted", NOTES);
+    expect(recorded.map((entry) => entry.uid)).toEqual([OTHER]);
+    expect(controller.pasteLast().text).toBe("Second.");
+  });
+
+  it("drops from « Recoller » and from the rows a part deleted before the helper answers", async () => {
+    const { controller, recorded, asr, say, pasted } = chained();
+    const first = (await say(ID)).done;
+    const second = (await say(OTHER)).done;
+    asr.open(ID);
+    asr.open(OTHER);
+    await Promise.all([first, second]);
+    expect(pasted().map((message) => message.text)).toEqual(["Premier. Second."]);
+    // The first deleted while the paste is on its way: its row never comes, « Recoller » gives the rest.
+    controller.forget(1_001_000, 1_005_000);
+    controller.delivered(OTHER, "pasted", NOTES);
+    expect(recorded.map((entry) => entry.uid)).toEqual([OTHER]);
+    expect(controller.pasteLast().text).toBe("Second.");
+    // Deleted after its row was made: « Recoller » never gives it either.
+    const again = chained();
+    const one = (await again.say(ID)).done;
+    const two = (await again.say(OTHER)).done;
+    again.asr.open(ID);
+    again.asr.open(OTHER);
+    await Promise.all([one, two]);
+    again.controller.delivered(OTHER, "pasted", NOTES);
+    again.recorded.splice(0, 1);
+    expect(again.controller.pasteLast().text).toBe("Second.");
+  });
+
+  it("copies both when « Copier seulement » is set", async () => {
+    const { controller, asr, say, pasted, rows } = chained({ output: "copy" });
+    const first = (await say(ID)).done;
+    const second = (await say(OTHER)).done;
+    asr.open(OTHER);
+    asr.open(ID);
+    await Promise.all([first, second]);
+    expect(pasted()).toEqual([
+      { kind: "deliver", id: OTHER, text: "Premier. Second.", output: "copy" },
+    ]);
+    controller.delivered(OTHER, "copied", NOTES);
+    expect(rows()).toEqual([
+      [ID, "Premier.", "copied"],
+      [OTHER, "Second.", "copied"],
+    ]);
   });
 });
